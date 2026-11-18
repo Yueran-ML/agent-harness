@@ -269,6 +269,20 @@ async fn a_still_whose_facts_were_read_before_stills_were_turned_is_shown_as_it_
     .await;
     // As it is stored, neither turned nor mirrored, as it was shown before.
     shows_at(&mut client, LYING, [RED, LIME, BLUE, WHITE]).await;
+
+    // Read again when the user asks: mirrored across its diagonal, it stands now, and its clip
+    // is laid out by that, fitted in the middle of the frame that lies (16 × 32 from x = 24):
+    // the first row (red, lime) down the left, the first column (red, blue) along the top.
+    let refreshed = client
+        .result("media.refresh", Some(json!({"ids": [names["$old"]]})))
+        .await;
+    assert_eq!(
+        refreshed["refreshed"][0]["changed"],
+        json!({"rotation": 270, "mirror": true}),
+        "{refreshed}"
+    );
+    let standing = [(28.5, 8.5), (36.5, 8.5), (28.5, 24.5), (36.5, 24.5)];
+    shows_at(&mut client, standing, [RED, BLUE, LIME, WHITE]).await;
 }
 
 /// Media of the JPEG at `path` as a project of before kept it: as `media.inspect` reads it, with

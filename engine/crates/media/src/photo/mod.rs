@@ -303,7 +303,10 @@ mod tests {
             Some(Format::Avif)
         );
         // An MP4 is not a still, nor are bytes of no format.
-        assert_eq!(Format::of_head(&ftyp(b"isom", &[b"isom".as_slice(), b"mp41"])), None);
+        assert_eq!(
+            Format::of_head(&ftyp(b"isom", &[b"isom".as_slice(), b"mp41"])),
+            None
+        );
         assert_eq!(Format::of_head(b"GIF89a"), None);
         assert_eq!(Format::of_head(&[]), None);
     }

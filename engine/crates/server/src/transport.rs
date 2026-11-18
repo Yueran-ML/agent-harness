@@ -2377,7 +2377,9 @@ fn open_picture(
     proxy: Option<&Path>,
     facts: &VideoFacts,
 ) -> Result<Opened, MediaError> {
-    let video_of = |decoder: VideoDecoder| {
+    let video_of = |mut decoder: VideoDecoder| {
+        // Mirrored as the facts say, as it is turned by their rotation.
+        decoder.set_mirrored(facts.mirror);
         let (width, height, bits) = decoder.shape();
         let (width, height) = if width == 0 || height == 0 {
             (facts.width, facts.height)

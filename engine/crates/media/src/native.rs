@@ -174,8 +174,9 @@ pub struct NativePicture {
     pub chroma_stride: usize,
     /// Whether it is shown mirrored left to right, before it is turned by the rotation of its
     /// media: a still whose EXIF orientation mirrors it (2, 4, 5 or 7), as
-    /// [`crate::VideoFacts::mirror`] says of its media. The decoder of the still marks each of
-    /// its pictures so, and whoever draws a picture mirrors it where it is marked, as it turns it.
+    /// [`crate::VideoFacts::mirror`] says of its media. A decoder that is told so by those facts
+    /// ([`crate::VideoDecoder::set_mirrored`]) marks each of its pictures, and whoever draws a
+    /// picture mirrors it where it is marked, as it turns it by the rotation of the same facts.
     pub mirrored: bool,
 }
 

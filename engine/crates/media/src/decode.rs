@@ -13,7 +13,6 @@ use ffmpeg_next as ff;
 use crate::color;
 use crate::ffi::{self, Device, Planes, Scaler};
 use crate::native::{self, NativePicture};
-use crate::photo::Orientation;
 use crate::probe;
 use crate::timing::Timing;
 use crate::MediaError;
@@ -559,8 +558,8 @@ pub struct VideoDecoder {
     shape: (u32, u32, u8),
     /// What the stream says of the colours of its picture.
     said: ffi::ColorCodes,
-    /// Whether it is a still that is shown mirrored, as its EXIF says: each of its pictures is
-    /// marked so ([`NativePicture::mirrored`]).
+    /// Whether its pictures are marked mirrored ([`NativePicture::mirrored`]), as whoever opened
+    /// it was told by the facts of its media ([`VideoDecoder::set_mirrored`]).
     mirrored: bool,
     input: Input,
     stream: usize,
@@ -692,6 +691,19 @@ impl VideoDecoder {
         Ok(decoder)
     }
 
+    /// Mark each picture that it gives from now on, and the one that it holds to give next,
+    /// mirrored or not ([`NativePicture::mirrored`]): as the facts of its media say
+    /// ([`crate::VideoFacts::mirror`]), as whoever shows them turns them by the rotation of those
+    /// facts. So the turn and the mirror of a picture come from one place, the facts, and a still
+    /// of a project whose facts were read before stills were mirrored is shown as it was. A
+    /// decoder marks nothing until it is told.
+    pub fn set_mirrored(&mut self, mirrored: bool) {
+        self.mirrored = mirrored;
+        for held in [&mut self.waiting, &mut self.shown].into_iter().flatten() {
+            held.mirrored = mirrored;
+        }
+    }
+
     /// Tell the decoder that its card failed where it could not see it: a [`Converter`] of the
     /// caller's own, on another thread, gave [`MediaError::Device`] for a frame of it. The next
     /// call opens the file again on the processor, where it was, and goes on there; ask it for
@@ -719,7 +731,6 @@ impl VideoDecoder {
     ) -> Result<Self, Attempt> {
         let mut input = probe::open(path)?;
         let stream = probe::video_stream(&input)?.ok_or(MediaError::NoVideo)?;
-        let mirrored = probe::still_orientation(&input, path).is_some_and(Orientation::mirror);
         let (timing, start, mut context, shape, said) = {
             let found = input.stream(stream).ok_or(MediaError::NoVideo)?;
             let shape = shape_of(&found);
@@ -791,7 +802,7 @@ impl VideoDecoder {
             source: path.to_owned(),
             shape,
             said,
-            mirrored,
+            mirrored: false,
             input,
             stream,
             decoder: opened,
@@ -1003,6 +1014,7 @@ impl VideoDecoder {
         software.fallbacks = fallbacks;
         software.seeks = self.seeks;
         software.last = self.last;
+        software.set_mirrored(self.mirrored);
         *self = software;
         if let (true, Some(given)) = (resume, given) {
             self.find(given)?;

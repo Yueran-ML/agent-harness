@@ -1592,11 +1592,21 @@ fn a_still_is_turned_and_mirrored_as_its_exif_says_in_its_facts_and_its_pictures
             (rotation, mirror),
             "{value}"
         );
+        // The pictures of its decoder are mirrored as the facts say, and only as they say: a
+        // decoder that is told nothing (as of facts read before stills were mirrored, which say
+        // no mirror) marks none, whatever the EXIF of the file says.
         let mut decoder = VideoDecoder::open(&path, Hardware::Off).unwrap();
-        let picture = columbina_media::Converter::new()
-            .native(&decoder.decoded_at(0).unwrap())
-            .unwrap();
-        assert_eq!(picture.mirrored, mirror, "{value}");
+        let mut converter = columbina_media::Converter::new();
+        let untold = converter.native(&decoder.decoded_at(0).unwrap()).unwrap();
+        assert!(!untold.mirrored, "{value}");
+        decoder.set_mirrored(video.mirror);
+        let told = converter.native(&decoder.decoded_at(0).unwrap()).unwrap();
+        assert_eq!(told.mirrored, mirror, "{value}");
+        // As the decoder holds it before it is asked: told as it is opened.
+        let mut decoder = VideoDecoder::open(&path, Hardware::Off).unwrap();
+        decoder.set_mirrored(video.mirror);
+        let first = converter.native(&decoder.decoded_at(0).unwrap()).unwrap();
+        assert_eq!(first.mirrored, mirror, "{value}");
     }
     // A PNG and a WebP that say so, the same.
     let path = write(

@@ -68,13 +68,25 @@ async fn slow(client: &mut Client, method: &str, params: Value) -> Value {
     }
 }
 
+/// The middles of the quadrants of a frame that stands, of 32 × 64: top left, top right, bottom
+/// left, bottom right.
+const STANDING: [(f64, f64); 4] = [(8.5, 16.5), (24.5, 16.5), (8.5, 48.5), (24.5, 48.5)];
+
+/// The middles of the quadrants of a frame that lies, of 64 × 32.
+const LYING: [(f64, f64); 4] = [(16.5, 8.5), (48.5, 8.5), (16.5, 24.5), (48.5, 24.5)];
+
 /// Wait until the timeline monitor shows `wanted` at the middle of each quadrant of a frame of
 /// 32 × 64: top left, top right, bottom left, bottom right.
 async fn shows(client: &mut Client, wanted: [[f64; 3]; 4]) {
+    shows_at(client, STANDING, wanted).await;
+}
+
+/// Wait until the timeline monitor shows `wanted` at each of `places`.
+async fn shows_at(client: &mut Client, places: [(f64, f64); 4], wanted: [[f64; 3]; 4]) {
     let deadline = Instant::now() + SLOW;
     loop {
         let mut seen = Vec::new();
-        for (x, y) in [(8.5, 16.5), (24.5, 16.5), (8.5, 48.5), (24.5, 48.5)] {
+        for (x, y) in places {
             let sampled = slow(
                 client,
                 "view.sample",
@@ -207,4 +219,54 @@ async fn a_jpeg_that_its_exif_turns_comes_in_upright_and_one_that_it_mirrors_com
         at(8, 16),
         at(24, 48)
     );
+}
+
+#[tokio::test]
+async fn a_still_whose_facts_were_read_before_stills_were_turned_is_shown_as_it_was() {
+    if columbina_compose::gpu_for_tests().is_none() {
+        return;
+    }
+    let dir = project_dir();
+    let files = tempfile::tempdir().unwrap();
+    let engine = engine(dir.path(), &["--no-proxies", "--sound", "null"]).await;
+    let mut client = engine.client("desktop").await;
+    // A JPEG that its EXIF mirrors and turns (5, across its diagonal), whose facts are as a
+    // project of before kept them: no turn, and no word of a mirror.
+    let path = files.path().join("old.jpg");
+    std::fs::write(&path, jpeg(5)).unwrap();
+    let mut media = client
+        .result("media.inspect", Some(json!({"paths": [path]})))
+        .await["media"][0]
+        .clone();
+    assert_eq!(media["facts"]["video"]["rotation"], 270, "{media}");
+    assert_eq!(media["facts"]["video"]["mirror"], true, "{media}");
+    media["id"] = json!("$old");
+    media["facts"]["video"]["rotation"] = json!(0);
+    media["facts"]["video"]
+        .as_object_mut()
+        .unwrap()
+        .remove("mirror");
+    let scale = media["facts"]["duration"]["scale"].as_i64().unwrap();
+    let mut still = clip("$still", "$old", 0, 10);
+    still["source"]["in"] = json!({"ticks": 0, "scale": scale});
+    let names = client
+        .apply(json!([
+            {"op": "add_media", "media": media},
+            {"op": "add_timeline", "timeline": {
+                "id": "$timeline", "name": "Old", "width": 64, "height": 32,
+                "rate": {"num": 25, "den": 1}, "sample_rate": 48000,
+                "tracks": [{"id": "$v", "kind": "video", "name": "V1", "enabled": true,
+                    "locked": false, "clips": [still], "transitions": []}],
+            }},
+        ]))
+        .await["names"]
+        .clone();
+    slow(
+        &mut client,
+        "transport.load",
+        json!({"monitor": "timeline", "timeline": names["$timeline"]}),
+    )
+    .await;
+    // As it is stored, neither turned nor mirrored, as it was shown before.
+    shows_at(&mut client, LYING, [RED, LIME, BLUE, WHITE]).await;
 }

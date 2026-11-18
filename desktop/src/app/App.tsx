@@ -8,7 +8,9 @@ import { StartupVideo } from '../StartupVideo';
 import type { ActionKey } from '../outcomes';
 import { messageText, type UserItem } from '../state';
 import { initialSize, storeSize, type SizeId } from '../size';
-import { initialLook, storeTheme, type ThemeId } from '../themes';
+import {
+  applyTheme, colorsOf, customOf, initialLook, initialTheme, isThemeId, resolveTheme, storeTheme, type ThemeChoice, type ThemeLook,
+} from '../themes';
 import type { Turn } from '../turns';
 import {
   canSubmitInput, isCommand, permissionNeedsConfirmation, permissionPresetFromCommand, type PermissionPreset,
@@ -28,6 +30,7 @@ import { changesOf, Inspector, type InspectorTab } from './Inspector';
 import { Settings, type SettingsPart } from './Settings';
 import { Sheet } from './Sheet';
 import { Sidebar } from './Sidebar';
+import { themeShelf, useThemeLibrary } from './themeLibrary';
 import { Recent, StartHead, StartSkills } from './Start';
 import { StatusLine } from './StatusLine';
 import { TraceView } from './TraceView';
@@ -114,7 +117,10 @@ export default function App() {
   const music = useBackgroundMusic();
   const { projection, status } = workspace;
 
-  const [theme, setTheme] = useState<ThemeId>(() => initialLook().base);
+  const [theme, setTheme] = useState<ThemeChoice>(initialTheme);
+  // The themes of the user's own, and one that is being made: the window and its bar show it until it is kept or given up.
+  const themeLibrary = useThemeLibrary();
+  const [themePreview, setThemePreview] = useState<ThemeLook | null>(null);
   const [size, setSize] = useState<SizeId>(initialSize);
   const [language, setLanguage] = useState<LanguageChoice>(storedLanguage);
   const [reasoning, setReasoning] = useState<ReasoningChoice>(storedReasoning);
@@ -201,11 +207,40 @@ export default function App() {
   };
 
   // --- What the window looks like, and the language it speaks.
+  // What the page wears: before the shell has listed the themes of the user's own, the one that was
+  // chosen as it looked when it was kept; then as its file says.
+  const worn = useRef<ThemeLook | null>(null);
+  worn.current ??= initialLook(theme);
+  const chosenLook = useMemo((): ThemeLook | null => {
+    if (isThemeId(theme)) return { base: theme, colors: {} };
+    if (themeLibrary.themes === null) return worn.current!;
+    const found = themeLibrary.themes.find(entry => entry.id === customOf(theme));
+    return found !== undefined && found.usable ? { base: found.base, colors: found.colors } : null;
+  }, [theme, themeLibrary.themes]);
   useEffect(() => {
-    document.documentElement.dataset.theme = theme;
-    storeTheme(theme);
+    // A theme of the user's own whose file is gone, or cannot be used any more, gives way to its base.
+    if (chosenLook === null) setTheme(worn.current!.base);
+  }, [chosenLook]);
+  const look = themePreview ?? chosenLook;
+  // A theme of the user's own is told to the shell once the shell has listed it: until then the
+  // page wears what was kept of it, and the shell opened in its base where its file is gone.
+  const told = isThemeId(theme) || themeLibrary.themes !== null;
+  // The look is put on again only where it changed, and told to the shell only where it is chosen.
+  const lookKey = look === null ? null : JSON.stringify([themePreview ? null : theme, told, look.base, colorsOf(look.colors)]);
+  useEffect(() => {
+    if (look === null) return;
+    applyTheme(look);
+    if (themePreview) {
+      // The bar of the window shows a theme that is being made, and nothing of it is kept.
+      const palette = resolveTheme(look.base, look.colors);
+      void Promise.resolve().then(() => themeShelf().previewBar({ color: palette['ink-0'], symbolColor: palette['moon-0'] })).catch(() => {});
+      return;
+    }
+    worn.current = look;
+    if (!told) return;
+    storeTheme(theme, look);
     void window.columbina?.setTheme(theme).catch(workspace.fail);
-  }, [theme, workspace.fail]);
+  }, [lookKey, workspace.fail]);
   useEffect(() => {
     document.documentElement.dataset.size = size;
     storeSize(size);

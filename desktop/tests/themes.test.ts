@@ -426,6 +426,10 @@ describe('the size of type', () => {
     for (const page of ['src/main.tsx', 'src/key/main.tsx']) {
       expect(read(page), page).toContain('document.documentElement.dataset.size = initialSize();');
     }
+    // And so is the theme of the main window, as it looked when it was chosen last.
+    const main = read('src/main.tsx');
+    expect(main).toContain('applyTheme(initialLook());');
+    expect(main.indexOf('applyTheme(initialLook());')).toBeLessThan(main.indexOf('ReactDOM.createRoot'));
   });
 });
 

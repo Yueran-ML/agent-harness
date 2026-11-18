@@ -4,7 +4,7 @@ import { MusicSettings, type BackgroundMusic } from '../BackgroundMusic';
 import { called, changedBeyondKey } from '../key/form';
 import type { Hello } from '../protocol';
 import { sizes, type SizeId } from '../size';
-import { themes, type ThemeId } from '../themes';
+import { themes, type ThemeChoice } from '../themes';
 import type { GitHub } from '../useGitHub';
 import type { ServiceModels } from '../useModels';
 import type { Updates } from '../useUpdates';
@@ -36,8 +36,8 @@ export function Settings({
 }: {
   workspace: Workspace;
   part: SettingsPart;
-  theme: ThemeId;
-  onTheme: (theme: ThemeId) => void;
+  theme: ThemeChoice;
+  onTheme: (theme: ThemeChoice) => void;
   size: SizeId;
   onSize: (size: SizeId) => void;
   language: LanguageChoice;

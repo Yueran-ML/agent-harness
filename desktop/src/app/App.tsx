@@ -8,7 +8,7 @@ import { StartupVideo } from '../StartupVideo';
 import type { ActionKey } from '../outcomes';
 import { messageText, type UserItem } from '../state';
 import { initialSize, storeSize, type SizeId } from '../size';
-import { initialTheme, storeTheme, type ThemeId } from '../themes';
+import { initialLook, storeTheme, type ThemeId } from '../themes';
 import type { Turn } from '../turns';
 import {
   canSubmitInput, isCommand, permissionNeedsConfirmation, permissionPresetFromCommand, type PermissionPreset,
@@ -114,7 +114,7 @@ export default function App() {
   const music = useBackgroundMusic();
   const { projection, status } = workspace;
 
-  const [theme, setTheme] = useState<ThemeId>(initialTheme);
+  const [theme, setTheme] = useState<ThemeId>(() => initialLook().base);
   const [size, setSize] = useState<SizeId>(initialSize);
   const [language, setLanguage] = useState<LanguageChoice>(storedLanguage);
   const [reasoning, setReasoning] = useState<ReasoningChoice>(storedReasoning);

@@ -1,0 +1,96 @@
+/**
+ * The operations on the photos of a project, their versions and their albums (schema 6, PROTOCOL.md "Photos"), written as
+ * the engine reads them. A function here only writes an operation; the engine checks it and gives back what it did.
+ */
+import {
+  newPhoto, type AlbumPlace, type Op, type PhotoChange, type PhotoFlag, type PhotoFrame, type PhotoLabel, type PhotoLook,
+  type PhotoPlace, type Target,
+} from './engine';
+
+/** The grade of the current version of a photo, as the operations and edits of grades name it. */
+export function photoGrade(photo: string): Target {
+  return { level: 'photo', photo };
+}
+
+/**
+ * Add a photo of each of `media` (stills of the project), in their order, at the end of the photos of the project; and, where
+ * `album` is given, into it in a row from `album.at` (its end where none).
+ */
+export function addPhotos(media: readonly string[], album?: { id: string; at?: number | null }): Op {
+  const photos: PhotoPlace[] = media.map((id, k) => {
+    const place: AlbumPlace | null = album === undefined ? null
+      : album.at == null ? { album: album.id } : { album: album.id, at: album.at + k };
+    return place === null ? { photo: newPhoto(id) } : { photo: newPhoto(id), albums: [place] };
+  });
+  return { op: 'add_photos', photos };
+}
+
+/** Take photos away from the project and from every album. */
+export function removePhotos(photos: readonly string[]): Op {
+  return { op: 'remove_photos', photos: [...photos] };
+}
+
+/** Set the rating, the flag or the label (`null`: none) of several photos at once: each of them the same. */
+export function setPhotos(photos: readonly string[], settings: { rating?: number; flag?: PhotoFlag; label?: PhotoLabel | null }): Op {
+  return { op: 'set_photos', photos: photos.map((id): PhotoChange => ({ id, ...settings })) };
+}
+
+/** Set the frame of the current version of a photo, whole. */
+export function setPhotoFrame(photo: string, frame: PhotoFrame): Op {
+  return { op: 'set_photo_frame', photo, frame };
+}
+
+/** Add a version of a photo at `index` (the end where none): `look`, or a copy of its current one where none is given. */
+export function addVersion(photo: string, look?: PhotoLook | null, index?: number | null): Op {
+  return { op: 'add_version', photo, ...(look == null ? {} : { look }), ...(index == null ? {} : { index }) };
+}
+
+/** Take away a version of a photo that is not its current one. */
+export function removeVersion(photo: string, index: number): Op {
+  return { op: 'remove_version', photo, index };
+}
+
+/** Rename a version of a photo. */
+export function renameVersion(photo: string, index: number, name: string): Op {
+  return { op: 'set_version', photo, index, name };
+}
+
+/** Make a version of a photo its current one. */
+export function chooseVersion(photo: string, index: number): Op {
+  return { op: 'choose_version', photo, index };
+}
+
+/** Add an album named `name`, holding `photos`, at `index` of the list of albums (the end where none). */
+export function addAlbum(name: string, photos: readonly string[] = [], index?: number | null): Op {
+  return { op: 'add_album', album: { id: '', name, photos: [...photos] }, ...(index == null ? {} : { index }) };
+}
+
+/** Take an album away; its photos stay in the project. */
+export function removeAlbum(id: string): Op {
+  return { op: 'remove_album', id };
+}
+
+/** Rename an album. */
+export function renameAlbum(id: string, name: string): Op {
+  return { op: 'set_album', id, name };
+}
+
+/** Move an album to `index` of the list as it is once it is moved. */
+export function moveAlbum(id: string, index: number): Op {
+  return { op: 'move_album', id, index };
+}
+
+/** Put photos that an album does not hold into it, in a row from `at` (its end where none). */
+export function putPhotos(album: string, photos: readonly string[], at?: number | null): Op {
+  return { op: 'put_photos', album, photos: [...photos], ...(at == null ? {} : { at }) };
+}
+
+/** Take photos out of an album; they stay in the project. */
+export function takePhotos(album: string, photos: readonly string[]): Op {
+  return { op: 'take_photos', album, photos: [...photos] };
+}
+
+/** Move photos of an album, in their order, to `at` of its list as it is without them. */
+export function movePhotos(album: string, photos: readonly string[], at: number): Op {
+  return { op: 'move_photos', album, photos: [...photos], at };
+}

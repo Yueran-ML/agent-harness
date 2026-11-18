@@ -111,6 +111,9 @@ mod sound;
 #[path = "rpc/phase4_export.rs"]
 mod phase4_export;
 
+#[path = "rpc/photos.rs"]
+mod photos;
+
 /// How long anything that should happen soon is waited for before the test fails.
 const WAIT: Duration = Duration::from_secs(30);
 
@@ -566,7 +569,7 @@ async fn the_engine_says_where_it_listens_and_answers_hello() {
     assert_eq!(
         got["project"],
         json!({
-            "schema": 5, "next_id": 1, "bins": [], "media": [], "timelines": [], "groups": [],
+            "schema": columbina_model::SCHEMA, "next_id": 1, "bins": [], "media": [], "timelines": [], "groups": [],
             "color": serde_json::to_value(columbina_model::ColorSettings::default()).unwrap(),
         })
     );

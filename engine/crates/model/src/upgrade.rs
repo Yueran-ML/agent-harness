@@ -31,8 +31,13 @@
 //! composite mode, normal. Both are left out of a project of schema 4 as it is read, and one
 //! that has either is refused.
 //!
+//! What schema 6 adds leaves the project as it was: photos and albums (see [`crate::photo`]),
+//! of which a project of schema 5 has none. Both are left out of a project of schema 5 as it
+//! is read, and one that has either is refused.
+//!
 //! A project is upgraded a schema at a time: one of schema 2 is read into schema 3, then into
-//! schema 4 and then into schema 5, so that what each schema adds is given its value.
+//! schema 4, into schema 5 and then into schema 6, so that what each schema adds is given its
+//! value.
 //!
 //! The project is then checked as one that is read is.
 
@@ -132,6 +137,8 @@ pub fn from_schema_1(value: serde_json::Value) -> Result<Project, ReadError> {
         timelines,
         groups: vec![],
         color: ColorSettings::default(),
+        photos: vec![],
+        albums: vec![],
     };
     keep_the_sound(&mut project);
     project.validate()?;
@@ -321,18 +328,19 @@ pub(crate) const CLIP_5: [&str; 2] = ["crop", "composite"];
 /// Read a project of schema 4 into this schema, and check it as a project that is read is
 /// checked. Schema 5 lets the settings of a clip's transform have keys, which a project of
 /// schema 4 has none of, and adds a crop and a composite mode to a clip, which are left out, and
-/// so read as none and as normal: the picture is as it was.
+/// so read as none and as normal: the picture is as it was. It is then read from schema 5, as
+/// [`from_schema_5`] reads one.
 ///
 /// # Errors
 /// It is not an object, it names no schema or another one than 4, it has a field of schema 5
-/// already, or what it becomes is not a valid project.
+/// or 6 already, or what it becomes is not a valid project.
 pub fn from_schema_4(mut value: serde_json::Value) -> Result<Project, ReadError> {
     let schema = schema_of(&value)?;
     if schema != 4 {
         return Err(ReadError::Schema(schema));
     }
     let project = value.as_object_mut().ok_or(ReadError::NotAnObject)?;
-    project.insert("schema".into(), SCHEMA.into());
+    project.insert("schema".into(), 5.into());
     let timelines = project
         .get_mut("timelines")
         .and_then(serde_json::Value::as_array_mut);
@@ -353,6 +361,27 @@ pub fn from_schema_4(mut value: serde_json::Value) -> Result<Project, ReadError>
             }
         }
     }
+    from_schema_5(value)
+}
+
+/// The fields that schema 6 adds to a project.
+pub(crate) const PROJECT_6: [&str; 2] = ["photos", "albums"];
+
+/// Read a project of schema 5 into this schema, and check it as a project that is read is
+/// checked. Schema 6 adds the photos of a project and its albums, which a project of schema 5
+/// has none of, and which are left out, and so read as none: the project is as it was.
+///
+/// # Errors
+/// It is not an object, it names no schema or another one than 5, it has a field of schema 6
+/// already, or what it becomes is not a valid project.
+pub fn from_schema_5(mut value: serde_json::Value) -> Result<Project, ReadError> {
+    let schema = schema_of(&value)?;
+    if schema != 5 {
+        return Err(ReadError::Schema(schema));
+    }
+    let project = value.as_object_mut().ok_or(ReadError::NotAnObject)?;
+    fresh(5, project, &PROJECT_6)?;
+    project.insert("schema".into(), SCHEMA.into());
     Project::from_value(value)
 }
 
@@ -557,7 +586,7 @@ mod tests {
     }
 
     #[test]
-    fn a_project_is_upgraded_only_from_schema_1_2_3_and_4() {
+    fn a_project_is_upgraded_only_from_schema_1_2_3_4_and_5() {
         let (project, upgraded) = Project::from_value_upgrading(written()).unwrap();
         assert_eq!(upgraded, Some(1));
         let again = serde_json::to_value(&project).unwrap();
@@ -574,19 +603,26 @@ mod tests {
         let (read, upgraded) = Project::from_value_upgrading(written_4()).unwrap();
         assert_eq!(upgraded, Some(4));
         assert_eq!(read, from_schema_4(written_4()).unwrap());
+        let (read, upgraded) = Project::from_value_upgrading(written_5()).unwrap();
+        assert_eq!(upgraded, Some(5));
+        assert_eq!(read, from_schema_5(written_5()).unwrap());
 
         let mut later = written();
-        later["schema"] = 6.into();
+        later["schema"] = 7.into();
         let error = Project::from_value_upgrading(later.clone()).unwrap_err();
-        assert!(matches!(error, ReadError::Schema(6)), "{error}");
+        assert!(matches!(error, ReadError::Schema(7)), "{error}");
         let error = from_schema_1(later.clone()).unwrap_err();
-        assert!(matches!(error, ReadError::Schema(6)), "{error}");
+        assert!(matches!(error, ReadError::Schema(7)), "{error}");
         let error = from_schema_2(later.clone()).unwrap_err();
-        assert!(matches!(error, ReadError::Schema(6)), "{error}");
+        assert!(matches!(error, ReadError::Schema(7)), "{error}");
         let error = from_schema_3(later.clone()).unwrap_err();
-        assert!(matches!(error, ReadError::Schema(6)), "{error}");
-        let error = from_schema_4(later).unwrap_err();
-        assert!(matches!(error, ReadError::Schema(6)), "{error}");
+        assert!(matches!(error, ReadError::Schema(7)), "{error}");
+        let error = from_schema_4(later.clone()).unwrap_err();
+        assert!(matches!(error, ReadError::Schema(7)), "{error}");
+        let error = from_schema_5(later).unwrap_err();
+        assert!(matches!(error, ReadError::Schema(7)), "{error}");
+        let error = from_schema_5(written_4()).unwrap_err();
+        assert!(matches!(error, ReadError::Schema(4)), "{error}");
         let error = from_schema_4(written_3()).unwrap_err();
         assert!(matches!(error, ReadError::Schema(3)), "{error}");
         let error = from_schema_2(written()).unwrap_err();
@@ -782,6 +818,54 @@ mod tests {
             }
         }
         assert_eq!(serde_json::to_value(&project).unwrap(), expected);
+    }
+
+    const WRITTEN_5: &str = include_str!("../tests/data/schema5.json");
+
+    fn written_5() -> serde_json::Value {
+        serde_json::from_str(WRITTEN_5).unwrap()
+    }
+
+    #[test]
+    fn a_project_of_schema_5_is_read_with_no_photos_and_written_as_it_was() {
+        let old = written_5();
+        let project = from_schema_5(old.clone()).unwrap();
+        assert_eq!(project.schema, SCHEMA);
+        assert!(project.photos.is_empty() && project.albums.is_empty());
+        let clip = project
+            .timelines
+            .iter()
+            .flat_map(|t| &t.tracks)
+            .flat_map(|track| &track.clips)
+            .find(|clip| clip.id == "c1")
+            .unwrap();
+        assert!(clip.transform.is_animated());
+        assert_eq!(clip.composite, crate::grade::Composite::Screen);
+        // What it is written as is what it was, but for its schema: no photos, no albums.
+        let mut expected = old;
+        expected["schema"] = SCHEMA.into();
+        let written = serde_json::to_value(&project).unwrap();
+        assert_eq!(written, expected);
+        assert!(written.get("photos").is_none() && written.get("albums").is_none());
+        // And read back as it was.
+        assert_eq!(Project::from_value(written).unwrap(), project);
+    }
+
+    #[test]
+    fn a_project_of_schema_5_with_a_field_of_schema_6_is_refused() {
+        for field in PROJECT_6 {
+            let mut value = written_5();
+            value[field] = serde_json::json!([]);
+            let error = from_schema_5(value.clone()).unwrap_err();
+            assert!(matches!(error, ReadError::Json(_)), "{error}");
+            assert!(error.to_string().contains(field), "{error}");
+            assert!(error.to_string().contains("schema 5"), "{error}");
+        }
+        // And so is one of schema 4, which is read into schema 5 on the way.
+        let mut value = written_4();
+        value["photos"] = serde_json::json!([]);
+        let error = from_schema_4(value).unwrap_err();
+        assert!(error.to_string().contains("photos"), "{error}");
     }
 
     #[test]

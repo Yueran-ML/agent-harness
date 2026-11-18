@@ -85,6 +85,7 @@ impl Highlight {
         }
         match (asked.mode, asked.grade, asked.node) {
             (Mode::Off, _, _) => Ok(None),
+            (_, Some(GradeTarget::Photo { .. }), _) => Err(Fault::photo_not_drawn()),
             (mode, Some(grade), Some(node)) => Ok(Some(Highlight { mode, grade, node })),
             _ => Err(Fault::params(
                 "a Highlight mode that is on shows the key of a node: give its grade and node",
@@ -161,13 +162,15 @@ impl Highlight {
             GradeTarget::Clip { .. } => Level::Own,
             GradeTarget::PreClip { .. } => Level::Pre,
             GradeTarget::PostClip { .. } => Level::Post,
+            // A photo is on no timeline; `read` refuses it.
+            GradeTarget::Photo { .. } => return false,
         };
         let of = |clip: &str| match &self.grade {
             GradeTarget::Clip { clip: named, .. } => named == clip,
             GradeTarget::PreClip { group } | GradeTarget::PostClip { group } => {
                 clip_group(clip).as_deref() == Some(group.as_str())
             }
-            GradeTarget::Timeline { .. } => false,
+            GradeTarget::Timeline { .. } | GradeTarget::Photo { .. } => false,
         };
         let mut shown = vec![false; clips.len()];
         for ((layer, clip), shown) in scene.layers.iter_mut().zip(clips.iter()).zip(&mut shown) {

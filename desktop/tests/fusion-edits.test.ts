@@ -126,7 +126,7 @@ describe('the commands of the node editor', () => {
       { op: 'remove_fusion_node', ...AT, id: 'n4', links: [link('MediaIn1', 'MediaOut1')] },
     ]);
     // Applied as the copy applies them, they leave the first composition's link.
-    let project: Project = { schema: 5, next_id: 10, bins: [], groups: [], media: [media], timelines: [timeline([clip('c1', 0, 100, { fusion: chain })])] };
+    let project: Project = { schema: 6, next_id: 10, bins: [], groups: [], media: [media], timelines: [timeline([clip('c1', 0, 100, { fusion: chain })])] };
     for (const op of ops) project = applyOp(project, op);
     const left = (project.timelines[0].tracks[0] as { clips: { fusion?: Composition }[] }).clips[0].fusion!;
     expect(left.links).toEqual([link('MediaIn1', 'MediaOut1')]);
@@ -333,7 +333,7 @@ const masked = (): Composition => ({ nodes: [...comp().nodes, rectangle('n6')], 
 const withNode = (node: FusionNode): Composition => ({ nodes: [mediaIn(), mediaOut(), node], links: [link('MediaIn1', 'MediaOut1')] });
 /** A composition as the copy leaves it once it has applied operations to the one clip that has it. */
 const applied = (fusion: Composition, ops: Op[]): Composition => {
-  const project: Project = { schema: 5, next_id: 20, bins: [], groups: [], media: [media], timelines: [timeline([clip('c1', 0, 100, { fusion })])] };
+  const project: Project = { schema: 6, next_id: 20, bins: [], groups: [], media: [media], timelines: [timeline([clip('c1', 0, 100, { fusion })])] };
   return (ops.reduce(applyOp, project).timelines[0].tracks[0] as { clips: { fusion?: Composition }[] }).clips[0].fusion!;
 };
 const keyAt = (frame: number, value: number): Keyframe => ({ frame, value, interp: 'linear' });

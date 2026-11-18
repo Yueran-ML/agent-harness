@@ -647,17 +647,23 @@ rest of the project is read as it is. So is a proxy whose `path` is not absolute
 away before the project is checked, so the project is read without it and the engine starts.
 (Such a proxy in an operation, `set_proxy` or `add_media`, is still refused as `not_absolute`.)
 
-### Schema 5
+### Schema 6
 
-The top level is `{schema: 5, next_id, bins: [...], media: [...], timelines: [...], groups: [...], color: {...}}`.
+The top level is `{schema: 6, next_id, bins: [...], media: [...], timelines: [...], groups: [...], color: {...}}`,
+with `photos: [...]` and `albums: [...]` where the project has any (see Photos below).
 Schema 3 differs from schema 2 by the grades (see Grades below) and by colour management: the
 project's `color` and each media item's `color_override` (see Colour management below). Schema 4
 adds the sound of the Fairlight page (see Sound below). Schema 5 lets the settings of a clip's
 `transform` have keys, and adds a clip's `crop` and `composite`; a project of schema 4 has
 neither, and is read with no crop and the normal composite mode, its picture as it was.
-A schema 1, 2, 3 or 4 project is upgraded on open, a schema at a time (1→2→3→4→5); its original
-bytes are kept once in `project.schema1.json`, `project.schema2.json`, `project.schema3.json` or
-`project.schema4.json`.
+Schema 6 adds the photos of the Photo page and their albums; each list is written only where it
+is not empty, and may be left out, as none. So a project without photos is written as it was in
+schema 5 but for `schema`, and a project of schema 5 is read with no photos and no albums; one
+of schema 5 that has `photos` or `albums` already is refused, as a project of an earlier schema
+with a field of a later one is.
+A schema 1, 2, 3, 4 or 5 project is upgraded on open, a schema at a time (1→2→3→4→5→6); its
+original bytes are kept once in `project.schema1.json`, `project.schema2.json`,
+`project.schema3.json`, `project.schema4.json` or `project.schema5.json`.
 Unknown fields are refused. `project.get` and `project.changed` are the source of truth for
 clients; a client must not write `project.json` itself.
 
@@ -2127,6 +2133,140 @@ yet: the Camera Gyro and the Stabilizer mode of the Tracker palette of the Color
 on the curves of the Color page, and the motion of the picture measured through a transition's
 handles (the frames there are put as the nearest frame of the analysis).
 
+## Photos
+
+Schema 6: the photos of the Photo page of DaVinci Resolve 21 and the albums that they are kept
+in (`crates/model/src/photo.rs`; their operations in `crates/model/src/ops/photo.rs`). A photo is
+a still of the media pool with looks of its own; an album is a list of photos in the order that
+a filmstrip shows them. The engine keeps and changes them, and grades them as clips are graded;
+it does not draw them yet (below).
+
+**A photo** is
+
+```json
+{"id": "p12", "media": "m9",
+ "versions": [{"name": "Version 1",
+   "grade": {"nodes": [], "links": [{"from": "source", "to": "output", "kind": "rgb", "input": 0}]},
+   "frame": {"crop": null, "angle": 0.0, "turns": 0, "flip_horizontal": false, "flip_vertical": false}}],
+ "version": 0, "rating": 0, "flag": "none", "label": null}
+```
+
+| field | is |
+|---|---|
+| `id` | `p` + a number where the engine made it |
+| `media` | media of the project whose `facts.video.still` is `true` (`out_of_range` `photo_media` otherwise); it cannot be taken away while a photo is of it (`in_use`, `by` the photo), nor `set_media` to no still |
+| `versions` | its looks, one at least, in the order of the version list: each `{name, grade, frame}`. `name` at most 100 characters; `grade` a grade as a clip's (see Grades), with no keys and no tracked window; `frame` below |
+| `version` | the place of the current version in `versions`, from 0: the look that the photo shows and that the `photo` level of a grade target names |
+| `rating` | stars, 0 (unrated) to 5 |
+| `flag` | `none`, `pick` or `reject` |
+| `label` | a colour label, or `null`: `orange`, `apricot`, `yellow`, `lime`, `olive`, `green`, `teal`, `navy`, `blue`, `purple`, `violet`, `pink`, `tan`, `beige`, `brown` or `chocolate`, the sixteen clip colours of Resolve (Reference Manual 20, p. 756). It must be written, as `null` where there is none |
+
+**A frame** is how the photo is framed in its own pixels, done in this order, as Lightroom and
+the Photo page frame a photo: the picture is taken upright (turned by its media's
+`facts.video.rotation`); turned clockwise by `turns` quarter turns (0–3), after one or three of
+which its width and height change places; flipped as it is then seen, left for right
+(`flip_horizontal`) and top for bottom (`flip_vertical`); straightened, turned clockwise by
+`angle` degrees (−45…45) about its middle on a canvas of the turned picture's size, the corners
+that the turn brings in being empty; and cropped to `crop`, `{x, y, width, height}` in pixels of
+that canvas from its top left, or to the whole canvas where it is `null` (which must be
+written). A crop is of finite numbers, a pixel each way at least, and within the canvas (to a
+millionth of a pixel); nothing keeps it off the empty corners. The photo is of the size of its
+crop, each side rounded to a whole pixel. Otherwise `out_of_range` `photo_frame`.
+
+**An album** is `{"id": "l11", "name": "Trip", "photos": ["p12", "p13"]}`: `id` `l` + a number
+where the engine made it, `name` at most 100 characters, and photos of the project, each once.
+A photo may be in any number of albums, or in none.
+
+### Operations
+
+| op | fields | inverse |
+|---|---|---|
+| `add_photos` | `photos: [{photo, index?, albums?: [{album, at?}, ...]}, ...]` | `remove_photos` of them, the last first |
+| `remove_photos` | `photos: [id, ...]` | `add_photos` of each where it was, the last first |
+| `set_photos` | `photos: [{id, rating?, flag?, label?}, ...]` | `set_photos` of the values given as they were |
+| `set_photo_frame` | `photo`, `frame` (whole) | `set_photo_frame` of the frame as it was |
+| `add_version` | `photo`, `look?` (`{name, grade, frame}`, or `null` or left out for a copy of the current one), `index?` | `remove_version` |
+| `remove_version` | `photo`, `index` | `add_version` of the look where it was |
+| `set_version` | `photo`, `index`, `name?` | `set_version` of the name as it was |
+| `choose_version` | `photo`, `index` | `choose_version` of the one before |
+| `add_album` | `album` (empty `id` for `l` + `next_id`), `index?` | `remove_album` |
+| `remove_album` | `id` | `add_album` where it was |
+| `set_album` | `id`, `name?`, `photos?` (whole, in order) | `set_album` of the values given as they were |
+| `move_album` | `id`, `index`: its place in the list once it is moved | `move_album` back |
+| `put_photos` | `album`, `photos: [id, ...]`, `at?` | `set_album` of the photos it held |
+| `take_photos` | `album`, `photos: [id, ...]` | `set_album` of the photos it held |
+| `move_photos` | `album`, `photos: [id, ...]`, `at`: the place of the first in the list without them | `set_album` of the photos it held |
+
+- `add_photos` adds the photos one after another, in their order: each into the list of photos
+  of the project at its `index`, or at the end, and into each album that it names at that
+  album's `at`, or at its end; the place of each is that in the list as it is once the photos
+  before it are in. A photo with an empty `id` is given one; one with an id keeps it, unless a
+  photo holds it (`taken`) or it is of the engine's shape with a number not made yet
+  (`reserved`); the nodes of the grades of its looks have ids, as those of a grade put in whole
+  do. Its `done` has every id, every `index`, and each photo's albums in the order of the list
+  of albums, each with its `at`. A client adds the photos of media ids by writing each photo
+  with one version, `Version 1` (Resolve's name of a first version), whose grade has no node
+  and whose frame is the whole picture: what `columbina.video.edits.new_photo` and the
+  desktop's `newPhoto` write.
+- `remove_photos` takes the photos away one after another, in their order, from the project
+  and from every album; its inverse puts each back, the last first, where it was taken from in
+  the list of the project and in each album, so that an undo leaves every list as it was.
+- `set_photos` sets, of each photo it names, the settings given: a rating of several photos at
+  once is one operation, and its inverse gives each photo its own rating back. `label: null`
+  takes the label away.
+- `set_photo_frame` sets the frame of the current version, whole, as a drag of the crop may
+  send it again and again in a gesture.
+- `add_version` without a `look` copies the current version, named `Version N`, N the count of
+  versions after it is added (or the first number after it that no version has). The current
+  version stays the current one where a version is added or taken away before it; the current
+  version itself is not taken away (`out_of_range` `version`): another is chosen first.
+  `remove_version`, `set_version` and `choose_version` of a place beyond the versions are
+  `out_of_list`.
+- `put_photos` puts the photos into the album in a row from `at`, none of them in it already;
+  `take_photos` takes them out (they stay in the project); `move_photos` moves them, in their
+  order, to `at` of the list as it is without them. Each is done as the `set_album` of the
+  photos that the album then holds, so its `done` is that `set_album`, and taken back by the
+  `set_album` of those that it held. A photo that is put into an album that holds it, or taken
+  out of or moved in one that does not, is `out_of_range` `album_photos`, as is an album list
+  that holds a photo twice.
+- An operation names photos that are there (`missing` `photo`), albums that are there
+  (`missing` `album`), and lists one photo at least, each once (`out_of_range` `photos`).
+- `set_photos`, `set_photo_frame`, `set_version`, `choose_version` and `set_album` (and so
+  `put_photos`, `take_photos` and `move_photos`) that change nothing make no step; alone in a
+  transaction they are refused as `empty`.
+
+`$names` may be given to photos by `add_photos` and to an album by `add_album`; later
+operations name them where they name a photo (`photo`, `photos`, the `id` of `set_photos`, a
+`photo` target of a grade) or an album.
+
+### Refusals
+
+The operations refuse as the others do (see Errors), with these of `out_of_range`:
+
+| `what` | meaning |
+|---|---|
+| `photos` | a list of photos that names none, or one twice |
+| `photo_media` | a photo of media whose picture is not a still |
+| `versions` | a photo with no version, or whose `version` is not one of them |
+| `version` | the current version to be taken away |
+| `rating` | more than 5 stars |
+| `photo_frame` | a frame that is not one of the photo's picture (above) |
+| `photo_keys` | a setting of the grade of a photo with keys: `set_keys` of keys, `splice_keys`, a `set_node`, `add_node` or `set_grade` that puts keys there, or a `copy_grade` of a grade with keys to a photo |
+| `photo_tracking` | a window of the grade of a photo that is tracked |
+| `album_photos` | a photo twice in an album, put into one that holds it, or taken out of or moved in one that does not |
+| `album index` | `move_album` past the end of the list, or to where it is |
+
+`missing` also names `photo` and `album`; `taken` `photo` and `album`; `in_use` media that a
+photo is of.
+
+**Not drawn yet.** The engine keeps photos and their grades, and does not draw them: a viewer,
+a scope, a sample or a preview of the grade of a photo (`viewer.highlight`, `viewer.preview`,
+`luts.preview` with a `frame`, `view.sample` and `scopes.statistics` with a `grade`, and the
+selection of its windows in the viewer) is refused as `-32602` `{"reason": "photo_not_drawn"}`.
+Tracking a window of a photo is refused as `untrackable` (it has no frames). What does not draw
+the photo takes it: `grade.export_lut` bakes the grade of its current version, and window
+presets are saved from it and recalled into it.
+
 ## The transport
 
 There are two independent transports: the **source monitor** loads one media item, and the
@@ -2519,7 +2659,7 @@ changes nothing.
 Basic operations can change locked tracks, as undo/redo must. Interactive clients should send
 edits for clip manipulation; those implement locks, links, clamping and ripple rules.
 
-A thing added with an empty `id` is given one by the engine (`m`/`t`/`c`/`b`/`x`/`q`/`g`, and `n` for a node and `k` for a group, + a number from
+A thing added with an empty `id` is given one by the engine (`m`/`t`/`c`/`b`/`x`/`q`/`g`, and `n` for a node, `k` for a group, `p` for a photo and `l` for an album, + a number from
 `next_id`, never reused; tracks `V<n>`/`A<n>`/`S<n>` within their timeline). An id that starts with `$` is never
 kept (see names below). The rules are in `crates/model/src/ops.rs`.
 
@@ -3288,14 +3428,22 @@ where that holds another project), as a schema 1 project is kept in `project.sch
 
 The picture goes through four levels, in this order (p. 3330): the pre-clip grade of the
 clip's group, the clip's grade, the post-clip grade of its group, and, after the tracks are
-put together, the timeline's grade. An operation names one with a `grade` target:
+put together, the timeline's grade. A photo (schema 6, see Photos) has a grade of its own in
+each of its versions, apart from any timeline. An operation names one with a `grade` target:
 
 ```json
 {"level": "clip", "timeline": "t1", "clip": "c4"}
 {"level": "pre_clip", "group": "k7"}
 {"level": "post_clip", "group": "k7"}
 {"level": "timeline", "timeline": "t1"}
+{"level": "photo", "photo": "p12"}
 ```
+
+The `photo` level is the grade of the current version of the photo. Every operation and edit
+of grades takes it as it takes the others (`copy_grade`, `append_node_graph`, `paste_node`,
+`still.apply`, window presets and `grade.export_lut` too), but for what a photo cannot have: it
+has no frames, so a setting of its grade takes no keys and none of its windows is tracked (see
+Photos, Refusals).
 
 A **group** is `{id, name, pre, post}` (`pre`/`post` are grades; `name` at most 100
 characters). A clip is in at most one group, named by its `group`; a group that a clip is in
@@ -3884,7 +4032,8 @@ A wrong node for an edit is `wrong_node`; an empty `to` is `out_of_range` `to`, 
 
 `missing` also names `group`, `node` and `link`; `taken` `node` and `group`; `out_of_range` also
 `label`, `inputs`, `links`, `lut`, `param`, `to`, `clips`, `preserve_nodes`, `pos` and the paths
-of corrector settings.
+of corrector settings. Of the grade of a photo, `out_of_range` names `photo_keys` and
+`photo_tracking` (see Photos).
 
 **The default node 01.** A clip new to DaVinci's Color page has one ungraded corrector, 01
 (pp. 3309, 3312); a new grade of the engine has no node, which colours the picture as that one
@@ -6004,7 +6153,8 @@ real ids. For example:
 → in a new project, `"names": {"$c": "c2", "$t": "t1", "$v": "V1"}`.
 
 - Names may bind media, bins, timelines, tracks, clips, transitions, cues, nodes and groups (see
-  Grades), the nodes of a composition (see Compositions), including those
+  Grades), the nodes of a composition (see Compositions), photos (each of `add_photos`) and
+  albums (`add_album`, see Photos), including those
   inside an added timeline or track. A name can be referenced only by a **later input entry**,
   not elsewhere inside the same added object.
 - A clip's `link` (including `set_clip.link`) may declare a new `$group` on its first use. Later

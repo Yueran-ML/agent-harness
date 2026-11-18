@@ -333,9 +333,95 @@ export interface Timeline {
 }
 /**
  * A project. `color` is always written by the engine; a project that a client builds may leave it
- * out, and it is read as not colour managed (`keptColor`).
+ * out, and it is read as not colour managed (`keptColor`). `photos` and `albums` (schema 6) are
+ * written only where there are some, and are none where they are left out.
  */
-export interface Project { schema: 5; next_id: number; bins: Bin[]; media: Media[]; timelines: Timeline[]; groups: Group[]; color?: ColorSettings }
+export interface Project {
+  schema: 6; next_id: number; bins: Bin[]; media: Media[]; timelines: Timeline[]; groups: Group[]; color?: ColorSettings;
+  photos?: Photo[]; albums?: PhotoAlbum[];
+}
+
+// Photos (schema 6, PROTOCOL.md "Photos"; engine/crates/model/src/photo.rs), as the Photo page of
+// DaVinci Resolve 21 keeps them: stills of the media pool with looks of their own, kept in albums.
+
+/** Whether a photo is picked or rejected. */
+export type PhotoFlag = 'none' | 'pick' | 'reject';
+export const PHOTO_FLAGS: readonly PhotoFlag[] = ['none', 'pick', 'reject'];
+/** The colour labels of a photo: the sixteen clip colours of Resolve, Orange to Chocolate, in the order of its menu. */
+export const PHOTO_LABELS = [
+  'orange', 'apricot', 'yellow', 'lime', 'olive', 'green', 'teal', 'navy',
+  'blue', 'purple', 'violet', 'pink', 'tan', 'beige', 'brown', 'chocolate',
+] as const;
+export type PhotoLabel = (typeof PHOTO_LABELS)[number];
+/** The most stars of a photo. */
+export const MOST_STARS = 5;
+/** The name of the first version of a photo, as Resolve names a first version. */
+export const FIRST_VERSION = 'Version 1';
+/** A rectangle of a picture, in its pixels from its top left. */
+export interface PhotoRect { x: number; y: number; width: number; height: number }
+/**
+ * How a photo is framed in its own pixels, in this order: upright (its media's rotation), turned clockwise by `turns`
+ * quarter turns (0–3), flipped as it is then seen, straightened clockwise by `angle` degrees (−45…45) about its middle on a
+ * canvas of the turned picture's size, and cropped to `crop` of that canvas (`null`: all of it). The photo is of the size of
+ * its crop, each side rounded to a whole pixel.
+ */
+export interface PhotoFrame { crop: PhotoRect | null; angle: number; turns: number; flip_horizontal: boolean; flip_vertical: boolean }
+/** A version of a photo: its name, its grade (no keys, no tracked window) and its frame. */
+export interface PhotoLook { name: string; grade: Grade; frame: PhotoFrame }
+/** A photo: a still of the media pool, shown and graded by the current one of its versions (`version`, a place in `versions`). */
+export interface Photo {
+  id: string; media: string; versions: PhotoLook[]; version: number;
+  /** Stars, 0 (unrated) to 5. */
+  rating: number;
+  flag: PhotoFlag;
+  label: PhotoLabel | null;
+}
+/** An album: photos of the project in the order that a filmstrip shows them, each once. Not an album of the Gallery. */
+export interface PhotoAlbum { id: string; name: string; photos: string[] }
+/** An album that `add_photos` puts a photo into, and where (`at`: its end where none). */
+export interface AlbumPlace { album: string; at?: number | null }
+/** A photo that `add_photos` adds, at `index` of the photos of the project (the end where none), and the albums it goes into. */
+export interface PhotoPlace { photo: Photo; index?: number | null; albums?: AlbumPlace[] }
+/** What `set_photos` changes of a photo: each setting given; `label: null` takes the label away. */
+export interface PhotoChange { id: string; rating?: number; flag?: PhotoFlag; label?: PhotoLabel | null }
+
+/** The frame of a new photo: the whole picture, upright, not flipped or straightened. */
+export function wholeFrame(): PhotoFrame {
+  return { crop: null, angle: 0, turns: 0, flip_horizontal: false, flip_vertical: false };
+}
+
+/** A look that changes nothing: a grade with no node, and the whole picture. */
+export function newLook(name: string): PhotoLook {
+  return { name, grade: emptyGrade(), frame: wholeFrame() };
+}
+
+/** A photo of `media` as a client adds it: no id (the engine gives it one), one version, unrated, not flagged, no label. */
+export function newPhoto(media: string): Photo {
+  return { id: '', media, versions: [newLook(FIRST_VERSION)], version: 0, rating: 0, flag: 'none', label: null };
+}
+
+/** The current look of a photo. */
+export function currentLook(photo: Photo): PhotoLook {
+  const look = photo.versions[photo.version];
+  if (look === undefined) throw new CopyMismatch(`photo ${photo.id} has no version ${photo.version}`);
+  return look;
+}
+
+/**
+ * The size of the canvas that the crop of `frame` is a rectangle of, of a picture of `width` by `height` upright: after one or
+ * three quarter turns its sides change places.
+ */
+export function frameCanvas(frame: PhotoFrame, width: number, height: number): { width: number; height: number } {
+  return frame.turns % 2 === 1 ? { width: height, height: width } : { width, height };
+}
+
+/** The name of a new version that copies the current one, as the engine names it: `Version N`, N past the count of versions and the names taken. */
+export function newVersionName(photo: Photo): string {
+  for (let number = photo.versions.length + 1; ; number++) {
+    const name = `Version ${number}`;
+    if (photo.versions.every(look => look.name !== name)) return name;
+  }
+}
 
 // The sound of schema 4 (PROTOCOL.md, "Sound"; engine/crates/model/src/audio.rs and audio/), as
 // DaVinci Resolve's Fairlight page has it (Reference Manual 20, Ch. 170-182).
@@ -752,12 +838,16 @@ export type LinkKind = 'rgb' | 'key';
 export interface Link { from: string; to: string; kind: LinkKind; input: number }
 /** Nodes in the order they were added (an editor's numbering), links in the engine's order (see `sortLinks`). */
 export interface Grade { nodes: GradeNode[]; links: Link[] }
-/** One of the four grades a picture goes through, in this order: pre_clip, clip, post_clip, timeline. */
+/**
+ * One of the four grades a picture goes through, in this order: pre_clip, clip, post_clip, timeline; or the grade of the
+ * current version of a photo (schema 6), which takes no keys.
+ */
 export type Target =
   | { level: 'clip'; timeline: string; clip: string }
   | { level: 'pre_clip'; group: string }
   | { level: 'post_clip'; group: string }
-  | { level: 'timeline'; timeline: string };
+  | { level: 'timeline'; timeline: string }
+  | { level: 'photo'; photo: string };
 /** A group of clips graded together; a clip names it in its `group`. */
 export interface Group { id: string; name: string; pre: Grade; post: Grade }
 
@@ -1139,7 +1229,31 @@ export type Op =
   /** `lane: null` takes the lane of `path` away. */
   | { op: 'set_lane'; timeline: string; of: LanesOf; path: string; lane: Lane | null }
   /** `points` in place of the `remove` points of the lane from its point `at` on, as `Array.prototype.splice`. */
-  | { op: 'splice_lane'; timeline: string; of: LanesOf; path: string; at: number; remove: number; points: LanePoint[] };
+  | { op: 'splice_lane'; timeline: string; of: LanesOf; path: string; at: number; remove: number; points: LanePoint[] }
+  // Photos and albums (schema 6, PROTOCOL.md "Photos"). The grade of a photo is changed by the operations of grades,
+  // with the target `{level: 'photo', photo}`.
+  /** Photos added one after another, each at its `index` and into its albums at their `at`; its inverse takes them away, the last first. */
+  | { op: 'add_photos'; photos: PhotoPlace[] }
+  /** Photos taken away one after another, from the project and every album. */
+  | { op: 'remove_photos'; photos: string[] }
+  | { op: 'set_photos'; photos: PhotoChange[] }
+  /** The frame of the current version of a photo, whole. */
+  | { op: 'set_photo_frame'; photo: string; frame: PhotoFrame }
+  /** A version at `index` (the end where none): `look`, or a copy of the current one where it is left out or null. */
+  | { op: 'add_version'; photo: string; look?: PhotoLook | null; index?: number | null }
+  | { op: 'remove_version'; photo: string; index: number }
+  | { op: 'set_version'; photo: string; index: number; name?: string | null }
+  | { op: 'choose_version'; photo: string; index: number }
+  | { op: 'add_album'; album: PhotoAlbum; index?: number | null }
+  | { op: 'remove_album'; id: string }
+  | { op: 'set_album'; id: string; name?: string | null; photos?: string[] | null }
+  /** The album moved to `index` of the list as it is once it is moved. */
+  | { op: 'move_album'; id: string; index: number }
+  /** Done as the `set_album` of the photos the album then holds, as are `take_photos` and `move_photos`. */
+  | { op: 'put_photos'; album: string; photos: string[]; at?: number | null }
+  | { op: 'take_photos'; album: string; photos: string[] }
+  /** The photos moved, in their order, to `at` of the album's list as it is without them. */
+  | { op: 'move_photos'; album: string; photos: string[]; at: number };
 
 /** Who asked for a change, or made the step that it takes back or does again. */
 export type ClientKind = 'desktop' | 'agent' | 'cli' | 'engine';
@@ -2228,8 +2342,40 @@ function inGrade(project: Project, target: Target, change: (grade: Grade) => Gra
     case 'timeline': return inTimeline(project, target.timeline, timeline => ({ ...timeline, grade: sorted(timeline.grade) }));
     case 'pre_clip': return inGroup(project, target.group, group => ({ ...group, pre: sorted(group.pre) }));
     case 'post_clip': return inGroup(project, target.group, group => ({ ...group, post: sorted(group.post) }));
+    case 'photo': return inPhoto(project, target.photo, photo => ({
+      ...photo, versions: replaced(photo.versions, photo.version, { ...currentLook(photo), grade: sorted(currentLook(photo).grade) }),
+    }));
     default: throw new CopyMismatch(`the grade of level ${(target as { level: unknown }).level} is not known to the copy`);
   }
+}
+
+/** A photo as the engine keeps it: the links of the grade of each of its looks in their order. */
+function keptPhoto(photo: Photo): Photo {
+  return { ...photo, versions: photo.versions.map(look => ({ ...look, grade: kept(look.grade) })) };
+}
+
+/** `project` with `photos` and `albums`, each written only where it is not empty, as the engine writes them. */
+function withPhotos(project: Project, photos: Photo[], albums: PhotoAlbum[]): Project {
+  const { photos: _photos, albums: _albums, ...rest } = project;
+  return { ...rest, ...(photos.length > 0 ? { photos } : {}), ...(albums.length > 0 ? { albums } : {}) };
+}
+
+function inPhoto(project: Project, id: string, change: (photo: Photo) => Photo): Project {
+  const photos = project.photos ?? [];
+  const at = placeOf(photos, id, 'photo');
+  return withPhotos(project, replaced(photos, at, change(photos[at])), project.albums ?? []);
+}
+
+function inAlbum(project: Project, id: string, change: (album: PhotoAlbum) => PhotoAlbum): Project {
+  const albums = project.albums ?? [];
+  const at = placeOf(albums, id, 'album');
+  return withPhotos(project, project.photos ?? [], replaced(albums, at, change(albums[at])));
+}
+
+/** The version `index` of a photo, which it has. */
+function versionOf(photo: Photo, index: number): number {
+  if (!Number.isInteger(index) || index < 0 || index >= photo.versions.length) throw new CopyMismatch(`photo ${photo.id} has no version ${index} in the copy`);
+  return index;
 }
 
 const sameInput = (a: Pick<Link, 'to' | 'kind' | 'input'>, b: Pick<Link, 'to' | 'kind' | 'input'>): boolean =>
@@ -2797,6 +2943,73 @@ export function applyOp(project: Project, op: Op): Project {
       const points = [...lane.points.slice(0, op.at), ...op.points, ...lane.points.slice(op.at + op.remove)];
       return { ...lanes, [op.path]: { ...lane, points } };
     }));
+    case 'add_photos': {
+      let photos = [...(project.photos ?? [])];
+      let albums = [...(project.albums ?? [])];
+      for (const placed of op.photos) {
+        const photo = keptPhoto(placed.photo);
+        photos = inserted(photos, photo, placed.index);
+        for (const place of placed.albums ?? []) {
+          const at = placeOf(albums, place.album, 'album');
+          albums = replaced(albums, at, { ...albums[at], photos: inserted(albums[at].photos, photo.id, place.at) });
+        }
+      }
+      return withPhotos(project, photos, albums);
+    }
+    case 'remove_photos': {
+      const photos = project.photos ?? [];
+      for (const id of op.photos) placeOf(photos, id, 'photo');
+      const gone = new Set(op.photos);
+      return withPhotos(project, photos.filter(photo => !gone.has(photo.id)),
+        (project.albums ?? []).map(album => ({ ...album, photos: album.photos.filter(id => !gone.has(id)) })));
+    }
+    case 'set_photos': {
+      let changed = project;
+      for (const change of op.photos) changed = inPhoto(changed, change.id, photo => patched(photo, change, ['rating', 'flag', 'label'], ['label']));
+      return changed;
+    }
+    case 'set_photo_frame': return inPhoto(project, op.photo, photo => ({
+      ...photo, versions: replaced(photo.versions, photo.version, { ...currentLook(photo), frame: op.frame }),
+    }));
+    case 'add_version': return inPhoto(project, op.photo, photo => {
+      const look = op.look == null ? { ...currentLook(photo), name: newVersionName(photo) } : { ...op.look, grade: kept(op.look.grade) };
+      const index = op.index ?? photo.versions.length;
+      return { ...photo, versions: inserted(photo.versions, look, index), version: index <= photo.version ? photo.version + 1 : photo.version };
+    });
+    case 'remove_version': return inPhoto(project, op.photo, photo => {
+      const index = versionOf(photo, op.index);
+      if (index === photo.version) throw new CopyMismatch(`version ${index} of photo ${photo.id} is its current one`);
+      return { ...photo, versions: without(photo.versions, index), version: index < photo.version ? photo.version - 1 : photo.version };
+    });
+    case 'set_version': return inPhoto(project, op.photo, photo => {
+      const index = versionOf(photo, op.index);
+      return op.name == null ? photo : { ...photo, versions: replaced(photo.versions, index, { ...photo.versions[index], name: op.name }) };
+    });
+    case 'choose_version': return inPhoto(project, op.photo, photo => ({ ...photo, version: versionOf(photo, op.index) }));
+    case 'add_album': return withPhotos(project, project.photos ?? [], inserted(project.albums ?? [], op.album, op.index));
+    case 'remove_album': {
+      const albums = project.albums ?? [];
+      return withPhotos(project, project.photos ?? [], without(albums, placeOf(albums, op.id, 'album')));
+    }
+    case 'set_album': return inAlbum(project, op.id, album => patched(album, op, ['name', 'photos']));
+    case 'move_album': {
+      const albums = [...(project.albums ?? [])];
+      const at = placeOf(albums, op.id, 'album');
+      if (!Number.isInteger(op.index) || op.index < 0 || op.index >= albums.length) throw new CopyMismatch(`there is no place ${op.index} among ${albums.length} albums`);
+      albums.splice(op.index, 0, albums.splice(at, 1)[0]);
+      return withPhotos(project, project.photos ?? [], albums);
+    }
+    case 'put_photos': return inAlbum(project, op.album, album => {
+      const at = op.at ?? album.photos.length;
+      if (!Number.isInteger(at) || at < 0 || at > album.photos.length) throw new CopyMismatch(`index ${at} is past the end of album ${album.id}`);
+      return { ...album, photos: [...album.photos.slice(0, at), ...op.photos, ...album.photos.slice(at)] };
+    });
+    case 'take_photos': return inAlbum(project, op.album, album => ({ ...album, photos: album.photos.filter(id => !op.photos.includes(id)) }));
+    case 'move_photos': return inAlbum(project, op.album, album => {
+      const rest = album.photos.filter(id => !op.photos.includes(id));
+      if (!Number.isInteger(op.at) || op.at < 0 || op.at > rest.length) throw new CopyMismatch(`index ${op.at} is past the end of album ${album.id}`);
+      return { ...album, photos: [...rest.slice(0, op.at), ...op.photos, ...rest.slice(op.at)] };
+    });
     default: throw new CopyMismatch(`the operation ${(op as { op: unknown }).op} is not known to the copy`);
   }
 }

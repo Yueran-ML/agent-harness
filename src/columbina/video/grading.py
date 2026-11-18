@@ -991,8 +991,21 @@ def target_of(
 
 
 def grade_at(project: Mapping[str, Any], target: Mapping[str, Any]) -> dict[str, Any]:
-    """The grade that a checked target names; the empty grade where none is written."""
+    """The grade that a checked target names; the empty grade where none is written.
+
+    That of a photo (schema 6) is the grade of its current version.
+    """
     level = target["level"]
+    if level == "photo":
+        photos = cast("list[dict[str, Any]]", project.get("photos", []))
+        photo = next((one for one in photos if one.get("id") == target["photo"]), None)
+        if photo is None:
+            raise GradeError(f"there is no photo {target['photo']}")
+        versions = cast("list[dict[str, Any]]", photo.get("versions", []))
+        version = int(photo.get("version", 0))
+        if not 0 <= version < len(versions):
+            raise GradeError(f"photo {target['photo']} has no version {version}")
+        return _object(versions[version].get("grade")) or EMPTY_GRADE
     if level in ("pre_clip", "post_clip"):
         group = next((one for one in _groups(project) if one.get("id") == target["group"]), None)
         if group is None:
@@ -1007,6 +1020,8 @@ def grade_at(project: Mapping[str, Any], target: Mapping[str, Any]) -> dict[str,
 
 def _named(target: Mapping[str, Any]) -> str:
     level = target["level"]
+    if level == "photo":
+        return f"the grade of photo {target['photo']}"
     if level == "clip":
         return f"the grade of clip {target['clip']}"
     if level == "timeline":

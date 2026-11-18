@@ -192,6 +192,10 @@ enum Place {
     Node,
     /// A group of clips graded together.
     Group,
+    /// A photo that is added: the one at this place among those of `add_photos`.
+    Photo(usize),
+    /// An album that is added.
+    Album,
     Output(Output),
 }
 
@@ -764,6 +768,7 @@ fn visit_target<E>(
         }
         Target::PreClip { group } | Target::PostClip { group } => f(group, Role::Names),
         Target::Timeline { timeline } => f(timeline, Role::Names),
+        Target::Photo { photo } => f(photo, Role::Names),
     }
 }
 
@@ -878,6 +883,14 @@ fn id_at<'a>(op: &'a Op, place: &Place) -> Option<&'a str> {
         },
         Place::Group => match op {
             Op::AddGroup { group, .. } => Some(&group.id),
+            _ => None,
+        },
+        Place::Photo(at) => match op {
+            Op::AddPhotos { photos } => Some(&photos.get(*at)?.photo.id),
+            _ => None,
+        },
+        Place::Album => match op {
+            Op::AddAlbum { album, .. } => Some(&album.id),
             _ => None,
         },
         Place::Output(_) => None,
@@ -1347,6 +1360,60 @@ fn visit<E>(op: &mut Op, f: &mut impl FnMut(&mut Id, Role) -> Result<(), E>) -> 
             let at = timeline.clone();
             f(timeline, Role::Names)?;
             visit_lanes_of(of, &at, f)
+        }
+        // A photo and an album are named as media is; the nodes of the grades of the looks of
+        // a photo, as those of a grade put in whole are not.
+        Op::AddPhotos { photos } => {
+            for placed in &mut *photos {
+                f(&mut placed.photo.media, Role::Names)?;
+                for place in &mut placed.albums {
+                    f(&mut place.album, Role::Names)?;
+                }
+            }
+            for (at, placed) in photos.iter_mut().enumerate() {
+                f(&mut placed.photo.id, Role::Gives(Place::Photo(at)))?;
+            }
+            Ok(())
+        }
+        Op::RemovePhotos { photos } => {
+            for id in photos {
+                f(id, Role::Names)?;
+            }
+            Ok(())
+        }
+        Op::SetPhotos { photos } => {
+            for change in photos {
+                f(&mut change.id, Role::Names)?;
+            }
+            Ok(())
+        }
+        Op::SetPhotoFrame { photo, .. }
+        | Op::AddVersion { photo, .. }
+        | Op::RemoveVersion { photo, .. }
+        | Op::SetVersion { photo, .. }
+        | Op::ChooseVersion { photo, .. } => f(photo, Role::Names),
+        Op::AddAlbum { album, .. } => {
+            for id in &mut album.photos {
+                f(id, Role::Names)?;
+            }
+            f(&mut album.id, Role::Gives(Place::Album))
+        }
+        Op::RemoveAlbum { id } | Op::MoveAlbum { id, .. } => f(id, Role::Names),
+        Op::SetAlbum { id, photos, .. } => {
+            f(id, Role::Names)?;
+            for id in photos.iter_mut().flatten() {
+                f(id, Role::Names)?;
+            }
+            Ok(())
+        }
+        Op::PutPhotos { album, photos, .. }
+        | Op::TakePhotos { album, photos }
+        | Op::MovePhotos { album, photos, .. } => {
+            f(album, Role::Names)?;
+            for id in photos {
+                f(id, Role::Names)?;
+            }
+            Ok(())
         }
     }
 }

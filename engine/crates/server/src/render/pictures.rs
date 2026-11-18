@@ -80,6 +80,8 @@ fn project_of(media: Media) -> Project {
         }],
         groups: Vec::new(),
         color: columbina_model::ColorSettings::default(),
+        photos: Vec::new(),
+        albums: Vec::new(),
     }
 }
 

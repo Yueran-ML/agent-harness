@@ -940,6 +940,14 @@ pub(crate) fn grade_of<'a>(project: &'a Project, target: &Target) -> Result<&'a 
         Target::PreClip { group: g } => Ok(&group(g)?.pre),
         Target::PostClip { group: g } => Ok(&group(g)?.post),
         Target::Timeline { timeline: t } => Ok(&timeline(t)?.grade),
+        // The grade of the current version of a photo.
+        Target::Photo { photo } => project
+            .photos
+            .iter()
+            .find(|found| found.id == *photo)
+            .and_then(columbina_model::Photo::current)
+            .map(|look| &look.grade)
+            .ok_or_else(|| missing("photo", photo)),
     }
 }
 

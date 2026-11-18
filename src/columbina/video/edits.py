@@ -11,7 +11,8 @@ is sent has the form that the engine reads.
 
 **Operations** are the changes that the history of the project is made of; most are written by
 the engine as it works edits out, and a client writes few of them itself: a timeline or a bin
-added, the settings of a timeline, a track, a clip or media set. Those are here too, as
+added, the settings of a timeline, a track, a clip or media set; and the photos of the Photo
+page, their versions and their albums (schema 6). Those are here too, as
 ``{"op": "set_clip", ...}``.
 
 **Values.** Times in media are :class:`Time`, ticks of the scale of the duration of the media.
@@ -39,7 +40,9 @@ from pydantic import (
 from columbina.data import Data
 
 __all__ = [
+    "FIRST_VERSION",
     "LEFT_OUT",
+    "PHOTO_LABELS",
     "Alignment",
     "AttributeItem",
     "AudioParamName",
@@ -57,6 +60,8 @@ __all__ = [
     "Keys",
     "LaneThen",
     "MediaSource",
+    "PhotoFlag",
+    "PhotoLabel",
     "Rate",
     "Retime",
     "Shadow",
@@ -71,19 +76,23 @@ __all__ = [
     "TrackKind",
     "Transform",
     "TransitionKind",
+    "add_album",
     "add_bin",
     "add_bus",
     "add_cue",
     "add_fusion_node",
     "add_insert",
+    "add_photos",
     "add_speed_point",
     "add_timeline",
     "add_track",
     "add_track_group",
     "add_transition",
     "add_vca",
+    "add_version",
     "append",
     "blade",
+    "choose_version",
     "clear_lanes",
     "clear_speed_point",
     "clip_gain_keys",
@@ -105,26 +114,36 @@ __all__ = [
     "lane_range",
     "lift",
     "move",
+    "move_album",
     "move_insert",
+    "move_photos",
     "move_track",
+    "new_look",
+    "new_photo",
     "nudge_clip_gain",
     "of_color",
     "of_media",
     "of_title",
     "overwrite",
     "paste_attributes",
+    "photo_grade",
     "place_on_top",
+    "put_photos",
+    "remove_album",
     "remove_attributes",
     "remove_bin",
     "remove_bus",
     "remove_cue",
     "remove_fusion_node",
     "remove_media",
+    "remove_photos",
     "remove_timeline",
     "remove_track",
     "remove_track_group",
     "remove_transition",
     "remove_vca",
+    "remove_version",
+    "rename_version",
     "replace",
     "reset_speed",
     "reverse_segment",
@@ -132,6 +151,7 @@ __all__ = [
     "ripple_delete_range",
     "ripple_overwrite",
     "roll",
+    "set_album",
     "set_bin",
     "set_bus",
     "set_clip",
@@ -143,6 +163,8 @@ __all__ = [
     "set_insert",
     "set_lane",
     "set_media",
+    "set_photo_frame",
+    "set_photos",
     "set_retime",
     "set_segment_speed",
     "set_speed",
@@ -161,9 +183,11 @@ __all__ = [
     "smart_insert",
     "splice_clip_keys",
     "splice_fusion_keys",
+    "take_photos",
     "track",
     "trim",
     "untangled",
+    "whole_frame",
 ]
 
 TrackKind = Literal["video", "audio", "subtitle"]
@@ -2104,3 +2128,219 @@ def clear_lanes(
     if paths is not None:
         written["paths"] = list(paths)
     return _set(written, then=then, at=at)
+
+
+# Photos and albums (schema 6, the Photo page)
+#
+# A photo is a still of the media pool with versions of its own, each a look: a name, a grade and
+# a frame (how it is turned, flipped, straightened and cropped in its own pixels); one of them is
+# current. An album lists photos, each once, in the order of a filmstrip. The grade of a photo is
+# changed by the operations and edits of grades, with the target ``photo_grade(id)``. The
+# engine's ``engine/PROTOCOL.md`` ("Photos") says what each operation does and refuses.
+
+PhotoFlag = Literal["none", "pick", "reject"]
+"""Whether a photo is picked or rejected."""
+
+PhotoLabel = Literal[
+    "orange", "apricot", "yellow", "lime", "olive", "green", "teal", "navy",
+    "blue", "purple", "violet", "pink", "tan", "beige", "brown", "chocolate",
+]  # fmt: skip
+"""The colour label of a photo: one of the sixteen clip colours of DaVinci Resolve."""
+
+PHOTO_LABELS: Final[tuple[PhotoLabel, ...]] = (
+    "orange", "apricot", "yellow", "lime", "olive", "green", "teal", "navy",
+    "blue", "purple", "violet", "pink", "tan", "beige", "brown", "chocolate",
+)  # fmt: skip
+"""The colour labels, in the order of the menu, Orange to Chocolate."""
+
+FIRST_VERSION: Final = "Version 1"
+"""The name of the first version of a photo, as DaVinci Resolve names a first version."""
+
+
+def whole_frame() -> dict[str, Any]:
+    """The frame of a new photo: the whole picture, upright, not flipped or straightened."""
+    return {
+        "crop": None,
+        "angle": 0.0,
+        "turns": 0,
+        "flip_horizontal": False,
+        "flip_vertical": False,
+    }
+
+
+def new_look(name: str) -> dict[str, Any]:
+    """A look named ``name`` that changes nothing: a grade with no node, and the whole picture."""
+    grade = {"nodes": [], "links": [{"from": "source", "to": "output", "kind": "rgb", "input": 0}]}
+    return {"name": name, "grade": grade, "frame": whole_frame()}
+
+
+def new_photo(media: str, *, id: str = "") -> dict[str, Any]:
+    """A photo of the still ``media`` as a client adds it.
+
+    It has one version, and is unrated, not flagged and with no label. Its ``id`` is empty for the
+    engine to give it one, or a ``$name``.
+    """
+    return {
+        "id": id,
+        "media": media,
+        "versions": [new_look(FIRST_VERSION)],
+        "version": 0,
+        "rating": 0,
+        "flag": "none",
+        "label": None,
+    }
+
+
+def photo_grade(photo: str) -> dict[str, str]:
+    """The ``grade`` target of the current version of a photo, for the operations of grades."""
+    return {"level": "photo", "photo": photo}
+
+
+def add_photos(
+    media: Sequence[str],
+    *,
+    album: str | None = None,
+    at: int | None = None,
+    names: Sequence[str] | None = None,
+) -> dict[str, Any]:
+    """A photo of each of the stills ``media``, in their order, at the end of the project's.
+
+    With ``album``, they go into it in a row from ``at`` (its end where none). ``names`` gives the
+    photos ``$names`` that later operations of the transaction name them by.
+
+    Raises:
+        ValueError: ``names`` is not one name for each photo.
+    """
+    ids = list(names) if names is not None else ["" for _ in media]
+    if len(ids) != len(media):
+        raise ValueError("give one name for each photo")
+    photos: list[dict[str, Any]] = []
+    for k, (one, id) in enumerate(zip(media, ids, strict=True)):
+        placed: dict[str, Any] = {"photo": new_photo(one, id=id)}
+        if album is not None:
+            placed["albums"] = [{"album": album} if at is None else {"album": album, "at": at + k}]
+        photos.append(placed)
+    return {"op": "add_photos", "photos": photos}
+
+
+def remove_photos(photos: Sequence[str]) -> dict[str, Any]:
+    """Photos taken away from the project and from every album; their media stays."""
+    return {"op": "remove_photos", "photos": list(photos)}
+
+
+def set_photos(
+    photos: Sequence[str],
+    *,
+    rating: int | None = None,
+    flag: PhotoFlag | None = None,
+    label: PhotoLabel | _Kept | None = LEFT_OUT,
+) -> dict[str, Any]:
+    """The rating (0 to 5 stars), the flag or the label of several photos at once, each the same.
+
+    ``label`` ``None`` takes the label away; a setting left out stays as it is.
+    """
+    return {
+        "op": "set_photos",
+        "photos": [
+            _given(_set({"id": id}, rating=rating, flag=flag), label=label) for id in photos
+        ],
+    }
+
+
+def set_photo_frame(
+    photo: str,
+    *,
+    crop: tuple[float, float, float, float] | None = None,
+    angle: float = 0.0,
+    turns: int = 0,
+    flip_horizontal: bool = False,
+    flip_vertical: bool = False,
+) -> dict[str, Any]:
+    """The frame of the current version of a photo, whole.
+
+    The picture is turned by ``turns`` quarter turns clockwise, flipped, straightened by ``angle``
+    degrees clockwise (-45 to 45), and cropped to ``crop`` (x, y, width, height in pixels of the
+    turned picture), or not where it is none.
+    """
+    frame: dict[str, Any] = {
+        "crop": None,
+        "angle": angle,
+        "turns": turns,
+        "flip_horizontal": flip_horizontal,
+        "flip_vertical": flip_vertical,
+    }
+    if crop is not None:
+        x, y, width, height = crop
+        frame["crop"] = {"x": x, "y": y, "width": width, "height": height}
+    return {"op": "set_photo_frame", "photo": photo, "frame": frame}
+
+
+def add_version(
+    photo: str, *, look: Mapping[str, Any] | None = None, index: int | None = None
+) -> dict[str, Any]:
+    """A version of a photo at ``index`` (the end where none).
+
+    It is ``look``, or a copy of the current one named ``Version N``. The current version stays
+    the current one.
+    """
+    written: dict[str, Any] = {"op": "add_version", "photo": photo}
+    if look is not None:
+        written["look"] = dict(look)
+    return _set(written, index=index)
+
+
+def remove_version(photo: str, index: int) -> dict[str, Any]:
+    """A version of a photo that is not its current one, taken away."""
+    return {"op": "remove_version", "photo": photo, "index": index}
+
+
+def rename_version(photo: str, index: int, name: str) -> dict[str, Any]:
+    """A version of a photo renamed."""
+    return {"op": "set_version", "photo": photo, "index": index, "name": name}
+
+
+def choose_version(photo: str, index: int) -> dict[str, Any]:
+    """The current version of a photo: the one that it shows and that its grade is."""
+    return {"op": "choose_version", "photo": photo, "index": index}
+
+
+def add_album(
+    name: str, *, photos: Sequence[str] = (), id: str = "", index: int | None = None
+) -> dict[str, Any]:
+    """An album of photos of the project, each once. Its ``id`` may be a ``$name``."""
+    written = {"op": "add_album", "album": {"id": id, "name": name, "photos": list(photos)}}
+    return _set(written, index=index)
+
+
+def remove_album(id: str) -> dict[str, Any]:
+    """An album taken away; its photos stay in the project."""
+    return {"op": "remove_album", "id": id}
+
+
+def set_album(
+    id: str, *, name: str | None = None, photos: Sequence[str] | None = None
+) -> dict[str, Any]:
+    """The settings of an album that are given: its name, or its photos, whole, in order."""
+    return _set(
+        {"op": "set_album", "id": id}, name=name, photos=None if photos is None else list(photos)
+    )
+
+
+def move_album(id: str, index: int) -> dict[str, Any]:
+    """An album moved to ``index`` of the list as it is once it is moved."""
+    return {"op": "move_album", "id": id, "index": index}
+
+
+def put_photos(album: str, photos: Sequence[str], *, at: int | None = None) -> dict[str, Any]:
+    """Photos that an album does not hold, put into it in a row from ``at`` (its end if none)."""
+    return _set({"op": "put_photos", "album": album, "photos": list(photos)}, at=at)
+
+
+def take_photos(album: str, photos: Sequence[str]) -> dict[str, Any]:
+    """Photos taken out of an album; they stay in the project."""
+    return {"op": "take_photos", "album": album, "photos": list(photos)}
+
+
+def move_photos(album: str, photos: Sequence[str], at: int) -> dict[str, Any]:
+    """Photos of an album moved, in their order, to ``at`` of its list as it is without them."""
+    return {"op": "move_photos", "album": album, "photos": list(photos), "at": at}

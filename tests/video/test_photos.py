@@ -1,0 +1,152 @@
+"""The operations on photos, their versions and their albums (schema 6) are written as the engine
+reads them: each is one of the protocol, with the fields that its row names, and a photo written
+here is one as the engine writes a new one."""
+
+import json
+import re
+from pathlib import Path
+from typing import Any, get_args
+
+import pytest
+
+from columbina.video import edits, grading
+
+ROOT = Path(__file__).resolve().parents[2]
+PROTOCOL = (ROOT / "engine" / "PROTOCOL.md").read_text(encoding="utf-8")
+EXAMPLES = ROOT / "engine" / "crates" / "model" / "tests" / "data" / "ops-examples.json"
+
+
+def _rows_of_operations() -> dict[str, str]:
+    """The rows of the tables of operations of the protocol: each name, and its cell of fields."""
+    rows: dict[str, str] = {}
+    lines = PROTOCOL.splitlines()
+    for at, line in enumerate(lines):
+        if not re.match(r"^\| op \| fields( \| inverse)? \|$", line.strip()):
+            continue
+        for row in lines[at + 2 :]:
+            if not row.startswith("|"):
+                break
+            cells = [cell.strip() for cell in re.split(r"(?<!\\)\|", row.strip()[1:-1])]
+            for name in re.findall(r"`([^`]+)`", cells[0]):
+                rows[name] = cells[1]
+    return rows
+
+
+def _fields_of(row: str) -> set[str]:
+    """The fields that a row names: `` `index?` ``, `` `photos: [id, ...]` ``."""
+    return {re.split(r"[?: ]", quote, maxsplit=1)[0] for quote in re.findall(r"`([^`]+)`", row)}
+
+
+def _written() -> list[dict[str, Any]]:
+    """One of each operation on photos and albums, as the builders write them."""
+    return [
+        edits.add_photos(["m1", "m2"], album="l3", at=0, names=["$a", "$b"]),
+        edits.remove_photos(["p1"]),
+        edits.set_photos(["p1", "p2"], rating=3, flag="pick", label=None),
+        edits.set_photo_frame("p1", crop=(0, 10, 300, 200), angle=2.5, turns=1),
+        edits.add_version("p1", look=edits.new_look("Warm"), index=0),
+        edits.remove_version("p1", 1),
+        edits.rename_version("p1", 0, "Final"),
+        edits.choose_version("p1", 1),
+        edits.add_album("Trip", photos=["p1"], id="$t", index=0),
+        edits.remove_album("l3"),
+        edits.set_album("l3", name="Picks", photos=["p2", "p1"]),
+        edits.move_album("l3", 0),
+        edits.put_photos("l3", ["p1"], at=1),
+        edits.take_photos("l3", ["p1"]),
+        edits.move_photos("l3", ["p1"], 0),
+    ]
+
+
+def test_every_operation_on_photos_is_of_the_protocol_with_the_fields_of_its_row() -> None:
+    rows = _rows_of_operations()
+    written = _written()
+    assert len({one["op"] for one in written}) == 15
+    wrong: list[str] = []
+    for one in written:
+        name = one["op"]
+        assert name in rows, name
+        taken = _fields_of(rows[name]) | {"op"}
+        wrong += [f"{name}: {key}" for key in one if key not in taken]
+    assert wrong == []
+    # The settings of a photo that `set_photos` takes are those of its row.
+    assert "{id, rating?, flag?, label?}" in rows["set_photos"]
+
+
+def test_a_photo_is_added_as_the_engine_writes_a_new_one_into_an_album_in_a_row() -> None:
+    op = edits.add_photos(["m1", "m2"], album="l3", at=2)
+    assert [one["albums"] for one in op["photos"]] == [
+        [{"album": "l3", "at": 2}],
+        [{"album": "l3", "at": 3}],
+    ]
+    assert edits.add_photos(["m1"]) == {
+        "op": "add_photos",
+        "photos": [{"photo": edits.new_photo("m1")}],
+    }
+    assert edits.add_photos(["m1"], album="l3")["photos"][0]["albums"] == [{"album": "l3"}]
+    with pytest.raises(ValueError, match="one name"):
+        edits.add_photos(["m1", "m2"], names=["$a"])
+    photo = edits.new_photo("m9", id="$p")
+    assert photo["id"] == "$p"
+    assert photo["versions"][0]["name"] == edits.FIRST_VERSION == "Version 1"
+    # What the engine writes of a new photo in its examples, but for its id.
+    examples = json.loads(EXAMPLES.read_text(encoding="utf-8"))
+    added = next(one for one in examples if one["op"]["op"] == "add_photos")
+    for placed in added["done"]["photos"]:
+        written = {**edits.new_photo(placed["photo"]["media"]), "id": placed["photo"]["id"]}
+        for key in ("rating", "flag", "label"):
+            written[key] = placed["photo"][key]
+        assert written == placed["photo"]
+
+
+def test_the_settings_of_photos_are_written_only_where_they_are_given() -> None:
+    assert edits.set_photos(["p1"], rating=4) == {
+        "op": "set_photos",
+        "photos": [{"id": "p1", "rating": 4}],
+    }
+    assert edits.set_photos(["p1", "p2"], label=None)["photos"] == [
+        {"id": "p1", "label": None},
+        {"id": "p2", "label": None},
+    ]
+    assert edits.set_photos(["p1"], flag="reject", label="teal")["photos"] == [
+        {"id": "p1", "flag": "reject", "label": "teal"}
+    ]
+    assert edits.add_version("p1") == {"op": "add_version", "photo": "p1"}
+    assert edits.set_album("l1", name="Trip") == {"op": "set_album", "id": "l1", "name": "Trip"}
+    assert edits.put_photos("l1", ["p1"]) == {"op": "put_photos", "album": "l1", "photos": ["p1"]}
+    assert edits.add_album("Trip") == {
+        "op": "add_album",
+        "album": {"id": "", "name": "Trip", "photos": []},
+    }
+    frame = edits.set_photo_frame("p1")["frame"]
+    assert frame == edits.whole_frame()
+    assert edits.set_photo_frame("p1", crop=(1, 2, 3, 4))["frame"]["crop"] == {
+        "x": 1,
+        "y": 2,
+        "width": 3,
+        "height": 4,
+    }
+
+
+def test_the_labels_are_the_sixteen_clip_colours_in_the_order_of_the_menu() -> None:
+    assert get_args(edits.PhotoLabel) == edits.PHOTO_LABELS
+    assert len(edits.PHOTO_LABELS) == 16
+    assert (edits.PHOTO_LABELS[0], edits.PHOTO_LABELS[-1]) == ("orange", "chocolate")
+    assert get_args(edits.PhotoFlag) == ("none", "pick", "reject")
+
+
+def test_the_grade_of_a_photo_is_that_of_its_current_version() -> None:
+    warm = edits.new_look("Warm")
+    warm["grade"] = {"nodes": [{"id": "n3"}], "links": []}
+    photo = {**edits.new_photo("m1", id="p1"), "versions": [edits.new_look("Version 1"), warm]}
+    project: dict[str, Any] = {"photos": [photo], "timelines": [], "groups": []}
+    target = edits.photo_grade("p1")
+    assert target == {"level": "photo", "photo": "p1"}
+    assert grading.grade_at(project, target) == edits.new_look("x")["grade"]
+    photo["version"] = 1
+    assert grading.grade_at(project, target) == warm["grade"]
+    photo["version"] = 2
+    with pytest.raises(grading.GradeError, match="no version 2"):
+        grading.grade_at(project, target)
+    with pytest.raises(grading.GradeError, match="no photo p9"):
+        grading.grade_at(project, edits.photo_grade("p9"))

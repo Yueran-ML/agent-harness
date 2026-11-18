@@ -62,6 +62,12 @@ pub fn grade_of<'a>(project: &'a Project, target: &Target) -> Option<&'a Grade> 
             .iter()
             .find(|k| k.id == *group)
             .map(|k| &k.post),
+        Target::Photo { photo } => project
+            .photos
+            .iter()
+            .find(|p| p.id == *photo)
+            .and_then(columbina_model::Photo::current)
+            .map(|look| &look.grade),
     }
 }
 

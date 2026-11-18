@@ -175,6 +175,9 @@ impl Selection {
         if self.revision != revision {
             return Err(refused("stale_revision"));
         }
+        if matches!(self.target, Target::Photo { .. }) {
+            return Err(Fault::photo_not_drawn());
+        }
         let c = self.corrector(project).ok_or_else(|| refused("target"))?;
         if self
             .selected

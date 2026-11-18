@@ -162,6 +162,7 @@ fn described(target: &Target) -> String {
         Target::PreClip { group } => format!("pre-clip grade of group {group}"),
         Target::PostClip { group } => format!("post-clip grade of group {group}"),
         Target::Timeline { timeline } => format!("timeline {timeline}"),
+        Target::Photo { photo } => format!("photo {photo}"),
     }
 }
 
@@ -224,6 +225,21 @@ fn grade_at<'p>(
         Target::PreClip { group } => (&group_of(group)?.pre, at(frame.unwrap_or(0))),
         Target::PostClip { group } => (&group_of(group)?.post, at(frame.unwrap_or(0))),
         Target::Timeline { timeline } => (&timeline_of(timeline)?.grade, at(frame.unwrap_or(0))),
+        // The grade of the current version of a photo, which has no keys and no frames.
+        Target::Photo { photo } => {
+            let look = project
+                .photos
+                .iter()
+                .find(|found| found.id == *photo)
+                .and_then(columbina_model::Photo::current)
+                .ok_or_else(|| {
+                    refused(
+                        format!("there is no photo {photo}"),
+                        json!({"reason": "missing", "photo": photo}),
+                    )
+                })?;
+            (&look.grade, 0.0)
+        }
     })
 }
 

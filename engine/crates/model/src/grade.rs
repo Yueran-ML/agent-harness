@@ -20,8 +20,9 @@
 //!
 //! A project has four levels of grades, in the order that the picture goes through them
 //! (p. 3330): the pre-clip grade of a clip's group, the clip's own grade, the post-clip grade of
-//! its group, and, once the tracks are put together, the grade of the timeline. [`Target`]
-//! names one of them.
+//! its group, and, once the tracks are put together, the grade of the timeline. A photo (see
+//! [`crate::photo`]) has a grade of its own in each of its versions, apart from any timeline.
+//! [`Target`] names one of them.
 
 use std::collections::{HashMap, HashSet};
 
@@ -2241,6 +2242,12 @@ pub enum Target {
     Timeline {
         /// The timeline.
         timeline: Id,
+    },
+    /// The grade of the current version of a photo (see [`crate::photo`]). A photo has no
+    /// frames: its grade takes no keys, and none of its windows is tracked.
+    Photo {
+        /// The photo.
+        photo: Id,
     },
 }
 

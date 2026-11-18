@@ -94,7 +94,7 @@ describe('the keys of a transform', () => {
   it('are applied to the copy of the project as the engine applies them', () => {
     const timeline: Timeline = { id: 't1', name: 'Main', rate, width: 1920, height: 1080, sample_rate: 48000, grade: emptyGrade(),
       tracks: [{ id: 'v1', kind: 'video', name: 'V1', enabled: true, locked: false, clips: [clip('c1', 10, 60)], transitions: [] }] };
-    const project = { schema: 5, next_id: 9, bins: [], media: [media], timelines: [timeline], groups: [] } as unknown as Project;
+    const project = { schema: 6, next_id: 9, bins: [], media: [media], timelines: [timeline], groups: [] } as unknown as Project;
     const x = (now: Project) => (now.timelines[0].tracks[0] as { clips: Clip[] }).clips[0].transform.x;
     const first = applyOp(project, { op: 'splice_clip_keys', timeline: 't1', id: 'c1', path: 'transform.x', at: 0, remove: 0, keys: [key(20, 0.3)] });
     expect(x(first)).toEqual({ keys: [key(20, 0.3)] });

@@ -653,7 +653,7 @@ mod tests {
     fn project() -> Arc<Project> {
         Arc::new(
             Project::from_value(
-                json!({"schema":5,"next_id":1,"bins":[],"media":[],"timelines":[]}),
+                json!({"schema":columbina_model::SCHEMA,"next_id":1,"bins":[],"media":[],"timelines":[]}),
             )
             .unwrap(),
         )

@@ -64,6 +64,8 @@ pub(crate) fn project(
         timelines: vec![timeline],
         groups: vec![],
         color: columbina_model::ColorSettings::default(),
+        photos: vec![],
+        albums: vec![],
     })
 }
 

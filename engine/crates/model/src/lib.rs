@@ -14,6 +14,7 @@ pub mod history;
 pub mod keyframes;
 pub mod media_audio;
 pub mod ops;
+pub mod photo;
 pub mod project;
 pub mod resolve;
 pub mod retime;
@@ -46,7 +47,11 @@ pub use grade::{
 };
 pub use history::{Applied, Changed, History, Step, TransactionError, HISTORY_MOST};
 pub use media_audio::MediaAudioTrack;
-pub use ops::{apply, apply_done, InsertsOf, Invalid, LanesOf, Op, OpError, LARGEST};
+pub use ops::{
+    apply, apply_done, AlbumPlace, InsertsOf, Invalid, LanesOf, Op, OpError, PhotoChange,
+    PhotoPlace, LARGEST,
+};
+pub use photo::{Album, Flag, Frame, Label, Look, Photo, Rect};
 pub use project::{
     Alignment, AudioFacts, AudioStream, Bin, Clip, Crop, Cropped, Cue, Facts, Id, Identity, Media,
     Placed, Project, Proxy, ReadError, Rgba, Source, Styled, TextAlign, Timeline, TitleBackground,

@@ -78,6 +78,17 @@ impl Fault {
         let data = serde_json::to_value(error).unwrap_or(serde_json::Value::Null);
         Self::new(REFUSED, error.to_string()).with_data(data)
     }
+
+    /// A grade of a photo is named where the picture is drawn: in a viewer, a scope, a sample
+    /// or a preview. Photos are kept and graded, and not drawn yet: `-32602` with `reason`
+    /// `photo_not_drawn`.
+    pub fn photo_not_drawn() -> Self {
+        Self::params(
+            "photos are not drawn yet: the grade of a photo is kept and changed, and is not shown \
+             in a viewer, a scope or a preview",
+        )
+        .with_data(serde_json::json!({ "reason": "photo_not_drawn" }))
+    }
 }
 
 /// A request, as it was read from a line.

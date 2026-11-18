@@ -90,6 +90,8 @@ fn project_of(media: Media, color: ColorSettings) -> Project {
         }],
         groups: Vec::new(),
         color,
+        photos: Vec::new(),
+        albums: Vec::new(),
     }
 }
 

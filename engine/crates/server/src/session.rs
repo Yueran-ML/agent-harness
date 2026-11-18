@@ -1895,6 +1895,7 @@ fn node_at(
     clip: Option<String>,
 ) -> Result<Option<NodeAt>, Fault> {
     match (grade, node) {
+        (Some(GradeTarget::Photo { .. }), _) => Err(Fault::photo_not_drawn()),
         (Some(grade), Some(node)) => Ok(Some(NodeAt {
             grade,
             node,

@@ -81,7 +81,7 @@ describe('the parts of the style of a title that take keys', () => {
   });
 
   it('are applied to the copy of the project as the engine applies them, and refused there for a title without the part', () => {
-    const projectOf = (c1: Clip) => ({ schema: 5, next_id: 9, bins: [], media: [media], timelines: [timelineOf([c1])], groups: [] }) as unknown as Project;
+    const projectOf = (c1: Clip) => ({ schema: 6, next_id: 9, bins: [], media: [media], timelines: [timelineOf([c1])], groups: [] }) as unknown as Project;
     const styleOf = (now: Project) => ((now.timelines[0].tracks[0] as { clips: Clip[] }).clips[0].source as { style: TitleStyle }).style;
     const all = projectOf(title(DEFAULT_TITLE_PARTS));
     const keyed = applyOp(all, { op: 'splice_clip_keys', timeline: 't1', id: 'c1', path: 'title.shadow.x', at: 0, remove: 0, keys: [key(5, 2)] });

@@ -50,7 +50,7 @@ const comp = (): Composition => ({
 const withNode = (node: FusionNode): Composition => ({ nodes: [newNode('media_in', null, 'MediaIn1'), newNode('media_out', null, 'MediaOut1'), node], links: [link('MediaIn1', 'MediaOut1')] });
 /** A composition as the copy leaves it once it has applied operations to the one clip that has it. */
 const applied = (fusion: Composition, ops: Op[]): Composition => {
-  const project: Project = { schema: 5, next_id: 20, bins: [], groups: [], media: [media], timelines: [timeline([clip('c1', 0, 100, { fusion })])] };
+  const project: Project = { schema: 6, next_id: 20, bins: [], groups: [], media: [media], timelines: [timeline([clip('c1', 0, 100, { fusion })])] };
   return (ops.reduce(applyOp, project).timelines[0].tracks[0] as { clips: { fusion?: Composition }[] }).clips[0].fusion!;
 };
 /** Two matrices alike to many decimals. */

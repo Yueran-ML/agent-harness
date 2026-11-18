@@ -293,7 +293,7 @@ fn corrector<'a>(
         Target::Timeline { timeline } => {
             &project.timelines.iter().find(|t| &t.id == timeline)?.grade
         }
-        Target::PreClip { .. } | Target::PostClip { .. } => return None,
+        Target::PreClip { .. } | Target::PostClip { .. } | Target::Photo { .. } => return None,
     };
     match &grade.nodes.iter().find(|n| n.id == node)?.kind {
         NodeKind::Corrector(c) => Some(c),
@@ -324,6 +324,12 @@ fn set_tracking(
     window: &str,
     change: impl FnOnce(&mut Window, &[Window]) -> Result<(), Fault>,
 ) -> Result<Value, Fault> {
+    if matches!(target, Target::Photo { .. }) {
+        return Err(refused(
+            "untrackable",
+            "a photo has no frames: no window of its grade is tracked",
+        ));
+    }
     let c = corrector(project, target, node).ok_or_else(|| refused("target", "no such node"))?;
     let mut windows = c.windows.clone();
     let index = windows

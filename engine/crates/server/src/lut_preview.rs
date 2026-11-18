@@ -109,6 +109,13 @@ impl Request {
                 format!("{name:?} is not a LUT named relative to the folders of LUTs"),
             ));
         }
+        if request
+            .frame
+            .as_ref()
+            .is_some_and(|on| matches!(on.grade, GradeTarget::Photo { .. }))
+        {
+            return Err(Fault::photo_not_drawn());
+        }
         if !(1..=MOST_HEIGHT).contains(&request.height) {
             return Err(refused(
                 "height",

@@ -127,7 +127,7 @@ describe('the Retime Process of the Video tab', () => {
 
 describe('the Retime Process in the copy of the project', () => {
   it('is kept as the engine writes it: Frame Blend by its name, and Nearest by no field at all', () => {
-    const project = { schema: 5, next_id: 9, bins: [], media: [media], timelines: [timelineOf([clip('c1', 10, 60)])], groups: [] } as unknown as Project;
+    const project = { schema: 6, next_id: 9, bins: [], media: [media], timelines: [timelineOf([clip('c1', 10, 60)])], groups: [] } as unknown as Project;
     const first = (now: Project) => (now.timelines[0].tracks[0] as { clips: Clip[] }).clips[0];
     const blended = applyOp(project, { op: 'set_clip', timeline: 't1', id: 'c1', retime_process: 'frame_blend' });
     expect(first(blended).retime_process).toBe('frame_blend');

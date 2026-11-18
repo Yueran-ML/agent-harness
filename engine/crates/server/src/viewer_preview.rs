@@ -95,6 +95,9 @@ impl Preview {
         if !asked.on {
             return Ok(None);
         }
+        if matches!(asked.grade, Some(GradeTarget::Photo { .. })) {
+            return Err(Fault::photo_not_drawn());
+        }
         let (Some(grade), Some(node), Some(lut)) = (asked.grade, asked.node, asked.lut) else {
             return Err(Fault::params(
                 "a preview shows a LUT on a node: give its grade, its node and the LUT",

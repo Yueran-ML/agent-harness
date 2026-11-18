@@ -1,7 +1,7 @@
 import type { EngineBridge } from './bridge';
 import { createReplayService } from './replay.shared.js';
 import type { RpcMessage } from './protocol';
-import type { EngineAnswer, EngineEvent, Media, Project, ProxyEvent, SourceTransportState as TransportState } from './studio/engine';
+import type { EngineAnswer, EngineEvent, Media, Project, ProxyEvent, SourceTransportState as TransportState, ViewerPhoto } from './studio/engine';
 import type { Transport } from './transport';
 import { applyOp, newPhoto, type Op, type Photo, type PhotoAlbum } from './studio/engine';
 
@@ -132,6 +132,9 @@ export function createMockEngine(): EngineBridge {
   };
   const ok = (result: unknown): EngineAnswer => ({ ok: true, result });
   const clamp = (frame: number) => Math.max(0, Math.min(state.last ?? 0, Math.round(frame)));
+  // The replay's project has no photos: the timeline monitor shows none, and none has a thumbnail.
+  const shownPhoto: ViewerPhoto = { monitor: 'timeline', photo: null };
+  const noPhoto = (photo: string) => ({ code: -32602, message: `there is no photo ${photo} in the project`, data: { reason: 'missing', photo } });
 
   return {
     async open(cwd) {
@@ -208,6 +211,13 @@ export function createMockEngine(): EngineBridge {
         case 'media.make_proxy':
           proxy({ media: String(params.media), state: 'queued' });
           return ok({});
+        case 'viewer.photo':
+          if (params.photo === undefined || params.photo === null) return ok(shownPhoto);
+          return { ok: false, error: noPhoto(String(params.photo)) };
+        case 'photo.thumbnail': {
+          const photos = Array.isArray(params.photos) ? params.photos.map(String) : [];
+          return ok({ thumbnails: photos.map(photo => ({ photo, error: noPhoto(photo) })) });
+        }
         default:
           return { ok: false, error: { code: -32601, message: `the replay has no ${method}`, data: null } };
       }

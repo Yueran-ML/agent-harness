@@ -1457,6 +1457,50 @@ export interface MissingLut { name: string; message: string }
 export interface LivePreview { grade: Target; node: string; lut: string; frame?: number }
 /** A preview of a LUT (`luts.preview`): its picture, or why it cannot be read. */
 export type LutPreview = { lut: string; width: number; height: number; png: string } | { lut: string; error: string };
+/**
+ * What `luts.preview` is asked (PROTOCOL.md, "Previews of LUTs"): the LUTs, on the test image; on a
+ * frame of a timeline in place of the LUT of a node (`frame`); or on a photo in place of the LUT of
+ * a node of the grade of its current version (`photo`), drawn as `photo.thumbnail` draws it.
+ */
+export interface LutPreviewParams {
+  luts: string[];
+  height?: number;
+  frame?: { timeline: string; frame: number; clip?: string; grade: Target; node: string };
+  photo?: { photo: string; node: string };
+}
+
+/**
+ * What `viewer.photo` answers (PROTOCOL.md, "Drawing photos"): the photo that the timeline monitor
+ * shows in place of its timeline, or none. It is asked with `{photo: id}` to show one,
+ * `{photo: null}` to show the timeline again, and `{}` to say what it shows.
+ */
+export interface ViewerPhoto {
+  monitor: 'timeline';
+  photo: string | null;
+  /** Of the photo shown: the place of its current version, and its size in its own pixels. */
+  version?: number;
+  width?: number;
+  height?: number;
+  /**
+   * Pixels of the picture that the view shows (that `view.viewport`, `view.pointer` and
+   * `view.overlay` count) to a pixel of the photo: 1, unless the photo is longer than 16384.
+   */
+  scale?: number;
+  /** Whether the picture shown is a draft, drawn while a setting is dragged; the sharp one follows. */
+  draft?: boolean;
+  /** The LUTs that the photo's grade and the project's Lookup Tables name and that cannot be read. */
+  missing_luts?: MissingLut[];
+}
+
+/**
+ * What `photo.thumbnail` is asked: 1 to 64 photos, each drawn graded and framed `height` pixels
+ * high (1 to 512, 90 by default), or within `width` × `height` where a width is given.
+ */
+export interface PhotoThumbnailParams { photos: string[]; height?: number; width?: number }
+/** A thumbnail of a photo (`photo.thumbnail`), of its current version: a PNG of R'G'B'A of 8 bits, opaque; or why it cannot be drawn. */
+export type PhotoThumbnail =
+  | { photo: string; version: number; width: number; height: number; png: string }
+  | { photo: string; error: { code: number; message: string; data?: Record<string, unknown> } };
 
 /** A folder that a corrector's `lut` is looked for in, in the order of `luts.list` (PROTOCOL.md, "The library of LUTs"). */
 export interface LutRoot { place: 'project' | 'library'; path: string; exists: boolean }
@@ -1873,6 +1917,9 @@ export interface PageMethods {
   'audio_presets.delete': { deleted: string };
   // The LUT browser's thumbnails and Live Preview, and the Color Viewer LUT on the Color page alone (PROTOCOL.md, "Previews of LUTs").
   'luts.preview': { previews: LutPreview[] };
+  // Photos drawn: shown on the timeline monitor in place of its timeline, and their thumbnails (PROTOCOL.md, "Drawing photos").
+  'viewer.photo': ViewerPhoto;
+  'photo.thumbnail': { thumbnails: PhotoThumbnail[] };
   'viewer.preview': { monitor: 'timeline'; preview: LivePreview | null };
   'viewer.lut': { monitor: 'timeline'; on: boolean };
   // The Fusion view of the timeline monitor: the node of a composition that is viewed (PROTOCOL.md, "The Fusion view").
@@ -2094,12 +2141,19 @@ export interface ViewSampleParams {
   node?: string;
   /** For a grade of a group: the clip whose picture is taken, rather than the one on top. */
   clip?: string;
+  /**
+   * A photo, sampled in its own pixels, drawn apart (PROTOCOL.md, "Drawing photos"); a photo is
+   * sampled so too where `grade` is a photo's, or where the timeline monitor shows one.
+   */
+  photo?: string;
 }
 
 /** The answer to `view.sample`: R'G'B' of the frame as it is shown, and of the node's input and output. */
 export interface ViewSample {
   monitor?: Monitor;
   timeline?: string;
+  /** The photo sampled, in its pixels: `width` and `height` are then its size. */
+  photo?: string;
   frame: number | null;
   x: number;
   y: number;
@@ -2233,6 +2287,8 @@ export interface ScopeStatisticsParams {
   node?: string;
   at?: NodePlace;
   clip?: string;
+  /** A photo, measured whole, drawn apart; as it is where `grade` is a photo's or the timeline monitor shows one. */
+  photo?: string;
 }
 
 /** A channel's figures in `scopes.statistics`: its least, greatest and mean signal (0 to 1, or beyond). */
@@ -2243,6 +2299,8 @@ export interface ScopeStatistics {
   view?: Monitor; frame: number; width: number; height: number; samples: number;
   /** The timeline of the frame, where it was named or measured at a node. */
   timeline?: string;
+  /** The photo measured, where one was. */
+  photo?: string;
   /** The node at which the picture was taken. */
   node?: { grade: Target; node: string; at: NodePlace };
   red: ChannelFigures; green: ChannelFigures; blue: ChannelFigures; luma: ChannelFigures;

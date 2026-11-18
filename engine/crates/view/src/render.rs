@@ -86,6 +86,35 @@ struct RgbFrame {
     width: u32,
     height: u32,
     bind: wgpu::BindGroup,
+    /// Where it lies in a larger picture that is shown, where it is a part of one.
+    region: Option<crate::Region>,
+}
+
+impl RgbFrame {
+    /// The picture that is shown: the frame, or the picture that it is a part of.
+    fn picture(&self) -> (u32, u32) {
+        self.region
+            .map_or((self.width, self.height), |region| region.picture)
+    }
+}
+
+/// Where the frame that holds `region` of a picture is drawn, where the picture is drawn into
+/// `map.dest`: left, top, width and height, in pixels of the target.
+#[allow(
+    clippy::cast_possible_truncation,
+    reason = "places of the target, as the card takes them"
+)]
+fn region_dest(map: ViewportMap, region: crate::Region) -> [f32; 4] {
+    let [x, y, width, height] = map.dest.map(f64::from);
+    let across = width / f64::from(map.picture.0);
+    let down = height / f64::from(map.picture.1);
+    let [left, top, wide, high] = region.rect;
+    [
+        (x + left * across) as f32,
+        (y + top * down) as f32,
+        (wide * across) as f32,
+        (high * down) as f32,
+    ]
 }
 
 /// The pass that maps the picture onto the target, and the texture that the picture is drawn
@@ -274,6 +303,17 @@ impl Painter {
     /// one of half floats, as the compositor makes them ([`columbina_compose::WORKING_FORMAT`]),
     /// or of 8 bits. It is drawn into the format of the target, values beyond 0..1 clamped.
     pub(crate) fn use_texture(&mut self, texture: &wgpu::Texture) -> Result<(), String> {
+        self.use_texture_part(texture, None)
+    }
+
+    /// As [`Painter::use_texture`], of a frame that holds `region.rect` of a larger picture that
+    /// is shown, where `region` is given ([`crate::View::present_texture_region`]): the picture
+    /// is laid out by its own size, and the frame drawn over its rectangle, black about it.
+    pub(crate) fn use_texture_part(
+        &mut self,
+        texture: &wgpu::Texture,
+        region: Option<crate::Region>,
+    ) -> Result<(), String> {
         if !matches!(
             texture.format(),
             wgpu::TextureFormat::Rgba16Float | wgpu::TextureFormat::Rgba8Unorm
@@ -322,6 +362,7 @@ impl Painter {
             width: texture.width(),
             height: texture.height(),
             bind,
+            region,
         });
         Ok(())
     }
@@ -426,7 +467,7 @@ impl Painter {
         viewport: Viewport,
     ) -> Option<ViewportMap> {
         if let Some(rgb) = &self.rgb_frame {
-            viewport.map(size, (rgb.width, rgb.height), 0)
+            viewport.map(size, rgb.picture(), 0)
         } else {
             let planes = self.planes.as_ref()?;
             viewport.map(size, (planes.layout.width, planes.layout.height), rotation)
@@ -537,20 +578,20 @@ impl Painter {
     ) -> Option<(&wgpu::BindGroup, &wgpu::RenderPipeline, ViewportMap)> {
         if let Some(rgb) = &self.rgb_frame {
             map.map(|map| {
-                let params: Vec<u8> = map
-                    .dest
-                    .iter()
-                    .flat_map(|value| value.to_le_bytes())
-                    .collect();
+                // A part of a larger picture is drawn over its rectangle of the picture's place,
+                // by the shader of a viewport, which draws black about it.
+                let dest = rgb
+                    .region
+                    .map_or(map.dest, |region| region_dest(map, region));
+                let params: Vec<u8> = dest.iter().flat_map(|value| value.to_le_bytes()).collect();
                 self.queue.write_buffer(&self.viewport_uniform, 0, &params);
-                (
-                    &rgb.bind,
-                    selected(
-                        self.rgb_pipeline.as_ref().expect("made with the frame"),
-                        map,
-                    ),
-                    map,
-                )
+                let pipeline = self.rgb_pipeline.as_ref().expect("made with the frame");
+                let drawn = if rgb.region.is_some() {
+                    pipeline.viewport.as_ref().expect("viewport pipeline")
+                } else {
+                    selected(pipeline, map)
+                };
+                (&rgb.bind, drawn, map)
             })
         } else {
             self.planes.as_ref().and_then(|planes| {
@@ -1272,6 +1313,90 @@ mod tests {
         assert!(draw(&painter, &gpu, (2, 2), 0)
             .iter()
             .all(|pixel| *pixel == [255, 255, 255]));
+    }
+
+    #[test]
+    fn a_composed_part_of_a_larger_picture_is_laid_out_by_the_picture_and_black_about_it() {
+        let Some(gpu) = gpu() else { return };
+        let mut painter = Painter::new(&gpu.device, &gpu.queue, wgpu::TextureFormat::Bgra8Unorm);
+        let texture = gpu.device.create_texture(&wgpu::TextureDescriptor {
+            label: None,
+            size: wgpu::Extent3d {
+                width: 2,
+                height: 1,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba8Unorm,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+        });
+        gpu.queue.write_texture(
+            texture.as_image_copy(),
+            &[23, 81, 192, 255, 178, 45, 96, 255],
+            wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(8),
+                rows_per_image: Some(1),
+            },
+            texture.size(),
+        );
+        // The right half of a picture of 4 × 1.
+        let region = crate::Region {
+            picture: (4, 1),
+            rect: [2.0, 0.0, 2.0, 1.0],
+        };
+        painter.use_texture_part(&texture, Some(region)).unwrap();
+        let map = painter.viewport_map((4, 3), 0, Viewport::Fit).unwrap();
+        assert_eq!(
+            map.picture,
+            (4, 1),
+            "laid out by the picture, not the frame"
+        );
+        let pixels = draw(&painter, &gpu, (4, 3), 0);
+        let black = [0, 0, 0];
+        assert_eq!(
+            pixels,
+            [
+                black,
+                black,
+                black,
+                black,
+                black,
+                black,
+                [23, 81, 192],
+                [178, 45, 96],
+                black,
+                black,
+                black,
+                black,
+            ]
+        );
+        // Zoomed so that the picture's pixel is two of the target's, about its left half:
+        // nothing of the frame is seen.
+        let zoomed = Viewport::Scale {
+            scale: 2.0,
+            center: [0.25, 0.5],
+        };
+        let map = painter.viewport_map((4, 2), 0, zoomed);
+        let pixels = draw_using(&gpu, (4, 2), |view| {
+            painter.draw_mapped(view, (4, 2), 0, map)
+        });
+        assert!(pixels.iter().all(|pixel| *pixel == black), "{pixels:?}");
+        assert!(crate::Region {
+            picture: (0, 1),
+            ..region
+        }
+        .checked()
+        .is_err());
+        assert!(crate::Region {
+            rect: [0.0, 0.0, 0.0, 1.0],
+            ..region
+        }
+        .checked()
+        .is_err());
     }
 
     #[test]

@@ -317,7 +317,48 @@ enum Frame {
         gpu: Arc<Gpu>,
         tag: Option<u64>,
         overlay: Option<Arc<window_overlay::WindowOverlay>>,
+        /// Where the texture lies in the picture shown, where it is a part of a larger one.
+        region: Option<Region>,
     },
+}
+
+/// Where a composed texture lies in a larger picture that the view shows
+/// ([`View::present_texture_region`]): a photo, of which only the part that is seen is drawn,
+/// at the resolution that it is seen at. The view lays out, zooms, pans and maps the pointer by
+/// the picture, as it does by a texture shown whole; the texture is drawn over its rectangle,
+/// and the rest of the picture black.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Region {
+    /// The width and height of the picture, in its pixels: what the viewport's scale counts.
+    pub picture: (u32, u32),
+    /// The rectangle of the picture that the texture holds, in its pixels: left, top, width and
+    /// height. It may reach beyond the picture.
+    pub rect: [f64; 4],
+}
+
+impl Region {
+    /// The region, if the view can draw it: a picture of 1 to [`Rect::MOST`] pixels on a side,
+    /// and a rectangle of finite numbers, wider and higher than nothing.
+    ///
+    /// # Errors
+    /// It is not so ([`ViewError::Viewport`]).
+    pub fn checked(self) -> Result<Region, ViewError> {
+        let (width, height) = self.picture;
+        let sided = |side: u32| (1..=Rect::MOST).contains(&side);
+        let [_, _, rect_width, rect_height] = self.rect;
+        if !sided(width)
+            || !sided(height)
+            || !self.rect.iter().all(|value| value.is_finite())
+            || rect_width <= 0.0
+            || rect_height <= 0.0
+        {
+            return Err(ViewError::Viewport(format!(
+                "a region {:?} of a picture of {width}×{height} cannot be drawn",
+                self.rect
+            )));
+        }
+        Ok(self)
+    }
 }
 
 /// What the threads of a view share.
@@ -735,7 +776,7 @@ impl View {
         texture: Arc<wgpu::Texture>,
         gpu: Arc<Gpu>,
     ) -> Result<(), ViewError> {
-        self.present_rgb(texture, gpu, None, None)
+        self.present_rgb(texture, gpu, None, None, None)
     }
 
     /// As [`View::present_texture`], carrying an opaque producer frame identity.
@@ -748,7 +789,7 @@ impl View {
         gpu: Arc<Gpu>,
         tag: u64,
     ) -> Result<(), ViewError> {
-        self.present_rgb(texture, gpu, Some(tag), None)
+        self.present_rgb(texture, gpu, Some(tag), None, None)
     }
 
     /// Submit one composed frame with its evaluated Window controls. The overlay shares the
@@ -764,7 +805,36 @@ impl View {
         tag: u64,
         overlay: Option<Arc<window_overlay::WindowOverlay>>,
     ) -> Result<(), ViewError> {
-        self.present_rgb(texture, gpu, Some(tag), overlay)
+        self.present_rgb(texture, gpu, Some(tag), overlay, None)
+    }
+
+    /// As [`View::present_texture`], of a texture that holds `region.rect` of a larger picture
+    /// of `region.picture` pixels: the view shows that picture, its viewport and the pointer
+    /// going by its pixels, with the texture drawn over its rectangle and black elsewhere. A
+    /// producer that draws only what is seen draws again as the viewport or the window changes
+    /// ([`View::geometry`]).
+    ///
+    /// # Errors
+    /// As for [`View::present_texture`]; or the region is not one that can be drawn
+    /// ([`Region::checked`]).
+    pub fn present_texture_region(
+        &self,
+        texture: Arc<wgpu::Texture>,
+        gpu: Arc<Gpu>,
+        tag: Option<u64>,
+        region: Region,
+    ) -> Result<(), ViewError> {
+        let region = region.checked()?;
+        self.present_rgb(texture, gpu, tag, None, Some(region))
+    }
+
+    /// The viewport that the view is asked to show its picture by, and the size that its window
+    /// is asked to be, in device pixels: what a producer that draws only the part of a picture
+    /// that is seen ([`View::present_texture_region`]) draws for.
+    #[must_use]
+    pub fn geometry(&self) -> (Viewport, (u32, u32)) {
+        let state = self.shared.lock();
+        (state.viewport, (state.rect.width, state.rect.height))
     }
 
     fn present_rgb(
@@ -773,6 +843,7 @@ impl View {
         gpu: Arc<Gpu>,
         tag: Option<u64>,
         overlay: Option<Arc<window_overlay::WindowOverlay>>,
+        region: Option<Region>,
     ) -> Result<(), ViewError> {
         let mut state = self.shared.lock();
         if state.gone {
@@ -783,12 +854,14 @@ impl View {
                 "the composed frame is not on the view's current device".into(),
             ));
         }
-        state.submitted_picture = Some((texture.width(), texture.height()));
+        state.submitted_picture =
+            Some(region.map_or((texture.width(), texture.height()), |region| region.picture));
         state.pending = Pending::Frame(Frame::Texture {
             texture,
             gpu,
             tag,
             overlay,
+            region,
         });
         state.dirty = true;
         drop(state);

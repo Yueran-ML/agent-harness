@@ -2,11 +2,16 @@
 //! is a still of the media pool with looks of its own, and albums list photos in an order, as a
 //! filmstrip shows them.
 //!
-//! A photo names its media, which is a still ([`crate::project::VideoFacts::still`]). It keeps
-//! one look or more, its versions, of which one is current: what the Color page grades and what
-//! the photo shows. A look is a grade, as a clip has one ([`crate::grade`]), and a frame: how
-//! the photo is turned, flipped, straightened and cropped in its own pixels. A photo has a
-//! rating of 0 to 5 stars, a flag (picked, rejected or none) and a colour label, or none.
+//! A photo names its media, which is a still ([`crate::project::VideoFacts::still`]), and, for a
+//! live photo, the video that plays as its live part. It keeps one look or more, its versions,
+//! of which one is current: what the Color page grades and what the photo shows. A look is a
+//! grade, as a clip has one ([`crate::grade`]), and a frame: how the photo is turned, flipped,
+//! straightened and cropped in its own pixels. A look may start from another still than the
+//! photo's own, and play another live video: Apple's render of an edit is a version of its own
+//! so, and so is the JPEG of a pair of RAW and JPEG. A photo has a rating of 0 to 5 stars, a flag
+//! (picked, rejected or none) and a colour label, or none; and what a person writes of it:
+//! keywords, a title and a caption, and when and where it was taken, set by hand over what its
+//! file says, as Apple Photos lets them be put right.
 //!
 //! An album has a name and a list of photos, each once; a photo may be in any number of
 //! albums, or in none. Taking a photo away from the project takes it out of every album. An
@@ -42,6 +47,31 @@ pub const FIRST_VERSION: &str = "Version 1";
 /// The most levels of albums inside one another: an album at the top is at level 1.
 pub const MOST_ALBUM_DEPTH: usize = 16;
 
+/// The most keywords of a photo.
+pub const MOST_KEYWORDS: usize = 1000;
+
+/// The most characters of a keyword.
+pub const LONGEST_KEYWORD: usize = 255;
+
+/// The most characters of the title of a photo.
+pub const LONGEST_TITLE: usize = 1000;
+
+/// The most characters of the caption of a photo.
+pub const LONGEST_CAPTION: usize = 10_000;
+
+/// The earliest time that a photo is taken at, in seconds of UTC since the start of 1970: the
+/// start of the year 1.
+pub const EARLIEST_TIME: i64 = -62_135_596_800;
+
+/// The latest time that a photo is taken at: the last second of the year 9999.
+pub const LATEST_TIME: i64 = 253_402_300_799;
+
+/// The most minutes that the clock of a place is off UTC either way: 18 hours.
+pub const MOST_OFFSET: i32 = 18 * 60;
+
+/// The most metres that a place is above or below the level of the sea.
+pub const MOST_ALTITUDE: f64 = 1_000_000.0;
+
 /// A photo: a still of the media pool, graded and framed by the current one of its looks.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -50,6 +80,11 @@ pub struct Photo {
     pub id: Id,
     /// The media that it is of, a still.
     pub media: Id,
+    /// The video that plays as the live part of a live photo: media whose picture moves, not a
+    /// still. A version may play another ([`Look::live_video`]). It is written only where it is
+    /// there, and may be left out, as none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub live_video: Option<Id>,
     /// Its versions, one at least: each a look of the photo, in the order that a version list
     /// shows them.
     pub versions: Vec<Look>,
@@ -63,6 +98,27 @@ pub struct Photo {
     /// Its colour label, or none. It must be written, as `null` where there is none.
     #[serde(deserialize_with = "present")]
     pub label: Option<Label>,
+    /// Its keywords, in their order, each once: at most [`MOST_KEYWORDS`], each of 1 to
+    /// [`LONGEST_KEYWORD`] characters, compared as they are written (an import puts them in
+    /// Unicode's form NFC). Written only where there is one, and may be left out, as none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub keywords: Vec<String>,
+    /// Its title: at most [`LONGEST_TITLE`] characters, none where it is empty. Written only
+    /// where there is one, and may be left out, as none.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub title: String,
+    /// Its caption: at most [`LONGEST_CAPTION`] characters, none where it is empty. Written only
+    /// where there is one, and may be left out, as none.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub caption: String,
+    /// When it was taken, set by hand, in place of what its file says; none for that. Written
+    /// only where it is there, and may be left out, as none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub time: Option<Taken>,
+    /// Where it was taken, set by hand, in place of what its file says; none for that. Written
+    /// only where it is there, and may be left out, as none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub place: Option<Location>,
 }
 
 impl Photo {
@@ -73,12 +129,37 @@ impl Photo {
         Self {
             id: id.into(),
             media: media.into(),
+            live_video: None,
             versions: vec![Look::new(FIRST_VERSION)],
             version: 0,
             rating: 0,
             flag: Flag::None,
             label: None,
+            keywords: vec![],
+            title: String::new(),
+            caption: String::new(),
+            time: None,
+            place: None,
         }
+    }
+
+    /// Check what is written of it: its keywords, its title, its caption, and when and where it
+    /// was taken.
+    ///
+    /// # Errors
+    /// One of them is not within its bounds (`out_of_range`, `keywords`, `title`, `caption`,
+    /// `photo_time` or `photo_place`).
+    pub fn check_details(&self) -> Result<(), OpError> {
+        check_keywords(&self.keywords)?;
+        check_title(&self.title)?;
+        check_caption(&self.caption)?;
+        if let Some(time) = &self.time {
+            time.check()?;
+        }
+        if let Some(place) = &self.place {
+            place.check()?;
+        }
+        Ok(())
     }
 
     /// Its current look, if `version` is the place of one.
@@ -93,28 +174,152 @@ impl Photo {
     }
 }
 
-/// A version of a photo: its name, its grade and its frame.
+/// A version of a photo: its name, the still that it starts from where it is not the photo's
+/// own, its grade, its frame, and the live video that it plays where it is not the photo's.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Look {
     /// The name that it is shown by: at most [`crate::grade::LONGEST_LABEL`] characters.
     pub name: String,
+    /// The media that it starts from in place of the photo's own, a still: Apple's render of an
+    /// edit, or the JPEG of a pair of RAW and JPEG. Its grade and its frame work on that
+    /// picture. Written only where it is there, and may be left out, as the photo's own.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub media: Option<Id>,
     /// Its grade, the graph of nodes that colours the photo, as that of a clip does. Its
     /// settings are numbers, not keys, and no window of it is tracked.
     pub grade: Grade,
-    /// How the photo is framed in its own pixels.
+    /// How the photo is framed in the pixels of the picture that it starts from.
     pub frame: Frame,
+    /// The video that it plays as the live part in place of the photo's, media whose picture
+    /// moves: Apple's render of the edit of a live photo goes with the render of its picture.
+    /// Written only where it is there, and may be left out, as the photo's own.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub live_video: Option<Id>,
 }
 
 impl Look {
-    /// A look named `name` that changes nothing: a grade with no node, and the whole picture.
+    /// A look named `name` of the photo's own picture that changes nothing: a grade with no
+    /// node, and the whole picture.
     #[must_use]
     pub fn new(name: impl Into<String>) -> Self {
         Self {
             name: name.into(),
+            media: None,
             grade: Grade::default(),
             frame: Frame::default(),
+            live_video: None,
         }
+    }
+}
+
+/// When a photo was taken: a second of UTC, and how far the clock of the place was off UTC,
+/// where that is known.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Taken {
+    /// Seconds since the start of 1970 in UTC, as Unix counts them (leap seconds left out):
+    /// from [`EARLIEST_TIME`] to [`LATEST_TIME`].
+    pub utc: i64,
+    /// Minutes east of UTC of the clock of the place (60 for UTC+01:00), from -[`MOST_OFFSET`]
+    /// to [`MOST_OFFSET`]; or none where it is not known. Written only where it is there.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub offset: Option<i32>,
+}
+
+impl Taken {
+    /// Check that it is within its bounds.
+    ///
+    /// # Errors
+    /// It is not (`out_of_range`, `photo_time`).
+    pub fn check(&self) -> Result<(), OpError> {
+        let offset = self.offset.unwrap_or(0);
+        if (EARLIEST_TIME..=LATEST_TIME).contains(&self.utc)
+            && (-MOST_OFFSET..=MOST_OFFSET).contains(&offset)
+        {
+            Ok(())
+        } else {
+            Err(OpError::OutOfRange { what: "photo_time" })
+        }
+    }
+}
+
+/// Where a photo was taken, on the WGS 84 ellipsoid as GPS gives it.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Location {
+    /// Degrees north, from -90 to 90.
+    pub latitude: f64,
+    /// Degrees east, from -180 to 180.
+    pub longitude: f64,
+    /// Metres above the level of the sea (below it where it is less than 0), at most
+    /// [`MOST_ALTITUDE`] either way; or none where it is not known. Written only where it is
+    /// there.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub altitude: Option<f64>,
+}
+
+impl Location {
+    /// Check that it is within its bounds.
+    ///
+    /// # Errors
+    /// It is not, or not of finite numbers (`out_of_range`, `photo_place`).
+    pub fn check(&self) -> Result<(), OpError> {
+        let within = |value: f64, most: f64| value.is_finite() && value.abs() <= most;
+        if within(self.latitude, 90.0)
+            && within(self.longitude, 180.0)
+            && self
+                .altitude
+                .is_none_or(|altitude| within(altitude, MOST_ALTITUDE))
+        {
+            Ok(())
+        } else {
+            Err(OpError::OutOfRange {
+                what: "photo_place",
+            })
+        }
+    }
+}
+
+/// Check the keywords of a photo: at most [`MOST_KEYWORDS`], each of 1 to [`LONGEST_KEYWORD`]
+/// characters, none twice.
+///
+/// # Errors
+/// They are not so (`out_of_range`, `keywords`).
+pub fn check_keywords(keywords: &[String]) -> Result<(), OpError> {
+    let mut seen = HashSet::new();
+    let fits = keywords.len() <= MOST_KEYWORDS
+        && keywords.iter().all(|keyword| {
+            (1..=LONGEST_KEYWORD).contains(&keyword.chars().count()) && seen.insert(keyword)
+        });
+    if fits {
+        Ok(())
+    } else {
+        Err(OpError::OutOfRange { what: "keywords" })
+    }
+}
+
+/// Check the title of a photo: at most [`LONGEST_TITLE`] characters.
+///
+/// # Errors
+/// It is longer (`out_of_range`, `title`).
+pub fn check_title(title: &str) -> Result<(), OpError> {
+    if title.chars().count() <= LONGEST_TITLE {
+        Ok(())
+    } else {
+        Err(OpError::OutOfRange { what: "title" })
+    }
+}
+
+/// Check the caption of a photo: at most [`LONGEST_CAPTION`] characters.
+///
+/// # Errors
+/// It is longer (`out_of_range`, `caption`).
+pub fn check_caption(caption: &str) -> Result<(), OpError> {
+    if caption.chars().count() <= LONGEST_CAPTION {
+        Ok(())
+    } else {
+        Err(OpError::OutOfRange { what: "caption" })
     }
 }
 
@@ -679,6 +884,107 @@ mod tests {
         frame.flip_vertical = true;
         frame.angle = 0.0;
         assert!(frame.check(300, 200).is_ok());
+    }
+
+    #[test]
+    fn what_is_written_of_a_photo_is_left_out_where_it_is_none_and_read_back() {
+        let mut photo = Photo::new("p1", "m2");
+        let bare = serde_json::to_value(&photo).unwrap();
+        for field in [
+            "live_video",
+            "keywords",
+            "title",
+            "caption",
+            "time",
+            "place",
+        ] {
+            assert!(bare.get(field).is_none(), "{field}");
+        }
+        assert!(bare["versions"][0].get("media").is_none());
+        assert!(bare["versions"][0].get("live_video").is_none());
+        photo.live_video = Some("m3".into());
+        photo.keywords = vec!["Paris".into(), "人物/Ada".into()];
+        photo.title = "Tower".into();
+        photo.caption = "From the river".into();
+        photo.time = Some(Taken {
+            utc: 1_700_000_000,
+            offset: Some(60),
+        });
+        photo.place = Some(Location {
+            latitude: 48.858,
+            longitude: 2.294,
+            altitude: None,
+        });
+        photo.versions.push(Look {
+            media: Some("m4".into()),
+            live_video: Some("m5".into()),
+            ..Look::new("Apple edit")
+        });
+        let written = serde_json::to_value(&photo).unwrap();
+        assert_eq!(written["live_video"], "m3");
+        assert_eq!(
+            written["keywords"],
+            serde_json::json!(["Paris", "人物/Ada"])
+        );
+        assert_eq!(
+            written["time"],
+            serde_json::json!({"utc": 1_700_000_000, "offset": 60})
+        );
+        assert_eq!(
+            written["place"],
+            serde_json::json!({"latitude": 48.858, "longitude": 2.294})
+        );
+        assert_eq!(written["versions"][1]["media"], "m4");
+        assert_eq!(written["versions"][1]["live_video"], "m5");
+        assert_eq!(serde_json::from_value::<Photo>(written).unwrap(), photo);
+        assert_eq!(photo.check_details(), Ok(()));
+    }
+
+    #[test]
+    fn keywords_titles_captions_times_and_places_are_held_to_their_bounds() {
+        let range = |what| Err(OpError::OutOfRange { what });
+        let words = |list: &[&str]| list.iter().map(|&w| w.to_owned()).collect::<Vec<_>>();
+        assert_eq!(check_keywords(&words(&["a", "b"])), Ok(()));
+        assert_eq!(check_keywords(&words(&["a", "a"])), range("keywords"));
+        assert_eq!(check_keywords(&words(&[""])), range("keywords"));
+        assert_eq!(check_keywords(&["é".repeat(LONGEST_KEYWORD)]), Ok(()));
+        assert_eq!(
+            check_keywords(&["x".repeat(LONGEST_KEYWORD + 1)]),
+            range("keywords")
+        );
+        let many: Vec<String> = (0..=MOST_KEYWORDS).map(|k| format!("k{k}")).collect();
+        assert_eq!(check_keywords(&many[..MOST_KEYWORDS]), Ok(()));
+        assert_eq!(check_keywords(&many), range("keywords"));
+        assert_eq!(check_title(&"t".repeat(LONGEST_TITLE)), Ok(()));
+        assert_eq!(check_title(&"t".repeat(LONGEST_TITLE + 1)), range("title"));
+        assert_eq!(
+            check_caption(&"c".repeat(LONGEST_CAPTION + 1)),
+            range("caption")
+        );
+        let at = |utc, offset| Taken { utc, offset }.check();
+        assert_eq!(at(EARLIEST_TIME, Some(-MOST_OFFSET)), Ok(()));
+        assert_eq!(at(LATEST_TIME, None), Ok(()));
+        assert_eq!(at(LATEST_TIME + 1, None), range("photo_time"));
+        assert_eq!(at(EARLIEST_TIME - 1, None), range("photo_time"));
+        assert_eq!(at(0, Some(MOST_OFFSET + 1)), range("photo_time"));
+        assert_eq!(at(0, Some(i32::MIN)), range("photo_time"));
+        let place = |latitude, longitude, altitude| {
+            Location {
+                latitude,
+                longitude,
+                altitude,
+            }
+            .check()
+        };
+        assert_eq!(place(-90.0, 180.0, Some(-430.5)), Ok(()));
+        assert_eq!(place(90.5, 0.0, None), range("photo_place"));
+        assert_eq!(place(0.0, -180.5, None), range("photo_place"));
+        assert_eq!(place(f64::NAN, 0.0, None), range("photo_place"));
+        assert_eq!(
+            place(0.0, 0.0, Some(MOST_ALTITUDE * 2.0)),
+            range("photo_place")
+        );
+        assert_eq!(place(0.0, 0.0, Some(f64::INFINITY)), range("photo_place"));
     }
 
     fn album(id: &str, parent: Option<&str>) -> Album {

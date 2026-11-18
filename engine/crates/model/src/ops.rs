@@ -140,7 +140,11 @@
 //! names have at most [`LONGEST_LABEL`] characters, whose grades are checked as that of a clip
 //! is and have no keys and no tracked window, and whose frames are those of its picture. An
 //! album holds photos of the project, each once, and has a name of at most [`LONGEST_LABEL`]
-//! characters.
+//! characters. The live video of a photo or of a version is media of the project whose picture
+//! moves, and the media that a version starts from is a still, whose picture its frame is of;
+//! media that a photo uses in any of these ways is not taken away either. What is written of a
+//! photo (its keywords, title, caption, and when and where it was taken) is within the bounds of
+//! [`crate::photo`].
 //!
 //! A project that is read is checked as the operations check what they add, by
 //! [`Project::validate`], so that the inverse of an operation on it is never refused.
@@ -166,7 +170,7 @@ use crate::grade::{
     Composite, Grade, Group, Key, Link, Node, Param, Port, Pos, Target, LONGEST_LABEL,
     LONGEST_PATH, MOST_INPUTS,
 };
-use crate::photo::{Album, Flag, Frame, Label, Look, Photo};
+use crate::photo::{Album, Flag, Frame, Label, Location, Look, Photo, Taken};
 use crate::project::{
     Alignment, AudioStream, Bin, Clip, Crop, Cue, Id, Media, Project, Proxy, Source, Timeline,
     Track, TrackKind, Transform, Transition, TransitionKind,
@@ -1225,8 +1229,9 @@ pub enum Op {
         /// The photos, each once.
         photos: Vec<Id>,
     },
-    /// Set the rating, the flag and the label of photos, those that are given of each. Its
-    /// inverse sets those back.
+    /// Set the rating, the flag, the label, the keywords, the title, the caption, when and where
+    /// it was taken and the live video of photos, those that are given of each. Its inverse sets
+    /// those back.
     SetPhotos {
         /// What changes of each photo, each once.
         photos: Vec<PhotoChange>,
@@ -1268,6 +1273,21 @@ pub enum Op {
         /// Its name.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         name: Option<String>,
+        /// The still that it starts from, or `null` for the photo's own; its frame is to be one
+        /// of that picture.
+        #[serde(
+            default,
+            deserialize_with = "nullable",
+            skip_serializing_if = "Option::is_none"
+        )]
+        media: Option<Option<Id>>,
+        /// The live video that it plays, or `null` for the photo's.
+        #[serde(
+            default,
+            deserialize_with = "nullable",
+            skip_serializing_if = "Option::is_none"
+        )]
+        live_video: Option<Option<Id>>,
     },
     /// Choose the current version of a photo: the one that it shows and that the Color page
     /// grades. Its inverse chooses the one before.
@@ -1383,7 +1403,7 @@ pub struct AlbumPlace {
 }
 
 /// What [`Op::SetPhotos`] changes of a photo: each setting that is given.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PhotoChange {
     /// The photo.
@@ -1402,6 +1422,58 @@ pub struct PhotoChange {
     )]
     #[allow(clippy::option_option, reason = "left out and null are told apart")]
     pub label: Option<Option<Label>>,
+    /// Its keywords, whole, in order.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub keywords: Option<Vec<String>>,
+    /// Its title; empty for none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+    /// Its caption; empty for none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub caption: Option<String>,
+    /// When it was taken, or `null` for what its file says.
+    #[serde(
+        default,
+        deserialize_with = "nullable",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[allow(clippy::option_option, reason = "left out and null are told apart")]
+    pub time: Option<Option<Taken>>,
+    /// Where it was taken, or `null` for what its file says.
+    #[serde(
+        default,
+        deserialize_with = "nullable",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[allow(clippy::option_option, reason = "left out and null are told apart")]
+    pub place: Option<Option<Location>>,
+    /// Its live video, or `null` for none.
+    #[serde(
+        default,
+        deserialize_with = "nullable",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[allow(clippy::option_option, reason = "left out and null are told apart")]
+    pub live_video: Option<Option<Id>>,
+}
+
+impl PhotoChange {
+    /// A change of the photo `id` that sets nothing, to be given the settings that change.
+    #[must_use]
+    pub fn of(id: impl Into<Id>) -> Self {
+        Self {
+            id: id.into(),
+            rating: None,
+            flag: None,
+            label: None,
+            keywords: None,
+            title: None,
+            caption: None,
+            time: None,
+            place: None,
+            live_video: None,
+        }
+    }
 }
 
 /// Read a field that must be there and may be `null`.
@@ -1604,8 +1676,11 @@ pub enum OpError {
     /// into one that holds it, or taken out of or moved in one that does not),
     /// `album index` (an album moved past the end of the albums beside it, or to where it is),
     /// `album_cycle` (an album inside itself), `album_depth` (an album more than
-    /// [`crate::photo::MOST_ALBUM_DEPTH`] levels down) and `album_descendants` (the albums
-    /// given inside an album that is added are not those of a tree under it).
+    /// [`crate::photo::MOST_ALBUM_DEPTH`] levels down), `album_descendants` (the albums
+    /// given inside an album that is added are not those of a tree under it), `live_video`
+    /// (the live video of a photo or of a version that is not media whose picture moves),
+    /// `keywords`, `title`, `caption`, `photo_time` and `photo_place` (what is written of a
+    /// photo out of its bounds).
     #[error("{}", range_message(.what))]
     OutOfRange {
         /// The setting.
@@ -2316,6 +2391,32 @@ fn range_message(what: &str) -> String {
                           the one that it is at"
             .into(),
         "album_cycle" => "an album would be inside itself".into(),
+        "live_video" => "the live video of a photo or of a version is media whose picture moves, \
+                         not a still"
+            .into(),
+        "keywords" => format!(
+            "a photo has at most {} keywords, each of 1 to {} characters, none twice",
+            crate::photo::MOST_KEYWORDS,
+            crate::photo::LONGEST_KEYWORD
+        ),
+        "title" => format!(
+            "the title of a photo is longer than {} characters",
+            crate::photo::LONGEST_TITLE
+        ),
+        "caption" => format!(
+            "the caption of a photo is longer than {} characters",
+            crate::photo::LONGEST_CAPTION
+        ),
+        "photo_time" => format!(
+            "the time is not a second from the year 1 to the year 9999 in UTC, with a clock at \
+             most {} minutes off UTC",
+            crate::photo::MOST_OFFSET
+        ),
+        "photo_place" => format!(
+            "the place is not of a latitude from -90 to 90, a longitude from -180 to 180 and an \
+             altitude of at most {} metres either way, finite numbers",
+            crate::photo::MOST_ALTITUDE
+        ),
         "album_depth" => format!(
             "albums are at most {} levels inside one another",
             crate::photo::MOST_ALBUM_DEPTH
@@ -2825,7 +2926,22 @@ pub fn apply(project: &mut Project, op: Op) -> Result<Op, OpError> {
         Op::SetPhotoFrame { photo, frame } => photo::set_photo_frame(project, &photo, frame),
         Op::AddVersion { photo, look, index } => photo::add_version(project, &photo, look, index),
         Op::RemoveVersion { photo, index } => photo::remove_version(project, &photo, index),
-        Op::SetVersion { photo, index, name } => photo::set_version(project, &photo, index, name),
+        Op::SetVersion {
+            photo,
+            index,
+            name,
+            media,
+            live_video,
+        } => photo::set_version(
+            project,
+            &photo,
+            index,
+            photo::VersionChange {
+                name,
+                media,
+                live_video,
+            },
+        ),
         Op::ChooseVersion { photo, index } => photo::choose_version(project, &photo, index),
         Op::AddAlbum {
             album,
@@ -3122,7 +3238,7 @@ fn remove_media(project: &mut Project, id: &str) -> Result<Op, OpError> {
             by: clip.id.clone(),
         });
     }
-    if let Some(photo) = project.photos.iter().find(|p| p.media == id) {
+    if let Some(photo) = project.photos.iter().find(|p| photo::uses_media(p, id)) {
         return Err(OpError::InUse {
             what: "media",
             id: id.into(),

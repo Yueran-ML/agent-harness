@@ -47,6 +47,16 @@ def _written() -> list[dict[str, Any]]:
         edits.add_version("p1", look=edits.new_look("Warm"), index=0),
         edits.remove_version("p1", 1),
         edits.rename_version("p1", 0, "Final"),
+        edits.set_version("p1", 1, name="Edit", media="m4", live_video=None),
+        edits.set_photos(
+            ["p1"],
+            keywords=["Lake"],
+            title="Geneva",
+            caption="Dusk",
+            time=edits.taken(1_700_000_000, 60),
+            place=edits.location(46.2, 6.15),
+            live_video="m3",
+        ),
         edits.choose_version("p1", 1),
         edits.add_album("Trip", photos=["p1"], parent="l2", id="$t", index=0),
         edits.remove_album("l3"),
@@ -70,7 +80,10 @@ def test_every_operation_on_photos_is_of_the_protocol_with_the_fields_of_its_row
         wrong += [f"{name}: {key}" for key in one if key not in taken]
     assert wrong == []
     # The settings of a photo that `set_photos` takes are those of its row.
-    assert "{id, rating?, flag?, label?}" in rows["set_photos"]
+    assert (
+        "{id, rating?, flag?, label?, keywords?, title?, caption?, time?, place?, live_video?}"
+        in rows["set_photos"]
+    )
 
 
 def test_a_photo_is_added_as_the_engine_writes_a_new_one_into_an_album_in_a_row() -> None:
@@ -170,4 +183,51 @@ def test_an_album_is_added_inside_another_and_moved_into_one_or_to_the_top() -> 
         "id": "l5",
         "parent": None,
         "index": 0,
+    }
+
+
+def test_a_live_photo_and_what_is_written_of_photos_are_written_as_the_engine_reads_them() -> None:
+    photo = edits.new_photo("m1", live_video="m2")
+    assert photo["live_video"] == "m2"
+    assert "live_video" not in edits.new_photo("m1")
+    edit = edits.new_look("Apple edit", media="m3", live_video="m4")
+    assert (edit["media"], edit["live_video"]) == ("m3", "m4")
+    assert "media" not in edits.new_look("Version 1")
+    assert edits.taken(1_700_000_000) == {"utc": 1_700_000_000}
+    assert edits.taken(0, -300) == {"utc": 0, "offset": -300}
+    assert edits.location(46.2, 6.15, 372.0) == {
+        "latitude": 46.2,
+        "longitude": 6.15,
+        "altitude": 372.0,
+    }
+    assert edits.set_photos(
+        ["p1"], keywords=[], title="", time=None, place=None, live_video=None
+    ) == {
+        "op": "set_photos",
+        "photos": [
+            {
+                "id": "p1",
+                "keywords": [],
+                "title": "",
+                "time": None,
+                "place": None,
+                "live_video": None,
+            }
+        ],
+    }
+    assert edits.set_photos(["p1"], caption="Dusk") == {
+        "op": "set_photos",
+        "photos": [{"id": "p1", "caption": "Dusk"}],
+    }
+    assert edits.set_version("p1", 0, media=None) == {
+        "op": "set_version",
+        "photo": "p1",
+        "index": 0,
+        "media": None,
+    }
+    assert edits.set_version("p1", 0, name="A") == {
+        "op": "set_version",
+        "photo": "p1",
+        "index": 0,
+        "name": "A",
     }

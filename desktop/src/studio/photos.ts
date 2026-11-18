@@ -4,7 +4,7 @@
  */
 import {
   newPhoto, type AlbumPlace, type Op, type PhotoChange, type PhotoFlag, type PhotoFrame, type PhotoLabel, type PhotoLook,
-  type PhotoPlace, type Target,
+  type PhotoLocation, type PhotoPlace, type PhotoTime, type Target,
 } from './engine';
 
 /** The grade of the current version of a photo, as the operations and edits of grades name it. */
@@ -30,9 +30,29 @@ export function removePhotos(photos: readonly string[]): Op {
   return { op: 'remove_photos', photos: [...photos] };
 }
 
-/** Set the rating, the flag or the label (`null`: none) of several photos at once: each of them the same. */
-export function setPhotos(photos: readonly string[], settings: { rating?: number; flag?: PhotoFlag; label?: PhotoLabel | null }): Op {
-  return { op: 'set_photos', photos: photos.map((id): PhotoChange => ({ id, ...settings })) };
+/** What `setPhotos` sets of each photo: each setting given, `null` taking a label, a time, a place or a live video away. */
+export interface PhotoSettings {
+  rating?: number; flag?: PhotoFlag; label?: PhotoLabel | null;
+  keywords?: readonly string[]; title?: string; caption?: string;
+  time?: PhotoTime | null; place?: PhotoLocation | null; live_video?: string | null;
+}
+
+/** Set the settings given of several photos at once: each of them the same. Keywords are the whole list, `[]` for none. */
+export function setPhotos(photos: readonly string[], settings: PhotoSettings): Op {
+  const { keywords, ...rest } = settings;
+  return { op: 'set_photos', photos: photos.map((id): PhotoChange => ({ id, ...rest, ...(keywords === undefined ? {} : { keywords: [...keywords] }) })) };
+}
+
+/** Each photo its own settings, as when the keywords added to several photos make a list of its own for each. */
+export function setEachPhoto(changes: readonly PhotoChange[]): Op {
+  return { op: 'set_photos', photos: changes.map(change => ({ ...change })) };
+}
+
+/** The keywords of a photo with `added` put at the end, those that it has already left where they are. */
+export function withKeywords(keywords: readonly string[] | undefined, added: readonly string[]): string[] {
+  const all = [...(keywords ?? [])];
+  for (const keyword of added) if (!all.includes(keyword)) all.push(keyword);
+  return all;
 }
 
 /** Set the frame of the current version of a photo, whole. */
@@ -53,6 +73,14 @@ export function removeVersion(photo: string, index: number): Op {
 /** Rename a version of a photo. */
 export function renameVersion(photo: string, index: number, name: string): Op {
   return { op: 'set_version', photo, index, name };
+}
+
+/**
+ * Set the still that a version starts from (`null`: the photo's own) or the live video that it plays (`null`: the photo's),
+ * those given.
+ */
+export function setVersionMedia(photo: string, index: number, settings: { media?: string | null; live_video?: string | null }): Op {
+  return { op: 'set_version', photo, index, ...settings };
 }
 
 /** Make a version of a photo its current one. */

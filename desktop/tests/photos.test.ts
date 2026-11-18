@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import {
-  albumSiblingIndex, albumSubtreeEnd, applyOp, currentLook, emptyGrade, FIRST_VERSION, frameCanvas, newPhoto, newVersionName,
-  orderAlbums, PHOTO_LABELS,
+  albumSiblingIndex, albumSubtreeEnd, applyOp, currentLook, emptyGrade, FIRST_VERSION, frameCanvas, newLook, newPhoto,
+  newVersionName, orderAlbums, PHOTO_LABELS,
   type GradeNode, type Media, type Op, type Photo, type PhotoAlbum, type Project,
 } from '../src/studio/engine';
 import {
   addAlbum, addPhotos, addVersion, chooseVersion, moveAlbum, movePhotos, photoGrade, putPhotos, removeAlbum, removePhotos,
-  removeVersion, renameAlbum, renameVersion, setPhotoFrame, setPhotos, takePhotos,
+  removeVersion, renameAlbum, renameVersion, setEachPhoto, setPhotoFrame, setPhotos, setVersionMedia, takePhotos, withKeywords,
 } from '../src/studio/photos';
 
 const still = (id: string): Media => ({
@@ -220,5 +220,38 @@ describe('albums inside albums in the copy of the project', () => {
     copy = applyOp(copy, moveAlbum('l15', 1, 'l10'));
     expect(copy).toEqual(before);
     expect(() => applyOp(before, moveAlbum('l15', 3, 'l10'))).toThrow(/place 3/);
+  });
+});
+
+describe('live photos, versions of other stills, and what is written of photos in the copy', () => {
+  it('sets keywords, a title, a time, a place and a live video, and writes none of them where they are none', () => {
+    let copy = applyOp(project(), named(addPhotos(['m1', 'm2']), 11));
+    copy = applyOp(copy, setPhotos(['p11', 'p12'], {
+      keywords: ['Lake'], title: 'Geneva', time: { utc: 1_700_000_000, offset: 60 }, place: { latitude: 46.2, longitude: 6.15 }, live_video: 'm3',
+    }));
+    expect(copy.photos![0]).toMatchObject({
+      keywords: ['Lake'], title: 'Geneva', time: { utc: 1_700_000_000, offset: 60 }, place: { latitude: 46.2, longitude: 6.15 }, live_video: 'm3',
+    });
+    // Taken away, they are left out, as the engine writes them.
+    copy = applyOp(copy, setPhotos(['p11'], { keywords: [], title: '', time: null, place: null, live_video: null }));
+    for (const key of ['keywords', 'title', 'time', 'place', 'live_video']) expect(key in copy.photos![0]).toBe(false);
+    expect(copy.photos![1].title).toBe('Geneva');
+    expect(withKeywords(['a', 'b'], ['b', 'c'])).toEqual(['a', 'b', 'c']);
+    expect(setEachPhoto([{ id: 'p11', keywords: ['x'] }])).toEqual({ op: 'set_photos', photos: [{ id: 'p11', keywords: ['x'] }] });
+    expect(setPhotos(['p11'], { caption: 'Dusk' })).toEqual({ op: 'set_photos', photos: [{ id: 'p11', caption: 'Dusk' }] });
+  });
+
+  it('sets the still that a version starts from and the video that it plays, and writes none where it has none', () => {
+    let copy = applyOp(project(), named(addPhotos(['m1']), 11));
+    copy = applyOp(copy, addVersion('p11', { ...newLook('Apple edit'), media: 'm2', live_video: 'm3' }));
+    expect(copy.photos![0].versions[1]).toMatchObject({ name: 'Apple edit', media: 'm2', live_video: 'm3' });
+    copy = applyOp(copy, setVersionMedia('p11', 1, { media: null }));
+    expect('media' in copy.photos![0].versions[1]).toBe(false);
+    expect(copy.photos![0].versions[1].live_video).toBe('m3');
+    expect(setVersionMedia('p11', 1, { live_video: null })).toEqual({ op: 'set_version', photo: 'p11', index: 1, live_video: null });
+    // A copy of the current version keeps the still that it starts from.
+    copy = applyOp(copy, setVersionMedia('p11', 0, { media: 'm2' }));
+    copy = applyOp(copy, addVersion('p11'));
+    expect(copy.photos![0].versions.map(look => look.media ?? null)).toEqual(['m2', null, 'm2']);
   });
 });

@@ -10,7 +10,10 @@
 
 use columbina_model::grade::window::tracking::WindowTracking;
 use columbina_model::grade::{Interp, Key, Link, Node, NodeKind, Param, Window, WindowShape};
-use columbina_model::photo::{FIRST_VERSION, MOST_ALBUM_DEPTH, MOST_STARS};
+use columbina_model::photo::{
+    Location, Taken, FIRST_VERSION, LATEST_TIME, LONGEST_CAPTION, LONGEST_TITLE, MOST_ALBUM_DEPTH,
+    MOST_OFFSET, MOST_STARS,
+};
 use columbina_model::{
     apply, apply_done, Album, AlbumPlace, Change, Edit, Flag, Frame, Grade, History, Label, Look,
     Media, Op, OpError, Photo, PhotoChange, PhotoPlace, Project, Rect, Target, TransactionError,
@@ -700,12 +703,7 @@ fn photos_that_are_not_there_or_named_twice_are_not_taken_away() {
 // ---------------------------------------------------------------------------------------------
 
 fn change(id: &str) -> PhotoChange {
-    PhotoChange {
-        id: id.into(),
-        rating: None,
-        flag: None,
-        label: None,
-    }
+    PhotoChange::of(id)
 }
 
 #[test]
@@ -932,6 +930,8 @@ fn a_version_is_added_as_a_copy_of_the_current_one_and_the_current_one_stays_cur
             photo: "p12".into(),
             index: 2,
             name: Some("Version 4".into()),
+            media: None,
+            live_video: None,
         },
     );
     applied(
@@ -1054,6 +1054,8 @@ fn a_version_that_is_not_the_current_one_is_taken_away_and_put_back_where_it_was
                 photo: "p13".into(),
                 index: 5,
                 name: Some("D".into()),
+                media: None,
+                live_video: None,
             }
         ),
         OpError::OutOfList { at: 5, len: 2 }
@@ -1064,6 +1066,8 @@ fn a_version_that_is_not_the_current_one_is_taken_away_and_put_back_where_it_was
             photo: "p13".into(),
             index: 0,
             name: Some("Bee".into()),
+            media: None,
+            live_video: None,
         },
     );
     assert_eq!(
@@ -1072,6 +1076,8 @@ fn a_version_that_is_not_the_current_one_is_taken_away_and_put_back_where_it_was
             photo: "p13".into(),
             index: 0,
             name: Some("B".into()),
+            media: None,
+            live_video: None,
         }
     );
     assert!(matches!(done, Op::SetVersion { .. }));
@@ -1630,6 +1636,289 @@ fn photos_are_put_into_an_album_taken_out_and_moved_as_the_album_is_then_set() {
 }
 
 // ---------------------------------------------------------------------------------------------
+// Live photos, versions of other stills, and what is written of photos
+// ---------------------------------------------------------------------------------------------
+
+#[test]
+fn a_live_photo_plays_a_video_and_a_version_starts_from_another_still() {
+    let mut project = library();
+    let mut video = Project::sample().media[0].clone();
+    video.id = "m8".into();
+    project.media.push(video);
+    project.media.push(still("m9", 400, 300, 0));
+    // p12 a live photo, playing m8.
+    let live = |id: Option<&str>| Op::SetPhotos {
+        photos: vec![PhotoChange {
+            live_video: Some(id.map(Into::into)),
+            ..PhotoChange::of("p12")
+        }],
+    };
+    let (_, inverse) = applied(&mut project, live(Some("m8")));
+    assert_eq!(inverse, live(None));
+    assert_eq!(refused(&mut project, live(Some("m6"))), range("live_video"));
+    assert_eq!(
+        refused(&mut project, live(Some("m90"))),
+        missing("media", "m90")
+    );
+    // Apple's edit of it, a version of its own: the still m9, playing its own live video.
+    let edit = Look {
+        media: Some("m9".into()),
+        live_video: Some("m8".into()),
+        ..Look::new("Apple edit")
+    };
+    applied(
+        &mut project,
+        Op::AddVersion {
+            photo: "p12".into(),
+            look: Some(edit),
+            index: None,
+        },
+    );
+    applied(
+        &mut project,
+        Op::ChooseVersion {
+            photo: "p12".into(),
+            index: 1,
+        },
+    );
+    // Its frame is one of the picture of m9, 400 by 300.
+    let frame = |width, height| Op::SetPhotoFrame {
+        photo: "p12".into(),
+        frame: cropped(0.0, 0.0, width, height),
+    };
+    applied(&mut project, frame(400.0, 300.0));
+    assert_eq!(
+        refused(&mut project, frame(401.0, 300.0)),
+        range("photo_frame")
+    );
+    // Media that a photo uses so is not taken away.
+    for id in ["m8", "m9"] {
+        assert_eq!(
+            refused(&mut project, Op::RemoveMedia { id: id.into() }),
+            OpError::InUse {
+                what: "media",
+                id: id.into(),
+                by: "p12".into(),
+            }
+        );
+    }
+    let version = |index, media: Option<Option<&str>>, live: Option<Option<&str>>| Op::SetVersion {
+        photo: "p12".into(),
+        index,
+        name: None,
+        media: media.map(|id| id.map(Into::into)),
+        live_video: live.map(|id| id.map(Into::into)),
+    };
+    // The version starts from the photo's own still again, of which its frame is one too.
+    let (_, inverse) = applied(&mut project, version(1, Some(None), None));
+    assert_eq!(inverse, version(1, Some(Some("m9")), None));
+    // A crop of the whole of m5, 6000 by 4000, is none of m9.
+    applied(
+        &mut project,
+        Op::ChooseVersion {
+            photo: "p12".into(),
+            index: 0,
+        },
+    );
+    applied(&mut project, frame(6000.0, 4000.0));
+    assert_eq!(
+        refused(&mut project, version(0, Some(Some("m9")), None)),
+        range("photo_frame")
+    );
+    assert_eq!(
+        refused(&mut project, version(0, Some(Some("m8")), None)),
+        range("photo_media")
+    );
+    assert_eq!(
+        refused(&mut project, version(0, None, Some(Some("m9")))),
+        range("live_video")
+    );
+    let (_, inverse) = applied(&mut project, version(1, None, Some(None)));
+    assert_eq!(inverse, version(1, None, Some(Some("m8"))));
+    // A photo added with a still as its live video, or a version of a video, is refused.
+    let mut placed = new_photo("m5");
+    placed.photo.live_video = Some("m9".into());
+    assert_eq!(
+        refused(
+            &mut project,
+            Op::AddPhotos {
+                photos: vec![placed]
+            }
+        ),
+        range("live_video")
+    );
+    let mut placed = new_photo("m5");
+    placed.photo.versions[0].media = Some("m8".into());
+    assert_eq!(
+        refused(
+            &mut project,
+            Op::AddPhotos {
+                photos: vec![placed]
+            }
+        ),
+        range("photo_media")
+    );
+}
+
+#[test]
+fn keywords_titles_captions_and_when_and_where_are_set_on_several_photos_and_set_back() {
+    let mut project = library();
+    let taken = Taken {
+        utc: 1_700_000_000,
+        offset: Some(-300),
+    };
+    let place = Location {
+        latitude: 40.7,
+        longitude: -74.0,
+        altitude: Some(10.0),
+    };
+    let words = |list: &[&str]| list.iter().map(|&w| w.to_owned()).collect::<Vec<_>>();
+    let (done, inverse) = applied(
+        &mut project,
+        Op::SetPhotos {
+            photos: vec![
+                PhotoChange {
+                    keywords: Some(words(&["New York", "人物/Ada"])),
+                    title: Some("Bridge".into()),
+                    time: Some(Some(taken)),
+                    ..PhotoChange::of("p12")
+                },
+                PhotoChange {
+                    caption: Some("At dusk".into()),
+                    place: Some(Some(place)),
+                    keywords: Some(words(&["Dusk"])),
+                    ..PhotoChange::of("p13")
+                },
+            ],
+        },
+    );
+    let p12 = photo(&project, "p12");
+    assert_eq!(p12.keywords, words(&["New York", "人物/Ada"]));
+    assert_eq!((p12.title.as_str(), p12.time), ("Bridge", Some(taken)));
+    assert_eq!(photo(&project, "p13").place, Some(place));
+    assert_eq!(
+        inverse,
+        Op::SetPhotos {
+            photos: vec![
+                PhotoChange {
+                    keywords: Some(vec![]),
+                    title: Some(String::new()),
+                    time: Some(None),
+                    ..PhotoChange::of("p12")
+                },
+                PhotoChange {
+                    caption: Some(String::new()),
+                    place: Some(None),
+                    keywords: Some(vec![]),
+                    ..PhotoChange::of("p13")
+                },
+            ],
+        }
+    );
+    assert_eq!(
+        serde_json::to_value(&done).unwrap()["photos"][0],
+        json!({
+            "id": "p12", "keywords": ["New York", "人物/Ada"], "title": "Bridge",
+            "time": {"utc": 1_700_000_000, "offset": -300},
+        })
+    );
+    // Written into the project only where they are there.
+    let written = serde_json::to_value(&project).unwrap();
+    assert_eq!(
+        written["photos"][1]["place"],
+        json!({"latitude": 40.7, "longitude": -74.0, "altitude": 10.0})
+    );
+    assert!(written["photos"][2].get("keywords").is_none());
+    assert!(written["photos"][2].get("title").is_none());
+    // Each out of its bounds is refused.
+    let wrong = |change: PhotoChange| Op::SetPhotos {
+        photos: vec![change],
+    };
+    for (change, what) in [
+        (
+            PhotoChange {
+                keywords: Some(words(&["a", "a"])),
+                ..PhotoChange::of("p14")
+            },
+            "keywords",
+        ),
+        (
+            PhotoChange {
+                keywords: Some(words(&[""])),
+                ..PhotoChange::of("p14")
+            },
+            "keywords",
+        ),
+        (
+            PhotoChange {
+                title: Some("t".repeat(LONGEST_TITLE + 1)),
+                ..PhotoChange::of("p14")
+            },
+            "title",
+        ),
+        (
+            PhotoChange {
+                caption: Some("c".repeat(LONGEST_CAPTION + 1)),
+                ..PhotoChange::of("p14")
+            },
+            "caption",
+        ),
+        (
+            PhotoChange {
+                time: Some(Some(Taken {
+                    utc: LATEST_TIME + 1,
+                    offset: None,
+                })),
+                ..PhotoChange::of("p14")
+            },
+            "photo_time",
+        ),
+        (
+            PhotoChange {
+                time: Some(Some(Taken {
+                    utc: 0,
+                    offset: Some(MOST_OFFSET + 1),
+                })),
+                ..PhotoChange::of("p14")
+            },
+            "photo_time",
+        ),
+        (
+            PhotoChange {
+                place: Some(Some(Location {
+                    latitude: 91.0,
+                    longitude: 0.0,
+                    altitude: None,
+                })),
+                ..PhotoChange::of("p14")
+            },
+            "photo_place",
+        ),
+    ] {
+        assert_eq!(refused(&mut project, wrong(change)), range(what), "{what}");
+    }
+    // One change of several that goes wrong changes none of them.
+    assert_eq!(
+        refused(
+            &mut project,
+            Op::SetPhotos {
+                photos: vec![
+                    PhotoChange {
+                        title: Some("Fine".into()),
+                        ..PhotoChange::of("p12")
+                    },
+                    PhotoChange {
+                        keywords: Some(words(&["x", "x"])),
+                        ..PhotoChange::of("p13")
+                    },
+                ],
+            }
+        ),
+        range("keywords")
+    );
+}
+
+// ---------------------------------------------------------------------------------------------
 // Albums inside albums
 // ---------------------------------------------------------------------------------------------
 
@@ -2176,10 +2465,30 @@ fn op_of(project: &Project, n: [usize; 4]) -> Op {
             photos: some(&photos, n[1])
                 .into_iter()
                 .map(|id| PhotoChange {
-                    id,
                     rating: (n[2] % 2 == 0).then_some(u8::try_from(n[3] % 7).unwrap()),
                     flag: (n[3] % 3 == 0).then_some(Flag::Reject),
                     label: (n[2] % 3 == 1).then_some((n[3] % 2 == 0).then_some(label)),
+                    // Now and then a keyword twice, a time out of its bounds, or a still as the
+                    // live video, which are refused.
+                    keywords: (n[3] % 4 == 1).then(|| {
+                        (0..n[2] % 3)
+                            .map(|k| format!("k{}", (n[1] + k * (1 + n[3] % 2)) % 4))
+                            .collect()
+                    }),
+                    title: (n[1] % 5 == 0).then(|| format!("T{}", n[3] % 3)),
+                    caption: (n[1] % 7 == 1).then(String::new),
+                    time: (n[2] % 5 == 1).then_some((n[3] % 3 != 0).then_some(Taken {
+                        utc: i64::try_from(n[1]).unwrap() - 1_000_000,
+                        offset: (n[3] % 2 == 0).then_some(60 * i32::try_from(n[2] % 30).unwrap()),
+                    })),
+                    place: (n[2] % 5 == 2).then_some((n[3] % 3 != 0).then_some(Location {
+                        latitude: number(n[1] % 100) - 5.0,
+                        longitude: number(n[3] % 360) - 180.0,
+                        altitude: None,
+                    })),
+                    live_video: (n[3] % 5 == 3)
+                        .then_some((n[2] % 3 != 0).then(|| ["m1", "m5"][n[1] % 2].to_owned())),
+                    ..PhotoChange::of(id)
                 })
                 .collect(),
         },
@@ -2200,7 +2509,11 @@ fn op_of(project: &Project, n: [usize; 4]) -> Op {
         },
         5 => Op::AddVersion {
             photo: photo_id,
-            look: (n[2] % 2 == 0).then(|| Look::new(format!("Look {}", n[3] % 5))),
+            // Now and then of another still, or of a video, which is refused.
+            look: (n[2] % 2 == 0).then(|| Look {
+                media: (n[1] % 3 == 0).then(|| media[n[3] % 4].to_owned()),
+                ..Look::new(format!("Look {}", n[3] % 5))
+            }),
             index: (n[3] % 2 == 0).then_some(n[2] % (versions + 2)),
         },
         6 => Op::RemoveVersion {
@@ -2210,7 +2523,9 @@ fn op_of(project: &Project, n: [usize; 4]) -> Op {
         7 => Op::SetVersion {
             photo: photo_id,
             index: n[2] % (versions + 1),
-            name: Some(format!("Look {}", n[3] % 4)),
+            name: (n[1] % 2 == 0).then(|| format!("Look {}", n[3] % 4)),
+            media: (n[1] % 3 == 1).then(|| (n[3] % 3 != 0).then(|| media[n[2] % 4].to_owned())),
+            live_video: (n[1] % 4 == 2).then(|| (n[3] % 2 == 0).then(|| "m1".to_owned())),
         },
         8 => Op::ChooseVersion {
             photo: photo_id,

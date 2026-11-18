@@ -2161,11 +2161,22 @@ it does not draw them yet (below).
 |---|---|
 | `id` | `p` + a number where the engine made it |
 | `media` | media of the project whose `facts.video.still` is `true` (`out_of_range` `photo_media` otherwise); it cannot be taken away while a photo is of it (`in_use`, `by` the photo), nor `set_media` to no still |
-| `versions` | its looks, one at least, in the order of the version list: each `{name, grade, frame}`. `name` at most 100 characters; `grade` a grade as a clip's (see Grades), with no keys and no tracked window; `frame` below |
+| `live_video` | the video that plays as the live part of a live photo: media whose picture moves, not a still (`out_of_range` `live_video` otherwise). Written only where there is one |
+| `versions` | its looks, one at least, in the order of the version list: each `{name, media?, grade, frame, live_video?}`. `name` at most 100 characters; `media` the still that the version starts from in place of the photo's own (Apple's render of an edit, the JPEG of a pair of RAW and JPEG; `photo_media` where it is no still), whose picture its frame is of; `grade` a grade as a clip's (see Grades), with no keys and no tracked window; `frame` below; `live_video` the video that it plays in place of the photo's (Apple's render of the edit of a live photo; `live_video` where its picture does not move). `media` and `live_video` are written only where they are there |
 | `version` | the place of the current version in `versions`, from 0: the look that the photo shows and that the `photo` level of a grade target names |
 | `rating` | stars, 0 (unrated) to 5 |
 | `flag` | `none`, `pick` or `reject` |
 | `label` | a colour label, or `null`: `orange`, `apricot`, `yellow`, `lime`, `olive`, `green`, `teal`, `navy`, `blue`, `purple`, `violet`, `pink`, `tan`, `beige`, `brown` or `chocolate`, the sixteen clip colours of Resolve (Reference Manual 20, p. 756). It must be written, as `null` where there is none |
+| `keywords` | its keywords, in order, each once, compared as written (an import puts them in NFC): at most 1000, each of 1 to 255 characters (`out_of_range` `keywords`). Written only where there is one |
+| `title` | its title, at most 1000 characters (`title`); none where it is empty, and then not written |
+| `caption` | its caption, at most 10000 characters (`caption`); none where it is empty, and then not written |
+| `time` | when it was taken, set by hand in place of what its file says: `{"utc": seconds, "offset"?: minutes}`, `utc` the seconds of UTC since 1970-01-01T00:00:00Z from the start of the year 1 (−62135596800) to the end of 9999 (253402300799), `offset` the minutes east of UTC of the clock of the place (60 for UTC+01:00), at most 1080 either way, written only where it is known (`photo_time`). Written only where it is set |
+| `place` | where it was taken, set by hand in place of what its file says: `{"latitude", "longitude", "altitude"?}` in degrees (−90…90 north, −180…180 east) and metres above the sea (at most 1000000 either way, written only where it is known), finite numbers (`photo_place`). Written only where it is set |
+
+A photo's `time` and `place`, where they are set, win over what the EXIF of its file says, as
+Apple Photos lets a person put both right; where they are not, what the file says is the photo's.
+Media that a photo uses as its live video, or that a version starts from or plays, cannot be
+taken away either (`in_use`, `by` the photo).
 
 **A frame** is how the photo is framed in its own pixels, done in this order, as Lightroom and
 the Photo page frame a photo: the picture is taken upright (turned by its media's
@@ -2202,11 +2213,11 @@ tree is, which is what lets the inverses below put it back exactly.
 |---|---|---|
 | `add_photos` | `photos: [{photo, index?, albums?: [{album, at?}, ...]}, ...]` | `remove_photos` of them, the last first |
 | `remove_photos` | `photos: [id, ...]` | `add_photos` of each where it was, the last first |
-| `set_photos` | `photos: [{id, rating?, flag?, label?}, ...]` | `set_photos` of the values given as they were |
+| `set_photos` | `photos: [{id, rating?, flag?, label?, keywords?, title?, caption?, time?, place?, live_video?}, ...]` | `set_photos` of the values given as they were |
 | `set_photo_frame` | `photo`, `frame` (whole) | `set_photo_frame` of the frame as it was |
 | `add_version` | `photo`, `look?` (`{name, grade, frame}`, or `null` or left out for a copy of the current one), `index?` | `remove_version` |
 | `remove_version` | `photo`, `index` | `add_version` of the look where it was |
-| `set_version` | `photo`, `index`, `name?` | `set_version` of the name as it was |
+| `set_version` | `photo`, `index`, `name?`, `media?` (a still, or `null` for the photo's own), `live_video?` (a video, or `null` for the photo's) | `set_version` of the values given as they were |
 | `choose_version` | `photo`, `index` | `choose_version` of the one before |
 | `add_album` | `album` (empty `id` for `l` + `next_id`; its `parent?`), `index?`: its place among the albums inside its parent, at the end where left out, `descendants?` | `remove_album` |
 | `remove_album` | `id` | `add_album` where it was, with `descendants` |
@@ -2232,7 +2243,14 @@ tree is, which is what lets the inverses below put it back exactly.
   the list of the project and in each album, so that an undo leaves every list as it was.
 - `set_photos` sets, of each photo it names, the settings given: a rating of several photos at
   once is one operation, and its inverse gives each photo its own rating back. `label: null`
-  takes the label away.
+  takes the label away; so do `time: null`, `place: null` and `live_video: null` theirs (what
+  the file says is then the photo's time and place). `keywords` is the whole list, `[]` for
+  none, and `title` and `caption` `""` for none. Every setting of every entry is checked before
+  any is set, so that one that is wrong changes no photo.
+- `set_version` sets, of a version, its name, the still that it starts from and the live video
+  that it plays; a still whose picture its frame is not one of is refused (`photo_frame`), so a
+  client that changes both sets the frame of a version that is current first, or gives the
+  version a frame of the new picture with `add_version`.
 - `set_photo_frame` sets the frame of the current version, whole, as a drag of the crop may
   send it again and again in a gesture.
 - `add_version` without a `look` copies the current version, named `Version N`, N the count of
@@ -2273,7 +2291,10 @@ tree is, which is what lets the inverses below put it back exactly.
 
 `$names` may be given to photos by `add_photos` and to an album by `add_album`; later
 operations name them where they name a photo (`photo`, `photos`, the `id` of `set_photos`, a
-`photo` target of a grade) or an album (the `parent` of an album that is added or moved too). An
+`photo` target of a grade) or an album (the `parent` of an album that is added or moved too).
+The media that a photo is of, its `live_video`, and the `media` and `live_video` of its versions
+(in `add_photos`, `add_version`, `set_photos` and `set_version`) may name media that an
+`add_media` before them gave a `$name`, as an import of a live photo does. An
 import of a folder of Apple Photos adds the folder with a `$name` and then each album inside it
 naming that `$name` as its `parent`, in one transaction. The `descendants` of an `add_album` have
 their ids already, as an inverse gives them, and name no `$name` given in the same operation.
@@ -2299,7 +2320,16 @@ The operations refuse as the others do (see Errors), with these of `out_of_range
 | `album_descendants` | the `descendants` of an `add_album` that are not a tree under the album: one without an id, or not inside the album or inside one before it |
 
 `missing` also names `photo` and `album`; `taken` `photo` and `album`; `in_use` media that a
-photo is of.
+photo is of, plays as a live video, or starts a version from.
+
+| `what` | meaning |
+|---|---|
+| `live_video` | the live video of a photo or of a version that is not media whose picture moves |
+| `keywords` | more than 1000 keywords, one empty or longer than 255 characters, or one twice |
+| `title` | a title longer than 1000 characters |
+| `caption` | a caption longer than 10000 characters |
+| `photo_time` | a time before the year 1 or after 9999, or a clock more than 18 hours off UTC |
+| `photo_place` | a latitude or a longitude out of its range, an altitude more than 1000 km off the sea, or a number that is not finite |
 
 **Not drawn yet.** The engine keeps photos and their grades, and does not draw them: a viewer,
 a scope, a sample or a preview of the grade of a photo (`viewer.highlight`, `viewer.preview`,

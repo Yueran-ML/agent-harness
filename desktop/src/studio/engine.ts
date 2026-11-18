@@ -368,15 +368,38 @@ export interface PhotoRect { x: number; y: number; width: number; height: number
  * its crop, each side rounded to a whole pixel.
  */
 export interface PhotoFrame { crop: PhotoRect | null; angle: number; turns: number; flip_horizontal: boolean; flip_vertical: boolean }
-/** A version of a photo: its name, its grade (no keys, no tracked window) and its frame. */
-export interface PhotoLook { name: string; grade: Grade; frame: PhotoFrame }
-/** A photo: a still of the media pool, shown and graded by the current one of its versions (`version`, a place in `versions`). */
+/**
+ * A version of a photo: its name, its grade (no keys, no tracked window) and its frame; and, where it has them (the engine
+ * writes them only then), the still that it starts from in place of the photo's own (`media`: Apple's render of an edit, the
+ * JPEG of a pair of RAW and JPEG), whose picture its frame is of, and the video that it plays as the live part in place of
+ * the photo's (`live_video`).
+ */
+export interface PhotoLook { name: string; media?: string; grade: Grade; frame: PhotoFrame; live_video?: string }
+/** When a photo was taken, set by hand: seconds of UTC since 1970, and minutes east of UTC of the clock of the place, if known. */
+export interface PhotoTime { utc: number; offset?: number }
+/** Where a photo was taken, set by hand: degrees north and east, and metres above the sea, if known. */
+export interface PhotoLocation { latitude: number; longitude: number; altitude?: number }
+/** The bounds of what is written of a photo (PROTOCOL.md "Photos"). */
+export const MOST_KEYWORDS = 1000;
+export const LONGEST_KEYWORD = 255;
+export const LONGEST_TITLE = 1000;
+export const LONGEST_CAPTION = 10_000;
+/**
+ * A photo: a still of the media pool, shown and graded by the current one of its versions (`version`, a place in `versions`).
+ * What the engine writes only where it is there: the video of a live photo (`live_video`), its keywords, title and caption,
+ * and when and where it was taken where they are set by hand over what its file says.
+ */
 export interface Photo {
-  id: string; media: string; versions: PhotoLook[]; version: number;
+  id: string; media: string; live_video?: string; versions: PhotoLook[]; version: number;
   /** Stars, 0 (unrated) to 5. */
   rating: number;
   flag: PhotoFlag;
   label: PhotoLabel | null;
+  keywords?: string[];
+  title?: string;
+  caption?: string;
+  time?: PhotoTime;
+  place?: PhotoLocation;
 }
 /**
  * An album: photos of the project in the order that a filmstrip shows them, each once, inside the album `parent` (at the top
@@ -392,7 +415,19 @@ export interface AlbumPlace { album: string; at?: number | null }
 /** A photo that `add_photos` adds, at `index` of the photos of the project (the end where none), and the albums it goes into. */
 export interface PhotoPlace { photo: Photo; index?: number | null; albums?: AlbumPlace[] }
 /** What `set_photos` changes of a photo: each setting given; `label: null` takes the label away. */
-export interface PhotoChange { id: string; rating?: number; flag?: PhotoFlag; label?: PhotoLabel | null }
+export interface PhotoChange {
+  id: string; rating?: number; flag?: PhotoFlag; label?: PhotoLabel | null;
+  /** The whole list, `[]` for none. */
+  keywords?: string[];
+  /** `''` for none. */
+  title?: string;
+  caption?: string;
+  /** `null`: what its file says. */
+  time?: PhotoTime | null;
+  place?: PhotoLocation | null;
+  /** `null`: none. */
+  live_video?: string | null;
+}
 
 /** The frame of a new photo: the whole picture, upright, not flipped or straightened. */
 export function wholeFrame(): PhotoFrame {
@@ -1301,7 +1336,8 @@ export type Op =
   /** A version at `index` (the end where none): `look`, or a copy of the current one where it is left out or null. */
   | { op: 'add_version'; photo: string; look?: PhotoLook | null; index?: number | null }
   | { op: 'remove_version'; photo: string; index: number }
-  | { op: 'set_version'; photo: string; index: number; name?: string | null }
+  /** `media: null` starts it from the photo's own still again, `live_video: null` plays the photo's. */
+  | { op: 'set_version'; photo: string; index: number; name?: string | null; media?: string | null; live_video?: string | null }
   | { op: 'choose_version'; photo: string; index: number }
   /**
    * An album inside its `parent` (the top level where none), at `index` among the albums there (after them where none); with
@@ -2418,7 +2454,23 @@ function inGrade(project: Project, target: Target, change: (grade: Grade) => Gra
 
 /** A photo as the engine keeps it: the links of the grade of each of its looks in their order. */
 function keptPhoto(photo: Photo): Photo {
-  return { ...photo, versions: photo.versions.map(look => ({ ...look, grade: kept(look.grade) })) };
+  return keptPhotoDetails({ ...photo, versions: photo.versions.map(look => keptLookMedia({ ...look, grade: kept(look.grade) })) });
+}
+
+/** A photo as the engine writes it: none of its live video, keywords, title, caption, time and place where they are none. */
+function keptPhotoDetails(photo: Photo): Photo {
+  const kept: Record<string, unknown> = { ...photo };
+  for (const key of ['live_video', 'time', 'place'] as const) if (photo[key] == null) delete kept[key];
+  for (const key of ['title', 'caption'] as const) if (!photo[key]) delete kept[key];
+  if (photo.keywords !== undefined && photo.keywords.length === 0) delete kept.keywords;
+  return kept as unknown as Photo;
+}
+
+/** A version as the engine writes it: no `media` or `live_video` where it has none. */
+function keptLookMedia(look: PhotoLook): PhotoLook {
+  const kept: Record<string, unknown> = { ...look };
+  for (const key of ['media', 'live_video'] as const) if (look[key] == null) delete kept[key];
+  return kept as unknown as PhotoLook;
 }
 
 /** `project` with `photos` and `albums`, each written only where it is not empty, as the engine writes them. */
@@ -3056,14 +3108,17 @@ export function applyOp(project: Project, op: Op): Project {
     }
     case 'set_photos': {
       let changed = project;
-      for (const change of op.photos) changed = inPhoto(changed, change.id, photo => patched(photo, change, ['rating', 'flag', 'label'], ['label']));
+      for (const change of op.photos) {
+        changed = inPhoto(changed, change.id, photo => keptPhotoDetails(patched(photo, change,
+          ['rating', 'flag', 'label', 'keywords', 'title', 'caption', 'time', 'place', 'live_video'], ['label', 'time', 'place', 'live_video'])));
+      }
       return changed;
     }
     case 'set_photo_frame': return inPhoto(project, op.photo, photo => ({
       ...photo, versions: replaced(photo.versions, photo.version, { ...currentLook(photo), frame: op.frame }),
     }));
     case 'add_version': return inPhoto(project, op.photo, photo => {
-      const look = op.look == null ? { ...currentLook(photo), name: newVersionName(photo) } : { ...op.look, grade: kept(op.look.grade) };
+      const look = op.look == null ? { ...currentLook(photo), name: newVersionName(photo) } : keptLookMedia({ ...op.look, grade: kept(op.look.grade) });
       const index = op.index ?? photo.versions.length;
       return { ...photo, versions: inserted(photo.versions, look, index), version: index <= photo.version ? photo.version + 1 : photo.version };
     });
@@ -3074,7 +3129,8 @@ export function applyOp(project: Project, op: Op): Project {
     });
     case 'set_version': return inPhoto(project, op.photo, photo => {
       const index = versionOf(photo, op.index);
-      return op.name == null ? photo : { ...photo, versions: replaced(photo.versions, index, { ...photo.versions[index], name: op.name }) };
+      const look = keptLookMedia(patched(photo.versions[index], op, ['name', 'media', 'live_video'], ['media', 'live_video']));
+      return { ...photo, versions: replaced(photo.versions, index, look) };
     });
     case 'choose_version': return inPhoto(project, op.photo, photo => ({ ...photo, version: versionOf(photo, op.index) }));
     case 'add_album': {

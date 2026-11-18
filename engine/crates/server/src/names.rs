@@ -795,6 +795,37 @@ fn visit_grade<E>(
     Ok(())
 }
 
+/// Call `f` on the media that a photo is of, its live video, and the media of its versions,
+/// each of which names media that is there or that an operation before it adds.
+fn visit_photo_media<E>(
+    photo: &mut columbina_model::Photo,
+    f: &mut impl FnMut(&mut Id, Role) -> Result<(), E>,
+) -> Result<(), E> {
+    f(&mut photo.media, Role::Names)?;
+    if let Some(live) = &mut photo.live_video {
+        f(live, Role::Names)?;
+    }
+    for look in &mut photo.versions {
+        visit_look_media(look, f)?;
+    }
+    Ok(())
+}
+
+/// Call `f` on the still that a version of a photo starts from and the live video that it
+/// plays, where it has them.
+fn visit_look_media<E>(
+    look: &mut columbina_model::Look,
+    f: &mut impl FnMut(&mut Id, Role) -> Result<(), E>,
+) -> Result<(), E> {
+    for id in [&mut look.media, &mut look.live_video]
+        .into_iter()
+        .filter_map(Option::as_mut)
+    {
+        f(id, Role::Names)?;
+    }
+    Ok(())
+}
+
 /// Call `f` on the ids of the timeline and the clip that a composition is of.
 fn visit_clip<E>(
     timeline: &mut Id,
@@ -1365,7 +1396,7 @@ fn visit<E>(op: &mut Op, f: &mut impl FnMut(&mut Id, Role) -> Result<(), E>) -> 
         // a photo, as those of a grade put in whole are not.
         Op::AddPhotos { photos } => {
             for placed in &mut *photos {
-                f(&mut placed.photo.media, Role::Names)?;
+                visit_photo_media(&mut placed.photo, f)?;
                 for place in &mut placed.albums {
                     f(&mut place.album, Role::Names)?;
                 }
@@ -1384,13 +1415,36 @@ fn visit<E>(op: &mut Op, f: &mut impl FnMut(&mut Id, Role) -> Result<(), E>) -> 
         Op::SetPhotos { photos } => {
             for change in photos {
                 f(&mut change.id, Role::Names)?;
+                if let Some(Some(live)) = &mut change.live_video {
+                    f(live, Role::Names)?;
+                }
+            }
+            Ok(())
+        }
+        Op::AddVersion { photo, look, .. } => {
+            f(photo, Role::Names)?;
+            match look {
+                Some(look) => visit_look_media(look, f),
+                None => Ok(()),
+            }
+        }
+        Op::SetVersion {
+            photo,
+            media,
+            live_video,
+            ..
+        } => {
+            f(photo, Role::Names)?;
+            for id in [media, live_video]
+                .into_iter()
+                .filter_map(|id| id.as_mut().and_then(Option::as_mut))
+            {
+                f(id, Role::Names)?;
             }
             Ok(())
         }
         Op::SetPhotoFrame { photo, .. }
-        | Op::AddVersion { photo, .. }
         | Op::RemoveVersion { photo, .. }
-        | Op::SetVersion { photo, .. }
         | Op::ChooseVersion { photo, .. } => f(photo, Role::Names),
         // The album that an album goes into is one that is there, or one that an operation
         // before it adds; so are those inside an album that is put back, which have their ids.

@@ -113,6 +113,7 @@ __all__ = [
     "lane_points",
     "lane_range",
     "lift",
+    "location",
     "move",
     "move_album",
     "move_insert",
@@ -178,12 +179,14 @@ __all__ = [
     "set_track_group",
     "set_transition",
     "set_vca",
+    "set_version",
     "slide",
     "slip",
     "smart_insert",
     "splice_clip_keys",
     "splice_fusion_keys",
     "take_photos",
+    "taken",
     "track",
     "trim",
     "untangled",
@@ -2168,19 +2171,49 @@ def whole_frame() -> dict[str, Any]:
     }
 
 
-def new_look(name: str) -> dict[str, Any]:
-    """A look named ``name`` that changes nothing: a grade with no node, and the whole picture."""
+def new_look(
+    name: str, *, media: str | None = None, live_video: str | None = None
+) -> dict[str, Any]:
+    """A look named ``name`` that changes nothing: a grade with no node, and the whole picture.
+
+    With ``media`` it starts from that still in place of the photo's own (Apple's render of an
+    edit, the JPEG of a pair of RAW and JPEG); with ``live_video`` it plays that video as the
+    live part in place of the photo's (Apple's render of the edit of a live photo).
+    """
     grade = {"nodes": [], "links": [{"from": "source", "to": "output", "kind": "rgb", "input": 0}]}
-    return {"name": name, "grade": grade, "frame": whole_frame()}
+    look: dict[str, Any] = {"name": name, "grade": grade, "frame": whole_frame()}
+    if media is not None:
+        look["media"] = media
+    if live_video is not None:
+        look["live_video"] = live_video
+    return look
 
 
-def new_photo(media: str, *, id: str = "") -> dict[str, Any]:
+def taken(utc: int, offset: int | None = None) -> dict[str, int]:
+    """When a photo was taken, set by hand over what its file says.
+
+    ``utc`` is seconds since 1970 in UTC, and ``offset`` the minutes east of UTC of the clock of
+    the place (60 for UTC+01:00), where it is known.
+    """
+    return {"utc": utc} if offset is None else {"utc": utc, "offset": offset}
+
+
+def location(latitude: float, longitude: float, altitude: float | None = None) -> dict[str, float]:
+    """Where a photo was taken: degrees north and east, and metres above the sea if known."""
+    place = {"latitude": latitude, "longitude": longitude}
+    if altitude is not None:
+        place["altitude"] = altitude
+    return place
+
+
+def new_photo(media: str, *, id: str = "", live_video: str | None = None) -> dict[str, Any]:
     """A photo of the still ``media`` as a client adds it.
 
     It has one version, and is unrated, not flagged and with no label. Its ``id`` is empty for the
-    engine to give it one, or a ``$name``.
+    engine to give it one, or a ``$name``. With ``live_video`` it is a live photo, which plays
+    that video as its live part.
     """
-    return {
+    photo: dict[str, Any] = {
         "id": id,
         "media": media,
         "versions": [new_look(FIRST_VERSION)],
@@ -2189,6 +2222,9 @@ def new_photo(media: str, *, id: str = "") -> dict[str, Any]:
         "flag": "none",
         "label": None,
     }
+    if live_video is not None:
+        photo["live_video"] = live_video
+    return photo
 
 
 def photo_grade(photo: str) -> dict[str, str]:
@@ -2234,15 +2270,38 @@ def set_photos(
     rating: int | None = None,
     flag: PhotoFlag | None = None,
     label: PhotoLabel | _Kept | None = LEFT_OUT,
+    keywords: Sequence[str] | None = None,
+    title: str | None = None,
+    caption: str | None = None,
+    time: Mapping[str, int] | _Kept | None = LEFT_OUT,
+    place: Mapping[str, float] | _Kept | None = LEFT_OUT,
+    live_video: str | _Kept | None = LEFT_OUT,
 ) -> dict[str, Any]:
-    """The rating (0 to 5 stars), the flag or the label of several photos at once, each the same.
+    """The settings given of several photos at once, each the same.
 
-    ``label`` ``None`` takes the label away; a setting left out stays as it is.
+    The rating is of 0 to 5 stars; ``keywords`` is the whole list, ``[]`` for none, and
+    ``title`` and ``caption`` ``""`` for none; ``time`` (:func:`taken`) and ``place``
+    (:func:`location`) win over what the file says, and ``None`` gives it back; ``None`` takes
+    the label or the live video away. A setting left out stays as it is.
     """
     return {
         "op": "set_photos",
         "photos": [
-            _given(_set({"id": id}, rating=rating, flag=flag), label=label) for id in photos
+            _given(
+                _set(
+                    {"id": id},
+                    rating=rating,
+                    flag=flag,
+                    keywords=None if keywords is None else list(keywords),
+                    title=title,
+                    caption=caption,
+                ),
+                label=label,
+                time=None if time is None else time if time is LEFT_OUT else dict(time),
+                place=None if place is None else place if place is LEFT_OUT else dict(place),
+                live_video=live_video,
+            )
+            for id in photos
         ],
     }
 
@@ -2297,6 +2356,24 @@ def remove_version(photo: str, index: int) -> dict[str, Any]:
 def rename_version(photo: str, index: int, name: str) -> dict[str, Any]:
     """A version of a photo renamed."""
     return {"op": "set_version", "photo": photo, "index": index, "name": name}
+
+
+def set_version(
+    photo: str,
+    index: int,
+    *,
+    name: str | None = None,
+    media: str | _Kept | None = LEFT_OUT,
+    live_video: str | _Kept | None = LEFT_OUT,
+) -> dict[str, Any]:
+    """The settings given of a version of a photo.
+
+    They are its name, the still that it starts from (``None``: the photo's own; its frame is to
+    be one of that picture), and the video that it plays as the live part (``None``: the
+    photo's).
+    """
+    written = _set({"op": "set_version", "photo": photo, "index": index}, name=name)
+    return _given(written, media=media, live_video=live_video)
 
 
 def choose_version(photo: str, index: int) -> dict[str, Any]:

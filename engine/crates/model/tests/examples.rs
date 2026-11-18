@@ -903,6 +903,26 @@ fn albums_in_albums() -> Vec<Op> {
     .collect()
 }
 
+/// A live photo of m9 that plays m1, whose current version is Apple's edit of it: the still
+/// m10 with its own live video, m1; with keywords, a title, a caption, a time and a place.
+fn live_photo() -> serde_json::Value {
+    let mut photo = new_photo("m9");
+    let mut edit = photo["versions"][0].clone();
+    edit["name"] = "Apple edit".into();
+    edit["media"] = "m10".into();
+    edit["live_video"] = "m1".into();
+    photo["versions"].as_array_mut().unwrap().push(edit);
+    photo["version"] = 1.into();
+    photo["live_video"] = "m1".into();
+    photo["keywords"] = serde_json::json!(["Lake", "Morning"]);
+    photo["title"] = "Geneva".into();
+    photo["caption"] = "From the jetty".into();
+    photo["time"] = serde_json::json!({"utc": 1_700_000_000, "offset": 60});
+    photo["place"] = serde_json::json!({"latitude": 46.2, "longitude": 6.15});
+    photo["flag"] = "pick".into();
+    photo
+}
+
 /// The grade of the photo p12 (that of its current version).
 fn photo_grade() -> serde_json::Value {
     serde_json::json!({"level": "photo", "photo": "p12"})
@@ -1022,6 +1042,35 @@ fn photo_examples() -> Vec<(&'static str, Vec<Op>, Op)> {
             "move_album to the start",
             photos_in_albums(),
             written_op(serde_json::json!({"op": "move_album", "id": "l14", "index": 0})),
+        ),
+        (
+            "add_photos of a live photo whose Apple edit is a version of another still",
+            stills_and_an_album(),
+            written_op(
+                serde_json::json!({"op": "add_photos", "photos": [{"photo": live_photo()}]}),
+            ),
+        ),
+        (
+            "set_photos of keywords, a title, a caption, a time, a place and a live video",
+            photos_in_albums(),
+            written_op(serde_json::json!({"op": "set_photos", "photos": [
+                {
+                    "id": "p12", "keywords": ["Lake", "人物/Ada"], "title": "Morning",
+                    "caption": "Before the wind", "time": {"utc": 1_700_000_000, "offset": 60},
+                    "place": {"latitude": 46.2, "longitude": 6.15, "altitude": 372.0},
+                    "live_video": "m1",
+                },
+                {"id": "p13", "time": null, "place": {"latitude": -33.86, "longitude": 151.2}},
+            ]})),
+        ),
+        (
+            "set_version of the still that it starts from and the live video that it plays",
+            photos_then(written_op(
+                serde_json::json!({"op": "add_version", "photo": "p12", "index": 0}),
+            )),
+            written_op(serde_json::json!({
+                "op": "set_version", "photo": "p12", "index": 0, "media": "m10", "live_video": "m1",
+            })),
         ),
         (
             "add_album inside another album, first among the albums there",

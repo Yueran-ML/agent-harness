@@ -18,8 +18,12 @@
 //! - `remove_photos` takes photos away from the project, one after another in their order, and
 //!   out of every album that holds them. Its inverse is the `add_photos` of each, the last
 //!   first, at the place that it was taken from in the list of the project and in each album.
-//! - `set_photos` sets the rating, the flag and the label of each photo that it names, those
-//!   that it gives; its inverse sets those back.
+//! - `set_photos` sets the rating, the flag, the label, the keywords, the title, the caption,
+//!   when and where it was taken and the live video of each photo that it names, those that it
+//!   gives; its inverse sets those back.
+//! - A photo's live video, and that of a version, is media whose picture moves; the media that
+//!   a version starts from is a still, whose picture its frame is of. Media that a photo uses
+//!   so is not taken away (`in_use`).
 //! - `set_photo_frame` sets the frame of the current version of a photo, whole.
 //! - `add_version`, `remove_version`, `set_version` and `choose_version` add a version of a
 //!   photo, take one away, rename one, and choose the current one. The current version stays
@@ -77,30 +81,71 @@ fn picture_of(project: &Project, id: &str) -> Result<(u32, u32), OpError> {
     photo::upright_still(media).ok_or(range("photo_media"))
 }
 
-/// Check a look of a photo whose picture is `size` upright: its name, its grade, whose links
-/// are in order, and its frame.
-fn check_look(look: &Look, (width, height): (u32, u32)) -> Result<(), OpError> {
+/// Check that the media `id` of the project is one whose picture moves, as the live part of a
+/// live photo is: a video, not a still.
+fn moving_picture(project: &Project, id: &str) -> Result<(), OpError> {
+    let media = project
+        .media
+        .iter()
+        .find(|m| m.id == id)
+        .ok_or_else(|| missing("media", id))?;
+    match &media.facts.video {
+        Some(video) if !video.still => Ok(()),
+        _ => Err(range("live_video")),
+    }
+}
+
+/// The size of the upright picture that a look of a photo of the still `media` starts from:
+/// that of its own media, where it has one.
+fn picture_of_look(project: &Project, look: &Look, media: &str) -> Result<(u32, u32), OpError> {
+    picture_of(project, look.media.as_deref().unwrap_or(media))
+}
+
+/// Check a look of a photo of the still `media`: its name, the still that it starts from where
+/// it has one, its live video where it has one, its grade, whose links are in order, and its
+/// frame, of its picture.
+fn check_look(project: &Project, look: &Look, media: &str) -> Result<(), OpError> {
     check_label(&look.name)?;
+    let (width, height) = picture_of_look(project, look, media)?;
+    if let Some(live) = &look.live_video {
+        moving_picture(project, live)?;
+    }
     look.grade.check()?;
     photo::check_grade(&look.grade)?;
     look.frame.check(width, height)
 }
 
 /// Check a photo but for its id and the ids of its nodes: its media is a still of the project,
-/// it has a version at least and the current one is among them, its rating is of 0 to 5 stars,
-/// and each of its looks is one of its picture.
+/// its live video one whose picture moves, it has a version at least and the current one is
+/// among them, its rating is of 0 to 5 stars, what is written of it is within its bounds, and
+/// each of its looks is one of its picture.
 pub(super) fn check_photo(project: &Project, photo: &Photo) -> Result<(), OpError> {
-    let size = picture_of(project, &photo.media)?;
+    picture_of(project, &photo.media)?;
+    if let Some(live) = &photo.live_video {
+        moving_picture(project, live)?;
+    }
     if photo.current().is_none() {
         return Err(range("versions"));
     }
     if photo.rating > MOST_STARS {
         return Err(range("rating"));
     }
+    photo.check_details()?;
     for look in &photo.versions {
-        check_look(look, size)?;
+        check_look(project, look, &photo.media)?;
     }
     Ok(())
+}
+
+/// Whether the photo uses the media `id`: as what it is of, as its live video, or as what a
+/// version of it starts from or plays.
+pub(super) fn uses_media(photo: &Photo, id: &str) -> bool {
+    photo.media == id
+        || photo.live_video.as_deref() == Some(id)
+        || photo
+            .versions
+            .iter()
+            .any(|look| look.media.as_deref() == Some(id) || look.live_video.as_deref() == Some(id))
 }
 
 /// Check the photos of an album, given whole: each is a photo of `photos`, and each is there
@@ -250,14 +295,39 @@ pub(super) fn remove_photos(project: &mut Project, photos: Vec<Id>) -> Result<Op
     Ok(Op::AddPhotos { photos: back })
 }
 
+/// Check what a change of a photo sets, each setting that it gives within its bounds: the
+/// rating, the keywords, the title, the caption, when and where it was taken, and the live
+/// video, media whose picture moves.
+fn check_change(project: &Project, change: &PhotoChange) -> Result<(), OpError> {
+    if change.rating.is_some_and(|stars| stars > MOST_STARS) {
+        return Err(range("rating"));
+    }
+    if let Some(keywords) = &change.keywords {
+        photo::check_keywords(keywords)?;
+    }
+    if let Some(title) = &change.title {
+        photo::check_title(title)?;
+    }
+    if let Some(caption) = &change.caption {
+        photo::check_caption(caption)?;
+    }
+    if let Some(Some(time)) = &change.time {
+        time.check()?;
+    }
+    if let Some(Some(place)) = &change.place {
+        place.check()?;
+    }
+    if let Some(Some(live)) = &change.live_video {
+        moving_picture(project, live)?;
+    }
+    Ok(())
+}
+
 pub(super) fn set_photos(project: &mut Project, photos: Vec<PhotoChange>) -> Result<Op, OpError> {
     let ids: Vec<Id> = photos.iter().map(|change| change.id.clone()).collect();
     named_once(project, &ids)?;
-    if photos
-        .iter()
-        .any(|change| change.rating.is_some_and(|stars| stars > MOST_STARS))
-    {
-        return Err(range("rating"));
+    for change in &photos {
+        check_change(project, change)?;
     }
     let mut back = Vec::with_capacity(photos.len());
     for change in photos {
@@ -273,6 +343,24 @@ pub(super) fn set_photos(project: &mut Project, photos: Vec<PhotoChange>) -> Res
             label: change
                 .label
                 .map(|label| std::mem::replace(&mut photo.label, label)),
+            keywords: change
+                .keywords
+                .map(|keywords| std::mem::replace(&mut photo.keywords, keywords)),
+            title: change
+                .title
+                .map(|title| std::mem::replace(&mut photo.title, title)),
+            caption: change
+                .caption
+                .map(|caption| std::mem::replace(&mut photo.caption, caption)),
+            time: change
+                .time
+                .map(|time| std::mem::replace(&mut photo.time, time)),
+            place: change
+                .place
+                .map(|place| std::mem::replace(&mut photo.place, place)),
+            live_video: change
+                .live_video
+                .map(|live| std::mem::replace(&mut photo.live_video, live)),
             id: change.id,
         });
     }
@@ -285,7 +373,9 @@ pub(super) fn set_photo_frame(
     frame: Frame,
 ) -> Result<Op, OpError> {
     let at = photo_at(project, id)?;
-    let (width, height) = picture_of(project, &project.photos[at].media)?;
+    let photo = &project.photos[at];
+    let current = photo.current().ok_or(range("versions"))?;
+    let (width, height) = picture_of_look(project, current, &photo.media)?;
     frame.check(width, height)?;
     let look = project.photos[at].current_mut().ok_or(range("versions"))?;
     let old = std::mem::replace(&mut look.frame, frame);
@@ -315,14 +405,13 @@ pub(super) fn add_version(
     index: Option<usize>,
 ) -> Result<Op, OpError> {
     let p = photo_at(project, id)?;
-    let size = picture_of(project, &project.photos[p].media)?;
     let photo = &project.photos[p];
     let at = place(index, photo.versions.len())?;
     let look = match look {
         Some(mut look) => {
             look.grade.sort_links();
             check_ids(&Counter::of(project), &look.grade)?;
-            check_look(&look, size)?;
+            check_look(project, &look, &photo.media)?;
             look
         }
         None => Look {
@@ -369,21 +458,48 @@ pub(super) fn remove_version(project: &mut Project, id: &str, index: usize) -> R
     })
 }
 
+/// What `set_version` changes of a version: each field that is given.
+#[allow(clippy::option_option, reason = "left out and null are told apart")]
+pub(super) struct VersionChange {
+    pub(super) name: Option<String>,
+    pub(super) media: Option<Option<Id>>,
+    pub(super) live_video: Option<Option<Id>>,
+}
+
+/// Set what is given of a version: its name, the still that it starts from (its frame is
+/// checked to be one of that picture), and the live video that it plays.
 pub(super) fn set_version(
     project: &mut Project,
     id: &str,
     index: usize,
-    name: Option<String>,
+    change: VersionChange,
 ) -> Result<Op, OpError> {
+    let VersionChange {
+        name,
+        media,
+        live_video,
+    } = change;
     let p = version_at(project, id, index)?;
     if let Some(name) = &name {
         check_label(name)?;
+    }
+    let photo = &project.photos[p];
+    let mut look = photo.versions[index].clone();
+    if let Some(media) = &media {
+        look.media.clone_from(media);
+        let (width, height) = picture_of_look(project, &look, &photo.media)?;
+        look.frame.check(width, height)?;
+    }
+    if let Some(Some(live)) = &live_video {
+        moving_picture(project, live)?;
     }
     let look = &mut project.photos[p].versions[index];
     Ok(Op::SetVersion {
         photo: id.into(),
         index,
         name: name.map(|name| std::mem::replace(&mut look.name, name)),
+        media: media.map(|media| std::mem::replace(&mut look.media, media)),
+        live_video: live_video.map(|live| std::mem::replace(&mut look.live_video, live)),
     })
 }
 

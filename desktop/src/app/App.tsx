@@ -961,6 +961,8 @@ export default function App() {
         part={settings}
         theme={theme}
         onTheme={setTheme}
+        themeLibrary={themeLibrary}
+        onThemePreview={setThemePreview}
         size={size}
         onSize={setSize}
         language={language}

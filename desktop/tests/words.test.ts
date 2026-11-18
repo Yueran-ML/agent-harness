@@ -156,6 +156,12 @@ const samples: Record<string, unknown[][]> = {
   'label.studio.colorPage.trackerPalette.crosshair': [[1], [12]],
   'hint.studio.colorPage.tracker.tracking': [[20, 9, 88], [0, 1, 1]],
   'hint.studio.colorPage.tracker.done': [[1], [240]],
+  'label.themeEditor.copyOf': [['Moonveil'], ['樱花']],
+  'hint.themeEditor.removeAsk': [['Sakura'], ['樱花']],
+  'hint.themeEditor.imported': [['Sakura'], ['樱花']],
+  'hint.themeEditor.unknownKeys': [['glow'], ['glow, Accent']],
+  'hint.themeEditor.badValues': [['accent'], ['accent, ok']],
+  'hint.themeEditor.contrast': [['Text', 'Window', null, '3.2', '7'], ['Warning', 'Warning, wash', 'Sheets and cards', '4.4', '4.5']],
 };
 
 type Said = { path: string; text: string };

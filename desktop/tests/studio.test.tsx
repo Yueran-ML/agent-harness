@@ -301,7 +301,7 @@ describe('the media pool', () => {
     expect(marked('viewer')).toHaveLength(2);
     expect(document.querySelectorAll('.cut-viewer > .monitor:not([hidden])')).toHaveLength(1);
     expect(marked('studio-pages')).toEqual([]);
-    expect([...document.querySelectorAll('[role="tab"]')].map(tab => tab.textContent)).toEqual(['Media', 'Cut', 'Edit', 'Fusion', 'Color', 'Fairlight']);
+    expect([...document.querySelectorAll('[role="tab"]')].map(tab => tab.textContent)).toEqual(['Media', 'Cut', 'Edit', 'Fusion', 'Color', 'Photo', 'Fairlight']);
   });
 });
 
@@ -605,7 +605,7 @@ describe('the viewer', () => {
     const bridge = createMockEngine();
     render(<Studio cwd={'F:\\work'} engine={{ bridge, copy: new ProjectCopy(bridge), native: false }} language="en" onClose={() => {}} />);
     await settle();
-    expect(names()).toEqual(['harbour-4k.mp4', 'interview.mov', 'IMG_0412.MOV', 'theme.wav']);
+    expect(names()).toEqual(['harbour-4k.mp4', 'interview.mov', 'IMG_0412.MOV', 'theme.wav', 'IMG_2041.JPG', 'DSC_0718.png', 'harbour-pano.tif']);
     expect(one('loaded').textContent).toBe('harbour-4k.mp4');
     expect(one('timecode').textContent).toBe('00:00:01:07');
     press('l');

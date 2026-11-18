@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent } from 'react';
-import { Film, FolderOpen, Palette, PanelRightClose, PanelRightOpen, Scissors, Settings, WandSparkles, X } from 'lucide-react';
+import { Film, FolderOpen, Image as PhotoIcon, Palette, PanelRightClose, PanelRightOpen, Scissors, Settings, WandSparkles, X } from 'lucide-react';
 import { useWords } from '../app/locale';
 import { shortcut, studioSupported } from '../app/system';
 import { sentenceOf } from '../key/form';
@@ -16,6 +16,7 @@ import { EditPage } from './pages/EditPage';
 import { FairlightPage } from './pages/FairlightPage';
 import { FusionPage } from './pages/FusionPage';
 import { MediaPage } from './pages/MediaPage';
+import { PhotoPage } from './pages/PhotoPage';
 import { RenderDialog } from './render/RenderDialog';
 import { ExportProgress } from './render/RenderProgress';
 import { rendersOf } from './render/renders';
@@ -29,15 +30,16 @@ import { useMonitor } from './useMonitor';
 import type { ViewerNotice } from './Viewer';
 
 /** The pages of the studio, at its foot as in DaVinci Resolve. Those of the later phases come with them. */
-export type StudioPage = 'media' | 'cut' | 'edit' | 'fusion' | 'color' | 'fairlight';
-const PAGE_ICONS = { media: FolderOpen, cut: Scissors, edit: Film, fusion: WandSparkles, color: Palette, fairlight: Film } as const;
+export type StudioPage = 'media' | 'cut' | 'edit' | 'fusion' | 'color' | 'photo' | 'fairlight';
+const PAGE_ICONS = { media: FolderOpen, cut: Scissors, edit: Film, fusion: WandSparkles, color: Palette, photo: PhotoIcon, fairlight: Film } as const;
 /**
- * The pages, in DaVinci Resolve's order, the Fusion page between Edit and Color. The studio opens
- * only on Windows (the author's decision); the Fusion and the Color page are held to that besides,
- * so that they never show elsewhere before their time.
+ * The pages, in DaVinci Resolve's order, the Fusion page between Edit and Color, and the Photo page
+ * of Resolve 21 after Color. The studio opens only on Windows (the author's decision); the Fusion,
+ * the Color and the Photo page are held to that besides, so that they never show elsewhere before
+ * their time.
  */
 export function studioPages(): readonly StudioPage[] {
-  return studioSupported() ? ['media', 'cut', 'edit', 'fusion', 'color', 'fairlight'] : ['media', 'cut', 'edit'];
+  return studioSupported() ? ['media', 'cut', 'edit', 'fusion', 'color', 'photo', 'fairlight'] : ['media', 'cut', 'edit'];
 }
 
 /** The timelines of a project that is not there yet: the same list each time, so that the pool is not drawn again for it. */
@@ -45,6 +47,8 @@ const NO_TIMELINES: readonly never[] = [];
 const NO_BINS: readonly never[] = [];
 const NO_MEDIA: readonly never[] = [];
 const NO_GROUPS: readonly never[] = [];
+const NO_PHOTOS: readonly never[] = [];
+const NO_ALBUMS: readonly never[] = [];
 /** The rate of a timeline monitor that has no timeline to go by. */
 const NO_RATE = { num: 25, den: 1 } as const;
 
@@ -393,6 +397,16 @@ export function Studio({ cwd, engine, language, conversationHidden = false, onTo
       timelineMonitor={timelineMonitor}
       noticeOf={noticeOf}
       onRetry={again}
+      onProblem={(said, failure) => fail(said)(failure)}
+    />}
+    {page === 'photo' && pages.includes('photo') && <PhotoPage
+      bridge={bridge}
+      session={snapshot.session ?? 0}
+      revision={snapshot.revision ?? 0}
+      media={project?.media ?? NO_MEDIA}
+      photos={project?.photos ?? NO_PHOTOS}
+      albums={project?.albums ?? NO_ALBUMS}
+      language={language}
       onProblem={(said, failure) => fail(said)(failure)}
     />}
     {exporting !== null && <RenderDialog

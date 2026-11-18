@@ -3,6 +3,7 @@ import { createReplayService } from './replay.shared.js';
 import type { RpcMessage } from './protocol';
 import type { EngineAnswer, EngineEvent, Media, Project, ProxyEvent, SourceTransportState as TransportState } from './studio/engine';
 import type { Transport } from './transport';
+import { applyOp, newPhoto, type Op, type Photo, type PhotoAlbum } from './studio/engine';
 
 export function createMockTransport(options: { cwd?: string; delayMs?: number } = {}): Transport {
   const listeners = new Set<(message: RpcMessage) => void>();
@@ -30,7 +31,7 @@ export function createMockTransport(options: { cwd?: string; delayMs?: number } 
 const digest = (seed: string) => seed.repeat(64).slice(0, 64);
 const identity = (seed: string, size: number) => ({ size, modified_us: 1_790_000_000_000_000, digest: digest(seed) });
 
-/** The media of the replay: a camera's film, an interview, a phone's film held upright, and music. */
+/** The media of the replay: a camera's film, an interview, a phone's film held upright, music, and three stills for the Photo page. */
 const replayMedia: Media[] = [
   {
     id: 'm1', name: 'harbour-4k.mp4', bin: null, mark_in: null, mark_out: null, path: 'C:\\media\\harbour-4k.mp4', identity: identity('a', 418_000_000),
@@ -60,16 +61,54 @@ const replayMedia: Media[] = [
     id: 'm4', name: 'theme.wav', bin: null, mark_in: null, mark_out: null, path: 'C:\\media\\theme.wav', identity: identity('d', 11_000_000),
     facts: { duration: { ticks: 63 * 48000, scale: 48000 }, video: null, audio: { rate: 48000, channels: 2, codec: 'pcm_s16le' } },
   },
+  still('m5', 'IMG_2041.JPG', 'C:\\photos\\IMG_2041.JPG', 'e', 7_400_000, { width: 6000, height: 4000, codec: 'mjpeg', bits: 8 }),
+  still('m6', 'DSC_0718.png', 'C:\\photos\\DSC_0718.png', 'f', 31_000_000, { width: 4000, height: 6000, codec: 'png', bits: 16 }),
+  still('m7', 'harbour-pano.tif', 'C:\\photos\\harbour-pano.tif', 'a', 96_000_000, { width: 12000, height: 3000, codec: 'tiff', bits: 16 }),
 ];
+
+/** A still of the replay: a picture that holds its frame, as the engine reads a photo. */
+function still(id: string, name: string, path: string, seed: string, size: number, picture: { width: number; height: number; codec: string; bits: number }): Media {
+  return {
+    id, name, bin: null, mark_in: null, mark_out: null, path, identity: identity(seed, size),
+    facts: { duration: { ticks: 1, scale: 25 }, video: { still: true, rate: { num: 25, den: 1 }, rotation: 0, ...picture }, audio: null },
+  };
+}
+
+/** The photos of the replay, of its three stills, and their albums: a trip, the harbour inside it, and a portfolio. */
+const replayPhotos: Photo[] = [
+  { ...newPhoto('m5'), id: 'p9', rating: 3, flag: 'pick', label: 'orange' },
+  { ...newPhoto('m6'), id: 'p10', rating: 5 },
+  { ...newPhoto('m7'), id: 'p11', flag: 'reject', label: 'teal' },
+];
+const replayAlbums: PhotoAlbum[] = [
+  { id: 'l12', name: 'Trip', photos: ['p9', 'p10'] },
+  { id: 'l13', name: 'Harbour', parent: 'l12', photos: ['p11'] },
+  { id: 'l14', name: 'Portfolio', photos: ['p10'] },
+];
+
+/** An operation as the engine does it: a photo or an album added without an id is given the next one (`p` or `l` and a number). */
+function named(op: Op, next: () => number): Op {
+  if (op.op === 'add_photos') {
+    return { ...op, photos: op.photos.map(placed => (placed.photo.id === '' ? { ...placed, photo: { ...placed.photo, id: `p${next()}` } } : placed)) };
+  }
+  if (op.op === 'add_album' && op.album.id === '') return { ...op, album: { ...op.album, id: `l${next()}` } };
+  return op;
+}
 
 /**
  * An engine of the studio for the replay in a browser, which has no shell and no engine: a
- * project of a few media, a transport that says where it is and plays nothing, and proxies that
- * are being made or failed. The view is nobody's: nothing is drawn.
+ * project of a few media, photos and albums, a transport that says where it is and plays nothing,
+ * and proxies that are being made or failed. Transactions are applied as the page's copy applies
+ * them, and undone and redone, so that the Photo page can be used. The view is nobody's: nothing
+ * is drawn.
  */
 export function createMockEngine(): EngineBridge {
   const listeners = new Set<(event: EngineEvent) => void>();
-  const project: Project = { schema: 6, bins: [], next_id: 5, media: replayMedia, timelines: [], groups: [] };
+  let project: Project = { schema: 6, bins: [], next_id: 15, media: replayMedia, timelines: [], groups: [], photos: replayPhotos, albums: replayAlbums };
+  let revision = 0;
+  // The projects before each transaction, and those undone: the replay takes a step back by the project as it was.
+  const past: Project[] = [];
+  const future: Project[] = [];
   const session = 1;
   const lastOf = (media: Media) => {
     const rate = media.facts.video?.rate ?? { num: 25, den: 1 };
@@ -96,7 +135,7 @@ export function createMockEngine(): EngineBridge {
 
   return {
     async open(cwd) {
-      const opened = { session, project: `${cwd}\\.columbina\\studio`, owned: true, pid: 4242, revision: 0 };
+      const opened = { session, project: `${cwd}\\.columbina\\studio`, owned: true, pid: 4242, revision };
       tell({ kind: 'opened', ...opened });
       proxy({ media: 'm1', state: 'running', progress: 0.4 });
       proxy({ media: 'm3', state: 'failed', message: 'ffmpeg wrote no frame for 60 s' });
@@ -105,7 +144,44 @@ export function createMockEngine(): EngineBridge {
     async call(method, params = {}) {
       switch (method) {
         case 'project.get':
-          return ok({ revision: 0, next_id: project.next_id, project });
+          return ok({ revision, next_id: project.next_id, project });
+        case 'transaction.apply': {
+          // The operations as the copy applies them (`applyOp`), what is added without an id given one, as the engine gives it.
+          let changed = project;
+          let nextId = project.next_id;
+          const done: Op[] = [];
+          try {
+            for (const asked of Array.isArray(params.ops) ? params.ops as Op[] : []) {
+              const op = named(asked, () => nextId++);
+              changed = applyOp({ ...changed, next_id: nextId }, op);
+              done.push(op);
+            }
+          } catch (failure) {
+            const message = failure instanceof Error ? failure.message : String(failure);
+            return { ok: false, error: { code: -32001, message, data: { reason: 'invalid_op' } } };
+          }
+          if (done.length === 0) return { ok: false, error: { code: -32001, message: 'the transaction changes nothing', data: { reason: 'empty' } } };
+          past.push(project);
+          future.length = 0;
+          project = { ...changed, next_id: nextId };
+          revision += 1;
+          notify('project.changed', { revision, by: 'desktop', made_by: 'desktop', next_id: project.next_id, done });
+          return ok({ revision, done, next_id: project.next_id, names: {}, clamped: [] });
+        }
+        case 'history.undo':
+        case 'history.redo': {
+          const [from, to] = method === 'history.undo' ? [past, future] : [future, past];
+          const back = from.pop();
+          if (back === undefined) return ok({ revision, done: null });
+          to.push(project);
+          // Ids are never given twice, so the next one stays as far on as it went.
+          project = { ...back, next_id: Math.max(back.next_id, project.next_id) };
+          revision += 1;
+          // The replay keeps no inverses: it tells of a change that the copy cannot apply to its own, and the copy fetches the
+          // project again, as it does whenever it falls behind.
+          notify('project.changed', { revision, base: -1, by: 'desktop', made_by: 'desktop', next_id: project.next_id, done: [] });
+          return ok({ revision, done: [], next_id: project.next_id });
+        }
         case 'transport.state':
           return ok(state);
         case 'transport.load': {

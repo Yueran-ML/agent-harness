@@ -1,0 +1,57 @@
+import { memo, type DragEvent, type MouseEvent } from 'react';
+import { Flag, FlagOff } from 'lucide-react';
+import { useWords } from '../../app/locale';
+import type { Media, Photo, PhotoLabel } from '../engine';
+import { PHOTO_DRAG } from './library';
+import { PhotoPicture, type PictureSource } from './PhotoPicture';
+
+/** The swatch of a colour label: its colour is the page's variable of that label (`photo.css`). */
+export function LabelSwatch({ label, title }: { label: PhotoLabel; title: string }) {
+  return <span className="photo-swatch" role="img" aria-label={title} title={title} style={{ background: `var(--photo-label-${label})` }}
+    data-label={label} data-test="photo-label" />;
+}
+
+/** What is marked on a photo: its flag, its stars and its colour label, each where it has one. */
+export function PhotoMarks({ photo }: { photo: Photo }) {
+  const labels = useWords().label.studio.photoPage;
+  return <span className="photo-marks">
+    {photo.flag !== 'none' && <span className="photo-flag" data-flag={photo.flag} role="img" aria-label={labels.flags[photo.flag]}
+      title={labels.flags[photo.flag]} data-test="photo-flag">
+      {photo.flag === 'pick' ? <Flag size={11} aria-hidden="true" /> : <FlagOff size={11} aria-hidden="true" />}
+    </span>}
+    {photo.rating > 0 && <span className="photo-stars" role="img" aria-label={`${labels.rating} ${photo.rating}`} title={`${labels.rating} ${photo.rating}`}
+      data-rating={photo.rating} data-test="photo-rating">{'★'.repeat(photo.rating)}</span>}
+    {photo.label !== null && <LabelSwatch label={photo.label} title={labels.colors[photo.label]} />}
+  </span>;
+}
+
+/**
+ * A photo in the filmstrip or the LightBox: the picture of its still, its name, and its marks. The current photo is outlined in
+ * the accent, the others chosen in grey. A click chooses it, Ctrl+click chooses more or fewer, Shift+click the range from the
+ * one chosen before; a double-click opens it in the viewer; dragged onto an album, the photos chosen with it go into the album.
+ */
+export const PhotoCard = memo(function PhotoCard({ photo, media, source, chosen, current, session, dragged, onPick, onOpen }: {
+  photo: Photo; media: Media | undefined; source: PictureSource; chosen: boolean; current: boolean; session: number;
+  /** The photos that a drag of this one carries: those chosen, where it is one of them. */
+  dragged: (photo: string) => string[];
+  onPick: (photo: string, how: { ctrl: boolean; shift: boolean }) => void;
+  onOpen?: (photo: string) => void;
+}) {
+  const name = media?.name ?? photo.id;
+  const versions = photo.versions.length;
+  const pick = (event: MouseEvent) => onPick(photo.id, { ctrl: event.ctrlKey || event.metaKey, shift: event.shiftKey });
+  const drag = (event: DragEvent) => {
+    event.dataTransfer.setData(PHOTO_DRAG, JSON.stringify({ session, photos: dragged(photo.id) }));
+    event.dataTransfer.effectAllowed = 'copy';
+  };
+  return <li role="option" className="photo-card" aria-selected={chosen} aria-current={current || undefined} aria-label={name}
+    tabIndex={current ? 0 : -1} draggable onDragStart={drag} onClick={pick} onDoubleClick={onOpen && (() => onOpen(photo.id))}
+    data-photo={photo.id} data-current={current || undefined} data-chosen={chosen || undefined} data-flag={photo.flag} data-test="photo-thumb">
+    <PhotoPicture media={media?.id ?? null} source={source} className="photo-card-picture" />
+    <span className="photo-card-foot">
+      <span className="photo-card-name" title={name}>{name}</span>
+      {versions > 1 && <span className="photo-card-versions" data-test="photo-versions">{`V${photo.version + 1}/${versions}`}</span>}
+      <PhotoMarks photo={photo} />
+    </span>
+  </li>;
+});

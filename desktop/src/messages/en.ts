@@ -819,7 +819,7 @@ export const en = {
       open: 'Studio',
       close: 'Close the studio',
       pages: 'Pages of the studio',
-      page: { media: 'Media', cut: 'Cut', edit: 'Edit', fusion: 'Fusion', color: 'Color', fairlight: 'Fairlight' },
+      page: { media: 'Media', cut: 'Cut', edit: 'Edit', fusion: 'Fusion', color: 'Color', photo: 'Photo', fairlight: 'Fairlight' },
       /** The two viewers of the Edit page, as DaVinci Resolve names them. */
       monitor: {
         source: 'Source', timeline: 'Timeline', sourceTitle: 'Source viewer', timelineTitle: 'Timeline viewer', choose: 'Viewer shown',
@@ -865,6 +865,29 @@ export const en = {
         edits: 'Edits', smartInsert: 'Smart insert', append: 'Append', rippleOverwrite: 'Ripple overwrite', placeOnTop: 'Place on top',
         sourceOverwrite: 'Source overwrite', transitions: 'Transitions', dissolve: 'Dissolve', dipBlack: 'Dip to black',
         overview: 'Whole timeline', detail: 'Timeline around the playhead', tapeStrip: 'Source tape of the bin',
+      },
+      /**
+       * The Photo page, in the words of the Photo page of DaVinci Resolve 21 and of Lightroom's Library: the albums and the stills
+       * at the left, the LightBox and its filters, the marks of a photo (its stars, its flag and the sixteen clip colours of Resolve
+       * as its label), and the tabs of the inspector with what File tells and sets.
+       */
+      photoPage: {
+        albums: 'Albums', allPhotos: 'All Photos', newAlbum: 'New album', newAlbumInside: 'New album inside', rename: 'Rename album',
+        remove: 'Delete album', moveUp: 'Move up', moveDown: 'Move down', moveOut: 'Move out of the album', moveIn: 'Move into the album above',
+        delete: 'Delete', stills: 'Stills', importPhotos: 'Import photos', addToAlbum: 'Add to album', addToPhotos: 'Add to photos',
+        isPhoto: 'Among the photos', filmstrip: 'Filmstrip', lightbox: 'LightBox', viewer: 'Viewer', filters: 'Filters',
+        rating: 'Rating', noRating: 'No rating',
+        ratings: { any: 'Any rating', one: '1 star or more', two: '2 stars or more', three: '3 stars or more', four: '4 stars or more', five: '5 stars' },
+        flag: 'Flag', anyFlag: 'Any flag', flags: { none: 'Unflagged', pick: 'Picked', reject: 'Rejected' },
+        label: 'Label', anyLabel: 'Any label', noLabel: 'No label',
+        colors: {
+          orange: 'Orange', apricot: 'Apricot', yellow: 'Yellow', lime: 'Lime', olive: 'Olive', green: 'Green', teal: 'Teal', navy: 'Navy',
+          blue: 'Blue', purple: 'Purple', violet: 'Violet', pink: 'Pink', tan: 'Tan', beige: 'Beige', brown: 'Brown', chocolate: 'Chocolate',
+        },
+        graded: 'Graded', inspector: 'Inspector', tabs: { raw: 'Raw', photo: 'Photo', effects: 'Effects', file: 'File' },
+        fileName: 'File name', size: 'Size', sourceSize: 'Source size', fileSize: 'File size',
+        versions: 'Versions', addVersion: 'Add version', removeVersion: 'Remove version', useVersion: 'Use this version', currentVersion: 'Current version',
+        removeFromAlbum: 'Remove from album', removePhotos: 'Remove from photos', removePhotosTitle: 'Remove photos', removeConfirm: 'Remove',
       },
       /**
        * The Fusion page, in DaVinci Resolve's words (Reference Manual 20, Chapters 64, 67 and 70): the kinds of nodes and their inputs, the
@@ -2158,6 +2181,28 @@ export const en = {
         offSpeed: 'The sound plays at normal speed only.',
         unavailable: 'No sound device can be used, so the picture plays alone.',
         none: 'This media has no sound.',
+      },
+      /** The Photo page: what its empty places say, what its tabs will hold, what is asked before a removal, and its refusals. */
+      photoPage: {
+        noPhotos: 'There are no photos yet. Add stills from the list on the left, or import photos.',
+        emptyAlbum: 'This album has no photos. Add stills from the list on the left.',
+        noneShown: 'No photo of this album passes the filters.',
+        noStills: 'The project has no stills yet. Import photos to begin.',
+        noPhoto: 'Choose a photo in the filmstrip.',
+        drawnLater: 'This is the thumbnail of the media. The photo itself, framed and graded, will be drawn here in a later version.',
+        raw: 'The settings of raw files will be here: white balance, exposure, highlight recovery and the color matrix.',
+        photo: 'The adjustments of the photo will be here: exposure, contrast, highlights, shadows, whites, blacks, temperature, tint, texture, clarity, dehaze, vibrance and saturation.',
+        effects: 'The effects of the photo will be here.',
+        graded: 'This filter arrives with grading.',
+        deleteAlbum: 'The album and the albums inside it will be deleted. Their photos stay in the project, and Undo brings the albums back.',
+        removePhotos: 'The photos will be taken out of the project and every album. Their media stays in the media pool, and Undo brings the photos back.',
+        notStills: 'Some of the files imported are not stills. They are in the media pool, but not among the photos.',
+        albumCycle: 'An album cannot be moved into itself or into an album inside it.',
+        albumDepth: 'Albums can be nested at most 16 levels deep.',
+        photoMedia: 'Only stills can be photos.',
+        currentVersion: 'The current version cannot be removed. Use another version first.',
+        albumPhotos: 'The album already holds one of these photos.',
+        keys: 'Keys: 0 to 5 set the rating, P picks, X rejects, U removes the flag, 6 to 9 set the orange, yellow, green and blue labels, the arrow keys move along the filmstrip, and G shows the LightBox.',
       },
     },
   },

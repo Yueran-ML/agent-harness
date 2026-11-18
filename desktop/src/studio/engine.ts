@@ -1745,6 +1745,36 @@ export interface MigrationReport {
   error?: string;
 }
 
+/** How far an import of photos has come: albums made, photos added, videos added, or the photos put into their albums. */
+export interface PhotoImportProgress {
+  phase: 'albums' | 'photos' | 'videos' | 'order';
+  done: number;
+  total: number;
+}
+
+/** Why something was not imported, for the page to say in its language. */
+export type PhotoOmission = 'icloud' | 'referenced' | 'missing' | 'unreadable' | 'not_still' | 'refused' | 'apple';
+
+/**
+ * What an import of photos did (`columbina video import-photos`): the photos that it added, those
+ * that the project had already, the videos added as media, the albums made, its steps to undo (a
+ * batch each), and what it left out and noted, the first thousand of each with their counts.
+ * `cancelled` where the page stopped it: what it did up to then stays, and a run again goes on.
+ */
+export type PhotoImported =
+  | {
+    photos: number;
+    already: number;
+    videos: number;
+    albums: number;
+    steps: number;
+    left_out: { name: string; reason: string; kind: PhotoOmission }[];
+    left_out_count: number;
+    notes: string[];
+    notes_count: number;
+  }
+  | { cancelled: true };
+
 /** What `media.refresh` read again of each media item: what changed of each that changed, and why each that could not be read was not. */
 export interface MediaRefreshed {
   revision: number;
@@ -2258,6 +2288,8 @@ export type EngineEvent =
    * there was something to say.
    */
   | { kind: 'migrated'; session: number; migrations: MigrationReport[]; error: string | null }
+  /** How far an import of photos into the project has come, as it is said (see `importAppleLibrary`). */
+  | ({ kind: 'photo-import'; session: number } & PhotoImportProgress)
   /**
    * The pixels of the screen that the viewer covers changed (the page was zoomed): the page
    * measures the viewer again and says where it is. Told with no session where none is open.

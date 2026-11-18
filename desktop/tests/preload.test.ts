@@ -221,6 +221,13 @@ describe('the bridge of the main window', () => {
     expect(handed('importStills', { language: 'zh-CN', album: 'a2', paths: ['C:/secret.png'] }, more))
       .toEqual(['columbina:engine-still-import', { language: 'zh-CN', album: 'a2' }]);
     expect(handed('importStills', { language: 'en' })).toEqual(['columbina:engine-still-import', { language: 'en' }]);
+    // An import of photos takes its language and its switches, each true only where it is true, and no path.
+    expect(handed('importAppleLibrary', { language: 'zh-CN', hidden: true, people: 'yes', library: 'C:/secret' }, more))
+      .toEqual(['columbina:engine-import-apple-library', { language: 'zh-CN', hidden: true, people: false }]);
+    expect(handed('importPhotoFolder', { language: 'en', albums: false, folder: 'C:/secret' }))
+      .toEqual(['columbina:engine-import-photo-folder', { language: 'en', albums: false }]);
+    expect(handed('importPhotoFolder', { language: 'ja' })).toEqual(['columbina:engine-import-photo-folder', { language: 'ja', albums: true }]);
+    expect(handed('cancelPhotoImport', more)).toEqual(['columbina:engine-cancel-photo-import']);
     expect(handed('exportStills', { language: 'ja', stills: ['s1', 'ps2'], dir: 'C:/elsewhere' }, more))
       .toEqual(['columbina:engine-still-export', { language: 'ja', stills: ['s1', 'ps2'] }]);
     // Generate LUT: the grade, the size, the node and the frame, and the name Save As suggests; no path.

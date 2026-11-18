@@ -1,5 +1,6 @@
 import type {
-  EngineAnswer, EngineEvent, EngineOpened, Imported, LutExported, Monitor, PageMethod, RenderOptions, RenderStarted, StillsExported, StillsImported, ViewRect,
+  EngineAnswer, EngineEvent, EngineOpened, Imported, LutExported, Monitor, PageMethod, PhotoImported, RenderOptions, RenderStarted, StillsExported,
+  StillsImported, ViewRect,
 } from './studio/engine';
 
 export interface ColumbinaBridge {
@@ -301,6 +302,26 @@ export interface EngineBridge {
    * The result is null where nothing was chosen.
    */
   importStills(asked: { language: string; album?: string }): Promise<EngineAnswer<StillsImported | null>>;
+  /**
+   * Let the user choose a library of Apple Photos (a `.photoslibrary`, of macOS 10.15 or later) in
+   * the dialog of the system, titled in the language named, and import it into the photos of the
+   * project: its originals where they lie, Apple's renders of edits as the version `Apple 编辑`,
+   * live videos, favourites as picks, keywords, titles, captions, times, places, and its albums
+   * and folders as albums inside one another; its hidden photos and the names of its people as
+   * keywords where they are asked for. It runs in batches, each one step to undo, and tells how
+   * far it has come as `photo-import` events; a run again adds only what is new. The result is
+   * null where nothing was chosen, and `{cancelled: true}` where `cancelPhotoImport` stopped it.
+   */
+  importAppleLibrary?(asked: { language: string; hidden?: boolean; people?: boolean }): Promise<EngineAnswer<PhotoImported | null>>;
+  /**
+   * Let the user choose a folder in the dialog and import its photos, and those of the folders
+   * within it, with Apple's rules for its files: live photos, the edits `IMG_E1234` and
+   * `(Edited)` as the version `Apple 编辑`, sidecars of XMP; its folders become albums unless
+   * `albums` is false. As `importAppleLibrary` otherwise.
+   */
+  importPhotoFolder?(asked: { language: string; albums?: boolean }): Promise<EngineAnswer<PhotoImported | null>>;
+  /** Stop the import of photos that runs: what it did stays. False where none runs. */
+  cancelPhotoImport?(): Promise<boolean>;
   /**
    * Export (p. 3271): let the user choose a place and type a name in Save As, and write each still
    * named there, its picture and its grade, prefixed by that name (`still.export`). Files that are

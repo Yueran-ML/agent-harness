@@ -157,6 +157,8 @@ const PAGE_METHODS = new Set([
   'project.get', 'transaction.apply', 'history.undo', 'history.redo', 'media.make_proxy',
   // The facts of media of the project read again from their files, which name no other file.
   'media.refresh',
+  // What the EXIF of the file of a still of the project says, read from it and changing nothing.
+  'media.metadata',
   // The LUTs of the folders that a node's LUT is looked for in (names only, nothing outside them),
   // and Display HDR On Viewers If Available, which the page sends again at each connect.
   'luts.list', 'view.display', 'view.viewport',

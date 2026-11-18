@@ -888,6 +888,11 @@ export const en = {
         fileName: 'File name', size: 'Size', sourceSize: 'Source size', fileSize: 'File size',
         versions: 'Versions', addVersion: 'Add version', removeVersion: 'Remove version', useVersion: 'Use this version', currentVersion: 'Current version',
         removeFromAlbum: 'Remove from album', removePhotos: 'Remove from photos', removePhotosTitle: 'Remove photos', removeConfirm: 'Remove',
+        metadata: 'Metadata', camera: 'Camera', lens: 'Lens', exposure: 'Exposure', aperture: 'Aperture', focalLength: 'Focal length',
+        iso: 'ISO', time: 'Time taken', place: 'Place', setByHand: 'Set by hand', fromFile: 'From the file',
+        resetToFile: "Reset to the file's value", reading: 'Reading the file…', title: 'Title', caption: 'Caption', keywords: 'Keywords',
+        addKeyword: 'Add keywords', removeKeyword: 'Remove keyword', mixed: 'Mixed', live: 'Live', livePhoto: 'Live photo',
+        versionFile: 'Starts from another file', renameVersion: 'Rename version', moveEarlier: 'Move earlier', moveLater: 'Move later',
       },
       /**
        * The Fusion page, in DaVinci Resolve's words (Reference Manual 20, Chapters 64, 67 and 70): the kinds of nodes and their inputs, the
@@ -1806,6 +1811,9 @@ export const en = {
     /** What the studio says: in its viewer, under its tools, and when something did not work. */
     studio: {
       emptyBin: 'This bin is empty.', mediaUsed: 'This media is used on a timeline. Remove its clips first.', binUsed: 'This bin contains media or other bins. Move them out first.', mediaEditFailed: 'The media pool could not be changed.', thumbnailFailed: 'The thumbnail could not be read.',
+      mediaPhoto: 'This media is used as a photo. Remove the photo first.',
+      mediaVersion: 'A version of a photo starts from this media. Remove that version first.',
+      mediaLive: 'This media plays as the live part of a photo. Take it off the photo first.',
       edit: {
         failed: "The edit could not be completed.",
         locked: "A track affected by this edit is locked.",
@@ -2202,7 +2210,12 @@ export const en = {
         photoMedia: 'Only stills can be photos.',
         currentVersion: 'The current version cannot be removed. Use another version first.',
         albumPhotos: 'The album already holds one of these photos.',
-        keys: 'Keys: 0 to 5 set the rating, P picks, X rejects, U removes the flag, 6 to 9 set the orange, yellow, green and blue labels, the arrow keys move along the filmstrip, and G shows the LightBox.',
+        noExif: 'The file holds no EXIF.',
+        metadataFailed: 'What the file says could not be read.',
+        keywordsRefused: 'A keyword is 1 to 255 characters long, and a photo has each once and at most 1000 of them.',
+        titleRefused: 'A title is at most 1000 characters long.',
+        captionRefused: 'A caption is at most 10000 characters long.',
+        keys: 'Keys: 0 to 5 set the rating, P picks, X rejects, U removes the flag, 6 to 9 set the orange, yellow, green and blue labels, the arrow keys move along the filmstrip, Alt with the arrow keys moves the photos chosen within the album, and G shows the LightBox.',
       },
     },
   },

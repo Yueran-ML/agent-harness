@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
-import { ImageMinus, Keyboard, LayoutGrid, X } from 'lucide-react';
+import { ArrowLeft, ArrowRight, ImageMinus, Keyboard, LayoutGrid, X } from 'lucide-react';
 import { keyOf } from '../../app/keys';
 import { useWords } from '../../app/locale';
 import { Sheet } from '../../app/Sheet';
@@ -14,8 +14,10 @@ import { putPhotos, removePhotos, takePhotos } from '../photos';
 import { AlbumTree } from '../photo/AlbumTree';
 import { Filmstrip } from '../photo/Filmstrip';
 import {
-  addStillsOps, isStill, NO_FILTER, passes, photoKey, photosOf, settingOps, toggledLabel, type LightBoxFilter, type PhotoCommand,
+  addStillsOps, dropIntoAlbum, isStill, moveWithin, NO_FILTER, passes, photoKey, photosOf, pictureOf, settingOps, toggledLabel,
+  type AlbumOrder, type LightBoxFilter, type PhotoCommand,
 } from '../photo/library';
+import { MetadataReader } from '../photo/metadata';
 import { LightBox } from '../photo/LightBox';
 import { PhotoInspector, type InspectorTab } from '../photo/PhotoInspector';
 import { StillPictures, thumbnailSource } from '../photo/PhotoPicture';
@@ -33,7 +35,8 @@ function photoRefusals(words: Messages): Partial<Record<string, string>> {
   return {
     'out_of_range:album_cycle': said.albumCycle, 'out_of_range:album_depth': said.albumDepth,
     'out_of_range:photo_media': said.photoMedia, 'out_of_range:version': said.currentVersion,
-    'out_of_range:album_photos': said.albumPhotos,
+    'out_of_range:album_photos': said.albumPhotos, 'out_of_range:keywords': said.keywordsRefused,
+    'out_of_range:title': said.titleRefused, 'out_of_range:caption': said.captionRefused,
   };
 }
 
@@ -83,6 +86,7 @@ function PhotoSession({ bridge, session, revision, media, photos, albums, langua
   const stripSource = useMemo(() => thumbnailSource(thumbnails), [thumbnails]);
   const lightboxSource = useMemo(() => new StillPictures(bridge, LIGHTBOX_HEIGHT), [bridge]);
   const viewerSource = useMemo(() => new StillPictures(bridge, VIEWER_HEIGHT), [bridge]);
+  const reader = useMemo(() => new MetadataReader(bridge), [bridge]);
 
   const mediaById = useMemo(() => new Map(media.map(each => [each.id, each])), [media]);
   // An album that is gone (deleted, or its making undone) leaves All Photos shown.
@@ -100,6 +104,9 @@ function PhotoSession({ bridge, session, revision, media, photos, albums, langua
     ? selection.focus : chosenIds.at(-1) ?? null;
   const currentPhoto = inAlbum.find(photo => photo.id === current) ?? null;
   const currentMedia = currentPhoto === null ? undefined : mediaById.get(currentPhoto.media);
+  // The still that the current version of the photo shows: another file's where it starts from one.
+  const currentPicture = currentPhoto === null ? undefined : mediaById.get(pictureOf(currentPhoto));
+  const shownAlbumOf = albums.find(each => each.id === shownAlbum) ?? null;
   // What the keys and the File tab change: the photos chosen, or the current one.
   const targets = chosenIds.length > 0 ? inAlbum.filter(photo => chosenSet.has(photo.id)) : currentPhoto === null ? [] : [currentPhoto];
 
@@ -133,6 +140,7 @@ function PhotoSession({ bridge, session, revision, media, photos, albums, langua
     }
   }, [bridge, session, refused]);
   const send = useCallback((ops: Op[]) => { void edit(ops); }, [edit]);
+  const apply = useCallback(async (ops: Op[]) => (await edit(ops)) !== null, [edit]);
   const history = useCallback((method: 'history.undo' | 'history.redo') => {
     void callEngine(bridge, method, undefined, { expectedSession: session }).catch(refused);
   }, [bridge, session, refused]);
@@ -191,6 +199,20 @@ function PhotoSession({ bridge, session, revision, media, photos, albums, langua
     if (shownAlbum !== null) send([takePhotos(shownAlbum, ids)]);
     else setRemoving([...ids]);
   };
+  // The photos chosen moved within the album shown, by the keys or the buttons of the bar; All Photos keeps the project's order.
+  const reorder = (to: AlbumOrder) => {
+    const op = shownAlbumOf === null ? null : moveWithin(shownAlbumOf, targets.map(photo => photo.id), to);
+    if (op !== null) send([op]);
+    // The key is the page's wherever it is pressed: Alt+← would otherwise go back in a browser.
+    return true;
+  };
+  const canMove = (to: AlbumOrder) => shownAlbumOf !== null && moveWithin(shownAlbumOf, targets.map(photo => photo.id), to) !== null;
+  // Photos dropped on the filmstrip of an album: moved there, or put in there where it does not hold them.
+  const dropOnStrip = (ids: string[], before: string | null) => {
+    if (shownAlbumOf === null) return;
+    const known = new Set(photos.map(photo => photo.id));
+    send(dropIntoAlbum(shownAlbumOf, ids.filter(id => known.has(id)), before));
+  };
   const confirmRemove = () => {
     const ids = removing;
     setRemoving(null);
@@ -236,6 +258,8 @@ function PhotoSession({ bridge, session, revision, media, photos, albums, langua
         if (!lightbox) return false;
         setLightbox(false);
         return true;
+      case 'reorder':
+        return reorder(command.to);
       case 'history':
         history(command.method);
         return true;
@@ -276,6 +300,14 @@ function PhotoSession({ bridge, session, revision, media, photos, albums, langua
         <button type="button" className="icon-btn" aria-label={words.label.close} title={words.label.close} onClick={() => setNote(null)}><X size={12} /></button>
       </span>}
       <span className="photo-gap" />
+      <button type="button" className="photo-tool" disabled={!canMove('earlier')} aria-label={labels.moveEarlier}
+        title={`${labels.moveEarlier} (Alt+←)`} onClick={() => reorder('earlier')} data-test="move-earlier">
+        <ArrowLeft size={14} aria-hidden="true" />
+      </button>
+      <button type="button" className="photo-tool" disabled={!canMove('later')} aria-label={labels.moveLater}
+        title={`${labels.moveLater} (Alt+→)`} onClick={() => reorder('later')} data-test="move-later">
+        <ArrowRight size={14} aria-hidden="true" />
+      </button>
       <span className="photo-keys" title={said.keys} aria-hidden="true"><Keyboard size={14} /></span>
       <p id={keysHint} className="sr-only">{said.keys}</p>
       <button type="button" className="photo-tool" disabled={targets.length === 0} title={`${removeWords} (Delete)`}
@@ -294,11 +326,13 @@ function PhotoSession({ bridge, session, revision, media, photos, albums, langua
         ? <LightBox photos={inLightBox} total={inAlbum.length} empty={photos.length === 0 ? said.noPhotos : said.emptyAlbum} media={mediaById}
           source={lightboxSource} chosen={chosenSet} current={current} session={session} filter={filter} onFilter={setFilter} dragged={dragged}
           onPick={pick} onOpen={openPhoto} />
-        : <PhotoViewer photo={currentPhoto} media={currentMedia} source={viewerSource} empty={empty} />}
+        : <PhotoViewer photo={currentPhoto} picture={currentPicture?.id ?? null} name={currentMedia?.name ?? ''} source={viewerSource}
+          empty={empty} />}
     </section>
-    <PhotoInspector tab={tab} onTab={setTab} photo={currentPhoto} media={currentMedia} chosen={targets} onEdit={send} />
+    <PhotoInspector tab={tab} onTab={setTab} photo={currentPhoto} media={currentMedia} picture={currentPicture} mediaById={mediaById}
+      chosen={targets} reader={reader} onEdit={send} onApply={apply} />
     <Filmstrip photos={inAlbum} media={mediaById} source={stripSource} chosen={chosenSet} current={current} session={session}
-      dragged={dragged} onPick={pick} onOpen={openPhoto} describedBy={keysHint} />
+      dragged={dragged} onPick={pick} onOpen={openPhoto} onDropPhotos={shownAlbumOf === null ? undefined : dropOnStrip} describedBy={keysHint} />
     {removing !== null && <Sheet title={labels.removePhotosTitle} onClose={() => setRemoving(null)} foot={<>
       <button type="button" className="btn" onClick={() => setRemoving(null)} data-first>{words.label.cancel}</button>
       <button type="button" className="btn btn-bad" onClick={confirmRemove} data-test="confirm-remove">{labels.removeConfirm}</button>

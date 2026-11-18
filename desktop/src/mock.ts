@@ -3,7 +3,7 @@ import { createReplayService } from './replay.shared.js';
 import type { RpcMessage } from './protocol';
 import type { EngineAnswer, EngineEvent, Media, Project, ProxyEvent, SourceTransportState as TransportState, ViewerPhoto } from './studio/engine';
 import type { Transport } from './transport';
-import { applyOp, newPhoto, type Op, type Photo, type PhotoAlbum } from './studio/engine';
+import { applyOp, newLook, newPhoto, type MediaMetadata, type Op, type Photo, type PhotoAlbum } from './studio/engine';
 
 export function createMockTransport(options: { cwd?: string; delayMs?: number } = {}): Transport {
   const listeners = new Set<(message: RpcMessage) => void>();
@@ -74,12 +74,36 @@ function still(id: string, name: string, path: string, seed: string, size: numbe
   };
 }
 
-/** The photos of the replay, of its three stills, and their albums: a trip, the harbour inside it, and a portfolio. */
+/**
+ * The photos of the replay, of its three stills, and their albums: a trip, the harbour inside it, and a portfolio. The first has
+ * keywords and a title, and a second version that starts from another still, as an edit of Apple Photos does; the second a time
+ * set by hand, which wins over what its file says.
+ */
 const replayPhotos: Photo[] = [
-  { ...newPhoto('m5'), id: 'p9', rating: 3, flag: 'pick', label: 'orange' },
-  { ...newPhoto('m6'), id: 'p10', rating: 5 },
+  {
+    ...newPhoto('m5'), id: 'p9', rating: 3, flag: 'pick', label: 'orange', keywords: ['Kyoto', 'Morning'], title: 'Kiyomizu-dera',
+    versions: [newLook('Version 1'), { ...newLook('Edited'), media: 'm6' }],
+  },
+  { ...newPhoto('m6'), id: 'p10', rating: 5, time: { utc: 1_790_000_000, offset: 540 } },
   { ...newPhoto('m7'), id: 'p11', flag: 'reject', label: 'teal' },
 ];
+
+/** What the EXIF of the files of the stills of the replay says (`media.metadata`): the PNG has none. */
+const replayMetadata: Readonly<Record<string, Omit<MediaMetadata, 'id'>>> = {
+  m5: {
+    exif: true, orientation: 1, taken: { date: '2026-10-03T07:41:12.5', offset: 540, utc: 1_790_980_872 },
+    make: 'FUJIFILM', model: 'X-T5', lens: 'XF16-55mmF2.8 R LM WR', iso: 160, exposure: [1, 500], aperture: 5.6, focal_length: 23,
+    gps: { latitude: 34.99485, longitude: 135.78504, altitude: 64 },
+  },
+  m6: {
+    exif: false, orientation: null, taken: null, make: null, model: null, lens: null, iso: null, exposure: null, aperture: null,
+    focal_length: null, gps: null,
+  },
+  m7: {
+    exif: true, orientation: 1, taken: { date: '2026-09-12T18:02:40', offset: null, utc: null }, make: 'Canon', model: 'Canon EOS R6',
+    lens: null, iso: 800, exposure: [1, 60], aperture: 4, focal_length: 24, gps: null,
+  },
+};
 const replayAlbums: PhotoAlbum[] = [
   { id: 'l12', name: 'Trip', photos: ['p9', 'p10'] },
   { id: 'l13', name: 'Harbour', parent: 'l12', photos: ['p11'] },
@@ -184,6 +208,16 @@ export function createMockEngine(): EngineBridge {
           // project again, as it does whenever it falls behind.
           notify('project.changed', { revision, base: -1, by: 'desktop', made_by: 'desktop', next_id: project.next_id, done: [] });
           return ok({ revision, done: [], next_id: project.next_id });
+        }
+        case 'media.metadata': {
+          const id = String(params.id);
+          const media = replayMedia.find(each => each.id === id);
+          if (!media) return { ok: false, error: { code: -32602, message: `there is no media ${id} in the project`, data: { reason: 'missing', media: id } } };
+          const said = replayMetadata[id];
+          if (media.facts.video?.still !== true || said === undefined) {
+            return { ok: false, error: { code: -32602, message: `media ${id} is not a still`, data: { reason: 'not_still', media: id } } };
+          }
+          return ok({ id, ...said });
         }
         case 'transport.state':
           return ok(state);

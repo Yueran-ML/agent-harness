@@ -8,7 +8,9 @@ import {
   albumParent, frameCanvas, MOST_ALBUM_DEPTH, orderAlbums, type Media, type Op, type Photo, type PhotoAlbum, type PhotoFlag,
   type PhotoLabel,
 } from '../engine';
-import { addPhotos, moveAlbum, putPhotos, setPhotos } from '../photos';
+import {
+  addPhotos, moveAlbum, movePhotos, putPhotos, setEachPhoto, setPhotos, withKeywords, type PhotoSettings,
+} from '../photos';
 
 /** Internal drags of the page name ids of the engine's session, as the media pool's do (`MEDIA_DRAG`). */
 export const ALBUM_DRAG = 'application/x-columbina-album';
@@ -199,18 +201,120 @@ export function filtering(filter: LightBoxFilter): boolean {
   return filter.rating > 0 || filter.flag !== 'any' || filter.label !== 'any';
 }
 
-/** What the rating, flag or label of photos is set to: each setting given. */
-export interface PhotoSettings { rating?: number; flag?: PhotoFlag; label?: PhotoLabel | null }
+/**
+ * A setting of a photo as the engine compares it: a title or a caption that is not written is empty, keywords that are not
+ * written none, and a label, a time, a place or a live video that is not written `null`.
+ */
+function settingOf(photo: Photo, setting: keyof PhotoSettings): unknown {
+  switch (setting) {
+    case 'title': case 'caption': return photo[setting] ?? '';
+    case 'keywords': return photo.keywords ?? [];
+    case 'label': case 'time': case 'place': case 'live_video': return photo[setting] ?? null;
+    default: return photo[setting];
+  }
+}
+
+/** Whether a photo has every setting given already. */
+function hasSettings(photo: Photo, settings: PhotoSettings): boolean {
+  return (Object.keys(settings) as (keyof PhotoSettings)[])
+    .every(setting => settings[setting] === undefined || JSON.stringify(settingOf(photo, setting)) === JSON.stringify(settings[setting]));
+}
 
 /**
- * The `set_photos` that gives photos a setting, of those of them that do not have it already: none where every one has it, as
- * the engine refuses a change that changes nothing.
+ * The `set_photos` that gives photos settings, of those of them that do not have them already: none where every one has them,
+ * as the engine refuses a change that changes nothing.
  */
 export function settingOps(photos: readonly Photo[], settings: PhotoSettings): Op[] {
-  const changing = photos.filter(photo => (settings.rating !== undefined && photo.rating !== settings.rating)
-    || (settings.flag !== undefined && photo.flag !== settings.flag)
-    || (settings.label !== undefined && photo.label !== settings.label));
+  const changing = photos.filter(photo => !hasSettings(photo, settings));
   return changing.length === 0 ? [] : [setPhotos(changing.map(photo => photo.id), settings)];
+}
+
+/**
+ * The keywords that are written in a field: separated by commas (of either width) or semicolons, each without the blanks about
+ * it and in NFC, as an import writes them, each once.
+ */
+export function parsedKeywords(text: string): string[] {
+  const keywords = text.split(/[,，;；、]/).map(each => each.trim().normalize('NFC')).filter(each => each !== '');
+  return [...new Set(keywords)];
+}
+
+/** The keywords of photos, each once in the order that they come in: each with whether every one of the photos has it. */
+export function keywordsOf(photos: readonly Photo[]): { keyword: string; every: boolean }[] {
+  const all: string[] = [];
+  for (const photo of photos) for (const keyword of photo.keywords ?? []) if (!all.includes(keyword)) all.push(keyword);
+  return all.map(keyword => ({ keyword, every: photos.every(photo => (photo.keywords ?? []).includes(keyword)) }));
+}
+
+/** The `set_photos` that puts keywords at the end of those of each photo that lacks one of them, as one operation. */
+export function addKeywordsOps(photos: readonly Photo[], added: readonly string[]): Op[] {
+  const changes = photos.flatMap((photo) => {
+    const keywords = withKeywords(photo.keywords, added);
+    return keywords.length === (photo.keywords ?? []).length ? [] : [{ id: photo.id, keywords }];
+  });
+  return changes.length === 0 ? [] : [setEachPhoto(changes)];
+}
+
+/** The `set_photos` that takes a keyword away from each photo that has it, as one operation. */
+export function removeKeywordOps(photos: readonly Photo[], keyword: string): Op[] {
+  const changes = photos.filter(photo => (photo.keywords ?? []).includes(keyword))
+    .map(photo => ({ id: photo.id, keywords: (photo.keywords ?? []).filter(each => each !== keyword) }));
+  return changes.length === 0 ? [] : [setEachPhoto(changes)];
+}
+
+/** Where photos of an album go as they are moved by the keys: a place earlier or later, or to its start or its end. */
+export type AlbumOrder = 'earlier' | 'later' | 'first' | 'last';
+
+/**
+ * The `move_photos` that moves the photos of `moving` that an album holds, in its order, a place earlier or later than the first
+ * of them is, or to its start or its end; those that lie apart come together there. Null where nothing would move.
+ */
+export function moveWithin(album: PhotoAlbum, moving: readonly string[], to: AlbumOrder): Op | null {
+  const chosen = new Set(moving.filter(id => album.photos.includes(id)));
+  if (chosen.size === 0) return null;
+  const ordered = album.photos.filter(id => chosen.has(id));
+  const rest = album.photos.filter(id => !chosen.has(id));
+  // The place of the first of them among the others: as many of those lie before it as before it in the album.
+  const now = album.photos.findIndex(id => chosen.has(id));
+  const at = to === 'first' ? 0 : to === 'last' ? rest.length
+    : to === 'earlier' ? Math.max(0, now - 1) : Math.min(rest.length, now + 1);
+  const after = [...rest.slice(0, at), ...ordered, ...rest.slice(at)];
+  return after.every((id, k) => id === album.photos[k]) ? null : movePhotos(album.id, ordered, at);
+}
+
+/**
+ * What photos dropped on the filmstrip of an album do, before the photo `before` (at its end where null): those that it holds
+ * are moved there in its order (`move_photos`), and those that it does not are put in after them (`put_photos`), as one
+ * transaction. Nothing where they are dropped on one of themselves, or where nothing would change.
+ */
+export function dropIntoAlbum(album: PhotoAlbum, dragged: readonly string[], before: string | null): Op[] {
+  const inside = album.photos.filter(id => dragged.includes(id));
+  const outside = [...new Set(dragged.filter(id => !album.photos.includes(id)))];
+  if (before !== null && (inside.includes(before) || !album.photos.includes(before))) return [];
+  const rest = album.photos.filter(id => !inside.includes(id));
+  const at = before === null ? rest.length : rest.indexOf(before);
+  const ops: Op[] = [];
+  if (inside.length > 0) {
+    const after = [...rest.slice(0, at), ...inside, ...rest.slice(at)];
+    if (!after.every((id, k) => id === album.photos[k])) ops.push(movePhotos(album.id, inside, at));
+  }
+  if (outside.length > 0) ops.push(putPhotos(album.id, outside, at + inside.length));
+  return ops;
+}
+
+/** The still that a photo shows: that of its current version, where that starts from another file, else its own. */
+export function pictureOf(photo: Photo): string {
+  return photo.versions[photo.version]?.media ?? photo.media;
+}
+
+/** How a photo uses media: as its own still, as the still that one of its versions starts from, or as a live video. */
+export type MediaUse = 'photo' | 'version' | 'live';
+
+/** How a photo uses media, or null where it does not. */
+export function mediaUse(photo: Photo, media: string): MediaUse | null {
+  if (photo.media === media) return 'photo';
+  if (photo.versions.some(look => look.media === media)) return 'version';
+  if (photo.live_video === media || photo.versions.some(look => look.live_video === media)) return 'live';
+  return null;
 }
 
 /** The label that a key of a label gives photos: none where every one of them has it already, as Lightroom takes it off again. */
@@ -238,13 +342,16 @@ export type PhotoCommand =
   | { kind: 'remove' }
   | { kind: 'lightbox' }
   | { kind: 'leave' }
+  /** Move the photos chosen within the album: a place earlier or later, or to its start or its end. */
+  | { kind: 'reorder'; to: AlbumOrder }
   | { kind: 'history'; method: 'history.undo' | 'history.redo' };
 
 /**
  * The keys of the Photo page, as Lightroom's Library and Resolve's pages have them: 0 to 5 set the rating (0 takes it off); P
  * picks, X rejects and U takes the flag off; 6 to 9 set a label (`LABEL_KEYS`); ← and → go along the filmstrip, Home and End to
  * its ends, with Shift choosing the range; Ctrl+A chooses every photo shown; Delete takes the photos chosen out; G shows the
- * LightBox or the viewer and Esc leaves the LightBox; Ctrl+Z and Ctrl+Shift+Z undo and redo in the one history of the engine.
+ * LightBox or the viewer and Esc leaves the LightBox; Alt with ← and → moves the photos chosen a place earlier or later in the
+ * album, and with Home and End to its start or its end; Ctrl+Z and Ctrl+Shift+Z undo and redo in the one history of the engine.
  * A digit is taken as it is typed, or by where it lies where nothing is held: with Shift some layouts type the digits.
  */
 export function photoKey(key: Key): PhotoCommand | null {
@@ -256,7 +363,11 @@ export function photoKey(key: Key): PhotoCommand | null {
     if (letter === 'a' && !key.shift) return { kind: 'all' };
     return null;
   }
-  if (key.alt) return null;
+  if (key.alt) {
+    if (key.shift) return null;
+    const to = ({ ArrowLeft: 'earlier', ArrowRight: 'later', Home: 'first', End: 'last' } as Record<string, AlbumOrder | undefined>)[key.key];
+    return to === undefined ? null : { kind: 'reorder', to };
+  }
   if (key.key === 'ArrowLeft' || key.key === 'ArrowRight') return { kind: 'step', by: key.key === 'ArrowLeft' ? -1 : 1, extend: key.shift };
   if (key.key === 'Home' || key.key === 'End') return { kind: 'end', last: key.key === 'End', extend: key.shift };
   if (key.repeat) return null;
@@ -307,4 +418,57 @@ export function fileSize(bytes: number): string {
     unit += 1;
   }
   return `${size.toFixed(1)} ${units[unit]}`;
+}
+
+// What the File tab writes of what a file says, and of a time and a place: figures and units as cameras write them, the same
+// in every language.
+
+/** An exposure as a camera writes it: `1/250 s`, or `2 s` and `1.5 s` from a second on. */
+export function exposureText([num, den]: readonly [number, number]): string {
+  if (num <= 0 || den <= 0) return '';
+  if (num >= den) return `${Number((num / den).toFixed(1))} s`;
+  return `1/${Math.round(den / num)} s`;
+}
+
+/** An f-number: `f/2.8`, `f/8`. */
+export function apertureText(aperture: number): string {
+  return `f/${Number(aperture.toFixed(1))}`;
+}
+
+/** A focal length: `35 mm`, `6.9 mm`. */
+export function focalText(millimetres: number): string {
+  return `${Number(millimetres.toFixed(1))} mm`;
+}
+
+/** The camera: its model, after its maker where the model does not begin with it. */
+export function cameraText(make: string | null, model: string | null): string {
+  if (make === null) return model ?? '';
+  if (model === null) return make;
+  return model.toLowerCase().startsWith(make.toLowerCase()) ? model : `${make} ${model}`;
+}
+
+/** An offset from UTC in minutes, as `UTC+08:00` and `UTC-05:30`. */
+export function offsetText(minutes: number): string {
+  const sign = minutes < 0 ? '-' : '+';
+  const whole = Math.abs(minutes);
+  return `UTC${sign}${String(Math.floor(whole / 60)).padStart(2, '0')}:${String(whole % 60).padStart(2, '0')}`;
+}
+
+/** What the EXIF says of when a photo was taken: the camera's clock, to the second, with its offset where it says it. */
+export function takenText(taken: { date: string; offset: number | null }): string {
+  const clock = taken.date.replace('T', ' ').replace(/\.\d+$/, '');
+  return taken.offset === null ? clock : `${clock} ${offsetText(taken.offset)}`;
+}
+
+/** A time set by hand: the clock of its place where its offset is known, else UTC. */
+export function timeText(time: { utc: number; offset?: number }): string {
+  const offset = time.offset ?? 0;
+  const clock = new Date((time.utc + offset * 60) * 1000).toISOString().replace('T', ' ').replace(/\.\d+Z$/, '');
+  return `${clock} ${time.offset === undefined ? 'UTC' : offsetText(offset)}`;
+}
+
+/** A place: its latitude and longitude in degrees (south and west below 0), and its altitude in metres where it is known. */
+export function placeText(place: { latitude: number; longitude: number; altitude?: number | null }): string {
+  const where = `${place.latitude.toFixed(5)}, ${place.longitude.toFixed(5)}`;
+  return place.altitude == null ? where : `${where}, ${Number(place.altitude.toFixed(1))} m`;
 }

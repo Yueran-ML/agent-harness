@@ -808,6 +808,11 @@ export const ja: Messages = {
         fileName: 'ファイル名', size: 'サイズ', sourceSize: 'ソースのサイズ', fileSize: 'ファイルサイズ',
         versions: 'バージョン', addVersion: 'バージョンを追加', removeVersion: 'バージョンを削除', useVersion: 'このバージョンを使用', currentVersion: '現在のバージョン',
         removeFromAlbum: 'アルバムから外す', removePhotos: '写真から外す', removePhotosTitle: '写真を外す', removeConfirm: '外す',
+        metadata: 'メタデータ', camera: 'カメラ', lens: 'レンズ', exposure: '露出時間', aperture: '絞り', focalLength: '焦点距離',
+        iso: 'ISO 感度', time: '撮影日時', place: '撮影場所', setByHand: '手動で設定', fromFile: 'ファイルから',
+        resetToFile: 'ファイルの値に戻す', reading: 'ファイルを読み込んでいます…', title: 'タイトル', caption: 'キャプション', keywords: 'キーワード',
+        addKeyword: 'キーワードを追加', removeKeyword: 'キーワードを削除', mixed: '複数の値', live: 'ライブ', livePhoto: 'ライブフォト',
+        versionFile: '別のファイルから開始', renameVersion: 'バージョン名を変更', moveEarlier: '前へ移動', moveLater: '後ろへ移動',
       },
       fusionPage: {
         toolbar: 'Fusion ページのツール', clip: 'クリップ', previousClip: '前のクリップ', nextClip: '次のクリップ', noClip: 'クリップなし', viewer: 'ビューア',
@@ -1594,6 +1599,9 @@ export const ja: Messages = {
 
     studio: {
       emptyBin: 'このビンは空です。', mediaUsed: 'このメディアはタイムラインで使用中です。先にクリップを削除してください。', binUsed: 'このビンにメディアまたは子ビンがあります。先に移動してください。', mediaEditFailed: 'メディアプールを変更できませんでした。', thumbnailFailed: 'サムネイルを読み込めませんでした。',
+      mediaPhoto: 'このメディアは写真として使われています。先に写真を外してください。',
+      mediaVersion: '写真のバージョンがこのメディアから始まっています。先にそのバージョンを削除してください。',
+      mediaLive: 'このメディアは写真のライブ部分として再生されます。先に写真から外してください。',
       edit: {
         failed: "編集を完了できませんでした。",
         locked: "この編集の対象トラックがロックされています。",
@@ -1951,7 +1959,12 @@ export const ja: Messages = {
         photoMedia: '写真にできるのはスチルだけです。',
         currentVersion: '現在のバージョンは削除できません。先に別のバージョンを使用してください。',
         albumPhotos: 'このアルバムには、これらの写真の一部がすでに入っています。',
-        keys: 'キー操作：0 から 5 でレーティング、P で採用、X で不採用、U でフラグを外し、6 から 9 でオレンジ、イエロー、グリーン、ブルーのラベルを付け、矢印キーでフィルムストリップを移動し、G でライトボックスを表示します。',
+        noExif: 'このファイルには EXIF がありません。',
+        metadataFailed: 'ファイルの情報を読み込めませんでした。',
+        keywordsRefused: 'キーワードは 1 から 255 文字で、写真ごとに重複なく最大 1000 個までです。',
+        titleRefused: 'タイトルは最大 1000 文字です。',
+        captionRefused: 'キャプションは最大 10000 文字です。',
+        keys: 'キー操作：0 から 5 でレーティング、P で採用、X で不採用、U でフラグを外し、6 から 9 でオレンジ、イエロー、グリーン、ブルーのラベルを付け、矢印キーでフィルムストリップを移動し、Alt と矢印キーで選んだ写真をアルバム内で移動し、G でライトボックスを表示します。',
       },
     },
   },

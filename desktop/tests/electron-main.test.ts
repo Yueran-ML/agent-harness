@@ -4722,6 +4722,8 @@ describe('the engine of the studio', () => {
       'automation.all_read', 'automation.join', 'automation.fill', 'automation.copy', 'clips.copy',
       // Refresh Media Info of the media pool, which reads again the files that the project names.
       'media.refresh',
+      // What the EXIF of the file of a still says, for the File tab of the Photo page.
+      'media.metadata',
     ];
     for (const method of allowed) {
       const params = method === 'transaction.apply' ? { ops: [{ op: 'remove_clip', timeline: 't1', id: 'c1' }] } : { frame: 3, monitor: 'source' };

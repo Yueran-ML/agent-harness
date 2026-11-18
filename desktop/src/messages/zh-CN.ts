@@ -759,6 +759,11 @@ export const zhCN: Messages = {
         fileName: '文件名', size: '尺寸', sourceSize: '源尺寸', fileSize: '文件大小',
         versions: '版本', addVersion: '添加版本', removeVersion: '删除版本', useVersion: '使用这个版本', currentVersion: '当前版本',
         removeFromAlbum: '从相册移除', removePhotos: '从照片中移除', removePhotosTitle: '移除照片', removeConfirm: '移除',
+        metadata: '元数据', camera: '相机', lens: '镜头', exposure: '曝光时间', aperture: '光圈', focalLength: '焦距',
+        iso: 'ISO 感光度', time: '拍摄时间', place: '拍摄地点', setByHand: '手动设置', fromFile: '来自文件',
+        resetToFile: '恢复为文件中的值', reading: '正在读取文件…', title: '标题', caption: '说明', keywords: '关键词',
+        addKeyword: '添加关键词', removeKeyword: '移除关键词', mixed: '多个值', live: '实况', livePhoto: '实况照片',
+        versionFile: '基于另一个文件', renameVersion: '重命名版本', moveEarlier: '前移', moveLater: '后移',
       },
       fusionPage: {
         toolbar: 'Fusion 页面工具', clip: '片段', previousClip: '上一个片段', nextClip: '下一个片段', noClip: '没有片段', viewer: '检视器',
@@ -1514,6 +1519,9 @@ export const zhCN: Messages = {
 
     studio: {
       emptyBin: '这个素材箱是空的。', mediaUsed: '时间线正在使用这个素材，请先移除对应片段。', binUsed: '素材箱里还有素材或子素材箱，请先移出。', mediaEditFailed: '媒体池修改失败。', thumbnailFailed: '缩略图读取失败。',
+      mediaPhoto: '这个素材是一张照片。先移除这张照片。',
+      mediaVersion: '有照片的某个版本基于这个素材。先删除那个版本。',
+      mediaLive: '这个素材是一张照片的实况视频。先把它从照片上去掉。',
       edit: {
         failed: "无法完成这次编辑。",
         locked: "这次编辑涉及的轨道已锁定。",
@@ -1871,7 +1879,12 @@ export const zhCN: Messages = {
         photoMedia: '只有静帧才能成为照片。',
         currentVersion: '当前版本不能删除。先使用另一个版本。',
         albumPhotos: '相册里已经有其中一张照片。',
-        keys: '快捷键：0 到 5 设置星级，P 选用，X 排除，U 去掉旗标，6 到 9 设置橙色、黄色、绿色和蓝色色标，方向键沿胶片条移动，G 显示灯箱。',
+        noExif: '这个文件没有 EXIF。',
+        metadataFailed: '无法读取文件中的信息。',
+        keywordsRefused: '关键词长 1 到 255 个字符，一张照片的关键词互不重复，最多 1000 个。',
+        titleRefused: '标题最多 1000 个字符。',
+        captionRefused: '说明最多 10000 个字符。',
+        keys: '快捷键：0 到 5 设置星级，P 选用，X 排除，U 去掉旗标，6 到 9 设置橙色、黄色、绿色和蓝色色标，方向键沿胶片条移动，Alt 加方向键在相册内移动选中的照片，G 显示灯箱。',
       },
     },
   },

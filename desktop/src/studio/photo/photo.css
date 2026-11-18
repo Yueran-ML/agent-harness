@@ -639,6 +639,116 @@
   overflow-wrap: anywhere;
 }
 
+/* --- What the File tab says of a file, and what is written of a photo. */
+.photo-file-name {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+}
+
+/* The mark of a live photo, and of a version that plays a video of its own. */
+.photo-live {
+  flex: none;
+  padding: 0 4px;
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  font-size: 9px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--moon-1);
+}
+
+.photo-metadata .overline {
+  margin: 0 0 var(--s1);
+}
+
+.photo-facts dd {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+
+/* Whence a time or a place is: set by hand, which wins, in the accent; from the file, quietly. */
+.photo-source {
+  padding: 0 4px;
+  border-radius: var(--r1);
+  font-size: 10px;
+  color: var(--moon-2);
+  background: var(--ink-3);
+}
+
+.photo-source[data-source='hand'] {
+  color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.photo-overridden {
+  color: var(--moon-3);
+}
+
+.photo-text {
+  min-height: 28px;
+  padding: 4px var(--s2);
+  font-size: var(--text-caption);
+}
+
+textarea.photo-text {
+  resize: vertical;
+}
+
+.photo-keywords {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.photo-keyword {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 1px 2px 1px 6px;
+  border-radius: 999px;
+  font-size: var(--text-caption);
+  color: var(--moon-0);
+  background: var(--ink-3);
+}
+
+/* A keyword that only some of the photos chosen have. */
+.photo-keyword[data-partial] {
+  color: var(--moon-2);
+  background: transparent;
+  box-shadow: inset 0 0 0 1px var(--line-strong);
+}
+
+.photo-keyword-remove {
+  display: inline-grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  border-radius: 999px;
+  color: var(--moon-2);
+}
+
+.photo-keyword-remove:hover {
+  color: var(--moon-0);
+  background: var(--ink-4);
+}
+
+.photo-version-file {
+  flex: none;
+  max-width: 40%;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: 10px;
+  color: var(--moon-2);
+}
+
 /* A narrow studio: the viewer above the filmstrip, the albums and the inspector beneath, the page scrolled. */
 @container studio (max-width: 760px) {
   .studio-body.photo-page {

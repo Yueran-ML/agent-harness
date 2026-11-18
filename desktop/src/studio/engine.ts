@@ -1576,6 +1576,35 @@ export interface Stepped {
 }
 
 /** The result of `media.import`: the media added, in the order of the files. */
+/**
+ * What the EXIF of the file of a still says (`media.metadata`, PROTOCOL.md): each `null` where it does not say it, or where the
+ * file holds no EXIF (`exif` false). Nothing of it is kept in the project; a photo's `time` and `place`, where they are set,
+ * win over its `taken` and `gps`.
+ */
+export interface MediaMetadata {
+  id: string;
+  exif: boolean;
+  /** The orientation that the EXIF says, 1 to 8 (how the media is shown is its facts' rotation and mirror). */
+  orientation: number | null;
+  /**
+   * When it was taken: the camera's clock as RFC 3339 writes it without an offset, the minutes east of UTC that it was where the
+   * EXIF says it, and then the second of UTC since 1970 that it was.
+   */
+  taken: { date: string; offset: number | null; utc: number | null } | null;
+  make: string | null;
+  model: string | null;
+  lens: string | null;
+  iso: number | null;
+  /** Seconds, as a fraction: `[1, 250]` is 1/250 s. */
+  exposure: [number, number] | null;
+  /** The f-number. */
+  aperture: number | null;
+  /** Millimetres. */
+  focal_length: number | null;
+  /** Kept apart, as the EXIF keeps it: degrees north and east, and metres above the sea where it is said. */
+  gps: { latitude: number; longitude: number; altitude: number | null } | null;
+}
+
 export interface Imported {
   revision: number;
   added: string[];
@@ -1838,6 +1867,7 @@ export interface PageMethods {
   'media.refresh': MediaRefreshed;
   'timeline.duration': { frames: number };
   'media.thumbnail': { width: number; height: number; png: string };
+  'media.metadata': MediaMetadata;
   'media.waveform': { rate: number; channels: number; peaks: string } | { pending: true };
   'luts.list': LutLibrary;
   'view.display': ViewDisplay;

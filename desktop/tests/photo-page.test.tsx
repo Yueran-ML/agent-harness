@@ -15,10 +15,14 @@ import { en, type Messages } from '../src/messages/en';
 import { ja } from '../src/messages/ja';
 import { zhCN } from '../src/messages/zh-CN';
 import {
-  applyOp, newLook, newPhoto, ProjectCopy, type EngineEvent, type Media, type Op, type Photo, type PhotoAlbum, type Project,
+  applyOp, EngineError, newLook, newPhoto, ProjectCopy, type EngineAnswer, type EngineEvent, type Media, type MediaMetadata, type Op,
+  type Photo, type PhotoAlbum, type Project,
 } from '../src/studio/engine';
+import { MediaPool } from '../src/studio/MediaPool';
 import {
-  addStillsOps, albumDrop, albumMove, albumRows, fileSize, NO_FILTER, passes, photoKey, photoSize, settingOps, toggledLabel,
+  addKeywordsOps, addStillsOps, albumDrop, albumMove, albumRows, apertureText, cameraText, dropIntoAlbum, exposureText, fileSize,
+  focalText, keywordsOf, mediaUse, moveWithin, NO_FILTER, offsetText, parsedKeywords, passes, photoKey, photoSize, pictureOf,
+  placeText, removeKeywordOps, settingOps, takenText, timeText, toggledLabel,
 } from '../src/studio/photo/library';
 import { Studio, studioPages } from '../src/studio/Studio';
 import { likeABrowser } from './mounted';
@@ -62,12 +66,26 @@ const projectOf = (given: Partial<Project> = {}): Project => ({
   schema: 6, next_id: 20, bins: [], groups: [], timelines: [], media: MEDIA, photos: PHOTOS, albums: ALBUMS, ...given,
 });
 
+/** What `media.metadata` answers of a file without EXIF. */
+const NO_EXIF: Omit<MediaMetadata, 'id'> = {
+  exif: false, orientation: null, taken: null, make: null, model: null, lens: null, iso: null, exposure: null, aperture: null,
+  focal_length: null, gps: null,
+};
+
+/** What the EXIF of beach.jpg (m1) says: taken at 21:30:05.25 at UTC+08:00 on 2026-11-18, with a place below the sea. */
+const BEACH_EXIF: Omit<MediaMetadata, 'id'> = {
+  exif: true, orientation: 1, taken: { date: '2026-11-18T21:30:05.25', offset: 480, utc: 1_795_008_605 },
+  make: 'Columbina Optics', model: 'Model One', lens: '35mm F1.4', iso: 400, exposure: [1, 250], aperture: 2.8, focal_length: 35,
+  gps: { latitude: 31.24, longitude: 121.471667, altitude: -12.5 },
+};
+
 /**
  * An engine that keeps a project, applies the operations of a transaction as the copy does, gives a photo or an album added
  * without an id the next one as the real engine does, takes a transaction back by the project as it was before it, refuses what
- * a test tells it to, and imports the media that a test gives it. It draws the stills as `<media>-<height>`.
+ * a test tells it to, and imports the media that a test gives it. It draws the stills as `<media>-<height>`, and says of the
+ * EXIF of each file what `metadata` gives it (none where it gives nothing, and that it cannot be read where it says `fail`).
  */
-function fakeEngine(given: Project) {
+function fakeEngine(given: Project, metadata: Readonly<Record<string, Omit<MediaMetadata, 'id'> | 'fail'>> = {}) {
   let project = given;
   let revision = 0;
   let refusal: Record<string, unknown> | null = null;
@@ -96,6 +114,12 @@ function fakeEngine(given: Project) {
     call: vi.fn(async (method: string, params?: Record<string, unknown>) => {
       if (method === 'project.get') return { ok: true, result: { project, revision, next_id: project.next_id } };
       if (method === 'media.thumbnail') return { ok: true, result: { width: 160, height: params?.height, png: `${String(params?.media)}-${String(params?.height)}` } };
+      if (method === 'media.metadata') {
+        const id = String(params?.id);
+        const said = metadata[id] ?? NO_EXIF;
+        if (said === 'fail') return { ok: false, error: { code: -32002, message: 'a file cannot be read', data: { path: `C:\\photos\\${id}`, reason: 'not_found', message: 'gone' } } };
+        return { ok: true, result: { id, ...said } };
+      }
       if (method === 'transport.state') return { ok: true, result: params?.monitor === 'timeline' ? { ...state, monitor: 'timeline' } : { ...state, monitor: 'source', media: null } };
       if (method === 'transaction.apply') {
         if (refusal) return { ok: false, error: { code: -32001, message: 'refused', data: refusal } };
@@ -139,8 +163,8 @@ function fakeEngine(given: Project) {
 }
 
 /** The studio on its engine, on the Photo page, in English or in the words given. */
-async function mount(project: Project = projectOf(), words: Messages = en) {
-  const engine = fakeEngine(project);
+async function mount(project: Project = projectOf(), words: Messages = en, metadata: Parameters<typeof fakeEngine>[1] = {}) {
+  const engine = fakeEngine(project, metadata);
   const studio = <Studio cwd="F:/photos" engine={{ ...engine, native: true }} language="en" onClose={() => {}} />;
   render(words === en ? studio : <Words.Provider value={words}>{studio}</Words.Provider>);
   await settle();
@@ -593,7 +617,8 @@ describe('the stills and the photos', () => {
     fireEvent.click(one('lightbox-toggle'));
     fireEvent.click(one('lightbox-toggle'));
     await settle();
-    expect(new Set(engine.bridge.call.mock.calls.map(([method]) => method))).toEqual(new Set(['media.thumbnail']));
+    // The pictures, and what the file of the photo chosen says for the File tab: nothing of a viewer.
+    expect(new Set(engine.bridge.call.mock.calls.map(([method]) => method))).toEqual(new Set(['media.thumbnail', 'media.metadata']));
     // A photo is drawn by nothing of the viewers, the scopes or the previews, which the engine refuses for photos.
     fireEvent.click(row('Later'));
     expect(one('viewer-empty').textContent).toBe(en.hint.studio.photoPage.emptyAlbum);
@@ -825,5 +850,316 @@ describe('the words of the Photo page', () => {
     const text = one('photo-page').textContent ?? '';
     const english = [...strings(en.label.studio.photoPage), ...strings(en.hint.studio.photoPage)];
     expect(english.filter(each => text.includes(each))).toEqual([]);
+  });
+});
+describe('what the File tab and the order of an album work out', () => {
+  it('sets what photos do not have, a title, a caption, keywords, a time or a place not written being none', () => {
+    const plain = PHOTOS[1];
+    expect(settingOps([plain], { title: '' })).toEqual([]);
+    expect(settingOps([plain], { caption: '' })).toEqual([]);
+    expect(settingOps([plain], { time: null, place: null })).toEqual([]);
+    expect(settingOps([plain], { keywords: [] })).toEqual([]);
+    expect(settingOps([plain, { ...plain, id: 'p7', title: 'Dawn' }], { title: 'Dawn' })).toEqual([{ op: 'set_photos', photos: [{ id: 'p2', title: 'Dawn' }] }]);
+    const timed = { ...plain, time: { utc: 1, offset: 60 } };
+    expect(settingOps([timed], { time: null })).toEqual([{ op: 'set_photos', photos: [{ id: 'p2', time: null }] }]);
+    expect(settingOps([timed], { time: { utc: 1, offset: 60 } })).toEqual([]);
+  });
+
+  it('reads keywords as they are written, puts them on each photo that lacks them, and takes one from each that has it', () => {
+    expect(parsedKeywords(' Kyoto, morning；Kyoto,, 海边 ')).toEqual(['Kyoto', 'morning', '海边']);
+    expect(parsedKeywords('Café')).toEqual(['Café']);
+    const sea = { ...PHOTOS[0], keywords: ['Sea'] };
+    const sun = { ...PHOTOS[1], keywords: ['Sea', 'Sun'] };
+    expect(keywordsOf([sea, sun])).toEqual([{ keyword: 'Sea', every: true }, { keyword: 'Sun', every: false }]);
+    expect(addKeywordsOps([sea, sun], ['Sun', 'Trip'])).toEqual([{ op: 'set_photos', photos: [
+      { id: 'p1', keywords: ['Sea', 'Sun', 'Trip'] }, { id: 'p2', keywords: ['Sea', 'Sun', 'Trip'] },
+    ] }]);
+    expect(addKeywordsOps([sun], ['Sun'])).toEqual([]);
+    expect(removeKeywordOps([sea, sun], 'Sun')).toEqual([{ op: 'set_photos', photos: [{ id: 'p2', keywords: ['Sea'] }] }]);
+    expect(removeKeywordOps([sea], 'Sun')).toEqual([]);
+  });
+
+  it('moves photos within an album by a place or to an end, and drops them before a photo or at its end', () => {
+    const album: PhotoAlbum = { id: 'l1', name: 'A', photos: ['a', 'b', 'c', 'd'] };
+    expect(moveWithin(album, ['c'], 'earlier')).toEqual({ op: 'move_photos', album: 'l1', photos: ['c'], at: 1 });
+    expect(moveWithin(album, ['b', 'c'], 'later')).toEqual({ op: 'move_photos', album: 'l1', photos: ['b', 'c'], at: 2 });
+    expect(moveWithin(album, ['d', 'b'], 'first')).toEqual({ op: 'move_photos', album: 'l1', photos: ['b', 'd'], at: 0 });
+    expect(moveWithin(album, ['a'], 'last')).toEqual({ op: 'move_photos', album: 'l1', photos: ['a'], at: 3 });
+    // Nothing moves: the first earlier, the last later, those at the start to it, photos that the album does not hold.
+    expect([moveWithin(album, ['a'], 'earlier'), moveWithin(album, ['d'], 'later'), moveWithin(album, ['a', 'b'], 'first'), moveWithin(album, ['x'], 'last')])
+      .toEqual([null, null, null, null]);
+    expect(dropIntoAlbum(album, ['d'], 'b')).toEqual([{ op: 'move_photos', album: 'l1', photos: ['d'], at: 1 }]);
+    expect(dropIntoAlbum(album, ['a'], null)).toEqual([{ op: 'move_photos', album: 'l1', photos: ['a'], at: 3 }]);
+    expect(dropIntoAlbum(album, ['x'], 'c')).toEqual([{ op: 'put_photos', album: 'l1', photos: ['x'], at: 2 }]);
+    expect(dropIntoAlbum(album, ['b', 'x'], 'd')).toEqual([
+      { op: 'move_photos', album: 'l1', photos: ['b'], at: 2 }, { op: 'put_photos', album: 'l1', photos: ['x'], at: 3 },
+    ]);
+    expect([dropIntoAlbum(album, ['b'], 'b'), dropIntoAlbum(album, ['b'], 'c')]).toEqual([[], []]);
+  });
+
+  it('tells which still a photo shows and how a photo uses media', () => {
+    const edited = { ...PHOTOS[0], live_video: 'm9', versions: [newLook('Version 1'), { ...newLook('Edit'), media: 'm4', live_video: 'm8' }], version: 1 };
+    expect(pictureOf(edited)).toBe('m4');
+    expect(pictureOf({ ...edited, version: 0 })).toBe('m1');
+    expect(['m1', 'm4', 'm9', 'm8', 'm2'].map(media => mediaUse(edited, media))).toEqual(['photo', 'version', 'live', 'live', null]);
+  });
+
+  it('writes what a file says as cameras write it, and a time and a place', () => {
+    expect([[1, 250], [10, 3000], [2, 1], [3, 2]].map(each => exposureText(each as [number, number]))).toEqual(['1/250 s', '1/300 s', '2 s', '1.5 s']);
+    expect([apertureText(2.8), apertureText(8), focalText(35), focalText(6.86)]).toEqual(['f/2.8', 'f/8', '35 mm', '6.9 mm']);
+    expect([cameraText('Canon', 'Canon EOS R6'), cameraText('FUJIFILM', 'X-T5'), cameraText(null, 'X'), cameraText('Leica', null)])
+      .toEqual(['Canon EOS R6', 'FUJIFILM X-T5', 'X', 'Leica']);
+    expect([offsetText(480), offsetText(-330), offsetText(0)]).toEqual(['UTC+08:00', 'UTC-05:30', 'UTC+00:00']);
+    expect(takenText({ date: '2026-11-18T21:30:05.25', offset: 480 })).toBe('2026-11-18 21:30:05 UTC+08:00');
+    expect(takenText({ date: '2026-11-18T21:30:05', offset: null })).toBe('2026-11-18 21:30:05');
+    expect(timeText({ utc: 1_795_008_605, offset: 480 })).toBe('2026-11-18 21:30:05 UTC+08:00');
+    expect(timeText({ utc: 1_795_008_605 })).toBe('2026-11-18 13:30:05 UTC');
+    expect(placeText({ latitude: 31.24, longitude: -121.5, altitude: -12.5 })).toBe('31.24000, -121.50000, -12.5 m');
+    expect(placeText({ latitude: -10.5, longitude: 20 })).toBe('-10.50000, 20.00000');
+  });
+
+  it('reads Alt with the arrows, Home and End as moves within the album', () => {
+    expect(['ArrowLeft', 'ArrowRight', 'Home', 'End'].map(name => photoKey(key({ key: name, alt: true })))).toEqual(
+      ['earlier', 'later', 'first', 'last'].map(to => ({ kind: 'reorder', to })));
+    expect(photoKey(key({ key: 'ArrowLeft', alt: true, shift: true }))).toBeNull();
+    expect(photoKey(key({ key: 'ArrowLeft', alt: true, ctrl: true }))).toBeNull();
+  });
+});
+
+describe('the File tab and what the file says', () => {
+  it('says what the EXIF of the file of the photo says, asks for each file once, and says where a file has none or cannot be read', async () => {
+    const engine = await mount(projectOf(), en, { m1: BEACH_EXIF, m3: 'fail' });
+    expect(calls(engine.bridge, 'media.metadata')).toEqual([{ id: 'm1' }]);
+    const text = (name: string) => one(name).textContent;
+    expect(['exif-camera', 'exif-lens', 'exif-exposure', 'exif-aperture', 'exif-focal', 'exif-iso'].map(text)).toEqual([
+      'Columbina Optics Model One', '35mm F1.4', '1/250 s', 'f/2.8', '35 mm', '400',
+    ]);
+    expect(one('photo-time').dataset.source).toBe('file');
+    expect(text('photo-time-value')).toBe('2026-11-18 21:30:05 UTC+08:00');
+    expect(text('photo-time-source')).toBe('From the file');
+    expect(text('photo-place-value')).toBe('31.24000, 121.47167, -12.5 m');
+    expect(marked('photo-time-reset')).toEqual([]);
+    // A file without EXIF.
+    fireEvent.click(card('p2'));
+    await settle();
+    expect(text('metadata-none')).toBe(en.hint.studio.photoPage.noExif);
+    expect(one('photo-time').dataset.source).toBe('none');
+    expect(text('photo-time-value')).toBe('—');
+    // One that cannot be read.
+    fireEvent.click(card('p3'));
+    await settle();
+    expect(text('metadata-failed')).toBe(en.hint.studio.photoPage.metadataFailed);
+    // Back at the first, its file is not asked again.
+    fireEvent.click(card('p1'));
+    await settle();
+    expect(calls(engine.bridge, 'media.metadata')).toEqual([{ id: 'm1' }, { id: 'm2' }, { id: 'm3' }]);
+    expect(text('exif-iso')).toBe('400');
+  });
+
+  it('marks a time and a place set by hand, which win over the file, and gives the photo those of the file again', async () => {
+    const set = photo('p1', 'm1', {
+      rating: 3, flag: 'pick', label: 'orange', time: { utc: 1_795_000_000, offset: 60 }, place: { latitude: 48.85837, longitude: 2.29448 },
+    });
+    const engine = await mount(projectOf({ photos: [set, ...PHOTOS.slice(1)] }), en, { m1: BEACH_EXIF });
+    expect(one('photo-time').dataset.source).toBe('hand');
+    expect(one('photo-time-value').textContent).toBe(timeText({ utc: 1_795_000_000, offset: 60 }));
+    expect(one('photo-time-source').textContent).toBe('Set by hand');
+    expect(one('photo-time-file').textContent).toBe('2026-11-18 21:30:05 UTC+08:00');
+    expect(one('photo-place-value').textContent).toBe('48.85837, 2.29448');
+    expect(one('photo-place-file').textContent).toBe('31.24000, 121.47167, -12.5 m');
+    fireEvent.click(one('photo-time-reset'));
+    await settle();
+    expect(last(engine.bridge)).toEqual([{ op: 'set_photos', photos: [{ id: 'p1', time: null }] }]);
+    expect(one('photo-time').dataset.source).toBe('file');
+    expect(marked('photo-time-reset')).toEqual([]);
+    fireEvent.click(one('photo-place-reset'));
+    await settle();
+    expect(last(engine.bridge)).toEqual([{ op: 'set_photos', photos: [{ id: 'p1', place: null }] }]);
+    expect(one('photo-place-value').textContent).toBe('31.24000, 121.47167, -12.5 m');
+  });
+
+  it('gives the photos chosen a title and a caption as they are written, and keywords as chips', async () => {
+    const engine = await mount(projectOf({ photos: [PHOTOS[0], { ...PHOTOS[1], keywords: ['Sea'], title: 'Shore' }, PHOTOS[2]] }));
+    const field = (name: string) => one(name) as HTMLInputElement;
+    fireEvent.change(field('photo-title'), { target: { value: '  Dawn ' } });
+    fireEvent.keyDown(field('photo-title'), { key: 'Enter' });
+    await settle();
+    expect(last(engine.bridge)).toEqual([{ op: 'set_photos', photos: [{ id: 'p1', title: 'Dawn' }] }]);
+    expect(field('photo-title').value).toBe('Dawn');
+    // Esc puts back what it was, and a field left as it was sends nothing.
+    fireEvent.change(field('photo-title'), { target: { value: 'Dusk' } });
+    fireEvent.keyDown(field('photo-title'), { key: 'Escape' });
+    expect(field('photo-title').value).toBe('Dawn');
+    fireEvent.blur(field('photo-title'));
+    expect(applied(engine.bridge)).toHaveLength(1);
+    // A caption is given as the field is left: Enter is a new line there.
+    expect(field('photo-caption').tagName).toBe('TEXTAREA');
+    fireEvent.change(field('photo-caption'), { target: { value: 'Low tide.' } });
+    fireEvent.keyDown(field('photo-caption'), { key: 'Enter' });
+    expect(applied(engine.bridge)).toHaveLength(1);
+    fireEvent.blur(field('photo-caption'));
+    await settle();
+    expect(last(engine.bridge)).toEqual([{ op: 'set_photos', photos: [{ id: 'p1', caption: 'Low tide.' }] }]);
+    // Keywords, several at once; the cross of a chip takes one away, Backspace in the empty field the last.
+    fireEvent.change(field('keyword-input'), { target: { value: 'Kyoto, morning' } });
+    fireEvent.keyDown(field('keyword-input'), { key: 'Enter' });
+    await settle();
+    expect(last(engine.bridge)).toEqual([{ op: 'set_photos', photos: [{ id: 'p1', keywords: ['Kyoto', 'morning'] }] }]);
+    const chips = () => marked('keyword').map(each => [each.querySelector('.photo-keyword-text')!.textContent, each.dataset.partial ?? null]);
+    expect(chips()).toEqual([['Kyoto', null], ['morning', null]]);
+    expect(field('keyword-input').value).toBe('');
+    fireEvent.click(marked('keyword-remove')[0]);
+    await settle();
+    expect(last(engine.bridge)).toEqual([{ op: 'set_photos', photos: [{ id: 'p1', keywords: ['morning'] }] }]);
+    fireEvent.keyDown(field('keyword-input'), { key: 'Backspace' });
+    await settle();
+    expect(last(engine.bridge)).toEqual([{ op: 'set_photos', photos: [{ id: 'p1', keywords: [] }] }]);
+    expect(marked('keyword')).toEqual([]);
+    // Two photos chosen: what only one has is marked, a keyword goes on each, a title written goes to both.
+    fireEvent.click(card('p2'), { ctrlKey: true });
+    expect(chips()).toEqual([['Sea', 'true']]);
+    expect(field('photo-title').value).toBe('');
+    expect(field('photo-title').placeholder).toBe('Mixed');
+    fireEvent.change(field('keyword-input'), { target: { value: 'Trip' } });
+    fireEvent.keyDown(field('keyword-input'), { key: 'Enter' });
+    await settle();
+    expect(last(engine.bridge)).toEqual([{ op: 'set_photos', photos: [{ id: 'p1', keywords: ['Trip'] }, { id: 'p2', keywords: ['Sea', 'Trip'] }] }]);
+    expect(chips()).toEqual([['Trip', null], ['Sea', 'true']]);
+    fireEvent.change(field('photo-title'), { target: { value: 'Coast' } });
+    fireEvent.keyDown(field('photo-title'), { key: 'Enter' });
+    await settle();
+    expect(last(engine.bridge)).toEqual([{ op: 'set_photos', photos: [{ id: 'p1', title: 'Coast' }, { id: 'p2', title: 'Coast' }] }]);
+    // What the engine refuses of them is said in the words of the page.
+    engine.refuse({ reason: 'out_of_range', what: 'keywords' });
+    fireEvent.change(field('keyword-input'), { target: { value: 'Again' } });
+    fireEvent.keyDown(field('keyword-input'), { key: 'Enter' });
+    await settle();
+    expect(one('problem-said').textContent).toBe(en.hint.studio.photoPage.keywordsRefused);
+  });
+
+  it('renames versions, marks those that start from another file or play a video of their own, and shows the picture of the current one', async () => {
+    const edited = photo('p1', 'm1', {
+      live_video: 'm9', versions: [newLook('Version 1'), { ...newLook('Apple 编辑'), media: 'm4', live_video: 'm9' }], version: 1,
+    });
+    const engine = await mount(projectOf({ photos: [edited, ...PHOTOS.slice(1)] }));
+    const src = (element: Element) => element.querySelector('img')!.getAttribute('src');
+    // The version starts from night.png: that is the picture shown, and the name is that of the photo's own file.
+    expect(src(card('p1'))).toBe('data:image/png;base64,m4-90');
+    expect(card('p1').getAttribute('aria-label')).toBe('beach.jpg');
+    expect(src(one('photo-viewer'))).toBe('data:image/png;base64,m4-270');
+    expect(one('file-name').textContent).toBe('beach.jpg');
+    expect(one('file-size-pixels').textContent).toBe('4000 × 6000');
+    expect(card('p1').querySelector('[data-test="photo-live"]')!.textContent).toBe('Live');
+    expect(one('file-live').textContent).toBe('Live');
+    expect(one('version-file').textContent).toBe('night.png');
+    expect(one('version-live').textContent).toBe('Live');
+    fireEvent.click(marked('version-rename')[0]);
+    const name = within(marked('version')[0]).getByRole('textbox');
+    fireEvent.change(name, { target: { value: 'Original' } });
+    fireEvent.keyDown(name, { key: 'Enter' });
+    await settle();
+    expect(last(engine.bridge)).toEqual([{ op: 'set_version', photo: 'p1', index: 0, name: 'Original' }]);
+    expect(marked('version-choose').map(each => each.textContent)).toEqual(['Original', 'Apple 编辑']);
+    // The own version of the photo shows its own picture again.
+    fireEvent.click(marked('version-choose')[0]);
+    await settle();
+    expect(src(one('photo-viewer'))).toBe('data:image/png;base64,m1-270');
+    expect(src(card('p1'))).toBe('data:image/png;base64,m1-90');
+  });
+});
+
+describe('the order of the photos of an album', () => {
+  const inOrder = () => projectOf({ albums: [{ ...ALBUMS[0], photos: ['p1', 'p2', 'p3'] }, ...ALBUMS.slice(1)] });
+
+  it('moves the photos chosen a place earlier or later, or to an end, by Alt with the arrows and by the buttons of the bar', async () => {
+    const engine = await mount(inOrder());
+    // All Photos keeps the order of the project: nothing moves.
+    expect([button('move-earlier').disabled, button('move-later').disabled]).toEqual([true, true]);
+    press('ArrowRight', { altKey: true });
+    await settle();
+    expect(applied(engine.bridge)).toEqual([]);
+    fireEvent.click(row('Trip'));
+    expect([button('move-earlier').disabled, button('move-later').disabled]).toEqual([true, false]);
+    press('ArrowRight', { altKey: true });
+    await settle();
+    expect(last(engine.bridge)).toEqual([{ op: 'move_photos', album: 'l5', photos: ['p1'], at: 1 }]);
+    expect(shown()).toEqual(['p2', 'p1', 'p3']);
+    expect(chosen()).toEqual(['p1']);
+    press('End', { altKey: true });
+    await settle();
+    expect(last(engine.bridge)).toEqual([{ op: 'move_photos', album: 'l5', photos: ['p1'], at: 2 }]);
+    expect(shown()).toEqual(['p2', 'p3', 'p1']);
+    expect(button('move-later').disabled).toBe(true);
+    fireEvent.click(one('move-earlier'));
+    await settle();
+    expect(last(engine.bridge)).toEqual([{ op: 'move_photos', album: 'l5', photos: ['p1'], at: 1 }]);
+    // Several chosen come together, in the order of the album.
+    fireEvent.click(card('p3'));
+    fireEvent.click(card('p2'), { ctrlKey: true });
+    press('Home', { altKey: true });
+    await settle();
+    expect(last(engine.bridge)).toEqual([{ op: 'move_photos', album: 'l5', photos: ['p2', 'p3'], at: 0 }]);
+    expect(shown()).toEqual(['p2', 'p3', 'p1']);
+    // One undo takes a move back.
+    press('z', { ctrlKey: true });
+    await settle();
+    expect(shown()).toEqual(['p2', 'p1', 'p3']);
+  });
+
+  it('moves photos dragged on the filmstrip of an album before the photo that they are let go on, or to its end', async () => {
+    const engine = await mount(inOrder());
+    fireEvent.click(row('Trip'));
+    drag(card('p3'), card('p1'));
+    await settle();
+    expect(last(engine.bridge)).toEqual([{ op: 'move_photos', album: 'l5', photos: ['p3'], at: 0 }]);
+    expect(shown()).toEqual(['p3', 'p1', 'p2']);
+    // Beyond the last photo: at the end.
+    const dataTransfer = carrier();
+    fireEvent.dragStart(card('p3'), { dataTransfer });
+    fireEvent.dragOver(one('filmstrip'), { dataTransfer });
+    fireEvent.drop(one('filmstrip'), { dataTransfer });
+    await settle();
+    expect(last(engine.bridge)).toEqual([{ op: 'move_photos', album: 'l5', photos: ['p3'], at: 2 }]);
+    expect(shown()).toEqual(['p1', 'p2', 'p3']);
+    // Let go on itself, nothing; in All Photos the filmstrip takes no drop.
+    const sent = applied(engine.bridge).length;
+    drag(card('p3'), card('p3'));
+    await settle();
+    fireEvent.click(one('album-all'));
+    drag(card('p2'), card('p1'));
+    await settle();
+    expect(applied(engine.bridge)).toHaveLength(sent);
+  });
+});
+
+describe('media that a photo uses, in the media pool', () => {
+  const edited = photo('p1', 'm1', { live_video: 'm9', versions: [newLook('Version 1'), { ...newLook('Edit'), media: 'm4' }] });
+
+  it.each([
+    ['m1', 'p1', en.hint.studio.mediaPhoto],
+    ['m4', 'p1', en.hint.studio.mediaVersion],
+    ['m9', 'p1', en.hint.studio.mediaLive],
+    ['m2', 'c7', en.hint.studio.mediaUsed],
+  ])('says why %s is kept when %s uses it', async (media, by, said) => {
+    const call = vi.fn(async (): Promise<EngineAnswer> => ({
+      ok: false, error: { code: -32001, message: `media ${media} is used by ${by}`, data: { reason: 'in_use', what: 'media', id: media, by } },
+    }));
+    render(<MediaPool media={MEDIA} bins={[]} timelines={[]} proxies={{}} loaded={null} bridge={{ call, onEvent: () => () => {} }} session={1}
+      onImport={() => {}} onLoad={() => {}} onMakeAgain={() => {}} photos={[edited, ...PHOTOS.slice(1)]} />);
+    const item = document.querySelector<HTMLElement>(`[data-media="${media}"]`)!;
+    fireEvent.click(item);
+    fireEvent.keyDown(item, { key: 'Delete' });
+    await settle();
+    expect(call).toHaveBeenCalledWith('transaction.apply', { ops: [{ op: 'remove_media', id: media }] }, { expectedSession: 1 });
+    expect(screen.getByRole('alert').textContent).toContain(said);
+  });
+
+  it('says it in every language', () => {
+    for (const words of [zhCN, ja]) {
+      for (const key of ['mediaPhoto', 'mediaVersion', 'mediaLive'] as const) {
+        expect(words.hint.studio[key]).not.toBe(en.hint.studio[key]);
+        expect(words.hint.studio[key].trim()).not.toBe('');
+      }
+    }
   });
 });

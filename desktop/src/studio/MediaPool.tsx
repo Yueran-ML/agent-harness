@@ -4,7 +4,8 @@ import { Grid2X2, Import, List, RotateCw, Trash2, X } from 'lucide-react';
 import { useWords } from '../app/locale';
 import { studioSupported } from '../app/system';
 import type { EngineBridge } from '../bridge';
-import { callEngine, EngineError, keptColor, type Bin, type ColorSettings, type Media, type Op, type ProxyEvent, type Rate } from './engine';
+import { callEngine, EngineError, keptColor, type Bin, type ColorSettings, type Media, type Op, type Photo, type ProxyEvent, type Rate } from './engine';
+import { mediaUse } from './photo/library';
 import type { Menu } from './color/ColorMenu';
 import { CoveringMenu } from './color/CoveringMenu';
 import { MEDIA_COLOR_REASONS, mediaColorItems } from './media/colorMenu';
@@ -20,8 +21,21 @@ import { EMPTY_SELECTION, type Selection } from './media/selection';
 import { Thumbnails } from './media/Thumbnails';
 export { factsOf, proxyStanding } from './media/facts';
 
+const NO_PHOTOS: readonly Photo[] = [];
+
+/**
+ * What is said of media that the engine keeps as it is used (`in_use`): by a photo, as its still, as the still that a version of
+ * it starts from or as its live video, where the refusal's `by` is a photo of the project; else on a timeline.
+ */
+function inUse(error: unknown, photos: readonly Photo[], said: { mediaUsed: string; mediaPhoto: string; mediaVersion: string; mediaLive: string }): string {
+  const data = error instanceof EngineError && error.data !== null && typeof error.data === 'object' ? error.data as { id?: unknown; by?: unknown } : null;
+  const photo = photos.find(each => each.id === data?.by);
+  const use = photo === undefined || typeof data?.id !== 'string' ? null : mediaUse(photo, data.id);
+  return use === 'photo' ? said.mediaPhoto : use === 'version' ? said.mediaVersion : use === 'live' ? said.mediaLive : said.mediaUsed;
+}
+
 /** Media IDs and metadata are edited through one engine transaction; the original files stay where they are. */
-export const MediaPool = memo(function MediaPool({ media, bins, timelines, proxies, loaded, bridge, session, onImport, onLoad, onMakeAgain, initialGrid = false, onBin, follow = null, color, audioFilters = false }: {
+export const MediaPool = memo(function MediaPool({ media, bins, timelines, proxies, loaded, bridge, session, onImport, onLoad, onMakeAgain, initialGrid = false, onBin, follow = null, color, audioFilters = false, photos = NO_PHOTOS }: {
   media: readonly Media[] | null; bins: readonly Bin[]; timelines: readonly { rate: Rate }[];
   proxies: Readonly<Record<string, ProxyEvent>>; loaded: string | null; bridge: Pick<EngineBridge, 'call' | 'onEvent'>; session: number;
   onImport: (bin: string | null) => void; onLoad: (id: string) => void; onMakeAgain: (id: string) => void;
@@ -35,6 +49,8 @@ export const MediaPool = memo(function MediaPool({ media, bins, timelines, proxi
   color?: ColorSettings;
   /** Fairlight's three views of the shared pool; only its visible list is filtered. */
   audioFilters?: boolean;
+  /** The photos of the project: media that one uses is refused as `in_use` with the photo as `by`, which is then said so. */
+  photos?: readonly Photo[];
 }) {
   const words = useWords();
   const t = useFairlightText();
@@ -74,13 +90,13 @@ export const MediaPool = memo(function MediaPool({ media, bins, timelines, proxi
     } catch (error) {
       const reason = error instanceof EngineError ? (error.data as { reason?: string } | null)?.reason : null;
       const said = reason === 'not_empty' ? words.hint.studio.binUsed
-        : reason === 'in_use' ? words.hint.studio.mediaUsed
+        : reason === 'in_use' ? inUse(error, photos, words.hint.studio)
           : MEDIA_COLOR_REASONS.find(each => each === reason) ? words.hint.studio.edit[reason as typeof MEDIA_COLOR_REASONS[number]]
             : words.hint.studio.mediaEditFailed;
       if (currentSession.current === session) setProblem({ said, detail: error instanceof Error ? error.message : String(error) });
       return false;
     } finally { if (pending.current === request) pending.current = null; }
-  }, [bridge, words, session]);
+  }, [bridge, words, session, photos]);
   // Refresh Media Info: the engine reads the files of the media chosen again and sets, as one step to undo, what an older
   // import did not read of them (the turn of a photo); it says which it set and which it could not read.
   const refresh = useCallback(async (items: readonly Media[]) => {

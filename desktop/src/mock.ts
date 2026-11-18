@@ -156,9 +156,12 @@ export function createMockEngine(): EngineBridge {
   };
   const ok = (result: unknown): EngineAnswer => ({ ok: true, result });
   const clamp = (frame: number) => Math.max(0, Math.min(state.last ?? 0, Math.round(frame)));
-  // The replay's project has no photos: the timeline monitor shows none, and none has a thumbnail.
+  // The replay draws nothing: the timeline monitor shows no photo, and none has a thumbnail. One that the project has is not drawn,
+  // as a headless engine draws none (the Photo page then shows the still of its file, or its icon where the replay has none).
   const shownPhoto: ViewerPhoto = { monitor: 'timeline', photo: null };
-  const noPhoto = (photo: string) => ({ code: -32602, message: `there is no photo ${photo} in the project`, data: { reason: 'missing', photo } });
+  const noPhoto = (photo: string) => ((project.photos ?? []).some(each => each.id === photo)
+    ? { code: -32601, message: 'the replay draws no photo', data: null }
+    : { code: -32602, message: `there is no photo ${photo} in the project`, data: { reason: 'missing', photo } });
 
   return {
     async open(cwd) {

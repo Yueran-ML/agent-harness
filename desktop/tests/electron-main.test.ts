@@ -4724,6 +4724,8 @@ describe('the engine of the studio', () => {
       'media.refresh',
       // What the EXIF of the file of a still says, for the File tab of the Photo page.
       'media.metadata',
+      // The photo that the timeline monitor shows, and the thumbnails of photos, for the Photo page.
+      'viewer.photo', 'photo.thumbnail',
     ];
     for (const method of allowed) {
       const params = method === 'transaction.apply' ? { ops: [{ op: 'remove_clip', timeline: 't1', id: 'c1' }] } : { frame: 3, monitor: 'source' };

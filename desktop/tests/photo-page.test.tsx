@@ -15,8 +15,8 @@ import { en, type Messages } from '../src/messages/en';
 import { ja } from '../src/messages/ja';
 import { zhCN } from '../src/messages/zh-CN';
 import {
-  applyOp, EngineError, newLook, newPhoto, ProjectCopy, type EngineAnswer, type EngineEvent, type Media, type MediaMetadata, type Op,
-  type Photo, type PhotoAlbum, type Project,
+  applyOp, newLook, newPhoto, ProjectCopy, type EngineAnswer, type EngineEvent, type Media, type MediaMetadata, type Op,
+  type Photo, type PhotoAlbum, type PhotoImported, type Project,
 } from '../src/studio/engine';
 import { MediaPool } from '../src/studio/MediaPool';
 import {
@@ -28,7 +28,8 @@ import { Studio, studioPages } from '../src/studio/Studio';
 import { likeABrowser } from './mounted';
 
 let frames: FrameRequestCallback[];
-const settle = () => act(async () => { for (let i = 0; i < 15; i++) await Promise.resolve(); });
+// Enough turns of the queue of promises for an answer of the engine, a copy fetched again, and a picture drawn or its fallback.
+const settle = () => act(async () => { for (let i = 0; i < 40; i++) await Promise.resolve(); });
 beforeEach(() => {
   likeABrowser();
   frames = [];
@@ -83,10 +84,15 @@ const BEACH_EXIF: Omit<MediaMetadata, 'id'> = {
  * An engine that keeps a project, applies the operations of a transaction as the copy does, gives a photo or an album added
  * without an id the next one as the real engine does, takes a transaction back by the project as it was before it, refuses what
  * a test tells it to, and imports the media that a test gives it. It draws the stills as `<media>-<height>`, and says of the
- * EXIF of each file what `metadata` gives it (none where it gives nothing, and that it cannot be read where it says `fail`).
+ * EXIF of each file what `metadata` gives it (none where it gives nothing, and that it cannot be read where it says `fail`). It
+ * shows a photo on the timeline monitor (`viewer.photo`) and draws its thumbnail as `<photo>-v<version>-<height>`, but those that
+ * a test says it cannot draw (`drawsNot`), whose picture cannot be read.
  */
 function fakeEngine(given: Project, metadata: Readonly<Record<string, Omit<MediaMetadata, 'id'> | 'fail'>> = {}) {
   let project = given;
+  let undrawn = new Set<string>();
+  const unread = (photo: string) => ({ code: -32002, message: `the picture of ${photo} cannot be read`, data: { reason: 'not_found' } });
+  const versionOf = (photo: string) => (project.photos ?? []).find(each => each.id === photo)?.version ?? 0;
   let revision = 0;
   let refusal: Record<string, unknown> | null = null;
   let importing: Media[] = [];
@@ -114,6 +120,17 @@ function fakeEngine(given: Project, metadata: Readonly<Record<string, Omit<Media
     call: vi.fn(async (method: string, params?: Record<string, unknown>) => {
       if (method === 'project.get') return { ok: true, result: { project, revision, next_id: project.next_id } };
       if (method === 'media.thumbnail') return { ok: true, result: { width: 160, height: params?.height, png: `${String(params?.media)}-${String(params?.height)}` } };
+      if (method === 'viewer.photo') {
+        const photo = params?.photo;
+        if (photo === null || photo === undefined) return { ok: true, result: { monitor: 'timeline', photo: null } };
+        if (undrawn.has(String(photo))) return { ok: false, error: unread(String(photo)) };
+        return { ok: true, result: { monitor: 'timeline', photo, version: versionOf(String(photo)), width: 6000, height: 4000, scale: 1 } };
+      }
+      if (method === 'photo.thumbnail') {
+        const height = Number(params?.height ?? 90);
+        return { ok: true, result: { thumbnails: (params!.photos as string[]).map(photo => (undrawn.has(photo) ? { photo, error: unread(photo) }
+          : { photo, version: versionOf(photo), width: 135, height, png: `${photo}-v${versionOf(photo)}-${height}` })) } };
+      }
       if (method === 'media.metadata') {
         const id = String(params?.id);
         const said = metadata[id] ?? NO_EXIF;
@@ -159,6 +176,10 @@ function fakeEngine(given: Project, metadata: Readonly<Record<string, Omit<Media
     project: () => project,
     refuse: (data: Record<string, unknown> | null) => { refusal = data; },
     willImport: (media: Media[]) => { importing = media; },
+    /** The photos whose pictures cannot be read from now on: neither shown nor drawn small. */
+    drawsNot: (photos: string[]) => { undrawn = new Set(photos); },
+    /** The shell tells the page an event of the engine. */
+    event: (event: EngineEvent) => act(() => { listeners.forEach(listener => listener(event)); }),
   };
 }
 
@@ -528,9 +549,9 @@ describe('the stills and the photos', () => {
   it('shows the photos of the album in its order with their pictures and marks, and chooses them with a click, Ctrl and Shift', async () => {
     const engine = await mount();
     expect(shown()).toEqual(['p1', 'p2', 'p3']);
-    // The pictures of the filmstrip are the thumbnails of the media pool.
-    expect(engine.bridge.call).toHaveBeenCalledWith('media.thumbnail', { media: 'm1', frame: 0, height: 90 });
-    expect(card('p1').querySelector('img')!.getAttribute('src')).toBe('data:image/png;base64,m1-90');
+    // The pictures of the filmstrip are the photos as the engine draws them, asked for together.
+    expect(calls(engine.bridge, 'photo.thumbnail')).toEqual([{ photos: ['p1', 'p2', 'p3'], height: 90 }]);
+    expect(card('p1').querySelector('img')!.getAttribute('src')).toBe('data:image/png;base64,p1-v0-90');
     expect(card('p1').querySelector('[data-test="photo-rating"]')!.textContent).toBe('★★★');
     expect(card('p1').querySelector('[data-test="photo-flag"]')!.getAttribute('aria-label')).toBe('Picked');
     expect(card('p1').querySelector('[data-test="photo-label"]')!.getAttribute('aria-label')).toBe('Orange');
@@ -562,7 +583,8 @@ describe('the stills and the photos', () => {
     expect(button('lightbox-toggle').getAttribute('aria-pressed')).toBe('true');
     expect(marked('photo-viewer')).toEqual([]);
     expect(shown('lightbox')).toEqual(['p1', 'p2', 'p3']);
-    expect(engine.bridge.call).toHaveBeenCalledWith('media.thumbnail', { media: 'm1', height: 180 });
+    expect(calls(engine.bridge, 'photo.thumbnail')).toContainEqual({ photos: ['p1', 'p2', 'p3'], height: 180 });
+    expect(card('p1', 'lightbox').querySelector('img')!.getAttribute('src')).toBe('data:image/png;base64,p1-v0-180');
     const filter = (name: string, value: string) => fireEvent.change(one(`filter-${name}`), { target: { value } });
     filter('rating', '4');
     expect(shown('lightbox')).toEqual(['p2']);
@@ -603,27 +625,40 @@ describe('the stills and the photos', () => {
     expect(card('p3').getAttribute('aria-current')).toBe('true');
   });
 
-  it('shows the still of the current photo in the viewer with a quiet note, and asks the engine for nothing of a viewer', async () => {
+  it('shows the current photo on the timeline monitor in place of its timeline, fits it or shows it at 1:1, and gives the timeline back as the page is left', async () => {
     const engine = await mount(projectOf({ albums: [...ALBUMS, { id: 'l9', name: 'Later', photos: [] }] }));
-    const picture = () => one('photo-viewer').querySelector('img')!;
-    expect(picture().getAttribute('src')).toBe('data:image/png;base64,m1-270');
-    expect(picture().getAttribute('alt')).toBe('beach.jpg');
-    expect(engine.bridge.call).toHaveBeenCalledWith('media.thumbnail', { media: 'm1', height: 270 });
-    expect(one('viewer-note').textContent).toBe(en.hint.studio.photoPage.drawnLater);
-    engine.bridge.call.mockClear();
+    expect(calls(engine.bridge, 'viewer.photo')).toEqual([{ photo: 'p1' }]);
+    // The viewer is the engine's view, as the Color page hosts it.
+    expect(marked('viewer')).toHaveLength(1);
+    expect(one('photo-viewer').querySelector('img')).toBeNull();
+    expect(one('viewer-size').textContent).toBe('6000 × 4000');
     fireEvent.click(card('p2'));
     await settle();
-    expect(picture().getAttribute('src')).toBe('data:image/png;base64,m2-270');
+    expect(calls(engine.bridge, 'viewer.photo')).toEqual([{ photo: 'p1' }, { photo: 'p2' }]);
+    fireEvent.click(one('viewer-fit'));
+    fireEvent.click(one('viewer-actual'));
+    await settle();
+    expect(calls(engine.bridge, 'view.viewport')).toEqual([
+      { monitor: 'timeline', mode: 'fit' }, { monitor: 'timeline', mode: 'scale', scale: 1, center: { x: 0.5, y: 0.5 } },
+    ]);
+    // The LightBox lies over it, and the photo shown stays the one asked for.
     fireEvent.click(one('lightbox-toggle'));
     fireEvent.click(one('lightbox-toggle'));
     await settle();
-    // The pictures, and what the file of the photo chosen says for the File tab: nothing of a viewer.
-    expect(new Set(engine.bridge.call.mock.calls.map(([method]) => method))).toEqual(new Set(['media.thumbnail', 'media.metadata']));
-    // A photo is drawn by nothing of the viewers, the scopes or the previews, which the engine refuses for photos.
+    expect(calls(engine.bridge, 'viewer.photo')).toHaveLength(2);
+    // A photo that the engine cannot draw: the still of its file, and why.
+    engine.drawsNot(['p3']);
+    fireEvent.click(card('p3'));
+    await settle();
+    expect(one('viewer-note').textContent).toBe(en.hint.studio.photoPage.notDrawn);
+    expect(one('photo-viewer').querySelector('img')!.getAttribute('src')).toBe('data:image/png;base64,m3-270');
+    expect(one('photo-viewer').querySelector('img')!.getAttribute('alt')).toBe('harbour.jpg');
     fireEvent.click(row('Later'));
     expect(one('viewer-empty').textContent).toBe(en.hint.studio.photoPage.emptyAlbum);
-    expect(marked('viewer-note')).toEqual([]);
-    expect(engine.bridge.viewShow.mock.calls.every(([shownNow]) => shownNow === false)).toBe(true);
+    // Leaving the page gives the timeline monitor its timeline again.
+    fireEvent.click(document.querySelector('.studio-pages [data-test="page-media"]')!);
+    await settle();
+    expect(calls(engine.bridge, 'viewer.photo').at(-1)).toEqual({ photo: null });
   });
 });
 
@@ -838,7 +873,7 @@ describe('the words of the Photo page', () => {
     const labels = words.label.studio.photoPage;
     expect(document.querySelector('.studio-pages [data-test="page-photo"]')!.textContent).toBe(words.label.studio.page.photo);
     expect(one('album-all').textContent).toBe(labels.allPhotos);
-    expect(one('viewer-note').textContent).toBe(words.hint.studio.photoPage.drawnLater);
+    expect(one('viewer-fit').textContent).toBe(labels.fit);
     expect(within(one('photo-inspector')).getAllByRole('tab').map(each => each.textContent)).toEqual(
       (['raw', 'photo', 'effects', 'file'] as const).map(tab => labels.tabs[tab]));
     expect(card('p1').querySelector('[data-test="photo-label"]')!.getAttribute('aria-label')).toBe(labels.colors.orange);
@@ -1041,7 +1076,13 @@ describe('the File tab and what the file says', () => {
     const edited = photo('p1', 'm1', {
       live_video: 'm9', versions: [newLook('Version 1'), { ...newLook('Apple 编辑'), media: 'm4', live_video: 'm9' }], version: 1,
     });
-    const engine = await mount(projectOf({ photos: [edited, ...PHOTOS.slice(1)] }));
+    const engine = fakeEngine(projectOf({ photos: [edited, ...PHOTOS.slice(1)] }));
+    // The engine cannot draw it: the still that its current version starts from is shown in its place.
+    engine.drawsNot(['p1']);
+    render(<Studio cwd="F:/photos" engine={{ ...engine, native: true }} language="en" onClose={() => {}} />);
+    await settle();
+    fireEvent.click(document.querySelector('.studio-pages [data-test="page-photo"]')!);
+    await settle();
     const src = (element: Element) => element.querySelector('img')!.getAttribute('src');
     // The version starts from night.png: that is the picture shown, and the name is that of the photo's own file.
     expect(src(card('p1'))).toBe('data:image/png;base64,m4-90');
@@ -1060,11 +1101,14 @@ describe('the File tab and what the file says', () => {
     await settle();
     expect(last(engine.bridge)).toEqual([{ op: 'set_version', photo: 'p1', index: 0, name: 'Original' }]);
     expect(marked('version-choose').map(each => each.textContent)).toEqual(['Original', 'Apple 编辑']);
-    // The own version of the photo shows its own picture again.
+    // The own version of the photo shows its own picture again; drawn by the engine, its thumbnail is asked for again.
     fireEvent.click(marked('version-choose')[0]);
     await settle();
-    expect(src(one('photo-viewer'))).toBe('data:image/png;base64,m1-270');
     expect(src(card('p1'))).toBe('data:image/png;base64,m1-90');
+    engine.drawsNot([]);
+    fireEvent.click(marked('version-choose')[1]);
+    await settle();
+    expect(src(card('p1'))).toBe('data:image/png;base64,p1-v1-90');
   });
 });
 
@@ -1161,5 +1205,130 @@ describe('media that a photo uses, in the media pool', () => {
         expect(words.hint.studio[key].trim()).not.toBe('');
       }
     }
+  });
+});
+
+/**
+ * The studio on the Photo page with the imports of photos of a shell, in English or in the words given: each import answers when
+ * the test says (`finish`).
+ */
+async function withImports(words: Messages = en) {
+  const engine = fakeEngine(projectOf());
+  let answer: (value: EngineAnswer<PhotoImported | null>) => void = () => {};
+  const waiting = () => new Promise<EngineAnswer<PhotoImported | null>>((resolve) => { answer = resolve; });
+  const importAppleLibrary = vi.fn(waiting);
+  const importPhotoFolder = vi.fn(waiting);
+  const cancelPhotoImport = vi.fn(async () => true);
+  Object.assign(engine.bridge, { importAppleLibrary, importPhotoFolder, cancelPhotoImport });
+  const studio = <Studio cwd="F:/photos" engine={{ ...engine, native: true }} language="en" onClose={() => {}} />;
+  render(words === en ? studio : <Words.Provider value={words}>{studio}</Words.Provider>);
+  await settle();
+  fireEvent.click(document.querySelector('.studio-pages [data-test="page-photo"]')!);
+  await settle();
+  return {
+    engine, importAppleLibrary, importPhotoFolder, cancelPhotoImport,
+    finish: async (value: EngineAnswer<PhotoImported | null>) => {
+      answer(value);
+      await settle();
+    },
+  };
+}
+
+/** What a folder's import did: twelve photos added, and six left out, four of them listed. */
+const IMPORTED: PhotoImported = {
+  photos: 12, already: 3, videos: 2, albums: 4, steps: 2,
+  left_out: [
+    { name: 'IMG_0001.HEIC', reason: 'the original is in iCloud only', kind: 'icloud' },
+    { name: 'clip.mov', reason: 'no still picture', kind: 'not_still' },
+    { name: '/Users/me/Pictures/a.jpg', reason: 'kept on the Mac outside the library', kind: 'referenced' },
+    { name: 'IMG_0002.HEIC', reason: 'the original is in iCloud only', kind: 'icloud' },
+  ],
+  left_out_count: 6, notes: ['2 bursts: the frames that Photos shows were taken'], notes_count: 1,
+};
+
+describe('the import of photos', () => {
+  it('has no commands where the shell cannot import, as in a browser', async () => {
+    await mount();
+    expect(marked('photo-import')).toEqual([]);
+    expect(marked('import-library')).toEqual([]);
+  });
+
+  it('imports an Apple Photos library with its options, says how far it has come, and stops it', async () => {
+    const shell = await withImports();
+    fireEvent.click(one('import-library'));
+    expect(one('import-start').textContent).toBe('Choose library…');
+    fireEvent.click(one('import-hidden'));
+    fireEvent.click(one('import-people'));
+    fireEvent.click(one('import-start'));
+    await settle();
+    expect(shell.importAppleLibrary).toHaveBeenCalledWith({ language: 'en', hidden: true, people: true });
+    expect(one('import-phase').textContent).toBe('Starting the import…');
+    expect([button('import-library').disabled, button('import-folder').disabled]).toEqual([true, true]);
+    shell.engine.event({ kind: 'photo-import', session: 1, phase: 'photos', done: 3, total: 10 });
+    expect(one('import-phase').textContent).toBe('Adding photos');
+    expect(one('import-count').textContent).toBe('3 / 10');
+    // What another engine's import says is not this one's.
+    shell.engine.event({ kind: 'photo-import', session: 2, phase: 'order', done: 1, total: 1 });
+    expect(one('import-phase').textContent).toBe('Adding photos');
+    fireEvent.click(one('import-cancel'));
+    expect(shell.cancelPhotoImport).toHaveBeenCalledOnce();
+    await shell.finish({ ok: true, result: { cancelled: true } });
+    expect(marked('import-progress')).toEqual([]);
+    expect(one('import-cancelled').textContent).toBe(en.hint.studio.photoPage.photoImportStopped);
+    fireEvent.click(one('import-close'));
+    expect(marked('import-summary')).toEqual([]);
+  });
+
+  it('imports a folder, and says what it did: how many it added, and what it left out grouped by why', async () => {
+    const shell = await withImports();
+    fireEvent.click(one('import-folder'));
+    expect((one('import-albums') as HTMLInputElement).checked).toBe(true);
+    fireEvent.click(one('import-albums'));
+    fireEvent.click(one('import-start'));
+    await settle();
+    expect(shell.importPhotoFolder).toHaveBeenCalledWith({ language: 'en', albums: false });
+    await shell.finish({ ok: true, result: IMPORTED });
+    expect(['imported-photos', 'imported-already', 'imported-videos', 'imported-albums', 'imported-left-out'].map(name => one(name).textContent))
+      .toEqual(['12', '3', '2', '4', '6']);
+    const groups = marked('left-out');
+    // What the user can do something about comes first: originals in iCloud alone, then files elsewhere on the Mac.
+    expect(groups.map(each => each.dataset.kind)).toEqual(['icloud', 'referenced', 'not_still']);
+    const said = en.hint.studio.photoPage.leftOut;
+    expect(groups.map(each => each.querySelector('[data-test="left-out-why"]')!.textContent)).toEqual([said.icloud, said.referenced, said.not_still]);
+    expect(said.icloud).toMatch(/Download Originals to this Mac/);
+    expect(said.referenced).toMatch(/Locate them/);
+    expect(groups.map(each => each.querySelector('[data-test="left-out-count"]')!.textContent)).toEqual(['2', '1', '1']);
+    expect([...groups[0].querySelectorAll('[data-test="left-out-name"]')].map(each => [each.textContent, each.getAttribute('title')])).toEqual([
+      ['IMG_0001.HEIC', 'the original is in iCloud only'], ['IMG_0002.HEIC', 'the original is in iCloud only'],
+    ]);
+    expect(groups.map(each => (each as HTMLDetailsElement).open)).toEqual([true, true, false]);
+    // Six were left out and four are listed.
+    expect(one('left-out-more').textContent).toBe('+2');
+    expect(one('import-notes').textContent).toContain('2 bursts');
+  });
+
+  it('says when the photos could not be imported, and nothing where nothing was chosen', async () => {
+    const shell = await withImports();
+    fireEvent.click(one('import-library'));
+    fireEvent.click(one('import-start'));
+    await shell.finish({ ok: true, result: null });
+    expect([marked('import-progress'), marked('import-summary')]).toEqual([[], []]);
+    expect(button('import-library').disabled).toBe(false);
+    fireEvent.click(one('import-library'));
+    fireEvent.click(one('import-start'));
+    await shell.finish({ ok: false, error: { code: null, message: 'Photos are being imported into this project already.', data: null } });
+    expect(one('problem-said').textContent).toBe(en.hint.studio.photoPage.photoImportFailed);
+    expect(marked('import-progress')).toEqual([]);
+  });
+
+  it.each([['Chinese', zhCN], ['Japanese', ja]] as const)('says what it left out in the language of the page, in %s', async (_language, words) => {
+    const shell = await withImports(words);
+    expect(one('import-library').textContent).toBe(words.label.studio.photoPage.importLibrary);
+    fireEvent.click(one('import-folder'));
+    fireEvent.click(one('import-start'));
+    await shell.finish({ ok: true, result: IMPORTED });
+    expect(marked('left-out').map(each => each.querySelector('[data-test="left-out-why"]')!.textContent)).toEqual(
+      (['icloud', 'referenced', 'not_still'] as const).map(kind => words.hint.studio.photoPage.leftOut[kind]));
+    expect(words.hint.studio.photoPage.leftOut.icloud).not.toBe(en.hint.studio.photoPage.leftOut.icloud);
   });
 });

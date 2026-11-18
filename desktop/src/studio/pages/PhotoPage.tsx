@@ -14,20 +14,28 @@ import { putPhotos, removePhotos, takePhotos } from '../photos';
 import { AlbumTree } from '../photo/AlbumTree';
 import { Filmstrip } from '../photo/Filmstrip';
 import {
-  addStillsOps, dropIntoAlbum, isStill, moveWithin, NO_FILTER, passes, photoKey, photosOf, pictureOf, settingOps, toggledLabel,
+  addStillsOps, dropIntoAlbum, isStill, lookKey, moveWithin, NO_FILTER, passes, photoKey, photosOf, pictureOf, settingOps, toggledLabel,
   type AlbumOrder, type LightBoxFilter, type PhotoCommand,
 } from '../photo/library';
 import { MetadataReader } from '../photo/metadata';
 import { LightBox } from '../photo/LightBox';
 import { PhotoInspector, type InspectorTab } from '../photo/PhotoInspector';
-import { StillPictures, thumbnailSource } from '../photo/PhotoPicture';
-import { PhotoViewer } from '../photo/PhotoViewer';
+import { PhotoImport } from '../photo/PhotoImport';
+import { PhotoThumbnails, StillPictures } from '../photo/PhotoPicture';
+import { PhotoViewer, type ShownPhoto } from '../photo/PhotoViewer';
+import type { ViewerNotice } from '../Viewer';
 import { StillsList } from '../photo/StillsList';
 import '../photo/photo.css';
 
-/** How high the engine draws the stills of the LightBox and of the viewer, the viewer's the most that `media.thumbnail` draws. */
+/**
+ * How high the engine draws the thumbnails of photos: of the filmstrip, of the LightBox, and of the viewer where it has no view
+ * (the most that `photo.thumbnail` draws); and the stills of their files where it cannot draw them (`media.thumbnail` draws 270 at
+ * the most).
+ */
+export const STRIP_HEIGHT = 90;
 export const LIGHTBOX_HEIGHT = 180;
-export const VIEWER_HEIGHT = 270;
+export const VIEWER_HEIGHT = 512;
+export const STILL_HEIGHT = 270;
 
 /** The refusals of the operations on photos and albums, as this page says them (`refusalOf`, by the reason and its `what`). */
 function photoRefusals(words: Messages): Partial<Record<string, string>> {
@@ -41,7 +49,11 @@ function photoRefusals(words: Messages): Partial<Record<string, string>> {
 }
 
 interface Props {
-  bridge: Pick<EngineBridge, 'call' | 'onEvent' | 'importFiles'>;
+  bridge: Pick<EngineBridge, 'call' | 'onEvent' | 'importFiles' | 'viewRect' | 'viewShow' | 'importAppleLibrary' | 'importPhotoFolder' | 'cancelPhotoImport'>;
+  /** Whether the shell lays the engine's view over the viewer; what the viewer says of the engine, and opening it again. */
+  native: boolean;
+  noticeOf: (monitor: 'timeline') => ViewerNotice | null;
+  onRetry: () => void;
   session: number;
   revision: number;
   media: readonly Media[];
@@ -58,14 +70,16 @@ interface Props {
  * File at the right, and the filmstrip of the album at the foot, in the place of a timeline.
  *
  * What it changes goes through the operations of photos (`photos.ts`), each gesture one transaction, so the one undo of the
- * engine takes it back. It draws no photo: the engine does not draw them yet (P3), and the viewer shows the still of the media.
- * The keys are those of Lightroom's Library (`photoKey`). A new engine is a new page.
+ * engine takes it back. The engine draws the photos: the current one on the timeline monitor in place of its timeline
+ * (`viewer.photo`), given back as the page is left, and the thumbnails of the filmstrip and the LightBox (`photo.thumbnail`).
+ * Photos are imported from Apple Photos or a folder by the shell (`PhotoImport`). The keys are those of Lightroom's Library
+ * (`photoKey`). A new engine is a new page.
  */
 export function PhotoPage(props: Props) {
   return <PhotoSession key={props.session} {...props} />;
 }
 
-function PhotoSession({ bridge, session, revision, media, photos, albums, language, onProblem }: Props) {
+function PhotoSession({ bridge, native, noticeOf, onRetry, session, revision, media, photos, albums, language, onProblem }: Props) {
   const words = useWords();
   const labels = words.label.studio.photoPage;
   const said = words.hint.studio.photoPage;
@@ -83,9 +97,12 @@ function PhotoSession({ bridge, session, revision, media, photos, albums, langua
   const [imported, setImported] = useState<{ added: string[]; revision: number; album: string | null } | null>(null);
 
   const thumbnails = useMemo(() => new Thumbnails(bridge), [bridge]);
-  const stripSource = useMemo(() => thumbnailSource(thumbnails), [thumbnails]);
-  const lightboxSource = useMemo(() => new StillPictures(bridge, LIGHTBOX_HEIGHT), [bridge]);
-  const viewerSource = useMemo(() => new StillPictures(bridge, VIEWER_HEIGHT), [bridge]);
+  // The thumbnails of photos as the engine draws them; where it cannot, the stills of their files: those of the media pool in the
+  // filmstrip, larger ones in the LightBox and the viewer.
+  const stills = useMemo(() => new StillPictures(bridge, STILL_HEIGHT), [bridge]);
+  const stripThumbnails = useMemo(() => new PhotoThumbnails(bridge, STRIP_HEIGHT, still => thumbnails.at(still, 0)), [bridge, thumbnails]);
+  const lightboxThumbnails = useMemo(() => new PhotoThumbnails(bridge, LIGHTBOX_HEIGHT, still => stills.picture(still)), [bridge, stills]);
+  const viewerThumbnails = useMemo(() => new PhotoThumbnails(bridge, VIEWER_HEIGHT, still => stills.picture(still)), [bridge, stills]);
   const reader = useMemo(() => new MetadataReader(bridge), [bridge]);
 
   const mediaById = useMemo(() => new Map(media.map(each => [each.id, each])), [media]);
@@ -107,6 +124,8 @@ function PhotoSession({ bridge, session, revision, media, photos, albums, langua
   // The still that the current version of the photo shows: another file's where it starts from one.
   const currentPicture = currentPhoto === null ? undefined : mediaById.get(pictureOf(currentPhoto));
   const shownAlbumOf = albums.find(each => each.id === shownAlbum) ?? null;
+  const currentLook = currentPhoto === null ? null : lookKey(currentPhoto);
+  const fallback = useMemo(() => (currentPhoto === null ? null : viewerThumbnails.request(currentPhoto)), [viewerThumbnails, currentLook]);
   // What the keys and the File tab change: the photos chosen, or the current one.
   const targets = chosenIds.length > 0 ? inAlbum.filter(photo => chosenSet.has(photo.id)) : currentPhoto === null ? [] : [currentPhoto];
 
@@ -119,6 +138,32 @@ function PhotoSession({ bridge, session, revision, media, photos, albums, langua
 
   const live = useRef(true);
   useEffect(() => { live.current = true; return () => { live.current = false; }; }, []);
+
+  // The current photo, shown by the timeline monitor in place of its timeline where the engine has a view; the answer to the
+  // last asking is the one that counts. Leaving the page gives the monitor its timeline back.
+  const [shown, setShown] = useState<ShownPhoto>({ state: 'none' });
+  const asking = useRef(0);
+  const everShown = useRef(false);
+  useEffect(() => {
+    if (!native || current === null) return;
+    const turn = ++asking.current;
+    const photo = current;
+    setShown({ state: 'showing', photo });
+    callEngine(bridge, 'viewer.photo', { photo }, { expectedSession: session }).then((answer) => {
+      if (!live.current || turn !== asking.current) return;
+      everShown.current = true;
+      setShown({ state: 'shown', photo, answer });
+    }, (failure: unknown) => {
+      if (!live.current || turn !== asking.current) return;
+      setShown({ state: 'failed', photo, message: failure instanceof Error ? failure.message : String(failure) });
+    });
+  }, [bridge, session, native, current]);
+  useEffect(() => () => {
+    if (asking.current > 0) void callEngine(bridge, 'viewer.photo', { photo: null }, { expectedSession: session }).catch(() => {});
+  }, [bridge, session]);
+  const viewport = (asked: Record<string, unknown>) => {
+    void callEngine(bridge, 'view.viewport', { monitor: 'timeline', ...asked }, { expectedSession: session }).catch(() => {});
+  };
   const told = useRef({ onProblem, words });
   told.current = { onProblem, words };
   const refused = useCallback((failure: unknown) => {
@@ -318,20 +363,23 @@ function PhotoSession({ bridge, session, revision, media, photos, albums, langua
     <div className="photo-side">
       <AlbumTree albums={albums} selected={shownAlbum} session={session} onSelect={openAlbum} onEdit={edit}
         onDropStills={addStills} onDropPhotos={dropPhotos} />
+      <PhotoImport bridge={bridge} session={session} language={language} onProblem={onProblem} />
       <StillsList media={media} photos={photos} cache={thumbnails} session={session} album={albumName}
         onAdd={ids => addStills(shownAlbum, ids)} onImport={() => void importPhotos()} />
     </div>
     <section className="photo-center" aria-label={lightbox ? labels.lightbox : labels.viewer}>
       {lightbox
         ? <LightBox photos={inLightBox} total={inAlbum.length} empty={photos.length === 0 ? said.noPhotos : said.emptyAlbum} media={mediaById}
-          source={lightboxSource} chosen={chosenSet} current={current} session={session} filter={filter} onFilter={setFilter} dragged={dragged}
+          thumbnails={lightboxThumbnails} chosen={chosenSet} current={current} session={session} filter={filter} onFilter={setFilter} dragged={dragged}
           onPick={pick} onOpen={openPhoto} />
-        : <PhotoViewer photo={currentPhoto} picture={currentPicture?.id ?? null} name={currentMedia?.name ?? ''} source={viewerSource}
-          empty={empty} />}
+        : <PhotoViewer bridge={bridge} native={native} photo={currentPhoto} name={currentMedia?.name ?? ''} shown={shown}
+          active={shown.state === 'shown' || (shown.state === 'showing' && everShown.current)} notice={noticeOf('timeline')} onRetry={onRetry}
+          fallback={fallback} empty={empty} onFit={() => viewport({ mode: 'fit' })}
+          onActualSize={() => viewport({ mode: 'scale', scale: 1, center: { x: 0.5, y: 0.5 } })} />}
     </section>
     <PhotoInspector tab={tab} onTab={setTab} photo={currentPhoto} media={currentMedia} picture={currentPicture} mediaById={mediaById}
       chosen={targets} reader={reader} onEdit={send} onApply={apply} />
-    <Filmstrip photos={inAlbum} media={mediaById} source={stripSource} chosen={chosenSet} current={current} session={session}
+    <Filmstrip photos={inAlbum} media={mediaById} thumbnails={stripThumbnails} chosen={chosenSet} current={current} session={session}
       dragged={dragged} onPick={pick} onOpen={openPhoto} onDropPhotos={shownAlbumOf === null ? undefined : dropOnStrip} describedBy={keysHint} />
     {removing !== null && <Sheet title={labels.removePhotosTitle} onClose={() => setRemoving(null)} foot={<>
       <button type="button" className="btn" onClick={() => setRemoving(null)} data-first>{words.label.cancel}</button>

@@ -1,9 +1,9 @@
 import { useEffect, useRef, type DragEvent } from 'react';
 import { useWords } from '../../app/locale';
 import type { Media, Photo } from '../engine';
-import { draggedPhotos, PHOTO_DRAG, pictureOf } from './library';
+import { draggedPhotos, PHOTO_DRAG } from './library';
 import { PhotoCard } from './PhotoCard';
-import type { PictureSource } from './PhotoPicture';
+import type { PhotoThumbnails } from './PhotoPicture';
 
 /**
  * The filmstrip at the foot of the Photo page, as the Photo Album of Resolve 21 lies there in the place of a timeline: the photos
@@ -12,8 +12,8 @@ import type { PictureSource } from './PhotoPicture';
  * onto it go where they are let go: before the photo under the pointer, or after it on its right half, or at the end beyond the
  * last (`onDropPhotos`).
  */
-export function Filmstrip({ photos, media, source, chosen, current, session, dragged, onPick, onOpen, onDropPhotos, describedBy }: {
-  photos: readonly Photo[]; media: ReadonlyMap<string, Media>; source: PictureSource;
+export function Filmstrip({ photos, media, thumbnails, chosen, current, session, dragged, onPick, onOpen, onDropPhotos, describedBy }: {
+  photos: readonly Photo[]; media: ReadonlyMap<string, Media>; thumbnails: PhotoThumbnails;
   chosen: ReadonlySet<string>; current: string | null; session: number;
   dragged: (photo: string) => string[];
   onPick: (photo: string, how: { ctrl: boolean; shift: boolean }) => void;
@@ -66,7 +66,7 @@ export function Filmstrip({ photos, media, source, chosen, current, session, dra
         event.preventDefault();
         onDropPhotos(draggedPhotos(event.dataTransfer, session), beforeAt(event));
       }}>
-      {photos.map(photo => <PhotoCard key={photo.id} photo={photo} media={media.get(photo.media)} picture={pictureOf(photo)} source={source}
+      {photos.map(photo => <PhotoCard key={photo.id} photo={photo} media={media.get(photo.media)} thumbnails={thumbnails}
         chosen={chosen.has(photo.id)} current={photo.id === current} session={session} dragged={dragged} onPick={onPick} onOpen={onOpen} />)}
     </ol>
   </section>;

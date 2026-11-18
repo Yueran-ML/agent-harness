@@ -402,6 +402,9 @@ export function Studio({ cwd, engine, language, conversationHidden = false, onTo
     />}
     {page === 'photo' && pages.includes('photo') && <PhotoPage
       bridge={bridge}
+      native={native}
+      noticeOf={noticeOf}
+      onRetry={again}
       session={snapshot.session ?? 0}
       revision={snapshot.revision ?? 0}
       media={project?.media ?? NO_MEDIA}

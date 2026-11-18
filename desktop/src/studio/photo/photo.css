@@ -749,6 +749,105 @@ textarea.photo-text {
   color: var(--moon-2);
 }
 
+/* --- The engine's view of the photo, with its tools above it. */
+.photo-viewer[data-drawn] {
+  align-items: stretch;
+  justify-content: flex-start;
+  gap: 0;
+  padding: 0;
+}
+
+.photo-viewer[data-drawn] > .viewer {
+  flex: 1;
+  min-height: 0;
+}
+
+.photo-viewer-tools {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: var(--s1);
+  padding: var(--s1) var(--s2);
+  background: var(--ink-1);
+}
+
+.photo-viewer-size {
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+}
+
+/* --- The import of photos, above the albums. */
+.photo-import {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
+  padding: var(--s2);
+  background: var(--ink-1);
+}
+
+.photo-import-commands {
+  justify-content: flex-start;
+}
+
+.photo-import-progress {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s2);
+  font-size: var(--text-caption);
+  color: var(--moon-1);
+}
+
+.photo-import-progress progress {
+  flex: 1;
+  min-width: 80px;
+  accent-color: var(--accent);
+}
+
+.photo-import-summary {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s1);
+  font-size: var(--text-caption);
+  color: var(--moon-1);
+}
+
+.photo-import-summary > p {
+  margin: 0;
+}
+
+.photo-left-out summary {
+  cursor: pointer;
+  color: var(--moon-1);
+}
+
+/* What the user is to do something about: originals in iCloud alone, files elsewhere on the Mac. */
+.photo-left-out[data-kind='icloud'] summary,
+.photo-left-out[data-kind='referenced'] summary {
+  color: var(--warn);
+}
+
+.photo-left-out ul {
+  max-height: 160px;
+  margin: var(--s1) 0 0;
+  padding-left: var(--s4);
+  overflow: auto;
+  color: var(--moon-2);
+}
+
+.photo-import-options {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
+}
+
+.photo-check {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+}
+
 /* A narrow studio: the viewer above the filmstrip, the albums and the inspector beneath, the page scrolled. */
 @container studio (max-width: 760px) {
   .studio-body.photo-page {

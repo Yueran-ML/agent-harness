@@ -159,6 +159,8 @@ const PAGE_METHODS = new Set([
   'media.refresh',
   // What the EXIF of the file of a still of the project says, read from it and changing nothing.
   'media.metadata',
+  // A photo of the project shown by the timeline monitor in place of its timeline, and the thumbnails of photos, named by their ids.
+  'viewer.photo', 'photo.thumbnail',
   // The LUTs of the folders that a node's LUT is looked for in (names only, nothing outside them),
   // and Display HDR On Viewers If Available, which the page sends again at each connect.
   'luts.list', 'view.display', 'view.viewport',

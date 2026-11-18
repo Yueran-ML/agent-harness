@@ -1,9 +1,9 @@
 import { useId } from 'react';
 import { useWords } from '../../app/locale';
 import { MOST_STARS, PHOTO_FLAGS, PHOTO_LABELS, type Media, type Photo, type PhotoLabel } from '../engine';
-import { filtering, pictureOf, type FlagFilter, type LabelFilter, type LightBoxFilter } from './library';
+import { filtering, type FlagFilter, type LabelFilter, type LightBoxFilter } from './library';
 import { PhotoCard } from './PhotoCard';
-import type { PictureSource } from './PhotoPicture';
+import type { PhotoThumbnails } from './PhotoPicture';
 
 /** The words of the choices of the rating filter, from any rating to five stars. */
 const RATING_WORDS = ['any', 'one', 'two', 'three', 'four', 'five'] as const;
@@ -14,12 +14,12 @@ const RATING_WORDS = ['any', 'one', 'two', 'three', 'four', 'five'] as const;
  * Whether a photo is graded is a filter too in Resolve 21; it is shown, and waits for grading to come. A double-click opens a
  * photo in the viewer.
  */
-export function LightBox({ photos, total, empty, media, source, chosen, current, session, filter, onFilter, dragged, onPick, onOpen }: {
+export function LightBox({ photos, total, empty, media, thumbnails, chosen, current, session, filter, onFilter, dragged, onPick, onOpen }: {
   /** The photos that pass the filters, in the order of the album. */
   photos: readonly Photo[];
   /** How many photos the album has, and what is said where it has none. */
   total: number; empty: string;
-  media: ReadonlyMap<string, Media>; source: PictureSource;
+  media: ReadonlyMap<string, Media>; thumbnails: PhotoThumbnails;
   chosen: ReadonlySet<string>; current: string | null; session: number;
   filter: LightBoxFilter; onFilter: (filter: LightBoxFilter) => void;
   dragged: (photo: string) => string[];
@@ -64,7 +64,7 @@ export function LightBox({ photos, total, empty, media, source, chosen, current,
     {photos.length === 0
       ? <p className="caption photo-empty" data-test="lightbox-empty">{total === 0 ? empty : said.noneShown}</p>
       : <ul className="photo-grid" role="listbox" aria-multiselectable="true" aria-label={labels.lightbox} data-test="lightbox-grid">
-        {photos.map(photo => <PhotoCard key={photo.id} photo={photo} media={media.get(photo.media)} picture={pictureOf(photo)} source={source}
+        {photos.map(photo => <PhotoCard key={photo.id} photo={photo} media={media.get(photo.media)} thumbnails={thumbnails}
           chosen={chosen.has(photo.id)} current={photo.id === current} session={session} dragged={dragged} onPick={onPick} onOpen={onOpen} />)}
       </ul>}
   </div>;

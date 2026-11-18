@@ -1,9 +1,9 @@
-import { memo, type DragEvent, type MouseEvent } from 'react';
+import { memo, useMemo, type DragEvent, type MouseEvent } from 'react';
 import { Flag, FlagOff } from 'lucide-react';
 import { useWords } from '../../app/locale';
 import type { Media, Photo, PhotoLabel } from '../engine';
-import { PHOTO_DRAG } from './library';
-import { PhotoPicture, type PictureSource } from './PhotoPicture';
+import { lookKey, PHOTO_DRAG } from './library';
+import { PhotoPicture, type PhotoThumbnails } from './PhotoPicture';
 
 /** The swatch of a colour label: its colour is the page's variable of that label (`photo.css`). */
 export function LabelSwatch({ label, title }: { label: PhotoLabel; title: string }) {
@@ -32,21 +32,24 @@ export function PhotoMarks({ photo }: { photo: Photo }) {
 }
 
 /**
- * A photo in the filmstrip or the LightBox: the picture of the still that its current version shows, the name of its own file,
+ * A photo in the filmstrip or the LightBox: its picture as the engine draws it, graded and framed by its current version (or the
+ * still that the version starts from, where the engine cannot draw it), the name of its own file,
  * and its marks, a live photo's among them. The current photo is outlined in the accent, the others chosen in grey. A click
  * chooses it, Ctrl+click chooses more or fewer, Shift+click the range from the one chosen before; a double-click opens it in the
  * viewer; dragged onto an album the photos chosen with it go into the album, and onto the filmstrip of an album they move there.
  */
-export const PhotoCard = memo(function PhotoCard({ photo, media, picture, source, chosen, current, session, dragged, onPick, onOpen }: {
-  /** The photo, its own still (whose name it shows), and the still that it shows. */
-  photo: Photo; media: Media | undefined; picture: string;
-  source: PictureSource; chosen: boolean; current: boolean; session: number;
+export const PhotoCard = memo(function PhotoCard({ photo, media, thumbnails, chosen, current, session, dragged, onPick, onOpen }: {
+  /** The photo, and its own still, whose name it shows. */
+  photo: Photo; media: Media | undefined;
+  thumbnails: PhotoThumbnails; chosen: boolean; current: boolean; session: number;
   /** The photos that a drag of this one carries: those chosen, where it is one of them. */
   dragged: (photo: string) => string[];
   onPick: (photo: string, how: { ctrl: boolean; shift: boolean }) => void;
   onOpen?: (photo: string) => void;
 }) {
   const name = media?.name ?? photo.id;
+  const look = lookKey(photo);
+  const picture = useMemo(() => thumbnails.request(photo), [thumbnails, look]);
   const versions = photo.versions.length;
   const pick = (event: MouseEvent) => onPick(photo.id, { ctrl: event.ctrlKey || event.metaKey, shift: event.shiftKey });
   const drag = (event: DragEvent) => {
@@ -56,7 +59,7 @@ export const PhotoCard = memo(function PhotoCard({ photo, media, picture, source
   return <li role="option" className="photo-card" aria-selected={chosen} aria-current={current || undefined} aria-label={name}
     tabIndex={current ? 0 : -1} draggable onDragStart={drag} onClick={pick} onDoubleClick={onOpen && (() => onOpen(photo.id))}
     data-photo={photo.id} data-current={current || undefined} data-chosen={chosen || undefined} data-flag={photo.flag} data-test="photo-thumb">
-    <PhotoPicture media={picture} source={source} className="photo-card-picture" />
+    <PhotoPicture request={picture} className="photo-card-picture" />
     <span className="photo-card-foot">
       <span className="photo-card-name" title={name}>{name}</span>
       {versions > 1 && <span className="photo-card-versions" data-test="photo-versions">{`V${photo.version + 1}/${versions}`}</span>}

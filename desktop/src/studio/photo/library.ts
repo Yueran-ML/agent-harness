@@ -306,6 +306,14 @@ export function pictureOf(photo: Photo): string {
   return photo.versions[photo.version]?.media ?? photo.media;
 }
 
+/**
+ * What tells the look of a photo from another: its current version, its grade, its frame and the still that it starts from. A
+ * thumbnail of the photo is drawn again where this changes.
+ */
+export function lookKey(photo: Photo): string {
+  return `${photo.id}/${photo.version}/${pictureOf(photo)}/${JSON.stringify(photo.versions[photo.version] ?? null)}`;
+}
+
 /** How a photo uses media: as its own still, as the still that one of its versions starts from, or as a live video. */
 export type MediaUse = 'photo' | 'version' | 'live';
 

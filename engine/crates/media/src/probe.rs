@@ -30,6 +30,10 @@ use crate::{color, ffi, timing, Hardware, MediaError, VideoDecoder};
 ///   90 is 270 here.)
 /// - A still of PNG, JPEG, WebP or TIFF is turned and mirrored as its EXIF orientation says
 ///   ([`VideoFacts::mirror`]); one whose EXIF says none is as it is stored.
+/// - An image of HEIF or AVIF ([`crate::photo`]) is a still too: its width and height are those
+///   of the picture that it shows, all of its grid where it is cut into tiles (not those of the
+///   one tile that is its best stream), and it is turned and mirrored as its `irot` and `imir`
+///   say (which libav gives as a display matrix), the mirror kept.
 /// - What it says of its colours is read from the parameters of its stream; for a picture of
 ///   PQ or HLG whose stream lacks the mastering display or the light levels, its first frame is
 ///   decoded on the processor for them too (see [`crate::Decoded::color`]).
@@ -53,6 +57,24 @@ pub fn probe(path: &Path) -> Result<Facts, MediaError> {
     if let Some(video) = &mut video {
         video.still = is_still(&input);
         if let Some(orientation) = still_orientation(&input, path) {
+            video.rotation = orientation.rotation();
+            video.mirror = orientation.mirror();
+        }
+        if crate::photo::still_heif(path).is_some() {
+            let shown = crate::photo::heif_shown(&input)?;
+            let [_, _, width, height] = shown.shown;
+            if width == 0 || height == 0 {
+                return Err(MediaError::Unsupported("its picture has no size".into()));
+            }
+            let orientation = shown
+                .attached
+                .matrix
+                .as_ref()
+                .and_then(crate::photo::Orientation::of_display_matrix)
+                .unwrap_or_default();
+            video.still = true;
+            video.width = width;
+            video.height = height;
             video.rotation = orientation.rotation();
             video.mirror = orientation.mirror();
         }

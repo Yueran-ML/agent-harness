@@ -209,6 +209,7 @@ const STILL_ENDINGS = ['png', 'tif', 'tiff', 'exr'];
 const MEDIA_ENDINGS = [
   'mp4', 'm4v', 'mov', 'mkv', 'webm', 'avi', 'ts', 'm2ts', 'mts', 'mpg', 'mpeg', 'vob',
   'wav', 'mp3', 'flac', 'ogg', 'oga', 'ogv', 'opus', 'aac', 'm4a', 'png', 'jpg', 'jpeg', 'webp',
+  'tif', 'tiff', 'heic', 'heif', 'avif',
 ];
 /** Where the studio keeps its project in a project folder. */
 const STUDIO_FOLDER = ['.columbina', 'studio'];

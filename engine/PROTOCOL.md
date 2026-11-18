@@ -391,8 +391,11 @@ Before `hello`, every other request is refused with `-32600`.
     the monitors, exports and thumbnails show it so. No `video` for sound only, no
     `audio` for a picture only; a file with neither cannot be read, and neither can one whose
     picture libav cannot decode.
-  - `facts.video.still` is `true` for the PNG/JPEG/WebP image demuxers; it is optional and
-    defaults to `false` (omitted when false). A still clip holds image frame zero for its
+  - `facts.video.still` is `true` for the PNG/JPEG/WebP image demuxers, and for images of HEIF
+    and AVIF (a picture, not a sequence: of the major brands `heic`, `heix`, `heim`, `heis`,
+    `mif1` or `avif`), whose `width` and `height` are those of the whole picture, all of its grid
+    where it is cut into tiles, and whose `rotation` and `mirror` are those of its `irot` and
+    `imir`; it is optional and defaults to `false` (omitted when false). A still clip holds image frame zero for its
     chosen timeline length; the single-packet duration does not limit trims or transitions.
     Insertion without a length or mark out uses five seconds, rounded down to timeline frames.
     Normal video, including a one-frame movie, keeps its source-range limits.

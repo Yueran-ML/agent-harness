@@ -238,26 +238,44 @@ pub const MOST_BYTES: u64 = 4 << 30;
 /// Nothing panics on a file, whatever it holds.
 pub fn decode(path: &Path) -> Result<Still, MediaError> {
     crate::probe::checked(path)?;
-    let mut head = [0; 64];
-    let read = {
-        use std::io::Read as _;
-        let mut file = std::fs::File::open(path)?;
-        let mut read = 0;
-        while read < head.len() {
-            match file.read(&mut head[read..])? {
-                0 => break,
-                more => read += more,
-            }
-        }
-        read
-    };
-    let format = Format::of_head(&head[..read]).ok_or_else(|| {
+    let format = Format::of_head(&head(path)?).ok_or_else(|| {
         MediaError::Open("it is not a still of JPEG, PNG, TIFF, WebP, HEIF or AVIF".into())
     })?;
     match format {
         Format::Heif | Format::Avif => heif::decode(path, format),
         _ => raster::decode(&std::fs::read(path)?, format),
     }
+}
+
+/// The first bytes of a file, as many as tell its format (fewer of a file that is shorter).
+fn head(path: &Path) -> Result<Vec<u8>, MediaError> {
+    use std::io::Read as _;
+    let mut head = Vec::with_capacity(64);
+    std::fs::File::open(path)?.take(64).read_to_end(&mut head)?;
+    Ok(head)
+}
+
+/// The format of a file of HEIF or AVIF that holds a still picture (an image of HEIF: its
+/// major brand is one of a picture, not of a sequence of them); none for any other file, and
+/// for one that cannot be read. The timeline reads such a file as a still, with [`decode`],
+/// since libav gives a grid of it as its tiles.
+pub(crate) fn still_heif(path: &Path) -> Option<Format> {
+    let head = head(path).ok()?;
+    let format =
+        Format::of_head(&head).filter(|format| matches!(format, Format::Heif | Format::Avif))?;
+    let major = head.get(8..12)?;
+    [b"heic", b"heix", b"heim", b"heis", b"mif1", b"avif"]
+        .iter()
+        .any(|&brand| major == brand)
+        .then_some(format)
+}
+
+/// What libav shows of a file of HEIF or AVIF that it has opened: the grid of tiles that is its
+/// picture, or its picture as a grid of one tile, with the side data that turns it.
+pub(crate) fn heif_shown(
+    input: &ffmpeg_next::format::context::Input,
+) -> Result<crate::ffi::TileGrid, MediaError> {
+    heif::plan(input)
 }
 
 #[cfg(test)]

@@ -278,7 +278,8 @@ pub struct Facts {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct VideoFacts {
-    /// A single still image, held for the length of its timeline clip.
+    /// A single still image, held for the length of its timeline clip: of PNG, JPEG, WebP, TIFF
+    /// or `OpenEXR`, or an image of HEIF or AVIF, read whole.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub still: bool,
     /// Its width in pixels, as it is stored.

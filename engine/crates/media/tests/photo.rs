@@ -1636,6 +1636,82 @@ fn a_still_is_turned_and_mirrored_as_its_exif_says_in_its_facts_and_its_pictures
 }
 
 #[test]
+fn an_image_of_heif_is_a_still_of_all_of_its_grid_as_the_timeline_reads_it() {
+    let tiles: Option<Vec<Vec<u8>>> = (0..4).map(|index| tile(Sample::HevcTile(index))).collect();
+    let Some(tiles) = tiles else {
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    // A grid of 2 × 2 tiles of 64, of which 120 × 100 is shown, turned a quarter
+    // counterclockwise (`irot` 1) and mirrored upside down (`imir` 0).
+    let path = write(
+        dir.path(),
+        "grid.heic",
+        &heif(&Heif {
+            tiles,
+            tile: (64, 64),
+            grid: Some((2, 2, 120, 100)),
+            irot: Some(1),
+            imir: Some(0),
+            ..Heif::default()
+        }),
+    );
+    // Its facts: a still of the size of all of the grid, as it is stored, turned and mirrored
+    // as its display matrix says.
+    let video = columbina_media::probe(&path).unwrap().video.unwrap();
+    assert!(video.still);
+    assert_eq!((video.width, video.height), (120, 100));
+    let read = photo::decode(&path).unwrap();
+    assert_eq!(
+        (video.rotation, video.mirror),
+        (read.orientation.rotation(), read.orientation.mirror())
+    );
+    assert!(video.mirror, "{video:?}");
+    // Its one picture, frame 0, is all of the grid put together, as R'G'B' of words; there is
+    // no other frame.
+    let mut decoder = VideoDecoder::open(&path, Hardware::Auto).unwrap();
+    assert_eq!(decoder.shape().0, 120);
+    decoder.set_mirrored(video.mirror);
+    let picture = columbina_media::Converter::new()
+        .native(&decoder.decoded_at(0).unwrap())
+        .unwrap();
+    assert_eq!(
+        (picture.width, picture.height, picture.format),
+        (120, 100, columbina_media::PictureFormat::Rgba64)
+    );
+    assert!(picture.mirrored);
+    for ((x, y), index) in [((10, 10), 0), ((100, 10), 1), ((10, 90), 2), ((100, 90), 3)] {
+        let seen: Vec<f32> = picture.rgba(x, y)[..3]
+            .iter()
+            .map(|&word| f32::from(word) / 65535.0)
+            .collect();
+        assert!(
+            near(&seen, &tile_colour(index), 0.02),
+            "({x}, {y}): {seen:?}"
+        );
+    }
+    // Asked again, the same; a later frame is none.
+    let again = columbina_media::Converter::new()
+        .native(&decoder.decoded_at(0).unwrap())
+        .unwrap();
+    assert_eq!(again.luma, picture.luma);
+    assert!(matches!(
+        decoder.decoded_at(1),
+        Err(MediaError::OutOfRange { frame: 1, .. })
+    ));
+    // An AVIF of one picture, the same way.
+    let Some(quadrants) = media(Sample::AvifQuadrants) else {
+        return;
+    };
+    let video = columbina_media::probe(&quadrants.path)
+        .unwrap()
+        .video
+        .unwrap();
+    assert!(video.still);
+    assert_eq!((video.width, video.height), (64, 48));
+}
+
+#[test]
 fn a_video_keeps_its_turn_alone_and_its_pictures_are_not_mirrored() {
     let Some(made) = media(Sample::Portrait) else {
         return;

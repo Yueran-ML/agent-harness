@@ -160,7 +160,7 @@ fn read_tiles(
 
 /// What is shown of a file: the grid of tiles that is its picture, or, where it is no grid, its
 /// picture as a grid of one tile.
-fn plan(input: &ff::format::context::Input) -> Result<TileGrid, MediaError> {
+pub(super) fn plan(input: &ff::format::context::Input) -> Result<TileGrid, MediaError> {
     let grids = ffi::tile_grids(input);
     if let Some(grid) = grids
         .iter()

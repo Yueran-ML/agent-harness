@@ -2,6 +2,7 @@
 //! the graphics card where it can.
 
 use std::collections::BTreeSet;
+use std::ffi::c_int;
 use std::fmt;
 use std::path::{Path, PathBuf};
 
@@ -561,6 +562,10 @@ pub struct VideoDecoder {
     /// Whether its pictures are marked mirrored ([`NativePicture::mirrored`]), as whoever opened
     /// it was told by the facts of its media ([`VideoDecoder::set_mirrored`]).
     mirrored: bool,
+    /// Of an image of HEIF or AVIF, its one picture, read whole by [`crate::photo::decode`]
+    /// (the tiles of a grid put together) and held as R'G'B' of 16 bits: it is frame 0, and
+    /// the only frame, whatever stream of the file libav would give.
+    photo: Option<Decoded>,
     input: Input,
     stream: usize,
     decoder: ff::decoder::Video,
@@ -699,7 +704,10 @@ impl VideoDecoder {
     /// decoder marks nothing until it is told.
     pub fn set_mirrored(&mut self, mirrored: bool) {
         self.mirrored = mirrored;
-        for held in [&mut self.waiting, &mut self.shown].into_iter().flatten() {
+        for held in [&mut self.waiting, &mut self.shown, &mut self.photo]
+            .into_iter()
+            .flatten()
+        {
             held.mirrored = mirrored;
         }
     }
@@ -730,6 +738,12 @@ impl VideoDecoder {
         forced: Option<Rate>,
     ) -> Result<Self, Attempt> {
         let mut input = probe::open(path)?;
+        let photo = crate::photo::still_heif(path).is_some();
+        if photo && device.is_some() {
+            return Err(Attempt::Hardware(
+                "an image of HEIF or AVIF is put together on the processor".into(),
+            ));
+        }
         let stream = probe::video_stream(&input)?.ok_or(MediaError::NoVideo)?;
         let (timing, start, mut context, shape, said) = {
             let found = input.stream(stream).ok_or(MediaError::NoVideo)?;
@@ -803,6 +817,7 @@ impl VideoDecoder {
             shape,
             said,
             mirrored: false,
+            photo: None,
             input,
             stream,
             decoder: opened,
@@ -831,6 +846,13 @@ impl VideoDecoder {
             failed_elsewhere: None,
             converter: Converter::new(),
         };
+        if photo {
+            let held = photo_decoded(path)?;
+            decoder.shape = (held.raw.width(), held.raw.height(), held.bits);
+            decoder.photo = Some(held);
+            decoder.last = Some(0);
+            return Ok(decoder);
+        }
         decoder.decode_first(format, start.is_none())?;
         Ok(decoder)
     }
@@ -1024,6 +1046,16 @@ impl VideoDecoder {
 
     /// The frame shown at `frame`, from the last one given, by decoding on, or by seeking.
     fn find(&mut self, frame: i64) -> Result<Decoded, MediaError> {
+        if let Some(photo) = &self.photo {
+            if frame != 0 {
+                return Err(MediaError::OutOfRange {
+                    frame,
+                    last: Some(0),
+                });
+            }
+            let again = photo.again()?;
+            return self.give(again);
+        }
         if frame < 0 || self.last.is_some_and(|last| frame > last) {
             return Err(MediaError::OutOfRange {
                 frame,
@@ -1069,6 +1101,14 @@ impl VideoDecoder {
 
     /// The next frame after the last one given, without seeking.
     fn advance(&mut self) -> Result<Option<Decoded>, MediaError> {
+        if let Some(photo) = &self.photo {
+            if self.given.is_some() {
+                self.at_end = true;
+                return Ok(None);
+            }
+            let again = photo.again()?;
+            return self.give(again).map(Some);
+        }
         let next = match self.waiting.take() {
             Some(waiting) => Some(waiting),
             None if self.at_end => None,
@@ -1443,6 +1483,50 @@ fn shape_of(stream: &ff::format::stream::Stream) -> (u32, u32, u8) {
         u32::try_from(parameters.height).unwrap_or(0),
         ffi::depth_of_number(parameters.format).unwrap_or(8),
     )
+}
+
+/// The one picture of an image of HEIF or AVIF, read whole ([`crate::photo::decode`]), as a
+/// frame of R'G'B' of 16 bits of full range (`rgb48le`), which a [`Converter`] takes as any
+/// frame of R'G'B': what its file says of its primaries and its transfer is said with it.
+fn photo_decoded(path: &Path) -> Result<Decoded, MediaError> {
+    let still = crate::photo::decode(path)?;
+    let crate::photo::Samples::U16(rgb) = &still.pixels.samples else {
+        return Err(MediaError::Decode(
+            "an image of HEIF or AVIF that is not of words".into(),
+        ));
+    };
+    let (width, height) = (still.pixels.width, still.pixels.height);
+    let row = width as usize * 3;
+    if rgb.len() != row * height as usize {
+        return Err(MediaError::Decode(
+            "an image of HEIF or AVIF of fewer samples than its size".into(),
+        ));
+    }
+    let mut raw = ff::frame::Video::new(Pixel::RGB48LE, width, height);
+    let stride = raw.stride(0);
+    let plane = raw.data_mut(0);
+    for (y, samples) in rgb.chunks_exact(row).enumerate() {
+        let out = &mut plane[y * stride..y * stride + row * 2];
+        for (bytes, sample) in out.as_chunks_mut::<2>().0.iter_mut().zip(samples) {
+            *bytes = sample.to_le_bytes();
+        }
+    }
+    let said = |code: Option<u8>| code.map_or(2, c_int::from);
+    let codes = still.codes;
+    Ok(Decoded {
+        frame: 0,
+        raw,
+        bits: 16,
+        repeat: false,
+        said: ffi::ColorCodes {
+            primaries: said(codes.map(|codes| codes.primaries)),
+            transfer: said(codes.map(|codes| codes.transfer)),
+            matrix: 0,
+            range: 2,
+            location: 0,
+        },
+        mirrored: false,
+    })
 }
 
 /// The time of frame 0 of the picture of a file in its timestamps, as [`VideoDecoder::start`]

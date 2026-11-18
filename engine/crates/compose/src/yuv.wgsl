@@ -37,7 +37,8 @@ struct Params {
     // What a texel is multiplied by to be a code (255 for 8 bits, 1023.98 for 10 bits in words
     // of 16-bit unorm, 1/64 for them as integers, 65535/16 and 1/16 for 12 bits); the code of
     // black and the range of codes to white of luma (of R'G'B'A, from 0 to 1: 0 and 1 of full
-    // range); the quarter turns clockwise that the picture is turned to be shown.
+    // range); the quarter turns clockwise that the picture is turned to be shown, and 4 more of
+    // one that is mirrored left to right before it is turned (a still, as its EXIF says).
     luma: vec4<f32>,
     // The code of no colour and the range of codes of chroma; then the samples of chroma to a
     // sample of luma across and down: 0.5 where chroma is halved (across of 4:2:0 and 4:2:2,
@@ -160,9 +161,11 @@ fn alpha(place: vec2<f32>) -> f32 {
 // premultiplied by it (as they are stored, or multiplied here where it is straight), so that
 // points of it are averaged as they are seen; where it has none, alpha is 1.
 fn sample_at(shown: vec2<f32>) -> vec4<f32> {
-    // Where it is in the picture as it is stored, which is turned clockwise to be shown.
+    // Where it is in the picture as it is stored, which is turned clockwise to be shown, and
+    // mirrored before that where it is.
+    let turns = u32(params.luma.w + 0.5);
     var stored: vec2<f32>;
-    switch u32(params.luma.w + 0.5) {
+    switch turns & 3u {
         case 1u: {
             stored = vec2<f32>(shown.y, 1.0 - shown.x);
         }
@@ -175,6 +178,9 @@ fn sample_at(shown: vec2<f32>) -> vec4<f32> {
         default: {
             stored = shown;
         }
+    }
+    if turns >= 4u {
+        stored.x = 1.0 - stored.x;
     }
     // In luma texels, from the centre of the first.
     let place = stored * params.planes.xy - vec2<f32>(0.5, 0.5);

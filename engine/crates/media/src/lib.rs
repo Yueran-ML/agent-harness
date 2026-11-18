@@ -57,7 +57,9 @@
 //! [`VideoFacts::rotation`] is how far a picture is turned **clockwise** to be shown upright,
 //! as the model has it. ffprobe, and so the editing of Python, give the turn counterclockwise:
 //! their 90 is 270 here, and a project of the editing of Python is moved over with
-//! `(360 - r) % 360`.
+//! `(360 - r) % 360`. A still is turned as its EXIF says, and mirrored left to right before it
+//! is turned where its EXIF says so too ([`VideoFacts::mirror`]); each picture that a decoder
+//! gives of it is marked so ([`NativePicture::mirrored`]).
 //!
 //! # Linking
 //!

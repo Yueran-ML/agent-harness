@@ -847,6 +847,7 @@ mod tests {
                 bits: 16,
                 chroma_location: 0,
                 alpha: columbina_media::Alpha::Opaque,
+                mirrored: false,
             },
             Texel::Float,
             crate::YuvCoding::default(),

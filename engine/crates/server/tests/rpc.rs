@@ -114,6 +114,9 @@ mod phase4_export;
 #[path = "rpc/photos.rs"]
 mod photos;
 
+#[path = "rpc/oriented_stills.rs"]
+mod oriented_stills;
+
 /// How long anything that should happen soon is waited for before the test fails.
 const WAIT: Duration = Duration::from_secs(30);
 

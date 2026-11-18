@@ -385,7 +385,10 @@ Before `hello`, every other request is refused with `-32600`.
     luma; `rotation` how far the picture is turned **clockwise** to be shown upright (0, 90,
     180, 270; a file made with `-display_rotation 90` has 270, where ffprobe, and the Python
     editing, say 90 counterclockwise: a project of it is moved over as `(360 − r) % 360`). A
-    mirrored picture keeps its turn, and its mirror is not told. No `video` for sound only, no
+    mirrored video keeps its turn, and its mirror is not told. A still of PNG, JPEG, WebP or
+    TIFF is turned as its EXIF orientation says, and `mirror` is `true` where that orientation
+    mirrors it left to right before it is turned (2, 4, 5 and 7; optional, omitted when false):
+    the monitors, exports and thumbnails show it so. No `video` for sound only, no
     `audio` for a picture only; a file with neither cannot be read, and neither can one whose
     picture libav cannot decode.
   - `facts.video.still` is `true` for the PNG/JPEG/WebP image demuxers; it is optional and

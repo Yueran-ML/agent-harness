@@ -38,6 +38,8 @@ export interface VideoFacts {
   bits: number;
   /** How far the picture is turned clockwise to be shown upright, in degrees. */
   rotation: number;
+  /** A still mirrored left to right before it is turned (EXIF orientation 2, 4, 5 or 7). */
+  mirror?: boolean;
 }
 
 /**

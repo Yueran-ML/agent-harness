@@ -293,6 +293,11 @@ pub struct VideoFacts {
     pub bits: u8,
     /// How far the picture is turned clockwise to be shown upright, in degrees: 0, 90, 180 or 270.
     pub rotation: i16,
+    /// Whether the picture is mirrored left to right to be shown upright, before it is turned:
+    /// a still whose EXIF orientation is 2, 4, 5 or 7 (the picture of a video keeps its turn
+    /// alone). Left out of the JSON where it is not.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub mirror: bool,
     /// What the file says of its colours. None where they were not read, as in a project whose
     /// media were probed before colours were: left out of the JSON, and read so where it is.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1870,6 +1875,7 @@ impl Project {
                         codec: "h264".into(),
                         bits: 8,
                         rotation: 0,
+                        mirror: false,
                         color: None,
                     }),
                     audio: Some(AudioFacts {

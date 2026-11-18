@@ -1,6 +1,7 @@
 //! Photographs read whole (`photo::decode`): every format at the depth of its file, the eight
 //! orientations of EXIF, what EXIF says, ICC profiles made linear BT.2020 as Little CMS makes
-//! them, HEIF and AVIF of one picture and of a grid of tiles, and files that are broken.
+//! them, HEIF and AVIF of one picture and of a grid of tiles, files that are broken; and the
+//! orientation of a still as the facts of its media and its decoder have it.
 //!
 //! JPEG, PNG, TIFF and WebP are made here with the encoders of `image` and `tiff`, their EXIF and
 //! ICC profiles put in by hand. HEIF and AVIF are put together here from pictures that the
@@ -12,7 +13,7 @@ use std::io::Cursor;
 use std::path::{Path, PathBuf};
 
 use columbina_media::photo::{self, Channels, Format, Orientation, Pixels, Samples, Still};
-use columbina_media::MediaError;
+use columbina_media::{Hardware, MediaError, VideoDecoder};
 use image::codecs::jpeg::JpegEncoder;
 use image::codecs::png::PngEncoder;
 use image::codecs::webp::WebPEncoder;
@@ -1560,4 +1561,86 @@ fn broken_files_are_errors_that_say_why_and_nothing_panics() {
     // A file that is not there.
     let missing = photo::decode(Path::new("there/is/no/such.jpg")).unwrap_err();
     assert_eq!(missing.reason(), "not_found");
+}
+
+// --- stills of the timeline -----------------------------------------------------------------
+
+#[test]
+fn a_still_is_turned_and_mirrored_as_its_exif_says_in_its_facts_and_its_pictures() {
+    let dir = tempfile::tempdir().unwrap();
+    for (value, rotation, mirror) in [
+        (1, 0, false),
+        (6, 90, false),
+        (3, 180, false),
+        (8, 270, false),
+        (2, 0, true),
+        (7, 90, true),
+        (4, 180, true),
+        (5, 270, true),
+    ] {
+        let path = write(
+            dir.path(),
+            &format!("{value}.jpg"),
+            &jpeg_with(&jpeg(&quadrants()), Some(&oriented(value)), None),
+        );
+        let facts = columbina_media::probe(&path).unwrap();
+        let video = facts.video.unwrap();
+        assert!(video.still);
+        assert_eq!((video.width, video.height), (64, 32), "as it is stored");
+        assert_eq!(
+            (video.rotation, video.mirror),
+            (rotation, mirror),
+            "{value}"
+        );
+        let mut decoder = VideoDecoder::open(&path, Hardware::Off).unwrap();
+        let picture = columbina_media::Converter::new()
+            .native(&decoder.decoded_at(0).unwrap())
+            .unwrap();
+        assert_eq!(picture.mirrored, mirror, "{value}");
+    }
+    // A PNG and a WebP that say so, the same.
+    let path = write(
+        dir.path(),
+        "7.png",
+        &png_with_exif(&png(&numbered()), &oriented(7)),
+    );
+    let video = columbina_media::probe(&path).unwrap().video.unwrap();
+    assert_eq!((video.rotation, video.mirror), (90, true));
+    let rgb = DynamicImage::ImageRgb8(ImageBuffer::from_pixel(5, 3, image::Rgb([1, 2, 3])));
+    let path = write(
+        dir.path(),
+        "6.webp",
+        &webp_with(&webp(&rgb), (5, 3), Some(&oriented(6)), None),
+    );
+    let video = columbina_media::probe(&path).unwrap().video.unwrap();
+    assert_eq!((video.rotation, video.mirror), (90, false));
+    // A TIFF, whose directory comes after its pixels, by its own tag.
+    let path = write(
+        dir.path(),
+        "8.tiff",
+        &tiff_with(5, 3, &[1000; 45], Some(8), None),
+    );
+    let video = columbina_media::probe(&path).unwrap().video.unwrap();
+    assert!(video.still);
+    assert_eq!((video.rotation, video.mirror), (270, false));
+}
+
+#[test]
+fn a_video_keeps_its_turn_alone_and_its_pictures_are_not_mirrored() {
+    let Some(made) = media(Sample::Portrait) else {
+        return;
+    };
+    let video = columbina_media::probe(&made.path).unwrap().video.unwrap();
+    assert_eq!(
+        (video.still, video.rotation, video.mirror),
+        (false, 270, false)
+    );
+    let mut decoder = VideoDecoder::open(&made.path, Hardware::Off).unwrap();
+    let picture = columbina_media::Converter::new()
+        .native(&decoder.decoded_at(0).unwrap())
+        .unwrap();
+    assert!(!picture.mirrored);
+    // The JSON of facts of a picture that is not mirrored says nothing of it, as before.
+    let json = serde_json::to_value(&video).unwrap();
+    assert!(json.get("mirror").is_none(), "{json}");
 }

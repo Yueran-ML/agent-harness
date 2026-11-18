@@ -13,6 +13,7 @@ use ffmpeg_next as ff;
 use crate::color;
 use crate::ffi::{self, Device, Planes, Scaler};
 use crate::native::{self, NativePicture};
+use crate::photo::Orientation;
 use crate::probe;
 use crate::timing::Timing;
 use crate::MediaError;
@@ -176,6 +177,8 @@ pub struct Decoded {
     /// What its stream (its container) says of its colours, which a picture of it is taken by
     /// before what the frame says (see [`Converter::native`]).
     said: ffi::ColorCodes,
+    /// Whether it is of a still that is shown mirrored ([`NativePicture::mirrored`]).
+    mirrored: bool,
 }
 
 impl Decoded {
@@ -207,6 +210,7 @@ impl Decoded {
             bits: self.bits,
             repeat: self.repeat,
             said: self.said,
+            mirrored: self.mirrored,
         })
     }
 }
@@ -402,6 +406,17 @@ impl Converter {
         decoded: &Decoded,
         into: &mut NativePicture,
     ) -> Result<(), MediaError> {
+        self.fill_native(decoded, into)?;
+        into.mirrored = decoded.mirrored;
+        Ok(())
+    }
+
+    /// As [`Converter::native_into`], but for the mark of a mirrored still.
+    fn fill_native(
+        &mut self,
+        decoded: &Decoded,
+        into: &mut NativePicture,
+    ) -> Result<(), MediaError> {
         let raw = &decoded.raw;
         let codes = decoded.said.before(ffi::frame_colors(raw));
         if !ffi::on_device(raw.format()) {
@@ -544,6 +559,9 @@ pub struct VideoDecoder {
     shape: (u32, u32, u8),
     /// What the stream says of the colours of its picture.
     said: ffi::ColorCodes,
+    /// Whether it is a still that is shown mirrored, as its EXIF says: each of its pictures is
+    /// marked so ([`NativePicture::mirrored`]).
+    mirrored: bool,
     input: Input,
     stream: usize,
     decoder: ff::decoder::Video,
@@ -701,6 +719,7 @@ impl VideoDecoder {
     ) -> Result<Self, Attempt> {
         let mut input = probe::open(path)?;
         let stream = probe::video_stream(&input)?.ok_or(MediaError::NoVideo)?;
+        let mirrored = probe::still_orientation(&input, path).is_some_and(Orientation::mirror);
         let (timing, start, mut context, shape, said) = {
             let found = input.stream(stream).ok_or(MediaError::NoVideo)?;
             let shape = shape_of(&found);
@@ -772,6 +791,7 @@ impl VideoDecoder {
             source: path.to_owned(),
             shape,
             said,
+            mirrored,
             input,
             stream,
             decoder: opened,
@@ -847,6 +867,7 @@ impl VideoDecoder {
                 bits: first.bits,
                 said: first.said,
                 repeat: false,
+                mirrored: first.mirrored,
             }
         } else {
             first
@@ -1304,6 +1325,7 @@ impl VideoDecoder {
                         bits: self.shape.2,
                         said: self.said,
                         repeat,
+                        mirrored: self.mirrored,
                     }));
                 }
                 Err(ff::Error::Other { errno }) if errno == ff::util::error::EAGAIN => {
@@ -1473,6 +1495,7 @@ mod thumbnail_tests {
             bits: 8,
             repeat: false,
             said: ffi::ColorCodes::UNSAID,
+            mirrored: false,
         };
         let result = Converter::new().rgba_scaled(&frame, 8, 8).unwrap();
         // BT.709 limited-range Y=100, Cb=140, Cr=180; BT.601 gives a visibly different red.

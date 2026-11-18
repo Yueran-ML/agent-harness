@@ -45,9 +45,9 @@ const listed = () => ({
 const KEY = 'sk-made-up-for-this-test';
 
 /** Open the window over a shell that answers as the test says. */
-async function opened(given: { service?: string | null; language?: string; theme?: string; list?: unknown } = {}) {
+async function opened(given: { service?: string | null; language?: string; theme?: unknown; list?: unknown } = {}) {
   const shell = {
-    context: vi.fn(async () => ({ service: 'deepseek' as string | null, language: 'en', theme: 'moonveil', list: listed() as unknown, ...given })),
+    context: vi.fn(async () => ({ service: 'deepseek' as string | null, language: 'en', theme: { base: 'moonveil', colors: {} }, list: listed() as unknown, ...given })),
     store: vi.fn(async (_document: Record<string, string | number>): Promise<unknown> => ({ stored: { name: 'deepseek', model: 'deepseek-flash' }, key_in: 'keyring' })),
     check: vi.fn(async (_document: Record<string, string>): Promise<unknown> => ({ models: ['deepseek-flash', 'deepseek-pro'] })),
     forget: vi.fn(async (name: string): Promise<unknown> => ({ forgotten: { name, key: true, chosen: false } })),
@@ -380,14 +380,26 @@ describe('the window for the key', () => {
   });
 
   it('speaks the language and wears the theme of the window that opened it', async () => {
-    await opened({ language: 'ja', theme: 'moonwhite' });
+    await opened({ language: 'ja', theme: { base: 'moonwhite', colors: {} } });
     expect([document.documentElement.lang, document.documentElement.dataset.theme]).toEqual(['ja', 'moonwhite']);
+    expect(document.documentElement.getAttribute('style')).toBeNull();
     expect(one('key-page').querySelector('h1')?.textContent).not.toBe('Model service');
     cleanup();
+    // A theme of the user's own is its base with its colours over it, in hex alone.
+    await opened({ theme: { base: 'moonwhite', colors: { accent: '#D0567F', 'ink-0': 'url(x)', glow: '#ffffff' } } });
+    expect(document.documentElement.dataset.theme).toBe('moonwhite');
+    expect(document.documentElement.style.getPropertyValue('--accent')).toBe('#d0567f');
+    expect(document.documentElement.style.getPropertyValue('--ink-0')).toBe('#f5f4f0');
+    expect(document.documentElement.style.getPropertyValue('--glow')).toBe('');
+    cleanup();
+    document.documentElement.removeAttribute('style');
     delete document.documentElement.dataset.theme;
     // A theme that this window does not know is not put on.
-    await opened({ theme: 'something-else' });
-    expect(document.documentElement.dataset.theme).toBeUndefined();
+    for (const theme of [{ base: 'something-else', colors: {} }, 'moonwhite', null]) {
+      await opened({ theme });
+      expect(document.documentElement.dataset.theme).toBeUndefined();
+      cleanup();
+    }
   });
 });
 
@@ -531,7 +543,7 @@ describe('checking a service, and deleting its key', () => {
 
     const after = listed();
     after.services[1] = { ...after.services[1], key: 'none' };
-    shell.context.mockResolvedValueOnce({ service: 'openai', language: 'en', theme: 'moonveil', list: after });
+    shell.context.mockResolvedValueOnce({ service: 'openai', language: 'en', theme: { base: 'moonveil', colors: {} }, list: after });
     fireEvent.click(one('key-forget'));
     await act(async () => { fireEvent.click(one('key-forget-sure')); });
     await settled();

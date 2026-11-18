@@ -24,6 +24,20 @@ contextBridge.exposeInMainWorld('columbina', {
   }),
   stop: () => ipcRenderer.invoke('columbina:stop'),
   setTheme: (theme) => ipcRenderer.invoke('columbina:set-theme', theme),
+  // The themes of the user's own. The shell checks everything that the page hands over of them.
+  themes: {
+    list: () => ipcRenderer.invoke('columbina:themes'),
+    save: (theme) => ipcRenderer.invoke('columbina:theme-save', {
+      id: theme?.id, name: theme?.name, base: theme?.base,
+      colors: theme?.colors !== null && typeof theme?.colors === 'object' ? { ...theme.colors } : theme?.colors,
+    }),
+    remove: (id) => ipcRenderer.invoke('columbina:theme-delete', id),
+    importFile: (asked) => ipcRenderer.invoke('columbina:theme-import', { language: asked?.language }),
+    exportFile: (asked) => ipcRenderer.invoke('columbina:theme-export', { id: asked?.id, language: asked?.language }),
+    openFolder: () => ipcRenderer.invoke('columbina:theme-folder'),
+    previewBar: (bar) => ipcRenderer.invoke('columbina:theme-preview', { color: bar?.color, symbolColor: bar?.symbolColor }),
+    onChanged: (callback) => subscribe('columbina:themes', callback),
+  },
   setLanguage: (language) => ipcRenderer.invoke('columbina:set-language', language),
   loginItem: () => ipcRenderer.invoke('columbina:login-item'),
   setLoginItem: (on) => ipcRenderer.invoke('columbina:set-login-item', on === true),

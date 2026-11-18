@@ -154,7 +154,7 @@ function windowBridge(context: ScopesWindowContext) {
 
 describe('the window of the scopes', () => {
   it('shows the panes of the floating scopes, in the language and theme of the app, measuring the timeline viewer through its own bridge', async () => {
-    const { shell, told, subscribed } = windowBridge({ session: 3, loaded: true, language: 'zh-CN', theme: 'moonveil' });
+    const { shell, told, subscribed } = windowBridge({ session: 3, loaded: true, language: 'zh-CN', theme: { base: 'moonveil', colors: {} } });
     const stored = loadScopes();
     stored.floating = { ...stored.floating, layout: 2 };
     storeScopes(stored);
@@ -170,9 +170,17 @@ describe('the window of the scopes', () => {
     expect(subscribed()).toHaveLength(4);
     expect(loadScopes().floating.layout).toBe(4);
     // Another engine: subscribed again on it.
-    told({ session: 4, loaded: true, language: 'zh-CN', theme: 'moonveil' });
+    told({ session: 4, loaded: true, language: 'zh-CN', theme: { base: 'moonveil', colors: {} } });
     await settle();
     expect(subscribed()).toHaveLength(8);
+    expect(document.documentElement.dataset.theme).toBe('moonveil');
+    // The theme of the main window as the shell tells it with what the window measures: a theme of the user's own here.
+    told({ session: 4, loaded: true, language: 'zh-CN', theme: { base: 'moonwhite', colors: { accent: '#d0567f' } } });
+    expect(document.documentElement.dataset.theme).toBe('moonwhite');
+    expect(document.documentElement.style.getPropertyValue('--accent')).toBe('#d0567f');
+    told({ session: 4, loaded: true, language: 'zh-CN', theme: { base: 'moonveil', colors: {} } });
+    expect(document.documentElement.dataset.theme).toBe('moonveil');
+    expect(document.documentElement.style.getPropertyValue('--accent')).toBe('');
     // The close button and Ctrl+Shift+W close it.
     fireEvent.click(document.querySelector('[data-test="scope-window-close"]')!);
     ctrlShiftW();
@@ -182,7 +190,7 @@ describe('the window of the scopes', () => {
   it('keeps where it is and how large as it is resized', async () => {
     vi.useFakeTimers();
     try {
-      windowBridge({ session: 1, loaded: true, language: 'en', theme: 'moonveil' });
+      windowBridge({ session: 1, loaded: true, language: 'en', theme: { base: 'moonveil', colors: {} } });
       render(<ScopesApp />);
       Object.assign(window, { screenX: 100, screenY: 80, outerWidth: 800, outerHeight: 500 });
       act(() => { window.dispatchEvent(new Event('resize')); });

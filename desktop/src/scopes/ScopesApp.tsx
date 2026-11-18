@@ -10,7 +10,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { keyOf } from '../app/keys';
 import { Words } from '../app/locale';
 import { messagesFor } from '../i18n';
-import { themes } from '../themes';
+import { applyTheme, lookOf } from '../themes';
 import type { PageMethod } from '../studio/engine';
 import { keepWindowBounds, ScopesWindowBody, usePageShown, type ScopesContext } from '../studio/color/Scopes';
 import { loadScopes, scopesStorageKey, storeScopes, type ScopesSettings } from '../studio/color/scopeSettings';
@@ -31,11 +31,15 @@ export function ScopesApp() {
     void shell.context().then(setContext, () => {});
     return shell.onContext(setContext);
   }, [shell]);
+  // The theme of the main window, as it was when the shell last told what the window measures.
+  const look = context === null ? null : lookOf(context.theme);
+  const lookKey = look === null ? null : JSON.stringify(look);
   useEffect(() => {
     if (context === null) return;
     document.documentElement.lang = context.language;
-    if (themes.some(theme => theme === context.theme)) document.documentElement.dataset.theme = context.theme;
-  }, [context?.language, context?.theme]);
+    if (look) applyTheme(look);
+    // The look is told again with every context; it is put on again only where it changed.
+  }, [context?.language, lookKey]);
   // The main window keeps the docked scope in the same place: each reads again what the other changed.
   useEffect(() => {
     const changed = (event: StorageEvent) => { if (event.key === null || event.key === scopesStorageKey) setSettings(loadScopes()); };

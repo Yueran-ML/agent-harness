@@ -1,6 +1,7 @@
 import type {
   EngineAnswer, EngineEvent, EngineOpened, Imported, LutExported, Monitor, PageMethod, RenderOptions, RenderStarted, StillsExported, StillsImported, ViewRect,
 } from './studio/engine';
+import type { ThemeChoice, ThemeColors, ThemeId } from './themes';
 
 export interface ColumbinaBridge {
   /** The system that the application runs on, as Node names it: `win32`, `darwin` or `linux`. */
@@ -27,7 +28,13 @@ export interface ColumbinaBridge {
    */
   leftKey(key: { key: string; code: string; control: boolean; shift: boolean; alt: boolean; meta: boolean }): Promise<boolean>;
   stop(): Promise<void>;
-  setTheme(theme: 'moonveil' | 'moonwhite'): Promise<void>;
+  /**
+   * Draw the frame of the window in a theme, and open in it at the next start: one of the two, or
+   * a theme of the user's own by its file, which the shell reads. It fails for one that cannot be used.
+   */
+  setTheme(theme: ThemeChoice): Promise<void>;
+  /** The themes of the user's own, in a folder of their own. */
+  themes: ThemesBridge;
   /** Tell the shell the language of the page, in which the menu of the tray speaks. */
   setLanguage(language: string): Promise<void>;
   /** Whether the application can start with the system, in the tray, and whether it does. */
@@ -362,6 +369,46 @@ export interface PetChoices {
   pets: PetChoice[];
   folder: string;
   stateFile: string;
+}
+
+/** Why a file of the folder of the themes cannot be used as a theme. */
+export type ThemeFault = 'json' | 'version' | 'base' | 'name' | 'colors' | 'size' | 'unreadable';
+
+/** A colour of a file that was left out: under a name that a theme does not have, or not in hex. */
+export interface ThemeLeftOut {
+  key: string;
+  why: 'unknown' | 'value';
+}
+
+/** A theme of the user's own as the shell read its file, known by the name of the file. */
+export type ThemeEntry =
+  | { id: string; usable: true; name: string; base: ThemeId; colors: ThemeColors; problems: ThemeLeftOut[] }
+  | { id: string; usable: false; why: ThemeFault };
+
+/** What came of a file that was chosen to be imported: nothing where none was chosen. */
+export type ThemeImported =
+  | null
+  | { imported: false; why: ThemeFault }
+  | { imported: true; id: string; name: string; problems: ThemeLeftOut[] };
+
+/** The themes of the user's own, as the shell keeps them. The page names no path. */
+export interface ThemesBridge {
+  /** The folder of the themes, and every theme in it as it was read. */
+  list(): Promise<{ folder: string; themes: ThemeEntry[] }>;
+  /** Keep a theme: in its own file where it has one, else in a new one named after it. The answer is what was kept. */
+  save(theme: { id: string | null; name: string; base: ThemeId; colors: ThemeColors }): Promise<Extract<ThemeEntry, { usable: true }>>;
+  /** Move the file of a theme to the trash of the system. */
+  remove(id: string): Promise<void>;
+  /** Have the user choose a file, and keep it as a theme where it can be one. */
+  importFile(asked: { language: string }): Promise<ThemeImported>;
+  /** Write a theme where the user says in Save As. Whether it was written. */
+  exportFile(asked: { id: string; language: string }): Promise<boolean>;
+  /** Open the folder of the themes, made where it is not there. */
+  openFolder(): Promise<void>;
+  /** Draw the bar of the window in two colours in hex while a theme is being made. */
+  previewBar(bar: { color: string; symbolColor: string }): Promise<void>;
+  /** Hear that something in the folder of the themes changed. */
+  onChanged(listener: () => void): () => void;
 }
 
 declare global {

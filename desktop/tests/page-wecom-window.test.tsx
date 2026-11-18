@@ -40,9 +40,9 @@ function held<T>() {
 }
 
 /** Open the window over a shell that answers as the test says. */
-async function opened(given: { language?: string; theme?: string; status?: unknown } = {}) {
+async function opened(given: { language?: string; theme?: unknown; status?: unknown } = {}) {
   const shell = {
-    context: vi.fn(async () => ({ language: 'en', theme: 'moonveil', status: { set_up: false, running: false } as unknown, ...given })),
+    context: vi.fn(async () => ({ language: 'en', theme: { base: 'moonveil', colors: {} }, status: { set_up: false, running: false } as unknown, ...given })),
     store: vi.fn(async (_document: { bot_id: string; secret: string }): Promise<unknown> => ({
       stored: { bot_id: 'aibTestBot0123' }, secret_in: 'keyring',
     })),
@@ -179,7 +179,7 @@ describe('the window for the bot of WeCom', () => {
   });
 
   it('opens at the bot that is set up, whose Secret is typed again, with the steps folded', async () => {
-    await opened({ status: set, theme: 'moonwhite' });
+    await opened({ status: set, theme: { base: 'moonwhite', colors: {} } });
     expect(field('wecom-bot-id').value).toBe('aibTestBot0123');
     expect(document.activeElement).toBe(one('wecom-secret'));
     expect(one('wecom-secret-again').textContent).toBe('The Secret that is stored is not shown. Enter it again to store the bot anew.');

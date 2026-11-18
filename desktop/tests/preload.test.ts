@@ -111,7 +111,9 @@ describe('the bridge of the main window', () => {
     expect(taken).toEqual(['columbina:send']);
     // And it listens to everything that the shell tells of.
     expect([...heard].sort()).toEqual([...told].sort());
-    expect(told.length).toBe(10);
+    // Among them, that the folder of the themes changed.
+    expect(told).toContain('columbina:themes');
+    expect(told.length).toBe(11);
   });
 
   it('hands on what a call names, and nothing else that came with it', () => {
@@ -198,6 +200,41 @@ describe('the bridge of the main window', () => {
     const engine = exposed.columbina.engine as unknown as Record<string, Call>;
     expect(Object.keys(engine).sort()).toEqual(declared('src/bridge.d.ts', 'EngineBridge').sort());
     expect(Object.keys(engine)).toHaveLength(15);
+  });
+
+  it('offers the calls of the themes that the page is told of, and no other', () => {
+    const { exposed } = bridgeOf('electron/preload.cjs');
+    const themes = exposed.columbina.themes as unknown as Record<string, Call>;
+    expect(Object.keys(themes).sort()).toEqual(declared('src/bridge.d.ts', 'ThemesBridge').sort());
+    expect(Object.keys(themes)).toHaveLength(8);
+  });
+
+  it('hands the shell what a call of the themes names, and nothing else that came with it', () => {
+    const { exposed, invoked, listening } = bridgeOf('electron/preload.cjs');
+    const themes = exposed.columbina.themes as unknown as Record<string, Call>;
+    const handed = (call: string, ...given: unknown[]) => {
+      themes[call](...given);
+      return invoked.at(-1);
+    };
+    const more = { language: 'ja', path: 'C:/secret.json', then: 'more' };
+    expect(handed('list', more)).toEqual(['columbina:themes']);
+    expect(handed('save', { id: 'sakura', name: 'Sakura', base: 'moonwhite', colors: { accent: '#d0567f' }, ...more }))
+      .toEqual(['columbina:theme-save', { id: 'sakura', name: 'Sakura', base: 'moonwhite', colors: { accent: '#d0567f' } }]);
+    // The colours go over as a copy of what was named, and anything else as it is, for the shell to refuse.
+    expect(handed('save', { name: 'x', colors: 'red' })).toEqual(['columbina:theme-save', { id: undefined, name: 'x', base: undefined, colors: 'red' }]);
+    expect(handed('save')).toEqual(['columbina:theme-save', { id: undefined, name: undefined, base: undefined, colors: undefined }]);
+    expect(handed('remove', 'sakura', more)).toEqual(['columbina:theme-delete', 'sakura']);
+    expect(handed('importFile', more)).toEqual(['columbina:theme-import', { language: 'ja' }]);
+    expect(handed('exportFile', { id: 'sakura', ...more })).toEqual(['columbina:theme-export', { id: 'sakura', language: 'ja' }]);
+    expect(handed('openFolder', more)).toEqual(['columbina:theme-folder']);
+    expect(handed('previewBar', { color: '#ffffff', symbolColor: '#000000', ...more }))
+      .toEqual(['columbina:theme-preview', { color: '#ffffff', symbolColor: '#000000' }]);
+    const heard: unknown[] = [];
+    const stop = themes.onChanged((value: unknown) => heard.push(value));
+    for (const listener of listening.get('columbina:themes')!) listener({ sender: 'the shell' }, undefined);
+    expect(heard).toEqual([undefined]);
+    stop();
+    expect(listening.get('columbina:themes')!.size).toBe(0);
   });
 
   it('hands the engine what a call names, and nothing else that came with it', () => {

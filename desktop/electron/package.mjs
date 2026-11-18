@@ -68,6 +68,7 @@ const electron = JSON.parse(await readFile(path.join(desktop, 'node_modules/elec
 const runtimeFiles = new Set([
   '/package.json', '/electron', '/electron/main.cjs', '/electron/preload.cjs', '/electron/key-preload.cjs', '/electron/feishu-preload.cjs',
   '/electron/wecom-preload.cjs', '/electron/qq-preload.cjs', '/electron/pet-preload.cjs', '/electron/scopes-preload.cjs', '/electron/pets.cjs', '/electron/engine.cjs',
+  '/electron/themes.cjs',
   '/electron/mock-service.mjs', '/electron/icon.ico', '/src',
   '/src/replay.shared.js', '/src/mock-fixture.js',
 ]);

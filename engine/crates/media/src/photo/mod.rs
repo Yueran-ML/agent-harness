@@ -31,7 +31,7 @@ mod ycc;
 use std::path::Path;
 
 pub use colour::{working, working_halves, WORKING};
-pub use metadata::{metadata, orientation_of_file, Gps, Metadata, Taken};
+pub use metadata::{metadata, metadata_of_file, orientation_of_file, Gps, Metadata, Taken};
 pub use orientation::Orientation;
 
 use crate::MediaError;

@@ -761,6 +761,64 @@ fn what_exif_says_is_read_with_the_place_apart_and_its_thumbnail() {
     ));
 }
 
+#[test]
+fn what_exif_says_is_read_from_a_file_without_its_picture() {
+    let dir = tempfile::tempdir().unwrap();
+    let exif = exif_of(
+        vec![ascii(0x010f, "Columbina Optics"), short(0x0112, 8)],
+        vec![
+            ascii(0x9003, "2026:11:18 21:30:05"),
+            ascii(0x9011, "-05:30"),
+            short(0x8827, 100),
+        ],
+        vec![
+            ascii(0x0001, "N"),
+            rationals(0x0002, &[(1, 1), (30, 1), (0, 1)]),
+            ascii(0x0003, "W"),
+            rationals(0x0004, &[(2, 1), (15, 1), (0, 1)]),
+        ],
+        None,
+    );
+    // As the picture of the file read whole has it, of a JPEG, a PNG and a WebP alike.
+    let picture = quadrants();
+    let files = [
+        ("taken.jpg", jpeg_with(&jpeg(&picture), Some(&exif), None)),
+        ("taken.png", png_with_exif(&png(&picture), &exif)),
+        (
+            "taken.webp",
+            webp_with(&webp(&picture), (64, 32), Some(&exif), None),
+        ),
+    ];
+    for (name, bytes) in files {
+        let path = write(dir.path(), name, &bytes);
+        let read = photo::metadata_of_file(&path).unwrap().unwrap();
+        let whole = photo::decode(&path).unwrap();
+        assert_eq!(
+            read,
+            photo::metadata(whole.exif.as_deref().unwrap()).unwrap(),
+            "{name}"
+        );
+        assert_eq!(read.make.as_deref(), Some("Columbina Optics"), "{name}");
+        assert_eq!(read.orientation, Orientation::from_exif(8), "{name}");
+        assert_eq!(read.iso, Some(100), "{name}");
+        assert_eq!(
+            read.taken.unwrap().rfc3339(),
+            "2026-11-18T21:30:05-05:30",
+            "{name}"
+        );
+        let gps = read.gps.unwrap();
+        assert_eq!((gps.latitude, gps.longitude), (1.5, -2.25), "{name}");
+    }
+    // A file without EXIF says nothing, and one that is not there cannot be read.
+    let plain = write(dir.path(), "plain.png", &png(&picture));
+    assert_eq!(photo::metadata_of_file(&plain).unwrap(), None);
+    let gone = dir.path().join("gone.jpg");
+    assert!(matches!(
+        photo::metadata_of_file(&gone),
+        Err(MediaError::Io(error)) if error.kind() == std::io::ErrorKind::NotFound
+    ));
+}
+
 fn read_thumbnail(jpeg: &[u8]) -> Still {
     read(jpeg, "thumbnail.jpg").unwrap()
 }

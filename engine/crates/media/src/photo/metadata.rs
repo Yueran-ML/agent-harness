@@ -105,6 +105,27 @@ pub fn metadata(exif: &[u8]) -> Result<Metadata, MediaError> {
     Ok(of(&read))
 }
 
+/// What the EXIF of a still's file says, read from the file without its picture: of a JPEG its
+/// segments up to that of EXIF, of a PNG and a WebP their chunks up to that of EXIF, of a HEIF
+/// or an AVIF its item of EXIF, and of a TIFF the file whole, as `kamadak-exif` finds it in
+/// them. None where the file holds no EXIF, or EXIF that cannot be read, or ends before it.
+///
+/// Of HEIF and AVIF the orientation that this says is that of their EXIF, which the picture
+/// does not follow: its `irot` and `imir` count ([`super::Still::orientation`]).
+///
+/// # Errors
+/// [`MediaError::Io`]: the file cannot be opened or read.
+pub fn metadata_of_file(path: &Path) -> Result<Option<Metadata>, MediaError> {
+    let mut file = BufReader::new(std::fs::File::open(path)?);
+    match exif::Reader::new().read_from_container(&mut file) {
+        Ok(read) => Ok(Some(of(&read))),
+        Err(exif::Error::Io(error)) if error.kind() != std::io::ErrorKind::UnexpectedEof => {
+            Err(MediaError::Io(error))
+        }
+        Err(_) => Ok(None),
+    }
+}
+
 /// The orientation that the EXIF of a still says: of a JPEG, a PNG, a WebP or a TIFF (its own
 /// tag). None where the file has no EXIF, its EXIF says none or says another number, or it
 /// cannot be read. Only what it takes is read of the file: of a TIFF its first directory,

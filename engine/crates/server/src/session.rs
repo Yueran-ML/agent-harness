@@ -48,6 +48,7 @@ use crate::view::{Monitor, Viewer};
 
 mod clipboard;
 mod facts;
+mod metadata;
 mod refresh;
 mod sound;
 mod sound_curves;
@@ -1536,6 +1537,7 @@ async fn dispatch(
         "media.import" => media_import(engine, connection, kind, id, params).await,
         "media.inspect" => media_inspect(engine, connection, id, params).await,
         "media.refresh" => refresh::media_refresh(engine, connection, kind, id, params).await,
+        "media.metadata" => metadata::media_metadata(engine, connection, id, params).await,
         "render.start" => render_start(engine, connection, id, method, params).await,
         "render.cancel" => {
             #[derive(Deserialize)]

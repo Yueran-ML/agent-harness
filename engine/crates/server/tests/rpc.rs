@@ -117,6 +117,9 @@ mod photos;
 #[path = "rpc/oriented_stills.rs"]
 mod oriented_stills;
 
+#[path = "rpc/media_metadata.rs"]
+mod media_metadata;
+
 /// How long anything that should happen soon is waited for before the test fails.
 const WAIT: Duration = Duration::from_secs(30);
 

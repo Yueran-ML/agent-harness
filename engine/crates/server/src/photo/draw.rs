@@ -1,0 +1,563 @@
+//! A photo drawn on the card: an area of it, at a size, graded and framed
+//! ([`Drawer::draw`]); the whole of it in tiles, for an export ([`Drawer::draw_tiled`]); and its
+//! thumbnail ([`Drawer::thumbnail`]).
+//!
+//! # How
+//!
+//! A photo is drawn as a frame of a timeline is, by the compositor: a scene of one layer, the
+//! photo's picture, on a canvas of the area drawn. Its colours go through its input transform
+//! ([`crate::managed::photo_input`]), the grade of its current version, as a clip's grade at its
+//! first frame (a photo has no frames, and its grade no keys), and the output transform of the
+//! project's colour management, so that the whole Color page grades photos as it grades clips.
+//! Its frame is the transform of the layer ([`super::geometry::place`]): the turns and flips of
+//! its media and its frame are those of the picture as the compositor turns a picture, and its
+//! straightening and crop where the layer is put and how much larger it is made.
+//!
+//! The picture of the layer is the part of a level of the pyramid of the photo's picture
+//! ([`super::still`]) that the area needs, and as many pixels about it as the neighbourhoods of
+//! its colour reach (a blur, Midtone Detail): the compositor draws it as a part of the whole
+//! ([`columbina_compose::Part`]), its windows placed on the whole and its neighbourhoods reaching
+//! as far, so that an area of a photo drawn alone is that area of the photo drawn whole, and an
+//! export is not held to the size of the textures of the card.
+
+use std::sync::Arc;
+
+use base64::{engine::general_purpose::STANDARD, Engine as _};
+use columbina_compose::grade::{Look as NodeLook, Show};
+use columbina_compose::scopes::{Signal, REC2020_LUMA};
+use columbina_compose::{
+    ColorOp, Composite, Compositor, Crop, Filter, Gpu, LayerColor, Scene, SceneLayer, Source,
+    Stage, Target, YuvCoding,
+};
+use columbina_model::{Gamma, Media, Photo, Project};
+use serde::Serialize;
+use serde_json::{json, Value};
+
+use super::geometry::{self, Area, Dihedral, Framing};
+use super::still::{Library, Stamp, Still};
+use super::Colouring;
+use crate::grading::LutPlaces;
+use crate::probe::drawing;
+use crate::rpc::Fault;
+
+/// How many thumbnails are kept drawn, the last asked for.
+const THUMBNAILS_KEPT: usize = 512;
+
+/// The most pixels on a side of a thumbnail of a photo.
+pub const MOST_THUMBNAIL: u32 = 512;
+
+/// How sharp a photo is drawn.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Quality {
+    /// From the level of its pyramid with as many pixels as are drawn, or up to twice as many.
+    #[default]
+    Sharp,
+    /// From the level after it: quicker, while a setting is dragged, and soft.
+    Draft,
+}
+
+/// What the colours of a photo drawn are, after its grade.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[allow(dead_code, reason = "`Working` is of the export of photos (P4)")]
+pub enum Output {
+    /// Through the output transform of the project's colour management: as a view shows it.
+    #[default]
+    Shown,
+    /// In the space of its grades, as a node of the grade sees them: no output transform.
+    Graded,
+    /// Back in the space that photos are decoded into, linear BT.2020, nothing clipped: for an
+    /// export that writes them in a space of its own.
+    Working,
+}
+
+/// What is shown of a photo's grade.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub enum Showing {
+    /// The grade.
+    #[default]
+    Graded,
+    /// No grade (Bypass Color), its colour management kept.
+    Bypass,
+    /// What a Highlight mode shows of a node of the grade (`crate::highlight`): with Highlight
+    /// BW, the key, without the output transform.
+    Look(NodeLook),
+}
+
+/// What is drawn of a photo.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Request {
+    /// The photo, by its id.
+    pub photo: String,
+    /// How many pixels of what is drawn make a pixel of the photo.
+    pub scale: f64,
+    /// The area of the photo made `scale` times as large ([`geometry::grid`]) that is drawn;
+    /// the whole of it where none.
+    pub area: Option<Area>,
+    pub quality: Quality,
+    pub output: Output,
+    pub showing: Showing,
+}
+
+impl Request {
+    /// The whole of photo `photo`, `scale` times as large, sharp, as it is shown.
+    #[must_use]
+    pub fn whole(photo: &str, scale: f64) -> Request {
+        Request {
+            photo: photo.to_owned(),
+            scale,
+            area: None,
+            quality: Quality::Sharp,
+            output: Output::Shown,
+            showing: Showing::Graded,
+        }
+    }
+}
+
+/// An area of a photo drawn.
+pub struct Drawn {
+    pub gpu: Arc<Gpu>,
+    /// The picture: R, G, B and alpha of half floats, of the size of the area.
+    pub target: Arc<Target>,
+    /// The area of the grid that it is.
+    pub area: Area,
+    /// The size of the grid: the photo made `scale` times as large.
+    pub grid: (u32, u32),
+    /// What it is measured by, as the scopes measure the monitor.
+    pub signal: Signal,
+}
+
+/// A tile of a photo drawn whole ([`Drawer::draw_tiled`]): where it is, and its pixels, R, G, B
+/// and alpha in floats, row after row.
+#[allow(dead_code, reason = "of the export of photos (P4)")]
+pub struct Tile {
+    pub area: Area,
+    pub rgba: Vec<f32>,
+}
+
+/// What a thumbnail is kept by: all that changes its pixels.
+#[derive(Clone, Debug, PartialEq)]
+struct Thumbnailed {
+    photo: String,
+    look: columbina_model::Look,
+    stamp: Stamp,
+    colour: crate::managed::Key,
+    size: (Option<u32>, u32),
+}
+
+/// What draws photos on a card: a compositor, the colour of photos and the pictures of the
+/// library.
+pub struct Drawer {
+    gpu: Arc<Gpu>,
+    compositor: Compositor,
+    colouring: Colouring,
+    library: Library,
+    thumbnails: Vec<(Thumbnailed, Value)>,
+    /// How many areas it has drawn, for the tests.
+    #[cfg(test)]
+    pub(crate) drawn: u64,
+}
+
+/// The refusal of params that name what is not there.
+fn missing(what: &str, id: &str, message: String) -> Fault {
+    let mut data = serde_json::Map::new();
+    data.insert("reason".into(), json!("missing"));
+    data.insert(what.into(), json!(id));
+    Fault::params(message).with_data(Value::Object(data))
+}
+
+/// The photo `id` of `project`, and its media.
+///
+/// # Errors
+/// There is no such photo (`missing`), or its media is not there (which a project refuses).
+pub fn photo_of<'p>(project: &'p Project, id: &str) -> Result<(&'p Photo, &'p Media), Fault> {
+    let photo = project
+        .photos
+        .iter()
+        .find(|photo| photo.id == id)
+        .ok_or_else(|| {
+            missing(
+                "photo",
+                id,
+                format!("there is no photo {id} in the project"),
+            )
+        })?;
+    let media = project
+        .media
+        .iter()
+        .find(|media| media.id == photo.media)
+        .ok_or_else(|| {
+            missing(
+                "media",
+                &photo.media,
+                format!("the media {} of photo {id} is not there", photo.media),
+            )
+        })?;
+    Ok((photo, media))
+}
+
+/// How the picture of `still`, of `media`, is framed by `frame`: put upright as the facts of its
+/// media say (as a still of it on a timeline is), then as the frame says.
+#[must_use]
+pub fn framing_of(media: &Media, still: &Still, frame: &columbina_model::Frame) -> Framing {
+    let upright = media
+        .facts
+        .video
+        .as_ref()
+        .map_or(Dihedral::IDENTITY, |video| {
+            Dihedral::turned(video.rotation, video.mirror)
+        });
+    Framing::new(still.size(), upright, frame)
+}
+
+/// How many pixels of the picture of a layer the neighbourhoods of `stages` reach, at `units`
+/// of its pixels to a pixel of the reference frame, all of them one after another, twice over
+/// (for the textures that a wide filter is taken at fewer points of), and 4 more for the points
+/// each pixel is made of.
+#[must_use]
+#[allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "a count of pixels, held to 65536"
+)]
+pub fn pad_of(stages: &[&Stage], units: f32) -> u32 {
+    let reach: f32 = stages
+        .iter()
+        .flat_map(|stage| &stage.ops)
+        .flat_map(|op| &op.neighbourhoods)
+        .map(|neighbourhood| {
+            let reach = match neighbourhood.filter {
+                Filter::Gaussian { sigma } => 3.0 * sigma[0].max(sigma[1]),
+                Filter::Box { radius } => radius[0].max(radius[1]),
+            };
+            (reach.max(0.0) * units).min(65536.0)
+        })
+        .filter(|reach| reach.is_finite())
+        .sum();
+    (4.0 + 2.0 * reach).ceil().clamp(4.0, 65536.0) as u32
+}
+
+impl Drawer {
+    /// What draws photos on `gpu`, their pictures read through `library`, their LUTs from
+    /// `places`.
+    #[must_use]
+    pub fn new(gpu: Arc<Gpu>, library: Library, places: LutPlaces) -> Drawer {
+        Drawer {
+            compositor: Compositor::new(Arc::clone(&gpu)),
+            gpu,
+            colouring: Colouring::new(places),
+            library,
+            thumbnails: Vec::new(),
+            #[cfg(test)]
+            drawn: 0,
+        }
+    }
+
+    /// The card that it draws on.
+    #[must_use]
+    pub fn gpu(&self) -> &Arc<Gpu> {
+        &self.gpu
+    }
+
+    /// The colour of photos as it was made last.
+    #[must_use]
+    pub fn colouring(&self) -> &Colouring {
+        &self.colouring
+    }
+
+    /// The compositor that it draws with.
+    pub fn compositor(&mut self) -> &mut Compositor {
+        &mut self.compositor
+    }
+
+    /// The size of photo `photo` of `project`, as its picture is now: the size that an export
+    /// of it at its own size is. This reads its picture where it is not kept.
+    ///
+    /// # Errors
+    /// There is no such photo, or its picture cannot be read.
+    pub fn output_size(&self, project: &Project, photo: &str) -> Result<(u32, u32), Fault> {
+        let (photo, media) = photo_of(project, photo)?;
+        let look = current(photo)?;
+        let (still, _) = self.library.still(media)?;
+        Ok(framing_of(media, &still, &look.frame).output)
+    }
+
+    /// Draw what `request` asks of a photo of `project`. This blocks while its picture is read,
+    /// where it is not kept, and while the card draws.
+    ///
+    /// # Errors
+    /// There is no such photo (`-32602`, `missing`), the area is not of the photo (`area`), or
+    /// it is larger than the card draws at once (`size`: draw it in tiles); its picture cannot
+    /// be read (`-32002`); or the card cannot draw it (`-32004`, `draw`).
+    #[allow(
+        clippy::too_many_lines,
+        reason = "the photo found, its framing, its colour, then the scene drawn, in order"
+    )]
+    pub fn draw(&mut self, project: &Project, request: &Request) -> Result<Drawn, Fault> {
+        let (photo, media) = photo_of(project, &request.photo)?;
+        let look = current(photo)?;
+        let (still, _) = self.library.still(media)?;
+        let framing = framing_of(media, &still, &look.frame);
+        if !request.scale.is_finite() || request.scale <= 0.0 {
+            return Err(Fault::params(format!(
+                "a photo is drawn at a size more than 0, not {}",
+                request.scale
+            ))
+            .with_data(json!({"reason": "scale"})));
+        }
+        let grid = geometry::grid(framing.output, request.scale);
+        let area = request
+            .area
+            .unwrap_or(Area::whole(grid))
+            .within(grid)
+            .ok_or_else(|| {
+                Fault::params(format!(
+                    "{:?} is not of the photo drawn at {}×{}",
+                    request.area, grid.0, grid.1
+                ))
+                .with_data(json!({"reason": "area"}))
+            })?;
+        let most = self.gpu.device().limits().max_texture_dimension_2d;
+        if area.width > most || area.height > most {
+            return Err(Fault::params(format!(
+                "an area of {}×{} is more than the {most}×{most} that the card draws at once: \
+                 draw it in tiles",
+                area.width, area.height
+            ))
+            .with_data(json!({"reason": "size"})));
+        }
+        self.colouring.update(&self.gpu, project)?;
+        let prepared = match &request.showing {
+            Showing::Bypass => None,
+            _ => self.colouring.grade(&photo.id, &look.grade),
+        };
+        // A photo has no frames: its grade is read at its first.
+        let ops: Vec<ColorOp> = match (&request.showing, &prepared) {
+            (Showing::Look(node), Some(prepared)) => prepared
+                .ops_showing(0.0, node)
+                .unwrap_or_else(|| prepared.ops_at(0.0).collect()),
+            (_, Some(prepared)) => prepared.ops_at(0.0).collect(),
+            (_, None) => Vec::new(),
+        };
+        let grade = Stage { ops };
+        let input = Stage {
+            ops: self.colouring.input().to_vec(),
+        };
+        let level = geometry::level(
+            request.scale,
+            request.quality == Quality::Draft,
+            still.coarsest(),
+        );
+        let of = still.level(level);
+        let pad = pad_of(&[&input, &grade], framing.units(level));
+        let placed = geometry::place(
+            &framing,
+            request.scale,
+            area,
+            level,
+            (of.width, of.height),
+            pad,
+        );
+        let mut scene = Scene {
+            width: area.width,
+            height: area.height,
+            ..Scene::default()
+        };
+        if let Some(placed) = &placed {
+            let picture = Arc::new(still.part(level, placed.source, placed.mirror));
+            scene.layers.push(SceneLayer {
+                color: LayerColor {
+                    coding: YuvCoding::of_native(&picture),
+                    grade,
+                    ..LayerColor::default()
+                },
+                source: Source::Picture(picture, placed.rotation),
+                transform: placed.transform,
+                opacity: 1.0,
+                crop: Crop::NONE,
+                composite: Composite::Normal,
+            });
+        }
+        let colour = Arc::clone(self.colouring.colour());
+        colour.apply_photo(&mut scene, &media.id, self.colouring.input());
+        scene.luma = self.colouring.luma();
+        let bw = matches!(&request.showing, Showing::Look(node) if node.show == Show::Matte);
+        let signal = colour.output().signal;
+        // The key of Highlight BW, and a node of the grade, are seen in the space of the grade.
+        let signal = if bw || request.output == Output::Graded {
+            scene.output = Stage::default();
+            Signal {
+                luma: self.colouring.luma(),
+                ..signal
+            }
+        } else if request.output == Output::Working {
+            scene.output = Stage {
+                ops: self.colouring.working().to_vec(),
+            };
+            Signal {
+                luma: REC2020_LUMA,
+                transfer: Gamma::Linear,
+            }
+        } else {
+            signal
+        };
+        let target = Target::preview(&self.gpu, area.width, area.height)
+            .map_err(|error| drawing(&error.to_string()))?;
+        self.compositor.set_part(placed.map(|placed| placed.part));
+        let rendered = self.compositor.render(&scene, &target);
+        self.compositor.set_part(None);
+        rendered.map_err(|error| drawing(&error.to_string()))?;
+        #[cfg(test)]
+        {
+            self.drawn += 1;
+        }
+        Ok(Drawn {
+            gpu: Arc::clone(&self.gpu),
+            target: Arc::new(target),
+            area,
+            grid,
+            signal,
+        })
+    }
+
+    /// Draw the whole of photo `photo` of `project`, `scale` times as large, in tiles of `tile`
+    /// pixels (at most the card's largest texture), handing each to `each` as it is drawn, row
+    /// after row from the top left; its colours as `output` says. Gives the size of what was
+    /// drawn. What an export calls: the size of what it draws is not held to what the card
+    /// takes at once.
+    ///
+    /// # Errors
+    /// As [`Drawer::draw`]; or `each` refused a tile, and no more are drawn.
+    #[allow(dead_code, reason = "what the export of photos (P4) calls")]
+    pub fn draw_tiled(
+        &mut self,
+        project: &Project,
+        photo: &str,
+        scale: f64,
+        output: Output,
+        tile: u32,
+        mut each: impl FnMut(&Tile) -> Result<(), Fault>,
+    ) -> Result<(u32, u32), Fault> {
+        let size = geometry::grid(self.output_size(project, photo)?, scale);
+        let most = self.gpu.device().limits().max_texture_dimension_2d;
+        for area in geometry::tiles(size, tile.clamp(1, most)) {
+            let drawn = self.draw(
+                project,
+                &Request {
+                    area: Some(area),
+                    output,
+                    ..Request::whole(photo, scale)
+                },
+            )?;
+            let rgba = drawn
+                .target
+                .read_floats()
+                .map_err(|error| drawing(&error.to_string()))?;
+            each(&Tile { area, rgba })?;
+        }
+        Ok(size)
+    }
+
+    /// The thumbnail of photo `photo` of `project`: the photo graded and framed, as a view
+    /// shows it, `height` pixels high, or within `width` × `height` where a width is given;
+    /// `{"photo", "version", "width", "height", "png"}`, the PNG of R'G'B'A of 8 bits, opaque.
+    /// It is drawn at twice its size (at most the photo's own) and made its size by the mean of
+    /// the pixels, as the thumbnails of the Color page are; and kept, by all that makes its
+    /// pixels (the photo's current version, its file, the project's colour management, the
+    /// size), so that asking again draws nothing.
+    ///
+    /// # Errors
+    /// As [`Drawer::draw`].
+    #[allow(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "sides of a thumbnail, from 1 to 512"
+    )]
+    pub fn thumbnail(
+        &mut self,
+        project: &Project,
+        photo: &str,
+        width: Option<u32>,
+        height: u32,
+    ) -> Result<Value, Fault> {
+        let (found, media) = photo_of(project, photo)?;
+        let look = current(found)?.clone();
+        let version = found.version;
+        let (still, stamp) = self.library.still(media)?;
+        self.colouring.update(&self.gpu, project)?;
+        let key = Thumbnailed {
+            photo: photo.to_owned(),
+            look: look.clone(),
+            stamp,
+            colour: self.colouring.key().cloned().expect("made by update"),
+            size: (width, height),
+        };
+        if let Some(at) = self.thumbnails.iter().position(|(kept, _)| *kept == key) {
+            let kept = self.thumbnails.remove(at);
+            let value = kept.1.clone();
+            self.thumbnails.push(kept);
+            return Ok(value);
+        }
+        let output = framing_of(media, &still, &look.frame).output;
+        let (ow, oh) = (f64::from(output.0), f64::from(output.1));
+        let fits = match width {
+            Some(width) => (f64::from(width) / ow).min(f64::from(height) / oh),
+            None => f64::from(height) / oh,
+        }
+        .min(1.0);
+        let size = geometry::grid(output, fits);
+        let size = (
+            size.0.min(width.unwrap_or(u32::MAX)).max(1),
+            size.1.min(height).max(1),
+        );
+        let drawn = self.draw(project, &Request::whole(photo, (2.0 * fits).min(1.0)))?;
+        let (drawn_width, drawn_height) = drawn.target.size();
+        let floats = drawn
+            .target
+            .read_floats()
+            .map_err(|error| drawing(&error.to_string()))?;
+        let rgba = crate::gallery::shrink(drawn_width, drawn_height, size.0, size.1, |at| {
+            [floats[at * 4], floats[at * 4 + 1], floats[at * 4 + 2]]
+        });
+        let png = crate::gallery::encode_rgba(size.0, size.1, &rgba)?;
+        let value = json!({
+            "photo": photo,
+            "version": version,
+            "width": size.0,
+            "height": size.1,
+            "png": STANDARD.encode(png),
+        });
+        self.thumbnails.push((key, value.clone()));
+        if self.thumbnails.len() > THUMBNAILS_KEPT {
+            self.thumbnails.remove(0);
+        }
+        Ok(value)
+    }
+
+    /// How many thumbnails it keeps drawn, for the tests.
+    #[cfg(test)]
+    pub fn thumbnails_kept(&self) -> usize {
+        self.thumbnails.len()
+    }
+
+    /// The pictures that it reads photos through, for the tests.
+    #[cfg(test)]
+    #[must_use]
+    pub fn library(&self) -> &Library {
+        &self.library
+    }
+}
+
+/// The current version of `photo`.
+///
+/// # Errors
+/// Its `version` is not one of its versions (which a project refuses).
+fn current(photo: &Photo) -> Result<&columbina_model::Look, Fault> {
+    photo.current().ok_or_else(|| {
+        Fault::params(format!(
+            "photo {} has no version {}",
+            photo.id, photo.version
+        ))
+        .with_data(json!({"reason": "version"}))
+    })
+}

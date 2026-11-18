@@ -232,7 +232,7 @@ Before `hello`, every other request is refused with `-32600`.
 | `view.show` | `{"monitor":"source" \| "timeline", "shown": true \| false}` | `{}` |
 | `view.detach` | `{"monitor":"source" \| "timeline"}` | `{"detached": true \| false}` |
 | `view.display` | `{"hdr"?: true \| false}` | `{"hdr": true, "source": {"hdr_on": true, "hdr_shown": true, "peak_nits": 400.0, "sdr_white_nits": 148.0} \| null, "timeline": ... \| null}` (see The view) |
-| `view.sample` | `{"monitor": m}` or `{"timeline": "t1", "frame": n}`, `"x": 960.5, "y": 540.5, "size"?: 1, "grade"?: target, "node"?: "n1", "clip"?: "c1"`; with a timeline and a frame, `"fusion"?: {"clip": "c1", "node"?: "n4"}` | `{"frame", "x", "y", "size", "width", "height", "region", "rgb": [r, g, b], "node"?: {"grade", "node", "input", "output", "key"}, "fusion"?: {...}}` (see Samples and the pointer) |
+| `view.sample` | `{"monitor": m}` or `{"timeline": "t1", "frame": n}` or `{"photo": "p1"}`, `"x": 960.5, "y": 540.5, "size"?: 1, "grade"?: target, "node"?: "n1", "clip"?: "c1"`; with a timeline and a frame, `"fusion"?: {"clip": "c1", "node"?: "n4"}` | `{"frame", "x", "y", "size", "width", "height", "region", "rgb": [r, g, b], "node"?: {"grade", "node", "input", "output", "key"}, "fusion"?: {...}}`; of a photo `"photo"` in place of `"frame"` (see Samples and the pointer, Drawing photos) |
 | `view.pointer` | `{"monitor": m, "on": true \| false, "cursor"?: "arrow" \| "crosshair" \| "move" \| "resize_ew" \| "resize_ns"}` | `{"monitor", "on", "cursor"}`, then `view.pointer` notifications (see Samples and the pointer) |
 | `view.overlay` | `{"monitor": "timeline", "overlay": {"canvas": [w, h], "lines"?: [[[x, y], ...], ...], "dots"?: [{"kind": "tick" \| "key" \| "active" \| "current", "at": [[x, y], ...]}, ...]} \| null}` to draw or to clear; `{"monitor": "timeline"}` to ask | `{"monitor": "timeline", "lines": n, "dots": m}`: how many lines and dots the view draws over its picture from now on (see Marks over the picture) |
 | `window.bind` | `{monitor:"timeline",revision,timeline,target,clip?,node,selected,visible,outline,tool}` | `{binding,sequence}`; existing Window controls of every shape (see Circular and Gradient Window controls, Linear and Polygon Window controls, Curve Window controls) |
@@ -273,9 +273,9 @@ Before `hello`, every other request is refused with `-32600`.
 | `scopes.subscribe` | `{"view": "timeline" \| "source", "settings": {"kind": "waveform", ...}}` | `{"scope_id": "scope-1", "size": {"width": 512, "height": 256}, "graticule": {...}, "settings": {...}}`, then `scopes.frame` (see Scopes) |
 | `scopes.set` | `{"scope_id": "scope-1", "settings": {...}}` | as `scopes.subscribe` |
 | `scopes.unsubscribe` | `{"scope_id": "scope-1"}` | `{}` |
-| `scopes.statistics` | `{"view": "timeline" \| "source", "bins"?: 256}`, or `{"timeline": "t1", "frame": n, "bins"?}`; either with `"grade": target, "node": "n1", "at"?: "input" \| "output", "clip"?: "c1"`; the second with `"fusion": {"clip": "c1", "node"?: "n4"}` | the figures of the frame shown, of a frame drawn off screen, of the picture at a node, or of the picture of a node of a composition (see Scopes) |
+| `scopes.statistics` | `{"view": "timeline" \| "source", "bins"?: 256}`, or `{"timeline": "t1", "frame": n, "bins"?}`, or `{"photo": "p1", "bins"?}`; each with `"grade": target, "node": "n1", "at"?: "input" \| "output"`, the first two with `"clip"?: "c1"`; the second with `"fusion": {"clip": "c1", "node"?: "n4"}` | the figures of the frame shown, of a frame drawn off screen, of a photo, of the picture at a node, or of the picture of a node of a composition (see Scopes, Drawing photos) |
 | `luts.list` | none, or `{"folder"?: "Film"}` | `{"roots": [...], "luts": [...], "truncated": false}` (see The library of LUTs) |
-| `luts.preview` | `{"luts": ["Film/Look.cube", ...], "height"?: 72, "frame"?: {"timeline": "t1", "frame": 0, "clip"?: "c1", "grade": target, "node": "n1"}}` | `{"previews": [{"lut", "width", "height", "png": "<base64>"} \| {"lut", "error"}, ...]}` (see Previews of LUTs) |
+| `luts.preview` | `{"luts": ["Film/Look.cube", ...], "height"?: 72, "frame"?: {"timeline": "t1", "frame": 0, "clip"?: "c1", "grade": target, "node": "n1"}, "photo"?: {"photo": "p1", "node": "n1"}}` | `{"previews": [{"lut", "width", "height", "png": "<base64>"} \| {"lut", "error"}, ...]}` (see Previews of LUTs) |
 | `grade.export_lut` | `{"grade": target, "node"?: "n1", "size": 17 \| 33 \| 65, "path": "<name or file>.cube", "frame"?: n, "replace"?: false}` | `{"path", "name", "size", "nodes": [...], "ignored": [{"node", "why"}]}` (see Generate LUT) |
 | `viewer.wipe` | `{"on"?: true, "style"?: "horizontal", "position"?: 0.5, ..., "reference": {"kind": "still", "path": "..."}}`, or `{"on": false}` | what the timeline monitor compares with (see Comparisons in the viewer) |
 | `viewer.split` | `{"on"?: true, "items": [{"kind": "current"}, ...], "selected"?: 0, "outline"?: true}`, or `{"on": false}` | as `viewer.wipe` |
@@ -301,6 +301,8 @@ Before `hello`, every other request is refused with `-32600`.
 | `viewer.preview` | `{"grade": target, "node": "n1", "lut": "Film/Look.cube", "frame"?: n, "monitor"?: "timeline"}`, or `{"on": false}` | `{"monitor": "timeline", "preview": {...} \| null}` (see Live Preview and the Color Viewer LUT) |
 | `viewer.lut` | `{"on": true \| false, "monitor"?: "timeline"}` | `{"monitor": "timeline", "on"}` (see Live Preview and the Color Viewer LUT) |
 | `timeline.thumbnail` | `{"timeline": "t1", "frame": 0, "clip"?: "c1", "height"?: 90}` | `{"width": 160, "height": 90, "png": "<base64>", "frame"}` (see Thumbnails of the Color page) |
+| `viewer.photo` | `{"photo": "p1"}` to show a photo on the timeline monitor in place of its timeline, `{"photo": null}` for the timeline again, `{}` to ask; `"monitor"?: "timeline"` | `{"monitor": "timeline", "photo": "p1" \| null, "version"?, "width"?, "height"?, "scale"?, "draft"?, "missing_luts"?}` (see Drawing photos) |
+| `photo.thumbnail` | `{"photos": ["p1", ...], "height"?: 90, "width"?: 160}` | `{"thumbnails": [{"photo", "version", "width", "height", "png": "<base64>"} \| {"photo", "error": {"code", "message", "data"?}}, ...]}` (see Drawing photos) |
 | `window_presets.list` | none, or `{}` | `{"presets": [{"id": "wp1", "name": "Face", "windows": [window, ...]}, ...]}` (see Window presets) |
 | `audio_presets.list` | none, or `{}` | `{presets:[{id,name,payload}, ...]}`; see Audio user presets |
 | `audio_presets.save` | `{name,payload}` | `{id,name,payload}`; see Audio user presets |
@@ -2161,8 +2163,8 @@ handles (the frames there are put as the nearest frame of the analysis).
 Schema 6: the photos of the Photo page of DaVinci Resolve 21 and the albums that they are kept
 in (`crates/model/src/photo.rs`; their operations in `crates/model/src/ops/photo.rs`). A photo is
 a still of the media pool with looks of its own; an album is a list of photos in the order that
-a filmstrip shows them. The engine keeps and changes them, and grades them as clips are graded;
-it does not draw them yet (below).
+a filmstrip shows them. The engine keeps and changes them, grades them as clips are graded, and
+draws them at their own size (Drawing photos, below).
 
 **A photo** is
 
@@ -2348,13 +2350,133 @@ photo is of, plays as a live video, or starts a version from.
 | `photo_time` | a time before the year 1 or after 9999, or a clock more than 18 hours off UTC |
 | `photo_place` | a latitude or a longitude out of its range, an altitude more than 1000 km off the sea, or a number that is not finite |
 
-**Not drawn yet.** The engine keeps photos and their grades, and does not draw them: a viewer,
-a scope, a sample or a preview of the grade of a photo (`viewer.highlight`, `viewer.preview`,
-`luts.preview` with a `frame`, `view.sample` and `scopes.statistics` with a `grade`, and the
-selection of its windows in the viewer) is refused as `-32602` `{"reason": "photo_not_drawn"}`.
-Tracking a window of a photo is refused as `untrackable` (it has no frames). What does not draw
-the photo takes it: `grade.export_lut` bakes the grade of its current version, and window
-presets are saved from it and recalled into it.
+**What is not drawn yet.** The on-screen controls of the windows of a photo's grade are not
+drawn in the viewer: `window.bind` of a photo's grade is refused as `-32602` `{"reason":
+"photo_not_drawn"}`, as is the grade of a photo named where a frame of a timeline is drawn (a
+`frame` of `luts.preview`, a `timeline` and `frame` of `view.sample` or `scopes.statistics`, a
+node of a timeline's frame drawn off screen). Tracking a window of a photo is refused as
+`untrackable` (it has no frames). `grade.export_lut` bakes the grade of its current version, and
+window presets are saved from it and recalled into it. A still grabbed (`still.grab`) is of the
+timeline's frame, never of a photo shown in its place.
+
+### Drawing photos
+
+A photo is drawn at its own size, not as a clip on a timeline (`crates/server/src/photo`): its
+picture, put upright and framed by the frame of its current version, graded by the grade of that
+version through the same nodes as a clip's (the whole Color page grades a photo), in the
+project's colour management. Its size is that of its frame (above): the crop, each side rounded
+to a whole pixel.
+
+**Its picture.** The still of its media is read whole, at the depth of its file, with what its
+file says of its colours: its ICC profile, or the numbers of a HEIF or AVIF, or else sRGB (see
+the media of photographs, `columbina_media::photo`). It is turned and mirrored upright as the
+facts of its media say (`rotation` and `mirror`, as a still on a timeline is), then as its
+frame says. Pictures are kept once read, with a pyramid of each (halved again and again, each
+pixel the mean of those it covers), by their media and their file's length and time of writing,
+2 GiB of them, those used longest ago let go first: a setting moved draws the photo again from
+what is kept; a file written again is read again.
+
+**Its colours.** The picture comes in in linear light of the primaries and the white (D65) of
+BT.2020, 1.0 the white of SDR of its file, and its input transform takes it into the space that
+grades are done in, in place of the input transform of its media: with Resolve Color
+Management, the timeline space (by OCIO, as a picture whose input space is `Rec.2020 Linear`,
+but through no Input DRT and no adaptation of white); with ACES, `ACEScct` or `ACEScc` (through
+the reference gamut compression where the project asks for it); with `DaVinci YRGB`, which
+manages nothing, sRGB, so that a JPEG of sRGB is graded and shown in the codes of its file, as a
+still of it is on a timeline, and one of Display P3 or Adobe RGB in what its colours are in
+sRGB. Then the project's Input LUT and the LUTs of its media as a source clip, the grade (read
+as at frame 0: a photo has no frames), the Output LUT and the output transform, as a clip's.
+
+**Its windows and blurs.** The windows of a photo's grade are placed on its picture as its
+media puts it upright, before its frame turns, flips, straightens or crops it: a window stays on
+what it was put on however the photo is framed. A neighbourhood of the grade (Blur, Midtone
+Detail) reaches as far on the photo whatever size it is drawn at: its reach is said in pixels of
+a frame 1080 high that is the shorter side of the picture.
+
+**In the viewer.** `viewer.photo {"photo": "p1"}` has the timeline monitor show photo `p1` in
+place of its timeline (the Photo page, and the Color page as it grades a photo); `{"photo":
+null}` shows the timeline again; `{}` asks what it shows. It answers once the photo is drawn:
+
+```json
+{"monitor": "timeline", "photo": "p1", "version": 0, "width": 6000, "height": 4000, "scale": 1.0}
+```
+
+`width` and `height` are the photo's size; `scale` the pixels of the picture that the view shows
+to a pixel of the photo: 1, unless the photo is longer than 16384 pixels, the largest picture a
+view shows, when the view shows it made 16384 long (an export draws it whole). `draft` is there,
+`true`, while the picture shown is a draft (below), and `missing_luts` lists the LUTs of the
+grade and of the project's Lookup Tables that cannot be read, as the state of the timeline
+monitor lists those of its timeline. A photo that is not there is refused (`-32602`, `{"reason":
+"missing", "photo": id}`), and one whose picture cannot be read as `media.thumbnail` refuses
+media (`-32002`); nothing is shown then. A photo taken away from the project is shown no more:
+the monitor shows its timeline again. `-32601` in a headless engine.
+
+While a photo is shown, the view of the timeline monitor shows the photo: `view.viewport` fits,
+zooms (1:1 is a `scale` of 1) and pans it, and `view.pointer` and `view.overlay` count, as they do
+the pixels of a frame, the pixels of the photo (of the photo made 16384 long, where `scale` is
+less than 1). The engine draws what the view shows: the whole photo at up to twice the size it
+is seen at, or, zoomed in, the part of it that is seen and half as much again about it, drawn
+again as the view is zoomed, panned, placed or attached. As a setting is dragged (a change of
+the project, or of the viewport, while the photo is shown), a draft is drawn from a coarser
+level of its pyramid, and the sharp picture once nothing has changed for 150 ms. The timeline's
+frames are drawn meanwhile as they were, for no view and no scope; once the photo is shown no
+more, the view is cleared and shows the timeline's frame again.
+
+The scopes of the timeline monitor (`scopes.subscribe`, and `scopes.statistics` of `"view":
+"timeline"`) measure the photo shown, whole, at the size the view shows it fitted.
+`viewer.highlight` and `viewer.preview` of a node of the grade of the photo shown show its key
+and a LUT on it on the photo, as they do on a clip; turned off, they are off of the photo and of
+the timeline both. `viewer.bypass` and `viewer.lut` are of the monitor: the photo is shown
+without its grade, and through the Color Viewer LUT or not, as the timeline's frame is.
+
+**Samples and figures.** `view.sample` and `scopes.statistics` measure a photo, drawn apart from
+the monitors, where they name it (`"photo": "p1"`), where their `grade` is a photo's (`{"level":
+"photo", "photo": "p1"}`, with its `node`), or where they name the timeline monitor (`"monitor":
+"timeline"`, `"view": "timeline"`) while it shows a photo. `view.sample` takes `x` and `y` in
+pixels of the photo, from its top left (a pointer on the view divided by `scale`), and averages
+the square about them drawn at the photo's own size; its answer has `"photo"` in place of
+`"frame"`, `width` and `height` the photo's size, `"monitor"` where it named one, and, with a
+node, the colours that go into the node, come out of it and its key, in the space of the grade.
+`scopes.statistics` measures the photo whole, its longer side 2048 pixels at most, as a view
+shows it, or at a node of its grade, in the space of the grade; its answer has `"photo"`, and
+`"node"` where it was at one. A photo named with a `timeline` or `frame` is refused as
+`photo_not_drawn`; with a `clip`, a `fusion`, or the source monitor as `-32602` `{"reason":
+"photo"}`; a node of another photo's grade, or of a timeline's, as `{"reason": "node"}`.
+
+**Thumbnails.** `photo.thumbnail {"photos": ["p1", ...], "height"?: 90, "width"?: 160}` draws
+small pictures of 1 to 64 photos (`{"reason": "photos"}` otherwise) as a view shows them, graded
+and framed by their current versions: each `height` pixels high (1 to 512; `{"reason":
+"height"}`), or, with a `width` (1 to 512; `{"reason": "width"}`), as large as fits within
+`width` × `height`, never larger than the photo. Each is drawn at twice its size (at most the
+photo's own) and made its size by the mean of the pixels, opaque R'G'B' of 8 bits, as the
+thumbnails of the Color page are:
+
+```json
+{"thumbnails": [{"photo": "p1", "version": 0, "width": 135, "height": 90, "png": "<base64>"},
+                {"photo": "p9", "error": {"code": -32602, "message": "there is no photo p9 in the project", "data": {"reason": "missing", "photo": "p9"}}}]}
+```
+
+in the order asked; one that cannot be drawn has `error`, as an error of the protocol is
+written (a photo or its media not there, `-32602`; its picture not read, `-32002`), and the
+others are drawn. A thumbnail is kept once drawn, by all that makes its pixels (the photo's
+current version, its grade and frame, its file, the project's colour management, the size
+asked): asking again draws nothing until one of those changes. `version` is the place of the
+version drawn. The filmstrip and the light box of the Photo page show these in place of the
+media's thumbnails.
+
+**Previews of LUTs on a photo.** `luts.preview` with `"photo": {"photo": "p1", "node": "n1"}`
+draws each LUT on node `n1` of the grade of the current version of photo `p1`, in place of the
+LUT it has, as `photo.thumbnail` draws the photo, `height` high; a photo and a `frame` together
+are refused (`{"reason": "photo"}`).
+
+**Exports.** What exports a photo (plan P4) draws it whole in tiles of 4096 pixels, each read
+with the pixels about it that its blurs reach, so that a photo larger than the textures of the
+card is exported whole, and a tile is that part of the photo drawn whole. It may have the colours
+put out as a view shows them, or, graded, back in linear BT.2020, to be converted into a space of
+its own. What draws a photo refuses, as `-32602`, a size that is not more than 0 (`{"reason":
+"scale"}`), an area that is not of the photo drawn at that size (`{"reason": "area"}`), an area
+larger than the card draws at once, which is drawn in tiles (`{"reason": "size"}`), and a photo
+whose current version is not one of its versions (`{"reason": "version"}`).
 
 ## The transport
 

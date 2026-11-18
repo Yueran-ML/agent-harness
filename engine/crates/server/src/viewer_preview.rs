@@ -95,9 +95,6 @@ impl Preview {
         if !asked.on {
             return Ok(None);
         }
-        if matches!(asked.grade, Some(GradeTarget::Photo { .. })) {
-            return Err(Fault::photo_not_drawn());
-        }
         let (Some(grade), Some(node), Some(lut)) = (asked.grade, asked.node, asked.lut) else {
             return Err(Fault::params(
                 "a preview shows a LUT on a node: give its grade, its node and the LUT",
@@ -239,6 +236,17 @@ mod tests {
             let fault = Preview::read(Some(&raw(&params))).unwrap_err();
             assert_eq!(reason(fault), why.map(|why| json!(why)), "{params}");
         }
+    }
+
+    #[test]
+    fn a_preview_of_a_node_of_the_grade_of_a_photo_is_read_as_any_other() {
+        let grade = json!({"level": "photo", "photo": "p1"});
+        let preview = Preview::read(Some(&raw(&json!({
+            "grade": grade, "node": "n1", "lut": "Film/Look.cube",
+        }))))
+        .unwrap()
+        .unwrap();
+        assert_eq!(preview.grade, GradeTarget::Photo { photo: "p1".into() });
     }
 
     #[test]

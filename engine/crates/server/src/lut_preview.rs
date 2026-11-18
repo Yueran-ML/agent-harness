@@ -15,6 +15,12 @@
 //!   the project that nothing else sees. Hover Scrub Preview (p. 3259) asks it of the frames
 //!   along the clip.
 //!
+//! - **On a photo** (`photo`): the live preview of a thumbnail of a photo, "applied to the
+//!   currently selected node" of the grade of its current version: the photo drawn as
+//!   `photo.thumbnail` draws it (`crate::photo`), with the node's LUT put in place of the one it
+//!   has, in a copy of the project that nothing else sees. A photo has no frames: `frame` with
+//!   the grade of a photo is refused (`photo_not_drawn`).
+//!
 //! Each LUT is named as `luts.list` names it, relative to the folders of LUTs; one that cannot be
 //! read is answered with why, in its place, and the others are drawn.
 
@@ -48,6 +54,17 @@ pub struct Request {
     pub height: u32,
     #[serde(default)]
     pub frame: Option<OnFrame>,
+    #[serde(default)]
+    pub photo: Option<OnPhoto>,
+}
+
+/// A photo that LUTs are previewed on, each in place of the LUT of a node of the grade of its
+/// current version.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct OnPhoto {
+    pub photo: String,
+    pub node: String,
 }
 
 /// A frame of the timeline that LUTs are previewed on, each in place of the LUT of a node.
@@ -91,7 +108,7 @@ impl Request {
     pub fn read(params: Option<&RawValue>) -> Result<Request, Fault> {
         let request: Request = rpc::params(
             "luts.preview",
-            r#"{"luts": ["Film/Look.cube"], "height"?: 72, "frame"?: {"timeline": "t1", "frame": 0, "clip"?: "c1", "grade": {"level": "clip", ...}, "node": "n1"}}"#,
+            r#"{"luts": ["Film/Look.cube"], "height"?: 72, "frame"?: {"timeline": "t1", "frame": 0, "clip"?: "c1", "grade": {"level": "clip", ...}, "node": "n1"}, "photo"?: {"photo": "p1", "node": "n1"}}"#,
             params,
         )?;
         if request.luts.is_empty() || request.luts.len() > MOST_LUTS {
@@ -109,12 +126,19 @@ impl Request {
                 format!("{name:?} is not a LUT named relative to the folders of LUTs"),
             ));
         }
+        // A photo is on no timeline: its LUTs are previewed with `photo`.
         if request
             .frame
             .as_ref()
             .is_some_and(|on| matches!(on.grade, GradeTarget::Photo { .. }))
         {
             return Err(Fault::photo_not_drawn());
+        }
+        if request.frame.is_some() && request.photo.is_some() {
+            return Err(refused(
+                "photo",
+                "a preview is on a frame of a timeline or on a photo, not both".into(),
+            ));
         }
         if !(1..=MOST_HEIGHT).contains(&request.height) {
             return Err(refused(
@@ -173,9 +197,12 @@ fn hsv(hue: f32, saturation: f32, value: f32) -> [f32; 3] {
 ///
 /// # Errors
 /// On a frame: the timeline, the clip, the grade or the node is not there, or the node takes no
-/// LUT (`-32602`), or the frame could not be drawn (`-32004`).
+/// LUT (`-32602`), or the frame could not be drawn (`-32004`). On a photo: the photo or the node
+/// is not there, or the node takes no LUT (`-32602`), or its picture could not be read
+/// (`-32002`) or drawn (`-32004`).
 pub fn preview(
     probe: &Probe,
+    photos: &crate::photo::Prober,
     places: &LutPlaces,
     project: &Project,
     request: &Request,
@@ -193,9 +220,22 @@ pub fn preview(
                 continue;
             }
         };
-        let mut made = match &request.frame {
-            None => on_test_image(&lut, interpolation, request.height)?,
-            Some(on) => {
+        let mut made = match (&request.frame, &request.photo) {
+            (None, Some(on)) => {
+                let grade = GradeTarget::Photo {
+                    photo: on.photo.clone(),
+                };
+                let previewed = with_lut(project, &grade, &on.node, name)?;
+                let mut made = photos
+                    .with(|drawer| drawer.thumbnail(&previewed, &on.photo, None, request.height))?;
+                if let Some(made) = made.as_object_mut() {
+                    made.remove("photo");
+                    made.remove("version");
+                }
+                made
+            }
+            (None, None) => on_test_image(&lut, interpolation, request.height)?,
+            (Some(on), _) => {
                 let previewed = with_lut(project, &on.grade, &on.node, name)?;
                 crate::thumbnail::thumbnail(
                     probe,
@@ -338,6 +378,34 @@ mod tests {
     }
 
     #[test]
+    fn a_preview_on_a_photo_names_the_photo_and_its_node_and_none_on_a_frame_of_a_photo() {
+        let request =
+            read(r#"{"luts": ["a.cube"], "photo": {"photo": "p1", "node": "n3"}}"#).unwrap();
+        let on = request.photo.unwrap();
+        assert_eq!((on.photo.as_str(), on.node.as_str()), ("p1", "n3"));
+        // A photo has no frames of a timeline.
+        assert_eq!(
+            reason(
+                r#"{"luts": ["a.cube"], "frame": {"timeline": "t1", "frame": 0,
+                    "grade": {"level": "photo", "photo": "p1"}, "node": "n1"}}"#
+            ),
+            Some(json!("photo_not_drawn"))
+        );
+        assert_eq!(
+            reason(
+                r#"{"luts": ["a.cube"], "photo": {"photo": "p1", "node": "n1"},
+                    "frame": {"timeline": "t1", "frame": 0,
+                    "grade": {"level": "timeline", "timeline": "t1"}, "node": "n1"}}"#
+            ),
+            Some(json!("photo"))
+        );
+        assert_eq!(
+            reason(r#"{"luts": ["a.cube"], "photo": {"photo": "p1"}}"#),
+            None
+        );
+    }
+
+    #[test]
     fn the_test_image_has_full_hues_a_row_of_patches_and_a_ramp_of_grey() {
         // Red, green and blue across the top, full.
         let close = |a: [f32; 3], b: [f32; 3]| a.iter().zip(b).all(|(a, b)| (a - b).abs() < 1e-4);
@@ -372,9 +440,14 @@ mod tests {
         std::fs::write(dir.path().join("bad.cube"), "LUT_3D_SIZE 2\n0 0 0\n").unwrap();
         let places = LutPlaces::with_library(dir.path(), vec![]);
         let probe = Probe::new(crate::gpu::Graphics::new(), places.clone());
+        let photos = crate::photo::Prober::new(
+            crate::gpu::Graphics::new(),
+            crate::photo::Library::default(),
+            places.clone(),
+        );
         let request =
             read(r#"{"luts": ["Film/swap.cube", "bad.cube", "gone.cube"], "height": 9}"#).unwrap();
-        let answer = preview(&probe, &places, &Project::sample(), &request).unwrap();
+        let answer = preview(&probe, &photos, &places, &Project::sample(), &request).unwrap();
         let previews = answer["previews"].as_array().unwrap();
         assert_eq!(previews.len(), 3);
         assert_eq!(previews[0]["lut"], "Film/swap.cube");

@@ -141,6 +141,9 @@ pub struct Engine {
     luts: LutPlaces,
     /// What draws frames apart from the monitors, to be measured.
     probe: Arc<Probe>,
+    /// What draws photos apart from the monitors: their thumbnails, and what is measured of
+    /// them (`crate::photo`).
+    photos: Arc<crate::photo::Prober>,
     /// Whether the engine is headless, as `hello` answers it.
     headless: bool,
     /// Told when the engine is to end, having yielded the project to the desktop
@@ -331,6 +334,13 @@ impl Engine {
         ));
         let scopes = Scopes::new(headless, Arc::clone(&graphics));
         let probe = Arc::new(Probe::new(Arc::clone(&graphics), luts.clone()));
+        // The pictures of photos, read once for the photo monitor and for what draws them apart.
+        let library = crate::photo::Library::default();
+        let photos = Arc::new(crate::photo::Prober::new(
+            Arc::clone(&graphics),
+            library.clone(),
+            luts.clone(),
+        ));
         let transport = Transport::new(
             headless,
             setup,
@@ -341,6 +351,7 @@ impl Engine {
             again,
             repair,
             &scopes,
+            library,
         );
         // A pass of the recording of automation (T16) is written as one transaction.
         transport.on_record(passes_written(&state, limits));
@@ -390,6 +401,7 @@ impl Engine {
             preview_owner: Mutex::new(None),
             luts,
             probe,
+            photos,
             headless,
             yielded: Arc::new(Notify::new()),
         }
@@ -1551,6 +1563,19 @@ async fn dispatch(
         }
         "view.sample" => view_sample(engine, connection, id, params).await,
         "timeline.thumbnail" => timeline_thumbnail(engine, connection, id, params).await,
+        "photo.thumbnail" => photo_thumbnail(engine, connection, id, params).await,
+        "viewer.photo" => {
+            let project = engine.state.lock().await.history.project().clone();
+            let result = engine.transport.photo(&project, params).await?;
+            // A photo shown in place of the timeline ends a drag of a window on its frame.
+            if !result["photo"].is_null() {
+                engine.state.lock().await.window_end("viewer_mode");
+            }
+            Ok(match connection.queue(rpc::result_line(id, &result)) {
+                Ok(()) => Reply::Queued,
+                Err(refused) => Reply::Refused(refused),
+            })
+        }
         "view.pointer" => view_pointer(engine, connection, kind, id, params).await,
         "view.overlay" => {
             let result = engine.viewer.overlay(kind, connection.id, params).await?;
@@ -1640,6 +1665,19 @@ async fn dispatch(
             if method == "view.attach" {
                 let (monitor, _) = crate::play::monitor_params(method, params)?;
                 engine.transport.redraw(monitor);
+            }
+            // A photo shown on the monitor is drawn again as the view now shows it: zoomed,
+            // panned or placed (a frame of a timeline is laid out by the view alone).
+            if written["monitor"] == "timeline"
+                && (method == "view.place"
+                    || method == "view.viewport"
+                        && (written.get("mode").is_some()
+                            || matches!(
+                                written["operation"].as_str(),
+                                Some("zoom" | "pan" | "scale" | "fit")
+                            )))
+            {
+                engine.transport.view_changed(Monitor::Timeline);
             }
             Ok(match connection.queue(rpc::result_line(id, &result)) {
                 Ok(()) => Reply::Queued,
@@ -1793,9 +1831,11 @@ fn measured_apart(params: Option<&RawValue>) -> bool {
             serde_json::from_str::<serde_json::Map<String, Value>>(params.get()).ok()
         })
         .is_some_and(|params| {
-            ["timeline", "frame", "grade", "node", "at", "clip", "fusion"]
-                .iter()
-                .any(|name| params.contains_key(*name))
+            [
+                "timeline", "frame", "grade", "node", "at", "clip", "fusion", "photo",
+            ]
+            .iter()
+            .any(|name| params.contains_key(*name))
         })
 }
 
@@ -1833,6 +1873,9 @@ struct StatisticsApart {
     /// shows it (`crate::fusion_view`).
     #[serde(default)]
     fusion: Option<crate::fusion_view::View>,
+    /// The photo measured, drawn apart (`crate::photo`).
+    #[serde(default)]
+    photo: Option<String>,
 }
 
 fn bins() -> u32 {
@@ -1883,6 +1926,9 @@ struct Sample {
     /// shows it (`crate::fusion_view`).
     #[serde(default)]
     fusion: Option<crate::fusion_view::View>,
+    /// The photo sampled, in its pixels (`crate::photo`).
+    #[serde(default)]
+    photo: Option<String>,
 }
 
 fn one() -> u32 {
@@ -1897,7 +1943,6 @@ fn node_at(
     clip: Option<String>,
 ) -> Result<Option<NodeAt>, Fault> {
     match (grade, node) {
-        (Some(GradeTarget::Photo { .. }), _) => Err(Fault::photo_not_drawn()),
         (Some(grade), Some(node)) => Ok(Some(NodeAt {
             grade,
             node,
@@ -1949,6 +1994,10 @@ fn no_grades_there() -> Fault {
 /// `scopes.statistics` of a frame drawn apart from what a monitor shows: of a timeline at a frame
 /// (in a headless engine too), or at a node of a grade, of the frame that the timeline monitor
 /// shows or of a timeline at a frame.
+#[allow(
+    clippy::too_many_lines,
+    reason = "a photo, then a frame of a timeline, each read, drawn and measured"
+)]
 async fn statistics_apart(
     engine: &Engine,
     connection: &Connection,
@@ -1957,7 +2006,7 @@ async fn statistics_apart(
 ) -> Result<Reply, Reply> {
     let asked: StatisticsApart = rpc::params(
         "scopes.statistics",
-        r#"{"view": "timeline" | "source"} or {"timeline": "t1", "frame": 0}, "bins"?: 256, "grade"?: {"level": "clip", ...}, "node"?: "n1", "at"?: "input" | "output", "clip"?: "c1", "fusion"?: {"clip": "c1", "node"?: "n4"}"#,
+        r#"{"view": "timeline" | "source"} or {"timeline": "t1", "frame": 0} or {"photo": "p1"}, "bins"?: 256, "grade"?: {"level": "clip", ...}, "node"?: "n1", "at"?: "input" | "output", "clip"?: "c1", "fusion"?: {"clip": "c1", "node"?: "n4"}"#,
         params,
     )?;
     if !(16..=1024).contains(&asked.bins) {
@@ -1967,6 +2016,47 @@ async fn statistics_apart(
         ))
         .with_data(json!({"reason": "bins"}))
         .into());
+    }
+    // A photo: named, or the one whose grade the node is of, or the one that the timeline
+    // monitor shows.
+    let photo = photo_named(
+        engine,
+        asked.photo.clone(),
+        asked.grade.as_ref(),
+        asked.view,
+    );
+    if let Some(photo) = photo {
+        if asked.timeline.is_some() || asked.frame.is_some() {
+            return Err(Fault::photo_not_drawn().into());
+        }
+        if asked.clip.is_some() || asked.fusion.is_some() || asked.view == Some(Monitor::Source) {
+            return Err(photo_misplaced().into());
+        }
+        let node = node_at(asked.grade, asked.node, asked.at.unwrap_or_default(), None)?;
+        if node.is_none() && asked.at.is_some() {
+            return Err(Fault::params("at is given only with a node")
+                .with_data(json!({ "reason": "node" }))
+                .into());
+        }
+        let project = engine.state.lock().await.history.project().clone();
+        let (prober, scopes, bins, view) = (
+            Arc::clone(&engine.photos),
+            engine.scopes.clone(),
+            asked.bins,
+            asked.view,
+        );
+        let mut result = tokio::task::spawn_blocking(move || {
+            crate::photo::calls::statistics(&prober, &scopes, &project, &photo, bins, node.as_ref())
+        })
+        .await
+        .map_err(|error| probe::drawing(&error.to_string()))??;
+        if let Some(view) = view {
+            result["view"] = json!(view);
+        }
+        return Ok(match connection.queue(rpc::result_line(id, &result)) {
+            Ok(()) => Reply::Queued,
+            Err(refused) => Reply::Refused(refused),
+        });
     }
     let node = node_at(
         asked.grade,
@@ -2065,6 +2155,59 @@ async fn timeline_thumbnail(
     })
 }
 
+/// `photo.thumbnail`: small pictures of photos as they are graded and framed, drawn off screen
+/// (`crate::photo::calls::thumbnails`).
+async fn photo_thumbnail(
+    engine: &Engine,
+    connection: &Connection,
+    id: &RawValue,
+    params: Option<&RawValue>,
+) -> Result<Reply, Reply> {
+    let asked = crate::photo::calls::Thumbnails::read(params)?;
+    let project = engine.state.lock().await.history.project().clone();
+    let prober = Arc::clone(&engine.photos);
+    let result = tokio::task::spawn_blocking(move || {
+        crate::photo::calls::thumbnails(&prober, &project, &asked)
+    })
+    .await
+    .map_err(|error| Fault::new(rpc::CANNOT_READ, error.to_string()))??;
+    Ok(match connection.queue(rpc::result_line(id, &result)) {
+        Ok(()) => Reply::Queued,
+        Err(refused) => Reply::Refused(refused),
+    })
+}
+
+/// The photo that `view.sample` or `scopes.statistics` measure, if they measure one: the one
+/// named; else the one whose grade the node named is of; else, of the timeline monitor, the
+/// photo that it shows in place of its timeline.
+fn photo_named(
+    engine: &Engine,
+    named: Option<String>,
+    grade: Option<&GradeTarget>,
+    monitor: Option<Monitor>,
+) -> Option<String> {
+    named
+        .or_else(|| match grade {
+            Some(GradeTarget::Photo { photo }) => Some(photo.clone()),
+            _ => None,
+        })
+        .or_else(|| {
+            (monitor == Some(Monitor::Timeline))
+                .then(|| engine.transport.photo_shown())
+                .flatten()
+        })
+}
+
+/// The refusal of what does not go with a photo: a clip, a node of a composition, the source
+/// monitor.
+fn photo_misplaced() -> Fault {
+    Fault::params(
+        "a photo is measured alone, or as the timeline monitor shows it: not with a clip, a \
+         composition or the source monitor",
+    )
+    .with_data(json!({ "reason": "photo" }))
+}
+
 /// The frame that `view.sample` reads: what a monitor shows (`shown`), or the frame of a
 /// timeline named by `at`, drawn off screen: as an export draws it, or, where `fusion` names a
 /// node of the composition of a clip, as the Fusion view shows it, with that view as it is
@@ -2105,6 +2248,10 @@ fn sampled(
 /// drawn off screen, about a point of the picture; and, for a node of a grade, of the picture
 /// that goes into it and comes out of it there; or, with `fusion`, of the picture of a node of
 /// the composition of a clip.
+#[allow(
+    clippy::too_many_lines,
+    reason = "a photo, then a frame of a timeline, each read, drawn and sampled"
+)]
 async fn view_sample(
     engine: &Engine,
     connection: &Connection,
@@ -2113,9 +2260,42 @@ async fn view_sample(
 ) -> Result<Reply, Reply> {
     let asked: Sample = rpc::params(
         "view.sample",
-        r#"{"monitor": "timeline" | "source"} or {"timeline": "t1", "frame": 0}, "x": 960.5, "y": 540.5, "size"?: 1, "grade"?: {"level": "clip", ...}, "node"?: "n1", "clip"?: "c1", "fusion"?: {"clip": "c1", "node"?: "n4"}"#,
+        r#"{"monitor": "timeline" | "source"} or {"timeline": "t1", "frame": 0} or {"photo": "p1"}, "x": 960.5, "y": 540.5, "size"?: 1, "grade"?: {"level": "clip", ...}, "node"?: "n1", "clip"?: "c1", "fusion"?: {"clip": "c1", "node"?: "n4"}"#,
         params,
     )?;
+    // A photo: named, or the one whose grade the node is of, or the one that the timeline
+    // monitor shows; sampled in its pixels.
+    let photo = photo_named(
+        engine,
+        asked.photo.clone(),
+        asked.grade.as_ref(),
+        asked.monitor,
+    );
+    if let Some(photo) = photo {
+        if asked.timeline.is_some() || asked.frame.is_some() {
+            return Err(Fault::photo_not_drawn().into());
+        }
+        if asked.clip.is_some() || asked.fusion.is_some() || asked.monitor == Some(Monitor::Source)
+        {
+            return Err(photo_misplaced().into());
+        }
+        let node = node_at(asked.grade, asked.node, Place::Output, None)?;
+        let project = engine.state.lock().await.history.project().clone();
+        let prober = Arc::clone(&engine.photos);
+        let (x, y, size, monitor) = (asked.x, asked.y, asked.size, asked.monitor);
+        let mut result = tokio::task::spawn_blocking(move || {
+            crate::photo::calls::sample(&prober, &project, &photo, (x, y, size), node.as_ref())
+        })
+        .await
+        .map_err(|error| probe::drawing(&error.to_string()))??;
+        if let Some(monitor) = monitor {
+            result["monitor"] = json!(monitor);
+        }
+        return Ok(match connection.queue(rpc::result_line(id, &result)) {
+            Ok(()) => Reply::Queued,
+            Err(refused) => Reply::Refused(refused),
+        });
+    }
     let node = node_at(asked.grade, asked.node, Place::Output, asked.clip)?;
     if node.is_some() && asked.monitor == Some(Monitor::Source) {
         return Err(no_grades_there().into());
@@ -2251,9 +2431,10 @@ async fn luts_preview(
     let request = crate::lut_preview::Request::read(params)?;
     let project = engine.state.lock().await.history.project().clone();
     let probe = Arc::clone(&engine.probe);
+    let photos = Arc::clone(&engine.photos);
     let places = engine.luts.clone();
     let result = tokio::task::spawn_blocking(move || {
-        crate::lut_preview::preview(&probe, &places, &project, &request)
+        crate::lut_preview::preview(&probe, &photos, &places, &project, &request)
     })
     .await
     .map_err(|error| Fault::new(rpc::CANNOT_READ, error.to_string()))??;

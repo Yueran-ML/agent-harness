@@ -1,0 +1,108 @@
+//! Photos drawn (plan P3): a photo of the project at its own size, not as a clip of a timeline,
+//! graded by the grade of its current version through the pipeline of the Color page and framed
+//! by its frame (`columbina_model::photo`).
+//!
+//! - [`still`]: the pictures of photos, decoded once (`columbina_media::photo`) into the working
+//!   space of photos, linear BT.2020 in half floats, and kept with a pyramid of each, by their
+//!   media and the stamp of their file, to a budget of bytes.
+//! - [`geometry`]: where the pixels of a photo come from, worked out without the card: its
+//!   orientation and frame, the size it is drawn at, its tiles, the level of its pyramid that is
+//!   read, and what a view of it draws.
+//! - [`colour`]: the project's colour management and the grades of photos, made ready on a card.
+//! - [`draw`]: an area of a photo drawn ([`Drawer::draw`]), the whole of it in tiles for an
+//!   export ([`Drawer::draw_tiled`]), and its thumbnail ([`Drawer::thumbnail`]).
+//! - [`monitor`]: the photo that the timeline monitor shows in place of its timeline
+//!   (`viewer.photo`).
+//! - [`calls`]: the methods of photos: `viewer.photo`, `photo.thumbnail`, and what
+//!   `view.sample`, `scopes.statistics` and `luts.preview` draw of a photo apart from the
+//!   monitors ([`Prober`]).
+//!
+//! # Colour
+//!
+//! A photo is decoded with what its file says of its colours (its ICC profile, or the numbers of
+//! HEIF, or sRGB), into linear light of BT.2020 whose 1.0 is the white of SDR of the file: no
+//! input space of its media is taken, as a still on a timeline takes one, since the file says
+//! its own. Its input transform takes it from there into the space that grades are done in
+//! ([`crate::managed::photo_input`]): of a project whose colour is managed (RCM, ACES), the
+//! timeline space, by OCIO, as a picture whose input space is `Rec.2020 Linear`, but through no
+//! Input DRT (a photo of SDR has nothing above the white of SDR to map down) and no adaptation of
+//! white (it is D65); of `DaVinci YRGB`, which manages nothing, sRGB, so that a JPEG of sRGB is
+//! graded and shown in the codes of its file, as a still of it on a timeline is, and one of
+//! Display P3 or Adobe RGB as its colours are in sRGB. Then the grade, the project's LUTs and the
+//! output transform, as a clip has them.
+
+pub mod calls;
+pub mod colour;
+pub mod draw;
+pub mod geometry;
+pub mod monitor;
+pub mod still;
+#[cfg(test)]
+mod tests;
+
+use std::sync::{Arc, Mutex, PoisonError};
+
+pub use colour::Colouring;
+pub use draw::Drawer;
+pub use monitor::Monitor;
+pub use still::Library;
+
+use crate::gpu::Graphics;
+use crate::grading::LutPlaces;
+use crate::probe::drawing;
+use crate::rpc::Fault;
+
+/// What draws photos apart from the monitors: thumbnails, and the pictures that `view.sample`,
+/// `scopes.statistics` and `luts.preview` measure; its own [`Drawer`], made on the engine's card
+/// as it is first wanted, and again on a card made in place of one lost, reading the pictures of
+/// the engine's [`Library`].
+pub struct Prober {
+    graphics: Arc<Graphics>,
+    library: Library,
+    places: LutPlaces,
+    drawer: Mutex<Option<Drawer>>,
+}
+
+impl Prober {
+    #[must_use]
+    pub fn new(graphics: Arc<Graphics>, library: Library, places: LutPlaces) -> Prober {
+        Prober {
+            graphics,
+            library,
+            places,
+            drawer: Mutex::new(None),
+        }
+    }
+
+    /// Do `work` with the drawer, made where it is not there or is of another card. This
+    /// blocks, and one thing is drawn at a time: call it where blocking is allowed.
+    ///
+    /// # Errors
+    /// There is no card (`-32004`, `draw`), or `work` fails.
+    pub fn with<T>(&self, work: impl FnOnce(&mut Drawer) -> Result<T, Fault>) -> Result<T, Fault> {
+        let gpu = self
+            .graphics
+            .gpu()
+            .map_err(|error| drawing(&error.to_string()))?;
+        let mut locked = self.drawer.lock().unwrap_or_else(PoisonError::into_inner);
+        if locked
+            .as_ref()
+            .is_none_or(|drawer| !Arc::ptr_eq(drawer.gpu(), &gpu))
+        {
+            *locked = Some(Drawer::new(gpu, self.library.clone(), self.places.clone()));
+        }
+        let _turn = self.graphics.draw_turn(false);
+        work(locked.as_mut().expect("made above"))
+    }
+
+    /// Read the picture of photo `photo` of `project`, where it is not kept, before anything is
+    /// drawn of it: so that a photo or a file that is not there is refused as such, whether or
+    /// not there is a card.
+    ///
+    /// # Errors
+    /// There is no such photo (`-32602`), or its picture cannot be read (`-32002`).
+    pub fn read(&self, project: &columbina_model::Project, photo: &str) -> Result<(), Fault> {
+        let (_, media) = draw::photo_of(project, photo)?;
+        self.library.still(media).map(|_| ())
+    }
+}

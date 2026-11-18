@@ -42,6 +42,7 @@ pub(super) fn monitor(dir: &Path) -> Worker {
         targets: Vec::new(),
         current: None,
         aside: false,
+        held: Arc::default(),
         clock: None,
         sound: SoundSlot::new(crate::audio::Kind::Null),
         playback: super::super::sound::Playback::new(),

@@ -2436,6 +2436,7 @@ async fn a_valid_external_seek_before_the_orders_turn_cannot_be_rewound_by_late_
         Arc::new(|_, _| {}),
         Arc::new(|_, _| {}),
         &crate::scopes::Scopes::new(true, graphics),
+        crate::photo::Library::default(),
     );
     let load =
         serde_json::value::to_raw_value(&json!({"monitor":"timeline","timeline":"t1"})).unwrap();

@@ -57,6 +57,7 @@ mod managed;
 mod meters;
 mod names;
 mod notice;
+mod photo;
 mod play;
 mod presentation;
 mod probe;

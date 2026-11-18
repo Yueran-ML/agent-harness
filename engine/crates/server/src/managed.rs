@@ -481,6 +481,120 @@ impl Colour {
         scene.output.ops.clone_from(&self.luts.output);
         scene.output.ops.extend(self.output.iter().cloned());
     }
+
+    /// Give each layer of `scene`, a picture of a photo of `media` (`crate::photo`), its input
+    /// transform `input` ([`photo_input`]: from the space that photos are decoded into), then
+    /// the project's Input LUT and the LUTs of its media as a source clip; and the scene the
+    /// Output LUT and then the output transform: as [`Colour::apply`] colours a picture of
+    /// media, but for the input transform, which the photo's own colours (its ICC profile, read
+    /// as it is decoded) make, not the input space of its media.
+    pub fn apply_photo(&self, scene: &mut Scene, media: &str, input: &[ColorOp]) {
+        let own = self.media.get(media);
+        for layer in &mut scene.layers {
+            // Of half floats, which nothing holds to 0..1.
+            layer.color.unclamped = true;
+            layer.color.input.ops = input.to_vec();
+            layer
+                .color
+                .input
+                .ops
+                .extend(self.luts.input.iter().cloned());
+            if let Some(own) = own {
+                layer.color.input.ops.extend(own.luts.iter().cloned());
+            }
+        }
+        scene.output.ops.clone_from(&self.luts.output);
+        scene.output.ops.extend(self.output.iter().cloned());
+    }
+}
+
+/// The space that photos are decoded into (`columbina_media::photo::WORKING`): linear light of
+/// the primaries and the white of BT.2020, its 1.0 the white of SDR of the file.
+const PHOTO_SPACE: &str = LINEAR;
+
+/// The space, by the name of the catalogue, that a project whose colour is not managed grades
+/// and shows photos in: R'G'B' of sRGB, the codes that an untagged still of JPEG or PNG has on a
+/// timeline, so that a photo looks there as it does in any viewer of pictures.
+const PHOTO_UNMANAGED: &str = "sRGB";
+
+/// The space that the grades of photos are done in by `settings`, as OCIO names it: the timeline
+/// space of the project's colour management; of `DaVinci YRGB`, sRGB ([`PHOTO_UNMANAGED`]).
+fn photo_grading_space(settings: &ColorSettings) -> String {
+    match settings.pipeline() {
+        Pipeline::Unmanaged => space_of(PHOTO_UNMANAGED).ocio,
+        Pipeline::Rcm(rcm) => space_of(rcm.timeline).ocio,
+        Pipeline::Aces(aces) => space_of(aces.timeline).ocio,
+    }
+}
+
+/// The input transform of a photo by the colour management of `settings`, on the card of `ops`:
+/// from the space that photos are decoded into (linear BT.2020, of the white of D65 as sRGB,
+/// Display P3 and Adobe RGB have it) into the space that grades are done in.
+///
+/// - **`DaVinci YRGB`**: into sRGB, so that the grades of the Color page work on the codes they
+///   work on for a still on a timeline, and a photo is shown as its file says: a JPEG of sRGB
+///   to its codes, one of Display P3 made sRGB (what is beyond the gamut of sRGB kept beyond
+///   0..1 until the view clips it).
+/// - **Resolve Color Management**: into the timeline space, as a picture whose input space is
+///   `Rec.2020 Linear` goes, but through no Input DRT and no adaptation of white: a photo of a
+///   file of SDR holds SDR, its white at 1.0, and its white is D65.
+/// - **ACES**: into `ACEScct` or `ACEScc` as an IDT, through the reference gamut compression
+///   where the project asks for it.
+///
+/// # Errors
+/// A transform cannot be made (OCIO's message).
+pub fn photo_input(ops: &CardOps, settings: &ColorSettings) -> Result<Vec<ColorOp>, String> {
+    let maker = Maker {
+        ops,
+        config: ocio::config().map_err(|e| e.to_string())?,
+    };
+    let mut made = Vec::new();
+    let fault = |error: ocio::Error| error.to_string();
+    match settings.pipeline() {
+        Pipeline::Aces(aces) if aces.gamut_compress => {
+            let timeline = space_of(aces.timeline);
+            Maker::push(&mut made, maker.between(PHOTO_SPACE, ACES).map_err(fault)?);
+            Maker::push(
+                &mut made,
+                ops.op(&maker
+                    .config
+                    .builtin(GAMUT_COMPRESS, Direction::Forward)
+                    .map_err(fault)?)
+                    .map_err(fault)?,
+            );
+            Maker::push(
+                &mut made,
+                maker.between(ACES, &timeline.ocio).map_err(fault)?,
+            );
+        }
+        _ => {
+            let into = photo_grading_space(settings);
+            Maker::push(&mut made, maker.between(PHOTO_SPACE, &into).map_err(fault)?);
+        }
+    }
+    Ok(made)
+}
+
+/// What takes a photo, once it is graded, back into the space that photos are decoded into
+/// (linear BT.2020), in place of the output transform: for an export that writes it in a space
+/// of its own (P4), which converts from there. Nothing is clipped, and no LUT of the project is
+/// done.
+///
+/// # Errors
+/// A transform cannot be made (OCIO's message).
+pub fn photo_working(ops: &CardOps, settings: &ColorSettings) -> Result<Vec<ColorOp>, String> {
+    let maker = Maker {
+        ops,
+        config: ocio::config().map_err(|e| e.to_string())?,
+    };
+    let mut made = Vec::new();
+    Maker::push(
+        &mut made,
+        maker
+            .between(&photo_grading_space(settings), PHOTO_SPACE)
+            .map_err(|error| error.to_string())?,
+    );
+    Ok(made)
 }
 
 /// The operations of graphics, of the output, the luma of the timeline, and the output.

@@ -220,6 +220,19 @@ impl Still {
     }
 }
 
+/// A float as the half float (IEEE 754 binary16) nearest to it, ties to even, as
+/// [`working_halves`] makes them: beyond the largest half (65504), infinity; a NaN stays a NaN.
+#[must_use]
+pub fn half(value: f32) -> u16 {
+    crate::native::half_of(value)
+}
+
+/// The value of a half float (IEEE 754 binary16), exactly.
+#[must_use]
+pub fn float_of_half(half: u16) -> f32 {
+    crate::native::float_of_half(half)
+}
+
 /// The most bytes that the pixels of a still may take as they are decoded: more is refused,
 /// rather than taken from the memory of the system (a picture of 16384 × 16384 in R'G'B'A of
 /// words takes 2 GiB).

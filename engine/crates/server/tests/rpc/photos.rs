@@ -1,6 +1,6 @@
 //! Photos and albums (schema 6) through the real engine connection: added with names of the
-//! transaction, graded as a clip is, refused keys, undone and redone, and refused where they
-//! would be drawn.
+//! transaction, graded as a clip is, refused keys, undone and redone, and drawn from their files
+//! where they are measured.
 
 use serde_json::{json, Value};
 
@@ -37,7 +37,7 @@ fn photo(media: &str) -> Value {
 }
 
 #[tokio::test]
-async fn photos_are_added_into_albums_graded_undone_and_not_drawn_yet() {
+async fn photos_are_added_into_albums_graded_undone_and_drawn_from_their_files() {
     let dir = project_dir();
     let engine = engine(dir.path(), &["--headless"]).await;
     let mut desktop = engine.client("desktop").await;
@@ -112,12 +112,26 @@ async fn photos_are_added_into_albums_graded_undone_and_not_drawn_yet() {
     assert_eq!(error["data"]["reason"], "in_use");
     assert_eq!(error["data"]["by"], photo_id.as_str());
 
-    // A sample of the picture at a node of its grade is not drawn yet.
+    // A sample of the picture at a node of its grade is drawn of the photo, whose file is read
+    // first: one that is not there is refused as media whose file cannot be read.
     let error = agent
         .error(
             "view.sample",
             Some(json!({
                 "x": 0.5, "y": 0.5,
+                "grade": { "level": "photo", "photo": photo_id }, "node": node,
+            })),
+        )
+        .await;
+    assert_eq!(error["code"], -32002, "{error}");
+    assert_eq!(error["data"]["reason"], "not_found", "{error}");
+    assert_eq!(error["data"]["path"], "C:/photos/lake.jpg", "{error}");
+    // Of a frame of a timeline, a photo is not drawn.
+    let error = agent
+        .error(
+            "view.sample",
+            Some(json!({
+                "timeline": "t1", "frame": 0, "x": 0.5, "y": 0.5,
                 "grade": { "level": "photo", "photo": photo_id }, "node": node,
             })),
         )

@@ -2,7 +2,8 @@
 
 A library copied from a Mac is a folder on Windows. :func:`read_library` reads it without
 writing anything into it, and gives back plain data for an import: the photos and videos
-with their files, Apple's renders of their edits, the videos of live photos, favourites,
+with their files, the RAW halves of RAW+JPEG pairs, Apple's renders of their edits, the
+videos of live photos, favourites,
 keywords, titles, captions, times with their zones, places and sizes; the albums in their
 folders, in Apple's order; and, when asked, the names of the people in them. The settings
 of Apple's edits are a private format and are not read.

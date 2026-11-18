@@ -2,10 +2,11 @@
 
 Two layouts stand for two versions of Photos whose tables are numbered differently, as
 osxphotos lists them: Photos 5 of macOS 10.15 (``ZGENERICASSET``, ``Z_26ASSETS`` with
-``Z_34ASSETS``, ``Z_37KEYWORDS``, faces by ``ZPERSON`` and ``ZASSET``) and Photos 10 of
-macOS 15 (``ZASSET``, ``Z_30ASSETS`` with ``Z_3ASSETS``, ``Z_47KEYWORDS``,
-``ZADJUSTMENTSSTATE``, faces by ``ZPERSONFORFACE`` and ``ZASSETFORFACE``, and the columns of
-"Shared with You"). The primary keys of the additional attributes of assets differ from those
+``Z_34ASSETS``, ``Z_37KEYWORDS``, faces by ``ZPERSON`` and ``ZASSET``, types of files as keys
+of ``ZUNIFORMTYPEIDENTIFIER``) and Photos 10 of macOS 15 (``ZASSET``, ``Z_30ASSETS`` with
+``Z_3ASSETS``, ``Z_47KEYWORDS``, ``ZADJUSTMENTSSTATE``, faces by ``ZPERSONFORFACE`` and
+``ZASSETFORFACE``, types of files as codes in ``ZCOMPACTUTI``, and the columns of "Shared with
+You"). The primary keys of the additional attributes of assets differ from those
 of the assets, as they come to in a library that has lived a while.
 """
 
@@ -33,6 +34,7 @@ class Layout:
         adjusted: The column that marks an edit.
         face_person: The column of a face's person.
         face_asset: The column of a face's asset.
+        file_type: The column of a resource that gives the type of its file.
         syndication: Whether there are the columns of "Shared with You".
     """
 
@@ -45,6 +47,7 @@ class Layout:
     adjusted: str
     face_person: str
     face_asset: str
+    file_type: str
     syndication: bool
 
 
@@ -67,6 +70,7 @@ CATALINA = Layout(
     adjusted="ZHASADJUSTMENTS",
     face_person="ZPERSON",
     face_asset="ZASSET",
+    file_type="ZUNIFORMTYPEIDENTIFIER",
     syndication=False,
 )
 
@@ -88,6 +92,7 @@ SEQUOIA = Layout(
     adjusted="ZADJUSTMENTSSTATE",
     face_person="ZPERSONFORFACE",
     face_asset="ZASSETFORFACE",
+    file_type="ZCOMPACTUTI",
     syndication=True,
 )
 
@@ -128,6 +133,7 @@ def _tables(layout: Layout) -> dict[str, tuple[str, ...]]:
             "ZTIMEZONEOFFSET",
             "ZTIMEZONENAME",
             "ZASSETDESCRIPTION",
+            "ZORIGINALRESOURCECHOICE",
             *syndication,
         ),
         "ZASSETDESCRIPTION": ("Z_PK", "ZLONGDESCRIPTION"),
@@ -156,7 +162,9 @@ def _tables(layout: Layout) -> dict[str, tuple[str, ...]]:
             "ZDATASTORESUBTYPE",
             "ZLOCALAVAILABILITY",
             "ZFILESYSTEMVOLUME",
+            layout.file_type,
         ),
+        "ZUNIFORMTYPEIDENTIFIER": ("Z_PK", "ZIDENTIFIER"),
         "ZFILESYSTEMBOOKMARK": ("Z_PK", "ZRESOURCE", "ZPATHRELATIVETOVOLUME"),
         "ZFILESYSTEMVOLUME": ("Z_PK", "ZNAME"),
         "ZPERSON": ("Z_PK", "ZFULLNAME", "ZDISPLAYNAME"),
@@ -233,6 +241,7 @@ class Library:
         moment: bool = False,
         syndication: str | None = None,
         saved: int = 0,
+        raw_original: bool = False,
     ) -> str:
         """Add an asset, and return its UUID."""
         pk = self._key()
@@ -283,6 +292,7 @@ class Library:
                 "ZASSETDESCRIPTION": described,
                 "ZSYNDICATIONIDENTIFIER": syndication,
                 "ZSYNDICATIONHISTORY": saved,
+                "ZORIGINALRESOURCECHOICE": int(raw_original),
             },
         )
         for keyword in keywords:
@@ -308,9 +318,18 @@ class Library:
         local: int | None = 1,
         volume: str | None = None,
         path: str | None = None,
+        filetype: str | None = None,
     ) -> None:
-        """Add a resource of an asset, with a bookmark on a volume of the Mac if it has one."""
+        """Add a resource of an asset, with a bookmark on a volume of the Mac if it has one.
+
+        ``filetype`` is what the layout keeps of the type of its file: an identifier, which
+        Photos 5 keeps in a row of ``ZUNIFORMTYPEIDENTIFIER``, or a code of ``ZCOMPACTUTI``.
+        """
         pk = self._key()
+        typed: object = filetype
+        if filetype is not None and self.layout.file_type == "ZUNIFORMTYPEIDENTIFIER":
+            typed = self._key()
+            self.insert("ZUNIFORMTYPEIDENTIFIER", {"Z_PK": typed, "ZIDENTIFIER": filetype})
         volume_pk = None
         if volume is not None:
             volume_pk = self._key()
@@ -323,6 +342,7 @@ class Library:
                 "ZDATASTORESUBTYPE": subtype,
                 "ZLOCALAVAILABILITY": local,
                 "ZFILESYSTEMVOLUME": volume_pk,
+                self.layout.file_type: typed,
             },
         )
         if path is not None:

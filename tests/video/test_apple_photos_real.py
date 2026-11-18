@@ -192,6 +192,16 @@ def test_a_real_library_is_read_as_osxphotos_reads_it(expected: Expected) -> Non
     assert referenced.original_name == "IMG_2000.JPG"
     assert not referenced.cloud_only
     assert assets[FAR_FUTURE].captured is None
+    assert referenced.raw == "/Volumes/MacBook Catalina Latest/Users/rhet/Downloads/IMG_2000.CR2"
+    assert referenced.raw_type == "com.canon.cr2-raw-image"
+    raw_alone, jpeg_original, raw_original = (assets[uuid] for uuid in RAW[:3])
+    assert jpeg_original.raw == f"originals/A/{jpeg_original.uuid}_4.cr2"
+    assert jpeg_original.raw_type == "com.canon.cr2-raw-image"
+    assert not jpeg_original.raw_original
+    assert raw_original.raw == f"originals/4/{raw_original.uuid}_4.cr2"
+    assert raw_original.raw_original
+    assert (raw_alone.raw, raw_alone.raw_type, raw_alone.raw_original) == (None, None, False)
+    assert elder_park.raw is None
     assert assets[FAR_FUTURE].title is None
 
     assert shown(read.albums) == expected.top

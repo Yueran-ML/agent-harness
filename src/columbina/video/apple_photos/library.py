@@ -22,6 +22,12 @@ and gives back what an import needs, with no call to the engine:
   photo, ``_2_0_a.mov`` for a video and ``_2_100_a.mov`` for the video of an edited live photo;
   which one there is differs between versions, so these are looked for on disk, and given only
   where they are.
+- **RAW+JPEG.** The RAW half of a pair (``ZDATASTORESUBTYPE`` 17) is
+  ``<name of the original>_4.<extension>`` beside the original, the extension being the one
+  macOS prefers for its type (:mod:`columbina.video.apple_photos.raw`); of a referenced pair it
+  is the path of its bookmark. It is named, not looked for. Which half Photos takes as the
+  original is ``ZORIGINALRESOURCECHOICE`` (1 for the RAW), as osxphotos reads it. A RAW that
+  was imported alone is the original itself, with no other half.
 - **Time.** Core Data counts seconds from 2001-01-01 00:00 UTC (``TIME_DELTA`` of osxphotos,
   978307200 s after the Unix epoch). The time is given in UTC with the offset of the place it
   was taken at, ``ZTIMEZONEOFFSET``, and Apple's name of that zone.
@@ -51,6 +57,7 @@ from pathlib import Path, PurePosixPath
 from typing import Literal
 
 from columbina.video.apple_photos import schema
+from columbina.video.apple_photos.raw import compact_type, extension_of
 from columbina.video.apple_photos.schema import AppleLibraryError, Schema
 
 __all__ = [
@@ -75,8 +82,9 @@ _TOP = 3999
 """``ZKIND`` of a plain album, of a folder, and of the one folder that holds them all."""
 
 _ORIGINAL = 1
+_RAW = 17
 _LIVE_VIDEO = 18
-"""``ZDATASTORESUBTYPE`` of the original, and of the video of a live photo."""
+"""``ZDATASTORESUBTYPE`` of the original, of the RAW of a pair, and of the video of a live photo."""
 
 _PICKED = 8
 _KEY = 16
@@ -124,6 +132,12 @@ class Asset:
         referenced: Whether the original was left where it was on the Mac, outside the
             library, so that it has to be found by hand.
         original_name: The name that its file had when it was imported.
+        raw: The RAW half of a RAW+JPEG pair, whose other half is ``original``: inside the
+            library, or on the Mac where the asset is ``referenced``. ``None`` for an asset
+            that is no pair, or whose RAW is of a type whose extension is not known.
+        raw_type: The type of that RAW (``com.canon.cr2-raw-image``), where the pair has one.
+        raw_original: Whether Photos takes the RAW of the pair as its original, rather than the
+            JPEG (``Use RAW as Original``).
         cloud_only: Whether Photos keeps only a small copy on the Mac and the original in
             iCloud ("Optimize Mac Storage"): it has to be downloaded on the Mac first.
         adjusted: Whether it was edited in Photos.
@@ -152,6 +166,9 @@ class Asset:
     original: str
     referenced: bool
     original_name: str | None
+    raw: str | None
+    raw_type: str | None
+    raw_original: bool
     cloud_only: bool
     adjusted: bool
     edited: str | None
@@ -328,6 +345,7 @@ class _Known:
     keywords: Mapping[int, tuple[str, ...]]
     cloud: frozenset[int]
     live: Mapping[int, str]
+    raws: Mapping[int, "_Raw"]
     people: Mapping[int, tuple[str, ...]]
 
 
@@ -345,6 +363,7 @@ def _read(
         keywords=_keywords(connection, names),
         cloud=_cloud(connection),
         live=_referenced_live(connection),
+        raws=_raws(connection, names),
         people=_people(connection, names) if people else {},
     )
     columns = _asset_columns(names)
@@ -391,6 +410,7 @@ def _asset_columns(names: Schema) -> tuple[tuple[str, str], ...]:
         ("attributes", "b.Z_PK"),
         ("title", "b.ZTITLE"),
         ("original_name", "b.ZORIGINALFILENAME"),
+        ("raw_choice", "b.ZORIGINALRESOURCECHOICE"),
         ("utc_offset", "b.ZTIMEZONEOFFSET"),
         ("zone", "b.ZTIMEZONENAME"),
         ("description", "d.ZLONGDESCRIPTION"),
@@ -453,6 +473,15 @@ def _asset(row: Mapping[str, object], known: _Known) -> Asset | LeftOut | None:
         live_video = known.live.get(pk)
     else:
         live_video = f"originals/{folder}/{PurePosixPath(file).stem}_3.mov"
+    pair = known.raws.get(pk)
+    if pair is None:
+        raw = None
+    elif referenced:
+        raw = pair.mac
+    elif (extension := extension_of(pair.type)) is not None:
+        raw = f"originals/{folder}/{PurePosixPath(file).stem}_4.{extension}"
+    else:
+        raw = None
     attributes = _int(row["attributes"])
     offset = _int(row["utc_offset"])
     return Asset(
@@ -461,6 +490,9 @@ def _asset(row: Mapping[str, object], known: _Known) -> Asset | LeftOut | None:
         original=original,
         referenced=referenced,
         original_name=_text(row["original_name"]),
+        raw=raw,
+        raw_type=pair.type if pair is not None else None,
+        raw_original=pair is not None and _int(row["raw_choice"]) == 1,
         cloud_only=not referenced and pk in known.cloud,
         adjusted=adjusted,
         edited=_render(known.library, uuid, renders) if adjusted else None,
@@ -530,6 +562,48 @@ def _referenced_live(connection: sqlite3.Connection) -> dict[int, str]:
         number, name, relative = _int(asset), _raw(volume), _raw(inside)
         if number is not None and name is not None and relative is not None:
             found.setdefault(number, f"/Volumes/{name}/{relative.lstrip('/')}")
+    return found
+
+
+@dataclass(frozen=True, slots=True)
+class _Raw:
+    """The RAW half of a pair, as the database gives it.
+
+    Attributes:
+        type: Its type, if the database gives one.
+        mac: Where it is on the Mac, if it has a bookmark: the RAW of a referenced pair.
+    """
+
+    type: str | None
+    mac: str | None
+
+
+def _raws(connection: sqlite3.Connection, names: Schema) -> dict[int, _Raw]:
+    """The RAW halves of RAW+JPEG pairs, by asset."""
+    keyed = names.file_type == "ZUNIFORMTYPEIDENTIFIER"
+    typed = "u.ZIDENTIFIER" if keyed else f"r.{names.file_type}"
+    joined = (
+        "LEFT JOIN ZUNIFORMTYPEIDENTIFIER AS u ON u.Z_PK = r.ZUNIFORMTYPEIDENTIFIER "
+        if keyed
+        else ""
+    )
+    rows = connection.execute(
+        f"SELECT r.ZASSET, {typed}, v.ZNAME, b.ZPATHRELATIVETOVOLUME "
+        "FROM ZINTERNALRESOURCE AS r "
+        f"{joined}"
+        "LEFT JOIN ZFILESYSTEMBOOKMARK AS b ON b.ZRESOURCE = r.Z_PK "
+        "LEFT JOIN ZFILESYSTEMVOLUME AS v ON v.Z_PK = r.ZFILESYSTEMVOLUME "
+        f"WHERE r.ZDATASTORESUBTYPE = {_RAW} "
+        "ORDER BY r.Z_PK"
+    ).fetchall()
+    found: dict[int, _Raw] = {}
+    for asset, kind, volume, inside in rows:
+        number, name, relative = _int(asset), _raw(volume), _raw(inside)
+        if number is None:
+            continue
+        mac = f"/Volumes/{name}/{relative.lstrip('/')}" if name and relative else None
+        raw_type = _raw(kind) if keyed else compact_type(kind)
+        found.setdefault(number, _Raw(raw_type, mac))
     return found
 
 

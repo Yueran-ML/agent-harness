@@ -318,6 +318,79 @@ def test_referenced_originals_and_originals_kept_in_icloud(tmp_path: Path, layou
 
 
 @LAYOUTS
+def test_the_raw_half_of_a_pair_is_named_beside_its_original(
+    tmp_path: Path, layout: Layout
+) -> None:
+    """Photos 5 keeps types as identifiers, Photos 10 as codes; neither file is on disk."""
+    root = tmp_path / "Mine.photoslibrary"
+    stored = {
+        "com.canon.cr2-raw-image": "11",
+        "com.nikon.raw-image": "17",
+        "com.canon.cr3-raw-image": "_com.canon.cr3-raw-image",
+        "com.example.new-raw-image": "_com.example.new-raw-image",
+    }
+
+    def kept(raw_type: str) -> str:
+        return stored[raw_type] if layout is SEQUOIA else raw_type
+
+    with made(root, layout) as library:
+        jpeg_first = library.asset()
+        library.resource(jpeg_first, 17, filetype=kept("com.canon.cr2-raw-image"))
+        raw_first = library.asset(raw_original=True)
+        library.resource(raw_first, 17, filetype=kept("com.nikon.raw-image"))
+        newer = library.asset(file="IMG_0007.JPG")
+        library.resource(newer, 17, filetype=kept("com.canon.cr3-raw-image"))
+        unknown = library.asset()
+        library.resource(unknown, 17, filetype=kept("com.example.new-raw-image"))
+        untyped = library.asset()
+        library.resource(untyped, 17)
+        referenced = library.asset(folder="/Users/me/Pictures", file="IMG_5.JPG", local=-1)
+        library.resource(
+            referenced,
+            17,
+            filetype=kept("com.canon.cr2-raw-image"),
+            volume="Macintosh HD",
+            path="Users/me/Pictures/IMG_5.CR2",
+        )
+        alone = library.asset(file="IMG_8.dng", uti="com.adobe.raw-image", raw_original=True)
+
+    assets = by_uuid(read_library(root))
+
+    assert assets[jpeg_first].raw == f"originals/{jpeg_first[0]}/{jpeg_first}_4.cr2"
+    assert assets[jpeg_first].raw_type == "com.canon.cr2-raw-image"
+    assert not assets[jpeg_first].raw_original
+    assert assets[jpeg_first].original == f"originals/{jpeg_first[0]}/{jpeg_first}.jpeg"
+    assert assets[raw_first].raw == f"originals/{raw_first[0]}/{raw_first}_4.nef"
+    assert assets[raw_first].raw_original
+    assert assets[newer].raw == f"originals/{newer[0]}/IMG_0007_4.cr3"
+    assert assets[newer].raw_type == "com.canon.cr3-raw-image"
+    assert assets[unknown].raw is None
+    assert assets[unknown].raw_type == "com.example.new-raw-image"
+    assert (assets[untyped].raw, assets[untyped].raw_type) == (None, None)
+    assert assets[referenced].referenced
+    assert assets[referenced].raw == "/Volumes/Macintosh HD/Users/me/Pictures/IMG_5.CR2"
+    assert assets[referenced].raw_type == "com.canon.cr2-raw-image"
+    assert (assets[alone].raw, assets[alone].raw_type) == (None, None)
+    assert not assets[alone].raw_original
+    assert not (root / "originals").exists()
+
+
+def test_a_code_of_photos_that_is_no_raw_type_gives_no_raw(tmp_path: Path) -> None:
+    root = tmp_path / "Mine.photoslibrary"
+    with made(root, SEQUOIA) as library:
+        newer_code = library.asset()
+        library.resource(newer_code, 17, filetype="40")
+        numbered = library.asset()
+        library.resource(numbered, 17, filetype="21")
+
+    assets = by_uuid(read_library(root))
+
+    assert (assets[newer_code].raw, assets[newer_code].raw_type) == (None, None)
+    assert assets[numbered].raw == f"originals/{numbered[0]}/{numbered}_4.raf"
+    assert assets[numbered].raw_type == "com.fuji.raw-image"
+
+
+@LAYOUTS
 def test_assets_that_cannot_be_read_are_left_out_and_told(tmp_path: Path, layout: Layout) -> None:
     root = tmp_path / "Mine.photoslibrary"
     with made(root, layout) as library:

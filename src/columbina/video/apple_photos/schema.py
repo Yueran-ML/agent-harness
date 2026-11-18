@@ -82,6 +82,7 @@ class Schema:
         adjusted: The column of the table of assets that is not 0 for an edited asset.
         face_person: The column of ``ZDETECTEDFACE`` that names a face's person.
         face_asset: The column of ``ZDETECTEDFACE`` that names a face's asset.
+        file_type: The column of ``ZINTERNALRESOURCE`` that gives the type of a file.
         syndication: Whether the library has the columns of "Shared with You".
     """
 
@@ -99,6 +100,7 @@ class Schema:
     adjusted: str
     face_person: str
     face_asset: str
+    file_type: str
     syndication: bool
 
 
@@ -283,6 +285,7 @@ def _needs(schema: Schema, *, people: bool) -> dict[str, tuple[str, ...]]:
             "ZTIMEZONEOFFSET",
             "ZTIMEZONENAME",
             "ZASSETDESCRIPTION",
+            "ZORIGINALRESOURCECHOICE",
             *syndication,
         ),
         "ZASSETDESCRIPTION": ("Z_PK", "ZLONGDESCRIPTION"),
@@ -310,10 +313,13 @@ def _needs(schema: Schema, *, people: bool) -> dict[str, tuple[str, ...]]:
             "ZDATASTORESUBTYPE",
             "ZLOCALAVAILABILITY",
             "ZFILESYSTEMVOLUME",
+            schema.file_type,
         ),
         "ZFILESYSTEMBOOKMARK": ("ZRESOURCE", "ZPATHRELATIVETOVOLUME"),
         "ZFILESYSTEMVOLUME": ("Z_PK", "ZNAME"),
     }
+    if schema.file_type == "ZUNIFORMTYPEIDENTIFIER":
+        needs["ZUNIFORMTYPEIDENTIFIER"] = ("Z_PK", "ZIDENTIFIER")
     if people:
         needs["ZPERSON"] = ("Z_PK", "ZFULLNAME", "ZDISPLAYNAME")
         needs["ZDETECTEDFACE"] = (schema.face_person, schema.face_asset)
@@ -345,6 +351,7 @@ def _named(
         adjusted=basis.adjusted,
         face_person=basis.face_person,
         face_asset=basis.face_asset,
+        file_type=basis.file_type,
         syndication=model >= SYNDICATION_MODEL,
     )
 

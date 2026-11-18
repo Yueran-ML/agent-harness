@@ -6,8 +6,8 @@ macOS so far has renumbered them, so the table that puts photos in albums is ``Z
 on macOS 10.15 and ``Z_34ASSETS`` on 27. The reader finds the numbers in ``Z_PRIMARYKEY`` of
 each library first (:mod:`columbina.video.apple_photos.schema`); this table is what it
 falls back on, and where it learns the names that the numbers do not give: the table of
-assets, the column that marks an edit and the columns that tie a face to its person and its
-photo.
+assets, the column that marks an edit, the columns that tie a face to its person and its
+photo, and the column that gives the type of a file of an asset.
 
 Only facts are copied, none of its code, from osxphotos as its main branch on GitHub stood in
 November 2026 (https://github.com/RhetTbull/osxphotos):
@@ -16,7 +16,8 @@ November 2026 (https://github.com/RhetTbull/osxphotos):
   to ``_PHOTOS_12_3_MODEL_VERSION`` in ``osxphotos/_constants.py``;
 - the names of tables and columns, from ``_DB_TABLE_NAMES`` in the same file (the keys
   ``ASSET``, ``ALBUM_JOIN``, ``ALBUM_SORT_ORDER``, ``ASSET_ALBUM_JOIN``, ``KEYWORD_JOIN``,
-  ``HAS_ADJUSTMENTS``, ``DETECTED_FACE_PERSON_FK`` and ``DETECTED_FACE_ASSET_FK``);
+  ``HAS_ADJUSTMENTS``, ``DETECTED_FACE_PERSON_FK``, ``DETECTED_FACE_ASSET_FK`` and
+  ``UTI_ORIGINAL``);
 - the first model with the columns of syndication, ``_PHOTOS_SYNDICATION_MODEL_VERSION``;
 - the releases of macOS, from the comments beside them and the README of osxphotos.
 
@@ -83,6 +84,10 @@ class Version:
         adjusted: The column of the table of assets that is not 0 for an edited asset.
         face_person: The column of ``ZDETECTEDFACE`` that names a face's person.
         face_asset: The column of ``ZDETECTEDFACE`` that names a face's asset.
+        file_type: The column of ``ZINTERNALRESOURCE`` that gives the type of a file: a key
+            of the table ``ZUNIFORMTYPEIDENTIFIER`` (``ZUNIFORMTYPEIDENTIFIER``), or, from
+            Photos 7, a code of Photos (``ZCOMPACTUTI``, see
+            :data:`columbina.video.apple_photos.raw.COMPACT_RAW_TYPES`).
     """
 
     photos: str
@@ -97,6 +102,7 @@ class Version:
     adjusted: str
     face_person: str
     face_asset: str
+    file_type: str
 
 
 def _version(
@@ -108,6 +114,7 @@ def _version(
     asset_table: str = "ZASSET",
     adjusted: str = "ZHASADJUSTMENTS",
     faces: tuple[str, str] = ("ZPERSONFORFACE", "ZASSETFORFACE"),
+    file_type: str = "ZCOMPACTUTI",
 ) -> Version:
     album, asset, keyword = joins
     return Version(
@@ -123,10 +130,12 @@ def _version(
         adjusted=adjusted,
         face_person=faces[0],
         face_asset=faces[1],
+        file_type=file_type,
     )
 
 
 _OLD_FACES = ("ZPERSON", "ZASSET")
+_KEYED_TYPE = "ZUNIFORMTYPEIDENTIFIER"
 _STATE = "ZADJUSTMENTSSTATE"
 
 VERSIONS: tuple[Version, ...] = (
@@ -137,8 +146,9 @@ VERSIONS: tuple[Version, ...] = (
         (26, 34, 37),
         asset_table="ZGENERICASSET",
         faces=_OLD_FACES,
+        file_type=_KEYED_TYPE,
     ),
-    _version("6", "11", (14000, 14999), (26, 3, 36), faces=_OLD_FACES),
+    _version("6", "11", (14000, 14999), (26, 3, 36), faces=_OLD_FACES, file_type=_KEYED_TYPE),
     _version("7", "12", (15000, 15999), (27, 3, 38), faces=_OLD_FACES),
     _version("8", "13", (16000, 16999), (28, 3, 40), faces=_OLD_FACES),
     _version("9", "14.0-14.5", (17000, 17599), (28, 3, 40)),

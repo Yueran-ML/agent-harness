@@ -4590,6 +4590,8 @@ describe('the engine of the studio', () => {
       // The recording of automation (T16), and the rest of it (T16b).
       'automation.record', 'automation.touch', 'automation.punch', 'automation.punch_out',
       'automation.all_read', 'automation.join', 'automation.fill', 'automation.copy', 'clips.copy',
+      // Refresh Media Info of the media pool, which reads again the files that the project names.
+      'media.refresh',
     ];
     for (const method of allowed) {
       const params = method === 'transaction.apply' ? { ops: [{ op: 'remove_clip', timeline: 't1', id: 'c1' }] } : { frame: 3, monitor: 'source' };

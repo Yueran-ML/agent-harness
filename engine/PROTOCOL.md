@@ -222,6 +222,7 @@ Before `hello`, every other request is refused with `-32600`.
 | `history.redo` | none | as `history.undo` |
 | `media.import` | `{"paths": ["<file>", ...], "bin": "<bin id>"}` (`bin` optional) | `{"revision": n, "added": ["m3", ...], "next_id": k}` |
 | `media.inspect` | `{"paths": ["<file>", ...]}` | `{"media": [media, ...]}` (empty ids; no project change) |
+| `media.refresh` | `{"ids": ["m1", ...]}` | `{"revision": n, "refreshed": [{"id": "m1", "changed": {"rotation": 90, ...}}], "failed": [{"id": "m2", "reason": "not_found", "message": "..."}]}` |
 | `media.make_proxy` | `{"media": "m1"}` | `{}` (see Proxies) |
 | `media.thumbnail` | `{"media": "m1", "frame": 50, "height": 90}` (`frame` optional) | `{"width": 160, "height": 90, "png": "<base64>"}` |
 | `media.waveform` | `{"media": "m1", "stream"?: 1}`, or `{"media":"m1","mix":[{"stream":1,"channel":0},{"stream":1,"channel":1}]}`, or `{"media":"m1","remix":2}` | `{"rate": 100, "channels": 2, "peaks": "<base64>"}`, or `{"pending": true}`; `mix` returns 1 channel |
@@ -349,6 +350,22 @@ Before `hello`, every other request is refused with `-32600`.
   `media.import`, returning media in input order with empty ids. It does not change the
   project, revision or undo history, and starts no proxies. Clients may name these media and
   add them alongside a timeline in one `transaction.apply`, so a whole migration is one undo.
+- `media.refresh` reads the files of media of the project again, as `media.import` reads them,
+  for what an older engine did not read of them: of the picture, whether it is a still, its
+  `width` and `height` as stored and its `rotation` and `mirror` (a photo that its EXIF turns, an
+  image of HEIF whose grid was read as one tile). The user asks for it; nothing is read again by
+  itself. Each media whose file says otherwise is set by one `set_media` of the settings that
+  differ, all of them in **one transaction**, one step to undo; `refreshed` lists each, in the
+  order given, with the new value of each setting that changed (`still`, `width`, `height`,
+  `rotation`, `mirror`), and media whose facts are as its file says is in neither list and makes
+  no step (nor a revision, where none changed). `failed` lists each that was not refreshed, in
+  the order given, with a `reason`: `missing` (no such media), a reason of a file that cannot be
+  read (`not_found`, `unreadable`, `not_media`, `unsupported` and the others of `media.import`),
+  `other_file` (the file at its path is another one now: its identity is not that of the media),
+  `no_picture` (the media or its file has no picture) or `refused` (the change is refused, with
+  the refusal as `error`: a still with photos whose frames would not fit, a picture made no
+  still while photos are of it). `ids` must name one media at least, each once (`-32602`
+  otherwise). The revision is the project's after the transaction, or as it was.
 - `media.import` reads each file (its identity, and what it holds, as below) and adds it to the
   optional `bin` (otherwise the root) in the same transaction; an unknown bin refuses the
   whole import (`-32001`, `{"reason":"missing","what":"bin","id":…,"index":0}`), without

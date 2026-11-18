@@ -270,3 +270,151 @@ async fn a_still_whose_facts_were_read_before_stills_were_turned_is_shown_as_it_
     // As it is stored, neither turned nor mirrored, as it was shown before.
     shows_at(&mut client, LYING, [RED, LIME, BLUE, WHITE]).await;
 }
+
+/// Media of the JPEG at `path` as a project of before kept it: as `media.inspect` reads it, with
+/// no turn and no word of a mirror, added with the name `$old`.
+async fn added_as_before(client: &mut Client, path: &std::path::Path) -> String {
+    let mut media = client
+        .result("media.inspect", Some(json!({"paths": [path]})))
+        .await["media"][0]
+        .clone();
+    media["id"] = json!("$old");
+    media["facts"]["video"]["rotation"] = json!(0);
+    media["facts"]["video"]
+        .as_object_mut()
+        .unwrap()
+        .remove("mirror");
+    let names = client
+        .apply(json!([{"op": "add_media", "media": media}]))
+        .await["names"]
+        .clone();
+    names["$old"].as_str().unwrap().to_owned()
+}
+
+/// The facts of the picture of media `id` of the project.
+async fn picture_of(client: &mut Client, id: &str) -> Value {
+    let project = client.result("project.get", None).await;
+    project["project"]["media"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|media| media["id"] == id)
+        .unwrap()["facts"]["video"]
+        .clone()
+}
+
+#[tokio::test]
+async fn media_refresh_reads_the_turn_of_a_still_again_as_one_step_to_undo() {
+    let dir = project_dir();
+    let files = tempfile::tempdir().unwrap();
+    let engine = engine(dir.path(), &["--headless"]).await;
+    let mut client = engine.client("desktop").await;
+    let path = files.path().join("old.jpg");
+    std::fs::write(&path, jpeg(5)).unwrap();
+    let id = added_as_before(&mut client, &path).await;
+    let thumbnail = |result: &Value| {
+        let (width, height, _) = thumbnail_pixels(result);
+        (width, height)
+    };
+    let before = client
+        .result(
+            "media.thumbnail",
+            Some(json!({"media": id, "frame": 0, "height": 64})),
+        )
+        .await;
+    assert_eq!(thumbnail(&before), (128, 64), "as it is stored");
+    let revision = client.result("project.get", None).await["revision"].clone();
+
+    // Read again: turned three quarters and mirrored (EXIF 5), one change, told.
+    let refreshed = client
+        .result("media.refresh", Some(json!({"ids": [id]})))
+        .await;
+    assert_eq!(
+        refreshed["refreshed"],
+        json!([{"id": id, "changed": {"rotation": 270, "mirror": true}}]),
+        "{refreshed}"
+    );
+    assert_eq!(refreshed["failed"], json!([]));
+    assert_eq!(refreshed["revision"], revision.as_u64().unwrap() + 1);
+    let video = picture_of(&mut client, &id).await;
+    assert_eq!(
+        (video["rotation"].clone(), video["mirror"].clone()),
+        (json!(270), json!(true))
+    );
+    // Its thumbnail is drawn as it is shown now, not as it was kept.
+    let after = client
+        .result(
+            "media.thumbnail",
+            Some(json!({"media": id, "frame": 0, "height": 64})),
+        )
+        .await;
+    assert_eq!(thumbnail(&after), (32, 64));
+
+    // Read again as it is: nothing is set, and no step is made.
+    let again = client
+        .result("media.refresh", Some(json!({"ids": [id]})))
+        .await;
+    assert_eq!(again["refreshed"], json!([]), "{again}");
+    assert_eq!(again["failed"], json!([]));
+    assert_eq!(again["revision"], refreshed["revision"]);
+
+    // One undo puts it back as it was kept.
+    client.result("history.undo", None).await;
+    let video = picture_of(&mut client, &id).await;
+    assert_eq!(video["rotation"], 0, "{video}");
+    assert!(video.get("mirror").is_none(), "{video}");
+    // And its thumbnail with it: the one cached of the turned picture is not shown.
+    let undone = client
+        .result(
+            "media.thumbnail",
+            Some(json!({"media": id, "frame": 0, "height": 64})),
+        )
+        .await;
+    assert_eq!(thumbnail(&undone), (128, 64), "as it is stored again");
+}
+
+#[tokio::test]
+async fn media_refresh_tells_of_each_that_it_cannot_read_and_sets_the_others() {
+    let dir = project_dir();
+    let files = tempfile::tempdir().unwrap();
+    let engine = engine(dir.path(), &["--headless"]).await;
+    let mut client = engine.client("desktop").await;
+    let gone = files.path().join("gone.jpg");
+    std::fs::write(&gone, jpeg(6)).unwrap();
+    let gone_id = added_as_before(&mut client, &gone).await;
+    std::fs::remove_file(&gone).unwrap();
+    let kept = files.path().join("kept.jpg");
+    std::fs::write(&kept, jpeg(6)).unwrap();
+    let kept_id = added_as_before(&mut client, &kept).await;
+    let refreshed = client
+        .result(
+            "media.refresh",
+            Some(json!({"ids": [gone_id, "m999", kept_id]})),
+        )
+        .await;
+    let failed = refreshed["failed"].as_array().unwrap();
+    assert_eq!(failed.len(), 2, "{refreshed}");
+    assert_eq!(
+        (failed[0]["id"].clone(), failed[0]["reason"].clone()),
+        (json!(gone_id), json!("not_found"))
+    );
+    assert_eq!(
+        (failed[1]["id"].clone(), failed[1]["reason"].clone()),
+        (json!("m999"), json!("missing"))
+    );
+    assert_eq!(
+        refreshed["refreshed"],
+        json!([{"id": kept_id, "changed": {"rotation": 90}}])
+    );
+    // A file whose media cannot be read is left as it was.
+    assert_eq!(picture_of(&mut client, &gone_id).await["rotation"], 0);
+    // Ids that name nothing, or one twice, are refused whole.
+    let error = client
+        .error("media.refresh", Some(json!({"ids": []})))
+        .await;
+    assert_eq!(error["code"], -32602, "{error}");
+    let error = client
+        .error("media.refresh", Some(json!({"ids": [kept_id, kept_id]})))
+        .await;
+    assert_eq!(error["code"], -32602, "{error}");
+}

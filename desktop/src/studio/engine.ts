@@ -1745,6 +1745,13 @@ export interface MigrationReport {
   error?: string;
 }
 
+/** What `media.refresh` read again of each media item: what changed of each that changed, and why each that could not be read was not. */
+export interface MediaRefreshed {
+  revision: number;
+  refreshed: { id: string; changed: { still?: boolean; width?: number; height?: number; rotation?: number; mirror?: boolean } }[];
+  failed: { id: string; reason: string; message: string }[];
+}
+
 /** The methods of the engine that the page may call, and what each answers. */
 export interface PageMethods {
   'audio.audition': { audition: number | null; playing: boolean; position: Time | null; error: string | null };
@@ -1754,6 +1761,7 @@ export interface PageMethods {
   'history.undo': Stepped;
   'history.redo': Stepped;
   'media.make_proxy': Record<string, never>;
+  'media.refresh': MediaRefreshed;
   'timeline.duration': { frames: number };
   'media.thumbnail': { width: number; height: number; png: string };
   'media.waveform': { rate: number; channels: number; peaks: string } | { pending: true };

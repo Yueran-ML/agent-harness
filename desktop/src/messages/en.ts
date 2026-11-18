@@ -810,6 +810,10 @@ export const en = {
         projectDefault: 'Project Default', bypass: 'Bypass', dataLevels: 'Data Levels', levels: { auto: 'Auto', video: 'Video', full: 'Full' },
         /** The clip's own switch of the project's inverse DRT (p. 233), in DaVinci Resolve's words. */
         inverseDrt: 'Inverse DRT for SDR to HDR Conversion',
+        /** Reads the files of the chosen media again, for what an older import did not read (the turn of a photo). */
+        refresh: 'Refresh media info',
+        refreshed: (count: number) => (count === 0 ? 'Media info is up to date.' : count === 1 ? 'Updated the info of 1 media item.' : `Updated the info of ${count} media items.`),
+        refreshFailed: (names: string) => `Could not read: ${names}`,
       },
       /** Its way in, beside the tasks, and its name. */
       open: 'Studio',

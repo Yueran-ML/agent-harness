@@ -45,13 +45,15 @@ export const MediaPool = memo(function MediaPool({ media, bins, timelines, proxi
   const [grid, setGrid] = useState(initialGrid);
   const [audioFilter, setAudioFilter] = useState('all');
   const [problem, setProblem] = useState<{ said: string; detail: string } | null>(null);
+  // What Refresh Media Info found: how many it set again, and the names of those it could not read.
+  const [told, setTold] = useState<{ said: string; failed: string | null } | null>(null);
   // The right-click menu: where, and of which media; its items are made as it is drawn, so the LUTs listed meanwhile show.
   const [menuOf, setMenu] = useState<{ x: number; y: number; of: Media[] } | null>(null);
   const pending = useRef<{ session: number } | null>(null);
   const currentSession = useRef(session);
   currentSession.current = session;
   const [audioOpened, setAudioOpened] = useState<{ session: number; ids: string[] } | null>(null);
-  useEffect(() => { setAudioOpened(null); setMenu(null); setProblem(null); }, [session]);
+  useEffect(() => { setAudioOpened(null); setMenu(null); setProblem(null); setTold(null); }, [session]);
   const selectedBin = bins.some(each => each.id === bin) ? bin : null;
   useEffect(() => { onBin?.(selectedBin); }, [selectedBin, onBin]);
   useEffect(() => { if (follow !== null) setSelection({ ids: [follow], focus: follow, anchor: follow }); }, [follow]);
@@ -79,6 +81,21 @@ export const MediaPool = memo(function MediaPool({ media, bins, timelines, proxi
       return false;
     } finally { if (pending.current === request) pending.current = null; }
   }, [bridge, words, session]);
+  // Refresh Media Info: the engine reads the files of the media chosen again and sets, as one step to undo, what an older
+  // import did not read of them (the turn of a photo); it says which it set and which it could not read.
+  const refresh = useCallback(async (items: readonly Media[]) => {
+    if (items.length === 0 || currentSession.current !== session) return;
+    setProblem(null);
+    setTold(null);
+    try {
+      const answer = await callEngine(bridge, 'media.refresh', { ids: items.map(item => item.id) }, { expectedSession: session });
+      if (currentSession.current !== session) return;
+      const names = answer.failed.map(each => items.find(item => item.id === each.id)?.name ?? each.id);
+      setTold({ said: labels.refreshed(answer.refreshed.length), failed: names.length === 0 ? null : labels.refreshFailed(names.join(', ')) });
+    } catch (error) {
+      if (currentSession.current === session) setProblem({ said: words.hint.studio.mediaEditFailed, detail: error instanceof Error ? error.message : String(error) });
+    }
+  }, [bridge, words, labels, session]);
   const selectBin = (id: string | null) => { setBin(id); setSelection(EMPTY_SELECTION); };
   const move = (ids: string[], target: string | null) => {
     const moving = (media ?? []).filter(each => ids.includes(each.id) && each.bin !== target);
@@ -112,7 +129,8 @@ export const MediaPool = memo(function MediaPool({ media, bins, timelines, proxi
   const menu: Menu | null = menuOf === null ? null : {
     x: menuOf.x, y: menuOf.y, label: labels.menu, items: [...mediaColorItems(menuOf.of, keptColor({ color }), labels, ops => void edit(ops),
       { library: listedLuts.library, favorites: favoriteLuts, words: words.label.studio.colorPage.lutPanel }),
-      { id: 'clip-attributes', label: t('Clip Attributes'), disabled: !audioTargets(menuOf.of).length, run: () => openAudio(menuOf.of) }],
+      { id: 'clip-attributes', label: t('Clip Attributes'), disabled: !audioTargets(menuOf.of).length, run: () => openAudio(menuOf.of) },
+      { id: 'refresh-media', label: labels.refresh, run: () => void refresh(menuOf.of) }],
   };
   return <section className="pool" aria-label={words.label.studio.pool} data-test="pool">
     <header className="pool-head">
@@ -128,6 +146,8 @@ export const MediaPool = memo(function MediaPool({ media, bins, timelines, proxi
     </select>}
     {problem && <div className="pool-problem" role="alert"><p>{problem.said}<span className="caption">{problem.detail}</span></p>
       <button type="button" className="icon-btn" aria-label={words.label.close} onClick={() => setProblem(null)}><X size={14} /></button></div>}
+    {told && <div className="pool-told" role="status" data-test="pool-told"><p>{told.said}{told.failed && <span className="caption">{told.failed}</span>}</p>
+      <button type="button" className="icon-btn" aria-label={words.label.close} onClick={() => setTold(null)}><X size={14} /></button></div>}
     {/* The list keeps a height of its own: what is told of the chosen medium is one pane beneath it that scrolls by itself. */}
     <div className="pool-body">
       <div className="pool-browser">

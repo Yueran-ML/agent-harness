@@ -218,6 +218,9 @@ struct Shared {
     stopped: bool,
     /// The media of the load sent last, and the proxy that was sent with it, or since.
     proxy_sent: Option<(String, Option<PathBuf>)>,
+    /// The media of the load sent last, and how its facts turned and mirrored its picture then,
+    /// or since: so that a change of them (`media.refresh`) is shown at once.
+    turn_sent: Option<(String, i16, bool)>,
     /// The proxies that could not be opened or decoded, and were not made again since.
     failed: HashSet<PathBuf>,
 }
@@ -360,6 +363,12 @@ enum Command {
         media: String,
         proxy: Option<PathBuf>,
     },
+    /// The facts of media now turn and mirror its picture so.
+    Turned {
+        media: String,
+        rotation: i16,
+        mirror: bool,
+    },
     /// Use proxies, or not.
     Proxies {
         on: bool,
@@ -481,6 +490,7 @@ impl Transport {
             loading: Vec::new(),
             stopped: false,
             proxy_sent: None,
+            turn_sent: None,
             failed: HashSet::new(),
         }));
         if headless {
@@ -640,6 +650,11 @@ impl Transport {
             let mut shared = lock(&self.shared);
             shared.loading.push(media.id.clone());
             shared.proxy_sent = Some((media.id.clone(), proxy.clone()));
+            shared.turn_sent = media
+                .facts
+                .video
+                .as_ref()
+                .map(|video| (media.id.clone(), video.rotation, video.mirror));
         }
         let sent = self.send(Command::Load {
             media: media.id.clone(),
@@ -781,6 +796,34 @@ impl Transport {
         };
         for media in audio {
             let _ = self.send(Command::AudioConfig { media });
+        }
+        // The turn or the mirror of the picture of the media loaded, set anew (`media.refresh`).
+        let turned = {
+            let mut shared = lock(&self.shared);
+            shared
+                .turn_sent
+                .as_mut()
+                .and_then(|(media, rotation, mirror)| {
+                    let video = project
+                        .media
+                        .iter()
+                        .find(|item| item.id == *media)?
+                        .facts
+                        .video
+                        .as_ref()?;
+                    if (video.rotation, video.mirror) == (*rotation, *mirror) {
+                        return None;
+                    }
+                    (*rotation, *mirror) = (video.rotation, video.mirror);
+                    Some(Command::Turned {
+                        media: media.clone(),
+                        rotation: video.rotation,
+                        mirror: video.mirror,
+                    })
+                })
+        };
+        if let Some(turned) = turned {
+            let _ = self.send(turned);
         }
         // A proxy made, made again or taken away while its media is loaded.
         let changed = {
@@ -1573,6 +1616,11 @@ impl Worker {
                     }
                 }
             }
+            Command::Turned {
+                media,
+                rotation,
+                mirror,
+            } => self.turned(&media, rotation, mirror),
             Command::Proxies { on } => {
                 self.proxies = on;
                 self.settle();
@@ -1583,6 +1631,34 @@ impl Worker {
             self.tell(true);
         }
         self.recover();
+    }
+
+    /// Turn and mirror the picture of the media loaded anew, as its facts now say: the pictures
+    /// decoded from now on are marked so, and the one shown is shown so at once.
+    fn turned(&mut self, media: &str, rotation: i16, mirror: bool) {
+        let Some(loaded) = self.loaded.as_mut().filter(|loaded| loaded.media == media) else {
+            return;
+        };
+        if let Some(facts) = &mut loaded.facts_video {
+            (facts.rotation, facts.mirror) = (rotation, mirror);
+        }
+        let Some(video) = &mut loaded.video else {
+            return;
+        };
+        video.rotation = rotation;
+        video.decoder.set_mirrored(mirror);
+        // The pictures kept were marked as they were decoded.
+        loaded.recent.clear();
+        let Some(picture) = &mut loaded.picture else {
+            return;
+        };
+        if picture.mirrored != mirror {
+            let mut marked = NativePicture::clone(picture);
+            marked.mirrored = mirror;
+            *picture = Arc::new(marked);
+        }
+        let picture = Arc::clone(picture);
+        self.world.present(&picture, rotation);
     }
 
     /// Apply pool audio settings to the loaded source, keeping ordinary metadata changes silent.
@@ -2697,6 +2773,7 @@ mod tests {
             loading: Vec::new(),
             stopped: false,
             proxy_sent: None,
+            turn_sent: None,
             failed: HashSet::new(),
         }));
         Some((
@@ -2917,6 +2994,11 @@ mod tests {
                 Command::Load { media, .. } => format!("load {media}"),
                 Command::AudioConfig { media } => format!("audio config {}", media.id),
                 Command::Source { media, .. } => format!("source {media}"),
+                Command::Turned {
+                    media,
+                    rotation,
+                    mirror,
+                } => format!("turned {media} {rotation} {mirror}"),
                 Command::Proxies { on } => format!("proxies {on}"),
             })
             .collect()

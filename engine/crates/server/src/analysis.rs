@@ -128,7 +128,23 @@ impl Analysis {
             .map_err(worker_error)?;
         tokio::task::spawn_blocking(move || {
             let _permit = permit;
-            let name = format!("{}-{}-{}.png", stem(&media), spec.frame, spec.height);
+            // A still is named by its size as stored, and a picture turned or mirrored so: the
+            // same file of other facts (read again, `media.refresh`, or put back by an undo) is
+            // not shown as it was cached.
+            let stored = spec
+                .still
+                .map_or_else(String::new, |(width, height)| format!("-{width}x{height}"));
+            let turned = match (spec.rotation, spec.mirror) {
+                (0, false) => String::new(),
+                (rotation, false) => format!("-r{rotation}"),
+                (rotation, true) => format!("-r{rotation}m"),
+            };
+            let name = format!(
+                "{}-{}-{}{stored}{turned}.png",
+                stem(&media),
+                spec.frame,
+                spec.height
+            );
             let cache = cache_path(&shared.project, "thumbs", &name);
             let png = cache
                 .as_ref()
@@ -317,6 +333,9 @@ struct ThumbSpec {
     rotation: i16,
     /// Whether the picture is mirrored before it is turned (a still, as its EXIF says).
     mirror: bool,
+    /// The size of a still as it is stored, which its file read again may change (an image of
+    /// HEIF whose grid an older engine read as one tile).
+    still: Option<(u32, u32)>,
 }
 
 impl ThumbSpec {
@@ -359,6 +378,7 @@ impl ThumbSpec {
             height: request.height,
             rotation: video.rotation,
             mirror: video.mirror,
+            still: video.still.then_some((video.width, video.height)),
         })
     }
 }

@@ -619,7 +619,7 @@ fn rotation(stream: &Stream) -> i16 {
 /// mirror left to right, as `av_display_matrix_flip` makes it by turning the signs of `a` and
 /// `d`, and a turn: those signs are turned back, and the turn is given. None for a matrix that
 /// does not turn a picture.
-fn clockwise(matrix: &[i32]) -> Option<i16> {
+pub(crate) fn clockwise(matrix: &[i32]) -> Option<i16> {
     let (mut a, b, mut d, e) = (
         f64::from(matrix[0]),
         f64::from(matrix[1]),

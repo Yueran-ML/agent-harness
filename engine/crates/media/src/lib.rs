@@ -13,6 +13,9 @@
 //! - [`Writer`] writes a picture and its sound into a file of MP4 or `QuickTime`: the picture in
 //!   H.264 or HEVC by an encoder of the graphics card ([`encoders_for`]), or in `ProRes`, the
 //!   sound in AAC.
+//! - [`photo`] reads a photograph whole, at the depth of its file, with its orientation, its
+//!   colours and its EXIF: JPEG, PNG, TIFF and WebP with the crate `image`, HEIF and AVIF with
+//!   libav.
 //!
 //! # Times
 //!
@@ -86,6 +89,7 @@ mod error;
 mod ffi;
 mod identity;
 mod native;
+pub mod photo;
 mod probe;
 mod timing;
 

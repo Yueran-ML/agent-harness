@@ -30,7 +30,7 @@ mod ycc;
 
 use std::path::Path;
 
-pub use colour::{working, WORKING};
+pub use colour::{working, working_halves, WORKING};
 pub use metadata::{metadata, orientation_of_file, Gps, Metadata, Taken};
 pub use orientation::Orientation;
 

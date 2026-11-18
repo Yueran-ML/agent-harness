@@ -45,6 +45,44 @@ const ROWS: usize = 64;
 /// samples as its size says).
 pub fn working(still: &Still) -> Result<Pixels, MediaError> {
     let pixels = &still.pixels;
+    let count = pixels.width as usize * pixels.height as usize;
+    let mut out = vec![0_f32; count * 4];
+    convert(still, |first, block| {
+        out[first..first + block.len()].copy_from_slice(block);
+    })?;
+    Ok(Pixels {
+        width: pixels.width,
+        height: pixels.height,
+        channels: Channels::Rgba,
+        samples: Samples::F32(out),
+    })
+}
+
+/// A still's pixels in [`WORKING`] as [`working`] makes them, as half floats (IEEE 754
+/// binary16, the nearest, ties to even; beyond the largest half, infinity): R, G, B and alpha a
+/// pixel, row after row, `width · height · 4` of them. They are made a block of rows at a time,
+/// so that a large still is never held in floats of 32 bits whole, as a picture of the card
+/// takes it ([`crate::PictureFormat::RgbaF16`]).
+///
+/// # Errors
+/// As [`working`].
+pub fn working_halves(still: &Still) -> Result<Vec<u16>, MediaError> {
+    let pixels = &still.pixels;
+    let count = pixels.width as usize * pixels.height as usize;
+    let mut out = vec![0_u16; count * 4];
+    convert(still, |first, block| {
+        for (half, value) in out[first..first + block.len()].iter_mut().zip(block) {
+            *half = crate::native::half_of(*value);
+        }
+    })?;
+    Ok(out)
+}
+
+/// Convert a still's colours into [`WORKING`] a block of rows at a time, giving `put` where
+/// the block's first value is among the `width · height · 4` values of the whole, and the
+/// block: R, G, B and alpha a pixel.
+fn convert(still: &Still, mut put: impl FnMut(usize, &[f32])) -> Result<(), MediaError> {
+    let pixels = &still.pixels;
     let channels = pixels.channels.count();
     let count = pixels.width as usize * pixels.height as usize;
     if pixels.samples.len() != count * channels {
@@ -78,13 +116,17 @@ pub fn working(still: &Still) -> Result<Pixels, MediaError> {
             MediaError::Decode(format!("its colours cannot be converted: {error:?}"))
         })?;
     let row = (pixels.width as usize).max(1);
-    let mut out = vec![0_f32; count * 4];
-    let mut input = Vec::with_capacity(row * ROWS * channels);
-    for (block, into) in out.chunks_mut(row * ROWS * 4).enumerate() {
-        let first = block * row * ROWS * channels;
-        let length = into.len() / 4 * channels;
+    let block_pixels = row * ROWS;
+    let mut input = Vec::with_capacity(block_pixels * channels);
+    let mut into = vec![0_f32; block_pixels * 4];
+    let mut done = 0;
+    while done < count {
+        let taken = block_pixels.min(count - done);
+        let first = done * channels;
+        let length = taken * channels;
         input.clear();
         input.extend((first..first + length).map(|at| pixels.samples.unit(at)));
+        let into = &mut into[..taken * 4];
         transform.transform(&input, into).map_err(|error| {
             MediaError::Decode(format!("its colours cannot be converted: {error:?}"))
         })?;
@@ -96,13 +138,10 @@ pub fn working(still: &Still) -> Result<Pixels, MediaError> {
                 1.0
             };
         }
+        put(done * 4, into);
+        done += taken;
     }
-    Ok(Pixels {
-        width: pixels.width,
-        height: pixels.height,
-        channels: Channels::Rgba,
-        samples: Samples::F32(out),
-    })
+    Ok(())
 }
 
 /// The profile that a still's colours are in (see [`working`]).
@@ -198,4 +237,59 @@ fn bt709_curve() -> ToneReprCurve {
         1.0 / 4.5,
         0.081,
     ])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::photo::{Format, Orientation};
+
+    /// A still of 8 bits of R'G'B', 3 wide and `height` high, of colours that change down and
+    /// across.
+    fn still(height: u32) -> Still {
+        let samples = (0..3 * height as usize * 3)
+            .map(|at| u8::try_from((at * 37) % 256).unwrap())
+            .collect();
+        Still {
+            format: Format::Png,
+            pixels: Pixels {
+                width: 3,
+                height,
+                channels: Channels::Rgb,
+                samples: Samples::U8(samples),
+            },
+            bits: 8,
+            orientation: Orientation::UPRIGHT,
+            icc: None,
+            codes: None,
+            exif: None,
+        }
+    }
+
+    #[test]
+    fn the_halves_of_a_still_are_its_floats_each_made_the_nearest_half() {
+        // Two blocks of rows whole, and a part of a third.
+        let still = still(2 * ROWS as u32 + 2);
+        let floats = working(&still).unwrap();
+        let Samples::F32(floats) = floats.samples else {
+            panic!("floats")
+        };
+        let halves = working_halves(&still).unwrap();
+        assert_eq!(halves.len(), floats.len());
+        for (at, (half, float)) in halves.iter().zip(&floats).enumerate() {
+            assert_eq!(*half, crate::native::half_of(*float), "{at}");
+        }
+        // Opaque: alpha is 1.
+        assert!(halves.chunks_exact(4).all(|pixel| pixel[3] == 0x3c00));
+    }
+
+    #[test]
+    fn a_still_whose_samples_are_short_is_refused_alike() {
+        let mut short = still(4);
+        if let Samples::U8(samples) = &mut short.pixels.samples {
+            samples.pop();
+        }
+        assert!(working(&short).is_err());
+        assert!(working_halves(&short).is_err());
+    }
 }

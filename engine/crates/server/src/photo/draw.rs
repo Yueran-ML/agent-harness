@@ -135,12 +135,15 @@ pub struct Tile {
     pub rgba: Vec<f32>,
 }
 
-/// What a thumbnail is kept by: all that changes its pixels.
+/// What a thumbnail is kept by: all that changes its pixels. The media drawn is in the look
+/// (or is the photo's own) and its file in the stamp; how its media is turned
+/// (`set_media`, `media.refresh`) is not in either.
 #[derive(Clone, Debug, PartialEq)]
 struct Thumbnailed {
     photo: String,
     look: columbina_model::Look,
     stamp: Stamp,
+    upright: Dihedral,
     colour: crate::managed::Key,
     size: (Option<u32>, u32),
 }
@@ -166,7 +169,9 @@ fn missing(what: &str, id: &str, message: String) -> Fault {
     Fault::params(message).with_data(Value::Object(data))
 }
 
-/// The photo `id` of `project`, and its media.
+/// The photo `id` of `project`, and the media whose picture it is drawn from: that of its
+/// current version where the version starts from a still of its own (Apple's render of an
+/// edit, the JPEG of a pair of RAW and JPEG), else the photo's own.
 ///
 /// # Errors
 /// There is no such photo (`missing`), or its media is not there (which a project refuses).
@@ -182,32 +187,42 @@ pub fn photo_of<'p>(project: &'p Project, id: &str) -> Result<(&'p Photo, &'p Me
                 format!("there is no photo {id} in the project"),
             )
         })?;
+    let drawn = photo
+        .current()
+        .and_then(|look| look.media.as_deref())
+        .unwrap_or(&photo.media);
     let media = project
         .media
         .iter()
-        .find(|media| media.id == photo.media)
+        .find(|media| media.id == drawn)
         .ok_or_else(|| {
             missing(
                 "media",
-                &photo.media,
-                format!("the media {} of photo {id} is not there", photo.media),
+                drawn,
+                format!("the media {drawn} of photo {id} is not there"),
             )
         })?;
     Ok((photo, media))
+}
+
+/// How the picture of `media` is put upright: as the facts of its media say (as a still of it on
+/// a timeline is).
+#[must_use]
+pub fn upright_of(media: &Media) -> Dihedral {
+    media
+        .facts
+        .video
+        .as_ref()
+        .map_or(Dihedral::IDENTITY, |video| {
+            Dihedral::turned(video.rotation, video.mirror)
+        })
 }
 
 /// How the picture of `still`, of `media`, is framed by `frame`: put upright as the facts of its
 /// media say (as a still of it on a timeline is), then as the frame says.
 #[must_use]
 pub fn framing_of(media: &Media, still: &Still, frame: &columbina_model::Frame) -> Framing {
-    let upright = media
-        .facts
-        .video
-        .as_ref()
-        .map_or(Dihedral::IDENTITY, |video| {
-            Dihedral::turned(video.rotation, video.mirror)
-        });
-    Framing::new(still.size(), upright, frame)
+    Framing::new(still.size(), upright_of(media), frame)
 }
 
 /// How many pixels of the picture of a layer the neighbourhoods of `stages` reach, at `units`
@@ -489,6 +504,7 @@ impl Drawer {
             photo: photo.to_owned(),
             look: look.clone(),
             stamp,
+            upright: upright_of(media),
             colour: self.colouring.key().cloned().expect("made by update"),
             size: (width, height),
         };

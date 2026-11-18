@@ -48,10 +48,10 @@ def _written() -> list[dict[str, Any]]:
         edits.remove_version("p1", 1),
         edits.rename_version("p1", 0, "Final"),
         edits.choose_version("p1", 1),
-        edits.add_album("Trip", photos=["p1"], id="$t", index=0),
+        edits.add_album("Trip", photos=["p1"], parent="l2", id="$t", index=0),
         edits.remove_album("l3"),
         edits.set_album("l3", name="Picks", photos=["p2", "p1"]),
-        edits.move_album("l3", 0),
+        edits.move_album("l3", 0, parent="l4"),
         edits.put_photos("l3", ["p1"], at=1),
         edits.take_photos("l3", ["p1"]),
         edits.move_photos("l3", ["p1"], 0),
@@ -150,3 +150,24 @@ def test_the_grade_of_a_photo_is_that_of_its_current_version() -> None:
         grading.grade_at(project, target)
     with pytest.raises(grading.GradeError, match="no photo p9"):
         grading.grade_at(project, edits.photo_grade("p9"))
+
+
+def test_an_album_is_added_inside_another_and_moved_into_one_or_to_the_top() -> None:
+    assert edits.add_album("Paris", parent="$trip", id="$paris") == {
+        "op": "add_album",
+        "album": {"id": "$paris", "name": "Paris", "photos": [], "parent": "$trip"},
+    }
+    assert "parent" not in edits.add_album("Trip")["album"]
+    assert edits.move_album("l5", 1) == {"op": "move_album", "id": "l5", "index": 1}
+    assert edits.move_album("l5", 0, parent="l2") == {
+        "op": "move_album",
+        "id": "l5",
+        "parent": "l2",
+        "index": 0,
+    }
+    assert edits.move_album("l5", 0, parent=None) == {
+        "op": "move_album",
+        "id": "l5",
+        "parent": None,
+        "index": 0,
+    }

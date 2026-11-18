@@ -24,20 +24,29 @@
 //! - `add_version`, `remove_version`, `set_version` and `choose_version` add a version of a
 //!   photo, take one away, rename one, and choose the current one. The current version stays
 //!   the current one where versions are added or taken away before it, and is not taken away.
-//! - `add_album`, `remove_album`, `set_album` and `move_album` add an album, take one away (its
-//!   photos stay in the project), set its name or its photos whole, and move it in the list of
-//!   albums. `put_photos`, `take_photos` and `move_photos` put photos into an album, take them
-//!   out of it, and move them within it; each is done as the `set_album` of the photos that the
-//!   album then holds, and taken back by the one of those that it held.
+//! - `add_album`, `remove_album`, `set_album` and `move_album` add an album, take one away with
+//!   the albums inside it (their photos stay in the project), set its name or its photos whole,
+//!   and move it, with the albums inside it, into another album or to the top level, and among
+//!   the albums beside it there. Albums are placed by their parent and their place among the
+//!   albums beside them, and kept in the order of their tree
+//!   ([`crate::photo::order_albums`]), so that the list of albums is the same whenever the
+//!   tree is: the inverse of `remove_album` is the `add_album` of the album at its place, with
+//!   the albums that were inside it (`descendants`); that of `move_album` moves it back to its
+//!   parent and its place there. `put_photos`, `take_photos` and `move_photos` put photos into
+//!   an album, take them out of it, and move them within it; each is done as the `set_album` of
+//!   the photos that the album then holds, and taken back by the one of those that it held.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use super::grade::check_ids;
 use super::{
     missing, place, range, taken, AlbumPlace, Counter, Op, OpError, PhotoChange, PhotoPlace,
 };
 use crate::grade::check_label;
-use crate::photo::{self, Album, Frame, Look, Photo, MOST_STARS};
+use crate::photo::{
+    self, album_depth, album_sibling_index, album_subtree_end, order_albums, Album, Frame, Look,
+    Photo, MOST_ALBUM_DEPTH, MOST_STARS,
+};
 use crate::project::{Id, Project};
 
 /// Where the photo `id` is in the list of the project.
@@ -387,15 +396,82 @@ pub(super) fn choose_version(project: &mut Project, id: &str, index: usize) -> R
     })
 }
 
+/// How many albums are inside `parent` (at the top level where it is none), but the album
+/// `but`.
+fn albums_beside(albums: &[Album], parent: Option<&str>, but: Option<&str>) -> usize {
+    albums
+        .iter()
+        .filter(|a| a.parent.as_deref() == parent && Some(a.id.as_str()) != but)
+        .count()
+}
+
+/// The place in `albums` that an album is put at to be at `index` among the albums inside
+/// `parent`: that of the album there now, or the end where there is none. The albums are then
+/// put in the order of their tree.
+fn flat_place(albums: &[Album], parent: Option<&str>, index: usize) -> usize {
+    albums
+        .iter()
+        .enumerate()
+        .filter(|(_, a)| a.parent.as_deref() == parent)
+        .nth(index)
+        .map_or(albums.len(), |(at, _)| at)
+}
+
+/// How many levels the albums of `tree` are, an album and the albums inside it in the order
+/// of their tree: 1 for an album with none inside it.
+fn tree_height(tree: &[Album]) -> usize {
+    let mut levels: HashMap<&str, usize> = HashMap::new();
+    let mut most = 0;
+    for (k, album) in tree.iter().enumerate() {
+        let level = if k == 0 {
+            1
+        } else {
+            album
+                .parent
+                .as_deref()
+                .and_then(|parent| levels.get(parent))
+                .map_or(1, |level| level + 1)
+        };
+        levels.insert(album.id.as_str(), level);
+        most = most.max(level);
+    }
+    most
+}
+
+/// The level of the album `parent` of the project, 0 for the top level.
+fn level_of(project: &Project, parent: Option<&str>) -> usize {
+    parent.map_or(0, |parent| {
+        album_depth(&project.albums, parent).unwrap_or(MOST_ALBUM_DEPTH)
+    })
+}
+
+/// Put `tree` into the albums of the project at `at` of the list, and put the albums in the
+/// order of their tree.
+fn put_tree(project: &mut Project, at: usize, tree: Vec<Album>) {
+    let rest = project.albums.split_off(at);
+    project.albums.extend(tree);
+    project.albums.extend(rest);
+    order_albums(&mut project.albums);
+}
+
 pub(super) fn add_album(
     project: &mut Project,
     mut album: Album,
     index: Option<usize>,
+    descendants: Vec<Album>,
 ) -> Result<Op, OpError> {
-    let at = place(index, project.albums.len())?;
+    if let Some(parent) = &album.parent {
+        album_at(project, parent)?;
+    }
+    let beside = albums_beside(&project.albums, album.parent.as_deref(), None);
+    let at = place(index, beside)?;
     let held = |id: &str| project.albums.iter().any(|a| a.id == id);
     let mut counter = Counter::of(project);
     if album.id.is_empty() {
+        // An album inside it would have nothing to name it by.
+        if !descendants.is_empty() {
+            return Err(range("album_descendants"));
+        }
         album.id = counter.make('l', held)?;
     } else if held(&album.id) {
         return Err(taken("album", &album.id));
@@ -403,19 +479,54 @@ pub(super) fn add_album(
         counter.check(&album.id)?;
     }
     check_label(&album.name)?;
-    check_album_photos(&album.photos, &ids_of(project))?;
+    let photos = ids_of(project);
+    check_album_photos(&album.photos, &photos)?;
+    let top = level_of(project, album.parent.as_deref()) + 1;
+    if top > MOST_ALBUM_DEPTH {
+        return Err(range("album_depth"));
+    }
+    // Each album inside it is inside it or inside one before it, by its id, at a level below.
+    let mut levels: HashMap<&str, usize> = HashMap::from([(album.id.as_str(), top)]);
+    for inside in &descendants {
+        let level = match inside
+            .parent
+            .as_deref()
+            .and_then(|parent| levels.get(parent))
+        {
+            Some(&level) if !inside.id.is_empty() => level + 1,
+            _ => return Err(range("album_descendants")),
+        };
+        if held(&inside.id) || levels.contains_key(inside.id.as_str()) {
+            return Err(taken("album", &inside.id));
+        }
+        counter.check(&inside.id)?;
+        check_label(&inside.name)?;
+        check_album_photos(&inside.photos, &photos)?;
+        if level > MOST_ALBUM_DEPTH {
+            return Err(range("album_depth"));
+        }
+        levels.insert(inside.id.as_str(), level);
+    }
+    drop(levels);
+    drop(photos);
     let id = album.id.clone();
-    project.albums.insert(at, album);
+    let flat = flat_place(&project.albums, album.parent.as_deref(), at);
+    let tree = std::iter::once(album).chain(descendants).collect();
+    put_tree(project, flat, tree);
     project.next_id = counter.next;
     Ok(Op::RemoveAlbum { id })
 }
 
 pub(super) fn remove_album(project: &mut Project, id: &str) -> Result<Op, OpError> {
     let at = album_at(project, id)?;
-    let album = project.albums.remove(at);
+    let end = album_subtree_end(&project.albums, at);
+    let index = album_sibling_index(&project.albums, at);
+    let mut gone: Vec<Album> = project.albums.drain(at..end).collect();
+    let album = gone.remove(0);
     Ok(Op::AddAlbum {
         album,
-        index: Some(at),
+        index: Some(index),
+        descendants: gone,
     })
 }
 
@@ -440,16 +551,40 @@ pub(super) fn set_album(
     })
 }
 
-pub(super) fn move_album(project: &mut Project, id: &str, index: usize) -> Result<Op, OpError> {
+#[allow(clippy::option_option, reason = "left out and null are told apart")]
+pub(super) fn move_album(
+    project: &mut Project,
+    id: &str,
+    parent: Option<Option<Id>>,
+    index: usize,
+) -> Result<Op, OpError> {
     let at = album_at(project, id)?;
-    if index >= project.albums.len() || index == at {
+    let end = album_subtree_end(&project.albums, at);
+    let old_parent = project.albums[at].parent.clone();
+    let old_index = album_sibling_index(&project.albums, at);
+    let new_parent = parent.clone().unwrap_or_else(|| old_parent.clone());
+    if let Some(into) = &new_parent {
+        let into = album_at(project, into)?;
+        if (at..end).contains(&into) {
+            return Err(range("album_cycle"));
+        }
+    }
+    let top = level_of(project, new_parent.as_deref());
+    if top + tree_height(&project.albums[at..end]) > MOST_ALBUM_DEPTH {
+        return Err(range("album_depth"));
+    }
+    let beside = albums_beside(&project.albums, new_parent.as_deref(), Some(id));
+    if index > beside || (new_parent == old_parent && index == old_index) {
         return Err(range("album index"));
     }
-    let album = project.albums.remove(at);
-    project.albums.insert(index, album);
+    let mut tree: Vec<Album> = project.albums.drain(at..end).collect();
+    tree[0].parent.clone_from(&new_parent);
+    let flat = flat_place(&project.albums, new_parent.as_deref(), index);
+    put_tree(project, flat, tree);
     Ok(Op::MoveAlbum {
         id: id.into(),
-        index: at,
+        parent: parent.map(|_| old_parent),
+        index: old_index,
     })
 }
 
@@ -544,9 +679,11 @@ pub(super) fn added(project: &Project, inverse: &Op) -> Option<Op> {
         }),
         Op::RemoveAlbum { id } => {
             let at = album_at(project, id).ok()?;
+            let end = album_subtree_end(&project.albums, at);
             Some(Op::AddAlbum {
                 album: project.albums[at].clone(),
-                index: Some(at),
+                index: Some(album_sibling_index(&project.albums, at)),
+                descendants: project.albums[at + 1..end].to_vec(),
             })
         }
         Op::RemoveVersion { photo, index } => {

@@ -1277,16 +1277,23 @@ pub enum Op {
         /// The place of the version, from 0.
         index: usize,
     },
-    /// Add an album, at `index` in the list of albums, or at the end. Its photos are photos of
-    /// the project, each once.
+    /// Add an album inside its `parent` (at the top level where it has none), at `index` among
+    /// the albums beside it there, or after them; with the albums inside it, `descendants`,
+    /// where they are given, as the inverse of [`Op::RemoveAlbum`] puts them back. Its photos
+    /// are photos of the project, each once.
     AddAlbum {
         /// The album, with an empty id for the engine to give it one.
         album: Album,
-        /// Where it goes in the list of albums.
+        /// Its place among the albums of its parent, from 0.
         #[serde(default)]
         index: Option<usize>,
+        /// The albums inside it, each with its id and with its parent the album or one before
+        /// it, in the order of their tree. It is written only where there are some.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        descendants: Vec<Album>,
     },
-    /// Take an album away. Its photos stay in the project.
+    /// Take an album away, with the albums inside it. Their photos stay in the project. Its
+    /// inverse puts them all back where they were.
     RemoveAlbum {
         /// The album.
         id: Id,
@@ -1302,11 +1309,20 @@ pub enum Op {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         photos: Option<Vec<Id>>,
     },
-    /// Move an album to `index` in the list of albums as it is once it is moved.
+    /// Move an album, with the albums inside it, into another album or to the top level
+    /// (`parent`), and to `index` among the albums beside it there once it is moved.
     MoveAlbum {
         /// The album.
         id: Id,
-        /// Its place in the list once it is moved, from 0.
+        /// The album that it goes into, or `null` for the top level; left out, it stays in the
+        /// one that it is in.
+        #[serde(
+            default,
+            deserialize_with = "nullable",
+            skip_serializing_if = "Option::is_none"
+        )]
+        parent: Option<Option<Id>>,
+        /// Its place among the albums beside it once it is moved, from 0.
         index: usize,
     },
     /// Put photos into an album, in their order, from `at` in its list or at its end. Done as
@@ -1585,8 +1601,11 @@ pub enum OpError {
     /// `rating` (more than 5 stars), `photo_frame` (a frame that is not one of its picture),
     /// `photo_keys` (a setting of the grade of a photo with keys), `photo_tracking` (a window
     /// of the grade of a photo that is tracked), `album_photos` (a photo twice in an album, put
-    /// into one that holds it, or taken out of or moved in one that does not) and
-    /// `album index` (an album moved past the end of the list, or to where it is).
+    /// into one that holds it, or taken out of or moved in one that does not),
+    /// `album index` (an album moved past the end of the albums beside it, or to where it is),
+    /// `album_cycle` (an album inside itself), `album_depth` (an album more than
+    /// [`crate::photo::MOST_ALBUM_DEPTH`] levels down) and `album_descendants` (the albums
+    /// given inside an album that is added are not those of a tree under it).
     #[error("{}", range_message(.what))]
     OutOfRange {
         /// The setting.
@@ -2293,8 +2312,16 @@ fn range_message(what: &str) -> String {
         "album_photos" => "an album holds each photo once: one that is put into it is not in it \
                            already, and one that is taken out of it or moved in it is in it"
             .into(),
-        "album index" => "the place of the album is past the end of the list of albums, or the \
-                          one that it is at"
+        "album index" => "the place of the album is past the end of the albums beside it, or \
+                          the one that it is at"
+            .into(),
+        "album_cycle" => "an album would be inside itself".into(),
+        "album_depth" => format!(
+            "albums are at most {} levels inside one another",
+            crate::photo::MOST_ALBUM_DEPTH
+        ),
+        "album_descendants" => "the albums inside an album that is added each have an id, and \
+                                are inside it or inside one before them"
             .into(),
         "stabilize.analysis" => format!(
             "the analysis of the stabilizer is not of frames of 1 to {} pixels a side, at frames \
@@ -2800,10 +2827,14 @@ pub fn apply(project: &mut Project, op: Op) -> Result<Op, OpError> {
         Op::RemoveVersion { photo, index } => photo::remove_version(project, &photo, index),
         Op::SetVersion { photo, index, name } => photo::set_version(project, &photo, index, name),
         Op::ChooseVersion { photo, index } => photo::choose_version(project, &photo, index),
-        Op::AddAlbum { album, index } => photo::add_album(project, album, index),
+        Op::AddAlbum {
+            album,
+            index,
+            descendants,
+        } => photo::add_album(project, album, index, descendants),
         Op::RemoveAlbum { id } => photo::remove_album(project, &id),
         Op::SetAlbum { id, name, photos } => photo::set_album(project, &id, name, photos),
-        Op::MoveAlbum { id, index } => photo::move_album(project, &id, index),
+        Op::MoveAlbum { id, parent, index } => photo::move_album(project, &id, parent, index),
         Op::PutPhotos { album, photos, at } => photo::put_photos(project, &album, photos, at),
         Op::TakePhotos { album, photos } => photo::take_photos(project, &album, &photos),
         Op::MovePhotos { album, photos, at } => photo::move_photos(project, &album, photos, at),
@@ -5059,13 +5090,14 @@ impl Project {
     /// goes to the first bus of its timeline, or to none where it has none (see
     /// [`audio::place_outputs`]). The things of each track are put in order:
     /// its clips and subtitles in the order of their start, and its transitions in the order of
-    /// their cuts; and the links of each grade in the order of the inputs that they go into.
+    /// their cuts; the links of each grade in the order of the inputs that they go into; and
+    /// the albums in the order of their tree ([`crate::photo::order_albums`]).
     /// `next_id` is raised above the number of every id of the project that the engine could
     /// have made, so that the engine never makes such an id again.
     ///
     /// # Errors
     /// A thing of the project is not as an operation would have made it. The things of the
-    /// tracks may have been put in order by then, and nothing else is changed.
+    /// tracks and the albums may have been put in order by then, and nothing else is changed.
     pub fn validate(&mut self) -> Result<(), Invalid> {
         for timeline in &mut self.timelines {
             for bus in &mut timeline.buses {
@@ -5090,6 +5122,7 @@ impl Project {
                 look.grade.sort_links();
             }
         }
+        crate::photo::order_albums(&mut self.albums);
         self.check_all()?;
         let bins = self.bins.iter().map(|b| &b.id);
         let media = self.media.iter().map(|m| &m.id);
@@ -5222,6 +5255,10 @@ impl Project {
             named("album", &album.id, &mut album_ids)?;
             crate::grade::check_label(&album.name).map_err(wrong("album", &album.id))?;
             photo::check_album_photos(&album.photos, &photo_ids)
+                .map_err(wrong("album", &album.id))?;
+        }
+        for album in &self.albums {
+            crate::photo::check_album_place(&self.albums, album)
                 .map_err(wrong("album", &album.id))?;
         }
         Ok(())

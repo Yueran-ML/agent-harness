@@ -890,6 +890,19 @@ fn photos_then(then: Op) -> Vec<Op> {
     ops
 }
 
+/// `photos_in_albums`, with Paris (l15) inside Trip and the Louvre (l16), holding p12, inside
+/// Paris.
+fn albums_in_albums() -> Vec<Op> {
+    photos_then(written_op(serde_json::json!({
+        "op": "add_album", "album": {"id": "", "name": "Paris", "parent": "l11", "photos": []},
+    })))
+    .into_iter()
+    .chain([written_op(serde_json::json!({
+        "op": "add_album", "album": {"id": "", "name": "Louvre", "parent": "l15", "photos": ["p12"]},
+    }))])
+    .collect()
+}
+
 /// The grade of the photo p12 (that of its current version).
 fn photo_grade() -> serde_json::Value {
     serde_json::json!({"level": "photo", "photo": "p12"})
@@ -1009,6 +1022,34 @@ fn photo_examples() -> Vec<(&'static str, Vec<Op>, Op)> {
             "move_album to the start",
             photos_in_albums(),
             written_op(serde_json::json!({"op": "move_album", "id": "l14", "index": 0})),
+        ),
+        (
+            "add_album inside another album, first among the albums there",
+            albums_in_albums(),
+            written_op(serde_json::json!({
+                "op": "add_album",
+                "album": {"id": "", "name": "Lyon", "parent": "l11", "photos": ["p13"]},
+                "index": 0,
+            })),
+        ),
+        (
+            "remove_album with the albums inside it",
+            albums_in_albums(),
+            written_op(serde_json::json!({"op": "remove_album", "id": "l11"})),
+        ),
+        (
+            "move_album with the albums inside it into another album",
+            albums_in_albums(),
+            written_op(serde_json::json!({
+                "op": "move_album", "id": "l15", "parent": "l14", "index": 0,
+            })),
+        ),
+        (
+            "move_album to the top level, between two",
+            albums_in_albums(),
+            written_op(serde_json::json!({
+                "op": "move_album", "id": "l16", "parent": null, "index": 1,
+            })),
         ),
         (
             "put_photos into an album at its start",

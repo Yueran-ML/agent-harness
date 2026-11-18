@@ -9,10 +9,16 @@
 //! rating of 0 to 5 stars, a flag (picked, rejected or none) and a colour label, or none.
 //!
 //! An album has a name and a list of photos, each once; a photo may be in any number of
-//! albums, or in none. Taking a photo away from the project takes it out of every album.
+//! albums, or in none. Taking a photo away from the project takes it out of every album. An
+//! album may be inside another (its `parent`), as the folders of Apple Photos hold albums, to
+//! at most [`MOST_ALBUM_DEPTH`] levels; one may hold photos and albums both. The albums of a
+//! project are listed in the order of their tree: each album before the albums inside it, and
+//! those right after it, before the next album beside it (see [`order_albums`]).
 //!
 //! A photo has no frames of a clock as a clip has: the settings of the grades of its looks are
 //! numbers, never keys, and none of its windows is tracked.
+
+use std::collections::{HashMap, HashSet};
 
 use serde::{Deserialize, Serialize};
 
@@ -32,6 +38,9 @@ pub const CROP_SLACK: f64 = 1e-6;
 
 /// The name of the first version of a photo, as `DaVinci` names the first version of a grade.
 pub const FIRST_VERSION: &str = "Version 1";
+
+/// The most levels of albums inside one another: an album at the top is at level 1.
+pub const MOST_ALBUM_DEPTH: usize = 16;
 
 /// A photo: a still of the media pool, graded and framed by the current one of its looks.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -324,7 +333,8 @@ impl Label {
     ];
 }
 
-/// An album: a name, and photos in the order that a filmstrip shows them, each once.
+/// An album: a name, the album that it is in, if any, and photos in the order that a filmstrip
+/// shows them, each once.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Album {
@@ -332,20 +342,143 @@ pub struct Album {
     pub id: Id,
     /// The name that it is shown by: at most [`crate::grade::LONGEST_LABEL`] characters.
     pub name: String,
+    /// The album that it is inside, or none for the top level. It is written only where it is
+    /// there, and may be left out or `null`, as none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parent: Option<Id>,
     /// Its photos, by their ids, each once.
     pub photos: Vec<Id>,
 }
 
 impl Album {
-    /// An album named `name` with no photo.
+    /// An album named `name` at the top level, with no photo.
     #[must_use]
     pub fn new(id: impl Into<Id>, name: impl Into<String>) -> Self {
         Self {
             id: id.into(),
             name: name.into(),
+            parent: None,
             photos: vec![],
         }
     }
+}
+
+/// Put albums in the order of their tree, keeping the order of the albums beside one another:
+/// each album, then the albums inside it in this way, then the next album beside it, from the
+/// first album at the top level. An album whose parent is not among them is taken to be at the
+/// top level, and one that is in a loop of parents comes last, as it was: a project of such is
+/// refused all the same (see [`check_album_place`]).
+pub fn order_albums(albums: &mut Vec<Album>) {
+    let order = {
+        let ids: HashSet<&str> = albums.iter().map(|a| a.id.as_str()).collect();
+        let mut inside: HashMap<&str, Vec<usize>> = HashMap::new();
+        let mut tops = vec![];
+        for (at, album) in albums.iter().enumerate() {
+            match album.parent.as_deref() {
+                Some(parent) if ids.contains(parent) => inside.entry(parent).or_default().push(at),
+                _ => tops.push(at),
+            }
+        }
+        let mut seen = vec![false; albums.len()];
+        let mut order = Vec::with_capacity(albums.len());
+        let mut stack: Vec<usize> = tops.into_iter().rev().collect();
+        while let Some(at) = stack.pop() {
+            if std::mem::replace(&mut seen[at], true) {
+                continue;
+            }
+            order.push(at);
+            if let Some(below) = inside.get(albums[at].id.as_str()) {
+                stack.extend(below.iter().rev());
+            }
+        }
+        order.extend((0..albums.len()).filter(|&at| !seen[at]));
+        order
+    };
+    if order.iter().enumerate().all(|(place, &at)| place == at) {
+        return;
+    }
+    let mut taken: Vec<Option<Album>> = std::mem::take(albums).into_iter().map(Some).collect();
+    *albums = order
+        .into_iter()
+        .map(|at| taken[at].take().expect("each album is put once"))
+        .collect();
+}
+
+/// The level of the album `id` among `albums`: 1 for one at the top level, one more for each
+/// album that it is inside. None where it is not there, or a parent of it is not, or it is in
+/// a loop of parents.
+#[must_use]
+pub fn album_depth(albums: &[Album], id: &str) -> Option<usize> {
+    let mut depth = 0;
+    let mut at = Some(id);
+    while let Some(id) = at {
+        depth += 1;
+        if depth > albums.len() {
+            return None;
+        }
+        at = albums.iter().find(|a| a.id == id)?.parent.as_deref();
+    }
+    Some(depth)
+}
+
+/// The end of the albums inside the album at `at` of `albums`, which are in the order of their
+/// tree: they are right after it, and end where an album that is not inside it is.
+#[must_use]
+pub fn album_subtree_end(albums: &[Album], at: usize) -> usize {
+    let mut inside: HashSet<&str> = HashSet::from([albums[at].id.as_str()]);
+    let mut end = at + 1;
+    while let Some(next) = albums.get(end) {
+        match next.parent.as_deref() {
+            Some(parent) if inside.contains(parent) => {
+                inside.insert(next.id.as_str());
+                end += 1;
+            }
+            _ => break,
+        }
+    }
+    end
+}
+
+/// The place of the album at `at` of `albums` among the albums beside it, those of its parent:
+/// how many of them are before it.
+#[must_use]
+pub fn album_sibling_index(albums: &[Album], at: usize) -> usize {
+    let parent = &albums[at].parent;
+    albums[..at].iter().filter(|a| a.parent == *parent).count()
+}
+
+/// Check where an album of `albums` is: its parent is one of them, it is not inside itself, and
+/// it is at most [`MOST_ALBUM_DEPTH`] levels down.
+///
+/// # Errors
+/// Its parent or one above it is not there (`missing`, `album`), it is inside itself
+/// (`out_of_range`, `album_cycle`), or it is too deep (`out_of_range`, `album_depth`).
+pub fn check_album_place(albums: &[Album], album: &Album) -> Result<(), OpError> {
+    let mut seen = HashSet::from([album.id.as_str()]);
+    let mut depth = 1;
+    let mut parent = album.parent.as_deref();
+    while let Some(id) = parent {
+        if !seen.insert(id) {
+            return Err(OpError::OutOfRange {
+                what: "album_cycle",
+            });
+        }
+        let up = albums
+            .iter()
+            .find(|a| a.id == id)
+            .ok_or_else(|| OpError::Missing {
+                what: "album",
+                id: id.into(),
+            })?;
+        depth += 1;
+        parent = up.parent.as_deref();
+    }
+    if depth > MOST_ALBUM_DEPTH {
+        return Err(OpError::OutOfRange {
+            what: "album_depth",
+        });
+    }
+    Ok(())
 }
 
 /// The size of the picture of media as it is shown upright, if it is a still: its width and
@@ -546,6 +679,116 @@ mod tests {
         frame.flip_vertical = true;
         frame.angle = 0.0;
         assert!(frame.check(300, 200).is_ok());
+    }
+
+    fn album(id: &str, parent: Option<&str>) -> Album {
+        Album {
+            parent: parent.map(Into::into),
+            ..Album::new(id, id)
+        }
+    }
+
+    fn ids(albums: &[Album]) -> Vec<&str> {
+        albums.iter().map(|a| a.id.as_str()).collect()
+    }
+
+    #[test]
+    fn albums_are_put_in_the_order_of_their_tree_keeping_the_order_beside_one_another() {
+        // l2 and l5 inside l1, l4 inside l2, l3 at the top after l1.
+        let mut albums = vec![
+            album("l4", Some("l2")),
+            album("l1", None),
+            album("l5", Some("l1")),
+            album("l3", None),
+            album("l2", Some("l1")),
+        ];
+        order_albums(&mut albums);
+        assert_eq!(ids(&albums), ["l1", "l5", "l2", "l4", "l3"]);
+        let ordered = albums.clone();
+        order_albums(&mut albums);
+        assert_eq!(albums, ordered, "an order of the tree is kept as it is");
+        assert_eq!(album_subtree_end(&albums, 0), 4);
+        assert_eq!(album_subtree_end(&albums, 2), 4);
+        assert_eq!(album_subtree_end(&albums, 1), 2);
+        assert_eq!(album_subtree_end(&albums, 4), 5);
+        assert_eq!(
+            (0..5)
+                .map(|at| album_sibling_index(&albums, at))
+                .collect::<Vec<_>>(),
+            [0, 0, 1, 0, 1]
+        );
+        assert_eq!(album_depth(&albums, "l4"), Some(3));
+        assert_eq!(album_depth(&albums, "l3"), Some(1));
+        assert_eq!(album_depth(&albums, "l9"), None);
+        // One whose parent is not there is at the top; a loop comes last, as it was.
+        let mut odd = vec![
+            album("l7", Some("l8")),
+            album("l1", None),
+            album("l8", Some("l7")),
+            album("l2", Some("l9")),
+        ];
+        order_albums(&mut odd);
+        assert_eq!(ids(&odd), ["l1", "l2", "l7", "l8"]);
+        assert_eq!(album_depth(&odd, "l7"), None);
+    }
+
+    #[test]
+    fn an_album_is_inside_one_that_is_there_never_inside_itself_and_at_most_16_deep() {
+        let mut albums = vec![album("l1", None)];
+        for level in 2..=MOST_ALBUM_DEPTH {
+            let parent = format!("l{}", level - 1);
+            albums.push(album(&format!("l{level}"), Some(parent.as_str())));
+        }
+        for one in &albums {
+            assert_eq!(check_album_place(&albums, one), Ok(()), "{}", one.id);
+        }
+        let last = format!("l{MOST_ALBUM_DEPTH}");
+        let deepest = album("l99", Some(last.as_str()));
+        assert_eq!(
+            check_album_place(&albums, &deepest),
+            Err(OpError::OutOfRange {
+                what: "album_depth"
+            })
+        );
+        let lost = album("l50", Some("l60"));
+        assert_eq!(
+            check_album_place(&albums, &lost),
+            Err(OpError::Missing {
+                what: "album",
+                id: "l60".into()
+            })
+        );
+        let looped = [album("l1", Some("l2")), album("l2", Some("l1"))];
+        for one in &looped {
+            assert_eq!(
+                check_album_place(&looped, one),
+                Err(OpError::OutOfRange {
+                    what: "album_cycle"
+                })
+            );
+        }
+        let itself = album("l1", Some("l1"));
+        assert_eq!(
+            check_album_place(std::slice::from_ref(&itself), &itself),
+            Err(OpError::OutOfRange {
+                what: "album_cycle"
+            })
+        );
+    }
+
+    #[test]
+    fn an_album_at_the_top_is_written_without_a_parent_and_read_with_none_or_null() {
+        let top = Album::new("l1", "Trip");
+        let written = serde_json::to_value(&top).unwrap();
+        assert_eq!(
+            written,
+            serde_json::json!({"id": "l1", "name": "Trip", "photos": []})
+        );
+        let inside = album("l2", Some("l1"));
+        assert_eq!(serde_json::to_value(&inside).unwrap()["parent"], "l1");
+        let null = serde_json::json!({"id": "l1", "name": "Trip", "parent": null, "photos": []});
+        assert_eq!(serde_json::from_value::<Album>(null).unwrap(), top);
+        assert_eq!(serde_json::from_value::<Album>(written).unwrap(), top);
     }
 
     #[test]

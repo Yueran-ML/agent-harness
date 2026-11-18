@@ -2305,15 +2305,27 @@ def choose_version(photo: str, index: int) -> dict[str, Any]:
 
 
 def add_album(
-    name: str, *, photos: Sequence[str] = (), id: str = "", index: int | None = None
+    name: str,
+    *,
+    photos: Sequence[str] = (),
+    parent: str | None = None,
+    id: str = "",
+    index: int | None = None,
 ) -> dict[str, Any]:
-    """An album of photos of the project, each once. Its ``id`` may be a ``$name``."""
-    written = {"op": "add_album", "album": {"id": id, "name": name, "photos": list(photos)}}
-    return _set(written, index=index)
+    """An album of photos of the project, each once, inside ``parent`` or at the top level.
+
+    It goes at ``index`` among the albums there, or after them. Its ``id`` may be a ``$name``,
+    and ``parent`` one given by an operation before it: a folder of Apple Photos is added so,
+    then each album inside it with the folder's name as its ``parent``.
+    """
+    album: dict[str, Any] = {"id": id, "name": name, "photos": list(photos)}
+    if parent is not None:
+        album["parent"] = parent
+    return _set({"op": "add_album", "album": album}, index=index)
 
 
 def remove_album(id: str) -> dict[str, Any]:
-    """An album taken away; its photos stay in the project."""
+    """An album taken away with the albums inside it; their photos stay in the project."""
     return {"op": "remove_album", "id": id}
 
 
@@ -2326,9 +2338,13 @@ def set_album(
     )
 
 
-def move_album(id: str, index: int) -> dict[str, Any]:
-    """An album moved to ``index`` of the list as it is once it is moved."""
-    return {"op": "move_album", "id": id, "index": index}
+def move_album(id: str, index: int, *, parent: str | _Kept | None = LEFT_OUT) -> dict[str, Any]:
+    """An album moved, with the albums inside it, to ``index`` among the albums beside it.
+
+    It goes inside ``parent``, or to the top level where it is ``None``; left out, it stays
+    inside the album that it is in.
+    """
+    return _given({"op": "move_album", "id": id}, parent=parent) | {"index": index}
 
 
 def put_photos(album: str, photos: Sequence[str], *, at: int | None = None) -> dict[str, Any]:

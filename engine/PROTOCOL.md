@@ -2173,9 +2173,22 @@ written). A crop is of finite numbers, a pixel each way at least, and within the
 millionth of a pixel); nothing keeps it off the empty corners. The photo is of the size of its
 crop, each side rounded to a whole pixel. Otherwise `out_of_range` `photo_frame`.
 
-**An album** is `{"id": "l11", "name": "Trip", "photos": ["p12", "p13"]}`: `id` `l` + a number
-where the engine made it, `name` at most 100 characters, and photos of the project, each once.
-A photo may be in any number of albums, or in none.
+**An album** is `{"id": "l11", "name": "Trip", "parent": "l10", "photos": ["p12", "p13"]}`: `id`
+`l` + a number where the engine made it, `name` at most 100 characters, `parent` the album that
+it is inside, and photos of the project, each once. A photo may be in any number of albums, or
+in none. Albums are inside one another as the folders of Apple Photos hold albums, and one may
+hold photos and albums both (a folder is an album with no photos). `parent` is written only
+where there is one, and is read as none, the top level, where it is left out or `null`; it is an
+album of the project (`missing` `album`), never the album itself or one inside it
+(`out_of_range` `album_cycle`), and an album is at most 16 levels down, one at the top being at
+level 1 (`out_of_range` `album_depth`).
+
+`albums` is in the order of the tree: each album, then the albums inside it in this order, then
+the next album beside it. The albums beside one another, inside one album or at the top level,
+keep the order that they have in the list, and are what a place among albums (the `index` of
+`add_album` and `move_album`) counts. A project whose albums are written in another order is read
+in this one, those beside one another kept in their order; the list is so the same whenever the
+tree is, which is what lets the inverses below put it back exactly.
 
 ### Operations
 
@@ -2189,10 +2202,10 @@ A photo may be in any number of albums, or in none.
 | `remove_version` | `photo`, `index` | `add_version` of the look where it was |
 | `set_version` | `photo`, `index`, `name?` | `set_version` of the name as it was |
 | `choose_version` | `photo`, `index` | `choose_version` of the one before |
-| `add_album` | `album` (empty `id` for `l` + `next_id`), `index?` | `remove_album` |
-| `remove_album` | `id` | `add_album` where it was |
+| `add_album` | `album` (empty `id` for `l` + `next_id`; its `parent?`), `index?`: its place among the albums inside its parent, at the end where left out, `descendants?` | `remove_album` |
+| `remove_album` | `id` | `add_album` where it was, with `descendants` |
 | `set_album` | `id`, `name?`, `photos?` (whole, in order) | `set_album` of the values given as they were |
-| `move_album` | `id`, `index`: its place in the list once it is moved | `move_album` back |
+| `move_album` | `id`, `parent?` (an album, or `null` for the top level; left out, it stays inside the one it is in), `index`: its place among the albums beside it there once it is moved | `move_album` back |
 | `put_photos` | `album`, `photos: [id, ...]`, `at?` | `set_album` of the photos it held |
 | `take_photos` | `album`, `photos: [id, ...]` | `set_album` of the photos it held |
 | `move_photos` | `album`, `photos: [id, ...]`, `at`: the place of the first in the list without them | `set_album` of the photos it held |
@@ -2222,6 +2235,23 @@ A photo may be in any number of albums, or in none.
   version itself is not taken away (`out_of_range` `version`): another is chosen first.
   `remove_version`, `set_version` and `choose_version` of a place beyond the versions are
   `out_of_list`.
+- `add_album` adds an album inside its `parent`, or at the top level, at `index` among the
+  albums there (`out_of_list` beyond them). `remove_album` takes the album away with every
+  album inside it, as one step; their photos stay in the project. Its inverse is the
+  `add_album` of the album at its place among the albums beside it, with `descendants`: the
+  albums that were inside it, in the order of the tree, each with its `parent`, its photos and
+  its id. So `add_album` may be given `descendants`, written only where there are some: each has
+  an id, not held by another album and not of the engine's shape with a number not made yet,
+  and is inside the album or inside one before it in the list (so the album has an id too),
+  else `out_of_range` `album_descendants`. Its `done` has the id that the album was given, its
+  `index`, and its `descendants` in the order of the tree.
+- `move_album` moves an album, with every album inside it, to `index` among the albums inside
+  `parent` (at the top level for `null`, or among those beside it where `parent` is left out),
+  as they are without it; `parent` is never the album or one inside it (`album_cycle`), and
+  the deepest album inside it ends no lower than level 16 (`album_depth`). A place past the
+  albums there, or the place that it is at, is `out_of_range` `album index`. Its inverse moves
+  it back to the parent that it was inside, given where `parent` was given, and to its place
+  there; its `done` is as it was given.
 - `put_photos` puts the photos into the album in a row from `at`, none of them in it already;
   `take_photos` takes them out (they stay in the project); `move_photos` moves them, in their
   order, to `at` of the list as it is without them. Each is done as the `set_album` of the
@@ -2237,7 +2267,10 @@ A photo may be in any number of albums, or in none.
 
 `$names` may be given to photos by `add_photos` and to an album by `add_album`; later
 operations name them where they name a photo (`photo`, `photos`, the `id` of `set_photos`, a
-`photo` target of a grade) or an album.
+`photo` target of a grade) or an album (the `parent` of an album that is added or moved too). An
+import of a folder of Apple Photos adds the folder with a `$name` and then each album inside it
+naming that `$name` as its `parent`, in one transaction. The `descendants` of an `add_album` have
+their ids already, as an inverse gives them, and name no `$name` given in the same operation.
 
 ### Refusals
 
@@ -2254,7 +2287,10 @@ The operations refuse as the others do (see Errors), with these of `out_of_range
 | `photo_keys` | a setting of the grade of a photo with keys: `set_keys` of keys, `splice_keys`, a `set_node`, `add_node` or `set_grade` that puts keys there, or a `copy_grade` of a grade with keys to a photo |
 | `photo_tracking` | a window of the grade of a photo that is tracked |
 | `album_photos` | a photo twice in an album, put into one that holds it, or taken out of or moved in one that does not |
-| `album index` | `move_album` past the end of the list, or to where it is |
+| `album index` | `move_album` past the end of the albums beside it there, or to where it is |
+| `album_cycle` | an album inside itself, or moved into one inside it |
+| `album_depth` | an album more than 16 levels down |
+| `album_descendants` | the `descendants` of an `add_album` that are not a tree under the album: one without an id, or not inside the album or inside one before it |
 
 `missing` also names `photo` and `album`; `taken` `photo` and `album`; `in_use` media that a
 photo is of.

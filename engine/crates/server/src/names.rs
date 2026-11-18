@@ -1392,13 +1392,36 @@ fn visit<E>(op: &mut Op, f: &mut impl FnMut(&mut Id, Role) -> Result<(), E>) -> 
         | Op::RemoveVersion { photo, .. }
         | Op::SetVersion { photo, .. }
         | Op::ChooseVersion { photo, .. } => f(photo, Role::Names),
-        Op::AddAlbum { album, .. } => {
+        // The album that an album goes into is one that is there, or one that an operation
+        // before it adds; so are those inside an album that is put back, which have their ids.
+        Op::AddAlbum {
+            album, descendants, ..
+        } => {
             for id in &mut album.photos {
                 f(id, Role::Names)?;
             }
+            if let Some(parent) = &mut album.parent {
+                f(parent, Role::Names)?;
+            }
+            for inside in descendants {
+                for id in &mut inside.photos {
+                    f(id, Role::Names)?;
+                }
+                f(&mut inside.id, Role::Names)?;
+                if let Some(parent) = &mut inside.parent {
+                    f(parent, Role::Names)?;
+                }
+            }
             f(&mut album.id, Role::Gives(Place::Album))
         }
-        Op::RemoveAlbum { id } | Op::MoveAlbum { id, .. } => f(id, Role::Names),
+        Op::RemoveAlbum { id } => f(id, Role::Names),
+        Op::MoveAlbum { id, parent, .. } => {
+            f(id, Role::Names)?;
+            match parent {
+                Some(Some(parent)) => f(parent, Role::Names),
+                _ => Ok(()),
+            }
+        }
         Op::SetAlbum { id, photos, .. } => {
             f(id, Role::Names)?;
             for id in photos.iter_mut().flatten() {

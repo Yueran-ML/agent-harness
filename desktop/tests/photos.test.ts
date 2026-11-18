@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
-  applyOp, currentLook, emptyGrade, FIRST_VERSION, frameCanvas, newPhoto, newVersionName, PHOTO_LABELS,
-  type GradeNode, type Media, type Op, type Photo, type Project,
+  albumSiblingIndex, albumSubtreeEnd, applyOp, currentLook, emptyGrade, FIRST_VERSION, frameCanvas, newPhoto, newVersionName,
+  orderAlbums, PHOTO_LABELS,
+  type GradeNode, type Media, type Op, type Photo, type PhotoAlbum, type Project,
 } from '../src/studio/engine';
 import {
   addAlbum, addPhotos, addVersion, chooseVersion, moveAlbum, movePhotos, photoGrade, putPhotos, removeAlbum, removePhotos,
@@ -150,5 +151,74 @@ describe('the photos of the copy of the project', () => {
     copy = applyOp(copy, { op: 'set_album', id: 'l13', name: 'Best', photos: ['p12', 'p11'] });
     expect(copy.albums![0]).toEqual({ id: 'l13', name: 'Best', photos: ['p12', 'p11'] });
     expect(() => applyOp(copy, moveAlbum('l99', 0))).toThrow(/album l99/);
+  });
+});
+
+describe('albums inside albums in the copy of the project', () => {
+  const album = (id: string, parent?: string): PhotoAlbum => (parent === undefined ? { id, name: id, photos: [] } : { id, name: id, parent, photos: [] });
+  const order = (project: Project) => (project.albums ?? []).map(each => each.id);
+
+  /** As the engine gives back what it did: Trip (l10) holding Lyon (l16) and Paris (l15), Paris the Louvre (l17); Picks (l11) at the top. */
+  function nested(): Project {
+    let copy = project();
+    const adds: Op[] = [
+      { op: 'add_album', album: album('l10') },
+      { op: 'add_album', album: album('l11') },
+      { op: 'add_album', album: album('l15', 'l10') },
+      { op: 'add_album', album: album('l16', 'l10'), index: 0 },
+      { op: 'add_album', album: album('l17', 'l15') },
+    ];
+    for (const op of adds) copy = applyOp(copy, op);
+    return copy;
+  }
+
+  it('writes an album inside another with its parent, and one at the top without', () => {
+    expect(addAlbum('Paris', ['p1'], 0, 'l10')).toEqual({ op: 'add_album', album: { id: '', name: 'Paris', parent: 'l10', photos: ['p1'] }, index: 0 });
+    expect(addAlbum('Paris', [], null, null)).toEqual({ op: 'add_album', album: { id: '', name: 'Paris', photos: [] } });
+    expect(moveAlbum('l1', 0, 'l2')).toEqual({ op: 'move_album', id: 'l1', parent: 'l2', index: 0 });
+    expect(moveAlbum('l1', 0, null)).toEqual({ op: 'move_album', id: 'l1', parent: null, index: 0 });
+  });
+
+  it('keeps the albums in the order of their tree, those beside one another in theirs', () => {
+    const copy = nested();
+    expect(order(copy)).toEqual(['l10', 'l16', 'l15', 'l17', 'l11']);
+    expect(copy.albums![0]).toEqual({ id: 'l10', name: 'l10', photos: [] });
+    expect(copy.albums![1]).toEqual({ id: 'l16', name: 'l16', parent: 'l10', photos: [] });
+    expect(albumSubtreeEnd(copy.albums!, 0)).toBe(4);
+    expect(albumSiblingIndex(copy.albums!, 2)).toBe(1);
+    expect(orderAlbums([album('l4', 'l2'), album('l1'), album('l5', 'l1'), album('l3'), album('l2', 'l1')]).map(each => each.id))
+      .toEqual(['l1', 'l5', 'l2', 'l4', 'l3']);
+    // An album written with a parent of null is kept at the top level, without one.
+    const top = applyOp(project(), { op: 'add_album', album: { id: 'l1', name: 'Top', parent: null, photos: [] } });
+    expect(top.albums).toEqual([{ id: 'l1', name: 'Top', photos: [] }]);
+    expect(() => applyOp(project(), { op: 'add_album', album: album('l2', 'l9') })).toThrow(/album l9/);
+  });
+
+  it('takes an album away with the albums inside it, and puts them back with its inverse', () => {
+    const before = nested();
+    const removed = applyOp(before, removeAlbum('l15'));
+    expect(order(removed)).toEqual(['l10', 'l16', 'l11']);
+    const back = applyOp(removed, {
+      op: 'add_album', album: before.albums![2], index: 1, descendants: [before.albums![3]],
+    });
+    expect(back).toEqual(before);
+    expect(order(applyOp(before, removeAlbum('l10')))).toEqual(['l11']);
+  });
+
+  it('moves an album with the albums inside it into another, to the top, or among those beside it', () => {
+    const before = nested();
+    let copy = applyOp(before, moveAlbum('l15', 0, null));
+    expect(order(copy)).toEqual(['l15', 'l17', 'l10', 'l16', 'l11']);
+    expect('parent' in copy.albums![0]).toBe(false);
+    copy = applyOp(copy, moveAlbum('l11', 0, 'l16'));
+    expect(copy.albums!.find(each => each.id === 'l11')!.parent).toBe('l16');
+    copy = applyOp(copy, moveAlbum('l10', 0));
+    expect(order(copy)).toEqual(['l10', 'l16', 'l11', 'l15', 'l17']);
+    // Back as the inverses say, the last first.
+    copy = applyOp(copy, moveAlbum('l10', 1));
+    copy = applyOp(copy, moveAlbum('l11', 2, null));
+    copy = applyOp(copy, moveAlbum('l15', 1, 'l10'));
+    expect(copy).toEqual(before);
+    expect(() => applyOp(before, moveAlbum('l15', 3, 'l10'))).toThrow(/place 3/);
   });
 });

@@ -60,12 +60,16 @@ export function chooseVersion(photo: string, index: number): Op {
   return { op: 'choose_version', photo, index };
 }
 
-/** Add an album named `name`, holding `photos`, at `index` of the list of albums (the end where none). */
-export function addAlbum(name: string, photos: readonly string[] = [], index?: number | null): Op {
-  return { op: 'add_album', album: { id: '', name, photos: [...photos] }, ...(index == null ? {} : { index }) };
+/**
+ * Add an album named `name`, holding `photos`, inside `parent` (at the top level where none), at `index` among the albums
+ * there (after them where none).
+ */
+export function addAlbum(name: string, photos: readonly string[] = [], index?: number | null, parent?: string | null): Op {
+  const album = parent == null ? { id: '', name, photos: [...photos] } : { id: '', name, parent, photos: [...photos] };
+  return { op: 'add_album', album, ...(index == null ? {} : { index }) };
 }
 
-/** Take an album away; its photos stay in the project. */
+/** Take an album away with the albums inside it; their photos stay in the project. */
 export function removeAlbum(id: string): Op {
   return { op: 'remove_album', id };
 }
@@ -75,9 +79,12 @@ export function renameAlbum(id: string, name: string): Op {
   return { op: 'set_album', id, name };
 }
 
-/** Move an album to `index` of the list as it is once it is moved. */
-export function moveAlbum(id: string, index: number): Op {
-  return { op: 'move_album', id, index };
+/**
+ * Move an album, with the albums inside it, to `index` among the albums beside it once it is moved: inside `parent`, or at the
+ * top level where it is null, or among those beside it now where it is left out.
+ */
+export function moveAlbum(id: string, index: number, parent?: string | null): Op {
+  return { op: 'move_album', id, ...(parent === undefined ? {} : { parent }), index };
 }
 
 /** Put photos that an album does not hold into it, in a row from `at` (its end where none). */

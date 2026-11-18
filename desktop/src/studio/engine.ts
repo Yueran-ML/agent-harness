@@ -376,8 +376,15 @@ export interface Photo {
   flag: PhotoFlag;
   label: PhotoLabel | null;
 }
-/** An album: photos of the project in the order that a filmstrip shows them, each once. Not an album of the Gallery. */
-export interface PhotoAlbum { id: string; name: string; photos: string[] }
+/**
+ * An album: photos of the project in the order that a filmstrip shows them, each once, inside the album `parent` (at the top
+ * level where it has none: the engine then writes no `parent`). Albums are inside one another as the folders of Apple Photos
+ * hold albums, at most `MOST_ALBUM_DEPTH` levels down, and are listed in the order of their tree (`orderAlbums`). Not an album
+ * of the Gallery.
+ */
+export interface PhotoAlbum { id: string; name: string; parent?: string | null; photos: string[] }
+/** The most levels of albums inside one another; one at the top is at level 1. */
+export const MOST_ALBUM_DEPTH = 16;
 /** An album that `add_photos` puts a photo into, and where (`at`: its end where none). */
 export interface AlbumPlace { album: string; at?: number | null }
 /** A photo that `add_photos` adds, at `index` of the photos of the project (the end where none), and the albums it goes into. */
@@ -413,6 +420,56 @@ export function currentLook(photo: Photo): PhotoLook {
  */
 export function frameCanvas(frame: PhotoFrame, width: number, height: number): { width: number; height: number } {
   return frame.turns % 2 === 1 ? { width: height, height: width } : { width, height };
+}
+
+/** The album that an album is inside, or null at the top level. */
+export function albumParent(album: PhotoAlbum): string | null {
+  return album.parent ?? null;
+}
+
+/**
+ * Albums in the order of their tree, as the engine keeps them (`order_albums`): each album, then the albums inside it in this
+ * order, then the next album beside it; those beside one another keep their order. One whose parent is not among them is at
+ * the top level; those in a loop of parents come last, as they were.
+ */
+export function orderAlbums(albums: readonly PhotoAlbum[]): PhotoAlbum[] {
+  const ids = new Set(albums.map(album => album.id));
+  const inside = new Map<string, number[]>();
+  const tops: number[] = [];
+  albums.forEach((album, at) => {
+    const parent = albumParent(album);
+    if (parent !== null && ids.has(parent)) inside.set(parent, [...(inside.get(parent) ?? []), at]);
+    else tops.push(at);
+  });
+  const seen = albums.map(() => false);
+  const order: number[] = [];
+  const stack = [...tops].reverse();
+  for (let at = stack.pop(); at !== undefined; at = stack.pop()) {
+    if (seen[at]) continue;
+    seen[at] = true;
+    order.push(at);
+    stack.push(...[...(inside.get(albums[at].id) ?? [])].reverse());
+  }
+  albums.forEach((_, at) => { if (!seen[at]) order.push(at); });
+  return order.map(at => albums[at]);
+}
+
+/** The end of the albums inside the album at `at` of `albums`, which are in the order of their tree: right after it. */
+export function albumSubtreeEnd(albums: readonly PhotoAlbum[], at: number): number {
+  const inside = new Set([albums[at].id]);
+  let end = at + 1;
+  for (; end < albums.length; end++) {
+    const parent = albumParent(albums[end]);
+    if (parent === null || !inside.has(parent)) break;
+    inside.add(albums[end].id);
+  }
+  return end;
+}
+
+/** The place of the album at `at` among the albums beside it, those of its parent. */
+export function albumSiblingIndex(albums: readonly PhotoAlbum[], at: number): number {
+  const parent = albumParent(albums[at]);
+  return albums.slice(0, at).filter(album => albumParent(album) === parent).length;
 }
 
 /** The name of a new version that copies the current one, as the engine names it: `Version N`, N past the count of versions and the names taken. */
@@ -1244,11 +1301,19 @@ export type Op =
   | { op: 'remove_version'; photo: string; index: number }
   | { op: 'set_version'; photo: string; index: number; name?: string | null }
   | { op: 'choose_version'; photo: string; index: number }
-  | { op: 'add_album'; album: PhotoAlbum; index?: number | null }
+  /**
+   * An album inside its `parent` (the top level where none), at `index` among the albums there (after them where none); with
+   * `descendants`, the albums inside it in the order of their tree, as the inverse of `remove_album` puts them back.
+   */
+  | { op: 'add_album'; album: PhotoAlbum; index?: number | null; descendants?: PhotoAlbum[] }
+  /** An album taken away with every album inside it; their photos stay. */
   | { op: 'remove_album'; id: string }
   | { op: 'set_album'; id: string; name?: string | null; photos?: string[] | null }
-  /** The album moved to `index` of the list as it is once it is moved. */
-  | { op: 'move_album'; id: string; index: number }
+  /**
+   * The album, with the albums inside it, moved into `parent` (null: the top level; left out: the one it is in), to `index`
+   * among the albums there as they are without it.
+   */
+  | { op: 'move_album'; id: string; parent?: string | null; index: number }
   /** Done as the `set_album` of the photos the album then holds, as are `take_photos` and `move_photos`. */
   | { op: 'put_photos'; album: string; photos: string[]; at?: number | null }
   | { op: 'take_photos'; album: string; photos: string[] }
@@ -2372,6 +2437,30 @@ function inAlbum(project: Project, id: string, change: (album: PhotoAlbum) => Ph
   return withPhotos(project, project.photos ?? [], replaced(albums, at, change(albums[at])));
 }
 
+/** An album as the engine writes it: no `parent` at the top level. */
+function keptAlbum(album: PhotoAlbum): PhotoAlbum {
+  if (album.parent != null) return album;
+  const { parent: _parent, ...top } = album;
+  return top;
+}
+
+/** The place in `albums` that an album is put at to be at `index` among those inside `parent`: that of the album there, or the end. */
+function albumPlace(albums: readonly PhotoAlbum[], parent: string | null, index: number): number {
+  let count = 0;
+  for (let at = 0; at < albums.length; at++) {
+    if (albumParent(albums[at]) !== parent) continue;
+    if (count === index) return at;
+    count++;
+  }
+  return albums.length;
+}
+
+/** `index` as a place among `beside` albums, which it is not past. */
+function albumIndex(index: number, beside: number): number {
+  if (!Number.isInteger(index) || index < 0 || index > beside) throw new CopyMismatch(`there is no place ${index} among ${beside} albums`);
+  return index;
+}
+
 /** The version `index` of a photo, which it has. */
 function versionOf(photo: Photo, index: number): number {
   if (!Number.isInteger(index) || index < 0 || index >= photo.versions.length) throw new CopyMismatch(`photo ${photo.id} has no version ${index} in the copy`);
@@ -2986,18 +3075,34 @@ export function applyOp(project: Project, op: Op): Project {
       return op.name == null ? photo : { ...photo, versions: replaced(photo.versions, index, { ...photo.versions[index], name: op.name }) };
     });
     case 'choose_version': return inPhoto(project, op.photo, photo => ({ ...photo, version: versionOf(photo, op.index) }));
-    case 'add_album': return withPhotos(project, project.photos ?? [], inserted(project.albums ?? [], op.album, op.index));
+    case 'add_album': {
+      const albums = project.albums ?? [];
+      const album = keptAlbum(op.album);
+      const parent = albumParent(album);
+      if (parent !== null) placeOf(albums, parent, 'album');
+      const beside = albums.filter(each => albumParent(each) === parent).length;
+      const at = albumPlace(albums, parent, albumIndex(op.index ?? beside, beside));
+      const tree = [album, ...(op.descendants ?? []).map(keptAlbum)];
+      return withPhotos(project, project.photos ?? [], orderAlbums([...albums.slice(0, at), ...tree, ...albums.slice(at)]));
+    }
     case 'remove_album': {
       const albums = project.albums ?? [];
-      return withPhotos(project, project.photos ?? [], without(albums, placeOf(albums, op.id, 'album')));
+      const at = placeOf(albums, op.id, 'album');
+      return withPhotos(project, project.photos ?? [], [...albums.slice(0, at), ...albums.slice(albumSubtreeEnd(albums, at))]);
     }
     case 'set_album': return inAlbum(project, op.id, album => patched(album, op, ['name', 'photos']));
     case 'move_album': {
-      const albums = [...(project.albums ?? [])];
+      const albums = project.albums ?? [];
       const at = placeOf(albums, op.id, 'album');
-      if (!Number.isInteger(op.index) || op.index < 0 || op.index >= albums.length) throw new CopyMismatch(`there is no place ${op.index} among ${albums.length} albums`);
-      albums.splice(op.index, 0, albums.splice(at, 1)[0]);
-      return withPhotos(project, project.photos ?? [], albums);
+      const end = albumSubtreeEnd(albums, at);
+      const parent = op.parent === undefined ? albumParent(albums[at]) : op.parent;
+      const tree = albums.slice(at, end);
+      const rest = [...albums.slice(0, at), ...albums.slice(end)];
+      if (parent !== null) placeOf(rest, parent, 'album outside the one moved');
+      const beside = rest.filter(each => albumParent(each) === parent).length;
+      const place = albumPlace(rest, parent, albumIndex(op.index, beside));
+      const moved = [keptAlbum({ ...tree[0], parent }), ...tree.slice(1)];
+      return withPhotos(project, project.photos ?? [], orderAlbums([...rest.slice(0, place), ...moved, ...rest.slice(place)]));
     }
     case 'put_photos': return inAlbum(project, op.album, album => {
       const at = op.at ?? album.photos.length;

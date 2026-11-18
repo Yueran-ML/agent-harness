@@ -10,7 +10,7 @@
 
 use columbina_model::grade::window::tracking::WindowTracking;
 use columbina_model::grade::{Interp, Key, Link, Node, NodeKind, Param, Window, WindowShape};
-use columbina_model::photo::{FIRST_VERSION, MOST_STARS};
+use columbina_model::photo::{FIRST_VERSION, MOST_ALBUM_DEPTH, MOST_STARS};
 use columbina_model::{
     apply, apply_done, Album, AlbumPlace, Change, Edit, Flag, Frame, Grade, History, Label, Look,
     Media, Op, OpError, Photo, PhotoChange, PhotoPlace, Project, Rect, Target, TransactionError,
@@ -125,6 +125,19 @@ fn album<'a>(project: &'a Project, id: &str) -> &'a Album {
     project.albums.iter().find(|a| a.id == id).unwrap()
 }
 
+/// The ids of the albums of the project, in their order.
+fn album_order(project: &Project) -> Vec<&str> {
+    project.albums.iter().map(|a| a.id.as_str()).collect()
+}
+
+/// An album `id`, named so, inside `parent`.
+fn inside(id: &str, parent: &str) -> Album {
+    Album {
+        parent: Some(parent.into()),
+        ..Album::new(id, id)
+    }
+}
+
 fn photo<'a>(project: &'a Project, id: &str) -> &'a Photo {
     project.photos.iter().find(|p| p.id == id).unwrap()
 }
@@ -134,15 +147,28 @@ fn photo_target(id: &str) -> Target {
 }
 
 fn add_album(project: &mut Project, name: &str, photos: &[&str]) -> String {
+    add_album_in(project, None, name, photos)
+}
+
+/// Add an album named `name` inside `parent`, after the albums there, holding `photos`; and
+/// give its id.
+fn add_album_in(
+    project: &mut Project,
+    parent: Option<&str>,
+    name: &str,
+    photos: &[&str],
+) -> String {
     let (done, _) = applied(
         project,
         Op::AddAlbum {
             album: Album {
                 id: String::new(),
                 name: name.into(),
+                parent: parent.map(Into::into),
                 photos: photos.iter().map(|&p| p.into()).collect(),
             },
             index: None,
+            descendants: vec![],
         },
     );
     let Op::AddAlbum { album, .. } = done else {
@@ -1360,9 +1386,11 @@ fn albums_are_added_with_their_photos_renamed_moved_and_taken_away_leaving_their
             album: Album {
                 id: String::new(),
                 name: "Best".into(),
+                parent: None,
                 photos: vec!["p13".into(), "p12".into()],
             },
             index: Some(0),
+            descendants: vec![],
         },
     );
     assert_eq!(inverse, Op::RemoveAlbum { id: "l15".into() });
@@ -1372,9 +1400,11 @@ fn albums_are_added_with_their_photos_renamed_moved_and_taken_away_leaving_their
             album: Album {
                 id: "l15".into(),
                 name: "Best".into(),
+                parent: None,
                 photos: vec!["p13".into(), "p12".into()],
             },
             index: Some(0),
+            descendants: vec![],
         }
     );
     let (_, inverse) = applied(
@@ -1397,6 +1427,7 @@ fn albums_are_added_with_their_photos_renamed_moved_and_taken_away_leaving_their
         &mut project,
         Op::MoveAlbum {
             id: "l15".into(),
+            parent: None,
             index: 2,
         },
     );
@@ -1406,6 +1437,7 @@ fn albums_are_added_with_their_photos_renamed_moved_and_taken_away_leaving_their
         inverse,
         Op::MoveAlbum {
             id: "l15".into(),
+            parent: None,
             index: 0,
         }
     );
@@ -1431,6 +1463,7 @@ fn albums_are_added_with_their_photos_renamed_moved_and_taken_away_leaving_their
             &mut project,
             Op::MoveAlbum {
                 id: "l11".into(),
+                parent: None,
                 index: 0,
             }
         ),
@@ -1441,6 +1474,7 @@ fn albums_are_added_with_their_photos_renamed_moved_and_taken_away_leaving_their
             &mut project,
             Op::MoveAlbum {
                 id: "l11".into(),
+                parent: None,
                 index: 2,
             }
         ),
@@ -1452,6 +1486,7 @@ fn albums_are_added_with_their_photos_renamed_moved_and_taken_away_leaving_their
             Op::AddAlbum {
                 album: Album::new("l11", "Again"),
                 index: None,
+                descendants: vec![],
             }
         ),
         OpError::Taken {
@@ -1465,6 +1500,7 @@ fn albums_are_added_with_their_photos_renamed_moved_and_taken_away_leaving_their
             Op::AddAlbum {
                 album: Album::new("l50", "Later"),
                 index: None,
+                descendants: vec![],
             }
         ),
         OpError::Reserved { id: "l50".into() }
@@ -1475,6 +1511,7 @@ fn albums_are_added_with_their_photos_renamed_moved_and_taken_away_leaving_their
             Op::AddAlbum {
                 album: Album::new("", "Far"),
                 index: Some(9),
+                descendants: vec![],
             }
         ),
         OpError::OutOfList { at: 9, len: 2 }
@@ -1589,6 +1626,375 @@ fn photos_are_put_into_an_album_taken_out_and_moved_as_the_album_is_then_set() {
             }
         ),
         missing("album", "l9")
+    );
+}
+
+// ---------------------------------------------------------------------------------------------
+// Albums inside albums
+// ---------------------------------------------------------------------------------------------
+
+/// The library with Paris (l15) and Lyon (l16) inside Trip (l10), Lyon first, and the Louvre
+/// (l17) inside Paris, holding p13; Picks (l11) at the top after Trip.
+fn nested() -> Project {
+    let mut project = library();
+    assert_eq!(add_album_in(&mut project, Some("l10"), "Paris", &[]), "l15");
+    let (done, inverse) = applied(
+        &mut project,
+        Op::AddAlbum {
+            album: Album {
+                parent: Some("l10".into()),
+                ..Album::new("", "Lyon")
+            },
+            index: Some(0),
+            descendants: vec![],
+        },
+    );
+    assert_eq!(inverse, Op::RemoveAlbum { id: "l16".into() });
+    assert_eq!(
+        done,
+        Op::AddAlbum {
+            album: Album {
+                parent: Some("l10".into()),
+                ..Album::new("l16", "Lyon")
+            },
+            index: Some(0),
+            descendants: vec![],
+        }
+    );
+    assert_eq!(
+        add_album_in(&mut project, Some("l15"), "Louvre", &["p13"]),
+        "l17"
+    );
+    assert_eq!(album_order(&project), ["l10", "l16", "l15", "l17", "l11"]);
+    project
+}
+
+#[test]
+fn albums_inside_albums_are_kept_in_the_order_of_their_tree_beside_one_another_as_placed() {
+    let mut project = nested();
+    let written = serde_json::to_value(&project).unwrap();
+    assert_eq!(
+        written["albums"][1],
+        json!({"id": "l16", "name": "Lyon", "parent": "l10", "photos": []})
+    );
+    assert!(written["albums"][0].get("parent").is_none());
+    // An album at the top goes after those there, the albums inside them and all.
+    assert_eq!(add_album(&mut project, "Rome", &[]), "l18");
+    assert_eq!(
+        album_order(&project),
+        ["l10", "l16", "l15", "l17", "l11", "l18"]
+    );
+    let into = |parent: &str, index| Op::AddAlbum {
+        album: Album {
+            parent: Some(parent.into()),
+            ..Album::new("", "Nice")
+        },
+        index,
+        descendants: vec![],
+    };
+    assert_eq!(
+        refused(&mut project, into("l99", None)),
+        missing("album", "l99")
+    );
+    assert_eq!(
+        refused(&mut project, into("l10", Some(3))),
+        OpError::OutOfList { at: 3, len: 2 }
+    );
+    applied(&mut project, into("l10", Some(1)));
+    let lyon = project.albums.iter().position(|a| a.id == "l16").unwrap();
+    assert_eq!(project.albums[lyon + 1].name, "Nice");
+}
+
+#[test]
+fn an_album_is_taken_away_with_the_albums_inside_it_and_put_back_where_they_were() {
+    let mut project = nested();
+    let before = project.clone();
+    let (done, inverse) = applied(&mut project, Op::RemoveAlbum { id: "l15".into() });
+    assert_eq!(done, Op::RemoveAlbum { id: "l15".into() });
+    assert_eq!(album_order(&project), ["l10", "l16", "l11"]);
+    assert_eq!(ids(&project), ["p12", "p13", "p14"], "their photos stay");
+    assert_eq!(
+        inverse,
+        Op::AddAlbum {
+            album: album(&before, "l15").clone(),
+            index: Some(1),
+            descendants: vec![album(&before, "l17").clone()],
+        }
+    );
+    // The whole tree of an album at the top, in its order.
+    let mut project = nested();
+    let (_, inverse) = applied(&mut project, Op::RemoveAlbum { id: "l10".into() });
+    assert_eq!(album_order(&project), ["l11"]);
+    let Op::AddAlbum {
+        album: top,
+        index,
+        descendants,
+    } = inverse
+    else {
+        panic!("{inverse:?}")
+    };
+    assert_eq!((top.id.as_str(), index), ("l10", Some(0)));
+    let below: Vec<&str> = descendants.iter().map(|a| a.id.as_str()).collect();
+    assert_eq!(below, ["l16", "l15", "l17"]);
+}
+
+#[test]
+fn an_album_is_moved_with_the_albums_inside_it_into_another_or_to_the_top_never_into_itself() {
+    let mut project = nested();
+    // Paris, with the Louvre, to the top level, first.
+    let (done, inverse) = applied(
+        &mut project,
+        Op::MoveAlbum {
+            id: "l15".into(),
+            parent: Some(None),
+            index: 0,
+        },
+    );
+    assert_eq!(album_order(&project), ["l15", "l17", "l10", "l16", "l11"]);
+    assert_eq!(album(&project, "l15").parent, None);
+    assert_eq!(album(&project, "l17").parent.as_deref(), Some("l15"));
+    assert_eq!(
+        done,
+        Op::MoveAlbum {
+            id: "l15".into(),
+            parent: Some(None),
+            index: 0,
+        }
+    );
+    assert_eq!(
+        inverse,
+        Op::MoveAlbum {
+            id: "l15".into(),
+            parent: Some(Some("l10".into())),
+            index: 1,
+        }
+    );
+    // Picks into Lyon.
+    let (_, inverse) = applied(
+        &mut project,
+        Op::MoveAlbum {
+            id: "l11".into(),
+            parent: Some(Some("l16".into())),
+            index: 0,
+        },
+    );
+    assert_eq!(album(&project, "l11").parent.as_deref(), Some("l16"));
+    assert_eq!(
+        inverse,
+        Op::MoveAlbum {
+            id: "l11".into(),
+            parent: Some(None),
+            index: 2,
+        }
+    );
+    // Trip, with all inside it, first among the albums beside it, its parent left out.
+    let (_, inverse) = applied(
+        &mut project,
+        Op::MoveAlbum {
+            id: "l10".into(),
+            parent: None,
+            index: 0,
+        },
+    );
+    assert_eq!(album_order(&project), ["l10", "l16", "l11", "l15", "l17"]);
+    assert_eq!(
+        inverse,
+        Op::MoveAlbum {
+            id: "l10".into(),
+            parent: None,
+            index: 1,
+        }
+    );
+    let into = |id: &str, parent: Option<&str>, index| Op::MoveAlbum {
+        id: id.into(),
+        parent: Some(parent.map(Into::into)),
+        index,
+    };
+    // Never into itself, or into an album inside it.
+    for itself in ["l10", "l16", "l11"] {
+        assert_eq!(
+            refused(&mut project, into("l10", Some(itself), 0)),
+            range("album_cycle"),
+            "{itself}"
+        );
+    }
+    assert_eq!(
+        refused(&mut project, into("l17", Some("l99"), 0)),
+        missing("album", "l99")
+    );
+    // Where it is, or past the albums beside it there.
+    assert_eq!(
+        refused(&mut project, into("l10", None, 0)),
+        range("album index")
+    );
+    assert_eq!(
+        refused(&mut project, into("l17", Some("l16"), 2)),
+        range("album index")
+    );
+}
+
+#[test]
+fn albums_are_at_most_16_levels_inside_one_another() {
+    let mut project = library();
+    // Trip, l10, at level 1, and an album inside the one before at each level down to 16.
+    let mut chain = vec!["l10".to_owned()];
+    for level in 2..=MOST_ALBUM_DEPTH {
+        let id = add_album_in(
+            &mut project,
+            Some(chain[level - 2].as_str()),
+            &format!("Level {level}"),
+            &[],
+        );
+        chain.push(id);
+    }
+    let deeper = Op::AddAlbum {
+        album: Album {
+            parent: Some(chain[MOST_ALBUM_DEPTH - 1].clone()),
+            ..Album::new("", "Too deep")
+        },
+        index: None,
+        descendants: vec![],
+    };
+    assert_eq!(refused(&mut project, deeper), range("album_depth"));
+    // Picks, with an album inside it, goes no lower than below level 14.
+    add_album_in(&mut project, Some("l11"), "Inside", &[]);
+    let under = |level: usize| Op::MoveAlbum {
+        id: "l11".into(),
+        parent: Some(Some(chain[level - 1].clone())),
+        index: 0,
+    };
+    applied(&mut project, under(MOST_ALBUM_DEPTH - 2));
+    assert_eq!(
+        refused(&mut project, under(MOST_ALBUM_DEPTH - 1)),
+        range("album_depth")
+    );
+    // And so is an album put back with albums inside it.
+    let back = Op::AddAlbum {
+        album: Album {
+            parent: Some(chain[MOST_ALBUM_DEPTH - 2].clone()),
+            ..Album::new("rome", "Rome")
+        },
+        index: None,
+        descendants: vec![inside("forum", "rome")],
+    };
+    assert_eq!(refused(&mut project, back), range("album_depth"));
+}
+
+#[test]
+fn an_album_is_added_with_the_albums_inside_it_only_as_a_tree_under_it_with_their_ids() {
+    let mut project = library();
+    let (done, inverse) = applied(
+        &mut project,
+        Op::AddAlbum {
+            album: inside("lyon", "l10"),
+            index: None,
+            descendants: vec![
+                inside("fourviere", "lyon"),
+                inside("quai", "lyon"),
+                inside("night", "fourviere"),
+            ],
+        },
+    );
+    assert_eq!(inverse, Op::RemoveAlbum { id: "lyon".into() });
+    // Given back in the order of their tree.
+    let Op::AddAlbum { descendants, .. } = done else {
+        panic!("{done:?}")
+    };
+    let below: Vec<&str> = descendants.iter().map(|a| a.id.as_str()).collect();
+    assert_eq!(below, ["fourviere", "night", "quai"]);
+    assert_eq!(
+        album_order(&project),
+        ["l10", "lyon", "fourviere", "night", "quai", "l11"]
+    );
+    let add = |album: Album, descendants: Vec<Album>| Op::AddAlbum {
+        album,
+        index: None,
+        descendants,
+    };
+    let rome = || Album::new("rome", "Rome");
+    // An album with no id has nothing for those inside it to be inside.
+    assert_eq!(
+        refused(
+            &mut project,
+            add(Album::new("", "New"), vec![inside("x1", "")])
+        ),
+        range("album_descendants")
+    );
+    // One that is not inside it or inside one before it, or that has no id.
+    for wrong in [
+        vec![inside("x1", "l10")],
+        vec![inside("x2", "x1"), inside("x1", "rome")],
+        vec![inside("", "rome")],
+    ] {
+        assert_eq!(
+            refused(&mut project, add(rome(), wrong)),
+            range("album_descendants")
+        );
+    }
+    // Ids held by another album, given twice, or not made yet.
+    assert_eq!(
+        refused(&mut project, add(rome(), vec![inside("quai", "rome")])),
+        OpError::Taken {
+            what: "album",
+            id: "quai".into(),
+        }
+    );
+    assert_eq!(
+        refused(
+            &mut project,
+            add(rome(), vec![inside("x1", "rome"), inside("x1", "rome")])
+        ),
+        OpError::Taken {
+            what: "album",
+            id: "x1".into(),
+        }
+    );
+    assert_eq!(
+        refused(&mut project, add(rome(), vec![inside("l90", "rome")])),
+        OpError::Reserved { id: "l90".into() }
+    );
+}
+
+#[test]
+fn a_project_is_read_with_its_albums_in_the_order_of_their_tree_and_refused_with_a_loop() {
+    let project = nested();
+    let mut value = serde_json::to_value(&project).unwrap();
+    // Written in another order, it is read in that of the tree, the albums beside one another
+    // in the order that they were written in.
+    value["albums"].as_array_mut().unwrap().reverse();
+    let read = Project::from_value(value).unwrap();
+    assert_eq!(album_order(&read), ["l11", "l10", "l15", "l17", "l16"]);
+    let refuse = |change: &dyn Fn(&mut serde_json::Value), why: &str| {
+        let mut value = serde_json::to_value(&project).unwrap();
+        change(&mut value);
+        let error = Project::from_value(value).unwrap_err().to_string();
+        assert!(error.contains(why), "{error}");
+    };
+    // Inside an album that is not there, or inside itself.
+    refuse(
+        &|v| v["albums"][4]["parent"] = "l99".into(),
+        "album l11: there is no album l99",
+    );
+    refuse(
+        &|v| v["albums"][0]["parent"] = "l17".into(),
+        "inside itself",
+    );
+    refuse(
+        &|v| v["albums"][0]["parent"] = "l10".into(),
+        "inside itself",
+    );
+    // Too deep.
+    let chain: Vec<serde_json::Value> = (1..=MOST_ALBUM_DEPTH + 1)
+        .map(|k| {
+            json!({
+                "id": format!("d{k}"), "name": "Deep",
+                "parent": (k > 1).then(|| format!("d{}", k - 1)), "photos": [],
+            })
+        })
+        .collect();
+    refuse(
+        &|v| v["albums"] = chain.clone().into(),
+        &format!("album d{}: albums are at most", MOST_ALBUM_DEPTH + 1),
     );
 }
 
@@ -1818,9 +2224,12 @@ fn op_of(project: &Project, n: [usize; 4]) -> Op {
                     String::new()
                 },
                 name: format!("Album {}", n[1] % 5),
+                // Inside another album one time in two, now and then one that is not there.
+                parent: (n[1] % 2 == 0).then(|| pick(&albums, n[3], "l99")),
                 photos: some(&photos, n[2]),
             },
-            index: (n[3] % 2 == 0).then_some(n[2] % (albums.len() + 2)),
+            index: (n[3] % 2 == 0).then_some(n[2] % 3),
+            descendants: vec![],
         },
         10 => Op::RemoveAlbum { id: album_id },
         11 => Op::SetAlbum {
@@ -1829,8 +2238,15 @@ fn op_of(project: &Project, n: [usize; 4]) -> Op {
             photos: (n[3] % 2 == 0).then(|| some(&photos, n[1])),
         },
         12 => Op::MoveAlbum {
+            // Into another album, to the top level, or where it is; now and then into one
+            // inside it, or itself, which is refused.
+            parent: match n[1] % 3 {
+                0 => Some(Some(pick(&albums, n[3], "l99"))),
+                1 => Some(None),
+                _ => None,
+            },
             id: album_id,
-            index: n[3] % (albums.len() + 1),
+            index: n[3] % 3,
         },
         13 => Op::PutPhotos {
             album: album_id,

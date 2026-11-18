@@ -2687,7 +2687,7 @@ An operation is an object that names itself in `op` (unknown fields are refused,
 | `add_bin` | `bin`, `index?` |
 | `remove_bin` | `id` |
 | `set_bin` | `id`, `name?`, `parent?` |
-| `set_media` | `id`, `name?`, `bin?`, `mark_in?`, `mark_out?`, `still?` |
+| `set_media` | `id`, `name?`, `bin?`, `mark_in?`, `mark_out?`, `still?`, `width?`, `height?`, `rotation?`, `mirror?` |
 | `add_transition` | `timeline`, `track`, `transition` |
 | `remove_transition` | `timeline`, `id` |
 | `set_transition` | `timeline`, `id`, `kind?`, `length?`, `align?`, `fade_in_level_db?`, `fade_out_level_db?` |
@@ -2711,8 +2711,14 @@ color, but not its source kind or media; use the `replace` edit for media replac
 It requires picture without audio for `true`; changing it revalidates existing clips and
 transitions before committing. Its inverse restores the old classification. This lets old
 media-pool images gain unlimited still duration without new ids, together with migration.
-The settings of `set_media` are checked in a fixed order: `bin`, the marks, then `still`
-(`no_stream` without picture, `out_of_range` `still` with sound, then the clips of the media).
+`set_media.width`, `height`, `rotation` and `mirror` set the facts of the picture as its file is
+read again (`media.refresh`): the size as it is stored (each at least 1), the clockwise turn (0,
+90, 180 or 270) and the mirror before it. The clips of the media are laid out by them as those of
+media imported so would be, and nothing keeps the size of before. The inverse sets back the old
+value of each that was given.
+The settings of `set_media` are checked in a fixed order: `bin`, the marks, then the picture
+(`no_stream` without picture; `out_of_range` `still` with sound, `width`, `height`, `rotation`;
+then the clips of the media and the photos of it, whose frames must still fit).
 A `set_media` that sets every given setting to the value it has already changes nothing: alone
 in a transaction it is refused as `empty` and makes no step.
 

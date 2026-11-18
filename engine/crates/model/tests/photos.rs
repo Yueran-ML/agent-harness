@@ -434,6 +434,10 @@ fn media_that_a_photo_is_of_is_not_taken_away_and_stays_a_still() {
         Op::SetMedia {
             id: "m6".into(),
             still: Some(false),
+            width: None,
+            height: None,
+            rotation: None,
+            mirror: None,
             name: None,
             bin: None,
             mark_in: None,
@@ -449,6 +453,43 @@ fn media_that_a_photo_is_of_is_not_taken_away_and_stays_a_still() {
         },
     );
     applied(&mut project, Op::RemoveMedia { id: "m6".into() });
+}
+
+#[test]
+fn the_picture_of_a_still_is_set_anew_only_where_the_frames_of_its_photos_still_fit() {
+    let mut project = library();
+    // p13 of m6 (3000 by 4000 upright), framed turned a quarter: a crop of 3900 by 2950 of
+    // 4000 by 3000.
+    let mut frame = cropped(100.0, 50.0, 3900.0, 2950.0);
+    frame.turns = 1;
+    applied(
+        &mut project,
+        Op::SetPhotoFrame {
+            photo: "p13".into(),
+            frame,
+        },
+    );
+    let set = |rotation: i16, mirror: Option<bool>| Op::SetMedia {
+        id: "m6".into(),
+        still: None,
+        width: None,
+        height: None,
+        rotation: Some(rotation),
+        mirror,
+        name: None,
+        bin: None,
+        mark_in: None,
+        mark_out: None,
+    };
+    // As it is stored, 4000 by 3000 upright, the crop of the photo turned a quarter is wider
+    // than the picture: refused, and the project is as it was.
+    refused(&mut project, set(0, None));
+    // Turned the other way and mirrored, of the same size upright: set, and put back as it was.
+    let (_, inverse) = applied(&mut project, set(270, Some(true)));
+    assert_eq!(inverse, set(90, Some(false)));
+    let video = project.media.iter().find(|media| media.id == "m6").unwrap();
+    let video = video.facts.video.as_ref().unwrap();
+    assert_eq!((video.rotation, video.mirror), (270, true));
 }
 
 // ---------------------------------------------------------------------------------------------

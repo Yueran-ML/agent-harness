@@ -522,6 +522,21 @@ pub enum Op {
         /// Refresh the still-image classification after inspecting an older import.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         still: Option<bool>,
+        /// The width of its picture as it is stored, as its file is read again
+        /// (`media.refresh`): of an image of HEIF read before, the width of all of its grid.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        width: Option<u32>,
+        /// The height of its picture as it is stored, as `width` is.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        height: Option<u32>,
+        /// How far its picture is turned clockwise to be shown upright: 0, 90, 180 or 270, as its
+        /// file is read again.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        rotation: Option<i16>,
+        /// Whether its picture is mirrored left to right before it is turned, as its file is read
+        /// again.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        mirror: Option<bool>,
         /// Its name.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         name: Option<String>,
@@ -2635,11 +2650,28 @@ pub fn apply(project: &mut Project, op: Op) -> Result<Op, OpError> {
         Op::SetMedia {
             id,
             still,
+            width,
+            height,
+            rotation,
+            mirror,
             name,
             bin,
             mark_in,
             mark_out,
-        } => set_media(project, &id, name, bin, (mark_in, mark_out), still),
+        } => set_media(
+            project,
+            &id,
+            name,
+            bin,
+            (mark_in, mark_out),
+            PictureFacts {
+                still,
+                width,
+                height,
+                rotation,
+                mirror,
+            },
+        ),
         Op::AddTransition {
             timeline,
             track,
@@ -3988,6 +4020,26 @@ fn set_bin(
     Ok(inverse)
 }
 
+/// What `set_media` sets of the facts of the picture of media, each where it is given.
+struct PictureFacts {
+    still: Option<bool>,
+    width: Option<u32>,
+    height: Option<u32>,
+    rotation: Option<i16>,
+    mirror: Option<bool>,
+}
+
+impl PictureFacts {
+    /// Whether it sets anything.
+    fn any(&self) -> bool {
+        self.still.is_some()
+            || self.width.is_some()
+            || self.height.is_some()
+            || self.rotation.is_some()
+            || self.mirror.is_some()
+    }
+}
+
 #[allow(clippy::option_option, reason = "left out and null are told apart")]
 fn set_media(
     project: &mut Project,
@@ -3995,7 +4047,7 @@ fn set_media(
     name: Option<String>,
     bin: Option<Option<Id>>,
     (mark_in, mark_out): (Option<Option<Time>>, Option<Option<Time>>),
-    still: Option<bool>,
+    picture: PictureFacts,
 ) -> Result<Op, OpError> {
     let at = project
         .media
@@ -4014,25 +4066,57 @@ fn set_media(
         bin_at(project, bin)?;
     }
     check_marks(&new)?;
-    if let Some(still) = still {
+    if picture.any() {
         let video = new.facts.video.as_mut().ok_or_else(|| OpError::NoStream {
             media: id.into(),
             kind: TrackKind::Video,
         })?;
-        if video.still != still {
-            video.still = still;
-            if still && new.facts.audio.is_some() {
-                return Err(range("still"));
+        let before = video.clone();
+        if let Some(still) = picture.still {
+            if video.still != still {
+                video.still = still;
+                if still && new.facts.audio.is_some() {
+                    return Err(range("still"));
+                }
             }
-            // The clips and transitions of the media are checked again as they would be.
+        }
+        if let Some(width) = picture.width {
+            if width == 0 {
+                return Err(range("width"));
+            }
+            video.width = width;
+        }
+        if let Some(height) = picture.height {
+            if height == 0 {
+                return Err(range("height"));
+            }
+            video.height = height;
+        }
+        if let Some(rotation) = picture.rotation {
+            if !matches!(rotation, 0 | 90 | 180 | 270) {
+                return Err(range("rotation"));
+            }
+            video.rotation = rotation;
+        }
+        if let Some(mirror) = picture.mirror {
+            video.mirror = mirror;
+        }
+        if *video != before {
+            // The clips and transitions of the media, and the photos of it, whose frames are
+            // in its pixels, are checked again as they would be.
             let mut checked = project.clone();
             checked.media[at] = new.clone();
             checked.validate().map_err(|invalid| invalid.error)?;
         }
     }
+    let video = old.facts.video.as_ref();
     let inverse = Op::SetMedia {
         id: id.into(),
-        still: still.and_then(|_| old.facts.video.as_ref().map(|video| video.still)),
+        still: picture.still.and(video.map(|video| video.still)),
+        width: picture.width.and(video.map(|video| video.width)),
+        height: picture.height.and(video.map(|video| video.height)),
+        rotation: picture.rotation.and(video.map(|video| video.rotation)),
+        mirror: picture.mirror.and(video.map(|video| video.mirror)),
         name: name.map(|_| old.name.clone()),
         bin: bin.map(|_| old.bin.clone()),
         mark_in: mark_in.map(|_| old.mark_in),
@@ -8467,6 +8551,10 @@ mod tests {
         // Media in a bin keeps it from being taken away.
         let kept = Op::SetMedia {
             still: None,
+            width: None,
+            height: None,
+            rotation: None,
+            mirror: None,
             id: "m1".into(),
             name: None,
             bin: Some(Some("b3".into())),
@@ -8494,6 +8582,10 @@ mod tests {
         };
         let set = |bin: Option<Option<Id>>, mark_in, mark_out| Op::SetMedia {
             still: None,
+            width: None,
+            height: None,
+            rotation: None,
+            mirror: None,
             id: "m1".into(),
             name: Some("Talk".into()),
             bin,
@@ -8518,6 +8610,10 @@ mod tests {
         assert_eq!(refused(set(None, None, at(153_601))), marks);
         let other_scale = Op::SetMedia {
             still: None,
+            width: None,
+            height: None,
+            rotation: None,
+            mirror: None,
             id: "m1".into(),
             name: None,
             bin: None,
@@ -8540,6 +8636,10 @@ mod tests {
         );
         let elsewhere = Op::SetMedia {
             still: None,
+            width: None,
+            height: None,
+            rotation: None,
+            mirror: None,
             id: "m9".into(),
             name: None,
             bin: None,
@@ -8570,10 +8670,112 @@ mod tests {
         }
     }
 
+    /// A `set_media` of the facts of the picture of `id` alone.
+    fn set_picture(
+        id: &str,
+        size: Option<(u32, u32)>,
+        rotation: Option<i16>,
+        mirror: Option<bool>,
+    ) -> Op {
+        Op::SetMedia {
+            id: id.into(),
+            still: None,
+            width: size.map(|(width, _)| width),
+            height: size.map(|(_, height)| height),
+            rotation,
+            mirror,
+            name: None,
+            bin: None,
+            mark_in: None,
+            mark_out: None,
+        }
+    }
+
+    #[test]
+    fn the_picture_of_media_is_set_as_its_file_is_read_again_and_put_back_as_it_was() {
+        let mut project = Project::sample();
+        let before = project.clone();
+        let set = set_picture("m1", Some((1080, 1920)), Some(90), Some(true));
+        let (done, inverse) = apply_done(&mut project, set.clone()).unwrap();
+        assert_eq!(done, set);
+        let video = project.media[0].facts.video.as_ref().unwrap();
+        assert_eq!(
+            (video.width, video.height, video.rotation, video.mirror),
+            (1080, 1920, 90, true)
+        );
+        // The inverse names what was set, and only that, as it was.
+        assert_eq!(
+            inverse,
+            set_picture("m1", Some((1920, 1080)), Some(0), Some(false))
+        );
+        apply(&mut project, inverse).unwrap();
+        assert_eq!(project, before);
+        // One setting alone is set alone, and its inverse names it alone.
+        let mut project = Project::sample();
+        let turned = set_picture("m1", None, Some(270), None);
+        let inverse = apply(&mut project, turned).unwrap();
+        assert_eq!(inverse, set_picture("m1", None, Some(0), None));
+        let video = project.media[0].facts.video.as_ref().unwrap();
+        assert_eq!(
+            (video.width, video.rotation, video.mirror),
+            (1920, 270, false)
+        );
+    }
+
+    #[test]
+    fn the_picture_of_media_is_refused_where_it_is_no_picture_and_set_as_it_is_makes_no_step() {
+        assert_eq!(
+            refused(set_picture("m1", Some((0, 1080)), None, None)),
+            range("width")
+        );
+        assert_eq!(
+            refused(set_picture("m1", Some((1920, 0)), None, None)),
+            range("height")
+        );
+        for turn in [45, -90, 360] {
+            assert_eq!(
+                refused(set_picture("m1", None, Some(turn), None)),
+                range("rotation")
+            );
+        }
+        // A bin that is not there is told of first, as the settings are written.
+        let mut binned = set_picture("m1", None, Some(45), None);
+        if let Op::SetMedia { bin, .. } = &mut binned {
+            *bin = Some(Some("b9".into()));
+        }
+        assert_eq!(refused(binned), missing("bin", "b9"));
+        let sound = sample_with(vec![Op::AddMedia {
+            media: media("sound", false, true),
+            index: None,
+        }]);
+        assert_eq!(
+            refused_in(sound, set_picture("sound", None, None, Some(true))),
+            OpError::NoStream {
+                media: "sound".into(),
+                kind: TrackKind::Video
+            }
+        );
+        let mut history = crate::History::new(Project::sample());
+        let same = set_picture("m1", Some((1920, 1080)), Some(0), Some(false));
+        let changes = vec![crate::edit::Change::Op(same)];
+        assert_eq!(
+            history
+                .change(changes, "test", |change, _| change)
+                .unwrap_err(),
+            crate::TransactionError::Empty
+        );
+        assert_eq!(history.revision(), 0);
+        assert!(!history.can_undo());
+    }
+
     #[test]
     fn a_still_is_checked_after_the_bin_and_marks_and_setting_it_as_it_is_makes_no_step() {
         let still = |id: &str, bin: Option<Option<Id>>| Op::SetMedia {
             still: Some(true),
+            width: None,
+            height: None,
+            rotation: None,
+            mirror: None,
             id: id.into(),
             name: None,
             bin,
@@ -8600,6 +8802,10 @@ mod tests {
         let mut history = crate::History::new(Project::sample());
         let same = Op::SetMedia {
             still: Some(false),
+            width: None,
+            height: None,
+            rotation: None,
+            mirror: None,
             id: "m1".into(),
             name: None,
             bin: None,
@@ -8978,6 +9184,10 @@ mod tests {
             (
                 Op::SetMedia {
                     still: None,
+                    width: None,
+                    height: None,
+                    rotation: None,
+                    mirror: None,
                     id: "m1".into(),
                     name: None,
                     bin: Some(None),

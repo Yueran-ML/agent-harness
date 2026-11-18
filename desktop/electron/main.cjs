@@ -1316,6 +1316,10 @@ function transactionOfThePage(params) {
     // Whether media is a still picture is a fact of its file, which the engine found as it imported
     // it (or a project made before told); the page does not change it.
     if (op.op === 'set_media' && op.still !== undefined) throw new Error('The page does not say whether media is a still picture: the engine knows it from the file.');
+    // Its size, turn and mirror too: the engine reads them again from the file when asked (media.refresh).
+    if (op.op === 'set_media' && ['width', 'height', 'rotation', 'mirror'].some(field => op[field] !== undefined)) {
+      throw new Error('The page does not set the size, turn or mirror of the picture of media: the engine reads them from the file.');
+    }
     if (op.op === 'set_proxy' && op.proxy !== null && op.proxy !== undefined) {
       throw new Error('The page sets no proxy: the engine makes them. It may only take one away.');
     }

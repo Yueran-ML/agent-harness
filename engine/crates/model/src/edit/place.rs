@@ -670,6 +670,10 @@ mod tests {
             project(),
             vec![Op::SetMedia {
                 still: None,
+                width: None,
+                height: None,
+                rotation: None,
+                mirror: None,
                 id: "m1".into(),
                 name: None,
                 bin: None,

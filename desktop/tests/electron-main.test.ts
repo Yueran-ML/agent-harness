@@ -4271,7 +4271,7 @@ describe('the engine of the studio', () => {
     await expect(shell.invoke('engine-open-lut-folder', { path: library })).rejects.toThrow('No application opens folders.');
   });
 
-  it('refuses a transaction of the page that says whether media is a still picture', async () => {
+  it('refuses a transaction of the page that says whether media is a still picture, or sets the size, turn or mirror of its picture', async () => {
     const shell = await shellHarness();
     await openIn(shell);
     const [main] = connections(shell);
@@ -4279,6 +4279,11 @@ describe('the engine of the studio', () => {
     for (const still of [true, false, null]) {
       await expect(shell.invoke('engine-call', { method: 'transaction.apply', params: { ops: [{ op: 'set_media', id: 'm1', still }] } }))
         .rejects.toThrow('still picture');
+    }
+    // Nor its size, turn or mirror, which the engine reads again from the file (media.refresh).
+    for (const fields of [{ width: 4032 }, { height: 3024 }, { rotation: 90 }, { mirror: true }, { mirror: null }]) {
+      await expect(shell.invoke('engine-call', { method: 'transaction.apply', params: { ops: [{ op: 'set_media', id: 'm1', name: 'Shot', ...fields }] } }))
+        .rejects.toThrow('turn or mirror');
     }
     expect(main.written.length).toBe(count);
   });

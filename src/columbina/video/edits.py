@@ -1806,6 +1806,10 @@ def set_media(
     *,
     name: str | None = None,
     still: bool | None = None,
+    width: int | None = None,
+    height: int | None = None,
+    rotation: int | None = None,
+    mirror: bool | None = None,
     bin: str | _Kept | None = LEFT_OUT,
     mark_in: Time | _Kept | None = LEFT_OUT,
     mark_out: Time | _Kept | None = LEFT_OUT,
@@ -1813,10 +1817,20 @@ def set_media(
     """The settings of media that are given: ``None`` is the root for ``bin``, none for a mark.
 
     ``mark_out`` is where the range marked ends: to mark frame ``n`` as the Out, give the start
-    of frame ``n + 1``, and the Out frame is in the range, as in DaVinci Resolve.
+    of frame ``n + 1``, and the Out frame is in the range, as in DaVinci Resolve. ``width``,
+    ``height``, ``rotation`` (degrees clockwise: 0, 90, 180 or 270) and ``mirror`` set the
+    picture as its file is read again, as ``media.refresh`` sets them.
     """
     return _given(
-        _set({"op": "set_media", "id": id}, name=name, still=still),
+        _set(
+            {"op": "set_media", "id": id},
+            name=name,
+            still=still,
+            width=width,
+            height=height,
+            rotation=rotation,
+            mirror=mirror,
+        ),
         bin=bin,
         mark_in=mark_in,
         mark_out=mark_out,

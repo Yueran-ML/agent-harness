@@ -1228,7 +1228,8 @@ type Settings<T, K extends keyof T> = { [P in K]?: T[P] | null };
 export type Op =
   | { op: 'add_media'; media: Media; index?: number | null }
   | { op: 'remove_media'; id: string }
-  | ({ op: 'set_media'; id: string; still?: boolean | null } & Settings<Media, 'name' | 'bin' | 'mark_in' | 'mark_out'>)
+  | ({ op: 'set_media'; id: string; still?: boolean | null; width?: number | null; height?: number | null; rotation?: number | null; mirror?: boolean | null }
+    & Settings<Media, 'name' | 'bin' | 'mark_in' | 'mark_out'>)
   | { op: 'set_proxy'; media: string; proxy: Proxy | null }
   /** The layout and the streams of the sound of media, null for not read; set by the engine of media of an older project. */
   | { op: 'set_media_streams'; id: string; layout?: string | null; streams?: AudioStream[] | null }
@@ -2846,6 +2847,20 @@ export function applyOp(project: Project, op: Op): Project {
         if (!media.facts.video) throw new CopyMismatch(`media ${op.id} has no picture`);
         const { still: _old, ...picture } = media.facts.video;
         media = { ...media, facts: { ...media.facts, video: op.still ? { ...picture, still: true } : picture } };
+      }
+      // The picture as its file is read again (media.refresh); a mirror that is not is left out, as the engine writes it.
+      if (op.width != null || op.height != null || op.rotation != null || op.mirror != null) {
+        if (!media.facts.video) throw new CopyMismatch(`media ${op.id} has no picture`);
+        const { mirror: _mirror, ...picture } = media.facts.video;
+        const mirror = op.mirror ?? media.facts.video.mirror ?? false;
+        const read = {
+          ...picture,
+          ...(op.width == null ? {} : { width: op.width }),
+          ...(op.height == null ? {} : { height: op.height }),
+          ...(op.rotation == null ? {} : { rotation: op.rotation }),
+          ...(mirror ? { mirror: true } : {}),
+        };
+        media = { ...media, facts: { ...media.facts, video: read } };
       }
       return { ...project, media: replaced(project.media, at, media) };
     }

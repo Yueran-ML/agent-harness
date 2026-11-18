@@ -1032,6 +1032,10 @@ mod tests {
             Change::Op(Op::SetMedia {
                 id: "m1".into(),
                 still: None,
+                width: None,
+                height: None,
+                rotation: None,
+                mirror: None,
                 name: Some(name.into()),
                 bin: None,
                 mark_in: None,

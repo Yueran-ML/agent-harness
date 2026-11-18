@@ -1,0 +1,829 @@
+// @vitest-environment jsdom
+/**
+ * The Photo page (P5 of the photo plan, the Photo page of DaVinci Resolve 21): its place among the pages; the album tree, its
+ * nesting and the operations that make, rename, delete and move albums; the stills that go into an album and the photos that
+ * are imported; the filmstrip and how photos are chosen; the LightBox and its filters; the viewer, which shows the still of the
+ * media and asks the engine for nothing of a viewer; the tabs of the inspector and what File tells and sets; the keys; and the
+ * words of the page in the three languages. And, apart from the page, what it works out (`photo/library.ts`).
+ */
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { keyOf } from '../src/app/keys';
+import { Words } from '../src/app/locale';
+import type { EngineBridge } from '../src/bridge';
+import { en, type Messages } from '../src/messages/en';
+import { ja } from '../src/messages/ja';
+import { zhCN } from '../src/messages/zh-CN';
+import {
+  applyOp, newLook, newPhoto, ProjectCopy, type EngineEvent, type Media, type Op, type Photo, type PhotoAlbum, type Project,
+} from '../src/studio/engine';
+import {
+  addStillsOps, albumDrop, albumMove, albumRows, fileSize, NO_FILTER, passes, photoKey, photoSize, settingOps, toggledLabel,
+} from '../src/studio/photo/library';
+import { Studio, studioPages } from '../src/studio/Studio';
+import { likeABrowser } from './mounted';
+
+let frames: FrameRequestCallback[];
+const settle = () => act(async () => { for (let i = 0; i < 15; i++) await Promise.resolve(); });
+beforeEach(() => {
+  likeABrowser();
+  frames = [];
+  vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => { frames.push(callback); return frames.length; });
+  vi.stubGlobal('cancelAnimationFrame', () => {});
+});
+afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); delete document.body.dataset.overlay; delete (window as { columbina?: unknown }).columbina; });
+
+/** A still of the media pool, `size` bytes (3 MB where not said). */
+const still = (id: string, name: string, width = 6000, height = 4000, size = 3 * 1024 * 1024): Media => ({
+  id, name, bin: null, mark_in: null, mark_out: null, path: `C:\\photos\\${name}`,
+  identity: { size, modified_us: 0, digest: '0'.repeat(64) },
+  facts: { duration: { ticks: 1, scale: 25 }, video: { still: true, width, height, rate: { num: 25, den: 1 }, codec: 'mjpeg', bits: 8, rotation: 0 }, audio: null },
+});
+/** A film, which is no still and so never a photo. */
+const film = (id: string): Media => ({
+  ...still(id, `${id}.mp4`),
+  facts: { duration: { ticks: 250, scale: 25 }, video: { width: 1920, height: 1080, rate: { num: 25, den: 1 }, codec: 'h264', bits: 8, rotation: 0 }, audio: null },
+});
+const photo = (id: string, media: string, given: Partial<Photo> = {}): Photo => ({ ...newPhoto(media), id, ...given });
+/**
+ * Four stills and a film; photos of three of the stills, the fourth (m4, night.png) not yet a photo: p1 of three stars, picked and
+ * orange, p2 of five, p3 rejected and teal. The albums, in the order of their tree: Trip (p1, p2) holds Day 1 (p1), which holds
+ * Evening (p3); Work (p2) is at the top level beside Trip.
+ */
+const MEDIA = [still('m1', 'beach.jpg'), still('m2', 'dunes.jpg'), still('m3', 'harbour.jpg'), still('m4', 'night.png', 4000, 6000), film('m9')];
+const PHOTOS = [photo('p1', 'm1', { rating: 3, flag: 'pick', label: 'orange' }), photo('p2', 'm2', { rating: 5 }), photo('p3', 'm3', { flag: 'reject', label: 'teal' })];
+const ALBUMS: PhotoAlbum[] = [
+  { id: 'l5', name: 'Trip', photos: ['p1', 'p2'] },
+  { id: 'l6', name: 'Day 1', parent: 'l5', photos: ['p1'] },
+  { id: 'l7', name: 'Evening', parent: 'l6', photos: ['p3'] },
+  { id: 'l8', name: 'Work', photos: ['p2'] },
+];
+const projectOf = (given: Partial<Project> = {}): Project => ({
+  schema: 6, next_id: 20, bins: [], groups: [], timelines: [], media: MEDIA, photos: PHOTOS, albums: ALBUMS, ...given,
+});
+
+/**
+ * An engine that keeps a project, applies the operations of a transaction as the copy does, gives a photo or an album added
+ * without an id the next one as the real engine does, takes a transaction back by the project as it was before it, refuses what
+ * a test tells it to, and imports the media that a test gives it. It draws the stills as `<media>-<height>`.
+ */
+function fakeEngine(given: Project) {
+  let project = given;
+  let revision = 0;
+  let refusal: Record<string, unknown> | null = null;
+  let importing: Media[] = [];
+  const past: Project[] = [];
+  const future: Project[] = [];
+  const listeners = new Set<(event: EngineEvent) => void>();
+  const tell = (method: string, params: unknown) => listeners.forEach(listener => listener({ kind: 'notification', session: 1, method, params }));
+  const named = (op: Op): Op => {
+    const next = () => { const id = project.next_id; project = { ...project, next_id: id + 1 }; return id; };
+    if (op.op === 'add_photos') return { ...op, photos: op.photos.map(placed => (placed.photo.id === '' ? { ...placed, photo: { ...placed.photo, id: `p${next()}` } } : placed)) };
+    if (op.op === 'add_album' && op.album.id === '') return { ...op, album: { ...op.album, id: `l${next()}` } };
+    return op;
+  };
+  const state = { timeline: null, frame: null, shown: null, last: null, speed: 1, playing: false, proxies: true, exact: true, sound: 'off', source: null, late: 0 };
+  const changed = (done: Op[], base?: number) => {
+    revision++;
+    tell('project.changed', { revision, ...(base === undefined ? {} : { base }), made_by: 'desktop', by: 'desktop', next_id: project.next_id, done });
+  };
+  const bridge = {
+    open: vi.fn(async () => {
+      const opened = { session: 1, project: 'F:/photos/.columbina/studio', owned: true, pid: 9, revision };
+      listeners.forEach(listener => listener({ kind: 'opened', ...opened }));
+      return opened;
+    }),
+    call: vi.fn(async (method: string, params?: Record<string, unknown>) => {
+      if (method === 'project.get') return { ok: true, result: { project, revision, next_id: project.next_id } };
+      if (method === 'media.thumbnail') return { ok: true, result: { width: 160, height: params?.height, png: `${String(params?.media)}-${String(params?.height)}` } };
+      if (method === 'transport.state') return { ok: true, result: params?.monitor === 'timeline' ? { ...state, monitor: 'timeline' } : { ...state, monitor: 'source', media: null } };
+      if (method === 'transaction.apply') {
+        if (refusal) return { ok: false, error: { code: -32001, message: 'refused', data: refusal } };
+        const before = project;
+        const done = (params!.ops as Op[]).map(named);
+        for (const op of done) project = applyOp(project, op);
+        past.push(before);
+        future.length = 0;
+        changed(done);
+        return { ok: true, result: { done, names: {}, revision, next_id: project.next_id, clamped: [] } };
+      }
+      if (method === 'history.undo' || method === 'history.redo') {
+        const [from, to] = method === 'history.undo' ? [past, future] : [future, past];
+        const back = from.pop();
+        if (back === undefined) return { ok: true, result: { revision, done: null } };
+        to.push(project);
+        project = { ...back, next_id: Math.max(back.next_id, project.next_id) };
+        // Told as a change that the copy cannot apply to its own, so that it fetches the project again.
+        changed([], -1);
+        return { ok: true, result: { revision, done: [] } };
+      }
+      return { ok: true, result: {} };
+    }),
+    importFiles: vi.fn(async () => {
+      if (importing.length === 0) return { ok: true, result: null };
+      // The engine adds the media of the files and tells of it before it answers.
+      const done = importing.map((media): Op => ({ op: 'add_media', media }));
+      for (const op of done) project = applyOp(project, op);
+      changed(done);
+      return { ok: true, result: { revision, added: importing.map(media => media.id), next_id: project.next_id } };
+    }),
+    viewRect: vi.fn(async () => {}), viewShow: vi.fn(async () => {}), close: vi.fn(async () => {}),
+    onEvent: (listener: (event: EngineEvent) => void) => { listeners.add(listener); return () => { listeners.delete(listener); }; },
+  } as unknown as EngineBridge & { call: ReturnType<typeof vi.fn>; importFiles: ReturnType<typeof vi.fn>; viewShow: ReturnType<typeof vi.fn> };
+  return {
+    bridge, copy: new ProjectCopy(bridge),
+    project: () => project,
+    refuse: (data: Record<string, unknown> | null) => { refusal = data; },
+    willImport: (media: Media[]) => { importing = media; },
+  };
+}
+
+/** The studio on its engine, on the Photo page, in English or in the words given. */
+async function mount(project: Project = projectOf(), words: Messages = en) {
+  const engine = fakeEngine(project);
+  const studio = <Studio cwd="F:/photos" engine={{ ...engine, native: true }} language="en" onClose={() => {}} />;
+  render(words === en ? studio : <Words.Provider value={words}>{studio}</Words.Provider>);
+  await settle();
+  // The bar of pages has the only tab of this name until the page is open: its inspector has a Photo tab too.
+  fireEvent.click(screen.getByRole('tab', { name: words.label.studio.page.photo }));
+  await settle();
+  return engine;
+}
+
+const marked = (name: string) => [...document.querySelectorAll<HTMLElement>(`[data-test="${name}"]`)];
+const one = (name: string) => {
+  const [found, ...more] = marked(name);
+  if (!found || more.length > 0) throw new Error(`There is not exactly one "${name}" on the page.`);
+  return found;
+};
+const button = (name: string) => one(name) as HTMLButtonElement;
+type Bridge = { call: ReturnType<typeof vi.fn> };
+const calls = (bridge: Bridge, method: string) => bridge.call.mock.calls.filter(([each]) => each === method).map(([, params]) => params);
+/** The operations of each transaction sent, in order. */
+const applied = (bridge: Bridge) => calls(bridge, 'transaction.apply').map(params => (params as { ops: Op[] }).ops);
+const last = (bridge: Bridge) => applied(bridge).at(-1);
+const press = (key: string, init: KeyboardEventInit = {}, target: Element = document.body) => act(() => { fireEvent.keyDown(target, { key, ...init }); });
+/** The row of an album in the tree, by its name. */
+const row = (name: string) => {
+  const found = marked('album-row').find(each => each.querySelector('[data-test="album-name"]')?.textContent === name);
+  if (!found) throw new Error(`There is no album "${name}" in the tree.`);
+  return found;
+};
+/** The albums of the tree as it shows them: each name and how far down it is. */
+const tree = () => marked('album-row').map(each => [each.querySelector('[data-test="album-name"]')!.textContent, each.getAttribute('aria-level')]);
+const names = () => tree().map(([name]) => name);
+/** The photos of the filmstrip, or of the LightBox, in order. */
+const shown = (where: 'filmstrip' | 'lightbox' = 'filmstrip') =>
+  marked('photo-thumb').filter(each => each.closest(`[data-test="${where}"]`)).map(each => each.dataset.photo);
+const chosen = (where: 'filmstrip' | 'lightbox' = 'filmstrip') =>
+  marked('photo-thumb').filter(each => each.closest(`[data-test="${where}"]`) && each.getAttribute('aria-selected') === 'true').map(each => each.dataset.photo);
+const card = (id: string, where: 'filmstrip' | 'lightbox' = 'filmstrip') => document.querySelector<HTMLElement>(`[data-test="${where}"] [data-photo="${id}"]`)!;
+const stillRow = (media: string) => document.querySelector<HTMLElement>(`[data-test="still"][data-media="${media}"]`)!;
+/** What a drag carries, as a page reads it. */
+function carrier() {
+  const data: Record<string, string> = {};
+  return {
+    get types() { return Object.keys(data); },
+    setData: (type: string, value: string) => { data[type] = value; },
+    getData: (type: string) => data[type] ?? '',
+    dropEffect: 'none', effectAllowed: 'all',
+  };
+}
+const drag = (from: Element, to: Element) => {
+  const dataTransfer = carrier();
+  fireEvent.dragStart(from, { dataTransfer });
+  fireEvent.dragOver(to, { dataTransfer });
+  fireEvent.drop(to, { dataTransfer });
+};
+/** A key as the page is told of it. */
+const key = (given: Partial<ReturnType<typeof keyOf>> & { key: string }) => ({ shift: false, ctrl: false, alt: false, meta: false, repeat: false, composing: false, ...given });
+
+describe('what the Photo page works out', () => {
+  it('lays the albums out as a tree, in the order of the model, leaving out what is inside an album that is collapsed', () => {
+    // Written out of the order of their tree, those beside one another in their order: Trip before Work.
+    const scrambled = [ALBUMS[2], ALBUMS[0], ALBUMS[1], ALBUMS[3]];
+    expect(albumRows(scrambled, new Set()).map(each => [each.album.name, each.level, each.children, each.position, each.siblings])).toEqual([
+      ['Trip', 1, 1, 1, 2], ['Day 1', 2, 1, 1, 1], ['Evening', 3, 0, 1, 1], ['Work', 1, 0, 2, 2],
+    ]);
+    expect(albumRows(ALBUMS, new Set(['l6'])).map(each => each.album.name)).toEqual(['Trip', 'Day 1', 'Work']);
+    expect(albumRows(ALBUMS, new Set(['l5'])).map(each => each.album.name)).toEqual(['Trip', 'Work']);
+  });
+
+  it('moves an album only where it can go', () => {
+    expect(albumMove(ALBUMS, 'l5', 'up')).toBeNull();
+    expect(albumMove(ALBUMS, 'l5', 'down')).toEqual({ op: 'move_album', id: 'l5', index: 1 });
+    expect(albumMove(ALBUMS, 'l8', 'in')).toEqual({ op: 'move_album', id: 'l8', parent: 'l5', index: 1 });
+    expect(albumMove(ALBUMS, 'l5', 'out')).toBeNull();
+    expect(albumMove(ALBUMS, 'l7', 'out')).toEqual({ op: 'move_album', id: 'l7', parent: 'l5', index: 1 });
+    expect(albumMove(ALBUMS, 'l6', 'out')).toEqual({ op: 'move_album', id: 'l6', parent: null, index: 1 });
+    // Not into itself or an album inside it, nor to where it is already.
+    expect(albumDrop(ALBUMS, 'l5', 'l7')).toBeNull();
+    expect(albumDrop(ALBUMS, 'l5', 'l5')).toBeNull();
+    expect(albumDrop(ALBUMS, 'l8', null)).toBeNull();
+    expect(albumDrop(ALBUMS, 'l8', 'l6')).toEqual({ op: 'move_album', id: 'l8', parent: 'l6', index: 1 });
+    expect(albumDrop(ALBUMS, 'l7', null)).toEqual({ op: 'move_album', id: 'l7', parent: null, index: 2 });
+    // Sixteen levels at the most, with the albums inside it.
+    const deep: PhotoAlbum[] = Array.from({ length: 16 }, (_, at) => ({ id: `d${at}`, name: `D${at}`, ...(at === 0 ? {} : { parent: `d${at - 1}` }), photos: [] }));
+    const two: PhotoAlbum[] = [...deep, { id: 'x', name: 'X', photos: [] }, { id: 'y', name: 'Y', parent: 'x', photos: [] }];
+    expect(albumDrop(two, 'x', 'd14')).toBeNull();
+    expect(albumDrop(two, 'y', 'd14')).toEqual({ op: 'move_album', id: 'y', parent: 'd14', index: 1 });
+  });
+
+  it('puts stills into an album: a photo of each that has none, the photo of each that has one, and nothing twice', () => {
+    expect(addStillsOps(['m4', 'm1', 'm2'], PHOTOS, ALBUMS, 'l8')).toEqual([
+      { op: 'add_photos', photos: [{ photo: newPhoto('m4'), albums: [{ album: 'l8' }] }] },
+      { op: 'put_photos', album: 'l8', photos: ['p1'] },
+    ]);
+    expect(addStillsOps(['m4', 'm4'], PHOTOS, ALBUMS, null)).toEqual([{ op: 'add_photos', photos: [{ photo: newPhoto('m4') }] }]);
+    expect(addStillsOps(['m1', 'm2'], PHOTOS, ALBUMS, null)).toEqual([]);
+    expect(addStillsOps(['m2'], PHOTOS, ALBUMS, 'l5')).toEqual([]);
+    expect(addStillsOps(['m4'], PHOTOS, ALBUMS, 'gone')).toEqual([]);
+  });
+
+  it('filters by a rating of at least so many stars, a flag and a label', () => {
+    const through = (filter: Partial<typeof NO_FILTER>) => PHOTOS.filter(each => passes(each, { ...NO_FILTER, ...filter })).map(each => each.id);
+    expect(through({})).toEqual(['p1', 'p2', 'p3']);
+    expect(through({ rating: 3 })).toEqual(['p1', 'p2']);
+    expect(through({ flag: 'none' })).toEqual(['p2']);
+    expect(through({ label: 'none' })).toEqual(['p2']);
+    expect(through({ label: 'teal', flag: 'reject' })).toEqual(['p3']);
+  });
+
+  it('sets only what changes, and takes a label off where every photo has it', () => {
+    expect(settingOps(PHOTOS, { rating: 5 })).toEqual([{ op: 'set_photos', photos: [{ id: 'p1', rating: 5 }, { id: 'p3', rating: 5 }] }]);
+    expect(settingOps([PHOTOS[1]], { rating: 5 })).toEqual([]);
+    expect(toggledLabel([PHOTOS[0]], 'orange')).toBeNull();
+    expect(toggledLabel(PHOTOS, 'orange')).toBe('orange');
+  });
+
+  it('reads the keys of Lightroom, and no key of the timeline or the conversation', () => {
+    expect(photoKey(key({ key: '3' }))).toEqual({ kind: 'rating', rating: 3 });
+    expect(photoKey(key({ key: '0', code: 'Numpad0' }))).toEqual({ kind: 'rating', rating: 0 });
+    // A layout that types a digit with Shift.
+    expect(photoKey(key({ key: '2', shift: true, code: 'Digit2' }))).toEqual({ kind: 'rating', rating: 2 });
+    expect(photoKey(key({ key: '"', shift: true, code: 'Digit2' }))).toBeNull();
+    expect(photoKey(key({ key: '&', code: 'Digit1' }))).toEqual({ kind: 'rating', rating: 1 });
+    expect(['6', '7', '8', '9'].map(each => photoKey(key({ key: each })))).toEqual(['orange', 'yellow', 'green', 'blue'].map(label => ({ kind: 'label', label })));
+    expect(['p', 'x', 'u'].map(each => photoKey(key({ key: each, code: `Key${each.toUpperCase()}` })))).toEqual(
+      ['pick', 'reject', 'none'].map(flag => ({ kind: 'flag', flag })));
+    expect(photoKey(key({ key: 'ArrowLeft', shift: true }))).toEqual({ kind: 'step', by: -1, extend: true });
+    expect(photoKey(key({ key: 'End' }))).toEqual({ kind: 'end', last: true, extend: false });
+    expect(photoKey(key({ key: 'z', ctrl: true, shift: true }))).toEqual({ kind: 'history', method: 'history.redo' });
+    expect(photoKey(key({ key: 'a', ctrl: true }))).toEqual({ kind: 'all' });
+    expect(photoKey(key({ key: 'g' }))).toEqual({ kind: 'lightbox' });
+    // Ctrl+B, Ctrl+N and Ctrl+K are the window's; a key held down rates once; an input method's key is its own.
+    for (const each of ['b', 'n', 'k', 'j']) expect(photoKey(key({ key: each, ctrl: true }))).toBeNull();
+    expect(photoKey(key({ key: '4', repeat: true }))).toBeNull();
+    expect(photoKey(key({ key: '4', composing: true }))).toBeNull();
+    expect(photoKey(key({ key: 'p', alt: true }))).toBeNull();
+  });
+
+  it('measures a photo as its frame has it, and a file as Windows does', () => {
+    expect(photoSize(PHOTOS[0], MEDIA[0])).toEqual({ width: 6000, height: 4000 });
+    const turned = { ...PHOTOS[0], versions: [{ ...newLook('Version 1'), frame: { ...newLook('').frame, turns: 1 } }] };
+    expect(photoSize(turned, MEDIA[0])).toEqual({ width: 4000, height: 6000 });
+    const cropped = { ...PHOTOS[0], versions: [{ ...newLook('Version 1'), frame: { ...newLook('').frame, crop: { x: 10, y: 10, width: 1999.6, height: 1000.4 } } }] };
+    expect(photoSize(cropped, MEDIA[0])).toEqual({ width: 2000, height: 1000 });
+    expect([512, 2048, 3 * 1024 * 1024, 5 * 1024 ** 3].map(fileSize)).toEqual(['512 B', '2.0 KB', '3.0 MB', '5.0 GB']);
+  });
+});
+
+describe('the Photo page among the pages', () => {
+  it('lies after Color in the bar of pages, with an icon, on Windows only, and is mounted only while it is shown', async () => {
+    const engine = fakeEngine(projectOf());
+    render(<Studio cwd="F:/photos" engine={{ ...engine, native: true }} language="en" onClose={() => {}} />);
+    await settle();
+    const tabs = [...document.querySelectorAll<HTMLElement>('.studio-pages [role="tab"]')];
+    expect(tabs.map(each => each.textContent)).toEqual(['Media', 'Cut', 'Edit', 'Fusion', 'Color', 'Photo', 'Fairlight']);
+    expect(tabs[5].querySelector('svg')).not.toBeNull();
+    expect(marked('photo-page')).toEqual([]);
+    fireEvent.click(tabs[5]);
+    await settle();
+    // The bar, the albums and the stills, the viewer, the inspector and the filmstrip, in the order of the grid of the page.
+    expect([...one('photo-page').children].map(each => each.className)).toEqual(['photo-bar', 'photo-side', 'photo-center', 'photo-inspector', 'photo-strip']);
+    fireEvent.click(tabs[0]);
+    expect(marked('photo-page')).toEqual([]);
+    (window as { columbina?: unknown }).columbina = { platform: 'darwin' };
+    expect(studioPages()).not.toContain('photo');
+  });
+});
+
+describe('the albums', () => {
+  it('lists All Photos and then the albums as a tree, nested as the model nests them, and shows the photos of the one chosen', async () => {
+    await mount();
+    expect(one('album-all').getAttribute('aria-selected')).toBe('true');
+    expect(one('album-title').textContent).toBe('All Photos');
+    expect(tree()).toEqual([['Trip', '1'], ['Day 1', '2'], ['Evening', '3'], ['Work', '1']]);
+    expect(row('Trip').getAttribute('aria-expanded')).toBe('true');
+    expect(row('Work').getAttribute('aria-expanded')).toBeNull();
+    expect(shown()).toEqual(['p1', 'p2', 'p3']);
+    fireEvent.click(row('Trip'));
+    expect(shown()).toEqual(['p1', 'p2']);
+    expect(one('album-title').textContent).toBe('Trip');
+    fireEvent.click(row('Evening'));
+    expect(shown()).toEqual(['p3']);
+    // Collapsed, an album hides the albums inside it; the arrows of the keyboard open it again and go along the tree.
+    fireEvent.click(row('Trip').querySelector('.photo-album-expand')!);
+    expect(names()).toEqual(['Trip', 'Work']);
+    expect(row('Trip').getAttribute('aria-expanded')).toBe('false');
+    fireEvent.click(row('Trip'));
+    fireEvent.keyDown(row('Trip'), { key: 'ArrowRight' });
+    expect(names()).toEqual(['Trip', 'Day 1', 'Evening', 'Work']);
+    fireEvent.keyDown(row('Trip'), { key: 'ArrowDown' });
+    expect(row('Day 1').getAttribute('aria-selected')).toBe('true');
+    expect(document.activeElement).toBe(row('Day 1'));
+    fireEvent.keyDown(row('Day 1'), { key: 'ArrowLeft' });
+    expect(names()).toEqual(['Trip', 'Day 1', 'Work']);
+    fireEvent.keyDown(row('Day 1'), { key: 'ArrowLeft' });
+    expect(row('Trip').getAttribute('aria-selected')).toBe('true');
+    fireEvent.keyDown(row('Trip'), { key: 'Home' });
+    expect(one('album-all').getAttribute('aria-selected')).toBe('true');
+    expect(shown()).toEqual(['p1', 'p2', 'p3']);
+  });
+
+  it('makes an album at the top level and inside the one chosen, renames it, and deletes it with the albums inside it once that is confirmed', async () => {
+    const engine = await mount();
+    fireEvent.click(one('album-new'));
+    let field = within(one('album-new-field')).getByRole('textbox');
+    fireEvent.change(field, { target: { value: 'Beach' } });
+    fireEvent.keyDown(field, { key: 'Enter' });
+    await settle();
+    expect(last(engine.bridge)).toEqual([{ op: 'add_album', album: { id: '', name: 'Beach', photos: [] } }]);
+    // The album made is chosen: the engine gave it the next id.
+    expect(row('Beach').dataset.album).toBe('l20');
+    expect(row('Beach').getAttribute('aria-selected')).toBe('true');
+    expect(tree()).toEqual([['Trip', '1'], ['Day 1', '2'], ['Evening', '3'], ['Work', '1'], ['Beach', '1']]);
+    fireEvent.click(one('album-new-inside'));
+    field = within(one('album-new-field')).getByRole('textbox');
+    fireEvent.change(field, { target: { value: 'Shells' } });
+    fireEvent.keyDown(field, { key: 'Enter' });
+    await settle();
+    expect(last(engine.bridge)).toEqual([{ op: 'add_album', album: { id: '', name: 'Shells', parent: 'l20', photos: [] } }]);
+    expect(tree().slice(-2)).toEqual([['Beach', '1'], ['Shells', '2']]);
+    // F2 renames the album chosen.
+    const shells = row('Shells');
+    fireEvent.keyDown(shells, { key: 'F2' });
+    field = within(shells).getByRole('textbox');
+    fireEvent.change(field, { target: { value: 'Seashells' } });
+    fireEvent.keyDown(field, { key: 'Enter' });
+    await settle();
+    expect(last(engine.bridge)).toEqual([{ op: 'set_album', id: 'l21', name: 'Seashells' }]);
+    // Deleting asks first; Cancel sends nothing.
+    fireEvent.click(row('Beach'));
+    fireEvent.click(one('album-delete'));
+    expect(one('confirm-name').textContent).toBe('Beach');
+    expect(one('confirm-words').textContent).toBe(en.hint.studio.photoPage.deleteAlbum);
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(marked('confirm-delete')).toEqual([]);
+    expect(applied(engine.bridge)).toHaveLength(3);
+    fireEvent.keyDown(row('Beach'), { key: 'Delete' });
+    fireEvent.click(one('confirm-delete'));
+    await settle();
+    expect(last(engine.bridge)).toEqual([{ op: 'remove_album', id: 'l20' }]);
+    // The album that held it is chosen: here, All Photos.
+    expect(names()).toEqual(['Trip', 'Day 1', 'Evening', 'Work']);
+    expect(one('album-all').getAttribute('aria-selected')).toBe('true');
+    // One undo brings it back with what was inside it.
+    press('z', { ctrlKey: true });
+    await settle();
+    expect(calls(engine.bridge, 'history.undo')).toHaveLength(1);
+    expect(tree().slice(-2)).toEqual([['Beach', '1'], ['Seashells', '2']]);
+  });
+
+  it('moves an album among those beside it, out of the album that it is in and into the album above it, by its buttons, by Alt and the arrows, and by a drag', async () => {
+    const engine = await mount();
+    fireEvent.click(row('Work'));
+    expect([button('album-up').disabled, button('album-down').disabled, button('album-out').disabled, button('album-in').disabled]).toEqual([false, true, true, false]);
+    fireEvent.click(one('album-up'));
+    await settle();
+    expect(last(engine.bridge)).toEqual([{ op: 'move_album', id: 'l8', index: 0 }]);
+    expect(names()).toEqual(['Work', 'Trip', 'Day 1', 'Evening']);
+    // First now, it has no album above it to go into.
+    expect(button('album-in').disabled).toBe(true);
+    fireEvent.click(one('album-down'));
+    await settle();
+    expect(last(engine.bridge)).toEqual([{ op: 'move_album', id: 'l8', index: 1 }]);
+    fireEvent.keyDown(row('Work'), { key: 'ArrowRight', altKey: true });
+    await settle();
+    expect(last(engine.bridge)).toEqual([{ op: 'move_album', id: 'l8', parent: 'l5', index: 1 }]);
+    expect(tree()).toEqual([['Trip', '1'], ['Day 1', '2'], ['Evening', '3'], ['Work', '2']]);
+    fireEvent.keyDown(row('Work'), { key: 'ArrowLeft', altKey: true });
+    await settle();
+    expect(last(engine.bridge)).toEqual([{ op: 'move_album', id: 'l8', parent: null, index: 1 }]);
+    fireEvent.click(row('Evening'));
+    fireEvent.click(one('album-out'));
+    await settle();
+    expect(last(engine.bridge)).toEqual([{ op: 'move_album', id: 'l7', parent: 'l5', index: 1 }]);
+    expect(tree()).toEqual([['Trip', '1'], ['Day 1', '2'], ['Evening', '2'], ['Work', '1']]);
+    // Dragged onto another album it goes into it at the end, onto All Photos to the top level; never into itself.
+    drag(row('Work'), row('Day 1'));
+    await settle();
+    expect(last(engine.bridge)).toEqual([{ op: 'move_album', id: 'l8', parent: 'l6', index: 0 }]);
+    expect(tree()).toEqual([['Trip', '1'], ['Day 1', '2'], ['Work', '3'], ['Evening', '2']]);
+    drag(row('Evening'), one('album-all'));
+    await settle();
+    expect(last(engine.bridge)).toEqual([{ op: 'move_album', id: 'l7', parent: null, index: 1 }]);
+    const sent = applied(engine.bridge).length;
+    drag(row('Trip'), row('Work'));
+    await settle();
+    expect(applied(engine.bridge)).toHaveLength(sent);
+  });
+
+  it('says a refusal of the engine in the words of the page, and nothing of a change that changes nothing', async () => {
+    const engine = await mount();
+    engine.refuse({ reason: 'out_of_range', what: 'album_depth' });
+    fireEvent.click(row('Work'));
+    fireEvent.click(one('album-in'));
+    await settle();
+    expect(one('problem-said').textContent).toBe(en.hint.studio.photoPage.albumDepth);
+    fireEvent.click(one('problem-close'));
+    // Work's photo has five stars: four is a change, which the engine finds to change nothing.
+    engine.refuse({ reason: 'empty' });
+    press('4');
+    await settle();
+    expect(marked('problem-said')).toEqual([]);
+  });
+});
+
+describe('the stills and the photos', () => {
+  it('puts the stills chosen into the album chosen in one step, a photo of each that has none and the photo of each that has one', async () => {
+    const engine = await mount();
+    // Stills alone: the film is not one. Those that are photos already are marked.
+    expect(marked('still').map(each => each.dataset.media)).toEqual(['m1', 'm2', 'm3', 'm4']);
+    expect(marked('still-is-photo').map(each => each.closest<HTMLElement>('[data-media]')!.dataset.media)).toEqual(['m1', 'm2', 'm3']);
+    expect(one('add-to-album').textContent).toBe('Add to photos');
+    fireEvent.click(row('Work'));
+    expect(one('add-to-album').textContent).toBe('Add to album');
+    expect(button('add-to-album').disabled).toBe(true);
+    fireEvent.click(stillRow('m4'));
+    fireEvent.click(stillRow('m1'), { ctrlKey: true });
+    fireEvent.click(one('add-to-album'));
+    await settle();
+    expect(last(engine.bridge)).toEqual([
+      { op: 'add_photos', photos: [{ photo: newPhoto('m4'), albums: [{ album: 'l8' }] }] },
+      { op: 'put_photos', album: 'l8', photos: ['p1'] },
+    ]);
+    expect(applied(engine.bridge)).toHaveLength(1);
+    expect(shown()).toEqual(['p2', 'p20', 'p1']);
+    // A double-click puts one still in; one that the album holds already sends nothing.
+    fireEvent.click(row('Day 1'));
+    fireEvent.doubleClick(stillRow('m2'));
+    await settle();
+    expect(last(engine.bridge)).toEqual([{ op: 'put_photos', album: 'l6', photos: ['p2'] }]);
+    fireEvent.doubleClick(stillRow('m2'));
+    await settle();
+    expect(applied(engine.bridge)).toHaveLength(2);
+    // Dragged onto an album, stills go into it; photos of the filmstrip too.
+    drag(stillRow('m3'), row('Trip'));
+    await settle();
+    expect(last(engine.bridge)).toEqual([{ op: 'put_photos', album: 'l5', photos: ['p3'] }]);
+    drag(card('p2'), row('Evening'));
+    await settle();
+    expect(last(engine.bridge)).toEqual([{ op: 'put_photos', album: 'l7', photos: ['p2'] }]);
+  });
+
+  it('imports photos by the import of the media pool, and the stills among the files become photos of the album shown', async () => {
+    const engine = await mount();
+    fireEvent.click(row('Trip'));
+    engine.willImport([still('m30', 'reef.jpg'), film('m31')]);
+    fireEvent.click(one('import-photos'));
+    await settle();
+    expect(engine.bridge.importFiles).toHaveBeenCalledWith({ language: 'en' });
+    expect(last(engine.bridge)).toEqual([{ op: 'add_photos', photos: [{ photo: newPhoto('m30'), albums: [{ album: 'l5' }] }] }]);
+    expect(shown()).toEqual(['p1', 'p2', 'p20']);
+    // The film stays in the media pool, and the page says so.
+    expect(one('photo-note').textContent).toBe(en.hint.studio.photoPage.notStills);
+    expect(marked('still').map(each => each.dataset.media)).toEqual(['m1', 'm2', 'm3', 'm4', 'm30']);
+    // Nothing chosen in the dialog: nothing is done.
+    engine.willImport([]);
+    fireEvent.click(one('import-photos'));
+    await settle();
+    expect(applied(engine.bridge)).toHaveLength(1);
+  });
+
+  it('shows the photos of the album in its order with their pictures and marks, and chooses them with a click, Ctrl and Shift', async () => {
+    const engine = await mount();
+    expect(shown()).toEqual(['p1', 'p2', 'p3']);
+    // The pictures of the filmstrip are the thumbnails of the media pool.
+    expect(engine.bridge.call).toHaveBeenCalledWith('media.thumbnail', { media: 'm1', frame: 0, height: 90 });
+    expect(card('p1').querySelector('img')!.getAttribute('src')).toBe('data:image/png;base64,m1-90');
+    expect(card('p1').querySelector('[data-test="photo-rating"]')!.textContent).toBe('★★★');
+    expect(card('p1').querySelector('[data-test="photo-flag"]')!.getAttribute('aria-label')).toBe('Picked');
+    expect(card('p1').querySelector('[data-test="photo-label"]')!.getAttribute('aria-label')).toBe('Orange');
+    expect(card('p3').querySelector('[data-test="photo-flag"]')!.getAttribute('aria-label')).toBe('Rejected');
+    expect(card('p2').querySelector('[data-test="photo-flag"]')).toBeNull();
+    expect(card('p2').querySelector('[data-test="photo-label"]')).toBeNull();
+    // The first photo is current and chosen as the page opens.
+    expect(card('p1').getAttribute('aria-current')).toBe('true');
+    expect(chosen()).toEqual(['p1']);
+    fireEvent.click(card('p3'));
+    expect(chosen()).toEqual(['p3']);
+    expect(card('p3').getAttribute('aria-current')).toBe('true');
+    fireEvent.click(card('p1'), { ctrlKey: true });
+    expect(chosen()).toEqual(['p1', 'p3']);
+    expect(one('chosen-count').textContent).toBe('2 selected');
+    fireEvent.click(card('p2'), { shiftKey: true });
+    expect(chosen()).toEqual(['p1', 'p2']);
+    expect(card('p2').getAttribute('aria-current')).toBe('true');
+    fireEvent.click(card('p2'), { ctrlKey: true });
+    expect(chosen()).toEqual(['p1']);
+    expect(card('p1').getAttribute('aria-current')).toBe('true');
+    expect(marked('chosen-count')).toEqual([]);
+  });
+
+  it('shows the LightBox in place of the viewer, narrowed by rating, flag and label, with the graded filter shown but not yet usable', async () => {
+    const engine = await mount();
+    expect(marked('photo-viewer')).toHaveLength(1);
+    fireEvent.click(one('lightbox-toggle'));
+    expect(button('lightbox-toggle').getAttribute('aria-pressed')).toBe('true');
+    expect(marked('photo-viewer')).toEqual([]);
+    expect(shown('lightbox')).toEqual(['p1', 'p2', 'p3']);
+    expect(engine.bridge.call).toHaveBeenCalledWith('media.thumbnail', { media: 'm1', height: 180 });
+    const filter = (name: string, value: string) => fireEvent.change(one(`filter-${name}`), { target: { value } });
+    filter('rating', '4');
+    expect(shown('lightbox')).toEqual(['p2']);
+    expect(one('lightbox-count').textContent).toBe('1 / 3');
+    filter('rating', '0');
+    filter('flag', 'pick');
+    expect(shown('lightbox')).toEqual(['p1']);
+    filter('flag', 'reject');
+    expect(shown('lightbox')).toEqual(['p3']);
+    filter('flag', 'none');
+    expect(shown('lightbox')).toEqual(['p2']);
+    filter('flag', 'any');
+    filter('label', 'teal');
+    expect(shown('lightbox')).toEqual(['p3']);
+    filter('label', 'none');
+    expect(shown('lightbox')).toEqual(['p2']);
+    filter('flag', 'pick');
+    expect(shown('lightbox')).toEqual([]);
+    expect(one('lightbox-empty').textContent).toBe(en.hint.studio.photoPage.noneShown);
+    filter('flag', 'any');
+    filter('label', 'any');
+    // Whether a photo is graded waits for grading, and says so.
+    const graded = one('filter-graded') as HTMLInputElement;
+    expect(graded.disabled).toBe(true);
+    expect(graded.closest('label')!.title).toBe(en.hint.studio.photoPage.graded);
+    // The filmstrip keeps the album whole.
+    expect(shown()).toEqual(['p1', 'p2', 'p3']);
+    // G goes back to the viewer and to the LightBox again, Esc leaves it, and a double-click opens a photo in the viewer.
+    press('g');
+    expect(marked('lightbox')).toEqual([]);
+    press('g');
+    expect(marked('lightbox')).toHaveLength(1);
+    press('Escape');
+    expect(marked('lightbox')).toEqual([]);
+    press('g');
+    fireEvent.doubleClick(card('p3', 'lightbox'));
+    expect(marked('lightbox')).toEqual([]);
+    expect(card('p3').getAttribute('aria-current')).toBe('true');
+  });
+
+  it('shows the still of the current photo in the viewer with a quiet note, and asks the engine for nothing of a viewer', async () => {
+    const engine = await mount(projectOf({ albums: [...ALBUMS, { id: 'l9', name: 'Later', photos: [] }] }));
+    const picture = () => one('photo-viewer').querySelector('img')!;
+    expect(picture().getAttribute('src')).toBe('data:image/png;base64,m1-270');
+    expect(picture().getAttribute('alt')).toBe('beach.jpg');
+    expect(engine.bridge.call).toHaveBeenCalledWith('media.thumbnail', { media: 'm1', height: 270 });
+    expect(one('viewer-note').textContent).toBe(en.hint.studio.photoPage.drawnLater);
+    engine.bridge.call.mockClear();
+    fireEvent.click(card('p2'));
+    await settle();
+    expect(picture().getAttribute('src')).toBe('data:image/png;base64,m2-270');
+    fireEvent.click(one('lightbox-toggle'));
+    fireEvent.click(one('lightbox-toggle'));
+    await settle();
+    expect(new Set(engine.bridge.call.mock.calls.map(([method]) => method))).toEqual(new Set(['media.thumbnail']));
+    // A photo is drawn by nothing of the viewers, the scopes or the previews, which the engine refuses for photos.
+    fireEvent.click(row('Later'));
+    expect(one('viewer-empty').textContent).toBe(en.hint.studio.photoPage.emptyAlbum);
+    expect(marked('viewer-note')).toEqual([]);
+    expect(engine.bridge.viewShow.mock.calls.every(([shownNow]) => shownNow === false)).toBe(true);
+  });
+});
+
+describe('the inspector', () => {
+  it('has the tabs Raw, Photo, Effects and File, the first three saying what they will hold', async () => {
+    await mount();
+    const tabs = within(one('photo-inspector')).getAllByRole('tab');
+    expect(tabs.map(each => [each.textContent, each.getAttribute('aria-selected')])).toEqual([['Raw', 'false'], ['Photo', 'false'], ['Effects', 'false'], ['File', 'true']]);
+    for (const tab of ['raw', 'photo', 'effects'] as const) {
+      fireEvent.click(one(`inspector-tab-${tab}`));
+      expect(one('inspector-later').textContent).toBe(en.hint.studio.photoPage[tab]);
+    }
+    // The arrows go from tab to tab, and the photo stays where it is.
+    one('inspector-tab-effects').focus();
+    fireEvent.keyDown(one('inspector-tab-effects'), { key: 'ArrowRight' });
+    expect(one('inspector-tab-file').getAttribute('aria-selected')).toBe('true');
+    expect(document.activeElement).toBe(one('inspector-tab-file'));
+    expect(card('p1').getAttribute('aria-current')).toBe('true');
+  });
+
+  it('tells in File of the photo and its media, and sets the rating, the flag and the label of the photos chosen', async () => {
+    const engine = await mount();
+    expect(one('file-name').textContent).toBe('beach.jpg');
+    expect(one('file-size-pixels').textContent).toBe('6000 × 4000');
+    expect(one('file-source-size').textContent).toBe('6000 × 4000');
+    expect(one('file-codec').textContent).toBe('mjpeg');
+    expect(one('file-depth').textContent).toBe('8-bit');
+    expect(one('file-bytes').textContent).toBe('3.0 MB');
+    expect(one('file-path').textContent).toBe('C:\\photos\\beach.jpg');
+    expect(one('rating-3').getAttribute('aria-pressed')).toBe('true');
+    expect(one('flag-pick').getAttribute('aria-pressed')).toBe('true');
+    expect((one('label-select') as HTMLSelectElement).value).toBe('orange');
+    fireEvent.click(one('rating-5'));
+    await settle();
+    expect(last(engine.bridge)).toEqual([{ op: 'set_photos', photos: [{ id: 'p1', rating: 5 }] }]);
+    // Two photos chosen: what they share is shown, and a setting goes to both, as one step.
+    fireEvent.click(card('p2'), { ctrlKey: true });
+    expect(one('file-chosen').textContent).toBe('2 selected');
+    expect(one('file-name').textContent).toBe('dunes.jpg');
+    expect(one('rating-5').getAttribute('aria-pressed')).toBe('true');
+    expect(['none', 'pick', 'reject'].map(flag => one(`flag-${flag}`).getAttribute('aria-pressed'))).toEqual(['false', 'false', 'false']);
+    fireEvent.click(one('flag-reject'));
+    await settle();
+    expect(last(engine.bridge)).toEqual([{ op: 'set_photos', photos: [{ id: 'p1', flag: 'reject' }, { id: 'p2', flag: 'reject' }] }]);
+    fireEvent.change(one('label-select'), { target: { value: 'navy' } });
+    await settle();
+    expect(last(engine.bridge)).toEqual([{ op: 'set_photos', photos: [{ id: 'p1', label: 'navy' }, { id: 'p2', label: 'navy' }] }]);
+    fireEvent.change(one('label-select'), { target: { value: 'none' } });
+    await settle();
+    expect(last(engine.bridge)).toEqual([{ op: 'set_photos', photos: [{ id: 'p1', label: null }, { id: 'p2', label: null }] }]);
+    // A setting that every photo chosen has already sends nothing.
+    const sent = applied(engine.bridge).length;
+    fireEvent.click(one('rating-5'));
+    await settle();
+    expect(applied(engine.bridge)).toHaveLength(sent);
+    expect(engine.project().photos!.map(each => [each.id, each.rating, each.flag, each.label])).toEqual([
+      ['p1', 5, 'reject', null], ['p2', 5, 'reject', null], ['p3', 0, 'reject', 'teal'],
+    ]);
+  });
+
+  it('lists the versions of the current photo in File, and uses, adds and removes them', async () => {
+    const versioned = photo('p1', 'm1', { versions: [newLook('Version 1'), newLook('Warm')], version: 1 });
+    const engine = await mount(projectOf({ photos: [versioned, ...PHOTOS.slice(1)] }));
+    const versions = () => marked('version').map(each => [each.querySelector('[data-test="version-choose"]')!.textContent, each.getAttribute('aria-current')]);
+    expect(versions()).toEqual([['Version 1', null], ['Warm', 'true']]);
+    expect(card('p1').querySelector('[data-test="photo-versions"]')!.textContent).toBe('V2/2');
+    expect(marked('version-remove').map(each => (each as HTMLButtonElement).disabled)).toEqual([false, true]);
+    fireEvent.click(marked('version-choose')[0]);
+    await settle();
+    expect(last(engine.bridge)).toEqual([{ op: 'choose_version', photo: 'p1', index: 0 }]);
+    expect(versions()).toEqual([['Version 1', 'true'], ['Warm', null]]);
+    fireEvent.click(one('version-add'));
+    await settle();
+    expect(last(engine.bridge)).toEqual([{ op: 'add_version', photo: 'p1' }]);
+    expect(versions()).toEqual([['Version 1', 'true'], ['Warm', null], ['Version 3', null]]);
+    fireEvent.click(marked('version-remove')[1]);
+    await settle();
+    expect(last(engine.bridge)).toEqual([{ op: 'remove_version', photo: 'p1', index: 1 }]);
+    expect(versions()).toEqual([['Version 1', 'true'], ['Version 3', null]]);
+  });
+});
+
+describe('the keys of the Photo page', () => {
+  it('rate with 0 to 5, flag with P, X and U, and label with 6 to 9, each the photos chosen', async () => {
+    const engine = await mount();
+    const sent: Op[][] = [];
+    const tap = async (name: string, init: KeyboardEventInit = {}) => {
+      const before = applied(engine.bridge).length;
+      press(name, init);
+      await settle();
+      const now = applied(engine.bridge);
+      sent.push(now.length > before ? now.at(-1)! : []);
+    };
+    await tap('4');
+    await tap('0');
+    await tap('x', { code: 'KeyX' });
+    await tap('u', { code: 'KeyU' });
+    await tap('p', { code: 'KeyP' });
+    await tap('7');
+    await tap('7');
+    await tap('6');
+    expect(sent).toEqual([
+      [{ op: 'set_photos', photos: [{ id: 'p1', rating: 4 }] }],
+      [{ op: 'set_photos', photos: [{ id: 'p1', rating: 0 }] }],
+      [{ op: 'set_photos', photos: [{ id: 'p1', flag: 'reject' }] }],
+      [{ op: 'set_photos', photos: [{ id: 'p1', flag: 'none' }] }],
+      [{ op: 'set_photos', photos: [{ id: 'p1', flag: 'pick' }] }],
+      [{ op: 'set_photos', photos: [{ id: 'p1', label: 'yellow' }] }],
+      // Pressed again, a label is taken off, as Lightroom does.
+      [{ op: 'set_photos', photos: [{ id: 'p1', label: null }] }],
+      [{ op: 'set_photos', photos: [{ id: 'p1', label: 'orange' }] }],
+    ]);
+    // Several photos chosen: one operation for all of them.
+    fireEvent.click(card('p2'));
+    fireEvent.click(card('p3'), { shiftKey: true });
+    await tap('2');
+    expect(sent.at(-1)).toEqual([{ op: 'set_photos', photos: [{ id: 'p2', rating: 2 }, { id: 'p3', rating: 2 }] }]);
+  });
+
+  it('go along the filmstrip with the arrows, Home and End, choose a range with Shift and every photo with Ctrl+A', async () => {
+    await mount();
+    press('ArrowRight');
+    expect(chosen()).toEqual(['p2']);
+    expect(card('p2').getAttribute('aria-current')).toBe('true');
+    press('ArrowRight', { shiftKey: true });
+    expect(chosen()).toEqual(['p2', 'p3']);
+    press('Home');
+    expect(chosen()).toEqual(['p1']);
+    press('End');
+    press('ArrowRight');
+    expect(chosen()).toEqual(['p3']);
+    press('ArrowLeft');
+    expect(chosen()).toEqual(['p2']);
+    press('a', { ctrlKey: true });
+    expect(chosen()).toEqual(['p1', 'p2', 'p3']);
+    // Where the keyboard is on a photo, it goes with the current one.
+    card('p2').focus();
+    press('ArrowRight', {}, card('p2'));
+    expect(document.activeElement).toBe(card('p3'));
+    // In the LightBox they go along the photos that it shows.
+    fireEvent.click(one('lightbox-toggle'));
+    fireEvent.change(one('filter-flag'), { target: { value: 'reject' } });
+    press('Home');
+    expect(chosen('lightbox')).toEqual(['p3']);
+  });
+
+  it('undo and redo with Ctrl+Z and Ctrl+Shift+Z, take the photos chosen out of the album with Delete, and ask before taking them out of the project', async () => {
+    const engine = await mount();
+    press('5');
+    await settle();
+    expect(card('p1').querySelector('[data-test="photo-rating"]')!.textContent).toBe('★★★★★');
+    press('z', { ctrlKey: true });
+    await settle();
+    expect(calls(engine.bridge, 'history.undo')).toHaveLength(1);
+    expect(card('p1').querySelector('[data-test="photo-rating"]')!.textContent).toBe('★★★');
+    press('z', { ctrlKey: true, shiftKey: true });
+    await settle();
+    expect(calls(engine.bridge, 'history.redo')).toHaveLength(1);
+    expect(card('p1').querySelector('[data-test="photo-rating"]')!.textContent).toBe('★★★★★');
+    fireEvent.click(row('Trip'));
+    press('Delete');
+    await settle();
+    expect(last(engine.bridge)).toEqual([{ op: 'take_photos', album: 'l5', photos: ['p1'] }]);
+    expect(shown()).toEqual(['p2']);
+    fireEvent.click(one('album-all'));
+    const sent = applied(engine.bridge).length;
+    press('Delete');
+    expect(one('confirm-remove-words').textContent).toBe(en.hint.studio.photoPage.removePhotos);
+    expect(applied(engine.bridge)).toHaveLength(sent);
+    // While the question is asked, the keys are not the page's.
+    press('4');
+    await settle();
+    expect(applied(engine.bridge)).toHaveLength(sent);
+    fireEvent.click(one('confirm-remove'));
+    await settle();
+    expect(last(engine.bridge)).toEqual([{ op: 'remove_photos', photos: ['p1'] }]);
+    expect(shown()).toEqual(['p2', 'p3']);
+  });
+
+  it('are not taken while a name is written, nor from a field', async () => {
+    const engine = await mount();
+    fireEvent.click(one('album-new'));
+    const field = within(one('album-new-field')).getByRole('textbox');
+    for (const name of ['5', 'p', 'ArrowRight', 'Delete']) press(name, {}, field);
+    await settle();
+    expect(applied(engine.bridge)).toEqual([]);
+    expect(chosen()).toEqual(['p1']);
+    fireEvent.click(one('lightbox-toggle'));
+    press('3', {}, one('filter-rating'));
+    await settle();
+    expect(applied(engine.bridge)).toEqual([]);
+  });
+});
+
+describe('the words of the Photo page', () => {
+  /** Every string of a catalogue, at any depth. */
+  const strings = (value: unknown): string[] => (typeof value === 'string' ? [value]
+    : value !== null && typeof value === 'object' ? Object.values(value).flatMap(strings) : []);
+
+  it('are in every language, each said in that language', () => {
+    for (const words of [zhCN, ja]) {
+      expect(Object.keys(words.label.studio.photoPage)).toEqual(Object.keys(en.label.studio.photoPage));
+      expect(Object.keys(words.hint.studio.photoPage)).toEqual(Object.keys(en.hint.studio.photoPage));
+      const said = [...strings(words.label.studio.photoPage), ...strings(words.hint.studio.photoPage), words.label.studio.page.photo];
+      const english = new Set([...strings(en.label.studio.photoPage), ...strings(en.hint.studio.photoPage), en.label.studio.page.photo]);
+      expect(said.filter(each => each.trim() === '' || english.has(each))).toEqual([]);
+    }
+  });
+
+  it.each([['Chinese', zhCN], ['Japanese', ja]] as const)('are those of the language of the page, in %s', async (_language, words) => {
+    await mount(projectOf(), words);
+    const labels = words.label.studio.photoPage;
+    expect(document.querySelector('.studio-pages [data-test="page-photo"]')!.textContent).toBe(words.label.studio.page.photo);
+    expect(one('album-all').textContent).toBe(labels.allPhotos);
+    expect(one('viewer-note').textContent).toBe(words.hint.studio.photoPage.drawnLater);
+    expect(within(one('photo-inspector')).getAllByRole('tab').map(each => each.textContent)).toEqual(
+      (['raw', 'photo', 'effects', 'file'] as const).map(tab => labels.tabs[tab]));
+    expect(card('p1').querySelector('[data-test="photo-label"]')!.getAttribute('aria-label')).toBe(labels.colors.orange);
+    fireEvent.click(one('inspector-tab-raw'));
+    expect(one('inspector-later').textContent).toBe(words.hint.studio.photoPage.raw);
+    fireEvent.click(one('inspector-tab-file'));
+    fireEvent.click(one('lightbox-toggle'));
+    // Nothing of the page is said in English.
+    const text = one('photo-page').textContent ?? '';
+    const english = [...strings(en.label.studio.photoPage), ...strings(en.hint.studio.photoPage)];
+    expect(english.filter(each => text.includes(each))).toEqual([]);
+  });
+});

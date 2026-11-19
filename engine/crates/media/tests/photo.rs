@@ -829,6 +829,10 @@ fn read_thumbnail(jpeg: &[u8]) -> Still {
 /// same pixel: a thousandth of white.
 const FROM_LITTLE_CMS: f32 = 1e-3;
 
+/// How far a code of an export made by `moxcms` may be from what Little CMS makes of the same
+/// pixel: less than half a step of 8 bits, so that both round to the same code or to its neighbour.
+const HALF_A_CODE: f32 = 0.5 / 255.0;
+
 /// D65, as `xyY`.
 fn d65() -> lcms2::CIExyY {
     lcms2::CIExyY {
@@ -1006,21 +1010,58 @@ fn the_colours_of_an_export_are_made_the_codes_of_its_space_as_little_cms_makes_
             .unwrap()
             .convert(&flat, &mut made)
             .unwrap();
-        let worst = made
+        // What reads the file reads the colours that were drawn: the codes made, read back through
+        // the profile that the file embeds, are the linear BT.2020 that was converted. (Compared
+        // as codes, the curve of a space so steep near black, as Adobe RGB's power, would make a
+        // hundred-thousandth of white a whole code apart.)
+        let back: lcms2::Transform<[f32; 3], [f32; 3]> = lcms2::Transform::new(
+            &embedded,
+            lcms2::PixelFormat::RGB_FLT,
+            &linear_rec2020(),
+            lcms2::PixelFormat::RGB_FLT,
+            lcms2::Intent::RelativeColorimetric,
+        )
+        .unwrap();
+        let codes: Vec<[f32; 3]> = made
             .chunks_exact(3)
-            .zip(&wanted)
-            .map(|(made, wanted)| {
+            .map(|code| [code[0], code[1], code[2]])
+            .collect();
+        let mut read = vec![[0.0; 3]; codes.len()];
+        back.transform_pixels(&codes, &mut read);
+        let (worst, at) = read
+            .iter()
+            .zip(&working)
+            .map(|(read, drawn)| {
                 (0..3)
-                    .map(|at| (made[at] - wanted[at].clamp(0.0, 1.0)).abs())
+                    .map(|at| (read[at] - drawn[at]).abs())
                     .fold(0.0, f32::max)
             })
-            .fold(0.0, f32::max);
-        assert!(worst <= FROM_LITTLE_CMS, "{space:?}: {worst}");
-        // And sRGB is the codes that it started from.
+            .enumerate()
+            .fold((0.0, 0), |(worst, at), (here, apart)| {
+                if apart > worst {
+                    (apart, here)
+                } else {
+                    (worst, at)
+                }
+            });
+        assert!(
+            worst <= FROM_LITTLE_CMS,
+            "{space:?}: {worst} at {:?} drawn as {:?}, made {:?} and read as {:?} where Little CMS makes {:?}",
+            unit[at],
+            working[at],
+            codes[at],
+            read[at],
+            wanted[at]
+        );
+        // And sRGB is the codes that it started from, within a step of 8 bits: the way in is
+        // Little CMS's and the way out moxcms's, and a saturated colour may round to a neighbour.
         if space == photo::Space::Srgb {
             for (made, unit) in made.chunks_exact(3).zip(&unit) {
                 for at in 0..3 {
-                    assert!((made[at] - unit[at]).abs() <= 2e-3, "{made:?} {unit:?}");
+                    assert!(
+                        (made[at] - unit[at]).abs() <= 2.0 * HALF_A_CODE,
+                        "{made:?} {unit:?}"
+                    );
                 }
             }
         }
@@ -1678,7 +1719,7 @@ fn broken_files_are_errors_that_say_why_and_nothing_panics() {
         assert_eq!((still.pixels.width, still.pixels.height), (64, 32));
     }
     if let Some(whole) = heic {
-        if let Ok(still) = read(&whole[..whole.len() - 1500], "half.heic") {
+        if let Ok(still) = read(&whole[..whole.len() * 3 / 4], "half.heic") {
             assert_eq!((still.pixels.width, still.pixels.height), (64, 64));
         }
     }

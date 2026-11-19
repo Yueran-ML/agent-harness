@@ -173,7 +173,11 @@ pub fn safe(name: &str) -> String {
         })
         .take(LONGEST)
         .collect();
-    let trimmed = made.trim().trim_end_matches('.').trim_end().to_owned();
+    // Windows takes no name that ends in a dot or a blank, however many of either there are.
+    let trimmed = made
+        .trim_start()
+        .trim_end_matches(|c: char| c == '.' || c.is_whitespace())
+        .to_owned();
     made = trimmed;
     let stem = made
         .split('.')

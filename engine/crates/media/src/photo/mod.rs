@@ -1,6 +1,7 @@
 //! Photographs: a still read whole, at the depth of its file, with what it says of its colours,
 //! its EXIF and its orientation ([`decode`]); what its EXIF says ([`metadata`]); its pixels put
-//! upright ([`Orientation::apply`]); and its colours made those of the engine ([`working`]).
+//! upright ([`Orientation::apply`]); its colours made those of the engine ([`working`]); and,
+//! as it is exported, the colours of the engine made those of the file ([`Converter`]).
 //!
 //! JPEG, PNG, TIFF and WebP are read with the crate `image`; HEIF (HEIC) and AVIF with libav,
 //! the picture that the file shows (its primary item), put together from its tiles where it is
@@ -25,6 +26,7 @@ mod colour;
 mod heif;
 mod metadata;
 mod orientation;
+mod output;
 mod raster;
 mod ycc;
 
@@ -33,6 +35,7 @@ use std::path::Path;
 pub use colour::{working, working_halves, WORKING};
 pub use metadata::{metadata, metadata_of_file, orientation_of_file, Gps, Metadata, Taken};
 pub use orientation::Orientation;
+pub use output::{code16, code8, Converter, Space};
 
 use crate::MediaError;
 

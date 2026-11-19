@@ -961,6 +961,72 @@ fn icc_profiles_of_rgb_are_made_linear_bt2020_as_little_cms_makes_them() {
     }
 }
 
+/// The colours of an export made the codes of sRGB, Display P3 and Adobe RGB as Little CMS makes
+/// them from linear BT.2020 through the profile that the file embeds: what reads the file reads
+/// the colours that were drawn.
+#[test]
+fn the_colours_of_an_export_are_made_the_codes_of_its_space_as_little_cms_makes_them() {
+    // Linear BT.2020 within the gamut of sRGB (so within those of the other two): the test
+    // colours of sRGB made linear BT.2020 by Little CMS.
+    let srgb = lcms2::Profile::new_srgb();
+    let into_working: lcms2::Transform<[f32; 3], [f32; 3]> = lcms2::Transform::new(
+        &srgb,
+        lcms2::PixelFormat::RGB_FLT,
+        &linear_rec2020(),
+        lcms2::PixelFormat::RGB_FLT,
+        lcms2::Intent::RelativeColorimetric,
+    )
+    .unwrap();
+    let unit: Vec<[f32; 3]> = test_colours()
+        .iter()
+        .map(|rgb| rgb.map(|code| f32::from(code) / 65535.0))
+        .collect();
+    let mut working = vec![[0.0; 3]; unit.len()];
+    into_working.transform_pixels(&unit, &mut working);
+    for space in [
+        photo::Space::Srgb,
+        photo::Space::DisplayP3,
+        photo::Space::AdobeRgb,
+    ] {
+        let icc = space.icc().unwrap();
+        let embedded = lcms2::Profile::new_icc(&icc).unwrap();
+        let out_of_working: lcms2::Transform<[f32; 3], [f32; 3]> = lcms2::Transform::new(
+            &linear_rec2020(),
+            lcms2::PixelFormat::RGB_FLT,
+            &embedded,
+            lcms2::PixelFormat::RGB_FLT,
+            lcms2::Intent::RelativeColorimetric,
+        )
+        .unwrap();
+        let mut wanted = vec![[0.0; 3]; working.len()];
+        out_of_working.transform_pixels(&working, &mut wanted);
+        let flat: Vec<f32> = working.iter().flatten().copied().collect();
+        let mut made = vec![0.0; flat.len()];
+        photo::Converter::new(space)
+            .unwrap()
+            .convert(&flat, &mut made)
+            .unwrap();
+        let worst = made
+            .chunks_exact(3)
+            .zip(&wanted)
+            .map(|(made, wanted)| {
+                (0..3)
+                    .map(|at| (made[at] - wanted[at].clamp(0.0, 1.0)).abs())
+                    .fold(0.0, f32::max)
+            })
+            .fold(0.0, f32::max);
+        assert!(worst <= FROM_LITTLE_CMS, "{space:?}: {worst}");
+        // And sRGB is the codes that it started from.
+        if space == photo::Space::Srgb {
+            for (made, unit) in made.chunks_exact(3).zip(&unit) {
+                for at in 0..3 {
+                    assert!((made[at] - unit[at]).abs() <= 2e-3, "{made:?} {unit:?}");
+                }
+            }
+        }
+    }
+}
+
 #[test]
 fn a_grey_icc_profile_is_made_linear_bt2020_as_little_cms_makes_it() {
     let codes: Vec<u16> = (0..=256)

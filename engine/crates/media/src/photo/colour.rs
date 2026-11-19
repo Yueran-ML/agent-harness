@@ -200,7 +200,7 @@ fn of_codes(codes: Codes) -> Option<ColorProfile> {
 }
 
 /// Linear light of the primaries and the white of BT.2020: [`WORKING`].
-fn linear_rec2020() -> ColorProfile {
+pub(super) fn linear_rec2020() -> ColorProfile {
     with_curve(ColorProfile::new_bt2020(), &linear())
 }
 

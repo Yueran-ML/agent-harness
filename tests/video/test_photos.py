@@ -231,3 +231,56 @@ def test_a_live_photo_and_what_is_written_of_photos_are_written_as_the_engine_re
         "index": 0,
         "name": "A",
     }
+
+
+def test_the_sliders_of_the_photo_tab_are_written_as_the_engine_reads_them() -> None:
+    names = [name for name, _, _ in edits.PHOTO_BASIC]
+    assert names == [
+        "temperature", "tint", "exposure", "contrast", "highlights", "shadows", "whites",
+        "blacks", "texture", "clarity", "dehaze", "vibrance", "saturation",
+    ]  # fmt: skip
+    # The protocol shows the node of the Photo tab with every slider, in this order.
+    shown = re.search(r'"params": \{"temperature".*?\}\}', PROTOCOL, re.S)
+    assert shown is not None
+    assert re.findall(r'"([a-z]+)": 0\.0', shown.group(0)) == names
+    params = edits.photo_basic(exposure=1.5, dehaze=-20)
+    assert list(params) == names
+    assert params["exposure"] == 1.5
+    assert params["dehaze"] == -20.0
+    assert all(value == 0.0 for name, value in params.items() if name not in ("exposure", "dehaze"))
+    assert edits.set_photo_basic("p1", shadows=40, exposure=0.5) == {
+        "edit": "set_photo_basic",
+        "photo": "p1",
+        "settings": {"exposure": 0.5, "shadows": 40.0},
+    }
+    with pytest.raises(ValueError, match="exposure is from -5 to 5"):
+        edits.set_photo_basic("p1", exposure=5.5)
+    with pytest.raises(ValueError, match="not a slider of the Photo tab"):
+        edits.set_photo_basic("p1", sharpness=10)
+    with pytest.raises(ValueError, match="one slider"):
+        edits.set_photo_basic("p1")
+    # The protocol lists the edit with its fields.
+    assert re.search(r"^\| `set_photo_basic` \| `photo`, `settings: \{temperature\?", PROTOCOL, re.M)
+
+
+def test_a_grade_with_the_node_of_the_photo_tab_is_told_with_its_sliders_that_are_moved() -> None:
+    grade = {
+        "nodes": [
+            {
+                "id": "n3",
+                "kind": "photo",
+                "label": "",
+                "enabled": True,
+                "params": edits.photo_basic(exposure=0.5, clarity=20),
+            }
+        ],
+        "links": [
+            {"from": "source", "to": "n3", "kind": "rgb", "input": 0},
+            {"from": "n3", "to": "output", "kind": "rgb", "input": 0},
+        ],
+    }
+    told = grading.summary(grade)
+    assert told["complete"] is True
+    assert told["nodes"][0]["kind"] == "photo"
+    assert told["nodes"][0]["input"] == "source"
+    assert told["nodes"][0]["settings"] == {"exposure": 0.5, "clarity": 20.0}

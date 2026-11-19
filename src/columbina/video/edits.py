@@ -2246,6 +2246,76 @@ def photo_grade(photo: str) -> dict[str, str]:
     return {"level": "photo", "photo": photo}
 
 
+PHOTO_BASIC: Final[tuple[tuple[str, float, float], ...]] = (
+    ("temperature", -100.0, 100.0),
+    ("tint", -100.0, 100.0),
+    ("exposure", -5.0, 5.0),
+    ("contrast", -100.0, 100.0),
+    ("highlights", -100.0, 100.0),
+    ("shadows", -100.0, 100.0),
+    ("whites", -100.0, 100.0),
+    ("blacks", -100.0, 100.0),
+    ("texture", -100.0, 100.0),
+    ("clarity", -100.0, 100.0),
+    ("dehaze", -100.0, 100.0),
+    ("vibrance", -100.0, 100.0),
+    ("saturation", -100.0, 100.0),
+)
+"""The sliders of the Photo tab, in the order of Lightroom's Basic panel, with their lowest and
+highest values: Exposure in stops, the rest from -100 to 100. Each is 0 at first, which changes
+nothing (PROTOCOL.md, "The Photo tab")."""
+
+
+def _sliders(settings: Mapping[str, float]) -> dict[str, float]:
+    """The sliders given, checked against their bounds, in the order of the Basic panel.
+
+    Raises:
+        ValueError: One is not a slider of the Photo tab, or is out of its bounds.
+    """
+    bounds = {name: (low, high) for name, low, high in PHOTO_BASIC}
+    for name in settings:
+        if name not in bounds:
+            raise ValueError(
+                f"{name} is not a slider of the Photo tab: "
+                + ", ".join(name for name, _, _ in PHOTO_BASIC)
+            )
+    out: dict[str, float] = {}
+    for name, low, high in PHOTO_BASIC:
+        if name in settings:
+            value = float(settings[name])
+            if not low <= value <= high:
+                raise ValueError(f"{name} is from {low:g} to {high:g}, not {value:g}")
+            out[name] = value
+    return out
+
+
+def photo_basic(**settings: float) -> dict[str, float]:
+    """The settings of a node of the Photo tab (its ``params``): the sliders given, the others 0.
+
+    Raises:
+        ValueError: One is not a slider of the Photo tab, or is out of its bounds.
+    """
+    return {name: 0.0 for name, _, _ in PHOTO_BASIC} | _sliders(settings)
+
+
+def set_photo_basic(photo: str, **settings: float) -> dict[str, Any]:
+    """The edit that the Photo tab sends: the sliders given of a photo, the others kept.
+
+    They are set on the node of the Photo tab of the grade of the current version of ``photo``;
+    where the grade has none, the engine adds it, first, fed by the source, with those sliders and
+    the others at 0. It is worked out into one ``add_node`` or one ``set_node``. A drag of a slider
+    sends it again and again in a gesture.
+
+    Raises:
+        ValueError: No slider is given, one is not a slider of the Photo tab, or one is out of its
+            bounds.
+    """
+    given = _sliders(settings)
+    if not given:
+        raise ValueError("give one slider of the Photo tab at least, such as exposure=0.5")
+    return {"edit": "set_photo_basic", "photo": photo, "settings": given}
+
+
 def add_photos(
     media: Sequence[str],
     *,

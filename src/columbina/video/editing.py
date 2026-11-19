@@ -154,12 +154,12 @@ _GRADE_EDITS = frozenset(
     {
         "add_serial", "add_serial_before", "append_node", "add_parallel", "add_layer",
         "add_outside", "extract_node", "reset_node", "copy_grade", "append_node_graph",
-        "paste_value", "paste_node",
+        "paste_value", "paste_node", "set_photo_basic",
     }
 )  # fmt: skip
 """The edits of grades that name their grades by targets (``grade``, ``from``, ``to``) and take
 no ``timeline``; the engine refuses one given them. ``collapse_group_grades`` names clips, and
-takes the timeline of its clips."""
+takes the timeline of its clips; ``set_photo_basic`` names a photo, and takes none."""
 
 _TIMELINE_LEVELS = frozenset({"clip", "timeline"})
 """The levels of a target of a grade that name a timeline."""

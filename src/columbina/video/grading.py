@@ -781,6 +781,11 @@ def _node_summary(
         )
         if kind == "layer_mixer":
             item["composite"] = params.get("composite", "normal")
+    elif kind == "photo":
+        # The node of the Photo tab of a photo: its sliders that are moved.
+        if into is not None:
+            item["input"] = into.get((id, "rgb", 0))
+        item["settings"] = {name: value for name, value in params.items() if value != 0}
     elif kind == "key_mixer":
         inputs: list[dict[str, Any]] = []
         for at, one in enumerate(_items(params.get("inputs"))):

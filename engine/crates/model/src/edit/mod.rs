@@ -870,6 +870,13 @@ pub enum Edit {
         /// left out, as `DaVinci` does at first. The nodes that are kept keep their keys.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         keyframes: Option<Align>,
+        /// Whether a photo of `to` keeps its own node of the Photo tab, its sliders as the Photo
+        /// page left them, the copy going after it without one of its own (Resolve 21: the Color
+        /// page does not change the Photo page's adjustments); `preserve_nodes` then counts the
+        /// nodes after it. Of no effect on a grade that is not a photo's. False where left out:
+        /// the copy is put in place whole, its node of the Photo tab and all.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        keep_photo_node: bool,
     },
     /// Add the nodes of a grade to the end of other grades (Append Node Graph; p. 3290). It is
     /// read by its old name, `append_grade`, too.
@@ -895,6 +902,8 @@ pub enum Edit {
         to: Vec<Target>,
         /// As of [`Edit::CopyGrade`].
         preserve_nodes: u32,
+        /// As of [`Edit::CopyGrade`].
+        keep_photo_node: bool,
     },
     /// [`Edit::AppendNodeGraph`] of a grade given whole: Append Node Graph of a still (p. 3290),
     /// and Append Node to Selected Clips (p. 3297) of one node. The engine makes it; it is not
@@ -1649,9 +1658,10 @@ pub(crate) fn run(project: &mut Project, edit: Edit) -> Result<Expansion, EditEr
             to,
             preserve_nodes,
             keyframes,
+            keep_photo_node,
         } => {
             let (preserve, align) = (preserve_nodes.unwrap_or(0), keyframes.unwrap_or_default());
-            return grade::copy_grade(project, &from, &to, preserve, align);
+            return grade::copy_grade(project, &from, &to, preserve, align, keep_photo_node);
         }
         Edit::AppendNodeGraph {
             from,
@@ -1662,7 +1672,8 @@ pub(crate) fn run(project: &mut Project, edit: Edit) -> Result<Expansion, EditEr
             given,
             to,
             preserve_nodes,
-        } => return grade::copy_given(project, &given, &to, preserve_nodes),
+            keep_photo_node,
+        } => return grade::copy_given(project, &given, &to, preserve_nodes, keep_photo_node),
         Edit::AppendGivenGraph { given, to } => return grade::append_given(project, &given, &to),
         Edit::CollapseGroupGrades { timeline, clips } => {
             return grade::collapse_group_grades(project, &timeline, &clips)

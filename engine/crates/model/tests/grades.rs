@@ -1237,6 +1237,7 @@ fn copy_grade_puts_a_grade_in_place_of_others_and_append_node_graph_after_them()
             to: vec![c2.clone(), timeline.clone()],
             preserve_nodes: None,
             keyframes: None,
+            keep_photo_node: false,
         },
     );
     assert_eq!(done.len(), 2);
@@ -1270,6 +1271,7 @@ fn copy_grade_puts_a_grade_in_place_of_others_and_append_node_graph_after_them()
             to: vec![],
             preserve_nodes: None,
             keyframes: None,
+            keep_photo_node: false,
         },
     );
     assert_eq!(error, EditError::Op(OpError::OutOfRange { what: "to" }));
@@ -1438,6 +1440,7 @@ fn copy(to: Vec<Target>, preserve_nodes: Option<u32>) -> Edit {
         to,
         preserve_nodes,
         keyframes: None,
+        keep_photo_node: false,
     }
 }
 
@@ -1658,6 +1661,7 @@ fn a_grade_given_whole_is_copied_and_appended_as_one_of_the_project_is() {
                 given: given(c1_grade.clone()),
                 to: vec![c2()],
                 preserve_nodes: preserve,
+                keep_photo_node: false,
             },
         );
         assert_eq!(given_done, done, "preserve {preserve}");
@@ -1702,6 +1706,7 @@ fn a_grade_of_another_project_takes_ids_of_the_engine_and_lies_right_of_the_node
             given: given(other.clone()),
             to: vec![c2()],
             preserve_nodes: 0,
+            keep_photo_node: false,
         },
     );
     let ids: Vec<String> = grade(&project, &c2())
@@ -2937,6 +2942,7 @@ fn a_grade_given_whole_keeps_as_many_first_nodes_as_the_most_that_may_be_kept() 
             given: given(c1_grade.clone()),
             to: vec![c2()],
             preserve_nodes: MOST_PRESERVED_NODES,
+            keep_photo_node: false,
         },
     );
     assert_eq!(grade(&project, &c2()), c1_grade);
@@ -2947,6 +2953,7 @@ fn a_grade_given_whole_keeps_as_many_first_nodes_as_the_most_that_may_be_kept() 
                 given: given(c1_grade),
                 to: vec![c2()],
                 preserve_nodes: MOST_PRESERVED_NODES + 1,
+                keep_photo_node: false,
             },
         ),
         EditError::Op(OpError::OutOfRange {

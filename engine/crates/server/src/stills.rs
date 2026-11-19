@@ -152,7 +152,7 @@ pub async fn call(
         "still.apply" => {
             let request: ApplyRequest = rpc::params(
                 method,
-                r#"{"still": "s1", "to": [{"level": "clip", "timeline": "t1", "clip": "c3"}], "mode": "apply", "keyframes": "none"}"#,
+                r#"{"still": "s1", "to": [{"level": "clip", "timeline": "t1", "clip": "c3"}], "mode": "apply", "keyframes": "none", "preserve_nodes"?: 0, "keep_photo_node"?: false}"#,
                 params,
             )?;
             let read = places.clone();
@@ -985,6 +985,11 @@ struct ApplyRequest {
     keyframes: Keyframes,
     #[serde(default)]
     preserve_nodes: u32,
+    /// Of applying: whether a photo of `to` keeps its own node of the Photo tab, the still's grade
+    /// going after it without one of its own (the Color page grading a photo, Resolve 21). Append
+    /// Node Graph never appends a node of the Photo tab, and takes it as it is.
+    #[serde(default)]
+    keep_photo_node: bool,
     revision: Option<u64>,
 }
 
@@ -1140,6 +1145,7 @@ fn work_apply(
                 given,
                 to,
                 preserve_nodes: request.preserve_nodes,
+                keep_photo_node: request.keep_photo_node,
             },
             Mode::Append => Edit::AppendGivenGraph { given, to },
         }));
@@ -1787,5 +1793,89 @@ mod tests {
         assert_eq!(error.code, rpc::INVALID_PARAMS);
         assert_eq!(error.data.as_ref().unwrap()["reason"], "missing");
         assert!(!dir.path().join("gallery").exists());
+    }
+
+    /// The grade of the current version of photo `id` of `project` once the changes of applying
+    /// `still` with `asked` are made.
+    fn applied_to_photo(project: &Project, still: &Value, asked: Value, id: &str) -> Grade {
+        let request: ApplyRequest = serde_json::from_value(asked).unwrap();
+        let mut project = project.clone();
+        for change in work_apply(&project.clone(), still, &request).unwrap() {
+            let Change::Edit(edit) = change else {
+                panic!("an edit")
+            };
+            columbina_model::expand(&mut project, edit).unwrap();
+        }
+        project
+            .photos
+            .iter()
+            .find(|photo| photo.id == id)
+            .unwrap()
+            .current()
+            .unwrap()
+            .grade
+            .clone()
+    }
+
+    /// The exposure of the node of the Photo tab of `grade`.
+    fn exposure_of(grade: &Grade) -> f64 {
+        match &grade.photo_node().expect("a node of the Photo tab").kind {
+            columbina_model::grade::NodeKind::Photo(basic) => basic.exposure,
+            _ => unreachable!("a node of the Photo tab"),
+        }
+    }
+
+    #[test]
+    fn a_still_applied_to_a_photo_that_keeps_its_node_of_the_photo_tab_goes_after_it() {
+        let dir = tempfile::tempdir().unwrap();
+        // p1: the node of the Photo tab `p` (Exposure 0.5), then the corrector `n1`.
+        let project = photo_project(&dir.path().join("still.png"), (8, 4));
+        let to = json!([{"level": "photo", "photo": "p1"}]);
+        let asked = |keep: bool| {
+            json!({"still": "s1", "to": to, "mode": "apply", "keyframes": "none", "keep_photo_node": keep})
+        };
+
+        // A still of a clip, of one corrector (of an id of no shape of the engine's, so kept):
+        // after p1's own node of the Photo tab.
+        let mut clip_grade = Grade::default();
+        let corrector = columbina_model::grade::Node::corrector("clipped");
+        clip_grade.nodes.push(corrector);
+        clip_grade.links = vec![Link::rgb(SOURCE, "clipped"), Link::rgb("clipped", OUTPUT)];
+        clip_grade.sort_links();
+        let clip_still = json!({
+            "level": "clip",
+            "grades": {"clip": clip_grade, "timeline": null},
+            "frozen": {"clip": clip_grade, "timeline": null},
+            "source": null,
+        });
+        let kept = applied_to_photo(&project, &clip_still, asked(true), "p1");
+        assert_eq!(
+            kept.nodes.iter().map(|n| n.id.as_str()).collect::<Vec<_>>(),
+            ["p", "clipped"]
+        );
+        assert!((exposure_of(&kept) - 0.5).abs() < 1e-12);
+        assert!(kept.is_complete());
+        // Without it, the still's grade is put in place whole, and p1 has no node of the Photo
+        // tab any more.
+        let whole = applied_to_photo(&project, &clip_still, asked(false), "p1");
+        assert_eq!(whole, clip_grade);
+
+        // A still of a photo of other sliders (Exposure 2): p1's own stay, the rest comes after.
+        let mut other = project.clone();
+        let look = other.photos[0].current_mut().unwrap();
+        let columbina_model::grade::NodeKind::Photo(basic) = &mut look.grade.nodes[0].kind else {
+            unreachable!("a node of the Photo tab")
+        };
+        basic.exposure = 2.0;
+        let photo_still = describe_photo(&other, "p1").unwrap();
+        let kept = applied_to_photo(&project, &photo_still, asked(true), "p1");
+        assert_eq!(
+            kept.nodes.iter().map(|n| n.id.as_str()).collect::<Vec<_>>(),
+            ["p", "n1"]
+        );
+        assert!((exposure_of(&kept) - 0.5).abs() < 1e-12);
+        assert!(kept.is_complete());
+        let whole = applied_to_photo(&project, &photo_still, asked(false), "p1");
+        assert!((exposure_of(&whole) - 2.0).abs() < 1e-12);
     }
 }

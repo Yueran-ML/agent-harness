@@ -133,6 +133,9 @@ export function applyParams(still: string, to: readonly Target[], mode: 'apply' 
   return {
     still, to: [...to], mode, keyframes: settings.keyframes,
     ...(mode === 'apply' && settings.preserve > 0 ? { preserve_nodes: settings.preserve } : {}),
+    // Applied to photos, each keeps its own node of the Photo tab (Resolve 21: the Color page does not change the Photo page's
+    // adjustments), the still's grade going after it; Preserve number of nodes then counts the nodes after it.
+    ...(mode === 'apply' && to.some(target => target.level === 'photo') ? { keep_photo_node: true } : {}),
     revision,
   };
 }

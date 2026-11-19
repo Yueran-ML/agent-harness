@@ -282,7 +282,7 @@ Before `hello`, every other request is refused with `-32600`.
 | `viewer.split` | `{"on"?: true, "items": [{"kind": "current"}, ...], "selected"?: 0, "outline"?: true}`, or `{"on": false}` | as `viewer.wipe` |
 | `still.grab` | none, or `{"view"?: "timeline", "album"?: "a1", "clip"?: "c3", "level"?: "clip" \| "pre_clip" \| "post_clip", "format"?: "auto" \| "png" \| "exr", "photo"?: "p1"}` | the still (see The Gallery) |
 | `still.get` | `{"still": "s1"}` | all the still holds, its grades too, and its `album` |
-| `still.apply` | `{"still": "s1", "to": [target, ...], "mode"?: "apply" \| "append", "keyframes"?: "none" \| "source_timecode" \| "start_frame", "preserve_nodes"?: 0, "revision"?: n}` | as `transaction.apply` |
+| `still.apply` | `{"still": "s1", "to": [target, ...], "mode"?: "apply" \| "append", "keyframes"?: "none" \| "source_timecode" \| "start_frame", "preserve_nodes"?: 0, "keep_photo_node"?: false, "revision"?: n}` | as `transaction.apply` |
 | `still.label` | `{"still": "s1", "label": "Day exterior"}` | `{"id", "label"}` |
 | `still.delete` | `{"stills": ["s1", ...]}` | `{"deleted": [...]}` |
 | `still.restore` | `{"stills": ["s1", ...]}` | `{"restored": {"s1": "a1", ...}}` |
@@ -2408,6 +2408,17 @@ node of the Photo tab is kept in place of the copy's. To a grade that is not a p
 `copy_grade` puts the grade without its node of the Photo tab, what came into that node going
 into what it fed; `append_node_graph` (and Append Node Graph of a still) never appends a node of
 the Photo tab, so a photo keeps its own, first.
+
+The Color page never changes the node of the Photo tab (Resolve 21: the Photo page's adjustments
+cannot be changed there): it copies and applies grades to photos with `keep_photo_node: true`
+(`copy_grade`, and `still.apply`). A photo of `to` then keeps its own node of the Photo tab,
+sliders and all, and takes the rest of the copied grade after it: the copy without its own node
+of the Photo tab (as it goes to a clip), the photo's node put first, taking the picture from the
+source and giving it to every input that the source fed in the copy. A photo that has none takes
+the copy without its node of the Photo tab, whole. `preserve_nodes` N then counts the nodes after
+the node of the Photo tab, of the photo and of the copy alike. It changes nothing of a grade that is
+not a photo's, and is written only where it is `true`. Copying the sliders from photo to photo is
+the Photo page's (its own copy and paste of settings).
 
 What each slider does (`crates/compose/src/grade/basic.rs`, `basic.wgsl`), on the R'G'B' of the
 space that grades are done in (sRGB for `DaVinci YRGB`), in this order, `Y` the luma there; each
@@ -4680,7 +4691,7 @@ operations above when applied, as the other edits are.
 | `add_outside` | `grade`, `node` (a corrector) | Add an Outside node after it (Add Outside Node, Option-O, pp. 3318, 3341–3342): a corrector with `key.input.invert: true`, taking what the node's RGB output fed, with the node's picture linked into its RGB input and the node's key into its key input, so that it works where the node does not. Done as one `add_node`. |
 | `extract_node` | `grade`, `node` | Take the node out of the tree, bridged as by `remove_node`, and keep it unlinked (E, p. 3319). |
 | `reset_node` | `grade`, `node` | Set the node as a new one of its kind, keeping its label, `enabled`, `locked`, `pos` and inputs (`node_locked` where it is locked). |
-| `copy_grade` | `from`, `to: [target, ...]`, `preserve_nodes?` (0…10, default 0), `keyframes?` (`"source_timecode"`, the default, or `"start_frame"`) | `set_grade` each `to` to the grade `from`, ids kept (pp. 3286, 3290), its keys put on the frames of each `to` as `keyframes` says (above; kept nodes keep theirs). With `preserve_nodes` N (Copy Grade: Preserve number of nodes, p. 3285), a `to` of at least N nodes keeps its first N: they take the places of the first N nodes of the copy, whose links are kept, so "the first N nodes of a copied grade are ignored"; a node of the copy after them whose id one of them holds gets a new id. A `to` of fewer than N nodes gets the copy whole. Each kept node must be of the kind of the node of the copy it replaces, with as many inputs (`wrong_node` naming the kept node), and the copy must have N nodes (`out_of_range` `preserve_nodes`, as is N over 10). |
+| `copy_grade` | `from`, `to: [target, ...]`, `preserve_nodes?` (0…10, default 0), `keyframes?` (`"source_timecode"`, the default, or `"start_frame"`), `keep_photo_node?` (default `false`; see The Photo tab) | `set_grade` each `to` to the grade `from`, ids kept (pp. 3286, 3290), its keys put on the frames of each `to` as `keyframes` says (above; kept nodes keep theirs). With `preserve_nodes` N (Copy Grade: Preserve number of nodes, p. 3285), a `to` of at least N nodes keeps its first N: they take the places of the first N nodes of the copy, whose links are kept, so "the first N nodes of a copied grade are ignored"; a node of the copy after them whose id one of them holds gets a new id. A `to` of fewer than N nodes gets the copy whole. Each kept node must be of the kind of the node of the copy it replaces, with as many inputs (`wrong_node` naming the kept node), and the copy must have N nodes (`out_of_range` `preserve_nodes`, as is N over 10). |
 | `append_node_graph` | `from`, `to: [target, ...]`, `keyframes?` (as `copy_grade`) | Add the nodes of `from` after the end of each `to`, with new ids, their keys put on the frames of each `to` as `keyframes` says: what fed the output feeds what the source fed, and what fed the output of `from` feeds the output (Append Node Graph, p. 3290). `append_grade`, its old name, is read as it. |
 | `collapse_group_grades` | `timeline`, `clips: [clip id, ...]` | For each clip, in a group (`ungrouped` if not): put the nodes of the group's pre-clip grade before the clip's nodes and those of its post-clip grade after them, chained as `append_node_graph` chains (the picture goes through them in the order of p. 3330, keyframes at their frames), with new ids for the group's nodes, the clip's keeping theirs; then `set_clip_group` it to `null`. The group keeps its grades and other clips (Collapse Group Grades, pp. 3306–3307). A group grade without nodes adds none; one that is not complete is copied as it is, leaving the clip's grade not complete. The timeline grade is not touched. Done as `set_grade` (when there are nodes to add) and `set_clip_group`. |
 | `paste_value` | `from`, `from_node`, `to`, `to_node`, `param` | Set one field of `params`, by its path with dots (`primaries.saturation`, `primaries.lift`), to its value in the other node (Paste Value, p. 3286). A path that either node lacks is `out_of_range` `param`. |
@@ -6312,7 +6323,8 @@ place of its version and the version's name. `gallery.list` gives the id of the 
 `{"reason": "photo"}`); a photo that is not there is `{"reason": "missing", "photo"}`; one whose
 file cannot be read is refused as `media.thumbnail` refuses media (`-32002`), nothing kept. Applied
 to a photo (`still.apply` with `{"level": "photo", ...}`), its grade is put in place whole, as
-`copy_grade` puts one; to a clip, without its node of the Photo tab.
+`copy_grade` puts one, or, with `keep_photo_node`, after the photo's own node of the Photo tab,
+without the still's; to a clip, without its node of the Photo tab.
 
 ### Applying a still's grade
 
@@ -6329,7 +6341,11 @@ grade is refused (`-32001` `{"reason": "no_grade", "still", "grade"}`).
   `copy_grade` sets it: the ids of its nodes kept; with `preserve_nodes` N (0–10, Copy Grade:
   Preserve number of nodes, p. 3285) a target of at least N nodes keeps its first N in place of
   the first N of the still's, each of their kind and inputs (`wrong_node` otherwise; a still of
-  fewer nodes is `out_of_range` `preserve_nodes`).
+  fewer nodes is `out_of_range` `preserve_nodes`). With `keep_photo_node: true` (the Color page
+  grading photos), a photo keeps its own node of the Photo tab, the still's grade going after it
+  without one of its own, and N counts the nodes after it, as `copy_grade` with `keep_photo_node`
+  does (see The Photo tab); of an append, which never appends a node of the Photo tab, it changes
+  nothing.
 - `mode` `"append"` (Append Node Graph, p. 3290): its nodes after the target's, chained as
   `append_node_graph` chains them, with new ids, and those that lie somewhere of their own moved
   right of the target's nodes as `append_node_graph` moves them. `preserve_nodes` is of applying

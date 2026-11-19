@@ -282,20 +282,22 @@ pub(super) fn reset(
 /// Put the grade `from` in place of each grade of `to`, as Copy Grade does (p. 3286), keeping
 /// the first `preserve` nodes of each that has as many (Copy Grade: Preserve number of nodes,
 /// p. 3285), its keys put on the frames of each as `align` puts them (p. 3287). A grade copied to
-/// a grade other than a photo's goes without its node of the Photo tab ([`for_target`]).
+/// a grade other than a photo's goes without its node of the Photo tab ([`for_target`]); to a
+/// photo that keeps its own (`keep_photo_node`), without it too, after the photo's own.
 pub(super) fn copy_grade(
     project: &mut Project,
     from: &Target,
     to: &[Target],
     preserve: u32,
     align: Align,
+    keep_photo_node: bool,
 ) -> Result<Expansion, EditError> {
     let given = Given {
         grade: grade_at(project, from)?.clone(),
         keys: KeyBase::of(project, from),
         align: Some(align),
     };
-    copy_given(project, &given, to, preserve)
+    copy_given(project, &given, to, preserve, keep_photo_node)
 }
 
 /// A grade that is copied or appended whole, given rather than named in the project: a still's
@@ -332,6 +334,7 @@ pub(super) fn copy_given(
     given: &Given,
     to: &[Target],
     preserve: u32,
+    keep_photo_node: bool,
 ) -> Result<Expansion, EditError> {
     if to.is_empty() {
         return Err(OpError::OutOfRange { what: "to" }.into());
@@ -348,15 +351,31 @@ pub(super) fn copy_given(
     };
     let mut steps = Steps::default();
     for target in to {
-        let had = grade_at(project, target)?;
-        let copied = for_target(target, given.to(project, target));
+        let had = grade_at(project, target)?.clone();
+        let mut copied = for_target(target, given.to(project, target));
+        // A photo that keeps its node of the Photo tab: set aside, the copy without its own, and
+        // the nodes preserved counted after it; put back first at the end.
+        let tab = if keep_photo_node && matches!(target, Target::Photo { .. }) {
+            copied = copied.without_photo_node();
+            Some(had.photo_node().cloned())
+        } else {
+            None
+        };
+        let had = if tab.is_some() {
+            had.without_photo_node()
+        } else {
+            had
+        };
         let kept = preserve as usize;
-        let value = if kept == 0 || had.nodes.len() < kept {
+        let mut value = if kept == 0 || had.nodes.len() < kept {
             copied
         } else {
             let kept = had.nodes[..kept].to_vec();
             preserved(project, &copied, kept)?
         };
+        if let Some(Some(node)) = tab {
+            value = value.with_photo_node(node);
+        }
         let set = Op::SetGrade {
             grade: target.clone(),
             value,

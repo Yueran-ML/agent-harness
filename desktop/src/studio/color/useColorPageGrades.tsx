@@ -59,7 +59,8 @@ export function useColorPageGrades({ bridge, revision, session, area, level, tim
   thumbnailItems?: (clip: string) => MenuItem[];
   /**
    * Where the page grades photos (Resolve 21): the photo whose grade is shown, and those chosen in the strip, in place of the clips.
-   * Its grade is the one shown; = and - do nothing, and Ctrl+C and Ctrl+V copy and paste whole grades between photos.
+   * Its grade is the one shown; = and - do nothing, and Ctrl+C and Ctrl+V copy and paste grades between photos, each photo keeping
+   * its own node of the Photo tab (`keep_photo_node`).
    */
   photos?: { current: string | null; chosen: ReadonlySet<string> } | null;
 }): ColorPageGrades {
@@ -101,7 +102,8 @@ export function useColorPageGrades({ bridge, revision, session, area, level, tim
         if (command.kind === 'copy') { copied.current = { level: 'photo', photo: shown }; return; }
         if (copied.current === null) return;
         const onto = state.photos.chosen.has(shown) ? [...state.photos.chosen] : [shown];
-        state.editing.run(pasteGrade(copied.current, onto.map((photo): Target => ({ level: 'photo', photo }))));
+        // The Color page never changes the node of the Photo tab (Resolve 21): each photo keeps its own sliders.
+        state.editing.run(pasteGrade(copied.current, onto.map((photo): Target => ({ level: 'photo', photo })), true));
         return;
       }
       if (state.timeline === null) return;

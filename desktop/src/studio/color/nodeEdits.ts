@@ -23,7 +23,8 @@ export type GradeEdit =
   | { edit: 'add_serial'; grade: Target; node: string; windows?: PowerWindow[] }
   | { edit: 'add_serial_before' | 'add_parallel' | 'add_layer' | 'add_outside' | 'extract_node' | 'reset_node'; grade: Target; node: string }
   | { edit: 'append_node'; grade: Target }
-  | { edit: 'copy_grade'; from: Target; to: Target[]; preserve_nodes?: number }
+  /** `keep_photo_node`: a photo of `to` keeps its own node of the Photo tab, the copy going after it without one (the Color page grading photos). */
+  | { edit: 'copy_grade'; from: Target; to: Target[]; preserve_nodes?: number; keep_photo_node?: boolean }
   | { edit: 'append_node_graph'; from: Target; to: Target[] }
   | { edit: 'paste_node'; from: Target; from_node: string; to: Target; to_node: string }
   | { edit: 'collapse_group_grades'; timeline: string; clips: string[] };
@@ -344,9 +345,9 @@ export function applyPrior(timeline: string, clips: readonly Clip[], current: st
 }
 
 /** Paste a whole grade, copied with Ctrl+C in the thumbnail timeline, onto the clips chosen (Ctrl+V, p. 3286). */
-export function pasteGrade(from: Target, to: readonly Target[]): Worked {
+export function pasteGrade(from: Target, to: readonly Target[], keepPhotoNode = false): Worked {
   const others = to.filter(each => JSON.stringify(each) !== JSON.stringify(from));
-  return others.length === 0 ? null : [{ edit: 'copy_grade', from, to: others }];
+  return others.length === 0 ? null : [{ edit: 'copy_grade', from, to: others, ...(keepPhotoNode ? { keep_photo_node: true } : {}) }];
 }
 
 /** Collapse Group Grades on clips (pp. 3306–3307): those in no group are left out, as the engine would refuse them. */

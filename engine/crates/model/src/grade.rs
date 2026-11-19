@@ -2222,6 +2222,26 @@ impl Grade {
         grade
     }
 
+    /// The grade with `node`, a node of the Photo tab, first, in place of the one it has (taken
+    /// away as [`Grade::without_photo_node`] takes it): it takes the picture from the source and
+    /// gives it to every input that the source fed, as `set_photo_basic` adds one. What Apply
+    /// Grade and Copy Grade put on a photo that keeps its own node of the Photo tab
+    /// (`keep_photo_node`): the sliders of the Photo page stay as they were.
+    #[must_use]
+    pub fn with_photo_node(&self, node: Node) -> Grade {
+        let mut grade = self.without_photo_node();
+        let id = node.id.clone();
+        for link in &mut grade.links {
+            if link.from == SOURCE && link.kind == Port::Rgb {
+                link.from.clone_from(&id);
+            }
+        }
+        grade.links.push(Link::rgb(SOURCE, &id));
+        grade.nodes.insert(0, node);
+        grade.sort_links();
+        grade
+    }
+
     /// `then` after this grade, as one grade: the nodes of both, in their order, what went into
     /// the output of this one going into what the source went into in `then`, and what went into
     /// the output of `then` into the output. Their nodes are of other ids. Where nothing went

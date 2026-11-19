@@ -1374,6 +1374,7 @@ fn a_grade_is_copied_from_a_clip_to_photos_and_one_with_keys_is_refused() {
                 to: vec![photo_target("p12"), photo_target("p13")],
                 preserve_nodes: None,
                 keyframes: None,
+                keep_photo_node: false,
             }],
             "desktop",
         )
@@ -1394,6 +1395,7 @@ fn a_grade_is_copied_from_a_clip_to_photos_and_one_with_keys_is_refused() {
                 to: vec![clip.clone()],
                 preserve_nodes: None,
                 keyframes: None,
+                keep_photo_node: false,
             }],
             "desktop",
         )
@@ -1420,6 +1422,7 @@ fn a_grade_is_copied_from_a_clip_to_photos_and_one_with_keys_is_refused() {
                 to: vec![photo_target("p12")],
                 preserve_nodes: None,
                 keyframes: None,
+                keep_photo_node: false,
             }],
             "desktop",
         )
@@ -2761,6 +2764,157 @@ fn edit_refused(project: &mut Project, edit: Edit) -> OpError {
     }
 }
 
+/// A grade of a node of the Photo tab `tab` with `exposure` and, after it, a corrector `node`
+/// of `saturation`.
+fn tab_then(tab: &str, exposure: f64, node: &str, saturation: f64) -> Grade {
+    let mut grade = Grade {
+        nodes: vec![photo_node(tab, exposure), corrector(node, saturation)],
+        links: vec![
+            Link::rgb("source", tab),
+            Link::rgb(tab, node),
+            Link::rgb(node, "output"),
+        ],
+    };
+    grade.sort_links();
+    grade
+}
+
+/// The saturation of the corrector `node` of `grade`.
+fn saturation_of(grade: &Grade, node: &str) -> Param {
+    match &grade.node(node).expect("the corrector").kind {
+        NodeKind::Corrector(c) => c.primaries.saturation.clone(),
+        _ => unreachable!("a corrector"),
+    }
+}
+
+#[test]
+fn a_photo_that_keeps_its_node_of_the_photo_tab_takes_the_rest_of_a_copied_grade_after_it() {
+    let mut project = library();
+    let clip = Target::Clip {
+        timeline: "t1".into(),
+        clip: "c1".into(),
+    };
+    // A clip of one corrector; p12 and p13 with sliders of their own and a corrector after them.
+    for (grade, value) in [
+        (clip.clone(), one_node(corrector("clipped", 75.0))),
+        (photo_target("p12"), tab_then("tab12", 1.0, "after12", 20.0)),
+        (photo_target("p13"), tab_then("tab13", -1.0, "after13", 30.0)),
+    ] {
+        applied(&mut project, Op::SetGrade { grade, value });
+    }
+    let copy = |from: &Target, to: Vec<Target>, preserve_nodes: Option<u32>| Edit::CopyGrade {
+        from: from.clone(),
+        to,
+        preserve_nodes,
+        keyframes: None,
+        keep_photo_node: true,
+    };
+    let mut history = History::new(project);
+
+    // A clip's grade (a still of a clip): p13 keeps its sliders, the copy after them; p14, which
+    // has none, takes the copy whole.
+    history
+        .edit(
+            vec![copy(&clip, vec![photo_target("p13"), photo_target("p14")], None)],
+            "desktop",
+        )
+        .unwrap();
+    let p13 = &photo(history.project(), "p13").versions[0].grade;
+    assert_eq!(
+        p13.nodes.iter().map(|n| n.id.as_str()).collect::<Vec<_>>(),
+        ["tab13", "clipped"]
+    );
+    assert!((basic_of(history.project(), "p13").exposure + 1.0).abs() < 1e-12);
+    assert_eq!(saturation_of(p13, "clipped"), Param::Fixed(75.0));
+    assert!(p13.is_complete());
+    assert_eq!(
+        p13.link_into("tab13", Port::Rgb, 0).map(|l| l.from.as_str()),
+        Some("source")
+    );
+    assert_eq!(
+        p13.link_into("clipped", Port::Rgb, 0).map(|l| l.from.as_str()),
+        Some("tab13")
+    );
+    assert_eq!(
+        photo(history.project(), "p14").versions[0].grade,
+        one_node(corrector("clipped", 75.0))
+    );
+
+    // A photo's grade (a still of a photo): its node of the Photo tab does not come with it, and
+    // the target's sliders stay; the target without one takes the rest alone.
+    history
+        .edit(
+            vec![copy(
+                &photo_target("p12"),
+                vec![photo_target("p13"), photo_target("p14")],
+                None,
+            )],
+            "desktop",
+        )
+        .unwrap();
+    let p13 = &photo(history.project(), "p13").versions[0].grade;
+    assert_eq!(
+        p13.nodes.iter().map(|n| n.id.as_str()).collect::<Vec<_>>(),
+        ["tab13", "after12"]
+    );
+    assert!((basic_of(history.project(), "p13").exposure + 1.0).abs() < 1e-12);
+    assert!(p13.is_complete());
+    let p14 = &photo(history.project(), "p14").versions[0].grade;
+    assert!(p14.photo_node().is_none());
+    assert_eq!(
+        p14.nodes.iter().map(|n| n.id.as_str()).collect::<Vec<_>>(),
+        ["after12"]
+    );
+    assert!(p14.is_complete());
+
+    // Nodes preserved are counted after the node of the Photo tab: p13 keeps it and its first
+    // node after it, in place of the first node of the copy.
+    history
+        .edit(vec![copy(&clip, vec![photo_target("p13")], Some(1))], "desktop")
+        .unwrap();
+    let p13 = &photo(history.project(), "p13").versions[0].grade;
+    assert_eq!(
+        p13.nodes.iter().map(|n| n.id.as_str()).collect::<Vec<_>>(),
+        ["tab13", "after12"]
+    );
+    assert_eq!(saturation_of(p13, "after12"), Param::Fixed(20.0));
+    valid(history.project());
+
+    // Of no effect on a clip: a photo's grade goes there without its node of the Photo tab, as
+    // it always does.
+    history
+        .edit(vec![copy(&photo_target("p13"), vec![clip.clone()], None)], "desktop")
+        .unwrap();
+    let on_clip = &history.project().timelines[0]
+        .tracks
+        .iter()
+        .flat_map(|track| &track.clips)
+        .find(|c| c.id == "c1")
+        .unwrap()
+        .grade;
+    assert_eq!(
+        on_clip.nodes.iter().map(|n| n.id.as_str()).collect::<Vec<_>>(),
+        ["after12"]
+    );
+
+    // Written only where it is true, and read so.
+    let edit = copy(&clip, vec![photo_target("p13")], None);
+    let written = serde_json::to_value(&edit).unwrap();
+    assert_eq!(written["keep_photo_node"], true);
+    assert_eq!(serde_json::from_value::<Edit>(written).unwrap(), edit);
+    let without = Edit::CopyGrade {
+        from: clip,
+        to: vec![photo_target("p13")],
+        preserve_nodes: None,
+        keyframes: None,
+        keep_photo_node: false,
+    };
+    assert!(serde_json::to_value(&without)
+        .unwrap()
+        .get("keep_photo_node")
+        .is_none());
+}
+
 #[test]
 fn the_first_slider_moved_gives_a_photo_its_node_of_the_photo_tab_first_and_undo_takes_it_away() {
     let mut project = library();
@@ -3197,6 +3351,7 @@ fn a_version_and_a_copied_grade_keep_the_node_of_the_photo_tab_first() {
                 to: vec![photo_target("p13")],
                 preserve_nodes: None,
                 keyframes: None,
+                keep_photo_node: false,
             }],
             "desktop",
         )
@@ -3216,6 +3371,7 @@ fn a_version_and_a_copied_grade_keep_the_node_of_the_photo_tab_first() {
                 to: vec![photo_target("p14")],
                 preserve_nodes: Some(1),
                 keyframes: None,
+                keep_photo_node: false,
             }],
             "desktop",
         )
@@ -3240,6 +3396,7 @@ fn a_version_and_a_copied_grade_keep_the_node_of_the_photo_tab_first() {
                 to: vec![clip.clone()],
                 preserve_nodes: None,
                 keyframes: None,
+                keep_photo_node: false,
             }],
             "desktop",
         )

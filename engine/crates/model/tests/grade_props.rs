@@ -200,6 +200,7 @@ fn edit_of(project: &Project, n: [usize; 5]) -> Edit {
             to: others(n[3]),
             preserve_nodes: (!n[4].is_multiple_of(3)).then_some(u32::try_from(n[4] % 13).unwrap()),
             keyframes: align(n[2] / 5),
+            keep_photo_node: false,
         },
         8 => Edit::AppendNodeGraph {
             from: grade,

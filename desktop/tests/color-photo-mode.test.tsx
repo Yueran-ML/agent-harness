@@ -224,7 +224,10 @@ describe('the Color page grading photos', () => {
     bridge.call.mockClear();
     fireEvent.pointerDown(card('p2'));
     await letter('v', { ctrlKey: true }); await settle();
-    expect(sent(bridge)).toEqual([[{ edit: 'copy_grade', from: { level: 'photo', photo: 'p1' }, to: [{ level: 'photo', photo: 'p2' }, { level: 'photo', photo: 'p3' }] }]]);
+    // Each photo keeps its own node of the Photo tab: the Color page does not change the Photo page's sliders.
+    expect(sent(bridge)).toEqual([[{
+      edit: 'copy_grade', from: { level: 'photo', photo: 'p1' }, to: [{ level: 'photo', photo: 'p2' }, { level: 'photo', photo: 'p3' }], keep_photo_node: true,
+    }]]);
   });
 });
 
@@ -386,8 +389,17 @@ describe('the Gallery of a photo', () => {
     fireEvent.contextMenu(document.querySelector('[data-still="s1"]')!, { clientX: 20, clientY: 20 });
     fireEvent.click(screen.getByRole('menuitem', { name: 'Apply Grade' }));
     await settle();
+    // Each photo keeps its own node of the Photo tab, the still's grade after it.
     expect(calls(bridge, 'still.apply').at(-1)).toEqual({
-      still: 's1', to: [{ level: 'photo', photo: 'p1' }, { level: 'photo', photo: 'p3' }], mode: 'apply', keyframes: 'none', revision: expect.any(Number),
+      still: 's1', to: [{ level: 'photo', photo: 'p1' }, { level: 'photo', photo: 'p3' }], mode: 'apply', keyframes: 'none', keep_photo_node: true,
+      revision: expect.any(Number),
+    });
+    // Appended, a still never brings a node of the Photo tab: nothing more is said.
+    fireEvent.contextMenu(document.querySelector('[data-still="s1"]')!, { clientX: 20, clientY: 20 });
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Append Node Graph' }));
+    await settle();
+    expect(calls(bridge, 'still.apply').at(-1)).toEqual({
+      still: 's1', to: [{ level: 'photo', photo: 'p1' }, { level: 'photo', photo: 'p3' }], mode: 'append', keyframes: 'none', revision: expect.any(Number),
     });
   });
 });

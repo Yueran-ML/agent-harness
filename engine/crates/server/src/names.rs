@@ -387,6 +387,8 @@ fn visit_edit<E>(
             return f(node, Role::Names);
         }
         Edit::AppendNode { grade } => return visit_target(grade, f),
+        // The sliders of the Photo tab name the photo whose grade they set.
+        Edit::SetPhotoBasic { photo, .. } => return f(photo, Role::Names),
         Edit::CopyGrade { from, to, .. } | Edit::AppendNodeGraph { from, to, .. } => {
             visit_target(from, f)?;
             for target in to {

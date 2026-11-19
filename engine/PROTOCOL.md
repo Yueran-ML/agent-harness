@@ -2204,7 +2204,7 @@ draws them at their own size (Drawing photos, below).
 | `id` | `p` + a number where the engine made it |
 | `media` | media of the project whose `facts.video.still` is `true` (`out_of_range` `photo_media` otherwise); it cannot be taken away while a photo is of it (`in_use`, `by` the photo), nor `set_media` to no still |
 | `live_video` | the video that plays as the live part of a live photo: media whose picture moves, not a still (`out_of_range` `live_video` otherwise). Written only where there is one |
-| `versions` | its looks, one at least, in the order of the version list: each `{name, media?, grade, frame, live_video?}`. `name` at most 100 characters; `media` the still that the version starts from in place of the photo's own (Apple's render of an edit, the JPEG of a pair of RAW and JPEG; `photo_media` where it is no still), whose picture its frame is of; `grade` a grade as a clip's (see Grades), with no keys and no tracked window; `frame` below; `live_video` the video that it plays in place of the photo's (Apple's render of the edit of a live photo; `live_video` where its picture does not move). `media` and `live_video` are written only where they are there |
+| `versions` | its looks, one at least, in the order of the version list: each `{name, media?, grade, frame, live_video?}`. `name` at most 100 characters; `media` the still that the version starts from in place of the photo's own (Apple's render of an edit, the JPEG of a pair of RAW and JPEG; `photo_media` where it is no still), whose picture its frame is of; `grade` a grade as a clip's (see Grades), with no keys and no tracked window, which may begin with the node of the Photo tab (below); `frame` below; `live_video` the video that it plays in place of the photo's (Apple's render of the edit of a live photo; `live_video` where its picture does not move). `media` and `live_video` are written only where they are there |
 | `version` | the place of the current version in `versions`, from 0: the look that the photo shows and that the `photo` level of a grade target names |
 | `rating` | stars, 0 (unrated) to 5 |
 | `flag` | `none`, `pick` or `reject` |
@@ -2342,6 +2342,76 @@ import of a folder of Apple Photos adds the folder with a `$name` and then each 
 naming that `$name` as its `parent`, in one transaction. The `descendants` of an `add_album` have
 their ids already, as an inverse gives them, and name no `$name` given in the same operation.
 
+### The Photo tab
+
+The basic sliders of the Photo page (the Photo tab of its viewer) are Lightroom's Basic panel,
+in its order: Temperature and Tint, Exposure, Contrast, Highlights, Shadows, Whites, Blacks,
+Texture, Clarity, Dehaze, Vibrance and Saturation. As DaVinci Resolve 21 puts them on the first
+node of a photo's grade, the engine keeps them as the **node of the Photo tab**: a node of kind
+`photo` (`crates/model/src/grade/basic.rs`) whose `params` are the thirteen settings, numbers
+(never keys: a photo has no frames), each written:
+
+```json
+{"id": "n15", "kind": "photo", "label": "", "enabled": true, "locked": false, "pos": null,
+ "params": {"temperature": 0.0, "tint": 0.0, "exposure": 0.0, "contrast": 0.0, "highlights": 0.0,
+            "shadows": 0.0, "whites": 0.0, "blacks": 0.0, "texture": 0.0, "clarity": 0.0,
+            "dehaze": 0.0, "vibrance": 0.0, "saturation": 0.0}}
+```
+
+Each is 0 at first and changes nothing there; a node whose every setting is 0 changes nothing,
+to the bit. `exposure` is in stops from −5 to 5, every other from −100 to 100 (`out_of_range`
+with its name, `exposure`, `dehaze`, …); the White Balance of a photo that is not raw is
+relative, as Lightroom shows it for a JPEG. Curves, wheels, windows and qualifiers stay on the
+Color page, in the nodes after it.
+
+It has one RGB input and an RGB output, no key. It is in the grade of a photo alone
+(`out_of_range` `photo_node` in any other grade: of a clip, a group or a timeline, whether by an
+operation, an edit or a project read), once, as the first of the grade's nodes, and where its
+input takes the picture it takes it from the source, and no other input of the grade does: so
+every node after it works on what it made (`out_of_range` `photo_node_place` otherwise: a node
+added before it, `add_serial` after the source, a link from the source into another node, a
+second node of the Photo tab, a look whose node of the Photo tab is not first). Taken out of the
+tree (`extract_node`), its input not linked, it leaves the grade not complete as any such node
+does. `set_keys` and `splice_keys` find no setting of it (`missing` `setting`); `reset_node` sets
+every slider to 0.
+
+The edit that the Photo tab sends:
+
+| edit | fields | behavior |
+|---|---|---|
+| `set_photo_basic` | `photo`, `settings: {temperature?, tint?, exposure?, contrast?, highlights?, shadows?, whites?, blacks?, texture?, clarity?, dehaze?, vibrance?, saturation?}` | Set the settings given of the node of the Photo tab of the grade of the photo's current version, the others kept: one `set_node` of them. A grade that has none is given one, made with those settings and the others at 0, as one `add_node` at `index` 0 whose links take the picture from the source and give it to every input that the source fed; so a photo that nobody adjusted keeps a grade of no node, and undoing the first move of a slider takes the node away again. `settings` names one setting at least (`out_of_range` `settings`); a setting out of its bounds is refused as `set_node` refuses it; a node that is locked is `node_locked`; a photo that is not there `missing` `photo`. A drag of a slider sends it again and again with a `gesture`, one step to undo. |
+
+Copies keep it first: `add_version` without a `look` copies the current grade, node and all;
+`copy_grade` to a photo puts the copied grade in place whole, node of the Photo tab and all (a
+grade copied from a clip has none, and the photo then has none); with `preserve_nodes`, a photo's
+node of the Photo tab is kept in place of the copy's. To a grade that is not a photo's,
+`copy_grade` puts the grade without its node of the Photo tab, what came into that node going
+into what it fed; `append_node_graph` (and Append Node Graph of a still) never appends a node of
+the Photo tab, so a photo keeps its own, first.
+
+What each slider does (`crates/compose/src/grade/basic.rs`, `basic.wgsl`), on the R'G'B' of the
+space that grades are done in (sRGB for `DaVinci YRGB`), in this order, `Y` the luma there; each
+step at 0 is left out:
+
+| slider | what it does |
+|---|---|
+| Temperature, Tint | the Primaries' Temp and Tint (gains of R, G and B that keep the luma of a grey), 100 being a Temp of 4000 and a Tint of 100 |
+| Exposure | a gain of R, G and B of `2^(EV / 2.2)`: stops of light of R'G'B' taken as light to the power 1/2.2 |
+| Dehaze | above 0, the dark channel: the haze of a pixel the least of its R, G and B over a Gaussian of 8 (and no more than its own), `t = max(1 − 0.95 d haze, 0.1)`, the pixel `1 + (x − 1) / t`; below 0, a veil, `x + (1 − x) 0.5 (−d)`; `d` the setting over 100 |
+| Contrast | the Primaries' Contrast as an S-curve about the Pivot 0.435, of slope `2^(c / 100)` at the pivot |
+| Highlights, Shadows | a local tone mapping: an edge-keeping base of `Y` (its mean over a Gaussian of 30 pulled towards `Y` by `v / (v + 0.01)`, `v` its variance there) moved by `s B (1 − B / 0.75)²` from black and the same from white, `s` the setting over 100 (Shadows times 2 above 0, Highlights times 2 below), the detail about it kept |
+| Whites, Blacks | the ends of `Y`: `± 0.2 t²` from luma 0.5 up to white (beyond white `2t − 1`), and the same from 0.5 down to black |
+| Clarity | `c (Y − m) · 0.02 / (v + 0.02) · 4Y(1 − Y)` added, `m` and `v` the mean and variance of `Y` over a Gaussian of 12 |
+| Texture | the band of `Y` between Gaussians of 1 and 4, times 1.5 the setting over 100 above 0 and once below (−100 takes it away) |
+| Vibrance | the Primaries' Color Boost, `x + (x − Y) v (1 − S)`, `S` the saturation |
+| Saturation | the Primaries' Saturation, `x + (x − Y) s / 100` |
+
+The changes of `Y` (Highlights to Texture) are added to R, G and B alike. The Gaussians are in
+pixels of a frame 1080 high that is the shorter side of the photo, as the other neighbourhoods of
+a photo's grade are, so that a photo drawn in tiles is the photo drawn whole; the light of the
+haze is a constant (white), not the brightest haze of the picture, for the same reason. The
+constants are the engine's, to be set against Lightroom and Resolve 21.
+
 ### Refusals
 
 The operations refuse as the others do (see Errors), with these of `out_of_range`:
@@ -2356,6 +2426,9 @@ The operations refuse as the others do (see Errors), with these of `out_of_range
 | `photo_frame` | a frame that is not one of the photo's picture (above) |
 | `photo_keys` | a setting of the grade of a photo with keys: `set_keys` of keys, `splice_keys`, a `set_node`, `add_node` or `set_grade` that puts keys there, or a `copy_grade` of a grade with keys to a photo |
 | `photo_tracking` | a window of the grade of a photo that is tracked |
+| `photo_node` | a node of the Photo tab in a grade that is not a photo's |
+| `photo_node_place` | a node of the Photo tab that is not the first of its grade, or not alone fed by the source, or a second one |
+| `settings` | a `set_photo_basic` that names no setting |
 | `album_photos` | a photo twice in an album, put into one that holds it, or taken out of or moved in one that does not |
 | `album index` | `move_album` past the end of the albums beside it there, or to where it is |
 | `album_cycle` | an album inside itself, or moved into one inside it |
@@ -3720,6 +3793,7 @@ Inputs and outputs of each kind of node (`no_port` for any other):
 | `parallel_mixer` | `params.inputs` | — | rgb |
 | `layer_mixer` | `params.inputs` | — | rgb |
 | `key_mixer` | — | `params.inputs.length` | key |
+| `photo` | 1 | — | rgb |
 
 A grade whose output has no link, or with a node whose every RGB input (key input, for a key
 mixer) is not linked or whose RGB output (key output) feeds nothing, is kept but leaves the
@@ -4273,8 +4347,9 @@ A wrong node for an edit is `wrong_node`; an empty `to` is `out_of_range` `to`, 
 
 `missing` also names `group`, `node` and `link`; `taken` `node` and `group`; `out_of_range` also
 `label`, `inputs`, `links`, `lut`, `param`, `to`, `clips`, `preserve_nodes`, `pos` and the paths
-of corrector settings. Of the grade of a photo, `out_of_range` names `photo_keys` and
-`photo_tracking` (see Photos).
+of corrector settings. Of the grade of a photo, `out_of_range` names `photo_keys`,
+`photo_tracking` and `photo_node_place`, and of any other grade `photo_node` (see Photos, The
+Photo tab).
 
 **The default node 01.** A clip new to DaVinci's Color page has one ungraded corrector, 01
 (pp. 3309, 3312); a new grade of the engine has no node, which colours the picture as that one
@@ -4438,7 +4513,9 @@ history; a headless engine has it too.
   A node with a qualifier is left out so too (`"why": "qualifier"`), and one whose Blur palette
   changes the picture at some frame (`"why": "blur"`: a Radius ever off 0.50, or Mist with a Mix
   ever below 100), named after `qualifier`, `windows` and `midtone_detail` where several apply;
-  a Blur palette at rest in any mode is baked as the rest of its node. The project's Input, Output
+  a Blur palette at rest in any mode is baked as the rest of its node. The node of the Photo tab
+  of a photo is left out so where Highlights, Shadows, Texture or Clarity is not 0, or Dehaze is
+  above 0 (`"why": "photo_detail"`); with only its other sliders moved it is baked, alone too. The project's Input, Output
   and Viewer LUTs and the transforms of colour management are not of the grade, and are not
   baked.
 - **The cube**: a `TITLE`, `LUT_3D_SIZE` and `size`³ rows, red fastest (Adobe's form, as

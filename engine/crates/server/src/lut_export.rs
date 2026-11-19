@@ -244,8 +244,22 @@ fn grade_at<'p>(
 }
 
 /// Why a corrector cannot be baked, if it cannot: it reads the pixels about each one, or it has a
-/// qualifier, whose node "will be completely ignored" (p. 3413).
+/// qualifier, whose node "will be completely ignored" (p. 3413). The node of the Photo tab of a
+/// photo cannot be baked where a slider of it reads the pixels about each one (Highlights,
+/// Shadows, Texture, Clarity, and Dehaze above 0: `photo_detail`).
 fn unbakeable(node: &Node) -> Option<&'static str> {
+    if let NodeKind::Photo(basic) = &node.kind {
+        let local = [
+            basic.highlights,
+            basic.shadows,
+            basic.texture,
+            basic.clarity,
+        ]
+        .iter()
+        .any(|value| *value != 0.0)
+            || basic.dehaze > 0.0;
+        return local.then_some("photo_detail");
+    }
     let NodeKind::Corrector(corrector) = &node.kind else {
         return None;
     };
@@ -291,7 +305,7 @@ fn alone(grade: &Grade, id: &str) -> Result<Grade, Fault> {
                 json!({"reason": "missing", "node": id}),
             )
         })?;
-    if !matches!(node.kind, NodeKind::Corrector(_)) {
+    if !matches!(node.kind, NodeKind::Corrector(_) | NodeKind::Photo(_)) {
         return Err(refused(
             format!("node {id} is not a corrector, and does nothing alone"),
             json!({"reason": "not_a_corrector", "node": id}),

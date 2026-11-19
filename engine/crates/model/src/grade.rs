@@ -23,6 +23,13 @@
 //! its group, and, once the tracks are put together, the grade of the timeline. A photo (see
 //! [`crate::photo`]) has a grade of its own in each of its versions, apart from any timeline.
 //! [`Target`] names one of them.
+//!
+//! The grade of a photo may have one node of a kind that no other grade has: the node of the
+//! Photo tab ([`NodeKind::Photo`], its settings [`Basic`]), where the basic sliders of the Photo
+//! page land, as `DaVinci Resolve` 21 puts them on the first node of a photo. It is the first of
+//! the grade's nodes, and where it takes the picture it takes it from the source, and no other
+//! node does, so that every node after it works on what it made ([`check_photo_node`]); a grade
+//! of a clip, a group or a timeline has none ([`check_off_photos`]).
 
 use std::collections::{HashMap, HashSet};
 
@@ -32,8 +39,10 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use crate::ops::{OpError, LARGEST};
 use crate::project::Id;
 
+pub mod basic;
 pub mod blur;
 pub mod ease;
+pub use basic::{Basic, BasicChange};
 pub use blur::{Blur, BlurLinks, BlurMode};
 pub mod window;
 pub use window::{
@@ -442,8 +451,8 @@ pub mod bounds {
 /// A node of a grade.
 ///
 /// It is written `{"id", "kind", "label", "enabled", "locked", "pos", "params"}`, where `params`
-/// is what a node of its kind is set by: a [`Corrector`], a [`ParallelMixer`], a [`LayerMixer`]
-/// or a [`KeyMixer`]. `locked` and `pos` are always written, and may be left out where a node
+/// is what a node of its kind is set by: a [`Corrector`], a [`ParallelMixer`], a [`LayerMixer`],
+/// a [`KeyMixer`] or the [`Basic`] settings of the node of the Photo tab. `locked` and `pos` are always written, and may be left out where a node
 /// is read: they are then `false` and `null`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Node {
@@ -517,6 +526,9 @@ pub enum NodeKind {
     LayerMixer(LayerMixer),
     /// A node that mixes the keys of its inputs into one (pp. 3356–3360).
     KeyMixer(KeyMixer),
+    /// The node of the Photo tab of a photo: its basic adjustments ([`basic`]). It is in the
+    /// grade of a photo alone, once, as its first node.
+    Photo(Box<Basic>),
 }
 
 /// The kinds of node, as they are named in `kind`.
@@ -531,6 +543,8 @@ pub enum Kind {
     LayerMixer,
     /// [`NodeKind::KeyMixer`].
     KeyMixer,
+    /// [`NodeKind::Photo`].
+    Photo,
 }
 
 impl Kind {
@@ -542,6 +556,7 @@ impl Kind {
             Self::ParallelMixer => "parallel_mixer",
             Self::LayerMixer => "layer_mixer",
             Self::KeyMixer => "key_mixer",
+            Self::Photo => "photo",
         }
     }
 }
@@ -590,6 +605,7 @@ impl Serialize for Node {
             NodeKind::ParallelMixer(params) => node.serialize_field("params", params)?,
             NodeKind::LayerMixer(params) => node.serialize_field("params", params)?,
             NodeKind::KeyMixer(params) => node.serialize_field("params", params)?,
+            NodeKind::Photo(params) => node.serialize_field("params", params)?,
         }
         node.end()
     }
@@ -604,6 +620,7 @@ impl NodeKind {
             Self::ParallelMixer(_) => Kind::ParallelMixer,
             Self::LayerMixer(_) => Kind::LayerMixer,
             Self::KeyMixer(_) => Kind::KeyMixer,
+            Self::Photo(_) => Kind::Photo,
         }
     }
 
@@ -616,6 +633,7 @@ impl NodeKind {
             Kind::ParallelMixer => Self::ParallelMixer(ParallelMixer::default()),
             Kind::LayerMixer => Self::LayerMixer(LayerMixer::default()),
             Kind::KeyMixer => Self::KeyMixer(KeyMixer::default()),
+            Kind::Photo => Self::Photo(Box::default()),
         }
     }
 
@@ -629,6 +647,7 @@ impl NodeKind {
             Kind::ParallelMixer => Self::ParallelMixer(serde_json::from_value(params)?),
             Kind::LayerMixer => Self::LayerMixer(serde_json::from_value(params)?),
             Kind::KeyMixer => Self::KeyMixer(serde_json::from_value(params)?),
+            Kind::Photo => Self::Photo(serde_json::from_value(params)?),
         })
     }
 
@@ -643,6 +662,7 @@ impl NodeKind {
             Self::ParallelMixer(params) => serde_json::to_value(params),
             Self::LayerMixer(params) => serde_json::to_value(params),
             Self::KeyMixer(params) => serde_json::to_value(params),
+            Self::Photo(params) => serde_json::to_value(params),
         };
         value.expect("the settings of a node are written as JSON")
     }
@@ -657,6 +677,7 @@ impl NodeKind {
             (Self::KeyMixer(mixer), Port::Key) => {
                 u32::try_from(mixer.inputs.len()).unwrap_or(u32::MAX)
             }
+            (Self::Photo(_), Port::Rgb) => 1,
             _ => 0,
         }
     }
@@ -666,7 +687,7 @@ impl NodeKind {
     pub fn has_output(&self, port: Port) -> bool {
         match self {
             Self::Corrector(_) => true,
-            Self::ParallelMixer(_) | Self::LayerMixer(_) => port == Port::Rgb,
+            Self::ParallelMixer(_) | Self::LayerMixer(_) | Self::Photo(_) => port == Port::Rgb,
             Self::KeyMixer(_) => port == Port::Key,
         }
     }
@@ -693,6 +714,7 @@ impl NodeKind {
                 }
                 mixer.output.check()
             }
+            Self::Photo(basic) => basic.check(),
         }
     }
 }
@@ -2169,6 +2191,90 @@ impl Grade {
         }
         links
     }
+
+    /// The node of the Photo tab of the grade, where it has one: its first node, where that is
+    /// of [`Kind::Photo`].
+    #[must_use]
+    pub fn photo_node(&self) -> Option<&Node> {
+        self.nodes
+            .first()
+            .filter(|node| node.kind.kind() == Kind::Photo)
+    }
+
+    /// The grade without its node of the Photo tab, if it has one: taken away as `DaVinci` takes
+    /// a node away, what came into it linked into what it went into ([`Grade::bridge`]). What
+    /// Copy Grade puts on a clip and Append Node Graph adds of a photo's grade, since a grade
+    /// other than a photo's has no such node, and a photo's has one at most.
+    #[must_use]
+    pub fn without_photo_node(&self) -> Grade {
+        let mut grade = self.clone();
+        while let Some(at) = grade
+            .nodes
+            .iter()
+            .position(|node| node.kind.kind() == Kind::Photo)
+        {
+            let id = grade.nodes[at].id.clone();
+            let bridge = grade.bridge(&id);
+            grade.nodes.remove(at);
+            grade.links.retain(|link| !link.touches(&id));
+            grade.links.extend(bridge);
+            grade.sort_links();
+        }
+        grade
+    }
+}
+
+/// Check that a grade that is not a photo's has no node of the Photo tab: only a photo has the
+/// Photo tab.
+///
+/// # Errors
+/// It has one (`out_of_range`, `photo_node`).
+pub fn check_off_photos(grade: &Grade) -> Result<(), OpError> {
+    if grade
+        .nodes
+        .iter()
+        .any(|node| node.kind.kind() == Kind::Photo)
+    {
+        Err(OpError::OutOfRange { what: "photo_node" })
+    } else {
+        Ok(())
+    }
+}
+
+/// Check the node of the Photo tab of the grade of a photo, where it has one: there is one at
+/// most, it is the first of the nodes, and where its input takes the picture it takes it from
+/// the source, and no other input of the grade does. So every node that the picture goes
+/// through after the source works on what the Photo tab made. A node of the Photo tab whose
+/// input is not linked (taken out of the tree, as Extract does) leaves the grade not complete,
+/// as any such node does, and the source may then go elsewhere.
+///
+/// # Errors
+/// It is not so (`out_of_range`, `photo_node_place`).
+pub fn check_photo_node(grade: &Grade) -> Result<(), OpError> {
+    let mut photos = grade
+        .nodes
+        .iter()
+        .enumerate()
+        .filter(|(_, node)| node.kind.kind() == Kind::Photo);
+    let Some((at, node)) = photos.next() else {
+        return Ok(());
+    };
+    let wrong = || OpError::OutOfRange {
+        what: "photo_node_place",
+    };
+    if at != 0 || photos.next().is_some() {
+        return Err(wrong());
+    }
+    if let Some(into) = grade.link_into(&node.id, Port::Rgb, 0) {
+        let elsewhere = grade
+            .links
+            .iter()
+            .any(|link| link.from == SOURCE && link.to != node.id);
+        if into.from != SOURCE || elsewhere {
+            return Err(wrong());
+        }
+    }
+    Ok(())
 }
 
 /// Check the id of a node: it has one, it is neither of the ends, and it does not start with
@@ -2902,5 +3008,120 @@ mod tests {
             patch_at("a.b", serde_json::json!(2)),
             serde_json::json!({"a": {"b": 2}})
         );
+    }
+
+    /// A grade of the node of the Photo tab `p` and the correctors `n1` and `n2`, in a row.
+    fn photo_first() -> Grade {
+        let mut grade = Grade {
+            nodes: vec![
+                Node::new("p", Kind::Photo),
+                Node::corrector("n1"),
+                Node::corrector("n2"),
+            ],
+            links: vec![
+                Link::rgb(SOURCE, "p"),
+                Link::rgb("p", "n1"),
+                Link::rgb("n1", "n2"),
+                Link::rgb("n2", OUTPUT),
+            ],
+        };
+        grade.sort_links();
+        grade
+    }
+
+    #[test]
+    fn a_node_of_the_photo_tab_is_written_with_its_settings_and_takes_the_picture_alone() {
+        let node = Node::new("p", Kind::Photo);
+        let written = serde_json::to_value(&node).unwrap();
+        assert_eq!(written["kind"], "photo");
+        assert_eq!(written["params"]["exposure"], serde_json::json!(0.0));
+        assert_eq!(serde_json::from_value::<Node>(written).unwrap(), node);
+        assert_eq!(Kind::Photo.name(), "photo");
+        assert_eq!(node.kind.inputs(Port::Rgb), 1);
+        assert_eq!(node.kind.inputs(Port::Key), 0);
+        assert!(node.kind.has_output(Port::Rgb));
+        assert!(!node.kind.has_output(Port::Key));
+        assert_eq!(check_node(&node), Ok(()));
+        let NodeKind::Photo(mut basic) = node.kind.clone() else {
+            unreachable!("a node of the Photo tab")
+        };
+        basic.exposure = 9.0;
+        assert_eq!(
+            NodeKind::Photo(basic).check(),
+            Err(OpError::OutOfRange { what: "exposure" })
+        );
+        let grade = photo_first();
+        assert_eq!(grade.check(), Ok(()));
+        assert!(grade.is_complete());
+        assert!(!grade.has_keys());
+        assert_eq!(grade.photo_node().map(|n| n.id.as_str()), Some("p"));
+        assert_eq!(Grade::default().photo_node(), None);
+    }
+
+    #[test]
+    fn the_node_of_the_photo_tab_is_first_once_and_alone_fed_by_the_source() {
+        let place = Err(OpError::OutOfRange {
+            what: "photo_node_place",
+        });
+        assert_eq!(check_photo_node(&photo_first()), Ok(()));
+        assert_eq!(check_photo_node(&Grade::default()), Ok(()));
+        assert_eq!(
+            check_off_photos(&photo_first()),
+            Err(OpError::OutOfRange { what: "photo_node" })
+        );
+        assert_eq!(check_off_photos(&serial()), Ok(()));
+        // Not first.
+        let mut later = photo_first();
+        later.nodes.swap(0, 1);
+        assert_eq!(check_photo_node(&later), place);
+        // Twice.
+        let mut twice = photo_first();
+        twice.nodes[1] = Node::new("n1", Kind::Photo);
+        assert_eq!(check_photo_node(&twice), place);
+        // Fed by another node.
+        let mut fed = photo_first();
+        fed.links = vec![
+            Link::rgb(SOURCE, "n1"),
+            Link::rgb("n1", "p"),
+            Link::rgb("p", "n2"),
+            Link::rgb("n2", OUTPUT),
+        ];
+        fed.sort_links();
+        assert_eq!(check_photo_node(&fed), place);
+        // The source feeding another node beside it.
+        let mut beside = photo_first();
+        beside.links.retain(|l| l.to != "n1");
+        beside.links.push(Link::rgb(SOURCE, "n1"));
+        beside.sort_links();
+        assert_eq!(check_photo_node(&beside), place);
+        // Taken out of the tree, it leaves the grade not complete, and the source free.
+        let mut out = photo_first();
+        out.links = out.bridge("p");
+        out.links.push(Link::rgb("n1", "n2"));
+        out.links.push(Link::rgb("n2", OUTPUT));
+        out.sort_links();
+        assert_eq!(check_photo_node(&out), Ok(()));
+        assert!(!out.is_complete());
+    }
+
+    #[test]
+    fn a_grade_without_its_node_of_the_photo_tab_links_what_came_into_it_onwards() {
+        let without = photo_first().without_photo_node();
+        let mut expected = Grade {
+            nodes: vec![Node::corrector("n1"), Node::corrector("n2")],
+            links: vec![
+                Link::rgb(SOURCE, "n1"),
+                Link::rgb("n1", "n2"),
+                Link::rgb("n2", OUTPUT),
+            ],
+        };
+        expected.sort_links();
+        assert_eq!(without, expected);
+        assert_eq!(serial().without_photo_node(), serial());
+        let alone = Grade {
+            nodes: vec![Node::new("p", Kind::Photo)],
+            links: vec![Link::rgb(SOURCE, "p"), Link::rgb("p", OUTPUT)],
+        };
+        assert_eq!(alone.without_photo_node(), Grade::default());
     }
 }

@@ -112,7 +112,8 @@ pub(super) fn check(edit: &Edit) -> Result<(), OpError> {
         | Edit::AppendGivenGraph { .. }
         | Edit::CollapseGroupGrades { .. }
         | Edit::PasteValue { .. }
-        | Edit::PasteNode { .. } => Ok(()),
+        | Edit::PasteNode { .. }
+        | Edit::SetPhotoBasic { .. } => Ok(()),
     }
 }
 

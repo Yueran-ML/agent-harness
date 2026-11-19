@@ -2399,6 +2399,12 @@ fn range_message(what: &str) -> String {
             "a photo has no frames: the settings of its grade are numbers, and take no keys".into()
         }
         "photo_tracking" => "a photo has no frames: no window of its grade is tracked".into(),
+        "photo_node" => "only the grade of a photo has the node of the Photo tab".into(),
+        "photo_node_place" => "the node of the Photo tab is the first node of the grade of its \
+                               photo, once, and where it takes the picture it takes it from the \
+                               source, which no other node then does"
+            .into(),
+        "settings" => "it gives no setting to change".into(),
         "album_photos" => "an album holds each photo once: one that is put into it is not in it \
                            already, and one that is taken out of it or moved in it is in it"
             .into(),
@@ -3303,6 +3309,7 @@ fn add_timeline(
     timeline.grade.sort_links();
     grade::check_ids(&counter, &timeline.grade)?;
     timeline.grade.check()?;
+    crate::grade::check_off_photos(&timeline.grade)?;
     if timeline.id.is_empty() {
         timeline.id = counter.make('t', held)?;
     }
@@ -4744,6 +4751,7 @@ fn check_clip(project: &Project, rate: Rate, kind: TrackKind, clip: &Clip) -> Re
         (Source::Media { .. }, None) => unreachable!("the media of a clip was found above"),
     }
     clip.grade.check()?;
+    crate::grade::check_off_photos(&clip.grade)?;
     fusion::check_of(kind, clip)?;
     stabilizing::check_of(kind, clip)?;
     match &clip.group {
@@ -5416,6 +5424,7 @@ impl Project {
             timeline
                 .grade
                 .check()
+                .and_then(|()| crate::grade::check_off_photos(&timeline.grade))
                 .map_err(wrong("timeline", &timeline.id))?;
             let mut track_ids = HashSet::new();
             for track in &timeline.tracks {

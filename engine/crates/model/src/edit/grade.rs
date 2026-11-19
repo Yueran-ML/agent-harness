@@ -1,14 +1,14 @@
 //! The edits of grades: adding nodes as the keys of the Color page add them (Reference Manual
 //! 20, p. 3318), taking a node out of its tree, resetting one, copying grades, nodes and single
-//! settings from one grade to others (pp. 3285–3297), and putting the grades of a clip's group
-//! into its own (pp. 3306–3307).
+//! settings from one grade to others (pp. 3285–3297), putting the grades of a clip's group
+//! into its own (pp. 3306–3307), and setting the sliders of the Photo tab of a photo.
 
 use std::collections::{HashMap, HashSet};
 
 use super::{EditError, Expansion, MOST_PRESERVED_NODES};
 use crate::grade::{
-    at_path, patch_at, Grade, Kind, Link, Node, NodeKind, Port, Pos, Target, Window, FIRST_COLUMN,
-    FURTHEST_POS, NODE_STEP, OUTPUT, SOURCE,
+    at_path, patch_at, Basic, BasicChange, Grade, Kind, Link, Node, NodeKind, Port, Pos, Target,
+    Window, FIRST_COLUMN, FURTHEST_POS, NODE_STEP, OUTPUT, SOURCE,
 };
 use crate::keyframes::{aligned, Align, KeyBase};
 use crate::ops::{
@@ -270,6 +270,7 @@ pub(super) fn reset(
             let inputs = vec![default.inputs[0].clone(); mixer.inputs.len()];
             serde_json::json!({ "inputs": inputs, "output": default.output })
         }
+        NodeKind::Photo(_) => NodeKind::new(Kind::Photo).params(),
     };
     let mut steps = Steps::default();
     steps.apply(project, set_params(grade, node, params))?;
@@ -278,7 +279,8 @@ pub(super) fn reset(
 
 /// Put the grade `from` in place of each grade of `to`, as Copy Grade does (p. 3286), keeping
 /// the first `preserve` nodes of each that has as many (Copy Grade: Preserve number of nodes,
-/// p. 3285), its keys put on the frames of each as `align` puts them (p. 3287).
+/// p. 3285), its keys put on the frames of each as `align` puts them (p. 3287). A grade copied to
+/// a grade other than a photo's goes without its node of the Photo tab ([`for_target`]).
 pub(super) fn copy_grade(
     project: &mut Project,
     from: &Target,
@@ -345,7 +347,7 @@ pub(super) fn copy_given(
     let mut steps = Steps::default();
     for target in to {
         let had = grade_at(project, target)?;
-        let copied = given.to(project, target);
+        let copied = for_target(target, given.to(project, target));
         let kept = preserve as usize;
         let value = if kept == 0 || had.nodes.len() < kept {
             copied
@@ -358,6 +360,59 @@ pub(super) fn copy_given(
             value,
         };
         steps.apply(project, set)?;
+    }
+    Ok(steps.finish())
+}
+
+/// A grade copied whole to `target`: as it is to a photo, whose node of the Photo tab it keeps
+/// first; without its node of the Photo tab to any other grade, which has none (only a photo
+/// has the Photo tab), what came into that node linked into what it went into.
+fn for_target(target: &Target, grade: Grade) -> Grade {
+    match target {
+        Target::Photo { .. } => grade,
+        _ => grade.without_photo_node(),
+    }
+}
+
+/// Set the settings that `change` gives of the node of the Photo tab of photo `photo` (of the
+/// grade of its current version), the others kept: a slider of the Photo tab moved, or several
+/// at once, as one step (and, in a gesture, a drag of one). A grade that has no such node is
+/// given one, as its first node, with those settings and the others at 0: it takes the picture
+/// from the source, and gives it to every input that the source fed, in the one `add_node` that
+/// adds it. So a photo that nobody adjusted has a grade of no node, and undoing the first move
+/// of a slider takes the node away again.
+pub(super) fn set_photo_basic(
+    project: &mut Project,
+    photo: &str,
+    change: &BasicChange,
+) -> Result<Expansion, EditError> {
+    if change.is_empty() {
+        return Err(OpError::OutOfRange { what: "settings" }.into());
+    }
+    let target = Target::Photo {
+        photo: photo.into(),
+    };
+    let g = grade_at(project, &target)?.clone();
+    let mut steps = Steps::default();
+    if let Some(node) = g.photo_node() {
+        steps.apply(project, set_params(&target, &node.id, change.patch()))?;
+    } else {
+        let mut node = Node::new("", Kind::Photo);
+        node.kind = NodeKind::Photo(Box::new(change.applied_to(&Basic::default())));
+        let mut links = vec![Link::rgb(SOURCE, "")];
+        links.extend(g.links_from(SOURCE, Port::Rgb).map(|out| Link {
+            from: String::new(),
+            ..out.clone()
+        }));
+        steps.apply(
+            project,
+            Op::AddNode {
+                grade: target,
+                node,
+                index: Some(0),
+                links,
+            },
+        )?;
     }
     Ok(steps.finish())
 }
@@ -542,7 +597,8 @@ fn ids_of(grade: &Grade) -> HashSet<Id> {
 /// does (p. 3290): what went into the output of the grade goes into what the source went into
 /// in `from`, and what went into the output of `from` goes into the output. The nodes added are
 /// given new ids, in their order, and their keys are put on the frames of each as `align` puts
-/// them (p. 3287).
+/// them (p. 3287). The node of the Photo tab of `from` is not added: a grade has one at most, as
+/// its first node, and only a photo's has one ([`Grade::without_photo_node`]).
 pub(super) fn append_node_graph(
     project: &mut Project,
     from: &Target,
@@ -571,7 +627,8 @@ pub(super) fn append_given(
     let mut steps = Steps::default();
     for target in to {
         let had = grade_at(project, target)?.clone();
-        let added = given.to(project, target);
+        // The grade appended to keeps its own node of the Photo tab, first, or has none.
+        let added = given.to(project, target).without_photo_node();
         let added = anew(project, &added, &ids_of(&had))?;
         let set = Op::SetGrade {
             grade: target.clone(),

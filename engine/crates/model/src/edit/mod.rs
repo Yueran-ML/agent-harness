@@ -940,6 +940,18 @@ pub enum Edit {
         /// The node that is set.
         to_node: Id,
     },
+    /// Set sliders of the Photo tab of a photo (Temperature to Saturation, as Lightroom's Basic
+    /// panel has them): the settings of the node of the Photo tab of the grade of its current
+    /// version, those that are given, the others kept. A grade that has no such node is given
+    /// one, as its first node, fed by the source and feeding what the source fed, with those
+    /// settings and the others at 0 (see [`crate::grade::basic`]). It is done as one `add_node`
+    /// or one `set_node`, and a drag of a slider sends it again and again in a gesture.
+    SetPhotoBasic {
+        /// The photo.
+        photo: Id,
+        /// The settings that change, one at least.
+        settings: crate::grade::BasicChange,
+    },
     /// Set what a track of sound has of sound by a patch, as the operation `set_track_audio`
     /// does; and with `follow_groups`, what the active groups of tracks that it is in link of
     /// what changed, on their other tracks (Ch. 179, p. 3917): a fader, a pan and the level of a
@@ -1638,6 +1650,9 @@ pub(crate) fn run(project: &mut Project, edit: Edit) -> Result<Expansion, EditEr
             to,
             to_node,
         } => return grade::paste_node(project, (&from, &from_node), (&to, &to_node)),
+        Edit::SetPhotoBasic { photo, settings } => {
+            return grade::set_photo_basic(project, &photo, &settings)
+        }
         edit => edit,
     };
     input::check(&edit)?;
@@ -2125,7 +2140,8 @@ pub fn timeline_of(edit: &Edit) -> Option<&Id> {
         | Edit::AppendGivenGraph { .. }
         | Edit::CollapseGroupGrades { .. }
         | Edit::PasteValue { .. }
-        | Edit::PasteNode { .. } => return None,
+        | Edit::PasteNode { .. }
+        | Edit::SetPhotoBasic { .. } => return None,
     };
     Some(timeline)
 }

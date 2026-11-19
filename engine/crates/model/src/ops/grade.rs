@@ -10,7 +10,10 @@
 //! The grade of a photo ([`Target::Photo`], that of its current version) is changed by the same
 //! operations. A photo has no frames, so what would give a setting of its grade keys is refused
 //! (`out_of_range`, `photo_keys`): `set_keys` of keys, `splice_keys`, and a node or a grade put
-//! in with keys; and so is a window that is tracked (`photo_tracking`).
+//! in with keys; and so is a window that is tracked (`photo_tracking`). Its node of the Photo tab
+//! stays its first, fed by the source alone (`photo_node_place`: a node added before it, a link
+//! from the source into another node while it takes the picture, a second one); and no grade but
+//! a photo's has one (`photo_node`).
 
 use std::collections::HashSet;
 
@@ -87,12 +90,14 @@ fn grade_mut<'a>(project: &'a mut Project, target: &Target) -> Result<&'a mut Gr
     }
 }
 
-/// Check what a grade becomes where it is the grade of a photo, which has no frames: no setting
-/// of it has keys, and no window of it is tracked (see [`photo::check_grade`]).
+/// Check what a grade becomes: where it is the grade of a photo, which has no frames, no setting
+/// of it has keys, no window of it is tracked, and its node of the Photo tab is first (see
+/// [`photo::check_grade`]); where it is any other, it has no node of the Photo tab
+/// ([`crate::grade::check_off_photos`]).
 fn fits(target: &Target, grade: &Grade) -> Result<(), OpError> {
     match target {
         Target::Photo { .. } => photo::check_grade(grade),
-        _ => Ok(()),
+        _ => crate::grade::check_off_photos(grade),
     }
 }
 
@@ -122,11 +127,14 @@ pub(super) fn check_ids(counter: &Counter, grade: &Grade) -> Result<(), OpError>
     Ok(())
 }
 
-/// Check a group but for its id: its name and its grades, whose links are in order.
+/// Check a group but for its id: its name and its grades, whose links are in order, and which
+/// have no node of the Photo tab.
 pub(super) fn check_group(group: &Group) -> Result<(), OpError> {
     check_label(&group.name)?;
     group.pre.check()?;
-    group.post.check()
+    group.post.check()?;
+    crate::grade::check_off_photos(&group.pre)?;
+    crate::grade::check_off_photos(&group.post)
 }
 
 /// Whether a node of a grade that is put in whole may keep `id` in `project`: it is the id of
@@ -248,6 +256,7 @@ pub(super) fn remove_node(
     new.links.extend(bridge);
     new.sort_links();
     new.check_links()?;
+    fits(target, &new)?;
     *grade_mut(project, target)? = new;
     Ok(Op::AddNode {
         grade: target.clone(),
@@ -268,6 +277,7 @@ pub(super) fn connect(project: &mut Project, target: &Target, link: Link) -> Res
     new.links.push(link.clone());
     new.sort_links();
     new.check_links()?;
+    fits(target, &new)?;
     *grade_mut(project, target)? = new;
     Ok(match old {
         Some(old) => Op::Connect {

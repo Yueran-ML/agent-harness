@@ -168,11 +168,19 @@
 //!     its key, through neighbourhoods of it ([`blur`]). At rest it reads none and has no
 //!     parameters: the node is as it was, to the bit.
 //!
+//! # The node of the Photo tab
+//!
+//! The grade of a photo may begin with the node of the Photo tab
+//! (`columbina_model::grade::basic`): Lightroom's Basic sliders, Temperature to Saturation, as one
+//! step of the graph, its maths in [`basic`] and `basic.wgsl` (what each slider does is told
+//! there). Its picture is what it made, with a full key; at rest it is a pass, to the bit.
+//!
 //! The formulas are kept apart from the graph (the maths in `corrector.wgsl` and [`maths`],
 //! their units in [`layout`]) so that they can be replaced: colour-managed working spaces (Q2,
 //! Q3) will change the luma weights ([`GradeOptions::luma`]), and may move the Log wheels and
 //! Contrast into a log space of their own.
 
+pub mod basic;
 pub mod blur;
 pub mod curve;
 mod graph;
@@ -370,6 +378,12 @@ impl Prepared {
             if plan.blurred() {
                 ops.push(ColorOp {
                     library: blur::LIBRARY.into(),
+                    ..ColorOp::default()
+                });
+            }
+            if plan.photo() {
+                ops.push(ColorOp {
+                    library: basic::LIBRARY.into(),
                     ..ColorOp::default()
                 });
             }

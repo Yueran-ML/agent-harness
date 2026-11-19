@@ -22,6 +22,13 @@
 //!
 //! A photo has no frames of a clock as a clip has: the settings of the grades of its looks are
 //! numbers, never keys, and none of its windows is tracked.
+//!
+//! The grade of a look may have the node of the Photo tab ([`crate::grade::basic`]): the basic
+//! sliders of the Photo page (Temperature to Saturation, as Lightroom's Basic panel has them),
+//! which `DaVinci Resolve` 21 puts on the first node of a photo. It is made the first time a slider
+//! is moved (the edit `set_photo_basic`), so that a photo that nobody adjusted has a grade of no
+//! node, as a new one has; it is kept first, and a copy of the look (a version added as a copy, a
+//! grade copied from another photo) keeps it first.
 
 use std::collections::{HashMap, HashSet};
 
@@ -699,12 +706,15 @@ pub fn upright_still(media: &Media) -> Option<(u32, u32)> {
 }
 
 /// Check the grade of a look of a photo, which has no frames: no setting of it has keys, and no
-/// window of it is tracked.
+/// window of it is tracked; and its node of the Photo tab, where it has one, is its first node,
+/// once, fed by the source alone ([`crate::grade::check_photo_node`]).
 ///
 /// # Errors
-/// A setting has keys (`out_of_range`, `photo_keys`), or a window is tracked (`out_of_range`,
-/// `photo_tracking`).
+/// A setting has keys (`out_of_range`, `photo_keys`), a window is tracked (`out_of_range`,
+/// `photo_tracking`), or the node of the Photo tab is not where it is to be (`out_of_range`,
+/// `photo_node_place`).
 pub fn check_grade(grade: &Grade) -> Result<(), OpError> {
+    crate::grade::check_photo_node(grade)?;
     if grade.has_keys() {
         return Err(OpError::OutOfRange { what: "photo_keys" });
     }

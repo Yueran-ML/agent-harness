@@ -39,7 +39,7 @@ use columbina_media::{NativePicture, Picture, PictureFormat};
 use columbina_model::grade::Composite;
 use columbina_model::project::{Rgba, TextAlign};
 
-use crate::color::{self, Filter, Inputs, LayerColor, Part, Program, Stage, TextureKind};
+use crate::color::{self, Filter, Inputs, LayerColor, Program, Stage, TextureKind};
 use crate::flow;
 use crate::fusion::{self, Fusion, Reads};
 use crate::geometry::{
@@ -2802,8 +2802,9 @@ impl Compositor {
         let mut views = Vec::with_capacity(filters.len());
         for (number, filter) in filters.iter().enumerate() {
             let passes = neighbourhood::passes(*filter, units, size);
-            let (program, inputs) = color::program_of(stages, Part::Neighbourhood(number), &views)
-                .expect("a neighbourhood is of an operation");
+            let (program, inputs) =
+                color::program_of(stages, color::Part::Neighbourhood(number), &views)
+                    .expect("a neighbourhood is of an operation");
             let source = self.spares.shared(&self.gpu, size, Role::Source);
             let between = self
                 .spares
@@ -2820,7 +2821,7 @@ impl Compositor {
                 passes,
             });
         }
-        let whole = color::program_of(stages, Part::Whole, &views)
+        let whole = color::program_of(stages, color::Part::Whole, &views)
             .map(|(program, inputs)| (self.number(program), inputs));
         (taps, whole)
     }

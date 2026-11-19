@@ -770,13 +770,13 @@ mod tests {
     #[test]
     fn a_mirrored_picture_is_said_as_its_quarter_turns_and_four_more() {
         let limited = YuvCoding::default();
-        let mut nv12 = layout(8, 8, PictureFormat::Nv12, 8);
+        let mut eight = layout(8, 8, PictureFormat::Nv12, 8);
         for (rotation, turns) in [(0, 0.0), (90, 1.0), (180, 2.0), (270, 3.0), (-90, 3.0)] {
-            nv12.mirrored = false;
-            let plain = picture_params([0.0; 4], nv12, Texel::Float, limited, rotation);
+            eight.mirrored = false;
+            let plain = picture_params([0.0; 4], eight, Texel::Float, limited, rotation);
             assert_eq!(plain[11], turns, "{rotation}");
-            nv12.mirrored = true;
-            let mirrored = picture_params([0.0; 4], nv12, Texel::Float, limited, rotation);
+            eight.mirrored = true;
+            let mirrored = picture_params([0.0; 4], eight, Texel::Float, limited, rotation);
             assert_eq!(mirrored[11], turns + 4.0, "{rotation}");
             // Nothing else is said otherwise.
             assert_eq!(mirrored[..11], plain[..11]);

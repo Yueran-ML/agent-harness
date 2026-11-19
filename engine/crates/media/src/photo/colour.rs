@@ -14,8 +14,7 @@
 
 use columbina_model::{Gamma, Gamut, InputSpace};
 use moxcms::{
-    ColorProfile, DataColorSpace, Layout, RenderingIntent, ToneReprCurve, TransformExecutor,
-    TransformOptions,
+    ColorProfile, DataColorSpace, Layout, RenderingIntent, ToneReprCurve, TransformOptions,
 };
 
 use super::{Channels, Codes, Pixels, Samples, Still};

@@ -1178,6 +1178,63 @@ mod tests {
     }
 
     #[test]
+    fn the_colours_of_its_fill_outline_and_border_are_read_at_the_frame() {
+        let channel = |from: f64, to: f64| keys(&[(0, from), (10, to)]);
+        let text = TextPlus {
+            text: "ab".into(),
+            fill: TextFill {
+                color: Color {
+                    r: channel(0.25, 0.75),
+                    g: Param::Fixed(0.125),
+                    b: channel(1.0, 0.0),
+                    a: channel(1.0, 0.5),
+                },
+            },
+            outline: Some(TextOutline {
+                color: Color {
+                    r: Param::Fixed(0.375),
+                    g: channel(0.0, 0.5),
+                    b: Param::Fixed(0.625),
+                    a: Param::Fixed(0.875),
+                },
+                ..TextOutline::default()
+            }),
+            border: Some(TextBorder {
+                color: Color {
+                    r: channel(0.5, 0.0),
+                    g: Param::Fixed(0.75),
+                    b: channel(0.0, 0.25),
+                    a: Param::Fixed(0.3125),
+                },
+                ..TextBorder::default()
+            }),
+            ..TextPlus::default()
+        };
+        let at = text.at(5.0);
+        assert_eq!(at.fill, [0.5, 0.125, 0.5, 0.75]);
+        assert_eq!(
+            at.outline.as_ref().map(|outline| outline.color),
+            Some([0.375, 0.25, 0.625, 0.875])
+        );
+        assert_eq!(
+            at.border.as_ref().map(|border| border.color),
+            Some([0.25, 0.75, 0.125, 0.3125])
+        );
+    }
+
+    #[test]
+    fn letters_without_a_size_draw_nothing_though_write_on_draws_them() {
+        let text = TextPlus {
+            text: "ab".into(),
+            size: Param::Fixed(0.0),
+            ..TextPlus::default()
+        };
+        let at = text.at(0.0);
+        assert!(at.written[0] < at.written[1]);
+        assert!(!at.writes_any());
+    }
+
+    #[test]
     fn the_settings_that_take_keys_are_those_of_the_elements_that_it_has() {
         let paths = |text: &TextPlus| -> Vec<&'static str> {
             text.settings().into_iter().map(|(path, _)| path).collect()

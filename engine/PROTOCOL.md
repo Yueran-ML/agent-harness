@@ -2534,9 +2534,9 @@ machine:
 | `builtin:bw_classic` | `bw` | Classic B&W | contrast 15, highlights −10, shadows 10, clarity 10, saturation −100 | none |
 | `builtin:bw_contrast` | `bw` | High Contrast B&W | contrast 50, whites 20, blacks −25, clarity 25, saturation −100 | none |
 | `builtin:bw_soft` | `bw` | Soft B&W | contrast −15, highlights −20, shadows 20, texture −10, saturation −100 | Y curve (0, 0.06) (1, 0.96) |
-| `builtin:bw_selenium` | `bw` | Selenium | contrast 20, blacks −5, saturation −100 | Shadow 0.04 0 0.12, Highlight 0.04 0.03 0 |
+| `builtin:bw_selenium` | `bw` | Selenium | contrast 20, blacks −5, saturation −100 | Shadow 0.08 0 0.22, Highlight 0.05 0.04 0 |
 | `builtin:vintage_seventies` | `vintage` | Seventies | temperature 20, tint 8, contrast −10, highlights −15, saturation −10 | Y curve (0, 0.08) (0.5, 0.5) (1, 0.92); Shadow 0.04 0 −0.06, Highlight 0.12 0.06 −0.08 |
-| `builtin:vintage_sepia` | `vintage` | Sepia | contrast 5, saturation −100 | Y curve (0, 0.05) (0.25, 0.27) (0.75, 0.76) (1, 0.96); Shadow 0.08 0.02 −0.08, Midtone 0.12 0.05 −0.1, Highlight 0.06 0.04 −0.04 |
+| `builtin:vintage_sepia` | `vintage` | Sepia | contrast 5, saturation −100 | Y curve (0, 0.05) (0.25, 0.27) (0.75, 0.76) (1, 0.96); Shadow 0.12 0.04 −0.12, Midtone 0.2 0.08 −0.16, Highlight 0.08 0.05 −0.06 |
 | `builtin:vintage_instant` | `vintage` | Instant Film | temperature 5, exposure 0.15, contrast −15, highlights −25, shadows 15, saturation −15 | Y curve (0, 0.07) (0.5, 0.52) (1, 0.94); Shadow −0.04 0.04 0.1, Highlight 0.08 0.06 0 |
 | `builtin:vintage_cross` | `vintage` | Cross Process | contrast 20, vibrance 10 | Shadow −0.06 0 0.16, Highlight 0.08 0.12 −0.16 |
 

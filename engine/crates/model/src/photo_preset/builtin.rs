@@ -583,8 +583,8 @@ pub fn all() -> Vec<BuiltIn> {
                     ("saturation", -100.0),
                 ],
                 &Tone {
-                    shadow: Some([0.04, 0.0, 0.12]),
-                    highlight: Some([0.04, 0.03, 0.0]),
+                    shadow: Some([0.08, 0.0, 0.22]),
+                    highlight: Some([0.05, 0.04, 0.0]),
                     ..Tone::default()
                 },
             ),
@@ -618,9 +618,9 @@ pub fn all() -> Vec<BuiltIn> {
                 &[("contrast", 5.0), ("saturation", -100.0)],
                 &Tone {
                     curve: Some(FADE_SOFT),
-                    shadow: Some([0.08, 0.02, -0.08]),
-                    midtone: Some([0.12, 0.05, -0.1]),
-                    highlight: Some([0.06, 0.04, -0.04]),
+                    shadow: Some([0.12, 0.04, -0.12]),
+                    midtone: Some([0.2, 0.08, -0.16]),
+                    highlight: Some([0.08, 0.05, -0.06]),
                     ..Tone::default()
                 },
             ),

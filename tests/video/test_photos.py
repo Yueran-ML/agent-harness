@@ -260,7 +260,9 @@ def test_the_sliders_of_the_photo_tab_are_written_as_the_engine_reads_them() -> 
     with pytest.raises(ValueError, match="one slider"):
         edits.set_photo_basic("p1")
     # The protocol lists the edit with its fields.
-    assert re.search(r"^\| `set_photo_basic` \| `photo`, `settings: \{temperature\?", PROTOCOL, re.M)
+    assert re.search(
+        r"^\| `set_photo_basic` \| `photo`, `settings: \{temperature\?", PROTOCOL, re.M
+    )
 
 
 def test_a_grade_with_the_node_of_the_photo_tab_is_told_with_its_sliders_that_are_moved() -> None:

@@ -86,6 +86,9 @@ mod window;
 #[path = "rpc/window_presets.rs"]
 mod window_presets;
 
+#[path = "rpc/photo_presets.rs"]
+mod photo_presets;
+
 #[path = "rpc/window_nodes.rs"]
 mod window_nodes;
 

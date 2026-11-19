@@ -2221,6 +2221,75 @@ impl Grade {
         }
         grade
     }
+
+    /// `then` after this grade, as one grade: the nodes of both, in their order, what went into
+    /// the output of this one going into what the source went into in `then`, and what went into
+    /// the output of `then` into the output. Their nodes are of other ids. Where nothing went
+    /// into the output of this one, nothing goes into what the source went into in `then`. The
+    /// nodes of `then` that lie somewhere of their own are moved right of those of this one (see
+    /// [`right_of`]). What Append Node Graph makes (p. 3290), and a preset of the Photo page
+    /// puts after a photo's grade.
+    #[must_use]
+    pub fn chained(self, then: &Grade) -> Grade {
+        let shift = right_of(&self, then);
+        let mut value = self;
+        let last = value
+            .link_into(OUTPUT, Port::Rgb, 0)
+            .map(|l| l.from.clone());
+        value.links.retain(|l| l.target() != (OUTPUT, Port::Rgb, 0));
+        value.nodes.extend(then.nodes.iter().map(|node| Node {
+            pos: node.pos.map(|pos| Pos {
+                x: (pos.x + shift).clamp(-FURTHEST_POS, FURTHEST_POS),
+                y: pos.y,
+            }),
+            ..node.clone()
+        }));
+        for link in &then.links {
+            let from = if link.from == SOURCE {
+                match &last {
+                    Some(last) => last.clone(),
+                    None => continue,
+                }
+            } else {
+                link.from.clone()
+            };
+            value.links.push(Link {
+                from,
+                ..link.clone()
+            });
+        }
+        value.sort_links();
+        value
+    }
+}
+
+/// How far right the nodes of `then` that lie somewhere of their own are moved, put after the
+/// nodes of `first`: so that the leftmost of them is a column ([`NODE_STEP`]) right of the
+/// rightmost node of `first`. A node of `first` that lies nowhere of its own is taken to be as
+/// far right as the editor could lay it out, in the column after as many columns as `first` has
+/// nodes. Nothing is moved where `first` has no node, or none of `then` lies anywhere of its own.
+fn right_of(first: &Grade, then: &Grade) -> f64 {
+    let Some(left) = then
+        .nodes
+        .iter()
+        .filter_map(|node| node.pos.map(|pos| pos.x))
+        .reduce(f64::min)
+    else {
+        return 0.0;
+    };
+    let laid = first.nodes.iter().any(|node| node.pos.is_none());
+    #[allow(
+        clippy::cast_precision_loss,
+        reason = "a grade has far fewer than 2^52 nodes"
+    )]
+    let furthest_laid = FIRST_COLUMN + (first.nodes.len() as f64 - 1.0) * NODE_STEP;
+    let right = first
+        .nodes
+        .iter()
+        .filter_map(|node| node.pos.map(|pos| pos.x))
+        .chain(laid.then_some(furthest_laid))
+        .reduce(f64::max);
+    right.map_or(0.0, |right| right + NODE_STEP - left)
 }
 
 /// Check that a grade that is not a photo's has no node of the Photo tab: only a photo has the

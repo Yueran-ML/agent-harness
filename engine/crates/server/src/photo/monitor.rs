@@ -95,6 +95,9 @@ pub struct Told {
     /// The comparison shown, or none (left out). The view then shows a picture of its own size.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub compare: Option<Compare>,
+    /// The preset of the Photo page tried on the photo, or none (left out).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub preset: Option<String>,
 }
 
 impl Told {
@@ -203,6 +206,7 @@ impl Monitor {
             shows: Shows::default(),
             uncropped: Made::default(),
             before: Made::default(),
+            tried: Made::default(),
             wiper: None,
             compared: Vec::new(),
         };
@@ -359,9 +363,11 @@ struct Worker {
     shown_photo: Option<String>,
     /// How the photo is shown: as it is, uncropped or compared.
     shows: Shows,
-    /// The project with the current version of the photo uncropped, and as the look before it.
+    /// The project with the current version of the photo uncropped, as the look before it, and
+    /// with the preset tried on it (by the photo, the preset and the bits of the amount).
     uncropped: Made<String>,
     before: Made<(String, Before)>,
+    tried: Made<(String, String, u64)>,
     /// What draws a comparison, and the canvases that it is drawn into.
     wiper: Option<Wiper>,
     compared: Vec<Arc<Target>>,
@@ -650,6 +656,19 @@ impl Worker {
         } else {
             project
         };
+        // With a preset of the Photo page tried on it: as applying it would make it.
+        let project = match &self.shows.tried {
+            Some(compare::Tried {
+                id,
+                amount,
+                preset: Some(preset),
+            }) => self.tried.of(
+                &project,
+                &(photo.clone(), id.clone(), amount.to_bits()),
+                |made| super::calls::previewed(made, &photo, preset, *amount).ok(),
+            ),
+            _ => project,
+        };
         let showing = self.showing();
         let asked = {
             let slot = lock(&self.view);
@@ -924,6 +943,7 @@ impl Worker {
             missing_luts,
             uncropped: self.shows.uncropped,
             compare: self.shows.compare,
+            preset: self.shows.tried.as_ref().map(|tried| tried.id.clone()),
         };
     }
 }
@@ -979,6 +999,7 @@ mod tests {
             missing_luts: Vec::new(),
             uncropped: false,
             compare: None,
+            preset: None,
         };
         assert_eq!(
             told.written(),

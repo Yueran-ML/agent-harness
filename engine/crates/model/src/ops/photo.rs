@@ -51,6 +51,7 @@ use crate::photo::{
     self, album_depth, album_sibling_index, album_subtree_end, order_albums, Album, Frame, Look,
     Photo, MOST_ALBUM_DEPTH, MOST_STARS,
 };
+use crate::photo_preset::AppliedPreset;
 use crate::project::{Id, Project};
 
 /// Where the photo `id` is in the list of the project.
@@ -112,7 +113,24 @@ fn check_look(project: &Project, look: &Look, media: &str) -> Result<(), OpError
     }
     look.grade.check()?;
     photo::check_grade(&look.grade)?;
+    if let Some(preset) = &look.preset {
+        preset.check()?;
+    }
     look.frame.check(width, height)
+}
+
+/// Put the links of the grade of `look`, and of the grade of the look of its last preset, in the
+/// order of their inputs, and check the ids of the nodes of both (see [`check_ids`]).
+fn sort_and_check_ids(counter: &Counter, look: &mut Look) -> Result<(), OpError> {
+    look.grade.sort_links();
+    check_ids(counter, &look.grade)?;
+    if let Some(preset) = &mut look.preset {
+        preset.look.sort_links();
+        if let Some(grade) = &preset.look.grade {
+            check_ids(counter, grade)?;
+        }
+    }
+    Ok(())
 }
 
 /// Check a photo but for its id and the ids of its nodes: its media is a still of the project,
@@ -208,8 +226,7 @@ pub(super) fn add_photos(
     let mut album_lens: Vec<usize> = project.albums.iter().map(|a| a.photos.len()).collect();
     for (len, placed) in (project.photos.len()..).zip(photos.iter_mut()) {
         for look in &mut placed.photo.versions {
-            look.grade.sort_links();
-            check_ids(&counter, &look.grade)?;
+            sort_and_check_ids(&counter, look)?;
         }
         check_photo(project, &placed.photo)?;
         place(placed.index, len)?;
@@ -407,8 +424,7 @@ pub(super) fn add_version(
     let at = place(index, photo.versions.len())?;
     let look = match look {
         Some(mut look) => {
-            look.grade.sort_links();
-            check_ids(&Counter::of(project), &look.grade)?;
+            sort_and_check_ids(&Counter::of(project), &mut look)?;
             check_look(project, &look, &photo.media)?;
             look
         }
@@ -462,10 +478,12 @@ pub(super) struct VersionChange {
     pub(super) name: Option<String>,
     pub(super) media: Option<Option<Id>>,
     pub(super) live_video: Option<Option<Id>>,
+    pub(super) preset: Option<Option<AppliedPreset>>,
 }
 
 /// Set what is given of a version: its name, the still that it starts from (its frame is
-/// checked to be one of that picture), and the live video that it plays.
+/// checked to be one of that picture), the live video that it plays, and the last preset applied
+/// to it (checked, the ids of the nodes of its look as the ids of a grade put in whole are).
 pub(super) fn set_version(
     project: &mut Project,
     id: &str,
@@ -476,10 +494,18 @@ pub(super) fn set_version(
         name,
         media,
         live_video,
+        mut preset,
     } = change;
     let p = version_at(project, id, index)?;
     if let Some(name) = &name {
         check_label(name)?;
+    }
+    if let Some(Some(preset)) = &mut preset {
+        preset.look.sort_links();
+        if let Some(grade) = &preset.look.grade {
+            check_ids(&Counter::of(project), grade)?;
+        }
+        preset.check()?;
     }
     let photo = &project.photos[p];
     let mut look = photo.versions[index].clone();
@@ -498,6 +524,7 @@ pub(super) fn set_version(
         name: name.map(|name| std::mem::replace(&mut look.name, name)),
         media: media.map(|media| std::mem::replace(&mut look.media, media)),
         live_video: live_video.map(|live| std::mem::replace(&mut look.live_video, live)),
+        preset: preset.map(|preset| std::mem::replace(&mut look.preset, preset)),
     })
 }
 

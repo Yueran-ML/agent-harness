@@ -715,7 +715,7 @@ async fn the_monitor_shows_a_photo_uncropped_and_compared_with_a_look_before_it(
     // Uncropped: the canvas that the crop is a rectangle of, the project as it was.
     let uncropped = Shows {
         uncropped: true,
-        compare: None,
+        ..Shows::default()
     };
     let told = monitor
         .show_as(Some("p1".into()), Arc::clone(&project), uncropped)
@@ -734,8 +734,8 @@ async fn the_monitor_shows_a_photo_uncropped_and_compared_with_a_look_before_it(
                     Some("p1".into()),
                     Arc::clone(&project),
                     Shows {
-                        uncropped: false,
                         compare: Some(compared),
+                        ..Shows::default()
                     },
                 )
                 .await
@@ -755,11 +755,11 @@ async fn the_monitor_shows_a_photo_uncropped_and_compared_with_a_look_before_it(
             Some("p1".into()),
             Arc::clone(&project),
             Shows {
-                uncropped: false,
                 compare: Some(Compare {
                     before: Before::Version(2),
                     layout: Layout::Split,
                 }),
+                ..Shows::default()
             },
         )
         .await
@@ -775,11 +775,11 @@ async fn the_monitor_shows_a_photo_uncropped_and_compared_with_a_look_before_it(
             Some("p1".into()),
             Arc::new(fewer.clone()),
             Shows {
-                uncropped: false,
                 compare: Some(Compare {
                     before: Before::Version(0),
                     layout: Layout::Split,
                 }),
+                ..Shows::default()
             },
         )
         .await
@@ -792,11 +792,11 @@ async fn the_monitor_shows_a_photo_uncropped_and_compared_with_a_look_before_it(
             Some("p1".into()),
             Arc::new(other.clone()),
             Shows {
-                uncropped: false,
                 compare: Some(Compare {
                     before: Before::Version(1),
                     layout: Layout::Split,
                 }),
+                ..Shows::default()
             },
         )
         .await
@@ -810,4 +810,171 @@ async fn the_monitor_shows_a_photo_uncropped_and_compared_with_a_look_before_it(
     }
     assert_eq!(monitor.showing().as_deref(), Some("p1"));
     monitor.stop();
+}
+
+/// A picture that a look shows on: a sky that pales towards the horizon, skin in light and in
+/// shade, foliage, a ramp of grey and a sweep of hues.
+fn chart(width: u32, height: u32) -> impl Fn(u32, u32) -> [u8; 3] {
+    move |x, y| {
+        let (u, v) = (
+            f64::from(x) / f64::from(width),
+            f64::from(y) / f64::from(height),
+        );
+        let mix = |a: [f64; 3], b: [f64; 3], t: f64| -> [u8; 3] {
+            #[allow(
+                clippy::cast_possible_truncation,
+                clippy::cast_sign_loss,
+                reason = "values of 0 to 255"
+            )]
+            let byte = |k: usize| (a[k] + (b[k] - a[k]) * t).round().clamp(0.0, 255.0) as u8;
+            [byte(0), byte(1), byte(2)]
+        };
+        if v < 0.4 {
+            mix([62.0, 112.0, 186.0], [196.0, 214.0, 232.0], v / 0.4)
+        } else if v < 0.75 && u < 0.5 {
+            mix([226.0, 178.0, 150.0], [128.0, 84.0, 66.0], u / 0.5)
+        } else if v < 0.75 {
+            let leaf = if (x / 4 + y / 3) % 3 == 0 { 30.0 } else { 0.0 };
+            mix(
+                [48.0 + leaf, 96.0 + leaf, 40.0],
+                [120.0, 150.0, 70.0],
+                (u - 0.5) / 0.5,
+            )
+        } else if v < 0.875 {
+            mix([0.0; 3], [255.0; 3], u)
+        } else {
+            let hue = u * 6.0;
+            let part = hue.fract();
+            #[allow(
+                clippy::cast_possible_truncation,
+                clippy::cast_sign_loss,
+                reason = "a sixth of the hues, 0 to 5"
+            )]
+            let sixth = hue as u32;
+            let [red, green, blue] = match sixth {
+                0 => [1.0, part, 0.0],
+                1 => [1.0 - part, 1.0, 0.0],
+                2 => [0.0, 1.0, part],
+                3 => [0.0, 1.0 - part, 1.0],
+                4 => [part, 0.0, 1.0],
+                _ => [1.0, 0.0, 1.0 - part],
+            };
+            mix([0.0; 3], [255.0 * red, 255.0 * green, 255.0 * blue], 1.0)
+        }
+    }
+}
+
+/// The project as the edit `apply_photo_preset` of the preset of the studio `id` at `amount`
+/// leaves it.
+fn with_preset(project: &Project, id: &str, amount: f64) -> Project {
+    let found = columbina_model::photo_preset::builtin::find(id).unwrap();
+    let mut applied = project.clone();
+    columbina_model::expand(
+        &mut applied,
+        columbina_model::Edit::ApplyPhotoPreset {
+            photos: vec!["p1".into()],
+            preset: columbina_model::photo_preset::Preset {
+                id: found.id(),
+                name: found.name.into(),
+                look: found.look,
+            },
+            amount,
+        },
+    )
+    .unwrap();
+    applied
+}
+
+/// Whether two pictures of floats are the same, to the bit.
+fn same_bits(a: &[f32], b: &[f32]) -> bool {
+    a.len() == b.len() && a.iter().zip(b).all(|(a, b)| a.to_bits() == b.to_bits())
+}
+
+#[test]
+fn a_preset_draws_the_photo_as_it_was_at_0_and_its_preview_as_applying_it_draws_it() {
+    let Some(gpu) = columbina_compose::gpu_for_tests() else {
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("still.png");
+    png(&path, 240, 160, chart(240, 160));
+    let mut plain = project(&path, (240, 160), 0, false);
+    plain.next_id = 100;
+    // A photo adjusted already: sliders of the Photo tab and a corrector of its own.
+    let adjusted = graded(&plain, sliders_of_the_photo_tab());
+    let mut drawer = drawer(gpu, dir.path());
+    let whole = Request::whole("p1", 1.0);
+    for base in [plain, adjusted] {
+        let (before, _) = floats(&mut drawer, &base, &whole);
+        for id in [
+            "builtin:film_cinema",
+            "builtin:landscape_sky",
+            "builtin:bw_selenium",
+            "builtin:portrait_soft",
+        ] {
+            // At 0 the photo is drawn as it was, to the bit.
+            let (at_zero, _) = floats(&mut drawer, &with_preset(&base, id, 0.0), &whole);
+            assert!(same_bits(&before, &at_zero), "{id} at 0");
+            // The preview of a card is the photo as applying the preset draws it, to the bit.
+            let found = columbina_model::photo_preset::builtin::find(id).unwrap();
+            let preset = crate::photo_presets::Saved {
+                id: found.id(),
+                name: found.name.into(),
+                look: found.look,
+            };
+            for amount in [35.0, 100.0] {
+                let (applied, _) = floats(&mut drawer, &with_preset(&base, id, amount), &whole);
+                let tried = super::calls::previewed(&base, "p1", &preset, amount).unwrap();
+                let (previewed, _) = floats(&mut drawer, &tried, &whole);
+                assert!(same_bits(&applied, &previewed), "{id} at {amount}");
+                assert!(
+                    applied
+                        .iter()
+                        .zip(&before)
+                        .any(|(a, b)| (a - b).abs() > 0.01),
+                    "{id} at {amount} changes the photo"
+                );
+            }
+        }
+    }
+    assert_eq!(gpu_errors(&drawer), 0);
+}
+
+/// Each preset of the studio drawn on the chart, a PNG of each in the folder that
+/// `COLUMBINA_PRESET_SHEET` names, to be looked at by eye; nothing without it.
+#[test]
+fn the_presets_of_the_studio_are_drawn_on_a_chart_where_they_are_asked_for() {
+    let Some(folder) = std::env::var_os("COLUMBINA_PRESET_SHEET") else {
+        return;
+    };
+    let Some(gpu) = columbina_compose::gpu_for_tests() else {
+        return;
+    };
+    let folder = std::path::PathBuf::from(folder);
+    std::fs::create_dir_all(&folder).unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("still.png");
+    let (width, height) = (360, 240);
+    png(&path, width, height, chart(width, height));
+    let plain = project(&path, (width, height), 0, false);
+    let mut drawer = drawer(gpu, dir.path());
+    let whole = Request::whole("p1", 1.0);
+    let mut write = |name: &str, project: &Project| {
+        let (all, (across, down)) = floats(&mut drawer, project, &whole);
+        #[allow(
+            clippy::cast_possible_truncation,
+            clippy::cast_sign_loss,
+            reason = "values of 0 to 255"
+        )]
+        let byte = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round() as u8;
+        let picture = image::RgbImage::from_fn(across, down, |x, y| {
+            let [red, green, blue] = pixel(&all, across, (x, y));
+            image::Rgb([byte(red), byte(green), byte(blue)])
+        });
+        picture.save(folder.join(format!("{name}.png"))).unwrap();
+    };
+    write("original", &plain);
+    for preset in columbina_model::photo_preset::builtin::all() {
+        write(preset.key, &with_preset(&plain, &preset.id(), 100.0));
+    }
 }

@@ -1566,6 +1566,7 @@ async fn dispatch(
         "view.sample" => view_sample(engine, connection, id, params).await,
         "timeline.thumbnail" => timeline_thumbnail(engine, connection, id, params).await,
         "photo.thumbnail" => photo_thumbnail(engine, connection, id, params).await,
+        "photo.preset_thumbnails" => photo_preset_thumbnails(engine, connection, id, params).await,
         "photo.export" => photo_export(engine, connection, id, method, params).await,
         "viewer.photo" => {
             let project = engine.state.lock().await.history.project().clone();
@@ -1616,6 +1617,9 @@ async fn dispatch(
         }
         "luts.list" | "grade.export_lut" | "luts.preview" => {
             luts_call(engine, connection, id, method, params).await
+        }
+        _ if crate::photo_presets::is_method(method) => {
+            crate::photo_presets::call(engine, connection, kind, id, method, params).await
         }
         _ if crate::window_presets::is_method(method) => {
             crate::window_presets::call(engine, connection, kind, id, method, params).await
@@ -2171,6 +2175,39 @@ async fn photo_thumbnail(
     let prober = Arc::clone(&engine.photos);
     let result = tokio::task::spawn_blocking(move || {
         crate::photo::calls::thumbnails(&prober, &project, &asked)
+    })
+    .await
+    .map_err(|error| Fault::new(rpc::CANNOT_READ, error.to_string()))??;
+    Ok(match connection.queue(rpc::result_line(id, &result)) {
+        Ok(()) => Reply::Queued,
+        Err(refused) => Reply::Refused(refused),
+    })
+}
+
+/// `photo.preset_thumbnails`: small pictures of a photo with presets of the Photo page on it,
+/// drawn off screen (`crate::photo::calls::preset_thumbnails`); the presets read from the library
+/// first (`crate::photo_presets::get`).
+async fn photo_preset_thumbnails(
+    engine: &Engine,
+    connection: &Connection,
+    id: &RawValue,
+    params: Option<&RawValue>,
+) -> Result<Reply, Reply> {
+    let asked = crate::photo::calls::PresetThumbnails::read(params)?;
+    let root = crate::photo_presets::root()?;
+    let names = asked.presets.clone();
+    let presets = tokio::task::spawn_blocking(move || {
+        names
+            .iter()
+            .map(|name| crate::photo_presets::get(&root, name))
+            .collect::<Vec<_>>()
+    })
+    .await
+    .map_err(|error| Fault::new(rpc::CANNOT_READ, error.to_string()))?;
+    let project = engine.state.lock().await.history.project().clone();
+    let prober = Arc::clone(&engine.photos);
+    let result = tokio::task::spawn_blocking(move || {
+        crate::photo::calls::preset_thumbnails(&prober, &project, &asked, &presets)
     })
     .await
     .map_err(|error| Fault::new(rpc::CANNOT_READ, error.to_string()))??;

@@ -119,6 +119,15 @@ impl Basic {
         ]
     }
 
+    /// The setting named `name`; none where there is no such setting.
+    #[must_use]
+    pub fn setting(&self, name: &str) -> Option<f64> {
+        SETTINGS
+            .iter()
+            .position(|(each, _)| *each == name)
+            .map(|at| self.values()[at])
+    }
+
     /// The setting named `name`, to be changed; none where there is no such setting.
     pub fn setting_mut(&mut self, name: &str) -> Option<&mut f64> {
         Some(match name {
@@ -239,6 +248,27 @@ impl BasicChange {
     #[must_use]
     pub fn is_empty(&self) -> bool {
         self.given().iter().all(Option::is_none)
+    }
+
+    /// The setting named `name`, given or not, to be changed; none where there is no such
+    /// setting.
+    pub fn setting_mut(&mut self, name: &str) -> Option<&mut Option<f64>> {
+        Some(match name {
+            "temperature" => &mut self.temperature,
+            "tint" => &mut self.tint,
+            "exposure" => &mut self.exposure,
+            "contrast" => &mut self.contrast,
+            "highlights" => &mut self.highlights,
+            "shadows" => &mut self.shadows,
+            "whites" => &mut self.whites,
+            "blacks" => &mut self.blacks,
+            "texture" => &mut self.texture,
+            "clarity" => &mut self.clarity,
+            "dehaze" => &mut self.dehaze,
+            "vibrance" => &mut self.vibrance,
+            "saturation" => &mut self.saturation,
+            _ => return None,
+        })
     }
 
     /// `basic` with the settings that it gives put in.

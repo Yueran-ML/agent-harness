@@ -1203,7 +1203,47 @@ fn photo_examples() -> Vec<(&'static str, Vec<Op>, Op)> {
                 "params": {"exposure": -0.5, "texture": 40, "dehaze": 15},
             })),
         ),
+        (
+            "set_version of the last preset applied, of a slider and a node, as applying it              keeps it",
+            photos_then(graded_photo()),
+            applied_preset(),
+        ),
+        (
+            "set_version of no preset applied",
+            {
+                let mut setup = photos_then(graded_photo());
+                setup.push(applied_preset());
+                setup
+            },
+            written_op(serde_json::json!({
+                "op": "set_version", "photo": "p12", "index": 0, "preset": null,
+            })),
+        ),
     ]
+}
+
+/// `set_version` of p12 to the last preset applied to it being Warm Film at 60: Exposure from 0
+/// to 0.5, and n7, the corrector of its grade, at that amount.
+fn applied_preset() -> Op {
+    let mut node = serde_json::to_value(Node::corrector("n7")).unwrap();
+    node["params"]["primaries"]["saturation"] = 70.into();
+    written_op(serde_json::json!({
+        "op": "set_version", "photo": "p12", "index": 0,
+        "preset": {
+            "preset": "builtin:film_warm", "name": "Warm Film", "amount": 60.0,
+            "look": {
+                "basic": {"exposure": 0.5},
+                "grade": {
+                    "nodes": [node],
+                    "links": [
+                        {"from": "source", "to": "n7", "kind": "rgb", "input": 0},
+                        {"from": "n7", "to": "output", "kind": "rgb", "input": 0},
+                    ],
+                },
+            },
+            "base": {"exposure": 0.0},
+        },
+    }))
 }
 
 /// `set_grade` of the grade of p12 to one corrector, n7, between the source and the output.

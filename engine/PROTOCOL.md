@@ -302,8 +302,17 @@ Before `hello`, every other request is refused with `-32600`.
 | `viewer.preview` | `{"grade": target, "node": "n1", "lut": "Film/Look.cube", "frame"?: n, "monitor"?: "timeline"}`, or `{"on": false}` | `{"monitor": "timeline", "preview": {...} \| null}` (see Live Preview and the Color Viewer LUT) |
 | `viewer.lut` | `{"on": true \| false, "monitor"?: "timeline"}` | `{"monitor": "timeline", "on"}` (see Live Preview and the Color Viewer LUT) |
 | `timeline.thumbnail` | `{"timeline": "t1", "frame": 0, "clip"?: "c1", "height"?: 90}` | `{"width": 160, "height": 90, "png": "<base64>", "frame"}` (see Thumbnails of the Color page) |
-| `viewer.photo` | `{"photo": "p1"}` to show a photo on the timeline monitor in place of its timeline, `{"photo": null}` for the timeline again, `{}` to ask; `"monitor"?: "timeline"`; with a photo, `"uncropped"?: true` (the crop tool) or `"compare"?: {"before": "original" \| {"version": n}, "layout": "split" \| "side_by_side"}` | `{"monitor": "timeline", "photo": "p1" \| null, "version"?, "width"?, "height"?, "scale"?, "draft"?, "missing_luts"?, "uncropped"?, "compare"?}` (see Drawing photos) |
+| `viewer.photo` | `{"photo": "p1"}` to show a photo on the timeline monitor in place of its timeline, `{"photo": null}` for the timeline again, `{}` to ask; `"monitor"?: "timeline"`; with a photo, `"uncropped"?: true` (the crop tool), `"compare"?: {"before": "original" \| {"version": n}, "layout": "split" \| "side_by_side"}` or `"preset"?: {"preset": "builtin:film_warm", "amount"?: 100}` (a preset tried on it), one at a time | `{"monitor": "timeline", "photo": "p1" \| null, "version"?, "width"?, "height"?, "scale"?, "draft"?, "missing_luts"?, "uncropped"?, "compare"?, "preset"?}` (see Drawing photos, Presets of the Photo page) |
 | `photo.thumbnail` | `{"photos": ["p1", ...], "height"?: 90, "width"?: 160}` | `{"thumbnails": [{"photo", "version", "width", "height", "png": "<base64>"} \| {"photo", "error": {"code", "message", "data"?}}, ...]}` (see Drawing photos) |
+| `photo.preset_thumbnails` | `{"photo": "p1", "presets": ["builtin:film_warm", ...], "amount"?: 100, "height"?: 90, "width"?: 160}` | `{"thumbnails": [{"preset", "photo", "version", "width", "height", "png"} \| {"preset", "error"}, ...]}` (see Presets of the Photo page) |
+| `photo_presets.list` | none, or `{}` | `{"presets": [{"id", "name", "builtin", "category", "look"}, ...]}` (see Presets of the Photo page) |
+| `photo_presets.save` | `{"name", "photo", "parts": {"sliders", "grade"}}` | the preset |
+| `photo_presets.duplicate` | `{"preset", "name"}` | the copy |
+| `photo_presets.rename` | `{"preset", "name"}` | the preset |
+| `photo_presets.delete` | `{"preset"}` | `{"deleted"}` |
+| `photo_presets.apply` | `{"preset", "photos": [id, ...], "amount"?: 100, "revision"?: n}` | as `transaction.apply` |
+| `photo_presets.export` | `{"presets": [id, ...], "path": "<file>", "overwrite"?: false}` | `{"path", "presets": n}` |
+| `photo_presets.import` | `{"path": "<file>"}` | `{"imported": [preset, ...]}` |
 | `photo.export` | `{"photos": ["p1", ...], "folder": "<directory>", "format": "jpeg" \| "png" \| "tiff", "quality"?: 90, "bits"?: 8 \| 16, "space"?: "srgb" \| "display_p3" \| "adobe_rgb", "size"?: {"mode", ...}, "enlarge"?: false, "strip_gps"?: false, "name"?: "{name}", "suffix"?: "", "overwrite"?: false, "revision"?: n}` | `{"job": "render-1"}` (see Exporting photos) |
 | `window_presets.list` | none, or `{}` | `{"presets": [{"id": "wp1", "name": "Face", "windows": [window, ...]}, ...]}` (see Window presets) |
 | `audio_presets.list` | none, or `{}` | `{presets:[{id,name,payload}, ...]}`; see Audio user presets |
@@ -2213,7 +2222,7 @@ draws them at their own size (Drawing photos, below).
 | `id` | `p` + a number where the engine made it |
 | `media` | media of the project whose `facts.video.still` is `true` (`out_of_range` `photo_media` otherwise); it cannot be taken away while a photo is of it (`in_use`, `by` the photo), nor `set_media` to no still |
 | `live_video` | the video that plays as the live part of a live photo: media whose picture moves, not a still (`out_of_range` `live_video` otherwise). Written only where there is one |
-| `versions` | its looks, one at least, in the order of the version list: each `{name, media?, grade, frame, live_video?}`. `name` at most 100 characters; `media` the still that the version starts from in place of the photo's own (Apple's render of an edit, the JPEG of a pair of RAW and JPEG; `photo_media` where it is no still), whose picture its frame is of; `grade` a grade as a clip's (see Grades), with no keys and no tracked window, which may begin with the node of the Photo tab (below); `frame` below; `live_video` the video that it plays in place of the photo's (Apple's render of the edit of a live photo; `live_video` where its picture does not move). `media` and `live_video` are written only where they are there |
+| `versions` | its looks, one at least, in the order of the version list: each `{name, media?, grade, frame, live_video?}`. `name` at most 100 characters; `media` the still that the version starts from in place of the photo's own (Apple's render of an edit, the JPEG of a pair of RAW and JPEG; `photo_media` where it is no still), whose picture its frame is of; `grade` a grade as a clip's (see Grades), with no keys and no tracked window, which may begin with the node of the Photo tab (below); `frame` below; `live_video` the video that it plays in place of the photo's (Apple's render of the edit of a live photo; `live_video` where its picture does not move). `media` and `live_video` are written only where they are there; `preset` the last preset of the Photo page applied to it (see Presets of the Photo page), written only where there is one |
 | `version` | the place of the current version in `versions`, from 0: the look that the photo shows and that the `photo` level of a grade target names |
 | `rating` | stars, 0 (unrated) to 5 |
 | `flag` | `none`, `pick` or `reject` |
@@ -2269,7 +2278,7 @@ tree is, which is what lets the inverses below put it back exactly.
 | `set_photo_frame` | `photo`, `frame` (whole) | `set_photo_frame` of the frame as it was |
 | `add_version` | `photo`, `look?` (`{name, grade, frame}`, or `null` or left out for a copy of the current one), `index?` | `remove_version` |
 | `remove_version` | `photo`, `index` | `add_version` of the look where it was |
-| `set_version` | `photo`, `index`, `name?`, `media?` (a still, or `null` for the photo's own), `live_video?` (a video, or `null` for the photo's) | `set_version` of the values given as they were |
+| `set_version` | `photo`, `index`, `name?`, `media?` (a still, or `null` for the photo's own), `live_video?` (a video, or `null` for the photo's), `preset?` (the last preset applied, whole, or `null` for none) | `set_version` of the values given as they were |
 | `choose_version` | `photo`, `index` | `choose_version` of the one before |
 | `add_album` | `album` (empty `id` for `l` + `next_id`; its `parent?`), `index?`: its place among the albums inside its parent, at the end where left out, `descendants?` | `remove_album` |
 | `remove_album` | `id` | `add_album` where it was, with `descendants` |
@@ -2299,8 +2308,10 @@ tree is, which is what lets the inverses below put it back exactly.
   the file says is then the photo's time and place). `keywords` is the whole list, `[]` for
   none, and `title` and `caption` `""` for none. Every setting of every entry is checked before
   any is set, so that one that is wrong changes no photo.
-- `set_version` sets, of a version, its name, the still that it starts from and the live video
-  that it plays; a still whose picture its frame is not one of is refused (`photo_frame`), so a
+- `set_version` sets, of a version, its name, the still that it starts from, the live video
+  that it plays and the last preset of the Photo page applied to it (checked as a version keeps
+  it, the ids of the nodes of its look as those of a grade put in whole are: `reserved` where the
+  engine has not made them); a still whose picture its frame is not one of is refused (`photo_frame`), so a
   client that changes both sets the frame of a version that is current first, or gives the
   version a frame of the new picture with `add_version`.
 - `set_photo_frame` sets the frame of the current version, whole, as a drag of the crop may
@@ -2421,6 +2432,175 @@ a photo's grade are, so that a photo drawn in tiles is the photo drawn whole; th
 haze is a constant (white), not the brightest haze of the picture, for the same reason. The
 constants are the engine's, to be set against Lightroom and Resolve 21.
 
+### Presets of the Photo page
+
+A preset is a named look that one click puts on the photos chosen, as the presets of Lightroom's
+Develop module do, with an Amount from 0 to 100 that can be moved afterwards
+(`crates/model/src/photo_preset.rs`). The studio comes with 24 (below); the user saves their own
+from a photo, and keeps them apart from every project, as the PowerGrades are kept (see the
+library, below). No LUT of anyone else's is used: every look is made of the studio's own nodes.
+
+**A look** is what a preset sets, `{"basic"?, "grade"?}`, one at least:
+
+| field | is |
+|---|---|
+| `basic` | sliders of the Photo tab, any of the thirteen, each to a value within its bounds (`out_of_range` with its name), one at least |
+| `grade` | nodes that go after the photo's own: a grade from the source to the output of 1 to 32 nodes, complete, with no node of the Photo tab (`photo_node`), no keys (`photo_keys`) and no tracked window (`photo_tracking`), its links in order once read |
+
+A look that sets nothing, a `basic` of no slider, or a `grade` of no node, of more than 32 or not
+complete is `out_of_range` `look`.
+
+**Applying** a preset at an amount `A` (0 to 100; `out_of_range` `amount`) to the current version
+of a photo:
+
+1. Where the version's last preset is *live* (below), it is taken away first: the sliders that it
+   set go back to what they were, and its nodes are taken away, each as `DaVinci` takes a node
+   away (what came into it linked into what it went into). Trying presets one after another so
+   puts each in place of the last, not on top of it.
+2. Each slider that the preset sets goes from what it is (0 where the grade has no node of the
+   Photo tab: `base`) to the preset's value `v`: at 0 it is `base` itself, at 100 `v` itself, and
+   between them `(1 − a) · base + a · v` within its bounds, `a` = `A / 100`. A grade with no node
+   of the Photo tab is given one, first, as `set_photo_basic` gives it, where a slider is not 0.
+3. Its nodes are put after the grade's own, as Append Node Graph puts a grade (p. 3290), with new
+   ids of the engine's. Each corrector of them works at the amount: its Key Output Gain, which is
+   how strongly a node works (p. 3362), is the preset's times `a`, so that a node of no qualifier
+   and no window mixes what came into it with what it makes in the share `a`. A mixer is as it is
+   in the preset. At 0 no node is put in, and the grade is the one that the photo had; at 100 every
+   gain is the preset's own.
+
+The amount works so on the nodes, rather than by mixing each parameter towards the value that
+changes nothing, as there is no such mix of a LUT, a qualifier or the points of a curve; and
+rather than by a layer mixer of the whole look over the picture, which would put a node in the
+grade that the preset does not have, and so make the photo at 100 another than the preset makes.
+
+**The last preset applied** is kept by the version, as its `preset`, so that its amount can be
+moved again, and undone with it:
+
+```json
+{"preset": "builtin:film_warm", "name": "Warm Film", "amount": 60.0,
+ "look": {"basic": {"temperature": 10.0, ...}, "grade": {"nodes": [{"id": "n31", ...}], "links": [...]}},
+ "base": {"temperature": 0.0, ...}}
+```
+
+| field | is |
+|---|---|
+| `preset` | the id of the preset, 1 to 64 characters with no control (`out_of_range` `preset`) |
+| `name` | its name when it was applied, at most 100 characters with no control (`preset_name`): of one of the studio's, its name in English, which a client says in its own language |
+| `amount` | 0 to 100 (`amount`) |
+| `look` | its look as it was put in, its nodes with the ids that they have in the grade (or would have, at 0) |
+| `base` | the sliders that it sets as they were before it was applied, exactly those of its look, each within its bounds (`preset_base`); written only where there are some |
+
+It is **live** while its parts are as it left them: each slider that it sets at its value for its
+amount (compared to the bit), and each of its nodes in the grade with the settings that it gave
+it at its amount; at 0, none of its nodes there. What else the grade has, another slider, another
+node, and the labels of its nodes, whether they are enabled or locked and where they lie, do not
+count. Once a part of it is changed by hand it is live no more: its amount stays, and the next
+preset is put on top of the look as it is.
+
+| edit | fields | behavior |
+|---|---|---|
+| `apply_photo_preset` | `photos: [id, ...]`, `preset: {id, name?, look}`, `amount?` (100 where left out) | Apply the preset to the current version of each photo, as above, and keep it as the version's `preset`: for each photo a `set_grade` (where the grade changes) and a `set_version` of its `preset`, the whole one step to undo, however many photos. `photos` names one at least, each once (`out_of_range` `photos`), each there (`missing` `photo`). A locked node whose settings it would change is `node_locked`, the node of the Photo tab included. |
+| `set_photo_preset_amount` | `photos: [id, ...]`, `amount` | Move the amount of the last preset applied to the current version of each photo: its sliders and its nodes set as the preset at that amount sets them (its nodes taken away at 0, and put after the grade's own again, with the ids that it keeps, from 0), and the amount that the version keeps with it. Each photo has a last preset (`missing` `preset`, the photo's id) that is live (`out_of_range` `preset_changed`); a locked node is `node_locked`. A drag of the amount sends it again and again in a gesture, one step to undo; an amount where it is already changes nothing, which is no step (`empty` alone). |
+
+A client that has the project tells whether the amount can be moved as the engine does, from the
+version's `preset` and grade (the desktop's `presetIsLive`).
+
+**The presets of the studio** have ids `builtin:` and a name, are listed first, in this order, in
+six groups (`category`), and are not changed (`-32001` `{"reason": "builtin"}` to rename or delete
+one; a copy of one is the user's). A slider not named stays as it is; the corrector, where there
+is one, has the custom curve of Y (ganged), the Log wheels (Shadow, Midtone, Highlight, R G B,
+each moving its zone by a quarter of its value) or the HSL curves named, the rest as a new node
+is. Their values are the studio's, to be set against Lightroom and `DaVinci Resolve` on the real
+machine:
+
+| id | group | name | sliders | corrector |
+|---|---|---|---|---|
+| `builtin:portrait_soft` | `portrait` | Soft Light | temperature 4, exposure 0.15, contrast −10, highlights −20, shadows 15, texture −25, clarity −10, vibrance 10, saturation −5 | none |
+| `builtin:portrait_clear` | `portrait` | Clear Skin | temperature −3, exposure 0.2, contrast 5, highlights −15, shadows 20, whites 10, blacks −5, texture −15, clarity 5, dehaze 5, vibrance 12, saturation −3 | none |
+| `builtin:portrait_warm` | `portrait` | Warm Glow | temperature 15, tint 4, exposure 0.1, contrast −5, highlights −15, shadows 10, texture −10, vibrance 8 | Highlight 0.12 0.06 −0.04 |
+| `builtin:portrait_matte` | `portrait` | Matte | contrast −15, highlights −15, shadows 15, texture −15, vibrance 5, saturation −10 | Y curve (0, 0.07) (0.3, 0.31) (0.75, 0.76) (1, 0.96) |
+| `builtin:landscape_vivid` | `landscape` | Vivid | contrast 20, highlights −30, shadows 25, whites 10, blacks −10, clarity 15, dehaze 10, vibrance 30, saturation 5 | none |
+| `builtin:landscape_golden` | `landscape` | Golden Hour | temperature 25, tint 5, exposure 0.1, contrast 10, highlights −25, shadows 15, vibrance 20, saturation 5 | Midtone 0.06 0.03 −0.03, Highlight 0.16 0.08 −0.1 |
+| `builtin:landscape_sky` | `landscape` | Clear Sky | temperature −10, contrast 12, highlights −25, shadows 10, clarity 10, dehaze 20, vibrance 20 | Hue vs Sat (0, 0) (0.42, 0) (0.6, 0.25) (0.75, 0); Hue vs Lum (0, 0) (0.42, 0) (0.6, −0.12) (0.75, 0) |
+| `builtin:landscape_moody` | `landscape` | Moody | exposure −0.3, contrast 15, highlights −40, shadows −10, whites −10, blacks −15, clarity 20, dehaze 10, vibrance −10, saturation −15 | Shadow −0.15 0 0.1, Highlight 0.06 0.03 −0.02 |
+| `builtin:film_warm` | `film` | Warm Film | temperature 10, tint 3, contrast −10, highlights −20, shadows 10, saturation −8 | Y curve (0, 0.05) (0.25, 0.27) (0.75, 0.76) (1, 0.96); Shadow −0.02 0.02 0.03, Highlight 0.1 0.05 −0.04 |
+| `builtin:film_fresh` | `film` | Fresh Film | temperature −5, tint −4, contrast 5, highlights −15, shadows 10, saturation −5 | Shadow −0.1 0.06 0.04, Highlight 0.04 0.06 −0.02; Hue vs Hue (0, 0) (0.2, 0) (0.33, 0.04) (0.45, 0) |
+| `builtin:film_cinema` | `film` | Cinematic | contrast 10, highlights −20, shadows 5, blacks −5, saturation −5 | Y curve (0, 0) (0.25, 0.22) (0.75, 0.78) (1, 1); Shadow −0.24 0 0.18, Highlight 0.16 0.06 −0.12 |
+| `builtin:film_faded` | `film` | Faded Film | contrast −20, highlights −10, shadows 10, saturation −22 | Y curve (0, 0.12) (0.5, 0.5) (1, 0.9); Shadow 0 0 0.08 |
+| `builtin:japanese_airy` | `japanese` | Airy | temperature −8, tint 3, exposure 0.4, contrast −20, highlights −20, shadows 30, whites −10, blacks 15, clarity −10, saturation −15 | Shadow −0.04 0 0.06 |
+| `builtin:japanese_morning` | `japanese` | Morning Light | temperature 6, tint 4, exposure 0.3, contrast −10, highlights −15, shadows 20, blacks 10, saturation −10 | Y curve (0, 0.04) (1, 1); Highlight 0.08 0.04 0.02 |
+| `builtin:japanese_mint` | `japanese` | Mint | temperature −10, tint −8, exposure 0.25, contrast −15, shadows 20, blacks 10, vibrance 5, saturation −12 | Shadow −0.08 0.04 0.04; Hue vs Hue (0, 0) (0.2, 0) (0.33, 0.06) (0.5, 0) |
+| `builtin:japanese_film` | `japanese` | Soft Film | temperature 4, tint −3, exposure 0.2, contrast −12, highlights −20, shadows 15, saturation −18 | Y curve (0, 0.08) (0.3, 0.32) (1, 0.95); Shadow 0 0.06 0.02 |
+| `builtin:bw_classic` | `bw` | Classic B&W | contrast 15, highlights −10, shadows 10, clarity 10, saturation −100 | none |
+| `builtin:bw_contrast` | `bw` | High Contrast B&W | contrast 50, whites 20, blacks −25, clarity 25, saturation −100 | none |
+| `builtin:bw_soft` | `bw` | Soft B&W | contrast −15, highlights −20, shadows 20, texture −10, saturation −100 | Y curve (0, 0.06) (1, 0.96) |
+| `builtin:bw_selenium` | `bw` | Selenium | contrast 20, blacks −5, saturation −100 | Shadow 0.04 0 0.12, Highlight 0.04 0.03 0 |
+| `builtin:vintage_seventies` | `vintage` | Seventies | temperature 20, tint 8, contrast −10, highlights −15, saturation −10 | Y curve (0, 0.08) (0.5, 0.5) (1, 0.92); Shadow 0.04 0 −0.06, Highlight 0.12 0.06 −0.08 |
+| `builtin:vintage_sepia` | `vintage` | Sepia | contrast 5, saturation −100 | Y curve (0, 0.05) (0.25, 0.27) (0.75, 0.76) (1, 0.96); Shadow 0.08 0.02 −0.08, Midtone 0.12 0.05 −0.1, Highlight 0.06 0.04 −0.04 |
+| `builtin:vintage_instant` | `vintage` | Instant Film | temperature 5, exposure 0.15, contrast −15, highlights −25, shadows 15, saturation −15 | Y curve (0, 0.07) (0.5, 0.52) (1, 0.94); Shadow −0.04 0.04 0.1, Highlight 0.08 0.06 0 |
+| `builtin:vintage_cross` | `vintage` | Cross Process | contrast 20, vibrance 10 | Shadow −0.06 0 0.16, Highlight 0.08 0.12 −0.16 |
+
+**The library** of the user's presets is this user's, shared by every project as the
+PowerGrades are: in the folder that `COLUMBINA_PHOTO_PRESETS` names (absolute), else
+`%COLUMBINA_HOME%\photo_presets`, else `%USERPROFILE%\.columbina\photo_presets` (`$HOME`
+elsewhere): `presets.json` `{"format": 1, "next": n, "presets": [{"id": "pp1", "name", "look"}]}`,
+written whole (to a file beside it, then put in its place), and a lock folder `.lock`, one change
+at a time of all the engines that share it (waited for at most 5 s, taken over after 30 s). Their
+ids are `pp` and a number, never given twice; there are 2000 at most (`-32001` `{"reason":
+"too_many"}`). A library of another format, or with a look that is not one, is refused and left as
+it is (`-32002` `{"reason": "photo_presets", "path", "message"}`). No project names a preset of the
+library, and no change of it is a step of a project's history: a photo keeps the look of the last
+preset applied to it whole, so a preset renamed or deleted changes no photo.
+
+| method | params | result |
+|---|---|---|
+| `photo_presets.list` | none, or `{}` | `{"presets": [{"id", "name", "builtin": true \| false, "category": "portrait" \| "landscape" \| "film" \| "japanese" \| "bw" \| "vintage" \| "user", "look"}, ...]}`: the studio's, then the user's in the order they were saved |
+| `photo_presets.save` | `{"name": "Mine", "photo": "p1", "parts": {"sliders": true, "grade": true}}` | the preset, as listed: the look of the current version of the photo, of the parts asked for (`sliders`: every one of the thirteen as it is, 0 where there is no node of the Photo tab; `grade`: the nodes after the node of the Photo tab, the whole of them), as a new preset of the user's |
+| `photo_presets.duplicate` | `{"preset": "builtin:film_warm", "name": "Warm Film copy"}` | the copy, a new preset of the user's |
+| `photo_presets.rename` | `{"preset": "pp1", "name": "Mine"}` | the preset, renamed |
+| `photo_presets.delete` | `{"preset": "pp1"}` | `{"deleted": "pp1"}`: deleted for good (a client asks first) |
+| `photo_presets.apply` | `{"preset": "builtin:film_warm", "photos": ["p1", ...], "amount"?: 100, "revision"?: n}` | as `transaction.apply`: the edit `apply_photo_preset` of the preset read from the library |
+| `photo_presets.export` | `{"presets": ["pp1", "builtin:film_warm", ...], "path": "<file>", "overwrite"?: false}` | `{"path", "presets": n}`: the presets written into a file of presets |
+| `photo_presets.import` | `{"path": "<file>"}` | `{"imported": [preset, ...]}`: each preset of the file kept as a new preset of the user's |
+| `photo.preset_thumbnails` | `{"photo": "p1", "presets": ["builtin:film_warm", ...], "amount"?: 100, "height"?: 90, "width"?: 160}` | `{"thumbnails": [{"preset", "photo", "version", "width", "height", "png": "<base64>"} \| {"preset", "error": {"code", "message", "data"?}}, ...]}` |
+
+A name is 1 to 100 characters once trimmed, with no control (`-32602` `{"reason":
+"out_of_range", "what": "name"}`), and no other preset of the user's has it (`-32001` `{"reason":
+"name_taken", "name"}`). A preset that is not there is `-32602` `{"reason": "missing", "what":
+"preset", "id"}`. Saving a look of the parts asked for that is not one (neither part, or a grade
+of no node or not complete) is `-32602` `{"reason": "out_of_range", "what": "look"}`; a photo that
+is not there `{"reason": "missing", "photo"}`. Every method that changes the library tells every
+client `photo_presets.changed` `{}` before it answers; `export` and `apply` change none. They all
+work in a headless engine.
+
+**Files of presets.** `photo_presets.export` writes `{"format": "columbina.photo_presets",
+"version": 1, "presets": [{"name", "look"}]}` to `path`, absolute (`{"reason": "relative"}`), in a
+folder that is there (`{"reason": "not_a_folder"}`), whole (to a file beside it, then put in its
+place); a file there is replaced only with `overwrite` (`-32001` `{"reason": "exists", "path"}`),
+and a file that cannot be written is `-32001` `{"reason": "write", "path"}`. It writes 1 to 200
+presets, each named once (`-32602` `{"reason": "presets"}`). `photo_presets.import` reads a file
+of 4 MiB at most with 1 to 200 presets, every one checked before any is kept, so that a file that
+is not one changes nothing (`-32002` `{"reason": "photo_presets", "path", "message"}`); the
+presets imported are given new ids, and a name that a preset has already is given ` (2)`,
+` (3)`, … The desktop's main process calls both with a file chosen in the dialog of the system;
+the page names no file.
+
+**Thumbnails with a preset.** `photo.preset_thumbnails` draws small pictures of the current
+version of a photo with each preset on it, at `amount` (0 to 100, `{"reason": "amount"}`), as
+applying it would make it (in place of the last preset where that one is live), each as
+`photo.thumbnail` draws a photo, of 1 to 64 presets (`{"reason": "presets"}`), and of the size
+that `photo.thumbnail` takes (`height`, `width`). A preset that is not there has `error`; a photo
+that is not there, or whose picture cannot be read, refuses the whole as `photo.thumbnail` refuses
+it. Each is kept once drawn, by all that makes its pixels: the look made of the photo's and the
+preset's, and what keeps a thumbnail of a photo. Neither the project nor its history changes.
+
+**A preset tried on the viewer.** `viewer.photo {"photo": "p1", "preset": {"preset":
+"builtin:film_warm", "amount"?: 100}}` shows the photo as applying the preset would make it, as
+the pointer rests on its card, and `{"photo": "p1"}` as it is again. It is shown alone: not
+uncropped or compared (`-32602` `{"reason": "compare"}`); a preset that is not there is refused as
+`photo_presets.apply` refuses it, and what is shown stays. The answer has `"preset"`, the id; the
+project and its history do not change.
+
 ### Refusals
 
 The operations refuse as the others do (see Errors), with these of `out_of_range`:
@@ -2438,6 +2618,12 @@ The operations refuse as the others do (see Errors), with these of `out_of_range
 | `photo_node` | a node of the Photo tab in a grade that is not a photo's |
 | `photo_node_place` | a node of the Photo tab that is not the first of its grade, or not alone fed by the source, or a second one |
 | `settings` | a `set_photo_basic` that names no setting |
+| `look` | the look of a preset that sets nothing, a `basic` of no slider, or a `grade` of no node, of more than 32 or not complete |
+| `preset` | the id of a preset that is empty, longer than 64 characters or has a control |
+| `preset_name` | the name of a preset that a version keeps that is longer than 100 characters or has a control |
+| `amount` | an amount of a preset that is not from 0 to 100 |
+| `preset_base` | the `base` of the last preset of a version that is not the sliders of its look, or out of their bounds |
+| `preset_changed` | `set_photo_preset_amount` of a photo whose last preset was changed by hand |
 | `album_photos` | a photo twice in an album, put into one that holds it, or taken out of or moved in one that does not |
 | `album index` | `move_album` past the end of the albums beside it there, or to where it is |
 | `album_cycle` | an album inside itself, or moved into one inside it |
@@ -6691,6 +6877,7 @@ real ids. For example:
 | `scopes.frame` | `{"scope_id": "scope-1", "view": "timeline", "frame": n, "width": w, "height": h, "rgba": "<base64>"}`: a picture of a scope, to the connection that subscribed it only (see Scopes) |
 | `gallery.changed` | `{}`: the Gallery was changed; call `gallery.list` again (see The Gallery) |
 | `window_presets.changed` | `{}`: the window presets were changed; call `window_presets.list` again (see Window presets) |
+| `photo_presets.changed` | `{}`: the presets of the Photo page were changed; call `photo_presets.list` again (see Presets of the Photo page) |
 | `audio_presets.changed` | `{}`: the audio presets were changed; call `audio_presets.list` again (see Audio user presets) |
 | `view.pointer` | `{"monitor", "kind": "down" \| "move" \| "wheel" \| "up" \| "cancel", "button", "buttons", "delta", "clicks", "middle_moved", "x", "y", "inside", "window": {"x", "y"}, "shift", "ctrl", "alt"}`: what the pointer did on a view that takes it, to the connection that asked only (see Samples and the pointer) |
 | `window.state` | `{binding,capture,sequence,phase,reason,selected,event,revision,keys,selected_points}`: owner-only arming, armed, refused and ended states (see Circular and Gradient Window controls) |

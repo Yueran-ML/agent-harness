@@ -113,7 +113,9 @@ pub(super) fn check(edit: &Edit) -> Result<(), OpError> {
         | Edit::CollapseGroupGrades { .. }
         | Edit::PasteValue { .. }
         | Edit::PasteNode { .. }
-        | Edit::SetPhotoBasic { .. } => Ok(()),
+        | Edit::SetPhotoBasic { .. }
+        | Edit::ApplyPhotoPreset { .. }
+        | Edit::SetPhotoPresetAmount { .. } => Ok(()),
     }
 }
 

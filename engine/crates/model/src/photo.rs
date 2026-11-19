@@ -36,6 +36,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::grade::{Grade, NodeKind};
 use crate::ops::OpError;
+use crate::photo_preset::AppliedPreset;
 use crate::project::{present, Id, Media};
 
 /// The most stars that a photo is rated.
@@ -203,6 +204,11 @@ pub struct Look {
     /// Written only where it is there, and may be left out, as the photo's own.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub live_video: Option<Id>,
+    /// The last preset of the Photo page applied to it, kept so that its amount can be moved
+    /// again ([`crate::photo_preset`]). Written only where there is one, and may be left out, as
+    /// none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub preset: Option<AppliedPreset>,
 }
 
 impl Look {
@@ -216,6 +222,7 @@ impl Look {
             grade: Grade::default(),
             frame: Frame::default(),
             live_video: None,
+            preset: None,
         }
     }
 }

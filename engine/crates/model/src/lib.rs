@@ -15,6 +15,7 @@ pub mod keyframes;
 pub mod media_audio;
 pub mod ops;
 pub mod photo;
+pub mod photo_preset;
 pub mod project;
 pub mod resolve;
 pub mod retime;
@@ -52,6 +53,7 @@ pub use ops::{
     PhotoPlace, LARGEST,
 };
 pub use photo::{Album, Flag, Frame, Label, Look, Photo, Rect};
+pub use photo_preset::{AppliedPreset, PresetLook};
 pub use project::{
     Alignment, AudioFacts, AudioStream, Bin, Clip, Crop, Cropped, Cue, Facts, Id, Identity, Media,
     Placed, Project, Proxy, ReadError, Rgba, Source, Styled, TextAlign, Timeline, TitleBackground,

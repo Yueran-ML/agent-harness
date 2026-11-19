@@ -952,6 +952,31 @@ pub enum Edit {
         /// The settings that change, one at least.
         settings: crate::grade::BasicChange,
     },
+    /// Apply a preset of the Photo page to photos, at an amount, as Lightroom applies a Develop
+    /// preset to the photos chosen (see [`crate::photo_preset`]): to the current version of
+    /// each, the sliders of the Photo tab that the preset sets moved to its values, and its nodes
+    /// put after the grade's own, each by its amount; in place of the last preset applied where
+    /// that one's parts are as it left them. The version keeps the preset, so that its amount can
+    /// be moved again. Each photo is one `set_grade` and one `set_version`, all one step.
+    ApplyPhotoPreset {
+        /// The photos, one at least, each once.
+        photos: Vec<Id>,
+        /// The preset: its id, its name and its look.
+        preset: crate::photo_preset::Preset,
+        /// How much of it, from 0 to 100: 100 where it is left out.
+        #[serde(default = "full_amount")]
+        amount: f64,
+    },
+    /// Move the amount of the last preset applied to the current version of photos, each of
+    /// which has one whose parts are as it left them: its sliders and its nodes set as the preset
+    /// at that amount sets them (see [`crate::photo_preset`]). Each photo is one `set_grade` and
+    /// one `set_version`, and a drag of the amount sends it again and again in a gesture.
+    SetPhotoPresetAmount {
+        /// The photos, one at least, each once.
+        photos: Vec<Id>,
+        /// The amount, from 0 to 100.
+        amount: f64,
+    },
     /// Set what a track of sound has of sound by a patch, as the operation `set_track_audio`
     /// does; and with `follow_groups`, what the active groups of tracks that it is in link of
     /// what changed, on their other tracks (Ch. 179, p. 3917): a fader, a pan and the level of a
@@ -1422,6 +1447,11 @@ fn yes() -> bool {
     true
 }
 
+/// The amount of a preset applied where none is given: all of it.
+fn full_amount() -> f64 {
+    crate::photo_preset::FULL
+}
+
 fn center() -> Alignment {
     Alignment::Center
 }
@@ -1652,6 +1682,14 @@ pub(crate) fn run(project: &mut Project, edit: Edit) -> Result<Expansion, EditEr
         } => return grade::paste_node(project, (&from, &from_node), (&to, &to_node)),
         Edit::SetPhotoBasic { photo, settings } => {
             return grade::set_photo_basic(project, &photo, &settings)
+        }
+        Edit::ApplyPhotoPreset {
+            photos,
+            preset,
+            amount,
+        } => return grade::apply_photo_preset(project, &photos, preset, amount),
+        Edit::SetPhotoPresetAmount { photos, amount } => {
+            return grade::set_photo_preset_amount(project, &photos, amount)
         }
         edit => edit,
     };
@@ -2141,7 +2179,9 @@ pub fn timeline_of(edit: &Edit) -> Option<&Id> {
         | Edit::CollapseGroupGrades { .. }
         | Edit::PasteValue { .. }
         | Edit::PasteNode { .. }
-        | Edit::SetPhotoBasic { .. } => return None,
+        | Edit::SetPhotoBasic { .. }
+        | Edit::ApplyPhotoPreset { .. }
+        | Edit::SetPhotoPresetAmount { .. } => return None,
     };
     Some(timeline)
 }

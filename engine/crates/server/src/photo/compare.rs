@@ -2,7 +2,10 @@
 //! (`viewer.photo`): the whole canvas of its frame while the Photo page crops it, and a
 //! comparison of it with a look before it, the photo's own file or another of its versions.
 //!
-//! Both are the project made otherwise for the drawing alone, as a Live Preview is, and never
+//! A preset of the Photo page tried on the photo, as the pointer rests on its card, is drawn so
+//! too: the photo as applying the preset would make it (`super::calls::previewed`).
+//!
+//! Each is the project made otherwise for the drawing alone, as a Live Preview is, and never
 //! written: the current version with no crop, so that the crop box is drawn over the canvas that
 //! the crop is a rectangle of; and the photo with another current version, or with a version
 //! that changes nothing (Lightroom's Before). A comparison is drawn as the Color page draws its
@@ -47,11 +50,25 @@ pub struct Compare {
     pub layout: Layout,
 }
 
-/// How the monitor shows its photo: as it is; uncropped, for the crop tool; or compared.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+/// A preset of the Photo page tried on the photo shown, as the pointer rests on its card: the
+/// photo drawn as applying it would make it, the project not changed.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Tried {
+    /// The id of the preset, as it was asked for.
+    pub id: String,
+    /// How much of it, from 0 to 100.
+    pub amount: f64,
+    /// The preset, read from the library before the photo is drawn with it; none until then.
+    pub preset: Option<Arc<crate::photo_presets::Saved>>,
+}
+
+/// How the monitor shows its photo: as it is; uncropped, for the crop tool; compared; or with a
+/// preset tried on it.
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Shows {
     pub uncropped: bool,
     pub compare: Option<Compare>,
+    pub tried: Option<Tried>,
 }
 
 /// The width of the line that a split is drawn with, in pixels of the view.

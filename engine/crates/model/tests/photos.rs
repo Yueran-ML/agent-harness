@@ -976,6 +976,7 @@ fn a_version_is_added_as_a_copy_of_the_current_one_and_the_current_one_stays_cur
             name: Some("Version 4".into()),
             media: None,
             live_video: None,
+            preset: None,
         },
     );
     applied(
@@ -1100,6 +1101,7 @@ fn a_version_that_is_not_the_current_one_is_taken_away_and_put_back_where_it_was
                 name: Some("D".into()),
                 media: None,
                 live_video: None,
+                preset: None,
             }
         ),
         OpError::OutOfList { at: 5, len: 2 }
@@ -1112,6 +1114,7 @@ fn a_version_that_is_not_the_current_one_is_taken_away_and_put_back_where_it_was
             name: Some("Bee".into()),
             media: None,
             live_video: None,
+            preset: None,
         },
     );
     assert_eq!(
@@ -1122,6 +1125,7 @@ fn a_version_that_is_not_the_current_one_is_taken_away_and_put_back_where_it_was
             name: Some("B".into()),
             media: None,
             live_video: None,
+            preset: None,
         }
     );
     assert!(matches!(done, Op::SetVersion { .. }));
@@ -1752,6 +1756,7 @@ fn a_live_photo_plays_a_video_and_a_version_starts_from_another_still() {
         name: None,
         media: media.map(|id| id.map(Into::into)),
         live_video: live.map(|id| id.map(Into::into)),
+        preset: None,
     };
     // The version starts from the photo's own still again, of which its frame is one too.
     let (_, inverse) = applied(&mut project, version(1, Some(None), None));
@@ -2582,6 +2587,7 @@ fn op_of(project: &Project, n: [usize; 4]) -> Op {
             media: (n[1] % 3 == 1)
                 .then(|| (!n[3].is_multiple_of(3)).then(|| media[n[2] % 4].to_owned())),
             live_video: (n[1] % 4 == 2).then(|| n[3].is_multiple_of(2).then(|| "m1".to_owned())),
+            preset: None,
         },
         8 => Op::ChooseVersion {
             photo: photo_id,

@@ -1,19 +1,21 @@
 //! The edits of grades: adding nodes as the keys of the Color page add them (Reference Manual
 //! 20, p. 3318), taking a node out of its tree, resetting one, copying grades, nodes and single
 //! settings from one grade to others (pp. 3285–3297), putting the grades of a clip's group
-//! into its own (pp. 3306–3307), and setting the sliders of the Photo tab of a photo.
+//! into its own (pp. 3306–3307), setting the sliders of the Photo tab of a photo, and applying
+//! a preset of the Photo page to photos and moving its amount.
 
 use std::collections::{HashMap, HashSet};
 
 use super::{EditError, Expansion, MOST_PRESERVED_NODES};
 use crate::grade::{
-    at_path, patch_at, Basic, BasicChange, Grade, Kind, Link, Node, NodeKind, Port, Pos, Target,
-    Window, FIRST_COLUMN, FURTHEST_POS, NODE_STEP, OUTPUT, SOURCE,
+    at_path, patch_at, Basic, BasicChange, Grade, Kind, Link, Node, NodeKind, Port, Target, Window,
+    OUTPUT, SOURCE,
 };
 use crate::keyframes::{aligned, Align, KeyBase};
 use crate::ops::{
     apply_done, grade_at, group_of_clip, keeps_node_id, reserve_node_ids, Op, OpError,
 };
+use crate::photo_preset::{self, AppliedPreset, Preset};
 use crate::project::{Id, Project};
 
 /// The operations that an edit has been worked out into so far.
@@ -417,6 +419,159 @@ pub(super) fn set_photo_basic(
     Ok(steps.finish())
 }
 
+/// The id that a node of the Photo tab that a preset makes has until it is given one of the
+/// engine's: a `$` name, which no node of a project has.
+const NEW_PHOTO_NODE: &str = "$photo_tab";
+
+/// Check the photos of an edit of presets: one at least, each once.
+fn photos_once(photos: &[Id]) -> Result<(), EditError> {
+    let mut seen = HashSet::new();
+    if photos.is_empty() || !photos.iter().all(|photo| seen.insert(photo.as_str())) {
+        return Err(OpError::OutOfRange { what: "photos" }.into());
+    }
+    Ok(())
+}
+
+/// The current version of photo `photo`: its place, its grade and the last preset applied to it.
+fn current_version(
+    project: &Project,
+    photo: &str,
+) -> Result<(usize, Grade, Option<AppliedPreset>), EditError> {
+    let found = project
+        .photos
+        .iter()
+        .find(|each| each.id == photo)
+        .ok_or_else(|| OpError::Missing {
+            what: "photo",
+            id: photo.into(),
+        })?;
+    let look = found
+        .current()
+        .ok_or(OpError::OutOfRange { what: "versions" })?;
+    Ok((found.version, look.grade.clone(), look.preset.clone()))
+}
+
+/// `made` with the node of the Photo tab that a preset made in it, if it made one, given an id
+/// of the engine's.
+fn photo_node_named(project: &mut Project, made: Grade) -> Result<Grade, EditError> {
+    if made.node(NEW_PHOTO_NODE).is_none() {
+        return Ok(made);
+    }
+    let ids = reserve_node_ids(project, &ids_of(&made), 1)?;
+    let names = std::iter::once((NEW_PHOTO_NODE.to_owned(), ids[0].clone())).collect();
+    Ok(renamed(&made, &names))
+}
+
+/// Set the grade of version `index` of photo `photo` from `before` to `made` (where it changes),
+/// and its last preset to `preset` (where it changes). A locked node's settings are not set.
+fn set_preset_look(
+    project: &mut Project,
+    steps: &mut Steps,
+    (photo, index): (&str, usize),
+    (before, made): (&Grade, Grade),
+    preset: AppliedPreset,
+) -> Result<(), EditError> {
+    if let Some(node) = photo_preset::locked_change(before, &made) {
+        return Err(OpError::NodeLocked { node }.into());
+    }
+    if made != *before {
+        let set = Op::SetGrade {
+            grade: Target::Photo {
+                photo: photo.into(),
+            },
+            value: made,
+        };
+        steps.apply(project, set)?;
+    }
+    let had = project
+        .photos
+        .iter()
+        .find(|each| each.id == photo)
+        .and_then(|found| found.versions.get(index))
+        .and_then(|look| look.preset.as_ref());
+    if had != Some(&preset) {
+        let set = Op::SetVersion {
+            photo: photo.into(),
+            index,
+            name: None,
+            media: None,
+            live_video: None,
+            preset: Some(Some(preset)),
+        };
+        steps.apply(project, set)?;
+    }
+    Ok(())
+}
+
+/// Apply the preset `preset` at `amount` to the current version of each of `photos` (see
+/// [`crate::photo_preset`]): the sliders that it sets moved to its values, its nodes put after
+/// the grade's own with new ids of the engine's, in place of the last preset applied where that
+/// one's parts are as it left them; and the version keeps it. Each photo is one `set_grade` and
+/// one `set_version`.
+pub(super) fn apply_photo_preset(
+    project: &mut Project,
+    photos: &[Id],
+    mut preset: Preset,
+    amount: f64,
+) -> Result<Expansion, EditError> {
+    photos_once(photos)?;
+    photo_preset::check_amount(amount)?;
+    preset.check()?;
+    let mut steps = Steps::default();
+    for photo in photos {
+        let (index, grade, last) = current_version(project, photo)?;
+        let mut held = ids_of(&grade);
+        if let Some(last) = &last {
+            held.extend(last.look.node_ids());
+        }
+        let ids = reserve_node_ids(project, &held, preset.look.node_ids().len())?;
+        let look = preset.look.with_node_ids(&ids);
+        let (made, kept) = photo_preset::applied(
+            &grade,
+            last.as_ref(),
+            (&preset.id, &preset.name, &look),
+            amount,
+            NEW_PHOTO_NODE,
+        );
+        let made = photo_node_named(project, made)?;
+        set_preset_look(project, &mut steps, (photo, index), (&grade, made), kept)?;
+    }
+    Ok(steps.finish())
+}
+
+/// Move the amount of the last preset applied to the current version of each of `photos` to
+/// `amount`: its sliders and its nodes set as the preset at that amount sets them, its nodes
+/// taken away at 0 and put after the grade's again from 0, and the amount that the version keeps
+/// with it. Each photo has a last preset (`missing`, `preset`) whose parts are as it left them
+/// (`out_of_range`, `preset_changed`).
+pub(super) fn set_photo_preset_amount(
+    project: &mut Project,
+    photos: &[Id],
+    amount: f64,
+) -> Result<Expansion, EditError> {
+    photos_once(photos)?;
+    photo_preset::check_amount(amount)?;
+    let mut steps = Steps::default();
+    for photo in photos {
+        let (index, grade, last) = current_version(project, photo)?;
+        let last = last.ok_or_else(|| OpError::Missing {
+            what: "preset",
+            id: photo.clone(),
+        })?;
+        if !photo_preset::is_live(&grade, &last) {
+            return Err(OpError::OutOfRange {
+                what: "preset_changed",
+            }
+            .into());
+        }
+        let made = photo_preset::retuned(&grade, &last, amount, NEW_PHOTO_NODE);
+        let made = photo_node_named(project, made)?;
+        let kept = AppliedPreset { amount, ..last };
+        set_preset_look(project, &mut steps, (photo, index), (&grade, made), kept)?;
+    }
+    Ok(steps.finish())
+}
+
 /// `grade` with each node whose id the project cannot take given a new one of the engine's.
 fn kept_ids(project: &mut Project, grade: &Grade) -> Result<Grade, EditError> {
     let renamed_ones: Vec<Id> = grade
@@ -513,73 +668,6 @@ fn renamed(grade: &Grade, names: &HashMap<Id, Id>) -> Grade {
     value
 }
 
-/// `then` after `first`, as one grade: the nodes of both, in their order, what went into the
-/// output of `first` going into what the source went into in `then`, and what went into the
-/// output of `then` into the output. Their nodes are of other ids. Where nothing went into the
-/// output of `first`, nothing goes into what the source went into in `then`. The nodes of
-/// `then` that lie somewhere of their own are moved right of those of `first` (see
-/// [`right_of`]).
-fn chain(first: Grade, then: &Grade) -> Grade {
-    let shift = right_of(&first, then);
-    let mut value = first;
-    let last = value
-        .link_into(OUTPUT, Port::Rgb, 0)
-        .map(|l| l.from.clone());
-    value.links.retain(|l| l.target() != (OUTPUT, Port::Rgb, 0));
-    value.nodes.extend(then.nodes.iter().map(|node| Node {
-        pos: node.pos.map(|pos| Pos {
-            x: (pos.x + shift).clamp(-FURTHEST_POS, FURTHEST_POS),
-            y: pos.y,
-        }),
-        ..node.clone()
-    }));
-    for link in &then.links {
-        let from = if link.from == SOURCE {
-            match &last {
-                Some(last) => last.clone(),
-                None => continue,
-            }
-        } else {
-            link.from.clone()
-        };
-        value.links.push(Link {
-            from,
-            ..link.clone()
-        });
-    }
-    value.sort_links();
-    value
-}
-
-/// How far right the nodes of `then` that lie somewhere of their own are moved, put after the
-/// nodes of `first`: so that the leftmost of them is a column ([`NODE_STEP`]) right of the
-/// rightmost node of `first`. A node of `first` that lies nowhere of its own is taken to be as
-/// far right as the editor could lay it out, in the column after as many columns as `first` has
-/// nodes. Nothing is moved where `first` has no node, or none of `then` lies anywhere of its own.
-fn right_of(first: &Grade, then: &Grade) -> f64 {
-    let Some(left) = then
-        .nodes
-        .iter()
-        .filter_map(|node| node.pos.map(|pos| pos.x))
-        .reduce(f64::min)
-    else {
-        return 0.0;
-    };
-    let laid = first.nodes.iter().any(|node| node.pos.is_none());
-    #[allow(
-        clippy::cast_precision_loss,
-        reason = "a grade has far fewer than 2^52 nodes"
-    )]
-    let furthest_laid = FIRST_COLUMN + (first.nodes.len() as f64 - 1.0) * NODE_STEP;
-    let right = first
-        .nodes
-        .iter()
-        .filter_map(|node| node.pos.map(|pos| pos.x))
-        .chain(laid.then_some(furthest_laid))
-        .reduce(f64::max);
-    right.map_or(0.0, |right| right + NODE_STEP - left)
-}
-
 /// `grade` with new ids for its nodes, of the shape of those the engine makes, in their order,
 /// for a grade whose nodes hold `held`.
 fn anew(project: &mut Project, grade: &Grade, held: &HashSet<Id>) -> Result<Grade, EditError> {
@@ -615,7 +703,7 @@ pub(super) fn append_node_graph(
 
 /// [`append_node_graph`] of a grade given whole: what Append Node Graph of a grade, of a still
 /// and of one node (Append Node to Selected Clips, p. 3297) all are. The nodes added lie right of
-/// those of each grade (see [`chain`]).
+/// those of each grade (see [`Grade::chained`]).
 pub(super) fn append_given(
     project: &mut Project,
     given: &Given,
@@ -632,7 +720,7 @@ pub(super) fn append_given(
         let added = anew(project, &added, &ids_of(&had))?;
         let set = Op::SetGrade {
             grade: target.clone(),
-            value: chain(had, &added),
+            value: had.chained(&added),
         };
         steps.apply(project, set)?;
     }
@@ -677,11 +765,11 @@ pub(super) fn collapse_group_grades(
             if !pre.nodes.is_empty() {
                 let pre = anew(project, &pre, &held)?;
                 held.extend(ids_of(&pre));
-                value = chain(pre, &value);
+                value = pre.chained(&value);
             }
             if !post.nodes.is_empty() {
                 let post = anew(project, &post, &held)?;
-                value = chain(value, &post);
+                value = value.chained(&post);
             }
             let set = Op::SetGrade {
                 grade: target,

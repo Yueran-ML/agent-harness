@@ -1303,6 +1303,14 @@ pub enum Op {
             skip_serializing_if = "Option::is_none"
         )]
         live_video: Option<Option<Id>>,
+        /// The last preset of the Photo page applied to it, whole, or `null` for none
+        /// ([`crate::photo_preset::AppliedPreset`]).
+        #[serde(
+            default,
+            deserialize_with = "nullable",
+            skip_serializing_if = "Option::is_none"
+        )]
+        preset: Option<Option<crate::photo_preset::AppliedPreset>>,
     },
     /// Choose the current version of a photo: the one that it shows and that the Color page
     /// grades. Its inverse chooses the one before.
@@ -2970,6 +2978,7 @@ pub fn apply(project: &mut Project, op: Op) -> Result<Op, OpError> {
             name,
             media,
             live_video,
+            preset,
         } => photo::set_version(
             project,
             &photo,
@@ -2978,6 +2987,7 @@ pub fn apply(project: &mut Project, op: Op) -> Result<Op, OpError> {
                 name,
                 media,
                 live_video,
+                preset,
             },
         ),
         Op::ChooseVersion { photo, index } => photo::choose_version(project, &photo, index),

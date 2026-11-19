@@ -6,6 +6,8 @@
 //!   [`super::compare`]);
 //! - `photo.thumbnail`: small pictures of photos as they are graded and framed, for the
 //!   filmstrip and the light box of the Photo page ([`thumbnails`]);
+//! - `photo.preset_thumbnails`: small pictures of a photo with presets of the Photo page on it,
+//!   for the cards of its Presets panel ([`preset_thumbnails`]);
 //! - `view.sample` of a photo: the mean of a few pixels about a point of it, in its pixels, drawn
 //!   apart at its own size, and at a node of its grade ([`sample`]);
 //! - `scopes.statistics` of a photo: its figures, drawn apart, at a node of its grade too
@@ -50,6 +52,17 @@ struct AskedPhoto {
     uncropped: bool,
     #[serde(default)]
     compare: Option<Compare>,
+    #[serde(default)]
+    preset: Option<AskedPreset>,
+}
+
+/// A preset of the Photo page to try on the photo shown (`viewer.photo`'s `preset`).
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AskedPreset {
+    preset: String,
+    #[serde(default = "full")]
+    amount: f64,
 }
 
 /// A value that is written, even as `null`, as some: so that one to be cleared is told from a
@@ -73,7 +86,7 @@ pub fn read_viewer_photo(
 ) -> Result<Option<(Option<String>, Shows)>, Fault> {
     let asked: AskedPhoto = rpc::params(
         "viewer.photo",
-        r#"{"photo"?: "p1" | null, "monitor"?: "timeline", "uncropped"?: true, "compare"?: {"before": "original" | {"version": 0}, "layout": "split" | "side_by_side"}}"#,
+        r#"{"photo"?: "p1" | null, "monitor"?: "timeline", "uncropped"?: true, "compare"?: {"before": "original" | {"version": 0}, "layout": "split" | "side_by_side"}, "preset"?: {"preset": "builtin:film_warm", "amount"?: 100}}"#,
         params,
     )?;
     if asked.monitor == Some(Monitor::Source) {
@@ -82,20 +95,36 @@ pub fn read_viewer_photo(
         )
         .with_data(json!({"reason": "monitor"})));
     }
+    if let Some(preset) = &asked.preset {
+        if columbina_model::photo_preset::check_amount(preset.amount).is_err() {
+            return Err(Fault::params("an amount is from 0 to 100")
+                .with_data(json!({"reason": "amount"})));
+        }
+    }
     let shows = Shows {
         uncropped: asked.uncropped,
         compare: asked.compare,
+        tried: asked.preset.map(|preset| super::compare::Tried {
+            id: preset.preset,
+            amount: preset.amount,
+            preset: None,
+        }),
     };
     let named = matches!(asked.photo, Some(Some(_)));
     if shows != Shows::default() && !named {
         return Err(Fault::params(
-            "a photo is shown uncropped or compared where one is named to be shown",
+            "a photo is shown uncropped, compared or with a preset where one is named to be shown",
         )
         .with_data(json!({"reason": "photo"})));
     }
-    if shows.uncropped && shows.compare.is_some() {
+    let ways = [
+        shows.uncropped,
+        shows.compare.is_some(),
+        shows.tried.is_some(),
+    ];
+    if ways.iter().filter(|way| **way).count() > 1 {
         return Err(Fault::params(
-            "a photo is shown uncropped, to be cropped, or compared, not both",
+            "a photo is shown uncropped, to be cropped, compared, or with a preset, one at a time",
         )
         .with_data(json!({"reason": "compare"})));
     }
@@ -130,38 +159,40 @@ impl Thumbnails {
             r#"{"photos": ["p1", ...], "height"?: 90, "width"?: 160}"#,
             params,
         )?;
+        if asked.photos.is_empty() || asked.photos.len() > MOST_PHOTOS {
+            return Err(Fault::params(format!(
+                "thumbnails are of 1 to {MOST_PHOTOS} photos, not {}",
+                asked.photos.len()
+            ))
+            .with_data(json!({"reason": "photos"})));
+        }
+        Self::read_size(asked.width, asked.height)?;
+        Ok(asked)
+    }
+
+    /// Check the size of a thumbnail: `height`, and `width` where it is given, from 1 to
+    /// [`super::draw::MOST_THUMBNAIL`].
+    ///
+    /// # Errors
+    /// One is not (`-32602`, `height` or `width`).
+    pub fn read_size(width: Option<u32>, height: u32) -> Result<(), Fault> {
         let most = super::draw::MOST_THUMBNAIL;
         let refused = |reason: &str, message: String| {
             Fault::params(message).with_data(json!({"reason": reason}))
         };
-        if asked.photos.is_empty() || asked.photos.len() > MOST_PHOTOS {
-            return Err(refused(
-                "photos",
-                format!(
-                    "thumbnails are of 1 to {MOST_PHOTOS} photos, not {}",
-                    asked.photos.len()
-                ),
-            ));
-        }
-        if !(1..=most).contains(&asked.height) {
+        if !(1..=most).contains(&height) {
             return Err(refused(
                 "height",
-                format!(
-                    "a thumbnail is from 1 to {most} pixels high, not {}",
-                    asked.height
-                ),
+                format!("a thumbnail is from 1 to {most} pixels high, not {height}"),
             ));
         }
-        if asked
-            .width
-            .is_some_and(|width| !(1..=most).contains(&width))
-        {
+        if width.is_some_and(|width| !(1..=most).contains(&width)) {
             return Err(refused(
                 "width",
                 format!("a thumbnail is from 1 to {most} pixels wide"),
             ));
         }
-        Ok(asked)
+        Ok(())
     }
 }
 
@@ -183,6 +214,145 @@ pub fn thumbnails(prober: &Prober, project: &Project, asked: &Thumbnails) -> Res
                     Err(fault) => json!({"photo": photo, "error": fault_written(&fault)}),
                 },
             )
+            .collect();
+        Ok(json!({ "thumbnails": made }))
+    })
+}
+
+/// The params of `photo.preset_thumbnails`.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PresetThumbnails {
+    pub photo: String,
+    pub presets: Vec<String>,
+    #[serde(default = "full")]
+    pub amount: f64,
+    #[serde(default)]
+    pub width: Option<u32>,
+    #[serde(default = "ninety")]
+    pub height: u32,
+}
+
+fn full() -> f64 {
+    columbina_model::photo_preset::FULL
+}
+
+impl PresetThumbnails {
+    /// The params of `photo.preset_thumbnails`.
+    ///
+    /// # Errors
+    /// They are not what it takes (`-32602`): no preset or more than [`MOST_PHOTOS`]
+    /// (`presets`), an amount that is not from 0 to 100 (`amount`), or a width or height as
+    /// `photo.thumbnail` refuses them.
+    pub fn read(params: Option<&RawValue>) -> Result<PresetThumbnails, Fault> {
+        let asked: PresetThumbnails = rpc::params(
+            "photo.preset_thumbnails",
+            r#"{"photo": "p1", "presets": ["builtin:film_warm", ...], "amount"?: 100, "height"?: 90, "width"?: 160}"#,
+            params,
+        )?;
+        let refused = |reason: &str, message: String| {
+            Fault::params(message).with_data(json!({"reason": reason}))
+        };
+        if asked.presets.is_empty() || asked.presets.len() > MOST_PHOTOS {
+            return Err(refused(
+                "presets",
+                format!(
+                    "thumbnails are of 1 to {MOST_PHOTOS} presets, not {}",
+                    asked.presets.len()
+                ),
+            ));
+        }
+        if columbina_model::photo_preset::check_amount(asked.amount).is_err() {
+            return Err(refused(
+                "amount",
+                "an amount is from 0 to 100".to_owned(),
+            ));
+        }
+        // The size is that of `photo.thumbnail`.
+        Thumbnails::read_size(asked.width, asked.height)?;
+        Ok(asked)
+    }
+}
+
+/// The grade of the current version of photo `photo` of `project` as it would be with the preset
+/// `preset` applied at `amount`, as the edit `apply_photo_preset` makes it (in place of the last
+/// preset where that one is as it left it), its nodes of ids that no node of a project has.
+///
+/// # Errors
+/// There is no such photo (`-32602`, `missing`), or it has no current version.
+pub fn previewed(
+    project: &Project,
+    photo: &str,
+    preset: &crate::photo_presets::Saved,
+    amount: f64,
+) -> Result<Project, Fault> {
+    let (found, _) = photo_of(project, photo)?;
+    let mut tried = project.clone();
+    let at = tried
+        .photos
+        .iter()
+        .position(|candidate| candidate.id == found.id)
+        .expect("found above");
+    let look = tried.photos[at].current_mut().ok_or_else(|| {
+        Fault::params(format!("photo {photo} has no current version"))
+            .with_data(json!({"reason": "version"}))
+    })?;
+    // `$` begins no id of a node of a project: these are of the drawing alone.
+    let ids: Vec<String> = (1..=preset.look.node_ids().len())
+        .map(|k| format!("$preset{k}"))
+        .collect();
+    let (grade, _) = columbina_model::photo_preset::applied(
+        &look.grade,
+        look.preset.as_ref(),
+        (&preset.id, &preset.name, &preset.look.with_node_ids(&ids)),
+        amount,
+        "$photo_tab",
+    );
+    look.grade = grade;
+    look.preset = None;
+    Ok(tried)
+}
+
+/// The thumbnails of photo `photo` of `project` with each preset of `presets` on it, at
+/// `asked.amount` (`photo.preset_thumbnails`): `{"thumbnails": [...]}` in the order asked, each
+/// `{"preset", "photo", "version", "width", "height", "png"}` as `photo.thumbnail` draws it, or
+/// `{"preset", "error"}` of a preset that is not there. Each is kept once drawn, as the thumbnails
+/// of photos are, by what makes its pixels. This blocks.
+///
+/// # Errors
+/// There is no such photo (`-32602`), its picture cannot be read (`-32002`), or there is no card
+/// (`-32004`).
+pub fn preset_thumbnails(
+    prober: &Prober,
+    project: &Project,
+    asked: &PresetThumbnails,
+    presets: &[Result<crate::photo_presets::Saved, Fault>],
+) -> Result<Value, Fault> {
+    prober.read(project, &asked.photo)?;
+    let tried: Vec<Result<Project, Fault>> = presets
+        .iter()
+        .map(|preset| match preset {
+            Ok(preset) => previewed(project, &asked.photo, preset, asked.amount),
+            Err(fault) => Err(fault.clone()),
+        })
+        .collect();
+    prober.with(|drawer| {
+        let made: Vec<Value> = asked
+            .presets
+            .iter()
+            .zip(&tried)
+            .map(|(preset, tried)| {
+                let drawn = tried.as_ref().map_err(Clone::clone).and_then(|tried| {
+                    drawer.thumbnail(tried, &asked.photo, asked.width, asked.height)
+                });
+                match drawn {
+                    Ok(mut made) => {
+                        made["preset"] = json!(preset);
+                        made
+                    }
+                    Err(fault) => json!({"preset": preset, "error": fault_written(&fault)}),
+                }
+            })
             .collect();
         Ok(json!({ "thumbnails": made }))
     })
@@ -395,7 +565,7 @@ mod tests {
         assert_eq!(read_viewer_photo(Some(&raw(&json!({})))).unwrap(), None);
         assert_eq!(
             read_viewer_photo(Some(&raw(&json!({"photo": null})))).unwrap(),
-            Some((None, plain))
+            Some((None, plain.clone()))
         );
         assert_eq!(
             read_viewer_photo(Some(&raw(&json!({"photo": "p1", "monitor": "timeline"})))).unwrap(),
@@ -417,7 +587,7 @@ mod tests {
                 Some("p1".into()),
                 Shows {
                     uncropped: true,
-                    compare: None
+                    ..Shows::default()
                 }
             ))
         );
@@ -428,11 +598,11 @@ mod tests {
             Some((
                 Some("p1".into()),
                 Shows {
-                    uncropped: false,
                     compare: Some(Compare {
                         before: Before::Version(1),
                         layout: Layout::SideBySide
-                    })
+                    }),
+                    ..Shows::default()
                 }
             ))
         );
@@ -455,6 +625,15 @@ mod tests {
                 json!({"photo": "p1", "uncropped": true, "compare": {"before": "original", "layout": "split"}}),
                 "compare",
             ),
+            (json!({"preset": {"preset": "builtin:bw_soft"}}), "photo"),
+            (
+                json!({"photo": "p1", "uncropped": true, "preset": {"preset": "builtin:bw_soft"}}),
+                "compare",
+            ),
+            (
+                json!({"photo": "p1", "preset": {"preset": "builtin:bw_soft", "amount": 101}}),
+                "amount",
+            ),
         ] {
             let refused = read_viewer_photo(Some(&raw(&params))).unwrap_err();
             assert_eq!(refused.code, rpc::INVALID_PARAMS, "{params}");
@@ -467,6 +646,86 @@ mod tests {
         ] {
             assert!(read_viewer_photo(Some(&raw(&params))).is_err(), "{params}");
         }
+    }
+
+    #[test]
+    fn viewer_photo_tries_a_preset_on_the_photo_at_an_amount() {
+        let asked = read_viewer_photo(Some(&raw(
+            &json!({"photo": "p1", "preset": {"preset": "builtin:film_warm", "amount": 40}}),
+        )))
+        .unwrap()
+        .unwrap();
+        assert_eq!(asked.0.as_deref(), Some("p1"));
+        let tried = asked.1.tried.unwrap();
+        assert_eq!((tried.id.as_str(), tried.amount), ("builtin:film_warm", 40.0));
+        assert!(tried.preset.is_none());
+        let full = read_viewer_photo(Some(&raw(
+            &json!({"photo": "p1", "preset": {"preset": "pp3"}}),
+        )))
+        .unwrap()
+        .unwrap();
+        assert_eq!(full.1.tried.unwrap().amount, 100.0);
+        assert!(read_viewer_photo(Some(&raw(
+            &json!({"photo": "p1", "preset": {"amount": 40}})
+        )))
+        .is_err());
+    }
+
+    #[test]
+    fn preset_thumbnails_are_asked_of_1_to_64_presets_at_an_amount() {
+        let asked = PresetThumbnails::read(Some(&raw(
+            &json!({"photo": "p1", "presets": ["builtin:film_warm", "pp2"]}),
+        )))
+        .unwrap();
+        assert_eq!((asked.height, asked.width, asked.amount), (90, None, 100.0));
+        let reason = |params: Value| {
+            PresetThumbnails::read(Some(&raw(&params))).unwrap_err().data.unwrap()["reason"].clone()
+        };
+        assert_eq!(reason(json!({"photo": "p1", "presets": []})), "presets");
+        let many: Vec<String> = (0..65).map(|k| format!("pp{k}")).collect();
+        assert_eq!(reason(json!({"photo": "p1", "presets": many})), "presets");
+        assert_eq!(
+            reason(json!({"photo": "p1", "presets": ["pp1"], "amount": -1})),
+            "amount"
+        );
+        assert_eq!(
+            reason(json!({"photo": "p1", "presets": ["pp1"], "height": 0})),
+            "height"
+        );
+        assert_eq!(
+            reason(json!({"photo": "p1", "presets": ["pp1"], "width": 513})),
+            "width"
+        );
+        assert!(PresetThumbnails::read(Some(&raw(&json!({"presets": ["pp1"]})))).is_err());
+    }
+
+    #[test]
+    fn a_photo_previewed_with_a_preset_is_as_applying_it_makes_it_and_the_project_is_not_changed() {
+        use columbina_model::photo_preset::builtin;
+        let project = super::super::tests::project(
+            std::path::Path::new("C:/photos/none.png"),
+            (60, 40),
+            0,
+            false,
+        );
+        let found = builtin::find("builtin:film_cinema").unwrap();
+        let preset = crate::photo_presets::Saved {
+            id: found.id(),
+            name: found.name.into(),
+            look: found.look.clone(),
+        };
+        let tried = previewed(&project, "p1", &preset, 100.0).unwrap();
+        let grade = &tried.photos[0].versions[0].grade;
+        assert_eq!(grade.nodes.len(), 2);
+        assert!(grade.nodes.iter().all(|node| node.id.starts_with('$')));
+        assert!(grade.is_complete());
+        assert_eq!(tried.photos[0].versions[0].preset, None);
+        // Nothing of the project changes, and at 0 the photo is as it is.
+        assert_eq!(project.photos[0].versions[0].grade, columbina_model::Grade::default());
+        let none = previewed(&project, "p1", &preset, 0.0).unwrap();
+        assert_eq!(none, project);
+        let missing = previewed(&project, "p9", &preset, 50.0).unwrap_err();
+        assert_eq!(missing.data.unwrap()["reason"], "missing");
     }
 
     #[test]

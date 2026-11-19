@@ -188,7 +188,12 @@ impl<'a> Bands<'a> {
                 .zip(band.chunks_exact_mut(row_length))
             {
                 let into = &mut row[x as usize * 3..(x as usize + across) * 3];
-                for (pixel, rgb) in read.chunks_exact(4).zip(into.chunks_exact_mut(3)) {
+                for (pixel, rgb) in read
+                    .as_chunks::<4>()
+                    .0
+                    .iter()
+                    .zip(into.as_chunks_mut::<3>().0.iter_mut())
+                {
                     rgb.copy_from_slice(&pixel[..3]);
                 }
             }
@@ -325,7 +330,11 @@ impl Resampler {
     /// `source` resampled across.
     fn across(&self, source: &[f32]) -> Vec<f32> {
         let mut out = vec![0.0_f32; self.width * 3];
-        for (taps, pixel) in self.columns.iter().zip(out.chunks_exact_mut(3)) {
+        for (taps, pixel) in self
+            .columns
+            .iter()
+            .zip(out.as_chunks_mut::<3>().0.iter_mut())
+        {
             for (offset, weight) in taps.weights.iter().enumerate() {
                 let at = (taps.start + offset) * 3;
                 if let Some(read) = source.get(at..at + 3) {

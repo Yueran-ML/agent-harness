@@ -63,15 +63,12 @@ pub const SPLIT_LINE: f32 = 1.0;
 pub fn uncropped(project: &Project, photo: &str) -> Option<Project> {
     let at = project.photos.iter().position(|found| found.id == photo)?;
     let version = project.photos[at].version;
-    if project.photos[at]
+    project.photos[at]
         .versions
         .get(version)?
         .frame
         .crop
-        .is_none()
-    {
-        return None;
-    }
+        .as_ref()?;
     let mut made = project.clone();
     made.photos[at].versions[version].frame.crop = None;
     Some(made)
@@ -137,9 +134,9 @@ impl<K: PartialEq + Clone> Made<K> {
                 return Arc::clone(made);
             }
         }
-        let made = make(project).map_or_else(|| Arc::clone(project), Arc::new);
-        self.made = Some((Arc::clone(project), key.clone(), Arc::clone(&made)));
-        made
+        let fresh = make(project).map_or_else(|| Arc::clone(project), Arc::new);
+        self.made = Some((Arc::clone(project), key.clone(), Arc::clone(&fresh)));
+        fresh
     }
 }
 
@@ -297,16 +294,16 @@ mod tests {
         let mut made = Made::<String>::default();
         let base = Arc::new(project());
         let mut times = 0;
-        let mut make = |project: &Project| {
+        let mut uncrop = |project: &Project| {
             times += 1;
             uncropped(project, "p1")
         };
-        let first = made.of(&base, &"p1".to_owned(), &mut make);
-        let again = made.of(&base, &"p1".to_owned(), &mut make);
+        let first = made.of(&base, &"p1".to_owned(), &mut uncrop);
+        let again = made.of(&base, &"p1".to_owned(), &mut uncrop);
         assert!(Arc::ptr_eq(&first, &again));
         assert!(!Arc::ptr_eq(&first, &base));
-        made.of(&Arc::new(project()), &"p1".to_owned(), &mut make);
-        made.of(&base, &"p2".to_owned(), &mut make);
+        made.of(&Arc::new(project()), &"p1".to_owned(), &mut uncrop);
+        made.of(&base, &"p2".to_owned(), &mut uncrop);
         assert_eq!(times, 3);
         // Where nothing is made, the project itself.
         let none = made.of(&base, &"p3".to_owned(), |_| None);

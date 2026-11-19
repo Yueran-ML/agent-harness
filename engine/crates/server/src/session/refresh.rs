@@ -27,6 +27,9 @@ struct Refresh {
     ids: Vec<String>,
 }
 
+/// A `set_media`, and the new value of each setting that it changes.
+type Change = (Op, Map<String, Value>);
+
 /// A media item that was refreshed: its id, and the new value of each setting that changed.
 #[derive(Serialize)]
 struct Refreshed {
@@ -168,11 +171,7 @@ async fn read_each(engine: &Engine, ids: &[String]) -> Vec<Read> {
 /// The `set_media` that sets media `id` of `checked` as its file was `found` again, and what it
 /// changes, applied to `checked` so that the next is tried after it; none where nothing differs,
 /// or why it is not set.
-fn refresh_one(
-    checked: &mut Project,
-    id: &str,
-    found: Read,
-) -> Result<Option<(Op, Map<String, Value>)>, Failed> {
+fn refresh_one(checked: &mut Project, id: &str, found: Read) -> Result<Option<Change>, Failed> {
     let fresh = match found {
         Read::Media(media) => media,
         Read::Failed(why) => return Err(why),
@@ -248,7 +247,7 @@ fn cannot(id: &str, error: &MediaError) -> Failed {
 
 /// The `set_media` that makes the picture of media `id`, which is `now`, as its file was `read`
 /// again, and the new value of each setting that it changes; none where nothing differs.
-fn set_media(id: &str, now: &VideoFacts, read: &VideoFacts) -> Option<(Op, Map<String, Value>)> {
+fn set_media(id: &str, now: &VideoFacts, read: &VideoFacts) -> Option<Change> {
     let mut changed = Map::new();
     let mut differs = |name: &str, before: Value, after: Value| {
         let differ = before != after;

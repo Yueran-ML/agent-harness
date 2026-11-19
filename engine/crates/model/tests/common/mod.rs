@@ -551,7 +551,7 @@ fn bin_or_media_of(project: &Project, spec: &Spec, kind: u8) -> Op {
                 width: bit(spec, 4).then(|| u32::try_from(spec.c % 5 * 640).unwrap()),
                 height: bit(spec, 4).then(|| u32::try_from(spec.a % 4 * 480 + 1).unwrap()),
                 rotation: bit(spec, 5).then(|| turns[spec.c % turns.len()]),
-                mirror: bit(spec, 6).then(|| spec.a % 2 == 0),
+                mirror: bit(spec, 6).then_some(spec.a.is_multiple_of(2)),
                 id,
                 name: bit(spec, 0).then(|| "Renamed".into()),
                 bin: bit(spec, 1).then(|| some_bin(spec.c)),

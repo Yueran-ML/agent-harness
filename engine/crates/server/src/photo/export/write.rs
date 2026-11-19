@@ -201,7 +201,7 @@ impl ImageBuffer for Pulled<'_, '_> {
                 }
             }
         }
-        for rgb in pull.last.chunks_exact(3) {
+        for rgb in pull.last.as_chunks::<3>().0 {
             let (luma, blue, red) = rgb_to_ycbcr(rgb[0], rgb[1], rgb[2]);
             buffers[0].push(luma);
             buffers[1].push(blue);
@@ -283,14 +283,14 @@ fn jpeg(
             progress,
         }),
     };
-    let encoded = encoder.encode_image(pulled);
+    let written = encoder.encode_image(pulled);
     if let Some(error) = failure.into_inner() {
         return Err(error);
     }
     if cancel.load(Ordering::Acquire) {
         return Err(cancelled());
     }
-    encoded.map_err(|error| not_written(&error))?;
+    written.map_err(|error| not_written(&error))?;
     Ok(left_out)
 }
 
@@ -420,7 +420,7 @@ fn tiff(
     let tree = tiff_tree(meta, (width, height), encoding.sixteen, rows, strip);
     let within = u32::try_from(directories_at)
         .ok()
-        .filter(|at| u64::from(*at) + tree.size() <= u64::from(u32::MAX));
+        .filter(|at| u32::try_from(u64::from(*at) + tree.size()).is_ok());
     let Some(at) = within else {
         return Err(too_large(format!(
             "a TIFF of {width}×{height} pixels would be larger than the 4 GiB that a TIFF holds"

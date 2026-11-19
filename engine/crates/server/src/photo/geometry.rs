@@ -422,12 +422,12 @@ pub fn level(scale: f64, draft: bool, coarsest: u32) -> u32 {
     (sharp + u32::from(draft)).min(coarsest)
 }
 
-/// The tiles of `side` pixels that a grid of `size` is drawn in, row after row from its top
-/// left; those at its right and bottom smaller.
+/// The tiles of `edge` pixels a side that a grid of `size` is drawn in, row after row from its
+/// top left; those at its right and bottom smaller.
 #[cfg(test)]
 #[must_use]
-pub fn tiles(size: (u32, u32), side: u32) -> Vec<Area> {
-    let side = side.max(1);
+pub fn tiles(size: (u32, u32), edge: u32) -> Vec<Area> {
+    let edge = edge.max(1);
     let mut tiles = Vec::new();
     let mut y = 0;
     while y < size.1 {
@@ -436,12 +436,12 @@ pub fn tiles(size: (u32, u32), side: u32) -> Vec<Area> {
             tiles.push(Area {
                 x,
                 y,
-                width: side.min(size.0 - x),
-                height: side.min(size.1 - y),
+                width: edge.min(size.0 - x),
+                height: edge.min(size.1 - y),
             });
-            x += side;
+            x += edge;
         }
-        y += side;
+        y += edge;
     }
     tiles
 }
@@ -517,8 +517,10 @@ pub fn place(
         f64::from(x1) * factor,
         f64::from(y1) * factor,
     ];
-    let middle =
-        framing.shown_of_stored(((stored[0] + stored[2]) / 2.0, (stored[1] + stored[3]) / 2.0));
+    let middle = framing.shown_of_stored((
+        f64::midpoint(stored[0], stored[2]),
+        f64::midpoint(stored[1], stored[3]),
+    ));
     let own = framing.shown.size((f64::from(x1 - x0), f64::from(y1 - y0)));
     let canvas = (f64::from(area.width), f64::from(area.height));
     let fitted = fit(canvas, own);

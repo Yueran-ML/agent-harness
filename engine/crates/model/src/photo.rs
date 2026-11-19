@@ -1069,9 +1069,9 @@ mod tests {
                 what: "album_depth"
             })
         );
-        let lost = album("l50", Some("l60"));
+        let stray = album("l50", Some("l60"));
         assert_eq!(
-            check_album_place(&albums, &lost),
+            check_album_place(&albums, &stray),
             Err(OpError::Missing {
                 what: "album",
                 id: "l60".into()

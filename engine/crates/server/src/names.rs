@@ -985,7 +985,8 @@ fn visit<E>(op: &mut Op, f: &mut impl FnMut(&mut Id, Role) -> Result<(), E>) -> 
         | Op::SetTimeline { id, .. }
         | Op::RemoveBin { id }
         | Op::RemoveGroup { id }
-        | Op::SetGroup { id, .. } => f(id, Role::Names),
+        | Op::SetGroup { id, .. }
+        | Op::RemoveAlbum { id } => f(id, Role::Names),
         Op::SetProxy { media, .. } => f(media, Role::Names),
         Op::SetColorSettings { .. } => Ok(()),
         Op::AddTimeline { timeline, .. } => {
@@ -1107,7 +1108,7 @@ fn visit<E>(op: &mut Op, f: &mut impl FnMut(&mut Id, Role) -> Result<(), E>) -> 
             f(track, Role::NamesTrack(of))?;
             f(&mut cue.id, Role::Gives(Place::Cue(None, cue.start)))
         }
-        Op::SetBin { id, parent, .. } => {
+        Op::SetBin { id, parent, .. } | Op::MoveAlbum { id, parent, .. } => {
             f(id, Role::Names)?;
             match parent {
                 Some(Some(parent)) => f(parent, Role::Names),
@@ -1469,14 +1470,6 @@ fn visit<E>(op: &mut Op, f: &mut impl FnMut(&mut Id, Role) -> Result<(), E>) -> 
                 }
             }
             f(&mut album.id, Role::Gives(Place::Album))
-        }
-        Op::RemoveAlbum { id } => f(id, Role::Names),
-        Op::MoveAlbum { id, parent, .. } => {
-            f(id, Role::Names)?;
-            match parent {
-                Some(Some(parent)) => f(parent, Role::Names),
-                _ => Ok(()),
-            }
         }
         Op::SetAlbum { id, photos, .. } => {
             f(id, Role::Names)?;

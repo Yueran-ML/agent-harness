@@ -195,7 +195,7 @@ impl Still {
             let y = y0 as usize + row;
             let first = (y * of.width as usize + x0 as usize) * 4;
             let read = &of.halves[first..first + width as usize * 4];
-            for (bytes, half) in into.chunks_exact_mut(2).zip(read) {
+            for (bytes, half) in into.as_chunks_mut::<2>().0.iter_mut().zip(read) {
                 bytes.copy_from_slice(&half.to_le_bytes());
             }
         }

@@ -342,7 +342,7 @@ fn a_project_whose_photos_or_albums_the_operations_could_not_have_made_is_refuse
     refuse(
         &|v| {
             v["photos"][0]["versions"][0]["frame"]["crop"] =
-                json!({"x": 0, "y": 0, "width": 6001, "height": 10})
+                json!({"x": 0, "y": 0, "width": 6001, "height": 10});
         },
         "photo",
         "p12",
@@ -2437,7 +2437,7 @@ fn op_of(project: &Project, n: [usize; 4]) -> Op {
     let photos: Vec<String> = project.photos.iter().map(|p| p.id.clone()).collect();
     let albums: Vec<String> = project.albums.iter().map(|a| a.id.clone()).collect();
     let pick = |items: &[String], k: usize, bogus: &str| -> String {
-        if k % 13 == 0 || items.is_empty() {
+        if k.is_multiple_of(13) || items.is_empty() {
             bogus.into()
         } else {
             items[k % items.len()].clone()
@@ -2453,14 +2453,14 @@ fn op_of(project: &Project, n: [usize; 4]) -> Op {
                 .map(|at| items[(k / 2 + at) % items.len()].clone())
                 .collect()
         };
-        if k % 17 == 0 {
+        if k.is_multiple_of(17) {
             chosen.push("p99".into());
         }
         chosen
     };
     let media = ["m5", "m6", "m7", "m1"];
     // Now and then the video, which is no still.
-    let kinds = if n[3] % 11 == 0 { 4 } else { 3 };
+    let kinds = if n[3].is_multiple_of(11) { 4 } else { 3 };
     let label = Label::ALL[n[2] % Label::ALL.len()];
     let photo_id = pick(&photos, n[1], "p99");
     let album_id = pick(&albums, n[2], "l99");
@@ -2490,13 +2490,15 @@ fn op_of(project: &Project, n: [usize; 4]) -> Op {
                         rating: u8::try_from((n[2] + k) % 7).unwrap(),
                         ..Photo::new("", media[(n[3] + k) % kinds])
                     },
-                    index: (n[2] % 3 == 0).then_some((n[3] + k) % (photos.len() + 2)),
-                    albums: if albums.is_empty() || n[3] % 4 == 0 {
+                    index: n[2]
+                        .is_multiple_of(3)
+                        .then_some((n[3] + k) % (photos.len() + 2)),
+                    albums: if albums.is_empty() || n[3].is_multiple_of(4) {
                         vec![]
                     } else {
                         vec![AlbumPlace {
                             album: albums[(n[3] + k) % albums.len()].clone(),
-                            at: (n[1] % 2 == 0).then_some(k),
+                            at: n[1].is_multiple_of(2).then_some(k),
                         }]
                     },
                 })
@@ -2509,9 +2511,11 @@ fn op_of(project: &Project, n: [usize; 4]) -> Op {
             photos: some(&photos, n[1])
                 .into_iter()
                 .map(|id| PhotoChange {
-                    rating: (n[2] % 2 == 0).then_some(u8::try_from(n[3] % 7).unwrap()),
-                    flag: (n[3] % 3 == 0).then_some(Flag::Reject),
-                    label: (n[2] % 3 == 1).then_some((n[3] % 2 == 0).then_some(label)),
+                    rating: n[2]
+                        .is_multiple_of(2)
+                        .then_some(u8::try_from(n[3] % 7).unwrap()),
+                    flag: n[3].is_multiple_of(3).then_some(Flag::Reject),
+                    label: (n[2] % 3 == 1).then_some(n[3].is_multiple_of(2).then_some(label)),
                     // Now and then a keyword twice, a time out of its bounds, or a still as the
                     // live video, which are refused.
                     keywords: (n[3] % 4 == 1).then(|| {
@@ -2519,19 +2523,26 @@ fn op_of(project: &Project, n: [usize; 4]) -> Op {
                             .map(|k| format!("k{}", (n[1] + k * (1 + n[3] % 2)) % 4))
                             .collect()
                     }),
-                    title: (n[1] % 5 == 0).then(|| format!("T{}", n[3] % 3)),
+                    title: n[1].is_multiple_of(5).then(|| format!("T{}", n[3] % 3)),
                     caption: (n[1] % 7 == 1).then(String::new),
-                    time: (n[2] % 5 == 1).then_some((n[3] % 3 != 0).then_some(Taken {
-                        utc: i64::try_from(n[1]).unwrap() - 1_000_000,
-                        offset: (n[3] % 2 == 0).then_some(60 * i32::try_from(n[2] % 30).unwrap()),
-                    })),
-                    place: (n[2] % 5 == 2).then_some((n[3] % 3 != 0).then_some(Location {
-                        latitude: number(n[1] % 100) - 5.0,
-                        longitude: number(n[3] % 360) - 180.0,
-                        altitude: None,
-                    })),
-                    live_video: (n[3] % 5 == 3)
-                        .then_some((n[2] % 3 != 0).then(|| ["m1", "m5"][n[1] % 2].to_owned())),
+                    time: (n[2] % 5 == 1).then_some(
+                        (!n[3].is_multiple_of(3)).then_some(Taken {
+                            utc: i64::try_from(n[1]).unwrap() - 1_000_000,
+                            offset: n[3]
+                                .is_multiple_of(2)
+                                .then_some(60 * i32::try_from(n[2] % 30).unwrap()),
+                        }),
+                    ),
+                    place: (n[2] % 5 == 2).then_some((!n[3].is_multiple_of(3)).then_some(
+                        Location {
+                            latitude: number(n[1] % 100) - 5.0,
+                            longitude: number(n[3] % 360) - 180.0,
+                            altitude: None,
+                        },
+                    )),
+                    live_video: (n[3] % 5 == 3).then_some(
+                        (!n[2].is_multiple_of(3)).then(|| ["m1", "m5"][n[1] % 2].to_owned()),
+                    ),
                     ..PhotoChange::of(id)
                 })
                 .collect(),
@@ -2539,7 +2550,7 @@ fn op_of(project: &Project, n: [usize; 4]) -> Op {
         4 => Op::SetPhotoFrame {
             photo: photo_id,
             frame: Frame {
-                crop: (n[2] % 2 == 0).then_some(Rect {
+                crop: n[2].is_multiple_of(2).then_some(Rect {
                     x: number(n[3] % 50),
                     y: number(n[2] % 40),
                     width: number(100 + n[3] % 250),
@@ -2547,18 +2558,18 @@ fn op_of(project: &Project, n: [usize; 4]) -> Op {
                 }),
                 angle: number(n[3] % 100) - 50.0,
                 turns: u8::try_from(n[2] % 5).unwrap(),
-                flip_horizontal: n[3] % 2 == 0,
-                flip_vertical: n[2] % 3 == 0,
+                flip_horizontal: n[3].is_multiple_of(2),
+                flip_vertical: n[2].is_multiple_of(3),
             },
         },
         5 => Op::AddVersion {
             photo: photo_id,
             // Now and then of another still, or of a video, which is refused.
-            look: (n[2] % 2 == 0).then(|| Look {
-                media: (n[1] % 3 == 0).then(|| media[n[3] % 4].to_owned()),
+            look: n[2].is_multiple_of(2).then(|| Look {
+                media: n[1].is_multiple_of(3).then(|| media[n[3] % 4].to_owned()),
                 ..Look::new(format!("Look {}", n[3] % 5))
             }),
-            index: (n[3] % 2 == 0).then_some(n[2] % (versions + 2)),
+            index: n[3].is_multiple_of(2).then_some(n[2] % (versions + 2)),
         },
         6 => Op::RemoveVersion {
             photo: photo_id,
@@ -2567,9 +2578,10 @@ fn op_of(project: &Project, n: [usize; 4]) -> Op {
         7 => Op::SetVersion {
             photo: photo_id,
             index: n[2] % (versions + 1),
-            name: (n[1] % 2 == 0).then(|| format!("Look {}", n[3] % 4)),
-            media: (n[1] % 3 == 1).then(|| (n[3] % 3 != 0).then(|| media[n[2] % 4].to_owned())),
-            live_video: (n[1] % 4 == 2).then(|| (n[3] % 2 == 0).then(|| "m1".to_owned())),
+            name: n[1].is_multiple_of(2).then(|| format!("Look {}", n[3] % 4)),
+            media: (n[1] % 3 == 1)
+                .then(|| (!n[3].is_multiple_of(3)).then(|| media[n[2] % 4].to_owned())),
+            live_video: (n[1] % 4 == 2).then(|| n[3].is_multiple_of(2).then(|| "m1".to_owned())),
         },
         8 => Op::ChooseVersion {
             photo: photo_id,
@@ -2577,24 +2589,26 @@ fn op_of(project: &Project, n: [usize; 4]) -> Op {
         },
         9 => Op::AddAlbum {
             album: Album {
-                id: if n[3] % 9 == 0 {
+                id: if n[3].is_multiple_of(9) {
                     "l1".into()
                 } else {
                     String::new()
                 },
                 name: format!("Album {}", n[1] % 5),
                 // Inside another album one time in two, now and then one that is not there.
-                parent: (n[1] % 2 == 0).then(|| pick(&albums, n[3], "l99")),
+                parent: n[1].is_multiple_of(2).then(|| pick(&albums, n[3], "l99")),
                 photos: some(&photos, n[2]),
             },
-            index: (n[3] % 2 == 0).then_some(n[2] % 3),
+            index: n[3].is_multiple_of(2).then_some(n[2] % 3),
             descendants: vec![],
         },
         10 => Op::RemoveAlbum { id: album_id },
         11 => Op::SetAlbum {
             id: album_id,
-            name: (n[1] % 2 == 0).then(|| format!("Album {}", n[3] % 5)),
-            photos: (n[3] % 2 == 0).then(|| some(&photos, n[1])),
+            name: n[1]
+                .is_multiple_of(2)
+                .then(|| format!("Album {}", n[3] % 5)),
+            photos: n[3].is_multiple_of(2).then(|| some(&photos, n[1])),
         },
         12 => Op::MoveAlbum {
             // Into another album, to the top level, or where it is; now and then into one
@@ -2609,12 +2623,26 @@ fn op_of(project: &Project, n: [usize; 4]) -> Op {
         },
         13 => Op::PutPhotos {
             album: album_id,
-            photos: some(if n[3] % 7 == 0 { &held } else { &outside }, n[1]),
-            at: (n[3] % 2 == 0).then_some(n[3] % 4),
+            photos: some(
+                if n[3].is_multiple_of(7) {
+                    &held
+                } else {
+                    &outside
+                },
+                n[1],
+            ),
+            at: n[3].is_multiple_of(2).then_some(n[3] % 4),
         },
         14 => Op::TakePhotos {
             album: album_id,
-            photos: some(if n[3] % 7 == 0 { &outside } else { &held }, n[1]),
+            photos: some(
+                if n[3].is_multiple_of(7) {
+                    &outside
+                } else {
+                    &held
+                },
+                n[1],
+            ),
         },
         _ => Op::MovePhotos {
             album: album_id,
@@ -2639,34 +2667,31 @@ fn random_operations_on_photos_are_taken_back_by_their_inverses_or_change_nothin
         };
         let op = op_of(&project, [next(), next(), next(), next()]);
         let before = project.clone();
-        match apply_done(&mut project, op.clone()) {
-            Ok((done, inverse)) => {
-                let name = serde_json::to_value(&op).unwrap()["op"]
-                    .as_str()
-                    .unwrap()
-                    .to_owned();
-                *done_by_kind.entry(name).or_default() += 1;
-                valid(&project);
-                let after = project.clone();
-                let mut undone = after.clone();
-                let again = apply(&mut undone, inverse.clone())
-                    .unwrap_or_else(|e| panic!("{inverse:?} of {op:?}: {e}"));
-                assert_eq!(
-                    undone,
-                    Project {
-                        next_id: after.next_id,
-                        ..before
-                    },
-                    "{op:?}"
-                );
-                assert_eq!(again, done, "{op:?}");
-                apply(&mut undone, again).unwrap();
-                assert_eq!(undone, after, "{op:?}");
-            }
-            Err(_) => {
-                assert_eq!(project, before, "{op:?}");
-                refusals += 1;
-            }
+        if let Ok((done, inverse)) = apply_done(&mut project, op.clone()) {
+            let name = serde_json::to_value(&op).unwrap()["op"]
+                .as_str()
+                .unwrap()
+                .to_owned();
+            *done_by_kind.entry(name).or_default() += 1;
+            valid(&project);
+            let after = project.clone();
+            let mut undone = after.clone();
+            let again = apply(&mut undone, inverse.clone())
+                .unwrap_or_else(|e| panic!("{inverse:?} of {op:?}: {e}"));
+            assert_eq!(
+                undone,
+                Project {
+                    next_id: after.next_id,
+                    ..before
+                },
+                "{op:?}"
+            );
+            assert_eq!(again, done, "{op:?}");
+            apply(&mut undone, again).unwrap();
+            assert_eq!(undone, after, "{op:?}");
+        } else {
+            assert_eq!(project, before, "{op:?}");
+            refusals += 1;
         }
     }
     assert_eq!(done_by_kind.len(), 15, "{done_by_kind:?}");

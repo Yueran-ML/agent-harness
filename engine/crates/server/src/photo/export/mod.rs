@@ -538,7 +538,7 @@ pub struct Job {
     luts: LutPlaces,
     notify: Notify,
     cancel: Arc<AtomicBool>,
-    job: String,
+    id: String,
 }
 
 impl Job {
@@ -565,7 +565,7 @@ impl Job {
             luts,
             notify,
             cancel,
-            job,
+            id: job,
         }
     }
 
@@ -581,7 +581,7 @@ impl Job {
             luts,
             notify,
             cancel,
-            job,
+            id: job,
         } = self;
         let count = plan.photos.len();
         let mut teller = Teller {

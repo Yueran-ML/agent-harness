@@ -16,6 +16,7 @@
 //! taken away.
 
 use std::collections::HashSet;
+use std::fmt::Write as _;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -77,9 +78,7 @@ impl Pattern {
         let mut pieces = Vec::new();
         let mut rest = text;
         while !rest.is_empty() {
-            let brace = rest
-                .find(|c: char| c == '{' || c == '}')
-                .unwrap_or(rest.len());
+            let brace = rest.find(['{', '}']).unwrap_or(rest.len());
             if brace > 0 {
                 pieces.push(Piece::Text(rest[..brace].to_owned()));
             }
@@ -129,7 +128,7 @@ impl Pattern {
                 Piece::Version => name.push_str(facts.version),
                 Piece::Index => {
                     let figures = facts.count.max(1).to_string().len();
-                    name.push_str(&format!("{:0figures$}", facts.index));
+                    let _ = write!(name, "{:0figures$}", facts.index);
                 }
                 Piece::Title => name.push_str(facts.title),
                 Piece::Date => name.push_str(facts.date.unwrap_or("")),

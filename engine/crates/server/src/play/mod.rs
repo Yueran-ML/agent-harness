@@ -515,7 +515,7 @@ impl Transport {
         };
         match crate::photo::calls::read_viewer_photo(params)? {
             None => Ok(photo.told()),
-            Some((shown, shows)) => photo.show_as(shown, Arc::new(project.clone()), shows).await,
+            Some((shown, how)) => photo.show_as(shown, Arc::new(project.clone()), how).await,
         }
     }
 

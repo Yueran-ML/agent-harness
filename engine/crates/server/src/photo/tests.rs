@@ -293,6 +293,11 @@ fn a_photo_with_the_sliders_of_the_photo_tab_drawn_in_tiles_is_the_photo_drawn_w
 }
 
 #[test]
+#[allow(
+    clippy::too_many_lines,
+    clippy::type_complexity,
+    reason = "one case after another, each a tuple"
+)]
 fn each_setting_of_a_frame_puts_the_pixels_of_the_picture_where_it_should() {
     let Some(gpu) = columbina_compose::gpu_for_tests() else {
         return;
@@ -661,6 +666,7 @@ async fn the_monitor_shows_a_photo_in_place_of_its_timeline_and_lets_it_go() {
 }
 
 #[tokio::test]
+#[allow(clippy::too_many_lines, reason = "one case after another")]
 async fn the_monitor_shows_a_photo_uncropped_and_compared_with_a_look_before_it() {
     use super::compare::{Before, Compare, Layout, Shows};
     if columbina_compose::gpu_for_tests().is_none() {

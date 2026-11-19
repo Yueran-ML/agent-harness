@@ -3205,6 +3205,7 @@ fn written() -> String {
 }
 
 #[test]
+#[allow(clippy::too_many_lines, reason = "a line for each operation")]
 fn the_examples_of_the_operations_are_as_the_engine_applies_them() {
     let text = written();
     let names: Vec<String> = serde_json::from_str::<serde_json::Value>(&text)

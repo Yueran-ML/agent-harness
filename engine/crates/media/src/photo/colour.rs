@@ -273,7 +273,7 @@ mod tests {
     #[test]
     fn the_halves_of_a_still_are_its_floats_each_made_the_nearest_half() {
         // Two blocks of rows whole, and a part of a third.
-        let still = still(2 * ROWS as u32 + 2);
+        let still = still(2 * u32::try_from(ROWS).unwrap() + 2);
         let floats = working(&still).unwrap();
         let Samples::F32(floats) = floats.samples else {
             panic!("floats")
@@ -284,7 +284,11 @@ mod tests {
             assert_eq!(*half, crate::native::half_of(*float), "{at}");
         }
         // Opaque: alpha is 1.
-        assert!(halves.chunks_exact(4).all(|pixel| pixel[3] == 0x3c00));
+        assert!(halves
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .all(|pixel| pixel[3] == 0x3c00));
     }
 
     #[test]

@@ -148,7 +148,7 @@ fn the_filter_weighs_each_sample_once_and_keeps_flat_rows_flat_and_ramps_straigh
                     .collect())
             })
             .unwrap();
-        for pixel in row.chunks_exact(3) {
+        for pixel in row.as_chunks::<3>().0 {
             assert!((pixel[0] - 0.25).abs() < 1e-5 && (pixel[1] - 0.5).abs() < 1e-5);
         }
         // Pixels 3 to 9 of 13, whose filters reach no end of the row.
@@ -1429,7 +1429,7 @@ fn an_export_of_photos_is_a_job_of_the_queue_that_tells_of_itself_and_is_cancell
         .filter(|note| note["state"] == "running")
         .cloned()
         .collect();
-    assert!(!running.is_empty());
+    assert_ne!(running, Vec::<Value>::new());
     for note in &running {
         assert_eq!(note["kind"], "photos");
         assert_eq!(note["frames"], 2);

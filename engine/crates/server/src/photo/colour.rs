@@ -142,18 +142,17 @@ impl Colouring {
             .iter()
             .find(|(id, prepared)| id == photo && prepared.grade() == grade)
             .map(|(_, prepared)| Arc::clone(prepared));
-        let prepared = match kept {
-            Some(prepared) => prepared,
-            None => {
-                card.luts.prepare(grade);
-                let prepared = Arc::new(Prepared::new(grade, &self.options, &card.luts));
-                self.grades.retain(|(id, _)| id != photo);
-                self.grades.push((photo.to_owned(), Arc::clone(&prepared)));
-                if self.grades.len() > GRADES_KEPT {
-                    self.grades.remove(0);
-                }
-                prepared
+        let prepared = if let Some(prepared) = kept {
+            prepared
+        } else {
+            card.luts.prepare(grade);
+            let prepared = Arc::new(Prepared::new(grade, &self.options, &card.luts));
+            self.grades.retain(|(id, _)| id != photo);
+            self.grades.push((photo.to_owned(), Arc::clone(&prepared)));
+            if self.grades.len() > GRADES_KEPT {
+                self.grades.remove(0);
             }
+            prepared
         };
         for name in grade.nodes.iter().filter_map(|node| match &node.kind {
             NodeKind::Corrector(corrector) => corrector.lut.as_ref(),

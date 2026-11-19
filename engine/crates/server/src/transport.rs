@@ -1528,6 +1528,7 @@ impl Worker {
         self.world.tell(status, now, None);
     }
 
+    #[allow(clippy::too_many_lines, reason = "an arm for each command")]
     fn apply(&mut self, command: Command) {
         match command {
             Command::Load {

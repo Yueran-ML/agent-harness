@@ -444,6 +444,64 @@ export function newPhoto(media: string): Photo {
   return { id: '', media, versions: [newLook(FIRST_VERSION)], version: 0, rating: 0, flag: 'none', label: null };
 }
 
+/**
+ * The settings of the node of the Photo tab of a photo (a node of kind `photo`, PROTOCOL.md "The Photo tab"): Lightroom's
+ * Basic sliders, which Resolve 21 puts on the first node of a photo. Each is 0 at first and changes nothing there; each is a
+ * number, never keys (a photo has no frames). The engine writes them all.
+ */
+export interface PhotoBasic {
+  temperature: number; tint: number; exposure: number; contrast: number; highlights: number; shadows: number;
+  whites: number; blacks: number; texture: number; clarity: number; dehaze: number; vibrance: number; saturation: number;
+}
+export type PhotoBasicSetting = keyof PhotoBasic;
+/** The sliders of the Photo tab in the order of the Basic panel, with their bounds: `exposure` in stops, the rest ±100. */
+export const PHOTO_BASIC: readonly { name: PhotoBasicSetting; low: number; high: number; default: number }[] = [
+  { name: 'temperature', low: -100, high: 100, default: 0 },
+  { name: 'tint', low: -100, high: 100, default: 0 },
+  { name: 'exposure', low: -5, high: 5, default: 0 },
+  { name: 'contrast', low: -100, high: 100, default: 0 },
+  { name: 'highlights', low: -100, high: 100, default: 0 },
+  { name: 'shadows', low: -100, high: 100, default: 0 },
+  { name: 'whites', low: -100, high: 100, default: 0 },
+  { name: 'blacks', low: -100, high: 100, default: 0 },
+  { name: 'texture', low: -100, high: 100, default: 0 },
+  { name: 'clarity', low: -100, high: 100, default: 0 },
+  { name: 'dehaze', low: -100, high: 100, default: 0 },
+  { name: 'vibrance', low: -100, high: 100, default: 0 },
+  { name: 'saturation', low: -100, high: 100, default: 0 },
+];
+
+/** The settings of a new node of the Photo tab: every slider at 0, which changes nothing. */
+export function newPhotoBasic(): PhotoBasic {
+  return {
+    temperature: 0, tint: 0, exposure: 0, contrast: 0, highlights: 0, shadows: 0,
+    whites: 0, blacks: 0, texture: 0, clarity: 0, dehaze: 0, vibrance: 0, saturation: 0,
+  };
+}
+
+/** The node of the Photo tab of a grade, where it has one: its first node, where that is of kind `photo` (`Grade::photo_node`). */
+export function photoBasicNode(grade: Grade): Extract<GradeNode, { kind: 'photo' }> | null {
+  const first = grade.nodes[0];
+  return first !== undefined && first.kind === 'photo' ? first : null;
+}
+
+/** The sliders of the Photo tab of a grade as they are: those of its node of the Photo tab, or all at 0 where it has none. */
+export function photoBasicOf(grade: Grade): PhotoBasic {
+  return photoBasicNode(grade)?.params ?? newPhotoBasic();
+}
+
+/**
+ * The edit that the Photo tab sends (PROTOCOL.md "The Photo tab"): the sliders given of the node of the Photo tab of the
+ * current version of `photo`, the others kept; the engine adds the node, first, where the grade has none. A drag sends it
+ * again and again with a `gesture`. It is worked out into an `add_node` or a `set_node`, which is what `done` carries.
+ */
+export interface SetPhotoBasic { edit: 'set_photo_basic'; photo: string; settings: Partial<PhotoBasic> }
+
+/** `set_photo_basic` of the sliders `settings` of `photo`. */
+export function setPhotoBasic(photo: string, settings: Partial<PhotoBasic>): SetPhotoBasic {
+  return { edit: 'set_photo_basic', photo, settings: { ...settings } };
+}
+
 /** The current look of a photo. */
 export function currentLook(photo: Photo): PhotoLook {
   const look = photo.versions[photo.version];
@@ -924,7 +982,9 @@ export type GradeNode = { id: string; label: string; enabled: boolean; locked?: 
   | { kind: 'corrector'; params: Corrector }
   | { kind: 'parallel_mixer'; params: ParallelMixer }
   | { kind: 'layer_mixer'; params: LayerMixer }
-  | { kind: 'key_mixer'; params: KeyMixer });
+  | { kind: 'key_mixer'; params: KeyMixer }
+  /** The node of the Photo tab of a photo: first in its grade, once, and in no grade but a photo's. */
+  | { kind: 'photo'; params: PhotoBasic });
 export type NodeKind = GradeNode['kind'];
 /** What a link carries: the picture or a key. */
 export type LinkKind = 'rgb' | 'key';
@@ -2676,6 +2736,7 @@ function inputsOf(grade: Grade, id: string, kind: LinkKind): number {
     case 'corrector': return 1;
     case 'parallel_mixer': case 'layer_mixer': return kind === 'rgb' ? node.params.inputs : 0;
     case 'key_mixer': return kind === 'key' ? node.params.inputs.length : 0;
+    case 'photo': return kind === 'rgb' ? 1 : 0;
     default: return 0;
   }
 }

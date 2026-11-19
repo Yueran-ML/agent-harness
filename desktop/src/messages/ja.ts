@@ -929,7 +929,7 @@ export const ja: Messages = {
         videoTracks: 'ビデオトラック', level: '表示するノードグラフ',
         levels: { pre_clip: 'グループプリクリップ', clip: 'クリップ', post_clip: 'グループポストクリップ', timeline: 'タイムライン' },
         nodeSource: 'ソース', nodeOutput: '出力',
-        kinds: { corrector: 'コレクター', parallel_mixer: 'パラレルミキサー', layer_mixer: 'レイヤーミキサー', key_mixer: 'キーミキサー' },
+        kinds: { corrector: 'コレクター', parallel_mixer: 'パラレルミキサー', layer_mixer: 'レイヤーミキサー', key_mixer: 'キーミキサー', photo: 'フォト' },
         nodeMenu: {
           nodeMenu: 'ノードメニュー', graphMenu: 'ノードグラフメニュー', link: 'リンク', thumbMenu: 'クリップメニュー', tools: 'ノードエディターのツール',
           selectTool: '選択ツール', panTool: '手のひらツール', zoom: 'ズーム', labelField: 'ノードラベル',

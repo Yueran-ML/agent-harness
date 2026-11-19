@@ -1072,7 +1072,7 @@ export const en = {
         videoTracks: 'Video tracks', level: 'Node graph shown',
         levels: { pre_clip: 'Group Pre-Clip', clip: 'Clip', post_clip: 'Group Post-Clip', timeline: 'Timeline' },
         nodeSource: 'Source', nodeOutput: 'Output',
-        kinds: { corrector: 'Corrector', parallel_mixer: 'Parallel Mixer', layer_mixer: 'Layer Mixer', key_mixer: 'Key Mixer' },
+        kinds: { corrector: 'Corrector', parallel_mixer: 'Parallel Mixer', layer_mixer: 'Layer Mixer', key_mixer: 'Key Mixer', photo: 'Photo' },
         /** The node editor as it is edited, and its right-click menus (Reference Manual 20, pp. 3310–3322). */
         nodeMenu: {
           nodeMenu: 'Node menu', graphMenu: 'Node graph menu', link: 'Link', thumbMenu: 'Clip menu', tools: 'Node editor tools',

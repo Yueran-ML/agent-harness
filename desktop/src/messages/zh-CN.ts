@@ -879,7 +879,7 @@ export const zhCN: Messages = {
         videoTracks: '视频轨道', level: '显示的节点图',
         levels: { pre_clip: '群组片段前', clip: '片段', post_clip: '群组片段后', timeline: '时间线' },
         nodeSource: '源', nodeOutput: '输出',
-        kinds: { corrector: '校正器', parallel_mixer: '并行混合器', layer_mixer: '图层混合器', key_mixer: '键混合器' },
+        kinds: { corrector: '校正器', parallel_mixer: '并行混合器', layer_mixer: '图层混合器', key_mixer: '键混合器', photo: '照片' },
         nodeMenu: {
           nodeMenu: '节点菜单', graphMenu: '节点图菜单', link: '连接线', thumbMenu: '片段菜单', tools: '节点编辑器工具',
           selectTool: '选择工具', panTool: '抓手工具', zoom: '缩放', labelField: '节点标签',

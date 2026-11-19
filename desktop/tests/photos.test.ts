@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   albumSiblingIndex, albumSubtreeEnd, applyOp, currentLook, emptyGrade, FIRST_VERSION, frameCanvas, newLook, newPhoto,
-  newVersionName, orderAlbums, PHOTO_LABELS,
+  newPhotoBasic, newVersionName, orderAlbums, PHOTO_BASIC, PHOTO_LABELS, photoBasicNode, photoBasicOf, setPhotoBasic,
   type GradeNode, type Media, type Op, type Photo, type PhotoAlbum, type Project,
 } from '../src/studio/engine';
 import {
@@ -253,5 +253,46 @@ describe('live photos, versions of other stills, and what is written of photos i
     copy = applyOp(copy, setVersionMedia('p11', 0, { media: 'm2' }));
     copy = applyOp(copy, addVersion('p11'));
     expect(copy.photos![0].versions.map(look => look.media ?? null)).toEqual(['m2', null, 'm2']);
+  });
+});
+
+describe('the sliders of the Photo tab in the copy of the project', () => {
+  it('lists the sliders of the Basic panel in its order, each 0 at first, Exposure in stops', () => {
+    expect(PHOTO_BASIC.map(slider => slider.name)).toEqual([
+      'temperature', 'tint', 'exposure', 'contrast', 'highlights', 'shadows', 'whites', 'blacks',
+      'texture', 'clarity', 'dehaze', 'vibrance', 'saturation',
+    ]);
+    expect(Object.keys(newPhotoBasic()).sort()).toEqual(PHOTO_BASIC.map(slider => slider.name).sort());
+    expect(Object.values(newPhotoBasic()).every(value => value === 0)).toBe(true);
+    expect(PHOTO_BASIC.find(slider => slider.name === 'exposure')).toEqual({ name: 'exposure', low: -5, high: 5, default: 0 });
+    expect(PHOTO_BASIC.filter(slider => slider.name !== 'exposure').every(slider => slider.low === -100 && slider.high === 100)).toBe(true);
+  });
+
+  it('writes the edit of the Photo tab and applies the add_node and set_node that it is worked out into', () => {
+    expect(setPhotoBasic('p11', { exposure: 0.5, shadows: 20 })).toEqual({
+      edit: 'set_photo_basic', photo: 'p11', settings: { exposure: 0.5, shadows: 20 },
+    });
+    let copy = applyOp(project(), named(addPhotos(['m1']), 11));
+    const grade = { level: 'photo' as const, photo: 'p11' };
+    expect(photoBasicNode(currentLook(copy.photos![0]).grade)).toBeNull();
+    expect(photoBasicOf(currentLook(copy.photos![0]).grade)).toEqual(newPhotoBasic());
+    // What the engine does of the first slider moved: the node, first, fed by the source.
+    const node: GradeNode = {
+      id: 'n12', kind: 'photo', label: '', enabled: true, locked: false, pos: null,
+      params: { ...newPhotoBasic(), exposure: 0.5, shadows: 20 },
+    };
+    copy = applyOp(copy, {
+      op: 'add_node', grade, node, index: 0,
+      links: [{ from: 'source', to: 'n12', kind: 'rgb', input: 0 }, { from: 'n12', to: 'output', kind: 'rgb', input: 0 }],
+    });
+    const made = currentLook(copy.photos![0]).grade;
+    expect(photoBasicNode(made)?.id).toBe('n12');
+    expect(made.links).toEqual([
+      { from: 'source', to: 'n12', kind: 'rgb', input: 0 },
+      { from: 'n12', to: 'output', kind: 'rgb', input: 0 },
+    ]);
+    // And of the next: the settings given, the others kept.
+    copy = applyOp(copy, { op: 'set_node', grade, id: 'n12', params: { contrast: -10, exposure: 1 } });
+    expect(photoBasicOf(currentLook(copy.photos![0]).grade)).toEqual({ ...newPhotoBasic(), exposure: 1, shadows: 20, contrast: -10 });
   });
 });

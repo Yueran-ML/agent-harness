@@ -63,6 +63,7 @@ export function inputsOf(node: GradeNode, kind: LinkKind): number {
     case 'parallel_mixer':
     case 'layer_mixer': return kind === 'rgb' ? node.params.inputs : 0;
     case 'key_mixer': return kind === 'key' ? node.params.inputs.length : 0;
+    case 'photo': return kind === 'rgb' ? 1 : 0;
     default: return 0;
   }
 }

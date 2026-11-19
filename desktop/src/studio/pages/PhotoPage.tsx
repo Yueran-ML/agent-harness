@@ -26,6 +26,7 @@ import { PhotoInspector, type InspectorTab } from '../photo/PhotoInspector';
 import { PhotoImport } from '../photo/PhotoImport';
 import { PhotoThumbnails, StillPictures } from '../photo/PhotoPicture';
 import { PhotoViewer, type Comparing, type ShownPhoto } from '../photo/PhotoViewer';
+import { PresetsPanel } from '../photo/PresetsPanel';
 import { CropPanel, useCropTool } from '../photo/CropTool';
 import type { ViewerNotice } from '../Viewer';
 import { StillsList } from '../photo/StillsList';
@@ -55,7 +56,8 @@ function photoRefusals(words: Messages): Partial<Record<string, string>> {
 }
 
 interface Props {
-  bridge: Pick<EngineBridge, 'call' | 'onEvent' | 'importFiles' | 'viewRect' | 'viewShow' | 'importAppleLibrary' | 'importPhotoFolder' | 'cancelPhotoImport'>;
+  bridge: Pick<EngineBridge, 'call' | 'onEvent' | 'importFiles' | 'viewRect' | 'viewShow' | 'importAppleLibrary' | 'importPhotoFolder' | 'cancelPhotoImport'
+    | 'importPhotoPresets' | 'exportPhotoPresets'>;
   /** Whether the shell lays the engine's view over the viewer; what the viewer says of the engine, and opening it again. */
   native: boolean;
   noticeOf: (monitor: 'timeline') => ViewerNotice | null;
@@ -99,6 +101,10 @@ function PhotoSession({ bridge, native, noticeOf, onRetry, session, revision, me
   const [lightbox, setLightbox] = useState(false);
   const [filter, setFilter] = useState<LightBoxFilter>(NO_FILTER);
   const [tab, setTab] = useState<InspectorTab>('file');
+  // What the left of the page shows: the albums and the stills, or the presets.
+  const [side, setSide] = useState<'albums' | 'presets'>('albums');
+  // The preset that the pointer rests on in the Presets panel, which the viewer shows on the photo meanwhile.
+  const [trying, setTrying] = useState<string | null>(null);
   // What is said of the last import, until it is put away; the photos that removing from the project asks about.
   const [note, setNote] = useState<string | null>(null);
   const [removing, setRemoving] = useState<string[] | null>(null);
@@ -164,6 +170,8 @@ function PhotoSession({ bridge, native, noticeOf, onRetry, session, revision, me
   // While cropping, the photo is shown again as its canvas changes: another version, a quarter turn, another file.
   const cropFrame = croppingNow && currentPhoto !== null ? currentPhoto.versions[currentPhoto.version]?.frame : undefined;
   const cropKey = croppingNow && currentPhoto !== null ? `${currentPhoto.version}/${(cropFrame?.turns ?? 0) % 2}/${pictureOf(currentPhoto)}` : '';
+  // A preset that the pointer rests on is shown on the photo as it is, not while it is cropped or compared.
+  const tried = trying !== null && side === 'presets' && cropKey === '' && compare === null ? trying : null;
 
   // The current photo, shown by the timeline monitor in place of its timeline where the engine has a view, as it is, uncropped
   // while it is cropped, or compared; the answer to the last asking is the one that counts. Leaving the page gives the monitor its
@@ -176,7 +184,9 @@ function PhotoSession({ bridge, native, noticeOf, onRetry, session, revision, me
     const turn = ++asking.current;
     const photo = current;
     setShown({ state: 'showing', photo });
-    const how = { ...(cropKey !== '' ? { uncropped: true } : {}), ...(compare !== null ? { compare } : {}) };
+    const how = {
+      ...(cropKey !== '' ? { uncropped: true } : {}), ...(compare !== null ? { compare } : {}), ...(tried !== null ? { preset: { preset: tried } } : {}),
+    };
     callEngine(bridge, 'viewer.photo', { photo, ...how }, { expectedSession: session }).then((answer) => {
       if (!live.current || turn !== asking.current) return;
       everShown.current = true;
@@ -185,7 +195,7 @@ function PhotoSession({ bridge, native, noticeOf, onRetry, session, revision, me
       if (!live.current || turn !== asking.current) return;
       setShown({ state: 'failed', photo, message: failure instanceof Error ? failure.message : String(failure) });
     });
-  }, [bridge, session, native, current, cropKey, compareKey]);
+  }, [bridge, session, native, current, cropKey, compareKey, tried]);
   useEffect(() => () => {
     if (asking.current > 0) void callEngine(bridge, 'viewer.photo', { photo: null }, { expectedSession: session }).catch(() => {});
   }, [bridge, session]);
@@ -424,11 +434,29 @@ function PhotoSession({ bridge, native, noticeOf, onRetry, session, revision, me
       </button>
     </div>
     <div className="photo-side">
-      <AlbumTree albums={albums} selected={shownAlbum} session={session} onSelect={openAlbum} onEdit={edit}
-        onDropStills={addStills} onDropPhotos={dropPhotos} />
-      <PhotoImport bridge={bridge} session={session} language={language} onProblem={onProblem} />
-      <StillsList media={media} photos={photos} cache={thumbnails} session={session} album={albumName}
-        onAdd={ids => addStills(shownAlbum, ids)} onImport={() => void importPhotos()} />
+      <div className="photo-tabs photo-side-tabs" role="tablist" aria-label={`${labels.albums}, ${labels.presets.tab}`} onKeyDown={(event) => {
+        if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+        event.preventDefault();
+        const next = side === 'albums' ? 'presets' : 'albums';
+        setSide(next);
+        root.current?.querySelector<HTMLElement>(`[data-side="${next}"]`)?.focus();
+      }}>
+        {(['albums', 'presets'] as const).map(each => <button key={each} type="button" role="tab" id={`${keysHint}-side-${each}`}
+          aria-selected={side === each} aria-controls={`${keysHint}-side-panel`} tabIndex={side === each ? 0 : -1} data-side={each}
+          onClick={() => { setSide(each); if (each === 'albums') setTrying(null); }} data-test={`side-tab-${each}`}>
+          {each === 'albums' ? labels.albums : labels.presets.tab}
+        </button>)}
+      </div>
+      <div className="photo-side-panel" role="tabpanel" id={`${keysHint}-side-panel`} aria-labelledby={`${keysHint}-side-${side}`}>
+        {side === 'albums' ? <>
+          <AlbumTree albums={albums} selected={shownAlbum} session={session} onSelect={openAlbum} onEdit={edit}
+            onDropStills={addStills} onDropPhotos={dropPhotos} />
+          <PhotoImport bridge={bridge} session={session} language={language} onProblem={onProblem} />
+          <StillsList media={media} photos={photos} cache={thumbnails} session={session} album={albumName}
+            onAdd={ids => addStills(shownAlbum, ids)} onImport={() => void importPhotos()} />
+        </> : <PresetsPanel bridge={bridge} session={session} revision={revision} language={language} photo={currentPhoto}
+          picture={currentPicture} colour={colour} targets={targets} onTry={setTrying} onProblem={onProblem} />}
+      </div>
     </div>
     <section className="photo-center" aria-label={lightbox ? labels.lightbox : labels.viewer}>
       {lightbox

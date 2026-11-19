@@ -197,7 +197,7 @@ describe('the bridge of the main window', () => {
     const { exposed } = bridgeOf('electron/preload.cjs');
     const engine = exposed.columbina.engine as unknown as Record<string, Call>;
     expect(Object.keys(engine).sort()).toEqual(declared('src/bridge.d.ts', 'EngineBridge').sort());
-    expect(Object.keys(engine)).toHaveLength(18);
+    expect(Object.keys(engine)).toHaveLength(20);
   });
 
   it('hands the engine what a call names, and nothing else that came with it', () => {
@@ -230,6 +230,11 @@ describe('the bridge of the main window', () => {
     expect(handed('cancelPhotoImport', more)).toEqual(['columbina:engine-cancel-photo-import']);
     expect(handed('exportStills', { language: 'ja', stills: ['s1', 'ps2'], dir: 'C:/elsewhere' }, more))
       .toEqual(['columbina:engine-still-export', { language: 'ja', stills: ['s1', 'ps2'] }]);
+    // Presets of the Photo page: the file comes from the dialog of the system, or Save As, never from the page.
+    expect(handed('importPhotoPresets', { language: 'en', path: 'C:/secret.json' }, more))
+      .toEqual(['columbina:engine-photo-presets-import', { language: 'en' }]);
+    expect(handed('exportPhotoPresets', { language: 'ja', presets: ['pp1', 'builtin:film_warm'], name: 'Mine', path: 'C:/secret.json' }, more))
+      .toEqual(['columbina:engine-photo-presets-export', { language: 'ja', presets: ['pp1', 'builtin:film_warm'], name: 'Mine' }]);
     // Generate LUT: the grade, the size, the node and the frame, and the name Save As suggests; no path.
     expect(handed('exportLut', { language: 'zh-CN', grade: { level: 'clip', timeline: 't1', clip: 'c2' }, size: 33, name: 'Day', path: 'C:/secret.cube' }, more))
       .toEqual(['columbina:engine-export-lut', { language: 'zh-CN', grade: { level: 'clip', timeline: 't1', clip: 'c2' }, size: 33, node: undefined, frame: undefined, name: 'Day' }]);

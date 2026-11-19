@@ -135,17 +135,20 @@ const WORDS = {
     petWaiting: (tool) => (tool ? `Waiting for your yes to ${tool}.` : 'Waiting for your yes.'), petDone: 'Done.', petFailed: 'Something went wrong.',
     chooseExport: 'Export timeline', chooseMedia: 'Choose media to import', media: 'Video, audio and pictures', allFiles: 'All files',
     importStills: 'Import Stills', exportStills: 'Export Stills', stills: 'Still images', generateLut: 'Generate LUT', cube: 'Cube LUT',
-    importAppleLibrary: 'Choose an Apple Photos library to import', importPhotoFolder: 'Choose a folder of photos to import' },
+    importAppleLibrary: 'Choose an Apple Photos library to import', importPhotoFolder: 'Choose a folder of photos to import',
+    importPresets: 'Import presets', exportPresets: 'Export presets', presets: 'Presets' },
   ja: { chooseFolder: 'プロジェクトフォルダーを選択', chooseFiles: '添付するファイルを選択', open: 'Columbina を開く', quit: 'Columbina を終了', hidePet: 'ペットをしまう',
     petWaiting: (tool) => (tool ? `${tool} の承認を待っています。` : '承認を待っています。'), petDone: '終わりました。', petFailed: 'うまくいきませんでした。',
     chooseExport: 'タイムラインを書き出す', chooseMedia: '読み込むメディアを選択', media: '動画・音声・画像', allFiles: 'すべてのファイル',
     importStills: 'スチルを読み込む', exportStills: 'スチルを書き出す', stills: '静止画', generateLut: 'LUT を生成', cube: 'Cube LUT',
-    importAppleLibrary: '読み込む Apple 写真ライブラリを選択', importPhotoFolder: '読み込む写真のフォルダーを選択' },
+    importAppleLibrary: '読み込む Apple 写真ライブラリを選択', importPhotoFolder: '読み込む写真のフォルダーを選択',
+    importPresets: 'プリセットを読み込む', exportPresets: 'プリセットを書き出す', presets: 'プリセット' },
   'zh-CN': { chooseFolder: '选择项目文件夹', chooseFiles: '选择要附上的文件', open: '打开 Columbina', quit: '退出 Columbina', hidePet: '收起桌宠',
     petWaiting: (tool) => (tool ? `等你点头：${tool}。` : '等你点头。'), petDone: '做完了。', petFailed: '遇到点难题。',
     chooseExport: '导出时间线', chooseMedia: '选择要导入的媒体', media: '视频、音频和图片', allFiles: '所有文件',
     importStills: '导入静帧', exportStills: '导出静帧', stills: '静帧图像', generateLut: '生成 LUT', cube: 'Cube LUT',
-    importAppleLibrary: '选择要导入的 Apple 照片图库', importPhotoFolder: '选择要导入的照片文件夹' },
+    importAppleLibrary: '选择要导入的 Apple 照片图库', importPhotoFolder: '选择要导入的照片文件夹',
+    importPresets: '导入预设', exportPresets: '导出预设', presets: '预设' },
 };
 /**
  * The methods of the engine that the page may call. The view is attached and detached by the
@@ -161,6 +164,10 @@ const PAGE_METHODS = new Set([
   'media.metadata',
   // A photo of the project shown by the timeline monitor in place of its timeline, and the thumbnails of photos, named by their ids.
   'viewer.photo', 'photo.thumbnail',
+  // The presets of the Photo page, this user's apart from every project, named by their ids, and thumbnails of a photo with them.
+  // A file of presets is read or written only where the dialog of the system chose it (`engine-photo-presets-import`, `-export`).
+  'photo_presets.list', 'photo_presets.save', 'photo_presets.duplicate', 'photo_presets.rename', 'photo_presets.delete',
+  'photo_presets.apply', 'photo.preset_thumbnails',
   // The LUTs of the folders that a node's LUT is looked for in (names only, nothing outside them),
   // and Display HDR On Viewers If Available, which the page sends again at each connect.
   'luts.list', 'view.display', 'view.viewport',
@@ -2526,6 +2533,45 @@ function installHandlers() {
     if (studio !== open) return { ok: false, error: { code: null, message: 'The project of the studio was closed meanwhile.', data: null } };
     const prefix = path.basename(chosen.filePath, path.extname(chosen.filePath));
     return answered(open.session.call('still.export', { stills: [...stills], dir: path.dirname(chosen.filePath), ...(prefix ? { prefix } : {}) }));
+  });
+  // Presets of the Photo page: a file of them is read where the dialog of the system chose it, and written where Save As says.
+  ipcMain.handle('columbina:engine-photo-presets-import', async (event, asked) => {
+    checkSender(event);
+    refuseStudioElsewhere();
+    const open = studio;
+    if (!open) return { ok: false, error: { code: null, message: 'No project is open in the studio.', data: null } };
+    const words = WORDS[spoken(asked?.language)];
+    const result = await dialog.showOpenDialog(window, {
+      title: words.importPresets, properties: ['openFile'],
+      filters: [{ name: words.presets, extensions: ['json'] }, { name: words.allFiles, extensions: ['*'] }],
+    });
+    const chosen = result.canceled ? undefined : result.filePaths.find(one => typeof one === 'string' && path.isAbsolute(one));
+    if (chosen === undefined) return { ok: true, result: null };
+    if (studio !== open) return { ok: false, error: { code: null, message: 'The project of the studio was closed meanwhile.', data: null } };
+    return answered(open.session.call('photo_presets.import', { path: chosen }));
+  });
+  ipcMain.handle('columbina:engine-photo-presets-export', async (event, asked) => {
+    checkSender(event);
+    refuseStudioElsewhere();
+    const open = studio;
+    if (!open) return { ok: false, error: { code: null, message: 'No project is open in the studio.', data: null } };
+    const presets = asked?.presets;
+    if (!Array.isArray(presets) || presets.length === 0 || presets.length > 200 || !presets.every(one => typeof one === 'string' && one)) {
+      throw new Error('Name the presets to export by their ids.');
+    }
+    const words = WORDS[spoken(asked?.language)];
+    const folder = path.resolve(open.project, ...STUDIO_FOLDER.map(() => '..'));
+    const chosen = await dialog.showSaveDialog(window, {
+      title: words.exportPresets, defaultPath: path.join(folder, `${fileNameOf(asked?.name)}.json`),
+      filters: [{ name: words.presets, extensions: ['json'] }],
+      // Windows and macOS ask before a file is replaced; Linux only where it is told to.
+      properties: ['showOverwriteConfirmation'],
+    });
+    if (chosen.canceled) return { ok: true, result: null };
+    if (typeof chosen.filePath !== 'string' || !path.isAbsolute(chosen.filePath)) throw new Error('Choose a whole path in Save As.');
+    if (studio !== open) return { ok: false, error: { code: null, message: 'The project of the studio was closed meanwhile.', data: null } };
+    // Save As asked before a file there is replaced; the engine replaces only a file.
+    return answered(open.session.call('photo_presets.export', { presets: [...presets], path: chosen.filePath, overwrite: true }));
   });
   ipcMain.handle('columbina:engine-export-lut', async (event, asked) => {
     checkSender(event);

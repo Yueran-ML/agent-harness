@@ -3,7 +3,7 @@ import { createReplayService } from './replay.shared.js';
 import type { RpcMessage } from './protocol';
 import type { EngineAnswer, EngineEvent, Media, Project, ProxyEvent, SourceTransportState as TransportState, ViewerPhoto } from './studio/engine';
 import type { Transport } from './transport';
-import { applyOp, newLook, newPhoto, type MediaMetadata, type Op, type Photo, type PhotoAlbum } from './studio/engine';
+import { applyOp, newLook, newPhoto, type MediaMetadata, type Op, type Photo, type PhotoAlbum, type PhotoPreset } from './studio/engine';
 
 export function createMockTransport(options: { cwd?: string; delayMs?: number } = {}): Transport {
   const listeners = new Set<(message: RpcMessage) => void>();
@@ -89,6 +89,16 @@ const replayPhotos: Photo[] = [
 ];
 
 /** What the EXIF of the files of the stills of the replay says (`media.metadata`): the PNG has none. */
+/** The presets that the replay lists: the first of each group of the studio's, with the sliders of their looks alone. */
+const replayPresets: PhotoPreset[] = [
+  { id: 'builtin:portrait_soft', name: 'Soft Light', builtin: true, category: 'portrait', look: { basic: { exposure: 0.15, texture: -25 } } },
+  { id: 'builtin:landscape_vivid', name: 'Vivid', builtin: true, category: 'landscape', look: { basic: { vibrance: 30, clarity: 15 } } },
+  { id: 'builtin:film_warm', name: 'Warm Film', builtin: true, category: 'film', look: { basic: { temperature: 10, contrast: -10 } } },
+  { id: 'builtin:japanese_airy', name: 'Airy', builtin: true, category: 'japanese', look: { basic: { exposure: 0.4, contrast: -20 } } },
+  { id: 'builtin:bw_classic', name: 'Classic B&W', builtin: true, category: 'bw', look: { basic: { saturation: -100, contrast: 15 } } },
+  { id: 'builtin:vintage_sepia', name: 'Sepia', builtin: true, category: 'vintage', look: { basic: { saturation: -100, contrast: 5 } } },
+];
+
 const replayMetadata: Readonly<Record<string, Omit<MediaMetadata, 'id'>>> = {
   m5: {
     exif: true, orientation: 1, taken: { date: '2026-10-03T07:41:12.5', offset: 540, utc: 1_790_980_872 },
@@ -262,6 +272,14 @@ export function createMockEngine(): EngineBridge {
         case 'photo.thumbnail': {
           const photos = Array.isArray(params.photos) ? params.photos.map(String) : [];
           return ok({ thumbnails: photos.map(photo => ({ photo, error: noPhoto(photo) })) });
+        }
+        // The presets of the Photo page: the replay lists one of each group of the studio's and keeps none of the user's; it draws
+        // none on a photo, and applies none, as it applies no edit.
+        case 'photo_presets.list':
+          return ok({ presets: replayPresets });
+        case 'photo.preset_thumbnails': {
+          const presets = Array.isArray(params.presets) ? params.presets.map(String) : [];
+          return ok({ thumbnails: presets.map(preset => ({ preset, error: noPhoto(String(params.photo)) })) });
         }
         default:
           return { ok: false, error: { code: -32601, message: `the replay has no ${method}`, data: null } };

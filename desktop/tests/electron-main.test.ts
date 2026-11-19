@@ -4726,6 +4726,9 @@ describe('the engine of the studio', () => {
       'media.metadata',
       // The photo that the timeline monitor shows, and the thumbnails of photos, for the Photo page.
       'viewer.photo', 'photo.thumbnail',
+      // The presets of the Photo page, named by their ids, and thumbnails of a photo with them (P7).
+      'photo_presets.list', 'photo_presets.save', 'photo_presets.duplicate', 'photo_presets.rename', 'photo_presets.delete',
+      'photo_presets.apply', 'photo.preset_thumbnails',
     ];
     for (const method of allowed) {
       const params = method === 'transaction.apply' ? { ops: [{ op: 'remove_clip', timeline: 't1', id: 'c1' }] } : { frame: 3, monitor: 'source' };
@@ -4733,7 +4736,8 @@ describe('the engine of the studio', () => {
       expect((method === 'scopes.statistics' ? view : main).written.at(-1)).toMatchObject({ method, params });
     }
     const sent = main.written.length + view.written.length;
-    for (const method of ['render.start', 'view.attach', 'view.detach', 'media.import', 'still.import', 'still.export', 'grade.export_lut', 'hello', 'project.changed', 'transport', '', 7, undefined, 'constructor']) {
+    for (const method of ['render.start', 'view.attach', 'view.detach', 'media.import', 'still.import', 'still.export', 'grade.export_lut',
+      'photo_presets.import', 'photo_presets.export', 'hello', 'project.changed', 'transport', '', 7, undefined, 'constructor']) {
       await expect(shell.invoke('engine-call', { method, params: {} })).rejects.toThrow('no method of the engine');
     }
     for (const params of [[1], 'ops', 3]) {
@@ -4858,6 +4862,49 @@ describe('the engine of the studio', () => {
     expect(main.written.length).toBe(before);
     for (const stills of [undefined, [], [''], [3], 's1']) {
       await expect(shell.invoke('engine-still-export', { stills })).rejects.toThrow('Name the stills to export by their ids.');
+    }
+  });
+
+  it('imports presets of the Photo page only from a file chosen in the dialog, and exports them where Save As says', async () => {
+    const shell = await shellHarness();
+    expect(await shell.invoke('engine-photo-presets-import', { language: 'en' })).toMatchObject({ ok: false });
+    expect(await shell.invoke('engine-photo-presets-export', { language: 'en', presets: ['pp1'] })).toMatchObject({ ok: false });
+    expect(shell.dialog.showOpenDialog).not.toHaveBeenCalled();
+    await openIn(shell);
+    const [main] = connections(shell);
+    const server = shell.engines.servers.get(main.address)!;
+    server.answers.set('photo_presets.import', () => ({ result: { imported: [{ id: 'pp2', name: 'Warm', builtin: false, category: 'user', look: {} }] } }));
+    server.answers.set('photo_presets.export', params => ({ result: { path: params.path, presets: params.presets.length } }));
+    const chosen = path.resolve('/looks/presets.json');
+    shell.dialog.showOpenDialog.mockResolvedValueOnce({ canceled: false, filePaths: ['relative.json', chosen] });
+    // Whatever path the page names is no part of it.
+    expect(await shell.invoke('engine-photo-presets-import', { language: 'zh-CN', path: 'C:\\secret.json' }))
+      .toMatchObject({ ok: true, result: { imported: [{ id: 'pp2' }] } });
+    expect(main.written.at(-1)).toMatchObject({ method: 'photo_presets.import', params: { path: chosen } });
+    const [over, options] = shell.dialog.showOpenDialog.mock.calls.at(-1)!;
+    expect(over).toBe(shell.window);
+    expect(options.title).toBe('导入预设');
+    expect(options.properties).toEqual(['openFile']);
+    expect(options.filters[0].extensions).toEqual(['json']);
+    const asked = main.written.length;
+    expect(await shell.invoke('engine-photo-presets-import', { language: 'en' })).toEqual({ ok: true, result: null });
+    expect(main.written.length).toBe(asked);
+    // Export: where Save As says, which asked before a file is replaced.
+    const file = path.resolve('/out/Mine.json');
+    shell.dialog.showSaveDialog.mockResolvedValueOnce({ canceled: false, filePath: file });
+    expect(await shell.invoke('engine-photo-presets-export', { language: 'ja', presets: ['pp1', 'builtin:film_warm'], name: 'My/Looks', path: 'C:\\x.json' }))
+      .toEqual({ ok: true, result: { path: file, presets: 2 } });
+    expect(main.written.at(-1)).toMatchObject({ method: 'photo_presets.export', params: { presets: ['pp1', 'builtin:film_warm'], path: file, overwrite: true } });
+    const [, saving] = shell.dialog.showSaveDialog.mock.calls.at(-1)!;
+    expect(saving.title).toBe('プリセットを書き出す');
+    expect(path.basename(saving.defaultPath)).toBe('My_Looks.json');
+    expect(saving.properties).toEqual(['showOverwriteConfirmation']);
+    shell.dialog.showSaveDialog.mockResolvedValueOnce({ canceled: true, filePath: '' });
+    const before = main.written.length;
+    expect(await shell.invoke('engine-photo-presets-export', { language: 'en', presets: ['pp1'] })).toEqual({ ok: true, result: null });
+    expect(main.written.length).toBe(before);
+    for (const presets of [undefined, [], [''], [3], 'pp1', Array.from({ length: 201 }, (_, k) => `pp${k}`)]) {
+      await expect(shell.invoke('engine-photo-presets-export', { presets })).rejects.toThrow('Name the presets to export by their ids.');
     }
   });
 

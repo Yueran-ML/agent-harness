@@ -372,9 +372,9 @@ export interface PhotoFrame { crop: PhotoRect | null; angle: number; turns: numb
  * A version of a photo: its name, its grade (no keys, no tracked window) and its frame; and, where it has them (the engine
  * writes them only then), the still that it starts from in place of the photo's own (`media`: Apple's render of an edit, the
  * JPEG of a pair of RAW and JPEG), whose picture its frame is of, and the video that it plays as the live part in place of
- * the photo's (`live_video`).
+ * the photo's (`live_video`); and the last preset of the Photo page applied to it (`preset`), whose amount can be moved again.
  */
-export interface PhotoLook { name: string; media?: string; grade: Grade; frame: PhotoFrame; live_video?: string }
+export interface PhotoLook { name: string; media?: string; grade: Grade; frame: PhotoFrame; live_video?: string; preset?: AppliedPreset }
 /** When a photo was taken, set by hand: seconds of UTC since 1970, and minutes east of UTC of the clock of the place, if known. */
 export interface PhotoTime { utc: number; offset?: number }
 /** Where a photo was taken, set by hand: degrees north and east, and metres above the sea, if known. */
@@ -510,6 +510,100 @@ export interface SetPhotoBasic { edit: 'set_photo_basic'; photo: string; setting
 export function setPhotoBasic(photo: string, settings: Partial<PhotoBasic>): SetPhotoBasic {
   return { edit: 'set_photo_basic', photo, settings: { ...settings } };
 }
+
+/**
+ * What a preset of the Photo page sets (PROTOCOL.md, "Presets of the Photo page"): sliders of the Photo tab, each to its value,
+ * and nodes that go after the grade's own, a grade from the source to the output; either or both, each written only where it is
+ * there.
+ */
+export interface PresetLook { basic?: Partial<PhotoBasic>; grade?: Grade }
+/** The amount of a preset as it is: all of it. */
+export const FULL_AMOUNT = 100;
+/**
+ * The last preset applied to a version of a photo (its `preset`), kept so that its amount can be moved again: its id and name,
+ * its look as it was put in (its nodes with the ids they have in the grade), the amount (0 to 100), and the sliders that it sets
+ * as they were before (`base`, written only where there are some).
+ */
+export interface AppliedPreset { preset: string; name: string; amount: number; look: PresetLook; base?: Partial<PhotoBasic> }
+/** A preset as the edit `apply_photo_preset` is given it. */
+export interface GivenPreset { id: string; name?: string; look: PresetLook }
+/** The edit that applies a preset to photos (each its current version), at an amount: one step to undo. */
+export interface ApplyPhotoPreset { edit: 'apply_photo_preset'; photos: string[]; preset: GivenPreset; amount?: number }
+/** The edit that moves the amount of the last preset applied to photos; a drag sends it again and again in a gesture. */
+export interface SetPhotoPresetAmount { edit: 'set_photo_preset_amount'; photos: string[]; amount: number }
+
+/** `set_photo_preset_amount` of `photos` to `amount`. */
+export function setPhotoPresetAmount(photos: readonly string[], amount: number): SetPhotoPresetAmount {
+  return { edit: 'set_photo_preset_amount', photos: [...photos], amount };
+}
+
+/**
+ * `base` moved `amount` (0 to 100) of the way to `value`, within `low` and `high`, as the engine moves a slider that a preset sets
+ * (`photo_preset::mix`, the same doubles in the same order): `base` itself at 0 and `value` itself at 100.
+ */
+export function presetMix(base: number, value: number, amount: number, low: number, high: number): number {
+  if (amount <= 0) return base;
+  if (amount >= FULL_AMOUNT) return value;
+  const a = amount / FULL_AMOUNT;
+  return Math.min(high, Math.max(low, (1 - a) * base + a * value));
+}
+
+/** A node of a preset's look as it is put in at `amount`: a corrector with its Key Output Gain the preset's times the amount over 100. */
+export function presetNodeAt(node: GradeNode, amount: number): GradeNode {
+  if (node.kind !== 'corrector' || typeof node.params.key.output.gain !== 'number') return node;
+  const gain = node.params.key.output.gain * (amount / FULL_AMOUNT);
+  return { ...node, params: { ...node.params, key: { ...node.params.key, output: { ...node.params.key.output, gain } } } };
+}
+
+/** Whether two values written as JSON are the same: objects by their keys whatever their order, arrays by their items. */
+function sameValue(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  if (typeof a !== 'object' || typeof b !== 'object' || a === null || b === null) return false;
+  if (Array.isArray(a) !== Array.isArray(b)) return false;
+  if (Array.isArray(a)) return a.length === (b as unknown[]).length && a.every((item, at) => sameValue(item, (b as unknown[])[at]));
+  const keys = Object.keys(a);
+  return keys.length === Object.keys(b).length
+    && keys.every(key => Object.hasOwn(b, key) && sameValue((a as Record<string, unknown>)[key], (b as Record<string, unknown>)[key]));
+}
+
+/**
+ * Whether the preset `applied` is in `grade` as it left it, as the engine tells it (`photo_preset::is_live`): each slider that it
+ * sets at its value for its amount (0 where the grade has no node of the Photo tab), and each of its nodes there with the settings
+ * that it gave it; at 0, none of its nodes there. Only then can its amount be moved.
+ */
+export function presetIsLive(grade: Grade, applied: AppliedPreset): boolean {
+  const basic = photoBasicOf(grade);
+  for (const slider of PHOTO_BASIC) {
+    const value = applied.look.basic?.[slider.name];
+    if (value === undefined) continue;
+    const base = applied.base?.[slider.name] ?? slider.default;
+    // To the bit, as the engine compares them: 0 is not −0.
+    if (!Object.is(basic[slider.name], presetMix(base, value, applied.amount, slider.low, slider.high))) return false;
+  }
+  const nodes = applied.look.grade?.nodes ?? [];
+  if (applied.amount <= 0) return nodes.every(node => !grade.nodes.some(there => there.id === node.id));
+  return nodes.every((node) => {
+    const there = grade.nodes.find(each => each.id === node.id);
+    const made = presetNodeAt(node, applied.amount);
+    return there !== undefined && there.kind === made.kind && sameValue(there.params, made.params);
+  });
+}
+
+/**
+ * A preset that the engine lists (`photo_presets.list`): one of the studio's (`builtin`, in a `category`, named by the page in its
+ * own language from its id; `name` is its name in English), or one of the user's (`category` `user`), with its look.
+ */
+export interface PhotoPreset {
+  id: string; name: string; builtin: boolean;
+  category: 'portrait' | 'landscape' | 'film' | 'japanese' | 'bw' | 'vintage' | 'user';
+  look: PresetLook;
+}
+/** A thumbnail of a photo with a preset on it (`photo.preset_thumbnails`): a PNG, or why it could not be drawn. */
+export type PresetThumbnail =
+  | { preset: string; photo: string; version: number; width: number; height: number; png: string }
+  | { preset: string; error: { code: number; message: string; data?: Record<string, unknown> } };
+/** What a client keeps of a user's preset from the parts of a version: the sliders of the Photo tab and the grade after them. */
+export interface PresetParts { sliders: boolean; grade: boolean }
 
 /** The current look of a photo. */
 export function currentLook(photo: Photo): PhotoLook {
@@ -1406,8 +1500,11 @@ export type Op =
   /** A version at `index` (the end where none): `look`, or a copy of the current one where it is left out or null. */
   | { op: 'add_version'; photo: string; look?: PhotoLook | null; index?: number | null }
   | { op: 'remove_version'; photo: string; index: number }
-  /** `media: null` starts it from the photo's own still again, `live_video: null` plays the photo's. */
-  | { op: 'set_version'; photo: string; index: number; name?: string | null; media?: string | null; live_video?: string | null }
+  /**
+   * `media: null` starts it from the photo's own still again, `live_video: null` plays the photo's, and `preset: null` keeps no
+   * preset applied; a preset is given whole.
+   */
+  | { op: 'set_version'; photo: string; index: number; name?: string | null; media?: string | null; live_video?: string | null; preset?: AppliedPreset | null }
   | { op: 'choose_version'; photo: string; index: number }
   /**
    * An album inside its `parent` (the top level where none), at `index` among the albums there (after them where none); with
@@ -2082,6 +2179,14 @@ export interface PageMethods {
   // Photos drawn: shown on the timeline monitor in place of its timeline, and their thumbnails (PROTOCOL.md, "Drawing photos").
   'viewer.photo': ViewerPhoto;
   'photo.thumbnail': { thumbnails: PhotoThumbnail[] };
+  // Presets of the Photo page, this user's and the studio's, and thumbnails of a photo with them (PROTOCOL.md, "Presets of the Photo page").
+  'photo_presets.list': { presets: PhotoPreset[] };
+  'photo_presets.save': PhotoPreset;
+  'photo_presets.duplicate': PhotoPreset;
+  'photo_presets.rename': PhotoPreset;
+  'photo_presets.delete': { deleted: string };
+  'photo_presets.apply': Applied;
+  'photo.preset_thumbnails': { thumbnails: PresetThumbnail[] };
   'viewer.preview': { monitor: 'timeline'; preview: LivePreview | null };
   'viewer.lut': { monitor: 'timeline'; on: boolean };
   // The Fusion view of the timeline monitor: the node of a composition that is viewed (PROTOCOL.md, "The Fusion view").
@@ -2218,6 +2323,10 @@ export interface StillsImported { added: Still[] }
 export interface StillsExported { written: { image: string; json: string }[] }
 /** What `grade.export_lut` answers (Generate LUT): where the cube is, its name in the library where it lies there, and the nodes baked and left out. */
 export interface LutExported { path: string; name: string | null; size: number; nodes: string[]; ignored: { node: string; why: string }[] }
+/** What `photo_presets.import` kept of a file of presets chosen in the dialog: each a new preset of the user's. */
+export interface PresetsImported { imported: PhotoPreset[] }
+/** Where `photo_presets.export` wrote the presets named, and how many. */
+export interface PresetsExported { path: string; presets: number }
 
 /** The styles of a wipe that the engine draws (p. 3000); Alpha is not done. */
 export type WipeStyle = 'horizontal' | 'vertical' | 'diagonal' | 'mix' | 'difference' | 'box' | 'venetian_blind' | 'checkerboard';
@@ -2729,10 +2838,10 @@ function keptPhotoDetails(photo: Photo): Photo {
   return kept as unknown as Photo;
 }
 
-/** A version as the engine writes it: no `media` or `live_video` where it has none. */
+/** A version as the engine writes it: no `media`, `live_video` or `preset` where it has none. */
 function keptLookMedia(look: PhotoLook): PhotoLook {
   const kept: Record<string, unknown> = { ...look };
-  for (const key of ['media', 'live_video'] as const) if (look[key] == null) delete kept[key];
+  for (const key of ['media', 'live_video', 'preset'] as const) if (look[key] == null) delete kept[key];
   return kept as unknown as PhotoLook;
 }
 
@@ -3407,7 +3516,7 @@ export function applyOp(project: Project, op: Op): Project {
     });
     case 'set_version': return inPhoto(project, op.photo, photo => {
       const index = versionOf(photo, op.index);
-      const look = keptLookMedia(patched(photo.versions[index], op, ['name', 'media', 'live_video'], ['media', 'live_video']));
+      const look = keptLookMedia(patched(photo.versions[index], op, ['name', 'media', 'live_video', 'preset'], ['media', 'live_video', 'preset']));
       return { ...photo, versions: replaced(photo.versions, index, look) };
     });
     case 'choose_version': return inPhoto(project, op.photo, photo => ({ ...photo, version: versionOf(photo, op.index) }));

@@ -126,6 +126,11 @@ contextBridge.exposeInMainWorld('columbina', {
     exportStills: (asked) => ipcRenderer.invoke('columbina:engine-still-export', {
       language: asked?.language, stills: Array.isArray(asked?.stills) ? [...asked.stills] : asked?.stills,
     }),
+    // Presets of the Photo page: read from a file chosen in the dialog of the system, and written where Save As says.
+    importPhotoPresets: (asked) => ipcRenderer.invoke('columbina:engine-photo-presets-import', { language: asked?.language }),
+    exportPhotoPresets: (asked) => ipcRenderer.invoke('columbina:engine-photo-presets-export', {
+      language: asked?.language, presets: Array.isArray(asked?.presets) ? [...asked.presets] : asked?.presets, name: asked?.name,
+    }),
     // Generate LUT: the grade and the size the page names, the file chosen in Save As.
     exportLut: (asked) => ipcRenderer.invoke('columbina:engine-export-lut', {
       language: asked?.language, grade: asked?.grade, size: asked?.size, node: asked?.node, frame: asked?.frame, name: asked?.name,

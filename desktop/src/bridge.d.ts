@@ -1,6 +1,6 @@
 import type {
-  EngineAnswer, EngineEvent, EngineOpened, Imported, LutExported, Monitor, PageMethod, PhotoImported, RenderOptions, RenderStarted, StillsExported,
-  StillsImported, ViewRect,
+  EngineAnswer, EngineEvent, EngineOpened, Imported, LutExported, Monitor, PageMethod, PhotoImported, PresetsExported, PresetsImported, RenderOptions,
+  RenderStarted, StillsExported, StillsImported, ViewRect,
 } from './studio/engine';
 
 export interface ColumbinaBridge {
@@ -334,6 +334,16 @@ export interface EngineBridge {
    * (`grade.export_lut`). The result is null where nothing was chosen.
    */
   exportLut(asked: { language: string; grade: Record<string, string>; size: 17 | 33 | 65; node?: string; frame?: number; name?: string }): Promise<EngineAnswer<LutExported | null>>;
+  /**
+   * Let the user choose a file of presets of the Photo page in the dialog of the system, titled in the language named, and keep
+   * each preset of it as a new preset of the user's (`photo_presets.import`). The result is null where nothing was chosen.
+   */
+  importPhotoPresets?(asked: { language: string }): Promise<EngineAnswer<PresetsImported | null>>;
+  /**
+   * Let the user choose a file in Save As, `name` suggested, and write the presets of the Photo page named there
+   * (`photo_presets.export`); Save As asks before a file is replaced. The result is null where nothing was chosen.
+   */
+  exportPhotoPresets?(asked: { language: string; presets: string[]; name?: string }): Promise<EngineAnswer<PresetsExported | null>>;
   /** Choose an export destination in Save As and start rendering. Existing outputs are not replaced. */
   render(options: RenderOptions): Promise<EngineAnswer<RenderStarted>>;
   /**

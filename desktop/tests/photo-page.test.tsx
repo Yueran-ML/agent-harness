@@ -680,6 +680,36 @@ describe('the stills and the photos', () => {
     expect(showings(engine.bridge).at(-1)).toEqual({ photo: null });
   });
 
+  it('shows the presets beside the albums, tries one on the viewer as the pointer rests on it, and applies one clicked', async () => {
+    const engine = await mount();
+    const answer = engine.bridge.call.getMockImplementation()!;
+    engine.bridge.call.mockImplementation(async (method: string, params?: Record<string, unknown>) => (method === 'photo_presets.list'
+      ? { ok: true, result: { presets: [{ id: 'builtin:film_warm', name: 'Warm Film', builtin: true, category: 'film', look: { basic: { temperature: 10 } } }] } }
+      : answer(method, params)));
+    expect(one('side-tab-albums').getAttribute('aria-selected')).toBe('true');
+    fireEvent.click(one('side-tab-presets'));
+    await settle();
+    expect(marked('photo-presets')).toHaveLength(1);
+    expect(marked('album-row')).toHaveLength(0);
+    const preset = one('preset-card');
+    expect(preset.textContent).toContain('Warm Film');
+    fireEvent.mouseEnter(preset);
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 350)); });
+    await settle();
+    expect(showings(engine.bridge).at(-1)).toEqual({ photo: 'p1', preset: { preset: 'builtin:film_warm' } });
+    fireEvent.mouseLeave(preset);
+    await settle();
+    expect(showings(engine.bridge).at(-1)).toEqual({ photo: 'p1' });
+    fireEvent.click(preset);
+    await settle();
+    expect(calls(engine.bridge, 'photo_presets.apply')).toEqual([{ preset: 'builtin:film_warm', photos: ['p1'] }]);
+    // The arrows go from one tab to the other.
+    fireEvent.keyDown(one('side-tab-presets'), { key: 'ArrowLeft' });
+    await settle();
+    expect(marked('photo-presets')).toHaveLength(0);
+    expect(marked('album-row').length).toBeGreaterThan(0);
+  });
+
   it('says quietly that the picture shown is a draft and which LUTs it lacks, as the engine says when it is asked again', async () => {
     const engine = await mount();
     expect([marked('viewer-draft'), marked('viewer-missing-luts')]).toEqual([[], []]);

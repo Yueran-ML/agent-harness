@@ -24,12 +24,18 @@
 //! What a Highlight mode, a Live Preview, Bypass Color and the Color Viewer LUT show of a photo
 //! is told to it as to the timeline's worker: a Highlight mode or a Live Preview of a node of the
 //! grade of the photo shown, and Bypass Color and the Color Viewer LUT, which are of the monitor.
+//!
+//! It shows the photo otherwise where it is asked to ([`super::compare`]): uncropped, while the
+//! Photo page crops it, so that the page draws the crop box over the whole canvas
+//! (`view.overlay`); or compared with a look before it, the two drawn whole and fitted to the
+//! view, which is then handed a picture of its own size, and the scopes the photo alone.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc, Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use columbina_compose::grade::{Look as NodeLook, Show};
+use columbina_compose::wipe::Wiper;
 use columbina_compose::{Gpu, Target};
 use columbina_model::grade::Target as GradeTarget;
 use columbina_model::Project;
@@ -38,6 +44,7 @@ use serde::Serialize;
 use serde_json::{json, Value};
 use tokio::sync::oneshot;
 
+use super::compare::{self, Before, Compare, Layout, Made, Shows};
 use super::draw::{Drawer, Quality, Request, Showing};
 use super::geometry::{self, Area, Seen};
 use super::still::Library;
@@ -81,6 +88,13 @@ pub struct Told {
     /// there are none).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub missing_luts: Vec<crate::grading::MissingLut>,
+    /// Whether the photo is shown uncropped, for the crop tool: its width and height are then
+    /// those of the canvas that its crop is a rectangle of (left out where it is not).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub uncropped: bool,
+    /// The comparison shown, or none (left out). The view then shows a picture of its own size.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub compare: Option<Compare>,
 }
 
 impl Told {
@@ -97,6 +111,7 @@ enum Order {
     Show {
         photo: Option<String>,
         project: Arc<Project>,
+        shows: Shows,
         reply: oneshot::Sender<Result<Value, Fault>>,
     },
     Project(Arc<Project>),
@@ -185,6 +200,11 @@ impl Monitor {
             current: None,
             viewed: Vec::new(),
             shown_photo: None,
+            shows: Shows::default(),
+            uncropped: Made::default(),
+            before: Made::default(),
+            wiper: None,
+            compared: Vec::new(),
         };
         if let Err(error) = std::thread::Builder::new()
             .name("columbina-photo".into())
@@ -225,10 +245,25 @@ impl Monitor {
     /// The photo is not there (`-32602`), its picture cannot be read (`-32002`) or drawn
     /// (`-32004`): nothing is shown then; or the monitor has stopped.
     pub async fn show(&self, photo: Option<String>, project: Arc<Project>) -> Result<Value, Fault> {
+        self.show_as(photo, project, Shows::default()).await
+    }
+
+    /// As [`Monitor::show`], the photo shown as `shows` asks: uncropped, or compared.
+    ///
+    /// # Errors
+    /// As [`Monitor::show`]; or the photo has no version that it is to be compared with
+    /// (`-32602`, `version`).
+    pub async fn show_as(
+        &self,
+        photo: Option<String>,
+        project: Arc<Project>,
+        shows: Shows,
+    ) -> Result<Value, Fault> {
         let (reply, receiver) = oneshot::channel();
         self.send(Order::Show {
             photo,
             project,
+            shows,
             reply,
         })?;
         receiver.await.map_err(|_| stopped())?
@@ -321,6 +356,14 @@ struct Worker {
     viewed: Vec<Arc<Target>>,
     /// The photo whose picture the view shows: a change of it is drawn as a draft.
     shown_photo: Option<String>,
+    /// How the photo is shown: as it is, uncropped or compared.
+    shows: Shows,
+    /// The project with the current version of the photo uncropped, and as the look before it.
+    uncropped: Made<String>,
+    before: Made<(String, Before)>,
+    /// What draws a comparison, and the canvases that it is drawn into.
+    wiper: Option<Wiper>,
+    compared: Vec<Arc<Target>>,
 }
 
 impl Worker {
@@ -364,15 +407,22 @@ impl Worker {
                     Order::Show {
                         photo,
                         project,
+                        shows,
                         reply,
                     } => {
-                        let shown = self.show(photo, project);
+                        let shown = self.show(photo, project, shows);
                         let _ = reply.send(shown);
                     }
                     Order::Project(project) => {
                         let gone = self.photo.as_ref().is_some_and(|photo| {
                             !project.photos.iter().any(|found| found.id == *photo)
                         });
+                        // A comparison with a version that is gone ends: the photo as it is.
+                        if let (Some(photo), Some(compared)) = (&self.photo, self.shows.compare) {
+                            if !compare::has(&project, photo, compared.before) {
+                                self.shows.compare = None;
+                            }
+                        }
                         self.project = Some(project);
                         if gone {
                             // The photo shown was taken away: the timeline again.
@@ -451,11 +501,26 @@ impl Worker {
         }
     }
 
-    /// Show `photo` of `project`, or none.
-    fn show(&mut self, photo: Option<String>, project: Arc<Project>) -> Result<Value, Fault> {
-        let there = photo
-            .as_ref()
-            .map(|photo| super::draw::photo_of(&project, photo).map(|_| ()));
+    /// Show `photo` of `project` as `shows` asks, or none.
+    fn show(
+        &mut self,
+        photo: Option<String>,
+        project: Arc<Project>,
+        shows: Shows,
+    ) -> Result<Value, Fault> {
+        let there = photo.as_ref().map(|photo| {
+            super::draw::photo_of(&project, photo)?;
+            match shows.compare {
+                Some(compared) if !compare::has(&project, photo, compared.before) => {
+                    Err(Fault::params(format!(
+                        "photo {photo} has no version {:?} to be compared with",
+                        compared.before
+                    ))
+                    .with_data(json!({"reason": "version"})))
+                }
+                _ => Ok(()),
+            }
+        });
         self.project = Some(project);
         let Some(photo) = photo else {
             self.let_go();
@@ -474,6 +539,7 @@ impl Worker {
                 .filter(|preview| of_photo(&preview.grade, &photo));
         }
         self.photo = Some(photo);
+        self.shows = shows;
         {
             // Held while the view is locked: the timeline's worker looks under the same lock
             // before it hands the view a frame.
@@ -495,6 +561,8 @@ impl Worker {
         self.current = None;
         self.shown_photo = None;
         self.viewed.clear();
+        self.shows = Shows::default();
+        self.compared.clear();
         *lock(&self.told) = Told::default();
         if !was && !self.held.load(Ordering::SeqCst) {
             return;
@@ -574,11 +642,23 @@ impl Worker {
             }
             _ => project,
         };
+        // Uncropped for the crop tool: the whole canvas that the crop is a rectangle of.
+        let project = if self.shows.uncropped {
+            self.uncropped
+                .of(&project, &photo, |made| compare::uncropped(made, &photo))
+        } else {
+            project
+        };
         let showing = self.showing();
         let asked = {
             let slot = lock(&self.view);
             slot.as_ref().map(|view| view.geometry())
         };
+        if let Some(compared) = self.shows.compare {
+            let surface = asked.map_or(NO_VIEW, |(_, surface)| surface);
+            let surface = (surface.0.max(1), surface.1.max(1));
+            return self.draw_compared(&gpu, &project, &photo, compared, quality, showing, surface);
+        }
         let drawer = self.drawer.as_mut().expect("made above");
         let output = drawer.output_size(&project, &photo)?;
         let scale = geometry::shown_scale(output);
@@ -620,27 +700,7 @@ impl Worker {
         // The Color Viewer LUT, over what the view shows alone.
         let stage = colour.viewer();
         let viewed = if self.viewer_lut && !stage.is_identity() {
-            let size = drawn.target.size();
-            self.viewed
-                .retain(|target| target.size() == size && Arc::ptr_eq(target.gpu(), &gpu));
-            let free = self
-                .viewed
-                .iter()
-                .find(|target| {
-                    Arc::strong_count(target) == 1 && Arc::strong_count(target.texture()) == 1
-                })
-                .cloned();
-            let into = match free {
-                Some(free) => free,
-                None => {
-                    let made = Arc::new(
-                        Target::preview(&gpu, size.0, size.1)
-                            .map_err(|error| crate::probe::drawing(&error.to_string()))?,
-                    );
-                    self.viewed.push(Arc::clone(&made));
-                    made
-                }
-            };
+            let into = pooled(&mut self.viewed, &gpu, drawn.target.size())?;
             let done = drawer
                 .compositor()
                 .apply(&stage, &drawn.target, &into)
@@ -694,6 +754,157 @@ impl Worker {
         self.current = Some((gpu, measured));
         self.shown_photo = Some(photo.clone());
         self.sharp_at = (quality == Quality::Draft).then(|| Instant::now() + SHARP_AFTER);
+        self.tell(photo, &project, output, picture, quality);
+        Ok(())
+    }
+
+    /// Draw the photo shown compared with a look before it: the two drawn whole, each fitted
+    /// to the view by its own shape, and laid out as asked into a picture of the size of the
+    /// view (`surface`), which the view is handed; the scopes measure the photo alone, as
+    /// [`Worker::draw`] has them.
+    #[allow(
+        clippy::too_many_arguments,
+        clippy::too_many_lines,
+        reason = "the two pictures drawn, laid out, seen through the Viewer LUT and told, in order"
+    )]
+    fn draw_compared(
+        &mut self,
+        gpu: &Arc<Gpu>,
+        project: &Arc<Project>,
+        photo: &str,
+        compared: Compare,
+        quality: Quality,
+        showing: Showing,
+        surface: (u32, u32),
+    ) -> Result<(), Fault> {
+        let drawing = |error: &dyn std::fmt::Display| crate::probe::drawing(&error.to_string());
+        let key = (photo.to_owned(), compared.before);
+        let before = self.before.of(project, &key, |made| {
+            compare::before(made, photo, compared.before)
+        });
+        // The look before is graded as it is, unless Bypass Color shows no grade of anything.
+        let before_showing = if self.bypass {
+            Showing::Bypass
+        } else {
+            Showing::Graded
+        };
+        let _turn = self.graphics.draw_turn(true);
+        let drawer = self.drawer.as_mut().expect("made before");
+        // Each drawn whole, at the size that the view fits it at.
+        let mut whole = |project: &Project, showing: Showing| {
+            let output = drawer.output_size(project, photo)?;
+            let scale = geometry::shown_scale(output);
+            let picture = geometry::grid(output, scale);
+            let fitted =
+                geometry::seen(picture, surface, Viewport::Fit).map_or(1.0, |seen| seen.scale);
+            let drawn = drawer.draw(
+                project,
+                &Request {
+                    photo: photo.to_owned(),
+                    scale: scale * fitted,
+                    area: None,
+                    quality,
+                    output: super::draw::Output::Shown,
+                    showing,
+                },
+            )?;
+            Ok::<_, Fault>((drawn, output, picture))
+        };
+        let (after, output, picture) = whole(project, showing)?;
+        let (earlier, _, _) = whole(&before, before_showing)?;
+        let colour = Arc::clone(drawer.colouring().colour());
+        if self
+            .wiper
+            .as_ref()
+            .is_none_or(|wiper| !Arc::ptr_eq(wiper.gpu(), gpu))
+        {
+            self.wiper = Some(Wiper::new(Arc::clone(gpu)));
+            self.compared.clear();
+        }
+        let out = pooled(&mut self.compared, gpu, surface)?;
+        let canvases = if compared.layout == Layout::Split {
+            [
+                pooled(&mut self.compared, gpu, surface)?,
+                pooled(&mut self.compared, gpu, surface)?,
+            ]
+        } else {
+            [Arc::clone(&out), Arc::clone(&out)]
+        };
+        let wiper = self.wiper.as_ref().expect("made above");
+        compare::compose(
+            wiper,
+            compared.layout,
+            &earlier.target,
+            &after.target,
+            [&*canvases[0], &*canvases[1]],
+            &out,
+        )
+        .map_err(|error| drawing(&error))?;
+        // The Color Viewer LUT, over what the view shows alone.
+        let stage = colour.viewer();
+        let shown = if self.viewer_lut && !stage.is_identity() {
+            let into = pooled(&mut self.viewed, gpu, surface)?;
+            let drawer = self.drawer.as_mut().expect("made before");
+            let done = drawer
+                .compositor()
+                .apply(&stage, &out, &into)
+                .map_err(|error| drawing(&error))?;
+            if done {
+                into
+            } else {
+                out
+            }
+        } else {
+            out
+        };
+        let output_colour = colour.output();
+        {
+            let slot = lock(&self.view);
+            if let Some(view) = slot.as_ref() {
+                view.set_content(crate::managed::content(&output_colour));
+                let region = Region {
+                    picture: surface,
+                    rect: [0.0, 0.0, f64::from(surface.0), f64::from(surface.1)],
+                };
+                if let Err(error) = view.present_texture_region(
+                    Arc::clone(shown.texture()),
+                    Arc::clone(gpu),
+                    None,
+                    region,
+                ) {
+                    log(
+                        "transport_error",
+                        &json!({"monitor": "photo", "message": error.to_string()}),
+                    );
+                }
+            }
+        }
+        self.scopes.signal(ViewMonitor::Timeline, after.signal);
+        self.scopes.shown(
+            ViewMonitor::Timeline,
+            Shown::Target {
+                gpu: Arc::clone(gpu),
+                target: Arc::clone(&after.target),
+                frame: 0,
+            },
+        );
+        self.current = Some((Arc::clone(gpu), Arc::clone(&after.target)));
+        self.shown_photo = Some(photo.to_owned());
+        self.sharp_at = (quality == Quality::Draft).then(|| Instant::now() + SHARP_AFTER);
+        self.tell(photo.to_owned(), project, output, picture, quality);
+        Ok(())
+    }
+
+    /// Say what is shown of `photo` of `project`, drawn at `output` pixels as a picture of
+    /// `picture`, as `viewer.photo` answers it.
+    fn tell(
+        &self,
+        photo: String,
+        project: &Project,
+        output: (u32, u32),
+        picture: (u32, u32),
+        quality: Quality,
+    ) {
         let version = project
             .photos
             .iter()
@@ -711,9 +922,36 @@ impl Worker {
             scale: Some(f64::from(picture.0) / f64::from(output.0)),
             draft: quality == Quality::Draft,
             missing_luts,
+            uncropped: self.shows.uncropped,
+            compare: self.shows.compare,
         };
-        Ok(())
     }
+}
+
+/// A target of `size` on `gpu` from `pool` that nothing else holds (the view lets go of what it
+/// showed once it shows another), or a new one, kept there.
+///
+/// # Errors
+/// The card cannot make one.
+fn pooled(
+    pool: &mut Vec<Arc<Target>>,
+    gpu: &Arc<Gpu>,
+    size: (u32, u32),
+) -> Result<Arc<Target>, Fault> {
+    pool.retain(|target| target.size() == size && Arc::ptr_eq(target.gpu(), gpu));
+    let free = pool
+        .iter()
+        .find(|target| Arc::strong_count(target) == 1 && Arc::strong_count(target.texture()) == 1)
+        .cloned();
+    if let Some(free) = free {
+        return Ok(free);
+    }
+    let made = Arc::new(
+        Target::preview(gpu, size.0, size.1)
+            .map_err(|error| crate::probe::drawing(&error.to_string()))?,
+    );
+    pool.push(Arc::clone(&made));
+    Ok(made)
 }
 
 /// Whether `grade` is the grade of photo `photo`.

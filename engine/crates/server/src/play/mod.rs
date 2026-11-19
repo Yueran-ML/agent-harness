@@ -496,7 +496,8 @@ impl Transport {
     }
 
     /// `viewer.photo`: show a photo of `project` on the timeline monitor in place of its
-    /// timeline, or the timeline again (`null`); or, with no `photo`, say what it shows.
+    /// timeline, as it is, uncropped or compared, or the timeline again (`null`); or, with no
+    /// `photo`, say what it shows.
     ///
     /// # Errors
     /// The engine is headless (`-32601`), the params are not what the method takes or the photo
@@ -514,7 +515,7 @@ impl Transport {
         };
         match crate::photo::calls::read_viewer_photo(params)? {
             None => Ok(photo.told()),
-            Some(shown) => photo.show(shown, Arc::new(project.clone())).await,
+            Some((shown, shows)) => photo.show_as(shown, Arc::new(project.clone()), shows).await,
         }
     }
 

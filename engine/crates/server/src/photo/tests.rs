@@ -1,7 +1,8 @@
 //! Photos drawn on the card, held to what they are: a photo drawn in tiles is the photo drawn
 //! whole, each setting of a frame puts the pixels of the picture where it should, a photo wider
 //! than the card draws at once is drawn in tiles, a thumbnail is drawn again only when what makes
-//! it changes, and the photo monitor shows a photo in place of its timeline and lets it go.
+//! it changes, and the photo monitor shows a photo in place of its timeline, uncropped or compared
+//! with a look before it, and lets it go.
 //!
 //! These need a graphics card (or the software adapter of the system): without one they are
 //! skipped, as the compositor's are (`columbina_compose::gpu_for_tests`).
@@ -656,5 +657,152 @@ async fn the_monitor_shows_a_photo_in_place_of_its_timeline_and_lets_it_go() {
     }
     assert!(!held.load(Ordering::SeqCst));
     assert_eq!(released.load(Ordering::SeqCst), 2);
+    monitor.stop();
+}
+
+#[tokio::test]
+async fn the_monitor_shows_a_photo_uncropped_and_compared_with_a_look_before_it() {
+    use super::compare::{Before, Compare, Layout, Shows};
+    if columbina_compose::gpu_for_tests().is_none() {
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("still.png");
+    png(&path, 40, 20, |x, _| [u8::try_from(x * 6).unwrap(), 64, 64]);
+    // A quarter turn makes a canvas of 20 by 40, of which 10 by 20 is kept.
+    let frame = Frame {
+        crop: Some(Rect {
+            x: 2.0,
+            y: 5.0,
+            width: 10.0,
+            height: 20.0,
+        }),
+        turns: 1,
+        ..Frame::default()
+    };
+    let mut cropped = framed(&project(&path, (40, 20), 0, false), frame.clone());
+    let mut second = cropped.photos[0].versions[0].clone();
+    second.name = "Second".into();
+    cropped.photos[0].versions.push(second);
+    let project = Arc::new(cropped);
+    let graphics = Graphics::new();
+    let monitor = super::Monitor::new(super::monitor::Parts {
+        graphics: Arc::clone(&graphics),
+        library: Library::default(),
+        places: LutPlaces::with_library(dir.path(), vec![]),
+        view: Arc::default(),
+        held: Arc::new(AtomicBool::new(false)),
+        scopes: Scopes::new(false, graphics),
+        release: Arc::new(|| {}),
+    });
+    let size = |told: &serde_json::Value| (told["width"].clone(), told["height"].clone());
+    let told = monitor
+        .show(Some("p1".into()), Arc::clone(&project))
+        .await
+        .unwrap();
+    assert_eq!(size(&told), (json!(10), json!(20)));
+    assert!(told.get("uncropped").is_none() && told.get("compare").is_none());
+    let Shown::Target { target, .. } = monitor.shown().await.unwrap() else {
+        panic!("a frame drawn")
+    };
+    let alone = target.size();
+    // Uncropped: the canvas that the crop is a rectangle of, the project as it was.
+    let uncropped = Shows {
+        uncropped: true,
+        compare: None,
+    };
+    let told = monitor
+        .show_as(Some("p1".into()), Arc::clone(&project), uncropped)
+        .await
+        .unwrap();
+    assert_eq!(size(&told), (json!(20), json!(40)));
+    assert_eq!(told["uncropped"], true);
+    assert_eq!(project.photos[0].versions[0].frame.crop, frame.crop);
+    // Compared with the file and with the other version, as both layouts lay them: the photo's
+    // own size told, and the scopes measure the photo alone, as without a comparison.
+    for before in [Before::Original, Before::Version(1), Before::Version(0)] {
+        for layout in [Layout::Split, Layout::SideBySide] {
+            let compared = Compare { before, layout };
+            let told = monitor
+                .show_as(
+                    Some("p1".into()),
+                    Arc::clone(&project),
+                    Shows {
+                        uncropped: false,
+                        compare: Some(compared),
+                    },
+                )
+                .await
+                .unwrap();
+            assert_eq!(told["compare"], serde_json::to_value(compared).unwrap());
+            assert_eq!(size(&told), (json!(10), json!(20)));
+            assert!(told.get("uncropped").is_none());
+            let Shown::Target { target, .. } = monitor.shown().await.unwrap() else {
+                panic!("a frame drawn")
+            };
+            assert_eq!(target.size(), alone, "{compared:?}");
+        }
+    }
+    // A version that is not there is refused, and what is shown stays.
+    let refused = monitor
+        .show_as(
+            Some("p1".into()),
+            Arc::clone(&project),
+            Shows {
+                uncropped: false,
+                compare: Some(Compare {
+                    before: Before::Version(2),
+                    layout: Layout::Split,
+                }),
+            },
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(refused.code, crate::rpc::INVALID_PARAMS);
+    assert_eq!(refused.data.unwrap()["reason"], "version");
+    assert_eq!(monitor.told()["compare"]["before"], json!({"version": 0}));
+    // The version compared with taken away: the photo as it is.
+    let mut fewer = (*project).clone();
+    fewer.photos[0].versions.truncate(1);
+    monitor
+        .show_as(
+            Some("p1".into()),
+            Arc::new(fewer.clone()),
+            Shows {
+                uncropped: false,
+                compare: Some(Compare {
+                    before: Before::Version(0),
+                    layout: Layout::Split,
+                }),
+            },
+        )
+        .await
+        .unwrap();
+    let mut other = fewer;
+    other.photos[0]
+        .versions
+        .push(other.photos[0].versions[0].clone());
+    monitor
+        .show_as(
+            Some("p1".into()),
+            Arc::new(other.clone()),
+            Shows {
+                uncropped: false,
+                compare: Some(Compare {
+                    before: Before::Version(1),
+                    layout: Layout::Split,
+                }),
+            },
+        )
+        .await
+        .unwrap();
+    other.photos[0].versions.truncate(1);
+    monitor.project_changed(Arc::new(other));
+    let until = Instant::now() + Duration::from_secs(10);
+    while monitor.told().get("compare").is_some() {
+        assert!(Instant::now() < until, "the comparison is still shown");
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    assert_eq!(monitor.showing().as_deref(), Some("p1"));
     monitor.stop();
 }

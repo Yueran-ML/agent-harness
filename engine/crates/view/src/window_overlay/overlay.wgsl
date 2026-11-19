@@ -56,6 +56,11 @@ fn fs_overlay(covered: Covered) -> @location(0) vec4<f32> {
     let kind = primitive.shape.w;
     let width = overlay.style.x;
     let inv = primitive.inverse;
+    if (kind > 3.5) {
+        // A shade: its share of its colour over the pixels whose centres lie in its rectangle.
+        if (any(delta < vec2<f32>(0.0)) || any(delta >= inv.xy)) { discard; }
+        return vec4<f32>(primitive.colour.rgb, primitive.shape.z);
+    }
     if (kind > 0.5) {
         var distance = abs(dot(delta, inv.xy));
         var reach = width * 0.5;

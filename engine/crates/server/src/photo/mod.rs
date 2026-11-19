@@ -15,6 +15,8 @@
 //!   (`viewer.photo`).
 //! - [`export`]: photos written as files, JPEG, PNG or TIFF, at a size, in a space, with their
 //!   metadata, a job of the queue of exports at a time (`photo.export`).
+//! - [`compare`]: what the monitor shows of a photo otherwise: uncropped for the crop tool of the
+//!   Photo page, and compared with a look before it.
 //! - [`calls`]: the methods of photos: `viewer.photo`, `photo.thumbnail`, and what
 //!   `view.sample`, `scopes.statistics` and `luts.preview` draw of a photo apart from the
 //!   monitors ([`Prober`]).
@@ -35,6 +37,7 @@
 
 pub mod calls;
 pub mod colour;
+pub mod compare;
 pub mod draw;
 pub mod export;
 pub mod geometry;

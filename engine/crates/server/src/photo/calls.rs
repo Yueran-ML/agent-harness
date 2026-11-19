@@ -1,8 +1,9 @@
 //! The methods of photos, and what the methods that measure a picture draw of a photo
 //! (`PROTOCOL.md`, Photos):
 //!
-//! - `viewer.photo`: the photo that the timeline monitor shows in place of its timeline, or none
-//!   ([`super::monitor`]);
+//! - `viewer.photo`: the photo that the timeline monitor shows in place of its timeline, or none,
+//!   as it is, uncropped or compared with a look before it ([`super::monitor`],
+//!   [`super::compare`]);
 //! - `photo.thumbnail`: small pictures of photos as they are graded and framed, for the
 //!   filmstrip and the light box of the Photo page ([`thumbnails`]);
 //! - `view.sample` of a photo: the mean of a few pixels about a point of it, in its pixels, drawn
@@ -18,6 +19,7 @@ use serde::{Deserialize, Deserializer};
 use serde_json::value::RawValue;
 use serde_json::{json, Value};
 
+use super::compare::{Compare, Shows};
 use super::draw::{photo_of, Output, Request, Showing};
 use super::geometry::Area;
 use super::Prober;
@@ -44,6 +46,10 @@ struct AskedPhoto {
     monitor: Option<Monitor>,
     #[serde(default, deserialize_with = "written")]
     photo: Option<Option<String>>,
+    #[serde(default)]
+    uncropped: bool,
+    #[serde(default)]
+    compare: Option<Compare>,
 }
 
 /// A value that is written, even as `null`, as some: so that one to be cleared is told from a
@@ -56,19 +62,18 @@ fn written<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<Option<S
     Option::<String>::deserialize(deserializer).map(Some)
 }
 
-/// What `viewer.photo` asks: none to say what is shown; a photo to be shown, or none.
+/// What `viewer.photo` asks: none to say what is shown; a photo to be shown and how, or none.
 ///
 /// # Errors
-/// The params are not what it takes (`-32602`), or name the source monitor (`reason:
-/// monitor`), which shows media.
-#[allow(
-    clippy::option_option,
-    reason = "a photo left out, null and named are told apart"
-)]
-pub fn read_viewer_photo(params: Option<&RawValue>) -> Result<Option<Option<String>>, Fault> {
+/// The params are not what it takes (`-32602`); name the source monitor (`reason: monitor`),
+/// which shows media; or ask a photo uncropped or compared with none to show (`reason: photo`),
+/// or both uncropped and compared (`reason: compare`).
+pub fn read_viewer_photo(
+    params: Option<&RawValue>,
+) -> Result<Option<(Option<String>, Shows)>, Fault> {
     let asked: AskedPhoto = rpc::params(
         "viewer.photo",
-        r#"{"photo"?: "p1" | null, "monitor"?: "timeline"}"#,
+        r#"{"photo"?: "p1" | null, "monitor"?: "timeline", "uncropped"?: true, "compare"?: {"before": "original" | {"version": 0}, "layout": "split" | "side_by_side"}}"#,
         params,
     )?;
     if asked.monitor == Some(Monitor::Source) {
@@ -77,7 +82,24 @@ pub fn read_viewer_photo(params: Option<&RawValue>) -> Result<Option<Option<Stri
         )
         .with_data(json!({"reason": "monitor"})));
     }
-    Ok(asked.photo)
+    let shows = Shows {
+        uncropped: asked.uncropped,
+        compare: asked.compare,
+    };
+    let named = matches!(asked.photo, Some(Some(_)));
+    if shows != Shows::default() && !named {
+        return Err(Fault::params(
+            "a photo is shown uncropped or compared where one is named to be shown",
+        )
+        .with_data(json!({"reason": "photo"})));
+    }
+    if shows.uncropped && shows.compare.is_some() {
+        return Err(Fault::params(
+            "a photo is shown uncropped, to be cropped, or compared, not both",
+        )
+        .with_data(json!({"reason": "compare"})));
+    }
+    Ok(asked.photo.map(|photo| (photo, shows)))
 }
 
 /// The params of `photo.thumbnail`.
@@ -369,20 +391,82 @@ mod tests {
 
     #[test]
     fn viewer_photo_is_asked_with_a_photo_with_none_or_with_nothing() {
+        let plain = Shows::default();
         assert_eq!(read_viewer_photo(Some(&raw(&json!({})))).unwrap(), None);
         assert_eq!(
             read_viewer_photo(Some(&raw(&json!({"photo": null})))).unwrap(),
-            Some(None)
+            Some((None, plain))
         );
         assert_eq!(
             read_viewer_photo(Some(&raw(&json!({"photo": "p1", "monitor": "timeline"})))).unwrap(),
-            Some(Some("p1".into()))
+            Some((Some("p1".into()), plain))
         );
         let source = read_viewer_photo(Some(&raw(&json!({"photo": "p1", "monitor": "source"}))))
             .unwrap_err();
         assert_eq!(source.data.unwrap()["reason"], "monitor");
         assert!(read_viewer_photo(Some(&raw(&json!({"photo": 1})))).is_err());
         assert!(read_viewer_photo(Some(&raw(&json!({"clip": "c1"})))).is_err());
+    }
+
+    #[test]
+    fn viewer_photo_shows_a_photo_uncropped_or_compared_but_not_both() {
+        use super::super::compare::{Before, Layout};
+        assert_eq!(
+            read_viewer_photo(Some(&raw(&json!({"photo": "p1", "uncropped": true})))).unwrap(),
+            Some((
+                Some("p1".into()),
+                Shows {
+                    uncropped: true,
+                    compare: None
+                }
+            ))
+        );
+        let compared =
+            json!({"photo": "p1", "compare": {"before": {"version": 1}, "layout": "side_by_side"}});
+        assert_eq!(
+            read_viewer_photo(Some(&raw(&compared))).unwrap(),
+            Some((
+                Some("p1".into()),
+                Shows {
+                    uncropped: false,
+                    compare: Some(Compare {
+                        before: Before::Version(1),
+                        layout: Layout::SideBySide
+                    })
+                }
+            ))
+        );
+        // As it is, said outright.
+        assert_eq!(
+            read_viewer_photo(Some(&raw(
+                &json!({"photo": "p1", "uncropped": false, "compare": null})
+            )))
+            .unwrap(),
+            Some((Some("p1".into()), Shows::default()))
+        );
+        for (params, reason) in [
+            (json!({"uncropped": true}), "photo"),
+            (json!({"photo": null, "uncropped": true}), "photo"),
+            (
+                json!({"compare": {"before": "original", "layout": "split"}}),
+                "photo",
+            ),
+            (
+                json!({"photo": "p1", "uncropped": true, "compare": {"before": "original", "layout": "split"}}),
+                "compare",
+            ),
+        ] {
+            let refused = read_viewer_photo(Some(&raw(&params))).unwrap_err();
+            assert_eq!(refused.code, rpc::INVALID_PARAMS, "{params}");
+            assert_eq!(refused.data.unwrap()["reason"], reason, "{params}");
+        }
+        for params in [
+            json!({"photo": "p1", "uncropped": 1}),
+            json!({"photo": "p1", "compare": {"before": "first", "layout": "split"}}),
+            json!({"photo": "p1", "compare": {"before": "original"}}),
+        ] {
+            assert!(read_viewer_photo(Some(&raw(&params))).is_err(), "{params}");
+        }
     }
 
     #[test]

@@ -235,7 +235,7 @@ Before `hello`, every other request is refused with `-32600`.
 | `view.display` | `{"hdr"?: true \| false}` | `{"hdr": true, "source": {"hdr_on": true, "hdr_shown": true, "peak_nits": 400.0, "sdr_white_nits": 148.0} \| null, "timeline": ... \| null}` (see The view) |
 | `view.sample` | `{"monitor": m}` or `{"timeline": "t1", "frame": n}` or `{"photo": "p1"}`, `"x": 960.5, "y": 540.5, "size"?: 1, "grade"?: target, "node"?: "n1", "clip"?: "c1"`; with a timeline and a frame, `"fusion"?: {"clip": "c1", "node"?: "n4"}` | `{"frame", "x", "y", "size", "width", "height", "region", "rgb": [r, g, b], "node"?: {"grade", "node", "input", "output", "key"}, "fusion"?: {...}}`; of a photo `"photo"` in place of `"frame"` (see Samples and the pointer, Drawing photos) |
 | `view.pointer` | `{"monitor": m, "on": true \| false, "cursor"?: "arrow" \| "crosshair" \| "move" \| "resize_ew" \| "resize_ns"}` | `{"monitor", "on", "cursor"}`, then `view.pointer` notifications (see Samples and the pointer) |
-| `view.overlay` | `{"monitor": "timeline", "overlay": {"canvas": [w, h], "lines"?: [[[x, y], ...], ...], "dots"?: [{"kind": "tick" \| "key" \| "active" \| "current", "at": [[x, y], ...]}, ...]} \| null}` to draw or to clear; `{"monitor": "timeline"}` to ask | `{"monitor": "timeline", "lines": n, "dots": m}`: how many lines and dots the view draws over its picture from now on (see Marks over the picture) |
+| `view.overlay` | `{"monitor": "timeline", "overlay": {"canvas": [w, h], "lines"?: [[[x, y], ...], ...], "dots"?: [{"kind": "tick" \| "key" \| "active" \| "current", "at": [[x, y], ...]}, ...], "shade"?: [x, y, w, h]} \| null}` to draw or to clear; `{"monitor": "timeline"}` to ask | `{"monitor": "timeline", "lines": n, "dots": m, "shade"?: true}`: how many lines and dots the view draws over its picture from now on, and whether it shades it (see Marks over the picture) |
 | `window.bind` | `{monitor:"timeline",revision,timeline,target,clip?,node,selected,visible,outline,tool}` | `{binding,sequence}`; existing Window controls of every shape (see Circular and Gradient Window controls, Linear and Polygon Window controls, Curve Window controls) |
 | `window.input` | `{binding,kind:"down"\|"move"\|"up"\|"cancel"\|"delete"\|"clear_points"\|"delete_points",event?,capture?}` | Down returns `arming` immediately; `window.state` reports the asynchronous result. `delete` names a native middle-button down and answers `{binding,phase:"deleted",selected,point,revision}`; `clear_points` and `delete_points` (Esc and Backspace on a Curve's point selection) answer `{binding,phase:"cleared",cleared}` and `{binding,phase:"deleted",selected,points,revision}` (see Curve Window controls) |
 | `window.unbind` | `{binding}` | Ends capture and clears this connection's Window selection, or releases its still-owned retired binding's pointer |
@@ -302,7 +302,7 @@ Before `hello`, every other request is refused with `-32600`.
 | `viewer.preview` | `{"grade": target, "node": "n1", "lut": "Film/Look.cube", "frame"?: n, "monitor"?: "timeline"}`, or `{"on": false}` | `{"monitor": "timeline", "preview": {...} \| null}` (see Live Preview and the Color Viewer LUT) |
 | `viewer.lut` | `{"on": true \| false, "monitor"?: "timeline"}` | `{"monitor": "timeline", "on"}` (see Live Preview and the Color Viewer LUT) |
 | `timeline.thumbnail` | `{"timeline": "t1", "frame": 0, "clip"?: "c1", "height"?: 90}` | `{"width": 160, "height": 90, "png": "<base64>", "frame"}` (see Thumbnails of the Color page) |
-| `viewer.photo` | `{"photo": "p1"}` to show a photo on the timeline monitor in place of its timeline, `{"photo": null}` for the timeline again, `{}` to ask; `"monitor"?: "timeline"` | `{"monitor": "timeline", "photo": "p1" \| null, "version"?, "width"?, "height"?, "scale"?, "draft"?, "missing_luts"?}` (see Drawing photos) |
+| `viewer.photo` | `{"photo": "p1"}` to show a photo on the timeline monitor in place of its timeline, `{"photo": null}` for the timeline again, `{}` to ask; `"monitor"?: "timeline"`; with a photo, `"uncropped"?: true` (the crop tool) or `"compare"?: {"before": "original" \| {"version": n}, "layout": "split" \| "side_by_side"}` | `{"monitor": "timeline", "photo": "p1" \| null, "version"?, "width"?, "height"?, "scale"?, "draft"?, "missing_luts"?, "uncropped"?, "compare"?}` (see Drawing photos) |
 | `photo.thumbnail` | `{"photos": ["p1", ...], "height"?: 90, "width"?: 160}` | `{"thumbnails": [{"photo", "version", "width", "height", "png": "<base64>"} \| {"photo", "error": {"code", "message", "data"?}}, ...]}` (see Drawing photos) |
 | `photo.export` | `{"photos": ["p1", ...], "folder": "<directory>", "format": "jpeg" \| "png" \| "tiff", "quality"?: 90, "bits"?: 8 \| 16, "space"?: "srgb" \| "display_p3" \| "adobe_rgb", "size"?: {"mode", ...}, "enlarge"?: false, "strip_gps"?: false, "name"?: "{name}", "suffix"?: "", "overwrite"?: false, "revision"?: n}` | `{"job": "render-1"}` (see Exporting photos) |
 | `window_presets.list` | none, or `{}` | `{"presets": [{"id": "wp1", "name": "Face", "windows": [window, ...]}, ...]}` (see Window presets) |
@@ -1390,13 +1390,15 @@ The page can draw nothing over the viewer, which is the engine's own window. So 
 shows on the picture and works out itself, it has the view draw: the **motion path** of a clip
 in the timeline viewer of the Edit page (DaVinci Resolve Reference Manual 20, pp. 1106–1108), the
 line through the places of the clip's anchor over its frames, a dot at each, and a larger point at
-each key of its position.
+each key of its position; and the **crop box** of the Photo page, its edges, its handles, the
+thirds while it is dragged and the line drawn along a horizon, with the picture outside the box
+shaded.
 
 **`view.overlay`** `{"monitor": "timeline", "overlay": {...}}` has the view of the timeline
 monitor draw lines and dots over its picture from now on, in place of those that it drew before;
 `"overlay": null` has it draw none; and with no `overlay` at all it changes nothing and says what
 is drawn. Each answers `{"monitor": "timeline", "lines": n, "dots": m}`, the lines and the dots
-that are drawn after it (0 and 0 for none).
+that are drawn after it (0 and 0 for none), with `"shade": true` where the picture is shaded.
 
 ```json
 {"monitor": "timeline", "overlay": {
@@ -1424,6 +1426,12 @@ that are drawn after it (0 and 0 for none).
   little larger, to be seen on any picture. They are drawn in the view alone, after the picture
   is mapped to the display and under the Window controls: a sample of the picture
   (`view.sample`), the scopes, a still and an export never hold them.
+- **`shade`** `[x, y, width, height]`, a rectangle of the picture in its pixels, has the view
+  darken the picture outside it (by 60 % of black, under the lines and the dots), as Lightroom's
+  crop tool dims what its box leaves out; the part of the rectangle beyond the picture shades
+  nothing more. Left out or `null`, nothing is shaded. Its numbers are within 10 000 000 pixels
+  of the corner, and its width and height no less than 0 (a rectangle of nothing shades the
+  whole picture); else it is refused as `{"reason": "overlay"}`.
 - **Limits.** The lines and the dots have at most 32768 points together, each within 10 000 000
   pixels of the corner of the picture. More, a `canvas` that is no size of a picture, and
   anything that is not as written above are refused with `-32602`, with `data: {"reason":
@@ -2509,6 +2517,37 @@ monitor lists those of its timeline. A photo that is not there is refused (`-326
 "missing", "photo": id}`), and one whose picture cannot be read as `media.thumbnail` refuses
 media (`-32002`); nothing is shown then. A photo taken away from the project is shown no more:
 the monitor shows its timeline again. `-32601` in a headless engine.
+
+**Uncropped, to be cropped.** `viewer.photo {"photo": "p1", "uncropped": true}` shows the
+current version of the photo framed as it is but for its crop: turned, flipped and straightened,
+the whole canvas that its crop is a rectangle of. The answer has `"uncropped": true`, and `width`
+and `height` are then the canvas's, so that the page draws its crop box over it with
+`view.overlay` in the very pixels that `set_photo_frame` takes the crop in (times `scale`), with
+the picture outside the box shaded (`shade`), and `view.pointer` tells it where the box is
+dragged in those pixels too. Each `set_photo_frame` of the drag is drawn again uncropped, as a
+draft and then sharp. `viewer.photo {"photo": "p1"}` shows it cropped again. This is the
+project drawn otherwise, not changed: no revision, no history.
+
+**Compared.** `viewer.photo {"photo": "p1", "compare": {"before": ..., "layout": ...}}` shows
+the photo beside a look before it, as Lightroom's Before/After views do: `"before": "original"`
+is the photo's own file as it is (upright, with no grade and no frame: its own media, not the
+media of a version that starts from another file), `{"version": n}` the version at place `n`
+(the current one may be named: it is then compared with itself). Both are drawn whole, each
+fitted to the view by its own shape; with `"layout": "side_by_side"` each in a half of the view,
+the look before at the left; with `"split"` both over the whole view, the look before at the
+left of the middle and the photo at its right, a line of a pixel between them (as the Color page
+draws a horizontal wipe). The view is handed a picture of its own size, which it shows with the
+viewport fitted (the page fits it as the comparison begins; a zoom would zoom the whole), and
+which the overlay of the page is not drawn over (no canvas of the photo's). The answer has
+`"compare"` as asked, and `width` and `height` are still the photo's. The scopes measure the
+photo alone, and Bypass Color shows both without their grades; the Color Viewer LUT is over
+both. A version that the photo does not have is refused (`-32602`, `{"reason": "version"}`) and
+changes nothing shown; one taken away later ends the comparison, the photo shown as it is, and
+the answer to `{}` then has no `compare`.
+
+Uncropped and compared go with a photo named (else `-32602`, `{"reason": "photo"}`), and not
+together (`{"reason": "compare"}`). Each `viewer.photo` says the whole of how it is shown: one
+without them shows the photo as it is.
 
 While a photo is shown, the view of the timeline monitor shows the photo: `view.viewport` fits,
 zooms (1:1 is a `scale` of 1) and pans it, and `view.pointer` and `view.overlay` count, as they do

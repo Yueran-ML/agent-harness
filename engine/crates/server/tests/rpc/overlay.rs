@@ -77,9 +77,28 @@ async fn an_overlay_is_kept_without_a_window_and_changes_nothing_of_the_project(
         drawn(0, 0)
     );
     assert_eq!(
-        desktop.result("view.overlay", Some(asked)).await,
+        desktop.result("view.overlay", Some(asked.clone())).await,
         drawn(0, 0)
     );
+    // The crop box of the Photo page: its lines, and the picture shaded outside it, which the
+    // answer tells of.
+    let crop = json!({
+        "canvas":[4000,3000],
+        "lines":[[[400.0,300.0],[3600.0,300.0],[3600.0,2700.0],[400.0,2700.0],[400.0,300.0]]],
+        "shade":[400.0,300.0,3200.0,2400.0]
+    });
+    let mut shaded = drawn(1, 0);
+    shaded["shade"] = json!(true);
+    assert_eq!(
+        desktop
+            .result(
+                "view.overlay",
+                Some(json!({"monitor":"timeline","overlay":crop}))
+            )
+            .await,
+        shaded
+    );
+    assert_eq!(desktop.result("view.overlay", Some(asked)).await, shaded);
     assert_eq!(desktop.result("project.get", None).await, before);
 }
 
@@ -148,6 +167,15 @@ async fn the_parameters_of_an_overlay_are_checked_and_one_refused_changes_nothin
         ),
         (
             json!({"canvas":[1920,1080],"lines":[too_many]}),
+            Some("overlay"),
+        ),
+        (json!({"canvas":[1920,1080],"shade":[0.0,0.0,10.0]}), None),
+        (
+            json!({"canvas":[1920,1080],"shade":[0.0,0.0,-1.0,10.0]}),
+            Some("overlay"),
+        ),
+        (
+            json!({"canvas":[1920,1080],"shade":[2.0e7,0.0,10.0,10.0]}),
             Some("overlay"),
         ),
     ] {

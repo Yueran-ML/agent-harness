@@ -43,6 +43,7 @@ __all__ = [
     "FIRST_VERSION",
     "LEFT_OUT",
     "PHOTO_LABELS",
+    "PRESET_FULL",
     "Alignment",
     "AttributeItem",
     "AudioParamName",
@@ -91,6 +92,7 @@ __all__ = [
     "add_vca",
     "add_version",
     "append",
+    "apply_photo_preset",
     "blade",
     "choose_version",
     "clear_lanes",
@@ -129,6 +131,7 @@ __all__ = [
     "paste_attributes",
     "photo_grade",
     "place_on_top",
+    "preset_look",
     "put_photos",
     "remove_album",
     "remove_attributes",
@@ -165,6 +168,7 @@ __all__ = [
     "set_lane",
     "set_media",
     "set_photo_frame",
+    "set_photo_preset_amount",
     "set_photos",
     "set_retime",
     "set_segment_speed",
@@ -2316,6 +2320,87 @@ def set_photo_basic(photo: str, **settings: float) -> dict[str, Any]:
     return {"edit": "set_photo_basic", "photo": photo, "settings": given}
 
 
+PRESET_FULL: Final = 100.0
+"""The amount of a preset of the Photo page as it is: all of it."""
+
+
+def _amount(amount: float) -> float:
+    value = float(amount)
+    if not 0.0 <= value <= PRESET_FULL:
+        raise ValueError(f"an amount is from 0 to 100, not {value:g}")
+    return value
+
+
+def preset_look(
+    *, basic: Mapping[str, float] | None = None, grade: Mapping[str, Any] | None = None
+) -> dict[str, Any]:
+    """The look of a preset of the Photo page.
+
+    It is the sliders of the Photo tab that it sets, each to its value, and the nodes that go after
+    a photo's own (a grade from the source to the output).
+
+    Raises:
+        ValueError: It sets nothing, or a slider is not one of the Photo tab or out of its
+            bounds.
+    """
+    look: dict[str, Any] = {}
+    if basic is not None:
+        sliders = _sliders(basic)
+        if not sliders:
+            raise ValueError("a look sets one slider at least where it sets sliders")
+        look["basic"] = sliders
+    if grade is not None:
+        look["grade"] = dict(grade)
+    if not look:
+        raise ValueError("a look sets sliders, nodes, or both")
+    return look
+
+
+def apply_photo_preset(
+    photos: Sequence[str],
+    preset: str,
+    look: Mapping[str, Any],
+    *,
+    name: str = "",
+    amount: float = PRESET_FULL,
+) -> dict[str, Any]:
+    """The edit that applies a preset of the Photo page to the current version of each photo.
+
+    The sliders that its ``look`` sets go from what they are to its values, its nodes go after
+    the grade's own, each by the ``amount`` (0 to 100), in place of the last preset applied where
+    that one is as it left it; and the version keeps it, so that its amount can be moved again.
+    It is one step to undo, however many photos. The engine's ``photo_presets.apply`` makes it of
+    a preset of the library by its id.
+
+    Raises:
+        ValueError: No photo, one twice, or an amount out of 0 to 100.
+    """
+    chosen = list(photos)
+    if not chosen or len(set(chosen)) != len(chosen):
+        raise ValueError("name one photo at least, each once")
+    return {
+        "edit": "apply_photo_preset",
+        "photos": chosen,
+        "preset": {"id": preset, "name": name, "look": dict(look)},
+        "amount": _amount(amount),
+    }
+
+
+def set_photo_preset_amount(photos: Sequence[str], amount: float) -> dict[str, Any]:
+    """The edit that moves the amount of the last preset applied to the current version of photos.
+
+    Each photo has one, as it left it (the engine refuses it otherwise, ``preset_changed``). A
+    drag of the amount sends it again and again in a gesture.
+
+    Raises:
+        ValueError: No photo, one twice, or an amount out of 0 to 100.
+    """
+    chosen = list(photos)
+    if not chosen or len(set(chosen)) != len(chosen):
+        raise ValueError("name one photo at least, each once")
+    return {"edit": "set_photo_preset_amount", "photos": chosen, "amount": _amount(amount)}
+
+
 def add_photos(
     media: Sequence[str],
     *,
@@ -2449,15 +2534,17 @@ def set_version(
     name: str | None = None,
     media: str | _Kept | None = LEFT_OUT,
     live_video: str | _Kept | None = LEFT_OUT,
+    preset: Mapping[str, Any] | _Kept | None = LEFT_OUT,
 ) -> dict[str, Any]:
     """The settings given of a version of a photo.
 
     They are its name, the still that it starts from (``None``: the photo's own; its frame is to
-    be one of that picture), and the video that it plays as the live part (``None``: the
-    photo's).
+    be one of that picture), the video that it plays as the live part (``None``: the photo's),
+    and the last preset of the Photo page applied to it, whole (``None``: none).
     """
     written = _set({"op": "set_version", "photo": photo, "index": index}, name=name)
-    return _given(written, media=media, live_video=live_video)
+    kept = dict(preset) if isinstance(preset, Mapping) else preset
+    return _given(written, media=media, live_video=live_video, preset=kept)
 
 
 def choose_version(photo: str, index: int) -> dict[str, Any]:

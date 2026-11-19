@@ -48,6 +48,7 @@ def _written() -> list[dict[str, Any]]:
         edits.remove_version("p1", 1),
         edits.rename_version("p1", 0, "Final"),
         edits.set_version("p1", 1, name="Edit", media="m4", live_video=None),
+        edits.set_version("p1", 0, preset=None),
         edits.set_photos(
             ["p1"],
             keywords=["Lake"],
@@ -286,3 +287,83 @@ def test_a_grade_with_the_node_of_the_photo_tab_is_told_with_its_sliders_that_ar
     assert told["nodes"][0]["kind"] == "photo"
     assert told["nodes"][0]["input"] == "source"
     assert told["nodes"][0]["settings"] == {"exposure": 0.5, "clarity": 20.0}
+
+
+def _rows_of_edits() -> dict[str, str]:
+    """The rows of the tables of edits of the protocol: each name, and its cell of fields."""
+    rows: dict[str, str] = {}
+    lines = PROTOCOL.splitlines()
+    for at, line in enumerate(lines):
+        if line.strip() != "| edit | fields | behavior |":
+            continue
+        for row in lines[at + 2 :]:
+            if not row.startswith("|"):
+                break
+            cells = [cell.strip() for cell in re.split(r"(?<!\\)\|", row.strip()[1:-1])]
+            for name in re.findall(r"`([^`]+)`", cells[0]):
+                rows[name] = cells[1]
+    return rows
+
+
+def test_a_preset_of_the_photo_page_is_applied_and_its_amount_moved_as_the_protocol_says() -> None:
+    look = edits.preset_look(basic={"exposure": 1, "contrast": 40})
+    assert look == {"basic": {"exposure": 1.0, "contrast": 40.0}}
+    applied = edits.apply_photo_preset(["p1", "p2"], "builtin:film_warm", look, name="Warm Film")
+    assert applied == {
+        "edit": "apply_photo_preset",
+        "photos": ["p1", "p2"],
+        "preset": {"id": "builtin:film_warm", "name": "Warm Film", "look": look},
+        "amount": 100.0,
+    }
+    moved = edits.set_photo_preset_amount(["p1"], 40)
+    assert moved == {"edit": "set_photo_preset_amount", "photos": ["p1"], "amount": 40.0}
+    rows = _rows_of_edits()
+    for written in (applied, moved):
+        taken = _fields_of(rows[written["edit"]]) | {"edit"}
+        assert set(written) <= taken, written
+    with pytest.raises(ValueError, match="from 0 to 100"):
+        edits.set_photo_preset_amount(["p1"], 100.5)
+    with pytest.raises(ValueError, match="from 0 to 100"):
+        edits.apply_photo_preset(["p1"], "pp1", look, amount=-1)
+    with pytest.raises(ValueError, match="each once"):
+        edits.apply_photo_preset(["p1", "p1"], "pp1", look)
+    with pytest.raises(ValueError, match="each once"):
+        edits.set_photo_preset_amount([], 50)
+    with pytest.raises(ValueError, match="sets sliders, nodes, or both"):
+        edits.preset_look()
+    with pytest.raises(ValueError, match="exposure is from -5 to 5"):
+        edits.preset_look(basic={"exposure": 6})
+    grade = {"nodes": [], "links": [{"from": "source", "to": "output", "kind": "rgb", "input": 0}]}
+    assert edits.preset_look(grade=grade) == {"grade": grade}
+
+
+def test_the_last_preset_of_a_version_is_set_whole_or_taken_away() -> None:
+    kept = {
+        "preset": "builtin:film_warm",
+        "name": "Warm Film",
+        "amount": 60.0,
+        "look": {"basic": {"exposure": 0.5}},
+        "base": {"exposure": 0.0},
+    }
+    assert edits.set_version("p1", 0, preset=kept) == {
+        "op": "set_version",
+        "photo": "p1",
+        "index": 0,
+        "preset": kept,
+    }
+    assert edits.set_version("p1", 0, preset=None) == {
+        "op": "set_version",
+        "photo": "p1",
+        "index": 0,
+        "preset": None,
+    }
+    assert "preset" not in edits.set_version("p1", 0, name="Final")
+    # As the engine writes it in its examples.
+    examples = json.loads(EXAMPLES.read_text(encoding="utf-8"))
+    written = next(
+        one["op"]
+        for one in examples
+        if one["op"]["op"] == "set_version" and one["op"].get("preset") is not None
+    )
+    again = edits.set_version(written["photo"], written["index"], preset=written["preset"])
+    assert again == written

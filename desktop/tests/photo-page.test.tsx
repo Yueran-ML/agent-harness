@@ -155,7 +155,8 @@ function fakeEngine(given: Project, metadata: Readonly<Record<string, Omit<Media
         if (refusal) return { ok: false, error: { code: -32001, message: 'refused', data: refusal } };
         const before = project;
         const done = (params!.ops as Op[]).map(named);
-        for (const op of done) project = applyOp(project, op);
+        // An edit is worked out by the engine; this one keeps it as it was sent and changes nothing of it.
+        for (const op of done) if ('op' in op) project = applyOp(project, op);
         past.push(before);
         future.length = 0;
         changed(done);
@@ -198,9 +199,10 @@ function fakeEngine(given: Project, metadata: Readonly<Record<string, Omit<Media
   };
 }
 
-/** The studio on its engine, on the Photo page, in English or in the words given. */
-async function mount(project: Project = projectOf(), words: Messages = en, metadata: Parameters<typeof fakeEngine>[1] = {}) {
+/** The studio on its engine, on the Photo page, in English or in the words given; with what the shell offers besides, where given. */
+async function mount(project: Project = projectOf(), words: Messages = en, metadata: Parameters<typeof fakeEngine>[1] = {}, more: Partial<EngineBridge> = {}) {
   const engine = fakeEngine(project, metadata);
+  Object.assign(engine.bridge, more);
   const studio = <Studio cwd="F:/photos" engine={{ ...engine, native: true }} language="en" onClose={() => {}} />;
   render(words === en ? studio : <Words.Provider value={words}>{studio}</Words.Provider>);
   await settle();
@@ -994,11 +996,14 @@ describe('before and after', () => {
 });
 
 describe('the inspector', () => {
-  it('has the tabs Raw, Photo, Effects and File, the first three saying what they will hold', async () => {
+  it('has the tabs Raw, Photo, Effects and File, Raw and Effects saying what they will hold and Photo its sliders', async () => {
     await mount();
     const tabs = within(one('photo-inspector')).getAllByRole('tab');
     expect(tabs.map(each => [each.textContent, each.getAttribute('aria-selected')])).toEqual([['Raw', 'false'], ['Photo', 'false'], ['Effects', 'false'], ['File', 'true']]);
-    for (const tab of ['raw', 'photo', 'effects'] as const) {
+    fireEvent.click(one('inspector-tab-photo'));
+    expect(marked('inspector-later')).toEqual([]);
+    expect(within(one('photo-tab')).getAllByRole('slider')).toHaveLength(13);
+    for (const tab of ['raw', 'effects'] as const) {
       fireEvent.click(one(`inspector-tab-${tab}`));
       expect(one('inspector-later').textContent).toBe(en.hint.studio.photoPage[tab]);
     }
@@ -1796,5 +1801,105 @@ describe('the import of photos', () => {
     expect(marked('left-out').map(each => each.querySelector('[data-test="left-out-why"]')!.textContent)).toEqual(
       (['icloud', 'referenced', 'not_still'] as const).map(kind => words.hint.studio.photoPage.leftOut[kind]));
     expect(words.hint.studio.photoPage.leftOut.icloud).not.toBe(en.hint.studio.photoPage.leftOut.icloud);
+  });
+});
+
+describe('the Photo tab, the settings and the export of the page', () => {
+  it('takes the keys of copying, pasting and syncing settings and of the export, with Ctrl and Shift', () => {
+    expect(photoKey(key({ key: 'C', code: 'KeyC', ctrl: true, shift: true }))).toEqual({ kind: 'copySettings' });
+    expect(photoKey(key({ key: 'V', code: 'KeyV', ctrl: true, shift: true }))).toEqual({ kind: 'pasteSettings' });
+    expect(photoKey(key({ key: 'S', code: 'KeyS', ctrl: true, shift: true }))).toEqual({ kind: 'syncSettings' });
+    expect(photoKey(key({ key: 'E', code: 'KeyE', ctrl: true, shift: true }))).toEqual({ kind: 'export' });
+    // Without Shift they are none of these; held down, none either.
+    expect(photoKey(key({ key: 'c', code: 'KeyC', ctrl: true }))).toBeNull();
+    expect(photoKey(key({ key: 'V', code: 'KeyV', ctrl: true, shift: true, repeat: true }))).toBeNull();
+  });
+
+  it('moves a slider of the Photo tab of the photos chosen by set_photo_basic', async () => {
+    const engine = await mount();
+    fireEvent.click(card('p2'), { ctrlKey: true });
+    fireEvent.click(one('inspector-tab-photo'));
+    const field = one('basic-value-exposure') as HTMLInputElement;
+    expect(field.value).toBe('0.00');
+    fireEvent.change(field, { target: { value: '0.75' } });
+    fireEvent.keyDown(field, { key: 'Enter' });
+    await settle();
+    expect(last(engine.bridge)).toEqual([
+      { edit: 'set_photo_basic', photo: 'p1', settings: { exposure: 0.75 } },
+      { edit: 'set_photo_basic', photo: 'p2', settings: { exposure: 0.75 } },
+    ]);
+  });
+
+  it('copies the settings of the current photo and pastes them onto the photos chosen as one edit', async () => {
+    const engine = await mount();
+    expect(button('settings-paste').disabled).toBe(true);
+    press('C', { code: 'KeyC', ctrlKey: true, shiftKey: true });
+    expect(one('settings-dialog').dataset.kind).toBe('copy');
+    fireEvent.click(one('settings-rating'));
+    fireEvent.click(one('settings-confirm'));
+    await settle();
+    expect(marked('settings-dialog')).toEqual([]);
+    expect(one('photo-note').textContent).toBe(en.hint.studio.photoPage.settings.copied);
+    const sent = applied(engine.bridge).length;
+    fireEvent.click(card('p2'));
+    fireEvent.click(card('p3'), { ctrlKey: true });
+    press('V', { code: 'KeyV', ctrlKey: true, shiftKey: true });
+    await settle();
+    expect(applied(engine.bridge)).toHaveLength(sent + 1);
+    const [paste] = last(engine.bridge)! as unknown as { edit: string; photos: string[]; settings: Record<string, unknown> }[];
+    expect(paste.edit).toBe('paste_photo_settings');
+    expect(paste.photos).toEqual(['p2', 'p3']);
+    expect(Object.keys(paste.settings)).toEqual(['basic', 'grade', 'rating']);
+    expect(paste.settings.rating).toBe(3);
+    // The button pastes them too.
+    fireEvent.click(button('settings-paste'));
+    await settle();
+    expect(applied(engine.bridge)).toHaveLength(sent + 2);
+  });
+
+  it('syncs the settings of the current photo onto the other photos chosen, and resets those of the photos chosen', async () => {
+    const engine = await mount();
+    expect(button('settings-sync').disabled).toBe(true);
+    fireEvent.click(card('p3'), { ctrlKey: true });
+    fireEvent.click(card('p2'), { ctrlKey: true });
+    press('S', { code: 'KeyS', ctrlKey: true, shiftKey: true });
+    expect(one('settings-dialog').dataset.kind).toBe('sync');
+    fireEvent.click(one('settings-flag'));
+    fireEvent.click(one('settings-confirm'));
+    await settle();
+    const [sync] = last(engine.bridge)! as unknown as { photos: string[]; settings: Record<string, unknown> }[];
+    // From p2, the current photo, onto p1 and p3.
+    expect(sync.photos).toEqual(['p1', 'p3']);
+    expect(sync.settings.flag).toBe('none');
+    fireEvent.click(button('settings-reset'));
+    expect(one('settings-dialog').dataset.kind).toBe('reset');
+    fireEvent.click(one('settings-none'));
+    fireEvent.click(one('settings-label'));
+    fireEvent.click(one('settings-confirm'));
+    await settle();
+    expect(last(engine.bridge)).toEqual([{ edit: 'paste_photo_settings', photos: ['p1', 'p2', 'p3'], settings: { label: null } }]);
+  });
+
+  it('exports where the shell offers it, by its button or Ctrl+Shift+E, and offers nothing in a browser', async () => {
+    await mount();
+    expect(marked('export-open')).toEqual([]);
+    press('E', { code: 'KeyE', ctrlKey: true, shiftKey: true });
+    expect(marked('export-dialog')).toEqual([]);
+    cleanup();
+    const exportPhotos = vi.fn(async () => ({ ok: true, result: { job: 'render-4' } }));
+    await mount(projectOf(), en, {}, { exportPhotos, reveal: vi.fn(async () => true) } as Partial<EngineBridge>);
+    press('E', { code: 'KeyE', ctrlKey: true, shiftKey: true });
+    expect(marked('export-dialog')).toHaveLength(1);
+    fireEvent.click(one('export-confirm'));
+    await settle();
+    expect(exportPhotos).toHaveBeenCalledWith(expect.objectContaining({ language: 'en', photos: ['p1'], format: 'jpeg' }));
+    expect(marked('export-dialog')).toEqual([]);
+    expect(one('export-status').dataset.state).toBe('running');
+    expect(button('export-open').textContent).toBe(en.label.studio.photoPage.export.open);
+  });
+
+  it('offers no export in the replay of the browser', async () => {
+    const bridge = createMockEngine();
+    expect('exportPhotos' in bridge).toBe(false);
   });
 });

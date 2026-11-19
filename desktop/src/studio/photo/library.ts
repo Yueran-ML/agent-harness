@@ -362,7 +362,12 @@ export type PhotoCommand =
   /** Turn the crop tool on or off. */
   | { kind: 'crop' }
   /** Compare the photo with a look before it, or stop. */
-  | { kind: 'compare' };
+  | { kind: 'compare' }
+  /** Copy Settings (its dialog), Paste Settings onto the photos chosen, Sync Settings (its dialog), and Export (its dialog). */
+  | { kind: 'copySettings' }
+  | { kind: 'pasteSettings' }
+  | { kind: 'syncSettings' }
+  | { kind: 'export' };
 
 /**
  * The keys of the Photo page, as Lightroom's Library and Resolve's pages have them: 0 to 5 set the rating (0 takes it off); P
@@ -371,6 +376,8 @@ export type PhotoCommand =
  * LightBox or the viewer and Esc leaves the LightBox; Alt with ← and → moves the photos chosen a place earlier or later in the
  * album, and with Home and End to its start or its end; Ctrl+Z and Ctrl+Shift+Z undo and redo in the one history of the engine.
  * R turns the crop tool on and off, and `\` compares the photo with a look before it, as in Lightroom's Develop module.
+ * Ctrl+Shift+C copies the settings of the current photo (its dialog chooses what), Ctrl+Shift+V pastes them onto the photos chosen,
+ * Ctrl+Shift+S syncs those of the current photo onto the others chosen (its dialog), as in Lightroom, and Ctrl+Shift+E exports.
  * A digit is taken as it is typed, or by where it lies where nothing is held: with Shift some layouts type the digits.
  */
 export function photoKey(key: Key): PhotoCommand | null {
@@ -380,6 +387,11 @@ export function photoKey(key: Key): PhotoCommand | null {
     if (key.alt || key.repeat) return null;
     if (letter === 'z') return { kind: 'history', method: key.shift ? 'history.redo' : 'history.undo' };
     if (letter === 'a' && !key.shift) return { kind: 'all' };
+    if (!key.shift) return null;
+    if (letter === 'c') return { kind: 'copySettings' };
+    if (letter === 'v') return { kind: 'pasteSettings' };
+    if (letter === 's') return { kind: 'syncSettings' };
+    if (letter === 'e') return { kind: 'export' };
     return null;
   }
   if (key.alt) {

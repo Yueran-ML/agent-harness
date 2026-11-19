@@ -1,13 +1,15 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
-import { ArrowLeft, ArrowRight, ImageMinus, Keyboard, LayoutGrid, Palette, X } from 'lucide-react';
+import {
+  ArrowLeft, ArrowRight, ClipboardPaste, Copy, ImageDown, ImageMinus, Keyboard, LayoutGrid, Palette, RefreshCw, RotateCcw, X,
+} from 'lucide-react';
 import { keyOf } from '../../app/keys';
 import { useWords } from '../../app/locale';
 import { Sheet } from '../../app/Sheet';
 import type { EngineBridge } from '../../bridge';
 import type { Messages } from '../../messages/en';
 import {
-  callEngine, EngineError, type Applied, type ColorSettings, type Media, type MissingLut, type Op, type Photo, type PhotoAlbum, type PhotoBefore,
-  type PhotoCompare,
+  callEngine, EngineError, pastePhotoSettings, type Applied, type ColorSettings, type Media, type MissingLut, type Op, type PastedSettings,
+  type Photo, type PhotoAlbum, type PhotoBefore, type PhotoCompare,
 } from '../engine';
 import { refusalOf } from '../inspector/refusal';
 import { editingAllowed, inStudio } from '../keys';
@@ -18,8 +20,14 @@ import { AlbumTree } from '../photo/AlbumTree';
 import { Filmstrip } from '../photo/Filmstrip';
 import {
   addStillsOps, dropIntoAlbum, isStill, lookKey, moveWithin, NO_FILTER, passes, photoKey, photosOf, pictureOf, settingOps, toggledLabel,
-  type AlbumOrder, type LightBoxFilter, type PhotoCommand,
+  uprightSize, type AlbumOrder, type LightBoxFilter, type PhotoCommand,
 } from '../photo/library';
+import { ExportDialog, PhotoExportStatus } from '../photo/ExportDialog';
+import { photoExportsOf } from '../photo/exports';
+import { SettingsDialog } from '../photo/SettingsDialog';
+import {
+  copiedOf, keepCopied, keepParts, keptParts, resetSettings, settingsGiven, settingsOf, type CopiedSettings, type PartsDialog, type SettingsParts,
+} from '../photo/settings';
 import { MetadataReader } from '../photo/metadata';
 import { LightBox } from '../photo/LightBox';
 import { PhotoInspector, type InspectorTab } from '../photo/PhotoInspector';
@@ -57,7 +65,7 @@ function photoRefusals(words: Messages): Partial<Record<string, string>> {
 
 interface Props {
   bridge: Pick<EngineBridge, 'call' | 'onEvent' | 'importFiles' | 'viewRect' | 'viewShow' | 'importAppleLibrary' | 'importPhotoFolder' | 'cancelPhotoImport'
-    | 'importPhotoPresets' | 'exportPhotoPresets'>;
+    | 'importPhotoPresets' | 'exportPhotoPresets' | 'exportPhotos' | 'reveal'>;
   /** Whether the shell lays the engine's view over the viewer; what the viewer says of the engine, and opening it again. */
   native: boolean;
   noticeOf: (monitor: 'timeline') => ViewerNotice | null;
@@ -86,7 +94,10 @@ interface Props {
  * (`viewer.photo`), given back as the page is left, and the thumbnails of the filmstrip and the LightBox (`photo.thumbnail`).
  * Photos are imported from Apple Photos or a folder by the shell (`PhotoImport`). The keys are those of Lightroom's Library
  * (`photoKey`). The crop tool (R) crops and straightens the current photo on the viewer (`useCropTool`), and `\` compares it with
- * its own file or another version, side by side or split (`viewer.photo` `compare`). A new engine is a new page.
+ * its own file or another version, side by side or split (`viewer.photo` `compare`). The settings of the current photo are copied
+ * and pasted onto the photos chosen, synced onto the others chosen, or reset, each part chosen in a dialog (`paste_photo_settings`,
+ * one step to undo); and the photos chosen, or those of the album, are exported into a folder that the shell asks for (`photo.export`,
+ * where the shell offers it: not in a browser). A new engine is a new page.
  */
 export function PhotoPage(props: Props) {
   return <PhotoSession key={props.session} {...props} />;
@@ -110,6 +121,11 @@ function PhotoSession({ bridge, native, noticeOf, onRetry, session, revision, me
   // What is said of the last import, until it is put away; the photos that removing from the project asks about.
   const [note, setNote] = useState<string | null>(null);
   const [removing, setRemoving] = useState<string[] | null>(null);
+  // The dialog of Copy, Sync or Reset Settings that is open, and what it chooses; the settings copied last; the dialog of an export.
+  const [partsDialog, setPartsDialog] = useState<{ kind: PartsDialog; parts: SettingsParts } | null>(null);
+  const [copied, setCopied] = useState<CopiedSettings | null>(() => copiedOf(bridge, session));
+  const [exporting, setExporting] = useState(false);
+  const exports = useMemo(() => photoExportsOf(bridge), [bridge]);
   // Media imported, whose stills become photos once the copy has it: into the album that was shown.
   const [imported, setImported] = useState<{ added: string[]; revision: number; album: string | null } | null>(null);
 
@@ -325,6 +341,35 @@ function PhotoSession({ bridge, native, noticeOf, onRetry, session, revision, me
     if (ids !== null) send([removePhotos(ids)]);
   };
 
+  // Settings pasted onto photos: one `paste_photo_settings`, one step to undo however many photos.
+  const pasteOnto = (onto: readonly Photo[], settings: PastedSettings) => {
+    if (onto.length === 0 || !settingsGiven(settings)) return;
+    send([pastePhotoSettings(onto.map(photo => photo.id), settings) as unknown as Op]);
+  };
+  const paste = () => { if (copied !== null) pasteOnto(targets, copied.settings); };
+  // Sync goes from the current photo onto the others chosen.
+  const syncTargets = currentPhoto === null ? [] : targets.filter(photo => photo.id !== currentPhoto.id);
+  const canSync = syncTargets.length > 0;
+  const canExport = bridge.exportPhotos !== undefined && (targets.length > 0 || inAlbum.length > 0);
+  const settled = (kind: PartsDialog, parts: SettingsParts) => {
+    setPartsDialog(null);
+    keepParts(kind, parts);
+    if (kind === 'reset') {
+      pasteOnto(targets, resetSettings(parts));
+      return;
+    }
+    if (currentPhoto === null) return;
+    const settings = settingsOf(currentPhoto, uprightSize(currentPicture), parts);
+    if (kind === 'sync') {
+      pasteOnto(syncTargets, settings);
+      return;
+    }
+    const kept = { from: currentPhoto.id, parts, settings, session };
+    keepCopied(bridge, kept);
+    setCopied(kept);
+    setNote(said.settings.copied);
+  };
+
   // The keys, read at each press with what is shown then.
   const run = useRef<(command: PhotoCommand) => boolean>(() => false);
   run.current = (command) => {
@@ -378,6 +423,22 @@ function PhotoSession({ bridge, native, noticeOf, onRetry, session, revision, me
       case 'history':
         history(command.method);
         return true;
+      case 'copySettings':
+        if (currentPhoto === null) return false;
+        setPartsDialog({ kind: 'copy', parts: keptParts('copy') });
+        return true;
+      case 'pasteSettings':
+        if (copied === null || targets.length === 0) return false;
+        paste();
+        return true;
+      case 'syncSettings':
+        if (!canSync) return false;
+        setPartsDialog({ kind: 'sync', parts: keptParts('sync') });
+        return true;
+      case 'export':
+        if (!canExport) return false;
+        setExporting(true);
+        return true;
       default:
         return false;
     }
@@ -406,6 +467,7 @@ function PhotoSession({ bridge, native, noticeOf, onRetry, session, revision, me
     onEdit: send, onFailure: refused, onDone: () => setCropping(false),
   });
   const empty = photos.length === 0 ? said.noPhotos : shownAlbum !== null && inAlbum.length === 0 ? said.emptyAlbum : said.noPhoto;
+  const settingsLabels = labels.settings;
   const removeWords = shownAlbum !== null ? labels.removeFromAlbum : labels.removePhotos;
   return <div ref={root} className="studio-body photo-page" data-test="photo-page" data-lightbox={lightbox || undefined}>
     <div className="photo-bar">
@@ -419,7 +481,30 @@ function PhotoSession({ bridge, native, noticeOf, onRetry, session, revision, me
         <span>{note}</span>
         <button type="button" className="icon-btn" aria-label={words.label.close} title={words.label.close} onClick={() => setNote(null)}><X size={12} /></button>
       </span>}
+      <PhotoExportStatus exports={exports} mediaById={mediaById} photos={photos} />
       <span className="photo-gap" />
+      <span className="photo-tool-group" role="group" aria-label={settingsLabels.copyTitle}>
+        <button type="button" className="photo-tool" disabled={currentPhoto === null} aria-label={settingsLabels.copy}
+          title={`${settingsLabels.copy} (Ctrl+Shift+C)`} onClick={() => run.current({ kind: 'copySettings' })} data-test="settings-copy">
+          <Copy size={14} aria-hidden="true" />
+        </button>
+        <button type="button" className="photo-tool" disabled={copied === null || targets.length === 0} aria-label={settingsLabels.paste}
+          title={`${settingsLabels.paste} (Ctrl+Shift+V)`} onClick={paste} data-test="settings-paste">
+          <ClipboardPaste size={14} aria-hidden="true" />
+        </button>
+        <button type="button" className="photo-tool" disabled={!canSync} aria-label={settingsLabels.sync}
+          title={`${settingsLabels.sync} (Ctrl+Shift+S)`} onClick={() => run.current({ kind: 'syncSettings' })} data-test="settings-sync">
+          <RefreshCw size={14} aria-hidden="true" />
+        </button>
+        <button type="button" className="photo-tool" disabled={targets.length === 0} aria-label={settingsLabels.reset} title={settingsLabels.reset}
+          onClick={() => setPartsDialog({ kind: 'reset', parts: keptParts('reset') })} data-test="settings-reset">
+          <RotateCcw size={14} aria-hidden="true" />
+        </button>
+      </span>
+      {bridge.exportPhotos !== undefined && <button type="button" className="photo-tool" disabled={!canExport}
+        title={`${labels.export.open} (Ctrl+Shift+E)`} onClick={() => run.current({ kind: 'export' })} data-test="export-open">
+        <ImageDown size={14} aria-hidden="true" /><span>{labels.export.open}</span>
+      </button>}
       <button type="button" className="photo-tool" disabled={!canMove('earlier')} aria-label={labels.moveEarlier}
         title={`${labels.moveEarlier} (Alt+←)`} onClick={() => reorder('earlier')} data-test="move-earlier">
         <ArrowLeft size={14} aria-hidden="true" />
@@ -477,10 +562,16 @@ function PhotoSession({ bridge, native, noticeOf, onRetry, session, revision, me
           comparing={{ ...comparing, before }} onCompare={setComparing}
           status={status !== null && status.photo === current ? status : null} />}
     </section>
-    <PhotoInspector tab={tab} onTab={setTab} photo={currentPhoto} media={currentMedia} picture={currentPicture} mediaById={mediaById}
-      chosen={targets} reader={reader} onEdit={send} onApply={apply} />
+    <PhotoInspector tab={tab} onTab={setTab} bridge={bridge} session={session} revision={revision} look={currentLook} photo={currentPhoto}
+      media={currentMedia} picture={currentPicture} mediaById={mediaById} chosen={targets} reader={reader} onEdit={send} onApply={apply}
+      onProblem={refused} />
     <Filmstrip photos={inAlbum} media={mediaById} thumbnails={stripThumbnails} chosen={chosenSet} current={current} session={session}
       dragged={dragged} onPick={pick} onOpen={openPhoto} onDropPhotos={shownAlbumOf === null ? undefined : dropOnStrip} describedBy={keysHint} />
+    {partsDialog !== null && <SettingsDialog kind={partsDialog.kind} parts={partsDialog.parts}
+      onParts={parts => setPartsDialog(old => (old === null ? old : { ...old, parts }))} photo={currentPhoto}
+      onConfirm={parts => settled(partsDialog.kind, parts)} onClose={() => setPartsDialog(null)} />}
+    {exporting && <ExportDialog sets={{ chosen: chosenIds.length > 0 ? targets : [], album: inAlbum, inAlbum: shownAlbum !== null }}
+      exports={exports} session={session} language={language} onClose={() => setExporting(false)} />}
     {removing !== null && <Sheet title={labels.removePhotosTitle} onClose={() => setRemoving(null)} foot={<>
       <button type="button" className="btn" onClick={() => setRemoving(null)} data-first>{words.label.cancel}</button>
       <button type="button" className="btn btn-bad" onClick={confirmRemove} data-test="confirm-remove">{labels.removeConfirm}</button>

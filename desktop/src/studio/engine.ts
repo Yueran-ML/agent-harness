@@ -537,6 +537,54 @@ export function setPhotoPresetAmount(photos: readonly string[], amount: number):
   return { edit: 'set_photo_preset_amount', photos: [...photos], amount };
 }
 
+// Settings of a photo pasted onto others (PROTOCOL.md, "Copying the settings of photos"; engine/crates/model/src/photo_settings.rs):
+// Copy, Paste and Sync Settings of the Photo page, and Reset Settings.
+
+/** The size of a canvas, in pixels. */
+export interface CanvasSize { width: number; height: number }
+/** The frame of a photo as it is copied: its frame, and the size of the canvas that its crop is of, given where it has a crop. */
+export interface CopiedFrame extends PhotoFrame { canvas?: CanvasSize }
+/**
+ * The settings that `paste_photo_settings` pastes onto photos, each part that is given pasted whole: the frame (its crop put on a
+ * picture of another size where it lay, of its own shape), sliders of the Photo tab, the nodes after the node of the Photo tab (a
+ * grade from the source to the output with no node of the Photo tab), the last preset applied (`null`: taken away), and the rating,
+ * flag, label, keywords, title and caption.
+ */
+export interface PastedSettings {
+  frame?: CopiedFrame;
+  basic?: Partial<PhotoBasic>;
+  grade?: Grade;
+  preset?: AppliedPreset | null;
+  rating?: number;
+  flag?: PhotoFlag;
+  label?: PhotoLabel | null;
+  keywords?: string[];
+  title?: string;
+  caption?: string;
+}
+/** The edit that pastes settings onto the current version of each photo: one step to undo, however many photos. */
+export interface PastePhotoSettings { edit: 'paste_photo_settings'; photos: string[]; settings: PastedSettings }
+
+/** `paste_photo_settings` of `settings` onto `photos`. */
+export function pastePhotoSettings(photos: readonly string[], settings: PastedSettings): PastePhotoSettings {
+  return { edit: 'paste_photo_settings', photos: [...photos], settings };
+}
+
+/**
+ * A grade without its node of the Photo tab (`Grade::without_photo_node`): what came into that node linked into what it went
+ * into. What is copied of a photo's grade as the nodes after its node of the Photo tab.
+ */
+export function withoutPhotoNode(grade: Grade): Grade {
+  const tab = photoBasicNode(grade);
+  if (tab === null) return grade;
+  const into = grade.links.find(link => link.to === tab.id && link.kind === 'rgb' && link.input === 0)?.from;
+  const links = grade.links.filter(link => link.from !== tab.id && link.to !== tab.id);
+  if (into !== undefined) {
+    for (const out of grade.links) if (out.from === tab.id && out.kind === 'rgb') links.push({ ...out, from: into });
+  }
+  return { nodes: grade.nodes.filter(node => node !== tab), links: sortLinks(links) };
+}
+
 /**
  * `base` moved `amount` (0 to 100) of the way to `value`, within `low` and `high`, as the engine moves a slider that a preset sets
  * (`photo_preset::mix`, the same doubles in the same order): `base` itself at 0 and `value` itself at 100.
@@ -2222,6 +2270,8 @@ export interface EngineNotifications {
   'gallery.changed': Record<string, never>;
   'window_presets.changed': Record<string, never>;
   'audio_presets.changed': Record<string, never>;
+  /** The presets of the Photo page of this user were changed: list them again. */
+  'photo_presets.changed': Record<string, never>;
   'view.pointer': ViewPointer;
   'window.state': WindowState;
   'window.unbound': WindowUnbound;

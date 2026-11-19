@@ -135,6 +135,15 @@ contextBridge.exposeInMainWorld('columbina', {
     exportLut: (asked) => ipcRenderer.invoke('columbina:engine-export-lut', {
       language: asked?.language, grade: asked?.grade, size: asked?.size, node: asked?.node, frame: asked?.frame, name: asked?.name,
     }),
+    // Photos: written into a folder that the shell asks for in the dialog of the system, as `photo.export` takes them; the page names
+    // no folder.
+    exportPhotos: (asked) => ipcRenderer.invoke('columbina:engine-photo-export', {
+      language: asked?.language, photos: Array.isArray(asked?.photos) ? [...asked.photos] : asked?.photos, format: asked?.format,
+      quality: asked?.quality, bits: asked?.bits, space: asked?.space,
+      size: asked?.size === undefined || asked.size === null ? asked?.size
+        : { mode: asked.size.mode, pixels: asked.size.pixels, width: asked.size.width, height: asked.size.height, percent: asked.size.percent },
+      enlarge: asked?.enlarge, strip_gps: asked?.strip_gps, name: asked?.name, suffix: asked?.suffix, overwrite: asked?.overwrite,
+    }),
     render: (options) => ipcRenderer.invoke('columbina:engine-render', {
       timeline: options?.timeline, codec: options?.codec, quality: options?.quality,
       subtitle_tracks: Array.isArray(options?.subtitle_tracks) ? [...options.subtitle_tracks] : options?.subtitle_tracks,

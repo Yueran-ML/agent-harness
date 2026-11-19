@@ -51,6 +51,9 @@ const notifications = named(protocol, ['method', 'params']);
 /** Methods that the main process of Electron calls, never the page. */
 const OF_THE_MAIN_PROCESS = [
   'hello', 'engine.yield', 'view.attach', 'media.import', 'still.import', 'still.export', 'grade.export_lut', 'render.start',
+  // The export of photos, with a folder chosen in the dialog of the system, and the import and the export of a file of presets of
+  // the Photo page, with a file chosen there: the page never names a folder or a file.
+  'photo.export', 'photo_presets.import', 'photo_presets.export',
 ];
 
 /** Methods that the desktop does not call, and why. */
@@ -58,7 +61,6 @@ const NOT_CALLED: Record<string, string> = {
   'media.inspect': 'the migration of older projects by the agent (Python) reads media so',
   'transport.frame_digest': 'a hook of the tests of the engine (`--test-hooks`)',
   'view.detach': 'the view goes with its window',
-  'photo.export': 'the export of photos, which the main process is to call with a folder chosen in its dialog once the Photo page has its export; the page never names a folder',
 };
 
 describe('the TS mirror of the protocol', () => {

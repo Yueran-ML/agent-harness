@@ -136,19 +136,22 @@ const WORDS = {
     chooseExport: 'Export timeline', chooseMedia: 'Choose media to import', media: 'Video, audio and pictures', allFiles: 'All files',
     importStills: 'Import Stills', exportStills: 'Export Stills', stills: 'Still images', generateLut: 'Generate LUT', cube: 'Cube LUT',
     importAppleLibrary: 'Choose an Apple Photos library to import', importPhotoFolder: 'Choose a folder of photos to import',
-    importPresets: 'Import presets', exportPresets: 'Export presets', presets: 'Presets' },
+    importPresets: 'Import presets', exportPresets: 'Export presets', presets: 'Presets',
+    exportPhotos: 'Choose a folder to export the photos into' },
   ja: { chooseFolder: 'プロジェクトフォルダーを選択', chooseFiles: '添付するファイルを選択', open: 'Columbina を開く', quit: 'Columbina を終了', hidePet: 'ペットをしまう',
     petWaiting: (tool) => (tool ? `${tool} の承認を待っています。` : '承認を待っています。'), petDone: '終わりました。', petFailed: 'うまくいきませんでした。',
     chooseExport: 'タイムラインを書き出す', chooseMedia: '読み込むメディアを選択', media: '動画・音声・画像', allFiles: 'すべてのファイル',
     importStills: 'スチルを読み込む', exportStills: 'スチルを書き出す', stills: '静止画', generateLut: 'LUT を生成', cube: 'Cube LUT',
     importAppleLibrary: '読み込む Apple 写真ライブラリを選択', importPhotoFolder: '読み込む写真のフォルダーを選択',
-    importPresets: 'プリセットを読み込む', exportPresets: 'プリセットを書き出す', presets: 'プリセット' },
+    importPresets: 'プリセットを読み込む', exportPresets: 'プリセットを書き出す', presets: 'プリセット',
+    exportPhotos: '写真を書き出すフォルダーを選択' },
   'zh-CN': { chooseFolder: '选择项目文件夹', chooseFiles: '选择要附上的文件', open: '打开 Columbina', quit: '退出 Columbina', hidePet: '收起桌宠',
     petWaiting: (tool) => (tool ? `等你点头：${tool}。` : '等你点头。'), petDone: '做完了。', petFailed: '遇到点难题。',
     chooseExport: '导出时间线', chooseMedia: '选择要导入的媒体', media: '视频、音频和图片', allFiles: '所有文件',
     importStills: '导入静帧', exportStills: '导出静帧', stills: '静帧图像', generateLut: '生成 LUT', cube: 'Cube LUT',
     importAppleLibrary: '选择要导入的 Apple 照片图库', importPhotoFolder: '选择要导入的照片文件夹',
-    importPresets: '导入预设', exportPresets: '导出预设', presets: '预设' },
+    importPresets: '导入预设', exportPresets: '导出预设', presets: '预设',
+    exportPhotos: '选择导出照片的文件夹' },
 };
 /**
  * The methods of the engine that the page may call. The view is attached and detached by the
@@ -1363,6 +1366,43 @@ function renderOptionsOf(given) {
     options.range = { from, to };
   }
   return options;
+}
+/** The most photos that the page exports at once: more than any album holds, and few enough to be named in one request. */
+const MOST_PHOTOS_EXPORTED = 100000;
+/** The fields of an export of photos that the page gives, each of its type; the folder is the shell's, never the page's. */
+const PHOTO_EXPORT_FIELDS = {
+  format: 'string', quality: 'number', bits: 'number', space: 'string', enlarge: 'boolean', strip_gps: 'boolean', name: 'string', suffix: 'string',
+  overwrite: 'boolean',
+};
+/**
+ * What `photo.export` is asked of what the page gave: the photos, by their ids, each a string; the fields that it takes, each of its
+ * type (the engine checks their values), and the size by its mode and its numbers. Whatever else the page gave, such as a folder,
+ * is no part of it.
+ */
+function photoExportOf(given) {
+  const photos = given?.photos;
+  if (!Array.isArray(photos) || photos.length === 0 || photos.length > MOST_PHOTOS_EXPORTED
+    || !photos.every((id) => typeof id === 'string' && id.length > 0 && id.length <= 256)) {
+    throw new Error('Name the photos to export by their ids.');
+  }
+  if (typeof given.format !== 'string') throw new Error('Name the format of the photos to export.');
+  const params = { photos: [...photos] };
+  for (const [field, type] of Object.entries(PHOTO_EXPORT_FIELDS)) {
+    if (given[field] === undefined) continue;
+    if (typeof given[field] !== type) throw new Error(`The ${field} of an export of photos is a ${type}.`);
+    params[field] = given[field];
+  }
+  if (given.size !== undefined) {
+    const size = given.size;
+    if (size === null || typeof size !== 'object' || typeof size.mode !== 'string') throw new Error('The size of an export of photos has a mode.');
+    params.size = { mode: size.mode };
+    for (const key of ['pixels', 'width', 'height', 'percent']) {
+      if (size[key] === undefined) continue;
+      if (typeof size[key] !== 'number') throw new Error('The size of an export of photos is in numbers.');
+      params.size[key] = size[key];
+    }
+  }
+  return params;
 }
 /** A name of a file made from the name of a timeline: without what Windows refuses in a name. */
 function fileNameOf(name) {
@@ -2656,12 +2696,39 @@ function installHandlers() {
       return started;
     }
   });
+  // Photos (PROTOCOL.md, "Exporting photos"): written into a folder that the user chose in the dialog of the system, as a job of the
+  // queue of exports, which the page follows by `render.progress` and cancels as it cancels the export of a timeline. The dialog
+  // opens where the last export of photos went, else in the folder of the project.
+  ipcMain.handle('columbina:engine-photo-export', async (event, asked) => {
+    checkSender(event);
+    refuseStudioElsewhere();
+    const open = studio;
+    if (!open) return { ok: false, error: { code: null, message: 'No project is open in the studio.', data: null } };
+    const params = photoExportOf(asked);
+    const words = WORDS[spoken(asked?.language)];
+    const result = await dialog.showOpenDialog(window, {
+      title: words.exportPhotos, defaultPath: open.photoFolder ?? path.resolve(open.project, ...STUDIO_FOLDER.map(() => '..')),
+      properties: ['openDirectory', 'createDirectory'],
+    });
+    const chosen = result.canceled ? undefined : result.filePaths.find(one => typeof one === 'string' && path.isAbsolute(one));
+    if (chosen === undefined) return { ok: true, result: null };
+    if (studio !== open) return { ok: false, error: { code: null, message: 'The project of the studio was closed meanwhile.', data: null } };
+    open.photoFolder = chosen;
+    const started = await answered(open.session.call('photo.export', { ...params, folder: chosen }));
+    // The page cancels it, and shows its folder, as an export that it started.
+    if (started.ok && typeof started.result?.job === 'string' && !open.jobs.has(started.result.job)) {
+      open.jobs.set(started.result.job, { path: chosen, folder: true });
+    }
+    return started;
+  });
   ipcMain.handle('columbina:engine-reveal', async (event, asked) => {
     checkSender(event);
     refuseStudioElsewhere();
-    // Only the file of an export that this window started, where the engine said it wrote it: the page names no path.
+    // Only the file of an export that this window started, where the engine said it wrote it, or the folder that an export of
+    // photos wrote into: the page names no path.
     const job = typeof asked?.job === 'string' ? studio?.jobs.get(asked.job) : undefined;
     if (!job || !existsSync(job.path)) return false;
+    if (job.folder) return (await shell.openPath(job.path)) === '';
     shell.showItemInFolder(job.path);
     return true;
   });

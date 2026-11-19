@@ -1,6 +1,6 @@
 import type {
-  EngineAnswer, EngineEvent, EngineOpened, Imported, LutExported, Monitor, PageMethod, PhotoImported, PresetsExported, PresetsImported, RenderOptions,
-  RenderStarted, StillsExported, StillsImported, ViewRect,
+  EngineAnswer, EngineEvent, EngineOpened, Imported, LutExported, Monitor, PageMethod, PhotoExportParams, PhotoImported, PresetsExported,
+  PresetsImported, RenderOptions, RenderStarted, StillsExported, StillsImported, ViewRect,
 } from './studio/engine';
 
 export interface ColumbinaBridge {
@@ -268,6 +268,9 @@ export interface ColumbinaBridge {
   engine: EngineBridge;
 }
 
+/** What the page asks of an export of photos: what `photo.export` takes but the folder, which the shell asks for, and the language of its dialog. */
+export type PhotoExportAsked = Omit<PhotoExportParams, 'folder' | 'revision'> & { language: string };
+
 /** Renderer ownership of a call; carried by IPC, never passed to an engine method. */
 export interface EngineCallContext { expectedSession: number }
 
@@ -344,6 +347,12 @@ export interface EngineBridge {
    * (`photo_presets.export`); Save As asks before a file is replaced. The result is null where nothing was chosen.
    */
   exportPhotoPresets?(asked: { language: string; presets: string[]; name?: string }): Promise<EngineAnswer<PresetsExported | null>>;
+  /**
+   * Export photos (PROTOCOL.md, "Exporting photos"): let the user choose a folder in the dialog of the system, titled in the language
+   * named, and write the photos named there as `photo.export` writes them, as a job of the queue of exports that `render.progress`
+   * tells of (`kind` `photos`) and `render.cancel` cancels. The page names no folder. The result is null where none was chosen.
+   */
+  exportPhotos?(asked: PhotoExportAsked): Promise<EngineAnswer<{ job: string } | null>>;
   /** Choose an export destination in Save As and start rendering. Existing outputs are not replaced. */
   render(options: RenderOptions): Promise<EngineAnswer<RenderStarted>>;
   /**

@@ -197,7 +197,7 @@ describe('the bridge of the main window', () => {
     const { exposed } = bridgeOf('electron/preload.cjs');
     const engine = exposed.columbina.engine as unknown as Record<string, Call>;
     expect(Object.keys(engine).sort()).toEqual(declared('src/bridge.d.ts', 'EngineBridge').sort());
-    expect(Object.keys(engine)).toHaveLength(20);
+    expect(Object.keys(engine)).toHaveLength(21);
   });
 
   it('hands the engine what a call names, and nothing else that came with it', () => {
@@ -235,6 +235,15 @@ describe('the bridge of the main window', () => {
       .toEqual(['columbina:engine-photo-presets-import', { language: 'en' }]);
     expect(handed('exportPhotoPresets', { language: 'ja', presets: ['pp1', 'builtin:film_warm'], name: 'Mine', path: 'C:/secret.json' }, more))
       .toEqual(['columbina:engine-photo-presets-export', { language: 'ja', presets: ['pp1', 'builtin:film_warm'], name: 'Mine' }]);
+    // An export of photos: what photo.export takes but the folder, which the shell asks for; no folder, no path.
+    expect(handed('exportPhotos', {
+      language: 'en', photos: ['p1', 'p2'], format: 'jpeg', quality: 80, bits: 8, space: 'srgb', size: { mode: 'fit', width: 10, height: 20, more: 1 },
+      enlarge: true, strip_gps: false, name: '{name}', suffix: '-web', overwrite: true, folder: 'C:/secret', path: 'C:/secret.jpg',
+    }, more)).toEqual(['columbina:engine-photo-export', {
+      language: 'en', photos: ['p1', 'p2'], format: 'jpeg', quality: 80, bits: 8, space: 'srgb',
+      size: { mode: 'fit', pixels: undefined, width: 10, height: 20, percent: undefined },
+      enlarge: true, strip_gps: false, name: '{name}', suffix: '-web', overwrite: true,
+    }]);
     // Generate LUT: the grade, the size, the node and the frame, and the name Save As suggests; no path.
     expect(handed('exportLut', { language: 'zh-CN', grade: { level: 'clip', timeline: 't1', clip: 'c2' }, size: 33, name: 'Day', path: 'C:/secret.cube' }, more))
       .toEqual(['columbina:engine-export-lut', { language: 'zh-CN', grade: { level: 'clip', timeline: 't1', clip: 'c2' }, size: 33, node: undefined, frame: undefined, name: 'Day' }]);

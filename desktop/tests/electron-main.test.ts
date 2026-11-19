@@ -4908,6 +4908,56 @@ describe('the engine of the studio', () => {
     }
   });
 
+  it('exports photos into a folder chosen in the dialog, which the page names not, and lets the page cancel and show that export', async () => {
+    const shell = await shellHarness();
+    expect(await shell.invoke('engine-photo-export', { language: 'en', photos: ['p1'], format: 'jpeg' })).toMatchObject({ ok: false });
+    expect(shell.dialog.showOpenDialog).not.toHaveBeenCalled();
+    const { cwd } = await openIn(shell);
+    const [main] = connections(shell);
+    const server = shell.engines.servers.get(main.address)!;
+    server.answers.set('photo.export', () => ({ result: { job: 'render-5' } }));
+    server.answers.set('render.cancel', () => ({ result: {} }));
+    const chosen = path.resolve('/exports/trip');
+    const opened = shell.dialog.showOpenDialog.mock.calls.length;
+    shell.dialog.showOpenDialog.mockResolvedValueOnce({ canceled: false, filePaths: ['relative', chosen] });
+    // A folder that the page names, and a field that photo.export does not take, are no part of it.
+    expect(await shell.invoke('engine-photo-export', {
+      language: 'zh-CN', photos: ['p1', 'p2'], format: 'jpeg', quality: 80, size: { mode: 'long_edge', pixels: 2048, more: 1 },
+      strip_gps: true, folder: 'C:\\secret', revision: 3, path: 'C:\\secret.jpg',
+    })).toEqual({ ok: true, result: { job: 'render-5' } });
+    const request = main.written.at(-1)!;
+    expect(request.method).toBe('photo.export');
+    expect(request.params).toEqual({
+      photos: ['p1', 'p2'], format: 'jpeg', quality: 80, size: { mode: 'long_edge', pixels: 2048 }, strip_gps: true, folder: chosen,
+    });
+    const [over, options] = shell.dialog.showOpenDialog.mock.calls.at(-1)!;
+    expect(over).toBe(shell.window);
+    expect(options.title).toBe('选择导出照片的文件夹');
+    expect(options.properties).toEqual(['openDirectory', 'createDirectory']);
+    expect(options.defaultPath).toBe(cwd);
+    // The page cancels it and shows its folder, as an export that it started.
+    expect(await shell.invoke('engine-call', { method: 'render.cancel', params: { job: 'render-5' } })).toEqual({ ok: true, result: {} });
+    expect(await shell.invoke('engine-reveal', { job: 'render-5' })).toBe(true);
+    expect(shell.system.openPath).toHaveBeenLastCalledWith(chosen);
+    expect(shell.system.showItemInFolder).not.toHaveBeenCalled();
+    // The next opens where this one went; where no folder is chosen, the engine is asked nothing.
+    shell.dialog.showOpenDialog.mockResolvedValueOnce({ canceled: true, filePaths: [] });
+    const asked = main.written.length;
+    expect(await shell.invoke('engine-photo-export', { language: 'ja', photos: ['p1'], format: 'png' })).toEqual({ ok: true, result: null });
+    expect(main.written.length).toBe(asked);
+    const [, again] = shell.dialog.showOpenDialog.mock.calls.at(-1)!;
+    expect(again.defaultPath).toBe(chosen);
+    expect(again.title).toBe('写真を書き出すフォルダーを選択');
+    for (const given of [{ format: 'jpeg' }, { photos: [], format: 'jpeg' }, { photos: [3], format: 'jpeg' }, { photos: 'p1', format: 'jpeg' }]) {
+      await expect(shell.invoke('engine-photo-export', given)).rejects.toThrow('Name the photos to export by their ids.');
+    }
+    await expect(shell.invoke('engine-photo-export', { photos: ['p1'] })).rejects.toThrow('Name the format of the photos to export.');
+    await expect(shell.invoke('engine-photo-export', { photos: ['p1'], format: 'jpeg', quality: '90' })).rejects.toThrow('The quality of an export of photos is a number.');
+    await expect(shell.invoke('engine-photo-export', { photos: ['p1'], format: 'jpeg', size: { pixels: 3 } })).rejects.toThrow('has a mode');
+    await expect(shell.invoke('engine-photo-export', { photos: ['p1'], format: 'jpeg', size: { mode: 'fit', width: '3' } })).rejects.toThrow('in numbers');
+    expect(shell.dialog.showOpenDialog.mock.calls.length - opened).toBe(2);
+  });
+
   it('generates a LUT of the grade the page names where Save As says, opening in the library of LUTs', async () => {
     const shell = await shellHarness();
     expect(await shell.invoke('engine-export-lut', { language: 'en', grade: { level: 'clip', timeline: 't1', clip: 'c1' }, size: 33 })).toMatchObject({ ok: false });
@@ -5144,6 +5194,7 @@ describe('the engine of the studio', () => {
         ['engine-import-photo-folder', { language: 'en' }],
         ['engine-cancel-photo-import', {}],
         ['engine-still-export', { stills: ['s1'] }],
+        ['engine-photo-export', { photos: ['p1'], format: 'jpeg' }],
         ['engine-render', { timeline: 't1', codec: 'hevc', quality: 'high', subtitle_tracks: [] }],
         ['engine-view-rect', { monitor: 'source', x: 0, y: 0, width: 400, height: 180 }],
         ['engine-view-show', { monitor: 'source', shown: true }],
@@ -5506,7 +5557,7 @@ describe('the engine of the studio', () => {
 
   it('answers only its own window', async () => {
     const shell = await shellHarness();
-    for (const name of ['engine-open', 'engine-call', 'engine-import', 'engine-still-import', 'engine-import-apple-library', 'engine-import-photo-folder', 'engine-cancel-photo-import', 'engine-still-export', 'engine-export-lut', 'engine-render', 'engine-reveal', 'engine-open-lut-folder', 'engine-view-rect', 'engine-view-show', 'engine-close']) {
+    for (const name of ['engine-open', 'engine-call', 'engine-import', 'engine-still-import', 'engine-import-apple-library', 'engine-import-photo-folder', 'engine-cancel-photo-import', 'engine-still-export', 'engine-photo-export', 'engine-export-lut', 'engine-render', 'engine-reveal', 'engine-open-lut-folder', 'engine-view-rect', 'engine-view-show', 'engine-close']) {
       await expect(Promise.resolve().then(() => shell.handlers.get(`columbina:${name}`)!(shell.unrelated, { cwd: path.resolve('/film') })))
         .rejects.toThrow('IPC sender');
     }

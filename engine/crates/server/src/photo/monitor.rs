@@ -508,7 +508,7 @@ impl Worker {
         project: Arc<Project>,
         shows: Shows,
     ) -> Result<Value, Fault> {
-        let there = photo.as_ref().map(|photo| {
+        let there = photo.as_ref().map(|photo| -> Result<(), Fault> {
             super::draw::photo_of(&project, photo)?;
             match shows.compare {
                 Some(compared) if !compare::has(&project, photo, compared.before) => {
@@ -777,7 +777,6 @@ impl Worker {
         showing: Showing,
         surface: (u32, u32),
     ) -> Result<(), Fault> {
-        let drawing = |error: &dyn std::fmt::Display| crate::probe::drawing(&error.to_string());
         let key = (photo.to_owned(), compared.before);
         let before = self.before.of(project, &key, |made| {
             compare::before(made, photo, compared.before)
@@ -839,7 +838,7 @@ impl Worker {
             [&*canvases[0], &*canvases[1]],
             &out,
         )
-        .map_err(|error| drawing(&error))?;
+        .map_err(|error| crate::probe::drawing(&error.to_string()))?;
         // The Color Viewer LUT, over what the view shows alone.
         let stage = colour.viewer();
         let shown = if self.viewer_lut && !stage.is_identity() {
@@ -848,7 +847,7 @@ impl Worker {
             let done = drawer
                 .compositor()
                 .apply(&stage, &out, &into)
-                .map_err(|error| drawing(&error))?;
+                .map_err(|error| crate::probe::drawing(&error.to_string()))?;
             if done {
                 into
             } else {

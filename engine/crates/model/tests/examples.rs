@@ -1169,7 +1169,66 @@ fn photo_examples() -> Vec<(&'static str, Vec<Op>, Op)> {
                 },
             })),
         ),
+        (
+            "add_node of the node of the Photo tab first in the grade of a photo, taking what the \
+             source fed, as the first slider moved adds it",
+            photos_then(graded_photo()),
+            written_op(serde_json::json!({
+                "op": "add_node", "grade": photo_grade(),
+                "node": photo_tab_node("", 1.0, 25.0),
+                "index": 0,
+                "links": [
+                    {"from": "source", "to": "", "kind": "rgb", "input": 0},
+                    {"from": "", "to": "n7", "kind": "rgb", "input": 0},
+                ],
+            })),
+        ),
+        (
+            "set_node of sliders of the Photo tab, the others kept",
+            {
+                let mut setup = photos_then(graded_photo());
+                setup.push(written_op(serde_json::json!({
+                    "op": "add_node", "grade": photo_grade(),
+                    "node": photo_tab_node("n8", 1.0, 25.0),
+                    "index": 0,
+                    "links": [
+                        {"from": "source", "to": "n8", "kind": "rgb", "input": 0},
+                        {"from": "n8", "to": "n7", "kind": "rgb", "input": 0},
+                    ],
+                })));
+                setup
+            },
+            written_op(serde_json::json!({
+                "op": "set_node", "grade": photo_grade(), "id": "n8",
+                "params": {"exposure": -0.5, "texture": 40, "dehaze": 15},
+            })),
+        ),
     ]
+}
+
+/// `set_grade` of the grade of p12 to one corrector, n7, between the source and the output.
+fn graded_photo() -> Op {
+    let mut base = serde_json::to_value(Node::corrector("n7")).unwrap();
+    base["params"]["primaries"]["saturation"] = 70.into();
+    written_op(serde_json::json!({
+        "op": "set_grade", "grade": photo_grade(),
+        "value": {
+            "nodes": [base],
+            "links": [
+                {"from": "source", "to": "n7", "kind": "rgb", "input": 0},
+                {"from": "n7", "to": "output", "kind": "rgb", "input": 0},
+            ],
+        },
+    }))
+}
+
+/// The node of the Photo tab, `id`, as a client writes it: every slider, Exposure and Shadows
+/// moved.
+fn photo_tab_node(id: &str, exposure: f64, shadows: f64) -> serde_json::Value {
+    let mut node = serde_json::to_value(Node::new(id, Kind::Photo)).unwrap();
+    node["params"]["exposure"] = exposure.into();
+    node["params"]["shadows"] = shadows.into();
+    node
 }
 
 /// A stabilizer of c1, the picture on V1, measured for Similarity over its first three frames

@@ -188,6 +188,104 @@ fn gpu_errors(drawer: &Drawer) -> u64 {
     drawer.gpu().uncaught_errors().0
 }
 
+/// A grade of the node of the Photo tab with every slider that reads the pixels about each one
+/// moved (Highlights, Shadows, Texture, Clarity, Dehaze), and a blurred corrector after it.
+fn sliders_of_the_photo_tab() -> Grade {
+    let mut photo = Node::new("p", Kind::Photo);
+    photo.kind = NodeKind::Photo(Box::new(columbina_model::grade::Basic {
+        exposure: 0.3,
+        highlights: -70.0,
+        shadows: 60.0,
+        texture: 70.0,
+        clarity: 50.0,
+        dehaze: 40.0,
+        ..columbina_model::grade::Basic::default()
+    }));
+    let mut blurred = grey_window_blurred();
+    blurred.nodes.insert(0, photo);
+    blurred.links = vec![
+        Link::rgb("source", "p"),
+        Link::rgb("p", "n1"),
+        Link::rgb("n1", "output"),
+    ];
+    blurred.sort_links();
+    blurred
+}
+
+#[test]
+fn a_photo_with_the_sliders_of_the_photo_tab_drawn_in_tiles_is_the_photo_drawn_whole() {
+    let Some(gpu) = columbina_compose::gpu_for_tests() else {
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("still.png");
+    // A pale sky over a darker ground with stripes: haze, regions and detail on every tile.
+    png(&path, 300, 200, |x, y| {
+        let stripes = if (x / 3 + y / 5) % 2 == 0 { 20 } else { 0 };
+        if y < 90 {
+            [200, 205, 215]
+        } else {
+            let ground = u8::try_from(40 + x * 120 / 299).unwrap() + stripes;
+            [ground, ground - 10, 30]
+        }
+    });
+    let project = graded(
+        &framed(
+            &project(&path, (300, 200), 0, false),
+            Frame {
+                crop: Some(Rect {
+                    x: 5.0,
+                    y: 10.0,
+                    width: 280.0,
+                    height: 180.0,
+                }),
+                angle: -4.0,
+                turns: 0,
+                flip_horizontal: false,
+                flip_vertical: true,
+            },
+        ),
+        sliders_of_the_photo_tab(),
+    );
+    let mut drawer = drawer(gpu, dir.path());
+    // The sliders change the photo.
+    let plain = graded(&project, Grade::default());
+    let (moved, _) = floats(&mut drawer, &project, &Request::whole("p1", 1.0));
+    let (still, _) = floats(&mut drawer, &plain, &Request::whole("p1", 1.0));
+    let changed = moved
+        .iter()
+        .zip(&still)
+        .map(|(a, b)| (a - b).abs())
+        .fold(0.0_f32, f32::max);
+    assert!(changed > 0.05, "the sliders change only {changed}");
+    for scale in [1.0, 0.5] {
+        let (all, (width, _)) = floats(&mut drawer, &project, &Request::whole("p1", scale));
+        let mut tiled = vec![f32::NAN; all.len()];
+        drawer
+            .draw_tiled(&project, "p1", scale, Output::Shown, 64, |tile| {
+                for row in 0..tile.area.height {
+                    for column in 0..tile.area.width {
+                        let from = (row as usize * tile.area.width as usize + column as usize) * 4;
+                        let to = ((tile.area.y + row) as usize * width as usize
+                            + (tile.area.x + column) as usize)
+                            * 4;
+                        tiled[to..to + 4].copy_from_slice(&tile.rgba[from..from + 4]);
+                    }
+                }
+                Ok(())
+            })
+            .unwrap();
+        assert!(tiled.iter().all(|value| !value.is_nan()));
+        let worst = all
+            .iter()
+            .zip(&tiled)
+            .map(|(a, b)| (a - b).abs())
+            .fold(0.0_f32, f32::max);
+        assert!(worst < 4e-3, "at {scale}, a tile differs by {worst}");
+    }
+    assert_eq!(gpu_errors(&drawer), 0);
+}
+
 #[test]
 fn each_setting_of_a_frame_puts_the_pixels_of_the_picture_where_it_should() {
     let Some(gpu) = columbina_compose::gpu_for_tests() else {

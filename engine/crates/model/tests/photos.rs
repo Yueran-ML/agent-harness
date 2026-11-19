@@ -1,6 +1,7 @@
 //! The photos of a project, their versions and the albums that they are kept in (schema 6): what
-//! each operation does, what it gives back as done and as its inverse, what it refuses, and how
-//! the grade of a photo is changed by the operations and edits of grades.
+//! each operation does, what it gives back as done and as its inverse, what it refuses, how the
+//! grade of a photo is changed by the operations and edits of grades, and how the sliders of the
+//! Photo tab make and set its node of the Photo tab, first in its grade.
 
 #![allow(
     clippy::needless_pass_by_value,
@@ -9,7 +10,9 @@
 )]
 
 use columbina_model::grade::window::tracking::WindowTracking;
-use columbina_model::grade::{Interp, Key, Link, Node, NodeKind, Param, Window, WindowShape};
+use columbina_model::grade::{
+    Basic, BasicChange, Interp, Key, Kind, Link, Node, NodeKind, Param, Port, Window, WindowShape,
+};
 use columbina_model::photo::{
     Location, Taken, FIRST_VERSION, LATEST_TIME, LONGEST_CAPTION, LONGEST_TITLE, MOST_ALBUM_DEPTH,
     MOST_OFFSET, MOST_STARS,
@@ -2673,4 +2676,581 @@ fn random_operations_on_photos_are_taken_back_by_their_inverses_or_change_nothin
     );
     assert!(refusals >= 100, "{refusals} refused");
     assert!(!project.photos.is_empty() || !project.albums.is_empty());
+}
+
+// ---------------------------------------------------------------------------------------------
+// The node of the Photo tab
+// ---------------------------------------------------------------------------------------------
+
+/// The edit that sets sliders of the Photo tab of `photo`.
+fn sliders(photo: &str, change: BasicChange) -> Edit {
+    Edit::SetPhotoBasic {
+        photo: photo.into(),
+        settings: change,
+    }
+}
+
+/// A change of Exposure alone.
+fn exposure(stops: f64) -> BasicChange {
+    BasicChange {
+        exposure: Some(stops),
+        ..BasicChange::default()
+    }
+}
+
+/// The settings of the node of the Photo tab of the grade of `photo`.
+fn basic_of(project: &Project, photo_id: &str) -> Basic {
+    let grade = &photo(project, photo_id).current().unwrap().grade;
+    match &grade.photo_node().expect("a node of the Photo tab").kind {
+        NodeKind::Photo(basic) => (**basic).clone(),
+        _ => unreachable!("a node of the Photo tab"),
+    }
+}
+
+/// A node of the Photo tab with `exposure`, its id `id`.
+fn photo_node(id: &str, exposure: f64) -> Node {
+    let mut node = Node::new(id, Kind::Photo);
+    node.kind = NodeKind::Photo(Box::new(Basic {
+        exposure,
+        ..Basic::default()
+    }));
+    node
+}
+
+/// Work `edit` out, which is refused, and check that it changed nothing; give why.
+fn edit_refused(project: &mut Project, edit: Edit) -> OpError {
+    let before = project.clone();
+    let Err(error) = columbina_model::expand(project, edit.clone()) else {
+        panic!("{edit:?} is refused")
+    };
+    assert_eq!(*project, before, "{edit:?}");
+    match error {
+        columbina_model::EditError::Op(error) => error,
+        other => panic!("{edit:?}: {other}"),
+    }
+}
+
+#[test]
+fn the_first_slider_moved_gives_a_photo_its_node_of_the_photo_tab_first_and_undo_takes_it_away() {
+    let mut project = library();
+    // p12 has a corrector of its own already, which the source feeds.
+    let (done, _) = applied(
+        &mut project,
+        Op::AddNode {
+            grade: photo_target("p12"),
+            node: corrector("", 70.0),
+            index: None,
+            links: vec![Link::rgb("source", ""), Link::rgb("", "output")],
+        },
+    );
+    let Op::AddNode { node, .. } = done else {
+        panic!("{done:?}")
+    };
+    let graded = node.id;
+    let before = project.clone();
+    let mut history = History::new(project);
+    let change = BasicChange {
+        exposure: Some(1.0),
+        shadows: Some(30.0),
+        ..BasicChange::default()
+    };
+    let made = history
+        .edit(vec![sliders("p12", change)], "desktop")
+        .unwrap();
+    // One `add_node`, first, with the settings, taking what the source fed.
+    let [Op::AddNode {
+        grade, node, index, ..
+    }] = made.applied.done.as_slice()
+    else {
+        panic!("{:?}", made.applied.done)
+    };
+    assert_eq!(*grade, photo_target("p12"));
+    assert_eq!(*index, Some(0));
+    let id = node.id.clone();
+    assert_eq!(node.kind.kind(), Kind::Photo);
+    let project = history.project();
+    valid(project);
+    let grade = &photo(project, "p12").versions[0].grade;
+    assert_eq!(grade.nodes[0].id, id);
+    assert_eq!(grade.nodes[1].id, graded);
+    assert_eq!(
+        grade.links,
+        vec![
+            Link::rgb(id.clone(), graded.clone()),
+            Link::rgb("source", id.clone()),
+            Link::rgb(graded.clone(), "output"),
+        ]
+    );
+    assert!(grade.is_complete());
+    assert_eq!(
+        basic_of(project, "p12"),
+        Basic {
+            exposure: 1.0,
+            shadows: 30.0,
+            ..Basic::default()
+        }
+    );
+    // The next slider moved sets the node that is there, the others kept.
+    let set = history
+        .edit(
+            vec![sliders(
+                "p12",
+                BasicChange {
+                    contrast: Some(-20.0),
+                    exposure: Some(0.5),
+                    ..BasicChange::default()
+                },
+            )],
+            "desktop",
+        )
+        .unwrap();
+    assert_eq!(
+        set.applied.done,
+        vec![Op::SetNode {
+            grade: photo_target("p12"),
+            id: id.clone(),
+            label: None,
+            enabled: None,
+            locked: None,
+            pos: None,
+            params: Some(json!({"exposure": 0.5, "contrast": -20.0})),
+        }]
+    );
+    assert_eq!(
+        basic_of(history.project(), "p12"),
+        Basic {
+            exposure: 0.5,
+            shadows: 30.0,
+            contrast: -20.0,
+            ..Basic::default()
+        }
+    );
+    // Undone, the node is taken away again, and what the source fed is as it was.
+    history.undo("desktop").unwrap().unwrap();
+    history.undo("desktop").unwrap().unwrap();
+    let mut expected = before.clone();
+    expected.next_id = history.project().next_id;
+    assert_eq!(*history.project(), expected);
+    // Redone, it is made again with its id.
+    history.redo("desktop").unwrap().unwrap();
+    assert_eq!(
+        photo(history.project(), "p12").versions[0].grade.nodes[0].id,
+        id
+    );
+    // A grade of no node is given the node alone, between the source and the output.
+    let mut history = History::new(before);
+    history
+        .edit(vec![sliders("p13", exposure(-2.0))], "desktop")
+        .unwrap();
+    let grade = &photo(history.project(), "p13").versions[0].grade;
+    let id = grade.nodes[0].id.clone();
+    assert_eq!(grade.nodes.len(), 1);
+    assert_eq!(
+        grade.links,
+        vec![Link::rgb("source", id.clone()), Link::rgb(id, "output")]
+    );
+    valid(history.project());
+}
+
+#[test]
+fn a_drag_of_a_slider_of_the_photo_tab_is_one_step_to_undo() {
+    let project = library();
+    let before = project.clone();
+    let mut history = History::new(project);
+    let mut keep = |change: Change, _: &[Op]| change;
+    for (at, stops) in [0.3, 0.6, 0.9, 1.2].into_iter().enumerate() {
+        let changed = history
+            .change_in_gesture(
+                vec![Change::Edit(sliders("p14", exposure(stops)))],
+                "desktop",
+                &mut keep,
+                "exposure",
+                false,
+            )
+            .unwrap();
+        assert_eq!(changed.merged, at > 0, "{at}");
+        let op = &changed.applied.done[0];
+        if at == 0 {
+            assert!(matches!(op, Op::AddNode { .. }), "{op:?}");
+        } else {
+            assert!(matches!(op, Op::SetNode { .. }), "{op:?}");
+        }
+    }
+    assert_eq!(history.end_gesture(), Some(true));
+    assert!((basic_of(history.project(), "p14").exposure - 1.2).abs() < 1e-12);
+    // One undo takes the whole drag back, the node with it.
+    history.undo("desktop").unwrap().unwrap();
+    let mut expected = before;
+    expected.next_id = history.project().next_id;
+    assert_eq!(*history.project(), expected);
+}
+
+#[test]
+fn the_node_of_the_photo_tab_stays_first_once_and_fed_by_the_source() {
+    let mut project = library();
+    let target = photo_target("p12");
+    columbina_model::expand(&mut project, sliders("p12", exposure(1.0))).unwrap();
+    valid(&project);
+    let p = photo(&project, "p12").versions[0].grade.nodes[0].id.clone();
+    let place = range("photo_node_place");
+    // A node put before it.
+    assert_eq!(
+        refused(
+            &mut project,
+            Op::AddNode {
+                grade: target.clone(),
+                node: corrector("", 60.0),
+                index: Some(0),
+                links: vec![],
+            }
+        ),
+        place
+    );
+    assert_eq!(
+        edit_refused(
+            &mut project,
+            Edit::AddSerial {
+                grade: target.clone(),
+                node: "source".into(),
+                windows: vec![],
+            }
+        ),
+        place
+    );
+    // A corrector after it is as any node is.
+    columbina_model::expand(
+        &mut project,
+        Edit::AddSerial {
+            grade: target.clone(),
+            node: p.clone(),
+            windows: vec![],
+        },
+    )
+    .unwrap();
+    valid(&project);
+    let after = photo(&project, "p12").versions[0].grade.nodes[1].id.clone();
+    // The source into another node beside it.
+    assert_eq!(
+        refused(
+            &mut project,
+            Op::Connect {
+                grade: target.clone(),
+                link: Link::rgb("source", after),
+            }
+        ),
+        place
+    );
+    // A second one.
+    assert_eq!(
+        refused(
+            &mut project,
+            Op::AddNode {
+                grade: target.clone(),
+                node: photo_node("", 0.5),
+                index: None,
+                links: vec![],
+            }
+        ),
+        place
+    );
+    // Taken out of the tree, it leaves the grade not complete, as any node does.
+    columbina_model::expand(
+        &mut project,
+        Edit::ExtractNode {
+            grade: target.clone(),
+            node: p.clone(),
+        },
+    )
+    .unwrap();
+    valid(&project);
+    let grade = &photo(&project, "p12").versions[0].grade;
+    assert_eq!(grade.nodes[0].id, p);
+    assert!(!grade.is_complete());
+    // Its settings take no keys: a photo has no frames.
+    assert_eq!(
+        refused(
+            &mut project,
+            Op::SetKeys {
+                grade: target.clone(),
+                id: p.clone(),
+                path: "exposure".into(),
+                param: Param::Fixed(2.0),
+            }
+        ),
+        missing("setting", "exposure")
+    );
+    assert!(matches!(
+        refused(
+            &mut project,
+            Op::SetNode {
+                grade: target.clone(),
+                id: p.clone(),
+                label: None,
+                enabled: None,
+                locked: None,
+                pos: None,
+                params: Some(json!({"exposure": {"keys": [
+                    {"frame": 0, "value": 1.0, "interp": "linear"}
+                ]}})),
+            }
+        ),
+        OpError::Params { .. }
+    ));
+    // Settings out of their bounds, none at all, a photo that is not there, a node locked.
+    assert_eq!(
+        edit_refused(&mut project, sliders("p12", exposure(5.5))),
+        range("exposure")
+    );
+    assert_eq!(
+        edit_refused(
+            &mut project,
+            sliders(
+                "p12",
+                BasicChange {
+                    dehaze: Some(-101.0),
+                    ..BasicChange::default()
+                }
+            )
+        ),
+        range("dehaze")
+    );
+    assert_eq!(
+        edit_refused(&mut project, sliders("p12", BasicChange::default())),
+        range("settings")
+    );
+    assert_eq!(
+        edit_refused(&mut project, sliders("p99", exposure(1.0))),
+        missing("photo", "p99")
+    );
+    applied(
+        &mut project,
+        Op::SetNode {
+            grade: target.clone(),
+            id: p.clone(),
+            label: None,
+            enabled: None,
+            locked: Some(true),
+            pos: None,
+            params: None,
+        },
+    );
+    assert_eq!(
+        edit_refused(&mut project, sliders("p12", exposure(2.0))),
+        OpError::NodeLocked { node: p }
+    );
+    // A look added with the node anywhere but first.
+    let mut look = Look::new("Late");
+    look.grade = Grade {
+        nodes: vec![corrector("n3", 40.0), photo_node("n4", 1.0)],
+        links: vec![
+            Link::rgb("source", "n3"),
+            Link::rgb("n3", "n4"),
+            Link::rgb("n4", "output"),
+        ],
+    };
+    assert_eq!(
+        refused(
+            &mut project,
+            Op::AddVersion {
+                photo: "p13".into(),
+                look: Some(look),
+                index: None,
+            }
+        ),
+        place
+    );
+}
+
+#[test]
+fn only_a_photo_has_the_node_of_the_photo_tab() {
+    let mut project = library();
+    let clip = Target::Clip {
+        timeline: "t1".into(),
+        clip: "c1".into(),
+    };
+    let alone = Grade {
+        nodes: vec![photo_node("n3", 1.0)],
+        links: vec![Link::rgb("source", "n3"), Link::rgb("n3", "output")],
+    };
+    let outside = range("photo_node");
+    assert_eq!(
+        refused(
+            &mut project,
+            Op::SetGrade {
+                grade: clip,
+                value: alone.clone(),
+            }
+        ),
+        outside
+    );
+    assert_eq!(
+        refused(
+            &mut project,
+            Op::AddNode {
+                grade: Target::Timeline {
+                    timeline: "t1".into(),
+                },
+                node: photo_node("", 1.0),
+                index: Some(0),
+                links: vec![Link::rgb("source", ""), Link::rgb("", "output")],
+            }
+        ),
+        outside
+    );
+    // Nor is a project read with one elsewhere.
+    let mut written = serde_json::to_value(&project).unwrap();
+    written["timelines"][0]["grade"] = serde_json::to_value(&alone).unwrap();
+    assert!(Project::from_value(written).is_err());
+    // A photo's grade has it, as a client may add it.
+    let mut look = Look::new(FIRST_VERSION);
+    look.grade = alone;
+    let mut photo = Photo::new("", "m7");
+    photo.versions = vec![look];
+    applied(
+        &mut project,
+        Op::AddPhotos {
+            photos: vec![PhotoPlace {
+                photo,
+                index: None,
+                albums: vec![],
+            }],
+        },
+    );
+}
+
+#[test]
+fn a_version_and_a_copied_grade_keep_the_node_of_the_photo_tab_first() {
+    let mut history = History::new(library());
+    // p12: the node of the Photo tab and a corrector after it; p14: a node of its own.
+    history
+        .edit(
+            vec![
+                sliders("p12", exposure(1.0)),
+                sliders("p14", exposure(-1.0)),
+            ],
+            "desktop",
+        )
+        .unwrap();
+    let p12 = photo(history.project(), "p12").versions[0].grade.nodes[0]
+        .id
+        .clone();
+    history
+        .edit(
+            vec![Edit::AddSerial {
+                grade: photo_target("p12"),
+                node: p12.clone(),
+                windows: vec![],
+            }],
+            "desktop",
+        )
+        .unwrap();
+    let mut project = history.project().clone();
+    // A version added as a copy of the current one has it, first.
+    applied(
+        &mut project,
+        Op::AddVersion {
+            photo: "p12".into(),
+            look: None,
+            index: None,
+        },
+    );
+    let copy = &photo(&project, "p12").versions[1].grade;
+    assert_eq!(copy.nodes[0].kind.kind(), Kind::Photo);
+    assert_eq!(copy, &photo(&project, "p12").versions[0].grade);
+    let mut history = History::new(project);
+    // Copied to another photo, the grade keeps it first.
+    history
+        .edit(
+            vec![Edit::CopyGrade {
+                from: photo_target("p12"),
+                to: vec![photo_target("p13")],
+                preserve_nodes: None,
+                keyframes: None,
+            }],
+            "desktop",
+        )
+        .unwrap();
+    let grade = &photo(history.project(), "p13").versions[0].grade;
+    assert_eq!(grade.nodes.len(), 2);
+    assert_eq!(
+        grade.photo_node().map(|n| n.id.as_str()),
+        Some(p12.as_str())
+    );
+    assert!((basic_of(history.project(), "p13").exposure - 1.0).abs() < 1e-12);
+    // Kept, the first node of p14 takes the place of that of p12, its settings and all.
+    history
+        .edit(
+            vec![Edit::CopyGrade {
+                from: photo_target("p12"),
+                to: vec![photo_target("p14")],
+                preserve_nodes: Some(1),
+                keyframes: None,
+            }],
+            "desktop",
+        )
+        .unwrap();
+    assert!((basic_of(history.project(), "p14").exposure + 1.0).abs() < 1e-12);
+    assert_eq!(
+        photo(history.project(), "p14").versions[0]
+            .grade
+            .nodes
+            .len(),
+        2
+    );
+    // Copied to a clip, it goes without its node of the Photo tab, the rest fed by the source.
+    let clip = Target::Clip {
+        timeline: "t1".into(),
+        clip: "c1".into(),
+    };
+    history
+        .edit(
+            vec![Edit::CopyGrade {
+                from: photo_target("p12"),
+                to: vec![clip.clone()],
+                preserve_nodes: None,
+                keyframes: None,
+            }],
+            "desktop",
+        )
+        .unwrap();
+    let on_clip = &history.project().timelines[0]
+        .tracks
+        .iter()
+        .flat_map(|track| &track.clips)
+        .find(|c| c.id == "c1")
+        .unwrap()
+        .grade;
+    assert_eq!(on_clip.nodes.len(), 1);
+    assert_eq!(on_clip.nodes[0].kind.kind(), Kind::Corrector);
+    assert!(on_clip.is_complete());
+    assert_eq!(
+        on_clip
+            .link_into(&on_clip.nodes[0].id, Port::Rgb, 0)
+            .map(|l| l.from.as_str()),
+        Some("source")
+    );
+    // Appended to a photo, its node of the Photo tab is left out: p14 keeps its own, first.
+    history
+        .edit(
+            vec![Edit::AppendNodeGraph {
+                from: photo_target("p13"),
+                to: vec![photo_target("p14"), clip],
+                keyframes: None,
+            }],
+            "desktop",
+        )
+        .unwrap();
+    let grade = &photo(history.project(), "p14").versions[0].grade;
+    assert_eq!(grade.nodes.len(), 3);
+    assert_eq!(
+        grade
+            .nodes
+            .iter()
+            .filter(|n| n.kind.kind() == Kind::Photo)
+            .count(),
+        1
+    );
+    assert!((basic_of(history.project(), "p14").exposure + 1.0).abs() < 1e-12);
+    assert!(grade.is_complete());
+    valid(history.project());
 }

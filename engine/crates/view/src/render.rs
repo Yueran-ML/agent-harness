@@ -301,7 +301,9 @@ impl Painter {
 
     /// Bind a composed RGBA frame on this same device, without a CPU readback or YUV roundtrip:
     /// one of half floats, as the compositor makes them ([`columbina_compose::WORKING_FORMAT`]),
-    /// or of 8 bits. It is drawn into the format of the target, values beyond 0..1 clamped.
+    /// or of 8 bits. It is drawn into the format of the target, values beyond 0..1 clamped. The
+    /// views draw parts of pictures now ([`Painter::use_texture_part`]); the tests a whole one.
+    #[cfg(test)]
     pub(crate) fn use_texture(&mut self, texture: &wgpu::Texture) -> Result<(), String> {
         self.use_texture_part(texture, None)
     }

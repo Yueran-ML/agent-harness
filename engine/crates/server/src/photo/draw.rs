@@ -566,12 +566,6 @@ impl Drawer {
         Ok(value)
     }
 
-    /// How many thumbnails it keeps drawn, for the tests.
-    #[cfg(test)]
-    pub fn thumbnails_kept(&self) -> usize {
-        self.thumbnails.len()
-    }
-
     /// The pictures that it reads photos through, for the tests.
     #[cfg(test)]
     #[must_use]

@@ -239,11 +239,12 @@ impl Monitor {
     }
 
     /// Show photo `photo` of `project` (none: no photo, the timeline again), and give what it
-    /// shows then, once it is drawn.
+    /// shows then, once it is drawn. The server asks through [`Self::show_as`]; the tests here.
     ///
     /// # Errors
     /// The photo is not there (`-32602`), its picture cannot be read (`-32002`) or drawn
     /// (`-32004`): nothing is shown then; or the monitor has stopped.
+    #[cfg(test)]
     pub async fn show(&self, photo: Option<String>, project: Arc<Project>) -> Result<Value, Fault> {
         self.show_as(photo, project, Shows::default()).await
     }
@@ -976,6 +977,8 @@ mod tests {
             scale: Some(1.0),
             draft: true,
             missing_luts: Vec::new(),
+            uncropped: false,
+            compare: None,
         };
         assert_eq!(
             told.written(),

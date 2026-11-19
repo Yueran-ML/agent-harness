@@ -779,9 +779,8 @@ async fn the_monitor_shows_a_photo_uncropped_and_compared_with_a_look_before_it(
         .await
         .unwrap();
     let mut other = fewer;
-    other.photos[0]
-        .versions
-        .push(other.photos[0].versions[0].clone());
+    let first = other.photos[0].versions[0].clone();
+    other.photos[0].versions.push(first);
     monitor
         .show_as(
             Some("p1".into()),

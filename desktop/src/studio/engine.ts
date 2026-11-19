@@ -1562,6 +1562,48 @@ export type PhotoThumbnail =
   | { photo: string; version: number; width: number; height: number; png: string }
   | { photo: string; error: { code: number; message: string; data?: Record<string, unknown> } };
 
+/** The size that a photo is exported at (PROTOCOL.md, "Exporting photos"): its own, a side so long, within a width and a height, or a percentage of its own. */
+export type PhotoExportSize =
+  | { mode: 'original' }
+  | { mode: 'long_edge' | 'short_edge'; pixels: number }
+  | { mode: 'fit'; width: number; height: number }
+  | { mode: 'percent'; percent: number };
+
+/**
+ * What `photo.export` is asked (PROTOCOL.md, "Exporting photos"): the photos written into `folder`
+ * (an absolute directory that is there) as JPEG, PNG or TIFF, in a space whose profile they embed,
+ * at a size, named by a pattern (`{name}`, `{photo}`, `{version}`, `{index}`, `{title}`, `{date}`)
+ * and a suffix, never over a file that is there unless `overwrite`. The main process of Electron is
+ * to call it with a folder chosen in its dialog; it answers `{ job }`, a job of the queue of exports.
+ */
+export interface PhotoExportParams {
+  photos: string[];
+  folder: string;
+  format: 'jpeg' | 'png' | 'tiff';
+  /** Of a JPEG only, 1 to 100 (90). */
+  quality?: number;
+  /** 8, or 16 of a PNG or a TIFF (8). */
+  bits?: 8 | 16;
+  space?: 'srgb' | 'display_p3' | 'adobe_rgb';
+  size?: PhotoExportSize;
+  /** Whether a size larger than the photo's own is written larger (false). */
+  enlarge?: boolean;
+  /** Whether every field of GPS is left out (false). */
+  strip_gps?: boolean;
+  name?: string;
+  suffix?: string;
+  overwrite?: boolean;
+  revision?: number;
+}
+
+/**
+ * What a photo of an export came to (`files` of the last `render.progress` of the job): its file, its size and what of its
+ * metadata did not fit in a JPEG and was left out; or why it could not be written.
+ */
+export type PhotoExported =
+  | { photo: string; path: string; width: number; height: number; left_out?: ('maker_note_dropped' | 'exif_dropped' | 'xmp_dropped')[] }
+  | { photo: string; error: { code: number; message: string; data?: Record<string, unknown> } };
+
 /** A folder that a corrector's `lut` is looked for in, in the order of `luts.list` (PROTOCOL.md, "The library of LUTs"). */
 export interface LutRoot { place: 'project' | 'library'; path: string; exists: boolean }
 /**
@@ -1728,13 +1770,20 @@ export type RenderStarted = { job: string } | { cancelled: true };
 /** What the engine tells of an export as it goes, at most every 250 ms, and once at its end (`render.progress`). */
 export interface RenderProgress {
   job: string;
+  /** `photos` of an export of photos (`photo.export`); left out of an export of a timeline. */
+  kind?: 'photos';
   state: 'running' | 'done' | 'failed' | 'cancelled';
-  /** Frames done, and of how many. */
+  /** Frames done, and of how many; of an export of photos, the photos done (written or not). */
   frame: number;
   frames: number;
   fps: number;
-  /** Where the film is written: another file than the one chosen where ProRes was written instead. */
+  /** Where the film is written: another file than the one chosen where ProRes was written instead; of an export of photos, its folder. */
   path?: string;
+  /** Of an export of photos: how many could not be written; while it runs, the photo being written and how much of it (0 to 1); at its end, what each photo came to. */
+  failed?: number;
+  photo?: string;
+  part?: number;
+  files?: PhotoExported[];
   /** The encoder of libavcodec, once one is open, such as `h264_nvenc` or `prores_ks`. */
   encoder?: string;
   /** Why it failed, that it fell back to ProRes, or that the graphics device was made again. */

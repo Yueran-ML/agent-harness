@@ -58,6 +58,7 @@ const NOT_CALLED: Record<string, string> = {
   'media.inspect': 'the migration of older projects by the agent (Python) reads media so',
   'transport.frame_digest': 'a hook of the tests of the engine (`--test-hooks`)',
   'view.detach': 'the view goes with its window',
+  'photo.export': 'the export of photos, which the main process is to call with a folder chosen in its dialog once the Photo page has its export; the page never names a folder',
 };
 
 describe('the TS mirror of the protocol', () => {

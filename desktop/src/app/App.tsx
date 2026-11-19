@@ -224,9 +224,9 @@ export default function App() {
   const look = themePreview ?? chosenLook;
   // A theme of the user's own is told to the shell once the shell has listed it: until then the
   // page wears what was kept of it, and the shell opened in its base where its file is gone.
-  const told = isThemeId(theme) || themeLibrary.themes !== null;
+  const themeListed = isThemeId(theme) || themeLibrary.themes !== null;
   // The look is put on again only where it changed, and told to the shell only where it is chosen.
-  const lookKey = look === null ? null : JSON.stringify([themePreview ? null : theme, told, look.base, colorsOf(look.colors)]);
+  const lookKey = look === null ? null : JSON.stringify([themePreview ? null : theme, themeListed, look.base, colorsOf(look.colors)]);
   useEffect(() => {
     if (look === null) return;
     applyTheme(look);
@@ -237,7 +237,7 @@ export default function App() {
       return;
     }
     worn.current = look;
-    if (!told) return;
+    if (!themeListed) return;
     storeTheme(theme, look);
     void window.columbina?.setTheme(theme).catch(workspace.fail);
   }, [lookKey, workspace.fail]);

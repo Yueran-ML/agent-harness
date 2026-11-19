@@ -620,7 +620,7 @@ describe('the settings', () => {
   const sheet = (workspace: Workspace, part: SettingsPart = 'model', models = deepseekModels()) => <Settings
     workspace={workspace} part={part} theme="moonveil" size="standard" language="system" shownLanguage="ja" reasoning="none"
     playOpening={false} tellMe music={music} github={gitHubWith()} models={models} updates={updates} checkingUpdates
-    skipped={null} notKept={null} {...calls}
+    skipped={null} notKept={null} themeLibrary={{ themes: [], reload: vi.fn(), put: vi.fn() }} onThemePreview={vi.fn()} {...calls}
   />;
   const services = () => [...one('services').querySelectorAll('li')].map(row =>
     [...row.children].map(part => part.textContent).join(' | '));

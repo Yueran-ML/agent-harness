@@ -2612,6 +2612,34 @@ uncropped or compared (`-32602` `{"reason": "compare"}`); a preset that is not t
 `photo_presets.apply` refuses it, and what is shown stays. The answer has `"preset"`, the id; the
 project and its history do not change.
 
+### Copying the settings of photos
+
+Copy Settings and Paste Settings of the Photo page put settings of one photo on others, as those of
+Lightroom's Develop module do, and as `DaVinci Resolve`'s Paste Attributes puts chosen attributes of a
+clip on others; Sync Settings puts those of the current photo on the other photos chosen; Reset
+Settings puts those of a photo that nobody touched (`crates/model/src/photo_settings.rs`). A client
+chooses the parts and gives their values; the one edit pastes them:
+
+| edit | fields | behavior |
+|---|---|---|
+| `paste_photo_settings` | `photos: [id, ...]`, `settings: {frame?, basic?, grade?, preset?, rating?, flag?, label?, keywords?, title?, caption?}` | Paste the parts given of `settings` onto the current version of each photo, each part whole, the others as they are: for each photo a `set_grade`, a `set_version` of its `preset` and a `set_photo_frame` where they change something, and one `set_photos` of what is written of the photos that it changes, the whole one step to undo, however many photos. `photos` names one at least, each once (`out_of_range` `photos`), each there (`missing` `photo`); `settings` gives one part at least (`out_of_range` `settings`). A locked node whose settings it would change is `node_locked`, the node of the Photo tab included. Settings that a photo has already change nothing of it; where no photo changes, nothing is done (`empty` alone). |
+
+| part | is | pasted |
+|---|---|---|
+| `frame` | `{crop, angle, turns, flip_horizontal, flip_vertical, canvas?}`: a frame (see Photos), and `canvas`, `{"width", "height"}`, the size of the canvas that its crop is a rectangle of, given where there is a crop (`photo_frame` otherwise, and where the frame is not one of that canvas) | its turns, flips and straightening as they are; its crop as it is onto a canvas of that size, and else of its own shape, its middle at the same share of the canvas, as large as its share of the canvas along the side where that share is the smaller, within the canvas: a crop goes where it lay on the photo copied, as Lightroom pastes a crop of a set aspect. `null` is the whole canvas |
+| `basic` | sliders of the Photo tab, one at least (`settings`), each within its bounds | as `set_photo_basic` sets them; a grade with no node of the Photo tab is given one where a slider is not 0 |
+| `grade` | the nodes after the node of the Photo tab: a grade from the source to the output, with no node of the Photo tab (`photo_node`), no keys (`photo_keys`) and no tracked window (`photo_tracking`); of no node to take them away | in place of the nodes after the photo's own node of the Photo tab, which stays first, takes the picture from the source and gives it to what the source fed in `grade`. A node keeps its id where the project can take it and the photo's node of the Photo tab does not hold it; else it is given one of the engine's |
+| `preset` | the last preset applied, as a version keeps it (see Presets of the Photo page), or `null` | kept by the version as it is given, its nodes named as those of `grade` were named: its amount can be moved there where its parts are as it left them, which they are where the sliders that it sets and its nodes are pasted with it, from a photo where it was as it left it. `null` takes the version's last preset away, its sliders put back and its nodes taken away first where its parts are as it left them, as applying another preset does |
+| `rating`, `flag`, `label`, `keywords`, `title`, `caption` | as `set_photos` takes them | as `set_photos` sets them |
+
+A client copies the settings of the current version of a photo as they are (the desktop's
+`settingsOf`): the frame with the size of its canvas, the sliders chosen (each, 0 where there is no
+node of the Photo tab), the grade without its node of the Photo tab (`Grade::without_photo_node`), the
+last preset where it is as it left it and its sliders and nodes are chosen too, and what is written of
+the photo. Reset Settings pastes the whole picture (`crop` `null`, no turn, flip or angle), the sliders
+chosen at 0, a grade of no node, `preset` `null`, no rating, flag or label, and no keywords, title or
+caption.
+
 ### Refusals
 
 The operations refuse as the others do (see Errors), with these of `out_of_range`:
@@ -2628,7 +2656,7 @@ The operations refuse as the others do (see Errors), with these of `out_of_range
 | `photo_tracking` | a window of the grade of a photo that is tracked |
 | `photo_node` | a node of the Photo tab in a grade that is not a photo's |
 | `photo_node_place` | a node of the Photo tab that is not the first of its grade, or not alone fed by the source, or a second one |
-| `settings` | a `set_photo_basic` that names no setting |
+| `settings` | a `set_photo_basic` that names no setting, or a `paste_photo_settings` that gives no part or a `basic` of no slider |
 | `look` | the look of a preset that sets nothing, a `basic` of no slider, or a `grade` of no node, of more than 32 or not complete |
 | `preset` | the id of a preset that is empty, longer than 64 characters or has a control |
 | `preset_name` | the name of a preset that a version keeps that is longer than 100 characters or has a control |
@@ -2820,8 +2848,8 @@ one of its versions (`{"reason": "version"}`).
 current version, at the size asked for, in the space asked for, with its metadata
 (`crates/server/src/photo/export`). It is a job of the queue of exports that `render.start` makes
 jobs of, and is available to every greeted client, including a headless engine (the desktop's
-main process is to call it with a folder chosen in its dialog, as it calls `render.start`; the
-page does not call it):
+main process calls it with a folder chosen in its dialog, as it calls `render.start`
+(`columbina:engine-photo-export`); the page does not call it):
 
 ```json
 {"photos": ["p1", "p2"], "folder": "C:/Exports/Trip", "format": "jpeg", "quality": 90, "space": "srgb", "size": {"mode": "long_edge", "pixels": 2048}, "enlarge": false, "strip_gps": false, "name": "{name}", "suffix": "-web", "overwrite": false}

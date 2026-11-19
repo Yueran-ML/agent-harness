@@ -389,9 +389,12 @@ fn visit_edit<E>(
         Edit::AppendNode { grade } => return visit_target(grade, f),
         // The sliders of the Photo tab name the photo whose grade they set.
         Edit::SetPhotoBasic { photo, .. } => return f(photo, Role::Names),
-        // A preset of the Photo page names the photos that it is applied to; the nodes of its
-        // look are of its own grade, not of the project.
-        Edit::ApplyPhotoPreset { photos, .. } | Edit::SetPhotoPresetAmount { photos, .. } => {
+        // A preset of the Photo page names the photos that it is applied to, and settings pasted
+        // the photos that they are pasted onto; the nodes of a look or of a grade given are of
+        // their own grade, not of the project.
+        Edit::ApplyPhotoPreset { photos, .. }
+        | Edit::SetPhotoPresetAmount { photos, .. }
+        | Edit::PastePhotoSettings { photos, .. } => {
             for photo in photos {
                 f(photo, Role::Names)?;
             }

@@ -986,6 +986,19 @@ pub enum Edit {
         /// The amount, from 0 to 100.
         amount: f64,
     },
+    /// Paste settings of a photo onto photos, as Lightroom's Paste Settings and Sync Settings
+    /// and `DaVinci Resolve`'s Paste Attributes do (see [`crate::photo_settings`]): onto the
+    /// current version of each, the parts given of its frame, its sliders of the Photo tab, its
+    /// nodes after the node of the Photo tab and its last preset, and its rating, flag, label,
+    /// keywords, title and caption. Reset Settings pastes those of a photo that nobody touched.
+    /// Each photo is a `set_grade`, a `set_version` and a `set_photo_frame` where they change
+    /// something, and what is written of them all one `set_photos`, all one step.
+    PastePhotoSettings {
+        /// The photos, one at least, each once.
+        photos: Vec<Id>,
+        /// The settings, each part that is given pasted whole.
+        settings: Box<crate::photo_settings::Settings>,
+    },
     /// Set what a track of sound has of sound by a patch, as the operation `set_track_audio`
     /// does; and with `follow_groups`, what the active groups of tracks that it is in link of
     /// what changed, on their other tracks (Ch. 179, p. 3917): a fader, a pan and the level of a
@@ -1702,6 +1715,9 @@ pub(crate) fn run(project: &mut Project, edit: Edit) -> Result<Expansion, EditEr
         Edit::SetPhotoPresetAmount { photos, amount } => {
             return grade::set_photo_preset_amount(project, &photos, amount)
         }
+        Edit::PastePhotoSettings { photos, settings } => {
+            return grade::paste_photo_settings(project, &photos, *settings)
+        }
         edit => edit,
     };
     input::check(&edit)?;
@@ -2192,7 +2208,8 @@ pub fn timeline_of(edit: &Edit) -> Option<&Id> {
         | Edit::PasteNode { .. }
         | Edit::SetPhotoBasic { .. }
         | Edit::ApplyPhotoPreset { .. }
-        | Edit::SetPhotoPresetAmount { .. } => return None,
+        | Edit::SetPhotoPresetAmount { .. }
+        | Edit::PastePhotoSettings { .. } => return None,
     };
     Some(timeline)
 }

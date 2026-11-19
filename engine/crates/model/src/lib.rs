@@ -16,6 +16,7 @@ pub mod media_audio;
 pub mod ops;
 pub mod photo;
 pub mod photo_preset;
+pub mod photo_settings;
 pub mod project;
 pub mod resolve;
 pub mod retime;

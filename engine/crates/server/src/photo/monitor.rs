@@ -810,8 +810,8 @@ impl Worker {
             )?;
             Ok::<_, Fault>((drawn, output, picture))
         };
-        let (after, output, picture) = whole(project, showing)?;
-        let (earlier, _, _) = whole(&before, before_showing)?;
+        let (after, output, picture) = whole(&**project, showing)?;
+        let (earlier, _, _) = whole(&*before, before_showing)?;
         let colour = Arc::clone(drawer.colouring().colour());
         if self
             .wiper

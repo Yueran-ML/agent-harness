@@ -6,7 +6,7 @@
  * media and asks the engine for nothing of a viewer; the tabs of the inspector and what File tells and sets; the keys; and the
  * words of the page in the three languages. And, apart from the page, what it works out (`photo/library.ts`).
  */
-import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { keyOf } from '../src/app/keys';
 import { Words } from '../src/app/locale';
@@ -688,13 +688,15 @@ describe('the stills and the photos', () => {
     press('3');
     await settle();
     expect(calls(engine.bridge, 'viewer.photo')).toContainEqual({});
+    // The answer comes after the copy has heard of the change and asked: it is waited for.
+    await waitFor(() => expect(marked('viewer-draft')).toHaveLength(1));
     expect(one('viewer-draft').textContent).toBe('Preview');
     expect(one('viewer-draft').getAttribute('title')).toBe(en.hint.studio.photoPage.draft);
     expect(one('viewer-missing-names').textContent).toBe('warm.cube, film.cube');
     engine.tells({});
     press('4');
     await settle();
-    expect([marked('viewer-draft'), marked('viewer-missing-luts')]).toEqual([[], []]);
+    await waitFor(() => expect([marked('viewer-draft'), marked('viewer-missing-luts')]).toEqual([[], []]));
   });
 });
 
@@ -1311,7 +1313,8 @@ describe('the time and the place set by hand', () => {
   it('sets the time by a date, a clock and its offset, and the place by its numbers, from what the file says, refusing what is out of bounds', async () => {
     const engine = await mount(projectOf(), en, { m1: BEACH_EXIF });
     fireEvent.click(one('photo-time-set'));
-    expect((one('set-time-clock') as HTMLInputElement).value).toBe('2026-11-18T21:30:05');
+    // A browser may write the seconds of the clock with their thousandths.
+    expect((one('set-time-clock') as HTMLInputElement).value).toMatch(/^2026-11-18T21:30:05(\.000)?$/);
     expect((one('set-time-offset') as HTMLSelectElement).value).toBe('480');
     fireEvent.change(one('set-time-clock'), { target: { value: '2026-11-19T08:00:30' } });
     fireEvent.change(one('set-time-offset'), { target: { value: '-300' } });
@@ -1322,7 +1325,7 @@ describe('the time and the place set by hand', () => {
     expect(one('photo-time').dataset.source).toBe('hand');
     // Now it starts from what is set by hand. A clock with no day is refused and sets nothing.
     fireEvent.click(one('photo-time-set'));
-    expect((one('set-time-clock') as HTMLInputElement).value).toBe('2026-11-19T08:00:30');
+    expect((one('set-time-clock') as HTMLInputElement).value).toMatch(/^2026-11-19T08:00:30(\.000)?$/);
     expect((one('set-time-offset') as HTMLSelectElement).value).toBe('-300');
     fireEvent.change(one('set-time-clock'), { target: { value: '' } });
     const count = applied(engine.bridge).length;

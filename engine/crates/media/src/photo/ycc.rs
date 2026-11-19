@@ -9,6 +9,10 @@ use crate::{NativePicture, PictureFormat};
 
 /// The R', G' and B' of each pixel of a picture, from 0 to 1 as words of 16 bits at full scale
 /// (what is beyond 0..1 is held to it), row by row from the top: three words a pixel.
+#[allow(
+    clippy::similar_names,
+    reason = "the coefficients that take green from Cb and from Cr"
+)]
 pub(crate) fn rgb16(picture: &NativePicture) -> Vec<u16> {
     let (width, height) = (picture.width as usize, picture.height as usize);
     let mut rgb = Vec::with_capacity(width * height * 3);

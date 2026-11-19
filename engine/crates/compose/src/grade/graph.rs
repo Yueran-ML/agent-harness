@@ -781,13 +781,12 @@ impl Plan {
         };
         match &self.steps[s] {
             Step::Corrector { input, key, .. } => step(input).into_iter().chain(*key).collect(),
-            Step::Pass { input } => step(input).into_iter().collect(),
+            Step::Pass { input } | Step::Photo { input, .. } => step(input).into_iter().collect(),
             Step::Parallel { inputs } | Step::Layer { inputs, .. } => {
                 inputs.iter().filter_map(step).collect()
             }
             Step::KeyMix { inputs, .. } => inputs.clone(),
             Step::PassKey { input } => vec![*input],
-            Step::Photo { input, .. } => step(input).into_iter().collect(),
         }
     }
 

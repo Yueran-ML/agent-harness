@@ -101,7 +101,7 @@ impl Converter {
     /// # Errors
     /// The two are not of as many values, or not of whole pixels.
     pub fn convert(&self, rgb: &[f32], into: &mut [f32]) -> Result<(), MediaError> {
-        if rgb.len() != into.len() || rgb.len() % 3 != 0 {
+        if rgb.len() != into.len() || !rgb.len().is_multiple_of(3) {
             return Err(MediaError::Unsupported(format!(
                 "{} values cannot be converted into {}",
                 rgb.len(),

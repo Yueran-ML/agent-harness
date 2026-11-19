@@ -130,7 +130,12 @@ fn convert(still: &Still, mut put: impl FnMut(usize, &[f32])) -> Result<(), Medi
             MediaError::Decode(format!("its colours cannot be converted: {error:?}"))
         })?;
         // Alpha as it was, and 1 where there is none.
-        for (pixel, read) in into.chunks_exact_mut(4).zip(input.chunks_exact(channels)) {
+        for (pixel, read) in into
+            .as_chunks_mut::<4>()
+            .0
+            .iter_mut()
+            .zip(input.chunks_exact(channels))
+        {
             pixel[3] = if pixels.channels.has_alpha() {
                 read[channels - 1]
             } else {

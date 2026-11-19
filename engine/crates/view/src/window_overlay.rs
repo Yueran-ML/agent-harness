@@ -377,8 +377,8 @@ impl Primitive {
         let [x, y] = [p[0] - geometry.centre[0], p[1] - geometry.centre[1]];
         if self.kind > 3.5 {
             // A shade: its share wherever a pixel's centre lies in the rectangle.
-            let [w, h, _, _] = geometry.inverse;
-            let inside = x >= 0.0 && y >= 0.0 && x < w && y < h;
+            let [wide, high, _, _] = geometry.inverse;
+            let inside = x >= 0.0 && y >= 0.0 && x < wide && y < high;
             return if inside { geometry.scale } else { 0.0 };
         }
         let distance = if self.kind < 0.5 {

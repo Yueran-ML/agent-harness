@@ -205,16 +205,14 @@ pub(super) fn add_photos(
         }
     }
     // Each is checked where it goes in the lists as they are once those before it are in.
-    let mut len = project.photos.len();
     let mut album_lens: Vec<usize> = project.albums.iter().map(|a| a.photos.len()).collect();
-    for placed in &mut photos {
+    for (len, placed) in (project.photos.len()..).zip(photos.iter_mut()) {
         for look in &mut placed.photo.versions {
             look.grade.sort_links();
             check_ids(&counter, &look.grade)?;
         }
         check_photo(project, &placed.photo)?;
         place(placed.index, len)?;
-        len += 1;
         let mut albums = HashSet::new();
         for AlbumPlace { album, at } in &placed.albums {
             let a = album_at(project, album)?;
@@ -284,9 +282,9 @@ fn placed(project: &Project, ids: &[Id]) -> Option<Vec<PhotoPlace>> {
     Some(placed)
 }
 
-pub(super) fn remove_photos(project: &mut Project, photos: Vec<Id>) -> Result<Op, OpError> {
-    named_once(project, &photos)?;
-    let back = placed(project, &photos).expect("the photos that were checked are there");
+pub(super) fn remove_photos(project: &mut Project, photos: &[Id]) -> Result<Op, OpError> {
+    named_once(project, photos)?;
+    let back = placed(project, photos).expect("the photos that were checked are there");
     let gone: HashSet<&str> = photos.iter().map(String::as_str).collect();
     project.photos.retain(|p| !gone.contains(p.id.as_str()));
     for album in &mut project.albums {

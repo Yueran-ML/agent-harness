@@ -285,12 +285,12 @@ mod tests {
         );
         let under = shaded.primitives(map(), true);
         assert_eq!(under.len(), marks().primitives(map(), true).len() + 4);
-        let shades: Vec<_> = under[..4].iter().collect();
-        assert!(shades.iter().all(|p| p.kind > 3.5 && p.colour == DARK));
+        let rectangles: Vec<_> = under[..4].iter().collect();
+        assert!(rectangles.iter().all(|p| p.kind > 3.5 && p.colour == DARK));
         // The picture lies 50 device pixels down and is shown twice as large: a pixel of the
         // screen is in one rectangle at most, and in none inside the crop.
         let covered = |at: [f32; 2]| {
-            shades
+            rectangles
                 .iter()
                 .map(|p| p.alpha(at, LINE_WIDTH))
                 .filter(|alpha| *alpha > 0.0)
@@ -312,7 +312,7 @@ mod tests {
         ] {
             assert_eq!(covered(at), 1, "{at:?}");
         }
-        let alpha = shades
+        let alpha = rectangles
             .iter()
             .map(|p| p.alpha([200.5, 60.5], LINE_WIDTH))
             .fold(0.0_f32, f32::max);

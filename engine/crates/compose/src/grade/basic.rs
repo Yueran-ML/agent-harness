@@ -484,10 +484,10 @@ pub(crate) fn apply(c: &Constants, p: Params, at: u32, x0: Rgb, around: [Rgb; 5]
         let spread = (clear[1] - clear[0] * clear[0]).max(0.0);
         let t = y0.clamp(0.0, 1.0);
         let midtones = 4.0 * t * (1.0 - t);
-        y = y + detail[0] * midtones * (y0 - mean) * (detail[2] / (spread + detail[2]));
+        y += detail[0] * midtones * (y0 - mean) * (detail[2] / (spread + detail[2]));
     }
     if features & TEXTURE_ON != 0 {
-        y = y + detail[1] * (fine[0] - wide[0]);
+        y += detail[1] * (fine[0] - wide[0]);
     }
     if features & LUMA_ON != 0 {
         let change = y - y0;

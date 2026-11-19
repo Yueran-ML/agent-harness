@@ -732,6 +732,10 @@ impl VideoDecoder {
 
     /// Open the picture of a file on a device, or on the processor if there is none; its frames
     /// numbered at `forced` where it is given.
+    #[allow(
+        clippy::too_many_lines,
+        reason = "a device, a photograph or a stream, tried in turn"
+    )]
     fn open_on(
         path: &Path,
         device: Option<HardwarePath>,

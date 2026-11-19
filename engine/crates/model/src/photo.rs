@@ -580,6 +580,9 @@ impl Album {
 /// first album at the top level. An album whose parent is not among them is taken to be at the
 /// top level, and one that is in a loop of parents comes last, as it was: a project of such is
 /// refused all the same (see [`check_album_place`]).
+///
+/// # Panics
+/// Never: every place that it takes is one of `albums`.
 pub fn order_albums(albums: &mut Vec<Album>) {
     let order = {
         let ids: HashSet<&str> = albums.iter().map(|a| a.id.as_str()).collect();

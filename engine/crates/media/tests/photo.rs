@@ -7,6 +7,14 @@
 //! ICC profiles put in by hand. HEIF and AVIF are put together here from pictures that the
 //! `ffmpeg` of the command line codes (`support`), since it writes no HEIF, and no grid of AVIF.
 
+#![allow(
+    clippy::too_many_lines,
+    clippy::similar_names,
+    clippy::type_complexity,
+    clippy::trivially_copy_pass_by_ref,
+    reason = "files made by hand byte by byte, and what is read of them in turn"
+)]
+
 mod support;
 
 use std::io::Cursor;
@@ -920,7 +928,9 @@ fn largest_difference(made: &Pixels, wanted: &[[f32; 3]]) -> f32 {
     };
     assert_eq!(made.channels, Channels::Rgba);
     samples
-        .chunks_exact(4)
+        .as_chunks::<4>()
+        .0
+        .iter()
         .zip(wanted)
         .map(|(pixel, wanted)| {
             assert_eq!(pixel[3], 1.0);
@@ -1022,10 +1032,7 @@ fn the_colours_of_an_export_are_made_the_codes_of_its_space_as_little_cms_makes_
             lcms2::Intent::RelativeColorimetric,
         )
         .unwrap();
-        let codes: Vec<[f32; 3]> = made
-            .chunks_exact(3)
-            .map(|code| [code[0], code[1], code[2]])
-            .collect();
+        let codes: Vec<[f32; 3]> = made.as_chunks::<3>().0.to_vec();
         let mut read = vec![[0.0; 3]; codes.len()];
         back.transform_pixels(&codes, &mut read);
         let (worst, at) = read
@@ -1056,7 +1063,7 @@ fn the_colours_of_an_export_are_made_the_codes_of_its_space_as_little_cms_makes_
         // And sRGB is the codes that it started from, within a step of 8 bits: the way in is
         // Little CMS's and the way out moxcms's, and a saturated colour may round to a neighbour.
         if space == photo::Space::Srgb {
-            for (made, unit) in made.chunks_exact(3).zip(&unit) {
+            for (made, unit) in made.as_chunks::<3>().0.iter().zip(&unit) {
                 for at in 0..3 {
                     assert!(
                         (made[at] - unit[at]).abs() <= 2.0 * HALF_A_CODE,

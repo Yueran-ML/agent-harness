@@ -78,7 +78,10 @@ impl Format {
             let compatible: Vec<&[u8]> = head
                 .get(16..length)
                 .unwrap_or_default()
-                .chunks_exact(4)
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .map(<[u8; 4]>::as_slice)
                 .collect();
             let has = |brand: &[u8]| major == brand || compatible.contains(&brand);
             if [b"avif", b"avis"].iter().any(|&brand| major == brand) {

@@ -2,6 +2,7 @@
 //! where (kept apart, so that it can be left out of what is exported), with the small JPEG that
 //! a camera puts in it to be shown at once.
 
+use std::fmt::Write as _;
 use std::io::{BufReader, Read, Seek, SeekFrom};
 use std::path::Path;
 
@@ -45,7 +46,8 @@ impl Taken {
         if let Some(offset) = self.offset {
             let sign = if offset < 0 { '-' } else { '+' };
             let minutes = offset.unsigned_abs();
-            text.push_str(&format!("{sign}{:02}:{:02}", minutes / 60, minutes % 60));
+            write!(text, "{sign}{:02}:{:02}", minutes / 60, minutes % 60)
+                .expect("a string takes what is written into it");
         }
         text
     }

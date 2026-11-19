@@ -2959,7 +2959,7 @@ pub fn apply(project: &mut Project, op: Op) -> Result<Op, OpError> {
             points,
         } => automation::splice_lane(project, &timeline, of, path, (at, remove), points),
         Op::AddPhotos { photos } => photo::add_photos(project, photos),
-        Op::RemovePhotos { photos } => photo::remove_photos(project, photos),
+        Op::RemovePhotos { photos } => photo::remove_photos(project, &photos),
         Op::SetPhotos { photos } => photo::set_photos(project, photos),
         Op::SetPhotoFrame { photo, frame } => photo::set_photo_frame(project, &photo, frame),
         Op::AddVersion { photo, look, index } => photo::add_version(project, &photo, look, index),
@@ -4028,6 +4028,7 @@ fn set_bin(
 }
 
 /// What `set_media` sets of the facts of the picture of media, each where it is given.
+#[derive(Clone, Copy)]
 struct PictureFacts {
     still: Option<bool>,
     width: Option<u32>,

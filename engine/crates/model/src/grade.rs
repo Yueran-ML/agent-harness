@@ -671,13 +671,12 @@ impl NodeKind {
     #[must_use]
     pub fn inputs(&self, port: Port) -> u32 {
         match (self, port) {
-            (Self::Corrector(_), _) => 1,
+            (Self::Corrector(_), _) | (Self::Photo(_), Port::Rgb) => 1,
             (Self::ParallelMixer(mixer), Port::Rgb) => mixer.inputs,
             (Self::LayerMixer(mixer), Port::Rgb) => mixer.inputs,
             (Self::KeyMixer(mixer), Port::Key) => {
                 u32::try_from(mixer.inputs.len()).unwrap_or(u32::MAX)
             }
-            (Self::Photo(_), Port::Rgb) => 1,
             _ => 0,
         }
     }

@@ -37,11 +37,7 @@ use serde::Serialize;
 /// whole, in tiles.
 pub const MOST_SHOWN: u32 = 16384;
 
-/// The side of the tiles that a photo is drawn whole in, for an export.
-#[allow(
-    dead_code,
-    reason = "the side of the tiles of the export of photos (P4)"
-)]
+/// The widest that an export draws a photo at once: the width of the tiles of its bands.
 pub const TILE: u32 = 4096;
 
 /// The rows of the frame that the reach of a neighbourhood is said in
@@ -428,6 +424,7 @@ pub fn level(scale: f64, draft: bool, coarsest: u32) -> u32 {
 
 /// The tiles of `side` pixels that a grid of `size` is drawn in, row after row from its top
 /// left; those at its right and bottom smaller.
+#[cfg(test)]
 #[must_use]
 pub fn tiles(size: (u32, u32), side: u32) -> Vec<Area> {
     let side = side.max(1);

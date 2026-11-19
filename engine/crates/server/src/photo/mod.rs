@@ -9,10 +9,12 @@
 //!   orientation and frame, the size it is drawn at, its tiles, the level of its pyramid that is
 //!   read, and what a view of it draws.
 //! - [`colour`]: the project's colour management and the grades of photos, made ready on a card.
-//! - [`draw`]: an area of a photo drawn ([`Drawer::draw`]), the whole of it in tiles for an
-//!   export ([`Drawer::draw_tiled`]), and its thumbnail ([`Drawer::thumbnail`]).
+//! - [`draw`]: an area of a photo drawn ([`Drawer::draw`]) and read back for an export
+//!   ([`Drawer::draw_area`]), and its thumbnail ([`Drawer::thumbnail`]).
 //! - [`monitor`]: the photo that the timeline monitor shows in place of its timeline
 //!   (`viewer.photo`).
+//! - [`export`]: photos written as files, JPEG, PNG or TIFF, at a size, in a space, with their
+//!   metadata, a job of the queue of exports at a time (`photo.export`).
 //! - [`calls`]: the methods of photos: `viewer.photo`, `photo.thumbnail`, and what
 //!   `view.sample`, `scopes.statistics` and `luts.preview` draw of a photo apart from the
 //!   monitors ([`Prober`]).
@@ -34,6 +36,7 @@
 pub mod calls;
 pub mod colour;
 pub mod draw;
+pub mod export;
 pub mod geometry;
 pub mod monitor;
 pub mod still;
@@ -93,6 +96,12 @@ impl Prober {
         }
         let _turn = self.graphics.draw_turn(false);
         work(locked.as_mut().expect("made above"))
+    }
+
+    /// The pictures of photos that it reads, which an export of photos reads too.
+    #[must_use]
+    pub fn library(&self) -> &Library {
+        &self.library
     }
 
     /// Read the picture of photo `photo` of `project`, where it is not kept, before anything is

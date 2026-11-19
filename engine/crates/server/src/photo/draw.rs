@@ -1,6 +1,6 @@
 //! A photo drawn on the card: an area of it, at a size, graded and framed
-//! ([`Drawer::draw`]); the whole of it in tiles, for an export ([`Drawer::draw_tiled`]); and its
-//! thumbnail ([`Drawer::thumbnail`]).
+//! ([`Drawer::draw`]), and read back in floats, as an export reads the photo an area at a time
+//! ([`Drawer::draw_area`], `super::export`); and its thumbnail ([`Drawer::thumbnail`]).
 //!
 //! # How
 //!
@@ -59,7 +59,6 @@ pub enum Quality {
 
 /// What the colours of a photo drawn are, after its grade.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-#[allow(dead_code, reason = "`Working` is of the export of photos (P4)")]
 pub enum Output {
     /// Through the output transform of the project's colour management: as a view shows it.
     #[default]
@@ -129,7 +128,7 @@ pub struct Drawn {
 
 /// A tile of a photo drawn whole ([`Drawer::draw_tiled`]): where it is, and its pixels, R, G, B
 /// and alpha in floats, row after row.
-#[allow(dead_code, reason = "of the export of photos (P4)")]
+#[cfg(test)]
 pub struct Tile {
     pub area: Area,
     pub rgba: Vec<f32>,
@@ -435,15 +434,43 @@ impl Drawer {
         })
     }
 
+    /// Draw `area` of photo `photo` of `project` made `scale` times as large, its colours as
+    /// `output` says, and read it back: R, G, B and alpha in floats, row after row, of the size
+    /// of the area. What an export draws a photo with, an area at a time: the size of what it
+    /// draws is not held to what the card takes at once.
+    ///
+    /// # Errors
+    /// As [`Drawer::draw`]; or what was drawn cannot be read back (`-32004`, `draw`).
+    pub fn draw_area(
+        &mut self,
+        project: &Project,
+        photo: &str,
+        scale: f64,
+        output: Output,
+        area: Area,
+    ) -> Result<Vec<f32>, Fault> {
+        let drawn = self.draw(
+            project,
+            &Request {
+                area: Some(area),
+                output,
+                ..Request::whole(photo, scale)
+            },
+        )?;
+        drawn
+            .target
+            .read_floats()
+            .map_err(|error| drawing(&error.to_string()))
+    }
+
     /// Draw the whole of photo `photo` of `project`, `scale` times as large, in tiles of `tile`
     /// pixels (at most the card's largest texture), handing each to `each` as it is drawn, row
     /// after row from the top left; its colours as `output` says. Gives the size of what was
-    /// drawn. What an export calls: the size of what it draws is not held to what the card
-    /// takes at once.
+    /// drawn. What holds the areas that an export draws to the photo drawn whole.
     ///
     /// # Errors
     /// As [`Drawer::draw`]; or `each` refused a tile, and no more are drawn.
-    #[allow(dead_code, reason = "what the export of photos (P4) calls")]
+    #[cfg(test)]
     pub fn draw_tiled(
         &mut self,
         project: &Project,
@@ -456,18 +483,7 @@ impl Drawer {
         let size = geometry::grid(self.output_size(project, photo)?, scale);
         let most = self.gpu.device().limits().max_texture_dimension_2d;
         for area in geometry::tiles(size, tile.clamp(1, most)) {
-            let drawn = self.draw(
-                project,
-                &Request {
-                    area: Some(area),
-                    output,
-                    ..Request::whole(photo, scale)
-                },
-            )?;
-            let rgba = drawn
-                .target
-                .read_floats()
-                .map_err(|error| drawing(&error.to_string()))?;
+            let rgba = self.draw_area(project, photo, scale, output, area)?;
             each(&Tile { area, rgba })?;
         }
         Ok(size)

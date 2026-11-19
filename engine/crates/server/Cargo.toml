@@ -16,6 +16,10 @@ path = "src/main.rs"
 base64 = "=0.22.1"
 png = "=0.18.1"
 tempfile.workspace = true
+# The export of photos (`photo::export`): JPEG written in Rust; and the EXIF of the original read,
+# to be written again in the JPEG, the PNG or the TIFF that is exported.
+jpeg-encoder.workspace = true
+kamadak-exif.workspace = true
 # The graph of the sound of a timeline (plan of phase 3, T4b), which the mixer of the transport
 # and the export is built on.
 columbina-audio = { path = "../audio" }

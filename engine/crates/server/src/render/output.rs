@@ -19,7 +19,7 @@ pub(super) fn part_of(path: &Path) -> PathBuf {
 /// A path as the file system names it, to tell whether two paths are one file: the canonical
 /// path of the file, or of its directory with its name where it is not there yet; and on
 /// Windows, whose file systems ignore case, in lower case.
-fn identity(path: &Path) -> PathBuf {
+pub(crate) fn identity(path: &Path) -> PathBuf {
     let whole = fs::canonicalize(path).ok().or_else(|| {
         let parent = fs::canonicalize(path.parent()?).ok()?;
         Some(parent.join(path.file_name()?))

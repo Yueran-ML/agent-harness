@@ -1,6 +1,6 @@
 //! Photos and albums (schema 6) through the real engine connection: added with names of the
-//! transaction, graded as a clip is, refused keys, undone and redone, and drawn from their files
-//! where they are measured.
+//! transaction, graded as a clip is, refused keys, undone and redone, drawn from their files
+//! where they are measured, and exported as a job of the queue of exports.
 
 use serde_json::{json, Value};
 
@@ -148,4 +148,101 @@ async fn photos_are_added_into_albums_graded_undone_and_drawn_from_their_files()
     let redone = project(&mut desktop).await;
     assert_eq!(redone["project"]["photos"], written["photos"]);
     assert_eq!(redone["project"]["albums"], written["albums"]);
+}
+
+/// The last `render.progress` of job `job` that `client` is told, once it has ended.
+async fn ended(client: &mut super::Client, job: &Value) -> Value {
+    let mut pending = client.take_notifications().into_iter();
+    loop {
+        let message = match pending.next() {
+            Some(value) => value,
+            None => client.message().await,
+        };
+        if message["method"] == "render.progress"
+            && message["params"]["job"] == *job
+            && message["params"]["state"] != "running"
+        {
+            return message["params"].clone();
+        }
+    }
+}
+
+#[tokio::test]
+async fn an_export_of_photos_is_checked_before_it_starts_and_a_photo_whose_file_is_not_there_fails()
+{
+    let dir = project_dir();
+    let out = project_dir();
+    let engine = engine(dir.path(), &["--headless"]).await;
+    let mut agent = engine.client("agent").await;
+    let applied = agent
+        .apply(json!([
+            { "op": "add_media", "media": still() },
+            { "op": "add_photos", "photos": [{ "photo": photo("$m") }] },
+        ]))
+        .await;
+    let photo_id = applied["names"]["$p"].as_str().unwrap().to_owned();
+    let folder = out.path().to_string_lossy().into_owned();
+    let ask = |more: &Value| {
+        let mut params = json!({ "photos": [photo_id], "folder": folder, "format": "jpeg" });
+        for (key, value) in more.as_object().unwrap() {
+            params[key] = value.clone();
+        }
+        params
+    };
+    for (more, code, reason) in [
+        (json!({ "photos": ["p404"] }), -32602, json!("missing")),
+        (json!({ "photos": [] }), -32602, Value::Null),
+        (json!({ "folder": "relative" }), -32602, json!("folder")),
+        (
+            json!({ "folder": dir.path().join("cache") }),
+            -32602,
+            json!("folder"),
+        ),
+        (json!({ "bits": 16 }), -32602, json!("bits")),
+        (json!({ "quality": 0 }), -32602, json!("quality")),
+        (
+            json!({ "size": { "mode": "fit", "width": 0, "height": 10 } }),
+            -32602,
+            json!("size"),
+        ),
+        (json!({ "name": "{nope}" }), -32602, json!("name")),
+        (json!({ "format": "heif" }), -32602, Value::Null),
+        (json!({ "colour": "srgb" }), -32602, Value::Null),
+        (json!({ "revision": 999 }), -32001, json!("stale_revision")),
+    ] {
+        let error = agent.error("photo.export", Some(ask(&more))).await;
+        assert_eq!(error["code"], code, "{more}: {error}");
+        assert_eq!(error["data"]["reason"], reason, "{more}: {error}");
+    }
+    assert_eq!(std::fs::read_dir(out.path()).unwrap().count(), 0);
+
+    // Its file is not there: the job is made, and fails, saying why of the photo.
+    let started = agent
+        .result("photo.export", Some(ask(&json!({ "suffix": "-web" }))))
+        .await;
+    let job = started["job"].clone();
+    assert!(job.as_str().unwrap().starts_with("render-"), "{started}");
+    let last = ended(&mut agent, &job).await;
+    assert_eq!(last["kind"], "photos", "{last}");
+    assert_eq!(last["state"], "failed", "{last}");
+    assert_eq!(
+        (
+            last["frame"].clone(),
+            last["frames"].clone(),
+            last["failed"].clone()
+        ),
+        (json!(1), json!(1), json!(1))
+    );
+    let file = &last["files"][0];
+    assert_eq!(file["photo"], photo_id.as_str(), "{last}");
+    assert_eq!(file["error"]["code"], -32002, "{last}");
+    assert_eq!(file["error"]["data"]["reason"], "not_found", "{last}");
+    assert_eq!(std::fs::read_dir(out.path()).unwrap().count(), 0);
+    // The job is over: it is cancelled harmlessly, and another starts.
+    agent
+        .result("render.cancel", Some(json!({ "job": job })))
+        .await;
+    let again = agent.result("photo.export", Some(ask(&json!({})))).await;
+    assert_ne!(again["job"], job);
+    ended(&mut agent, &again["job"]).await;
 }

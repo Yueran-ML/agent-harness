@@ -174,9 +174,10 @@ mod tests {
             }
             // Grey of 18 % is the same code in each channel: the curve of sRGB makes it 0.4614,
             // the power of 563/256 of Adobe RGB 0.4587.
-            let grey = match space {
-                Space::AdobeRgb => 0.18_f32.powf(256.0 / 563.0),
-                _ => 1.055 * 0.18_f32.powf(1.0 / 2.4) - 0.055,
+            let grey = if space == Space::AdobeRgb {
+                0.18_f32.powf(256.0 / 563.0)
+            } else {
+                1.055 * 0.18_f32.powf(1.0 / 2.4) - 0.055
             };
             for at in 6..9 {
                 assert!((codes[at] - grey).abs() < 1e-3, "{space:?} grey {codes:?}");

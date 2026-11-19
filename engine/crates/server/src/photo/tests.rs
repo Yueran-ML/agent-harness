@@ -26,7 +26,7 @@ use crate::scopes::{Scopes, Shown};
 
 /// A picture of `width` × `height` written as a PNG of 8 bits at `path`, each pixel what
 /// `pixel` gives.
-fn png(path: &Path, width: u32, height: u32, pixel: impl Fn(u32, u32) -> [u8; 3]) {
+pub(super) fn png(path: &Path, width: u32, height: u32, pixel: impl Fn(u32, u32) -> [u8; 3]) {
     image::RgbImage::from_fn(width, height, |x, y| image::Rgb(pixel(x, y)))
         .save(path)
         .unwrap();
@@ -34,7 +34,12 @@ fn png(path: &Path, width: u32, height: u32, pixel: impl Fn(u32, u32) -> [u8; 3]
 
 /// A project with a still of `width` × `height` at `path`, its media `m9` turned and mirrored
 /// as `rotation` and `mirror` say, and a photo `p1` of it.
-fn project(path: &Path, (width, height): (u32, u32), rotation: i16, mirror: bool) -> Project {
+pub(super) fn project(
+    path: &Path,
+    (width, height): (u32, u32),
+    rotation: i16,
+    mirror: bool,
+) -> Project {
     let mut project = Project::sample();
     let mut media: Media = project.media[0].clone();
     media.id = "m9".into();
@@ -53,21 +58,21 @@ fn project(path: &Path, (width, height): (u32, u32), rotation: i16, mirror: bool
 }
 
 /// The frame of the current version of photo `p1` set to `frame`.
-fn framed(project: &Project, frame: Frame) -> Project {
+pub(super) fn framed(project: &Project, frame: Frame) -> Project {
     let mut project = project.clone();
     project.photos[0].current_mut().unwrap().frame = frame;
     project
 }
 
 /// The grade of the current version of photo `p1` set to `grade`.
-fn graded(project: &Project, grade: Grade) -> Project {
+pub(super) fn graded(project: &Project, grade: Grade) -> Project {
     let mut project = project.clone();
     project.photos[0].current_mut().unwrap().grade = grade;
     project
 }
 
 /// A grade of one corrector: grey inside a round window left of the middle, and blurred.
-fn grey_window_blurred() -> Grade {
+pub(super) fn grey_window_blurred() -> Grade {
     let mut node = Node::new("n1", Kind::Corrector);
     let NodeKind::Corrector(settings) = &mut node.kind else {
         unreachable!("a corrector")
@@ -85,7 +90,7 @@ fn grey_window_blurred() -> Grade {
     }
 }
 
-fn drawer(gpu: Arc<Gpu>, dir: &Path) -> Drawer {
+pub(super) fn drawer(gpu: Arc<Gpu>, dir: &Path) -> Drawer {
     Drawer::new(
         gpu,
         Library::default(),

@@ -304,6 +304,7 @@ Before `hello`, every other request is refused with `-32600`.
 | `timeline.thumbnail` | `{"timeline": "t1", "frame": 0, "clip"?: "c1", "height"?: 90}` | `{"width": 160, "height": 90, "png": "<base64>", "frame"}` (see Thumbnails of the Color page) |
 | `viewer.photo` | `{"photo": "p1"}` to show a photo on the timeline monitor in place of its timeline, `{"photo": null}` for the timeline again, `{}` to ask; `"monitor"?: "timeline"` | `{"monitor": "timeline", "photo": "p1" \| null, "version"?, "width"?, "height"?, "scale"?, "draft"?, "missing_luts"?}` (see Drawing photos) |
 | `photo.thumbnail` | `{"photos": ["p1", ...], "height"?: 90, "width"?: 160}` | `{"thumbnails": [{"photo", "version", "width", "height", "png": "<base64>"} \| {"photo", "error": {"code", "message", "data"?}}, ...]}` (see Drawing photos) |
+| `photo.export` | `{"photos": ["p1", ...], "folder": "<directory>", "format": "jpeg" \| "png" \| "tiff", "quality"?: 90, "bits"?: 8 \| 16, "space"?: "srgb" \| "display_p3" \| "adobe_rgb", "size"?: {"mode", ...}, "enlarge"?: false, "strip_gps"?: false, "name"?: "{name}", "suffix"?: "", "overwrite"?: false, "revision"?: n}` | `{"job": "render-1"}` (see Exporting photos) |
 | `window_presets.list` | none, or `{}` | `{"presets": [{"id": "wp1", "name": "Face", "windows": [window, ...]}, ...]}` (see Window presets) |
 | `audio_presets.list` | none, or `{}` | `{presets:[{id,name,payload}, ...]}`; see Audio user presets |
 | `audio_presets.save` | `{name,payload}` | `{id,name,payload}`; see Audio user presets |
@@ -2464,8 +2465,9 @@ version through the same nodes as a clip's (the whole Color page grades a photo)
 project's colour management. Its size is that of its frame (above): the crop, each side rounded
 to a whole pixel.
 
-**Its picture.** The still of its media is read whole, at the depth of its file, with what its
-file says of its colours: its ICC profile, or the numbers of a HEIF or AVIF, or else sRGB (see
+**Its picture.** The still that its current version starts from (the version's `media`, Apple's
+render of an edit or the JPEG of a pair of RAW and JPEG; else the photo's own `media`) is read
+whole, at the depth of its file, with what its file says of its colours: its ICC profile, or the numbers of a HEIF or AVIF, or else sRGB (see
 the media of photographs, `columbina_media::photo`). It is turned and mirrored upright as the
 facts of its media say (`rotation` and `mirror`, as a still on a timeline is), then as its
 frame says. Pictures are kept once read, with a pyramid of each (halved again and again, each
@@ -2556,8 +2558,9 @@ thumbnails of the Color page are:
 in the order asked; one that cannot be drawn has `error`, as an error of the protocol is
 written (a photo or its media not there, `-32602`; its picture not read, `-32002`), and the
 others are drawn. A thumbnail is kept once drawn, by all that makes its pixels (the photo's
-current version, its grade and frame, its file, the project's colour management, the size
-asked): asking again draws nothing until one of those changes. `version` is the place of the
+current version, its grade and frame, its file and how its media is turned and mirrored, the
+project's colour management, the size asked): asking again draws nothing until one of those
+changes. `version` is the place of the
 version drawn. The filmstrip and the light box of the Photo page show these in place of the
 media's thumbnails.
 
@@ -2566,14 +2569,142 @@ draws each LUT on node `n1` of the grade of the current version of photo `p1`, i
 LUT it has, as `photo.thumbnail` draws the photo, `height` high; a photo and a `frame` together
 are refused (`{"reason": "photo"}`).
 
-**Exports.** What exports a photo (plan P4) draws it whole in tiles of 4096 pixels, each read
+**Exports.** An export of photos (see Exporting photos) draws each whole in tiles, each read
 with the pixels about it that its blurs reach, so that a photo larger than the textures of the
-card is exported whole, and a tile is that part of the photo drawn whole. It may have the colours
-put out as a view shows them, or, graded, back in linear BT.2020, to be converted into a space of
-its own. What draws a photo refuses, as `-32602`, a size that is not more than 0 (`{"reason":
-"scale"}`), an area that is not of the photo drawn at that size (`{"reason": "area"}`), an area
-larger than the card draws at once, which is drawn in tiles (`{"reason": "size"}`), and a photo
-whose current version is not one of its versions (`{"reason": "version"}`).
+card is exported whole, and a tile is that part of the photo drawn whole. What draws a photo
+refuses, as `-32602`, a size that is not more than 0 (`{"reason": "scale"}`), an area that is not
+of the photo drawn at that size (`{"reason": "area"}`), an area larger than the card draws at
+once, which is drawn in tiles (`{"reason": "size"}`), and a photo whose current version is not
+one of its versions (`{"reason": "version"}`).
+
+### Exporting photos
+
+`photo.export` writes photos into a folder as files, each drawn whole, graded and framed by its
+current version, at the size asked for, in the space asked for, with its metadata
+(`crates/server/src/photo/export`). It is a job of the queue of exports that `render.start` makes
+jobs of, and is available to every greeted client, including a headless engine (the desktop's
+main process is to call it with a folder chosen in its dialog, as it calls `render.start`; the
+page does not call it):
+
+```json
+{"photos": ["p1", "p2"], "folder": "C:/Exports/Trip", "format": "jpeg", "quality": 90, "space": "srgb", "size": {"mode": "long_edge", "pixels": 2048}, "enlarge": false, "strip_gps": false, "name": "{name}", "suffix": "-web", "overwrite": false}
+```
+
+| field | what it is | default |
+|---|---|---|
+| `photos` | the photos, by id, one or more, written in this order; one named twice is written twice | |
+| `folder` | where the files go: an absolute directory that is there, not inside the project's cache (also through a link) | |
+| `format` | `jpeg`, `png` or `tiff` | |
+| `quality` | of a JPEG only, 1 to 100: below 90 its chroma is halved both ways (4:2:0), from 90 it is whole (4:4:4) | `90` |
+| `bits` | the bits of a sample: `8`, or `16` of a PNG or a TIFF | `8` |
+| `space` | the space that its colours are written in, whose ICC profile the file embeds: `srgb`, `display_p3` or `adobe_rgb` | `srgb` |
+| `size` | `{"mode": "original"}`; `{"mode": "long_edge", "pixels": n}` or `{"mode": "short_edge", "pixels": n}` (that side `n` pixels long); `{"mode": "fit", "width": w, "height": h}` (as large as fits within `w` × `h`); `{"mode": "percent", "percent": p}` (more than 0, at most 1000). A side is 1 to 65535 pixels | `{"mode": "original"}` |
+| `enlarge` | whether a size larger than the photo's own is written larger; without it, the photo is written at its own | `false` |
+| `strip_gps` | whether every field of GPS is left out of its EXIF, the file's and the place given by hand alike | `false` |
+| `name` | the pattern of the names of the files: text, and `{name}` (the name of the photo's own file, without its extension), `{photo}` (its id), `{version}` (the name of its current version), `{index}` (its place in `photos`, from 1, with as many figures as the last), `{title}` (its title), `{date}` (the day it was taken, `YYYY-MM-DD`: of the time given by hand, else of `DateTimeOriginal`, else nothing) | `{name}` |
+| `suffix` | text put after the name made, before its number and its extension: at most 64 characters, none of `<>:"/\\|?*` or a control | `""` |
+| `overwrite` | whether a file that is there is replaced | `false` |
+| `revision` | as that of `render.start`: refused as `stale_revision` where the project is at another | none |
+
+Unknown fields, formats, spaces and modes are refused (`-32602`). Before a job is made, the
+export is refused as `-32602` where it names no photo, where a photo is not there (`{"reason":
+"missing", "photo": id}`), where the folder is not an absolute directory that is there or is in
+the project's cache (`{"reason": "folder"}`), where a quality is not 1 to 100 or is given to
+another format than JPEG (`{"reason": "quality"}`), where `bits` is not 8 or 16, or is 16 of a JPEG
+(`{"reason": "bits"}`), where a size is not as above (`{"reason": "size"}`), and where the pattern
+names what is not one of its six or has a brace that ends or begins nothing, or the suffix holds
+what a name cannot (`{"reason": "name"}`); and as `-32001` where the project is at another
+revision (`stale_revision`), while an export (of a timeline or of photos) is running (`busy`), or
+while the engine is stopping (`stopping`). The answer is `{"job": "render-2"}`, queued before the
+job's first `render.progress`; `render.cancel {job}` cancels it. The export uses a snapshot of the
+project taken at the start, and changes neither the project nor its history.
+
+**Progress.** `render.progress` of a job of photos has `"kind": "photos"` (that of a timeline has
+no `kind`); `frame` counts the photos done, written or not, of `frames`; `fps` is photos a second;
+`path` is the folder, as the system names it; `failed` is how many could not be written. While it
+runs, `photo` is the photo being written and `part` how much of it, from 0 to 1:
+
+```json
+{"job": "render-2", "kind": "photos", "state": "running", "frame": 1, "frames": 2, "fps": 0.8, "path": "C:\\Exports\\Trip", "failed": 0, "photo": "p2", "part": 0.42}
+```
+
+Its end has `files`, what each photo came to, in the order of `photos`: where it was written,
+at what size, and what of its metadata was left out (`left_out`, below), or why it could not be
+written, as an error of the protocol is written:
+
+```json
+{"job": "render-2", "kind": "photos", "state": "done", "frame": 2, "frames": 2, "fps": 1.1, "path": "C:\\Exports\\Trip", "failed": 1, "message": "1 of 2 photos could not be exported",
+ "files": [{"photo": "p1", "path": "C:\\Exports\\Trip\\IMG_0042-web.jpg", "width": 2048, "height": 1365},
+           {"photo": "p2", "error": {"code": -32002, "message": "...", "data": {"reason": "not_found", "path": "..."}}}]}
+```
+
+A photo that cannot be written does not stop the others: the job is `done` where one or more were
+written (`message` says how many were not), and `failed` where none was (`message` is why the
+first was not). A photo fails as its picture fails to be read (`-32002`), as the card fails to
+draw it (`-32004`, `draw`), where a side would be more than 65535 pixels or a TIFF more than the
+4 GiB that a TIFF holds (`-32602`, `{"reason": "too_large"}`), where its file cannot be written or
+put in its place (`-32001`, `{"reason": "write", "path"}`), or where no name of it is free
+(`-32001`, `{"reason": "exists", "path"}`). Cancelled, the job is `cancelled`: the files written
+whole stay, listed in `files`, and the one being written is taken away. A card lost while a photo
+is drawn fails that photo; the next is drawn on a card made in place of it.
+
+**Size and drawing.** The size of a photo is that of its frame. A size other than its own keeps
+its proportions, each side to the nearest pixel and the side asked for exactly. A photo written
+at its own size is drawn at it; one made smaller is drawn at the smallest scale of a power of 2
+that is not less than the size written (from the level of its pyramid that is read a pixel for a
+pixel), and made the size written by a filter of Lanczos of 3 lobes, in linear light, across and
+then down the rows; one made larger is drawn at its own size and made larger by that filter. The
+photo is drawn in bands of rows (at most 512, fewer of a wide photo) across its width, each band
+in tiles at most 4096 pixels wide, each tile drawn as that part of the photo drawn whole; the
+filter runs over whole rows put together from their tiles and over the rows on either side of
+the ends of the bands, so that no seam is made where tiles meet. At the edges of the photo the
+filter takes the pixels at the edge again. Neither the photo nor its file is held whole.
+
+**Colours.** A photo is drawn through its input transform and its grade as it is shown, then
+back into linear BT.2020 in place of the project's output transform, and its colours are made
+those of `space` by its profile: values beyond the gamut of the space or above its white are
+clipped, and the codes are the nearest, with no dither. The profile embedded is that of the
+space (of a matrix and curves, D65, with no `cicp` tag): `sRGB IEC61966-2.1`, `Display P3` or
+`Adobe RGB 1998`.
+
+**Formats.** A JPEG is baseline, of 8 bits; its EXIF is in APP1 (`Exif\0\0`), its XMP in APP1
+(`http://ns.adobe.com/xap/1.0/\0`), its profile in APP2 (`ICC_PROFILE`). A segment holds at
+most 65533 bytes: EXIF larger than that is written without its maker's note (`left_out`
+`maker_note_dropped`), or not at all where it is larger still (`exif_dropped`), and XMP larger
+than that is not written (`xmp_dropped`). A PNG has the profile in `iCCP`, its EXIF in `eXIf`,
+and in `iTXt` its XMP (`XML:com.adobe.xmp`), its title (`Title`) and its caption
+(`Description`); its samples of 16 bits are big-endian. A TIFF is baseline: uncompressed R'G'B'
+in strips of about 64 KiB, its profile in tag 34675, its XMP in tag 700, its EXIF in its main
+directory and in those that it points at, in the byte order of the EXIF of the original
+(little-endian where it has none), and with a resolution of 72 pixels an inch where the original
+says none.
+
+**Metadata.** The EXIF of the still that the photo is drawn from (else of the photo's own file)
+is written again: the fields of its main picture, in its byte order, but for those that say how
+its pixels were stored (size, samples, strips, tiles, compression), its thumbnail, its profile
+and its XMP. Its `Orientation` is 1, as the pixels are written upright; `PixelXDimension` and
+`PixelYDimension` are the size written; `ColorSpace` is 1 of sRGB and 65535 of the others, and
+the index of interoperability `R98` of sRGB and `R03` of Adobe RGB (none of Display P3);
+`Software` is `Columbina`. The maker's note is kept as it is (a note whose places count from the
+start of the original's EXIF may not be read rightly where it is now). What the photo was given
+by hand is written over what its file says: its caption (else its title) as `ImageDescription`;
+its time as `DateTimeOriginal` (the clock of the place; UTC where its offset is not known) and
+`OffsetTimeOriginal`, with `SubSecTimeOriginal` left out; its place as the fields of GPS
+(version 2.3, degrees, minutes and thousandths of seconds, the altitude to a centimetre). The
+XMP, written where the photo has a title, a caption, keywords or a time, has `dc:title`,
+`dc:description`, `dc:subject`, `photoshop:DateCreated` and `xmp:CreatorTool`; it holds no GPS.
+
+**Names.** A file is named by `name`, made safe (each of `<>:"/\|?*` and the controls made `_`,
+white space at the ends and dots at the end taken away, a name of a device of Windows given a
+`_`, at most 180 characters; the photo's id where nothing is left), then `suffix`, and the
+extension of its format (`.jpg`, `.png`, `.tif`). A name that is taken is numbered ` (2)`,
+` (3)` and on, before its extension: taken is a file or anything else that is there (without
+`overwrite`; with it, anything there but a file), the file of media of the project or of its
+proxy (always: an export never writes over its sources), or a name that the export gave another
+photo, in any case of its letters. A file is written beside where it goes as
+`.columbina-photo-*.part` and put in its place once it is whole; without `overwrite` it is put
+there only where nothing is there by then (a file made there meanwhile makes it take the next
+name), and a file that is not made whole is taken away.
 
 ## The transport
 
@@ -6517,7 +6648,7 @@ real ids. For example:
 | `engine.yielding` | `{"to": "desktop"}`: the engine is about to end, to yield the project to the desktop's engine (see `engine.yield`) |
 | `media.proxy` | `{"media": "m1", "state": "queued" \| "running" \| "done" \| "failed", "progress": 0.5, "message"?: "..."}` (see Proxies) |
 | `media.waveform` | `{"media": "m1"}`, with the requested `stream`, exact `mix` array or `remix` count when present (background analysis finished; query again for data or error) |
-| `render.progress` | `{"job", "state": "running" \| "done" \| "failed" \| "cancelled", "frame", "frames", "fps", "path", "encoder"?, "message"?, "missing_luts"?, "measuring"?, "normalization"?}` (see Rendering a timeline, Grades in the picture, and The sound of an export) |
+| `render.progress` | `{"job", "state": "running" \| "done" \| "failed" \| "cancelled", "frame", "frames", "fps", "path", "encoder"?, "message"?, "missing_luts"?, "measuring"?, "normalization"?}`; of an export of photos `{"job", "kind": "photos", "state", "frame", "frames", "fps", "path", "failed", "photo"?, "part"?, "files"?, "message"?}` (see Rendering a timeline, Grades in the picture, The sound of an export, and Exporting photos) |
 | `scopes.frame` | `{"scope_id": "scope-1", "view": "timeline", "frame": n, "width": w, "height": h, "rgba": "<base64>"}`: a picture of a scope, to the connection that subscribed it only (see Scopes) |
 | `gallery.changed` | `{}`: the Gallery was changed; call `gallery.list` again (see The Gallery) |
 | `window_presets.changed` | `{}`: the window presets were changed; call `window_presets.list` again (see Window presets) |
@@ -6592,7 +6723,7 @@ commits to it; and any client may send transactions. So:
 | `-32600` | not a request object, `jsonrpc` is not `"2.0"`, no `method`, a bad `id` (answered with id `null`), a request before `hello`, a second `hello`, a `hello` of another protocol, a line over 16 MiB, `view.*` or `engine.yield` from a client that is not the desktop | `{"reason": "protocol", "supported": [2]}` for a `hello` of another protocol |
 | `-32601` | no such method; `view.*` (but `view.sample` of a frame drawn off screen), `transport.*` and `scopes.*` (but `scopes.statistics` of a frame drawn off screen) in a `--headless` engine; `media.make_proxy` in an engine that makes no proxies; `engine.yield` in an engine that is not headless | |
 | `-32602` | params are not what the method takes (or not an object); an operation that cannot be read; a bad `$name`; a speed of `transport.play` out of −8…8 or 0; `transport.scrub_audio`, `transport.loop` or `transport.play_range` of the source monitor (`{"reason": "monitor"}`); a range of `transport.play_range` that begins before 0 or does not end after it begins (`{"reason": "range"}`); a `level` of `audio.monitor` over 0 dB (`{"reason": "level"}`); `transport.load` of media or a timeline not in the project; `timeline.duration` of a timeline not there; `media.import` or `media.inspect` with no paths or a relative path; `media.thumbnail`, `media.waveform` or `media.make_proxy` of media not there; `media.metadata` of media not there or whose picture is not a still (`{"reason": "not_still", "media": "..."}`); `media.waveform` of a `stream` that is not a stream of sound of the media, or of a `mix` naming a source channel that the media does not have; `media.thumbnail` of a frame outside the media, a height outside 1…270 or a width over 16384; a bad parent or rectangle of `view.*`; `render.start` with a bad path, codec, quality, timeline, range (an empty timeline has none, so it cannot be exported), `subtitle_tracks` or `audio` (see The sound of an export), and `render.cancel` of a job that is not there; `scopes.*` with bad settings, a scope that is not the connection's, too many scopes or bins out of range; `luts.list` with a `folder` outside the roots; `grade.export_lut` of a size, path, grade or node that it does not take; `transaction.apply` with a `gesture` id that is empty or longer than 64 characters; `view.sample` off the frame or of an even size, and `view.sample` or `scopes.statistics` naming a node that cannot be drawn; `viewer.fusion`, or a `fusion` of `view.sample` or `scopes.statistics`, naming a clip or a node of a composition that the timeline has not | `{"index": i, "reason": "invalid_op"}` for an operation that cannot be read; see names above; `{"reason": "speed"}`; `{"index": i, "path": "...", "reason": "relative"}`; `{"reason": "parent"}` or `{"reason": "rect"}` (`view.*`); `{"reason": "missing", "media": "..."}` or `{"reason": "missing", "timeline": "..."}` (`render.start` too); `{"reason": "stream", "stream": n}` (`media.waveform`, also of a `mix`); `{"reason": "channel", "stream": n, "channel": c}` (a `mix` of `media.waveform`); `{"reason": "out_of_range", "frame": n}`; `{"reason": "subtitle_track", "track": "..."}` for a `subtitle_tracks` entry that is not a subtitle track of the timeline, or is named twice; `{"reason": "bus" \| "rate" \| "audio_codec" \| "bitrate" \| "standard" \| "target", ...}` (the `audio` of `render.start`); `{"reason": "settings" \| "missing" \| "too_many" \| "bins", ...}` (`scopes.*`, see Scopes); `{"reason": "outside_roots", "folder": "..."}` (`luts.list`); `{"reason": "size" \| "path" \| "missing" \| "not_a_corrector" \| "cannot_bake", ...}` (`grade.export_lut`, see Generate LUT); `{"reason": "gesture"}`; `{"reason": "outside" \| "size" \| "monitor" \| "node" \| "grade" \| "timeline" \| "clip"}` (see Samples and the pointer); `{"reason": "clip" \| "wrong_track" \| "node" \| "monitor" \| "fusion", ...}` (see The Fusion view) |
-| `-32001` | a transaction, undo or redo was refused; the project is exactly as it was; or `render.start` was refused before anything was written or taken away (with `{"reason":"stopping"}` while the engine is stopping; with no `data` when the export could not be started) | the refusal, below |
+| `-32001` | a transaction, undo or redo was refused; the project is exactly as it was; or `render.start` or `photo.export` was refused before anything was written or taken away (with `{"reason":"stopping"}` while the engine is stopping; with no `data` when the export could not be started) | the refusal, below |
 | `-32002` | `media.import` or `media.inspect`: a file cannot be read; nothing was added. `transport.load`, `media.thumbnail`, `media.waveform`: the file of the media cannot be opened or decoded. `media.metadata`: the file of the still cannot be opened or read. The analysis of the engine stopped (no `data`) | `{"path": "<as sent>", "reason": "...", "message": "..."}`, below |
 | `-32003` | `view.*`: the view cannot be made, there is none, or its window is gone | `{"reason": "..."}`, see The view |
 | `-32004` | `transport.*`: no media is loaded, the transport has stopped, or the test hook could not draw; `scopes.statistics`: the monitor shows nothing, or its frame could not be measured; `viewer.fusion` of a clip while the timeline monitor shows no timeline | `{"reason": "..."}`, see The transport; `not_loaded` or `draw` (see Scopes); `not_loaded` (see The Fusion view) |
@@ -6614,7 +6745,8 @@ transaction, undo or redo, with
 `"index": i` (the place of the refused operation in `ops`) when an operation was refused, and
 `{"reason": "empty", "message": ...}` for a transaction with no operations. An undo or a redo is
 refused only through a bug of the engine. The refusals that are not of a transaction
-(`stale_revision`, and `busy`, `exists`, `part_exists`, `source` and `stopping` of `render.start`) carry no
+(`stale_revision`, and `busy`, `exists`, `part_exists`, `source` and `stopping` of `render.start`,
+and `busy` and `stopping` of `photo.export`) carry no
 `message` in `data`: it is the `message` of the error. Each `reason` and its fields:
 
 | reason | fields | meaning |
@@ -6639,12 +6771,12 @@ refused only through a bug of the engine. The refusals that are not of a transac
 | `not_absolute` | `path` | the `path` of a proxy is not absolute (`C:\…`, `\\server\…` or `/…`) |
 | `not_a_proxy_path` | `path` | the `path` of a proxy is not a file of the engine's own: `<id>-<12 hex digits>.mov` directly in `<project>/cache/proxies` (see Security) |
 | `empty` | | the transaction has no operations |
-| `stale_revision` | `expected`, `actual` | `transaction.apply` or `render.start` with a `revision` that is not the project's (see Methods, and Rendering a timeline) |
-| `busy` | | `render.start` while an export is running |
+| `stale_revision` | `expected`, `actual` | `transaction.apply`, `render.start` or `photo.export` with a `revision` that is not the project's (see Methods, Rendering a timeline, and Exporting photos) |
+| `busy` | | `render.start` or `photo.export` while an export (of a timeline or of photos) is running |
 | `exists` | `path` | `render.start` without `replace` onto an existing movie or SRT |
 | `part_exists` | `path` | `render.start` where the partial file `<path>.part` of the movie or an SRT is there (see Rendering a timeline) |
 | `source` | `path`, `media` | `render.start` onto the file of media of the project, or of its proxy |
-| `stopping` | | `render.start` while the engine is stopping |
+| `stopping` | | `render.start` or `photo.export` while the engine is stopping |
 
 ### Additional schema 2 and edit refusals
 

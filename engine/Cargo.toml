@@ -44,6 +44,10 @@ kamadak-exif = "=0.6.2"
 # that `image` takes (one copy of it), with the curves of profiles evaluated as functions in
 # floats, so that values beyond 0..1 are kept.
 moxcms = { version = "=0.8.1", features = ["extended_range"] }
+# The export of photos (crates/server, `photo::export`): JPEG written in Rust, with its ICC profile
+# and its segments of EXIF and XMP. This software is based in part on the work of the
+# Independent JPEG Group (the IJG terms of `jpeg-encoder`).
+jpeg-encoder = "=0.7.1"
 # Text laid out and drawn into pixels (crates/compose), with the fonts of the system.
 cosmic-text = "=0.19.0"
 # The picture, put together and drawn on the graphics card (crates/compose, crates/view): Direct3D 12

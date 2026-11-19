@@ -1566,6 +1566,7 @@ async fn dispatch(
         "view.sample" => view_sample(engine, connection, id, params).await,
         "timeline.thumbnail" => timeline_thumbnail(engine, connection, id, params).await,
         "photo.thumbnail" => photo_thumbnail(engine, connection, id, params).await,
+        "photo.export" => photo_export(engine, connection, id, method, params).await,
         "viewer.photo" => {
             let project = engine.state.lock().await.history.project().clone();
             let result = engine.transport.photo(&project, params).await?;
@@ -2807,6 +2808,43 @@ async fn render_start(
     let launch = tokio::task::spawn_blocking(move || renders.prepare(project, request))
         .await
         .map_err(|error| Fault::new(rpc::REFUSED, error.to_string()))??;
+    let reply = match connection.queue(rpc::result_line(id, &json!({"job":launch.job}))) {
+        Ok(()) => Reply::Queued,
+        Err(refused) => Reply::Refused(refused),
+    };
+    launch.start();
+    Ok(reply)
+}
+
+/// `photo.export`: check an export of photos against a snapshot of the project, at the
+/// revision that the client gives if it gives one, and start it as a job of the queue of
+/// exports (PROTOCOL.md, Exporting photos).
+async fn photo_export(
+    engine: &Engine,
+    connection: &Connection,
+    id: &RawValue,
+    method: &str,
+    params: Option<&RawValue>,
+) -> Result<Reply, Reply> {
+    let request: crate::photo::export::Request = rpc::params(
+        method,
+        r#"{"photos":["p1"],"folder":"...","format":"jpeg"}"#,
+        params,
+    )?;
+    let project = {
+        let state = engine.state.lock().await;
+        let actual = state.history.revision();
+        if let Some(expected) = request.revision.filter(|expected| *expected != actual) {
+            return Err(stale_revision(expected, actual).into());
+        }
+        state.history.project().clone()
+    };
+    let renders = Arc::clone(&engine.renders);
+    let library = engine.photos.library().clone();
+    let launch =
+        tokio::task::spawn_blocking(move || renders.prepare_photos(project, &request, library))
+            .await
+            .map_err(|error| Fault::new(rpc::REFUSED, error.to_string()))??;
     let reply = match connection.queue(rpc::result_line(id, &json!({"job":launch.job}))) {
         Ok(()) => Reply::Queued,
         Err(refused) => Reply::Refused(refused),

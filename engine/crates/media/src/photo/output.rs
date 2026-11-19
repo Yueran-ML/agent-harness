@@ -50,11 +50,18 @@ impl Space {
     /// # Errors
     /// `moxcms` cannot write it (which it can).
     pub fn icc(self) -> Result<Vec<u8>, MediaError> {
-        self.profile().encode().map_err(|error| {
+        let mut icc = self.profile().encode().map_err(|error| {
             MediaError::Unsupported(format!(
                 "the profile of {self:?} cannot be written: {error:?}"
             ))
-        })
+        })?;
+        // The same bytes at every export, not the moment that `moxcms` wrote them: two exports of
+        // a photo are one file, and a profile is known by its bytes. Its header is dated
+        // 2026-01-01 00:00:00 (bytes 24 to 36); it has no ID of its bytes to say otherwise.
+        if let Some(date) = icc.get_mut(24..36) {
+            date.copy_from_slice(&[0x07, 0xea, 0, 1, 0, 1, 0, 0, 0, 0, 0, 0]);
+        }
+        Ok(icc)
     }
 }
 

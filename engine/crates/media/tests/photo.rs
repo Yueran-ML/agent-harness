@@ -975,6 +975,24 @@ fn icc_profiles_of_rgb_are_made_linear_bt2020_as_little_cms_makes_them() {
     }
 }
 
+/// The profile that an export embeds is the same bytes whenever it is written: its header is dated
+/// once and for all, not at the moment of the export.
+#[test]
+fn the_profile_of_an_export_is_the_same_bytes_whenever_it_is_written() {
+    for space in [
+        photo::Space::Srgb,
+        photo::Space::DisplayP3,
+        photo::Space::AdobeRgb,
+    ] {
+        let icc = space.icc().unwrap();
+        assert_eq!(
+            icc[24..36],
+            [0x07, 0xea, 0, 1, 0, 1, 0, 0, 0, 0, 0, 0],
+            "{space:?}"
+        );
+    }
+}
+
 /// The colours of an export made the codes of sRGB, Display P3 and Adobe RGB as Little CMS makes
 /// them from linear BT.2020 through the profile that the file embeds: what reads the file reads
 /// the colours that were drawn.

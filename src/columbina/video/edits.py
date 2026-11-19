@@ -129,7 +129,9 @@ __all__ = [
     "of_title",
     "overwrite",
     "paste_attributes",
+    "paste_photo_settings",
     "photo_grade",
+    "photo_settings",
     "place_on_top",
     "preset_look",
     "put_photos",
@@ -149,6 +151,7 @@ __all__ = [
     "remove_version",
     "rename_version",
     "replace",
+    "reset_photo_settings",
     "reset_speed",
     "reverse_segment",
     "ripple_delete",
@@ -195,6 +198,7 @@ __all__ = [
     "trim",
     "untangled",
     "whole_frame",
+    "without_photo_node",
 ]
 
 TrackKind = Literal["video", "audio", "subtitle"]
@@ -2399,6 +2403,195 @@ def set_photo_preset_amount(photos: Sequence[str], amount: float) -> dict[str, A
     if not chosen or len(set(chosen)) != len(chosen):
         raise ValueError("name one photo at least, each once")
     return {"edit": "set_photo_preset_amount", "photos": chosen, "amount": _amount(amount)}
+
+
+PHOTO_SETTING_PARTS: Final[tuple[str, ...]] = (
+    "frame",
+    "basic",
+    "grade",
+    "preset",
+    "rating",
+    "flag",
+    "label",
+    "keywords",
+    "title",
+    "caption",
+)
+"""The parts of the settings of a photo that ``paste_photo_settings`` pastes, in the order of the
+dialog of Copy Settings (PROTOCOL.md, "Copying the settings of photos")."""
+
+_LOOK_PARTS: Final = ("basic", "grade", "preset")
+
+
+def _parts(parts: Iterable[str]) -> list[str]:
+    chosen = list(dict.fromkeys(parts))
+    wrong = [part for part in chosen if part not in PHOTO_SETTING_PARTS]
+    if wrong:
+        raise ValueError(
+            f"{', '.join(wrong)} is not a part of the settings of a photo: "
+            + ", ".join(PHOTO_SETTING_PARTS)
+        )
+    return chosen
+
+
+def _slider_names(sliders: Iterable[str] | None) -> list[str]:
+    names = [name for name, _, _ in PHOTO_BASIC]
+    if sliders is None:
+        return names
+    given = set(sliders)
+    wrong = given - set(names)
+    if wrong:
+        raise ValueError(
+            f"{', '.join(sorted(wrong))} is not a slider of the Photo tab: " + ", ".join(names)
+        )
+    return [name for name in names if name in given]
+
+
+def without_photo_node(grade: Mapping[str, Any]) -> dict[str, Any]:
+    """A grade without its node of the Photo tab: what came into it linked into what it fed.
+
+    It is what Copy Settings copies of a photo's grade as the nodes after its node of the Photo
+    tab (``Grade::without_photo_node`` of the engine).
+    """
+    nodes = list(grade.get("nodes", []))
+    links = list(grade.get("links", []))
+    tab = nodes[0] if nodes and nodes[0].get("kind") == "photo" else None
+    if tab is None:
+        return {"nodes": nodes, "links": links}
+    into = next(
+        (
+            link["from"]
+            for link in links
+            if link["to"] == tab["id"] and link["kind"] == "rgb" and link["input"] == 0
+        ),
+        None,
+    )
+    kept = [link for link in links if tab["id"] not in (link["from"], link["to"])]
+    if into is not None:
+        kept += [
+            {**link, "from": into}
+            for link in links
+            if link["from"] == tab["id"] and link["kind"] == "rgb"
+        ]
+    kept.sort(key=lambda link: (link["to"], link["kind"] != "rgb", link["input"]))
+    return {"nodes": nodes[1:], "links": kept}
+
+
+def photo_settings(
+    photo: Mapping[str, Any],
+    *,
+    upright: tuple[int, int] | None = None,
+    parts: Iterable[str] = _LOOK_PARTS,
+    sliders: Iterable[str] | None = None,
+) -> dict[str, Any]:
+    """What Copy Settings copies of the parts named of the current version of ``photo``.
+
+    ``photo`` is a photo of the project as the engine writes it. ``frame`` is its frame with the
+    size of its canvas, which ``upright`` (the width and height of its picture as its media is
+    shown) gives where it has a crop; ``basic`` the sliders named (every one where ``sliders`` is
+    none), each 0 where the grade has no node of the Photo tab; ``grade`` its nodes after the node
+    of the Photo tab; ``preset`` the last preset applied to it, where there is one, which can be
+    moved where it is pasted where it was as it left it and its sliders and its nodes are pasted
+    with it; and what is written of it. :func:`paste_photo_settings` pastes them.
+
+    Raises:
+        ValueError: A part or a slider is not one, or the photo has a crop and no ``upright``.
+    """
+    chosen = _parts(parts)
+    look = photo["versions"][photo["version"]]
+    grade = look["grade"]
+    settings: dict[str, Any] = {}
+    if "frame" in chosen:
+        frame = dict(look["frame"])
+        if frame.get("crop") is not None:
+            if upright is None:
+                raise ValueError("give the upright size of the picture of a photo that has a crop")
+            width, height = upright
+            turned = frame.get("turns", 0) % 2 == 1
+            frame["canvas"] = {
+                "width": float(height if turned else width),
+                "height": float(width if turned else height),
+            }
+        settings["frame"] = frame
+    if "basic" in chosen:
+        nodes = grade.get("nodes", [])
+        params: Mapping[str, float] = (
+            nodes[0]["params"] if nodes and nodes[0].get("kind") == "photo" else {}
+        )
+        settings["basic"] = {name: float(params.get(name, 0.0)) for name in _slider_names(sliders)}
+    if "grade" in chosen:
+        settings["grade"] = without_photo_node(grade)
+    if "preset" in chosen and look.get("preset") is not None:
+        settings["preset"] = dict(look["preset"])
+    for part in ("rating", "flag", "label"):
+        if part in chosen:
+            settings[part] = photo.get(part)
+    if "keywords" in chosen:
+        settings["keywords"] = list(photo.get("keywords", []))
+    for part in ("title", "caption"):
+        if part in chosen:
+            settings[part] = photo.get(part, "")
+    return settings
+
+
+def reset_photo_settings(
+    parts: Iterable[str] = PHOTO_SETTING_PARTS, *, sliders: Iterable[str] | None = None
+) -> dict[str, Any]:
+    """The settings of the parts named of a photo that nobody touched: what Reset Settings pastes.
+
+    They are the whole picture, the sliders named (every one where ``sliders`` is none) at 0, no
+    node after the node of the Photo tab, the last preset taken away, and no rating, flag, label,
+    keywords, title or caption.
+
+    Raises:
+        ValueError: A part or a slider is not one.
+    """
+    chosen = _parts(parts)
+    neutral: dict[str, Any] = {
+        "frame": whole_frame(),
+        "basic": dict.fromkeys(_slider_names(sliders), 0.0),
+        "grade": {
+            "nodes": [],
+            "links": [{"from": "source", "to": "output", "kind": "rgb", "input": 0}],
+        },
+        "preset": None,
+        "rating": 0,
+        "flag": "none",
+        "label": None,
+        "keywords": [],
+        "title": "",
+        "caption": "",
+    }
+    return {part: neutral[part] for part in PHOTO_SETTING_PARTS if part in chosen}
+
+
+def paste_photo_settings(photos: Sequence[str], settings: Mapping[str, Any]) -> dict[str, Any]:
+    """The edit that pastes settings onto the current version of each photo, each part given whole.
+
+    Copy Settings and Paste Settings, Sync Settings (those of the current photo onto the others
+    chosen) and Reset Settings (:func:`reset_photo_settings`) of the Photo page all send it. A crop
+    goes where it lay, of its own shape, on a picture of another size; the nodes go after each
+    photo's own node of the Photo tab; ``preset`` ``None`` takes the last preset away. It is one
+    step to undo, however many photos (:func:`photo_settings` makes the settings of a photo).
+
+    Raises:
+        ValueError: No photo, one twice, no part, a part that is not one, or a slider out of its
+            bounds.
+    """
+    chosen = list(photos)
+    if not chosen or len(set(chosen)) != len(chosen):
+        raise ValueError("name one photo at least, each once")
+    given = dict(settings)
+    if not given:
+        raise ValueError(
+            "give one part of the settings at least: " + ", ".join(PHOTO_SETTING_PARTS)
+        )
+    _parts(given)
+    if "basic" in given:
+        given["basic"] = _sliders(given["basic"])
+        if not given["basic"]:
+            raise ValueError("give one slider of the Photo tab at least where sliders are given")
+    return {"edit": "paste_photo_settings", "photos": chosen, "settings": given}
 
 
 def add_photos(

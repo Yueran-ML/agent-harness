@@ -812,7 +812,7 @@ export const en = {
         inverseDrt: 'Inverse DRT for SDR to HDR Conversion',
         /** Reads the files of the chosen media again, for what an older import did not read (the turn of a photo). */
         refresh: 'Refresh media info',
-        refreshed: (count: number) => (count === 0 ? 'Media info is up to date.' : count === 1 ? 'Updated the info of 1 media item.' : `Updated the info of ${count} media items.`),
+        refreshed: (count: number) => (count === 0 ? 'Media info is up to date' : count === 1 ? 'Updated the info of 1 media item' : `Updated the info of ${count} media items`),
         refreshFailed: (names: string) => `Could not read: ${names}`,
       },
       /** Its way in, beside the tasks, and its name. */

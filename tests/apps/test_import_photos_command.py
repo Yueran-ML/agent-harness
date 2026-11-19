@@ -27,7 +27,11 @@ def studio(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> PhotoStudio:
         return studio
 
     monkeypatch.setattr(video_command.Engine, "attach", attach)
-    monkeypatch.setattr(video_command, "program_of", lambda *_: "engine.exe")
+
+    def program_of(*_: object) -> str:
+        return "engine.exe"
+
+    monkeypatch.setattr(video_command, "program_of", program_of)
     return studio
 
 

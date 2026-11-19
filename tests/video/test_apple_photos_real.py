@@ -46,7 +46,7 @@ SHARED_TOP: list[object] = [
     "Test Album",
     "Test Album",
 ]
-SHARED_CONTENTS = {
+SHARED_CONTENTS: dict[str, tuple[str, ...]] = {
     "Pumpkin Farm": (PUMPKINS, CARRY, KIDS),
     "Raw": RAW,
     "AlbumInFolder": (ELDER_PARK, WEDDING),

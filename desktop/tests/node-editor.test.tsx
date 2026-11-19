@@ -85,6 +85,7 @@ function fakeEngine(timeline: Timeline = timelineOf()) {
   const gradeAt = (target: Target): Grade => {
     if (target.level === 'timeline') return project.timelines[0].grade;
     if (target.level === 'clip') return project.timelines[0].tracks.flatMap(track => (track.kind === 'subtitle' ? [] : track.clips)).find(each => each.id === target.clip)!.grade;
+    if (target.level === 'photo') throw new Error('The node editor of these tests grades no photo.');
     const group = project.groups.find(each => each.id === target.group)!;
     return target.level === 'pre_clip' ? group.pre : group.post;
   };

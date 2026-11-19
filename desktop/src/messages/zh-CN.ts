@@ -695,7 +695,7 @@ export const zhCN: Messages = {
         projectDefault: '项目默认', bypass: '旁通', dataLevels: '数据级别', levels: { auto: '自动', video: '视频', full: '全范围' },
         inverseDrt: 'SDR 到 HDR 转换使用反向 DRT',
         refresh: '重新读取媒体信息',
-        refreshed: (count: number) => (count === 0 ? '媒体信息已是最新。' : `已更新 ${count} 个媒体的信息。`),
+        refreshed: (count: number) => (count === 0 ? '媒体信息已是最新' : `已更新 ${count} 个媒体的信息`),
         refreshFailed: (names: string) => `无法读取：${names}`,
       },
       open: '工作室',

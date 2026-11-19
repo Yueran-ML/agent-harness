@@ -600,6 +600,8 @@ describe('the stills and the photos', () => {
     expect(button('lightbox-toggle').getAttribute('aria-pressed')).toBe('true');
     expect(marked('photo-viewer')).toEqual([]);
     expect(shown('lightbox')).toEqual(['p1', 'p2', 'p3']);
+    // The pictures of the grid are asked for together, once what asks for them has settled.
+    await settle();
     expect(calls(engine.bridge, 'photo.thumbnail')).toContainEqual({ photos: ['p1', 'p2', 'p3'], height: 180 });
     expect(card('p1', 'lightbox').querySelector('img')!.getAttribute('src')).toBe('data:image/png;base64,p1-v0-180');
     const filter = (name: string, value: string) => fireEvent.change(one(`filter-${name}`), { target: { value } });

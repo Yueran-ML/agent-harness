@@ -12,7 +12,7 @@ of the assets, as they come to in a library that has lived a while.
 
 import plistlib
 import sqlite3
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Generator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -457,7 +457,7 @@ def made(
     without: Sequence[str] = (),
     metadata: Mapping[str, object] | None = None,
     wal: bool = False,
-) -> Iterator[Library]:
+) -> Generator[Library]:
     """Make a library in ``root`` and yield it; its database is closed afterwards.
 
     Args:

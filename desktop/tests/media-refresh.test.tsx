@@ -46,7 +46,7 @@ describe('Refresh Media Info of the media pool', () => {
     // The engine sets the facts itself, as one step to undo: the page sends no transaction of its own.
     expect(calls(bridge, 'transaction.apply')).toEqual([]);
     expect(told()?.getAttribute('role')).toBe('status');
-    expect(told()?.textContent).toContain('Updated the info of 1 media item.');
+    expect(told()?.textContent).toContain('Updated the info of 1 media item');
     // Those it could not read are named as the pool names them.
     expect(told()?.textContent).toContain('Could not read: Street');
     fireEvent.click(told()!.querySelector('button')!);
@@ -61,7 +61,7 @@ describe('Refresh Media Info of the media pool', () => {
     fireEvent.click(screen.getByRole('menuitem', { name: '重新读取媒体信息' }));
     await settle();
     expect(calls(bridge, 'media.refresh')).toEqual([{ ids: ['m3'] }]);
-    expect(told()?.textContent).toBe('媒体信息已是最新。');
+    expect(told()?.textContent).toBe('媒体信息已是最新');
   });
 
   it('says that the pool could not be changed where the engine refuses the call', async () => {

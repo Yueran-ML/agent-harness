@@ -848,14 +848,14 @@ describe('the studio as a keyboard and a reader know it', () => {
     const engine = engineWith(projectOf(mediaOf('m1')));
     await studio(engine);
     const tabs = () => [...document.querySelectorAll<HTMLElement>('[role="tab"]')].map(tab => [tab.textContent, tab.tabIndex]);
-    expect(tabs()).toEqual([['Media', 0], ['Cut', -1], ['Edit', -1], ['Fusion', -1], ['Color', -1], ['Fairlight', -1]]);
+    expect(tabs()).toEqual([['Media', 0], ['Cut', -1], ['Edit', -1], ['Fusion', -1], ['Color', -1], ['Photo', -1], ['Fairlight', -1]]);
     one('page-media').focus();
     fireEvent.keyDown(one('page-media'), { key: 'ArrowRight' });
-    expect(tabs()).toEqual([['Media', -1], ['Cut', 0], ['Edit', -1], ['Fusion', -1], ['Color', -1], ['Fairlight', -1]]);
+    expect(tabs()).toEqual([['Media', -1], ['Cut', 0], ['Edit', -1], ['Fusion', -1], ['Color', -1], ['Photo', -1], ['Fairlight', -1]]);
     expect(document.activeElement).toBe(one('page-cut'));
     expect(marked('cut-page')).toHaveLength(1);
     fireEvent.keyDown(one('page-cut'), { key: 'ArrowRight' });
-    expect(tabs()).toEqual([['Media', -1], ['Cut', -1], ['Edit', 0], ['Fusion', -1], ['Color', -1], ['Fairlight', -1]]);
+    expect(tabs()).toEqual([['Media', -1], ['Cut', -1], ['Edit', 0], ['Fusion', -1], ['Color', -1], ['Photo', -1], ['Fairlight', -1]]);
     expect(document.activeElement).toBe(one('page-edit'));
     fireEvent.keyDown(one('page-edit'), { key: 'ArrowRight' });
     // The Fusion page lies between Edit and Color, as in DaVinci Resolve.
@@ -865,6 +865,10 @@ describe('the studio as a keyboard and a reader know it', () => {
     expect(document.activeElement).toBe(one('page-color'));
     expect(marked('color-page')).toHaveLength(1);
     fireEvent.keyDown(one('page-color'), { key: 'ArrowRight' });
+    // The Photo page lies after Color, as in DaVinci Resolve 21.
+    expect(document.activeElement).toBe(one('page-photo'));
+    expect(marked('photo-page')).toHaveLength(1);
+    fireEvent.keyDown(one('page-photo'), { key: 'ArrowRight' });
     expect(document.activeElement).toBe(one('page-fairlight'));
     expect(marked('fairlight-page')).toHaveLength(1);
     fireEvent.keyDown(one('page-fairlight'), { key: 'ArrowRight' });

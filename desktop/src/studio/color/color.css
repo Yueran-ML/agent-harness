@@ -709,3 +709,26 @@
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+/* --- The Color page as it grades photos (Resolve 21). The strip of photos, in the place of the thumbnail timeline: each photo as
+ * wide as a thumbnail of a clip. */
+.color-photo-strip .photo-card {
+  flex: none;
+  width: 112px;
+}
+
+/* The picture shown is a draft, the sharp one to follow. */
+.color-photo-badge {
+  flex: none;
+  padding: 0 var(--s1);
+  border-radius: var(--r1);
+  font-size: var(--text-caption);
+  color: var(--accent);
+  background: var(--accent-soft);
+}
+
+/* In the place of the levels of the node editor: a photo's grade is the one grade it has. */
+.color-level-note {
+  padding: 0 var(--s1);
+  white-space: nowrap;
+}

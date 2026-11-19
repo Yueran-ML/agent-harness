@@ -2296,11 +2296,15 @@ export interface Still {
   /** Of an imported still, the path it was taken from. */
   imported?: string;
 }
-/** Where a still came from (Still Properties, p. 3258); null of an imported picture. */
+/**
+ * Where a still came from (Still Properties, p. 3258); null of an imported picture. A still of a photo (`still.grab` with
+ * `photo`) has no timeline, frame or clip, and names the photo, the place of its version and the version's name.
+ */
 export interface StillSource {
-  timeline: { id: string; name: string; rate: Rate };
-  frame: number;
-  record_timecode: string;
+  timeline: { id: string; name: string; rate: Rate } | null;
+  frame: number | null;
+  record_timecode: string | null;
+  photo?: { id: string; version: number; name: string } | null;
   clip?: { id: string } | null;
   media?: { id: string; name?: string } | null;
   group?: string | null;

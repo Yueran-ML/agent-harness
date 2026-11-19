@@ -154,6 +154,11 @@ export interface PreviewPlace {
   /** The frames of the current clip, which Hover Scrub goes through. */
   start: number;
   length: number;
+  /**
+   * The photo whose grade the node is of, where the page grades a photo: its thumbnail is the photo drawn with the LUT
+   * (`luts.preview` with `photo`), and nothing is scrubbed, as a photo has no frames.
+   */
+  photo?: string;
 }
 
 /** The frame of the current clip at `across` (0 to 1) of a thumbnail's width. */
@@ -197,7 +202,7 @@ export function useLivePreview({ bridge, session, native, place, options }: {
   const wanted: LivePreview | null = on && hover !== null && place !== null
     ? {
       grade: place.grade, node: place.node, lut: hover.lut,
-      ...(scrub === 'both' ? { frame: scrubbedFrame(place, hover.across) } : {}),
+      ...(scrub === 'both' && place.photo === undefined ? { frame: scrubbedFrame(place, hover.across) } : {}),
     }
     : null;
   const wantedKey = JSON.stringify(wanted);
@@ -210,14 +215,16 @@ export function useLivePreview({ bridge, session, native, place, options }: {
     viewer.push({ ...wanted });
   }, [wantedKey, viewer]);
   // The thumbnail under the pointer: the current clip with the LUT, at the frame scrubbed to or the playhead.
-  const thumbFrame = on && hover !== null && place !== null ? (scrub === 'off' ? place.frame : scrubbedFrame(place, hover.across)) : null;
+  const thumbFrame = on && hover !== null && place !== null
+    ? (scrub === 'off' || place.photo !== undefined ? place.frame : scrubbedFrame(place, hover.across)) : null;
   const thumbKey = JSON.stringify(on && hover !== null && place !== null
-    ? [hover.lut, thumbFrame, place.grade, place.node, place.clip, place.timeline] : null);
+    ? [hover.lut, thumbFrame, place.grade, place.node, place.clip, place.timeline, place.photo ?? null] : null);
   useEffect(() => {
     if (!on || hover === null || place === null || thumbFrame === null) { setPicture(null); return; }
     thumbnail.push({
       luts: [hover.lut], height: THUMBNAIL_HEIGHT,
-      frame: { timeline: place.timeline, frame: thumbFrame, ...(place.clip === null ? {} : { clip: place.clip }), grade: place.grade, node: place.node },
+      ...(place.photo !== undefined ? { photo: { photo: place.photo, node: place.node } }
+        : { frame: { timeline: place.timeline, frame: thumbFrame, ...(place.clip === null ? {} : { clip: place.clip }), grade: place.grade, node: place.node } }),
     });
   }, [thumbKey, thumbnail]);
   // Left: the viewer shows the project again.

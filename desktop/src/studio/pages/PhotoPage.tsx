@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
-import { ArrowLeft, ArrowRight, ImageMinus, Keyboard, LayoutGrid, X } from 'lucide-react';
+import { ArrowLeft, ArrowRight, ImageMinus, Keyboard, LayoutGrid, Palette, X } from 'lucide-react';
 import { keyOf } from '../../app/keys';
 import { useWords } from '../../app/locale';
 import { Sheet } from '../../app/Sheet';
@@ -72,6 +72,8 @@ interface Props {
   /** The language that the dialog of the import is titled in. */
   language: string;
   onProblem: (said: string, failure: unknown) => void;
+  /** Open in Color page (Resolve 21): the Color page grades the current photo, among the photos of the album shown. */
+  onOpenInColor?: (photo: string, album: string | null) => void;
 }
 
 /**
@@ -90,7 +92,7 @@ export function PhotoPage(props: Props) {
   return <PhotoSession key={props.session} {...props} />;
 }
 
-function PhotoSession({ bridge, native, noticeOf, onRetry, session, revision, media, photos, albums, color, language, onProblem }: Props) {
+function PhotoSession({ bridge, native, noticeOf, onRetry, session, revision, media, photos, albums, color, language, onProblem, onOpenInColor }: Props) {
   const words = useWords();
   const labels = words.label.studio.photoPage;
   const said = words.hint.studio.photoPage;
@@ -432,6 +434,10 @@ function PhotoSession({ bridge, native, noticeOf, onRetry, session, revision, me
         onClick={() => remove(targets.map(photo => photo.id))} data-test="remove-photos">
         <ImageMinus size={14} aria-hidden="true" /><span>{removeWords}</span>
       </button>
+      {onOpenInColor && <button type="button" className="photo-tool" disabled={currentPhoto === null} title={words.label.studio.colorPage.photos.openInColor}
+        onClick={() => { if (currentPhoto !== null) onOpenInColor(currentPhoto.id, shownAlbum); }} data-test="open-in-color">
+        <Palette size={14} aria-hidden="true" /><span>{words.label.studio.colorPage.photos.openInColor}</span>
+      </button>}
     </div>
     <div className="photo-side">
       <div className="photo-tabs photo-side-tabs" role="tablist" aria-label={`${labels.albums}, ${labels.presets.tab}`} onKeyDown={(event) => {

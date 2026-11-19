@@ -929,6 +929,11 @@ export const zhCN: Messages = {
           multiply: '正片叠底', overlay: '叠加', pin_light: '点光', saturation: '饱和度', screen: '滤色', softlight: '柔光',
           subtract: '相减', vivid_light: '亮光',
         },
+        /** The Color page as it grades photos (Resolve 21): what it grades, the albums, and the node of the Photo tab. */
+        photos: {
+          subject: '本页调色的对象', clips: '时间线片段', photos: '照片', album: '相册', allPhotos: '所有照片',
+          strip: '相册中的照片', owned: '在照片页调整', level: '照片', openInColor: '在调色页打开',
+        },
         disabled: '已禁用', locked: '已锁定', matched: '已镜头匹配', graded: '已调色', grouped: '群组', solidColor: '纯色', title: '标题',
         palettes: '调板', leftPalettes: '左侧调板', centerPalettes: '中间调板', rightPanel: '关键帧与示波器',
         palette: {
@@ -1621,6 +1626,7 @@ export const zhCN: Messages = {
         wrong_node: "所选节点不能做这个操作。",
         camera_raw: "摄影机 RAW 媒体的色彩空间由摄影机决定，不能手动设置。",
         node_locked: "这个节点已锁定，解锁后才能修改它的设置。",
+        photo_node: "这个节点存放照片页签的滑杆，请在照片页修改。",
         unknown_space: "引擎不认识这个色彩空间或转换。",
         inapplicable: "这项设置不适用于当前的色彩管理。",
         color_settings: "无法读取这些色彩设置。",
@@ -1764,6 +1770,19 @@ export const zhCN: Messages = {
         },
       },
       colorPage: {
+        /** The Color page as it grades photos (Resolve 21): what it does not offer for a photo, and why. */
+        photos: {
+          noPhotos: '工程里还没有照片，请在照片页添加。',
+          emptyAlbum: '这本相册里没有照片。',
+          noPhoto: '在下方的照片条里选一张照片来调色。',
+          notDrawn: '检视器无法显示这张照片。',
+          level: '照片只有自己的调色，没有群组或时间线调色。',
+          noKeyframes: '照片没有帧，它的调色没有关键帧。',
+          noTracking: '照片没有帧，它的窗口不做跟踪。',
+          windows: '照片的窗口用这里的数值调整，检视器上暂时还不画出它们。',
+          noComparison: '划像和分屏比较的是时间线的帧。要把照片和原文件或其他版本比较，请到照片页。',
+          noTimeline: '照片没有时间线。',
+        },
         noClip: '播放头处没有片段。',
         noClips: '显示的视频轨道上没有片段。',
         noNodes: '这个调色还没有节点。',

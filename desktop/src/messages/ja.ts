@@ -981,6 +981,11 @@ export const ja: Messages = {
           multiply: '乗算', overlay: 'オーバーレイ', pin_light: 'ピンライト', saturation: '彩度', screen: 'スクリーン', softlight: 'ソフトライト',
           subtract: '減算', vivid_light: 'ビビッドライト',
         },
+        /** The Color page as it grades photos (Resolve 21): what it grades, the albums, and the node of the Photo tab. */
+        photos: {
+          subject: 'このページでグレーディングするもの', clips: 'タイムラインのクリップ', photos: '写真', album: 'アルバム', allPhotos: 'すべての写真',
+          strip: 'アルバムの写真', owned: 'フォトページで調整', level: '写真', openInColor: 'カラーページで開く',
+        },
         disabled: '無効', locked: 'ロック中', matched: 'ショットマッチ済み', graded: 'グレード済み', grouped: 'グループ', solidColor: '単色', title: 'タイトル',
         palettes: 'パレット', leftPalettes: '左パレット', centerPalettes: '中央パレット', rightPanel: 'キーフレームとスコープ',
         palette: {
@@ -1701,6 +1706,7 @@ export const ja: Messages = {
         wrong_node: "選択したノードではこの操作はできません。",
         camera_raw: "カメラ RAW メディアのカラースペースはカメラが決めるため、手動では設定できません。",
         node_locked: "このノードはロックされています。設定を変更するにはロックを解除してください。",
+        photo_node: "このノードにはフォトタブのスライダーがあります。フォトページで変更してください。",
         unknown_space: "このカラースペースまたは変換はエンジンが認識できません。",
         inapplicable: "この設定は現在のカラーマネージメントには適用されません。",
         color_settings: "このカラー設定を読み取れませんでした。",
@@ -1844,6 +1850,19 @@ export const ja: Messages = {
         },
       },
       colorPage: {
+        /** The Color page as it grades photos (Resolve 21): what it does not offer for a photo, and why. */
+        photos: {
+          noPhotos: 'プロジェクトに写真がありません。フォトページで追加してください。',
+          emptyAlbum: 'このアルバムには写真がありません。',
+          noPhoto: '下のストリップで写真を選ぶと、グレーディングできます。',
+          notDrawn: 'ビューアーではこの写真を表示できません。',
+          level: '写真には自身のグレードしかなく、グループやタイムラインのグレードはありません。',
+          noKeyframes: '写真にはフレームがないため、グレードにキーフレームはありません。',
+          noTracking: '写真にはフレームがないため、ウィンドウはトラッキングされません。',
+          windows: '写真のウィンドウはここの数値で調整します。ビューアーにはまだ描かれません。',
+          noComparison: 'ワイプと分割画面はタイムラインのフレームを比べます。写真を元のファイルや他のバージョンと比べるには、フォトページを使ってください。',
+          noTimeline: '写真にはタイムラインがありません。',
+        },
         noClip: '再生ヘッドの位置にクリップがありません。',
         noClips: '表示中のビデオトラックにクリップがありません。',
         noNodes: 'このグレードにはまだノードがありません。',

@@ -1127,6 +1127,11 @@ export const en = {
           multiply: 'Multiply', overlay: 'Overlay', pin_light: 'Pin Light', saturation: 'Saturation', screen: 'Screen', softlight: 'Softlight',
           subtract: 'Subtract', vivid_light: 'Vivid Light',
         },
+        /** The Color page as it grades photos (Resolve 21): what it grades, the albums, and the node of the Photo tab. */
+        photos: {
+          subject: 'What the page grades', clips: 'Timeline clips', photos: 'Photos', album: 'Album', allPhotos: 'All Photos',
+          strip: 'Photos of the album', owned: 'Adjusted on the Photo page', level: 'Photo', openInColor: 'Open in Color page',
+        },
         disabled: 'Disabled', locked: 'Locked', matched: 'Shot matched', graded: 'Graded', grouped: 'Group', solidColor: 'Solid color', title: 'Title',
         palettes: 'Palettes', leftPalettes: 'Left palettes', centerPalettes: 'Center palettes', rightPanel: 'Keyframes and scopes',
         palette: {
@@ -1915,6 +1920,7 @@ export const en = {
         wrong_node: "This cannot be done with the chosen node.",
         camera_raw: "The color space of camera raw media comes from its camera and cannot be set.",
         node_locked: "This node is locked. Unlock it to change its settings.",
+        photo_node: "This node holds the sliders of the Photo tab. Change them on the Photo page.",
         unknown_space: "That color space or transform is not one that the engine knows.",
         inapplicable: "This setting does not apply to the current color management.",
         color_settings: "These color settings could not be read.",
@@ -2091,6 +2097,19 @@ export const en = {
         },
       },
       colorPage: {
+        /** The Color page as it grades photos (Resolve 21): what it does not offer for a photo, and why. */
+        photos: {
+          noPhotos: 'There are no photos in the project. Add them on the Photo page.',
+          emptyAlbum: 'This album has no photos.',
+          noPhoto: 'Choose a photo in the strip below to grade it.',
+          notDrawn: 'The viewer cannot show this photo.',
+          level: 'A photo has its own grade alone, with no group or timeline grade.',
+          noKeyframes: 'A photo has no frames, so its grade has no keyframes.',
+          noTracking: 'A photo has no frames, so its windows are not tracked.',
+          windows: 'The windows of a photo are changed with these numbers. They are not drawn on the viewer yet.',
+          noComparison: 'Wipes and split screens compare frames of the timeline. Compare a photo with its file or its versions on the Photo page.',
+          noTimeline: 'A photo has no timeline.',
+        },
         noClip: 'There is no clip at the playhead.',
         noClips: 'There are no clips on the video tracks shown.',
         noNodes: 'This grade has no nodes yet.',

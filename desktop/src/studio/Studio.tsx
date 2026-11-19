@@ -28,6 +28,7 @@ import type { Marks } from './timeline/snap';
 import { framesOf, rateOf } from './timecode';
 import { useMonitor } from './useMonitor';
 import type { ViewerNotice } from './Viewer';
+import type { PhotoSubject } from './color/photoSubject';
 
 /** The pages of the studio, at its foot as in DaVinci Resolve. Those of the later phases come with them. */
 export type StudioPage = 'media' | 'cut' | 'edit' | 'fusion' | 'color' | 'photo' | 'fairlight';
@@ -171,6 +172,11 @@ export function Studio({ cwd, engine, language, conversationHidden = false, onTo
 
   // A timeline chosen in one engine's project is not one of another's.
   useEffect(() => { setChosenTimeline(null); }, [snapshot.session]);
+  // What the Color page grades, kept from page to page: the clips of the timeline (null), or the photos of an album, which the
+  // Photo page opens it on (Open in Color page, Resolve 21). Another engine grades clips again.
+  const [colorPhotos, setColorPhotos] = useState<PhotoSubject | null>(null);
+  useEffect(() => { setColorPhotos(null); }, [snapshot.session]);
+  const openInColor = useCallback((photo: string, album: string | null) => { setColorPhotos({ album, photo }); setPage('color'); }, []);
 
   const project = snapshot.project;
   // The Color Viewer LUT on the Color page alone (p. 672), told to each engine as the page changes where the project has one.
@@ -393,6 +399,10 @@ export function Studio({ cwd, engine, language, conversationHidden = false, onTo
       nextId={project?.next_id}
       project={cwd}
       language={language}
+      photos={project?.photos ?? NO_PHOTOS}
+      albums={project?.albums ?? NO_ALBUMS}
+      photoSubject={colorPhotos}
+      onPhotoSubject={setColorPhotos}
       selected={selected}
       onSelect={setChosenTimeline}
       timelineMonitor={timelineMonitor}
@@ -413,6 +423,7 @@ export function Studio({ cwd, engine, language, conversationHidden = false, onTo
       color={project?.color}
       language={language}
       onProblem={(said, failure) => fail(said)(failure)}
+      onOpenInColor={pages.includes('color') ? openInColor : undefined}
     />}
     {exporting !== null && <RenderDialog
       timelines={timelines}

@@ -88,6 +88,20 @@ export function grabParams(album: string | null, clip: Clip | null, level: Grade
 }
 
 /**
+ * What Grab Still sends where the page grades photos (Resolve 21): the current photo, drawn apart with the grade of its current
+ * version (`still.grab` with `photo`), into the current album.
+ */
+export function photoGrabParams(album: string | null, photo: string): Record<string, unknown> {
+  return { view: 'timeline', ...(album === null ? {} : { album }), photo };
+}
+
+/** The grades of photos that an Apply Grade or Append Node Graph goes to: those of the photos chosen in the strip, or the current one. */
+export function photoTargets(current: string | null, chosen: readonly string[]): Target[] {
+  const of = chosen.length > 0 ? chosen : current === null ? [] : [current];
+  return of.map((photo): Target => ({ level: 'photo', photo }));
+}
+
+/**
  * The grades that an Apply Grade or Append Node Graph goes to (pp. 3287–3290; §9.4): those of the
  * clips chosen in the thumbnail timeline (the current clip where none is), at the Node Editor's
  * mode: the clips' own grades, their groups' Pre-Clip or Post-Clip grades (each group once), or the

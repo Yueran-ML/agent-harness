@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Image as ImageIcon } from 'lucide-react';
 import type { EngineBridge } from '../../bridge';
-import { callEngine, type Photo } from '../engine';
+import { callEngine, type Media, type Photo } from '../engine';
 import { lookKey, pictureOf } from './library';
 
 /**
@@ -37,9 +37,9 @@ interface Asked { photo: string; resolve: (src: string) => void; reject: (failur
 /**
  * The thumbnails of photos at one height as the engine draws them (`photo.thumbnail`): graded and framed by their current
  * versions, as the filmstrip and the LightBox show them. The photos asked for at one moment are asked for together, 64 at a
- * time. Each is kept by its look (`lookKey`), so that a change of its grade, its frame or its version asks for it again; one that
- * the engine cannot draw shows the still that it starts from (`fallback`), and is asked for again the next time. Kept for a
- * session, at most `MOST_KEPT`.
+ * time. Each is kept by its look (`lookKey`), so that a change of its grade, its frame, its version or the facts of its still asks
+ * for it again, and the project's colour management (`colour`) is part of each key; one that the engine cannot draw shows the
+ * still that it starts from (`fallback`), and is asked for again the next time. Kept for a session, at most `MOST_KEPT`.
  */
 export class PhotoThumbnails {
   static readonly MOST_KEPT = 512;
@@ -50,11 +50,17 @@ export class PhotoThumbnails {
   constructor(
     private readonly bridge: Pick<EngineBridge, 'call'>, private readonly height: number,
     private readonly fallback: (media: string) => Promise<string>,
+    private readonly colour = '',
   ) {}
 
+  /** What a picture of a photo is kept by: its look, the facts of the still that it shows (`picture`), and the colour management. */
+  keyOf(photo: Photo, picture?: Media): string {
+    return lookKey(photo, picture, this.colour);
+  }
+
   /** The picture of a photo as its look is now. */
-  picture(photo: Photo): Promise<string> {
-    const key = lookKey(photo);
+  picture(photo: Photo, still?: Media): Promise<string> {
+    const key = this.keyOf(photo, still);
     const kept = this.kept.get(key);
     if (kept) return kept;
     const drawn = new Promise<string>((resolve, reject) => {
@@ -72,9 +78,9 @@ export class PhotoThumbnails {
     return picture;
   }
 
-  /** What a card asks for: the picture of a photo, asked for again as its look changes. */
-  request(photo: Photo): PictureRequest {
-    return { of: photo.id, key: lookKey(photo), load: () => this.picture(photo) };
+  /** What a card asks for: the picture of a photo, asked for again as its look or its still changes. */
+  request(photo: Photo, still?: Media): PictureRequest {
+    return { of: photo.id, key: this.keyOf(photo, still), load: () => this.picture(photo, still) };
   }
 
   private schedule(): void {

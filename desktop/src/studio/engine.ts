@@ -379,6 +379,15 @@ export interface PhotoLook { name: string; media?: string; grade: Grade; frame: 
 export interface PhotoTime { utc: number; offset?: number }
 /** Where a photo was taken, set by hand: degrees north and east, and metres above the sea, if known. */
 export interface PhotoLocation { latitude: number; longitude: number; altitude?: number }
+/** The bounds of a time set by hand: the first second of the year 1 and the last of the year 9999, in seconds of UTC. */
+export const EARLIEST_PHOTO_TIME = -62_135_596_800;
+export const LATEST_PHOTO_TIME = 253_402_300_799;
+/** The most minutes that the clock of a place is off UTC, either way. */
+export const MOST_PHOTO_OFFSET = 18 * 60;
+/** The most metres that a place is above or below the sea. */
+export const MOST_PHOTO_ALTITUDE = 1_000_000;
+/** The most degrees that a photo is straightened, either way. */
+export const MOST_PHOTO_ANGLE = 45;
 /** The bounds of what is written of a photo (PROTOCOL.md "Photos"). */
 export const MOST_KEYWORDS = 1000;
 export const LONGEST_KEYWORD = 255;
@@ -1550,7 +1559,21 @@ export interface ViewerPhoto {
   draft?: boolean;
   /** The LUTs that the photo's grade and the project's Lookup Tables name and that cannot be read. */
   missing_luts?: MissingLut[];
+  /** Shown uncropped, for the crop tool: `width` and `height` are then those of the canvas that its crop is a rectangle of. */
+  uncropped?: boolean;
+  /** Shown compared with a look before it: the view then shows a picture of its own size. */
+  compare?: PhotoCompare;
 }
+
+/** What a photo is compared with: its own file as it is (no grade, no frame), or one of its versions by its place. */
+export type PhotoBefore = 'original' | { version: number };
+/** A comparison of the photo shown with a look before it: side by side, or split down the middle; the look before at the left. */
+export interface PhotoCompare { before: PhotoBefore; layout: 'split' | 'side_by_side' }
+/**
+ * What `viewer.photo` is asked: a photo to show, `null` for the timeline again, or nothing to ask what is shown; with a photo,
+ * uncropped (the crop tool) or compared, not both.
+ */
+export interface ViewerPhotoParams { photo?: string | null; monitor?: 'timeline'; uncropped?: boolean; compare?: PhotoCompare | null }
 
 /**
  * What `photo.thumbnail` is asked: 1 to 64 photos, each drawn graded and framed `height` pixels
@@ -2000,7 +2023,7 @@ export interface PageMethods {
   'scopes.unsubscribe': Record<string, never>;
   'view.sample': ViewSample;
   'view.pointer': { monitor: Monitor; on: boolean; cursor: PointerCursor | null };
-  'view.overlay': { monitor: 'timeline'; lines: number; dots: number };
+  'view.overlay': { monitor: 'timeline'; lines: number; dots: number; shade?: true };
   'window.bind': { binding: number; sequence: number };
   'window.input': WindowState;
   'window.unbind': { binding: number; phase: 'ended' };
@@ -2408,6 +2431,8 @@ export interface ViewOverlay {
   canvas: [width: number, height: number];
   lines: OverlayPoint[][];
   dots: { kind: OverlayDot; at: OverlayPoint[] }[];
+  /** A rectangle of the picture, left, top, width and height, outside which the picture is darkened (the crop box). */
+  shade?: [x: number, y: number, width: number, height: number] | null;
 }
 
 /** The pointer on a view, where an event of the engine tells it. */

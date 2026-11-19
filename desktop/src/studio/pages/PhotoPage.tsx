@@ -5,7 +5,10 @@ import { useWords } from '../../app/locale';
 import { Sheet } from '../../app/Sheet';
 import type { EngineBridge } from '../../bridge';
 import type { Messages } from '../../messages/en';
-import { callEngine, EngineError, type Applied, type Media, type Op, type Photo, type PhotoAlbum } from '../engine';
+import {
+  callEngine, EngineError, type Applied, type ColorSettings, type Media, type MissingLut, type Op, type Photo, type PhotoAlbum, type PhotoBefore,
+  type PhotoCompare,
+} from '../engine';
 import { refusalOf } from '../inspector/refusal';
 import { editingAllowed, inStudio } from '../keys';
 import { choose, EMPTY_SELECTION, type Selection } from '../media/selection';
@@ -22,7 +25,8 @@ import { LightBox } from '../photo/LightBox';
 import { PhotoInspector, type InspectorTab } from '../photo/PhotoInspector';
 import { PhotoImport } from '../photo/PhotoImport';
 import { PhotoThumbnails, StillPictures } from '../photo/PhotoPicture';
-import { PhotoViewer, type ShownPhoto } from '../photo/PhotoViewer';
+import { PhotoViewer, type Comparing, type ShownPhoto } from '../photo/PhotoViewer';
+import { CropPanel, useCropTool } from '../photo/CropTool';
 import type { ViewerNotice } from '../Viewer';
 import { StillsList } from '../photo/StillsList';
 import '../photo/photo.css';
@@ -36,6 +40,8 @@ export const STRIP_HEIGHT = 90;
 export const LIGHTBOX_HEIGHT = 180;
 export const VIEWER_HEIGHT = 512;
 export const STILL_HEIGHT = 270;
+/** How long after a change the page asks again what the viewer shows: once the engine has drawn the sharp picture after a draft. */
+export const SETTLED_MS = 400;
 
 /** The refusals of the operations on photos and albums, as this page says them (`refusalOf`, by the reason and its `what`). */
 function photoRefusals(words: Messages): Partial<Record<string, string>> {
@@ -59,6 +65,8 @@ interface Props {
   media: readonly Media[];
   photos: readonly Photo[];
   albums: readonly PhotoAlbum[];
+  /** The project's colour management, which the engine draws the photos through. */
+  color?: ColorSettings;
   /** The language that the dialog of the import is titled in. */
   language: string;
   onProblem: (said: string, failure: unknown) => void;
@@ -73,13 +81,14 @@ interface Props {
  * engine takes it back. The engine draws the photos: the current one on the timeline monitor in place of its timeline
  * (`viewer.photo`), given back as the page is left, and the thumbnails of the filmstrip and the LightBox (`photo.thumbnail`).
  * Photos are imported from Apple Photos or a folder by the shell (`PhotoImport`). The keys are those of Lightroom's Library
- * (`photoKey`). A new engine is a new page.
+ * (`photoKey`). The crop tool (R) crops and straightens the current photo on the viewer (`useCropTool`), and `\` compares it with
+ * its own file or another version, side by side or split (`viewer.photo` `compare`). A new engine is a new page.
  */
 export function PhotoPage(props: Props) {
   return <PhotoSession key={props.session} {...props} />;
 }
 
-function PhotoSession({ bridge, native, noticeOf, onRetry, session, revision, media, photos, albums, language, onProblem }: Props) {
+function PhotoSession({ bridge, native, noticeOf, onRetry, session, revision, media, photos, albums, color, language, onProblem }: Props) {
   const words = useWords();
   const labels = words.label.studio.photoPage;
   const said = words.hint.studio.photoPage;
@@ -98,11 +107,13 @@ function PhotoSession({ bridge, native, noticeOf, onRetry, session, revision, me
 
   const thumbnails = useMemo(() => new Thumbnails(bridge), [bridge]);
   // The thumbnails of photos as the engine draws them; where it cannot, the stills of their files: those of the media pool in the
-  // filmstrip, larger ones in the LightBox and the viewer.
+  // filmstrip, larger ones in the LightBox and the viewer. They are drawn through the project's colour management: another one
+  // draws them all again.
+  const colour = useMemo(() => JSON.stringify(color ?? null), [color]);
   const stills = useMemo(() => new StillPictures(bridge, STILL_HEIGHT), [bridge]);
-  const stripThumbnails = useMemo(() => new PhotoThumbnails(bridge, STRIP_HEIGHT, still => thumbnails.at(still, 0)), [bridge, thumbnails]);
-  const lightboxThumbnails = useMemo(() => new PhotoThumbnails(bridge, LIGHTBOX_HEIGHT, still => stills.picture(still)), [bridge, stills]);
-  const viewerThumbnails = useMemo(() => new PhotoThumbnails(bridge, VIEWER_HEIGHT, still => stills.picture(still)), [bridge, stills]);
+  const stripThumbnails = useMemo(() => new PhotoThumbnails(bridge, STRIP_HEIGHT, still => thumbnails.at(still, 0), colour), [bridge, thumbnails, colour]);
+  const lightboxThumbnails = useMemo(() => new PhotoThumbnails(bridge, LIGHTBOX_HEIGHT, still => stills.picture(still), colour), [bridge, stills, colour]);
+  const viewerThumbnails = useMemo(() => new PhotoThumbnails(bridge, VIEWER_HEIGHT, still => stills.picture(still), colour), [bridge, stills, colour]);
   const reader = useMemo(() => new MetadataReader(bridge), [bridge]);
 
   const mediaById = useMemo(() => new Map(media.map(each => [each.id, each])), [media]);
@@ -124,8 +135,8 @@ function PhotoSession({ bridge, native, noticeOf, onRetry, session, revision, me
   // The still that the current version of the photo shows: another file's where it starts from one.
   const currentPicture = currentPhoto === null ? undefined : mediaById.get(pictureOf(currentPhoto));
   const shownAlbumOf = albums.find(each => each.id === shownAlbum) ?? null;
-  const currentLook = currentPhoto === null ? null : lookKey(currentPhoto);
-  const fallback = useMemo(() => (currentPhoto === null ? null : viewerThumbnails.request(currentPhoto)), [viewerThumbnails, currentLook]);
+  const currentLook = currentPhoto === null ? null : lookKey(currentPhoto, currentPicture, colour);
+  const fallback = useMemo(() => (currentPhoto === null ? null : viewerThumbnails.request(currentPhoto, currentPicture)), [viewerThumbnails, currentLook]);
   // What the keys and the File tab change: the photos chosen, or the current one.
   const targets = chosenIds.length > 0 ? inAlbum.filter(photo => chosenSet.has(photo.id)) : currentPhoto === null ? [] : [currentPhoto];
 
@@ -139,8 +150,24 @@ function PhotoSession({ bridge, native, noticeOf, onRetry, session, revision, me
   const live = useRef(true);
   useEffect(() => { live.current = true; return () => { live.current = false; }; }, []);
 
-  // The current photo, shown by the timeline monitor in place of its timeline where the engine has a view; the answer to the
-  // last asking is the one that counts. Leaving the page gives the monitor its timeline back.
+  // The crop tool, on the viewer of the current photo; and the comparison of it with a look before it (Lightroom's Before/After).
+  const [cropping, setCropping] = useState(false);
+  const [comparing, setComparing] = useState<Comparing>({ on: false, layout: 'split', before: 'original' });
+  const croppingNow = cropping && !lightbox && currentPhoto !== null;
+  // The LightBox shown leaves the crop tool, keeping what it did.
+  useEffect(() => { if (lightbox) setCropping(false); }, [lightbox]);
+  // A version compared with that is gone leaves the file compared with.
+  const before: PhotoBefore = typeof comparing.before === 'object' && (currentPhoto === null || comparing.before.version >= currentPhoto.versions.length)
+    ? 'original' : comparing.before;
+  const compare: PhotoCompare | null = comparing.on && !croppingNow && native ? { before, layout: comparing.layout } : null;
+  const compareKey = compare === null ? '' : JSON.stringify(compare);
+  // While cropping, the photo is shown again as its canvas changes: another version, a quarter turn, another file.
+  const cropFrame = croppingNow && currentPhoto !== null ? currentPhoto.versions[currentPhoto.version]?.frame : undefined;
+  const cropKey = croppingNow && currentPhoto !== null ? `${currentPhoto.version}/${(cropFrame?.turns ?? 0) % 2}/${pictureOf(currentPhoto)}` : '';
+
+  // The current photo, shown by the timeline monitor in place of its timeline where the engine has a view, as it is, uncropped
+  // while it is cropped, or compared; the answer to the last asking is the one that counts. Leaving the page gives the monitor its
+  // timeline back.
   const [shown, setShown] = useState<ShownPhoto>({ state: 'none' });
   const asking = useRef(0);
   const everShown = useRef(false);
@@ -149,7 +176,8 @@ function PhotoSession({ bridge, native, noticeOf, onRetry, session, revision, me
     const turn = ++asking.current;
     const photo = current;
     setShown({ state: 'showing', photo });
-    callEngine(bridge, 'viewer.photo', { photo }, { expectedSession: session }).then((answer) => {
+    const how = { ...(cropKey !== '' ? { uncropped: true } : {}), ...(compare !== null ? { compare } : {}) };
+    callEngine(bridge, 'viewer.photo', { photo, ...how }, { expectedSession: session }).then((answer) => {
       if (!live.current || turn !== asking.current) return;
       everShown.current = true;
       setShown({ state: 'shown', photo, answer });
@@ -157,13 +185,34 @@ function PhotoSession({ bridge, native, noticeOf, onRetry, session, revision, me
       if (!live.current || turn !== asking.current) return;
       setShown({ state: 'failed', photo, message: failure instanceof Error ? failure.message : String(failure) });
     });
-  }, [bridge, session, native, current]);
+  }, [bridge, session, native, current, cropKey, compareKey]);
   useEffect(() => () => {
     if (asking.current > 0) void callEngine(bridge, 'viewer.photo', { photo: null }, { expectedSession: session }).catch(() => {});
   }, [bridge, session]);
   const viewport = (asked: Record<string, unknown>) => {
     void callEngine(bridge, 'view.viewport', { monitor: 'timeline', ...asked }, { expectedSession: session }).catch(() => {});
   };
+  // A comparison is a picture of the view's own size: it is seen fitted.
+  useEffect(() => { if (compareKey !== '') viewport({ mode: 'fit' }); }, [compareKey !== '']);
+  // Whether the picture shown is a draft, and the LUTs that it lacks: asked again as the project changes, and once the sharp
+  // picture has followed.
+  const [status, setStatus] = useState<{ photo: string; draft: boolean; missing: MissingLut[] } | null>(null);
+  useEffect(() => {
+    if (shown.state === 'shown') setStatus({ photo: shown.photo, draft: shown.answer.draft === true, missing: shown.answer.missing_luts ?? [] });
+  }, [shown]);
+  const shownPhoto = shown.state === 'shown' ? shown.photo : null;
+  useEffect(() => {
+    if (!native || shownPhoto === null) return undefined;
+    let over = false;
+    const ask = () => callEngine(bridge, 'viewer.photo', {}, { expectedSession: session }).then((answer) => {
+      if (!over && live.current && answer.photo === shownPhoto) {
+        setStatus({ photo: shownPhoto, draft: answer.draft === true, missing: answer.missing_luts ?? [] });
+      }
+    }, () => {});
+    void ask();
+    const later = setTimeout(() => { void ask(); }, SETTLED_MS);
+    return () => { over = true; clearTimeout(later); };
+  }, [bridge, session, native, shownPhoto, revision]);
   const told = useRef({ onProblem, words });
   told.current = { onProblem, words };
   const refused = useCallback((failure: unknown) => {
@@ -305,6 +354,15 @@ function PhotoSession({ bridge, native, noticeOf, onRetry, session, revision, me
         return true;
       case 'reorder':
         return reorder(command.to);
+      case 'crop':
+        if (currentPhoto === null) return false;
+        if (croppingNow) setCropping(false);
+        else { setLightbox(false); setCropping(true); }
+        return true;
+      case 'compare':
+        if (croppingNow || currentPhoto === null) return false;
+        setComparing(old => ({ ...old, on: !old.on }));
+        return true;
       case 'history':
         history(command.method);
         return true;
@@ -330,6 +388,11 @@ function PhotoSession({ bridge, native, noticeOf, onRetry, session, revision, me
     root.current?.querySelector<HTMLElement>(`${lightbox ? '.photo-grid' : '.photo-strip-list'} [data-photo="${current}"]`)?.focus();
   }, [current, lightbox]);
 
+  const crop = useCropTool({
+    bridge, session, revision, native, on: croppingNow, photo: currentPhoto, picture: currentPicture,
+    answer: shown.state === 'shown' && shown.photo === current ? shown.answer : null,
+    onEdit: send, onFailure: refused, onDone: () => setCropping(false),
+  });
   const empty = photos.length === 0 ? said.noPhotos : shownAlbum !== null && inAlbum.length === 0 ? said.emptyAlbum : said.noPhoto;
   const removeWords = shownAlbum !== null ? labels.removeFromAlbum : labels.removePhotos;
   return <div ref={root} className="studio-body photo-page" data-test="photo-page" data-lightbox={lightbox || undefined}>
@@ -375,7 +438,10 @@ function PhotoSession({ bridge, native, noticeOf, onRetry, session, revision, me
         : <PhotoViewer bridge={bridge} native={native} photo={currentPhoto} name={currentMedia?.name ?? ''} shown={shown}
           active={shown.state === 'shown' || (shown.state === 'showing' && everShown.current)} notice={noticeOf('timeline')} onRetry={onRetry}
           fallback={fallback} empty={empty} onFit={() => viewport({ mode: 'fit' })}
-          onActualSize={() => viewport({ mode: 'scale', scale: 1, center: { x: 0.5, y: 0.5 } })} />}
+          onActualSize={() => viewport({ mode: 'scale', scale: 1, center: { x: 0.5, y: 0.5 } })}
+          cropping={croppingNow} onCrop={() => run.current({ kind: 'crop' })} cropPanel={croppingNow ? <CropPanel tool={crop} /> : null}
+          comparing={{ ...comparing, before }} onCompare={setComparing}
+          status={status !== null && status.photo === current ? status : null} />}
     </section>
     <PhotoInspector tab={tab} onTab={setTab} photo={currentPhoto} media={currentMedia} picture={currentPicture} mediaById={mediaById}
       chosen={targets} reader={reader} onEdit={send} onApply={apply} />

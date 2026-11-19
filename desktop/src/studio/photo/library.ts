@@ -5,8 +5,8 @@
  */
 import type { Key } from '../../app/keys';
 import {
-  albumParent, frameCanvas, MOST_ALBUM_DEPTH, orderAlbums, type Media, type Op, type Photo, type PhotoAlbum, type PhotoFlag,
-  type PhotoLabel,
+  albumParent, EARLIEST_PHOTO_TIME, frameCanvas, LATEST_PHOTO_TIME, MOST_ALBUM_DEPTH, MOST_PHOTO_ALTITUDE, MOST_PHOTO_OFFSET, orderAlbums,
+  type Media, type Op, type Photo, type PhotoAlbum, type PhotoFlag, type PhotoLabel, type PhotoLocation, type PhotoTime,
 } from '../engine';
 import {
   addPhotos, moveAlbum, movePhotos, putPhotos, setEachPhoto, setPhotos, withKeywords, type PhotoSettings,
@@ -307,11 +307,17 @@ export function pictureOf(photo: Photo): string {
 }
 
 /**
- * What tells the look of a photo from another: its current version, its grade, its frame and the still that it starts from. A
- * thumbnail of the photo is drawn again where this changes.
+ * What tells the look of a photo from another: its current version, its grade, its frame and the still that it starts from; the
+ * facts of that still (its size, how it is turned and mirrored, and its file, which `media.refresh` reads again); and the
+ * project's colour management that it is drawn through (`colour`, as the page writes it). A thumbnail of the photo is drawn again
+ * where this changes.
  */
-export function lookKey(photo: Photo): string {
-  return `${photo.id}/${photo.version}/${pictureOf(photo)}/${JSON.stringify(photo.versions[photo.version] ?? null)}`;
+export function lookKey(photo: Photo, picture?: Media, colour = ''): string {
+  const video = picture?.facts.video;
+  const facts = picture === undefined ? '' : JSON.stringify([
+    video?.width ?? null, video?.height ?? null, video?.rotation ?? null, video?.mirror ?? false, picture.identity,
+  ]);
+  return `${photo.id}/${photo.version}/${pictureOf(photo)}/${facts}/${colour}/${JSON.stringify(photo.versions[photo.version] ?? null)}`;
 }
 
 /** How a photo uses media: as its own still, as the still that one of its versions starts from, or as a live video. */
@@ -352,7 +358,11 @@ export type PhotoCommand =
   | { kind: 'leave' }
   /** Move the photos chosen within the album: a place earlier or later, or to its start or its end. */
   | { kind: 'reorder'; to: AlbumOrder }
-  | { kind: 'history'; method: 'history.undo' | 'history.redo' };
+  | { kind: 'history'; method: 'history.undo' | 'history.redo' }
+  /** Turn the crop tool on or off. */
+  | { kind: 'crop' }
+  /** Compare the photo with a look before it, or stop. */
+  | { kind: 'compare' };
 
 /**
  * The keys of the Photo page, as Lightroom's Library and Resolve's pages have them: 0 to 5 set the rating (0 takes it off); P
@@ -360,6 +370,7 @@ export type PhotoCommand =
  * its ends, with Shift choosing the range; Ctrl+A chooses every photo shown; Delete takes the photos chosen out; G shows the
  * LightBox or the viewer and Esc leaves the LightBox; Alt with ← and → moves the photos chosen a place earlier or later in the
  * album, and with Home and End to its start or its end; Ctrl+Z and Ctrl+Shift+Z undo and redo in the one history of the engine.
+ * R turns the crop tool on and off, and `\` compares the photo with a look before it, as in Lightroom's Develop module.
  * A digit is taken as it is typed, or by where it lies where nothing is held: with Shift some layouts type the digits.
  */
 export function photoKey(key: Key): PhotoCommand | null {
@@ -393,6 +404,8 @@ export function photoKey(key: Key): PhotoCommand | null {
   if (letter === 'x') return { kind: 'flag', flag: 'reject' };
   if (letter === 'u') return { kind: 'flag', flag: 'none' };
   if (letter === 'g') return { kind: 'lightbox' };
+  if (letter === 'r') return { kind: 'crop' };
+  if (key.key === '\\' || key.code === 'Backslash') return { kind: 'compare' };
   return null;
 }
 
@@ -474,6 +487,56 @@ export function timeText(time: { utc: number; offset?: number }): string {
   const clock = new Date((time.utc + offset * 60) * 1000).toISOString().replace('T', ' ').replace(/\.\d+Z$/, '');
   return `${clock} ${time.offset === undefined ? 'UTC' : offsetText(offset)}`;
 }
+
+/** The clock of a time set by hand as a field of a date and a time takes it (`YYYY-MM-DDTHH:MM:SS`): at its place where its offset is known, else UTC. */
+export function clockOf(time: PhotoTime): string {
+  const at = new Date((time.utc + (time.offset ?? 0) * 60) * 1000);
+  const two = (value: number) => String(value).padStart(2, '0');
+  return `${String(at.getUTCFullYear()).padStart(4, '0')}-${two(at.getUTCMonth() + 1)}-${two(at.getUTCDate())}T${two(at.getUTCHours())}:${two(at.getUTCMinutes())}:${two(at.getUTCSeconds())}`;
+}
+
+/** The clock that the EXIF of a file says, as the field takes it: to the second. */
+export function clockOfExif(date: string): string {
+  return date.replace(/\.\d+$/, '');
+}
+
+/**
+ * A time set by hand from a clock as the field gives it (`YYYY-MM-DDTHH:MM`, seconds where given) and the minutes east of UTC of
+ * that clock (`null`: not known, the clock is UTC): none where the clock is no day and time, the offset is not within 18 hours or
+ * is not whole, or the time is not within the years 1 to 9999 (`EARLIEST_PHOTO_TIME` to `LATEST_PHOTO_TIME`).
+ */
+export function timeOf(clock: string, offset: number | null): PhotoTime | null {
+  const found = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2})(?:\.\d+)?)?$/.exec(clock.trim());
+  if (found === null) return null;
+  const [year, month, day, hours, minutes, seconds] = found.slice(1).map(part => Number(part ?? 0));
+  if (offset !== null && (!Number.isInteger(offset) || Math.abs(offset) > MOST_PHOTO_OFFSET)) return null;
+  // Set apart, so that a year below 100 is not taken for one of the 1900s.
+  const at = new Date(0);
+  at.setUTCFullYear(year, month - 1, day);
+  at.setUTCHours(hours, minutes, seconds, 0);
+  if (at.getUTCFullYear() !== year || at.getUTCMonth() !== month - 1 || at.getUTCDate() !== day || at.getUTCHours() !== hours
+    || at.getUTCMinutes() !== minutes || at.getUTCSeconds() !== seconds) return null;
+  const utc = at.getTime() / 1000 - (offset ?? 0) * 60;
+  if (!Number.isFinite(utc) || utc < EARLIEST_PHOTO_TIME || utc > LATEST_PHOTO_TIME) return null;
+  return offset === null ? { utc } : { utc, offset };
+}
+
+/**
+ * A place set by hand from what its fields say: a latitude from −90 to 90 degrees, a longitude from −180 to 180, and an altitude
+ * in metres within `MOST_PHOTO_ALTITUDE` where one is written; none where one of them is not so.
+ */
+export function placeOf(latitude: string, longitude: string, altitude: string): PhotoLocation | null {
+  const number = (text: string) => (text.trim() === '' ? Number.NaN : Number(text.trim().replace(',', '.')));
+  const [north, east] = [number(latitude), number(longitude)];
+  if (!Number.isFinite(north) || Math.abs(north) > 90 || !Number.isFinite(east) || Math.abs(east) > 180) return null;
+  if (altitude.trim() === '') return { latitude: north, longitude: east };
+  const height = number(altitude);
+  if (!Number.isFinite(height) || Math.abs(height) > MOST_PHOTO_ALTITUDE) return null;
+  return { latitude: north, longitude: east, altitude: height };
+}
+
+/** The offsets that a clock may be off UTC, every quarter of an hour, from −18 to +18 hours. */
+export const OFFSETS: readonly number[] = Array.from({ length: (2 * MOST_PHOTO_OFFSET) / 15 + 1 }, (_, at) => at * 15 - MOST_PHOTO_OFFSET);
 
 /** A place: its latitude and longitude in degrees (south and west below 0), and its altitude in metres where it is known. */
 export function placeText(place: { latitude: number; longitude: number; altitude?: number | null }): string {

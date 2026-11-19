@@ -1,7 +1,7 @@
 import { useEffect, useRef, type DragEvent } from 'react';
 import { useWords } from '../../app/locale';
 import type { Media, Photo } from '../engine';
-import { draggedPhotos, PHOTO_DRAG } from './library';
+import { draggedPhotos, PHOTO_DRAG, pictureOf } from './library';
 import { PhotoCard } from './PhotoCard';
 import type { PhotoThumbnails } from './PhotoPicture';
 
@@ -66,7 +66,7 @@ export function Filmstrip({ photos, media, thumbnails, chosen, current, session,
         event.preventDefault();
         onDropPhotos(draggedPhotos(event.dataTransfer, session), beforeAt(event));
       }}>
-      {photos.map(photo => <PhotoCard key={photo.id} photo={photo} media={media.get(photo.media)} thumbnails={thumbnails}
+      {photos.map(photo => <PhotoCard key={photo.id} photo={photo} media={media.get(photo.media)} picture={media.get(pictureOf(photo))} thumbnails={thumbnails}
         chosen={chosen.has(photo.id)} current={photo.id === current} session={session} dragged={dragged} onPick={onPick} onOpen={onOpen} />)}
     </ol>
   </section>;

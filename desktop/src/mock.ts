@@ -248,9 +248,17 @@ export function createMockEngine(): EngineBridge {
         case 'media.make_proxy':
           proxy({ media: String(params.media), state: 'queued' });
           return ok({});
-        case 'viewer.photo':
-          if (params.photo === undefined || params.photo === null) return ok(shownPhoto);
+        case 'viewer.photo': {
+          // How a photo is to be shown is checked as the engine checks it, before the replay says that it draws none.
+          const how = params.uncropped === true || (params.compare !== undefined && params.compare !== null);
+          const named = typeof params.photo === 'string';
+          if (how && !named) return { ok: false, error: { code: -32602, message: 'a photo is shown uncropped or compared where one is named', data: { reason: 'photo' } } };
+          if (params.uncropped === true && params.compare !== undefined && params.compare !== null) {
+            return { ok: false, error: { code: -32602, message: 'a photo is shown uncropped or compared, not both', data: { reason: 'compare' } } };
+          }
+          if (!named) return ok(shownPhoto);
           return { ok: false, error: noPhoto(String(params.photo)) };
+        }
         case 'photo.thumbnail': {
           const photos = Array.isArray(params.photos) ? params.photos.map(String) : [];
           return ok({ thumbnails: photos.map(photo => ({ photo, error: noPhoto(photo) })) });

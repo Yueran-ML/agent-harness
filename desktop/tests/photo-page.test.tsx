@@ -20,11 +20,12 @@ import {
 } from '../src/studio/engine';
 import { MediaPool } from '../src/studio/MediaPool';
 import {
-  addKeywordsOps, addStillsOps, albumDrop, albumMove, albumRows, apertureText, cameraText, dropIntoAlbum, exposureText, fileSize,
-  focalText, keywordsOf, mediaUse, moveWithin, NO_FILTER, offsetText, parsedKeywords, passes, photoKey, photoSize, pictureOf,
-  placeText, removeKeywordOps, settingOps, takenText, timeText, toggledLabel,
+  addKeywordsOps, addStillsOps, albumDrop, albumMove, albumRows, apertureText, cameraText, clockOf, clockOfExif, dropIntoAlbum, exposureText,
+  fileSize, focalText, keywordsOf, lookKey, mediaUse, moveWithin, NO_FILTER, OFFSETS, offsetText, parsedKeywords, passes, photoKey, photoSize,
+  pictureOf, placeOf, placeText, removeKeywordOps, settingOps, takenText, timeOf, timeText, toggledLabel,
 } from '../src/studio/photo/library';
 import { Studio, studioPages } from '../src/studio/Studio';
+import { createMockEngine } from '../src/mock';
 import { likeABrowser } from './mounted';
 
 let frames: FrameRequestCallback[];
@@ -85,12 +86,16 @@ const BEACH_EXIF: Omit<MediaMetadata, 'id'> = {
  * without an id the next one as the real engine does, takes a transaction back by the project as it was before it, refuses what
  * a test tells it to, and imports the media that a test gives it. It draws the stills as `<media>-<height>`, and says of the
  * EXIF of each file what `metadata` gives it (none where it gives nothing, and that it cannot be read where it says `fail`). It
- * shows a photo on the timeline monitor (`viewer.photo`) and draws its thumbnail as `<photo>-v<version>-<height>`, but those that
- * a test says it cannot draw (`drawsNot`), whose picture cannot be read.
+ * shows a photo on the timeline monitor (`viewer.photo`), uncropped (its canvas then the size of its still, turned) or compared as
+ * it is asked, and says it again when it is asked what it shows, with what a test tells it to add (`tells`: a draft, missing LUTs);
+ * and draws its thumbnail as `<photo>-v<version>-<height>`, but those that a test says it cannot draw (`drawsNot`), whose picture
+ * cannot be read.
  */
 function fakeEngine(given: Project, metadata: Readonly<Record<string, Omit<MediaMetadata, 'id'> | 'fail'>> = {}) {
   let project = given;
   let undrawn = new Set<string>();
+  let shownNow: Record<string, unknown> | null = null;
+  let added: Record<string, unknown> = {};
   const unread = (photo: string) => ({ code: -32002, message: `the picture of ${photo} cannot be read`, data: { reason: 'not_found' } });
   const versionOf = (photo: string) => (project.photos ?? []).find(each => each.id === photo)?.version ?? 0;
   let revision = 0;
@@ -122,9 +127,17 @@ function fakeEngine(given: Project, metadata: Readonly<Record<string, Omit<Media
       if (method === 'media.thumbnail') return { ok: true, result: { width: 160, height: params?.height, png: `${String(params?.media)}-${String(params?.height)}` } };
       if (method === 'viewer.photo') {
         const photo = params?.photo;
-        if (photo === null || photo === undefined) return { ok: true, result: { monitor: 'timeline', photo: null } };
+        if (photo === undefined) return { ok: true, result: shownNow === null ? { monitor: 'timeline', photo: null } : { ...shownNow, ...added } };
+        if (photo === null) { shownNow = null; return { ok: true, result: { monitor: 'timeline', photo: null } }; }
         if (undrawn.has(String(photo))) return { ok: false, error: unread(String(photo)) };
-        return { ok: true, result: { monitor: 'timeline', photo, version: versionOf(String(photo)), width: 6000, height: 4000, scale: 1 } };
+        const shown = (project.photos ?? []).find(each => each.id === photo);
+        const look = shown?.versions[shown.version];
+        const turned = params?.uncropped === true && (look?.frame.turns ?? 0) % 2 === 1;
+        shownNow = {
+          monitor: 'timeline', photo, version: versionOf(String(photo)), width: turned ? 4000 : 6000, height: turned ? 6000 : 4000, scale: 1,
+          ...(params?.uncropped === true ? { uncropped: true } : {}), ...(params?.compare ? { compare: params.compare } : {}),
+        };
+        return { ok: true, result: shownNow };
       }
       if (method === 'photo.thumbnail') {
         const height = Number(params?.height ?? 90);
@@ -178,6 +191,8 @@ function fakeEngine(given: Project, metadata: Readonly<Record<string, Omit<Media
     willImport: (media: Media[]) => { importing = media; },
     /** The photos whose pictures cannot be read from now on: neither shown nor drawn small. */
     drawsNot: (photos: string[]) => { undrawn = new Set(photos); },
+    /** What the engine adds to what it says it shows, when it is asked: a draft, LUTs that it cannot read. */
+    tells: (more: Record<string, unknown>) => { added = more; },
     /** The shell tells the page an event of the engine. */
     event: (event: EngineEvent) => act(() => { listeners.forEach(listener => listener(event)); }),
   };
@@ -204,6 +219,8 @@ const one = (name: string) => {
 const button = (name: string) => one(name) as HTMLButtonElement;
 type Bridge = { call: ReturnType<typeof vi.fn> };
 const calls = (bridge: Bridge, method: string) => bridge.call.mock.calls.filter(([each]) => each === method).map(([, params]) => params);
+/** How the page asked the timeline monitor to show photos, leaving out its asking what it shows (`{}`). */
+const showings = (bridge: Bridge) => calls(bridge, 'viewer.photo').filter(params => params !== undefined && Object.keys(params as object).length > 0);
 /** The operations of each transaction sent, in order. */
 const applied = (bridge: Bridge) => calls(bridge, 'transaction.apply').map(params => (params as { ops: Op[] }).ops);
 const last = (bridge: Bridge) => applied(bridge).at(-1);
@@ -627,14 +644,14 @@ describe('the stills and the photos', () => {
 
   it('shows the current photo on the timeline monitor in place of its timeline, fits it or shows it at 1:1, and gives the timeline back as the page is left', async () => {
     const engine = await mount(projectOf({ albums: [...ALBUMS, { id: 'l9', name: 'Later', photos: [] }] }));
-    expect(calls(engine.bridge, 'viewer.photo')).toEqual([{ photo: 'p1' }]);
+    expect(showings(engine.bridge)).toEqual([{ photo: 'p1' }]);
     // The viewer is the engine's view, as the Color page hosts it.
     expect(marked('viewer')).toHaveLength(1);
     expect(one('photo-viewer').querySelector('img')).toBeNull();
     expect(one('viewer-size').textContent).toBe('6000 × 4000');
     fireEvent.click(card('p2'));
     await settle();
-    expect(calls(engine.bridge, 'viewer.photo')).toEqual([{ photo: 'p1' }, { photo: 'p2' }]);
+    expect(showings(engine.bridge)).toEqual([{ photo: 'p1' }, { photo: 'p2' }]);
     fireEvent.click(one('viewer-fit'));
     fireEvent.click(one('viewer-actual'));
     await settle();
@@ -645,7 +662,7 @@ describe('the stills and the photos', () => {
     fireEvent.click(one('lightbox-toggle'));
     fireEvent.click(one('lightbox-toggle'));
     await settle();
-    expect(calls(engine.bridge, 'viewer.photo')).toHaveLength(2);
+    expect(showings(engine.bridge)).toHaveLength(2);
     // A photo that the engine cannot draw: the still of its file, and why.
     engine.drawsNot(['p3']);
     fireEvent.click(card('p3'));
@@ -658,7 +675,287 @@ describe('the stills and the photos', () => {
     // Leaving the page gives the timeline monitor its timeline again.
     fireEvent.click(document.querySelector('.studio-pages [data-test="page-media"]')!);
     await settle();
-    expect(calls(engine.bridge, 'viewer.photo').at(-1)).toEqual({ photo: null });
+    expect(showings(engine.bridge).at(-1)).toEqual({ photo: null });
+  });
+
+  it('says quietly that the picture shown is a draft and which LUTs it lacks, as the engine says when it is asked again', async () => {
+    const engine = await mount();
+    expect([marked('viewer-draft'), marked('viewer-missing-luts')]).toEqual([[], []]);
+    engine.tells({ draft: true, missing_luts: [{ name: 'warm.cube', message: 'not found' }, { name: 'film.cube', message: 'unreadable' }] });
+    // A change of the project: the page asks what is shown.
+    press('3');
+    await settle();
+    expect(calls(engine.bridge, 'viewer.photo')).toContainEqual({});
+    expect(one('viewer-draft').textContent).toBe('Preview');
+    expect(one('viewer-draft').getAttribute('title')).toBe(en.hint.studio.photoPage.draft);
+    expect(one('viewer-missing-names').textContent).toBe('warm.cube, film.cube');
+    engine.tells({});
+    press('4');
+    await settle();
+    expect([marked('viewer-draft'), marked('viewer-missing-luts')]).toEqual([[], []]);
+  });
+});
+
+describe('the replay of the browser', () => {
+  it('checks how a photo is to be shown as the engine does, and then draws none', async () => {
+    const bridge = createMockEngine();
+    const asked = (params: Record<string, unknown>) => bridge.call('viewer.photo', params);
+    expect(await asked({})).toEqual({ ok: true, result: { monitor: 'timeline', photo: null } });
+    for (const [params, reason] of [
+      [{ uncropped: true }, 'photo'],
+      [{ photo: null, compare: { before: 'original', layout: 'split' } }, 'photo'],
+      [{ photo: 'p9', uncropped: true, compare: { before: 'original', layout: 'split' } }, 'compare'],
+    ] as const) {
+      const answer = await asked(params);
+      expect(answer.ok).toBe(false);
+      expect(!answer.ok && answer.error.data).toEqual({ reason });
+    }
+    const drawn = await asked({ photo: 'p9', uncropped: true });
+    expect(drawn.ok).toBe(false);
+  });
+});
+
+describe('the thumbnails of photos', () => {
+  it('are drawn again as the colour management of the project changes, which the engine draws them through', async () => {
+    const engine = await mount();
+    const before = calls(engine.bridge, 'photo.thumbnail').length;
+    expect(before).toBeGreaterThan(0);
+    await act(async () => {
+      await engine.bridge.call('transaction.apply', { ops: [{ op: 'set_color_settings', settings: { separate_gamma: true } }] });
+    });
+    await settle();
+    expect(calls(engine.bridge, 'photo.thumbnail').length).toBeGreaterThan(before);
+  });
+});
+
+/** The view of the timeline monitor tells the page what the pointer does on the picture, in its pixels. */
+function pointerOn(engine: ReturnType<typeof fakeEngine>, kind: 'down' | 'move' | 'up', x: number, y: number, held: { ctrl?: boolean; shift?: boolean } = {}) {
+  pointed += 1;
+  engine.event({
+    kind: 'notification', session: 1, method: 'view.pointer', params: {
+      monitor: 'timeline', instance: 1, event: pointed, kind, button: kind === 'move' ? null : 'left', buttons: kind === 'up' ? [] : ['left'], x, y,
+      inside: true, window: { x: 0, y: 0 }, shift: held.shift ?? false, ctrl: held.ctrl ?? false, alt: false, presentation: null,
+    },
+  } as EngineEvent);
+}
+let pointed = 0;
+/** The overlay that the page had the view draw last. */
+const overlay = (bridge: Bridge) => (calls(bridge, 'view.overlay').at(-1) as { overlay: { canvas: number[]; lines: number[][][]; dots: { kind: string; at: number[][] }[]; shade: number[] } | null }).overlay;
+/** The frame that the last operation set. */
+const frameSet = (bridge: Bridge) => (last(bridge)![0] as Extract<Op, { op: 'set_photo_frame' }>).frame;
+
+describe('the crop tool', () => {
+  it('opens with R on the photo shown uncropped, crops by a corner dragged as one step to undo, and Enter keeps what it did', async () => {
+    const engine = await mount();
+    press('r');
+    await settle();
+    expect(one('crop-panel')).toBeTruthy();
+    expect(button('crop-toggle').getAttribute('aria-pressed')).toBe('true');
+    expect(showings(engine.bridge).at(-1)).toEqual({ photo: 'p1', uncropped: true });
+    expect(calls(engine.bridge, 'view.pointer').at(-1)).toEqual({ monitor: 'timeline', on: true, cursor: 'arrow' });
+    // The box is the whole canvas, nothing shaded, its eight handles.
+    expect(overlay(engine.bridge)).toMatchObject({ canvas: [6000, 4000], shade: [0, 0, 6000, 4000], lines: [[[0, 0], [6000, 0], [6000, 4000], [0, 4000], [0, 0]]] });
+    expect(overlay(engine.bridge)!.dots[0].at).toHaveLength(8);
+    // Hovering over the right side says that it is dragged sideways.
+    pointerOn(engine, 'move', 5996, 2000);
+    await settle();
+    expect(calls(engine.bridge, 'view.pointer').at(-1)).toEqual({ monitor: 'timeline', on: true, cursor: 'resize_ew' });
+    pointerOn(engine, 'down', 5998, 3997);
+    pointerOn(engine, 'move', 4500, 3500);
+    await settle();
+    pointerOn(engine, 'move', 3000, 2000);
+    await settle();
+    // While it is dragged, the thirds and the handle dragged.
+    const dragged = overlay(engine.bridge)!;
+    expect(dragged.lines).toHaveLength(5);
+    expect(dragged.dots.at(-1)).toEqual({ kind: 'active', at: [[3000, 2000]] });
+    expect(dragged.shade).toEqual([0, 0, 3000, 2000]);
+    pointerOn(engine, 'up', 3000, 2000);
+    await settle();
+    const sent = calls(engine.bridge, 'transaction.apply') as { ops: Op[]; gesture?: { id: string; end?: boolean } }[];
+    const gesture = sent[0].gesture!.id;
+    expect(sent.every(each => each.gesture?.id === gesture)).toBe(true);
+    expect(sent.at(-1)!.gesture!.end).toBe(true);
+    expect(frameSet(engine.bridge)).toEqual({ crop: { x: 0, y: 0, width: 3000, height: 2000 }, angle: 0, turns: 0, flip_horizontal: false, flip_vertical: false });
+    expect(overlay(engine.bridge)!.lines).toHaveLength(1);
+    // Enter leaves the tool with the crop kept: the photo shown cropped again, nothing drawn over it, the pointer let go.
+    press('Enter');
+    await settle();
+    expect(marked('crop-panel')).toEqual([]);
+    expect(showings(engine.bridge).at(-1)).toEqual({ photo: 'p1' });
+    expect(calls(engine.bridge, 'view.overlay').at(-1)).toEqual({ monitor: 'timeline', overlay: null });
+    expect(calls(engine.bridge, 'view.pointer').at(-1)).toEqual({ monitor: 'timeline', on: false });
+    expect(engine.project().photos![0].versions[0].frame.crop).toEqual({ x: 0, y: 0, width: 3000, height: 2000 });
+  });
+
+  it('moves the box, holds it to an aspect, turns, flips and resets the frame, and Esc gives back the frame that it had', async () => {
+    const engine = await mount();
+    fireEvent.click(one('crop-toggle'));
+    await settle();
+    // 1:1 crops to the largest square of the picture, about its middle.
+    fireEvent.change(one('crop-aspect'), { target: { value: '1:1' } });
+    await settle();
+    expect(frameSet(engine.bridge).crop).toEqual({ x: 1000, y: 0, width: 4000, height: 4000 });
+    // Moved by a drag inside it.
+    pointerOn(engine, 'down', 3000, 2000);
+    pointerOn(engine, 'move', 2500, 2000);
+    await settle();
+    pointerOn(engine, 'up', 2500, 2000);
+    await settle();
+    expect(frameSet(engine.bridge).crop).toEqual({ x: 500, y: 0, width: 4000, height: 4000 });
+    // A corner held to the square.
+    pointerOn(engine, 'down', 4500, 4000);
+    pointerOn(engine, 'move', 3500, 2500);
+    await settle();
+    pointerOn(engine, 'up', 3500, 2500);
+    await settle();
+    expect(frameSet(engine.bridge).crop).toEqual({ x: 500, y: 0, width: 3000, height: 3000 });
+    // 4:5 on a square box is taken as it is named; swapped, it lies the other way.
+    fireEvent.change(one('crop-aspect'), { target: { value: '4:5' } });
+    await settle();
+    expect(frameSet(engine.bridge).crop).toEqual({ x: 1400, y: 0, width: 3200, height: 4000 });
+    fireEvent.click(one('crop-swap'));
+    await settle();
+    expect(frameSet(engine.bridge).crop).toEqual({ x: 500, y: 0, width: 5000, height: 4000 });
+    fireEvent.click(one('crop-turn-right'));
+    await settle();
+    expect(frameSet(engine.bridge)).toEqual({ crop: { x: 0, y: 500, width: 4000, height: 5000 }, angle: 0, turns: 1, flip_horizontal: false, flip_vertical: false });
+    // A quarter turn shows the photo again, on its turned canvas.
+    expect(showings(engine.bridge).at(-1)).toEqual({ photo: 'p1', uncropped: true });
+    expect(overlay(engine.bridge)!.canvas).toEqual([4000, 6000]);
+    fireEvent.click(one('crop-flip-horizontal'));
+    await settle();
+    expect(frameSet(engine.bridge)).toMatchObject({ turns: 1, flip_horizontal: true });
+    fireEvent.click(one('crop-reset'));
+    await settle();
+    expect(frameSet(engine.bridge)).toEqual({ crop: null, angle: 0, turns: 0, flip_horizontal: false, flip_vertical: false });
+    fireEvent.click(one('crop-turn-left'));
+    await settle();
+    expect(frameSet(engine.bridge).turns).toBe(3);
+    // Esc: the frame that the photo had as the tool was opened, in one step, and the tool left.
+    const before = applied(engine.bridge).length;
+    press('Escape');
+    await settle();
+    expect(applied(engine.bridge)).toHaveLength(before + 1);
+    expect(frameSet(engine.bridge)).toEqual({ crop: null, angle: 0, turns: 0, flip_horizontal: false, flip_vertical: false });
+    expect(marked('crop-panel')).toEqual([]);
+    // Esc again leaves the LightBox, as it did: nothing else.
+    press('Escape');
+    await settle();
+    expect(applied(engine.bridge)).toHaveLength(before + 1);
+  });
+
+  it('straightens by a line drawn along the horizon and by the angle, cropping inside the turned picture, and Esc takes a drag back', async () => {
+    const engine = await mount();
+    press('r');
+    await settle();
+    // Ctrl held as the button is pressed draws a line; let go, the photo is turned so that the line is level.
+    pointerOn(engine, 'down', 1000, 1000, { ctrl: true });
+    pointerOn(engine, 'move', 2000, 1100);
+    await settle();
+    expect(overlay(engine.bridge)!.lines.at(-1)).toEqual([[1000, 1000], [2000, 1100]]);
+    pointerOn(engine, 'up', 2000, 1100);
+    await settle();
+    const levelled = frameSet(engine.bridge);
+    expect(levelled.angle).toBe(-5.71);
+    const crop = levelled.crop!;
+    expect(crop.width / crop.height).toBeCloseTo(1.5, 3);
+    expect(crop.x + crop.width / 2).toBeCloseTo(3000, 1);
+    expect(crop.width).toBeLessThan(6000);
+    // The angle dragged: one gesture, its last setting kept.
+    const before = calls(engine.bridge, 'transaction.apply').length;
+    fireEvent.change(one('crop-angle'), { target: { value: '3' } });
+    fireEvent.change(one('crop-angle'), { target: { value: '4.5' } });
+    fireEvent.pointerUp(one('crop-angle'));
+    await settle();
+    const slid = (calls(engine.bridge, 'transaction.apply') as { ops: Op[]; gesture?: { id: string; end?: boolean } }[]).slice(before);
+    expect(new Set(slid.map(each => each.gesture?.id)).size).toBe(1);
+    expect(slid.at(-1)!.gesture!.end).toBe(true);
+    expect(frameSet(engine.bridge).angle).toBe(4.5);
+    expect(one('crop-angle-value').textContent).toBe('4.5°');
+    // The Straighten button draws a line without Ctrl; Esc during a drag takes it back alone.
+    fireEvent.click(one('crop-straighten'));
+    await settle();
+    expect(calls(engine.bridge, 'view.pointer').at(-1)).toEqual({ monitor: 'timeline', on: true, cursor: 'crosshair' });
+    fireEvent.click(one('crop-straighten'));
+    await settle();
+    const count = applied(engine.bridge).length;
+    pointerOn(engine, 'down', 3000, 2000);
+    pointerOn(engine, 'move', 3300, 2000);
+    await settle();
+    press('Escape');
+    await settle();
+    pointerOn(engine, 'move', 3600, 2000);
+    pointerOn(engine, 'up', 3600, 2000);
+    await settle();
+    // The drag sent its moves as a gesture, which Esc put back, and the moves after it did nothing.
+    expect(engine.project().photos![0].versions[0].frame.angle).toBe(4.5);
+    expect(engine.project().photos![0].versions[0].frame.crop).toEqual(frameSet(engine.bridge).crop);
+    expect(one('crop-panel')).toBeTruthy();
+    expect(applied(engine.bridge).length).toBeGreaterThan(count);
+  });
+
+  it('is turned on by its button too, and is left as the LightBox is shown', async () => {
+    const engine = await mount();
+    fireEvent.click(one('crop-toggle'));
+    await settle();
+    expect(one('crop-panel')).toBeTruthy();
+    fireEvent.click(one('lightbox-toggle'));
+    await settle();
+    expect(marked('crop-panel')).toEqual([]);
+    expect(showings(engine.bridge).at(-1)).toEqual({ photo: 'p1' });
+    fireEvent.click(one('lightbox-toggle'));
+    await settle();
+    expect(marked('crop-panel')).toEqual([]);
+    expect(button('crop-toggle').getAttribute('aria-pressed')).toBe('false');
+  });
+});
+
+describe('before and after', () => {
+  it('compares the photo with its file or another version, split or side by side, toggled with the backslash, and not while cropping', async () => {
+    const two = photo('p1', 'm1', { versions: [newLook('Version 1'), newLook('Warm')], version: 1 });
+    const engine = await mount(projectOf({ photos: [two, ...PHOTOS.slice(1)] }));
+    press('\\');
+    await settle();
+    expect(showings(engine.bridge).at(-1)).toEqual({ photo: 'p1', compare: { before: 'original', layout: 'split' } });
+    expect(calls(engine.bridge, 'view.viewport').at(-1)).toEqual({ monitor: 'timeline', mode: 'fit' });
+    expect(button('compare-toggle').getAttribute('aria-pressed')).toBe('true');
+    expect(button('viewer-actual').disabled).toBe(true);
+    fireEvent.change(one('compare-layout'), { target: { value: 'side_by_side' } });
+    await settle();
+    expect(showings(engine.bridge).at(-1)).toEqual({ photo: 'p1', compare: { before: 'original', layout: 'side_by_side' } });
+    expect([...one('compare-before').querySelectorAll('option')].map(each => each.textContent)).toEqual(['Original file', 'Version 1', 'Warm']);
+    fireEvent.change(one('compare-before'), { target: { value: 'v0' } });
+    await settle();
+    expect(showings(engine.bridge).at(-1)).toEqual({ photo: 'p1', compare: { before: { version: 0 }, layout: 'side_by_side' } });
+    // The crop tool shows the photo uncropped, not compared; the backslash does nothing meanwhile.
+    press('r');
+    await settle();
+    expect(showings(engine.bridge).at(-1)).toEqual({ photo: 'p1', uncropped: true });
+    expect(button('compare-toggle').disabled).toBe(true);
+    press('\\');
+    await settle();
+    expect(showings(engine.bridge).at(-1)).toEqual({ photo: 'p1', uncropped: true });
+    press('Enter');
+    await settle();
+    expect(showings(engine.bridge).at(-1)).toEqual({ photo: 'p1', compare: { before: { version: 0 }, layout: 'side_by_side' } });
+    press('\\');
+    await settle();
+    expect(showings(engine.bridge).at(-1)).toEqual({ photo: 'p1' });
+    expect(marked('compare-layout')).toEqual([]);
+  });
+
+  it('compares with the file where the version compared with is gone', async () => {
+    const two = photo('p1', 'm1', { versions: [newLook('Version 1'), newLook('Warm')], version: 0 });
+    const engine = await mount(projectOf({ photos: [two, ...PHOTOS.slice(1)] }));
+    fireEvent.click(one('compare-toggle'));
+    await settle();
+    fireEvent.change(one('compare-before'), { target: { value: 'v1' } });
+    await settle();
+    expect(showings(engine.bridge).at(-1)).toEqual({ photo: 'p1', compare: { before: { version: 1 }, layout: 'split' } });
+    fireEvent.click(marked('version-remove')[1]);
+    await settle();
+    expect(showings(engine.bridge).at(-1)).toEqual({ photo: 'p1', compare: { before: 'original', layout: 'split' } });
   });
 });
 
@@ -958,6 +1255,106 @@ describe('what the File tab and the order of an album work out', () => {
       ['earlier', 'later', 'first', 'last'].map(to => ({ kind: 'reorder', to })));
     expect(photoKey(key({ key: 'ArrowLeft', alt: true, shift: true }))).toBeNull();
     expect(photoKey(key({ key: 'ArrowLeft', alt: true, ctrl: true }))).toBeNull();
+  });
+
+  it('reads R as the crop tool and the backslash as the comparison, as Lightroom does', () => {
+    expect(photoKey(key({ key: 'r', code: 'KeyR' }))).toEqual({ kind: 'crop' });
+    // By where it lies, on a layout that types another letter there.
+    expect(photoKey(key({ key: 'к', code: 'KeyR' }))).toEqual({ kind: 'crop' });
+    expect(photoKey(key({ key: '\\', code: 'Backslash' }))).toEqual({ kind: 'compare' });
+    expect(photoKey(key({ key: 'r', ctrl: true }))).toBeNull();
+    expect(photoKey(key({ key: 'R', shift: true, code: 'KeyR' }))).toBeNull();
+    expect(photoKey(key({ key: 'r', repeat: true }))).toBeNull();
+  });
+
+  it('reads a time set by hand from a date, a clock and its offset, and a place from its fields, each within its bounds', () => {
+    expect(timeOf('2026-11-18T21:30:05', 480)).toEqual({ utc: 1_795_008_605, offset: 480 });
+    expect(timeOf('2026-11-18T13:30', null)).toEqual({ utc: 1_795_008_600 });
+    expect(timeOf('0001-01-01T00:00:00', null)).toEqual({ utc: -62_135_596_800 });
+    expect(timeOf('9999-12-31T23:59:59', null)).toEqual({ utc: 253_402_300_799 });
+    // An hour east of UTC, the first second of the year 1 is before the first that a photo takes.
+    expect(timeOf('0001-01-01T00:00:00', 60)).toBeNull();
+    for (const [clock, offset] of [['2026-02-30T10:00', null], ['2026-11-18', null], ['2026-11-18T10:00', 1081], ['2026-11-18T10:00', 7.5]] as const) {
+      expect(timeOf(clock, offset)).toBeNull();
+    }
+    expect(clockOf({ utc: 1_795_008_605, offset: 480 })).toBe('2026-11-18T21:30:05');
+    expect(clockOf({ utc: 1_795_008_605 })).toBe('2026-11-18T13:30:05');
+    expect(clockOf({ utc: -62_135_596_800 })).toBe('0001-01-01T00:00:00');
+    expect(clockOfExif('2026-11-18T21:30:05.25')).toBe('2026-11-18T21:30:05');
+    expect(placeOf('48.8566', '2.3522', '')).toEqual({ latitude: 48.8566, longitude: 2.3522 });
+    expect(placeOf(' -33,9 ', '151.2', '-12.5')).toEqual({ latitude: -33.9, longitude: 151.2, altitude: -12.5 });
+    for (const [north, east, height] of [['91', '0', ''], ['0', '-180.5', ''], ['', '0', ''], ['0', '0', '1000001'], ['0', 'east', '']]) {
+      expect(placeOf(north, east, height)).toBeNull();
+    }
+    expect([OFFSETS[0], OFFSETS.at(-1), OFFSETS.length, OFFSETS.includes(0), OFFSETS.includes(330)]).toEqual([-1080, 1080, 145, true, true]);
+  });
+
+  it('tells a look apart by the facts of the still that it shows and by the colour management of the project', () => {
+    const shown = photo('p1', 'm1');
+    const [beach] = MEDIA;
+    const video = beach.facts.video!;
+    const base = lookKey(shown, beach, 'yrgb');
+    expect(lookKey(shown, beach, 'yrgb')).toBe(base);
+    expect(lookKey(shown, beach, 'aces')).not.toBe(base);
+    for (const other of [
+      { ...beach, facts: { ...beach.facts, video: { ...video, rotation: 90 } } },
+      { ...beach, facts: { ...beach.facts, video: { ...video, mirror: true } } },
+      { ...beach, facts: { ...beach.facts, video: { ...video, width: 3000 } } },
+      { ...beach, identity: { ...beach.identity, modified_us: 1 } },
+    ]) expect(lookKey(shown, other, 'yrgb')).not.toBe(base);
+  });
+});
+
+describe('the time and the place set by hand', () => {
+  it('sets the time by a date, a clock and its offset, and the place by its numbers, from what the file says, refusing what is out of bounds', async () => {
+    const engine = await mount(projectOf(), en, { m1: BEACH_EXIF });
+    fireEvent.click(one('photo-time-set'));
+    expect((one('set-time-clock') as HTMLInputElement).value).toBe('2026-11-18T21:30:05');
+    expect((one('set-time-offset') as HTMLSelectElement).value).toBe('480');
+    fireEvent.change(one('set-time-clock'), { target: { value: '2026-11-19T08:00:30' } });
+    fireEvent.change(one('set-time-offset'), { target: { value: '-300' } });
+    fireEvent.click(one('set-time-save'));
+    await settle();
+    expect(last(engine.bridge)).toEqual([{ op: 'set_photos', photos: [{ id: 'p1', time: { utc: Date.UTC(2026, 10, 19, 13, 0, 30) / 1000, offset: -300 } }] }]);
+    expect(marked('set-time')).toEqual([]);
+    expect(one('photo-time').dataset.source).toBe('hand');
+    // Now it starts from what is set by hand. A clock with no day is refused and sets nothing.
+    fireEvent.click(one('photo-time-set'));
+    expect((one('set-time-clock') as HTMLInputElement).value).toBe('2026-11-19T08:00:30');
+    expect((one('set-time-offset') as HTMLSelectElement).value).toBe('-300');
+    fireEvent.change(one('set-time-clock'), { target: { value: '' } });
+    const count = applied(engine.bridge).length;
+    fireEvent.click(one('set-time-save'));
+    expect(one('set-time-wrong').textContent).toBe(en.hint.studio.photoPage.timeInvalid);
+    expect(applied(engine.bridge)).toHaveLength(count);
+    fireEvent.keyDown(one('set-time-clock'), { key: 'Escape' });
+    expect(marked('set-time')).toEqual([]);
+    // The place, from the file's, within its bounds, set with Enter.
+    fireEvent.click(one('photo-place-set'));
+    expect(['set-place-latitude', 'set-place-longitude', 'set-place-altitude'].map(name => (one(name) as HTMLInputElement).value))
+      .toEqual(['31.24', '121.471667', '-12.5']);
+    fireEvent.change(one('set-place-latitude'), { target: { value: '91' } });
+    fireEvent.click(one('set-place-save'));
+    expect(one('set-place-wrong').textContent).toBe(en.hint.studio.photoPage.placeInvalid);
+    expect(applied(engine.bridge)).toHaveLength(count);
+    fireEvent.change(one('set-place-latitude'), { target: { value: '48.8566' } });
+    fireEvent.change(one('set-place-longitude'), { target: { value: '2.3522' } });
+    fireEvent.change(one('set-place-altitude'), { target: { value: '' } });
+    fireEvent.keyDown(one('set-place-altitude'), { key: 'Enter' });
+    await settle();
+    expect(last(engine.bridge)).toEqual([{ op: 'set_photos', photos: [{ id: 'p1', place: { latitude: 48.8566, longitude: 2.3522 } }] }]);
+    expect(one('photo-place-value').textContent).toBe('48.85660, 2.35220');
+    expect(marked('set-place')).toEqual([]);
+  });
+
+  it('starts empty where neither the photo nor its file says, with the offset not known', async () => {
+    await mount();
+    fireEvent.click(one('photo-time-set'));
+    expect((one('set-time-clock') as HTMLInputElement).value).toBe('');
+    expect((one('set-time-offset') as HTMLSelectElement).value).toBe('');
+    fireEvent.click(one('set-time-cancel'));
+    fireEvent.click(one('photo-place-set'));
+    expect((one('set-place-latitude') as HTMLInputElement).value).toBe('');
   });
 });
 
@@ -1305,6 +1702,40 @@ describe('the import of photos', () => {
     // Six were left out and four are listed.
     expect(one('left-out-more').textContent).toBe('+2');
     expect(one('import-notes').textContent).toContain('2 bursts');
+  });
+
+  it('keeps saying how far an import has come while another page is shown, and what it did or why it failed once the page is shown again', async () => {
+    const shell = await withImports();
+    const showPage = async (page: 'media' | 'photo') => {
+      fireEvent.click(document.querySelector(`.studio-pages [data-test="page-${page}"]`)!);
+      await settle();
+    };
+    fireEvent.click(one('import-folder'));
+    fireEvent.click(one('import-start'));
+    await settle();
+    shell.engine.event({ kind: 'photo-import', session: 1, phase: 'photos', done: 2, total: 8 });
+    expect(one('import-count').textContent).toBe('2 / 8');
+    await showPage('media');
+    expect(marked('photo-import')).toEqual([]);
+    shell.engine.event({ kind: 'photo-import', session: 1, phase: 'videos', done: 5, total: 8 });
+    await showPage('photo');
+    expect(one('import-phase').textContent).toBe('Adding live videos');
+    expect(one('import-count').textContent).toBe('5 / 8');
+    expect(button('import-folder').disabled).toBe(true);
+    // It ends while the page is away.
+    await showPage('media');
+    await shell.finish({ ok: true, result: IMPORTED });
+    await showPage('photo');
+    expect(one('imported-photos').textContent).toBe('12');
+    fireEvent.click(one('import-close'));
+    fireEvent.click(one('import-library'));
+    fireEvent.click(one('import-start'));
+    await settle();
+    await showPage('media');
+    await shell.finish({ ok: false, error: { code: null, message: 'Photos are being imported into this project already.', data: null } });
+    await showPage('photo');
+    expect(one('problem-said').textContent).toBe(en.hint.studio.photoPage.photoImportFailed);
+    expect([marked('import-progress'), marked('import-summary')]).toEqual([[], []]);
   });
 
   it('says when the photos could not be imported, and nothing where nothing was chosen', async () => {

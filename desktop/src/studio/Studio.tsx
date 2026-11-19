@@ -410,6 +410,7 @@ export function Studio({ cwd, engine, language, conversationHidden = false, onTo
       media={project?.media ?? NO_MEDIA}
       photos={project?.photos ?? NO_PHOTOS}
       albums={project?.albums ?? NO_ALBUMS}
+      color={project?.color}
       language={language}
       onProblem={(said, failure) => fail(said)(failure)}
     />}

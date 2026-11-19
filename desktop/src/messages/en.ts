@@ -900,6 +900,18 @@ export const en = {
         importPhases: { albums: 'Making albums', photos: 'Adding photos', videos: 'Adding live videos', order: 'Putting photos into albums' },
         importStop: 'Stop', importDone: 'Import finished', importedPhotos: 'Photos added', importedAlready: 'Already in the project',
         importedVideos: 'Videos added', importedAlbums: 'Albums made', importedLeftOut: 'Left out', importNotes: 'Notes',
+        crop: {
+          tool: 'Crop', aspect: 'Aspect', free: 'Free', original: 'Original', custom: 'Custom', ratioWidth: 'Ratio width',
+          ratioHeight: 'Ratio height', swap: 'Swap orientation', straighten: 'Straighten', angle: 'Angle', turnLeft: 'Rotate left',
+          turnRight: 'Rotate right', flipHorizontal: 'Flip horizontal', flipVertical: 'Flip vertical', reset: 'Reset frame', done: 'Done',
+        },
+        compare: {
+          tool: 'Before and after', with: 'Compare with', original: 'Original file', layout: 'Layout', split: 'Split',
+          sideBySide: 'Side by side',
+        },
+        preview: 'Preview', missingLuts: 'Missing LUTs', setTime: 'Set the time', setPlace: 'Set the place', dateTime: 'Date and time',
+        offset: 'UTC offset', offsetUnknown: 'Not known', latitude: 'Latitude', longitude: 'Longitude', altitude: 'Altitude in metres',
+        setValue: 'Set',
       },
       /**
        * The Fusion page, in DaVinci Resolve's words (Reference Manual 20, Chapters 64, 67 and 70): the kinds of nodes and their inputs, the
@@ -2235,7 +2247,13 @@ export const en = {
           refused: 'The project could not take these.',
           apple: 'Apple Photos keeps these in a way that cannot be read.',
         },
-        keys: 'Keys: 0 to 5 set the rating, P picks, X rejects, U removes the flag, 6 to 9 set the orange, yellow, green and blue labels, the arrow keys move along the filmstrip, Alt with the arrow keys moves the photos chosen within the album, and G shows the LightBox.',
+        keys: 'Keys: 0 to 5 set the rating, P picks, X rejects, U removes the flag, 6 to 9 set the orange, yellow, green and blue labels, the arrow keys move along the filmstrip, Alt with the arrow keys moves the photos chosen within the album, G shows the LightBox, R turns the crop tool on and off, and \\ compares the photo before and after.',
+        crop: 'Drag a corner or a side to crop, and inside the box to move it. Straighten, or Ctrl held, draws a line along the horizon. Enter applies and Esc cancels.',
+        compareNeedsView: 'The comparison is drawn by the viewer of the engine, which a browser does not have.',
+        draft: 'A draft is shown while a setting changes, and the sharp picture follows.',
+        missingLuts: 'These LUTs cannot be read, so the photo is shown without them.',
+        timeInvalid: 'Give a date and a time between the years 1 and 9999.',
+        placeInvalid: 'The latitude is from -90 to 90 degrees, the longitude from -180 to 180, and the altitude within 1000000 metres.',
       },
     },
   },

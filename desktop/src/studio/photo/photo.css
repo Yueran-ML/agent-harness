@@ -147,7 +147,7 @@
   display: flex;
   flex-wrap: wrap;
   justify-content: flex-end;
-  gap: 2px;
+  gap: var(--s1);
 }
 
 .photo-album-tree, .photo-still-list {
@@ -357,7 +357,7 @@
 .photo-card {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: var(--s1);
   min-width: 0;
   padding: 2px;
   border: 2px solid transparent;
@@ -486,7 +486,7 @@
 .photo-tabs {
   flex: none;
   display: flex;
-  gap: 2px;
+  gap: var(--s1);
   padding: var(--s1) var(--s2) 0;
   border-bottom: 1px solid var(--line);
 }
@@ -569,7 +569,7 @@
 .photo-choices {
   display: flex;
   flex-wrap: wrap;
-  gap: 2px;
+  gap: var(--s1);
 }
 
 .photo-star {
@@ -710,7 +710,7 @@ textarea.photo-text {
 .photo-keyword {
   display: inline-flex;
   align-items: center;
-  gap: 2px;
+  gap: var(--s1);
   padding: 1px 2px 1px 6px;
   border-radius: 999px;
   font-size: var(--text-caption);
@@ -864,4 +864,87 @@ textarea.photo-text {
       "side"
       "inspector";
   }
+}
+
+/* --- The crop tool and the comparison, over the viewer. The bar and the panel span it. */
+.photo-viewer > .photo-viewer-tools,
+.photo-crop {
+  align-self: stretch;
+}
+
+.photo-crop {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s1) var(--s2);
+  padding: var(--s1) var(--s2);
+  background: var(--ink-1);
+  font-size: var(--text-caption);
+  color: var(--moon-1);
+}
+
+.photo-crop-field,
+.photo-crop-ratio {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s1);
+}
+
+.photo-crop-ratio input {
+  width: 7ch;
+}
+
+.photo-crop-angle input[type='range'] {
+  width: 12rem;
+}
+
+.photo-crop-angle output {
+  min-width: 6ch;
+  font-variant-numeric: tabular-nums;
+}
+
+/* A draft shown while a setting changes: said quietly. */
+.photo-badge {
+  flex: none;
+  padding: 0 var(--s1);
+  border-radius: var(--r1);
+  font-size: var(--text-caption);
+  color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.photo-viewer-missing {
+  max-width: 40ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--warn);
+}
+
+/* --- Setting the time and the place of a photo by hand, in the File tab. */
+.photo-set {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--s1) var(--s2);
+  padding: var(--s2) 0;
+}
+
+.photo-set label {
+  display: inline-flex;
+  flex-direction: column;
+  gap: var(--s1);
+  font-size: var(--text-caption);
+  color: var(--moon-2);
+}
+
+.photo-set input[type='number'] {
+  width: 12ch;
+}
+
+.photo-set-error {
+  flex-basis: 100%;
+  font-size: var(--text-caption);
+  color: var(--bad);
 }

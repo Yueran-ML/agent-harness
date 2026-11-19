@@ -1,15 +1,15 @@
-import { useEffect, useId, useState, type KeyboardEvent } from 'react';
+import { useEffect, useId, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { Copy, Flag, FlagOff, Minus, Pencil, RotateCcw, Trash2, X } from 'lucide-react';
 import { useWords } from '../../app/locale';
 import {
-  LONGEST_CAPTION, LONGEST_KEYWORD, LONGEST_TITLE, MOST_STARS, PHOTO_FLAGS, PHOTO_LABELS, type Media, type Op, type Photo,
+  LONGEST_CAPTION, LONGEST_KEYWORD, LONGEST_TITLE, MOST_PHOTO_ALTITUDE, MOST_STARS, PHOTO_FLAGS, PHOTO_LABELS, type Media, type Op, type Photo,
   type PhotoFlag, type PhotoLabel,
 } from '../engine';
 import { NameField } from '../media/NameField';
 import { addVersion, chooseVersion, removeVersion, renameVersion, type PhotoSettings } from '../photos';
 import {
-  addKeywordsOps, apertureText, cameraText, exposureText, fileSize, focalText, keywordsOf, parsedKeywords, photoSize, placeText,
-  removeKeywordOps, settingOps, takenText, timeText, uprightSize,
+  addKeywordsOps, apertureText, cameraText, clockOf, clockOfExif, exposureText, fileSize, focalText, keywordsOf, offsetText, OFFSETS,
+  parsedKeywords, photoSize, placeOf, placeText, removeKeywordOps, settingOps, takenText, timeOf, timeText, uprightSize,
 } from './library';
 import { useMetadata, type MetadataReader } from './metadata';
 import { LabelSwatch } from './PhotoCard';
@@ -114,12 +114,16 @@ export function FileTab({ photo, media, picture, mediaById, chosen, reader, onEd
 
 /**
  * What the EXIF of the photo's own file says, and when and where it was taken: as set by hand where it is, marked so, with what
- * the file says beside it and a button that gives the photo the file's again (`null`), else as the file says it.
+ * the file says beside it and a button that gives the photo the file's again (`null`), else as the file says it. Each is set by
+ * hand with its pencil: the time as a date and a clock with how far that clock is off UTC (or not known), the place as a latitude,
+ * a longitude and, if known, an altitude, each kept within what the project takes; they start from what is set, else from the file.
  */
 function Metadata({ photo, state, onEdit }: { photo: Photo; state: ReturnType<typeof useMetadata>; onEdit: (ops: Op[]) => void }) {
   const words = useWords();
   const labels = words.label.studio.photoPage;
   const said = words.hint.studio.photoPage;
+  const [setting, setSetting] = useState<'time' | 'place' | null>(null);
+  useEffect(() => setSetting(null), [photo.id]);
   const read = state.state === 'read' ? state.metadata : null;
   const rows: [string, string, string][] = read === null ? [] : [
     ...(read.make !== null || read.model !== null ? [['exif-camera', labels.camera, cameraText(read.make, read.model)]] as [string, string, string][] : []),
@@ -140,19 +144,109 @@ function Metadata({ photo, state, onEdit }: { photo: Photo; state: ReturnType<ty
     <dl className="photo-facts">
       {rows.map(([test, name, value]) => <div key={test}><dt>{name}</dt><dd title={value} data-test={test}>{value}</dd></div>)}
       <Overridden name={labels.time} test="photo-time" hand={photo.time === undefined ? null : timeText(photo.time)} file={fileTime}
-        onReset={() => reset('time')} />
+        onReset={() => reset('time')} setWords={labels.setTime} onSet={() => setSetting(setting === 'time' ? null : 'time')}
+        editor={setting === 'time' ? <SetTime photo={photo} file={read?.taken ?? null} onEdit={onEdit} onClose={() => setSetting(null)} /> : null} />
       <Overridden name={labels.place} test="photo-place" hand={photo.place === undefined ? null : placeText(photo.place)} file={filePlace}
-        onReset={() => reset('place')} />
+        onReset={() => reset('place')} setWords={labels.setPlace} onSet={() => setSetting(setting === 'place' ? null : 'place')}
+        editor={setting === 'place' ? <SetPlace photo={photo} file={read?.gps ?? null} onEdit={onEdit} onClose={() => setSetting(null)} /> : null} />
     </dl>
   </section>;
+}
+
+/** Enter in a field of a setter sets what it says, and Esc closes it; neither goes further. */
+function setterKeys(save: () => void, close: () => void) {
+  return (event: KeyboardEvent<HTMLElement>) => {
+    if (event.nativeEvent.isComposing || event.keyCode === 229) return;
+    if (event.key === 'Enter' && !(event.target instanceof HTMLButtonElement)) {
+      event.preventDefault();
+      event.stopPropagation();
+      save();
+    } else if (event.key === 'Escape') {
+      event.preventDefault();
+      event.stopPropagation();
+      close();
+    }
+  };
+}
+
+/** The time of a photo set by hand: a date and a clock, and how far the clock is off UTC, or not known (the clock is then UTC). */
+function SetTime({ photo, file, onEdit, onClose }: {
+  photo: Photo; file: { date: string; offset: number | null } | null; onEdit: (ops: Op[]) => void; onClose: () => void;
+}) {
+  const words = useWords();
+  const labels = words.label.studio.photoPage;
+  const said = words.hint.studio.photoPage;
+  const [clock, setClock] = useState(() => (photo.time !== undefined ? clockOf(photo.time) : file !== null ? clockOfExif(file.date) : ''));
+  const [offset, setOffset] = useState(() => {
+    const known = photo.time !== undefined ? photo.time.offset : file?.offset ?? undefined;
+    return known === undefined || known === null ? '' : String(known);
+  });
+  const [wrong, setWrong] = useState(false);
+  const save = () => {
+    const time = timeOf(clock, offset === '' ? null : Number(offset));
+    if (time === null) { setWrong(true); return; }
+    onEdit(settingOps([photo], { time }));
+    onClose();
+  };
+  const chosen = offset === '' ? null : Number(offset);
+  const offsets = chosen === null || OFFSETS.includes(chosen) ? OFFSETS : [...OFFSETS, chosen].sort((a, b) => a - b);
+  return <div className="photo-set" onKeyDown={setterKeys(save, onClose)} data-test="set-time">
+    <label><span>{labels.dateTime}</span>
+      <input type="datetime-local" step={1} className="field" value={clock} aria-invalid={wrong || undefined}
+        onChange={(event) => { setClock(event.target.value); setWrong(false); }} data-test="set-time-clock" />
+    </label>
+    <label><span>{labels.offset}</span>
+      <select className="field" value={offset} onChange={(event) => { setOffset(event.target.value); setWrong(false); }} data-test="set-time-offset">
+        <option value="">{labels.offsetUnknown}</option>
+        {offsets.map(minutes => <option key={minutes} value={String(minutes)}>{offsetText(minutes)}</option>)}
+      </select>
+    </label>
+    <button type="button" className="btn btn-quiet" onClick={onClose} data-test="set-time-cancel">{words.label.cancel}</button>
+    <button type="button" className="btn btn-main" onClick={save} data-test="set-time-save">{labels.setValue}</button>
+    {wrong && <p className="photo-set-error" role="alert" data-test="set-time-wrong">{said.timeInvalid}</p>}
+  </div>;
+}
+
+/** The place of a photo set by hand: its latitude and longitude in degrees, and its altitude in metres where it is known. */
+function SetPlace({ photo, file, onEdit, onClose }: {
+  photo: Photo; file: { latitude: number; longitude: number; altitude: number | null } | null; onEdit: (ops: Op[]) => void; onClose: () => void;
+}) {
+  const words = useWords();
+  const labels = words.label.studio.photoPage;
+  const said = words.hint.studio.photoPage;
+  const start = photo.place ?? file;
+  const [latitude, setLatitude] = useState(start === null ? '' : String(start.latitude));
+  const [longitude, setLongitude] = useState(start === null ? '' : String(start.longitude));
+  const [altitude, setAltitude] = useState(start?.altitude === undefined || start.altitude === null ? '' : String(start.altitude));
+  const [wrong, setWrong] = useState(false);
+  const save = () => {
+    const place = placeOf(latitude, longitude, altitude);
+    if (place === null) { setWrong(true); return; }
+    onEdit(settingOps([photo], { place }));
+    onClose();
+  };
+  const field = (name: string, value: string, set: (text: string) => void, most: number, test: string) => <label><span>{name}</span>
+    <input type="number" step="any" min={-most} max={most} className="field" value={value} aria-invalid={wrong || undefined}
+      onChange={(event) => { set(event.target.value); setWrong(false); }} data-test={test} />
+  </label>;
+  return <div className="photo-set" onKeyDown={setterKeys(save, onClose)} data-test="set-place">
+    {field(labels.latitude, latitude, setLatitude, 90, 'set-place-latitude')}
+    {field(labels.longitude, longitude, setLongitude, 180, 'set-place-longitude')}
+    {field(labels.altitude, altitude, setAltitude, MOST_PHOTO_ALTITUDE, 'set-place-altitude')}
+    <button type="button" className="btn btn-quiet" onClick={onClose} data-test="set-place-cancel">{words.label.cancel}</button>
+    <button type="button" className="btn btn-main" onClick={save} data-test="set-place-save">{labels.setValue}</button>
+    {wrong && <p className="photo-set-error" role="alert" data-test="set-place-wrong">{said.placeInvalid}</p>}
+  </div>;
 }
 
 /**
  * The time or the place of a photo: what is set by hand, which wins, marked so, with what the file says struck beside it and a
  * button that gives the photo the file's again; else what the file says, marked so; else nothing.
  */
-function Overridden({ name, test, hand, file, onReset }: {
+function Overridden({ name, test, hand, file, onReset, setWords, onSet, editor }: {
   name: string; test: string; hand: string | null; file: string | null; onReset: () => void;
+  /** What the button that sets it by hand says, what it does, and the setter while it is open. */
+  setWords: string; onSet: () => void; editor: ReactNode;
 }) {
   const labels = useWords().label.studio.photoPage;
   const source = hand !== null ? 'hand' : file !== null ? 'file' : 'none';
@@ -164,8 +258,11 @@ function Overridden({ name, test, hand, file, onReset }: {
         {source === 'hand' ? labels.setByHand : labels.fromFile}
       </span>}
       {hand !== null && file !== null && <s className="photo-overridden caption" title={labels.fromFile} data-test={`${test}-file`}>{file}</s>}
+      <button type="button" className="icon-btn" aria-label={setWords} title={setWords} aria-expanded={editor !== null} onClick={onSet}
+        data-test={`${test}-set`}><Pencil size={12} aria-hidden="true" /></button>
       {hand !== null && <button type="button" className="icon-btn" aria-label={labels.resetToFile} title={labels.resetToFile}
         onClick={onReset} data-test={`${test}-reset`}><RotateCcw size={13} aria-hidden="true" /></button>}
+      {editor}
     </dd>
   </div>;
 }

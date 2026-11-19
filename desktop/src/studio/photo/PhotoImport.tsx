@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState, useSyncExternalStore } from 'react';
 import { FolderInput, Library, X } from 'lucide-react';
 import { useWords } from '../../app/locale';
 import { Sheet } from '../../app/Sheet';
@@ -17,20 +17,90 @@ export function leftOutByKind(done: PhotoImportDone): { kind: PhotoOmission; ite
 }
 
 type Source = 'library' | 'folder';
-/** An import of photos as the page follows it: asked about, running and how far it has come, or what it did. */
+/** An import of photos as the page follows it: asked about, running and how far it has come, what it did, or why it failed. */
 type Run =
   | { state: 'idle' }
   | { state: 'asking'; source: Source }
   | { state: 'running'; source: Source; progress: PhotoImportProgress | null }
   | { state: 'done'; done: PhotoImportDone }
-  | { state: 'cancelled' };
+  | { state: 'cancelled' }
+  | { state: 'failed'; failure: unknown };
+
+type ImportBridge = Pick<EngineBridge, 'onEvent' | 'importAppleLibrary' | 'importPhotoFolder' | 'cancelPhotoImport'>;
+const IDLE: Run = { state: 'idle' };
+
+/**
+ * The import of photos of a shell, kept above the page: it runs in the shell whether the page is shown or not, so what the page
+ * says of it (how far it has come, what it did, why it failed) is kept here, for the engine of one session, and heard from the
+ * shell all along; a page shown again says it where it was.
+ */
+export class PhotoImports {
+  private kept: { session: number; run: Run } = { session: -1, run: IDLE };
+  private readonly listeners = new Set<() => void>();
+
+  constructor(private readonly bridge: ImportBridge) {
+    // How far it has come, as the shell tells it among the events of the engine of this session.
+    bridge.onEvent((event) => {
+      const { session, run } = this.kept;
+      if (event.kind !== 'photo-import' || event.session !== session || run.state !== 'running') return;
+      this.set(session, { ...run, progress: { phase: event.phase, done: event.done, total: event.total } });
+    });
+  }
+
+  /** What is said of the import of the engine of `session`. */
+  run(session: number): Run {
+    return this.kept.session === session ? this.kept.run : IDLE;
+  }
+
+  readonly subscribe = (listener: () => void): (() => void) => {
+    this.listeners.add(listener);
+    return () => { this.listeners.delete(listener); };
+  };
+
+  set(session: number, run: Run): void {
+    this.kept = { session, run };
+    for (const listener of this.listeners) listener();
+  }
+
+  /** Run an import in the shell, and keep what it says as it ends. */
+  async start(session: number, source: Source, language: string, options: { hidden: boolean; people: boolean; albums: boolean }): Promise<void> {
+    this.set(session, { state: 'running', source, progress: null });
+    let answer: EngineAnswer<PhotoImported | null> | undefined;
+    try {
+      answer = source === 'library'
+        ? await this.bridge.importAppleLibrary?.({ language, hidden: options.hidden, people: options.people })
+        : await this.bridge.importPhotoFolder?.({ language, albums: options.albums });
+      if (answer !== undefined && !answer.ok) throw new EngineError(answer.error);
+    } catch (failure) {
+      if (this.kept.session === session) this.set(session, { state: 'failed', failure });
+      return;
+    }
+    if (this.kept.session !== session) return;
+    const result = answer?.ok ? answer.result : null;
+    if (result === null) this.set(session, IDLE);
+    else if ('cancelled' in result) this.set(session, { state: 'cancelled' });
+    else this.set(session, { state: 'done', done: result });
+  }
+}
+
+const imports = new WeakMap<object, PhotoImports>();
+/** The imports of a shell, one for its bridge. */
+export function importsOf(bridge: ImportBridge): PhotoImports {
+  let found = imports.get(bridge);
+  if (found === undefined) {
+    found = new PhotoImports(bridge);
+    imports.set(bridge, found);
+  }
+  return found;
+}
 
 /**
  * The import of photos into the project from an Apple Photos library or a folder (`columbina video import-photos`, which the
  * shell runs beside the studio): the commands, each asked about first with its options in a sheet, a line that says how far it
  * has come with a button that stops it, and, once it ends, what it did: how many photos, videos and albums it added, and what it
  * left out grouped by why, each kind said so that the user knows what to do. The commands are not there where the shell cannot
- * import (a browser).
+ * import (a browser). What it says is kept above the page (`PhotoImports`): an import that runs on while another page is shown
+ * is followed again as this one is shown again.
  */
 export function PhotoImport({ bridge, session, language, onProblem }: {
   bridge: Pick<EngineBridge, 'onEvent' | 'importAppleLibrary' | 'importPhotoFolder' | 'cancelPhotoImport'>;
@@ -40,42 +110,23 @@ export function PhotoImport({ bridge, session, language, onProblem }: {
   const words = useWords();
   const labels = words.label.studio.photoPage;
   const said = words.hint.studio.photoPage;
-  const [run, setRun] = useState<Run>({ state: 'idle' });
+  const store = importsOf(bridge);
+  const run = useSyncExternalStore(store.subscribe, () => store.run(session));
+  const setRun = (next: Run) => store.set(session, next);
   const [hidden, setHidden] = useState(false);
   const [people, setPeople] = useState(false);
   const [albums, setAlbums] = useState(true);
-  const live = useRef(true);
-  useEffect(() => { live.current = true; return () => { live.current = false; }; }, []);
-  // How far it has come, as the shell tells it among the events of the engine of this session.
-  useEffect(() => bridge.onEvent((event) => {
-    if (event.kind !== 'photo-import' || event.session !== session) return;
-    const progress = { phase: event.phase, done: event.done, total: event.total };
-    setRun(old => (old.state === 'running' ? { ...old, progress } : old));
-  }), [bridge, session]);
+  // An import that failed, here or while another page was shown, is said once.
+  useEffect(() => {
+    if (run.state !== 'failed') return;
+    store.set(session, IDLE);
+    onProblem(said.photoImportFailed, run.failure);
+  }, [run]);
   const canLibrary = typeof bridge.importAppleLibrary === 'function';
   const canFolder = typeof bridge.importPhotoFolder === 'function';
   if (!canLibrary && !canFolder) return null;
 
-  const start = async (source: Source) => {
-    setRun({ state: 'running', source, progress: null });
-    let answer: EngineAnswer<PhotoImported | null> | undefined;
-    try {
-      answer = source === 'library'
-        ? await bridge.importAppleLibrary?.({ language, hidden, people })
-        : await bridge.importPhotoFolder?.({ language, albums });
-      if (answer !== undefined && !answer.ok) throw new EngineError(answer.error);
-    } catch (failure) {
-      if (!live.current) return;
-      setRun({ state: 'idle' });
-      onProblem(said.photoImportFailed, failure);
-      return;
-    }
-    if (!live.current) return;
-    const result = answer?.ok ? answer.result : null;
-    if (result === null) setRun({ state: 'idle' });
-    else if ('cancelled' in result) setRun({ state: 'cancelled' });
-    else setRun({ state: 'done', done: result });
-  };
+  const start = (source: Source) => { void store.start(session, source, language, { hidden, people, albums }); };
   const cancel = () => { void bridge.cancelPhotoImport?.().catch(() => {}); };
   const running = run.state === 'running';
 
@@ -107,7 +158,7 @@ export function PhotoImport({ bridge, session, language, onProblem }: {
     {run.state === 'asking' && <Sheet title={run.source === 'library' ? labels.importLibraryTitle : labels.importFolderTitle}
       onClose={() => setRun({ state: 'idle' })} foot={<>
         <button type="button" className="btn" onClick={() => setRun({ state: 'idle' })} data-first>{words.label.cancel}</button>
-        <button type="button" className="btn btn-main" onClick={() => void start(run.source)} data-test="import-start">
+        <button type="button" className="btn btn-main" onClick={() => start(run.source)} data-test="import-start">
           {run.source === 'library' ? labels.importChooseLibrary : labels.importChooseFolder}
         </button>
       </>}>

@@ -413,6 +413,11 @@ impl Engine {
         Arc::clone(&self.yielded)
     }
 
+    /// What draws photos apart from the monitors (a still of a photo is grabbed with it).
+    pub(crate) fn photos(&self) -> &Arc<crate::photo::Prober> {
+        &self.photos
+    }
+
     /// Cancel analysis and stop the proxy being made, deleting its partial output. This
     /// blocks for a few seconds at most; the state must not be locked meanwhile.
     pub fn stop_background(&self) {

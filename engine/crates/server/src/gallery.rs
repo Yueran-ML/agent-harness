@@ -1056,6 +1056,10 @@ pub fn summary(still: &Value, album: &str) -> Value {
     } else {
         Value::Null
     };
+    // A still of a photo says which, by its id alone, as it says which clip.
+    if source["photo"].is_object() {
+        summary["source"]["photo"] = source["photo"]["id"].clone();
+    }
     summary["grades"] = json!({
         "clip": still["grades"]["clip"].is_object(),
         "timeline": still["grades"]["timeline"].is_object(),

@@ -150,6 +150,49 @@ async fn photos_are_added_into_albums_graded_undone_and_drawn_from_their_files()
     assert_eq!(redone["project"]["albums"], written["albums"]);
 }
 
+/// A still of a photo (the Color page grading photos) names the photo alone, keeps the photo's
+/// own grade, needs no monitor, and reads the photo's file before it keeps anything.
+#[tokio::test]
+async fn a_still_of_a_photo_is_grabbed_of_the_photo_alone_and_its_file_is_read_first() {
+    let dir = project_dir();
+    let engine = engine(dir.path(), &["--headless"]).await;
+    let mut agent = engine.client("agent").await;
+    let applied = agent
+        .apply(json!([
+            { "op": "add_media", "media": still() },
+            { "op": "add_photos", "photos": [{ "photo": photo("$m") }] },
+        ]))
+        .await;
+    let photo_id = applied["names"]["$p"].as_str().unwrap().to_owned();
+    for asked in [
+        json!({ "photo": photo_id, "clip": "c1" }),
+        json!({ "photo": photo_id, "level": "pre_clip" }),
+    ] {
+        let error = agent.error("still.grab", Some(asked.clone())).await;
+        assert_eq!(error["code"], -32602, "{asked}: {error}");
+        assert_eq!(error["data"]["reason"], "photo", "{asked}: {error}");
+    }
+    let error = agent
+        .error("still.grab", Some(json!({ "photo": "p999" })))
+        .await;
+    assert_eq!(error["code"], -32602, "{error}");
+    assert_eq!(error["data"]["reason"], "missing", "{error}");
+    // Its file is not there: refused as media whose file cannot be read, nothing kept.
+    let error = agent
+        .error("still.grab", Some(json!({ "photo": photo_id })))
+        .await;
+    assert_eq!(error["code"], -32002, "{error}");
+    assert_eq!(error["data"]["reason"], "not_found", "{error}");
+    let listed = agent.result("gallery.list", None).await;
+    let stills: usize = listed["albums"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|album| album["stills"].as_array().unwrap().len())
+        .sum();
+    assert_eq!(stills, 0, "{listed}");
+}
+
 /// The last `render.progress` of job `job` that `client` is told, once it has ended.
 async fn ended(client: &mut super::Client, job: &Value) -> Value {
     let mut pending = client.take_notifications().into_iter();

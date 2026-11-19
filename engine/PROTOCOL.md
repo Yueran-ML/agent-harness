@@ -280,7 +280,7 @@ Before `hello`, every other request is refused with `-32600`.
 | `grade.export_lut` | `{"grade": target, "node"?: "n1", "size": 17 \| 33 \| 65, "path": "<name or file>.cube", "frame"?: n, "replace"?: false}` | `{"path", "name", "size", "nodes": [...], "ignored": [{"node", "why"}]}` (see Generate LUT) |
 | `viewer.wipe` | `{"on"?: true, "style"?: "horizontal", "position"?: 0.5, ..., "reference": {"kind": "still", "path": "..."}}`, or `{"on": false}` | what the timeline monitor compares with (see Comparisons in the viewer) |
 | `viewer.split` | `{"on"?: true, "items": [{"kind": "current"}, ...], "selected"?: 0, "outline"?: true}`, or `{"on": false}` | as `viewer.wipe` |
-| `still.grab` | none, or `{"view"?: "timeline", "album"?: "a1", "clip"?: "c3", "level"?: "clip" \| "pre_clip" \| "post_clip", "format"?: "auto" \| "png" \| "exr"}` | the still (see The Gallery) |
+| `still.grab` | none, or `{"view"?: "timeline", "album"?: "a1", "clip"?: "c3", "level"?: "clip" \| "pre_clip" \| "post_clip", "format"?: "auto" \| "png" \| "exr", "photo"?: "p1"}` | the still (see The Gallery) |
 | `still.get` | `{"still": "s1"}` | all the still holds, its grades too, and its `album` |
 | `still.apply` | `{"still": "s1", "to": [target, ...], "mode"?: "apply" \| "append", "keyframes"?: "none" \| "source_timecode" \| "start_frame", "preserve_nodes"?: 0, "revision"?: n}` | as `transaction.apply` |
 | `still.label` | `{"still": "s1", "label": "Day exterior"}` | `{"id", "label"}` |
@@ -2649,7 +2649,8 @@ drawn in the viewer: `window.bind` of a photo's grade is refused as `-32602` `{"
 node of a timeline's frame drawn off screen). Tracking a window of a photo is refused as
 `untrackable` (it has no frames). `grade.export_lut` bakes the grade of its current version, and
 window presets are saved from it and recalled into it. A still grabbed (`still.grab`) is of the
-timeline's frame, never of a photo shown in its place.
+timeline's frame, never of a photo shown in its place, unless it names the photo (`"photo"`, see
+Grabbing): it is then of the photo drawn apart, with the grade of its current version.
 
 ### Drawing photos
 
@@ -6296,6 +6297,23 @@ One Still Per Scene are not done. Each grab is logged as `still_grabbed` `{"widt
 build reads it back in some 30 ms and writes it in some 0.3 s as a PNG (deflated fast) or 0.2 s
 as an OpenEXR (RTX 4080 Laptop).
 
+**A still of a photo.** `still.grab {"photo": "p1", "album"?, "format"?}` grabs photo `p1` (the
+Color page as it grades a photo) in place of the frame of the monitor: the current version of the
+photo drawn apart from the monitors, as `photo.thumbnail` draws it, graded and framed, through the
+output transform, never highlighted, bypassed or compared, its longer side 3840 pixels at most (a
+photo longer than that drawn smaller, a shorter one at its own size). It needs no monitor, and so
+works in a headless engine too. It holds the grade of the version, node of the Photo tab and all,
+as its clip grade, in `grades.clip` and in `frozen.clip` alike (a photo has no keys), no timeline
+grade, `keyframes` `{"clip": null, "timeline": null}`, `level` `clip`, and an empty number (`name`
+`""`); its `source` has no timeline, frame, clip, group, track or shot (each `null`), the media
+that the version starts from as `media`, and `photo` `{"id", "version", "name"}`: the photo, the
+place of its version and the version's name. `gallery.list` gives the id of the photo as
+`source.photo`. A `clip`, or a `level` other than `clip`, with a photo is refused (`-32602`
+`{"reason": "photo"}`); a photo that is not there is `{"reason": "missing", "photo"}`; one whose
+file cannot be read is refused as `media.thumbnail` refuses media (`-32002`), nothing kept. Applied
+to a photo (`still.apply` with `{"level": "photo", ...}`), its grade is put in place whole, as
+`copy_grade` puts one; to a clip, without its node of the Photo tab.
+
 ### Applying a still's grade
 
 `still.apply` sets the grades of `to` (targets as in Grades) from the still, as one transaction:
@@ -6397,7 +6415,7 @@ those of the `set_grade` worked out.
 
 Every method that changes the Gallery tells every client `gallery.changed` `{}` before it
 answers, so that each can call `gallery.list` again. They work in a headless engine (an
-agent's), but for `still.grab`.
+agent's), but for `still.grab` of the timeline monitor (of a photo, it does).
 
 **Refusals.** `-32602` for params that are not the method's; `{"reason": "missing", "what":
 "still" | "album", "id"}` for an id of no still or album of the Gallery (of one of no shape of

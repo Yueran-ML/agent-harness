@@ -48,6 +48,8 @@ use serde_json::value::RawValue;
 use serde_json::{json, Value};
 
 use crate::gallery::{self, ImageFormat, Kind, Opened, Pixels, Places};
+use crate::photo::draw::Request as PhotoRequest;
+use crate::photo::Prober;
 use crate::play::Transport;
 use crate::rpc::{self, Fault};
 use crate::session::{self, Connection, Engine, Reply};
@@ -183,7 +185,7 @@ pub async fn call(
         "still.grab" => {
             let request: GrabRequest = params_or_empty(
                 method,
-                r#"{"view": "timeline", "album"?: "a1", "clip"?: "c3", "level"?: "clip"}"#,
+                r#"{"view": "timeline", "album"?: "a1", "clip"?: "c3", "level"?: "clip", "photo"?: "p1"}"#,
                 params,
             )?;
             if request.view != "timeline" {
@@ -192,6 +194,23 @@ pub async fn call(
                 )
                 .with_data(json!({"reason": "view"}))
                 .into());
+            }
+            // A photo, as the Color page grades one: drawn apart, needing no monitor.
+            if let Some(photo) = request.photo.clone() {
+                if request.clip.is_some() || request.level != Level::Clip {
+                    return Err(Fault::params(
+                        "a still of a photo keeps the photo's own grade: no clip and no level of a group",
+                    )
+                    .with_data(json!({"reason": "photo"}))
+                    .into());
+                }
+                let project = session::read_project(engine, Project::clone).await;
+                let prober = Arc::clone(engine.photos());
+                let still =
+                    blocking(move || grab_photo(&places, &request, &prober, &project, &photo))
+                        .await?;
+                session::tell_everyone(engine, "gallery.changed", &json!({})).await;
+                return Ok(answer(connection, id, &still));
             }
             let frame = transport.original(method).await?;
             let still = blocking(move || grab(&places, &request, &frame)).await?;
@@ -532,22 +551,81 @@ struct GrabRequest {
     level: Level,
     #[serde(default)]
     format: Choice,
+    /// A photo of the project, grabbed in place of the frame of the timeline monitor.
+    photo: Option<String>,
 }
+
+/// The longest side that the picture of a still of a photo is drawn at: a photo longer than this
+/// is drawn smaller, as a view fits it, and a shorter one at its own size.
+pub(crate) const PHOTO_STILL: u32 = 3840;
 
 /// Grab a still of `frame` into the album asked for, or the first of the project's; logged as
 /// `still_grabbed` with how long its picture took to be read back from the card and to be written
 /// (a frame of 3840 × 2160 is 66 MB of half floats).
 fn grab(places: &Places, request: &GrabRequest, frame: &Frame) -> Result<Value, Fault> {
     let started = std::time::Instant::now();
-    let (width, height) = frame.target.size();
-    let halves = frame.target.read_halves().map_err(|error| {
+    let picture = read_back(&frame.target)?;
+    let still = describe(
+        &frame.project,
+        frame.timeline,
+        frame.at,
+        request.clip.as_deref(),
+        request.level,
+    )?;
+    keep(places, request, &picture, still, started)
+}
+
+/// Grab a still of photo `photo` of `project` into the album asked for, or the first of the
+/// project's: its current version drawn apart from the monitors, graded and framed, through the
+/// output transform, as a view shows it (never highlighted, bypassed or compared), its longer side
+/// at most [`PHOTO_STILL`] pixels; with its grade as the still's clip grade (`describe_photo`).
+/// This blocks while its picture is read and drawn.
+///
+/// # Errors
+/// There is no such photo (`-32602`), its picture cannot be read (`-32002`) or drawn (`-32004`),
+/// or the still cannot be kept (`-32002` `gallery`).
+fn grab_photo(
+    places: &Places,
+    request: &GrabRequest,
+    prober: &Prober,
+    project: &Project,
+    photo: &str,
+) -> Result<Value, Fault> {
+    let started = std::time::Instant::now();
+    let still = describe_photo(project, photo)?;
+    prober.read(project, photo)?;
+    let picture = prober.with(|drawer| {
+        let (width, height) = drawer.output_size(project, photo)?;
+        let long = width.max(height).max(1);
+        let scale = (f64::from(PHOTO_STILL) / f64::from(long)).min(1.0);
+        let drawn = drawer.draw(project, &PhotoRequest::whole(photo, scale))?;
+        read_back(&drawn.target)
+    })?;
+    keep(places, request, &picture, still, started)
+}
+
+/// The picture of a still, read back from the card as half floats.
+fn read_back(target: &Canvas) -> Result<gallery::Picture, Fault> {
+    let (width, height) = target.size();
+    let halves = target.read_halves().map_err(|error| {
         Fault::new(rpc::TRANSPORT_FAILED, error.to_string()).with_data(json!({"reason": "draw"}))
     })?;
-    let picture = gallery::Picture {
+    Ok(gallery::Picture {
         width,
         height,
         pixels: Pixels::Halves(halves),
-    };
+    })
+}
+
+/// Keep a still grabbed, `still` what it holds but for its picture, in the album asked for, and
+/// log it as `still_grabbed`, its picture read back since `started`.
+fn keep(
+    places: &Places,
+    request: &GrabRequest,
+    picture: &gallery::Picture,
+    still: Value,
+    started: std::time::Instant,
+) -> Result<Value, Fault> {
     let format = match request.format {
         Choice::Png => ImageFormat::Png,
         Choice::Exr => ImageFormat::Exr,
@@ -559,13 +637,6 @@ fn grab(places: &Places, request: &GrabRequest, frame: &Frame) -> Result<Value, 
             }
         }
     };
-    let still = describe(
-        &frame.project,
-        frame.timeline,
-        frame.at,
-        request.clip.as_deref(),
-        request.level,
-    )?;
     let kind = match &request.album {
         Some(album) => gallery::kind_of(album, false)?,
         None => Kind::Stills,
@@ -576,20 +647,58 @@ fn grab(places: &Places, request: &GrabRequest, frame: &Frame) -> Result<Value, 
             Some(album) => album.clone(),
             None => first_album(opened)?,
         };
-        let still = opened.add_still(&album, still, &picture, format)?;
+        let still = opened.add_still(&album, still, picture, format)?;
         Ok(gallery::summary(&still, &album))
     })?;
     crate::log::log(
         "still_grabbed",
         &json!({
-            "width": width,
-            "height": height,
+            "width": picture.width,
+            "height": picture.height,
             "format": grabbed["image"]["format"],
             "read_ms": read.as_secs_f64() * 1000.0,
             "written_ms": started.elapsed().saturating_sub(read).as_secs_f64() * 1000.0,
         }),
     );
     Ok(grabbed)
+}
+
+/// What a still of photo `id` of `project` holds, but for its picture: the grade of its current
+/// version as its clip grade, as it is and frozen (a photo has no keys, so the two are one), no
+/// timeline grade and no keyframes, and where it is from: no timeline, no clip and no frame, the
+/// media whose picture it was drawn from, and the photo, its current version and that version's
+/// name (`source.photo`). Its number is empty, as an imported still's is.
+fn describe_photo(project: &Project, id: &str) -> Result<Value, Fault> {
+    let (photo, media) = crate::photo::draw::photo_of(project, id)?;
+    let look = photo.current().ok_or_else(|| {
+        Fault::params(format!("photo {id} has no version {}", photo.version))
+            .with_data(json!({"reason": "version"}))
+    })?;
+    let grade = json!(look.grade);
+    Ok(json!({
+        "name": "",
+        "label": "",
+        "created": gallery::now(),
+        "level": Level::Clip,
+        "grades": {"clip": grade, "timeline": null},
+        "frozen": {"clip": grade, "timeline": null},
+        "keyframes": {"clip": null, "timeline": null},
+        "source": {
+            "project": "",
+            "timeline": null,
+            "frame": null,
+            "record_timecode": null,
+            "clip": null,
+            "media": media,
+            "group": null,
+            "track": null,
+            "shot": null,
+            "source_frame": null,
+            "source_timecode": null,
+            "photo": {"id": photo.id, "version": photo.version, "name": look.name},
+        },
+        "color": project.color,
+    }))
 }
 
 /// The clip a still is of: the one named, or the one on top at `frame`; with its place in the
@@ -1544,5 +1653,139 @@ mod tests {
         assert_eq!(timecode(25 * 3661 + 7, rate(25, 1)), "01:01:01:07");
         assert_eq!(timecode(30, rate(30000, 1001)), "00:00:01:00");
         assert_eq!(timecode(-4, rate(24, 1)), "00:00:00:00");
+    }
+
+    /// A project with a still of `width` × `height` of one colour at `path` (media `m9`), and a
+    /// photo `p1` of it whose grade is a node of the Photo tab and a corrector that takes every
+    /// colour away.
+    fn photo_project(path: &Path, (width, height): (u32, u32)) -> Project {
+        use columbina_model::grade::{Basic, Node, NodeKind as Settings, Param};
+        image::RgbImage::from_fn(width, height, |_, _| image::Rgb([200, 40, 40]))
+            .save(path)
+            .unwrap();
+        let mut project = Project::sample();
+        let mut media: Media = project.media[0].clone();
+        media.id = "m9".into();
+        media.path = path.to_string_lossy().into_owned();
+        media.name = "still.png".into();
+        let video = media.facts.video.as_mut().unwrap();
+        video.still = true;
+        video.width = width;
+        video.height = height;
+        video.rotation = 0;
+        video.mirror = false;
+        video.color = None;
+        project.media.push(media);
+        let mut tab = Node::new("p", NodeKind::Photo);
+        tab.kind = Settings::Photo(Box::new(Basic {
+            exposure: 0.5,
+            ..Basic::default()
+        }));
+        let mut grey = Node::new("n1", NodeKind::Corrector);
+        let Settings::Corrector(settings) = &mut grey.kind else {
+            unreachable!("a corrector")
+        };
+        settings.primaries.saturation = Param::Fixed(0.0);
+        let mut photo = columbina_model::photo::Photo::new("p1", "m9");
+        photo.current_mut().unwrap().grade = Grade {
+            nodes: vec![tab, grey],
+            links: vec![
+                Link::rgb(SOURCE, "p"),
+                Link::rgb("p", "n1"),
+                Link::rgb("n1", OUTPUT),
+            ],
+        };
+        project.photos.push(photo);
+        project
+    }
+
+    fn prober(dir: &Path) -> Prober {
+        Prober::new(
+            crate::gpu::Graphics::new(),
+            crate::photo::Library::default(),
+            crate::grading::LutPlaces::with_library(dir, vec![]),
+        )
+    }
+
+    #[test]
+    fn a_still_of_a_photo_is_its_graded_picture_with_its_grade_as_the_clip_grade() {
+        if columbina_compose::gpu_for_tests().is_none() {
+            return;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let project = photo_project(&dir.path().join("still.png"), (80, 40));
+        let places = Places {
+            project: dir.path().join("gallery"),
+            power: None,
+        };
+        let prober = prober(dir.path());
+        let request: GrabRequest = serde_json::from_value(json!({"photo": "p1"})).unwrap();
+        let still = grab_photo(&places, &request, &prober, &project, "p1").unwrap();
+        assert_eq!(still["album"], "a1", "{still}");
+        assert_eq!(
+            (still["image"]["width"].clone(), still["image"]["height"].clone()),
+            (json!(80), json!(40))
+        );
+        assert_eq!(still["name"], "");
+        assert_eq!(still["level"], "clip");
+        assert_eq!(still["grades"], json!({"clip": true, "timeline": false}));
+        assert_eq!(still["source"]["photo"], "p1");
+        assert_eq!(still["source"]["media"], "m9");
+        assert_eq!(still["source"]["timeline"], Value::Null);
+        let id = still["id"].as_str().unwrap().to_owned();
+        let whole = gallery::with(&places, Kind::Stills, |opened| opened.still(&id)).unwrap();
+        let grade = json!(project.photos[0].current().unwrap().grade);
+        assert_eq!(whole["grades"]["clip"], grade);
+        assert_eq!(whole["frozen"]["clip"], grade);
+        assert_eq!(whole["grades"]["timeline"], Value::Null);
+        assert_eq!(whole["keyframes"], json!({"clip": null, "timeline": null}));
+        assert_eq!(
+            whole["source"]["photo"],
+            json!({"id": "p1", "version": 0, "name": "Version 1"})
+        );
+        // Its picture is the photo graded: the corrector after the Photo tab takes its colour.
+        let file = dir
+            .path()
+            .join("gallery")
+            .join("stills")
+            .join(whole["image"]["file"].as_str().unwrap());
+        let picture = image::open(&file).unwrap().to_rgb16();
+        assert_eq!(picture.dimensions(), (80, 40));
+        let [r, g, b] = picture.get_pixel(40, 20).0;
+        assert!(
+            r.abs_diff(g) < 400 && g.abs_diff(b) < 400 && r > 1000,
+            "grey, as the grade makes it: {r} {g} {b}"
+        );
+    }
+
+    #[test]
+    fn a_photo_longer_than_a_still_is_drawn_as_long_as_a_still_is() {
+        if columbina_compose::gpu_for_tests().is_none() {
+            return;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let project = photo_project(&dir.path().join("long.png"), (4800, 12));
+        let places = Places {
+            project: dir.path().join("gallery"),
+            power: None,
+        };
+        let request: GrabRequest = serde_json::from_value(json!({"photo": "p1"})).unwrap();
+        let still = grab_photo(&places, &request, &prober(dir.path()), &project, "p1").unwrap();
+        assert_eq!(still["image"]["width"], PHOTO_STILL);
+    }
+
+    #[test]
+    fn a_photo_that_is_not_there_is_refused_before_anything_is_kept() {
+        let dir = tempfile::tempdir().unwrap();
+        let places = Places {
+            project: dir.path().join("gallery"),
+            power: None,
+        };
+        let request: GrabRequest = serde_json::from_value(json!({"photo": "p9"})).unwrap();
+        let error =
+            grab_photo(&places, &request, &prober(dir.path()), &Project::sample(), "p9").unwrap_err();
+        assert_eq!(error.code, rpc::INVALID_PARAMS);
+        assert_eq!(error.data.as_ref().unwrap()["reason"], "missing");
+        assert!(!dir.path().join("gallery").exists());
     }
 }

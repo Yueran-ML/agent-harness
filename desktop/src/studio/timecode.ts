@@ -2,7 +2,7 @@
  * Frames, rates and times as the studio writes them: timecode of `HH:MM:SS:FF`, rates as an
  * editor writes them (25, 29.97, 23.976), and the facts of media in a line.
  */
-import type { Media, Rate, Time } from './engine';
+import type { Clip, Media, Rate, Time, Timecode, Timeline } from './engine';
 
 /** The rate that a source of sound alone is played at where the project has no timeline (see engine/PROTOCOL.md). */
 export const SOUND_RATE: Rate = { num: 25, den: 1 };
@@ -14,6 +14,32 @@ export function nominalFps(rate: Rate): number {
 }
 
 const two = (value: number) => String(value).padStart(2, '0');
+
+/**
+ * `01:00:00:00` at a rate, without drop-frame: where a new timeline starts, as one of DaVinci Resolve does (the
+ * engine's `Timecode::hour`). A client that makes a timeline gives it this; the engine gives a timeline nothing that
+ * it is not told, and one written without `start_timecode` starts at `00:00:00:00`.
+ */
+export function hourTimecode(rate: Rate): Required<Timecode> {
+  return { frame: nominalFps(rate) * 3600, drop_frame: false };
+}
+
+/** The timecode of the first frame of a timeline: what it says, or `00:00:00:00` without drop-frame where it says none. */
+export function startTimecode(timeline: Pick<Timeline, 'start_timecode'>): Required<Timecode> {
+  return { frame: timeline.start_timecode?.frame ?? 0, drop_frame: timeline.start_timecode?.drop_frame ?? false };
+}
+
+/** Whether timecode may drop frames at a rate: 29.97 frames a second and its whole multiples (59.94, 119.88) only. */
+export function dropsFrames(rate: Rate): boolean {
+  return rate.num > 0 && rate.den > 0 && (rate.num * 1001) % (rate.den * 30000) === 0;
+}
+
+/** The name that a clip is shown by: its own, or that of its media, or none where it has neither (a title, a colour). */
+export function clipName(clip: Pick<Clip, 'name' | 'source'>, media: readonly Media[]): string | null {
+  if (clip.name != null) return clip.name;
+  const source = clip.source;
+  return source.kind === 'media' ? media.find(each => each.id === source.media)?.name ?? null : null;
+}
 
 /**
  * The timecode of a frame, `HH:MM:SS:FF`, counted from frame 0. Timecode of 29.97 and 59.94 is

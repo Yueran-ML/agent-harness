@@ -20,6 +20,17 @@ export interface Time {
   scale: number;
 }
 
+/**
+ * The number of a frame from `00:00:00:00`, at the rate of the timeline or of the media that it is
+ * of, and whether it is written dropping frames (`01:00:00;00`), which only 29.97 frames a second
+ * and its whole multiples do (engine/crates/model/src/timecode.rs). The engine writes both; a
+ * client may leave `drop_frame` out, as not.
+ */
+export interface Timecode {
+  frame: number;
+  drop_frame?: boolean;
+}
+
 /** What tells a file from another one at the same path. */
 export interface Identity {
   size: number;
@@ -60,11 +71,19 @@ export interface AudioFacts {
 /** A stream of sound of a file. */
 export interface AudioStream { index: number; channels: number; layout: string | null }
 
-/** What a file holds. A file without a picture has no `video`, one without sound no `audio`. */
+/**
+ * What a file holds. A file without a picture has no `video`, one without sound no `audio`.
+ * `timecode` and `reel` are written only where the file says them, and only once it was read for
+ * them: media probed before they were read gains them by `media.refresh` (`set_media_timecode`).
+ */
 export interface Facts {
   duration: Time;
   video?: VideoFacts | null;
   audio?: AudioFacts | null;
+  /** The timecode of its first frame, at the rate of its picture. */
+  timecode?: Timecode;
+  /** The name of its reel, or of its tape. */
+  reel?: string;
 }
 
 /** A copy of the picture of media whose every frame is a key frame, made by the engine. */
@@ -278,6 +297,18 @@ export interface Clip {
    * has: left out, the clip shows its source as it is. Edits that copy the clip keep it, as the engine does.
    */
   stabilize?: Stabilize;
+  /**
+   * A name of its own, of 1 to 100 characters (Reference Manual 20, p. 879). The engine writes it only on a clip that
+   * has one: left out, the clip is shown and exported by the name of its media, or of what it is (`clipName`).
+   */
+  name?: string;
+  /**
+   * Its markers, in the order of their places: of a clip of media, ticks of its media in the scale of its duration, from
+   * its start, as its `source.in`; of a title or a colour, its own frames from its first. They stay on their moments of
+   * the source however the clip is moved, trimmed or cut, and one that the clip does not show is kept, and not shown.
+   * The engine writes them only where there is one.
+   */
+  markers?: Marker[];
 }
 export type TransitionKind = 'dissolve' | 'dip_black' | 'dip_white' | 'crossfade';
 export type Alignment = 'start' | 'center' | 'end';
@@ -291,6 +322,23 @@ export interface Transition {
   fade_out_level_db?: CrossfadeLevel;
 }
 export interface Cue { id: string; start: number; length: number; text: string }
+/** The colours of a marker, those of DaVinci Resolve's markers, in the order of its menu. */
+export const MARKER_COLORS = [
+  'blue', 'cyan', 'green', 'yellow', 'red', 'pink', 'purple', 'fuchsia', 'rose', 'lavender', 'sky', 'mint', 'lemon', 'sand', 'cocoa', 'cream',
+] as const;
+export type MarkerColor = (typeof MARKER_COLORS)[number];
+/** The most markers of a timeline, or of a clip; the most characters of the name of one, and of its note. */
+export const MOST_MARKERS = 4096;
+export const LONGEST_MARKER_NAME = 100;
+export const LONGEST_MARKER_NOTE = 1000;
+/**
+ * A marker of a timeline or of a clip (PROTOCOL.md, "Markers"): at a frame of its timeline, or at a place of the source
+ * of its clip; lasting `length` in the same unit, 0 for a point. Its id names it among the markers of its timeline or
+ * of its clip only, and no two of them are at one place.
+ */
+export interface Marker { id: string; at: number; length: number; color: MarkerColor; name: string; note: string }
+/** A marker as a client gives it: what is left out is 0, blue and empty; an empty id is given one by the engine. */
+export type NewMarker = Pick<Marker, 'id' | 'at'> & Partial<Marker>;
 interface TrackBase { id: string; name: string; enabled: boolean; locked: boolean; color?: string | null }
 /**
  * What a track of sound has of its own (schema 4): written by the engine for tracks of sound only,
@@ -332,6 +380,14 @@ export interface Timeline {
   vcas?: Vca[];
   track_groups?: TrackGroup[];
   audio?: TimelineAudio;
+  /**
+   * The timecode of its first frame, frame 0. The engine writes it only where it is not `00:00:00:00` without drop-frame:
+   * left out, that, as a timeline made before it could start elsewhere (`startTimecode`). A new timeline is given one
+   * hour (`hourTimecode`).
+   */
+  start_timecode?: Timecode;
+  /** Its markers, each at a frame of the timeline, in the order of their frames. Written only where there is one. */
+  markers?: Marker[];
 }
 /**
  * A project. `color` is always written by the engine; a project that a client builds may leave it
@@ -1449,7 +1505,7 @@ export type Op =
   | ({ op: 'set_bin'; id: string } & Settings<Bin, 'name' | 'parent'>)
   | { op: 'add_timeline'; timeline: Timeline; index?: number | null }
   | { op: 'remove_timeline'; id: string }
-  | ({ op: 'set_timeline'; id: string } & Settings<Timeline, 'name' | 'rate' | 'width' | 'height' | 'sample_rate'>)
+  | ({ op: 'set_timeline'; id: string } & Settings<Timeline, 'name' | 'rate' | 'width' | 'height' | 'sample_rate' | 'start_timecode'>)
   | { op: 'add_track'; timeline: string; track: Track; index?: number | null }
   | { op: 'remove_track'; timeline: string; id: string }
   | { op: 'move_track'; timeline: string; id: string; index: number }
@@ -1460,7 +1516,15 @@ export type Op =
   | { op: 'shift_clips'; timeline: string; track: string; clips: string[]; by: number }
   | { op: 'shift_cues'; timeline: string; track: string; cues: string[]; by: number }
   | { op: 'trim_clip'; timeline: string; id: string; source_in?: Time | null; start: number; length: number }
-  | ({ op: 'set_clip'; timeline: string; id: string } & Settings<Clip, 'enabled' | 'speed' | 'reverse' | 'link' | 'transform' | 'crop' | 'composite' | 'retime_process' | 'gain_db' | 'pan' | 'fade_in' | 'fade_out' | 'audio_fade_in' | 'audio_fade_out' | 'eq' | 'effects' | 'pitch_correction' | 'pitch' | 'channels' | 'source'>)
+  | ({ op: 'set_clip'; timeline: string; id: string } & Settings<Clip, 'enabled' | 'speed' | 'reverse' | 'link' | 'transform' | 'crop' | 'composite' | 'retime_process' | 'gain_db' | 'pan' | 'fade_in' | 'fade_out' | 'audio_fade_in' | 'audio_fade_out' | 'eq' | 'effects' | 'pitch_correction' | 'pitch' | 'channels' | 'source' | 'name'>)
+  /** A marker of the timeline, or of its clip `clip` where it is given. In `done`: whole, with the id that the engine gave. */
+  | { op: 'add_marker'; timeline: string; clip?: string | null; marker: NewMarker }
+  | { op: 'remove_marker'; timeline: string; clip?: string | null; id: string }
+  | ({ op: 'set_marker'; timeline: string; clip?: string | null; id: string } & Settings<Marker, 'at' | 'length' | 'color' | 'name' | 'note'>)
+  /** All the markers of the timeline or of the clip, whole; none takes them all away. In `done`: with their ids, in order. */
+  | { op: 'set_markers'; timeline: string; clip?: string | null; markers: NewMarker[] }
+  /** The timecode of the first frame of media and the name of its reel, as its file says them: both, null or left out for none. */
+  | { op: 'set_media_timecode'; id: string; timecode?: Timecode | null; reel?: string | null }
   | { op: 'add_transition'; timeline: string; track: string; transition: Transition }
   | { op: 'remove_transition'; timeline: string; id: string }
   | ({ op: 'set_transition'; timeline: string; id: string } & Settings<Transition, 'kind' | 'length' | 'align' | 'fade_in_level_db' | 'fade_out_level_db'>)
@@ -2835,8 +2899,37 @@ function kept(grade: Grade | undefined): Grade {
 
 /** A clip as the engine keeps it, its grade and group read as `kept` reads them, and the links of its composition in their order. */
 function keptClip(clip: Clip): Clip {
-  const read = { ...clip, grade: kept(clip.grade), group: clip.group ?? null };
+  const read = withMarkers({ ...clip, grade: kept(clip.grade), group: clip.group ?? null }, clip.markers ?? []);
   return clip.fusion === undefined ? read : { ...read, fusion: { ...clip.fusion, links: sortFusionLinks(clip.fusion.links) } };
+}
+/** A marker as the engine keeps it: whole. */
+function keptMarker(marker: NewMarker): Marker {
+  return { length: 0, color: 'blue', name: '', note: '', ...marker };
+}
+/** A timeline or a clip with `markers`, in the order of their places; with none, it is written without them, as the engine writes it. */
+function withMarkers<T extends { markers?: Marker[] }>(of: T, markers: readonly NewMarker[]): T {
+  const { markers: _before, ...rest } = of;
+  return (markers.length === 0 ? rest : { ...rest, markers: markers.map(keptMarker).sort((a, b) => a.at - b.at) }) as T;
+}
+/** A timecode as the engine writes it: with `drop_frame`. */
+function keptTimecode(timecode: Timecode): Timecode {
+  return { frame: timecode.frame, drop_frame: timecode.drop_frame ?? false };
+}
+/** A timeline with the timecode that it starts at as the engine writes it: left out where it is `00:00:00:00` without drop-frame. */
+function withStart(timeline: Timeline): Timeline {
+  const { start_timecode: start, ...rest } = timeline;
+  return start == null || (start.frame === 0 && !start.drop_frame) ? rest : { ...rest, start_timecode: keptTimecode(start) };
+}
+/** The markers of a timeline, or of its clip `clip`, changed. */
+function inMarkers(project: Project, timeline: string, clip: string | null | undefined, change: (markers: Marker[]) => NewMarker[]): Project {
+  return inTimeline(project, timeline, each => (clip == null
+    ? withMarkers(each, change(each.markers ?? []))
+    : inClip(each, clip, of => withMarkers(of, change(of.markers ?? [])))));
+}
+function markerAt(markers: readonly Marker[], id: string): number {
+  const at = markers.findIndex(marker => marker.id === id);
+  if (at < 0) throw new CopyMismatch(`there is no marker ${id} in the copy`);
+  return at;
 }
 
 function keptTrack(track: Track): Track {
@@ -2844,7 +2937,7 @@ function keptTrack(track: Track): Track {
 }
 
 function keptTimeline(timeline: Timeline): Timeline {
-  return { ...timeline, grade: kept(timeline.grade), tracks: timeline.tracks.map(keptTrack) };
+  return withStart(withMarkers({ ...timeline, grade: kept(timeline.grade), tracks: timeline.tracks.map(keptTrack) }, timeline.markers ?? []));
 }
 
 function inGroup(project: Project, id: string, change: (group: Group) => Group): Project {
@@ -3189,6 +3282,12 @@ function processKept(clip: Clip): Clip {
   const { retime_process: _nearest, ...rest } = clip;
   return rest;
 }
+/** A clip whose name of its own was taken away (`name: null`) is written without one, as the engine writes it. */
+function nameKept(clip: Clip): Clip {
+  if (clip.name != null) return clip;
+  const { name: _none, ...rest } = clip;
+  return rest;
+}
 
 /**
  * A clip made to play as `retime` says, as the engine keeps it (`set_retime`): one speed point at frame 0 that
@@ -3307,6 +3406,28 @@ export function applyOp(project: Project, op: Op): Project {
       };
       return { ...project, media: replaced(project.media, at, { ...media, facts: { ...media.facts, audio: read } }) };
     }
+    case 'set_media_timecode': {
+      // Both are set, whole: one that is null or left out is taken away, and written no more.
+      const at = placeOf(project.media, op.id, 'media');
+      const media = project.media[at];
+      const { timecode: _timecode, reel: _reel, ...facts } = media.facts;
+      const read: Facts = {
+        ...facts,
+        ...(op.timecode == null ? {} : { timecode: keptTimecode(op.timecode) }),
+        ...(op.reel == null ? {} : { reel: op.reel }),
+      };
+      return { ...project, media: replaced(project.media, at, { ...media, facts: read }) };
+    }
+    case 'add_marker': return inMarkers(project, op.timeline, op.clip, markers => {
+      if (markers.some(marker => marker.id === op.marker.id)) throw new CopyMismatch(`the copy has a marker ${op.marker.id} already`);
+      return [...markers, op.marker];
+    });
+    case 'remove_marker': return inMarkers(project, op.timeline, op.clip, markers => without(markers, markerAt(markers, op.id)));
+    case 'set_marker': return inMarkers(project, op.timeline, op.clip, markers => {
+      const at = markerAt(markers, op.id);
+      return replaced(markers, at, patched(markers[at], op, ['at', 'length', 'color', 'name', 'note']));
+    });
+    case 'set_markers': return inMarkers(project, op.timeline, op.clip, () => op.markers);
     case 'add_bin': return { ...project, bins: inserted(project.bins, op.bin, op.index) };
     case 'remove_bin': return { ...project, bins: without(project.bins, placeOf(project.bins, op.id, 'bin')) };
     case 'set_bin': {
@@ -3315,7 +3436,7 @@ export function applyOp(project: Project, op: Op): Project {
     }
     case 'add_timeline': return { ...project, timelines: inserted(project.timelines, keptTimeline(op.timeline), op.index) };
     case 'remove_timeline': return { ...project, timelines: without(project.timelines, placeOf(project.timelines, op.id, 'timeline')) };
-    case 'set_timeline': return inTimeline(project, op.id, timeline => patched(timeline, op, ['name', 'rate', 'width', 'height', 'sample_rate']));
+    case 'set_timeline': return inTimeline(project, op.id, timeline => withStart(patched(timeline, op, ['name', 'rate', 'width', 'height', 'sample_rate', 'start_timecode'])));
     case 'add_track': return inTimeline(project, op.timeline, timeline => ({ ...timeline, tracks: inserted(timeline.tracks, keptTrack(op.track), op.index) }));
     case 'remove_track': return inTimeline(project, op.timeline, timeline => ({ ...timeline, tracks: without(timeline.tracks, placeOf(timeline.tracks, op.id, 'track')) }));
     case 'move_track': return inTimeline(project, op.timeline, timeline => {
@@ -3361,9 +3482,9 @@ export function applyOp(project: Project, op: Op): Project {
     });
     case 'set_clip': return inTimeline(project, op.timeline, timeline => {
       const [track, at] = clipAt(timeline, op.id);
-      return inClips(timeline, track, clips => replaced(clips, at, processKept(patched(clips[at], op,
-        ['enabled', 'speed', 'reverse', 'link', 'transform', 'crop', 'composite', 'retime_process', 'gain_db', 'pan', 'fade_in', 'fade_out', 'audio_fade_in', 'audio_fade_out', 'eq', 'effects', 'pitch_correction', 'pitch', 'channels', 'source'],
-        ['link', 'audio_fade_in', 'audio_fade_out', 'channels']))));
+      return inClips(timeline, track, clips => replaced(clips, at, nameKept(processKept(patched(clips[at], op,
+        ['enabled', 'speed', 'reverse', 'link', 'transform', 'crop', 'composite', 'retime_process', 'gain_db', 'pan', 'fade_in', 'fade_out', 'audio_fade_in', 'audio_fade_out', 'eq', 'effects', 'pitch_correction', 'pitch', 'channels', 'source', 'name'],
+        ['link', 'audio_fade_in', 'audio_fade_out', 'channels', 'name'])))));
     });
     case 'add_transition': return inTimeline(project, op.timeline, timeline => inTrack(timeline, placeOf(timeline.tracks, op.track, 'track'), track => {
       const to = clipTrack(track);

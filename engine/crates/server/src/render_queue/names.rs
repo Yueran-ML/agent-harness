@@ -235,7 +235,7 @@ impl Pattern {
             return at(1);
         }
         (1..=MOST_COUNT)
-            .map(at)
+            .map(&at)
             .find(|path| !taken(path))
             .unwrap_or_else(|| at(MOST_COUNT))
     }

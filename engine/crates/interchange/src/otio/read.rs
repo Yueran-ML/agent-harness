@@ -59,6 +59,9 @@ pub enum OtioError {
     /// The JSON has no timeline: its root is of another schema, or of none.
     #[error("the file has no timeline: its root is {0}")]
     NoTimeline(String),
+    /// The archive of an `.otioz` cannot be read, or holds no timeline.
+    #[error("the archive cannot be read: {0}")]
+    Archive(String),
 }
 
 /// The timeline of the text of an `.otio` file, with what was not read of it in its notes

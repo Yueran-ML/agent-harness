@@ -50,7 +50,7 @@ use crate::rpc::{self, Fault};
 const EXPORT_TAKES: &str = r#"{"timeline":"t1","format":"otio"|"edl"|"fcpxml"|"marker_edl"|"cdl"|"ccc","track"?:"V1","cdl"?:"comments"|"reference","path"?:"<file>","replace"?:false,"luts"?:{"folder":"<folder>"}}"#;
 
 /// What `timeline.import` takes.
-const IMPORT_TAKES: &str = r#"{"path":"<file>","format"?:"otio"|"edl"|"fcpxml","rate"?:{"num":25,"den":1},"start"?:90000,"revision"?:12,"cdl"?:"apply"}"#;
+const IMPORT_TAKES: &str = r#"{"path":"<file>","format"?:"otio"|"otioz"|"edl"|"fcpxml","rate"?:{"num":25,"den":1},"start"?:90000,"revision"?:12,"cdl"?:"apply"}"#;
 
 /// What a timeline is written as.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
@@ -117,6 +117,8 @@ enum CdlUse {
 #[serde(rename_all = "snake_case")]
 enum Source {
     Otio,
+    /// An `.otioz`: the archive that holds an `.otio` and its media.
+    Otioz,
     Edl,
     Fcpxml,
 }
@@ -542,6 +544,7 @@ fn source_of(path: &Path) -> Option<Source> {
     let ending = path.extension()?.to_str()?.to_ascii_lowercase();
     match ending.as_str() {
         "otio" => Some(Source::Otio),
+        "otioz" => Some(Source::Otioz),
         "edl" => Some(Source::Edl),
         "fcpxml" | "fcpxmld" => Some(Source::Fcpxml),
         _ => None,
@@ -568,7 +571,7 @@ fn parsed(text: &str, source: Source, rate: Rate, start: Option<i64>) -> Result<
         references: BTreeMap::new(),
     };
     match source {
-        Source::Otio => otio::import(text)
+        Source::Otio | Source::Otioz => otio::import(text)
             .map(alone)
             .map_err(|error| error.to_string()),
         Source::Fcpxml => fcpxml::import(text)
@@ -635,7 +638,7 @@ async fn import(
     let path = absolute(&asked.path)?;
     let source = asked.format.or_else(|| source_of(&path)).ok_or_else(|| {
         Fault::params(format!(
-            "{} is not named as an .otio, an .edl or an .fcpxml is: say its format",
+            "{} is not named as an .otio, an .otioz, an .edl or an .fcpxml is: say its format",
             path.display()
         ))
         .with_data(json!({"reason": "format", "path": path}))
@@ -653,8 +656,21 @@ async fn import(
     let named = asked.path.clone();
     // The file is read, and what it wants of the project found, with the state let go.
     let read_file = tokio::task::spawn_blocking(move || {
-        let text = text_of(&path)?;
-        let said = parsed(&text, source, rate, start).map_err(|message| {
+        // An archive is bytes, and every other file a text.
+        let said = if source == Source::Otioz {
+            let bytes = std::fs::read(&path)
+                .map_err(|error| cannot_read(&named, "read", &error.to_string()))?;
+            otio::import_archive(&bytes)
+                .map(|timeline| Said {
+                    timeline,
+                    cdls: BTreeMap::new(),
+                    references: BTreeMap::new(),
+                })
+                .map_err(|error| error.to_string())
+        } else {
+            parsed(&text_of(&path)?, source, rate, start)
+        };
+        let said = said.map_err(|message| {
             let said = format!("{named} cannot be read as a timeline: {message}");
             Fault::new(rpc::CANNOT_READ, said)
                 .with_data(json!({"reason": "not_a_timeline", "path": named, "message": message}))
@@ -874,6 +890,7 @@ mod tests {
     fn a_file_is_what_its_name_ends_with_and_a_path_is_absolute() {
         let of = |name: &str| source_of(Path::new(name));
         assert_eq!(of("cut.otio"), Some(Source::Otio));
+        assert_eq!(of("cut.OTIOZ"), Some(Source::Otioz));
         assert_eq!(of("CUT.EDL"), Some(Source::Edl));
         assert_eq!(of("cut.fcpxml"), Some(Source::Fcpxml));
         assert_eq!(of("cut.fcpxmld"), Some(Source::Fcpxml));

@@ -15,6 +15,9 @@ serde_json.workspace = true
 thiserror.workspace = true
 # The XML of a CDL, read.
 roxmltree.workspace = true
+# The timeline of an .otioz, inflated: the version that the lock has for the readers of PNG
+# and TIFF.
+flate2 = "=1.1.10"
 
 [dev-dependencies]
 # Project::sample, a small project to make timelines of in the tests.

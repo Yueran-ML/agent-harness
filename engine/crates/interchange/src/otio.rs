@@ -58,8 +58,10 @@ use crate::ir::{
 };
 use crate::Exported;
 
+mod archive;
 mod read;
 
+pub use archive::import_archive;
 pub use read::{import, OtioError};
 
 /// The version of what is written under `metadata["columbina"]`.

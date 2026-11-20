@@ -121,18 +121,18 @@ describe('the Edit page', () => {
     expect(monitor('Source viewer').dataset.focused).toBe('false');
   });
 
-  it('has its pages as DaVinci Resolve orders them, the arrows going round all seven', async () => {
+  it('has its pages as DaVinci Resolve orders them, the arrows going round all eight', async () => {
     await mount();
     // The tabs of the pages, not those of the palettes of the Color page.
     const tabs = () => [...document.querySelectorAll<HTMLElement>('.studio-pages [role="tab"]')].map(tab => [tab.textContent, tab.tabIndex]);
-    expect(tabs()).toEqual([['Media', -1], ['Cut', -1], ['Edit', 0], ['Fusion', -1], ['Color', -1], ['Photo', -1], ['Fairlight', -1]]);
+    expect(tabs()).toEqual([['Media', -1], ['Cut', -1], ['Edit', 0], ['Fusion', -1], ['Color', -1], ['Photo', -1], ['Fairlight', -1], ['Deliver', -1]]);
     const edit = screen.getByRole('tab', { name: 'Edit' });
     edit.focus();
     fireEvent.keyDown(edit, { key: 'ArrowRight' });
     // The Fusion page lies between Edit and Color, as in DaVinci Resolve.
-    expect(tabs()).toEqual([['Media', -1], ['Cut', -1], ['Edit', -1], ['Fusion', 0], ['Color', -1], ['Photo', -1], ['Fairlight', -1]]);
+    expect(tabs()).toEqual([['Media', -1], ['Cut', -1], ['Edit', -1], ['Fusion', 0], ['Color', -1], ['Photo', -1], ['Fairlight', -1], ['Deliver', -1]]);
     fireEvent.keyDown(document.activeElement!, { key: 'ArrowRight' });
-    expect(tabs()).toEqual([['Media', -1], ['Cut', -1], ['Edit', -1], ['Fusion', -1], ['Color', 0], ['Photo', -1], ['Fairlight', -1]]);
+    expect(tabs()).toEqual([['Media', -1], ['Cut', -1], ['Edit', -1], ['Fusion', -1], ['Color', 0], ['Photo', -1], ['Fairlight', -1], ['Deliver', -1]]);
     // The Photo page of DaVinci Resolve 21 comes after Color.
     fireEvent.keyDown(document.activeElement!, { key: 'ArrowRight' });
     // Its inspector has a tab named Photo too: the page's tab is the one of the bar of pages.
@@ -140,14 +140,18 @@ describe('the Edit page', () => {
     expect(document.querySelector('[data-test="photo-page"]')).not.toBeNull();
     fireEvent.keyDown(document.activeElement!, { key: 'ArrowRight' });
     expect(document.activeElement).toBe(screen.getByRole('tab', { name: 'Fairlight' }));
+    // The Deliver page is the last, as in DaVinci Resolve.
     fireEvent.keyDown(document.activeElement!, { key: 'ArrowRight' });
-    expect(tabs()).toEqual([['Media', 0], ['Cut', -1], ['Edit', -1], ['Fusion', -1], ['Color', -1], ['Photo', -1], ['Fairlight', -1]]);
+    expect(document.activeElement).toBe(screen.getByRole('tab', { name: 'Deliver' }));
+    expect(document.querySelector('[data-test="deliver-page"]')).not.toBeNull();
+    fireEvent.keyDown(document.activeElement!, { key: 'ArrowRight' });
+    expect(tabs()).toEqual([['Media', 0], ['Cut', -1], ['Edit', -1], ['Fusion', -1], ['Color', -1], ['Photo', -1], ['Fairlight', -1], ['Deliver', -1]]);
     fireEvent.keyDown(document.activeElement!, { key: 'ArrowRight' });
     expect(document.activeElement).toBe(screen.getByRole('tab', { name: 'Cut' }));
     expect(document.querySelector('[data-test="cut-page"]')).not.toBeNull();
     fireEvent.keyDown(document.activeElement!, { key: 'ArrowLeft' });
     fireEvent.keyDown(document.activeElement!, { key: 'ArrowLeft' });
-    expect(document.activeElement).toBe(screen.getByRole('tab', { name: 'Fairlight' }));
+    expect(document.activeElement).toBe(screen.getByRole('tab', { name: 'Deliver' }));
   });
 
   it('puts away and brings back the pool and the inspector', async () => {

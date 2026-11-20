@@ -117,3 +117,7 @@
 .marker-swatch { all: unset; width: 20px; height: 20px; box-sizing: border-box; border-radius: 50%; background: var(--marker); border: 1px solid var(--moon-0); box-shadow: 0 0 0 1px var(--ink-0); cursor: pointer; }
 .marker-swatch[aria-checked='true'] { outline: 2px solid var(--accent); outline-offset: 2px; }
 .marker-swatch:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+/* A timeline that only shows (the Deliver page): the switches of its tracks are not there, its names are not written, and its clips are not taken hold of. */
+.timeline[data-read-only] .timeline-track-switches { display: none; }
+.timeline[data-read-only] .timeline-track-name { pointer-events: none; }
+.timeline[data-read-only] .timeline-clip, .timeline[data-read-only] .timeline-cue, .timeline[data-read-only] .timeline-transition { cursor: default; }

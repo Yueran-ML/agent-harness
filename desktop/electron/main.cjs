@@ -172,6 +172,7 @@ const WORDS = {
     importPresets: 'Import presets', exportPresets: 'Export presets', presets: 'Presets',
     exportPhotos: 'Choose a folder to export the photos into',
     chooseWatermark: 'Choose a picture for the watermark', replace: 'Replace', cancel: 'Cancel',
+    chooseDeliverFolder: 'Choose a folder to render into',
     replaceFilms: (there, all) => `${there} of the ${all} files of this export are there already. Replace them?` },
   ja: { chooseFolder: 'プロジェクトフォルダーを選択', chooseFiles: '添付するファイルを選択', open: 'Columbina を開く', quit: 'Columbina を終了', hidePet: 'ペットをしまう',
     petWaiting: (tool) => (tool ? `${tool} の承認を待っています。` : '承認を待っています。'), petDone: '終わりました。', petFailed: 'うまくいきませんでした。',
@@ -182,6 +183,7 @@ const WORDS = {
     importPresets: 'プリセットを読み込む', exportPresets: 'プリセットを書き出す', presets: 'プリセット',
     exportPhotos: '写真を書き出すフォルダーを選択',
     chooseWatermark: '透かしにする画像を選択', replace: '置き換える', cancel: 'キャンセル',
+    chooseDeliverFolder: 'レンダリング先のフォルダーを選択',
     replaceFilms: (there, all) => `この書き出しの ${all} 個のファイルのうち ${there} 個がすでにあります。置き換えますか？` },
   'zh-CN': { chooseFolder: '选择项目文件夹', chooseFiles: '选择要附上的文件', open: '打开 Columbina', quit: '退出 Columbina', hidePet: '收起桌宠',
     petWaiting: (tool) => (tool ? `等你点头：${tool}。` : '等你点头。'), petDone: '做完了。', petFailed: '遇到点难题。',
@@ -192,6 +194,7 @@ const WORDS = {
     importPresets: '导入预设', exportPresets: '导出预设', presets: '预设',
     exportPhotos: '选择导出照片的文件夹',
     chooseWatermark: '选择用作水印的图片', replace: '替换', cancel: '取消',
+    chooseDeliverFolder: '选择渲染到的文件夹',
     replaceFilms: (there, all) => `这次导出的 ${all} 个文件里已有 ${there} 个。要替换它们吗？` },
 };
 /**
@@ -217,6 +220,12 @@ const PAGE_METHODS = new Set([
   'luts.list', 'view.display', 'view.viewport',
   'transport.load', 'transport.play', 'transport.pause', 'transport.seek', 'transport.step', 'transport.state', 'transport.proxies',
   'view.place', 'view.show', 'timeline.duration', 'media.thumbnail', 'media.waveform', 'render.cancel',
+  // The render queue and the render presets of the Deliver page (plan of phase 5, T11), where they name jobs and presets by
+  // their ids alone. What names a file is the shell's: a job is added or changed with the folder chosen in the dialog
+  // (`engine-queue-add`, `-change`), and a file of presets is read or written where the dialog says (`engine-render-presets-import`,
+  // `-export`). A preset holds nothing that is burned in, so that it names no picture of a watermark (see `renderPresetOfThePage`).
+  'render.queue.list', 'render.queue.remove', 'render.queue.reorder', 'render.queue.clear', 'render.queue.start', 'render.queue.stop', 'render.queue.retry',
+  'render.presets.list', 'render.presets.get', 'render.presets.save', 'render.presets.rename', 'render.presets.remove', 'render.presets.apply',
   // The figures of the frame shown, which the Primaries palette's Auto Color reads.
   'scopes.statistics',
   // The scopes of the Color page, each a subscription of this connection (see `keepScopes`).
@@ -1519,7 +1528,7 @@ const givenOf = (value, fields) => Object.fromEntries(fields.filter((field) => v
  */
 function renderDeliverOf(given, soundAlone, tracks) {
   const deliver = {};
-  const picture = ['profile', 'alpha', 'size', 'bitrate', 'keyframe_interval', 'b_frames', 'encoder', 'start_timecode', 'rate', 'rate_conversion', 'burn_in', 'mode', 'clips'];
+  const picture = ['profile', 'alpha', 'size', 'bitrate', 'keyframe_interval', 'b_frames', 'encoder', 'start_timecode', 'rate', 'rate_conversion', 'burn_in', 'mode', 'clips', 'hdr'];
   if (soundAlone && picture.some((field) => given[field] !== undefined)) throw new Error('The sound alone takes nothing of a picture.');
   if (given.profile !== undefined) {
     if (!RENDER_PROFILES.includes(given.profile)) throw new Error('The profile of an export is one of ProRes, H.264, HEVC or DNxHR.');
@@ -1591,7 +1600,77 @@ function renderDeliverOf(given, soundAlone, tracks) {
     deliver.clips = renderClipsOf(given.clips);
   }
   if (given.mode === 'clips' && tracks.length > 0) throw new Error('An export of each clip as a file of its own has no subtitles.');
+  if (given.hdr !== undefined) deliver.hdr = renderHdrOf(given.hdr);
   return deliver;
+}
+/**
+ * The `hdr` of an export (PROTOCOL.md, The HDR of an export), as the page asks for it: the light of
+ * its content, measured first or given in nits, and the metadata of HDR Vivid, each field of the
+ * kind and within the bounds that the engine takes it, and nothing else. Whether the output of the
+ * project is of PQ, and whether its codec and its file carry the metadata, the engine decides.
+ */
+function renderHdrOf(given) {
+  if (!plainOf(given) || !onlyOf(given, ['light', 'vivid'])) throw new Error('The HDR of an export is its light and its HDR Vivid metadata.');
+  const hdr = {};
+  if (given.light !== undefined) {
+    const light = given.light;
+    if (light === 'measure') hdr.light = 'measure';
+    else {
+      if (!plainOf(light) || !onlyOf(light, ['max_cll', 'max_fall']) || !wholeOf(light.max_cll, 1, 10000) || !wholeOf(light.max_fall, 1, light.max_cll)) {
+        throw new Error('The light of an export is measured first, or given: its greatest of 1 to 10000 nits, and the greatest mean of a frame, no more.');
+      }
+      hdr.light = { max_cll: light.max_cll, max_fall: light.max_fall };
+    }
+  }
+  if (given.vivid !== undefined) {
+    const vivid = given.vivid;
+    const wrong = () => new Error('The HDR Vivid metadata of an export is on or off, with its statistics, its curve, and the displays or the sets of its curve.');
+    if (!plainOf(vivid) || !onlyOf(vivid, ['enabled', 'statistics', 'curve', 'targets', 'sets', 'saturation']) || typeof vivid.enabled !== 'boolean'
+      || (vivid.statistics !== undefined && !['frame', 'scene'].includes(vivid.statistics))
+      || (vivid.curve !== undefined && !['display', 'base', 'given'].includes(vivid.curve))) throw wrong();
+    const made = givenOf(vivid, ['enabled', 'statistics', 'curve']);
+    const curve = vivid.curve ?? 'display';
+    // The displays of a base curve go with it, and the sets of a curve that is given with that.
+    if ((vivid.targets !== undefined) !== (curve === 'base') || (vivid.sets !== undefined) !== (curve === 'given')) throw wrong();
+    if (vivid.targets !== undefined) {
+      const targets = vivid.targets;
+      if (!Array.isArray(targets) || targets.length === 0 || targets.length > 2 || new Set(targets).size !== targets.length
+        || !targets.every((nits) => typeof nits === 'number' && Number.isFinite(nits) && nits > 100 && nits <= 10000)) throw wrong();
+      made.targets = [...targets];
+    }
+    if (vivid.sets !== undefined) {
+      const sets = vivid.sets;
+      if (!Array.isArray(sets) || sets.length === 0 || sets.length > 2) throw wrong();
+      made.sets = sets.map((set) => {
+        if (!plainOf(set) || !onlyOf(set, ['target', 'base', 'splines']) || !wholeOf(set.target, 0, 4095)) throw wrong();
+        const one = { target: set.target };
+        if (set.base !== undefined) {
+          const base = set.base;
+          const fields = ['m_p', 'm_m', 'm_a', 'm_b', 'm_n', 'k1', 'k2', 'k3', 'delta_mode', 'delta'];
+          if (!plainOf(base) || !onlyOf(base, fields) || !wholeOf(base.m_p, 0, 16383) || !wholeOf(base.m_m, 0, 63) || !wholeOf(base.m_a, 0, 1023)
+            || !wholeOf(base.m_b, 0, 1023) || !wholeOf(base.m_n, 0, 63) || !wholeOf(base.k1, 0, 1) || !wholeOf(base.k2, 0, 1) || !wholeOf(base.k3, 1, 2)
+            || (base.delta_mode !== undefined && !wholeOf(base.delta_mode, 0, 7)) || (base.delta !== undefined && !wholeOf(base.delta, 0, 127))) throw wrong();
+          one.base = givenOf(base, fields);
+        }
+        if (set.splines !== undefined) {
+          const splines = set.splines;
+          const fields = ['mode', 'mb', 'th', 'delta1', 'delta2', 'strength'];
+          if (!Array.isArray(splines) || splines.length > 2 || !splines.every((spline) => plainOf(spline) && onlyOf(spline, fields)
+            && wholeOf(spline.mode, 0, 3) && (spline.mb === undefined || (wholeOf(spline.mb, 0, 255) && (spline.mode === 0 || spline.mode === 2)))
+            && wholeOf(spline.th, 0, 4095) && wholeOf(spline.delta1, 0, 1023) && wholeOf(spline.delta2, 0, 1023) && wholeOf(spline.strength, 0, 255))) throw wrong();
+          one.splines = splines.map((spline) => givenOf(spline, fields));
+        }
+        return one;
+      });
+    }
+    if (vivid.saturation !== undefined) {
+      const gains = vivid.saturation;
+      if (!Array.isArray(gains) || gains.length > 7 || !gains.every((gain) => wholeOf(gain, 0, 255))) throw wrong();
+      made.saturation = [...gains];
+    }
+    hdr.vivid = made;
+  }
+  return hdr;
 }
 /**
  * The `burn_in` of an export: a watermark and a line of data, each with where it is put. The
@@ -1882,6 +1961,84 @@ async function renderClips(open, options, chosen, words) {
     // The file that is shown for the export is the film that it is writing (`heardRender`), the first until then.
     if (started.ok && typeof started.result?.job === 'string' && !open.jobs.has(started.result.job)) open.jobs.set(started.result.job, { path: files[0] ?? chosen });
     return started;
+  }
+}
+// --- The Deliver page (plan of phase 5, T11): the render queue and the render presets, where they name files. ---
+/**
+ * The folders that the user chose in the dialog for the films of the Deliver page, for the project
+ * open in the studio, each under the name that the page was given for it (`folder-<n>`): the page
+ * names a folder by that name, and is shown its path to read, which it cannot give back as one.
+ */
+const DELIVER_FOLDERS = new WeakMap();
+let deliverFolderNumber = 0;
+function keepDeliverFolder(open, folder) {
+  const kept = DELIVER_FOLDERS.get(open) ?? new Map();
+  DELIVER_FOLDERS.set(open, kept);
+  for (const [name, one] of kept) if (one === folder) return name;
+  deliverFolderNumber += 1;
+  kept.set(`folder-${deliverFolderNumber}`, folder);
+  return `folder-${deliverFolderNumber}`;
+}
+/**
+ * The folder that jobs of the Deliver page render into: the one that the page names as the shell
+ * named it, else one chosen now in the dialog of the system, which opens where the last was chosen
+ * and else in the folder of the project. Null where the dialog was cancelled.
+ */
+async function deliverFolderOf(open, asked) {
+  const named = typeof asked?.folder === 'string' ? DELIVER_FOLDERS.get(open)?.get(asked.folder) : undefined;
+  if (named !== undefined) return { folder: asked.folder, path: named };
+  // A name that the shell does not know (of another project, or of before the page was loaded again) names nothing: the dialog asks.
+  const words = WORDS[spoken(asked?.language)];
+  const result = await dialog.showOpenDialog(window, {
+    title: words.chooseDeliverFolder, defaultPath: open.deliverFolder ?? path.resolve(open.project, ...STUDIO_FOLDER.map(() => '..')),
+    properties: ['openDirectory', 'createDirectory'],
+  });
+  const chosen = result.canceled ? undefined : result.filePaths.find((one) => typeof one === 'string' && path.isAbsolute(one));
+  if (chosen === undefined) return null;
+  open.deliverFolder = chosen;
+  return { folder: keepDeliverFolder(open, chosen), path: chosen };
+}
+/** The most characters of the name of a job of the queue, of the preset that it names, and of the name of its file before it is filled. */
+const MOST_JOB_NAME = 200;
+/**
+ * A job of the render queue as the Deliver page asks for it: `options`, what `engine-render` takes
+ * of an export and no more (`renderOptionsOf`, so that the page can ask nothing more of the queue
+ * than of an export), `file`, the name of its file without its folder and its extension, which may
+ * hold the variables of the queue (`{timeline}`), `extension`, one of those of the files that hold
+ * its picture and its sound, whether it may replace a file that is there (`replace`, which the user
+ * says of each job in the form), and its `name` and the name of its `preset`, to read. The folder
+ * is the shell's: `leaf` is put into it.
+ */
+function deliverJobOf(open, given) {
+  if (!plainOf(given) || !onlyOf(given, ['options', 'file', 'extension', 'replace', 'name', 'preset'])) throw new Error('A job of the render queue is its settings, the name of its file and its extension.');
+  const options = withWatermark(open, renderOptionsOf(given.options));
+  const file = given.file;
+  // The name of a file, not a place: nothing that parts folders, no control, and neither `.` nor `..`.
+  if (typeof file !== 'string' || file.trim().length === 0 || file.length > MOST_JOB_NAME || /[/\\\u0000-\u001f]/.test(file) || /^\.+$/.test(file.trim())) {
+    throw new Error('The name of the file of a job is a name, of 1 to 200 characters, in no folder.');
+  }
+  if (typeof given.extension !== 'string' || !renderExtensionsOf(options).includes(given.extension)) throw new Error('No file of that kind holds this picture with this sound.');
+  if (given.replace !== undefined && typeof given.replace !== 'boolean') throw new Error('Whether a job replaces a file that is there is true or false.');
+  const read = (value, what) => {
+    if (value === undefined) return {};
+    if (typeof value !== 'string' || value.length === 0 || value.length > MOST_JOB_NAME) throw new Error(`The ${what} of a job is of 1 to 200 characters.`);
+    return { [what]: value };
+  };
+  return {
+    settings: given.replace === true ? { ...options, replace: true } : options,
+    leaf: `${file}.${given.extension}`,
+    said: { ...read(given.name, 'name'), ...read(given.preset, 'preset') },
+  };
+}
+/**
+ * A preset that the page saves: its settings hold nothing that is burned in, and no path. A preset
+ * is of no one export (PROTOCOL.md, Render presets), and the picture of a watermark is a file,
+ * which the page names only as the shell named it for one export.
+ */
+function renderPresetOfThePage(params) {
+  const settings = params?.settings;
+  if (settings !== undefined && (!plainOf(settings) || settings.burn_in !== undefined || settings.path !== undefined)) {
+    throw new Error('A preset of the page holds no path and nothing that is burned in.');
   }
 }
 /**
@@ -2893,6 +3050,7 @@ function installHandlers() {
     if (method === 'render.cancel' && !(typeof params?.job === 'string' && studio?.jobs.has(params.job))) {
       throw new Error('The page cancels only an export that it started.');
     }
+    if (method === 'render.presets.save') renderPresetOfThePage(params);
     if (method.startsWith('transport.')) monitorOf(params?.monitor);
     const open = studio;
     if (!open) return { ok: false, error: { code: null, message: 'No project is open in the studio.', data: null } };
@@ -3218,6 +3376,130 @@ function installHandlers() {
     shell.showItemInFolder(job.path);
     return true;
   });
+  // --- The Deliver page (plan of phase 5, T11). ---
+  // The folder that its jobs render into: chosen in the dialog of the system, and named to the page by a name of the shell's
+  // own, with its path to read. The page names no folder.
+  ipcMain.handle('columbina:engine-deliver-folder', async (event, asked) => {
+    checkSender(event);
+    refuseStudioElsewhere();
+    const open = studio;
+    if (!open) return { ok: false, error: { code: null, message: 'No project is open in the studio.', data: null } };
+    const chosen = await deliverFolderOf(open, { language: asked?.language });
+    if (studio !== open) return { ok: false, error: { code: null, message: 'The project of the studio was closed meanwhile.', data: null } };
+    return { ok: true, result: chosen };
+  });
+  // Jobs added to the render queue (`render.queue.add`): 1 to 64, each what an export of the window may ask and no more, into
+  // the folder that the page names as the shell named it, or one chosen now. Every job is looked through before the dialog
+  // opens. The engine refuses a file that is there unless its job says `replace`, which the user says of each job in the form;
+  // the answer says the folder too, for the page to keep.
+  ipcMain.handle('columbina:engine-queue-add', async (event, asked) => {
+    checkSender(event);
+    refuseStudioElsewhere();
+    const open = studio;
+    if (!open) return { ok: false, error: { code: null, message: 'No project is open in the studio.', data: null } };
+    const jobs = asked?.jobs;
+    if (!Array.isArray(jobs) || jobs.length === 0 || jobs.length > 64) throw new Error('Name 1 to 64 jobs to add to the render queue.');
+    const made = jobs.map((job) => deliverJobOf(open, job));
+    const offset = asked?.utc_offset;
+    if (offset !== undefined && !wholeOf(offset, -720, 840)) throw new Error('The clock of a job is -720 to 840 minutes ahead of UTC.');
+    const folder = await deliverFolderOf(open, asked);
+    if (folder === null) return { ok: true, result: null };
+    if (studio !== open) return { ok: false, error: { code: null, message: 'The project of the studio was closed meanwhile.', data: null } };
+    const added = await answered(open.session.call('render.queue.add', {
+      jobs: made.map((job) => ({ settings: { ...job.settings, path: path.join(folder.path, job.leaf) }, ...job.said })),
+      ...(offset === undefined ? {} : { utc_offset: offset }),
+    }));
+    return added.ok ? { ok: true, result: { jobs: Array.isArray(added.result?.jobs) ? added.result.jobs : [], folder } } : added;
+  });
+  // A job that waits, changed (`render.queue.change`): its name and the name of its preset, and with `change` its settings whole,
+  // as a job that is added gives them. Its folder is the one that the page names as the shell named it, else the folder that the
+  // job has in the queue of the engine: never one that the page says.
+  ipcMain.handle('columbina:engine-queue-change', async (event, asked) => {
+    checkSender(event);
+    refuseStudioElsewhere();
+    const open = studio;
+    if (!open) return { ok: false, error: { code: null, message: 'No project is open in the studio.', data: null } };
+    const id = asked?.job;
+    if (typeof id !== 'string' || !/^job-\d{1,12}$/.test(id)) throw new Error('Name the job of the render queue to change.');
+    const said = (what) => {
+      const value = asked?.[what];
+      if (value === undefined) return {};
+      if (typeof value !== 'string' || value.length === 0 || value.length > MOST_JOB_NAME) throw new Error(`The ${what} of a job is of 1 to 200 characters.`);
+      return { [what]: value };
+    };
+    const params = { job: id, ...said('name'), ...said('preset') };
+    if (asked?.change !== undefined) {
+      const made = deliverJobOf(open, asked.change);
+      let folder = typeof asked?.folder === 'string' ? DELIVER_FOLDERS.get(open)?.get(asked.folder) : undefined;
+      if (folder === undefined) {
+        const listed = await answered(open.session.call('render.queue.list', {}));
+        if (studio !== open) return { ok: false, error: { code: null, message: 'The project of the studio was closed meanwhile.', data: null } };
+        if (!listed.ok) return listed;
+        const file = (Array.isArray(listed.result?.jobs) ? listed.result.jobs : []).find((job) => job?.id === id)?.settings?.path;
+        if (typeof file !== 'string' || !path.isAbsolute(file)) return { ok: false, error: { code: -32602, message: 'That job is not in the render queue.', data: { reason: 'missing', job: id } } };
+        folder = path.dirname(file);
+      }
+      params.settings = { ...made.settings, path: path.join(folder, made.leaf) };
+      Object.assign(params, made.said);
+    }
+    return answered(open.session.call('render.queue.change', params));
+  });
+  // The file of a job of the queue shown in its folder (of photos, their folder opened): the job is named by its id, and the
+  // file is the one that the queue of the engine says it wrote, or writes. The page names no path.
+  ipcMain.handle('columbina:engine-queue-reveal', async (event, asked) => {
+    checkSender(event);
+    refuseStudioElsewhere();
+    const open = studio;
+    if (!open || typeof asked?.job !== 'string') return false;
+    const listed = await answered(open.session.call('render.queue.list', {}));
+    if (studio !== open || !listed.ok) return false;
+    const job = (Array.isArray(listed.result?.jobs) ? listed.result.jobs : []).find((one) => one?.id === asked.job);
+    const file = [job?.result?.path, job?.output].find((one) => typeof one === 'string' && path.isAbsolute(one) && existsSync(one));
+    if (file === undefined) return false;
+    if (job.kind === 'photos') return (await shell.openPath(file)) === '';
+    shell.showItemInFolder(file);
+    return true;
+  });
+  // Render presets: a file of them is read where the dialog of the system chose it, and written where Save As says.
+  ipcMain.handle('columbina:engine-render-presets-import', async (event, asked) => {
+    checkSender(event);
+    refuseStudioElsewhere();
+    const open = studio;
+    if (!open) return { ok: false, error: { code: null, message: 'No project is open in the studio.', data: null } };
+    const words = WORDS[spoken(asked?.language)];
+    const result = await dialog.showOpenDialog(window, {
+      title: words.importPresets, properties: ['openFile'],
+      filters: [{ name: words.presets, extensions: ['json'] }, { name: words.allFiles, extensions: ['*'] }],
+    });
+    const chosen = result.canceled ? undefined : result.filePaths.find((one) => typeof one === 'string' && path.isAbsolute(one));
+    if (chosen === undefined) return { ok: true, result: null };
+    if (studio !== open) return { ok: false, error: { code: null, message: 'The project of the studio was closed meanwhile.', data: null } };
+    return answered(open.session.call('render.presets.import', { path: chosen }));
+  });
+  ipcMain.handle('columbina:engine-render-presets-export', async (event, asked) => {
+    checkSender(event);
+    refuseStudioElsewhere();
+    const open = studio;
+    if (!open) return { ok: false, error: { code: null, message: 'No project is open in the studio.', data: null } };
+    const presets = asked?.presets;
+    if (!Array.isArray(presets) || presets.length === 0 || presets.length > 200 || !presets.every((one) => typeof one === 'string' && one) || new Set(presets).size !== presets.length) {
+      throw new Error('Name the presets to export by their ids, each once.');
+    }
+    const words = WORDS[spoken(asked?.language)];
+    const folder = path.resolve(open.project, ...STUDIO_FOLDER.map(() => '..'));
+    const chosen = await dialog.showSaveDialog(window, {
+      title: words.exportPresets, defaultPath: path.join(folder, `${fileNameOf(asked?.name)}.json`),
+      filters: [{ name: words.presets, extensions: ['json'] }],
+      // Windows and macOS ask before a file is replaced; Linux only where it is told to.
+      properties: ['showOverwriteConfirmation'],
+    });
+    if (chosen.canceled) return { ok: true, result: null };
+    if (typeof chosen.filePath !== 'string' || !path.isAbsolute(chosen.filePath)) throw new Error('Choose a whole path in Save As.');
+    if (studio !== open) return { ok: false, error: { code: null, message: 'The project of the studio was closed meanwhile.', data: null } };
+    // Save As asked before a file there is replaced; the engine replaces only a file.
+    return answered(open.session.call('render.presets.export', { presets: [...presets], path: chosen.filePath, overwrite: true }));
+  });
+  // --- The end of the Deliver page. ---
   ipcMain.handle('columbina:engine-open-lut-folder', async (event, asked) => {
     checkSender(event);
     refuseStudioElsewhere();

@@ -16,7 +16,7 @@ import type { HeightScope } from './TrackHeader';
 import { ClipView } from './ClipView';
 import { Waveforms } from './waveforms';
 import { useEditing } from './useEditing';
-import type { EditAction, EditContext } from './editKeys';
+import { editKey, type EditAction, type EditContext } from './editKeys';
 import { snapCandidates, type Marks } from './snap';
 import type { AudioClipboard } from './VolumeLine';
 import { refusalText } from '../inspector/refusal';
@@ -58,9 +58,11 @@ export interface TimelineView { scale: number; left: number; width: number }
 /** Persistent view coordinates; viewport width is measured from the current layout. */
 export interface TimelineViewport { scale: number; left: number; top: number; heights: Record<string, number> }
 export type TimelineScrolling = 'fixed' | 'page' | 'none';
+/** What a timeline that only shows answers an edit with: nothing is sent. The same call each time, so that no row is drawn again for it. */
+const noEdit = async () => false;
 export function Timeline({ timeline, media, bridge, session, revision, frame, playing, onSeek, source = null, focus = 'timeline', onSpeed, onSelection, onTransition, onCue, ref,
   cut = false, overview = false, center = false, trackHeight = 72, indicator = null, detail = null, onView, label, hiddenTracks, drawClip, onClipContext, onCopyClips, onTrackSelect, selectedTracks, audioOnlyDrop, gainLine = true, trackDecoration, afterTracks, gainLineDisabled, automationRange, viewport, scrolling, trackMenuItems,
-  headerDetail, renameOnClick = false, lockedHeights, groupResize = false, onMarks, curvesOpen = false, onCurves, keyTracks, retimeControls }: {
+  headerDetail, renameOnClick = false, lockedHeights, groupResize = false, onMarks, curvesOpen = false, onCurves, keyTracks, retimeControls, readOnly = false }: {
   timeline: TimelineModel | null; media: readonly Media[]; bridge: Pick<EngineBridge, 'call' | 'onEvent'>; session: number;
   revision: number; frame: number; playing: boolean; onSeek: (frame: number, scrubbing: boolean) => void;
   source?: EditContext['source']; focus?: Monitor; onSpeed?: (clips: string[]) => void; onSelection?: (clips: string[]) => void;
@@ -76,6 +78,12 @@ export function Timeline({ timeline, media, bridge, session, revision, frame, pl
   overview?: boolean;
   /** The playhead kept in the middle, as the lower timeline of the Cut page keeps it. */
   center?: boolean;
+  /**
+   * A timeline that shows and edits nothing, as the one of the Deliver page: a press on a track moves the playhead there, the
+   * wheel and the keys zoom and fit, and that is all. It has no tool bar, no menu and no markers to press; its clips are not
+   * chosen, moved or dropped onto, and the switches of its tracks are not shown (a page puts its own in `headerDetail`).
+   */
+  readOnly?: boolean;
   /** How high a track is until it is made higher or lower. */
   trackHeight?: number;
   /** The edit point that Smart Insert would go in at, marked on the timeline. */
@@ -299,9 +307,14 @@ export function Timeline({ timeline, media, bridge, session, revision, frame, pl
   const editing = useEditing({ timeline, media, bridge, session, revision, frame: shown, focus, source, root, scroll, view, onSeek, fit, zoom, onSpeed, onRetime: toggleRetime, onSelection, onTransition, onCue, onCopyClips, cut, audioOnlyDrop });
   const mt = useMarkerText();
   // The markers of the timeline and of its clips, and their keys; an overview draws them, and no more.
-  const markers = useMarkers({ timeline, frame: shown, focus, selected: editing.selected, edit: editing.edit, onSeek, setProblem: editing.setProblem, enabled: !overview });
+  const markers = useMarkers({ timeline, frame: shown, focus, selected: editing.selected, edit: editing.edit, onSeek, setProblem: editing.setProblem, enabled: !overview && !readOnly });
   // A key is the markers' first (M, Shift+M, Alt+M, Shift+Up and Shift+Down, and Delete with a marker chosen), else an edit's.
-  const keyDown = (key: Key) => markers.keyDown(key) || editing.keyDown(key);
+  // A timeline that only shows takes the keys that fit and zoom it, and no other.
+  const keyDown = (key: Key) => {
+    if (!readOnly) return markers.keyDown(key) || editing.keyDown(key);
+    const action = editKey(key);
+    return action !== null && (action.kind === 'fit' || action.kind === 'zoom') && editing.perform(action);
+  };
   const opened = markers.open === null ? null : markers.shown.find(each => each.key === markers.open) ?? null;
   // The clip that the marker whose dialog is open is of, where it is of one.
   const openedOf = opened === null || opened.clip === null || !timeline ? null : clipOf(timeline, opened.clip)?.clip ?? null;
@@ -457,7 +470,7 @@ export function Timeline({ timeline, media, bridge, session, revision, frame, pl
   const afterRows = useMemo(() => afterTracks?.({ scale: view.scale, from, to, snapping: editing.snapping }),
     [afterTracks, view.scale, from, to, editing.snapping]);
   return <section ref={root} className="timeline" role="region" aria-label={label ?? labels.title} aria-busy={editing.pending} tabIndex={0} data-timeline={timeline?.id} data-scale={view.scale} data-tool={editing.tool}
-    data-overview={overview || undefined}
+    data-overview={overview || undefined} data-read-only={readOnly || undefined}
     onKeyDown={event => {
       const key = keyOf(event);
       if (!editingAllowed(event.target, key)) return;
@@ -466,12 +479,16 @@ export function Timeline({ timeline, media, bridge, session, revision, frame, pl
     onPointerDown={event => {
       const track = event.target instanceof Element ? event.target.closest<HTMLElement>('[data-track]')?.dataset.track : undefined;
       if (track) onTrackSelect?.(track);
+      // A press on a track of a timeline that only shows, on what lies on it or beside it, moves the playhead there.
+      if (readOnly) { if (event.target instanceof Element && event.target.closest('.timeline-lane')) down(event); return; }
       // A press on a track of the overview, not on what lies on it, moves the playhead there.
       if (overview && event.target instanceof Element && event.target.classList.contains('timeline-lane')) down(event);
       else editing.pointerDown(event);
     }}
-    onDragOver={editing.dragOver} onDrop={editing.drop} onDragLeave={editing.dragLeave} onDoubleClick={editing.doubleClick}
+    onDragOver={readOnly ? undefined : editing.dragOver} onDrop={readOnly ? undefined : editing.drop} onDragLeave={readOnly ? undefined : editing.dragLeave}
+    onDoubleClick={readOnly ? undefined : editing.doubleClick}
     onContextMenu={event => {
+      if (readOnly) return;
       // A marker has a menu of its own: Modify Marker and Remove Marker, as its keys.
       const marked = !overview && event.target instanceof Element ? event.target.closest<HTMLElement>('[data-marker]')?.dataset.marker : undefined;
       if (marked !== undefined) {
@@ -513,9 +530,9 @@ export function Timeline({ timeline, media, bridge, session, revision, frame, pl
       const box = root.current!.getBoundingClientRect();
       setMenu({ x: event.clientX - box.left, y: event.clientY - box.top, items });
     }}
-    onPointerMove={event => { if (drag.current) { const frame = at(event); drag.current.frame = frame; setHeld({ frame, dragging: true }); scrub.drag(frame); } else editing.pointerMove(event); }}
-    onPointerUp={event => { release(event); editing.pointerUp(event); }} onPointerCancel={event => { release(event, true); editing.cancel(); }} onLostPointerCapture={editing.cancel}>
-    {!overview && <Toolbar name={timeline?.name ?? labels.title} tool={editing.tool} snapping={editing.snapping} linked={editing.linked} follow={follow}
+    onPointerMove={event => { if (drag.current) { const frame = at(event); drag.current.frame = frame; setHeld({ frame, dragging: true }); scrub.drag(frame); } else if (!readOnly) editing.pointerMove(event); }}
+    onPointerUp={event => { release(event); if (!readOnly) editing.pointerUp(event); }} onPointerCancel={event => { release(event, true); editing.cancel(); }} onLostPointerCapture={editing.cancel}>
+    {!overview && !readOnly && <Toolbar name={timeline?.name ?? labels.title} tool={editing.tool} snapping={editing.snapping} linked={editing.linked} follow={follow}
       onTool={editing.chooseTool} onSnapping={editing.setSnapping} onLinked={editing.setLinked} onZoom={zoom} onFit={fit} onFollow={setFollow} onEditMenu={openEditMenu} hideFollow={scrolling !== undefined} curves={curvesOpen} onCurves={onCurves} />}
     {headerMenu && <CoveringMenu menu={headerMenu} onClose={closeMenu} />}
     {menu && (menu.clipboard ? <CoveringMenu menu={{ ...menu, label: words.label.studio.page.edit }} onClose={closeMenu} /> : <TimelineMenu menu={menu} onClose={closeMenu} />)}
@@ -534,12 +551,12 @@ export function Timeline({ timeline, media, bridge, session, revision, frame, pl
           {editing.marks.out !== null && <span className="timeline-mark" data-edge="out" style={{ left: HEADER_WIDTH + editing.marks.out * view.scale }} />}
           {editing.marks.in !== null && editing.marks.out !== null && <span className="timeline-mark-range" style={{ left: HEADER_WIDTH + editing.marks.in * view.scale, width: (editing.marks.out - editing.marks.in) * view.scale }} />}
           {markers.shown.length > 0 && <MarkerMarks where="ruler" markers={markers.shown} timeline={timeline} clock={clock ?? timeline.rate} scale={view.scale} from={from} to={to}
-            chosen={markers.chosen} disabled={overview} snapping={editing.snapping} candidates={markerCandidates}
+            chosen={markers.chosen} disabled={overview || readOnly} snapping={editing.snapping} candidates={markerCandidates}
             onChoose={markers.choose} onOpen={markers.show} onMove={markers.move} onRemove={markers.remove} />}
-          <div className="timeline-ruler-corner">{!overview && <AddSubtitleTrack onAdd={editing.addSubtitleTrack} disabled={editing.pending} />}</div></div>
+          <div className="timeline-ruler-corner">{!overview && !readOnly && <AddSubtitleTrack onAdd={editing.addSubtitleTrack} disabled={editing.pending} />}</div></div>
         <TimelineClock.Provider value={clock}><AudioPlayhead.Provider value={shown}><ClipKeyTracks.Provider value={keyContext}><OpenRetimeControls.Provider value={retimeOpen}>{tracks.map(track => <TrackRow key={track.id} timeline={timeline.id} track={track} media={byId} rate={timeline.rate} scale={view.scale}
-          from={from} to={to} height={heights[track.id] ?? trackHeight} keysHeight={keyHeights.get(track.id) ?? 0} waves={waves} decoration={decorations.get(track.id)} onEdit={editing.edit} onHeight={onHeight} drawClip={drawClip}
-          audioOverlay={track.kind === 'audio' && !cut && !overview && !gainLineDisabled?.(track.id) ? audioContext : undefined}
+          from={from} to={to} height={heights[track.id] ?? trackHeight} keysHeight={keyHeights.get(track.id) ?? 0} waves={waves} decoration={decorations.get(track.id)} onEdit={readOnly ? noEdit : editing.edit} onHeight={onHeight} drawClip={drawClip}
+          audioOverlay={track.kind === 'audio' && !cut && !overview && !readOnly && !gainLineDisabled?.(track.id) ? audioContext : undefined}
           selected={editing.selected} mixerSelected={selectedTracks?.includes(track.id)} targeted={editing.targets.video_track === track.id || editing.targets.audio_track === track.id} onTarget={editing.target}
           chosen={editing.transition !== null && track.kind !== 'subtitle' && track.transitions.some(each => each.id === editing.transition) ? editing.transition : null}
           chosenCue={editing.cue !== null && track.kind === 'subtitle' && track.cues.some(each => each.id === editing.cue) ? editing.cue : null}
@@ -548,7 +565,7 @@ export function Timeline({ timeline, media, bridge, session, revision, frame, pl
           {afterRows}</AudioPlayhead.Provider></TimelineClock.Provider>
         {ghostViews}
         {markers.shown.length > 0 && <MarkerMarks where="clips" markers={markers.shown} timeline={timeline} clock={clock ?? timeline.rate} scale={view.scale} from={from} to={to}
-          rows={rows} chosen={markers.chosen} disabled={overview} snapping={editing.snapping} candidates={markerCandidates}
+          rows={rows} chosen={markers.chosen} disabled={overview || readOnly} snapping={editing.snapping} candidates={markerCandidates}
           onChoose={markers.choose} onOpen={markers.show} onMove={markers.move} onRemove={markers.remove} />}
         {openKeyTracks && openKeyTracks.length > 0 && <KeyframeTracks bridge={bridge} session={session} revision={revision} timeline={timeline} media={media}
           open={openKeyTracks} rows={rows} scale={view.scale} playhead={playheadNow} clipboard={keyClipboard.current} />}

@@ -2,12 +2,36 @@
  * The render queue and the render presets as the engine has them (PROTOCOL.md, "The render queue" and "Render presets"; plan of
  * phase 5, T9 and T10): what it answers and tells of them, and what reads it. The presets of the studio are one table in the
  * engine; the page keeps no copy of it, and is tested against the file that the engine's tests keep of it
- * (`engine/crates/server/tests/data/render-presets.json`). No page shows any of this yet: the Deliver page (T11) and the preset row
- * of Quick Export (T12) are built on it.
+ * (`engine/crates/server/tests/data/render-presets.json`). The Deliver page (T11) shows it, and the preset row of Quick Export
+ * (T12) is built on it.
  */
 import type {
-  PhotoExported, RenderAudio, RenderNormalization, RenderPicture, RenderProfile, RenderProgress, RenderQuality, RenderScaling,
+  PhotoExported, RenderAudio, RenderCodec, RenderNormalization, RenderOptions, RenderPicture, RenderProfile, RenderProgress, RenderQuality, RenderScaling,
 } from '../engine';
+
+/**
+ * A folder that the user chose in the dialog of the system for the films of the Deliver page: the name that the shell gave it,
+ * which the page asks for it by, and its path, which the page shows and cannot give back as a folder.
+ */
+export interface DeliverFolder { folder: string; path: string }
+
+/**
+ * A job of the render queue as the Deliver page asks the shell to add it, or to change one to: `options`, what an export of the
+ * window may ask (the shell checks it as it checks `render`); `file`, the name of its file without its folder and its extension,
+ * which may hold the variables of the queue (`{timeline}`); its `extension`; whether it may replace a file that is there; and its
+ * name and the name of its preset, to read. The folder is the shell's.
+ */
+export interface QueueJobAsked {
+  options: RenderOptions;
+  file: string;
+  extension: string;
+  replace?: boolean;
+  name?: string;
+  preset?: string;
+}
+
+/** What `addToQueue` of the bridge answers: the jobs added, and the folder that they render into, for the page to keep. */
+export interface QueueAdded { jobs: RenderJob[]; folder: DeliverFolder }
 
 /** Where a job of the queue stands: `interrupted` is one whose engine ended while it rendered. */
 export type RenderJobStatus = 'queued' | 'rendering' | 'done' | 'failed' | 'cancelled' | 'interrupted';
@@ -16,8 +40,8 @@ export const RENDER_JOB_STATUSES: readonly RenderJobStatus[] = ['queued', 'rende
 /** What a job renders: a timeline (its settings are the params of `render.start`) or photos (those of `photo.export`). */
 export type RenderJobKind = 'timeline' | 'photos';
 
-/** The codec of the picture of an export. The engine's own list decides: `av1` is taken once it writes it. */
-export type RenderJobCodec = 'h264' | 'hevc' | 'prores' | 'av1';
+/** The codec of the picture of an export, as `render.start` takes it. */
+export type RenderJobCodec = RenderCodec;
 
 /** The settings of a job of a timeline: the params of `render.start` without `revision`. The name of the file of `path` may hold variables (`{timeline}`). */
 export interface RenderJobSettings extends RenderPicture {
@@ -117,7 +141,7 @@ export interface RenderPresetSettings extends Omit<RenderPicture, 'start_timecod
 const PRESET_SETTINGS: readonly (keyof RenderPresetSettings)[] = [
   'codec', 'quality', 'video', 'audio', 'profile', 'alpha', 'size', 'bitrate', 'keyframe_interval', 'b_frames', 'encoder',
 ];
-const CODECS: readonly RenderJobCodec[] = ['h264', 'hevc', 'prores', 'av1'];
+const CODECS: readonly RenderJobCodec[] = ['h264', 'hevc', 'prores', 'av1', 'dnxhr'];
 const QUALITIES: readonly RenderQuality[] = ['high', 'medium', 'small'];
 const PROFILES: readonly RenderProfile[] = ['proxy', 'lt', '422', 'hq', '4444', '4444xq', 'baseline', 'main', 'high', 'main10'];
 const SCALINGS: readonly RenderScaling[] = ['fit', 'fill', 'stretch'];

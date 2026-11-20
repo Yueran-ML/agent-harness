@@ -204,7 +204,7 @@ export function Studio({ cwd, engine, language, conversationHidden = false, onTo
   const source = useMonitor(bridge, 'source', sourceState, rate, last, fail(words.hint.studio.failed));
   // The timeline monitor writes its frames by the clock of its timeline: from the timecode that the timeline starts at.
   const shownTimeline = playing ?? selected;
-  const timelineClock = useMemo(() => (shownTimeline === null ? NO_RATE : clockOf(shownTimeline)),
+  const timelineClock = useMemo(() => (shownTimeline ? clockOf(shownTimeline) : NO_RATE),
     [shownTimeline?.rate.num, shownTimeline?.rate.den, shownTimeline?.start_timecode?.frame, shownTimeline?.start_timecode?.drop_frame]);
   const timelineMonitor = useMonitor(bridge, 'timeline', timelineState, timelineClock, timelineLast, fail(words.hint.studio.failed));
   // The keys of the Media page go to its source monitor; the Edit page takes its own.

@@ -413,6 +413,29 @@ pub(crate) fn discarded(packet: &ff::Packet) -> bool {
     unsafe { (*ff::packet::Ref::as_ptr(packet)).flags & ff::ffi::AV_PKT_FLAG_DISCARD != 0 }
 }
 
+/// Give a packet to the file, among those of its other streams, whatever its size. An encoder
+/// may end with a packet that has no data, only side data: FLAC says the last form of its
+/// header so, with the count of its samples and their MD5, and the file is to have it.
+/// `Packet::write_interleaved` of ffmpeg-next refuses a packet without data.
+pub(crate) fn write_interleaved(
+    output: &mut ff::format::context::Output,
+    packet: &mut ff::Packet,
+) -> Result<(), ff::Error> {
+    // SAFETY: the file and the packet are valid for the call; libav takes what the packet
+    // refers to and leaves it blank, as a packet that is received into again expects.
+    let code = unsafe {
+        ff::ffi::av_interleaved_write_frame(
+            output.as_mut_ptr(),
+            ff::packet::Mut::as_mut_ptr(packet),
+        )
+    };
+    if code < 0 {
+        Err(ff::Error::from(code))
+    } else {
+        Ok(())
+    }
+}
+
 /// How many entries the index of a stream has.
 pub(crate) fn index_entries(input: &ff::format::context::Input, stream: usize) -> i32 {
     let Some(stream) = input.stream(stream) else {

@@ -2721,8 +2721,10 @@ fn drain(
                 }
                 packet.set_stream(track.index);
                 packet.rescale_ts(track.encoder, track.file);
-                packet.write_interleaved(output).map_err(|error| {
-                    MediaError::Write(format!("the file cannot be written: {error}"))
+                // A packet without data is written too: FLAC ends with one (see
+                // `ffi::write_interleaved`).
+                ffi::write_interleaved(output, &mut packet).map_err(|error| {
+                    MediaError::Write(format!("the file cannot be written: {}", described(error)))
                 })?;
             }
             Err(ff::Error::Other { errno }) if errno == ff::util::error::EAGAIN => return Ok(()),

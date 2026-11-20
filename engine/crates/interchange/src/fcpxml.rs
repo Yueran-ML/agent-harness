@@ -337,10 +337,10 @@ impl Seconds {
             return Some((whole(text)?, 1));
         };
         // A decimal number: its digits after the point, of which eighteen are kept.
-        let after = &after[..after.len().min(18)];
         if after.is_empty() || !after.bytes().all(|b| b.is_ascii_digit()) {
             return None;
         }
+        let after = &after[..after.len().min(18)];
         let negative = before.trim_start().starts_with('-');
         let before = if before.is_empty() || before == "-" {
             0

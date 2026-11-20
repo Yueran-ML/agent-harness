@@ -1465,15 +1465,10 @@ impl Worker {
         self.tell("running");
         for number in 0..self.plan.frames() {
             self.cancelled()?;
-            // The frame of the timeline that this frame of the film shows: the next of the
-            // range, unless the film is of another rate than the timeline's.
-            let shown = self.plan.shown(number);
-            let frame = shown.frame;
             if let (File::Movie(writer), Some(drawing)) = (&mut file, &mut drawing) {
-                let (mut scene, clips) = scene_shown(&project, timeline, shown, &sources)?;
-                self.draw(drawing, timeline, (&mut scene, &clips, frame), &mut shot)?;
-                // A frame of 4:2:0 is a picture; one whose chroma is kept is given as it is.
-                let kept = drawing.target.sampling() != Some(Sampling::Yuv420);
+                // The frame as it goes to the encoder: a frame of 4:2:0 is a picture; one whose
+                // chroma is kept is given as it is.
+                let kept = self.frame_of(drawing, timeline, &sources, number, &mut shot)?;
                 if pq {
                     let (most, mean) = if kept {
                         managed::light_of_native(&shot.native)
@@ -1612,16 +1607,53 @@ impl Worker {
         })
     }
 
-    /// The scene of what is burned into the frame of the film that is being drawn (the
-    /// subtitles, the watermark, the line of data), coloured as titles are and through the
-    /// output transform; none of a film into which nothing is burned. `clips` are those of the
-    /// layers of the frame, and `frame` the frame of the timeline that it shows.
+    /// Frame `number` of the film (from 0) as it goes to its encoder, read back into `shot`:
+    /// the whole of what makes a frame of the film, and nothing of the encoder or of the file,
+    /// so that whatever looks at the frames of a film before they are written (a pass that
+    /// measures their light) is given the very frames that are written, by this one function.
+    ///
+    /// It is the scene of the frame of the timeline that the frame of the film shows, the
+    /// next of the range; of a film of another rate than the timeline's, the frame at its own
+    /// time, each layer of media shown between two pictures where the frames are blended or
+    /// moved along the motion ([`Plan::shown`], [`scene_shown`]). The scene is graded and
+    /// drawn, made the size of the picture of the file and put through its output transform,
+    /// what is burned in is drawn over it, and it is read back ([`Worker::draw`]).
+    ///
+    /// Gives whether the chroma of the frame is kept: it is then `shot.native`, as the encoder
+    /// takes it, and else `shot.picture`, of 4:2:0. `timeline` is the timeline of the export,
+    /// of the project of the plan. It depends on `number` alone, not on how many frames were
+    /// written: the same number gives the same frame, in whatever order frames are asked for.
+    fn frame_of(
+        &mut self,
+        drawing: &mut Drawing,
+        timeline: &columbina_model::Timeline,
+        sources: &Sources,
+        number: i64,
+        shot: &mut Shot,
+    ) -> Result<bool, String> {
+        let project = Arc::clone(&self.plan.project);
+        // The frame of the timeline that this frame of the film shows.
+        let shown = self.plan.shown(number);
+        let (mut scene, clips) = scene_shown(&project, timeline, shown, sources)?;
+        self.draw(
+            drawing,
+            timeline,
+            (&mut scene, &clips, shown.frame, number),
+            shot,
+        )?;
+        Ok(drawing.target.sampling() != Some(Sampling::Yuv420))
+    }
+
+    /// The scene of what is burned into frame `number` of the film (the subtitles, the
+    /// watermark, the line of data), coloured as titles are and through the output transform;
+    /// none of a film into which nothing is burned. `clips` are those of the layers of the
+    /// frame, and `frame` the frame of the timeline that it shows.
     fn burned(
         &self,
         drawing: &Drawing,
         timeline: &columbina_model::Timeline,
         clips: &[String],
-        frame: i64,
+        (frame, number): (i64, i64),
     ) -> Option<Scene> {
         let burn = self.plan.burn.as_ref()?;
         let over = drawing.over.as_ref()?;
@@ -1633,7 +1665,7 @@ impl Worker {
                 timeline,
                 clips,
                 shown: frame,
-                number: self.frame,
+                number,
                 rate: video.rate,
                 start: self.plan.options.timecode,
             },
@@ -1642,20 +1674,21 @@ impl Worker {
         Some(scene)
     }
 
-    /// Draw a frame, its scene graded as the clips of its layers and the timeline are at that
-    /// frame of the timeline, and read it back. Where the card is lost, before or while it
-    /// draws, a new card is made and the frame is drawn again with it (its grades made again on
-    /// it): nothing of the frame was written yet, so the export goes on from the last frame that
-    /// it wrote. The export fails, saying so, where no card can be made again within [`RESTORE`].
+    /// Draw frame `number` of the film, its scene graded as the clips of its layers and the
+    /// timeline are at `frame` of the timeline, with what is burned in over it, and read it
+    /// back. Where the card is lost, before or while it draws, a new card is made and the frame
+    /// is drawn again with it (its grades made again on it): nothing of the frame was written
+    /// yet, so the export goes on from the last frame that it wrote. The export fails, saying
+    /// so, where no card can be made again within [`RESTORE`].
     fn draw(
         &mut self,
         drawing: &mut Drawing,
         timeline: &columbina_model::Timeline,
-        (scene, clips, frame): (&mut Scene, &[String], i64),
+        (scene, clips, frame, number): (&mut Scene, &[String], i64, i64),
         shot: &mut Shot,
     ) -> Result<(), String> {
         #[cfg(test)]
-        if self.lose_at == Some(self.frame) {
+        if self.lose_at == Some(number) {
             drawing.gpu.mark_lost("lost by a test of the export");
         }
         let mut restored = 0;
@@ -1663,8 +1696,8 @@ impl Worker {
             if drawing.gpu.is_lost() {
                 if restored == 3 {
                     return Err(format!(
-                        "the graphics device was lost again and again at frame {} of the export",
-                        self.frame
+                        "the graphics device was lost again and again at frame {number} of the \
+                         export"
                     ));
                 }
                 *drawing = self.restore(timeline)?;
@@ -1675,7 +1708,7 @@ impl Worker {
                 .grading
                 .update(&drawing.gpu, &self.plan.project, self.plan.timeline);
             drawing.grading.grade(scene, clips, frame);
-            let burned = self.burned(drawing, timeline, clips, frame);
+            let burned = self.burned(drawing, timeline, clips, (frame, number));
             let drawn = {
                 let _turn = self.graphics.draw_turn(false);
                 self.cancelled()?;
@@ -1686,8 +1719,7 @@ impl Worker {
                 Err(_) if drawing.gpu.is_lost() => {}
                 Err(error) => {
                     return Err(format!(
-                        "frame {} of the export could not be drawn: {error}",
-                        self.frame
+                        "frame {number} of the export could not be drawn: {error}"
                     ))
                 }
             }

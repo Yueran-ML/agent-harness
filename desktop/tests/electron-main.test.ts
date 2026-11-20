@@ -112,6 +112,7 @@ async function shellHarness(kept?: string, env: Record<string, string> = {}, sys
   const dialog = {
     showOpenDialog: vi.fn().mockResolvedValue({ canceled: true, filePaths: [] }),
     showSaveDialog: vi.fn().mockResolvedValue({ canceled: true }),
+    showMessageBox: vi.fn().mockResolvedValue({ response: 1 }),
   };
   const sent: [string, unknown][] = [];
   // Every window that the shell opened, the main one first.
@@ -4156,6 +4157,241 @@ describe('the engine of the studio', () => {
     expect(main.written.filter(request => request.method === 'render.cancel')).toHaveLength(1);
   });
 
+  it('hands the engine the picture, the subtitles and what is burned in of an export as the page asks for them, each checked', async () => {
+    const shell = await shellHarness();
+    await openIn(shell);
+    const [main] = connections(shell);
+    shell.engines.servers.get(main.address)!.answers.set('render.start', () => ({ result: { job: 'render-1' } }));
+    const exports = path.resolve('/exports');
+    // What render.start is asked of an export chosen as `leaf`, a file that is not there yet.
+    const params = async (asked: Record<string, unknown>, leaf = 'cut.mov') => {
+      const chosen = path.join(exports, leaf);
+      shell.absent.add(chosen);
+      shell.dialog.showSaveDialog.mockResolvedValueOnce({ canceled: false, filePath: chosen });
+      expect(await shell.invoke('engine-render', asked)).toEqual({ ok: true, result: { job: 'render-1' } });
+      return main.written.at(-1)!.params;
+    };
+    const film = { timeline: 't1', codec: 'hevc', quality: 'high', subtitle_tracks: ['S1'] };
+    // Nothing of it asked: nothing of it handed on, as it always was.
+    expect(Object.keys(await params(film)).sort()).toEqual(['codec', 'path', 'quality', 'replace', 'subtitle_tracks', 'timeline']);
+    // All of it: every field handed on as it is asked, and nothing else that came with it.
+    const deliver = {
+      profile: 'main10', alpha: false, size: { width: 1920, height: 1080, scaling: 'fill' }, bitrate: { average: 8000000, max: 12000000 },
+      keyframe_interval: 48, b_frames: 2, encoder: 'hevc_nvenc', start_timecode: '01:00:00;02', rate: { num: 30000, den: 1001 }, rate_conversion: 'flow',
+      subtitle_formats: ['burned', 'vtt'],
+      burn_in: {
+        watermark: { text: 'DRAFT', anchor: 'top_right', x: -0.1, y: 0.05, size: 0.08, opacity: 0.5 },
+        data: { timecode: true, source_timecode: false, clip_name: true, frame: true, text: 'Reel 1', background: false, anchor: 'bottom_left', size: 0.03 },
+      },
+    };
+    expect(await params({ ...film, ...deliver, path: 'C:/secret.mov', replace: true, revision: 9 }))
+      .toEqual({ ...film, ...deliver, path: path.join(exports, 'cut.mov'), replace: false });
+    // What is undefined is left out, of the settings and within them.
+    const some = await params({ ...film, profile: undefined, size: { width: 1280, height: 720, scaling: undefined }, bitrate: { average: 5000000, max: undefined },
+      burn_in: { watermark: undefined, data: { frame: true, text: undefined } } });
+    expect(some.size).toEqual({ width: 1280, height: 720 });
+    expect(some.bitrate).toEqual({ average: 5000000 });
+    expect(some.burn_in).toEqual({ data: { frame: true } });
+    expect(Object.keys(some).sort()).toEqual(['bitrate', 'burn_in', 'codec', 'path', 'quality', 'replace', 'size', 'subtitle_tracks', 'timeline']);
+    expect((await params({ ...film, burn_in: {}, mode: 'single' })).burn_in).toEqual({});
+    // The sound alone has its subtitles beside it, as SRT or WebVTT.
+    const alone = { timeline: 't1', video: null, subtitle_tracks: ['S1'] };
+    expect((await params({ ...alone, subtitle_formats: ['vtt', 'srt'] }, 'cut.wav')).subtitle_formats).toEqual(['vtt', 'srt']);
+    // What is none of it is refused before Save As opens.
+    const dialogs = shell.dialog.showSaveDialog.mock.calls.length;
+    const asked = main.written.length;
+    for (const patch of [{ profile: 'best' }, { profile: 7 }, { alpha: 'yes' },
+      { size: null }, { size: [1920, 1080] }, { size: { width: 1921, height: 1080 } }, { size: { width: 1920, height: 0 } }, { size: { width: 16386, height: 2 } },
+      { size: { width: 1920, height: 1080, scaling: 'crop' } }, { size: { width: 1920, height: 1080, path: 'C:/secret' } }, { size: { width: '1920', height: 1080 } },
+      { bitrate: 8000000 }, { bitrate: { average: 99999 } }, { bitrate: { average: 8000000.5 } }, { bitrate: { average: 8000000, max: 7999999 } },
+      { bitrate: { average: 8000000, max: 1600000001 } }, { bitrate: { average: 8000000, min: 1 } },
+      { keyframe_interval: 0 }, { keyframe_interval: 6001 }, { keyframe_interval: '48' }, { b_frames: -1 }, { b_frames: 8 }, { b_frames: 1.5 },
+      { encoder: 'libx264' }, { encoder: 'C:/evil.dll' }, { encoder: 7 },
+      { start_timecode: '1:00:00:00' }, { start_timecode: '01:00:00.00' }, { start_timecode: 3600 }, { start_timecode: '01:00:00:00 ' },
+      { rate: 30 }, { rate: { num: 30000 } }, { rate: { num: 1, den: 2 } }, { rate: { num: 241, den: 1 } }, { rate: { num: 30, den: 0 } }, { rate: { num: 29.97, den: 1 } },
+      { rate: { num: 30, den: 1, drop: true } }, { rate_conversion: 'flow' }, { rate: { num: 30, den: 1 }, rate_conversion: 'best' },
+      { subtitle_formats: [] }, { subtitle_formats: 'srt' }, { subtitle_formats: ['srt', 'srt'] }, { subtitle_formats: ['ass'] },
+      { burn_in: null }, { burn_in: 'DRAFT' }, { burn_in: { logo: {} } }, { burn_in: { watermark: {} } }, { burn_in: { watermark: { text: 'A', image: 'watermark-1' } } },
+      { burn_in: { watermark: { image: 'C:/secret.png' } } }, { burn_in: { watermark: { image: 7 } } }, { burn_in: { watermark: { text: '' } } },
+      { burn_in: { watermark: { text: 'two\nlines' } } }, { burn_in: { watermark: { text: 'x'.repeat(257) } } }, { burn_in: { watermark: { text: 'A', anchor: 'middle' } } },
+      { burn_in: { watermark: { text: 'A', x: 1.5 } } }, { burn_in: { watermark: { text: 'A', y: '0' } } }, { burn_in: { watermark: { text: 'A', size: 0.6 } } },
+      { burn_in: { watermark: { text: 'A', opacity: 0 } } }, { burn_in: { watermark: { text: 'A', opacity: 1.1 } } }, { burn_in: { watermark: { text: 'A', path: 'C:/secret' } } },
+      { burn_in: { data: {} } }, { burn_in: { data: { timecode: 'yes' } } }, { burn_in: { data: { timecode: false } } }, { burn_in: { data: { frame: true, size: 0.001 } } },
+      { burn_in: { data: { frame: true, font: 'Arial' } } }, { burn_in: { data: { frame: true, background: 'black' } } }, { burn_in: { data: { text: 'a\tb' } } },
+      // Each clip as a file of its own: with its mode alone, without subtitles, its tracks each once, its handles and a name that names no folder.
+      { mode: 'each' }, { clips: {} }, { mode: 'single', clips: {} }, { mode: 'clips' }, { mode: 'clips', subtitle_tracks: [], clips: null },
+      { mode: 'clips', subtitle_tracks: [], clips: { tracks: [] } }, { mode: 'clips', subtitle_tracks: [], clips: { tracks: ['V1', 'V1'] } },
+      { mode: 'clips', subtitle_tracks: [], clips: { tracks: 'V1' } }, { mode: 'clips', subtitle_tracks: [], clips: { handles: -1 } },
+      { mode: 'clips', subtitle_tracks: [], clips: { handles: 1001 } }, { mode: 'clips', subtitle_tracks: [], clips: { name: '' } },
+      { mode: 'clips', subtitle_tracks: [], clips: { name: 'reels/{clip}' } }, { mode: 'clips', subtitle_tracks: [], clips: { name: '..\\{clip}' } },
+      { mode: 'clips', subtitle_tracks: [], clips: { folder: 'C:/secret' } },
+      // The sound alone takes nothing of a picture, and neither holds subtitles nor shows them.
+      { ...alone, codec: undefined, quality: undefined, size: { width: 1920, height: 1080 } }, { ...alone, codec: undefined, quality: undefined, start_timecode: '01:00:00:00' },
+      { ...alone, codec: undefined, quality: undefined, burn_in: {} }, { ...alone, codec: undefined, quality: undefined, mode: 'single' },
+      { ...alone, codec: undefined, quality: undefined, subtitle_formats: ['embedded'] }, { ...alone, codec: undefined, quality: undefined, subtitle_formats: ['srt', 'burned'] }]) {
+      await expect(shell.invoke('engine-render', { ...film, ...patch }), JSON.stringify(patch)).rejects.toThrow();
+    }
+    expect(shell.dialog.showSaveDialog.mock.calls.length).toBe(dialogs);
+    expect(main.written.length).toBe(asked);
+  });
+
+  it('takes the picture of a watermark only as the file that the user chose in the dialog, named by the shell', async () => {
+    const shell = await shellHarness();
+    expect(await shell.invoke('engine-watermark', { language: 'en' })).toMatchObject({ ok: false });
+    expect(shell.dialog.showOpenDialog).not.toHaveBeenCalled();
+    await openIn(shell);
+    const [main] = connections(shell);
+    shell.engines.servers.get(main.address)!.answers.set('render.start', () => ({ result: { job: 'render-1' } }));
+    const logo = path.resolve('/brand/Logo.png');
+    shell.dialog.showOpenDialog.mockResolvedValueOnce({ canceled: false, filePaths: ['relative.png', logo] });
+    // Whatever path the page names is no part of it; the page is given a name of the shell's, and the name of the file.
+    const chosen = await shell.invoke('engine-watermark', { language: 'zh-CN', path: 'C:\\secret.png' });
+    expect(chosen).toEqual({ ok: true, result: { image: expect.stringMatching(/^watermark-\d+$/), name: 'Logo.png' } });
+    const [over, options] = shell.dialog.showOpenDialog.mock.calls.at(-1)!;
+    expect(over).toBe(shell.window);
+    expect(options).toMatchObject({ title: '选择用作水印的图片', properties: ['openFile'] });
+    expect(options.filters[0].extensions).toEqual(['png', 'tif', 'tiff', 'exr']);
+    expect(await shell.invoke('engine-watermark', { language: 'en' })).toEqual({ ok: true, result: null });
+    // An export names the picture by that name, and the engine is given the file.
+    const film = { timeline: 't1', codec: 'prores', quality: 'high', subtitle_tracks: [] };
+    const out = path.resolve('/exports/cut.mov');
+    shell.absent.add(out);
+    shell.dialog.showSaveDialog.mockResolvedValueOnce({ canceled: false, filePath: out });
+    const mark = { image: chosen.result.image, anchor: 'bottom_right', size: 0.2, opacity: 0.8 };
+    expect(await shell.invoke('engine-render', { ...film, burn_in: { watermark: mark } })).toEqual({ ok: true, result: { job: 'render-1' } });
+    expect(main.written.at(-1)!.params.burn_in).toEqual({ watermark: { ...mark, image: logo } });
+    // A name that the shell never gave, a path, or the name of a picture of another project: refused before Save As opens.
+    const dialogs = shell.dialog.showSaveDialog.mock.calls.length;
+    for (const image of ['watermark-999999', logo, 'Logo.png']) {
+      await expect(shell.invoke('engine-render', { ...film, burn_in: { watermark: { image } } })).rejects.toThrow();
+    }
+    await openIn(shell, '/another-film');
+    await expect(shell.invoke('engine-render', { ...film, burn_in: { watermark: mark } })).rejects.toThrow('Choose the picture of the watermark in the dialog.');
+    expect(shell.dialog.showSaveDialog.mock.calls.length).toBe(dialogs);
+  });
+
+  it('counts the WebVTT beside a film as it counts the SRT, and nothing for subtitles that the film holds or shows', async () => {
+    const shell = await shellHarness();
+    await openIn(shell);
+    const [main] = connections(shell);
+    const server = shell.engines.servers.get(main.address)!;
+    server.answers.set('render.start', () => ({ result: { job: 'render-1' } }));
+    const options = { timeline: 't1', codec: 'h264', quality: 'high', subtitle_tracks: ['S1'] };
+    const exports = path.resolve('/exports');
+    const chosen = path.join(exports, 'film.mp4');
+    // Whether the export replaces what is there; or the file beside it that it is refused for, the engine not asked.
+    const render = async (listing: string[], patch = {}) => {
+      shell.listed.set(exports, listing);
+      shell.dialog.showSaveDialog.mockResolvedValueOnce({ canceled: false, filePath: chosen });
+      const asked = main.written.length;
+      const answer = await shell.invoke('engine-render', { ...options, ...patch });
+      if (!answer.ok) {
+        expect(main.written.slice(asked).map(each => each.method)).not.toContain('render.start');
+        return `${answer.error.data.reason} ${path.basename(answer.error.data.path)}`;
+      }
+      return main.written.at(-1)!.params.replace;
+    };
+    // The names are not known (the engine tells no timeline): any file of the film's name with an ending that is written counts.
+    expect(await render(['film.mp4', 'film.vtt'])).toBe(true);
+    expect(await render(['film.mp4', 'film.vtt'], { subtitle_formats: ['vtt'] })).toBe('exists film.vtt');
+    expect(await render(['film.mp4', 'film.srt'], { subtitle_formats: ['vtt'] })).toBe(true);
+    expect(await render(['film.mp4', 'film.srt'], { subtitle_formats: ['vtt', 'srt'] })).toBe('exists film.srt');
+    expect(await render(['film.mp4', 'Film.en.vtt.part'], { subtitle_formats: ['srt', 'vtt'] })).toBe('part_exists Film.en.vtt.part');
+    // Subtitles that the film holds itself or that are burned into it write nothing beside it.
+    expect(await render(['film.mp4', 'film.srt', 'film.vtt'], { subtitle_formats: ['embedded', 'burned'] })).toBe(true);
+    expect(main.written.at(-1)!.params.subtitle_formats).toEqual(['embedded', 'burned']);
+    // Where the engine tells the timeline, the WebVTT is named as the SRT is, but `.vtt`.
+    const subtitle = (id: string, language: string) => ({ id, kind: 'subtitle', name: id, language, enabled: true, locked: false, cues: [] });
+    server.answers.set('project.get', () => ({ result: { revision: 3, project: { timelines: [
+      { id: 't1', tracks: [{ id: 'v1', kind: 'video' }, subtitle('S1', 'en'), subtitle('S2', 'fr')] },
+    ] } } }));
+    const both = { subtitle_tracks: ['S1', 'S2'], subtitle_formats: ['srt', 'vtt'] };
+    expect(await render(['film.mp4', 'film.fr.vtt'], both)).toBe('exists film.fr.vtt');
+    expect(await render(['film.mp4', 'film.en.srt'], both)).toBe('exists film.en.srt');
+    expect(await render(['film.mp4', 'film.vtt', 'film.srt', 'film.de.vtt'], both)).toBe(true);
+    expect(main.written.at(-1)!.params).toMatchObject({ revision: 3, replace: true, subtitle_formats: ['srt', 'vtt'] });
+    expect(await render(['film.mp4', 'film.vtt'], { subtitle_formats: ['vtt'] })).toBe('exists film.vtt');
+    expect(await render(['film.mp4', 'film.srt', 'film.en.vtt'], { subtitle_formats: ['vtt'] })).toBe(true);
+    // Nothing is written beside the film: its names are not asked for, and the export is held to no revision.
+    const asked = main.written.length;
+    expect(await render(['film.mp4', 'film.en.srt'], { ...both, subtitle_formats: ['burned'] })).toBe(true);
+    expect(main.written.slice(asked).map(each => each.method)).not.toContain('project.get');
+    expect('revision' in main.written.at(-1)!.params).toBe(false);
+  });
+
+  it('exports each clip as a file of its own, and replaces the films that are there only on a yes that was told how many', async () => {
+    const shell = await shellHarness();
+    await openIn(shell);
+    const [main] = connections(shell);
+    const server = shell.engines.servers.get(main.address)!;
+    const exports = path.resolve('/exports');
+    const chosen = path.join(exports, 'Cut.mov');
+    const films = ['Cut_001.mov', 'Cut_002.mov', 'Cut_003.mov'].map(leaf => path.join(exports, leaf));
+    let revision = 5;
+    let jobs = 0;
+    server.answers.set('render.files', () => ({ result: { files: films, revision } }));
+    server.answers.set('render.start', () => ({ result: { job: `render-${++jobs}` } }));
+    const clips = { tracks: ['V1', 'V2'], handles: 12, name: '{clip}_{index}' };
+    const options = { timeline: 't1', codec: 'prores', quality: 'high', subtitle_tracks: [], mode: 'clips', clips, language: 'zh-CN' };
+    const asked = { timeline: 't1', codec: 'prores', quality: 'high', subtitle_tracks: [], mode: 'clips', clips, path: chosen };
+    // What the engine was asked of an export into a folder that holds `listing`, the question answered `yes` where it is put.
+    const render = async (listing: string[], yes?: boolean) => {
+      shell.listed.set(exports, listing);
+      shell.dialog.showSaveDialog.mockResolvedValueOnce({ canceled: false, filePath: chosen });
+      if (yes !== undefined) shell.dialog.showMessageBox.mockResolvedValueOnce({ response: yes ? 0 : 1 });
+      const before = main.written.length;
+      const answer = await shell.invoke('engine-render', options);
+      const calls = main.written.slice(before).filter(each => each.method === 'render.files' || each.method === 'render.start');
+      return { answer, methods: calls.map(each => each.method), calls };
+    };
+    // None of the films is there: the engine says the files, and is asked to write them, replacing nothing, at the revision of the files.
+    const fresh = await render(['notes.txt', 'Cut.mov']);
+    expect(fresh.answer).toEqual({ ok: true, result: { job: 'render-1' } });
+    expect(fresh.methods).toEqual(['render.files', 'render.start']);
+    expect(fresh.calls[0].params).toEqual(asked);
+    expect(fresh.calls[1].params).toEqual({ ...asked, replace: false, revision: 5 });
+    expect(shell.dialog.showMessageBox).not.toHaveBeenCalled();
+    // The file that is shown for the export is its first film, until the engine says which it is writing.
+    expect(await shell.invoke('engine-reveal', { job: 'render-1' })).toBe(true);
+    expect(shell.system.showItemInFolder).toHaveBeenLastCalledWith(films[0]);
+    server.notify('render.progress', { job: 'render-1', state: 'running', frame: 3, frames: 40, fps: 30, path: films[1], clips: { index: 2, count: 3, clip: 'c2', frame: 43, frames: 120 }, written: [films[0]] });
+    await settledAll();
+    expect(await shell.invoke('engine-reveal', { job: 'render-1' })).toBe(true);
+    expect(shell.system.showItemInFolder).toHaveBeenLastCalledWith(films[1]);
+    // Two of the three are there, one of them as a partial file: the user is asked, told how many of how many, in the language of the page.
+    const there = ['cut_001.MOV', 'Cut_003.mov.part', 'Cut.mov', 'Cut_004.mov'];
+    const kept = await render(there, false);
+    expect(kept.answer).toEqual({ ok: true, result: { cancelled: true } });
+    expect(kept.methods).toEqual(['render.files']);
+    const [over, box] = shell.dialog.showMessageBox.mock.calls.at(-1)!;
+    expect(over).toBe(shell.window);
+    expect(box).toMatchObject({ type: 'warning', buttons: ['替换', '取消'], defaultId: 1, cancelId: 1,
+      message: '这次导出的 3 个文件里已有 2 个。要替换它们吗？', detail: 'Cut_001.mov\nCut_003.mov' });
+    // Without an answer the question is not a yes.
+    expect((await render(there)).answer).toEqual({ ok: true, result: { cancelled: true } });
+    // On a yes they are replaced.
+    const replaced = await render(there, true);
+    expect(replaced.answer).toEqual({ ok: true, result: { job: 'render-2' } });
+    expect(replaced.calls[1].params).toEqual({ ...asked, replace: true, revision: 5 });
+    // What the engine refuses of the files is handed on as it is, and nothing is started.
+    const refusal = { code: -32602, message: 'clips: the range reaches 0 clips', data: { reason: 'clips' } };
+    server.answers.set('render.files', () => ({ error: refusal }));
+    const refused = await render(there);
+    expect(refused.answer).toEqual({ ok: false, error: refusal });
+    expect(refused.methods).toEqual(['render.files']);
+    // The project changed between the files and the export: the files are asked for again, and the question with them.
+    server.answers.set('render.files', () => ({ result: { files: films, revision } }));
+    server.answers.set('render.start', (params: { revision?: number }) => {
+      if (params.revision !== 6) { revision = 6; return { error: { code: -32001, message: 'stale', data: { reason: 'stale_revision', expected: params.revision, actual: 6 } } }; }
+      return { result: { job: `render-${++jobs}` } };
+    });
+    shell.dialog.showMessageBox.mockResolvedValueOnce({ response: 0 });
+    const again = await render(there, true);
+    expect(again.answer).toEqual({ ok: true, result: { job: 'render-3' } });
+    expect(again.methods).toEqual(['render.files', 'render.start', 'render.files', 'render.start']);
+    expect(again.calls.map(each => each.params.revision)).toEqual([undefined, 5, undefined, 6]);
+  });
+
   describe('and its imports of photos', () => {
     const service = { COLUMBINA_SERVICE_EXECUTABLE: python };
     const library = path.resolve('/photos/Mine.photoslibrary');
@@ -4834,7 +5070,7 @@ describe('the engine of the studio', () => {
       expect((method === 'scopes.statistics' ? view : main).written.at(-1)).toMatchObject({ method, params });
     }
     const sent = main.written.length + view.written.length;
-    for (const method of ['render.start', 'view.attach', 'view.detach', 'media.import', 'still.import', 'still.export', 'grade.export_lut',
+    for (const method of ['render.start', 'render.files', 'view.attach', 'view.detach', 'media.import', 'still.import', 'still.export', 'grade.export_lut',
       'photo_presets.import', 'photo_presets.export', 'hello', 'project.changed', 'transport', '', 7, undefined, 'constructor']) {
       await expect(shell.invoke('engine-call', { method, params: {} })).rejects.toThrow('no method of the engine');
     }
@@ -5604,7 +5840,7 @@ describe('the engine of the studio', () => {
 
   it('answers only its own window', async () => {
     const shell = await shellHarness();
-    for (const name of ['engine-open', 'engine-call', 'engine-import', 'engine-still-import', 'engine-import-apple-library', 'engine-import-photo-folder', 'engine-cancel-photo-import', 'engine-still-export', 'engine-export-lut', 'engine-render', 'engine-reveal', 'engine-open-lut-folder', 'engine-view-rect', 'engine-view-show', 'engine-close']) {
+    for (const name of ['engine-open', 'engine-call', 'engine-import', 'engine-still-import', 'engine-import-apple-library', 'engine-import-photo-folder', 'engine-cancel-photo-import', 'engine-still-export', 'engine-export-lut', 'engine-render', 'engine-watermark', 'engine-reveal', 'engine-open-lut-folder', 'engine-view-rect', 'engine-view-show', 'engine-close']) {
       await expect(Promise.resolve().then(() => shell.handlers.get(`columbina:${name}`)!(shell.unrelated, { cwd: path.resolve('/film') })))
         .rejects.toThrow('IPC sender');
     }

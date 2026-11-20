@@ -50,7 +50,7 @@ const notifications = named(protocol, ['method', 'params']);
 
 /** Methods that the main process of Electron calls, never the page. */
 const OF_THE_MAIN_PROCESS = [
-  'hello', 'engine.yield', 'view.attach', 'media.import', 'still.import', 'still.export', 'grade.export_lut', 'render.start',
+  'hello', 'engine.yield', 'view.attach', 'media.import', 'still.import', 'still.export', 'grade.export_lut', 'render.start', 'render.files',
 ];
 
 /** Methods that the desktop does not call, and why. */

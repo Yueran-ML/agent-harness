@@ -11,6 +11,32 @@ const soundOf = (audio) => {
   const copied = Array.isArray(sound.buses) ? { ...sound, buses: [...sound.buses] } : sound;
   return copied.normalize === undefined ? copied : { ...copied, normalize: fieldsOf(copied.normalize, ['standard', 'target', 'mode']) };
 };
+/**
+ * What an export asks beside its codec, quality and sound (the picture, the subtitles, what is
+ * burned in, each clip as a file), its fields one by one where they are given, and nothing else
+ * that came with them: the main process checks each, and what is no such thing goes over as it is,
+ * for it to refuse.
+ */
+const PLACE = ['anchor', 'x', 'y', 'size', 'opacity'];
+const deliverOf = (options) => {
+  if (options === null || typeof options !== 'object' || Array.isArray(options)) return {};
+  const deliver = fieldsOf(options, ['profile', 'alpha', 'size', 'bitrate', 'keyframe_interval', 'b_frames', 'encoder', 'start_timecode', 'rate', 'rate_conversion',
+    'subtitle_formats', 'burn_in', 'mode', 'clips']);
+  const inner = (field, fields) => { if (deliver[field] !== undefined) deliver[field] = fieldsOf(deliver[field], fields); };
+  inner('size', ['width', 'height', 'scaling']);
+  inner('bitrate', ['average', 'max']);
+  inner('rate', ['num', 'den']);
+  inner('clips', ['tracks', 'handles', 'name']);
+  inner('burn_in', ['watermark', 'data']);
+  if (Array.isArray(deliver.subtitle_formats)) deliver.subtitle_formats = [...deliver.subtitle_formats];
+  if (Array.isArray(deliver.clips?.tracks)) deliver.clips.tracks = [...deliver.clips.tracks];
+  const burn = deliver.burn_in;
+  if (burn !== null && typeof burn === 'object' && !Array.isArray(burn)) {
+    if (burn.watermark !== undefined) burn.watermark = fieldsOf(burn.watermark, ['image', 'text', ...PLACE]);
+    if (burn.data !== undefined) burn.data = fieldsOf(burn.data, ['timecode', 'source_timecode', 'clip_name', 'frame', 'text', 'background', ...PLACE]);
+  }
+  return deliver;
+};
 const subscribe = (channel, callback) => {
   const listener = (_event, value) => callback(value);
   ipcRenderer.on(channel, listener);
@@ -154,7 +180,11 @@ contextBridge.exposeInMainWorld('columbina', {
       // main process checks both, and lets nothing else through.
       ...(options?.video === undefined ? {} : { video: options.video }),
       ...(options?.audio === undefined ? {} : { audio: soundOf(options.audio) }),
+      // Phase 5 (Deliver): the picture, the subtitles, what is burned in and each clip as a file.
+      ...deliverOf(options),
     }),
+    // The picture of a watermark: chosen in the dialog of the system, and named by the shell.
+    chooseWatermark: (asked) => ipcRenderer.invoke('columbina:engine-watermark', { language: asked?.language }),
     reveal: (job) => ipcRenderer.invoke('columbina:engine-reveal', { job }),
     // A root of LUTs that `luts.list` gave, which the shell opens only if the engine lists it.
     openLutFolder: (folder) => ipcRenderer.invoke('columbina:engine-open-lut-folder', { path: folder }),

@@ -136,19 +136,25 @@ const WORDS = {
     chooseExport: 'Export timeline', chooseMedia: 'Choose media to import', media: 'Video, audio and pictures', allFiles: 'All files',
     importStills: 'Import Stills', exportStills: 'Export Stills', stills: 'Still images', generateLut: 'Generate LUT', cube: 'Cube LUT',
     importAppleLibrary: 'Choose an Apple Photos library to import', importPhotoFolder: 'Choose a folder of photos to import',
-    importPresets: 'Import presets', exportPresets: 'Export presets', presets: 'Presets' },
+    importPresets: 'Import presets', exportPresets: 'Export presets', presets: 'Presets',
+    chooseWatermark: 'Choose a picture for the watermark', replace: 'Replace', cancel: 'Cancel',
+    replaceFilms: (there, all) => `${there} of the ${all} files of this export are there already. Replace them?` },
   ja: { chooseFolder: 'プロジェクトフォルダーを選択', chooseFiles: '添付するファイルを選択', open: 'Columbina を開く', quit: 'Columbina を終了', hidePet: 'ペットをしまう',
     petWaiting: (tool) => (tool ? `${tool} の承認を待っています。` : '承認を待っています。'), petDone: '終わりました。', petFailed: 'うまくいきませんでした。',
     chooseExport: 'タイムラインを書き出す', chooseMedia: '読み込むメディアを選択', media: '動画・音声・画像', allFiles: 'すべてのファイル',
     importStills: 'スチルを読み込む', exportStills: 'スチルを書き出す', stills: '静止画', generateLut: 'LUT を生成', cube: 'Cube LUT',
     importAppleLibrary: '読み込む Apple 写真ライブラリを選択', importPhotoFolder: '読み込む写真のフォルダーを選択',
-    importPresets: 'プリセットを読み込む', exportPresets: 'プリセットを書き出す', presets: 'プリセット' },
+    importPresets: 'プリセットを読み込む', exportPresets: 'プリセットを書き出す', presets: 'プリセット',
+    chooseWatermark: '透かしにする画像を選択', replace: '置き換える', cancel: 'キャンセル',
+    replaceFilms: (there, all) => `この書き出しの ${all} 個のファイルのうち ${there} 個がすでにあります。置き換えますか？` },
   'zh-CN': { chooseFolder: '选择项目文件夹', chooseFiles: '选择要附上的文件', open: '打开 Columbina', quit: '退出 Columbina', hidePet: '收起桌宠',
     petWaiting: (tool) => (tool ? `等你点头：${tool}。` : '等你点头。'), petDone: '做完了。', petFailed: '遇到点难题。',
     chooseExport: '导出时间线', chooseMedia: '选择要导入的媒体', media: '视频、音频和图片', allFiles: '所有文件',
     importStills: '导入静帧', exportStills: '导出静帧', stills: '静帧图像', generateLut: '生成 LUT', cube: 'Cube LUT',
     importAppleLibrary: '选择要导入的 Apple 照片图库', importPhotoFolder: '选择要导入的照片文件夹',
-    importPresets: '导入预设', exportPresets: '导出预设', presets: '预设' },
+    importPresets: '导入预设', exportPresets: '导出预设', presets: '预设',
+    chooseWatermark: '选择用作水印的图片', replace: '替换', cancel: '取消',
+    replaceFilms: (there, all) => `这次导出的 ${all} 个文件里已有 ${there} 个。要替换它们吗？` },
 };
 /**
  * The methods of the engine that the page may call. The view is attached and detached by the
@@ -1375,8 +1381,177 @@ function renderOptionsOf(given) {
   if (soundAlone && ((options.audio?.buses?.length ?? 0) > 1 || options.audio?.split_channels === true)) {
     throw new Error('The sound alone is one track: several buses, or a track for each channel, are of a film.');
   }
+  // Phase 5 (Deliver): what else is asked of the picture, how the subtitles are written, what is
+  // burned in, and each clip as a file of its own; each only where it is given.
+  Object.assign(options, renderDeliverOf(given, soundAlone, options.subtitle_tracks));
   if (renderExtensionsOf(options).length === 0) throw new Error('No file holds that picture with that sound.');
   return options;
+}
+/** The profiles of the picture of an export, the ways its timeline is made the size of the file, and the encoders that may be named (PROTOCOL.md, The picture of an export). */
+const RENDER_PROFILES = ['proxy', 'lt', '422', 'hq', '4444', '4444xq', 'baseline', 'main', 'high', 'main10', 'dnxhr_lb', 'dnxhr_sq', 'dnxhr_hq', 'dnxhr_hqx', 'dnxhr_444'];
+const RENDER_SCALINGS = ['fit', 'fill', 'stretch'];
+const RENDER_ENCODERS = ['h264_nvenc', 'h264_qsv', 'h264_amf', 'hevc_nvenc', 'hevc_qsv', 'hevc_amf', 'prores_ks', 'av1_nvenc', 'av1_qsv', 'av1_amf', 'libsvtav1', 'dnxhd',
+  'h264_mf', 'hevc_mf', 'h264_videotoolbox', 'hevc_videotoolbox'];
+/** The ways the subtitles of an export are written, how a film of another rate is made, the places of what is burned in, and the most tracks whose clips are each a film. */
+const RENDER_SUBTITLE_FORMATS = ['srt', 'vtt', 'embedded', 'burned'];
+const RENDER_RATE_CONVERSIONS = ['nearest', 'blend', 'flow'];
+const RENDER_ANCHORS = ['top_left', 'top', 'top_right', 'left', 'center', 'right', 'bottom_left', 'bottom', 'bottom_right'];
+const MOST_CLIP_TRACKS = 64;
+/** What an object of the page is, and whether it has only the fields named (one that is undefined is not there). */
+const plainOf = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
+const onlyOf = (value, fields) => Object.keys(value).every((field) => fields.includes(field) || value[field] === undefined);
+/** A whole number from `least` to `most`, and a number from `least` to `most`. */
+const wholeOf = (value, least, most) => Number.isSafeInteger(value) && value >= least && value <= most;
+const shareOf = (value, least, most) => typeof value === 'number' && Number.isFinite(value) && value >= least && value <= most;
+/** The fields of `value` named that are there, in that order. */
+const givenOf = (value, fields) => Object.fromEntries(fields.filter((field) => value[field] !== undefined).map((field) => [field, value[field]]));
+/**
+ * What `render.start` takes beside the codec, the quality and the sound (PROTOCOL.md, The picture
+ * of an export; Each clip as a file of its own; What is burned into the picture), as the page asks
+ * for it: only the fields that the engine takes, each of the kind and within the bounds that it
+ * takes it, and what is left out left to the engine. What depends on the project or the machine
+ * (which profile a codec has, whether an encoder opens, which tracks there are) the engine decides.
+ * The sound alone takes nothing of a picture, and no subtitles held by a film or burned into one.
+ * `tracks` are the subtitle tracks of the export.
+ */
+function renderDeliverOf(given, soundAlone, tracks) {
+  const deliver = {};
+  const picture = ['profile', 'alpha', 'size', 'bitrate', 'keyframe_interval', 'b_frames', 'encoder', 'start_timecode', 'rate', 'rate_conversion', 'burn_in', 'mode', 'clips'];
+  if (soundAlone && picture.some((field) => given[field] !== undefined)) throw new Error('The sound alone takes nothing of a picture.');
+  if (given.profile !== undefined) {
+    if (!RENDER_PROFILES.includes(given.profile)) throw new Error('The profile of an export is one of ProRes, H.264, HEVC or DNxHR.');
+    deliver.profile = given.profile;
+  }
+  if (given.alpha !== undefined) {
+    if (typeof given.alpha !== 'boolean') throw new Error('Whether an export has alpha is true or false.');
+    deliver.alpha = given.alpha;
+  }
+  if (given.size !== undefined) {
+    const { width, height, scaling } = plainOf(given.size) ? given.size : {};
+    const side = (value) => wholeOf(value, 2, 16384) && value % 2 === 0;
+    if (!plainOf(given.size) || !onlyOf(given.size, ['width', 'height', 'scaling']) || !side(width) || !side(height)
+      || (scaling !== undefined && !RENDER_SCALINGS.includes(scaling))) {
+      throw new Error('The size of an export is a width and a height, each even, from 2 to 16384, scaled to fit, fill or stretch.');
+    }
+    deliver.size = scaling === undefined ? { width, height } : { width, height, scaling };
+  }
+  if (given.bitrate !== undefined) {
+    const { average, max } = plainOf(given.bitrate) ? given.bitrate : {};
+    if (!plainOf(given.bitrate) || !onlyOf(given.bitrate, ['average', 'max']) || !wholeOf(average, 100000, 800000000)
+      || (max !== undefined && !wholeOf(max, average, 1600000000))) {
+      throw new Error('The bitrate of an export is an average of 100000 to 800000000 bits a second, and maybe a most, no less, to 1600000000.');
+    }
+    deliver.bitrate = max === undefined ? { average } : { average, max };
+  }
+  if (given.keyframe_interval !== undefined) {
+    if (!wholeOf(given.keyframe_interval, 1, 6000)) throw new Error('The key frames of an export are 1 to 6000 frames apart.');
+    deliver.keyframe_interval = given.keyframe_interval;
+  }
+  if (given.b_frames !== undefined) {
+    if (!wholeOf(given.b_frames, 0, 7)) throw new Error('An export has 0 to 7 B-frames between two frames that are not.');
+    deliver.b_frames = given.b_frames;
+  }
+  if (given.encoder !== undefined) {
+    if (!RENDER_ENCODERS.includes(given.encoder)) throw new Error('The encoder of an export is one that the engine names.');
+    deliver.encoder = given.encoder;
+  }
+  if (given.start_timecode !== undefined) {
+    if (typeof given.start_timecode !== 'string' || !/^\d\d:\d\d:\d\d[:;]\d\d$/.test(given.start_timecode)) throw new Error('The start timecode of an export is HH:MM:SS:FF, or HH:MM:SS;FF to drop frames.');
+    deliver.start_timecode = given.start_timecode;
+  }
+  if (given.rate !== undefined) {
+    const { num, den } = plainOf(given.rate) ? given.rate : {};
+    if (!plainOf(given.rate) || !onlyOf(given.rate, ['num', 'den']) || !wholeOf(num, 1, 4294967295) || !wholeOf(den, 1, 4294967295) || num < den || num > 240 * den) {
+      throw new Error('The rate of an export is num frames in den seconds, from 1 to 240 frames a second.');
+    }
+    deliver.rate = { num, den };
+  }
+  if (given.rate_conversion !== undefined) {
+    if (!RENDER_RATE_CONVERSIONS.includes(given.rate_conversion) || given.rate === undefined) throw new Error('A film of another rate is made by nearest, blend or flow, and that goes with its rate.');
+    deliver.rate_conversion = given.rate_conversion;
+  }
+  if (given.subtitle_formats !== undefined) {
+    const formats = given.subtitle_formats;
+    if (!Array.isArray(formats) || formats.length === 0 || !formats.every((format) => RENDER_SUBTITLE_FORMATS.includes(format)) || new Set(formats).size !== formats.length
+      || (soundAlone && formats.some((format) => format === 'embedded' || format === 'burned'))) {
+      throw new Error('The subtitles of an export are written as srt, vtt, embedded or burned, each once; the sound alone holds none and shows none.');
+    }
+    deliver.subtitle_formats = [...formats];
+  }
+  if (given.burn_in !== undefined) deliver.burn_in = renderBurnInOf(given.burn_in);
+  if (given.mode !== undefined) {
+    if (given.mode !== 'single' && given.mode !== 'clips') throw new Error('An export is rendered as a single film, or as its clips, each a file of its own.');
+    deliver.mode = given.mode;
+  }
+  if (given.clips !== undefined) {
+    if (given.mode !== 'clips') throw new Error('Which clips are exported goes with the mode clips.');
+    deliver.clips = renderClipsOf(given.clips);
+  }
+  if (given.mode === 'clips' && tracks.length > 0) throw new Error('An export of each clip as a file of its own has no subtitles.');
+  return deliver;
+}
+/**
+ * The `burn_in` of an export: a watermark and a line of data, each with where it is put. The
+ * picture of a watermark is named as the shell named it when the user chose it in the dialog
+ * (`engine-watermark`), never by a path: `engine-render` puts the file in its place.
+ */
+function renderBurnInOf(given) {
+  if (!plainOf(given) || !onlyOf(given, ['watermark', 'data'])) throw new Error('What is burned into an export is a watermark and a line of data.');
+  // One line of 1 to 256 characters, as the engine counts them.
+  const line = (value) => typeof value === 'string' && value.length > 0 && Array.from(value).length <= 256 && !/[\u0000-\u001f\u007f-\u009f]/.test(value);
+  const place = ['anchor', 'x', 'y', 'size', 'opacity'];
+  const placed = (value, sizes) => (value.anchor === undefined || RENDER_ANCHORS.includes(value.anchor))
+    && (value.x === undefined || shareOf(value.x, -1, 1)) && (value.y === undefined || shareOf(value.y, -1, 1))
+    && (value.size === undefined || shareOf(value.size, sizes[0], sizes[1]))
+    && (value.opacity === undefined || (shareOf(value.opacity, 0, 1) && value.opacity > 0));
+  const burn = {};
+  if (given.watermark !== undefined) {
+    const mark = given.watermark;
+    const pictured = plainOf(mark) && mark.image !== undefined;
+    if (!plainOf(mark) || !onlyOf(mark, ['image', 'text', ...place]) || (mark.image === undefined) === (mark.text === undefined)
+      || (pictured ? typeof mark.image !== 'string' || !/^watermark-\d{1,9}$/.test(mark.image) : !line(mark.text))
+      || !placed(mark, pictured ? [0.01, 1] : [0.01, 0.5])) {
+      throw new Error('A watermark is a picture chosen in the dialog or a line of text, with its anchor, x and y from -1 to 1, its size and its opacity.');
+    }
+    burn.watermark = givenOf(mark, ['image', 'text', ...place]);
+  }
+  if (given.data !== undefined) {
+    const data = given.data;
+    const parts = ['timecode', 'source_timecode', 'clip_name', 'frame'];
+    if (!plainOf(data) || !onlyOf(data, [...parts, 'text', 'background', ...place])
+      || ![...parts, 'background'].every((field) => data[field] === undefined || typeof data[field] === 'boolean')
+      || (data.text !== undefined && !line(data.text))
+      || !(parts.some((field) => data[field] === true) || data.text !== undefined)
+      || !placed(data, [0.01, 0.5])) {
+      throw new Error('The data burned into an export are its timecode, source timecode, clip name, frame or a line of text, one at the least, with a background, an anchor, x and y from -1 to 1, a size and an opacity.');
+    }
+    burn.data = givenOf(data, [...parts, 'text', 'background', ...place]);
+  }
+  return burn;
+}
+/** The `clips` of an export of each clip as a file of its own: the tracks whose clips are rendered, their handles, and the pattern of the names of the files, which names no folder. */
+function renderClipsOf(given) {
+  if (!plainOf(given) || !onlyOf(given, ['tracks', 'handles', 'name'])) throw new Error('The clips of an export are their tracks, their handles and the name of their files.');
+  const clips = {};
+  if (given.tracks !== undefined) {
+    const tracks = given.tracks;
+    if (!Array.isArray(tracks) || tracks.length === 0 || tracks.length > MOST_CLIP_TRACKS || new Set(tracks).size !== tracks.length
+      || !tracks.every((id) => typeof id === 'string' && id.length > 0 && id.length <= 256)) {
+      throw new Error('The tracks whose clips are exported are ids of tracks, each once.');
+    }
+    clips.tracks = [...tracks];
+  }
+  if (given.handles !== undefined) {
+    if (!wholeOf(given.handles, 0, 1000)) throw new Error('The handles of the clips of an export are 0 to 1000 frames.');
+    clips.handles = given.handles;
+  }
+  if (given.name !== undefined) {
+    if (typeof given.name !== 'string' || given.name.length === 0 || given.name.length > 200 || /[\\/\u0000-\u001f]/.test(given.name)) {
+      throw new Error('The name of the files of the clips of an export is a pattern of a name, and names no folder.');
+    }
+    clips.name = given.name;
+  }
+  return clips;
 }
 /** The codecs of the sound of an export, and the rates of bits of AAC, MP3 and Opus (PROTOCOL.md, The sound of an export). */
 const RENDER_AUDIO_CODECS = ['aac', 'pcm_s24le', 'pcm_f32le', 'flac', 'mp3', 'opus'];
@@ -1484,19 +1659,27 @@ function srtNamesOf(timeline, chosen, stem) {
   });
 }
 /**
- * The SRT files an export to `chosen` writes, by the timeline in the project of the engine (`names`;
+ * The endings of the files of subtitles that an export writes beside its film: `srt` where nothing
+ * is asked of their format, as it always was; `srt` and `vtt` as `subtitle_formats` names them, and
+ * none for subtitles that the film holds itself or that are burned into it.
+ */
+const sidecarEndingsOf = (options) => (options.subtitle_formats ?? ['srt']).filter((format) => format === 'srt' || format === 'vtt');
+/**
+ * The SRT and WebVTT files an export to `chosen` writes, by the timeline in the project of the engine (`names`;
  * null where the engine does not tell it, and then every `<stem>.*.srt` is taken to be one), and the
  * revision of the project that they were worked out at (`revision`, null where none was read), which
  * render.start is held to.
  */
 async function srtFilesOf(open, chosen, options) {
-  if (options.subtitle_tracks.length === 0) return { names: [], revision: null };
+  const endings = sidecarEndingsOf(options);
+  if (options.subtitle_tracks.length === 0 || endings.length === 0) return { names: [], revision: null };
   try {
     const got = await open.session.call('project.get');
     const timeline = got?.project?.timelines?.find?.((each) => each?.id === options.timeline);
     const revision = Number.isSafeInteger(got?.revision) && got.revision >= 0 ? got.revision : null;
     return timeline
-      ? { names: srtNamesOf(timeline, options.subtitle_tracks, path.parse(chosen).name), revision }
+      // WebVTT is named as SRT is, but `.vtt` (`srt.rs`).
+      ? { names: endings.flatMap((ending) => srtNamesOf(timeline, options.subtitle_tracks, path.parse(chosen).name).map((name) => `${name.slice(0, -'srt'.length)}${ending}`)), revision }
       : { names: null, revision: null };
   } catch {
     return { names: null, revision: null };
@@ -1529,11 +1712,74 @@ function replacing(chosen, options, there, srts = null) {
   const stem = same(name);
   const beside = (file) => file === same(`${name}${ext}.part`)
     || (srts === null
-      ? options.subtitle_tracks.length > 0 && file.startsWith(`${stem}.`) && (file.endsWith('.srt') || file.endsWith('.srt.part'))
+      ? options.subtitle_tracks.length > 0 && file.startsWith(`${stem}.`)
+        && sidecarEndingsOf(options).some((ending) => file.endsWith(`.${ending}`) || file.endsWith(`.${ending}.part`))
       : srts.some((srt) => file === same(srt) || file === same(`${srt}.part`)))
     || (options.codec !== 'prores' && same(ext) === '.mp4' && (file === `${stem}.mov` || file === `${stem}.mov.part`));
   const found = there.find((file) => beside(same(file)));
   return found === undefined ? { replace: true, blocking: null } : { replace: false, blocking: path.join(dir, found) };
+}
+/**
+ * The pictures of watermarks that the user chose in the dialog for the project open in the studio
+ * (`engine-watermark`), each under the name that the page was given for it: the page names a
+ * picture by that name, and `engine-render` alone puts the file in its place.
+ */
+const WATERMARKS = new WeakMap();
+let watermarkNumber = 0;
+function keepWatermark(open, file) {
+  const kept = WATERMARKS.get(open) ?? new Map();
+  WATERMARKS.set(open, kept);
+  watermarkNumber += 1;
+  kept.set(`watermark-${watermarkNumber}`, file);
+  return `watermark-${watermarkNumber}`;
+}
+/** The options of an export, the picture of its watermark the file that the user chose under the name that the page gives. */
+function withWatermark(open, options) {
+  const name = options.burn_in?.watermark?.image;
+  if (name === undefined) return options;
+  const file = WATERMARKS.get(open)?.get(name);
+  if (file === undefined) throw new Error('Choose the picture of the watermark in the dialog.');
+  return { ...options, burn_in: { ...options.burn_in, watermark: { ...options.burn_in.watermark, image: file } } };
+}
+/**
+ * An export of each clip as a file of its own (`mode: "clips"`) to the folder of `chosen`: the file
+ * chosen in Save As names the films and is not written itself, so Save As asked of none of them.
+ * The engine says the files that the export would write (`render.files`), at a revision of the
+ * project that render.start is held to. Where any of them is in the folder already, or a partial
+ * file of one, the user is asked whether to replace them, told how many of how many: nothing is
+ * replaced without that yes, and without it nothing is exported.
+ */
+async function renderClips(open, options, chosen, words) {
+  const closed = { ok: false, error: { code: null, message: 'The project of the studio was closed meanwhile.', data: null } };
+  const same = process.platform === 'win32' ? (text) => text.toLowerCase() : (text) => text;
+  const folder = same(path.dirname(chosen));
+  for (let tries = 1; ; tries += 1) {
+    const said = await answered(open.session.call('render.files', { ...options, path: chosen }));
+    if (studio !== open) return closed;
+    if (!said.ok) return said;
+    const files = Array.isArray(said.result?.files) ? said.result.files.filter((file) => typeof file === 'string' && path.isAbsolute(file)) : [];
+    const revision = Number.isSafeInteger(said.result?.revision) && said.result.revision >= 0 ? said.result.revision : null;
+    let listing = [];
+    try { listing = (await readdir(path.dirname(chosen))).map((file) => same(String(file))); } catch { listing = []; }
+    if (studio !== open) return closed;
+    const there = files.filter((file) => same(path.dirname(file)) === folder
+      && (listing.includes(same(path.basename(file))) || listing.includes(same(`${path.basename(file)}.part`))));
+    if (there.length > 0) {
+      const leaves = there.map((file) => path.basename(file));
+      const answer = await dialog.showMessageBox(window, {
+        type: 'warning', buttons: [words.replace, words.cancel], defaultId: 1, cancelId: 1, noLink: true,
+        message: words.replaceFilms(there.length, files.length),
+        detail: [...leaves.slice(0, 8), ...(leaves.length > 8 ? ['…'] : [])].join('\n'),
+      });
+      if (studio !== open) return closed;
+      if (answer?.response !== 0) return { ok: true, result: { cancelled: true } };
+    }
+    const started = await answered(open.session.call('render.start', { ...options, path: chosen, replace: there.length > 0, ...(revision === null ? {} : { revision }) }));
+    if (!started.ok && started.error.data?.reason === 'stale_revision' && revision !== null && tries < RENDER_TRIES && studio === open) continue;
+    // The file that is shown for the export is the film that it is writing (`heardRender`), the first until then.
+    if (started.ok && typeof started.result?.job === 'string' && !open.jobs.has(started.result.job)) open.jobs.set(started.result.job, { path: files[0] ?? chosen });
+    return started;
+  }
 }
 /**
  * Look through a transaction of the page: it may name no file. Media is added only from files that
@@ -2708,7 +2954,8 @@ function installHandlers() {
     refuseStudioElsewhere();
     const open = studio;
     if (!open) return { ok: false, error: { code: null, message: 'No project is open in the studio.', data: null } };
-    const options = renderOptionsOf(asked);
+    // The picture of a watermark is the file that the user chose in the dialog, under the name that the page gives.
+    const options = withWatermark(open, renderOptionsOf(asked));
     const extensions = renderExtensionsOf(options);
     const words = WORDS[spoken(asked?.language)];
     // The dialog opens in the folder of the project, with the file named after the timeline.
@@ -2720,6 +2967,8 @@ function installHandlers() {
     if (chosen.canceled) return { ok: true, result: { cancelled: true } };
     if (studio !== open) return { ok: false, error: { code: null, message: 'The project of the studio was closed meanwhile.', data: null } };
     if (typeof chosen.filePath !== 'string' || !path.isAbsolute(chosen.filePath)) throw new Error('Choose a whole output path in Save As.');
+    // Each clip as a file of its own: the file chosen names the films, and the user is asked of those that are there.
+    if (options.mode === 'clips') return renderClips(open, options, chosen.filePath, words);
     // The engine checks its output paths (including fallback MOV and SRT) and refuses an existing
     // one, unless it may replace them. Only the shell decides that, from what the user confirmed
     // in Save As (see `replacing`); the page never can.
@@ -2744,6 +2993,23 @@ function installHandlers() {
       if (started.ok && typeof started.result?.job === 'string' && !open.jobs.has(started.result.job)) open.jobs.set(started.result.job, { path: chosen.filePath });
       return started;
     }
+  });
+  // The picture of a watermark of an export: chosen in the dialog of the system, and named to the
+  // page by a name of the shell's own, which `engine-render` alone takes back. The page names no path.
+  ipcMain.handle('columbina:engine-watermark', async (event, asked) => {
+    checkSender(event);
+    refuseStudioElsewhere();
+    const open = studio;
+    if (!open) return { ok: false, error: { code: null, message: 'No project is open in the studio.', data: null } };
+    const words = WORDS[spoken(asked?.language)];
+    const result = await dialog.showOpenDialog(window, {
+      title: words.chooseWatermark, properties: ['openFile'],
+      filters: [{ name: words.stills, extensions: STILL_ENDINGS }, { name: words.allFiles, extensions: ['*'] }],
+    });
+    const chosen = result.canceled ? undefined : result.filePaths.find((one) => typeof one === 'string' && path.isAbsolute(one));
+    if (chosen === undefined) return { ok: true, result: null };
+    if (studio !== open) return { ok: false, error: { code: null, message: 'The project of the studio was closed meanwhile.', data: null } };
+    return { ok: true, result: { image: keepWatermark(open, chosen), name: path.basename(chosen) } };
   });
   ipcMain.handle('columbina:engine-reveal', async (event, asked) => {
     checkSender(event);

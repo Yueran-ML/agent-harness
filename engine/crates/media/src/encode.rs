@@ -3,6 +3,7 @@
 //! ([`Writer`]); or sound alone, as PCM in WAV or AAC in MPEG-4 audio (`.m4a`), with
 //! [`SoundWriter`].
 
+use std::collections::HashSet;
 use std::fmt;
 use std::path::Path;
 use std::sync::{Mutex, PoisonError};
@@ -82,6 +83,26 @@ impl EncoderPath {
         Self::ALL
             .into_iter()
             .find(|encoder| encoder.encoder_name(codec) == Some(name))
+    }
+
+    /// The encoders that may encode `codec`, in the order that they are tried.
+    #[must_use]
+    pub fn of(codec: Codec) -> &'static [EncoderPath] {
+        candidates(codec)
+    }
+
+    /// Whether its encoder of `codec` has B-frames at all, on some card at least: AMF has none
+    /// of HEVC, and `ProRes` codes every frame by itself. One that has them here may still lack
+    /// them on the card of this machine, which only opening it tells ([`lacks_b_frames`]).
+    #[must_use]
+    pub fn has_b_frames(self, codec: Codec) -> bool {
+        matches!(
+            (self, codec),
+            (
+                Self::Nvenc | Self::Qsv | Self::VideoToolbox,
+                Codec::H264 | Codec::Hevc
+            ) | (Self::Amf, Codec::H264)
+        )
     }
 
     /// The name of its encoder of `codec` in libav (`hevc_nvenc`), if it encodes `codec`.
@@ -257,6 +278,33 @@ pub struct Timecode {
     pub seconds: u8,
     pub frames: u8,
     pub drop_frame: bool,
+}
+
+impl Timecode {
+    /// Whether it is a timecode of a picture of `rate` frames a second: hours to 23, minutes
+    /// and seconds to 59, a frame of the second; and, where frames are dropped, at 29.97 or
+    /// 59.94 frames a second alone, and not one of the numbers that are dropped: the first two
+    /// of each minute (the first four at 59.94) but of every tenth minute.
+    #[must_use]
+    pub fn is_of(self, rate: Rate) -> bool {
+        let a_second = u64::from(rate.num).div_ceil(u64::from(rate.den).max(1));
+        if self.hours > 23
+            || self.minutes > 59
+            || self.seconds > 59
+            || u64::from(self.frames) >= a_second
+        {
+            return false;
+        }
+        if !self.drop_frame {
+            return true;
+        }
+        let dropped = match (rate.num, rate.den) {
+            (30000, 1001) => 2,
+            (60000, 1001) => 4,
+            _ => return false,
+        };
+        !(self.seconds == 0 && !self.minutes.is_multiple_of(10) && self.frames < dropped)
+    }
 }
 
 impl fmt::Display for Timecode {
@@ -485,66 +533,150 @@ const TRIED: &[EncoderPath] = if cfg!(target_os = "macos") {
     &[EncoderPath::Nvenc, EncoderPath::Qsv, EncoderPath::Amf]
 };
 
-/// The encoders of `codec` that open on this machine, in the order that they are tried: NVENC,
-/// then QSV, then AMF (VideoToolbox on macOS) for H.264 and HEVC, and `prores_ks` for
-/// `ProRes`. Each is opened once, for a picture of 720p in 8 bits, the first time that its codec
-/// is asked for, and what opens is kept; one that opens may still refuse another size, or
-/// 10 bits, which [`Writer::create`] goes past. Empty for H.264 and HEVC where the graphics
-/// card has no encoder: then the picture is written as `ProRes`. That none opens is not kept:
-/// they are tried again the next time (a driver may have been installed, or the card was busy),
-/// and so are they all once none of them could write a file.
+/// The encoders of `codec` that open on this machine for a picture of 720p in 8 bits (`ProRes`
+/// in its 10), in the order that they are tried: NVENC, then QSV, then AMF (VideoToolbox on
+/// macOS) for H.264 and HEVC, and `prores_ks` for `ProRes`: what the machine has, roughly. One
+/// that opens so may still refuse another size, 10 bits or what else is asked of it, so a file
+/// is written by those of [`encoders_for_picture`]. Empty for H.264 and HEVC where the graphics
+/// card has no encoder: then the picture is written as `ProRes`.
 #[must_use]
 pub fn encoders_for(codec: Codec) -> Vec<EncoderPath> {
-    let mut found = FOUND[codec_index(codec)]
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner);
-    if let Some(found) = found.as_ref() {
-        return found.clone();
-    }
-    crate::init();
     let tried = VideoSettings {
         codec,
         width: 1280,
         height: 720,
         rate: Rate { num: 30, den: 1 },
-        bits: 8,
+        bits: if codec == Codec::ProRes { 10 } else { 8 },
         quality: Quality::Medium,
     };
-    let opened: Vec<EncoderPath> = candidates(codec)
+    encoders_for_picture(&tried, &VideoOptions::default())
+}
+
+/// The encoders that open on this machine for the picture `video` itself, with what `options`
+/// ask of it (its size, its bits, its profile, its B-frames, a rate of bits), in the order that
+/// they are tried. Each is opened once for a picture and what is asked of it, the first time
+/// that it is asked for, and that it opened is kept ([`opens`]).
+#[must_use]
+pub fn encoders_for_picture(video: &VideoSettings, options: &VideoOptions) -> Vec<EncoderPath> {
+    candidates(video.codec)
         .iter()
         .copied()
-        .filter(|&encoder| {
-            open_video(
-                encoder,
-                &tried,
-                &ColorTags::default(),
-                &VideoOptions::default(),
-            )
-            .is_ok()
-        })
-        .collect();
-    if !opened.is_empty() {
-        *found = Some(opened.clone());
+        .filter(|&encoder| opens(encoder, video, options))
+        .collect()
+}
+
+/// What a probe of an encoder is kept by: the encoder, the picture, and what is asked of it
+/// that an encoder may refuse.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+struct Probed {
+    encoder: EncoderPath,
+    codec: Codec,
+    size: (u32, u32),
+    rate: (u32, u32),
+    bits: u8,
+    prores: Option<ProResProfile>,
+    alpha: bool,
+    profile: Option<Profile>,
+    b_frames: Option<u8>,
+    by_bits: bool,
+}
+
+impl Probed {
+    fn of(encoder: EncoderPath, video: &VideoSettings, options: &VideoOptions) -> Self {
+        Self {
+            encoder,
+            codec: video.codec,
+            size: (video.width, video.height),
+            rate: (video.rate.num, video.rate.den),
+            bits: video.bits,
+            prores: options.prores,
+            alpha: options.alpha,
+            profile: options.profile,
+            b_frames: options.b_frames,
+            by_bits: options.bit_rate.is_some(),
+        }
+    }
+}
+
+/// The probes that opened.
+static OPENED: Mutex<Option<HashSet<Probed>>> = Mutex::new(None);
+
+/// Whether `encoder` opens on this machine for the picture `video` with what `options` ask of
+/// it. It is opened to see, once: that it opened is kept, for that picture and what is asked.
+/// That it did not is not kept: it is tried again the next time (a driver may have been
+/// installed, or the card was busy).
+#[must_use]
+pub fn opens(encoder: EncoderPath, video: &VideoSettings, options: &VideoOptions) -> bool {
+    let probed = Probed::of(encoder, video, options);
+    let known = |probed: &Probed| {
+        OPENED
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .as_ref()
+            .is_some_and(|opened| opened.contains(probed))
+    };
+    if known(&probed) {
+        return true;
+    }
+    crate::init();
+    // Not while the probes are held: an encoder of the card may take a while to open.
+    let opened = open_video(encoder, video, &ColorTags::default(), options).is_ok();
+    if opened {
+        OPENED
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get_or_insert_with(HashSet::new)
+            .insert(probed);
     }
     opened
 }
 
-/// The encoders of each codec that were found to open, once some were.
-static FOUND: [Mutex<Option<Vec<EncoderPath>>>; 3] = [const { Mutex::new(None) }; 3];
-
-fn codec_index(codec: Codec) -> usize {
-    match codec {
-        Codec::H264 => 0,
-        Codec::Hevc => 1,
-        Codec::ProRes => 2,
+/// Forget that the encoders of the picture `video` opened with what `options` ask: none of
+/// them could write a file.
+fn forget_encoders(video: &VideoSettings, options: &VideoOptions) {
+    if let Some(opened) = OPENED
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .as_mut()
+    {
+        for &encoder in candidates(video.codec) {
+            opened.remove(&Probed::of(encoder, video, options));
+        }
     }
 }
 
-/// Forget the encoders of `codec` that were found to open: none of them could write a file.
-fn forget_encoders(codec: Codec) {
-    *FOUND[codec_index(codec)]
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner) = None;
+/// The encoder that would write the picture `video` without the B-frames that `options` ask
+/// for, where none of `tried` has them: one that has none at all ([`EncoderPath::has_b_frames`]),
+/// or one that opens on this machine without them and not with them (a card that lacks them).
+/// None where B-frames are not asked for, where one of `tried` opens with them, or where none
+/// of them opens at all (and the export fails or falls back for that, as it does without).
+#[must_use]
+pub fn lacks_b_frames(
+    tried: &[EncoderPath],
+    video: &VideoSettings,
+    options: &VideoOptions,
+) -> Option<EncoderPath> {
+    if options.b_frames.is_none_or(|most| most == 0) {
+        return None;
+    }
+    let without = VideoOptions {
+        b_frames: None,
+        ..*options
+    };
+    let mut lacking = None;
+    for &encoder in tried {
+        if encoder.encoder_name(video.codec).is_none() {
+            continue;
+        }
+        // One that has them and opens with them writes the picture as it is asked.
+        if encoder.has_b_frames(video.codec) && opens(encoder, video, options) {
+            return None;
+        }
+        if opens(encoder, video, &without) {
+            lacking = lacking.or(Some(encoder));
+        }
+    }
+    lacking
 }
 
 /// The encoders that may encode `codec`, in the order that they are tried.
@@ -684,22 +816,15 @@ fn check(
              of HEVC of 10",
         );
     }
-    if let Some(timecode) = &options.timecode {
-        let Rate { num, den } = settings.rate;
-        // The frames of a second, to the whole number above; NTSC's rates drop frames.
-        let frames = u64::from(num).div_ceil(u64::from(den).max(1));
-        let drops = den == 1001 && (num == 30000 || num == 60000);
-        if timecode.hours > 23
-            || timecode.minutes > 59
-            || timecode.seconds > 59
-            || u64::from(timecode.frames) >= frames
-            || (timecode.drop_frame && !drops)
-        {
-            return refuse(
-                "a timecode is hours to 23, minutes and seconds to 59 and a frame of the \
-                 second, dropping frames at 29.97 or 59.94 frames a second alone",
-            );
-        }
+    if options
+        .timecode
+        .is_some_and(|timecode| !timecode.is_of(settings.rate))
+    {
+        return refuse(
+            "a timecode is hours to 23, minutes and seconds to 59 and a frame of the second, \
+             dropping frames at 29.97 or 59.94 frames a second alone, where the first numbers \
+             of a minute that is not a tenth are not counted",
+        );
     }
     if settings.width == 0
         || settings.height == 0
@@ -794,8 +919,16 @@ fn recipe(encoder: EncoderPath, settings: &VideoSettings, given: &VideoOptions) 
     if codec == Codec::H264 && encoder != EncoderPath::VideoToolbox {
         set("profile", "high");
     }
-    // HEVC of 10 bits is Main 10, as HDR10 and HLG are written, asked for by name of NVENC.
-    if codec == Codec::Hevc && settings.bits > 8 && encoder == EncoderPath::Nvenc {
+    // HEVC of 10 bits is Main 10, as HDR10 and HLG are written, asked for by name of the
+    // encoders of the cards (which chose it by themselves of frames of 10 bits, and are told
+    // so outright).
+    if codec == Codec::Hevc
+        && settings.bits > 8
+        && matches!(
+            encoder,
+            EncoderPath::Nvenc | EncoderPath::Qsv | EncoderPath::Amf
+        )
+    {
         set("profile", "main10");
     }
     // The profile asked for, by the name that the encoder has for it.
@@ -1234,7 +1367,7 @@ pub struct Writer {
 
 impl Writer {
     /// Make a file at `path` and write the header of its picture and sound, with the first
-    /// encoder of [`encoders_for`] the codec that opens for these settings; those tried before
+    /// encoder of [`encoders_for_picture`] that opens for these settings; those tried before
     /// it, and why they did not open, are in [`Writer::fallbacks`].
     ///
     /// # Errors
@@ -1273,7 +1406,7 @@ impl Writer {
             drop(open_audio(settings)?);
         }
         let mut fallbacks = Vec::new();
-        for encoder in encoders_for(video.codec) {
+        for encoder in encoders_for_picture(&video, options) {
             match Self::create_on_with(path, encoder, video, audio, tags, options) {
                 Ok(mut writer) => {
                     writer.fallbacks = fallbacks;
@@ -1284,7 +1417,7 @@ impl Writer {
             }
         }
         // Found to open, and none writes: they are looked for again the next time.
-        forget_encoders(video.codec);
+        forget_encoders(&video, options);
         let why = if fallbacks.is_empty() {
             format!("{} opens on this machine", video.codec.name())
         } else {
@@ -1853,10 +1986,10 @@ mod tests {
             (Qsv, Codec::H264, 8, Quality::High, "profile=high", Some(18)),
             (Qsv, Codec::H264, 8, Quality::Small, "profile=high", Some(28)),
             (Qsv, Codec::Hevc, 8, Quality::Medium, "", Some(23)),
-            (Qsv, Codec::Hevc, 10, Quality::High, "", Some(18)),
+            (Qsv, Codec::Hevc, 10, Quality::High, "profile=main10", Some(18)),
             (Amf, Codec::H264, 8, Quality::Medium, "profile=high rc=cqp quality=quality qp_i=23 qp_p=23 qp_b=23", None),
             (Amf, Codec::Hevc, 8, Quality::High, "rc=cqp quality=quality qp_i=18 qp_p=18 qp_b=18", None),
-            (Amf, Codec::Hevc, 10, Quality::Small, "rc=cqp quality=quality qp_i=28 qp_p=28 qp_b=28", None),
+            (Amf, Codec::Hevc, 10, Quality::Small, "profile=main10 rc=cqp quality=quality qp_i=28 qp_p=28 qp_b=28", None),
             (VideoToolbox, Codec::H264, 8, Quality::High, "", Some(75 * lambda)),
             (VideoToolbox, Codec::H264, 8, Quality::Medium, "", Some(60 * lambda)),
             (VideoToolbox, Codec::Hevc, 10, Quality::Small, "", Some(45 * lambda)),
@@ -2128,5 +2261,117 @@ mod tests {
         assert!(!refused(&pal, timed(0, 0, 0, 24, false)));
         assert!(refused(&pal, timed(0, 0, 0, 25, false)));
         assert!(refused(&pal, timed(0, 0, 0, 0, true)));
+        // Where frames are dropped, the first two numbers of a minute are not counted, but of
+        // every tenth minute: 00:01:00;00 and ;01 are no timecodes, 00:01:00;02 and
+        // 00:10:00;00 are.
+        for (minutes, seconds, frames, counted) in [
+            (1, 0, 0, false),
+            (1, 0, 1, false),
+            (1, 0, 2, true),
+            (1, 1, 0, true),
+            (9, 0, 1, false),
+            (10, 0, 0, true),
+            (20, 0, 1, true),
+            (59, 0, 0, false),
+            (0, 0, 0, true),
+        ] {
+            assert_eq!(
+                refused(&h264, timed(1, minutes, seconds, frames, true)),
+                !counted,
+                "01:{minutes:02}:{seconds:02};{frames:02}"
+            );
+            // Counted without dropping, every number is one.
+            assert!(!refused(&h264, timed(1, minutes, seconds, frames, false)));
+        }
+        // At 59.94 frames a second, the first four.
+        let fast = VideoSettings {
+            rate: Rate {
+                num: 60000,
+                den: 1001,
+            },
+            ..h264
+        };
+        assert!(refused(&fast, timed(0, 1, 0, 3, true)));
+        assert!(!refused(&fast, timed(0, 1, 0, 4, true)));
+        assert!(!refused(&fast, timed(0, 30, 0, 3, true)));
+        assert!(!refused(&fast, timed(0, 1, 0, 59, true)));
+    }
+
+    /// An encoder is known to open by the picture that it opened for and what was asked of it,
+    /// and no other: `prores_ks`, which is of the processor, opens for `ProRes` on any machine.
+    #[test]
+    fn an_encoder_is_found_to_open_by_the_picture_that_is_asked_of_it() {
+        let prores = picture(Codec::ProRes, 10, Quality::High);
+        let plain = VideoOptions::default();
+        assert!(opens(EncoderPath::ProResKs, &prores, &plain));
+        assert!(OPENED
+            .lock()
+            .unwrap()
+            .as_ref()
+            .unwrap()
+            .contains(&Probed::of(EncoderPath::ProResKs, &prores, &plain)));
+        assert_eq!(
+            encoders_for_picture(&prores, &plain),
+            [EncoderPath::ProResKs]
+        );
+        assert_eq!(encoders_for(Codec::ProRes), [EncoderPath::ProResKs]);
+        // Another profile is another probe; an encoder of another codec opens for none.
+        let xq = VideoOptions {
+            prores: Some(ProResProfile::P4444Xq),
+            alpha: true,
+            ..plain
+        };
+        assert_ne!(
+            Probed::of(EncoderPath::ProResKs, &prores, &xq),
+            Probed::of(EncoderPath::ProResKs, &prores, &plain)
+        );
+        assert!(opens(EncoderPath::ProResKs, &prores, &xq));
+        assert!(!opens(EncoderPath::Nvenc, &prores, &plain));
+        // What it cannot be asked, it does not open for, and that is not kept.
+        let odd = VideoSettings { width: 0, ..prores };
+        assert!(!opens(EncoderPath::ProResKs, &odd, &plain));
+        assert!(encoders_for_picture(&odd, &plain).is_empty());
+        forget_encoders(&prores, &plain);
+        assert!(!OPENED
+            .lock()
+            .unwrap()
+            .as_ref()
+            .unwrap()
+            .contains(&Probed::of(EncoderPath::ProResKs, &prores, &plain)));
+    }
+
+    /// B-frames are of H.264 and HEVC, of the encoders that have them: AMF has none of HEVC,
+    /// and that is known without opening it.
+    #[test]
+    fn an_encoder_without_b_frames_is_known_before_it_is_opened() {
+        use EncoderPath::{Amf, Nvenc, ProResKs, Qsv, VideoToolbox};
+        for (encoder, codec, has) in [
+            (Nvenc, Codec::H264, true),
+            (Nvenc, Codec::Hevc, true),
+            (Qsv, Codec::H264, true),
+            (Qsv, Codec::Hevc, true),
+            (Amf, Codec::H264, true),
+            (Amf, Codec::Hevc, false),
+            (VideoToolbox, Codec::Hevc, true),
+            (ProResKs, Codec::ProRes, false),
+        ] {
+            assert_eq!(encoder.has_b_frames(codec), has, "{encoder} of {codec:?}");
+        }
+        let hevc = picture(Codec::Hevc, 8, Quality::Medium);
+        let plain = VideoOptions::default();
+        let two = VideoOptions {
+            b_frames: Some(2),
+            ..plain
+        };
+        // None asked for, or none allowed: nothing is lacking, and nothing is opened.
+        assert_eq!(lacks_b_frames(&[Amf], &hevc, &plain), None);
+        let none = VideoOptions {
+            b_frames: Some(0),
+            ..plain
+        };
+        assert_eq!(lacks_b_frames(&[Amf], &hevc, &none), None);
+        // An encoder of another codec is not one that would write the picture.
+        assert_eq!(lacks_b_frames(&[ProResKs], &hevc, &two), None);
+        assert_eq!(EncoderPath::of(Codec::ProRes), [ProResKs]);
     }
 }

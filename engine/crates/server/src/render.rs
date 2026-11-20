@@ -635,6 +635,9 @@ impl Plan {
             }
             _ => None,
         };
+        if let Some(video) = &video {
+            b_frames_can_be(video, &options, encoder)?;
+        }
         output::remove_parts(&parts)?;
         Ok(Self {
             project: Arc::new(project),
@@ -1276,7 +1279,8 @@ fn options_of(request: &Request, video: Option<&VideoSettings>) -> Result<VideoO
                 return refused(
                     "start_timecode: a timecode is HH:MM:SS:FF, hours to 23, the frame one of \
                      the second; HH:MM:SS;FF drops frames, at 29.97 and 59.94 frames a second \
-                     alone",
+                     alone, where the first two numbers (four at 59.94) of each minute but \
+                     every tenth do not exist",
                     "start_timecode",
                 );
             };
@@ -1296,9 +1300,41 @@ fn options_of(request: &Request, video: Option<&VideoSettings>) -> Result<VideoO
     })
 }
 
+/// Refuse B-frames that are asked of an encoder that has none, before anything is written:
+/// the encoder `named`, where it has none at all, or where it opens on this machine without
+/// them and not with them; or, where none is named, every encoder of the codec that opens
+/// here. Nothing is opened where no B-frames are asked for.
+fn b_frames_can_be(
+    video: &VideoSettings,
+    options: &VideoOptions,
+    named: Option<EncoderPath>,
+) -> Result<(), Fault> {
+    if options.b_frames.is_none_or(|most| most == 0) {
+        return Ok(());
+    }
+    let codec = video.codec;
+    let lacking = match named {
+        Some(encoder) if !encoder.has_b_frames(codec) => Some(encoder),
+        Some(encoder) => columbina_media::lacks_b_frames(&[encoder], video, options),
+        None => columbina_media::lacks_b_frames(EncoderPath::of(codec), video, options),
+    };
+    match lacking {
+        None => Ok(()),
+        Some(encoder) => {
+            let name = encoder.encoder_name(codec).unwrap_or(encoder.name());
+            Err(Fault::params(format!(
+                "b_frames: {name} has no B-frames on this machine; leave b_frames out, or ask \
+                 for 0"
+            ))
+            .with_data(json!({"reason": "b_frames", "encoder": name})))
+        }
+    }
+}
+
 /// The timecode that `said` writes, `HH:MM:SS:FF` (or `HH:MM:SS;FF`, dropping frames), of a
 /// picture of `rate` frames a second: none where it is not written so, names no time of the day
-/// or no frame of the second, or drops frames at a rate that drops none.
+/// or no frame of the second, drops frames at a rate that drops none, or is one of the numbers
+/// that are dropped (the first two of a minute that is not a tenth, four at 59.94).
 fn timecode_of(said: &str, rate: columbina_model::Rate) -> Option<Timecode> {
     let bytes = said.as_bytes();
     if bytes.len() != 11 || bytes[2] != b':' || bytes[5] != b':' {
@@ -1317,23 +1353,14 @@ fn timecode_of(said: &str, rate: columbina_model::Rate) -> Option<Timecode> {
             .then(|| (digits[0] - b'0') * 10 + (digits[1] - b'0'))
     };
     let (hours, minutes, seconds, frames) = (two(0)?, two(3)?, two(6)?, two(9)?);
-    let a_second = u64::from(rate.num).div_ceil(u64::from(rate.den).max(1));
-    let drops = rate.den == 1001 && (rate.num == 30000 || rate.num == 60000);
-    if hours > 23
-        || minutes > 59
-        || seconds > 59
-        || u64::from(frames) >= a_second
-        || (drop_frame && !drops)
-    {
-        return None;
-    }
-    Some(Timecode {
+    let timecode = Timecode {
         hours,
         minutes,
         seconds,
         frames,
         drop_frame,
-    })
+    };
+    timecode.is_of(rate).then_some(timecode)
 }
 
 /// The file of an export: a film, or sound alone.
@@ -2973,6 +3000,53 @@ mod tests {
         );
         assert!(timecode_of("00:00:00:29", ntsc).is_some());
         assert_eq!(timecode_of("00:00:00:30", ntsc), None);
+        // The numbers that are dropped are no timecodes: the first two of a minute, but of
+        // every tenth; counted without dropping, they are.
+        for (said, counted) in [
+            ("00:01:00;00", false),
+            ("00:01:00;01", false),
+            ("00:01:00;02", true),
+            ("00:09:00;00", false),
+            ("00:10:00;00", true),
+            ("00:01:01;00", true),
+            ("00:01:00:00", true),
+        ] {
+            assert_eq!(timecode_of(said, ntsc).is_some(), counted, "{said}");
+        }
+        let fast = columbina_model::Rate {
+            num: 60000,
+            den: 1001,
+        };
+        assert_eq!(timecode_of("00:01:00;03", fast), None);
+        assert!(timecode_of("00:01:00;04", fast).is_some());
+        // B-frames asked of an encoder that has none at all are refused by its name, on any
+        // machine, and none where none are asked for or none allowed.
+        let mut amf = hevc.clone();
+        amf["encoder"] = json!("hevc_amf");
+        assert_eq!(reason(&amf, "b_frames", json!(2)), "b_frames");
+        assert_eq!(reason(&amf, "b_frames", json!(0)), "taken");
+        let fault = b_frames_can_be(
+            &VideoSettings {
+                codec: Codec::Hevc,
+                width: 1280,
+                height: 720,
+                rate: ntsc,
+                bits: 8,
+                quality: Quality::High,
+            },
+            &VideoOptions {
+                b_frames: Some(1),
+                ..VideoOptions::default()
+            },
+            Some(EncoderPath::Amf),
+        )
+        .unwrap_err();
+        assert!(
+            fault.message.contains("hevc_amf has no B-frames"),
+            "{}",
+            fault.message
+        );
+        assert_eq!(fault.data.unwrap()["encoder"], "hevc_amf");
         // The sound alone takes nothing of a picture.
         let alone = json!({"timeline": "t1", "path": dir.path().join("sound.wav"), "video": null});
         for (field, value) in [

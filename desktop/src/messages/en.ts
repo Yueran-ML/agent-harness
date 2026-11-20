@@ -19,6 +19,7 @@ import { fairlightEn } from './fairlight';
 import { deliverEn } from './deliver';
 import { markersEn } from './markers';
 import { exchangeEn } from './exchange';
+import { vividHintsEn, vividLabelsEn } from './vivid';
 import { splitDuration } from './duration';
 
 function duration(seconds: number): string {
@@ -828,6 +829,8 @@ export const en = {
       // Markers, the timecode that a timeline starts at and the name of a clip.
       markers: markersEn,
       deliver: deliverEn,
+      // The panel of HDR Vivid of the Deliver page: its labels here, and its sentences among the hints.
+      vivid: vividLabelsEn,
       // The exchange of a timeline with other editors: its dialogs, and the kinds of what is not carried.
       exchange: exchangeEn,
       timeline: {
@@ -1963,6 +1966,8 @@ export const en = {
 
     /** What the studio says: in its viewer, under its tools, and when something did not work. */
     studio: {
+      // The sentences of the panel of HDR Vivid of the Deliver page.
+      vivid: vividHintsEn,
       emptyBin: 'This bin is empty.', mediaUsed: 'This media is used on a timeline. Remove its clips first.', binUsed: 'This bin contains media or other bins. Move them out first.', mediaEditFailed: 'The media pool could not be changed.', thumbnailFailed: 'The thumbnail could not be read.',
       mediaPhoto: 'This media is used as a photo. Remove the photo first.',
       mediaVersion: 'A version of a photo starts from this media. Remove that version first.',

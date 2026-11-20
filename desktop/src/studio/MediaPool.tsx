@@ -19,7 +19,7 @@ import { audioSources, standardLayout } from './media/audioLayout';
 import type { TrackFormat } from './engine';
 import { EMPTY_SELECTION, type Selection } from './media/selection';
 import { Thumbnails } from './media/Thumbnails';
-import { exchangeItems, useExchange } from './exchange/Exchange';
+import { exchangeItems, useExchange } from './exchange/ExchangeDialogs';
 import { useExchangeText } from './exchange/words';
 export { factsOf, proxyStanding } from './media/facts';
 

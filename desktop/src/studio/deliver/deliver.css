@@ -41,9 +41,10 @@
 .deliver-problem, .deliver-problems { margin: 0; color: var(--bad); font-size: var(--text-caption); overflow-wrap: anywhere; }
 .deliver-problems { padding: 0 0 0 var(--s4); }
 .deliver-danger { color: var(--bad); }
+.deliver-job-films ul { margin: var(--s1) 0 0; padding: 0 0 0 var(--s4); }
+.deliver-job-films li { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .deliver-unusable ul { margin: var(--s1) 0 0; padding: 0 0 0 var(--s4); }
 .deliver-tabs { flex-wrap: wrap; }
-.deliver-vivid-slot:empty { display: none; }
 .deliver-foot { flex: none; display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: var(--s2); padding: var(--s2); border-top: 1px solid var(--line); }
 .deliver-editing { flex: 1 1 100%; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 

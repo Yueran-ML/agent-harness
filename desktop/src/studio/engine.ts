@@ -2549,7 +2549,6 @@ export interface PageMethods {
   // The render queue of the project, and the render presets (PROTOCOL.md, "The render queue" and "Render presets"). Jobs are added
   // and changed, and files of presets read and written, by the main process, which names the files (see the mirror's test).
   'render.queue.list': import('./render/queue').RenderQueue;
-  'render.queue.name': import('./render/queue').RenderQueueName;
   'render.queue.remove': { removed: string[] };
   'render.queue.reorder': Record<string, never>;
   'render.queue.clear': { removed: string[] };

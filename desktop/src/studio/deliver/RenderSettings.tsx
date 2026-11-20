@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { useWords } from '../../app/locale';
+import type { EngineBridge } from '../../bridge';
 import type { AudioStandard, Timeline } from '../engine';
 import type { DeliverFolder, RenderJob, RenderPreset, RenderPresetGroup, RenderPresetWarning, UnusableRenderPreset } from '../render/queue';
 import { RENDER_PRESET_GROUPS } from '../render/queue';
 import { Line, Row, Tick, useDeliverText } from './fields';
-import { CLIP_NAME_VARIABLES, NAME_VARIABLES, type DeliverForm, type FormProblem } from './form';
+import { CLIP_PATTERN_VARIABLES, fileVariablesOf, rendersClips, type DeliverForm, type FormProblem } from './form';
+import type { NamePreview } from './useNamePreview';
 import { AdvancedPanel, AudioPanel, BurnPanel, HdrPanel, SubtitlePanel, VideoPanel } from './panels';
 
 const GROUP_WORDS = {
@@ -14,6 +16,7 @@ const PROBLEM_WORDS = {
   file: 'Name the file, without a folder',
   braces: 'A brace in the name is not of a variable',
   variable: 'The name holds a variable that the queue does not fill',
+  clip_variables: 'Write the variables of each clip in the file name or in the clip file names, not in both',
   watermark: 'Choose the picture of the watermark',
   timecode: 'The start timecode is not a timecode at the frame rate of the film',
   channels: 'This audio codec has two channels at the most: render one bus, or one track per channel',
@@ -126,13 +129,19 @@ function PresetRow({ presets, unusable, chosen, onChoose, actions, several, onSe
  * page names none), one film or each clip as a file of its own, and the panels of the picture, the sound, the subtitles, what
  * is burned in, HDR and the timecode. At its foot, Add to Render Queue; or, while a job of the queue is being changed, Update Job.
  *
- * The name of the file is shown as it is written, with its variables: the engine fills them when the job starts, and no method
- * of it says the name beforehand; the queue shows the name that it made once the job is added.
+ * Under the name of the file is what the engine makes of it (`render.queue.name`, asked by the shell, which alone names the
+ * folder): the name with its variables filled, how many files a job of clips writes, a warning where a file of that name is
+ * there (beside it, whether the job may replace it) or another job of the queue writes it, and what the engine says where it
+ * refuses the name. Until the engine has answered, and where it is not asked, the name is shown as it is written.
  */
 export function RenderSettings({
   timeline, form, update, presets, unusable, preset, onPreset, presetActions, warnings, folder, onBrowse, jobName, onJobName, editing, problems, startTimecode,
-  pq, platform, standards, busy, several, onSeveral, onChooseWatermark, onAdd, onUpdate, onCancelEdit,
+  pq, platform, standards, busy, several, onSeveral, onChooseWatermark, onAdd, onUpdate, onCancelEdit, named, bridge, frame, session, revision,
 }: {
+  /** What the engine makes of the name of the file; null where it is not asked. */
+  named: NamePreview | null;
+  /** For the panel of HDR Vivid: what it asks the engine through, the frame that the playhead of the monitor is at, and the session and the revision of the project. */
+  bridge: Pick<EngineBridge, 'call'>; frame: number; session: number; revision: number;
   timeline: Timeline | null;
   form: DeliverForm; update: (make: (old: DeliverForm) => DeliverForm) => void;
   presets: readonly RenderPreset[]; unusable: readonly UnusableRenderPreset[];
@@ -174,6 +183,8 @@ export function RenderSettings({
     tabs.current?.querySelector<HTMLElement>(`[data-tab="${next}"]`)?.focus();
   };
   const panel = { form, update, timeline };
+  const clips = rendersClips(form);
+  const answer = named?.answer ?? null;
   const blocked = timeline === null || problems.length > 0 || busy;
   const count = several?.length ?? 0;
   return <section className="deliver-settings" aria-label={t('Render settings')} data-test="deliver-settings">
@@ -187,21 +198,39 @@ export function RenderSettings({
       </p>)}
       <div className="deliver-block" data-test="deliver-file">
         <Line label={t('Job name')} value={jobName} placeholder={timeline?.name} longest={200} onChange={onJobName} test="deliver-job-name" />
-        <Line label={t('File name')} value={form.file} mono longest={200} invalid={problems.some(problem => problem === 'file' || problem === 'braces' || problem === 'variable')}
+        <Line label={t('File name')} value={form.file} mono longest={200}
+          invalid={named?.refused != null || problems.some(problem => problem === 'file' || problem === 'braces' || problem === 'variable' || problem === 'clip_variables')}
           onChange={file => set({ file })} test="deliver-file-name">
           <select className="field deliver-variable" aria-label={t('Insert a variable')} value="" data-test="deliver-variable"
             onChange={(event) => { if (event.target.value) set({ file: `${form.file}{${event.target.value}}` }); }}>
             <option value="">{t('Insert a variable')}</option>
-            {NAME_VARIABLES.map(each => <option key={each} value={each}>{`{${each}}`}</option>)}
+            {fileVariablesOf(form).map(each => <option key={each} value={each}>{`{${each}}`}</option>)}
           </select>
         </Line>
-        <p className="caption deliver-preview" data-test="deliver-preview"><span className="mono">{form.file.trim()}.{form.extension}</span></p>
-        <p className="caption">{t('The engine fills the variables when the job starts')}</p>
+        <p className="caption deliver-preview" data-test="deliver-preview" data-pending={named?.pending || undefined} aria-live="polite">
+          {answer === null
+            // As it is written: the engine has not said yet what it makes of it, or is not asked.
+            ? <span className="mono" data-test="deliver-preview-pattern">{form.file.trim()}.{form.extension}</span>
+            : <>
+              <span className="mono" data-test="deliver-preview-name">{clips ? answer.files[0] ?? answer.name ?? '' : answer.name ?? answer.files[0] ?? ''}</span>
+              {clips && <span data-test="deliver-preview-count"> · {answer.files.length} {answer.files.length === 1 ? t('file') : t('files')}</span>}
+            </>}
+        </p>
+        {named?.refused != null && <p className="deliver-problem" role="alert" data-test="deliver-preview-refused">{named.refused}</p>}
+        {answer !== null && answer.exists.length > 0 && <p className="deliver-warning" role="note" data-test="deliver-preview-exists">
+          {t('A file of this name is there already')}
+          <span className="caption mono"> {answer.exists.slice(0, 3).join(', ')}{answer.exists.length > 3 ? ', …' : ''}</span>
+          <span className="caption"> · {form.replace ? t('The job replaces it when it renders') : t('The job is not added unless it may replace it')}</span>
+        </p>}
+        <Tick label={t('Replace a file that is there')} checked={form.replace} onChange={replace => set({ replace })} test="deliver-replace" />
+        {answer !== null && answer.duplicate !== null && <p className="deliver-warning" role="note" data-test="deliver-preview-duplicate">
+          {t('Another job of the queue writes this file')}
+          <span className="caption"> · {named?.duplicateName ?? answer.duplicate}</span>
+        </p>}
         <Row label={t('Location')}>
           <span className="deliver-folder mono" title={folder?.path} data-test="deliver-folder">{folder?.path ?? t('Asked for when the job is added')}</span>
           <button type="button" className="btn btn-quiet" onClick={onBrowse} data-test="deliver-browse">{t('Browse')}</button>
         </Row>
-        <Tick label={t('Replace a file that is there')} checked={form.replace} onChange={replace => set({ replace })} test="deliver-replace" />
       </div>
       <fieldset className="deliver-group" data-test="deliver-mode">
         <legend className="deliver-label">{t('Render')}</legend>
@@ -213,12 +242,14 @@ export function RenderSettings({
           {videoTracks.map(track => <Tick key={track.id} label={track.name} checked={form.clipTracks.includes(track.id)}
             onChange={on => set({ clipTracks: on ? videoTracks.filter(each => each.id === track.id || form.clipTracks.includes(each.id)).map(each => each.id) : form.clipTracks.filter(each => each !== track.id) })} />)}
           {form.clipTracks.length === 0 && <p className="caption">{t('With none checked, the clips of the lowest video track are rendered')}</p>}
-          <Line label={t('Clip file names')} value={form.clipName} mono longest={200} onChange={clipName => set({ clipName })} test="deliver-clip-name">
-            <select className="field deliver-variable" aria-label={t('Insert a variable')} value="" onChange={(event) => { if (event.target.value) set({ clipName: `${form.clipName}{${event.target.value}}` }); }}>
+          <Line label={t('Clip file names')} value={form.clipName} mono longest={200} invalid={problems.includes('clip_variables')} onChange={clipName => set({ clipName })} test="deliver-clip-name">
+            <select className="field deliver-variable" aria-label={t('Insert a variable')} value="" data-test="deliver-clip-variable"
+              onChange={(event) => { if (event.target.value) set({ clipName: `${form.clipName}{${event.target.value}}` }); }}>
               <option value="">{t('Insert a variable')}</option>
-              {CLIP_NAME_VARIABLES.map(each => <option key={each} value={each}>{`{${each}}`}</option>)}
+              {CLIP_PATTERN_VARIABLES.map(each => <option key={each} value={each}>{`{${each}}`}</option>)}
             </select>
           </Line>
+          <p className="caption">{t('The variables of each clip may be written in the file name instead')}</p>
           <Row label={t('Handles')} htmlFor="deliver-handles">
             <input id="deliver-handles" className="field deliver-number" type="number" min={0} max={1000} value={form.handles}
               onChange={(event) => { const frames = Number(event.target.value); if (Number.isInteger(frames) && frames >= 0 && frames <= 1000) set({ handles: frames }); }} data-test="deliver-handles" />
@@ -234,7 +265,7 @@ export function RenderSettings({
       {tab === 'audio' && <AudioPanel {...panel} standards={standards} />}
       {tab === 'file' && <SubtitlePanel {...panel} />}
       {tab === 'burn' && <BurnPanel {...panel} onChooseWatermark={onChooseWatermark} />}
-      {tab === 'hdr' && <HdrPanel {...panel} pq={pq} />}
+      {tab === 'hdr' && <HdrPanel {...panel} pq={pq} bridge={bridge} frame={frame} session={session} revision={revision} />}
       {tab === 'advanced' && <AdvancedPanel {...panel} placeholder={startTimecode.placeholder} invalid={startTimecode.invalid} />}
       {problems.length > 0 && <ul className="deliver-problems" role="alert" data-test="deliver-problems">
         {problems.map(problem => <li key={problem} data-problem={problem}>{t(PROBLEM_WORDS[problem])}</li>)}

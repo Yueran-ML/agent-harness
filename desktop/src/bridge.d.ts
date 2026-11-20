@@ -2,7 +2,7 @@ import type {
   EngineAnswer, EngineEvent, EngineOpened, Imported, LutExported, Monitor, PageMethod, PhotoExportParams, PhotoImported, PresetsExported,
   PresetsImported, RenderOptions, RenderStarted, StillsExported, StillsImported, ViewRect, WatermarkChosen,
 } from './studio/engine';
-import type { DeliverFolder, QueueAdded, QueueJobAsked, RenderJob, RenderPreset } from './studio/render/queue';
+import type { DeliverFolder, QueueAdded, QueueJobAsked, QueueNameAsked, QueueNamed, RenderJob, RenderPreset } from './studio/render/queue';
 import type { TimelineChosen, TimelineExportAsked, TimelineExported, TimelineImportAsked, TimelineImported } from './studio/exchange/exchange';
 import type { ThemeChoice, ThemeColors, ThemeId } from './themes';
 
@@ -413,8 +413,15 @@ export interface EngineBridge {
    */
   changeQueueJob?(asked: { job: string; folder?: string | null; name?: string; preset?: string; change?: QueueJobAsked }): Promise<EngineAnswer<RenderJob>>;
   /**
-   * Show the file of a job of the render queue in its folder (of photos, open their folder), by the id of the job: the file that
-   * the queue of the engine says it wrote, or writes. False where there is no such file.
+   * What a job would write, were it added now (`render.queue.name`): the name of its file with its variables filled, the names of
+   * its files, which of them are there, and the job of the queue that writes one of them. The job is put into the folder named as
+   * `chooseDeliverFolder` named it, else into the one of the job that is being changed (`editing`); with neither, the name alone is
+   * worked out. No path either way.
+   */
+  nameQueueJob?(asked: QueueNameAsked): Promise<EngineAnswer<QueueNamed>>;
+  /**
+   * Show the file of a job of the render queue in its folder (of photos and of a job of clips, open their folder), by the id of
+   * the job: the file that the queue of the engine says it wrote, or writes. False where there is no such file.
    */
   revealQueueJob?(job: string): Promise<boolean>;
   /** Let the user choose a file of render presets in the dialog of the system, and read it (`render.presets.import`). Null where none was chosen. */

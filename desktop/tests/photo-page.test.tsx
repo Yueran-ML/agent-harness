@@ -358,7 +358,7 @@ describe('the Photo page among the pages', () => {
     render(<Studio cwd="F:/photos" engine={{ ...engine, native: true }} language="en" onClose={() => {}} />);
     await settle();
     const tabs = [...document.querySelectorAll<HTMLElement>('.studio-pages [role="tab"]')];
-    expect(tabs.map(each => each.textContent)).toEqual(['Media', 'Cut', 'Edit', 'Fusion', 'Color', 'Photo', 'Fairlight']);
+    expect(tabs.map(each => each.textContent)).toEqual(['Media', 'Cut', 'Edit', 'Fusion', 'Color', 'Photo', 'Fairlight', 'Deliver']);
     expect(tabs[5].querySelector('svg')).not.toBeNull();
     expect(marked('photo-page')).toEqual([]);
     fireEvent.click(tabs[5]);

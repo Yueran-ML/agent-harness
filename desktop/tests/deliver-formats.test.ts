@@ -77,7 +77,8 @@ describe('the files and the codecs of the Deliver page', () => {
     // The codecs, the profiles and the encoders that the shell knows are those of the table.
     const list = (name: string) => [...piece(`const ${name} = [`, '];').matchAll(/'([^']+)'/g)].map(found => found[1]);
     expect(sorted(list('RENDER_CODECS'))).toEqual(sorted(PICTURE_CODECS));
-    expect(sorted(list('RENDER_PROFILES'))).toEqual(sorted(Object.values(PROFILES).flat()));
+    // `main` is a profile of H.264 and of HEVC: the shell lists it once.
+    expect(sorted(list('RENDER_PROFILES'))).toEqual(sorted([...new Set(Object.values(PROFILES).flat())]));
     expect(sorted(list('RENDER_ENCODERS'))).toEqual(sorted(Object.values(ENCODERS).flat()));
     expect(sorted(list('RENDER_AUDIO_CODECS'))).toEqual(sorted(SOUND_CODECS));
     expect(list('RENDER_AUDIO_BITRATES')).toEqual([]);
@@ -86,7 +87,7 @@ describe('the files and the codecs of the Deliver page', () => {
 
   it('names the profiles and the encoders that the protocol names', () => {
     for (const profile of Object.values(PROFILES).flat()) expect(protocol, profile).toContain(`\`${profile}\``);
-    expect(Object.keys(PROFILE_NAMES).sort()).toEqual(Object.values(PROFILES).flat().sort());
+    expect(Object.keys(PROFILE_NAMES).sort()).toEqual([...new Set(Object.values(PROFILES).flat())].sort());
     expect(/of `prores` it is one of the six profiles/i.test(flat)).toBe(true);
     expect(PROFILES.prores).toHaveLength(6);
     expect(PROFILES.av1).toEqual([]);
@@ -145,7 +146,7 @@ describe('the files and the codecs of the Deliver page', () => {
     expect(filmsOf('prores')).toEqual(['mov']);
   });
 
-  it('writes subtitles into a film only where the file holds a track of them, and HDR Vivid into HEVC in MP4 or QuickTime', () => {
+  it('writes subtitles into a film only where the file holds a track of them, and HDR Vivid into HEVC of 10 bits in MP4 or QuickTime', () => {
     expect(flat).toContain('`embedded` for a file that holds no track of subtitles (an `.mxf`, or the sound alone)');
     expect(subtitleFormatsOf('mp4')).toEqual(['srt', 'vtt', 'embedded', 'burned']);
     expect(subtitleFormatsOf('mov')).toEqual(['srt', 'vtt', 'embedded', 'burned']);
@@ -155,5 +156,9 @@ describe('the files and the codecs of the Deliver page', () => {
     for (const codec of PICTURE_CODECS) {
       for (const file of FILM_FILES) expect(carriesVivid(codec, file), `${codec} in ${file}`).toBe(codec === 'hevc' && file !== 'mxf');
     }
+    // Of the profiles of HEVC, `main` is of 8 bits: a film of it carries none. Left out, the bits of the output say it, which is of 10 where it is of PQ.
+    expect(flat).toContain('of `hevc` `main` for a picture of 8 bits or `main10` for one of 10');
+    expect(PROFILES.hevc).toEqual(['main', 'main10']);
+    expect([carriesVivid('hevc', 'mp4', null), carriesVivid('hevc', 'mov', 'main10'), carriesVivid('hevc', 'mp4', 'main')]).toEqual([true, true, false]);
   });
 });

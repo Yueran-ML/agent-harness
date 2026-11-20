@@ -35,6 +35,34 @@ export interface QueueJobAsked {
 /** What `addToQueue` of the bridge answers: the jobs added, and the folder that they render into, for the page to keep. */
 export interface QueueAdded { jobs: RenderJob[]; folder: DeliverFolder }
 
+/**
+ * What the Deliver page asks the shell of the name of a job before it is added (`nameQueueJob` of the bridge): the job as
+ * `addToQueue` takes one, the folder as the shell named it (null where none is chosen yet), the clock of whoever asks, and the
+ * job of the queue that is being changed to it, which is not in its own way.
+ */
+export interface QueueNameAsked {
+  folder: string | null;
+  job: QueueJobAsked;
+  utc_offset?: number;
+  editing?: string;
+}
+
+/**
+ * What the shell answers of it, of what the engine says (`RenderQueueName`), without the folder: the name of the file with its
+ * variables filled, the names of every file that the job would write (of a job of clips, its films), those of them that are
+ * there, the job that waits or renders and writes one of them, the variables found, and of a job of clips the pattern of the
+ * names of its films. `placed` is whether a folder was known: where it is false, nothing is said of what is in the way.
+ */
+export interface QueueNamed {
+  name: string | null;
+  files: string[];
+  exists: string[];
+  duplicate: string | null;
+  variables: string[];
+  clips_name?: string;
+  placed: boolean;
+}
+
 /** Where a job of the queue stands: `interrupted` is one whose engine ended while it rendered. */
 export type RenderJobStatus = 'queued' | 'rendering' | 'done' | 'failed' | 'cancelled' | 'interrupted';
 export const RENDER_JOB_STATUSES: readonly RenderJobStatus[] = ['queued', 'rendering', 'done', 'failed', 'cancelled', 'interrupted'];
@@ -142,6 +170,7 @@ export interface RenderQueueProgress extends RenderProgress {
 /**
  * `render.queue.name`: what a job of a timeline with some settings would write, were it added now, for a page to show as the name
  * is typed; and what is in its way, which refuses nothing here (`render.queue.add` would refuse it as `exists` or `duplicate`).
+ * Its settings name a path, so the shell asks it (`engine-queue-name`), and answers the page a `QueueNamed`.
  */
 export interface RenderQueueName {
   /** The name of the file that `path` names, its variables filled; null where the path names none. */

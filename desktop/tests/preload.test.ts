@@ -199,7 +199,7 @@ describe('the bridge of the main window', () => {
     const { exposed } = bridgeOf('electron/preload.cjs');
     const engine = exposed.columbina.engine as unknown as Record<string, Call>;
     expect(Object.keys(engine).sort()).toEqual(declared('src/bridge.d.ts', 'EngineBridge').sort());
-    expect(Object.keys(engine)).toHaveLength(31);
+    expect(Object.keys(engine)).toHaveLength(32);
   });
 
   it('offers the calls of the themes that the page is told of, and no other', () => {
@@ -291,6 +291,12 @@ describe('the bridge of the main window', () => {
     expect(handed('changeQueueJob', { job: 'job-3', folder: 'folder-1', change: { options: { timeline: 't1', video: null, subtitle_tracks: [] }, file: 'mix', extension: 'wav', path: 'C:/x.wav' } }))
       .toEqual(['columbina:engine-queue-change', { job: 'job-3', folder: 'folder-1', change: {
         options: { timeline: 't1', codec: undefined, quality: undefined, subtitle_tracks: [], range: undefined, video: null }, file: 'mix', extension: 'wav' } }]);
+    // The name of a job beforehand: the job as one that is added, the folder by the name of the shell, the clock, and the job that is being changed; no path.
+    expect(handed('nameQueueJob', { folder: 'folder-2', utc_offset: 480, editing: 'job-3', path: 'C:/secret', job: { options: { timeline: 't1', video: null, subtitle_tracks: [] }, file: '{timeline}', extension: 'wav', preset: 'Mine', path: 'C:/x.wav' } }))
+      .toEqual(['columbina:engine-queue-name', { folder: 'folder-2', utc_offset: 480, editing: 'job-3', job: {
+        options: { timeline: 't1', codec: undefined, quality: undefined, subtitle_tracks: [], range: undefined, video: null }, file: '{timeline}', extension: 'wav', preset: 'Mine' } }]);
+    expect(handed('nameQueueJob', { folder: null, job: null })).toEqual(['columbina:engine-queue-name', { folder: null, utc_offset: undefined, job: null }]);
+    expect(handed('nameQueueJob', undefined)).toEqual(['columbina:engine-queue-name', { folder: undefined, utc_offset: undefined, job: undefined }]);
     expect(handed('revealQueueJob', 'job-3', more)).toEqual(['columbina:engine-queue-reveal', { job: 'job-3' }]);
     expect(handed('importRenderPresets', { language: 'en', path: 'C:/secret.json' }, more)).toEqual(['columbina:engine-render-presets-import', { language: 'en' }]);
     expect(handed('exportRenderPresets', { language: 'ja', presets: ['builtin:youtube_1080p', 'Mine'], name: 'Mine', path: 'C:/secret.json' }, more))

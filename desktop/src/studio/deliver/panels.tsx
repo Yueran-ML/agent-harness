@@ -6,16 +6,17 @@
  */
 import { useState } from 'react';
 import { useWords } from '../../app/locale';
+import type { EngineBridge } from '../../bridge';
 import type { AudioStandard, Bus, RenderAnchor, RenderCodec, RenderProfile, RenderQuality, RenderRateConversion, RenderScaling, RenderSubtitleFormat, SubtitleTrack, Timeline } from '../engine';
 import { RATES, rateKey } from '../inspector/TimelineSettings';
 import { rateText } from '../timecode';
 import { Count, Line, Pick, Row, Tick, useDeliverText } from './fields';
-import { withCodec, withFile, withVideo, soundCodecOf, type DeliverForm } from './form';
+import { formCarriesVivid, withCodec, withFile, withVideo, soundCodecOf, type DeliverForm } from './form';
 import {
-  ALPHA_PROFILES, carriesVivid, CODEC_NAMES, COMMON_RATES, encodersOf, FILE_NAMES, FILM_FILES, isFilm, lightInStream, pictureCodecsOf, PROFILE_NAMES, PROFILES,
+  ALPHA_PROFILES, CODEC_NAMES, COMMON_RATES, encodersOf, FILE_NAMES, FILM_FILES, isFilm, lightInStream, pictureCodecsOf, PROFILE_NAMES, PROFILES,
   RATE_CONTROL, SOUND_BITRATES, SOUND_FILES, SOUND_NAMES, SOUND_RATES, soundCodecsOf, subtitleFormatsOf, takesBitrate, type DeliverFile, type SoundCodec,
 } from './formats';
-import { VIVID_ADJUST } from './vividSlot';
+import { VividPanel } from './vivid/VividPanel';
 
 export interface PanelProps {
   form: DeliverForm;
@@ -257,18 +258,26 @@ export function BurnPanel({ form, update, onChooseWatermark }: PanelProps & { on
 }
 
 /**
- * The HDR panel: how the file comes by the light of its content (MaxCLL and MaxFALL), and the metadata of HDR Vivid, which is
- * named as uncertified and shown without a logo (PROTOCOL.md, "The HDR of an export"). All of it is of a film whose output is of
- * PQ. Beneath the settings of HDR Vivid is the place of its adjustment panel (`vividSlot.tsx`).
+ * The HDR section: the light of the content (as it is measured while the film is written, given in nits, or measured in a pass
+ * of its own first), and beneath it the panel of HDR Vivid (`vivid/VividPanel.tsx`), which owns everything of HDR Vivid: whether
+ * its metadata is written, its statistics, its curve, its displays, the parameters of a curve of the user's own, and the plot
+ * that follows the playhead of the monitor of the page. The form keeps what the panel gives (`form.vivid`) and hands it on as
+ * it is. The panel is named "HDR Vivid metadata (uncertified)" by its own words, and shows no logo.
+ *
+ * The panel is given why the export cannot carry HDR Vivid where it cannot: only HEVC of 10 bits of an output of PQ, in `.mp4`
+ * or `.mov`, carries it. It then shows that, with everything disabled, and asks the engine nothing.
  */
-export function HdrPanel({ form, update, timeline, pq }: PanelProps & { pq: boolean }) {
+export function HdrPanel({ form, update, timeline, pq, bridge, frame, session, revision }: PanelProps & {
+  pq: boolean;
+  /** What the panel of HDR Vivid asks the engine through (`render.hdr.preview`), the frame of the timeline that the playhead of the monitor is at, and the session and the revision of the project. */
+  bridge: Pick<EngineBridge, 'call'>; frame: number; session: number; revision: number;
+}) {
   const t = useDeliverText();
   const set = (change: Partial<DeliverForm>) => update(old => ({ ...old, ...change }));
-  const vivid = form.vivid;
-  const setVivid = (change: Partial<DeliverForm['vivid']>) => update(old => ({ ...old, vivid: { ...old.vivid, ...change } }));
-  const carried = form.video && carriesVivid(form.codec, form.extension);
   const off = !pq || !form.video;
-  const Adjust = VIVID_ADJUST;
+  // Why the export as it is set cannot carry HDR Vivid, which the panel then shows with everything disabled.
+  const unable = off || !formCarriesVivid(form) ? t('HDR Vivid is written into 10-bit HEVC in MP4 or QuickTime, of a project whose output is PQ')
+    : timeline === null ? t('There is no timeline to measure') : null;
   return <div className="deliver-panel" role="tabpanel" data-panel="hdr">
     {!form.video ? <p className="caption" role="note">{t('The sound alone has no HDR')}</p>
       : !pq && <p className="caption" role="note" data-test="deliver-not-pq">{t('The output of the project is not PQ, so nothing of HDR is written')}</p>}
@@ -281,32 +290,10 @@ export function HdrPanel({ form, update, timeline, pq }: PanelProps & { pq: bool
     </>}
     {form.light === 'measure' && <p className="caption">{lightInStream(form.codec) ? t('The film is drawn once before it is written, which takes about twice as long')
       : t('This codec says the light in the file alone, so no pass is run first')}</p>}
-    <Tick label={t('HDR Vivid metadata (uncertified)')} checked={vivid.enabled && carried} disabled={off || !carried} onChange={enabled => setVivid({ enabled })} test="deliver-vivid" />
-    {form.video && !carried && <p className="caption">{t('HDR Vivid is written into HEVC in MP4 or QuickTime')}</p>}
-    {vivid.enabled && carried && !off && <>
-      <Pick label={t('Statistics')} value={vivid.statistics} test="deliver-vivid-statistics"
-        options={[{ value: 'frame', label: t('Of each frame') }, { value: 'scene', label: t('Of each scene, measured first') }]}
-        onChange={statistics => setVivid({ statistics })} />
-      <Pick label={t('Tone mapping curve')} value={vivid.curve} test="deliver-vivid-curve"
-        options={[
-          { value: 'display', label: t('Left to the display') }, { value: 'base', label: t('Base curve for given displays') },
-          // The curve that the adjustment panel gives: offered once the panel is there, or where a job that was loaded has one.
-          ...(Adjust !== null || vivid.curve === 'given' ? [{ value: 'given' as const, label: t('Adjusted') }] : []),
-        ]}
-        onChange={curve => setVivid({ curve })} />
-      {vivid.curve === 'base' && <>
-        <Count label={t('Display peak')} value={vivid.targets[0] ?? 1000} min={101} max={10000} unit="nits" test="deliver-vivid-target"
-          onChange={nits => setVivid({ targets: [nits, ...vivid.targets.slice(1)] })} />
-        <Tick label={t('A second display')} checked={vivid.targets.length > 1} test="deliver-vivid-second"
-          onChange={on => setVivid({ targets: on ? [vivid.targets[0] ?? 1000, (vivid.targets[0] ?? 1000) === 600 ? 1000 : 600] : vivid.targets.slice(0, 1) })} />
-        {vivid.targets.length > 1 && <Count label={t('Second display peak')} value={vivid.targets[1]} min={101} max={10000} unit="nits" test="deliver-vivid-target-2"
-          onChange={nits => setVivid({ targets: [vivid.targets[0], nits] })} />}
-      </>}
-      {/* SLOT studio5-vivid-panel: the adjustment panel of HDR Vivid mounts here (see `vividSlot.tsx`); this page writes none of it. */}
-      <div className="deliver-vivid-slot" data-slot="hdr-vivid-adjust" data-test="deliver-vivid-slot">
-        {Adjust !== null && <Adjust value={vivid} timeline={timeline} disabled={off} onChange={setVivid} />}
-      </div>
-    </>}
+    <div className="deliver-vivid" data-test="deliver-vivid">
+      <VividPanel bridge={bridge} value={form.vivid} onChange={vivid => set({ vivid })} timeline={timeline?.id ?? ''} frame={frame}
+        disabledReason={unable} session={session} revision={revision} />
+    </div>
   </div>;
 }
 

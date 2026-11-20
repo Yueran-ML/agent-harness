@@ -17,7 +17,7 @@ import { exchangeEn, exchangeJa, exchangeZh, NOTE_KINDS } from '../src/messages/
 import { zhCN } from '../src/messages/zh-CN';
 import { createMockEngine } from '../src/mock';
 import type { EngineAnswer, Timeline } from '../src/studio/engine';
-import { ExchangeButton, ExchangeDialogs, ExchangeProvider } from '../src/studio/exchange/Exchange';
+import { ExchangeButton, ExchangeDialogs, ExchangeProvider } from '../src/studio/exchange/ExchangeDialogs';
 import {
   carriesClips, edlRate, EXPORT_FORMATS, groupedNotes, isExported, isImported, ofOneTrack, pictureTracks, placeOf,
   type ExchangeNote, type TimelineChosen, type TimelineExported, type TimelineImported,
@@ -47,7 +47,7 @@ const edl: TimelineChosen = { file: 'timeline-file-1', name: 'Reel 2', format: '
 
 describe('what the dialogs make of what the engine tells', () => {
   it('has a name for every kind of note that the engine has, in each language', () => {
-    const source = readFileSync(new URL('../../engine/crates/interchange/src/ir.rs', import.meta.url), 'utf8');
+    const source = readFileSync('../engine/crates/interchange/src/ir.rs', 'utf8');
     const kinds = [...source.matchAll(/Self::\w+ => "([a-z_]+)"/g)].map(found => found[1]);
     expect(kinds.length).toBeGreaterThan(30);
     expect(Object.keys(NOTE_KINDS).sort()).toEqual([...kinds].sort());
@@ -57,7 +57,7 @@ describe('what the dialogs make of what the engine tells', () => {
   });
 
   it('writes each format with the ending that the shell gives its file', () => {
-    const shell = readFileSync(new URL('../electron/main.cjs', import.meta.url), 'utf8');
+    const shell = readFileSync('electron/main.cjs', 'utf8');
     for (const format of EXPORT_FORMATS) expect(shell, format.id).toContain(`${format.id}: { ending: '${format.ending}'`);
     expect(EXPORT_FORMATS.map(each => each.id)).toEqual(['otio', 'fcpxml', 'edl', 'marker_edl', 'marker_csv', 'cdl', 'ccc']);
     // An EDL and CDLs are of one track of picture; the lists of markers have no clips, whose grades could go as LUTs.
@@ -193,7 +193,7 @@ describe('the sheet of an import', () => {
     expect([...there('import-offline').querySelectorAll('li')].map(each => each.textContent)).toEqual(['A001C003A001', 'talk.movD:/lost/talk.mov']);
     // Where it was left out is written by the clock of the timeline.
     expect([...there('import-left-out').querySelectorAll('li')].map(each => each.textContent)).toEqual(['V1 · 00:00:03:21A001C003']);
-    const groups = [...there('import-notes').querySelectorAll<HTMLElement>('details')];
+    const groups = [...there('import-notes').querySelectorAll<HTMLDetailsElement>('details')];
     expect(groups.map(group => [group.dataset.kind, group.querySelector('summary')!.textContent, group.open])).toEqual([
       ['transition', 'Transitions2', true], ['reel', 'Reel names1', true], ['rate', 'Frame rates1', true], ['track', 'Tracks1', true], ['hologram', 'Other1', true],
     ]);

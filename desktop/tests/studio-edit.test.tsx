@@ -418,7 +418,7 @@ describe('the Edit page', () => {
     await mount(false, zhCN);
     expect(screen.getByRole('region', { name: '源检视器' })).toBeDefined();
     expect(screen.getByRole('region', { name: '时间线检视器' })).toBeDefined();
-    expect(screen.getAllByRole('tab').map(tab => tab.textContent)).toEqual(['媒体', '快编', '剪辑', 'Fusion', '调色', '照片', 'Fairlight']);
+    expect(screen.getAllByRole('tab').map(tab => tab.textContent)).toEqual(['媒体', '快编', '剪辑', 'Fusion', '调色', '照片', 'Fairlight', '交付']);
   });
 });
 

@@ -3,8 +3,8 @@
  * catalogues of the Fairlight page and of markers are. They are labels: none ends with a full stop. The names of codecs, files,
  * encoders and variables, and the numbers of the engine with their units, are never translated, and are not here.
  *
- * HDR Vivid is named as PROTOCOL.md has it ("The HDR of an export"): as metadata that is not certified, in each language, and
- * without the mark of HDR Vivid, which is the UHD World Association's.
+ * The words of HDR Vivid are those of its panel (`messages/vivid.ts`), which names it as PROTOCOL.md has it ("The HDR of an
+ * export"): as metadata that is not certified, in each language, and without the mark of HDR Vivid.
  */
 const entries = {
   // The Video panel.
@@ -101,18 +101,6 @@ const entries = {
   'Measure first': ['先测一遍', '先に測定'],
   'The film is drawn once before it is written, which takes about twice as long': ['写入前先完整画一遍，耗时约为两倍', '書き込む前に一度描画するため、時間は約 2 倍かかります'],
   'This codec says the light in the file alone, so no pass is run first': ['这种编码只在文件里记录亮度，不需要先测一遍', 'このコーデックは輝度をファイルにのみ記録するため、事前の測定は行いません'],
-  'HDR Vivid metadata (uncertified)': ['HDR Vivid 元数据（未经认证）', 'HDR Vivid メタデータ（未認証）'],
-  'HDR Vivid is written into HEVC in MP4 or QuickTime': ['HDR Vivid 只写入 MP4 或 QuickTime 里的 HEVC', 'HDR Vivid は MP4 または QuickTime の HEVC に書き込まれます'],
-  'Statistics': ['统计量', '統計'],
-  'Of each frame': ['逐帧', 'フレームごと'],
-  'Of each scene, measured first': ['逐场景，先测一遍', 'シーンごと（先に測定）'],
-  'Tone mapping curve': ['色调映射曲线', 'トーンマッピングカーブ'],
-  'Left to the display': ['交给显示设备', 'ディスプレイに任せる'],
-  'Base curve for given displays': ['按指定显示器生成基础曲线', '指定したディスプレイ向けの基本カーブ'],
-  'Adjusted': ['手动调节', '調整済み'],
-  'Display peak': ['显示器峰值亮度', 'ディスプレイのピーク輝度'],
-  'A second display': ['第二台显示器', '2 台目のディスプレイ'],
-  'Second display peak': ['第二台显示器峰值亮度', '2 台目のピーク輝度'],
   // The timecode.
   'The sound alone has no timecode': ['只导出音频时没有时间码', 'オーディオのみの場合、タイムコードはありません'],
   'Start timecode': ['起始时间码', '開始タイムコード'],
@@ -196,7 +184,6 @@ const entries = {
   'Job name': ['任务名称', 'ジョブ名'],
   'File name': ['文件名', 'ファイル名'],
   'Insert a variable': ['插入变量', '変数を挿入'],
-  'The engine fills the variables when the job starts': ['变量在任务开始时由引擎填写', '変数はジョブの開始時にエンジンが埋めます'],
   'Location': ['保存位置', '保存先'],
   'Asked for when the job is added': ['添加任务时再选择', 'ジョブの追加時に選択します'],
   'Browse': ['浏览', '参照'],
@@ -228,6 +215,22 @@ const entries = {
   'Give one or two displays of more than 100 and no more than 10000 nits': ['请给出一到两台显示器，每台高于 100 尼特且不超过 10000 尼特', 'ディスプレイを 1 台か 2 台、100 ニトより大きく 10000 ニト以下で指定してください'],
   'Choose how the subtitle tracks are written': ['请选择字幕轨的写出方式', '字幕トラックの書き出し方法を選択してください'],
   'This is done in the application, not in a preview': ['这一步要在应用里做，预览里做不了', 'これはプレビューではなくアプリケーションで行います'],
+  // The name of the file as the engine makes it, and what is in its way.
+  'files': ['个文件', 'ファイル'],
+  'file': ['个文件', 'ファイル'],
+  'A file of this name is there already': ['同名文件已经存在', '同じ名前のファイルがすでにあります'],
+  'The job replaces it when it renders': ['渲染时这个任务会替换它', 'レンダリング時にこのジョブが置き換えます'],
+  'The job is not added unless it may replace it': ['不允许替换的话，这个任务加不进队列', '置き換えを許可しないと、このジョブはキューに追加できません'],
+  'Another job of the queue writes this file': ['队列里已有任务会写这个文件', 'キュー内の別のジョブがこのファイルを書き出します'],
+  // Each clip as a file of its own, in the settings and in the queue.
+  'Write the variables of each clip in the file name or in the clip file names, not in both': ['每个片段的变量只能写在文件名或片段文件名其中一处', 'クリップごとの変数は、ファイル名かクリップのファイル名のどちらか一方にだけ書いてください'],
+  'The variables of each clip may be written in the file name instead': ['每个片段的变量也可以改写在文件名里', 'クリップごとの変数は、代わりにファイル名に書くこともできます'],
+  'files written': ['个文件已写出', 'ファイルを書き出し済み'],
+  'The files of each clip': ['每个片段各自的文件', '各クリップのファイル'],
+  'Clip': ['片段', 'クリップ'],
+  // Why HDR Vivid cannot be written, which its panel shows; its own words are the panel's (`messages/vivid.ts`).
+  'HDR Vivid is written into 10-bit HEVC in MP4 or QuickTime, of a project whose output is PQ': ['HDR Vivid 只能写入 MP4 或 QuickTime 里的 10 位 HEVC，并且项目的输出必须是 PQ', 'HDR Vivid は、プロジェクトの出力が PQ のとき、MP4 か QuickTime の 10 ビット HEVC に書き込めます'],
+  'There is no timeline to measure': ['没有可以测量的时间线', '測定できるタイムラインがありません'],
 } as const;
 
 export type DeliverText = keyof typeof entries;

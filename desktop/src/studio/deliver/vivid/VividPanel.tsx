@@ -121,7 +121,7 @@ export function VividPanel(props: VividPanelProps) {
     // The factor of adjustment is negative of the modes 2 and 6 (7.4.19).
     const sign = values.delta_mode === 2 || values.delta_mode === 6 ? -1 : 1;
     return <div className="vivid-base" role="group" aria-label={`${t('Base curve')} ${at + 1}`}>
-      {BASE_ORDER.map(field => number(path(field), field, BASE_FIELDS[field], values[field], reference?.[field] ?? values[field], code => setBase(at, { [field]: code } as Partial<RenderVividBase>)))}
+      {BASE_ORDER.map(field => number(path(field), field, BASE_FIELDS[field], values[field] ?? 0, reference?.[field] ?? values[field] ?? 0, code => setBase(at, { [field]: code } as Partial<RenderVividBase>)))}
       {select(path('k1'), 'K1', values.k1, [[0, '0'], [1, '1']], k1 => setBase(at, { k1: k1 as 0 | 1 }))}
       {select(path('k2'), 'K2', values.k2, [[0, '0'], [1, '1']], k2 => setBase(at, { k2: k2 as 0 | 1 }))}
       {select(path('k3'), 'K3', values.k3, [[1, '1'], [2, t('Maximum of the frame')]], k3 => setBase(at, { k3: k3 as 1 | 2 }))}

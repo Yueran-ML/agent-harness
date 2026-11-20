@@ -51,6 +51,12 @@
 //!   its note, its colour, its name and its length,
 //!   `check the cut |C:ResolveColorBlue |M:Scene 2 |D:1`.
 //!
+//! - **The CDL of a clip**, where one is given for it ([`export_graded`]), follows its
+//!   event: as the two comments `*ASC_SOP (s s s)(o o o)(p p p)` and `*ASC_SAT s`, as `DaVinci`
+//!   writes and reads them (pp. 4095, 3402–3404), or as `*ASC_CC_XML` and the id that it has
+//!   in a collection, which is written beside the EDL as a `.ccc` file. The id is the name of
+//!   the timeline and the number of the event, `Timeline_1.004`.
+//!
 //! A clip that is not seen is left out, as a gap, and so is a transition at it. Where the
 //! picture of a clip is put, how it is cut and its composite mode have no place in an EDL.
 //! What the file does not carry is told with it ([`Exported::notes`]).
@@ -61,6 +67,7 @@
 use std::collections::BTreeMap;
 use std::fmt::Write;
 
+use crate::cdl::{self, Cdl, Correction};
 use crate::ir::{
     Clip, Content, Item, Marker, Note, NoteKind, Place, Timeline, Timing, TrackKind, TransitionKind,
 };
@@ -162,17 +169,61 @@ impl Sourced {
     }
 }
 
+/// How the CDL of a clip is written with its event.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum CdlForm {
+    /// As the two comments `*ASC_SOP` and `*ASC_SAT`.
+    Comments,
+    /// As the comment `*ASC_CC_XML` and the id that it has in a collection, which is written
+    /// beside the EDL ([`cdl::write_ccc`] of [`Graded::corrections`]).
+    Reference,
+}
+
+/// An EDL written with the CDLs of its clips.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Graded {
+    /// The EDL.
+    pub edl: Exported,
+    /// The CDL of each event that has one, in the order of the events, by the id that the
+    /// event names it by: the collection of the EDL.
+    pub corrections: Vec<Correction>,
+}
+
 /// The track `track` of `timeline`, one of picture, as the text of an EDL, with what the file
 /// does not carry.
 ///
 /// # Errors
 /// The timeline has no such track, the track is not one of picture, or the rate of the
 /// timeline has no timecode (or none that is drop-frame, where the timeline's is).
+pub fn export(timeline: &Timeline, track: &str) -> Result<Exported, EdlError> {
+    Ok(write(timeline, track, None)?.edl)
+}
+
+/// The track `track` of `timeline` as an EDL, as [`export`] writes it, with the CDL of each
+/// clip that `cdls` has one for, by the id of the clip, written after its event as `form`
+/// says. The CDLs of clips that the EDL has no event for are left out.
+///
+/// # Errors
+/// As [`export`].
+pub fn export_graded(
+    timeline: &Timeline,
+    track: &str,
+    cdls: &BTreeMap<String, Cdl>,
+    form: CdlForm,
+) -> Result<Graded, EdlError> {
+    write(timeline, track, Some((cdls, form)))
+}
+
+/// The EDL of a track, with the CDLs of its clips where `grades` has them.
 #[allow(
     clippy::too_many_lines,
     reason = "the events of a track, one after another"
 )]
-pub fn export(timeline: &Timeline, track: &str) -> Result<Exported, EdlError> {
+fn write(
+    timeline: &Timeline,
+    track: &str,
+    grades: Option<(&BTreeMap<String, Cdl>, CdlForm)>,
+) -> Result<Graded, EdlError> {
     let found = timeline
         .tracks
         .iter()
@@ -207,6 +258,18 @@ pub fn export(timeline: &Timeline, track: &str) -> Result<Exported, EdlError> {
         "NON-DROP FRAME"
     };
     let mut text = format!("TITLE: {title}\nFCM: {kind}\n");
+    // The name of the collection of the CDLs: that of the timeline, as an id is written.
+    let collection: String = title
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '-' {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    let mut corrections = vec![];
     let items: Vec<(i64, &Item)> = found.placed().collect();
     // The clip at a place of the track, if it is one that the EDL shows.
     let shown = |index: usize| match items.get(index) {
@@ -405,6 +468,22 @@ pub fn export(timeline: &Timeline, track: &str) -> Result<Exported, EdlError> {
             let shown = sourced.shown_at(marker.at);
             more_than_a_place |= locator(&mut text, sourced.counting, shown, marker);
         }
+        // The CDL of the clip, where one is given.
+        let of_clip = grades.and_then(|(cdls, form)| Some((cdls.get(&clip.id)?, form)));
+        if let Some((cdl, form)) = of_clip {
+            let id = format!("{collection}.{number:03}");
+            match form {
+                CdlForm::Comments => {
+                    for comment in cdl::edl_comments(cdl) {
+                        let _ = writeln!(text, "{comment}");
+                    }
+                }
+                CdlForm::Reference => {
+                    let _ = writeln!(text, "*ASC_CC_XML {id}");
+                }
+            }
+            corrections.push(Correction { id, cdl: *cdl });
+        }
         before = Some((sourced.reel, source_out, line(&clip.name)));
     }
     if more_than_a_place {
@@ -449,7 +528,10 @@ pub fn export(timeline: &Timeline, track: &str) -> Result<Exported, EdlError> {
             ),
         });
     }
-    Ok(Exported { text, notes })
+    Ok(Graded {
+        edl: Exported { text, notes },
+        corrections,
+    })
 }
 
 /// A marker as a comment of an event, `* LOC:`, at frame `frame` as `counting` numbers it.
@@ -1142,6 +1224,75 @@ check the cut |C:ResolveColorBlue |M:Scene 2 |D:1
             .map(|note| note.kind.name())
             .collect();
         assert_eq!(noted, ["transform", "crop", "composite"]);
+    }
+
+    #[test]
+    fn the_cdl_of_a_clip_is_written_after_its_event_and_read_back() {
+        let timeline = at_one_hour(&cut());
+        let warm = Cdl {
+            slope: [1.1, 1.0, 0.9],
+            offset: [0.01, 0.0, -0.01],
+            power: [1.0; 3],
+            saturation: 0.8,
+        };
+        let mut cdls = BTreeMap::new();
+        cdls.insert("c1".to_owned(), warm);
+        cdls.insert("c4".to_owned(), Cdl::IDENTITY);
+        // One of a clip that the track has not is left out.
+        cdls.insert("c7".to_owned(), warm);
+        let options = Options {
+            rate: Rate { num: 25, den: 1 },
+            start: None,
+        };
+        let graded = export_graded(&timeline, "V1", &cdls, CdlForm::Comments).unwrap();
+        let text = &graded.edl.text;
+        assert!(text.contains(
+            "* SOURCE FILE: C:/media/talk.mp4\n\
+             *ASC_SOP (1.100000 1.000000 0.900000)(0.010000 0.000000 -0.010000)\
+             (1.000000 1.000000 1.000000)\n\
+             *ASC_SAT 0.800000\n\n002  talk"
+        ));
+        // Without them it is the EDL that it was.
+        let plain = text
+            .lines()
+            .filter(|row| !row.starts_with("*ASC_"))
+            .fold(String::new(), |plain, row| plain + row + "\n");
+        assert_eq!(plain, CUT);
+        // Each is named by the timeline and the number of its event.
+        let ids: Vec<_> = graded.corrections.iter().map(|c| c.id.as_str()).collect();
+        assert_eq!(ids, ["Timeline_1.001", "Timeline_1.004"]);
+        assert_eq!(graded.corrections[0].cdl, warm);
+        // The clips of an EDL that is read are numbered as they come: these are its first
+        // and its fourth.
+        let read = import(text, &options).unwrap();
+        let of: Vec<_> = read.cdls.iter().collect();
+        assert_eq!(
+            of,
+            [
+                (&"c1".to_owned(), &warm),
+                (&"c4".to_owned(), &Cdl::IDENTITY)
+            ]
+        );
+        assert!(read.cdl_references.is_empty());
+        // By their ids, the collection goes beside the EDL.
+        let graded = export_graded(&timeline, "V1", &cdls, CdlForm::Reference).unwrap();
+        let text = &graded.edl.text;
+        assert!(text.contains("* SOURCE FILE: C:/media/talk.mp4\n*ASC_CC_XML Timeline_1.001\n"));
+        assert!(!text.contains("*ASC_SOP"));
+        let collection = cdl::write_ccc(&graded.corrections);
+        assert_eq!(cdl::read_xml(&collection).unwrap(), graded.corrections);
+        let read = import(text, &options).unwrap();
+        assert!(read.cdls.is_empty());
+        let named: Vec<_> = read
+            .cdl_references
+            .iter()
+            .map(|(clip, id)| (clip.as_str(), id.as_str()))
+            .collect();
+        assert_eq!(named, [("c1", "Timeline_1.001"), ("c4", "Timeline_1.004")]);
+        // With no CDL given it is the EDL of the track.
+        let none = export_graded(&timeline, "V1", &BTreeMap::new(), CdlForm::Comments).unwrap();
+        assert_eq!(none.edl, export(&timeline, "V1").unwrap());
+        assert_eq!(none.corrections, Vec::<Correction>::new());
     }
 
     #[test]

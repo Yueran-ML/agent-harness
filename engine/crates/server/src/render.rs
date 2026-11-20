@@ -1,9 +1,11 @@
 //! One background export of an immutable project snapshot, using original media and the
-//! same compositor and graph of the sound as playback. Subtitles are sidecars, never burned in.
-//! The sound may be exported alone (`"video": null`), as WAV or MPEG-4 audio.
+//! same compositor and graph of the sound as playback. Subtitles are sidecars, tracks of the
+//! film, or burned into its picture. The sound may be exported alone (`"video": null`), and
+//! each clip may be a film of its own (`"mode": "clips"`).
 
-#[cfg(test)]
 mod burn;
+mod clips;
+#[cfg(test)]
 mod colour;
 pub(crate) mod output;
 #[cfg(test)]
@@ -109,12 +111,31 @@ pub struct Request {
     /// What is burned into the picture beside the subtitles: a watermark and a line of data.
     #[serde(default)]
     burn_in: Option<burn::BurnRequest>,
+    /// Whether the range is rendered as one film, or each of its clips as a file of its own.
+    /// Left out, as one film.
+    #[serde(default)]
+    mode: Option<RenderMode>,
+    /// Of an export of each clip as a file of its own: which clips, their handles and the
+    /// names of their files.
+    #[serde(default)]
+    clips: Option<clips::ClipsRequest>,
     #[serde(default)]
     replace: bool,
     /// The revision of the project that the client prepared the export by, as the names of its
     /// SRT files; refused as `stale_revision` where the project is not at it any more.
     #[serde(default)]
     pub revision: Option<u64>,
+}
+
+/// How the range of an export is rendered (`mode`).
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+enum RenderMode {
+    /// As one film.
+    #[default]
+    Single,
+    /// Each clip as a file of its own (Individual Clips).
+    Clips,
 }
 
 /// A way to write the subtitles of an export (`subtitle_formats`).
@@ -477,6 +498,7 @@ impl Renders {
                 encoder: None,
                 message: None,
                 fallback: false,
+                films: Films::default(),
                 restored: 0,
                 normalization: None,
                 measuring: None,
@@ -485,7 +507,7 @@ impl Renders {
             };
             Ok(Box::new(move |completed: &AtomicBool| {
                 worker.since = Instant::now();
-                let result = worker.run();
+                let result = worker.run_all();
                 let status = if result.is_ok() {
                     "done"
                 } else if worker.cancel.load(Ordering::Acquire) {
@@ -500,6 +522,16 @@ impl Renders {
                 worker.tell(status);
             }))
         })
+    }
+
+    /// The files that an export of a timeline of `project` would write, were it started: the
+    /// film, or the film of each clip, and what is written beside it. Nothing is looked for
+    /// where they would be written, and nothing is written or taken away.
+    ///
+    /// # Errors
+    /// The export cannot be, for another reason than a file that is there (see `Plan::new`).
+    pub fn files(&self, project: Project, request: Request) -> Result<Vec<PathBuf>, Fault> {
+        Plan::made(project, request, &self.project_dir, true).map(|plan| plan.written)
     }
 
     /// Check an export of photos of `project` (`photo.export`) and make it a job of the same
@@ -638,16 +670,28 @@ struct Plan {
     /// What is burned into the picture: the subtitles of those tracks, a watermark, a line of
     /// data. None of a film into which nothing is.
     burn: Option<burn::Burn>,
+    /// Of an export of each clip as a file of its own, the film of each clip, in the order
+    /// that they are written; none of an export of one film.
+    films: Vec<clips::Film>,
+    /// Every file that the export writes: the film or the films, and what is written beside.
+    written: Vec<PathBuf>,
     replace: bool,
     project_dir: PathBuf,
 }
 
 impl Plan {
+    fn new(project: Project, request: Request, dir: &Path) -> Result<Self, Fault> {
+        Self::made(project, request, dir, false)
+    }
+
+    /// The plan of an export, as [`Plan::new`] makes it; or, where `dry`, the plan that it
+    /// would be: nothing is looked for where it would be written, nothing is refused for being
+    /// there already, and no partial file is taken away (`render.files`).
     #[allow(
         clippy::too_many_lines,
         reason = "each check of the request in turn, then what it makes"
     )]
-    fn new(project: Project, mut request: Request, dir: &Path) -> Result<Self, Fault> {
+    fn made(project: Project, mut request: Request, dir: &Path, dry: bool) -> Result<Self, Fault> {
         let index = project
             .timelines
             .iter()
@@ -803,19 +847,50 @@ impl Plan {
                     .with_data(json!({"reason": "burn_in"})),
             );
         }
+        // Each clip as a file of its own: of a film, and without subtitles, which are of the
+        // timeline and not of a clip.
+        let mode = request.mode.unwrap_or_default();
+        if mode == RenderMode::Single && request.clips.is_some() {
+            return Err(clips::refused(
+                "clips: which clips are rendered goes with mode clips",
+            ));
+        }
+        let films = if mode == RenderMode::Clips {
+            if codec.is_none() || !request.subtitle_tracks.is_empty() {
+                return Err(clips::refused(
+                    "mode clips renders the picture of each clip, with the sound of the clips \
+                     linked with it: not the sound alone, and no subtitles",
+                ));
+            }
+            clips::films(&project, index, &range, &request.path, request.clips.take())?
+        } else {
+            Vec::new()
+        };
+        // Every file that the export writes: the film, or the film of each clip, and what is
+        // written beside it.
+        let mut written: Vec<PathBuf> = if films.is_empty() {
+            vec![request.path.clone()]
+        } else {
+            films.iter().map(|film| film.path.clone()).collect()
+        };
+        written.extend(
+            srt::sidecars(
+                timeline,
+                &request.subtitle_tracks,
+                &request.path,
+                range.clone(),
+                &sidecars,
+            )
+            .into_iter()
+            .map(|(path, _)| path),
+        );
         // Every check first: a refused export takes no partial file away.
         let mut parts: Vec<PathBuf> = vec![];
-        parts.extend(output::check(&request.path, dir, request.replace)?);
-        output::not_a_source(&request.path, &project)?;
-        for (path, _) in srt::sidecars(
-            timeline,
-            &request.subtitle_tracks,
-            &request.path,
-            range.clone(),
-            &sidecars,
-        ) {
-            parts.extend(output::check(&path, dir, request.replace)?);
-            output::not_a_source(&path, &project)?;
+        if !dry {
+            for path in &written {
+                parts.extend(output::check(path, dir, request.replace)?);
+                output::not_a_source(path, &project)?;
+            }
         }
         let output = managed::output_of_settings(&project.color).map_err(|message| {
             Fault::new(rpc::REFUSED, format!("colour management: {message}"))
@@ -916,7 +991,9 @@ impl Plan {
         if let Some(video) = &video {
             b_frames_can_be(video, &options, encoder)?;
         }
-        output::remove_parts(&parts)?;
+        if !dry {
+            output::remove_parts(&parts)?;
+        }
         Ok(Self {
             project: Arc::new(project),
             timeline: index,
@@ -933,6 +1010,8 @@ impl Plan {
             sidecars,
             embed,
             burn,
+            films,
+            written,
             replace: request.replace,
             project_dir: dir.to_owned(),
         })
@@ -943,7 +1022,12 @@ impl Plan {
     /// How many frames the film has: those of its range, or, of a film of another rate than
     /// its timeline's, as many as last as long.
     fn frames(&self) -> i64 {
-        let length = self.range.end - self.range.start;
+        self.frames_of(&self.range)
+    }
+
+    /// How many frames a film of the frames `range` of the timeline has.
+    fn frames_of(&self, range: &Range<i64>) -> i64 {
+        let length = range.end - range.start;
         self.retimed
             .map_or(length, |retimed| retimed.frames(length))
     }
@@ -989,6 +1073,19 @@ impl Plan {
     }
 }
 
+/// Where an export of each clip as a file of its own has come to: how many films it writes,
+/// the number of the one being written (from 1) and its clip, the frames of the films
+/// written before it and of them all, and the files written so far.
+#[derive(Default)]
+struct Films {
+    count: usize,
+    index: usize,
+    clip: String,
+    before: i64,
+    total: i64,
+    written: Vec<PathBuf>,
+}
+
 struct Worker {
     plan: Plan,
     graphics: Arc<Graphics>,
@@ -1013,6 +1110,8 @@ struct Worker {
     normalization: Option<serde_json::Value>,
     /// How far Audio Normalization has measured, told while it measures.
     measuring: Option<sound::Measuring>,
+    /// Where an export of each clip as a file of its own has come to; nothing of one film.
+    films: Films,
     /// The frame, counted from the start of the export, at which a test loses the card.
     #[cfg(test)]
     lose_at: Option<i64>,
@@ -1047,6 +1146,14 @@ impl Worker {
         }
         if self.fallback {
             note["fallback"] = json!(true);
+        }
+        // Of an export of each clip as a file of its own: which film it is at, how far all of
+        // them have come, and the files that are written.
+        if self.films.count > 0 {
+            note["clips"] = json!({"index": self.films.index, "count": self.films.count,
+                "clip": self.films.clip, "frame": self.films.before + self.frame,
+                "frames": self.films.total});
+            note["written"] = json!(self.films.written);
         }
         if !self.missing.is_empty() {
             note["missing_luts"] = json!(self.missing);
@@ -1236,6 +1343,38 @@ impl Worker {
             Some(earlier) => format!("{earlier}; {why}"),
             None => why.to_owned(),
         });
+    }
+
+    /// Run the export: its one film ([`Worker::run`]); or, of an export of each clip as a
+    /// file of its own, the film of each clip, one after another, each rendered and published
+    /// as a film is, of the project that shows its clip alone. An export that is cancelled or
+    /// fails keeps the films that it finished, and takes away the one that it was at.
+    fn run_all(&mut self) -> Result<(), String> {
+        let films = std::mem::take(&mut self.plan.films);
+        if films.is_empty() {
+            return self.run();
+        }
+        self.films.count = films.len();
+        self.films.total = films
+            .iter()
+            .map(|film| self.plan.frames_of(&film.range))
+            .sum();
+        for (index, film) in films.into_iter().enumerate() {
+            self.cancelled()?;
+            self.plan.project = film.project;
+            self.plan.range = film.range;
+            self.plan.path = film.path;
+            self.films.index = index + 1;
+            self.films.clip = film.clip;
+            // The frames of the films written before this one are counted apart from its own.
+            self.films.before += self.frame;
+            self.frame = 0;
+            self.told = None;
+            self.normalization = None;
+            self.run()?;
+            self.films.written.push(self.plan.path.clone());
+        }
+        Ok(())
     }
 
     #[allow(
@@ -2329,6 +2468,7 @@ mod tests {
             encoder: None,
             message: None,
             fallback: false,
+            films: Films::default(),
             restored: 0,
             normalization: None,
             measuring: None,
@@ -4511,6 +4651,174 @@ mod tests {
             let low = white(picture, 300..355);
             assert!(low > 50, "frame {number}: {low}");
         }
+    }
+
+    /// [`subtitled`] with a clip of blue after the orange on its track (frames 6 to 8), and a
+    /// second track of picture, V9, with a clip of white over both.
+    fn two_clips_under_white() -> Project {
+        use columbina_model::{Clip, Rgba, Source, Track};
+        let mut project = subtitled();
+        let timeline = &mut project.timelines[0];
+        let blue = Source::Color {
+            color: Rgba([0, 0, 255, 255]),
+        };
+        timeline.tracks[0].clips.push(Clip::new("c2", blue, 6, 3));
+        let white = Source::Color {
+            color: Rgba([255, 255, 255, 255]),
+        };
+        let mut over = Track::new("V9", TrackKind::Video);
+        over.clips = vec![Clip::new("c9", white, 0, 9)];
+        timeline.tracks.push(over);
+        project
+    }
+
+    /// An export of each clip as a file of its own: a film for each clip of the lowest track
+    /// of picture that the range reaches, named after the file asked for and numbered, each
+    /// of its clip alone; `render.files` says the files before anything is written; and the
+    /// progress says which film it is at, how far all have come, and the files written.
+    #[test]
+    #[allow(clippy::too_many_lines, reason = "the plan, the files, then the films")]
+    fn each_clip_is_rendered_as_a_file_of_its_own_where_the_mode_is_clips() {
+        let dir = tempfile::tempdir().unwrap();
+        let asked = |leaf: &str, more: serde_json::Value| {
+            let mut asked = json!({"timeline": "t1", "path": dir.path().join(leaf),
+                "codec": "prores", "quality": "small"});
+            for (field, value) in more.as_object().unwrap() {
+                asked[field] = value.clone();
+            }
+            asked
+        };
+        let request =
+            |asked: serde_json::Value| -> Request { serde_json::from_value(asked).unwrap() };
+        let reason = |asked: serde_json::Value| match Plan::new(
+            two_clips_under_white(),
+            request(asked),
+            dir.path(),
+        ) {
+            Ok(_) => "taken".to_owned(),
+            Err(fault) => fault.data.map_or_else(
+                || "refused".to_owned(),
+                |data| data["reason"].as_str().unwrap().to_owned(),
+            ),
+        };
+        let named = |leaves: &[&str]| -> Vec<PathBuf> {
+            leaves.iter().map(|leaf| dir.path().join(leaf)).collect()
+        };
+        // One film, as it always was: the file itself, and the SRT beside it.
+        let single = asked("film.mov", json!({"subtitle_tracks": ["S1"]}));
+        let plan = Plan::new(two_clips_under_white(), request(single), dir.path()).unwrap();
+        assert!(plan.films.is_empty());
+        assert_eq!(plan.written, named(&["film.mov", "film.srt"]));
+        // Each clip of the lowest track: the orange (frames 2 to 5) and the blue (6 to 8).
+        let clips = asked("film.mov", json!({"mode": "clips"}));
+        let plan = Plan::new(two_clips_under_white(), request(clips.clone()), dir.path()).unwrap();
+        assert_eq!(plan.written, named(&["film_001.mov", "film_002.mov"]));
+        let films: Vec<(&str, Range<i64>, &Path)> = plan
+            .films
+            .iter()
+            .map(|film| (film.clip.as_str(), film.range.clone(), film.path.as_path()))
+            .collect();
+        assert_eq!(
+            films,
+            [
+                ("c1", 2..6, plan.written[0].as_path()),
+                ("c2", 6..9, plan.written[1].as_path())
+            ]
+        );
+        // What cannot be: which clips without the mode, the sound alone, subtitles.
+        for (more, said) in [
+            (json!({"clips": {"handles": 2}}), "clips"),
+            (json!({"mode": "single", "clips": {}}), "clips"),
+            (json!({"mode": "clips", "subtitle_tracks": ["S1"]}), "clips"),
+            (
+                json!({"mode": "clips", "clips": {"tracks": ["V8"]}}),
+                "clips",
+            ),
+            (
+                json!({"mode": "clips", "clips": {"tracks": ["V9"], "name": "{clip}{index}"}}),
+                "taken",
+            ),
+            (
+                json!({"mode": "clips", "range": {"from": 0, "to": 2}}),
+                "clips",
+            ),
+        ] {
+            assert_eq!(reason(asked("film.mov", more.clone())), said, "{more}");
+        }
+        let alone = json!({"timeline": "t1", "path": dir.path().join("film.wav"), "video": null,
+            "mode": "clips"});
+        assert_eq!(reason(alone), "clips");
+        assert!(
+            serde_json::from_value::<Request>(asked("a.mov", json!({"mode": "each"}))).is_err()
+        );
+        // A film that is there is in the way of the export, and not of saying its files.
+        std::fs::write(dir.path().join("film_002.mov"), b"kept").unwrap();
+        let Err(fault) = Plan::new(two_clips_under_white(), request(clips.clone()), dir.path())
+        else {
+            panic!("a film in the way");
+        };
+        assert_eq!(fault.data.unwrap()["reason"], "exists");
+        let said = Plan::made(
+            two_clips_under_white(),
+            request(clips.clone()),
+            dir.path(),
+            true,
+        )
+        .map(|plan| plan.written);
+        assert_eq!(said.ok(), Some(named(&["film_001.mov", "film_002.mov"])));
+        assert_eq!(
+            std::fs::read(dir.path().join("film_002.mov")).unwrap(),
+            b"kept"
+        );
+        std::fs::remove_file(dir.path().join("film_002.mov")).unwrap();
+
+        if columbina_compose::gpu_for_tests().is_none() {
+            return;
+        }
+        let told = Arc::new(Mutex::new(Vec::new()));
+        let seen = Arc::clone(&told);
+        let mut worker = worker(dir.path());
+        worker.notify = Arc::new(move |note| seen.lock().unwrap().push(note.clone()));
+        worker.plan = Plan::new(two_clips_under_white(), request(clips), dir.path()).unwrap();
+        worker.run_all().unwrap();
+        worker.tell("done");
+        // The orange alone, its four frames, not the white that lies over it on the timeline;
+        // and the blue alone, its three.
+        let (orange, frames) = first_frame(&dir.path().join("film_001.mov"));
+        assert_eq!(frames, 4);
+        assert_codes(&orange, (16, 18), ORANGE, 24);
+        assert_codes(&orange, (50, 18), BLACK, 24);
+        let (blue, frames) = first_frame(&dir.path().join("film_002.mov"));
+        assert_eq!(frames, 3);
+        assert_codes(&blue, (16, 18), [127, 960, 471], 24);
+        // The last telling: the second film of two, all seven frames, and both files.
+        let notes = told.lock().unwrap();
+        let last = notes.last().unwrap();
+        assert_eq!(
+            last["clips"],
+            json!({"index": 2, "count": 2, "clip": "c2", "frame": 7,
+            "frames": 7})
+        );
+        assert_eq!(
+            last["written"],
+            json!(named(&["film_001.mov", "film_002.mov"]))
+        );
+        assert_eq!(
+            (last["frame"].as_i64(), last["frames"].as_i64()),
+            (Some(3), Some(3))
+        );
+        // While the first was written, it was the first, and nothing was written yet.
+        let first = notes
+            .iter()
+            .find(|note| note["clips"]["index"] == 1)
+            .unwrap();
+        assert_eq!(
+            (
+                first["clips"]["clip"].as_str(),
+                first["written"].as_array().map(Vec::len)
+            ),
+            (Some("c1"), Some(0))
+        );
     }
 
     #[test]

@@ -445,7 +445,12 @@ impl Data {
 /// title, of a colour and of what is no clip. Clips have no names of their own in this model:
 /// where they have one (`Clip::name` of the model of markers and names), that name is what is
 /// read here, before the name of the media.
-fn clip_name(project: &Project, timeline: &Timeline, clip: &str, _frame: i64) -> Option<String> {
+pub(super) fn clip_name(
+    project: &Project,
+    timeline: &Timeline,
+    clip: &str,
+    _frame: i64,
+) -> Option<String> {
     let found = timeline
         .tracks
         .iter()

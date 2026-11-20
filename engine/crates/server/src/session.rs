@@ -1544,6 +1544,7 @@ async fn dispatch(
         "media.refresh" => refresh::media_refresh(engine, connection, kind, id, params).await,
         "media.metadata" => metadata::media_metadata(engine, connection, id, params).await,
         "render.start" => render_start(engine, connection, id, method, params).await,
+        "render.files" => render_files(engine, connection, id, method, params).await,
         "render.cancel" => {
             #[derive(Deserialize)]
             #[serde(deny_unknown_fields)]
@@ -2856,6 +2857,39 @@ async fn render_start(
     };
     launch.start();
     Ok(reply)
+}
+
+/// `render.files`: the files that `render.start` with the same parameters would write, were
+/// it started, by a snapshot of the project, with its revision; nothing is written or started.
+async fn render_files(
+    engine: &Engine,
+    connection: &Connection,
+    id: &RawValue,
+    method: &str,
+    params: Option<&RawValue>,
+) -> Result<Reply, Reply> {
+    let request: crate::render::Request = rpc::params(
+        method,
+        r#"{"timeline":"t1","path":"...","codec":"h264","quality":"high"}"#,
+        params,
+    )?;
+    let (project, revision) = {
+        let state = engine.state.lock().await;
+        let actual = state.history.revision();
+        if let Some(expected) = request.revision.filter(|expected| *expected != actual) {
+            return Err(stale_revision(expected, actual).into());
+        }
+        (state.history.project().clone(), actual)
+    };
+    let renders = Arc::clone(&engine.renders);
+    let files = tokio::task::spawn_blocking(move || renders.files(project, request))
+        .await
+        .map_err(|error| Fault::new(rpc::REFUSED, error.to_string()))??;
+    let said = json!({"files": files, "revision": revision});
+    Ok(match connection.queue(rpc::result_line(id, &said)) {
+        Ok(()) => Reply::Queued,
+        Err(refused) => Reply::Refused(refused),
+    })
 }
 
 /// `photo.export`: check an export of photos against a snapshot of the project, at the

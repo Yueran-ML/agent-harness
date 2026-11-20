@@ -439,7 +439,8 @@ impl Timecode {
             (60000, 1001) => 4,
             _ => return false,
         };
-        !(self.seconds == 0 && !self.minutes.is_multiple_of(10) && self.frames < dropped)
+        // The first numbers of a minute that is not a tenth are not counted.
+        self.seconds != 0 || self.minutes.is_multiple_of(10) || self.frames >= dropped
     }
 }
 
@@ -2217,7 +2218,8 @@ impl Writer {
         let takes = self.frame.format();
         // DNxHR of 8 bits takes the 4:2:2 of 10 that is read back from the card, made 8.
         let narrowed = given == Some(Pixel::YUV422P10LE) && takes == Pixel::YUV422P;
-        if picture.bits != 10 || !(given == Some(takes) || narrowed) {
+        let fits = given == Some(takes) || narrowed;
+        if picture.bits != 10 || !fits {
             return Err(MediaError::Encode(format!(
                 "a picture of {:?} in {} bits, its alpha {:?}, is given to an encoder of {:?}",
                 picture.format,

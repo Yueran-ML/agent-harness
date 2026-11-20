@@ -10,6 +10,8 @@
 //!   and drop-frame.
 //! - [`ir`]: what is exchanged, between the model and the files, and [`from_model`], which makes
 //!   it of a timeline of a project and tells what the project has beyond it.
+//! - [`to_model`]: what is exchanged made into the operations of an import, one transaction of
+//!   the engine, with what the project has no field for yet beside them.
 //! - [`otio`]: a timeline written as `OpenTimelineIO` JSON, with everything that the project
 //!   keeps of it in its metadata.
 //! - [`edl`]: a track of picture written as a CMX 3600 EDL.
@@ -22,6 +24,7 @@ pub mod from_model;
 pub mod ir;
 pub mod otio;
 pub mod timecode;
+pub mod to_model;
 
 /// The text of a file that a timeline was written as, and what the file does not carry of it.
 #[derive(Clone, Debug, PartialEq, Eq)]

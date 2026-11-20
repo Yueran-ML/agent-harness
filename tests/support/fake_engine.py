@@ -157,7 +157,11 @@ _AUDIO_FIELDS = {"bus", "rate", "codec", "bitrate", "normalize"}
 _PRORES_PROFILES = ("proxy", "lt", "422", "hq", "4444", "4444xq")
 """The ``profile`` of ``render.start`` of ProRes (``PROTOCOL.md``, Rendering a timeline)."""
 
-_CODED_PROFILES = {"h264": ("baseline", "main", "high"), "hevc": ("main", "main10")}
+_CODED_PROFILES = {
+    "h264": ("baseline", "main", "high"),
+    "hevc": ("main", "main10"),
+    "dnxhr": ("dnxhr_lb", "dnxhr_sq", "dnxhr_hq", "dnxhr_hqx", "dnxhr_444"),
+}
 """The ``profile`` of ``render.start`` of H.264 and of HEVC."""
 
 _PICTURE_FIELDS = {
@@ -659,8 +663,8 @@ class Fake:
             ):
                 message = "size: a picture is written with an even width and height"
                 raise RefusedError(-32602, message, {"reason": "size"})
-        if params.get("bitrate") is not None and codec == "prores":
-            message = "bitrate: prores takes none"
+        if params.get("bitrate") is not None and codec in ("prores", "dnxhr"):
+            message = "bitrate: prores and dnxhr take none"
             raise RefusedError(-32602, message, {"reason": "video_bitrate"})
         if not isinstance(params.get("alpha", False), bool):
             raise RefusedError(-32602, "render.start: alpha is true or false")

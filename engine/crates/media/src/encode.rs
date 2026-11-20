@@ -27,11 +27,14 @@ pub enum Codec {
     ProRes,
     /// AV1, of 8 or 10 bits, in MP4 only (libav's `QuickTime` takes none).
     Av1,
+    /// DNxHR, in `QuickTime` or MXF, in the bits of its profile whatever is said of them: 4:2:2
+    /// of 8 bits (LB, SQ, HQ) or of 10 (HQX), or 4:4:4 of 10 ([`DnxProfile`]).
+    DnxHr,
 }
 
 impl Codec {
-    /// Its name, as libav names it (`h264`, `hevc`, `prores`, `av1`), and as [`crate::probe`]
-    /// gives it.
+    /// Its name, as libav names it (`h264`, `hevc`, `prores`, `av1`, and `dnxhd` for DNxHR), and
+    /// as [`crate::probe`] gives it.
     #[must_use]
     pub fn name(self) -> &'static str {
         match self {
@@ -39,6 +42,7 @@ impl Codec {
             Self::Hevc => "hevc",
             Self::ProRes => "prores",
             Self::Av1 => "av1",
+            Self::DnxHr => "dnxhd",
         }
     }
 }
@@ -62,11 +66,13 @@ pub enum EncoderPath {
     /// Media Foundation, the encoders that Windows has of its own, in H.264 and HEVC of 8 bits:
     /// what writes them where no encoder of the graphics card opens ([`EncoderPath::is_fallback`]).
     MediaFoundation,
+    /// The processor, in DNxHR (`dnxhd` of libav).
+    Dnx,
 }
 
 impl EncoderPath {
-    /// Its name, for a log: `nvenc`, `qsv`, `amf`, `videotoolbox`, `prores_ks`, `svt_av1` or
-    /// `mf`.
+    /// Its name, for a log: `nvenc`, `qsv`, `amf`, `videotoolbox`, `prores_ks`, `svt_av1`, `mf`
+    /// or `dnxhd`.
     #[must_use]
     pub fn name(self) -> &'static str {
         match self {
@@ -77,11 +83,12 @@ impl EncoderPath {
             Self::ProResKs => "prores_ks",
             Self::SvtAv1 => "svt_av1",
             Self::MediaFoundation => "mf",
+            Self::Dnx => "dnxhd",
         }
     }
 
     /// Every encoder, on whatever system.
-    pub const ALL: [EncoderPath; 7] = [
+    pub const ALL: [EncoderPath; 8] = [
         Self::Nvenc,
         Self::Qsv,
         Self::Amf,
@@ -89,6 +96,7 @@ impl EncoderPath {
         Self::ProResKs,
         Self::SvtAv1,
         Self::MediaFoundation,
+        Self::Dnx,
     ];
 
     /// Whether it is what writes a codec of the graphics card where no card encodes it: Media
@@ -147,6 +155,7 @@ impl EncoderPath {
             (Self::SvtAv1, Codec::Av1) => "libsvtav1",
             (Self::MediaFoundation, Codec::H264) => "h264_mf",
             (Self::MediaFoundation, Codec::Hevc) => "hevc_mf",
+            (Self::Dnx, Codec::DnxHr) => "dnxhd",
             _ => return None,
         })
     }
@@ -261,6 +270,94 @@ impl ProResProfile {
     }
 }
 
+/// A profile of DNxHR: how much of the picture it keeps, in how many bits, and how its chroma
+/// is sampled.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum DnxProfile {
+    /// DNxHR LB (low bandwidth): 4:2:2 in 8 bits.
+    Lb,
+    /// DNxHR SQ (standard quality): 4:2:2 in 8 bits.
+    Sq,
+    /// DNxHR HQ (high quality): 4:2:2 in 8 bits.
+    Hq,
+    /// DNxHR HQX: 4:2:2 in 10 bits.
+    Hqx,
+    /// DNxHR 444: 4:4:4 in 10 bits.
+    P444,
+}
+
+impl DnxProfile {
+    /// All five, from the least kept to the most.
+    pub const ALL: [DnxProfile; 5] = [Self::Lb, Self::Sq, Self::Hq, Self::Hqx, Self::P444];
+
+    /// The profile that a quality is written in where none is asked for: HQ for high, SQ for
+    /// medium, LB for small.
+    #[must_use]
+    pub fn of(quality: Quality) -> Self {
+        match quality {
+            Quality::High => Self::Hq,
+            Quality::Medium => Self::Sq,
+            Quality::Small => Self::Lb,
+        }
+    }
+
+    /// Whether its chroma is 4:4:4 (444); else 4:2:2.
+    #[must_use]
+    pub fn is_444(self) -> bool {
+        self == Self::P444
+    }
+
+    /// The bits of its samples: 8 of LB, SQ and HQ, 10 of HQX and 444.
+    #[must_use]
+    pub fn bits(self) -> u8 {
+        if matches!(self, Self::Hqx | Self::P444) {
+            10
+        } else {
+            8
+        }
+    }
+
+    /// Its name, as `dnxhd` of libav names it (`dnxhr_hq`).
+    #[must_use]
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Lb => "dnxhr_lb",
+            Self::Sq => "dnxhr_sq",
+            Self::Hq => "dnxhr_hq",
+            Self::Hqx => "dnxhr_hqx",
+            Self::P444 => "dnxhr_444",
+        }
+    }
+
+    /// The compression id that each of its frames names it by, in its header.
+    #[must_use]
+    pub fn cid(self) -> u32 {
+        match self {
+            Self::P444 => 1270,
+            Self::Hqx => 1271,
+            Self::Hq => 1272,
+            Self::Sq => 1273,
+            Self::Lb => 1274,
+        }
+    }
+}
+
+/// The least width and height of a picture of DNxHR: `dnxhd` of libav encodes none smaller.
+pub const DNXHR_LEAST: (u32, u32) = (256, 120);
+
+/// Whether MXF is written at `rate` frames a second: at one of the rates that a content
+/// package has (SMPTE ST 326), which libav's MXF takes no other than: 24, 25, 30, 48, 50, 60,
+/// 72, 75, 90, 96, 100 or 120, or 1000/1001 of one of those but 25, 50, 75 and 100.
+#[must_use]
+pub fn mxf_takes(rate: Rate) -> bool {
+    const WHOLE: [u64; 12] = [24, 25, 30, 48, 50, 60, 72, 75, 90, 96, 100, 120];
+    const NTSC: [u64; 8] = [24, 30, 48, 60, 72, 90, 96, 120];
+    let (num, den) = (u64::from(rate.num), u64::from(rate.den));
+    den > 0
+        && (WHOLE.iter().any(|&whole| num == whole * den)
+            || NTSC.iter().any(|&whole| num * 1001 == whole * 1000 * den))
+}
+
 /// The bits a second that a picture is encoded at, where its rate is not set by its quality:
 /// the mean that the encoder aims at, and the most that it may reach.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -371,6 +468,8 @@ pub struct VideoOptions {
     /// The profile of `ProRes`; where there is none, that of the quality
     /// ([`ProResProfile::of`]).
     pub prores: Option<ProResProfile>,
+    /// The profile of DNxHR; where there is none, that of the quality ([`DnxProfile::of`]).
+    pub dnx: Option<DnxProfile>,
     /// Whether the picture has alpha: of `ProRes` 4444 and 4444 XQ alone, whose frames are then
     /// given with a plane of alpha ([`Writer::video_native`]), written in 16 bits.
     pub alpha: bool,
@@ -396,6 +495,11 @@ impl VideoOptions {
     fn prores_of(&self, settings: &VideoSettings) -> ProResProfile {
         self.prores
             .unwrap_or_else(|| ProResProfile::of(settings.quality))
+    }
+
+    /// The profile of DNxHR that a picture of `settings` is written in.
+    fn dnx_of(&self, settings: &VideoSettings) -> DnxProfile {
+        self.dnx.unwrap_or_else(|| DnxProfile::of(settings.quality))
     }
 }
 
@@ -622,6 +726,7 @@ struct Probed {
     rate: (u32, u32),
     bits: u8,
     prores: Option<ProResProfile>,
+    dnx: Option<DnxProfile>,
     alpha: bool,
     profile: Option<Profile>,
     b_frames: Option<u8>,
@@ -637,6 +742,7 @@ impl Probed {
             rate: (video.rate.num, video.rate.den),
             bits: video.bits,
             prores: options.prores,
+            dnx: options.dnx,
             alpha: options.alpha,
             profile: options.profile,
             b_frames: options.b_frames,
@@ -778,6 +884,7 @@ fn candidates(codec: Codec) -> &'static [EncoderPath] {
         Codec::ProRes => &[EncoderPath::ProResKs],
         Codec::H264 | Codec::Hevc => TRIED,
         Codec::Av1 => TRIED_AV1,
+        Codec::DnxHr => &[EncoderPath::Dnx],
     }
 }
 
@@ -786,6 +893,8 @@ fn candidates(codec: Codec) -> &'static [EncoderPath] {
 enum Container {
     Mp4,
     Mov,
+    /// MXF (`OP1a`), of DNxHR and PCM of 24 bits.
+    Mxf,
     /// WAV (RF64 where it outgrows 4 GiB), of sound alone.
     Wav,
     /// MPEG-4 audio, of sound alone.
@@ -793,8 +902,8 @@ enum Container {
 }
 
 impl Container {
-    /// The container that a path names by its extension, `.mp4`, `.mov`, `.wav` or `.m4a`,
-    /// passing over a last `.part`: `cut.mp4.part` is written as MP4.
+    /// The container that a path names by its extension, `.mp4`, `.mov`, `.mxf`, `.wav` or
+    /// `.m4a`, passing over a last `.part`: `cut.mp4.part` is written as MP4.
     fn of(path: &Path) -> Result<Self, MediaError> {
         let mut named = path.extension();
         if named.is_some_and(|extension| extension.eq_ignore_ascii_case("part")) {
@@ -803,10 +912,11 @@ impl Container {
         match named.and_then(|extension| extension.to_str()) {
             Some(extension) if extension.eq_ignore_ascii_case("mp4") => Ok(Self::Mp4),
             Some(extension) if extension.eq_ignore_ascii_case("mov") => Ok(Self::Mov),
+            Some(extension) if extension.eq_ignore_ascii_case("mxf") => Ok(Self::Mxf),
             Some(extension) if extension.eq_ignore_ascii_case("wav") => Ok(Self::Wav),
             Some(extension) if extension.eq_ignore_ascii_case("m4a") => Ok(Self::M4a),
             _ => Err(MediaError::Unsupported(
-                "a file is written as .mp4, .mov, .wav or .m4a".into(),
+                "a file is written as .mp4, .mov, .mxf, .wav or .m4a".into(),
             )),
         }
     }
@@ -816,6 +926,7 @@ impl Container {
         match self {
             Self::Mp4 => "mp4",
             Self::Mov => "mov",
+            Self::Mxf => "mxf",
             Self::Wav => "wav",
             Self::M4a => "ipod",
         }
@@ -823,16 +934,20 @@ impl Container {
 
     /// Whether it holds a picture.
     fn pictured(self) -> bool {
-        matches!(self, Self::Mp4 | Self::Mov)
+        matches!(self, Self::Mp4 | Self::Mov | Self::Mxf)
     }
 }
 
 /// Refuse sound that cannot be written so into `container`, before anything is opened: AAC in
-/// WAV, PCM in MP4 or `.m4a`, a rate of 0, too many channels for the codec, or a mask that does
-/// not name as many speakers as there are channels.
+/// WAV, PCM in MP4 or `.m4a`, anything in MXF but PCM of 24 bits at 48 kHz, a rate of 0, too
+/// many channels for the codec, or a mask that does not name as many speakers as there are
+/// channels.
 fn check_audio(settings: &AudioSettings, container: Container) -> Result<(), MediaError> {
     let refuse = |why: String| Err(MediaError::Unsupported(why));
     let codec = settings.codec;
+    if container == Container::Mxf && (codec != AudioCodec::PcmS24 || settings.rate != 48_000) {
+        return refuse("an .mxf holds PCM of 24 bits at 48000 samples a second".into());
+    }
     match (codec.is_pcm(), container) {
         (true, Container::Mp4 | Container::M4a) => {
             return refuse("PCM is written in .mov or .wav".into())
@@ -870,6 +985,19 @@ fn check(
     let refuse = |why: &str| Err(MediaError::Unsupported(why.to_owned()));
     if options.prores.is_some() && settings.codec != Codec::ProRes {
         return refuse("a profile of ProRes is of a picture of ProRes");
+    }
+    if options.dnx.is_some() && settings.codec != Codec::DnxHr {
+        return refuse("a profile of DNxHR is of a picture of DNxHR");
+    }
+    if settings.codec == Codec::DnxHr
+        && (options.bit_rate.is_some()
+            || options.key_interval.is_some()
+            || options.b_frames.is_some())
+    {
+        return refuse(
+            "DNxHR is written at the rate of its profile, every frame a key frame: it takes no \
+             rate of bits, interval of key frames or B-frames",
+        );
     }
     if options.alpha && !(settings.codec == Codec::ProRes && options.prores_of(settings).is_4444())
     {
@@ -935,7 +1063,7 @@ fn check(
         return refuse("a rate of frames is written with numbers from 1 to 2147483647");
     }
     match (settings.codec, settings.bits) {
-        (Codec::H264, 8) | (Codec::Hevc | Codec::ProRes | Codec::Av1, 8 | 10) => {}
+        (Codec::H264, 8) | (Codec::Hevc | Codec::ProRes | Codec::Av1 | Codec::DnxHr, 8 | 10) => {}
         (Codec::H264, _) => return refuse("H.264 is written in 8 bits"),
         _ => return refuse("a picture is written in 8 or 10 bits"),
     }
@@ -945,21 +1073,43 @@ fn check(
     if settings.codec == Codec::Av1 && container == Container::Mov {
         return refuse("AV1 is written in .mp4");
     }
+    if settings.codec == Codec::DnxHr {
+        if container == Container::Mp4 {
+            return refuse("DNxHR is written in .mov or .mxf");
+        }
+        if settings.width < DNXHR_LEAST.0 || settings.height < DNXHR_LEAST.1 {
+            return refuse("DNxHR is written at least 256 pixels wide and 120 high");
+        }
+    } else if container == Container::Mxf {
+        return refuse("an .mxf is written of DNxHR");
+    }
+    if container == Container::Mxf && !mxf_takes(settings.rate) {
+        return refuse(
+            "an .mxf is written at 24, 25, 30, 48, 50, 60, 72, 75, 90, 96, 100 or 120 frames a \
+             second, or at 1000/1001 of one of those but 25, 50, 75 and 100",
+        );
+    }
     if !container.pictured() {
-        return refuse("a picture is written in .mp4 or .mov");
+        return refuse("a picture is written in .mp4, .mov or .mxf");
     }
     Ok(())
 }
 
 /// The format that `encoder` is given the frames of a picture in: of `ProRes`, 4:2:2 in 10
 /// bits, or 4:4:4 for 4444 and 4444 XQ, with a plane of alpha where the picture has alpha; of
-/// the encoders of the graphics card, NV12 or P010; of SVT-AV1, 4:2:0 with its planes apart.
+/// DNxHR, 4:2:2 in the 8 or 10 bits of its profile, or 4:4:4 in 10; of the encoders of the
+/// graphics card, NV12 or P010; of SVT-AV1, 4:2:0 with its planes apart.
 fn input_format(encoder: EncoderPath, settings: &VideoSettings, options: &VideoOptions) -> Pixel {
     match (settings.codec, settings.bits) {
         (Codec::ProRes, _) => match (options.prores_of(settings).is_4444(), options.alpha) {
             (false, _) => Pixel::YUV422P10LE,
             (true, false) => Pixel::YUV444P10LE,
             (true, true) => Pixel::YUVA444P10LE,
+        },
+        (Codec::DnxHr, _) => match options.dnx_of(settings) {
+            DnxProfile::Lb | DnxProfile::Sq | DnxProfile::Hq => Pixel::YUV422P,
+            DnxProfile::Hqx => Pixel::YUV422P10LE,
+            DnxProfile::P444 => Pixel::YUV444P10LE,
         },
         (_, 10) if encoder == EncoderPath::SvtAv1 => Pixel::YUV420P10LE,
         _ if encoder == EncoderPath::SvtAv1 => Pixel::YUV420P,
@@ -1114,6 +1264,12 @@ fn recipe(encoder: EncoderPath, settings: &VideoSettings, given: &VideoOptions) 
                 set("alpha_bits", "16");
             }
             // ProRes is coded on the processor, a frame on each thread.
+            frame_threads = true;
+        }
+        EncoderPath::Dnx => {
+            // The profile sets its rate of bits by the size of the picture; it is coded on the
+            // processor, a frame on each thread.
+            set("profile", given.dnx_of(settings).name());
             frame_threads = true;
         }
         EncoderPath::MediaFoundation => {
@@ -1720,7 +1876,10 @@ impl Writer {
             None => None,
         };
         let mut options = ff::Dictionary::new();
-        options.set("movflags", "+faststart");
+        // The index of MP4 and QuickTime is moved before their data; MXF has none to move.
+        if container != Container::Mxf {
+            options.set("movflags", "+faststart");
+        }
         output.write_header_with(options).map_err(write)?;
         let track = |index: usize, encoder: ff::Rational| Track {
             index,
@@ -1842,8 +2001,9 @@ impl Writer {
     /// Encode the next frame from a picture that keeps its chroma: of 4:2:2 or 4:4:4 in 10 bits
     /// ([`PictureFormat::P216`], [`PictureFormat::P416`]), with alpha or without, as the encoder
     /// of the file takes its frames (`ProRes` 422 takes 4:2:2). Every sample is given to the
-    /// encoder as it is, none of its chroma made of others: nothing is converted. Its number is
-    /// not looked at: it is the frame after the last one given.
+    /// encoder as it is, none of its chroma made of others: nothing is converted, but for the
+    /// profiles of DNxHR of 8 bits (LB, SQ, HQ), whose codes are those of 10 bits rounded to 8.
+    /// Its number is not looked at: it is the frame after the last one given.
     ///
     /// # Errors
     /// The picture is of another size than the file's, of another sampling than the encoder
@@ -1863,7 +2023,10 @@ impl Writer {
             (PictureFormat::P416, Alpha::Straight) => Some(Pixel::YUVA444P10LE),
             _ => None,
         };
-        if picture.bits != 10 || given != Some(self.frame.format()) {
+        let takes = self.frame.format();
+        // DNxHR of 8 bits takes the 4:2:2 of 10 that is read back from the card, made 8.
+        let narrowed = given == Some(Pixel::YUV422P10LE) && takes == Pixel::YUV422P;
+        if picture.bits != 10 || !(given == Some(takes) || narrowed) {
             return Err(MediaError::Encode(format!(
                 "a picture of {:?} in {} bits, its alpha {:?}, is given to an encoder of {:?}",
                 picture.format,
@@ -1873,7 +2036,11 @@ impl Writer {
             )));
         }
         ffi::writable(&mut self.frame).map_err(MediaError::Encode)?;
-        planes_into(picture, &mut self.frame)?;
+        if narrowed {
+            planes_into_8(picture, &mut self.frame)?;
+        } else {
+            planes_into(picture, &mut self.frame)?;
+        }
         self.frame.set_pts(Some(self.frames));
         send(
             &mut self.encoder,
@@ -2028,6 +2195,50 @@ fn planes_into(picture: &NativePicture, frame: &mut ff::frame::Video) -> Result<
             {
                 let alpha = (u32::from(u16::from_le_bytes(*sample)) * 1023 + 32767) / 65535;
                 *code = u16::try_from(alpha).unwrap_or(1023).to_le_bytes();
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Copy a picture of 4:2:2 in 10 bits into a frame of 4:2:2 in 8 of its size whose planes lie
+/// apart (`yuv422p`), as DNxHR LB, SQ and HQ take it: each code of 10 bits, the top 10 bits of
+/// a word of the picture, made the code of 8 bits nearest to it (a code of 8 bits is four of
+/// 10, in the limited range as in the full), a byte of the frame.
+fn planes_into_8(picture: &NativePicture, frame: &mut ff::frame::Video) -> Result<(), MediaError> {
+    let short = || MediaError::Encode("the planes of the picture are shorter than its size".into());
+    let (width, height) = (picture.width as usize, picture.height as usize);
+    let (chroma_width, chroma_height) = picture.chroma_size();
+    let (chroma_width, chroma_height) = (chroma_width as usize, chroma_height as usize);
+    if picture.luma_stride < 2 * width || picture.luma.len() < picture.luma_stride * height {
+        return Err(short());
+    }
+    if picture.chroma_stride < 4 * chroma_width
+        || picture.chroma.len() < picture.chroma_stride * chroma_height
+    {
+        return Err(short());
+    }
+    let narrow = |low: u8, high: u8| -> u8 {
+        let code = u16::from_le_bytes([low, high]) >> 6;
+        u8::try_from((code + 2) >> 2).unwrap_or(u8::MAX)
+    };
+    let stride = frame.stride(0);
+    let into = frame.data_mut(0);
+    for y in 0..height {
+        let from = &picture.luma[y * picture.luma_stride..][..2 * width];
+        let row = &mut into[y * stride..][..width];
+        for (code, sample) in row.iter_mut().zip(from.as_chunks::<2>().0) {
+            *code = narrow(sample[0], sample[1]);
+        }
+    }
+    for (plane, first) in [(1, 0), (2, 2)] {
+        let stride = frame.stride(plane);
+        let into = frame.data_mut(plane);
+        for y in 0..chroma_height {
+            let from = &picture.chroma[y * picture.chroma_stride..][..4 * chroma_width];
+            let row = &mut into[y * stride..][..chroma_width];
+            for (code, sample) in row.iter_mut().zip(from.as_chunks::<4>().0) {
+                *code = narrow(sample[first], sample[first + 1]);
             }
         }
     }
@@ -2641,6 +2852,168 @@ mod tests {
         }
         assert_eq!(EncoderPath::SvtAv1.encoder_name(Codec::Hevc), None);
         assert!(EncoderPath::of(Codec::Av1).contains(&SvtAv1));
+    }
+
+    /// DNxHR is opened in the profile asked for, or in that of its quality, on the processor,
+    /// its frames of 4:2:2 in the 8 or 10 bits of its profile or of 4:4:4 in 10; in `QuickTime`
+    /// or MXF and not in MP4, of 256 × 120 at the least, in MXF at a rate that MXF takes, and
+    /// with no rate of bits, key frames or B-frames to set.
+    #[test]
+    #[allow(clippy::too_many_lines, reason = "each profile, then each refusal")]
+    fn dnxhr_is_opened_in_its_profile_and_refused_what_it_cannot_be() {
+        use EncoderPath::Dnx;
+        let plain = VideoOptions::default();
+        for (profile, name, format, bits, cid) in [
+            (DnxProfile::Lb, "dnxhr_lb", Pixel::YUV422P, 8, 1274),
+            (DnxProfile::Sq, "dnxhr_sq", Pixel::YUV422P, 8, 1273),
+            (DnxProfile::Hq, "dnxhr_hq", Pixel::YUV422P, 8, 1272),
+            (DnxProfile::Hqx, "dnxhr_hqx", Pixel::YUV422P10LE, 10, 1271),
+            (DnxProfile::P444, "dnxhr_444", Pixel::YUV444P10LE, 10, 1270),
+        ] {
+            let options = VideoOptions {
+                dnx: Some(profile),
+                ..plain
+            };
+            // Whatever its bits and its quality say.
+            let settings = picture(Codec::DnxHr, 8, Quality::Small);
+            let recipe = recipe(Dnx, &settings, &options);
+            assert_eq!(said(&recipe), format!("profile={name}"));
+            assert!(recipe.frame_threads && recipe.global_quality.is_none());
+            assert_eq!(
+                (recipe.bit_rate, recipe.max_bit_rate, recipe.b_frames),
+                (0, None, None)
+            );
+            assert_eq!(input_format(Dnx, &settings, &options), format);
+            assert_eq!(
+                (profile.name(), profile.bits(), profile.cid()),
+                (name, bits, cid)
+            );
+            assert_eq!(profile.is_444(), profile == DnxProfile::P444);
+        }
+        // Without a profile, that of the quality: HQ, SQ, LB.
+        for (quality, name) in [
+            (Quality::High, "dnxhr_hq"),
+            (Quality::Medium, "dnxhr_sq"),
+            (Quality::Small, "dnxhr_lb"),
+        ] {
+            let settings = picture(Codec::DnxHr, 10, quality);
+            let opened = recipe(Dnx, &settings, &plain);
+            assert_eq!(said(&opened), format!("profile={name}"));
+        }
+        assert_eq!(EncoderPath::of(Codec::DnxHr), [Dnx]);
+        assert_eq!(EncoderPath::named("dnxhd", Codec::DnxHr), Some(Dnx));
+        assert_eq!(Dnx.encoder_name(Codec::ProRes), None);
+        assert!(!Dnx.has_b_frames(Codec::DnxHr) && !Dnx.is_fallback());
+        // In QuickTime and MXF, not in MP4; MXF holds no other picture.
+        let refused = |settings: &VideoSettings, container, options: VideoOptions| {
+            matches!(
+                check(settings, container, &options),
+                Err(MediaError::Unsupported(_))
+            )
+        };
+        let dnx = picture(Codec::DnxHr, 10, Quality::High);
+        assert!(!refused(&dnx, Container::Mov, plain));
+        assert!(!refused(&dnx, Container::Mxf, plain));
+        assert!(refused(&dnx, Container::Mp4, plain));
+        for codec in [Codec::H264, Codec::Hevc, Codec::ProRes] {
+            let other = picture(codec, 8, Quality::High);
+            assert!(refused(&other, Container::Mxf, plain), "{codec:?}");
+        }
+        // 256 × 120 at the least.
+        for (width, height, taken) in [(256, 120, true), (254, 120, false), (256, 118, false)] {
+            let small = VideoSettings {
+                width,
+                height,
+                ..dnx
+            };
+            assert_eq!(
+                !refused(&small, Container::Mov, plain),
+                taken,
+                "{width} × {height}"
+            );
+        }
+        // MXF at the rates of its content packages, QuickTime at any.
+        let slow = VideoSettings {
+            rate: Rate { num: 15, den: 1 },
+            ..dnx
+        };
+        assert!(refused(&slow, Container::Mxf, plain));
+        assert!(!refused(&slow, Container::Mov, plain));
+        for (num, den, takes) in [
+            (24, 1, true),
+            (24000, 1001, true),
+            (25, 1, true),
+            (50, 2, true),
+            (30000, 1001, true),
+            (60, 1, true),
+            (75, 1, true),
+            (120_000, 1001, true),
+            (15, 1, false),
+            (25000, 1001, false),
+            (75000, 1001, false),
+            (144, 1, false),
+            (0, 1, false),
+            (25, 0, false),
+        ] {
+            assert_eq!(mxf_takes(Rate { num, den }), takes, "{num}/{den}");
+        }
+        // It takes no rate of bits, key frames, B-frames, profile of another codec or alpha;
+        // and its profile is of no other codec.
+        for options in [
+            VideoOptions {
+                bit_rate: Some(BitRate {
+                    mean: 5_000_000,
+                    most: 5_000_000,
+                }),
+                ..plain
+            },
+            VideoOptions {
+                key_interval: Some(12),
+                ..plain
+            },
+            VideoOptions {
+                b_frames: Some(0),
+                ..plain
+            },
+            VideoOptions {
+                profile: Some(Profile::High),
+                ..plain
+            },
+            VideoOptions {
+                prores: Some(ProResProfile::Hq),
+                ..plain
+            },
+            VideoOptions {
+                alpha: true,
+                ..plain
+            },
+        ] {
+            assert!(refused(&dnx, Container::Mov, options), "{options:?}");
+        }
+        let of_dnx = VideoOptions {
+            dnx: Some(DnxProfile::Hqx),
+            ..plain
+        };
+        assert!(!refused(&dnx, Container::Mov, of_dnx));
+        let prores = picture(Codec::ProRes, 10, Quality::High);
+        assert!(refused(&prores, Container::Mov, of_dnx));
+        // The sound of MXF is PCM of 24 bits at 48 kHz, and no other.
+        let sound = |codec, rate| AudioSettings {
+            rate,
+            codec,
+            ..AudioSettings::default()
+        };
+        assert!(check_audio(&sound(AudioCodec::PcmS24, 48_000), Container::Mxf).is_ok());
+        for (codec, rate) in [
+            (AudioCodec::PcmS24, 44_100),
+            (AudioCodec::PcmF32, 48_000),
+            (AudioCodec::Aac { bitrate: 192_000 }, 48_000),
+        ] {
+            assert!(
+                check_audio(&sound(codec, rate), Container::Mxf).is_err(),
+                "{codec:?} at {rate}"
+            );
+        }
     }
 
     /// Media Foundation is what writes H.264 and HEVC after the encoders of the card, on

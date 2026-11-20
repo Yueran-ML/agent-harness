@@ -90,6 +90,8 @@ enum NormalizeMode {
 pub(super) enum Container {
     Mp4,
     Mov,
+    /// MXF, of DNxHR and PCM of 24 bits at 48 kHz.
+    Mxf,
     Wav,
     M4a,
 }
@@ -100,6 +102,7 @@ impl Container {
         [
             ("mp4", Self::Mp4),
             ("mov", Self::Mov),
+            ("mxf", Self::Mxf),
             ("wav", Self::Wav),
             ("m4a", Self::M4a),
         ]
@@ -110,7 +113,7 @@ impl Container {
 
     /// Whether it holds a picture.
     pub(super) fn pictured(self) -> bool {
-        matches!(self, Self::Mp4 | Self::Mov)
+        matches!(self, Self::Mp4 | Self::Mov | Self::Mxf)
     }
 }
 
@@ -140,7 +143,9 @@ fn refused(message: impl Into<String>, data: Value) -> Fault {
 
 /// The sound of an export of `timeline` into `container`, as `request` asks: its bus (a main
 /// output or the bus that is monitored), its rate, its codec (AAC for MP4, `QuickTime` and
-/// MPEG-4 audio, PCM of 24 bits for WAV, where none is asked for) and its Audio Normalization.
+/// MPEG-4 audio, PCM of 24 bits for WAV and MXF, where none is asked for) and its Audio
+/// Normalization. MXF holds PCM of 24 bits at 48 kHz and nothing else: its rate is that where
+/// none is asked for.
 pub(super) fn plan(
     request: Option<AudioRequest>,
     timeline: &Timeline,
@@ -176,7 +181,10 @@ pub(super) fn plan(
             )
         })?,
     };
-    let rate = request.rate.unwrap_or(timeline.sample_rate);
+    let mxf = container == Container::Mxf;
+    let rate = request
+        .rate
+        .unwrap_or(if mxf { 48_000 } else { timeline.sample_rate });
     if !(RATES.0..=RATES.1).contains(&rate) {
         return Err(refused(
             format!(
@@ -186,20 +194,30 @@ pub(super) fn plan(
             json!({"reason": "rate", "rate": rate}),
         ));
     }
-    let wanted = request.codec.unwrap_or(if container == Container::Wav {
-        SoundCodec::PcmS24le
-    } else {
-        SoundCodec::Aac
-    });
+    if mxf && rate != 48_000 {
+        return Err(refused(
+            "an .mxf holds sound at 48000 samples a second",
+            json!({"reason": "rate", "rate": rate}),
+        ));
+    }
+    let wanted = request
+        .codec
+        .unwrap_or(if matches!(container, Container::Wav | Container::Mxf) {
+            SoundCodec::PcmS24le
+        } else {
+            SoundCodec::Aac
+        });
     let fits = match wanted {
-        SoundCodec::Aac => container != Container::Wav,
-        SoundCodec::PcmS24le | SoundCodec::PcmF32le => {
-            matches!(container, Container::Mov | Container::Wav)
+        SoundCodec::Aac => !matches!(container, Container::Wav | Container::Mxf),
+        SoundCodec::PcmS24le => {
+            matches!(container, Container::Mov | Container::Wav | Container::Mxf)
         }
+        SoundCodec::PcmF32le => matches!(container, Container::Mov | Container::Wav),
     };
     if !fits {
         return Err(refused(
-            "AAC is written in .mp4, .mov or .m4a, PCM in .mov or .wav",
+            "AAC is written in .mp4, .mov or .m4a, PCM in .mov or .wav, and in .mxf PCM of 24 \
+             bits alone",
             json!({"reason": "audio_codec"}),
         ));
     }

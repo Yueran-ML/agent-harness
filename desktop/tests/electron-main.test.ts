@@ -4009,6 +4009,12 @@ describe('the engine of the studio', () => {
     expect(av1.params).toMatchObject({ codec: 'av1', quality: 'high' });
     expect([av1.named, av1.filters]).toEqual(['Cut.mp4', [{ name: 'MP4', extensions: ['mp4'] }]]);
     await expect(shell.invoke('engine-render', { ...film, codec: 'vp9' })).rejects.toThrow('Name a timeline, codec and quality for export.');
+    // DNxHR is held by QuickTime and by MXF, whose sound is PCM of 24 bits alone.
+    const dnxhr = await render({ ...film, codec: 'dnxhr' }, 'cut.mxf');
+    expect(dnxhr.params).toMatchObject({ codec: 'dnxhr', path: path.join(exports, 'cut.mxf') });
+    expect([dnxhr.named, dnxhr.filters]).toEqual(['Cut.mov', [{ name: 'MOV / MXF', extensions: ['mov', 'mxf'] }]]);
+    expect((await render({ ...film, codec: 'dnxhr', audio: { codec: 'pcm_s24le' } }, 'cut.mxf')).filters).toEqual([{ name: 'MOV / MXF', extensions: ['mov', 'mxf'] }]);
+    expect((await render({ ...film, codec: 'dnxhr', audio: { codec: 'aac' } }, 'cut.mov')).filters).toEqual([{ name: 'MOV', extensions: ['mov'] }]);
     // The sound alone: `video: null`, no codec or quality of picture, into a .wav or an .m4a as its codec says.
     const alone = { timeline: 't1', video: null, subtitle_tracks: [], name: 'Cut', range: { from: 5, to: 30 } };
     const wav = await render(alone, 'cut.wav');

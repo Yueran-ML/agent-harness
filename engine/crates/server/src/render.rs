@@ -22,9 +22,9 @@ use columbina_compose::{
     Transform, YuvCoding,
 };
 use columbina_media::{
-    AudioSettings, BitRate, Codec, ColorTags, ContentLight, EncoderPath, Hardware, Mastering,
-    MediaError, NativePicture, Picture, ProResProfile, Profile, Quality, SoundWriter, Timecode,
-    VideoOptions, VideoSettings, Writer,
+    AudioSettings, BitRate, Codec, ColorTags, ContentLight, DnxProfile, EncoderPath, Hardware,
+    Mastering, MediaError, NativePicture, Picture, ProResProfile, Profile, Quality, SoundWriter,
+    Timecode, VideoOptions, VideoSettings, Writer,
 };
 use columbina_model::fusion::{self, Fused};
 use columbina_model::{resolve, Project, TrackKind};
@@ -113,6 +113,7 @@ enum VideoCodec {
     Hevc,
     Prores,
     Av1,
+    Dnxhr,
 }
 
 impl From<VideoCodec> for Codec {
@@ -122,6 +123,7 @@ impl From<VideoCodec> for Codec {
             VideoCodec::Hevc => Self::Hevc,
             VideoCodec::Prores => Self::ProRes,
             VideoCodec::Av1 => Self::Av1,
+            VideoCodec::Dnxhr => Self::DnxHr,
         }
     }
 }
@@ -145,7 +147,7 @@ impl From<VideoQuality> for Quality {
 }
 
 /// The `profile` of `render.start`: the six of `ProRes`, by the names that follow "`ProRes`",
-/// and those of H.264 and HEVC.
+/// those of H.264 and HEVC, and the five of DNxHR, as libav names them.
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
 enum VideoProfile {
     #[serde(rename = "proxy")]
@@ -168,6 +170,16 @@ enum VideoProfile {
     High,
     #[serde(rename = "main10")]
     Main10,
+    #[serde(rename = "dnxhr_lb")]
+    DnxLb,
+    #[serde(rename = "dnxhr_sq")]
+    DnxSq,
+    #[serde(rename = "dnxhr_hq")]
+    DnxHq,
+    #[serde(rename = "dnxhr_hqx")]
+    DnxHqx,
+    #[serde(rename = "dnxhr_444")]
+    Dnx444,
 }
 
 impl VideoProfile {
@@ -180,6 +192,18 @@ impl VideoProfile {
             Self::Hq => ProResProfile::Hq,
             Self::P4444 => ProResProfile::P4444,
             Self::P4444Xq => ProResProfile::P4444Xq,
+            _ => return None,
+        })
+    }
+
+    /// The profile of DNxHR that it is, if it is one.
+    fn dnx(self) -> Option<DnxProfile> {
+        Some(match self {
+            Self::DnxLb => DnxProfile::Lb,
+            Self::DnxSq => DnxProfile::Sq,
+            Self::DnxHq => DnxProfile::Hq,
+            Self::DnxHqx => DnxProfile::Hqx,
+            Self::Dnx444 => DnxProfile::P444,
             _ => return None,
         })
     }
@@ -530,22 +554,23 @@ impl Plan {
                  size, bitrate, keyframe_interval, b_frames, encoder or start_timecode",
             ));
         }
-        let container = match (container, codec) {
-            // QuickTime takes any codec but AV1, and MP4 any but ProRes.
-            (Some(container), Some(codec))
-                if container == sound::Container::Mov && codec != Codec::Av1
-                    || container == sound::Container::Mp4 && codec != Codec::ProRes =>
-            {
-                container
-            }
-            (Some(container), None) if !container.pictured() => container,
-            (_, Some(_)) => {
-                return Err(Fault::params(
-                    "export to .mp4 (h264, hevc, av1) or .mov (h264, hevc, prores)",
-                ))
-            }
-            (_, None) => return Err(Fault::params("export the sound alone to .wav or .m4a")),
+        // QuickTime takes any codec but AV1, MP4 any but ProRes and DNxHR, and MXF DNxHR alone.
+        let holds = |container: sound::Container, codec: Codec| match container {
+            sound::Container::Mov => codec != Codec::Av1,
+            sound::Container::Mp4 => !matches!(codec, Codec::ProRes | Codec::DnxHr),
+            sound::Container::Mxf => codec == Codec::DnxHr,
+            _ => false,
         };
+        let container =
+            match (container, codec) {
+                (Some(container), Some(codec)) if holds(container, codec) => container,
+                (Some(container), None) if !container.pictured() => container,
+                (_, Some(_)) => return Err(Fault::params(
+                    "export to .mp4 (h264, hevc, av1), .mov (h264, hevc, prores, dnxhr) or .mxf \
+                     (dnxhr)",
+                )),
+                (_, None) => return Err(Fault::params("export the sound alone to .wav or .m4a")),
+            };
         // A film of a timeline without sound, its sound not asked for, needs no bus.
         let sound = if request.audio.is_none() && codec.is_some() && !has_sound(timeline) {
             None
@@ -591,7 +616,7 @@ impl Plan {
             )
             .with_data(json!({"reason": "hdr_codec"})));
         }
-        let bits = if codec == Some(Codec::ProRes)
+        let bits = if matches!(codec, Some(Codec::ProRes | Codec::DnxHr))
             || output.hdr.is_some()
             || matches!(codec, Some(Codec::Hevc | Codec::Av1))
                 && project.media.iter().any(|media| {
@@ -630,7 +655,40 @@ impl Plan {
             quality: request.quality.map_or(Quality::High, Quality::from),
             bits,
         });
+        if codec == Some(Codec::DnxHr)
+            && (width < columbina_media::DNXHR_LEAST.0 || height < columbina_media::DNXHR_LEAST.1)
+        {
+            return Err(Fault::params(
+                "size: dnxhr is written at least 256 pixels wide and 120 high",
+            )
+            .with_data(json!({"reason": "size"})));
+        }
+        if container == sound::Container::Mxf && !columbina_media::mxf_takes(timeline.rate) {
+            return Err(Fault::params(
+                "an .mxf is written at 24, 25, 30, 48, 50, 60, 72, 75, 90, 96, 100 or 120 frames \
+                 a second, or at 1000/1001 of one of those but 25, 50, 75 and 100: the timeline \
+                 has another rate",
+            )
+            .with_data(json!({"reason": "frame_rate"})));
+        }
         let options = options_of(&request, video.as_ref())?;
+        // HDR is written in 10 bits: of DNxHR, in HQX or 444.
+        if output.hdr.is_some()
+            && video.is_some_and(|video| {
+                video.codec == Codec::DnxHr
+                    && options
+                        .dnx
+                        .unwrap_or_else(|| DnxProfile::of(video.quality))
+                        .bits()
+                        < 10
+            })
+        {
+            return Err(Fault::params(
+                "an output of HDR (PQ or HLG) is exported as dnxhr of the profile dnxhr_hqx or \
+                 dnxhr_444, in 10 bits",
+            )
+            .with_data(json!({"reason": "hdr_codec"})));
+        }
         let encoder = match (&request.encoder, codec) {
             (Some(name), Some(codec)) => {
                 Some(EncoderPath::named(name, codec).ok_or_else(|| {
@@ -777,7 +835,10 @@ impl Worker {
             .ok_or("an export of sound alone has no picture")?;
         let writer = match open(&movie, video, audio) {
             Ok(writer) => writer,
-            Err(MediaError::NoEncoder(why)) if video.codec != Codec::ProRes => {
+            // Only a codec of the graphics card has ProRes written in its place.
+            Err(MediaError::NoEncoder(why))
+                if !matches!(video.codec, Codec::ProRes | Codec::DnxHr) =>
+            {
                 // Recheck the actual destination before creating a fallback. A requested MP4
                 // does not authorize overwriting an unrelated existing MOV or subtitle file.
                 self.plan.path.set_extension("mov");
@@ -1168,9 +1229,18 @@ struct Shot {
 
 /// How the chroma of the frames of an export of `video` is read back from the card: as its
 /// encoder takes it, so that no sample of chroma is made of others on the way. `ProRes` 422
-/// takes 4:2:2, and 4444 and 4444 XQ take 4:4:4, with alpha where the film has alpha; the
-/// encoders of H.264 and HEVC take 4:2:0, as they always were given it.
+/// takes 4:2:2, and 4444 and 4444 XQ take 4:4:4, with alpha where the film has alpha; DNxHR
+/// takes 4:2:2, and its 444 takes 4:4:4; the encoders of H.264, HEVC and AV1 take 4:2:0, as
+/// they always were given it.
 fn sampling_of(video: &VideoSettings, options: &VideoOptions) -> Sampling {
+    if video.codec == Codec::DnxHr {
+        let profile = options.dnx.unwrap_or_else(|| DnxProfile::of(video.quality));
+        return if profile.is_444() {
+            Sampling::Yuv444
+        } else {
+            Sampling::Yuv422
+        };
+    }
     if video.codec != Codec::ProRes {
         return Sampling::Yuv420;
     }
@@ -1221,9 +1291,13 @@ fn options_of(request: &Request, video: Option<&VideoSettings>) -> Result<VideoO
         return Ok(VideoOptions::default());
     };
     let prores_codec = video.codec == Codec::ProRes;
-    // A profile of ProRes for ProRes, and one of H.264 or HEVC for those, that its bits have.
-    let (prores, profile) = match request.profile {
-        None => (None, None),
+    let dnx_codec = video.codec == Codec::DnxHr;
+    // ProRes and DNxHR are written at the rate of their profile, every frame a key frame.
+    let intra = prores_codec || dnx_codec;
+    // A profile of ProRes for ProRes, one of DNxHR for DNxHR, and one of H.264 or HEVC for
+    // those, that its bits have.
+    let (prores, dnx, profile) = match request.profile {
+        None => (None, None, None),
         Some(profile) if prores_codec => {
             let Some(prores) = profile.prores() else {
                 return refused(
@@ -1231,7 +1305,17 @@ fn options_of(request: &Request, video: Option<&VideoSettings>) -> Result<VideoO
                     "profile",
                 );
             };
-            (Some(prores), None)
+            (Some(prores), None, None)
+        }
+        Some(profile) if dnx_codec => {
+            let Some(dnx) = profile.dnx() else {
+                return refused(
+                    "profile: dnxhr is of the profile dnxhr_lb, dnxhr_sq, dnxhr_hq, dnxhr_hqx or \
+                     dnxhr_444",
+                    "profile",
+                );
+            };
+            (None, Some(dnx), None)
         }
         Some(profile) => {
             let fits = matches!(
@@ -1250,7 +1334,7 @@ fn options_of(request: &Request, video: Option<&VideoSettings>) -> Result<VideoO
                     "profile",
                 );
             }
-            (None, profile.coded())
+            (None, None, profile.coded())
         }
     };
     if request.alpha && !prores.is_some_and(ProResProfile::is_4444) {
@@ -1266,14 +1350,15 @@ fn options_of(request: &Request, video: Option<&VideoSettings>) -> Result<VideoO
                 .max
                 .unwrap_or_else(|| asked.average.saturating_add(asked.average / 2));
             let (least, mean_most, peak_most) = BIT_RATES;
-            if prores_codec
+            if intra
                 || !(least..=mean_most).contains(&asked.average)
                 || most < asked.average
                 || most > peak_most
             {
                 return refused(
                     "bitrate: h264, hevc and av1 take an average from 100000 to 800000000 bits \
-                     a second and a max that is no less, to 1600000000; prores takes none",
+                     a second and a max that is no less, to 1600000000; prores and dnxhr take \
+                     none",
                     "video_bitrate",
                 );
             }
@@ -1285,19 +1370,20 @@ fn options_of(request: &Request, video: Option<&VideoSettings>) -> Result<VideoO
     };
     if request
         .keyframe_interval
-        .is_some_and(|frames| prores_codec || frames == 0 || frames > MOST_KEY_INTERVAL)
+        .is_some_and(|frames| intra || frames == 0 || frames > MOST_KEY_INTERVAL)
     {
         return refused(
-            "keyframe_interval: h264, hevc and av1 take 1 to 6000 frames; prores takes none",
+            "keyframe_interval: h264, hevc and av1 take 1 to 6000 frames; prores and dnxhr take \
+             none",
             "keyframe_interval",
         );
     }
     if request
         .b_frames
-        .is_some_and(|frames| prores_codec || frames > MOST_B_FRAMES)
+        .is_some_and(|frames| intra || frames > MOST_B_FRAMES)
     {
         return refused(
-            "b_frames: h264, hevc and av1 take 0 to 7; prores takes none",
+            "b_frames: h264, hevc and av1 take 0 to 7; prores and dnxhr take none",
             "b_frames",
         );
     }
@@ -1318,6 +1404,7 @@ fn options_of(request: &Request, video: Option<&VideoSettings>) -> Result<VideoO
     };
     Ok(VideoOptions {
         prores,
+        dnx,
         alpha: request.alpha,
         bit_rate,
         key_interval: request.keyframe_interval,
@@ -2840,6 +2927,7 @@ mod tests {
             plan.options,
             VideoOptions {
                 prores: None,
+                dnx: None,
                 alpha: false,
                 bit_rate: Some(BitRate {
                     mean: 8_000_000,
@@ -3274,6 +3362,186 @@ mod tests {
             "{left:?}"
         );
         assert!(right[..3].iter().all(|value| *value <= 12), "{right:?}");
+    }
+
+    /// DNxHR is exported into `QuickTime` and MXF, in the profile asked for or in that of its
+    /// quality, its frames read back from the card as 4:2:2 or 4:4:4 and written in the 8 or
+    /// 10 bits of the profile; and what it cannot be is refused before anything is written.
+    #[test]
+    #[allow(clippy::too_many_lines, reason = "each profile, then each refusal")]
+    fn dnxhr_is_exported_into_quicktime_and_mxf_in_the_profile_asked_for() {
+        use columbina_media::PictureFormat;
+        let dir = tempfile::tempdir().unwrap();
+        let asked = |leaf: &str, profile: Option<&str>| {
+            let mut asked = json!({"timeline": "t1", "path": dir.path().join(leaf),
+                "codec": "dnxhr", "quality": "high"});
+            if let Some(profile) = profile {
+                asked["profile"] = json!(profile);
+            }
+            asked
+        };
+        // What is refused, of a timeline of 320 × 180 at 25 frames a second.
+        let sized = |size: (u32, u32), rate: u32| {
+            let mut project = half_orange();
+            let timeline = &mut project.timelines[0];
+            (timeline.width, timeline.height) = size;
+            timeline.rate = columbina_model::Rate { num: rate, den: 1 };
+            project
+        };
+        let reason = |project: Project, asked: serde_json::Value| {
+            let request: Request = serde_json::from_value(asked).unwrap();
+            match Plan::new(project, request, dir.path()) {
+                Ok(_) => "taken".to_owned(),
+                Err(fault) => {
+                    assert_eq!(fault.code, rpc::INVALID_PARAMS);
+                    fault.data.map_or_else(
+                        || "refused".to_owned(),
+                        |data| data["reason"].as_str().unwrap().to_owned(),
+                    )
+                }
+            }
+        };
+        let film = || sized((320, 180), 25);
+        assert_eq!(reason(film(), asked("a.mov", None)), "taken");
+        assert_eq!(reason(film(), asked("a.mxf", None)), "taken");
+        assert_eq!(reason(film(), asked("a.mp4", None)), "refused");
+        // MXF holds no other picture.
+        let mut h264 = asked("a.mxf", None);
+        h264["codec"] = json!("h264");
+        assert_eq!(reason(film(), h264), "refused");
+        // Its profiles are its own, and no other codec's.
+        for (profile, said) in [
+            ("dnxhr_lb", "taken"),
+            ("dnxhr_444", "taken"),
+            ("hq", "profile"),
+            ("high", "profile"),
+        ] {
+            assert_eq!(
+                reason(film(), asked("a.mov", Some(profile))),
+                said,
+                "{profile}"
+            );
+        }
+        let mut prores = asked("a.mov", Some("dnxhr_hq"));
+        prores["codec"] = json!("prores");
+        assert_eq!(reason(film(), prores), "profile");
+        // It takes no rate of bits, key frames, B-frames or alpha.
+        for (field, value, said) in [
+            ("bitrate", json!({"average": 5_000_000}), "video_bitrate"),
+            ("keyframe_interval", json!(12), "keyframe_interval"),
+            ("b_frames", json!(0), "b_frames"),
+            ("alpha", json!(true), "alpha"),
+        ] {
+            let mut asked = asked("a.mov", None);
+            asked[field] = value;
+            assert_eq!(reason(film(), asked), said, "{field}");
+        }
+        // No smaller than 256 × 120, of the timeline or of the size asked for; in MXF at a
+        // rate that it has.
+        assert_eq!(reason(sized((64, 36), 25), asked("a.mov", None)), "size");
+        let mut small = asked("a.mov", None);
+        small["size"] = json!({"width": 254, "height": 120});
+        assert_eq!(reason(film(), small), "size");
+        let mut large = asked("a.mov", None);
+        large["size"] = json!({"width": 256, "height": 120});
+        assert_eq!(reason(sized((64, 36), 25), large), "taken");
+        assert_eq!(
+            reason(sized((320, 180), 15), asked("a.mxf", None)),
+            "frame_rate"
+        );
+        assert_eq!(reason(sized((320, 180), 15), asked("a.mov", None)), "taken");
+        // Its picture is planned in 10 bits, which the card is read back in, whatever the
+        // bits of its profile; its chroma as the profile has it.
+        let plan = |profile| {
+            let request: Request = serde_json::from_value(asked("a.mov", profile)).unwrap();
+            Plan::new(film(), request, dir.path()).unwrap()
+        };
+        for (profile, dnx, sampling) in [
+            (None, None, Sampling::Yuv422),
+            (Some("dnxhr_sq"), Some(DnxProfile::Sq), Sampling::Yuv422),
+            (Some("dnxhr_hqx"), Some(DnxProfile::Hqx), Sampling::Yuv422),
+            (Some("dnxhr_444"), Some(DnxProfile::P444), Sampling::Yuv444),
+        ] {
+            let plan = plan(profile);
+            let video = plan.video.unwrap();
+            assert_eq!((video.codec, video.bits), (Codec::DnxHr, 10), "{profile:?}");
+            assert_eq!(plan.options.dnx, dnx, "{profile:?}");
+            assert_eq!(sampling_of(&video, &plan.options), sampling, "{profile:?}");
+        }
+        // Nothing was written or taken away.
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
+
+        if columbina_compose::gpu_for_tests().is_none() {
+            return;
+        }
+        // The compression id that the first frame of a film of DNxHR names.
+        let cid = |path: &Path| {
+            let bytes = std::fs::read(path).unwrap();
+            let at = bytes
+                .windows(5)
+                .position(|window| window == [0, 0, 2, 0x80, 3])
+                .expect("a frame of DNxHR");
+            u32::from_be_bytes([
+                bytes[at + 40],
+                bytes[at + 41],
+                bytes[at + 42],
+                bytes[at + 43],
+            ])
+        };
+        for (profile, wanted, leaf) in [
+            (Some("dnxhr_lb"), DnxProfile::Lb, "lb.mov"),
+            (Some("dnxhr_sq"), DnxProfile::Sq, "sq.mxf"),
+            (Some("dnxhr_hq"), DnxProfile::Hq, "hq.mov"),
+            (Some("dnxhr_hqx"), DnxProfile::Hqx, "hqx.mxf"),
+            (Some("dnxhr_444"), DnxProfile::P444, "444.mov"),
+            (None, DnxProfile::Hq, "quality.mxf"),
+        ] {
+            let path = exported_at(dir.path(), (320, 180), &asked(leaf, profile));
+            assert_eq!(path, dir.path().join(leaf));
+            assert_eq!(cid(&path), wanted.cid(), "{leaf}");
+            let facts = columbina_media::probe(&path).unwrap();
+            let video = facts.video.unwrap();
+            assert_eq!(
+                (video.codec.as_str(), video.width, video.height, video.bits),
+                ("dnxhd", 320, 180, wanted.bits()),
+                "{leaf}"
+            );
+            assert_eq!(
+                columbina_media::gop(&path, 1000).unwrap().packets,
+                4,
+                "{leaf}"
+            );
+            // Its first frame: the orange over the left half, black beside it, its chroma
+            // kept as the profile has it.
+            let mut decoder = columbina_media::VideoDecoder::open(&path, Hardware::Off).unwrap();
+            let raw = decoder.decoded_at(0).unwrap();
+            let picture = columbina_media::Converter::new().native(&raw).unwrap();
+            let format = if wanted.is_444() {
+                PictureFormat::P416
+            } else {
+                PictureFormat::P216
+            };
+            assert_eq!(
+                (picture.format, picture.bits),
+                (format, wanted.bits()),
+                "{leaf}"
+            );
+            let ten = |code: u16| {
+                if picture.bits >= 10 {
+                    code >> (picture.bits - 10)
+                } else {
+                    code << (10 - picture.bits)
+                }
+            };
+            let most = if wanted == DnxProfile::Lb { 24 } else { 12 };
+            for ((x, y), colour) in [((60, 90), ORANGE), ((260, 90), BLACK)] {
+                let codes = picture.ycc(x, y).map(ten);
+                assert!(
+                    (0..3).all(|part| codes[part].abs_diff(colour[part]) <= most),
+                    "{leaf} at ({x}, {y}): {codes:?}, not {colour:?}"
+                );
+            }
+        }
     }
 
     #[test]

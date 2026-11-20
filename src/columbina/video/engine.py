@@ -397,10 +397,25 @@ class RenderAudio:
 
 
 RenderProfile = Literal[
-    "proxy", "lt", "422", "hq", "4444", "4444xq", "baseline", "main", "high", "main10"
+    "proxy",
+    "lt",
+    "422",
+    "hq",
+    "4444",
+    "4444xq",
+    "baseline",
+    "main",
+    "high",
+    "main10",
+    "dnxhr_lb",
+    "dnxhr_sq",
+    "dnxhr_hq",
+    "dnxhr_hqx",
+    "dnxhr_444",
 ]
 """A profile of the picture of an export: of ProRes, 422 Proxy, 422 LT, 422, 422 HQ, 4444 or
-4444 XQ; of H.264, Baseline, Main or High; of HEVC, Main (8 bits) or Main 10 (10 bits)."""
+4444 XQ; of H.264, Baseline, Main or High; of HEVC, Main (8 bits) or Main 10 (10 bits); of
+DNxHR, LB, SQ, HQ (8 bits), HQX (10 bits) or 444."""
 
 RenderScaling = Literal["fit", "fill", "stretch"]
 """How the picture of a timeline is made the size of the picture of a file: the whole of it as
@@ -1795,7 +1810,7 @@ class Engine:
         timeline: str,
         path: Path,
         *,
-        codec: Literal["h264", "hevc", "prores", "av1"] = "h264",
+        codec: Literal["h264", "hevc", "prores", "av1", "dnxhr"] = "h264",
         quality: Literal["high", "medium", "small"] = "high",
         frames: tuple[int, int] | None = None,
         subtitle_tracks: Sequence[str] = (),

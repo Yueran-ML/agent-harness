@@ -106,9 +106,10 @@ pub use decode::{
     video_start, Converter, Decoded, Hardware, HardwarePath, Picture, Rgba, VideoDecoder,
 };
 pub use encode::{
-    encoders_for, encoders_for_picture, lacks_b_frames, opens, AudioCodec, AudioSettings, BitRate,
-    Codec, ColorTags, ContentLight, EncoderPath, Mastering, ProResProfile, Profile, Quality,
-    SoundWriter, Timecode, VideoOptions, VideoSettings, Writer, AUDIO_BIT_RATE,
+    encoders_for, encoders_for_picture, lacks_b_frames, mxf_takes, opens, AudioCodec,
+    AudioSettings, BitRate, Codec, ColorTags, ContentLight, DnxProfile, EncoderPath, Mastering,
+    ProResProfile, Profile, Quality, SoundWriter, Timecode, VideoOptions, VideoSettings, Writer,
+    AUDIO_BIT_RATE, DNXHR_LEAST,
 };
 pub use error::MediaError;
 pub use identity::identity;

@@ -1341,7 +1341,7 @@ function takeViewShown(given) {
 /** The most subtitle tracks that an export may save as SRT. */
 const MOST_SUBTITLE_TRACKS = 64;
 /** The codecs of the picture of an export (PROTOCOL.md, Rendering a timeline). */
-const RENDER_CODECS = ['h264', 'hevc', 'prores', 'av1'];
+const RENDER_CODECS = ['h264', 'hevc', 'prores', 'av1', 'dnxhr'];
 /**
  * Export settings contain no paths. The engine validates timeline, range and subtitle tracks
  * against its snapshot. `subtitle_tracks` names the subtitle tracks saved beside the film as SRT
@@ -1418,13 +1418,15 @@ function renderAudioOf(given) {
  * The extensions that Save As offers for an export, the first the one that the file is named with
  * at first: the sound alone is a `.wav` (PCM) or an `.m4a` (AAC), as its codec says where one is
  * asked for; a film is a `.mov` where its picture is ProRes or its sound PCM, which MP4 holds
- * neither of, an `.mp4` where its picture is AV1, which QuickTime does not hold, else an `.mp4`
+ * neither of, an `.mp4` where its picture is AV1, which QuickTime does not hold, a `.mov` or an
+ * `.mxf` where it is DNxHR (an `.mxf` alone holds no sound but PCM of 24 bits), else an `.mp4`
  * or a `.mov`.
  */
 function renderExtensionsOf(options) {
   const codec = options.audio?.codec;
   if (options.video === null) return codec === 'aac' ? ['m4a'] : codec === undefined ? ['wav', 'm4a'] : ['wav'];
   if (options.codec === 'av1') return ['mp4'];
+  if (options.codec === 'dnxhr') return codec === undefined || codec === 'pcm_s24le' ? ['mov', 'mxf'] : ['mov'];
   return options.codec === 'prores' || (codec !== undefined && codec !== 'aac') ? ['mov'] : ['mp4', 'mov'];
 }
 /** A name of a file made from the name of a timeline: without what Windows refuses in a name. */

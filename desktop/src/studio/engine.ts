@@ -1834,7 +1834,7 @@ export interface Imported {
 }
 
 /** The codec of the picture of an export. */
-export type RenderCodec = 'h264' | 'hevc' | 'prores' | 'av1';
+export type RenderCodec = 'h264' | 'hevc' | 'prores' | 'av1' | 'dnxhr';
 /** The quality of the picture of an export. */
 export type RenderQuality = 'high' | 'medium' | 'small';
 
@@ -1881,7 +1881,8 @@ export interface RenderAudio {
  * A profile of the picture: of ProRes, 422 Proxy, 422 LT, 422, 422 HQ, 4444 or 4444 XQ; of H.264,
  * Baseline, Main or High; of HEVC, Main (8 bits) or Main 10 (10 bits).
  */
-export type RenderProfile = 'proxy' | 'lt' | '422' | 'hq' | '4444' | '4444xq' | 'baseline' | 'main' | 'high' | 'main10';
+export type RenderProfile = 'proxy' | 'lt' | '422' | 'hq' | '4444' | '4444xq' | 'baseline' | 'main' | 'high' | 'main10'
+  | 'dnxhr_lb' | 'dnxhr_sq' | 'dnxhr_hq' | 'dnxhr_hqx' | 'dnxhr_444';
 
 /**
  * How the picture of a timeline is made the size of the picture of a file: the whole of it as large

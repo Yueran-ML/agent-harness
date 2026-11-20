@@ -11,9 +11,10 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::Instant;
 
 use columbina_media::{
-    encoders_for, gop, probe, Alpha, AudioDecoder, AudioSettings, BitRate, Codec, ColorTags,
-    Converter, EncoderPath, Hardware, NativePicture, Picture, PictureFormat, ProResProfile,
-    Profile, Quality, Rate, Samples, Timecode, VideoDecoder, VideoOptions, VideoSettings, Writer,
+    encoders_for, gop, probe, Alpha, AudioCodec, AudioDecoder, AudioSettings, BitRate, Codec,
+    ColorTags, Converter, DnxProfile, EncoderPath, Hardware, NativePicture, Picture, PictureFormat,
+    ProResProfile, Profile, Quality, Rate, Samples, Timecode, VideoDecoder, VideoOptions,
+    VideoSettings, Writer,
 };
 use support::number_in;
 
@@ -547,6 +548,201 @@ fn prores_is_written_in_each_of_its_six_profiles_and_4444_with_alpha() {
         .unwrap();
     assert_eq!(refused.reason(), "unsupported", "{refused}");
     assert!(!file.exists());
+}
+
+/// The compression id that the first frame of DNxHR of a file names: a frame of DNxHR begins
+/// with five bytes of its own, and says its id at byte 40.
+fn dnx_cid(path: &Path) -> u32 {
+    let bytes = std::fs::read(path).unwrap();
+    let at = bytes
+        .windows(5)
+        .position(|window| window == [0, 0, 2, 0x80, 3])
+        .expect("a frame of DNxHR");
+    u32::from_be_bytes([
+        bytes[at + 40],
+        bytes[at + 41],
+        bytes[at + 42],
+        bytes[at + 43],
+    ])
+}
+
+/// DNxHR in each of its five profiles, in `QuickTime` and in MXF: the file names the profile
+/// asked for whatever its quality, its picture is of 4:2:2 in 8 bits (LB, SQ, HQ) or 10 (HQX)
+/// or of 4:4:4 in 10 (444), and each row keeps its own chroma, as it was given.
+#[test]
+#[allow(
+    clippy::too_many_lines,
+    reason = "each profile in each container, then the qualities, the sound and the refusals"
+)]
+fn dnxhr_is_written_in_each_of_its_five_profiles_into_quicktime_and_mxf() {
+    let directory = tempfile::tempdir().unwrap();
+    let (width, height) = (320, 180);
+    let settings = |quality| VideoSettings {
+        codec: Codec::DnxHr,
+        width,
+        height,
+        rate: Rate { num: 25, den: 1 },
+        bits: 10,
+        quality,
+    };
+    let of_dnx = |profile| VideoOptions {
+        dnx: Some(profile),
+        ..VideoOptions::default()
+    };
+    let tags = ColorTags::default();
+    for profile in DnxProfile::ALL {
+        for leaf in ["mov", "mxf"] {
+            let what = format!("{} in .{leaf}", profile.name());
+            let file = directory.path().join(format!("{}.{leaf}", profile.name()));
+            // Whatever the quality: the profile asked for is the one written.
+            let mut writer = Writer::create_on_with(
+                &file,
+                EncoderPath::Dnx,
+                settings(Quality::Small),
+                None,
+                &tags,
+                &of_dnx(profile),
+            )
+            .unwrap();
+            let (format, other) = if profile.is_444() {
+                (PictureFormat::P416, PictureFormat::P216)
+            } else {
+                (PictureFormat::P216, PictureFormat::P416)
+            };
+            let picture = striped(width, height, format);
+            for _ in 0..3 {
+                writer.video_native(&picture).unwrap();
+            }
+            // A picture of the other sampling is not what this profile takes.
+            let wrong = striped(width, height, other);
+            assert_eq!(
+                writer.video_native(&wrong).unwrap_err().reason(),
+                "encode",
+                "{what}"
+            );
+            // A picture of 4:2:0 is taken by every profile.
+            writer.video(&coloured(width, height, 10)).unwrap();
+            assert_eq!(writer.frames(), 4);
+            writer.finish().unwrap();
+
+            assert_eq!(dnx_cid(&file), profile.cid(), "{what}");
+            let facts = probe(&file).unwrap();
+            let video = facts.video.as_ref().unwrap();
+            assert_eq!(
+                (video.codec.as_str(), video.width, video.height, video.bits),
+                ("dnxhd", width, height, profile.bits()),
+                "{what}"
+            );
+            let mut decoder = VideoDecoder::open(&file, Hardware::Off).unwrap();
+            // LB keeps the least: its codes come back within 60 of 1023; the others within 12.
+            let most = if profile == DnxProfile::Lb { 60 } else { 12 };
+            for frame in 0..3 {
+                let raw = decoder.decoded_at(frame).unwrap();
+                let read = Converter::new().native(&raw).unwrap();
+                assert_eq!(
+                    (read.format, read.bits, read.alpha),
+                    (format, profile.bits(), Alpha::Opaque),
+                    "{what}"
+                );
+                // Its codes as those of 10 bits.
+                let ten = |code: u16| {
+                    if read.bits >= 10 {
+                        code >> (read.bits - 10)
+                    } else {
+                        code << (10 - read.bits)
+                    }
+                };
+                for y in [0, 1, 88, 89, 178, 179] {
+                    let (cb, cr) = if y % 2 == 0 { (CB, CR) } else { (CR, CB) };
+                    for x in [2, 100, 317] {
+                        let codes = read.ycc(x, y).map(ten);
+                        assert!(
+                            codes[0].abs_diff(512) <= most
+                                && codes[1].abs_diff(cb * 4) <= most
+                                && codes[2].abs_diff(cr * 4) <= most,
+                            "{what}, frame {frame} at ({x}, {y}): {codes:?}"
+                        );
+                    }
+                }
+            }
+        }
+    }
+    // Without a profile, the quality chooses it: HQ, SQ, LB.
+    for (quality, profile) in [
+        (Quality::High, DnxProfile::Hq),
+        (Quality::Medium, DnxProfile::Sq),
+        (Quality::Small, DnxProfile::Lb),
+    ] {
+        assert_eq!(DnxProfile::of(quality), profile);
+        let file = directory.path().join(format!("{quality:?}.mov"));
+        let mut writer = Writer::create(&file, settings(quality), None).unwrap();
+        assert_eq!(writer.encoder(), EncoderPath::Dnx);
+        writer.video(&coloured(width, height, 10)).unwrap();
+        writer.finish().unwrap();
+        assert_eq!(dnx_cid(&file), profile.cid(), "{quality:?}");
+    }
+    // MXF with its sound, PCM of 24 bits at 48 kHz: five frames, and a fifth of a second.
+    let file = directory.path().join("sound.mxf");
+    let sound = AudioSettings {
+        codec: AudioCodec::PcmS24,
+        ..AudioSettings::default()
+    };
+    let hqx = of_dnx(DnxProfile::Hqx);
+    let mut writer =
+        Writer::create_with(&file, settings(Quality::High), Some(sound), &tags, &hqx).unwrap();
+    let picture = striped(width, height, PictureFormat::P216);
+    for frame in 0..5 {
+        writer.video_native(&picture).unwrap();
+        writer.audio(&tone(frame * 1920, 1920)).unwrap();
+    }
+    writer.finish().unwrap();
+    let facts = probe(&file).unwrap();
+    assert_eq!(facts.video.as_ref().unwrap().codec, "dnxhd");
+    let audio = facts.audio.unwrap();
+    assert_eq!(
+        (audio.codec.as_str(), audio.rate, audio.channels),
+        ("pcm_s24le", 48000, 2)
+    );
+    let mut decoder = AudioDecoder::open(&file, None).unwrap();
+    let mut instants = 0;
+    while let Some(Samples { data, .. }) = decoder.next().unwrap() {
+        instants += data.len() / 2;
+    }
+    assert_eq!(instants, 9600);
+    // What they cannot be: DNxHR in MP4, below 256 × 120, or in MXF at a rate that it has not
+    // or with sound that it does not hold; another picture in MXF; a profile of DNxHR of
+    // another codec.
+    let refused = |leaf: &str, video: VideoSettings, audio: Option<AudioSettings>, options| {
+        Writer::create_with(&directory.path().join(leaf), video, audio, &tags, &options)
+            .err()
+            .unwrap_or_else(|| panic!("{leaf} is written"))
+            .reason()
+    };
+    let plain = VideoOptions::default();
+    let high = settings(Quality::High);
+    assert_eq!(refused("a.mp4", high, None, plain), "unsupported");
+    let small = VideoSettings {
+        width: 254,
+        height: 118,
+        ..high
+    };
+    assert_eq!(refused("b.mov", small, None, plain), "unsupported");
+    let slow = VideoSettings {
+        rate: Rate { num: 15, den: 1 },
+        ..high
+    };
+    assert_eq!(refused("c.mxf", slow, None, plain), "unsupported");
+    let aac = Some(AudioSettings::default());
+    assert_eq!(refused("d.mxf", high, aac, plain), "unsupported");
+    let prores = VideoSettings {
+        codec: Codec::ProRes,
+        ..high
+    };
+    assert_eq!(refused("e.mxf", prores, None, plain), "unsupported");
+    assert_eq!(refused("f.mov", prores, None, hqx), "unsupported");
+    for leaf in ["a.mp4", "b.mov", "c.mxf", "d.mxf", "e.mxf", "f.mov"] {
+        assert!(!directory.path().join(leaf).exists(), "{leaf}");
+    }
 }
 
 /// A picture of 640 × 360 in 8 bits whose luma is noise, another at each frame: what no encoder

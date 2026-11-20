@@ -366,6 +366,37 @@ fn what_the_sound_of_an_export_cannot_be_is_refused_with_its_reason() {
         ),
         "target"
     );
+    // MXF holds PCM of 24 bits at 48 kHz, which is its sound where none is asked for,
+    // whatever the rate of the timeline; and no other.
+    let mxf =
+        |audio: serde_json::Value| json!({"codec": "dnxhr", "quality": "high", "audio": audio});
+    for (audio, said) in [
+        (json!({"codec": "aac"}), "audio_codec"),
+        (json!({"codec": "pcm_f32le"}), "audio_codec"),
+        (json!({"rate": 44_100}), "rate"),
+        (json!({"codec": "pcm_s24le", "rate": 96_000}), "rate"),
+    ] {
+        assert_eq!(refused("a.mxf", mxf(audio.clone())), said, "{audio}");
+    }
+    let mut slower = project.clone();
+    slower.timelines[0].sample_rate = 44_100;
+    for (project, audio) in [
+        (&project, json!({})),
+        (&slower, json!({})),
+        (&project, json!({"codec": "pcm_s24le", "rate": 48_000})),
+    ] {
+        let plan = Plan::new(
+            project.clone(),
+            request(dir.path(), "d.mxf", mxf(audio)),
+            dir.path(),
+        )
+        .unwrap();
+        let sound = plan.sound.unwrap();
+        assert_eq!(
+            (sound.codec, sound.rate),
+            (columbina_media::AudioCodec::PcmS24, 48_000)
+        );
+    }
     // A video of anything but null is not read.
     assert!(serde_json::from_value::<Request>(
         json!({"timeline": "t1", "path": "C:/a.wav", "video": {"codec": "h264"}})

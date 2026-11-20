@@ -1,0 +1,4 @@
+# The samples and their licence are kept byte for byte as they were taken.
+*.otio -text
+*.edl -text
+LICENSE -text

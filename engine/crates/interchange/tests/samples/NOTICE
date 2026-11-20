@@ -1,0 +1,74 @@
+Sample files of the OpenTimelineIO project
+===========================================
+
+The files of this folder other than this one, LICENSE and .gitattributes are test data of
+two repositories of the OpenTimelineIO organisation on GitHub. They are kept byte for byte
+as they were taken (.gitattributes turns off every conversion of their line ends), and are
+read by the tests of this crate (tests/samples.rs) and by nothing else: they are data, and
+nothing of them is run.
+
+Both repositories are licensed under the Apache License, Version 2.0, whose text is the file
+LICENSE of each repository and the file LICENSE of this folder (the two are the same, byte
+for byte).
+
+    Copyright Contributors to the OpenTimelineIO project
+
+    Licensed under the Apache License, Version 2.0 (the "License"); you may not use these
+    files except in compliance with the License. You may obtain a copy of the License at
+
+        http://www.apache.org/licenses/LICENSE-2.0
+
+    Unless required by applicable law or agreed to in writing, software distributed under
+    the License is distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+    KIND, either express or implied. See the License for the specific language governing
+    permissions and limitations under the License.
+
+None of the files was changed.
+
+
+1. OpenTimelineIO/otio-svg-adapter
+----------------------------------
+
+Repository: https://github.com/OpenTimelineIO/otio-svg-adapter
+Commit:     27d56f2072292492db1784cf0ed56a02d4ad8166
+Licence:    Apache License 2.0 (LICENSE)
+
+  simple_cut.otio
+    https://raw.githubusercontent.com/OpenTimelineIO/otio-svg-adapter/27d56f2072292492db1784cf0ed56a02d4ad8166/tests/sample_data/simple_cut.otio
+  transition.otio
+    https://raw.githubusercontent.com/OpenTimelineIO/otio-svg-adapter/27d56f2072292492db1784cf0ed56a02d4ad8166/tests/sample_data/transition.otio
+  multiple_track.otio
+    https://raw.githubusercontent.com/OpenTimelineIO/otio-svg-adapter/27d56f2072292492db1784cf0ed56a02d4ad8166/tests/sample_data/multiple_track.otio
+  media_ref_handling.otio
+    https://raw.githubusercontent.com/OpenTimelineIO/otio-svg-adapter/27d56f2072292492db1784cf0ed56a02d4ad8166/tests/sample_data/media_ref_handling.otio
+
+
+2. OpenTimelineIO/otio-cmx3600-adapter
+--------------------------------------
+
+Repository: https://github.com/OpenTimelineIO/otio-cmx3600-adapter
+Commit:     4b02a6668b4ddb435bd6b8e7459e1dbd170938df
+Licence:    Apache License 2.0 (LICENSE)
+
+  enabled.otio
+    https://raw.githubusercontent.com/OpenTimelineIO/otio-cmx3600-adapter/4b02a6668b4ddb435bd6b8e7459e1dbd170938df/tests/sample_data/enabled.otio
+  25fps.edl
+    https://raw.githubusercontent.com/OpenTimelineIO/otio-cmx3600-adapter/4b02a6668b4ddb435bd6b8e7459e1dbd170938df/tests/sample_data/25fps.edl
+  avid_example.edl
+    https://raw.githubusercontent.com/OpenTimelineIO/otio-cmx3600-adapter/4b02a6668b4ddb435bd6b8e7459e1dbd170938df/tests/sample_data/avid_example.edl
+  cdl.edl
+    https://raw.githubusercontent.com/OpenTimelineIO/otio-cmx3600-adapter/4b02a6668b4ddb435bd6b8e7459e1dbd170938df/tests/sample_data/cdl.edl
+  dissolve_test.edl
+    https://raw.githubusercontent.com/OpenTimelineIO/otio-cmx3600-adapter/4b02a6668b4ddb435bd6b8e7459e1dbd170938df/tests/sample_data/dissolve_test.edl
+  gap_test.edl
+    https://raw.githubusercontent.com/OpenTimelineIO/otio-cmx3600-adapter/4b02a6668b4ddb435bd6b8e7459e1dbd170938df/tests/sample_data/gap_test.edl
+  multi_audio.edl
+    https://raw.githubusercontent.com/OpenTimelineIO/otio-cmx3600-adapter/4b02a6668b4ddb435bd6b8e7459e1dbd170938df/tests/sample_data/multi_audio.edl
+  nucoda_example.edl
+    https://raw.githubusercontent.com/OpenTimelineIO/otio-cmx3600-adapter/4b02a6668b4ddb435bd6b8e7459e1dbd170938df/tests/sample_data/nucoda_example.edl
+  premiere_example.edl
+    https://raw.githubusercontent.com/OpenTimelineIO/otio-cmx3600-adapter/4b02a6668b4ddb435bd6b8e7459e1dbd170938df/tests/sample_data/premiere_example.edl
+  speed_effects_small.edl
+    https://raw.githubusercontent.com/OpenTimelineIO/otio-cmx3600-adapter/4b02a6668b4ddb435bd6b8e7459e1dbd170938df/tests/sample_data/speed_effects_small.edl
+  wipe_test.edl
+    https://raw.githubusercontent.com/OpenTimelineIO/otio-cmx3600-adapter/4b02a6668b4ddb435bd6b8e7459e1dbd170938df/tests/sample_data/wipe_test.edl

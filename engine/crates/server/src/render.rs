@@ -80,6 +80,16 @@ pub struct Request {
     /// The timecode of the first frame of the file (`01:00:00:00`). Left out, none is said.
     #[serde(default)]
     start_timecode: Option<String>,
+    /// The frames a second of the film, where they are not the timeline's: the film lasts as
+    /// long as the range does, and each of its frames shows the timeline at its own time.
+    /// Left out, the rate of the timeline.
+    #[serde(default)]
+    rate: Option<columbina_model::Rate>,
+    /// How a frame of a film of another rate is made of the frames of the timeline about its
+    /// time: the nearest, the two mixed, or the two moved along the motion between them and
+    /// mixed. Left out, the nearest. It goes with `rate`.
+    #[serde(default)]
+    rate_conversion: Option<RateConversion>,
     /// Given as `null`, the sound is exported alone (`Some(())`); left out, with its picture.
     #[serde(default, deserialize_with = "given_as_null")]
     video: Option<()>,
@@ -113,6 +123,101 @@ enum SubtitleFormat {
     Vtt,
     /// A track of the film, of MP4 or `QuickTime`.
     Embedded,
+}
+
+/// How the frames of a film of another rate than its timeline's are made (`rate_conversion`):
+/// as the three ways to retime a clip (Retime Process) are.
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+enum RateConversion {
+    /// The frame of the timeline nearest in time.
+    #[default]
+    Nearest,
+    /// The two frames of the timeline about the time, mixed by how near each is (Frame Blend).
+    Blend,
+    /// The two frames, each moved along the motion between them to where it would be at the
+    /// time, and then mixed (Optical Flow).
+    Flow,
+}
+
+/// The least and the most frames a second that a film is written at.
+const FRAME_RATES: (u32, u32) = (1, 240);
+
+/// The frames of a film that is written at another rate than its timeline's: `to` frames a
+/// second, of a timeline of `from`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Retimed {
+    from: columbina_model::Rate,
+    to: columbina_model::Rate,
+    conversion: RateConversion,
+}
+
+/// What a frame of a film shows: the frame of the timeline `frame`, and, of a film of another
+/// rate whose frame lies between two of the timeline, the frame after it with how much of it
+/// is shown.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Shown {
+    pub(crate) frame: i64,
+    pub(crate) next: Option<Next>,
+}
+
+/// The frame of the timeline after the one that a frame of a film shows, which it is mixed
+/// with: its number, how much of it is shown (above 0, below 1), and whether the two are moved
+/// along the motion between them first.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Next {
+    pub(crate) frame: i64,
+    pub(crate) weight: f32,
+    pub(crate) flow: bool,
+}
+
+impl Retimed {
+    /// How many frames of the film last as long as `frames` of the timeline, to the nearest:
+    /// `frames × to / from`, a half counted up.
+    fn at_rate(&self, frames: i64) -> i64 {
+        let above = i128::from(frames) * i128::from(self.to.num) * i128::from(self.from.den);
+        let below = i128::from(self.to.den) * i128::from(self.from.num);
+        i64::try_from((2 * above + below).div_euclid(2 * below)).unwrap_or(i64::MAX)
+    }
+
+    /// How many frames a film of `length` frames of the timeline has: as many as last as long,
+    /// one at the least.
+    fn frames(&self, length: i64) -> i64 {
+        self.at_rate(length).max(1)
+    }
+
+    /// What frame `number` of the film shows of `length` frames of the timeline, counted from
+    /// the first of them: the time of the frame is `number / to` seconds, which is
+    /// `number × from / to` frames into the timeline. The nearest frame of the timeline (a
+    /// half counted up); or the frame at or before the time, mixed with the one after it by
+    /// how far the time lies beyond it. Never a frame beyond the last.
+    #[allow(
+        clippy::cast_precision_loss,
+        clippy::cast_possible_truncation,
+        reason = "a share of a frame, from 0 to 1"
+    )]
+    fn shown(&self, number: i64, length: i64) -> Shown {
+        let above = i128::from(number) * i128::from(self.to.den) * i128::from(self.from.num);
+        let below = i128::from(self.to.num) * i128::from(self.from.den);
+        let last = (length - 1).max(0);
+        let before = i64::try_from(above.div_euclid(below)).unwrap_or(i64::MAX);
+        let beyond = above.rem_euclid(below);
+        if self.conversion == RateConversion::Nearest {
+            let nearest = before.saturating_add(i64::from(2 * beyond >= below));
+            return Shown {
+                frame: nearest.min(last),
+                next: None,
+            };
+        }
+        let frame = before.min(last);
+        let weight = (beyond as f64 / below as f64) as f32;
+        let next = (beyond > 0 && before < last).then(|| Next {
+            frame: frame + 1,
+            weight,
+            flow: self.conversion == RateConversion::Flow,
+        });
+        Shown { frame, next }
+    }
 }
 
 /// A field given as `null`: `Some(())`; anything else is refused.
@@ -510,6 +615,9 @@ struct Plan {
     /// How the picture of the timeline is made the size of the picture of the file, where that
     /// is another size.
     scaled: Option<Scaling>,
+    /// How the frames of the film are taken from the timeline, where the film is written at
+    /// another rate than the timeline's.
+    retimed: Option<Retimed>,
     /// The sound; none for a film of a timeline without sound whose sound was not asked for.
     sound: Option<sound::SoundPlan>,
     /// What the frames are put out as, by the project's colour management: the tags of the
@@ -552,6 +660,35 @@ impl Plan {
                 "the export range must be nonempty and inside the timeline",
             ));
         }
+        // The rate of the film: the timeline's, or another, at which it lasts as long.
+        let retimed = match (request.rate, request.rate_conversion) {
+            (None, None) => None,
+            (None, Some(_)) => {
+                return Err(Fault::params(
+                    "rate_conversion: how the frames of another rate are made goes with rate",
+                )
+                .with_data(json!({"reason": "frame_rate"})))
+            }
+            (Some(to), conversion) => {
+                let (least, most) = FRAME_RATES;
+                let (num, den) = (u64::from(to.num), u64::from(to.den));
+                if num < u64::from(least) * den || num > u64::from(most) * den {
+                    return Err(Fault::params(format!(
+                        "rate: a film is written at {least} to {most} frames a second"
+                    ))
+                    .with_data(json!({"reason": "frame_rate"})));
+                }
+                let from = timeline.rate;
+                // The rate of the timeline itself, however it is written, converts nothing.
+                let same = num * u64::from(from.den) == u64::from(from.num) * den;
+                (!same).then(|| Retimed {
+                    from,
+                    to,
+                    conversion: conversion.unwrap_or_default(),
+                })
+            }
+        };
+        let rate = retimed.map_or(timeline.rate, |retimed| retimed.to);
         let extension = request
             .path
             .extension()
@@ -572,7 +709,8 @@ impl Plan {
         if !pictured && request.asks_of_picture() {
             return Err(Fault::params(
                 "the sound alone (video null) takes nothing of a picture: no profile, alpha, \
-                 size, bitrate, keyframe_interval, b_frames, encoder or start_timecode",
+                 size, bitrate, keyframe_interval, b_frames, encoder, start_timecode, rate or \
+                 rate_conversion",
             ));
         }
         // QuickTime takes any codec but AV1, MP4 any but ProRes and DNxHR, and MXF DNxHR alone.
@@ -702,7 +840,7 @@ impl Plan {
             codec,
             width,
             height,
-            rate: timeline.rate,
+            rate,
             quality: request.quality.map_or(Quality::High, Quality::from),
             bits,
         });
@@ -714,11 +852,11 @@ impl Plan {
             )
             .with_data(json!({"reason": "size"})));
         }
-        if container == sound::Container::Mxf && !columbina_media::mxf_takes(timeline.rate) {
+        if container == sound::Container::Mxf && !columbina_media::mxf_takes(rate) {
             return Err(Fault::params(
                 "an .mxf is written at 24, 25, 30, 48, 50, 60, 72, 75, 90, 96, 100 or 120 frames \
-                 a second, or at 1000/1001 of one of those but 25, 50, 75 and 100: the timeline \
-                 has another rate",
+                 a second, or at 1000/1001 of one of those but 25, 50, 75 and 100: the film \
+                 has another rate (the timeline's, or the rate asked for)",
             )
             .with_data(json!({"reason": "frame_rate"})));
         }
@@ -765,6 +903,7 @@ impl Plan {
             options,
             encoder,
             scaled,
+            retimed,
             sound,
             output,
             subtitle_tracks: request.subtitle_tracks,
@@ -773,6 +912,56 @@ impl Plan {
             replace: request.replace,
             project_dir: dir.to_owned(),
         })
+    }
+}
+
+impl Plan {
+    /// How many frames the film has: those of its range, or, of a film of another rate than
+    /// its timeline's, as many as last as long.
+    fn frames(&self) -> i64 {
+        let length = self.range.end - self.range.start;
+        self.retimed
+            .map_or(length, |retimed| retimed.frames(length))
+    }
+
+    /// What frame `number` of the film shows, counted from 0: the frame of the range after as
+    /// many, or, of a film of another rate, the frame or the two frames of the timeline about
+    /// its time ([`Retimed::shown`]).
+    fn shown(&self, number: i64) -> Shown {
+        let Some(retimed) = self.retimed else {
+            return Shown {
+                frame: self.range.start + number,
+                next: None,
+            };
+        };
+        let within = retimed.shown(number, self.range.end - self.range.start);
+        Shown {
+            frame: self.range.start + within.frame,
+            next: within.next.map(|next| Next {
+                frame: self.range.start + next.frame,
+                ..next
+            }),
+        }
+    }
+
+    /// The sample at `rate` that the sound has come to once `done` frames of the film are
+    /// written. The sound is that of the range, untouched by the rate of the film: a film of
+    /// another rate than its timeline's takes it by the time of its own frames, and all of it
+    /// with its last.
+    fn sample_after(
+        &self,
+        timeline: &columbina_model::Timeline,
+        done: i64,
+        rate: u32,
+    ) -> Result<i64, String> {
+        let Some(retimed) = self.retimed else {
+            return sample_at(timeline, done, rate);
+        };
+        let whole = sample_at(timeline, self.range.end - self.range.start, rate)?;
+        if done >= self.frames() {
+            return Ok(whole);
+        }
+        Ok(resolve::samples_at(done, retimed.to, rate).min(whole))
     }
 }
 
@@ -824,7 +1013,7 @@ impl Worker {
             return;
         }
         let mut note = json!({"job":self.job, "state":state, "frame":self.frame,
-            "frames":self.plan.range.end - self.plan.range.start,
+            "frames":self.plan.frames(),
             "fps":self.frame as f64 / self.since.elapsed().as_secs_f64().max(0.001), "path":self.plan.path});
         if let Some(encoder) = &self.encoder {
             note["encoder"] = json!(encoder);
@@ -1048,6 +1237,19 @@ impl Worker {
         if self.plan.embed {
             tracks.subtitles =
                 srt::embedded(timeline, &self.plan.subtitle_tracks, &self.plan.range);
+            // Their cues are counted in frames of the film: at its own rate, where that is
+            // another than the timeline's.
+            if let Some(retimed) = self.plan.retimed {
+                for cue in tracks
+                    .subtitles
+                    .iter_mut()
+                    .flat_map(|track| &mut track.cues)
+                {
+                    let (start, end) = (cue.start, cue.start + cue.length);
+                    cue.start = retimed.at_rate(start);
+                    cue.length = (retimed.at_rate(end) - cue.start).max(1);
+                }
+            }
         }
         let split = self.plan.sound.as_ref().is_some_and(|plan| plan.split);
         let mut outputs = output::Files::new(self.plan.replace);
@@ -1098,10 +1300,14 @@ impl Worker {
         let pq = self.plan.output.hdr.is_some_and(|hdr| hdr.pq);
         let mut light = (0.0f64, 0.0f64);
         self.tell("running");
-        for frame in self.plan.range.clone() {
+        for number in 0..self.plan.frames() {
             self.cancelled()?;
+            // The frame of the timeline that this frame of the film shows: the next of the
+            // range, unless the film is of another rate than the timeline's.
+            let shown = self.plan.shown(number);
+            let frame = shown.frame;
             if let (File::Movie(writer), Some(drawing)) = (&mut file, &mut drawing) {
-                let (mut scene, clips) = scene(&project, timeline, frame, &sources)?;
+                let (mut scene, clips) = scene_shown(&project, timeline, shown, &sources)?;
                 self.draw(drawing, timeline, (&mut scene, &clips, frame), &mut shot)?;
                 // A frame of 4:2:0 is a picture; one whose chroma is kept is given as it is.
                 let kept = drawing.target.sampling() != Some(Sampling::Yuv420);
@@ -1129,7 +1335,7 @@ impl Worker {
             self.frame += 1;
             if !mixes.is_empty() {
                 let rate = self.plan.sound.as_ref().map_or(48_000, |plan| plan.rate);
-                let end = sample_at(timeline, self.frame, rate)?;
+                let end = self.plan.sample_after(timeline, self.frame, rate)?;
                 let needed = usize::try_from(end - samples).map_err(|_| "invalid audio block")?;
                 let failed = |error: MediaError| format!("the sound encoder failed: {error}");
                 // The tracks in the order of the buses; of a bus whose channels are each a
@@ -1381,6 +1587,8 @@ impl Request {
             || self.b_frames.is_some()
             || self.encoder.is_some()
             || self.start_timecode.is_some()
+            || self.rate.is_some()
+            || self.rate_conversion.is_some()
     }
 }
 
@@ -1665,6 +1873,69 @@ pub(crate) fn scene(
         resolve::video_at(timeline, project, frame),
         sources,
     )
+}
+
+/// What a frame of a film shows ([`Shown`]): the scene of its frame of the timeline, as
+/// [`scene`] makes it; and, of a film of another rate whose frame lies between two of the
+/// timeline, each layer of media of it shown between the picture that its clip shows at that
+/// frame and the one that it shows at the next, as a clip that is retimed by Frame Blend or by
+/// Optical Flow shows two pictures of its media ([`towards`]): the one path that mixes two
+/// pictures, and that finds the motion between them.
+pub(crate) fn scene_shown(
+    project: &Project,
+    timeline: &columbina_model::Timeline,
+    shown: Shown,
+    sources: &Sources,
+) -> Result<(Scene, Vec<String>), String> {
+    let mut layers = resolve::video_at(timeline, project, shown.frame);
+    if let Some(next) = shown.next {
+        towards(
+            &mut layers,
+            &resolve::video_at(timeline, project, next.frame),
+            next,
+        );
+    }
+    scene_of(project, timeline, layers, sources)
+}
+
+/// Give each layer of media of `layers`, what a timeline shows at a frame, the picture that
+/// the same clip shows at the next frame (`after`) as its second picture, `next.weight` of it
+/// shown, the two moved along the motion between them where `next.flow` says so: what
+/// [`resolve::Blend`] is of a clip that is retimed. A layer keeps its one picture where its
+/// clip is not there at the next frame, shows the same picture there (a still, a freeze, media
+/// of fewer frames a second), or shows two pictures of its own already (a clip retimed by
+/// Frame Blend or Optical Flow, which is then shown as it is at the frame at or before the
+/// time); a title and a colour are as they are at the frame at or before the time, as the
+/// transform, the crop, the opacity, the composition and the grade of every layer are.
+pub(crate) fn towards(layers: &mut [resolve::Layer], after: &[resolve::Layer], next: Next) {
+    for layer in layers {
+        if layer.blend.is_some() {
+            continue;
+        }
+        let resolve::Content::Media { media, tick } = &layer.content else {
+            continue;
+        };
+        let second = after.iter().find_map(|other| match &other.content {
+            resolve::Content::Media {
+                media: its,
+                tick: then,
+            } if other.clip == layer.clip
+                && other.track == layer.track
+                && its == media
+                && then != tick =>
+            {
+                Some(*then)
+            }
+            _ => None,
+        });
+        if let Some(tick) = second {
+            layer.blend = Some(resolve::Blend {
+                tick,
+                weight: next.weight,
+                flow: next.flow,
+            });
+        }
+    }
 }
 
 /// The layers of clip `clip` at `frame` of a timeline of `project`, as its track shows them
@@ -3789,6 +4060,224 @@ mod tests {
         export(asked("web.mov", Some(json!(["vtt"]))));
         assert_eq!(beside("web.vtt"), webvtt);
         assert!(!dir.path().join("web.srt").exists());
+    }
+
+    /// A film of another rate than its timeline's lasts as long: it has as many frames as
+    /// last as long as the range, each showing the timeline at its own time, the nearest frame
+    /// or the two about it; and its sound is that of the range, taken by the time of its frames.
+    #[test]
+    #[allow(clippy::too_many_lines, reason = "each rate, then each refusal")]
+    fn a_film_of_another_rate_shows_the_timeline_at_the_time_of_each_of_its_frames() {
+        let rate = |num, den| columbina_model::Rate { num, den };
+        let retimed = |from, to, conversion| Retimed {
+            from,
+            to,
+            conversion,
+        };
+        let alone = |frame| Shown { frame, next: None };
+        // 25 to 50: each frame of the timeline twice, or every other frame half way.
+        let doubled = retimed(rate(25, 1), rate(50, 1), RateConversion::Nearest);
+        assert_eq!(doubled.frames(100), 200);
+        let nearest: Vec<i64> = (0..6).map(|n| doubled.shown(n, 100).frame).collect();
+        assert_eq!(nearest, [0, 1, 1, 2, 2, 3]);
+        assert_eq!(doubled.shown(199, 100), alone(99));
+        let mixed = retimed(rate(25, 1), rate(50, 1), RateConversion::Blend);
+        assert_eq!(mixed.shown(0, 100), alone(0));
+        let between = |frame, weight, flow| Shown {
+            frame,
+            next: Some(Next {
+                frame: frame + 1,
+                weight,
+                flow,
+            }),
+        };
+        assert_eq!(mixed.shown(1, 100), between(0, 0.5, false));
+        assert_eq!(mixed.shown(2, 100), alone(1));
+        // Beyond the last frame there is none to mix with.
+        assert_eq!(mixed.shown(199, 100), alone(99));
+        let moved = retimed(rate(25, 1), rate(50, 1), RateConversion::Flow);
+        assert_eq!(moved.shown(3, 100), between(1, 0.5, true));
+        // 50 to 25: every other frame, whatever the way.
+        for conversion in [RateConversion::Nearest, RateConversion::Blend] {
+            let halved = retimed(rate(50, 1), rate(25, 1), conversion);
+            assert_eq!(halved.frames(100), 50);
+            assert_eq!(halved.shown(7, 100), alone(14), "{conversion:?}");
+        }
+        // 24 to 30000/1001: 5 seconds are 120 frames, and 150 of the film (149.85, to the
+        // nearest); frame 5 of the film is 4.004 frames in.
+        let ntsc = retimed(rate(24, 1), rate(30000, 1001), RateConversion::Blend);
+        assert_eq!(ntsc.frames(120), 150);
+        let fifth = ntsc.shown(5, 120);
+        assert_eq!(fifth.frame, 4);
+        let weight = fifth.next.unwrap().weight;
+        assert!((weight - 0.004).abs() < 1e-6, "{weight}");
+        // A film is a frame long at the least; cues and the like are counted to the nearest.
+        assert_eq!(
+            retimed(rate(60, 1), rate(1, 1), RateConversion::Nearest).frames(10),
+            1
+        );
+        assert_eq!(doubled.at_rate(3), 6);
+        assert_eq!(ntsc.at_rate(1), 1);
+
+        // The plan: the rate of the film is the one asked for, and the range is the timeline's.
+        let dir = tempfile::tempdir().unwrap();
+        let asked = |leaf: &str, more: serde_json::Value| {
+            let mut asked = json!({"timeline": "t1", "path": dir.path().join(leaf),
+                "codec": "prores", "quality": "small"});
+            for (field, value) in more.as_object().unwrap() {
+                asked[field] = value.clone();
+            }
+            asked
+        };
+        let plan = |asked: serde_json::Value| {
+            let request: Request = serde_json::from_value(asked).unwrap();
+            Plan::new(half_orange(), request, dir.path())
+        };
+        let reason = |asked: serde_json::Value| match plan(asked) {
+            Ok(_) => "taken".to_owned(),
+            Err(fault) => {
+                assert_eq!(fault.code, rpc::INVALID_PARAMS);
+                fault.data.map_or_else(
+                    || "refused".to_owned(),
+                    |data| data["reason"].as_str().unwrap().to_owned(),
+                )
+            }
+        };
+        // The timeline of half_orange lasts 6 frames at 25 a second.
+        let Ok(faster) = plan(asked(
+            "a.mov",
+            json!({"rate": {"num": 50, "den": 1}, "rate_conversion": "flow"}),
+        )) else {
+            panic!("a film at 50 frames a second");
+        };
+        assert_eq!(faster.video.unwrap().rate, rate(50, 1));
+        assert_eq!((faster.range.clone(), faster.frames()), (0..6, 12));
+        assert_eq!(
+            faster.retimed,
+            Some(retimed(rate(25, 1), rate(50, 1), RateConversion::Flow))
+        );
+        assert_eq!(faster.shown(3), between(1, 0.5, true));
+        // Its sound: 48000 samples a second, 960 to a frame of the film, and all of the range
+        // (6 frames of the timeline, 11520 samples) with its last.
+        let timeline = &faster.project.timelines[faster.timeline];
+        assert_eq!(faster.sample_after(timeline, 1, 48_000), Ok(960));
+        assert_eq!(faster.sample_after(timeline, 11, 48_000), Ok(10_560));
+        assert_eq!(faster.sample_after(timeline, 12, 48_000), Ok(11_520));
+        // Left out, the nearest; the rate of the timeline itself converts nothing, however it
+        // is written, and the film is planned as it always was.
+        let Ok(slower) = plan(asked("a.mov", json!({"rate": {"num": 24000, "den": 1001}}))) else {
+            panic!("a film at 23.976 frames a second");
+        };
+        assert_eq!(slower.retimed.unwrap().conversion, RateConversion::Nearest);
+        let Ok(same) = plan(asked(
+            "a.mov",
+            json!({"rate": {"num": 50, "den": 2}, "rate_conversion": "blend"}),
+        )) else {
+            panic!("a film at the rate of its timeline");
+        };
+        assert_eq!((same.retimed, same.frames()), (None, 6));
+        assert_eq!(same.video.unwrap().rate, rate(25, 1));
+        assert_eq!(same.shown(4), alone(4));
+        assert_eq!(same.sample_after(timeline, 3, 48_000), Ok(5760));
+        // What cannot be: a way without a rate, a rate beyond 1 to 240, one that MXF has not;
+        // and the sound alone has no frames to count.
+        for (leaf, more, said) in [
+            ("a.mov", json!({"rate_conversion": "blend"}), "frame_rate"),
+            ("a.mov", json!({"rate": {"num": 1, "den": 2}}), "frame_rate"),
+            (
+                "a.mov",
+                json!({"rate": {"num": 241, "den": 1}}),
+                "frame_rate",
+            ),
+            ("a.mov", json!({"rate": {"num": 240, "den": 1}}), "taken"),
+            (
+                "a.mxf",
+                json!({"codec": "dnxhr", "rate": {"num": 15, "den": 1},
+                "size": {"width": 256, "height": 144}}),
+                "frame_rate",
+            ),
+            (
+                "a.mxf",
+                json!({"codec": "dnxhr", "rate": {"num": 30, "den": 1},
+                "size": {"width": 256, "height": 144}}),
+                "taken",
+            ),
+        ] {
+            assert_eq!(reason(asked(leaf, more.clone())), said, "{leaf}: {more}");
+        }
+        let unread = serde_json::from_value::<Request>(asked("a.mov", json!({"rate": 50})));
+        assert!(unread.is_err());
+        let zero = asked("a.mov", json!({"rate": {"num": 0, "den": 1}}));
+        assert!(serde_json::from_value::<Request>(zero).is_err());
+        let sound = json!({"timeline": "t1", "path": dir.path().join("a.wav"), "video": null,
+            "rate": {"num": 50, "den": 1}});
+        assert_eq!(reason(sound), "refused");
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
+    }
+
+    /// A layer of media of a film of another rate is shown between the picture of its clip at
+    /// a frame and the one at the next, as a clip retimed by Frame Blend or Optical Flow is;
+    /// what is no media, or shows the same picture at both, keeps its one picture.
+    #[test]
+    fn a_layer_of_media_is_shown_towards_the_picture_of_its_clip_at_the_next_frame() {
+        let project = Project::sample();
+        let timeline = &project.timelines[0];
+        let media = |layers: &[resolve::Layer]| -> Vec<(String, i64)> {
+            layers
+                .iter()
+                .filter_map(|layer| match &layer.content {
+                    resolve::Content::Media { tick, .. } => Some((layer.clip.clone(), *tick)),
+                    _ => None,
+                })
+                .collect()
+        };
+        let frame = (0..resolve::duration(timeline))
+            .find(|frame| {
+                let here = media(&resolve::video_at(timeline, &project, *frame));
+                let there = media(&resolve::video_at(timeline, &project, frame + 1));
+                !here.is_empty()
+                    && here
+                        .iter()
+                        .zip(&there)
+                        .all(|(a, b)| a.0 == b.0 && a.1 != b.1)
+            })
+            .expect("a frame of media in the sample project");
+        let mut layers = resolve::video_at(timeline, &project, frame);
+        let after = resolve::video_at(timeline, &project, frame + 1);
+        let next = Next {
+            frame: frame + 1,
+            weight: 0.25,
+            flow: true,
+        };
+        towards(&mut layers, &after, next);
+        let ticks = media(&after);
+        let mut seen = 0;
+        for layer in &layers {
+            if let resolve::Content::Media { .. } = &layer.content {
+                let then = ticks
+                    .iter()
+                    .find(|(clip, _)| *clip == layer.clip)
+                    .unwrap()
+                    .1;
+                assert_eq!(
+                    layer.blend,
+                    Some(resolve::Blend {
+                        tick: then,
+                        weight: 0.25,
+                        flow: true
+                    })
+                );
+                seen += 1;
+            } else {
+                assert_eq!(layer.blend, None);
+            }
+        }
+        assert!(seen > 0);
+        // Towards the same frame, every layer shows the same picture there: none is mixed.
+        let mut still = resolve::video_at(timeline, &project, frame);
+        let same = still.clone();
+        towards(&mut still, &same, next);
+        assert!(still.iter().all(|layer| layer.blend.is_none()));
     }
 
     #[test]

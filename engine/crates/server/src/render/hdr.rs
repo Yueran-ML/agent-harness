@@ -50,6 +50,10 @@ use crate::managed::Output;
 use crate::play::sources::Sources;
 use crate::rpc::Fault;
 
+/// `render.hdr.preview`: what an export would say of the light of one frame, for the panel of
+/// HDR Vivid.
+pub(crate) mod preview;
+
 /// The `hdr` of `render.start`.
 #[derive(Clone, Debug, Default, Deserialize)]
 #[serde(deny_unknown_fields)]

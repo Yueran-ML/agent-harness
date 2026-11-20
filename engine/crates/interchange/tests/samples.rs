@@ -1,11 +1,13 @@
-//! The readers of OTIO and of EDLs, on files of the `OpenTimelineIO` project: the test data of
-//! its SVG adapter and of its CMX 3600 adapter, kept in `tests/samples` as they were taken
-//! (see the `NOTICE` there). They are data: nothing of them is run.
+//! The readers of OTIO, of EDLs and of FCPXML, on files of the `OpenTimelineIO` project: the
+//! test data of its SVG adapter, of its CMX 3600 adapter and of its FCPX adapter, kept in
+//! `tests/samples` as they were taken (see the `NOTICE` there). They are data: nothing of them
+//! is run.
 //!
 //! Every sample is read without a failure, and what a reader makes of several is told by
 //! hand.
 
 use columbina_interchange::edl::{self, EdlError, Options};
+use columbina_interchange::fcpxml;
 use columbina_interchange::ir::{Content, Item, Note, Timeline, Timing, Track, TrackKind};
 use columbina_interchange::otio;
 use columbina_model::retime::SignedSpeed;
@@ -488,4 +490,295 @@ fn sound_alone_is_put_on_its_track_and_its_other_channels_are_noted() {
         edl::import(text, &options),
         Err(EdlError::Malformed { line: 13, .. })
     ));
+}
+
+/// The samples of FCPXML, of the FCPX adapter: files that Final Cut Pro wrote, of version 1.8.
+/// The same project is in three of them: alone, in an event with a second project and the
+/// clips of the event, and in a library that holds that event.
+const FCPXML: [(&str, &str); 4] = [
+    (
+        "fcpx_project.fcpxml",
+        include_str!("samples/fcpx_project.fcpxml"),
+    ),
+    (
+        "fcpx_event.fcpxml",
+        include_str!("samples/fcpx_event.fcpxml"),
+    ),
+    (
+        "fcpx_library.fcpxml",
+        include_str!("samples/fcpx_library.fcpxml"),
+    ),
+    (
+        "fcpx_clips.fcpxml",
+        include_str!("samples/fcpx_clips.fcpxml"),
+    ),
+];
+
+fn final_cut(name: &str) -> Timeline {
+    let (_, text) = FCPXML.iter().find(|(sample, _)| *sample == name).unwrap();
+    fcpxml::import(text).unwrap()
+}
+
+/// The items of a track without their ids: `gap 10`, `clip 40`, `transition 15+15`.
+fn lengths(track: &Track) -> Vec<String> {
+    track
+        .items
+        .iter()
+        .map(|item| match item {
+            Item::Gap(gap) => format!("gap {}", gap.length),
+            Item::Clip(clip) => format!("clip {}", clip.length),
+            Item::Transition(t) => format!("transition {}+{}", t.before, t.after),
+        })
+        .collect()
+}
+
+/// The clips of a track, each with its markers: the frame, the colour and the name of each.
+fn marked(track: &Track) -> Vec<(&str, Vec<(i64, &str, &str)>)> {
+    track
+        .items
+        .iter()
+        .filter_map(|item| match item {
+            Item::Clip(clip) => Some(clip),
+            _ => None,
+        })
+        .map(|clip| {
+            let markers = clip
+                .markers
+                .iter()
+                .map(|m| (m.at, m.color.as_str(), m.name.as_str()))
+                .collect();
+            (clip.name.as_str(), markers)
+        })
+        .collect()
+}
+
+#[test]
+fn every_sample_of_final_cut_is_read_without_a_failure() {
+    for (name, text) in FCPXML {
+        let timeline = fcpxml::import(text).unwrap_or_else(|error| panic!("{name}: {error}"));
+        assert!(!timeline.tracks.is_empty(), "{name}");
+        assert_eq!(timeline.rate, Rate { num: 30, den: 1 }, "{name}");
+        // Every clip is cut from media of the timeline, and no media is there for nothing.
+        let named: Vec<&str> = timeline.media.iter().map(|m| m.id.as_str()).collect();
+        let mut used = vec![];
+        for item in timeline.tracks.iter().flat_map(|track| &track.items) {
+            if let Item::Clip(clip) = item {
+                let Content::Media { media, .. } = &clip.content else {
+                    panic!("{name}: {} is not cut from media", clip.name);
+                };
+                assert!(named.contains(&media.as_str()), "{name}: {media}");
+                used.push(media.as_str());
+            }
+        }
+        for id in named {
+            assert!(used.contains(&id), "{name}: {id}");
+        }
+        // And what was read is written and read again as it was.
+        let written = fcpxml::export(&timeline).text;
+        let again = fcpxml::import(&written).unwrap();
+        let without_notes = |timeline: &Timeline| Timeline {
+            notes: vec![],
+            ..timeline.clone()
+        };
+        assert_eq!(without_notes(&again), without_notes(&timeline), "{name}");
+    }
+}
+
+#[test]
+#[allow(clippy::too_many_lines)]
+fn a_project_of_final_cut_is_its_storylines_and_its_lanes_as_tracks() {
+    // The project is the first of each of the three files that have it.
+    for name in [
+        "fcpx_project.fcpxml",
+        "fcpx_event.fcpxml",
+        "fcpx_library.fcpxml",
+    ] {
+        let timeline = final_cut(name);
+        assert_eq!(timeline.name, "OpenTimeline_Project", "{name}");
+        assert_eq!((timeline.start, timeline.drop_frame), (0, false), "{name}");
+        assert_eq!(
+            (timeline.width, timeline.height, timeline.sample_rate),
+            (1920, 1080, 48000),
+            "{name}"
+        );
+        // Two fades, at the tail of the first clip and at the head of the storyline that is
+        // connected, are not read; three compound clips are laid flat, one of them the sound
+        // that is connected to another. The other project of the event is noted first.
+        let told = ["transition", "transition", "nested", "nested", "nested"];
+        if name == "fcpx_project.fcpxml" {
+            assert_eq!(kinds(&timeline), told, "{name}");
+        } else {
+            assert_eq!(kinds(&timeline)[0], "collection", "{name}");
+            assert_eq!(kinds(&timeline)[1..], told, "{name}");
+        }
+        // The picture of the primary storyline and of the two lanes above it; the sound of
+        // the primary storyline, of the lanes below it and of the two above.
+        let ids: Vec<&str> = timeline.tracks.iter().map(|t| t.id.as_str()).collect();
+        assert_eq!(
+            ids,
+            ["V1", "V2", "V3", "A1", "A2", "A3", "A4", "A5"],
+            "{name}"
+        );
+        let rows: Vec<Vec<String>> = timeline.tracks.iter().map(lengths).collect();
+        // The first clip, the first of the two compound clips, which shows 191 frames of
+        // its first clip, three clips that follow one another, and the second compound
+        // clip, which shows 243 frames of its first.
+        assert_eq!(
+            rows[0],
+            [
+                "clip 300", "gap 2100", "clip 191", "gap 709", "clip 300", "clip 300", "clip 300",
+                "clip 243",
+            ],
+            "{name}"
+        );
+        // A clip connected to a gap, the storyline that is connected, whose two clips meet
+        // in a dissolve of half a second each side, and the clip on the lane above within
+        // the first compound clip.
+        assert_eq!(
+            rows[1],
+            [
+                "gap 600",
+                "clip 300",
+                "gap 600",
+                "clip 285",
+                "transition 15+15",
+                "clip 285",
+                "gap 821",
+                "clip 300",
+            ],
+            "{name}"
+        );
+        assert_eq!(rows[2], ["gap 1937", "clip 300"], "{name}");
+        // The sound of the one clip of the primary storyline that is an `asset-clip`.
+        assert_eq!(rows[3], ["gap 3900", "clip 300"], "{name}");
+        // The sound that each `clip` holds apart from its picture, two lanes down; one of
+        // them is connected 29 frames after its picture, and one is trimmed to its second
+        // half.
+        assert_eq!(
+            rows[4],
+            [
+                "clip 300", "gap 329", "clip 300", "gap 271", "clip 300", "gap 900", "clip 191",
+                "gap 301", "clip 300", "gap 258", "clip 150", "clip 300",
+            ],
+            "{name}"
+        );
+        // The sound of the compound clip that is connected below the last, and the sound of
+        // the storyline and of the clip on the lanes above.
+        assert_eq!(rows[5], ["gap 4200", "clip 300"], "{name}");
+        assert_eq!(rows[6], ["gap 1500", "clip 285"], "{name}");
+        assert_eq!(rows[7], ["gap 1937", "clip 300"], "{name}");
+        // The files, in the order that the timeline comes to them: the one that the compound
+        // clip has beyond what is shown of it is not among them.
+        let files: Vec<&str> = timeline.media.iter().map(|m| m.name.as_str()).collect();
+        assert_eq!(
+            files,
+            ["IMG_0715", "IMG_0513", "IMG_0687", "IMG_0268", "IMG_0740", "IMG_0857", "IMG_0233",],
+            "{name}"
+        );
+        assert_eq!(
+            timeline.media[0].path, "file:///Volumes/Media/otio/IMG_0715.MOV",
+            "{name}"
+        );
+        // What the clips show, in the six hundredths of a second that the files are counted
+        // in: the compound clip from 109 thirtieths of a second into its first clip, and
+        // the clips that begin 12.53 and 7.73 seconds into their files.
+        let shown: Vec<(i64, i64)> = timeline.tracks[0]
+            .items
+            .iter()
+            .filter_map(|item| match item {
+                Item::Clip(clip) => Some(clip),
+                _ => None,
+            })
+            .map(|clip| match &clip.content {
+                Content::Media { range, .. } => {
+                    assert_eq!((range.start.scale, range.duration.scale), (600, 600));
+                    (range.start.ticks, range.duration.ticks)
+                }
+                other => panic!("{name}: {other:?}"),
+            })
+            .collect();
+        assert_eq!(
+            shown,
+            [
+                (0, 6000),
+                (2180, 3820),
+                (0, 6000),
+                (7520, 6000),
+                (4640, 6000),
+                (1140, 4860),
+            ],
+            "{name}"
+        );
+        // The markers: of a clip on the clip, a to-do marker red and one that is done green,
+        // one of a clip that holds its picture on that picture, and one of a gap on the
+        // timeline. Those at places that their clips do not show are left out.
+        assert_eq!(
+            marked(&timeline.tracks[0])[..2],
+            [
+                ("IMG_0715", vec![(180, "", "Marker 1")]),
+                ("IMG_0233", vec![(0, "GREEN", "Marker 7")]),
+            ],
+            "{name}"
+        );
+        let above = marked(&timeline.tracks[1]);
+        assert_eq!(
+            above[0],
+            ("IMG_0513", vec![(60, "RED", "Marker 5")]),
+            "{name}"
+        );
+        assert_eq!(
+            above[2],
+            ("IMG_0740", vec![(152, "", "Marker 4")]),
+            "{name}"
+        );
+        let below = marked(&timeline.tracks[4]);
+        assert_eq!(
+            below[1],
+            ("IMG_0513", vec![(212, "", "Marker 2")]),
+            "{name}"
+        );
+        assert_eq!(below[2], ("IMG_0687", vec![]), "{name}");
+        let of_timeline: Vec<(i64, &str)> = timeline
+            .markers
+            .iter()
+            .map(|m| (m.at, m.name.as_str()))
+            .collect();
+        assert_eq!(of_timeline, [(1096, "Marker 9")], "{name}");
+        // The picture and the sound of an `asset-clip` are linked.
+        let link = |track: usize, item: usize| match &timeline.tracks[track].items[item] {
+            Item::Clip(clip) => clip.link.clone(),
+            other => panic!("{name}: {other:?}"),
+        };
+        assert!(link(0, 6).is_some(), "{name}");
+        assert_eq!(link(0, 6), link(3, 1), "{name}");
+        assert_eq!(link(0, 0), None, "{name}");
+    }
+}
+
+#[test]
+fn the_clips_of_an_event_alone_are_read_by_their_first_compound_clip() {
+    let timeline = final_cut("fcpx_clips.fcpxml");
+    assert_eq!(kinds(&timeline), ["collection"]);
+    assert!(timeline.notes[0].reason.contains("compound_clip_1"));
+    assert_eq!(timeline.name, "compound_clip_1");
+    let rows: Vec<Vec<String>> = timeline.tracks.iter().map(lengths).collect();
+    assert_eq!(
+        rows,
+        [
+            vec!["clip 300", "gap 900", "clip 300", "gap 300", "clip 300"],
+            vec!["gap 600", "clip 300"],
+            vec!["gap 1200", "clip 300", "gap 300", "clip 300"],
+            vec!["clip 300", "gap 301", "clip 300"],
+        ]
+    );
+    let of_tracks: Vec<_> = timeline.tracks.iter().map(|track| track.kind).collect();
+    assert_eq!(
+        of_tracks,
+        [
+            TrackKind::Video,
+            TrackKind::Video,
+            TrackKind::Audio,
+            TrackKind::Audio
+        ]
+    );
 }

@@ -943,7 +943,11 @@ class Fake:
         asked: object = params.get("clips", {})
         clips = cast("dict[str, Any]", asked) if isinstance(asked, dict) else {"": None}
         pictured = [one["id"] for one in timeline["tracks"] if one["kind"] == "video"]
-        tracks: list[str] = clips.get("tracks", pictured[:1])
+        given: object = clips.get("tracks", pictured[:1])
+        # None where the tracks are no list, which is refused below.
+        tracks = (
+            [str(one) for one in cast("list[object]", given)] if isinstance(given, list) else None
+        )
         handles: object = clips.get("handles", 0)
         pattern: object = clips.get("name", "{stem}_{index}")
         parts = pattern.replace("}", "{").split("{")[1::2] if isinstance(pattern, str) else [""]
@@ -954,7 +958,7 @@ class Fake:
         )
         if (
             set(clips) - {"tracks", "handles", "name"}
-            or not isinstance(tracks, list)
+            or tracks is None
             or any(track not in pictured for track in tracks)
             or len(set(tracks)) != len(tracks)
             or type(handles) is not int
@@ -1220,7 +1224,8 @@ class Fake:
             plain = re.sub("[^A-Za-z0-9-]", "_", found["name"])
             for track in pictures:
                 for clip in track.get("clips", []):
-                    if not (clip.get("grade") or {}).get("nodes"):
+                    grade = cast("dict[str, Any]", clip.get("grade") or {})
+                    if not grade.get("nodes"):
                         continue
                     cube = folder / f"{plain}.{clip['id']}.cube"
                     cube.write_text("LUT_3D_SIZE 33\n", encoding="utf-8")

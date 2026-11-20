@@ -1260,7 +1260,7 @@ async def test_the_hdr_of_a_render_is_asked_for_as_the_protocol_says_it(
         # What is left out is left to the engine; what goes with a curve is not given without it.
         assert RenderHdr().params() == {}
         assert RenderHdr(vivid=RenderVivid()).params() == {"vivid": {"enabled": True}}
-        sets = ({"target": 2771, "splines": []},)
+        sets: tuple[dict[str, Any], ...] = ({"target": 2771, "splines": []},)
         assert RenderVivid(curve="given", sets=sets, saturation=(128, 120)).params() == {
             "enabled": True,
             "curve": "given",

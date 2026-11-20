@@ -503,7 +503,9 @@ class _RenderQueue(_Project):
 
     action: Literal["list", "add", "start", "stop", "retry", "remove", "wait"]
     jobs: list[_QueueJob] = Field(
-        default_factory=list, max_length=64, description="add: the jobs, all added or none."
+        default_factory=list[_QueueJob],
+        max_length=64,
+        description="add: the jobs, all added or none.",
     )
     folder: str = Field(
         default="out",

@@ -19,7 +19,7 @@ holds, so that the agent need not count either:
 """
 
 from collections.abc import Mapping
-from typing import Any
+from typing import Any, cast
 
 from columbina.video.edits import Rate, Timecode
 from columbina.video.retime import Course, course_of
@@ -89,7 +89,8 @@ def start_of(timeline: Mapping[str, Any]) -> Timecode:
     start: Any = timeline.get("start_timecode")
     if not isinstance(start, Mapping):
         return Timecode(frame=0)
-    return Timecode(frame=int(start.get("frame", 0)), drop_frame=bool(start.get("drop_frame")))
+    said = cast("Mapping[str, Any]", start)
+    return Timecode(frame=int(said.get("frame", 0)), drop_frame=bool(said.get("drop_frame")))
 
 
 def marker_frame(clip: Mapping[str, Any], at: int, rate: Rate) -> int | None:
@@ -133,7 +134,8 @@ def told_markers(
     start = start_of(timeline)
     told: list[dict[str, Any]] = []
     of: Mapping[str, Any] = timeline if clip is None else clip
-    for marker in of.get("markers") or []:
+    marks = cast("list[Mapping[str, Any]]", of.get("markers") or [])
+    for marker in marks:
         at = int(marker["at"])
         frame = at if clip is None else marker_frame(clip, at, rate)
         item: dict[str, Any] = {**marker, "frame": frame}

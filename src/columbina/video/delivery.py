@@ -282,7 +282,9 @@ class Deliverer:
             settings["subtitle_tracks"] = chosen
         if audio:
             own: object = settings.get("audio")
-            base = cast("Mapping[str, Any]", own) if isinstance(own, Mapping) else {}
+            base: Mapping[str, Any] = (
+                cast("Mapping[str, Any]", own) if isinstance(own, Mapping) else {}
+            )
             settings["audio"] = {**base, **audio}
         return PresetSettings(applied.preset, applied.extension, settings, applied.warnings)
 

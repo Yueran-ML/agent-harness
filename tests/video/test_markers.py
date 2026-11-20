@@ -198,10 +198,17 @@ def test_a_new_timeline_starts_at_one_hour_of_its_rate_as_the_engine_counts_it()
 
 
 def test_a_timeline_that_the_agent_adds_without_saying_where_it_starts_starts_at_one_hour() -> None:
-    plain = {"id": "$t", "name": "Cut", "rate": {"num": 30000, "den": 1001}, "width": 1920,
-             "height": 1080, "sample_rate": 48000, "tracks": []}  # fmt: skip
-    told = {**plain, "start_timecode": {"frame": 0, "drop_frame": False}}
-    wrong = {**plain, "rate": {"num": 0, "den": 1}}
+    plain: dict[str, Any] = {
+        "id": "$t",
+        "name": "Cut",
+        "rate": {"num": 30000, "den": 1001},
+        "width": 1920,
+        "height": 1080,
+        "sample_rate": 48000,
+        "tracks": [],
+    }
+    told: dict[str, Any] = {**plain, "start_timecode": {"frame": 0, "drop_frame": False}}
+    wrong: dict[str, Any] = {**plain, "rate": {"num": 0, "den": 1}}
     batch: list[dict[str, Any]] = [
         {"op": "add_timeline", "timeline": dict(plain)},
         {"op": "add_timeline", "timeline": dict(told)},

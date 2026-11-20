@@ -121,7 +121,7 @@ def read_as(format: str | None, path: Path) -> ExchangeSource | None:
             raise ExchangeError(
                 f"{format} is written and not read; an import is one of {', '.join(_READ)}"
             )
-        return cast("ExchangeSource", format)
+        return format
     return "fcpxml" if path.suffix.lower() == ".xml" else None
 
 
@@ -215,7 +215,7 @@ async def exported(
         format,
         path=path,
         track=track,
-        cdl=cast("Literal['comments', 'reference'] | None", cdl),
+        cdl=cdl,
         luts=luts,
         replace=replace,
     )
@@ -292,7 +292,9 @@ async def imported(
             await engine.undo()
         raise
     beside: object = said.get("beside")
-    aside = cast("Mapping[str, Any]", beside) if isinstance(beside, Mapping) else {}
+    aside: Mapping[str, Any] = (
+        cast("Mapping[str, Any]", beside) if isinstance(beside, Mapping) else {}
+    )
     result: dict[str, Any] = {
         "revision": said.get("revision"),
         "timeline": said.get("timeline"),

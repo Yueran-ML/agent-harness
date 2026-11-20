@@ -267,7 +267,8 @@ def _starts_at(item: Mapping[str, Any]) -> dict[str, str]:
     """
     facts: Any = item.get("facts") or {}
     code: Any = facts.get("timecode")
-    rate: Any = (facts.get("video") or {}).get("rate")
+    video = cast("Mapping[str, Any]", facts.get("video") or {})
+    rate: Any = video.get("rate")
     if not isinstance(code, Mapping) or not isinstance(rate, Mapping):
         return {}
     try:

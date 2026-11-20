@@ -219,3 +219,62 @@ async fn a_timeline_is_written_as_the_files_of_other_editors_and_read_back_in_on
     assert_eq!(refused["code"], -32602, "{refused}");
     assert_eq!(refused["data"]["reason"], "format", "{refused}");
 }
+
+/// The first clip of the first track of the timeline `id` of the project.
+async fn first_clip(client: &mut super::Client, id: &Value) -> Value {
+    let now = project(client).await["project"].clone();
+    let timelines = now["timelines"].as_array().unwrap();
+    let read = timelines.iter().find(|t| t["id"] == *id).unwrap();
+    read["tracks"][0]["clips"][0].clone()
+}
+
+#[tokio::test]
+async fn the_cdls_of_an_edl_are_answered_and_put_as_nodes_where_that_is_asked_for() {
+    let dir = project_dir();
+    let engine = engine(dir.path(), &["--headless", "--idle-seconds", "1"]).await;
+    let mut agent = engine.client("agent").await;
+    agent
+        .apply(json!([{ "op": "add_media", "media": media("$m", "a.mp4") }]))
+        .await;
+    let list = dir.path().join("graded.edl");
+    std::fs::write(
+        &list,
+        "TITLE: Graded\nFCM: NON-DROP FRAME\n\n\
+         001  AX       V     C        00:00:00:00 00:00:02:00 01:00:00:00 01:00:02:00\n\
+         * FROM CLIP NAME: a.mp4\n\
+         *ASC_SOP (1.250000 1.000000 1.000000)(0.000000 0.000000 -0.100000)\
+         (1.000000 1.000000 1.000000)\n\
+         *ASC_SAT 1.000000\n",
+    )
+    .unwrap();
+    // Answered with the clip that each is of, and nothing is done with them.
+    let params = json!({ "path": list, "rate": { "num": 25, "den": 1 } });
+    let imported = agent.result("timeline.import", Some(params.clone())).await;
+    let cdls = imported["cdls"].as_array().unwrap();
+    assert_eq!(cdls.len(), 1, "{imported}");
+    assert_eq!(cdls[0]["clip"], imported["names"]["$clip1"], "{imported}");
+    assert_eq!(cdls[0]["applied"], false);
+    assert_eq!(cdls[0]["cdl"]["slope"], json!([1.25, 1.0, 1.0]));
+    assert_eq!(cdls[0]["cdl"]["offset"], json!([0.0, 0.0, -0.1]));
+    assert_eq!(cdls[0]["cdl"]["saturation"], 1.0);
+    let plain = first_clip(&mut agent, &imported["timeline"]).await;
+    assert_eq!(plain["grade"]["nodes"], json!([]));
+    // Asked for, each is the first node of the grade of its clip, in the same transaction.
+    let mut applying = params;
+    applying["cdl"] = json!("apply");
+    let imported = agent.result("timeline.import", Some(applying)).await;
+    assert_eq!(imported["cdls"][0]["applied"], true, "{imported}");
+    assert_eq!(imported["done"].as_array().unwrap().len(), 1, "{imported}");
+    let graded = first_clip(&mut agent, &imported["timeline"]).await;
+    let nodes = graded["grade"]["nodes"].as_array().unwrap();
+    assert_eq!(nodes.len(), 1, "{graded}");
+    assert_eq!(
+        (&nodes[0]["id"], &nodes[0]["label"]),
+        (&json!("cdl1"), &json!("CDL"))
+    );
+    assert_eq!(graded["grade"]["links"].as_array().unwrap().len(), 2);
+    // What it does not take is refused.
+    let wrong = json!({ "path": list, "cdl": "ignore" });
+    let refused = agent.error("timeline.import", Some(wrong)).await;
+    assert_eq!(refused["code"], -32602, "{refused}");
+}

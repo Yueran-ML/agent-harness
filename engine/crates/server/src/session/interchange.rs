@@ -15,7 +15,13 @@
 //! `media.inspect` reads them, each alone, so that one that is not there leaves its clips
 //! out and not the whole import, and the operations are made of the project as it then is
 //! (`to_model::import`), while it is locked. It answers as `transaction.apply` does, with
-//! what was not carried and what the project cannot hold beside it.
+//! what was not carried and what the project cannot hold beside it; and, of an EDL, with the
+//! CDL that it says of each clip, which `"cdl": "apply"` puts as the first node of the grade
+//! of the clip in the same transaction.
+//!
+//! With `luts`, `timeline.export` also bakes the grade of each graded clip that it writes
+//! into a cube of 33 points, as `grade.export_lut` does (`crate::lut_export`), in the folder
+//! that is named: what a CDL cannot say of a grade goes to another editor so (plan Q22).
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -27,6 +33,7 @@ use columbina_interchange::edl::{self, CdlForm};
 use columbina_interchange::ir::{Note, NoteKind, Place, Timeline};
 use columbina_interchange::to_model::{self, Beside, Candidate, Inspected};
 use columbina_interchange::{fcpxml, from_model, otio};
+use columbina_model::grade::Target;
 use columbina_model::keyframes::KeyClock;
 use columbina_model::{Change, Project, Rate};
 use serde::{Deserialize, Serialize};
@@ -36,13 +43,14 @@ use serde_json::{json, Value};
 use super::{
     cannot_read, read, tell_when_due, wait_for, Connection, Engine, Kind, Reply, WorkedOutError,
 };
+use crate::grading::LutPlaces;
 use crate::rpc::{self, Fault};
 
 /// What `timeline.export` takes.
-const EXPORT_TAKES: &str = r#"{"timeline":"t1","format":"otio"|"edl"|"fcpxml"|"marker_edl"|"cdl"|"ccc","track"?:"V1","cdl"?:"comments"|"reference","path"?:"<file>","replace"?:false}"#;
+const EXPORT_TAKES: &str = r#"{"timeline":"t1","format":"otio"|"edl"|"fcpxml"|"marker_edl"|"cdl"|"ccc","track"?:"V1","cdl"?:"comments"|"reference","path"?:"<file>","replace"?:false,"luts"?:{"folder":"<folder>"}}"#;
 
 /// What `timeline.import` takes.
-const IMPORT_TAKES: &str = r#"{"path":"<file>","format"?:"otio"|"edl"|"fcpxml","rate"?:{"num":25,"den":1},"start"?:90000,"revision"?:12}"#;
+const IMPORT_TAKES: &str = r#"{"path":"<file>","format"?:"otio"|"edl"|"fcpxml","rate"?:{"num":25,"den":1},"start"?:90000,"revision"?:12,"cdl"?:"apply"}"#;
 
 /// What a timeline is written as.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
@@ -82,6 +90,26 @@ struct Export {
     /// Whether a file that is there is written over.
     #[serde(default)]
     replace: bool,
+    /// Where the grade of each graded clip is baked as a LUT: not at all, where it is left
+    /// out.
+    #[serde(default)]
+    luts: Option<Luts>,
+}
+
+/// Where the LUTs of the clips of an export are written.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Luts {
+    /// The folder, which is there.
+    folder: String,
+}
+
+/// What is done with the CDLs that a file says of its clips.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum CdlUse {
+    /// Each is put as the first node of the grade of its clip.
+    Apply,
 }
 
 /// What a file is read as.
@@ -112,6 +140,10 @@ struct Import {
     /// The revision that the project is to be at, as `transaction.apply` takes one.
     #[serde(default)]
     revision: Option<u64>,
+    /// What is done with the CDLs that an EDL says: they are answered alone, where it is
+    /// left out.
+    #[serde(default)]
+    cdl: Option<CdlUse>,
 }
 
 /// The answer to `timeline.import`: that of `transaction.apply`, and what the import tells.
@@ -129,6 +161,28 @@ struct Imported<'a> {
     /// What the project cannot hold: the media whose files are not there, and the clips that
     /// were left out.
     beside: Value,
+    /// The CDL that the file says of each clip that was put, by the id of the clip, and
+    /// whether it was put as a node.
+    cdls: Vec<Value>,
+    /// The id that the file names the CDL of a clip by, in a collection beside it.
+    cdl_references: Vec<Value>,
+}
+
+/// What a file says: its timeline, and, of an EDL, the CDL of each clip and the id that it
+/// names one by, by the ids of the clips.
+struct Said {
+    timeline: Timeline,
+    cdls: BTreeMap<String, Cdl>,
+    references: BTreeMap<String, String>,
+}
+
+/// What an import tells beside its operations.
+#[derive(Default)]
+struct Told {
+    notes: Vec<Note>,
+    beside: Beside,
+    /// The name in the transaction of each clip that was put, by its id in the file.
+    clips: BTreeMap<String, String>,
 }
 
 /// A path that a client names: absolute, or refused.
@@ -244,6 +298,100 @@ fn cdls_of(
     Ok((cdls, notes))
 }
 
+/// The name of a timeline as a part of the name of a file: what is neither a letter nor a
+/// digit of ASCII is `_`, as the ids of the CDLs of an EDL are written.
+fn plain_name(name: &str) -> String {
+    name.chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '-' {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect()
+}
+
+/// Bake the grade of each graded clip of the timeline that `asked` names into a cube of 33
+/// points in `folder`, named by the timeline and the clip (`Cut.c7.cube`): of the track of an
+/// EDL or of CDLs, and else of every track of picture. Each is baked as `grade.export_lut`
+/// bakes the grade of a clip, at its first frame. What was written, and a note for each:
+/// one that cannot be baked is noted with why, and the others are written.
+fn luts_of(
+    project: &Project,
+    dir: &Path,
+    places: &LutPlaces,
+    asked: &Export,
+    folder: &Path,
+) -> Result<(Vec<Value>, Vec<Note>), Fault> {
+    if !folder.is_dir() {
+        return Err(
+            Fault::params(format!("{} is not a folder", folder.display()))
+                .with_data(json!({"reason": "not_a_folder", "path": folder})),
+        );
+    }
+    let mut written = vec![];
+    let mut notes = vec![];
+    let Some(timeline) = project.timelines.iter().find(|t| t.id == asked.timeline) else {
+        return Ok((written, notes));
+    };
+    let one = matches!(asked.format, Format::Edl | Format::Cdl | Format::Ccc);
+    let pictures = timeline
+        .tracks
+        .iter()
+        .filter(|track| track.kind == columbina_model::TrackKind::Video);
+    let named = asked.track.as_deref();
+    let tracks: Vec<_> = pictures
+        .filter(|track| named.is_none_or(|named| track.id == named))
+        .take(if one || named.is_some() {
+            1
+        } else {
+            usize::MAX
+        })
+        .collect();
+    for track in tracks {
+        for clip in track.clips.iter().filter(|clip| !clip.grade.is_empty()) {
+            let name = format!("{}.{}.cube", plain_name(&timeline.name), clip.id);
+            let place = Place::Item {
+                track: track.id.clone(),
+                item: clip.id.clone(),
+            };
+            let file = folder.join(&name);
+            let baked = file
+                .to_str()
+                .ok_or_else(|| "its path is not text".to_owned());
+            let baked = baked.and_then(|path| {
+                let request = crate::lut_export::Request {
+                    grade: Target::Clip {
+                        timeline: timeline.id.clone(),
+                        clip: clip.id.clone(),
+                    },
+                    node: None,
+                    size: 33,
+                    path: path.to_owned(),
+                    frame: None,
+                    replace: asked.replace,
+                };
+                crate::lut_export::export(project, dir, places, &request)
+                    .map_err(|fault| fault.message)
+            });
+            let reason = match baked {
+                Ok(_) => {
+                    written.push(json!({"track": track.id, "clip": clip.id, "path": file}));
+                    format!("its grade is written as the LUT {name}")
+                }
+                Err(message) => format!("its grade could not be written as a LUT: {message}"),
+            };
+            notes.push(Note {
+                kind: NoteKind::Grade,
+                place,
+                reason,
+            });
+        }
+    }
+    Ok((written, notes))
+}
+
 /// A timeline as it was written: the text, what the file does not carry of the timeline, and
 /// what the project has that is not exchanged at all.
 struct Written {
@@ -340,14 +488,27 @@ async fn export(
 ) -> Result<Reply, Reply> {
     let asked: Export = rpc::params("timeline.export", EXPORT_TAKES, params)?;
     let path = asked.path.as_deref().map(absolute).transpose()?;
+    let folder = asked.luts.as_ref().map(|luts| absolute(&luts.folder));
+    let folder = folder.transpose()?;
     let project = engine.state.lock().await.history.project().clone();
+    let places = engine.luts.clone();
+    let dir = PathBuf::from(&engine.project);
     // Written, and put where it is asked for, on a thread of its own.
     let made = tokio::task::spawn_blocking(move || {
-        let written = written(&project, &asked)?;
+        let mut written = written(&project, &asked)?;
+        let mut luts = None;
+        if let Some(folder) = &folder {
+            let (baked, told) = luts_of(&project, &dir, &places, &asked, folder)?;
+            written.notes.extend(told);
+            luts = Some(baked);
+        }
         let mut result = json!({
             "notes": notes_json(&written.notes),
             "beyond": notes_json(&written.beyond),
         });
+        if let Some(luts) = luts {
+            result["luts"] = json!(luts);
+        }
         match path {
             Some(path) => {
                 if path.exists() && !asked.replace {
@@ -399,15 +560,36 @@ fn text_of(path: &Path) -> Result<String, Fault> {
         .map_err(|error| cannot_read(&file.display().to_string(), "read", &error.to_string()))
 }
 
-/// The timeline that `text` writes, read as `source`: an EDL at `rate`, from `start`.
-fn parsed(text: &str, source: Source, rate: Rate, start: Option<i64>) -> Result<Timeline, String> {
+/// What `text` says, read as `source`: an EDL at `rate`, from `start`, with its CDLs.
+fn parsed(text: &str, source: Source, rate: Rate, start: Option<i64>) -> Result<Said, String> {
+    let alone = |timeline: Timeline| Said {
+        timeline,
+        cdls: BTreeMap::new(),
+        references: BTreeMap::new(),
+    };
     match source {
-        Source::Otio => otio::import(text).map_err(|error| error.to_string()),
-        Source::Fcpxml => fcpxml::import(text).map_err(|error| error.to_string()),
+        Source::Otio => otio::import(text)
+            .map(alone)
+            .map_err(|error| error.to_string()),
+        Source::Fcpxml => fcpxml::import(text)
+            .map(alone)
+            .map_err(|error| error.to_string()),
         Source::Edl => edl::import(text, &edl::Options { rate, start })
-            .map(|read| read.timeline)
+            .map(|read| Said {
+                timeline: read.timeline,
+                cdls: read.cdls,
+                references: read.cdl_references,
+            })
             .map_err(|error| error.to_string()),
     }
+}
+
+/// A CDL as it is answered.
+fn cdl_json(cdl: &Cdl) -> Value {
+    json!({
+        "slope": cdl.slope, "offset": cdl.offset, "power": cdl.power,
+        "saturation": cdl.saturation,
+    })
 }
 
 /// Each of the files at `paths` as media, as `media.inspect` reads one, or none where it is
@@ -472,29 +654,58 @@ async fn import(
     // The file is read, and what it wants of the project found, with the state let go.
     let read_file = tokio::task::spawn_blocking(move || {
         let text = text_of(&path)?;
-        let timeline = parsed(&text, source, rate, start).map_err(|message| {
+        let said = parsed(&text, source, rate, start).map_err(|message| {
             let said = format!("{named} cannot be read as a timeline: {message}");
             Fault::new(rpc::CANNOT_READ, said)
                 .with_data(json!({"reason": "not_a_timeline", "path": named, "message": message}))
         })?;
-        let wanted = to_model::wanted(&timeline, &candidates);
-        Ok::<_, Fault>((timeline, wanted))
+        let wanted = to_model::wanted(&said.timeline, &candidates);
+        Ok::<_, Fault>((said, wanted))
     });
-    let (timeline, wanted) = read_file
+    let (said, wanted) = read_file
         .await
         .map_err(|error| Fault::new(rpc::CANNOT_READ, format!("the engine failed: {error}")))??;
     let files = inspected(engine, wanted.inspect).await;
+    // The CDLs that are put as nodes: those of the file, where that is asked for.
+    let apply = asked.cdl == Some(CdlUse::Apply);
+    let none = BTreeMap::new();
+    let put = if apply { &said.cdls } else { &none };
+    let timeline = &said.timeline;
     // The operations are made of the project as it is once it is locked, and applied at once.
-    let mut told: Option<(Vec<Note>, Beside)> = None;
+    let mut told: Option<Told> = None;
     let mut state = engine.state.lock().await;
     let applied =
         state.apply_changes_locked(kind, asked.revision, None, Instant::now(), |project| {
             let candidates: Vec<Candidate> =
                 project.media.iter().cloned().map(Candidate::of).collect();
-            let made = to_model::import(&timeline, &candidates, &files).map_err(|error| {
-                Fault::new(rpc::REFUSED, error.to_string()).with_data(json!({"reason": "import"}))
-            })?;
-            told = Some((made.notes, made.beside));
+            let made =
+                to_model::import_graded(timeline, &candidates, &files, put).map_err(|error| {
+                    Fault::new(rpc::REFUSED, error.to_string())
+                        .with_data(json!({"reason": "import"}))
+                })?;
+            let mut notes = made.notes;
+            // A CDL saturates about the luma of BT.709, and the engine about that of the
+            // space that the project works in.
+            let saturated = put.values().any(|cdl| (cdl.saturation - 1.0).abs() > 1e-9);
+            let elsewhere = if saturated {
+                let luma = working(project)?.luma;
+                (0..3).any(|i| (luma[i] - cdl::REC709_LUMA[i]).abs() > 1e-6)
+            } else {
+                false
+            };
+            if elsewhere {
+                notes.push(Note {
+                    kind: NoteKind::Grade,
+                    place: Place::Timeline,
+                    reason: "a CDL saturates about the luma of BT.709, and the project works                              in another space: the saturation of the CDLs is about its luma"
+                        .to_owned(),
+                });
+            }
+            told = Some(Told {
+                notes,
+                beside: made.beside,
+                clips: made.clips,
+            });
             Ok(made
                 .ops
                 .into_iter()
@@ -511,7 +722,21 @@ async fn import(
     if let Some(due) = result.due {
         tell_when_due(engine, due);
     }
-    let (notes, beside) = told.unwrap_or_default();
+    let told = told.unwrap_or_default();
+    // The id that the engine gave the clip that the file knows as `clip`, if it was put.
+    let id_of = |clip: &String| told.clips.get(clip).and_then(|name| result.names.get(name));
+    let cdls = said
+        .cdls
+        .iter()
+        .filter_map(|(clip, cdl)| {
+            Some(json!({"clip": id_of(clip)?, "cdl": cdl_json(cdl), "applied": apply}))
+        })
+        .collect();
+    let cdl_references = said
+        .references
+        .iter()
+        .filter_map(|(clip, named)| Some(json!({"clip": id_of(clip)?, "id": named})))
+        .collect();
     let answer = Imported {
         revision: result.revision,
         done: &result.done,
@@ -519,8 +744,10 @@ async fn import(
         names: &result.names,
         clamped: &result.clamped,
         timeline: result.names.get(to_model::TIMELINE).map(String::as_str),
-        notes: notes_json(&notes),
-        beside: beside_json(&beside),
+        notes: notes_json(&told.notes),
+        beside: beside_json(&told.beside),
+        cdls,
+        cdl_references,
     };
     let line = rpc::result_line(id, &answer);
     Ok(engine.finish(state, connection, line))
@@ -679,6 +906,7 @@ mod tests {
             cdl,
             path: None,
             replace: false,
+            luts: None,
         };
         // The gain of the first clip, which a CDL says exactly where Lum Mix is 0.
         let grade = {
@@ -736,5 +964,71 @@ mod tests {
             written(&project, &wrong).err().unwrap().data.unwrap()["reason"],
             "edl"
         );
+    }
+
+    #[test]
+    fn the_grade_of_each_graded_clip_is_baked_as_a_lut_beside_the_export() {
+        let dir = tempfile::tempdir().unwrap();
+        let places = LutPlaces::new(dir.path());
+        let mut project = Project::sample();
+        let mut primaries = Primaries::default();
+        primaries.gain.r = Param::Fixed(1.25);
+        project.timelines[0].tracks[0].clips[0].grade = grade_of(&primaries);
+        let asked = Export {
+            timeline: "t1".into(),
+            format: Format::Otio,
+            track: None,
+            cdl: None,
+            path: None,
+            replace: false,
+            luts: None,
+        };
+        // The one clip of picture that is graded, named by the timeline and the clip.
+        let (written, notes) = luts_of(&project, dir.path(), &places, &asked, dir.path()).unwrap();
+        let file = dir.path().join("Timeline_1.c1.cube");
+        assert_eq!(
+            written,
+            [json!({"track": "V1", "clip": "c1", "path": file})]
+        );
+        let cube = std::fs::read_to_string(&file).unwrap();
+        assert!(
+            cube.contains("LUT_3D_SIZE 33"),
+            "{}",
+            &cube[..cube.len().min(200)]
+        );
+        let told: Vec<_> = notes
+            .iter()
+            .map(|note| (note.kind, note.reason.as_str()))
+            .collect();
+        assert_eq!(
+            told,
+            [(
+                NoteKind::Grade,
+                "its grade is written as the LUT Timeline_1.c1.cube"
+            )]
+        );
+        // A cube that is there is not written over unless that is asked for, which is noted.
+        let (again, notes) = luts_of(&project, dir.path(), &places, &asked, dir.path()).unwrap();
+        assert_eq!(again, [] as [Value; 0]);
+        assert!(notes[0]
+            .reason
+            .starts_with("its grade could not be written as a LUT"));
+        let over = Export {
+            replace: true,
+            ..asked
+        };
+        let (again, _) = luts_of(&project, dir.path(), &places, &over, dir.path()).unwrap();
+        assert_eq!(again.len(), 1);
+        // A folder that is not there is refused.
+        let nowhere = dir.path().join("nowhere");
+        let refused = luts_of(&project, dir.path(), &places, &over, &nowhere);
+        assert_eq!(
+            refused.err().unwrap().data.unwrap()["reason"],
+            "not_a_folder"
+        );
+        assert_eq!(plain_name("My cut: 2"), "My_cut__2");
+        let params = r#"{"path":"C:/cut.edl","cdl":"apply"}"#;
+        let asked: Import = serde_json::from_str(params).unwrap();
+        assert_eq!(asked.cdl, Some(CdlUse::Apply));
     }
 }

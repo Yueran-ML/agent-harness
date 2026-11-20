@@ -76,6 +76,9 @@ describe('the TS mirror of the protocol', () => {
     expect(methods).toContain('transport.scrub_audio');
     expect(methods).toEqual(expect.arrayContaining(['transport.loop', 'transport.play_range']));
     expect(methods).not.toContain('transport.*');
+    // The preview of HDR Vivid, which the panel of the Deliver page calls.
+    expect(methods).toContain('render.hdr.preview');
+    expect(keysOf('PageMethods').has('render.hdr.preview')).toBe(true);
     expect(notifications).toContain('automation.written');
     expect(cells('| `trim` | `edge:in\\|out` |')).toEqual(['`trim`', '`edge:in\\|out`']);
   });

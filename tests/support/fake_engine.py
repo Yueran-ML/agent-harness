@@ -1034,6 +1034,109 @@ class Fake:
             "histogram": {"bins": bins, **dict.fromkeys(names, counts)},
         }
 
+    def render_hdr_preview(self, _asking: "Connection", params: dict[str, Any]) -> dict[str, Any]:
+        """What an export of PQ would say of the light of a frame: the same of every frame.
+
+        The fake measures nothing and makes no curve: the statistics are of one frame of a film
+        mastered for 1000 nits, each display asked for has a straight line from black to its
+        most as its curve, and a set given is told with that line too. What the engine refuses
+        of the request itself is refused (a timeline or a frame that is not there, a height, a
+        number of points or displays beyond what is taken); of a set, only a code that its
+        field does not hold is said wrong, by its path. The output of the project is taken to
+        be of PQ, as the fake takes it for ``render.start``.
+        """
+        self.looked.append(("render.hdr.preview", copy.deepcopy(params)))
+        named, frame = params.get("timeline"), params.get("frame")
+        timeline = next((one for one in self.project["timelines"] if one["id"] == named), None)
+        if timeline is None:
+            told = {"reason": "missing", "timeline": named}
+            raise RefusedError(-32602, f"there is no timeline {named} in the project", told)
+        if type(frame) is not int:
+            raise RefusedError(-32602, "render.hdr.preview takes a frame", {"reason": "params"})
+        if not 0 <= frame < _duration(timeline):
+            message = f"the timeline has no frame {frame}"
+            raise RefusedError(-32602, message, {"reason": "out_of_range", "frame": frame})
+        height, points = params.get("height", 270), params.get("points", 65)
+        targets = cast("list[float]", params.get("targets") or [])
+        for reason, fits in (
+            ("height", _whole(height, 16, 2160)),
+            ("points", _whole(points, 2, 257)),
+            ("targets", len(targets) <= 4),
+        ):
+            if not fits:
+                message = f"render.hdr.preview: {reason} is beyond what is taken"
+                raise RefusedError(-32602, message, {"reason": reason})
+        hdr = cast("dict[str, Any]", params.get("hdr") or {})
+        vivid = cast("dict[str, Any]", hdr.get("vivid") or {})
+
+        def level(code: int, nits: float) -> dict[str, Any]:
+            return {"code": code, "pq": round(code / 4095, 6), "nits": nits}
+
+        def line(pq: float, nits: float) -> list[dict[str, Any]]:
+            """A straight line from black to a display's most: no curve of the standard."""
+            return [
+                {"in": 0.0, "out": 0.0, "in_nits": 0.0, "out_nits": 0.0},
+                {"in": pq, "out": pq, "in_nits": nits, "out_nits": nits},
+            ]
+
+        base = {"m_p": 6144, "m_m": 24, "m_a": 924, "m_b": 0, "m_n": 10, "k1": 1, "k2": 1}
+        base.update({"k3": 1, "delta_mode": 0, "delta": 0})
+        # The code of a display of 500 nits is 2771: other displays are told by that scale.
+        references = [
+            {
+                "target": round(2771 * nits / 500),
+                "target_nits": nits,
+                "max_lum": {"pq": 0.6766, "nits": nits},
+                "base": dict(base),
+                "points": line(0.6766, nits),
+            }
+            for nits in targets or cast("list[float]", vivid.get("targets") or [])
+        ]
+        faults: list[dict[str, Any]] = []
+        sets: list[dict[str, Any]] = []
+        for index, one in enumerate(cast("list[dict[str, Any]]", vivid.get("sets") or [])):
+            wrong = [
+                {
+                    "field": f"sets[{index}].base.{field}",
+                    "reason": "range",
+                    "message": f"base_param_{field} is {code}: its {bits} bits hold less",
+                }
+                for field, bits in (("m_p", 14), ("m_m", 6), ("m_a", 10), ("m_b", 10), ("m_n", 6))
+                if (code := cast("dict[str, Any]", one.get("base") or {}).get(field, 0)) >> bits
+            ]
+            faults.extend(wrong)
+            told_set: dict[str, Any] = {"target": one.get("target"), "faults": wrong}
+            told_set["sdr"] = one.get("target") == 2080
+            if not wrong and not told_set["sdr"]:
+                told_set["points"] = line(0.6766, 500.0)
+            sets.append(told_set)
+        statistics = {
+            "minimum": level(88, 0.01),
+            "average": level(2327, 180.0),
+            "variance": {"code": 1066, "pq": round(1066 / 4095, 6)},
+            "maximum": level(3079, 1000.6),
+        }
+        scene: dict[str, Any] = {"index": 0, "from": 0, "to": _duration(timeline)}
+        if params.get("scene") is True:
+            scene.update(statistics=statistics, drawn=min(_duration(timeline), 240))
+        by_scene = params.get("scene") is True and vivid.get("statistics") == "scene"
+        return {
+            "timeline": named,
+            "frame": frame,
+            "width": round(cast("int", height) * 16 / 9),
+            "height": height,
+            "mastering_nits": 1000.0,
+            "light": {"max": 1000.6, "average": 180.0},
+            "statistics": statistics,
+            "scene": scene,
+            "basis": "scene" if by_scene else "frame",
+            "axis": [{"nits": 100.0, "pq": 0.508078}, {"nits": 1000.0, "pq": 0.751827}],
+            "references": references,
+            "sets": sets,
+            "faults": faults,
+            "valid": not faults,
+        }
+
     def timeline_thumbnail(self, _asking: "Connection", params: dict[str, Any]) -> dict[str, Any]:
         """A frame of a timeline as an opaque PNG, every pixel the grey of its number (mod 256).
 

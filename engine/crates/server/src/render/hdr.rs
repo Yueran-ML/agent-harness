@@ -50,6 +50,10 @@ use crate::managed::Output;
 use crate::play::sources::Sources;
 use crate::rpc::Fault;
 
+/// `render.hdr.preview`: what an export would say of the light of one frame, for the panel of
+/// HDR Vivid.
+pub(crate) mod preview;
+
 /// The `hdr` of `render.start`.
 #[derive(Clone, Debug, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -693,29 +697,41 @@ impl Worker {
         let mut found = Found::default();
         // The count of the scene that is being drawn, and which scene it is.
         let mut scene_count = (Histogram::empty(), 0usize);
-        for done in 0..frames {
-            self.cancelled()?;
-            self.plan.hdr.passing = Some((done, frames));
-            self.tell("running");
-            // The very frame that the film is given, by the function that gives it.
-            let kept = self.frame_of(&mut drawing, timeline, &sources, done, &mut shot)?;
-            let histogram = histogram_of(&shot, kept, matrix)
-                .ok_or("a frame of the export could not be measured")?;
-            found.light.frame(histogram.light());
-            let scene_now = self.plan.hdr.scene_of(done);
-            if scene_now != scene_count.1 {
-                found
-                    .scenes
-                    .push(Statistics::of(&scene_count.0).unwrap_or_default());
-                scene_count = (Histogram::empty(), scene_now);
+        let passed = 'pass: {
+            for done in 0..frames {
+                if let Err(error) = self.cancelled() {
+                    break 'pass Err(error);
+                }
+                self.plan.hdr.passing = Some((done, frames));
+                self.tell("running");
+                // The very frame that the film is given, by the function that gives it.
+                let kept = match self.frame_of(&mut drawing, timeline, &sources, done, &mut shot) {
+                    Ok(kept) => kept,
+                    Err(error) => break 'pass Err(error),
+                };
+                let Some(histogram) = histogram_of(&shot, kept, matrix) else {
+                    break 'pass Err("a frame of the export could not be measured".to_owned());
+                };
+                found.light.frame(histogram.light());
+                let scene_now = self.plan.hdr.scene_of(done);
+                if scene_now != scene_count.1 {
+                    found
+                        .scenes
+                        .push(Statistics::of(&scene_count.0).unwrap_or_default());
+                    scene_count = (Histogram::empty(), scene_now);
+                }
+                scene_count.0.add(&histogram);
+                std::thread::yield_now();
             }
-            scene_count.0.add(&histogram);
-            std::thread::yield_now();
-        }
+            Ok(())
+        };
+        // However the pass ended, it is over: a progress told after it, the last of an export
+        // that failed or was cancelled in it too, says nothing of how far it was.
+        self.plan.hdr.passing = None;
+        passed?;
         found
             .scenes
             .push(Statistics::of(&scene_count.0).unwrap_or_default());
-        self.plan.hdr.passing = None;
         self.plan.hdr.found = Some(found);
         // The next progress is told at once: the pass is over.
         self.told = None;

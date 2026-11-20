@@ -48,6 +48,7 @@ use crate::view::{Monitor, Viewer};
 
 mod clipboard;
 mod facts;
+mod hdr_preview;
 mod interchange;
 mod metadata;
 mod refresh;
@@ -1597,6 +1598,7 @@ async fn dispatch(
         "media.metadata" => metadata::media_metadata(engine, connection, id, params).await,
         "render.start" => render_start(engine, connection, id, method, params).await,
         "render.files" => render_files(engine, connection, id, method, params).await,
+        "render.hdr.preview" => hdr_preview::hdr_preview(engine, connection, id, params).await,
         "render.cancel" => {
             #[derive(Deserialize)]
             #[serde(deny_unknown_fields)]

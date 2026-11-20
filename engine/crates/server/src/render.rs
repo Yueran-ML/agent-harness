@@ -7,8 +7,8 @@ mod burn;
 mod clips;
 #[cfg(test)]
 mod colour;
-// HDR (studio5-vivid): the light of the content and HDR Vivid.
-mod hdr;
+// HDR (studio5-vivid): the light of the content and HDR Vivid; `render.hdr.preview` is of it.
+pub(crate) mod hdr;
 pub(crate) mod output;
 #[cfg(test)]
 mod pictures;

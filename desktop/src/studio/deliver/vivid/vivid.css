@@ -1,0 +1,244 @@
+/* The panel of HDR Vivid of the Deliver page: the tokens of the theme, as the palettes of the Color page use them. */
+.vivid-panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
+  padding: var(--s2);
+  color: var(--moon-1);
+  font-size: var(--text-caption);
+}
+
+.vivid-title {
+  margin: 0;
+  font-size: var(--text-ui, var(--text-caption));
+  color: var(--moon-0, var(--moon-1));
+}
+
+.vivid-note,
+.vivid-hint {
+  margin: 0;
+  color: var(--moon-2);
+}
+
+.vivid-disabled {
+  margin: 0;
+  padding: var(--s1) var(--s2);
+  border-radius: var(--r1);
+  background: var(--warn-wash, transparent);
+  color: var(--warn);
+}
+
+.vivid-body,
+.vivid-settings {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.vivid-body:disabled,
+.vivid-settings:disabled {
+  opacity: 0.55;
+}
+
+.vivid-row,
+.vivid-actions,
+.vivid-field,
+.vivid-target,
+.vivid-gain {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s1) var(--s2);
+  min-width: 0;
+}
+
+.vivid-name {
+  color: var(--moon-2);
+  white-space: nowrap;
+}
+
+.vivid-choice {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.vivid-choice input:focus-visible,
+.vivid-button:focus-visible,
+.vivid-field select:focus-visible {
+  outline: 1px solid var(--focus, var(--accent));
+  outline-offset: 1px;
+}
+
+.vivid-unit,
+.vivid-code {
+  color: var(--moon-3, var(--moon-2));
+}
+
+.vivid-code {
+  font-family: var(--font-mono, monospace);
+}
+
+.vivid-button {
+  padding: 1px var(--s2);
+  border: 1px solid var(--line);
+  border-radius: var(--r1);
+  background: var(--ink-1, transparent);
+  color: var(--moon-1);
+  font: inherit;
+  cursor: pointer;
+}
+
+.vivid-button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.vivid-field select {
+  max-width: 100%;
+  border: 1px solid var(--line);
+  border-radius: var(--r1);
+  background: var(--ink-0, transparent);
+  color: var(--moon-1);
+  font: inherit;
+}
+
+.vivid-field[data-invalid] .color-number-box,
+.vivid-field[data-invalid] select {
+  border-color: var(--bad);
+}
+
+.vivid-fault {
+  flex: 1 0 100%;
+  color: var(--bad);
+}
+
+.vivid-set {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s1);
+  min-width: 0;
+  margin: 0;
+  padding: var(--s1) var(--s2);
+  border: 1px solid var(--line);
+  border-radius: var(--r1);
+}
+
+.vivid-base,
+.vivid-spline,
+.vivid-splines {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s1) var(--s3);
+}
+
+.vivid-spline {
+  padding: var(--s1);
+  border: 1px dashed var(--line);
+  border-radius: var(--r1);
+}
+
+.vivid-plot {
+  display: block;
+  width: 100%;
+  max-height: 320px;
+  border-radius: var(--r1);
+  background: var(--ink-0, transparent);
+  color: var(--moon-2);
+}
+
+.vivid-plot text {
+  fill: currentColor;
+  font-size: 9px;
+}
+
+.vivid-grid {
+  stroke: var(--line);
+  stroke-width: 0.6;
+}
+
+.vivid-frame {
+  fill: none;
+  stroke: var(--line-strong, var(--line));
+  stroke-width: 0.8;
+}
+
+.vivid-identity {
+  stroke: var(--moon-3, var(--moon-2));
+  stroke-width: 0.7;
+  stroke-dasharray: 2 4;
+}
+
+.vivid-mark line {
+  stroke: var(--warn);
+  stroke-width: 0.9;
+  stroke-dasharray: 1 3;
+}
+
+.vivid-mark text {
+  fill: var(--warn);
+}
+
+.vivid-display {
+  stroke: var(--moon-2);
+  stroke-width: 0.6;
+  stroke-dasharray: 6 3;
+}
+
+.vivid-reference {
+  stroke: var(--moon-1);
+  stroke-width: 1.3;
+  stroke-dasharray: 5 3;
+}
+
+.vivid-custom {
+  stroke: var(--accent);
+  stroke-width: 1.8;
+}
+
+/* The second display and its set, told from the first by their weight. */
+.vivid-plot [data-set='1'] .vivid-reference,
+.vivid-custom[data-set='1'] {
+  opacity: 0.65;
+}
+
+.vivid-waiting {
+  margin: 0;
+  min-height: 1.5em;
+  color: var(--moon-2);
+}
+
+.vivid-waiting[role='alert'] {
+  color: var(--bad);
+}
+
+.vivid-readout {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(11em, 1fr));
+  gap: var(--s1) var(--s3);
+  margin: 0;
+}
+
+.vivid-readout[data-pending] {
+  opacity: 0.6;
+}
+
+.vivid-readout div {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--s2);
+}
+
+.vivid-readout dt {
+  color: var(--moon-2);
+}
+
+.vivid-readout dd {
+  margin: 0;
+  font-family: var(--font-mono, monospace);
+}

@@ -1,5 +1,6 @@
 import type { EngineBridge, ThemeEntry, ThemesBridge } from './bridge';
 import { createReplayService } from './replay.shared.js';
+import { cannedPreview } from './studio/deliver/vivid/canned';
 import { colorsOf, isThemeId } from './themes';
 import type { RpcMessage } from './protocol';
 import type { EngineAnswer, EngineEvent, Media, Project, ProxyEvent, SourceTransportState as TransportState, ViewerPhoto } from './studio/engine';
@@ -288,6 +289,9 @@ export function createMockEngine(): EngineBridge {
           }
           return ok({ id, ...said });
         }
+        // The preview of HDR Vivid: canned statistics and curves, so that its panel draws where there is no engine.
+        case 'render.hdr.preview':
+          return ok(cannedPreview(params));
         case 'transport.state':
           return ok(state);
         case 'transport.load': {

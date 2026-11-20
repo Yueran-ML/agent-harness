@@ -282,6 +282,7 @@ fn audio_normalization_brings_the_export_to_its_standard_and_tells_what_it_did()
 }
 
 #[test]
+#[allow(clippy::too_many_lines, reason = "each refusal in turn")]
 fn what_the_sound_of_an_export_cannot_be_is_refused_with_its_reason() {
     let project = Project::sample();
     let dir = tempfile::tempdir().unwrap();

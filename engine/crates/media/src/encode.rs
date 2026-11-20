@@ -27,13 +27,13 @@ pub enum Codec {
     ProRes,
     /// AV1, of 8 or 10 bits, in MP4 only (libav's `QuickTime` takes none).
     Av1,
-    /// DNxHR, in `QuickTime` or MXF, in the bits of its profile whatever is said of them: 4:2:2
+    /// `DNxHR`, in `QuickTime` or MXF, in the bits of its profile whatever is said of them: 4:2:2
     /// of 8 bits (LB, SQ, HQ) or of 10 (HQX), or 4:4:4 of 10 ([`DnxProfile`]).
     DnxHr,
 }
 
 impl Codec {
-    /// Its name, as libav names it (`h264`, `hevc`, `prores`, `av1`, and `dnxhd` for DNxHR), and
+    /// Its name, as libav names it (`h264`, `hevc`, `prores`, `av1`, and `dnxhd` for `DNxHR`), and
     /// as [`crate::probe`] gives it.
     #[must_use]
     pub fn name(self) -> &'static str {
@@ -66,7 +66,7 @@ pub enum EncoderPath {
     /// Media Foundation, the encoders that Windows has of its own, in H.264 and HEVC of 8 bits:
     /// what writes them where no encoder of the graphics card opens ([`EncoderPath::is_fallback`]).
     MediaFoundation,
-    /// The processor, in DNxHR (`dnxhd` of libav).
+    /// The processor, in `DNxHR` (`dnxhd` of libav).
     Dnx,
 }
 
@@ -270,19 +270,19 @@ impl ProResProfile {
     }
 }
 
-/// A profile of DNxHR: how much of the picture it keeps, in how many bits, and how its chroma
+/// A profile of `DNxHR`: how much of the picture it keeps, in how many bits, and how its chroma
 /// is sampled.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum DnxProfile {
-    /// DNxHR LB (low bandwidth): 4:2:2 in 8 bits.
+    /// `DNxHR` LB (low bandwidth): 4:2:2 in 8 bits.
     Lb,
-    /// DNxHR SQ (standard quality): 4:2:2 in 8 bits.
+    /// `DNxHR` SQ (standard quality): 4:2:2 in 8 bits.
     Sq,
-    /// DNxHR HQ (high quality): 4:2:2 in 8 bits.
+    /// `DNxHR` HQ (high quality): 4:2:2 in 8 bits.
     Hq,
-    /// DNxHR HQX: 4:2:2 in 10 bits.
+    /// `DNxHR` HQX: 4:2:2 in 10 bits.
     Hqx,
-    /// DNxHR 444: 4:4:4 in 10 bits.
+    /// `DNxHR` 444: 4:4:4 in 10 bits.
     P444,
 }
 
@@ -342,7 +342,7 @@ impl DnxProfile {
     }
 }
 
-/// The least width and height of a picture of DNxHR: `dnxhd` of libav encodes none smaller.
+/// The least width and height of a picture of `DNxHR`: `dnxhd` of libav encodes none smaller.
 pub const DNXHR_LEAST: (u32, u32) = (256, 120);
 
 /// Whether MXF is written at `rate` frames a second: at one of the rates that a content
@@ -468,7 +468,7 @@ pub struct VideoOptions {
     /// The profile of `ProRes`; where there is none, that of the quality
     /// ([`ProResProfile::of`]).
     pub prores: Option<ProResProfile>,
-    /// The profile of DNxHR; where there is none, that of the quality ([`DnxProfile::of`]).
+    /// The profile of `DNxHR`; where there is none, that of the quality ([`DnxProfile::of`]).
     pub dnx: Option<DnxProfile>,
     /// Whether the picture has alpha: of `ProRes` 4444 and 4444 XQ alone, whose frames are then
     /// given with a plane of alpha ([`Writer::video_native`]), written in 16 bits.
@@ -497,7 +497,7 @@ impl VideoOptions {
             .unwrap_or_else(|| ProResProfile::of(settings.quality))
     }
 
-    /// The profile of DNxHR that a picture of `settings` is written in.
+    /// The profile of `DNxHR` that a picture of `settings` is written in.
     fn dnx_of(&self, settings: &VideoSettings) -> DnxProfile {
         self.dnx.unwrap_or_else(|| DnxProfile::of(settings.quality))
     }
@@ -979,7 +979,7 @@ fn candidates(codec: Codec) -> &'static [EncoderPath] {
 enum Container {
     Mp4,
     Mov,
-    /// MXF (`OP1a`), of DNxHR and PCM of 24 bits.
+    /// MXF (`OP1a`), of `DNxHR` and PCM of 24 bits.
     Mxf,
     /// WAV (RF64 where it outgrows 4 GiB), of sound alone.
     Wav,
@@ -1225,7 +1225,7 @@ fn check(
 
 /// The format that `encoder` is given the frames of a picture in: of `ProRes`, 4:2:2 in 10
 /// bits, or 4:4:4 for 4444 and 4444 XQ, with a plane of alpha where the picture has alpha; of
-/// DNxHR, 4:2:2 in the 8 or 10 bits of its profile, or 4:4:4 in 10; of the encoders of the
+/// `DNxHR`, 4:2:2 in the 8 or 10 bits of its profile, or 4:4:4 in 10; of the encoders of the
 /// graphics card, NV12 or P010; of SVT-AV1, 4:2:0 with its planes apart.
 fn input_format(encoder: EncoderPath, settings: &VideoSettings, options: &VideoOptions) -> Pixel {
     match (settings.codec, settings.bits) {
@@ -1974,6 +1974,10 @@ impl Writer {
     /// # Errors
     /// As [`Writer::create_with_tracks`]; where the encoder does not open,
     /// [`MediaError::Encode`].
+    #[allow(
+        clippy::too_many_lines,
+        reason = "the encoders, then each stream of the file, then its header"
+    )]
     pub fn create_on_with_tracks(
         path: &Path,
         encoder: EncoderPath,
@@ -2189,7 +2193,7 @@ impl Writer {
     /// ([`PictureFormat::P216`], [`PictureFormat::P416`]), with alpha or without, as the encoder
     /// of the file takes its frames (`ProRes` 422 takes 4:2:2). Every sample is given to the
     /// encoder as it is, none of its chroma made of others: nothing is converted, but for the
-    /// profiles of DNxHR of 8 bits (LB, SQ, HQ), whose codes are those of 10 bits rounded to 8.
+    /// profiles of `DNxHR` of 8 bits (LB, SQ, HQ), whose codes are those of 10 bits rounded to 8.
     /// Its number is not looked at: it is the frame after the last one given.
     ///
     /// # Errors
@@ -2409,7 +2413,7 @@ fn planes_into(picture: &NativePicture, frame: &mut ff::frame::Video) -> Result<
 }
 
 /// Copy a picture of 4:2:2 in 10 bits into a frame of 4:2:2 in 8 of its size whose planes lie
-/// apart (`yuv422p`), as DNxHR LB, SQ and HQ take it: each code of 10 bits, the top 10 bits of
+/// apart (`yuv422p`), as `DNxHR` LB, SQ and HQ take it: each code of 10 bits, the top 10 bits of
 /// a word of the picture, made the code of 8 bits nearest to it (a code of 8 bits is four of
 /// 10, in the limited range as in the full), a byte of the frame.
 fn planes_into_8(picture: &NativePicture, frame: &mut ff::frame::Video) -> Result<(), MediaError> {
@@ -3061,7 +3065,7 @@ mod tests {
         assert!(EncoderPath::of(Codec::Av1).contains(&SvtAv1));
     }
 
-    /// DNxHR is opened in the profile asked for, or in that of its quality, on the processor,
+    /// `DNxHR` is opened in the profile asked for, or in that of its quality, on the processor,
     /// its frames of 4:2:2 in the 8 or 10 bits of its profile or of 4:4:4 in 10; in `QuickTime`
     /// or MXF and not in MP4, of 256 × 120 at the least, in MXF at a rate that MXF takes, and
     /// with no rate of bits, key frames or B-frames to set.
@@ -3226,6 +3230,10 @@ mod tests {
     /// Each codec of sound is held by its own containers and by no other, by the names that
     /// libav has for the codec and for its encoder, with its most channels and its rates.
     #[test]
+    #[allow(
+        clippy::too_many_lines,
+        reason = "each codec, then its rates and its files"
+    )]
     fn the_sound_of_a_file_is_held_by_the_containers_that_take_its_codec() {
         use Container::{Flac, M4a, Mov, Mp3, Mp4, Mxf, Opus, Wav};
         let every = [Mp4, Mov, Mxf, Wav, M4a, Flac, Mp3, Opus];

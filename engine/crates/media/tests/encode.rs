@@ -550,7 +550,7 @@ fn prores_is_written_in_each_of_its_six_profiles_and_4444_with_alpha() {
     assert!(!file.exists());
 }
 
-/// The compression id that the first frame of DNxHR of a file names: a frame of DNxHR begins
+/// The compression id that the first frame of `DNxHR` of a file names: a frame of `DNxHR` begins
 /// with five bytes of its own, and says its id at byte 40.
 fn dnx_cid(path: &Path) -> u32 {
     let bytes = std::fs::read(path).unwrap();
@@ -566,7 +566,7 @@ fn dnx_cid(path: &Path) -> u32 {
     ])
 }
 
-/// DNxHR in each of its five profiles, in `QuickTime` and in MXF: the file names the profile
+/// `DNxHR` in each of its five profiles, in `QuickTime` and in MXF: the file names the profile
 /// asked for whatever its quality, its picture is of 4:2:2 in 8 bits (LB, SQ, HQ) or 10 (HQX)
 /// or of 4:4:4 in 10 (444), and each row keeps its own chroma, as it was given.
 #[test]

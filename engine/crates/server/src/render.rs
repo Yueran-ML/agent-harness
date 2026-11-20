@@ -147,7 +147,7 @@ impl From<VideoQuality> for Quality {
 }
 
 /// The `profile` of `render.start`: the six of `ProRes`, by the names that follow "`ProRes`",
-/// those of H.264 and HEVC, and the five of DNxHR, as libav names them.
+/// those of H.264 and HEVC, and the five of `DNxHR`, as libav names them.
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
 enum VideoProfile {
     #[serde(rename = "proxy")]
@@ -196,7 +196,7 @@ impl VideoProfile {
         })
     }
 
-    /// The profile of DNxHR that it is, if it is one.
+    /// The profile of `DNxHR` that it is, if it is one.
     fn dnx(self) -> Option<DnxProfile> {
         Some(match self {
             Self::DnxLb => DnxProfile::Lb,
@@ -1281,7 +1281,7 @@ struct Shot {
 
 /// How the chroma of the frames of an export of `video` is read back from the card: as its
 /// encoder takes it, so that no sample of chroma is made of others on the way. `ProRes` 422
-/// takes 4:2:2, and 4444 and 4444 XQ take 4:4:4, with alpha where the film has alpha; DNxHR
+/// takes 4:2:2, and 4444 and 4444 XQ take 4:4:4, with alpha where the film has alpha; `DNxHR`
 /// takes 4:2:2, and its 444 takes 4:4:4; the encoders of H.264, HEVC and AV1 take 4:2:0, as
 /// they always were given it.
 fn sampling_of(video: &VideoSettings, options: &VideoOptions) -> Sampling {
@@ -3417,7 +3417,7 @@ mod tests {
         assert!(right[..3].iter().all(|value| *value <= 12), "{right:?}");
     }
 
-    /// DNxHR is exported into `QuickTime` and MXF, in the profile asked for or in that of its
+    /// `DNxHR` is exported into `QuickTime` and MXF, in the profile asked for or in that of its
     /// quality, its frames read back from the card as 4:2:2 or 4:4:4 and written in the 8 or
     /// 10 bits of the profile; and what it cannot be is refused before anything is written.
     #[test]

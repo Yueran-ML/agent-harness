@@ -107,7 +107,7 @@ enum NormalizeMode {
 pub(super) enum Container {
     Mp4,
     Mov,
-    /// MXF, of DNxHR and PCM of 24 bits at 48 kHz.
+    /// MXF, of `DNxHR` and PCM of 24 bits at 48 kHz.
     Mxf,
     Wav,
     M4a,

@@ -962,6 +962,77 @@ pub fn light_of(picture: &columbina_media::Picture) -> (f64, f64) {
     (most, mean)
 }
 
+/// [`light_of`] of a frame read back with its chroma kept (4:2:2 or 4:4:4 in 10 bits, as P216
+/// or P416), or of 4:2:0 as P010: each pixel by the sample of chroma that it lies in. Each run
+/// of rows on a thread of its own, at most eight.
+#[must_use]
+pub fn light_of_native(picture: &columbina_media::NativePicture) -> (f64, f64) {
+    use columbina_media::PictureFormat;
+    let (width, height) = (picture.width as usize, picture.height as usize);
+    let coded = matches!(
+        picture.format,
+        PictureFormat::P010 | PictureFormat::P216 | PictureFormat::P416
+    );
+    if !coded || picture.bits != 10 || width == 0 || height == 0 {
+        return (0.0, 0.0);
+    }
+    let (across, down) = picture.format.chroma_shift();
+    // The nits of each code of 10 bits of PQ.
+    let nits: Vec<f64> = (0..1024)
+        .map(|code| pq_nits(f64::from(code) / 1023.0))
+        .collect();
+    let word =
+        |plane: &[u8], at: usize| f64::from(u16::from_le_bytes([plane[at], plane[at + 1]]) >> 6);
+    let (kr, kb) = (0.2627, 0.0593);
+    let kg = 1.0 - kr - kb;
+    let threads = 8.min(height);
+    let per = height.div_ceil(threads);
+    let parts: Vec<(f64, f64)> = std::thread::scope(|scope| {
+        let handles: Vec<_> = (0..threads)
+            .map(|part| {
+                let nits = &nits;
+                scope.spawn(move || {
+                    let (mut most, mut sum) = (0.0f64, 0.0f64);
+                    for y in part * per..((part + 1) * per).min(height) {
+                        let row = (y >> down) * picture.chroma_stride;
+                        for x in 0..width {
+                            let at = row + (x >> across) * 4;
+                            let cb = (word(&picture.chroma, at) - 512.0) / 896.0;
+                            let cr = (word(&picture.chroma, at + 2) - 512.0) / 896.0;
+                            let luma = (word(&picture.luma, y * picture.luma_stride + x * 2)
+                                - 64.0)
+                                / 876.0;
+                            let r = luma + 2.0 * (1.0 - kr) * cr;
+                            let b = luma + 2.0 * (1.0 - kb) * cb;
+                            let g = luma
+                                - 2.0 * kb * (1.0 - kb) / kg * cb
+                                - 2.0 * kr * (1.0 - kr) / kg * cr;
+                            let code = r.max(g).max(b).clamp(0.0, 1.0);
+                            #[allow(
+                                clippy::cast_possible_truncation,
+                                clippy::cast_sign_loss,
+                                reason = "a code from 0 to 1023"
+                            )]
+                            let light = nits[(code * 1023.0).round() as usize];
+                            most = most.max(light);
+                            sum += light;
+                        }
+                    }
+                    (most, sum)
+                })
+            })
+            .collect();
+        handles
+            .into_iter()
+            .map(|handle| handle.join().unwrap_or((0.0, 0.0)))
+            .collect()
+    });
+    let most = parts.iter().fold(0.0f64, |most, part| most.max(part.0));
+    #[allow(clippy::cast_precision_loss, reason = "pixels of a frame")]
+    let mean = parts.iter().map(|part| part.1).sum::<f64>() / (width * height) as f64;
+    (most, mean)
+}
+
 /// The nits of a code of PQ (SMPTE ST 2084), from 0 to 1.
 fn pq_nits(code: f64) -> f64 {
     let (m1, m2) = (2610.0 / 16384.0, 2523.0 / 4096.0 * 128.0);
@@ -1674,6 +1745,75 @@ mod tests {
             (mean - (6.0 * 100.0 + 2.0 * most) / 8.0).abs() < 2.0,
             "{mean}"
         );
+    }
+
+    /// The light of a frame read back with its chroma kept is that of the same frame of 4:2:0
+    /// where the chroma of every pixel is the same, in each layout: the same codes, the same
+    /// nits; and a chroma that only one row of a pair has is counted of that row alone.
+    #[test]
+    fn the_light_of_a_frame_that_keeps_its_chroma_is_counted_by_the_chroma_of_each_pixel() {
+        use columbina_media::{NativePicture, PictureFormat};
+        let (width, height) = (4u32, 2u32);
+        #[allow(
+            clippy::cast_possible_truncation,
+            clippy::cast_sign_loss,
+            reason = "codes"
+        )]
+        let code = |value: f64| ((64.0 + 876.0 * value).round() as u16) << 6;
+        let mut luma = vec![0u8; 8 * 2];
+        for (at, value) in [0.508_078, 0.751_827, 0.508_078, 0.508_078]
+            .iter()
+            .enumerate()
+        {
+            for row in 0..2 {
+                luma[row * 8 + at * 2..][..2].copy_from_slice(&code(*value).to_le_bytes());
+            }
+        }
+        let grey = (512u16 << 6).to_le_bytes();
+        let plane = |samples: usize| grey.repeat(2 * samples);
+        let flat = columbina_media::Picture {
+            frame: 0,
+            width,
+            height,
+            bits: 10,
+            luma: luma.clone(),
+            chroma: plane(4),
+            luma_stride: 8,
+            chroma_stride: 8,
+        };
+        let wanted = light_of(&flat);
+        let native = |format: PictureFormat, chroma: Vec<u8>, chroma_stride: usize| NativePicture {
+            width,
+            height,
+            format,
+            bits: 10,
+            luma: luma.clone(),
+            chroma,
+            luma_stride: 8,
+            chroma_stride,
+            ..NativePicture::default()
+        };
+        for picture in [
+            native(PictureFormat::P010, plane(2), 8),
+            native(PictureFormat::P216, plane(4), 8),
+            native(PictureFormat::P416, plane(8), 16),
+        ] {
+            let (most, mean) = light_of_native(&picture);
+            assert!(
+                (most - wanted.0).abs() < 1e-9 && (mean - wanted.1).abs() < 1e-9,
+                "{:?}: {most} and {mean}, not {wanted:?}",
+                picture.format
+            );
+        }
+        // 4:2:2: a Cr far above grey under the second row alone raises the light of that row.
+        let mut chroma = plane(4);
+        chroma[8 + 2..8 + 4].copy_from_slice(&(800u16 << 6).to_le_bytes());
+        let (most, mean) = light_of_native(&native(PictureFormat::P216, chroma, 8));
+        assert!(most > wanted.0 && mean > wanted.1, "{most}, {mean}");
+        // A picture of 8 bits, or of R'G'B', has no light of PQ to count.
+        let none = native(PictureFormat::Rgba64, Vec::new(), 0);
+        let (most, mean) = light_of_native(&none);
+        assert!(most.abs() < f64::EPSILON && mean.abs() < f64::EPSILON);
     }
 
     #[test]

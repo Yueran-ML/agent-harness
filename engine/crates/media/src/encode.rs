@@ -12,7 +12,7 @@ use ff::format::Pixel;
 use ffmpeg_next as ff;
 
 use crate::ffi::{self, Scaler};
-use crate::{probe, MediaError, Picture};
+use crate::{probe, Alpha, MediaError, NativePicture, Picture, PictureFormat};
 
 /// What the picture is coded as.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -1126,6 +1126,53 @@ impl Writer {
         Ok(())
     }
 
+    /// Encode the next frame from a picture that keeps its chroma: of 4:2:2 or 4:4:4 in 10 bits
+    /// ([`PictureFormat::P216`], [`PictureFormat::P416`]), with alpha or without, as the encoder
+    /// of the file takes its frames (`ProRes` 422 takes 4:2:2). Every sample is given to the
+    /// encoder as it is, none of its chroma made of others: nothing is converted. Its number is
+    /// not looked at: it is the frame after the last one given.
+    ///
+    /// # Errors
+    /// The picture is of another size than the file's, of another sampling than the encoder
+    /// takes, with alpha where it takes none or without where it takes it, not of 10 bits, or
+    /// its planes are shorter than its size; or it cannot be encoded ([`MediaError::Encode`]);
+    /// or the file cannot be written ([`MediaError::Write`]).
+    pub fn video_native(&mut self, picture: &NativePicture) -> Result<(), MediaError> {
+        if (picture.width, picture.height) != (self.width, self.height) {
+            return Err(MediaError::Encode(format!(
+                "a picture of {}×{} is given to a file of {}×{}",
+                picture.width, picture.height, self.width, self.height
+            )));
+        }
+        let given = match (picture.format, picture.alpha) {
+            (PictureFormat::P216, Alpha::Opaque) => Some(Pixel::YUV422P10LE),
+            (PictureFormat::P416, Alpha::Opaque) => Some(Pixel::YUV444P10LE),
+            (PictureFormat::P416, Alpha::Straight) => Some(Pixel::YUVA444P10LE),
+            _ => None,
+        };
+        if picture.bits != 10 || given != Some(self.frame.format()) {
+            return Err(MediaError::Encode(format!(
+                "a picture of {:?} in {} bits, its alpha {:?}, is given to an encoder of {:?}",
+                picture.format,
+                picture.bits,
+                picture.alpha,
+                self.frame.format()
+            )));
+        }
+        ffi::writable(&mut self.frame).map_err(MediaError::Encode)?;
+        planes_into(picture, &mut self.frame)?;
+        self.frame.set_pts(Some(self.frames));
+        send(
+            &mut self.encoder,
+            Some(&self.frame),
+            &mut self.output,
+            self.track,
+        )
+        .map_err(|error| self.named(error))?;
+        self.frames += 1;
+        Ok(())
+    }
+
     /// Encode the next samples of the sound: 32-bit floats from -1 to 1, interleaved, as many
     /// channels an instant as the file has. Those that do not fill a frame of AAC are kept for
     /// the next run, or for [`Writer::finish`].
@@ -1197,6 +1244,78 @@ fn copy_into(picture: &Picture, frame: &mut ff::frame::Video) -> Result<(), Medi
         for y in 0..count {
             into[y * into_stride..y * into_stride + row]
                 .copy_from_slice(&from[y * stride..y * stride + row]);
+        }
+    }
+    Ok(())
+}
+
+/// Copy a picture of 4:2:2 or 4:4:4 in 10 bits into a frame of its size whose planes lie apart
+/// (`yuv422p10le`, `yuv444p10le`, `yuva444p10le`): each code, the top 10 bits of a word of the
+/// picture, as a word of the frame; Cb and Cr, which the picture keeps one after the other,
+/// each into its plane; and alpha, which the picture keeps at the full scale of 16 bits, made a
+/// code of 10 bits, rounded.
+fn planes_into(picture: &NativePicture, frame: &mut ff::frame::Video) -> Result<(), MediaError> {
+    let short = || MediaError::Encode("the planes of the picture are shorter than its size".into());
+    let (width, height) = (picture.width as usize, picture.height as usize);
+    let (chroma_width, chroma_height) = picture.chroma_size();
+    let (chroma_width, chroma_height) = (chroma_width as usize, chroma_height as usize);
+    if picture.luma_stride < 2 * width || picture.luma.len() < picture.luma_stride * height {
+        return Err(short());
+    }
+    if picture.chroma_stride < 4 * chroma_width
+        || picture.chroma.len() < picture.chroma_stride * chroma_height
+    {
+        return Err(short());
+    }
+    let stride = frame.stride(0);
+    let into = frame.data_mut(0);
+    for y in 0..height {
+        let from = &picture.luma[y * picture.luma_stride..][..2 * width];
+        let row = &mut into[y * stride..][..2 * width];
+        for (code, sample) in row
+            .as_chunks_mut::<2>()
+            .0
+            .iter_mut()
+            .zip(from.as_chunks::<2>().0)
+        {
+            *code = (u16::from_le_bytes(*sample) >> 6).to_le_bytes();
+        }
+    }
+    for (plane, first) in [(1, 0), (2, 2)] {
+        let stride = frame.stride(plane);
+        let into = frame.data_mut(plane);
+        for y in 0..chroma_height {
+            let from = &picture.chroma[y * picture.chroma_stride..][..4 * chroma_width];
+            let row = &mut into[y * stride..][..2 * chroma_width];
+            for (code, sample) in row
+                .as_chunks_mut::<2>()
+                .0
+                .iter_mut()
+                .zip(from.as_chunks::<4>().0)
+            {
+                let word = u16::from_le_bytes([sample[first], sample[first + 1]]);
+                *code = (word >> 6).to_le_bytes();
+            }
+        }
+    }
+    if picture.alpha != Alpha::Opaque {
+        if picture.alpha_plane.len() < picture.luma_stride * height {
+            return Err(short());
+        }
+        let stride = frame.stride(3);
+        let into = frame.data_mut(3);
+        for y in 0..height {
+            let from = &picture.alpha_plane[y * picture.luma_stride..][..2 * width];
+            let row = &mut into[y * stride..][..2 * width];
+            for (code, sample) in row
+                .as_chunks_mut::<2>()
+                .0
+                .iter_mut()
+                .zip(from.as_chunks::<2>().0)
+            {
+                let alpha = (u32::from(u16::from_le_bytes(*sample)) * 1023 + 32767) / 65535;
+                *code = u16::try_from(alpha).unwrap_or(1023).to_le_bytes();
+            }
         }
     }
     Ok(())

@@ -32,10 +32,11 @@
 
 use std::collections::hash_map::Entry;
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::{mpsc, Arc, OnceLock};
 use std::time::{Duration, Instant};
 
-use columbina_media::{NativePicture, Picture, PictureFormat};
+use columbina_media::{Alpha, ColorRange, NativePicture, Picture, PictureFormat, YuvMatrix};
 use columbina_model::grade::Composite;
 use columbina_model::project::{Rgba, TextAlign};
 
@@ -87,6 +88,12 @@ const OPAQUE_SHADER: &str = include_str!("opaque.wgsl");
 
 /// The shader that makes the canvas Y'CbCr for an encoder.
 const CONVERT_SHADER: &str = include_str!("convert.wgsl");
+
+/// The shader that makes the chroma of an export that is not 4:2:0, and its alpha.
+const CONVERT_FULL_SHADER: &str = include_str!("convert_full.wgsl");
+
+/// The shader that takes the colours of a canvas that keeps its alpha out of that alpha.
+const STRAIGHT_SHADER: &str = include_str!("straight.wgsl");
 
 /// The shader of a stage of colour over the canvas, which, as it is written, copies it.
 const STAGE_SHADER: &str = include_str!("stage.wgsl");
@@ -372,7 +379,9 @@ impl ComposeError {
 /// Both kinds compose into a canvas of half floats ([`WORKING_FORMAT`]) of the size of the
 /// frame. A **preview** target's canvas is the picture, which a view on the same card draws into
 /// its own format ([`Target::texture`]). An **export** target's canvas is then made NV12 (8 bits)
-/// or P010 (10 bits) on the card, and read back into a [`Picture`] with [`Target::read_picture`].
+/// or P010 (10 bits) on the card, and read back into a [`Picture`] with [`Target::read_picture`];
+/// or, of an export whose chroma is kept ([`Target::export_sampled`]: 4:2:2 or 4:4:4 in 10 bits,
+/// the last with alpha too), into a [`NativePicture`] with [`Target::read_native`].
 ///
 /// A target is made for a size and kept from frame to frame; one that is being read must not
 /// be rendered into at the same time (render into another, to read one while the next is drawn).
@@ -388,17 +397,62 @@ pub struct Target {
     export: Option<Export>,
 }
 
+/// How the chroma of the pictures of an export is sampled, and whether they have alpha.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum Sampling {
+    /// 4:2:0, in 8 bits (NV12) or 10 (P010): Cb and Cr at half the width and half the height.
+    #[default]
+    Yuv420,
+    /// 4:2:2 in 10 bits (P210): Cb and Cr at half the width and the full height.
+    Yuv422,
+    /// 4:4:4 in 10 bits (P410): a Cb and a Cr a pixel.
+    Yuv444,
+    /// 4:4:4 in 10 bits with alpha (4:4:4:4): the canvas keeps its alpha, nothing where no
+    /// layer lies, and the colours are read back apart from it (straight).
+    Yuva444,
+}
+
+impl Sampling {
+    /// How far chroma is halved across and down, as powers of 2.
+    #[must_use]
+    pub fn chroma_shift(self) -> (u32, u32) {
+        match self {
+            Self::Yuv420 => (1, 1),
+            Self::Yuv422 => (1, 0),
+            Self::Yuv444 | Self::Yuva444 => (0, 0),
+        }
+    }
+
+    /// Whether its pictures have alpha.
+    #[must_use]
+    pub fn has_alpha(self) -> bool {
+        self == Self::Yuva444
+    }
+}
+
 /// The buffers that the planes of an export are written into and read back from.
 struct Export {
     bits: u8,
+    sampling: Sampling,
+    /// The bytes from a row of luma (and of alpha) to the next.
     stride: usize,
+    /// The bytes from a row of chroma to the next: those of luma, but of 4:4:4, whose rows of
+    /// chroma are twice as long.
+    chroma_stride: usize,
     chroma_rows: u32,
-    /// The words of a row of luma and of chroma (the same: the rows are as long).
+    /// The words of a row of luma, and of 4:2:0 and 4:2:2 of chroma (the rows are as long).
     words: u32,
+    /// The words of a row of chroma.
+    chroma_words: u32,
+    /// The matrix that its Y'CbCr is made by ([`Target::set_matrix`]), as its number in
+    /// `convert.wgsl`.
+    matrix: AtomicU8,
     luma: wgpu::Buffer,
     chroma: wgpu::Buffer,
     luma_read: wgpu::Buffer,
     chroma_read: wgpu::Buffer,
+    /// The plane of alpha, written and read back, of an export that has alpha.
+    alpha: Option<(wgpu::Buffer, wgpu::Buffer)>,
     params: wgpu::Buffer,
 }
 
@@ -454,17 +508,49 @@ impl Target {
         height: u32,
         bits: u8,
     ) -> Result<Target, ComposeError> {
+        Self::export_sampled(gpu, width, height, bits, Sampling::Yuv420)
+    }
+
+    /// A target for an export whose chroma is sampled as `sampling` says: 4:2:0 as
+    /// [`Target::export`] makes it; or, in 10 bits, 4:2:2 (P210), 4:4:4 (P410) or 4:4:4 with
+    /// alpha, read back with [`Target::read_native`]. The luma of 4:2:2 and of 4:4:4 is that
+    /// of P010, to the bit. A target with alpha keeps the alpha of its canvas: where no layer
+    /// lies it is nothing, not black, and its colours are read back apart from their alpha.
+    ///
+    /// # Errors
+    /// The size is none or more than the card takes, `bits` is neither 8 nor 10, or it is 8
+    /// and the sampling is not 4:2:0.
+    #[allow(clippy::too_many_lines, reason = "each buffer of the export in turn")]
+    pub fn export_sampled(
+        gpu: &Arc<Gpu>,
+        width: u32,
+        height: u32,
+        bits: u8,
+        sampling: Sampling,
+    ) -> Result<Target, ComposeError> {
         check_size(gpu, width, height)?;
         if !matches!(bits, 8 | 10) {
             return Err(ComposeError::Target(format!(
                 "pictures are rendered in 8 or 10 bits, not {bits}"
             )));
         }
+        if bits != 10 && sampling != Sampling::Yuv420 {
+            return Err(ComposeError::Target(format!(
+                "pictures of {sampling:?} are rendered in 10 bits, not {bits}"
+            )));
+        }
         let stride = picture_stride(width, bits);
-        let chroma_rows = height.div_ceil(2);
+        // A row of chroma of 4:4:4 holds a Cb and a Cr a pixel, four bytes.
+        let (across, down) = sampling.chroma_shift();
+        let chroma_stride = if across == 0 {
+            (width as usize * 4).next_multiple_of(64)
+        } else {
+            stride
+        };
+        let chroma_rows = height.div_ceil(1 << down);
         let luma_size = stride as u64 * u64::from(height);
         let most = gpu.device().limits().max_storage_buffer_binding_size;
-        if luma_size > most {
+        if luma_size.max(chroma_stride as u64 * u64::from(chroma_rows)) > most {
             return Err(ComposeError::Target(format!(
                 "a picture of {width}×{height} in {bits} bits is more than the {most} bytes that \
                  the card writes at once"
@@ -481,38 +567,55 @@ impl Target {
         };
         let written = wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC;
         let read = wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST;
-        let chroma_size = stride as u64 * u64::from(chroma_rows);
-        let words = u32::try_from(stride / 4)
-            .map_err(|_| ComposeError::Target(format!("a canvas {width} wide is too wide")))?;
+        let chroma_size = chroma_stride as u64 * u64::from(chroma_rows);
+        let too_wide = |_| ComposeError::Target(format!("a canvas {width} wide is too wide"));
+        let words = u32::try_from(stride / 4).map_err(too_wide)?;
+        let chroma_words = u32::try_from(chroma_stride / 4).map_err(too_wide)?;
         let params = buffer(
             "columbina convert",
             CONVERT_PARAMS_SIZE,
             wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
         );
+        // The last word is read by `convert_full.wgsl` alone: 0 of 4:2:0, which it does not make.
         let values: [u32; 8] = [
             width,
             height,
             words,
-            words,
+            chroma_words,
             u32::from(bits > 8),
             chroma_rows,
             0,
-            0,
+            match sampling {
+                Sampling::Yuv420 => 0,
+                Sampling::Yuv422 => 1,
+                Sampling::Yuv444 | Sampling::Yuva444 => 2,
+            },
         ];
         let bytes: Vec<u8> = values
             .iter()
             .flat_map(|value| value.to_le_bytes())
             .collect();
         gpu.queue().write_buffer(&params, 0, &bytes);
+        let alpha = sampling.has_alpha().then(|| {
+            (
+                buffer("columbina alpha", luma_size, written),
+                buffer("columbina alpha read", luma_size, read),
+            )
+        });
         let export = Export {
             bits,
+            sampling,
             stride,
+            chroma_stride,
             chroma_rows,
             words,
+            chroma_words,
+            matrix: AtomicU8::new(0),
             luma: buffer("columbina luma", luma_size, written),
             chroma: buffer("columbina chroma", chroma_size, written),
             luma_read: buffer("columbina luma read", luma_size, read),
             chroma_read: buffer("columbina chroma read", chroma_size, read),
+            alpha,
             params,
         };
         let texture = canvas(gpu, width, height, WORKING_FORMAT, "export");
@@ -533,15 +636,16 @@ impl Target {
         let Some(export) = &self.export else {
             return;
         };
-        let code: u32 = match matrix {
+        let code: u8 = match matrix {
             crate::YuvMatrix::Bt2020 => 1,
             crate::YuvMatrix::Bt601 => 2,
             _ => 0,
         };
+        export.matrix.store(code, Ordering::Relaxed);
         // The seventh word of the uniform of `convert.wgsl`.
         self.gpu
             .queue()
-            .write_buffer(&export.params, 24, &code.to_le_bytes());
+            .write_buffer(&export.params, 24, &u32::from(code).to_le_bytes());
     }
 
     /// The texture that a frame ends in, after its output transform: for a preview, the
@@ -568,6 +672,19 @@ impl Target {
         self.export.as_ref().map(|export| export.bits)
     }
 
+    /// How the chroma of the pictures of an export is sampled; none for a preview.
+    #[must_use]
+    pub fn sampling(&self) -> Option<Sampling> {
+        self.export.as_ref().map(|export| export.sampling)
+    }
+
+    /// Whether the canvas keeps its alpha: that of an export with alpha.
+    fn keeps_alpha(&self) -> bool {
+        self.export
+            .as_ref()
+            .is_some_and(|export| export.alpha.is_some())
+    }
+
     /// The card that it is on.
     #[must_use]
     pub fn gpu(&self) -> &Arc<Gpu> {
@@ -579,13 +696,20 @@ impl Target {
     /// frame is left as it was. The memory of `picture` is kept where it is of the size.
     ///
     /// # Errors
-    /// It is not an export, or the card could not give the planes back (it was lost).
+    /// It is not an export, or not one of 4:2:0 (see [`Target::read_native`]), or the card
+    /// could not give the planes back (it was lost).
     pub fn read_picture(&self, picture: &mut Picture) -> Result<(), ComposeError> {
         let Some(export) = &self.export else {
             return Err(ComposeError::Target(
                 "a preview is not read back as a picture".into(),
             ));
         };
+        if export.sampling != Sampling::Yuv420 {
+            return Err(ComposeError::Target(format!(
+                "an export of {:?} is read back as a native picture",
+                export.sampling
+            )));
+        }
         let buffers = [&export.luma_read, &export.chroma_read];
         wait_mapped(&self.gpu, &buffers)?;
         picture.width = self.width;
@@ -598,6 +722,80 @@ impl Target {
                 (&export.luma_read, &mut picture.luma),
                 (&export.chroma_read, &mut picture.chroma),
             ] {
+                let mapped = buffer
+                    .slice(..)
+                    .get_mapped_range()
+                    .map_err(|error| ComposeError::Read(error.to_string()))?;
+                if plane.len() == mapped.len() {
+                    plane.copy_from_slice(&mapped);
+                } else {
+                    *plane = mapped.to_vec();
+                }
+            }
+            Ok(())
+        })();
+        for buffer in buffers {
+            buffer.unmap();
+        }
+        read
+    }
+
+    /// Wait for what was last rendered into an export, of any sampling, and read it back into
+    /// `picture` in the layout of [`NativePicture`]: NV12 or P010 of 4:2:0, P216 of 4:2:2 and
+    /// P416 of 4:4:4 (both of 10 bits, in the top bits of their words), with the plane of alpha
+    /// of an export that has one (straight: the colours are not multiplied by it). It says the
+    /// matrix that its Y'CbCr was made by, limited range, and chroma sited left where it is
+    /// halved. The number of its frame is left as it was, and the memory of `picture` is kept
+    /// where it is of the size.
+    ///
+    /// # Errors
+    /// It is not an export, or the card could not give the planes back (it was lost).
+    pub fn read_native(&self, picture: &mut NativePicture) -> Result<(), ComposeError> {
+        let Some(export) = &self.export else {
+            return Err(ComposeError::Target(
+                "a preview is not read back as a picture".into(),
+            ));
+        };
+        let mut buffers = vec![&export.luma_read, &export.chroma_read];
+        buffers.extend(export.alpha.as_ref().map(|(_, read)| read));
+        wait_mapped(&self.gpu, &buffers)?;
+        picture.width = self.width;
+        picture.height = self.height;
+        picture.bits = export.bits;
+        picture.format = match (export.sampling, export.bits) {
+            (Sampling::Yuv420, 8) => PictureFormat::Nv12,
+            (Sampling::Yuv420, _) => PictureFormat::P010,
+            (Sampling::Yuv422, _) => PictureFormat::P216,
+            (Sampling::Yuv444 | Sampling::Yuva444, _) => PictureFormat::P416,
+        };
+        picture.matrix = match export.matrix.load(Ordering::Relaxed) {
+            1 => YuvMatrix::Bt2020,
+            2 => YuvMatrix::Bt601,
+            _ => YuvMatrix::Bt709,
+        };
+        picture.range = ColorRange::Limited;
+        picture.chroma_location = u8::from(export.sampling.chroma_shift().0 > 0);
+        picture.alpha = if export.alpha.is_some() {
+            Alpha::Straight
+        } else {
+            Alpha::Opaque
+        };
+        picture.mirrored = false;
+        picture.luma_stride = export.stride;
+        picture.chroma_stride = export.chroma_stride;
+        if export.alpha.is_none() {
+            picture.alpha_plane.clear();
+        }
+        let read = (|| {
+            let planes = [
+                (&export.luma_read, &mut picture.luma),
+                (&export.chroma_read, &mut picture.chroma),
+            ];
+            let alpha = export
+                .alpha
+                .as_ref()
+                .map(|(_, read)| (read, &mut picture.alpha_plane));
+            for (buffer, plane) in planes.into_iter().chain(alpha) {
                 let mapped = buffer
                     .slice(..)
                     .get_mapped_range()
@@ -1525,6 +1723,12 @@ pub struct Compositor {
     /// made.
     provisional: bool,
     convert: Option<(wgpu::ComputePipeline, wgpu::ComputePipeline)>,
+    /// What makes the chroma of an export that is not 4:2:0, and its alpha
+    /// (`convert_full.wgsl`), made as such an export is first rendered.
+    convert_full: Option<(wgpu::ComputePipeline, wgpu::ComputePipeline)>,
+    /// What takes the colours of a canvas that keeps its alpha out of that alpha
+    /// (`straight.wgsl`), made as an export with alpha is first rendered.
+    straight: Option<wgpu::RenderPipeline>,
     sampler: wgpu::Sampler,
     /// The sampler that operations of colour read their textures with.
     colour_sampler: wgpu::Sampler,
@@ -1766,6 +1970,8 @@ impl Compositor {
             shown_stages: [None, None],
             provisional: false,
             convert: None,
+            convert_full: None,
+            straight: None,
             sampler,
             colour_sampler,
             colour_params: colour_buffer(device, 4096),
@@ -2311,7 +2517,18 @@ impl Compositor {
         let lay_offsets = self.write_lays(&lays, &sides);
 
         // The canvases drawn into, one after the other: the frame ends in the target's texture.
-        let passes = usize::from(grade.is_some()) + usize::from(output.is_some());
+        // A canvas that keeps its alpha has a pass more, before its stages: its colours are
+        // taken out of their alpha there, so that the stages change the colours themselves.
+        let keeps_alpha = target.keeps_alpha();
+        if keeps_alpha && self.straight.is_none() {
+            self.straight = Some(straight_pipeline(
+                self.gpu.device(),
+                &self.stage_layout,
+                target.texture.format(),
+            ));
+        }
+        let passes =
+            usize::from(grade.is_some()) + usize::from(output.is_some()) + usize::from(keeps_alpha);
         let main: &wgpu::Texture = &target.texture;
         let work = if passes > 0 { target.work() } else { main };
         let other = |texture: &wgpu::Texture| -> &wgpu::Texture {
@@ -2358,7 +2575,17 @@ impl Compositor {
             calls.len()
         };
         let under = backdrop.as_ref();
-        self.draw_calls(&mut encoder, current, &calls[..first], format, true, under);
+        let begin = if keeps_alpha {
+            Begin::Clear
+        } else {
+            Begin::Opaque
+        };
+        self.draw_calls(&mut encoder, current, &calls[..first], format, begin, under);
+        if keeps_alpha {
+            let next = other(current);
+            self.straight_pass(&mut encoder, current, next);
+            current = next;
+        }
         if let (Some(work), Some(colour)) = (&grade, &grade_bind) {
             for (tap, bind) in work.taps.iter().zip(&mut tap_binds) {
                 self.stage_pass(&mut encoder, current, &tap.source, tap.program, &bind);
@@ -2368,7 +2595,8 @@ impl Compositor {
             self.stage_pass(&mut encoder, current, next, work.program, colour);
             current = next;
             if first < calls.len() {
-                self.draw_calls(&mut encoder, current, &calls[first..], format, false, under);
+                let kept = Begin::Kept;
+                self.draw_calls(&mut encoder, current, &calls[first..], format, kept, under);
             }
         }
         if let (Some(work), Some(colour)) = (&output, &output_bind) {
@@ -2970,22 +3198,26 @@ impl Compositor {
     /// A canvas with a call that is blended is cleared to nothing rather than to black, so that
     /// its alpha says where the layers under such a call lie (over nothing, a layer is laid as
     /// it is), and is made opaque once all its calls are drawn: what it would have been over
-    /// black, its colours being premultiplied.
+    /// black, its colours being premultiplied. A canvas that keeps its alpha ([`Begin::Clear`])
+    /// is cleared to nothing always and never made opaque.
     fn draw_calls(
         &self,
         encoder: &mut wgpu::CommandEncoder,
         canvas: &wgpu::Texture,
         calls: &[Call],
         format: wgpu::TextureFormat,
-        clear: bool,
+        begin: Begin,
         backdrop: Option<&(wgpu::Texture, wgpu::BindGroup)>,
     ) {
         let view = canvas.create_view(&wgpu::TextureViewDescriptor::default());
-        let through = clear && calls.iter().any(|call| call.blended);
-        let mut load = match (clear, through) {
-            (false, _) => wgpu::LoadOp::Load,
-            (true, false) => wgpu::LoadOp::Clear(wgpu::Color::BLACK),
-            (true, true) => wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+        let clear = begin != Begin::Kept;
+        let through = begin == Begin::Opaque && calls.iter().any(|call| call.blended);
+        let mut load = match (begin, through) {
+            (Begin::Kept, _) => wgpu::LoadOp::Load,
+            (Begin::Opaque, false) => wgpu::LoadOp::Clear(wgpu::Color::BLACK),
+            (Begin::Opaque, true) | (Begin::Clear, _) => {
+                wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT)
+            }
         };
         let mut from = 0;
         loop {
@@ -3049,6 +3281,39 @@ impl Compositor {
                 break;
             }
         }
+    }
+
+    /// Take the colours of `from`, a canvas that keeps its alpha, out of that alpha, into `to`.
+    fn straight_pass(
+        &self,
+        encoder: &mut wgpu::CommandEncoder,
+        from: &wgpu::Texture,
+        to: &wgpu::Texture,
+    ) {
+        let Some(pipeline) = &self.straight else {
+            return;
+        };
+        let bind = stage_bind(self.gpu.device(), &self.stage_layout, from);
+        let view = to.create_view(&wgpu::TextureViewDescriptor::default());
+        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("columbina straight"),
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view: &view,
+                depth_slice: None,
+                resolve_target: None,
+                ops: wgpu::Operations {
+                    load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+                    store: wgpu::StoreOp::Store,
+                },
+            })],
+            depth_stencil_attachment: None,
+            timestamp_writes: None,
+            occlusion_query_set: None,
+            multiview_mask: None,
+        });
+        pass.set_pipeline(pipeline);
+        pass.set_bind_group(0, &bind, &[]);
+        pass.draw(0..3, 0..1);
     }
 
     /// Do a stage of colour over the whole of `from`, into `to`.
@@ -4923,6 +5188,7 @@ impl Compositor {
     }
 
     /// Make the canvas of an export Y'CbCr into its buffers, and copy them to be read back.
+    #[allow(clippy::too_many_lines, reason = "each plane of the picture in turn")]
     fn convert(
         &mut self,
         encoder: &mut wgpu::CommandEncoder,
@@ -4975,6 +5241,57 @@ impl Compositor {
                 },
             ],
         });
+        // The chroma of an export that is not 4:2:0 and its alpha are made by shaders of their
+        // own; its luma by the one that makes that of 4:2:0, so that it is the same to the bit.
+        let full = (export.sampling != Sampling::Yuv420).then(|| {
+            self.convert_full.get_or_insert_with(|| {
+                let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+                    label: Some("columbina convert full"),
+                    source: wgpu::ShaderSource::Wgsl(CONVERT_FULL_SHADER.into()),
+                });
+                let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                    label: Some("columbina convert full"),
+                    bind_group_layouts: &[Some(&self.convert_layout)],
+                    immediate_size: 0,
+                });
+                let pipeline = |entry| {
+                    device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+                        label: Some("columbina convert full"),
+                        layout: Some(&layout),
+                        module: &module,
+                        entry_point: Some(entry),
+                        compilation_options: wgpu::PipelineCompilationOptions::default(),
+                        cache: None,
+                    })
+                };
+                (pipeline("chroma_main"), pipeline("alpha_main"))
+            })
+        });
+        // The plane of alpha is written by the shader of its own in the place of luma.
+        let alpha_bind = export.alpha.as_ref().map(|(alpha, _)| {
+            device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("columbina convert alpha"),
+                layout: &self.convert_layout,
+                entries: &[
+                    wgpu::BindGroupEntry {
+                        binding: 0,
+                        resource: wgpu::BindingResource::TextureView(canvas),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 1,
+                        resource: alpha.as_entire_binding(),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 2,
+                        resource: export.chroma.as_entire_binding(),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 3,
+                        resource: export.params.as_entire_binding(),
+                    },
+                ],
+            })
+        });
         {
             let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
                 label: Some("columbina convert"),
@@ -4984,12 +5301,40 @@ impl Compositor {
             let groups = export.words.div_ceil(CONVERT_GROUP);
             pass.set_pipeline(luma_pipeline);
             pass.dispatch_workgroups(groups, height, 1);
-            pass.set_pipeline(chroma_pipeline);
-            pass.dispatch_workgroups(groups, export.chroma_rows, 1);
+            match full {
+                None => {
+                    pass.set_pipeline(chroma_pipeline);
+                    pass.dispatch_workgroups(groups, export.chroma_rows, 1);
+                }
+                Some((chroma_pipeline, alpha_pipeline)) => {
+                    pass.set_pipeline(chroma_pipeline);
+                    let across = export.chroma_words.div_ceil(CONVERT_GROUP);
+                    pass.dispatch_workgroups(across, export.chroma_rows, 1);
+                    if let Some(bind) = &alpha_bind {
+                        pass.set_pipeline(alpha_pipeline);
+                        pass.set_bind_group(0, bind, &[]);
+                        pass.dispatch_workgroups(groups, height, 1);
+                    }
+                }
+            }
         }
         encoder.copy_buffer_to_buffer(&export.luma, 0, &export.luma_read, 0, None);
         encoder.copy_buffer_to_buffer(&export.chroma, 0, &export.chroma_read, 0, None);
+        if let Some((alpha, read)) = &export.alpha {
+            encoder.copy_buffer_to_buffer(alpha, 0, read, 0, None);
+        }
     }
+}
+
+/// How a canvas is begun before calls are drawn on it.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Begin {
+    /// Kept as it is: the calls are drawn over what is on it.
+    Kept,
+    /// Cleared, and opaque once the calls are drawn: black where no layer lies.
+    Opaque,
+    /// Cleared to nothing and left so: its alpha says where the layers lie.
+    Clear,
 }
 
 /// What makes the pipeline of `pipe` of the shader `source` that draws into targets of
@@ -5075,6 +5420,49 @@ fn layer_pipeline(
             targets: &[Some(wgpu::ColorTargetState {
                 format,
                 blend: Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
+                write_mask: wgpu::ColorWrites::ALL,
+            })],
+        }),
+        multiview_mask: None,
+        cache: None,
+    })
+}
+
+/// The pipeline that takes the colours of a canvas of `format` that keeps its alpha out of
+/// that alpha (`straight.wgsl`), reading the canvas as a stage does.
+fn straight_pipeline(
+    device: &wgpu::Device,
+    layout: &wgpu::BindGroupLayout,
+    format: wgpu::TextureFormat,
+) -> wgpu::RenderPipeline {
+    let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        label: Some("columbina straight"),
+        source: wgpu::ShaderSource::Wgsl(STRAIGHT_SHADER.into()),
+    });
+    let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+        label: Some("columbina straight"),
+        bind_group_layouts: &[Some(layout)],
+        immediate_size: 0,
+    });
+    device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        label: Some("columbina straight"),
+        layout: Some(&pipeline_layout),
+        vertex: wgpu::VertexState {
+            module: &module,
+            entry_point: Some("vs"),
+            compilation_options: wgpu::PipelineCompilationOptions::default(),
+            buffers: &[],
+        },
+        primitive: wgpu::PrimitiveState::default(),
+        depth_stencil: None,
+        multisample: wgpu::MultisampleState::default(),
+        fragment: Some(wgpu::FragmentState {
+            module: &module,
+            entry_point: Some("fs"),
+            compilation_options: wgpu::PipelineCompilationOptions::default(),
+            targets: &[Some(wgpu::ColorTargetState {
+                format,
+                blend: None,
                 write_mask: wgpu::ColorWrites::ALL,
             })],
         }),

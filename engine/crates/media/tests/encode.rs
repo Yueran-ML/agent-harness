@@ -11,8 +11,9 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::Instant;
 
 use columbina_media::{
-    encoders_for, probe, AudioDecoder, AudioSettings, Codec, EncoderPath, Hardware, Picture,
-    Quality, Rate, Samples, VideoDecoder, VideoSettings, Writer,
+    encoders_for, probe, Alpha, AudioDecoder, AudioSettings, Codec, Converter, EncoderPath,
+    Hardware, NativePicture, Picture, PictureFormat, Quality, Rate, Samples, VideoDecoder,
+    VideoSettings, Writer,
 };
 use support::number_in;
 
@@ -246,6 +247,116 @@ fn prores_is_written_from_pictures_of_10_and_8_bits_and_read_back_frame_by_frame
     for bits in [10, 8] {
         let file = directory.path().join(format!("{bits}.mov"));
         written_and_read(&file, EncoderPath::ProResKs, Codec::ProRes, bits, 10, rate);
+    }
+}
+
+/// A picture of `format` (P216 or P416) in 10 bits, of luma 128 of 8 bits, whose rows of chroma
+/// are by turns of Cb [`CB`] and Cr [`CR`] and of the two the other way about: what a picture of
+/// 4:2:0, one sample of chroma to two rows, cannot hold.
+fn striped(width: u32, height: u32, format: PictureFormat) -> NativePicture {
+    let (across, _) = format.chroma_shift();
+    let (width_px, height_px) = (width as usize, height as usize);
+    let samples = width_px >> across;
+    let luma_stride = (2 * width_px).next_multiple_of(64);
+    let chroma_stride = (4 * samples).next_multiple_of(64);
+    let code = |value: u16| ((value * 4) << 6).to_le_bytes();
+    let mut luma = vec![0; luma_stride * height_px];
+    let mut chroma = vec![0; chroma_stride * height_px];
+    for y in 0..height_px {
+        for x in 0..width_px {
+            luma[y * luma_stride + 2 * x..][..2].copy_from_slice(&code(128));
+        }
+        let (cb, cr) = if y % 2 == 0 { (CB, CR) } else { (CR, CB) };
+        for x in 0..samples {
+            chroma[y * chroma_stride + 4 * x..][..2].copy_from_slice(&code(cb));
+            chroma[y * chroma_stride + 4 * x + 2..][..2].copy_from_slice(&code(cr));
+        }
+    }
+    NativePicture {
+        width,
+        height,
+        format,
+        bits: 10,
+        luma,
+        chroma,
+        luma_stride,
+        chroma_stride,
+        chroma_location: 1,
+        range: columbina_media::ColorRange::Limited,
+        ..NativePicture::default()
+    }
+}
+
+#[test]
+fn prores_422_keeps_the_chroma_of_each_row_of_a_picture_of_4_2_2() {
+    let directory = tempfile::tempdir().unwrap();
+    let file = directory.path().join("rows.mov");
+    let settings = VideoSettings {
+        codec: Codec::ProRes,
+        width: 320,
+        height: 180,
+        rate: Rate { num: 25, den: 1 },
+        bits: 10,
+        quality: Quality::High,
+    };
+    let mut writer = Writer::create_on(&file, EncoderPath::ProResKs, settings, None).unwrap();
+    let picture = striped(320, 180, PictureFormat::P216);
+    for _ in 0..3 {
+        writer.video_native(&picture).unwrap();
+    }
+    // What the encoder does not take as it is is refused, and nothing is written of it: 4:4:4,
+    // alpha, other bits, another size.
+    let mut wrong = vec![striped(320, 180, PictureFormat::P416)];
+    wrong.push(NativePicture {
+        bits: 12,
+        ..picture.clone()
+    });
+    wrong.push(NativePicture {
+        alpha: Alpha::Straight,
+        alpha_plane: picture.luma.clone(),
+        ..picture.clone()
+    });
+    wrong.push(striped(318, 180, PictureFormat::P216));
+    wrong.push(NativePicture {
+        chroma: picture.chroma[..picture.chroma.len() - 64].to_vec(),
+        ..picture.clone()
+    });
+    for wrong in &wrong {
+        let error = writer.video_native(wrong).err().unwrap();
+        assert_eq!(error.reason(), "encode", "{error}");
+    }
+    // A picture of 4:2:0 is still taken, its chroma spread over its two rows.
+    writer.video(&coloured(320, 180, 10)).unwrap();
+    assert_eq!(writer.frames(), 4);
+    writer.finish().unwrap();
+
+    let mut decoder = VideoDecoder::open(&file, Hardware::Off).unwrap();
+    for frame in 0..3 {
+        let raw = decoder.decoded_at(frame).unwrap();
+        let read = Converter::new().native(&raw).unwrap();
+        assert_eq!((read.format, read.bits), (PictureFormat::P216, 10));
+        for y in 0..180 {
+            let (cb, cr) = if y % 2 == 0 { (CB, CR) } else { (CR, CB) };
+            for x in [2, 100, 317] {
+                let codes = read.ycc(x, y);
+                assert!(
+                    codes[0].abs_diff(512) <= 8
+                        && codes[1].abs_diff(cb * 4) <= 40
+                        && codes[2].abs_diff(cr * 4) <= 40,
+                    "frame {frame} at ({x}, {y}): {codes:?}"
+                );
+            }
+        }
+    }
+    // The frame given as 4:2:0 has the one chroma on both rows.
+    let raw = decoder.decoded_at(3).unwrap();
+    let read = Converter::new().native(&raw).unwrap();
+    for y in [40, 41] {
+        let [_, cb, cr] = read.ycc(100, y);
+        assert!(
+            cb.abs_diff(CB * 4) <= 40 && cr.abs_diff(CR * 4) <= 40,
+            "{cb}, {cr}"
+        );
     }
 }
 

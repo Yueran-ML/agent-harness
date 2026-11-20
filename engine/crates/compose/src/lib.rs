@@ -58,7 +58,7 @@ pub use columbina_lut::Interpolation;
 /// the model.
 pub use columbina_model::grade::Composite;
 pub use compose::{
-    ComposeError, Compositor, Part, Scene, SceneLayer, Source, Target, WORKING_FORMAT,
+    ComposeError, Compositor, Part, Sampling, Scene, SceneLayer, Source, Target, WORKING_FORMAT,
 };
 pub use fusion::Fusion;
 pub use geometry::{quarter_turns, Crop, Transform};

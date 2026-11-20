@@ -18,7 +18,8 @@ use std::time::{Duration, Instant};
 
 use columbina_compose::flow::Pair;
 use columbina_compose::{
-    Compositor, Fusion, LayerColor, Scene, SceneLayer, Source, Target, Text, Transform, YuvCoding,
+    Compositor, Fusion, LayerColor, Sampling, Scene, SceneLayer, Source, Target, Text, Transform,
+    YuvCoding,
 };
 use columbina_media::{
     AudioSettings, Codec, ColorTags, ContentLight, Hardware, Mastering, MediaError, NativePicture,
@@ -722,7 +723,7 @@ impl Worker {
         };
         let sources = Sources::new(Hardware::Auto, Arc::new(|_, _| {}));
         let mut samples = 0;
-        let mut picture = Picture::default();
+        let mut shot = Shot::default();
         // The light of the content of PQ, measured of each frame: MaxCLL and MaxFALL.
         let pq = self.plan.output.hdr.is_some_and(|hdr| hdr.pq);
         let mut light = (0.0f64, 0.0f64);
@@ -731,13 +732,24 @@ impl Worker {
             self.cancelled()?;
             if let (File::Movie(writer), Some(drawing)) = (&mut file, &mut drawing) {
                 let (mut scene, clips) = scene(&project, timeline, frame, &sources)?;
-                self.draw(drawing, timeline, (&mut scene, &clips, frame), &mut picture)?;
+                self.draw(drawing, timeline, (&mut scene, &clips, frame), &mut shot)?;
+                // A frame of 4:2:0 is a picture; one whose chroma is kept is given as it is.
+                let kept = drawing.target.sampling() != Some(Sampling::Yuv420);
                 if pq {
-                    let (most, mean) = managed::light_of(&picture);
+                    let (most, mean) = if kept {
+                        managed::light_of_native(&shot.native)
+                    } else {
+                        managed::light_of(&shot.picture)
+                    };
                     light = (light.0.max(most), light.1.max(mean));
                 }
                 let encoder = self.encoder.clone().unwrap_or_default();
-                writer.video(&picture).map_err(|error| {
+                let written = if kept {
+                    writer.video_native(&shot.native)
+                } else {
+                    writer.video(&shot.picture)
+                };
+                written.map_err(|error| {
                     format!(
                         "the encoder {encoder} failed at frame {} of the export: {error}",
                         self.frame
@@ -798,12 +810,18 @@ impl Worker {
         outputs.publish().map_err(|error| error.to_string())
     }
 
-    /// The card, a compositor and a picture of the size of the timeline to draw on with them.
+    /// The card, a compositor and a picture of the size of the timeline to draw on with them,
+    /// its chroma sampled as the encoder of the film takes it ([`sampling_of`]).
     fn drawing(&self, timeline: &columbina_model::Timeline) -> Result<Drawing, String> {
         let gpu = self.graphics.gpu().map_err(|error| error.to_string())?;
         let compositor = Compositor::new(Arc::clone(&gpu));
         let bits = self.plan.video.map_or(8, |video| video.bits);
-        let target = Target::export(&gpu, timeline.width, timeline.height, bits)
+        let sampling = self
+            .plan
+            .video
+            .as_ref()
+            .map_or(Sampling::Yuv420, sampling_of);
+        let target = Target::export_sampled(&gpu, timeline.width, timeline.height, bits, sampling)
             .map_err(|error| error.to_string())?;
         target.set_matrix(self.plan.output.matrix);
         Ok(Drawing {
@@ -824,7 +842,7 @@ impl Worker {
         drawing: &mut Drawing,
         timeline: &columbina_model::Timeline,
         (scene, clips, frame): (&mut Scene, &[String], i64),
-        picture: &mut Picture,
+        shot: &mut Shot,
     ) -> Result<(), String> {
         #[cfg(test)]
         if self.lose_at == Some(self.frame) {
@@ -855,10 +873,12 @@ impl Worker {
                     .render(scene, &drawing.target)
                     .map_err(|error| error.to_string())
                     .and_then(|()| {
-                        drawing
-                            .target
-                            .read_picture(picture)
-                            .map_err(|error| error.to_string())
+                        if drawing.target.sampling() == Some(Sampling::Yuv420) {
+                            drawing.target.read_picture(&mut shot.picture)
+                        } else {
+                            drawing.target.read_native(&mut shot.native)
+                        }
+                        .map_err(|error| error.to_string())
                     })
             };
             match drawn {
@@ -901,6 +921,26 @@ impl Worker {
             }
             std::thread::sleep(Duration::from_millis(250));
         }
+    }
+}
+
+/// A frame of an export read back from the card: as a picture of 4:2:0, or, of an export
+/// whose chroma is kept, as a picture that keeps it. Whichever the export reads its frames as
+/// keeps its memory from frame to frame; the other stays empty.
+#[derive(Default)]
+struct Shot {
+    picture: Picture,
+    native: NativePicture,
+}
+
+/// How the chroma of the frames of an export of `video` is read back from the card: as its
+/// encoder takes it, so that no sample of chroma is made of others on the way. `ProRes` 422
+/// takes 4:2:2; the encoders of H.264 and HEVC take 4:2:0, as they always were given it.
+fn sampling_of(video: &VideoSettings) -> Sampling {
+    if video.codec == Codec::ProRes {
+        Sampling::Yuv422
+    } else {
+        Sampling::Yuv420
     }
 }
 

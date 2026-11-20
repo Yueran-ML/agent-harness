@@ -7187,7 +7187,9 @@ sound is AAC at 192 kb/s by default, at the rate of the timeline, in the channel
 monitored (see The sound of an export); a film of a timeline with no enabled clip on an enabled
 audio track has no sound. H.264 uses 8-bit picture; HEVC uses
 10 bits when the project contains media of more than 8 bits or its output is of HDR; ProRes always
-10 bits. The picture is tagged with the colours of the project's output space (Colour management,
+10 bits. The frames are read back from the card as the encoder takes them, so that no sample of
+chroma is made of others on the way: 4:2:0 for H.264 and HEVC, 4:2:2 for ProRes 422. The picture
+is tagged with the colours of the project's output space (Colour management,
 What colour management does to the picture). If no hardware
 encoder can open H.264/HEVC, the engine tries ProRes in a `.mov`, reports that change, and
 checks the new destination against the same overwrite rules.

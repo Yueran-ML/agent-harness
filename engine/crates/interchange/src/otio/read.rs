@@ -1015,7 +1015,7 @@ mod tests {
     use serde_json::json;
 
     use super::*;
-    use crate::from_model::{self, Settings};
+    use crate::from_model;
     use crate::otio::export;
     use crate::otio::tests::demo;
 
@@ -1043,11 +1043,7 @@ mod tests {
         // And one of a project, with what the project keeps of everything: all but the notes
         // of what the project has beyond it, which are not of the file.
         let project = from_model::tests::cut();
-        let settings = Settings {
-            start: 90000,
-            drop_frame: false,
-        };
-        let mut timeline = from_model::timeline(&project, "t1", settings).unwrap();
+        let mut timeline = from_model::tests::starting(&project, 90000, false);
         timeline.notes.clear();
         assert_eq!(written_and_read(&timeline), timeline);
     }

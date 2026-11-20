@@ -741,7 +741,7 @@ pub(crate) mod tests {
     use columbina_model::{Project, Rate};
 
     use super::*;
-    use crate::from_model::{self, Settings};
+    use crate::from_model;
 
     /// The project that has every kind of thing of a cut, at 25 frames a second.
     fn cut() -> Project {
@@ -750,11 +750,7 @@ pub(crate) mod tests {
 
     /// The timeline of `project` from `01:00:00:00` at 25 frames a second.
     fn at_one_hour(project: &Project) -> Timeline {
-        let settings = Settings {
-            start: 90000,
-            drop_frame: false,
-        };
-        from_model::timeline(project, "t1", settings).unwrap()
+        from_model::tests::starting(project, 90000, false)
     }
 
     /// The EDL of the track of picture of [`cut`], written by hand: a clip up to where a
@@ -1014,11 +1010,7 @@ M2   talk           050.0                00:00:00:00
     #[test]
     fn drop_frame_timecode_is_said_and_written_with_semicolons() {
         let project = at_29_97(vec![of_media("c1", 1790, 20)]);
-        let settings = Settings {
-            start: 107_892,
-            drop_frame: true,
-        };
-        let timeline = from_model::timeline(&project, "t1", settings).unwrap();
+        let timeline = from_model::tests::starting(&project, 107_892, true);
         let exported = export(&timeline, "V1").unwrap();
         // The record goes over the minute, where two numbers are left out.
         assert_eq!(
@@ -1034,11 +1026,7 @@ FCM: DROP FRAME
         );
         assert!(read(&exported.text).drop_frame);
         // The same frames, non-drop.
-        let settings = Settings {
-            start: 108_000,
-            drop_frame: false,
-        };
-        let timeline = from_model::timeline(&project, "t1", settings).unwrap();
+        let timeline = from_model::tests::starting(&project, 108_000, false);
         let text = export(&timeline, "V1").unwrap().text;
         assert!(text.contains("FCM: NON-DROP FRAME\n"));
         assert!(text.contains(" 00:00:00:00 00:00:00:20 01:00:59:20 01:01:00:10\n"));
@@ -1051,7 +1039,7 @@ FCM: DROP FRAME
         project.timelines[0].rate = Rate { num: 30, den: 1 };
         let picture = columbina_model::Track::new("V1", columbina_model::TrackKind::Video);
         project.timelines[0].tracks = vec![picture.with_clips(vec![of_media("c1", 0, 60)])];
-        let timeline = from_model::timeline(&project, "t1", Settings::default()).unwrap();
+        let timeline = from_model::timeline(&project, "t1").unwrap();
         let text = export(&timeline, "V1").unwrap().text;
         assert!(text.contains(
             "001  talk     V     C        00:00:00:00 00:00:02:00 00:00:00:00 00:00:02:00\n\

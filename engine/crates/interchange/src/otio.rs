@@ -74,6 +74,35 @@ const DEFAULT_MEDIA: &str = "DEFAULT_MEDIA";
 /// The colour of a marker that names none, as the library has it.
 const MARKER_COLOR: &str = "RED";
 
+/// The colours of the markers of `DaVinci` that the library does not name, each with the
+/// nearest that it does (`PINK`, `RED`, `ORANGE`, `YELLOW`, `GREEN`, `CYAN`, `BLUE`,
+/// `PURPLE`, `MAGENTA`, `BLACK`, `WHITE`).
+const NEAREST_COLORS: [(&str, &str); 9] = [
+    ("FUCHSIA", "MAGENTA"),
+    ("ROSE", "PINK"),
+    ("LAVENDER", "PURPLE"),
+    ("SKY", "CYAN"),
+    ("MINT", "GREEN"),
+    ("LEMON", "YELLOW"),
+    ("SAND", "ORANGE"),
+    ("COCOA", "ORANGE"),
+    ("CREAM", "WHITE"),
+];
+
+/// The colour that a marker of colour `color` is written with: the library's red for one
+/// that names none, the nearest of the library's for one of `DaVinci`'s that it has not, and
+/// the colour as it is named for any other. The colour itself is kept beside it, for the
+/// studio.
+fn marker_color(color: &str) -> &str {
+    if color.is_empty() {
+        return MARKER_COLOR;
+    }
+    NEAREST_COLORS
+        .iter()
+        .find(|(theirs, _)| theirs.eq_ignore_ascii_case(color))
+        .map_or(color, |(_, nearest)| *nearest)
+}
+
 /// `timeline` as the text of an `.otio` file, with what the file does not carry for other
 /// programs.
 #[must_use]
@@ -288,16 +317,11 @@ fn marker_value(marker: &Marker, start: f64, length: f64, rate: Rate) -> Value {
     own.insert("length".into(), marker.length.into());
     own.insert("color".into(), marker.color.clone().into());
     own.insert("note".into(), marker.note.clone().into());
-    let color = if marker.color.is_empty() {
-        MARKER_COLOR
-    } else {
-        marker.color.as_str()
-    };
     json!({
         "OTIO_SCHEMA": "Marker.2",
         "metadata": { OWN: own },
         "name": marker.name,
-        "color": color,
+        "color": marker_color(&marker.color),
         "marked_range": range(start, length, rate),
     })
 }
@@ -725,7 +749,7 @@ pub(crate) mod tests {
     use columbina_model::{Media as ModelMedia, Time, Timeline as ModelTimeline};
 
     use super::*;
-    use crate::from_model::{self, Settings};
+    use crate::from_model;
     use crate::ir::{Gap, KeyPoint, Picture, Sound, SourceRange};
 
     const fn ticks(ticks: i64) -> Time {
@@ -1149,12 +1173,12 @@ pub(crate) mod tests {
 
     /// The timeline of the project that has every kind of thing of a cut, as it is exchanged.
     fn cut() -> (columbina_model::Project, Timeline) {
-        let project = from_model::tests::cut();
-        let settings = Settings {
-            start: 90000,
+        let mut project = from_model::tests::cut();
+        project.timelines[0].start_timecode = columbina_model::Timecode {
+            frame: 90000,
             drop_frame: false,
         };
-        let timeline = from_model::timeline(&project, "t1", settings).unwrap();
+        let timeline = from_model::timeline(&project, "t1").unwrap();
         (project, timeline)
     }
 
@@ -1390,6 +1414,27 @@ pub(crate) mod tests {
         let note = &exported.notes[0];
         assert_eq!(note.kind, NoteKind::Transition);
         assert!(note.reason.contains("Dip to Black"));
+    }
+
+    #[test]
+    fn a_colour_that_the_library_has_not_is_written_as_the_nearest_that_it_has() {
+        assert_eq!(marker_color("FUCHSIA"), "MAGENTA");
+        assert_eq!(marker_color("Sand"), "ORANGE");
+        assert_eq!(marker_color("BLUE"), "BLUE");
+        assert_eq!(marker_color(""), "RED");
+        // Any other name is written as it is, and the colour itself is kept for the studio.
+        assert_eq!(marker_color("TEAL"), "TEAL");
+        let mut timeline = demo();
+        timeline.markers = vec![Marker {
+            at: 3,
+            length: 0,
+            color: "LAVENDER".into(),
+            name: String::new(),
+            note: String::new(),
+        }];
+        let written = &read(&export(&timeline))["tracks"]["markers"][0];
+        assert_eq!(written["color"], "PURPLE");
+        assert_eq!(written["metadata"]["columbina"]["color"], "LAVENDER");
     }
 
     #[test]

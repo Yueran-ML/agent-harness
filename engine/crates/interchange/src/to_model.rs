@@ -40,19 +40,30 @@
 //! left out with the model's reason. A thing that carries what the project keeps of it
 //! (`native`) is added as that, so that a file of the studio comes back whole.
 //!
-//! # What the model has no field for yet
+//! # Markers, names and the start timecode
 //!
-//! Markers, the start timecode of the timeline, the names of clips and offline media are
-//! given back beside the operations ([`Beside`]), by the names of the transaction, so that
-//! nothing is lost when the fields are there.
+//! The timeline that is added starts at the timecode that the file says, counted within the
+//! day, and has its markers; each clip has its name of its own and its markers, which the
+//! model keeps at places of the source of the clip ([`columbina_model::marker`]): a marker at
+//! a frame of the clip is put at the place that the frame shows. One place has one marker
+//! there: of two at one place the later is put at the next that is free, which is noted.
+//! Every marker is added without an id, for the engine to give it one, also those of a clip
+//! that carries what its project kept of it, whose ids were of that project.
+//!
+//! # What the model cannot hold
+//!
+//! Media whose file is not there, and the clips that were left out, are given back beside
+//! the operations ([`Beside`]).
 
 use std::collections::BTreeMap;
 
-use columbina_model::grade::{Interp, Key};
+use columbina_model::grade::{Interp, Key, LONGEST_LABEL};
+use columbina_model::marker::{LONGEST_NAME, LONGEST_NOTE, MOST_MARKERS};
 use columbina_model::retime::Retime;
 use columbina_model::{
-    apply, AudioKey, AudioParam, Clip as ModelClip, Composite, Cue, KeyInterp, Media as ModelMedia,
-    Op, Param, Project, Rate, Rgba, Source, Time, Timeline as ModelTimeline, Track as ModelTrack,
+    apply, span, AudioKey, AudioParam, Clip as ModelClip, Composite, Cue, KeyInterp,
+    Marker as ModelMarker, MarkerColor, Media as ModelMedia, Op, Param, Project, Rate, Rgba,
+    Source, Time, Timecode as ModelTimecode, Timeline as ModelTimeline, Track as ModelTrack,
     TrackKind as ModelTrackKind, Transition as ModelTransition,
 };
 use serde_json::{json, Value};
@@ -67,25 +78,27 @@ use crate::otio::path_of_url;
 pub const TIMELINE: &str = "$timeline";
 
 /// Media that an import may cut from: media of the project, or a file that was inspected for
-/// it, with what the model does not keep of it yet.
+/// it, with the timecode and the reel that it is matched by.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Candidate {
     /// The media, as the project has it or as `media.inspect` answered it (with no id).
     pub media: ModelMedia,
-    /// The number of its first frame as its own timecode counts it, where that was read.
+    /// The number of its first frame as its own timecode counts it, where that is known: what
+    /// its facts say ([`Candidate::of`]), unless the caller knows better.
     pub start: Option<i64>,
-    /// The name of its reel, where it has one.
+    /// The name of its reel, where it has one: what its facts say, likewise.
     pub reel: Option<String>,
 }
 
 impl Candidate {
-    /// Media of which nothing but what the model keeps is known.
+    /// Media as the model keeps it: its timecode and its reel are those that its facts say of
+    /// its file, where they say any.
     #[must_use]
     pub fn of(media: ModelMedia) -> Self {
         Self {
+            start: media.facts.timecode.map(|timecode| timecode.frame),
+            reel: media.facts.reel.clone(),
             media,
-            start: None,
-            reel: None,
         }
     }
 }
@@ -247,20 +260,9 @@ pub struct LeftOut {
     pub clip: Clip,
 }
 
-/// What an import has that the model has no field for yet, by the names of the transaction.
+/// What an import has that the model cannot hold.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Beside {
-    /// The number of the first frame of the timeline as its timecode counts it.
-    pub start: i64,
-    /// Whether its timecode is drop-frame.
-    pub drop_frame: bool,
-    /// The markers of the timeline.
-    pub markers: Vec<Marker>,
-    /// The markers of clips, each clip by its name in the transaction.
-    pub clip_markers: Vec<(String, Vec<Marker>)>,
-    /// The names of the clips that have one of their own, each clip by its name in the
-    /// transaction.
-    pub clip_names: Vec<(String, String)>,
     /// The media whose files are not there.
     pub offline: Vec<Media>,
     /// The clips that were left out: those of offline media, and those that the model
@@ -274,7 +276,7 @@ pub struct Import {
     /// The operations of the transaction, in order: the media, the timeline, the groups of
     /// linked clips.
     pub ops: Vec<Op>,
-    /// What the model has no field for yet.
+    /// What the model cannot hold.
     pub beside: Beside,
     /// What was not carried: by the file into what was imported, and by the import into the
     /// project.
@@ -335,12 +337,7 @@ pub fn import(
 ) -> Result<Import, ToModelError> {
     let mut ops = vec![];
     let mut notes = timeline.notes.clone();
-    let mut beside = Beside {
-        start: timeline.start,
-        drop_frame: timeline.drop_frame,
-        markers: timeline.markers.clone(),
-        ..Beside::default()
-    };
+    let mut beside = Beside::default();
     let mut resolved = BTreeMap::new();
     let mut scratch = Project::new();
     // The files that were added, each once, by their paths.
@@ -499,6 +496,58 @@ fn for_scratch(timeline: &ModelTimeline) -> Result<ModelTimeline, ToModelError> 
     Ok(serde_json::from_value(value)?)
 }
 
+/// The first `most` characters of `text`.
+fn cut_to(text: &str, most: usize) -> String {
+    text.chars().take(most).collect()
+}
+
+/// The colour of a marker as the model has it: the one of `DaVinci`'s sixteen that is named
+/// so, whatever the case; for the colours that OTIO alone names, the nearest of them; and
+/// blue, the colour of a new marker, for anything else.
+fn marker_color(name: &str) -> MarkerColor {
+    let named = |color: &&MarkerColor| color.name().eq_ignore_ascii_case(name);
+    if let Some(color) = MarkerColor::ALL.iter().find(named) {
+        return *color;
+    }
+    match name.to_ascii_uppercase().as_str() {
+        "ORANGE" => MarkerColor::Yellow,
+        "MAGENTA" => MarkerColor::Fuchsia,
+        "BLACK" => MarkerColor::Cocoa,
+        "WHITE" => MarkerColor::Cream,
+        _ => MarkerColor::Blue,
+    }
+}
+
+/// Markers as the model keeps them, of what is exchanged of each and where the model counts
+/// it (`placed`: its place and how long it lasts, in the unit of the model): in the order of
+/// their places, no two at one, no more than a timeline or a clip may have, each without an
+/// id, with a name and a note no longer than they may be. With them, how many were put at
+/// another place than their own, and how many were left out.
+fn model_markers(mut placed: Vec<(i64, i64, &Marker)>) -> (Vec<ModelMarker>, usize, usize) {
+    placed.sort_by_key(|(at, ..)| *at);
+    let left_out = placed.len().saturating_sub(MOST_MARKERS);
+    let mut markers: Vec<ModelMarker> = Vec::with_capacity(placed.len().min(MOST_MARKERS));
+    let mut moved = 0;
+    for (at, length, marker) in placed.into_iter().take(MOST_MARKERS) {
+        // They are in the order of their places: one at a place that is taken goes to the
+        // place after the last.
+        let free = markers
+            .last()
+            .map_or(at, |last| at.max(last.at.saturating_add(1)));
+        if free != at {
+            moved += 1;
+        }
+        markers.push(ModelMarker {
+            length: length.max(0),
+            color: marker_color(&marker.color),
+            name: cut_to(&marker.name, LONGEST_NAME),
+            note: cut_to(&marker.note, LONGEST_NOTE),
+            ..ModelMarker::at("", free)
+        });
+    }
+    (markers, moved, left_out)
+}
+
 /// A setting of the picture of a clip as the model keeps it: a number, or keys at the frames
 /// of `rate` nearest their places, each going on a straight line to the next.
 fn param(setting: &Keyed, rate: Rate) -> Param {
@@ -550,9 +599,104 @@ impl<'a> Builder<'a> {
         });
     }
 
+    /// What is noted where markers were put elsewhere or left out.
+    fn note_markers(&mut self, place: &Place, moved: usize, left_out: usize) {
+        if moved > 0 {
+            self.notes.push(Note {
+                kind: NoteKind::Marker,
+                place: place.clone(),
+                reason: format!(
+                    "{moved} of its markers shared a place with another, and one place has one                      marker: each is put at the next place that is free"
+                ),
+            });
+        }
+        if left_out > 0 {
+            self.notes.push(Note {
+                kind: NoteKind::Marker,
+                place: place.clone(),
+                reason: format!(
+                    "it has more than {MOST_MARKERS} markers: the last {left_out} are left out"
+                ),
+            });
+        }
+    }
+
+    /// The markers of the timeline as the model keeps them, each at its frame.
+    fn timeline_markers(&mut self) -> Vec<ModelMarker> {
+        let timeline = self.timeline;
+        let placed = timeline
+            .markers
+            .iter()
+            .map(|marker| (marker.at.max(0), marker.length.max(0), marker))
+            .collect();
+        let (markers, moved, left_out) = model_markers(placed);
+        self.note_markers(&Place::Timeline, moved, left_out);
+        markers
+    }
+
+    /// The markers of a clip as the model keeps them, `model` being the clip as it is put:
+    /// each at the place of its source that its frame shows, or at its frame where the clip
+    /// has no source, and lasting to the place that the frame at its end shows.
+    fn clip_markers(&mut self, track: &Track, clip: &Clip, model: &ModelClip) -> Vec<ModelMarker> {
+        let rate = self.timeline.rate;
+        let last = clip.length.saturating_sub(1).max(0);
+        let place = |frame: i64| {
+            let frame = frame.clamp(0, last);
+            match model.source_in() {
+                Some(begins) => span::source_tick(model, frame, rate, begins.scale),
+                None => frame,
+            }
+        };
+        let placed = clip
+            .markers
+            .iter()
+            .map(|marker| {
+                let at = place(marker.at);
+                let end = place(marker.at.saturating_add(marker.length.max(0)));
+                // One that lasts, lasts a tick at the least, whichever way the clip plays.
+                let lasts = if marker.length > 0 {
+                    end.saturating_sub(at).abs().max(1)
+                } else {
+                    0
+                };
+                (at, lasts, marker)
+            })
+            .collect();
+        let (markers, moved, left_out) = model_markers(placed);
+        let of = Place::Item {
+            track: track.id.clone(),
+            item: clip.id.clone(),
+        };
+        self.note_markers(&of, moved, left_out);
+        markers
+    }
+
+    /// The timecode that the timeline starts at, as the model takes one: within the day, and
+    /// drop-frame only at a rate that has it.
+    fn start_timecode(&mut self) -> ModelTimecode {
+        let timeline = self.timeline;
+        let drop_frame = timeline.drop_frame && ModelTimecode::drops_at(timeline.rate);
+        if timeline.drop_frame && !drop_frame {
+            self.notes.push(Note {
+                kind: NoteKind::Limit,
+                place: Place::Timeline,
+                reason: format!(
+                    "the timeline is said to count drop-frame timecode, which {}/{} frames a                      second has not: its timecode is counted without",
+                    timeline.rate.num, timeline.rate.den
+                ),
+            });
+        }
+        ModelTimecode {
+            frame: 0,
+            drop_frame,
+        }
+        .after(timeline.start, timeline.rate)
+    }
+
     /// The timeline without its tracks: as the project keeps it, where that is carried, else
-    /// with its rate, the size of its picture and the rate of its sound.
-    fn settings(&self) -> Result<ModelTimeline, ToModelError> {
+    /// with its rate, the size of its picture and the rate of its sound; starting at the
+    /// timecode that is exchanged, with the markers that are.
+    fn settings(&mut self) -> Result<ModelTimeline, ToModelError> {
         let timeline = self.timeline;
         let kept = timeline
             .native
@@ -573,6 +717,8 @@ impl<'a> Builder<'a> {
         };
         TIMELINE.clone_into(&mut made.id);
         made.name.clone_from(&timeline.name);
+        made.start_timecode = self.start_timecode();
+        made.markers = self.timeline_markers();
         Ok(made)
     }
 
@@ -759,6 +905,20 @@ impl<'a> Builder<'a> {
         };
         model.id.clone_from(&name);
         (model.start, model.length, model.link) = (start, clip.length, None);
+        if clip.native.is_some() {
+            // Its name and its markers are as its project kept them, but for the ids of the
+            // markers, which were of that project: the engine gives them new ones.
+            for marker in &mut model.markers {
+                marker.id.clear();
+            }
+        } else {
+            model.name = clip
+                .own_name
+                .as_deref()
+                .map(|own| cut_to(own, LONGEST_LABEL))
+                .filter(|own| !own.is_empty());
+            model.markers = self.clip_markers(track, clip, &model);
+        }
         // The model says whether it takes the clip, on a track of its own.
         let mut alone = self.trial();
         alone.tracks = vec![ModelTrack::new("", kind).with_clips(vec![model.clone()])];
@@ -790,13 +950,6 @@ impl<'a> Builder<'a> {
                 .entry(link.as_str())
                 .or_default()
                 .push(name.clone());
-        }
-        if !clip.markers.is_empty() {
-            let markers = clip.markers.clone();
-            self.beside.clip_markers.push((name.clone(), markers));
-        }
-        if let Some(own) = &clip.own_name {
-            self.beside.clip_names.push((name.clone(), own.clone()));
         }
         made.clips.push(model);
         Ok(Some(name))
@@ -933,7 +1086,7 @@ mod tests {
     use columbina_model::retime::SignedSpeed;
 
     use super::*;
-    use crate::from_model::{self, Settings};
+    use crate::from_model;
     use crate::ir::{Gap, KeyPoint, Picture, Sound, Transform};
 
     const PAL: Rate = Rate { num: 25, den: 1 };
@@ -1141,7 +1294,7 @@ mod tests {
     #[test]
     fn a_timeline_of_the_studio_is_added_as_it_was() {
         let project = from_model::tests::cut();
-        let exchanged = from_model::timeline(&project, "t1", Settings::default()).unwrap();
+        let exchanged = from_model::timeline(&project, "t1").unwrap();
         let import = import(&exchanged, &candidates(&project), &[]).unwrap();
         // Its media is the project's: the timeline alone is added.
         let [Op::AddTimeline {
@@ -1180,8 +1333,8 @@ mod tests {
             assert_eq!(cues, of_old.cues.iter().map(said).collect::<Vec<_>>());
             assert_eq!(track.language, of_old.language);
         }
-        // Nothing is beside it but its start, and nothing is noted but what the timeline was
-        // exchanged without.
+        // Nothing is beside it, and nothing is noted but what the timeline was exchanged
+        // without.
         assert_eq!(import.beside, Beside::default());
         assert_eq!(noted(&import), [("title_style", "V1/c3".to_owned())]);
     }
@@ -1354,16 +1507,29 @@ mod tests {
             }])
         );
         assert_eq!(tracks[1]["clips"][0]["gain_db"], -6.0);
-        // What the model has no field for is beside it, by the names of the transaction.
-        let beside = &import.beside;
-        assert_eq!((beside.start, beside.drop_frame), (90000, false));
-        assert_eq!(beside.markers, cut.markers);
+        // The timeline starts at the timecode of the file and has its marker; the first clip
+        // has its name and its marker, at the place of its source that its frame 10 shows: a
+        // second into the file, where the clip begins, and ten frames.
         assert_eq!(
-            beside.clip_names,
-            [("$clip1".to_owned(), "Opening".to_owned())]
+            added["start_timecode"],
+            json!({ "frame": 90000, "drop_frame": false })
         );
-        assert_eq!(beside.clip_markers.len(), 1);
-        assert_eq!(beside.clip_markers[0].0, "$clip1");
+        assert_eq!(
+            added["markers"],
+            json!([{
+                "id": "", "at": 60, "length": 0, "color": "red", "name": "Check", "note": "",
+            }])
+        );
+        assert_eq!(clips[0]["name"], "Opening");
+        assert_eq!(
+            clips[0]["markers"],
+            json!([{
+                "id": "", "at": 21504, "length": 0, "color": "blue", "name": "Look", "note": "",
+            }])
+        );
+        assert_eq!(clips[1].get("name"), None);
+        // What the model cannot hold is beside it.
+        let beside = &import.beside;
         let offline: Vec<_> = beside
             .offline
             .iter()
@@ -1390,6 +1556,15 @@ mod tests {
         assert_eq!(now.media[1].id, "id_media1");
         let added = &now.timelines[1];
         assert_eq!(added.tracks[0].clips.len(), 3);
+        // Its markers were given ids, and that of the clip is shown at its frame.
+        assert_eq!(
+            (added.start_timecode.frame, added.markers.len()),
+            (90000, 1)
+        );
+        assert!(added.markers[0].id.starts_with('r'));
+        let shown = added.tracks[0].clips[0].markers_shown(PAL);
+        assert_eq!(shown.len(), 1);
+        assert_eq!(shown[0].0, 10);
         let linked = |clip: &ModelClip| clip.link.clone();
         assert_eq!(
             linked(&added.tracks[0].clips[0]),

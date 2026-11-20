@@ -20,11 +20,20 @@
 //! Timecode goes round in 24 hours: the frame after `23:59:59:29` is `00:00:00:00`
 //! ([`Counting::frames_a_day`]), and the number of a frame before the first is counted back
 //! from there.
+//!
+//! # Whose counting it is
+//!
+//! The project is written with the timecode of the model (`columbina_model::timecode`), and the
+//! numbers are counted there: which frame a timecode numbers, which numbers drop-frame leaves
+//! out, and how many frames a day has. What is here is what the files of other editors need
+//! beside it: a timecode as its four numbers ([`Timecode`]), read however it is written (one
+//! digit or more, colons or semicolons), a rate that is written loosely (2997/100) counted as
+//! the rate that it means, and what is wrong with a timecode told ([`TimecodeError`]).
 
 use std::fmt;
 use std::str::FromStr;
 
-use columbina_model::Rate;
+use columbina_model::{Rate, Timecode as Number};
 
 /// Why a timecode cannot be counted or read.
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
@@ -129,13 +138,19 @@ impl FromStr for Timecode {
 }
 
 /// How the frames of a rate are numbered: at what base, and which numbers are left out.
+///
+/// The counting itself is the model's ([`columbina_model::Timecode`]), which the project is
+/// written with: this says which rates are counted, reads a timecode as the files of other
+/// editors write one, and says what is wrong with one that is not counted.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Counting {
+    /// The rate that is counted at, exactly: a whole count of frames a second, or that count
+    /// times 1000/1001, whichever way the rate was written.
+    rate: Rate,
     /// The frames that are numbered in a second of timecode.
     base: u32,
-    /// The numbers left out at the start of a minute that leaves some out: none where the
-    /// timecode is non-drop.
-    dropped: u32,
+    /// Whether numbers are left out at the start of a minute.
+    drop_frame: bool,
 }
 
 impl Counting {
@@ -169,17 +184,32 @@ impl Counting {
         if !whole && !ntsc {
             return Err(refused);
         }
-        let dropped = match (drop_frame, ntsc && base % 30 == 0) {
-            (false, _) => 0,
-            (true, true) => base / 15,
-            (true, false) => {
-                return Err(TimecodeError::NoDropFrame {
-                    num: rate.num,
-                    den: rate.den,
-                })
+        // The rate as the model counts it: exactly whole, or exactly of the family.
+        let exact = if whole {
+            Rate { num: base, den: 1 }
+        } else {
+            let Some(thousand) = base.checked_mul(1000) else {
+                return Err(refused);
+            };
+            Rate {
+                num: thousand,
+                den: 1001,
             }
         };
-        Ok(Self { base, dropped })
+        if Number::nominal(exact) != i64::from(base) {
+            return Err(refused);
+        }
+        if drop_frame && !Number::drops_at(exact) {
+            return Err(TimecodeError::NoDropFrame {
+                num: rate.num,
+                den: rate.den,
+            });
+        }
+        Ok(Self {
+            rate: exact,
+            base,
+            drop_frame,
+        })
     }
 
     /// The frames that are numbered in a second of timecode: 30 at 29.97 frames a second.
@@ -191,19 +221,22 @@ impl Counting {
     /// Whether it is drop-frame timecode.
     #[must_use]
     pub fn is_drop_frame(self) -> bool {
-        self.dropped > 0
+        self.drop_frame
     }
 
     /// The frames of 24 hours of timecode, after which it begins again at `00:00:00:00`:
     /// 2592000 at a base of 30, and 2589408 where that is drop-frame.
     #[must_use]
     pub fn frames_a_day(self) -> i64 {
-        144 * self.frames_in_ten_minutes()
+        Number::frames_a_day(self.rate, self.drop_frame)
     }
 
-    /// The frames of ten minutes of timecode: nine of its minutes leave numbers out.
-    fn frames_in_ten_minutes(self) -> i64 {
-        600 * i64::from(self.base) - 9 * i64::from(self.dropped)
+    /// The number of frame `frame` as the model keeps a timecode.
+    fn number(self, frame: i64) -> Number {
+        Number {
+            frame,
+            drop_frame: self.drop_frame,
+        }
     }
 
     /// The timecode of frame `frame`, the frame `00:00:00:00` being 0. A frame of a day later
@@ -211,29 +244,17 @@ impl Counting {
     /// numbered back from the end of the day.
     #[must_use]
     pub fn timecode(self, frame: i64) -> Timecode {
-        let (base, dropped) = (i64::from(self.base), i64::from(self.dropped));
-        let mut number = frame.rem_euclid(self.frames_a_day());
-        if dropped > 0 {
-            let ten = self.frames_in_ten_minutes();
-            let (tens, within) = (number / ten, number % ten);
-            // Of each ten minutes the first is whole, and each of the nine after it is short
-            // of the numbers that it leaves out.
-            let whole_minute = 60 * base;
-            let short_minutes = if within < whole_minute {
-                0
-            } else {
-                1 + (within - whole_minute) / (whole_minute - dropped)
-            };
-            number += dropped * (9 * tens + short_minutes);
-        }
-        let part = |count: i64| u32::try_from(count).unwrap_or(u32::MAX);
-        Timecode {
-            hours: part(number / (3600 * base)),
-            minutes: part(number / (60 * base) % 60),
-            seconds: part(number / base % 60),
-            frames: part(number % base),
-            drop_frame: dropped > 0,
-        }
+        // What the model writes is four numbers, which are read as any timecode is.
+        self.number(frame)
+            .text(self.rate)
+            .parse()
+            .unwrap_or(Timecode {
+                hours: 0,
+                minutes: 0,
+                seconds: 0,
+                frames: 0,
+                drop_frame: self.drop_frame,
+            })
     }
 
     /// The frame that `timecode` numbers, from 0 for `00:00:00:00` to one less than
@@ -261,13 +282,19 @@ impl Counting {
         if let Some((_, _, name)) = fields.iter().find(|(number, limit, _)| number >= limit) {
             return Err(TimecodeError::Range(timecode, name));
         }
-        if seconds == 0 && frames < self.dropped && minutes % 10 != 0 {
+        // As the model writes one at this rate, which it then reads.
+        let separator = if self.drop_frame { ';' } else { ':' };
+        let width = if self.base > 100 { 3 } else { 2 };
+        let written = format!("{hours:02}:{minutes:02}:{seconds:02}{separator}{frames:0width$}");
+        let Some(read) = Number::parse(&written, self.rate) else {
+            return Err(TimecodeError::Range(timecode, "frames"));
+        };
+        // A number that drop-frame timecode leaves out is read as the one before it, which is
+        // written otherwise.
+        if read.text(self.rate) != written {
             return Err(TimecodeError::Dropped(timecode));
         }
-        let (base, dropped) = (i64::from(self.base), i64::from(self.dropped));
-        let minutes = i64::from(hours) * 60 + i64::from(minutes);
-        let numbered = (minutes * 60 + i64::from(seconds)) * base + i64::from(frames);
-        Ok(numbered - dropped * (minutes - minutes / 10))
+        Ok(read.frame)
     }
 
     /// The timecode of frame `frame` as it is written: [`Counting::timecode`].

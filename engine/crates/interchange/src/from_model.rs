@@ -10,8 +10,14 @@
 //! it is cut and laid over what is below it, and the level and the pan of its sound, each as
 //! its value and the points that it is keyed at, on the places of the source that the project
 //! keeps keys on ([`columbina_model::keyframes`]). A format that cannot write them says so in
-//! the notes of its export. The model has no markers and no name of a clip yet: they are left
-//! empty here.
+//! the notes of its export.
+//!
+//! So are the markers of the timeline, at their frames, and those of each clip, which the
+//! project keeps at places of the source of the clip ([`columbina_model::marker`]): each is
+//! given at the frame of the clip that shows its place, and lasts to the frame that shows
+//! where it ends. A marker at a place that its clip does not show is not exchanged; the
+//! project keeps it (`native`). A clip that has a name of its own is named by it. The media
+//! says the timecode of its first frame and its reel where the project read them of its file.
 //!
 //! What a project has beyond that is told in the notes of the timeline, a note for each clip,
 //! track or timeline that has it: compositions, grades, stabilizers, fades, the equalizer,
@@ -19,8 +25,8 @@
 //! the Fairlight page, the Retime Process, and how a title is drawn. Each thing carries what
 //! the project keeps of it as well (`native`), for a format that has room for it.
 //!
-//! The model has no start timecode yet, so the number of the first frame of the timeline and
-//! whether its timecode is drop-frame are given here ([`Settings`]).
+//! The number of the first frame of the timeline, and whether its timecode is drop-frame, are
+//! those of the timecode that the project starts it at ([`columbina_model::timecode`]).
 
 use columbina_model::audio::{Equalizer, Strip};
 use columbina_model::keyframes::KeyClock;
@@ -29,27 +35,18 @@ use columbina_model::project::{
 };
 use columbina_model::retime::SignedSpeed;
 use columbina_model::{
-    span, AudioParam, Clip as ModelClip, ClipPitch, Composite, Param, Project, Rate, Source, Time,
-    Timeline as ModelTimeline, TimelineAudio, Track as ModelTrack, TrackKind as ModelTrackKind,
-    Transition as ModelTransition, TransitionKind as ModelTransitionKind, SCHEMA,
+    span, AudioParam, Clip as ModelClip, ClipPitch, Composite, Marker as ModelMarker, Param,
+    Project, Rate, Source, Time, Timeline as ModelTimeline, TimelineAudio, Track as ModelTrack,
+    TrackKind as ModelTrackKind, Transition as ModelTransition,
+    TransitionKind as ModelTransitionKind, SCHEMA,
 };
 use serde_json::{json, Value};
 
 use crate::ir::{
-    Clip, Content, Crop, Gap, Item, KeyPoint, Keyed, Media, Note, NoteKind, Picture, Place, Sound,
-    SourceRange, Timeline, Timing, Track, TrackKind, Transform, Transition, TransitionKind,
+    Clip, Content, Crop, Gap, Item, KeyPoint, Keyed, Marker, Media, Note, NoteKind, Picture, Place,
+    Sound, SourceRange, Timeline, Timing, Track, TrackKind, Transform, Transition, TransitionKind,
 };
 use crate::timecode::{Counting, TimecodeError};
-
-/// What a timeline is exchanged with that the project does not keep yet.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
-pub struct Settings {
-    /// The number of the first frame of the timeline as its timecode counts it: 0 for
-    /// `00:00:00:00`.
-    pub start: i64,
-    /// Whether its timecode is drop-frame.
-    pub drop_frame: bool,
-}
 
 /// Why a timeline cannot be made into what is exchanged.
 #[derive(Debug, thiserror::Error)]
@@ -77,18 +74,15 @@ pub enum FromModelError {
 ///
 /// # Errors
 /// The project has no such timeline; its rate has no timecode, or none that is drop-frame
-/// where `settings` asks for it; or a clip names media that the project does not have.
-pub fn timeline(
-    project: &Project,
-    id: &str,
-    settings: Settings,
-) -> Result<Timeline, FromModelError> {
+/// where the timeline starts at one; or a clip names media that the project does not have.
+pub fn timeline(project: &Project, id: &str) -> Result<Timeline, FromModelError> {
     let timeline = project
         .timelines
         .iter()
         .find(|timeline| timeline.id == id)
         .ok_or_else(|| FromModelError::NoTimeline(id.to_owned()))?;
-    Counting::of(timeline.rate, settings.drop_frame)?;
+    let begins = timeline.start_timecode;
+    Counting::of(timeline.rate, begins.drop_frame)?;
     let mut notes = timeline_notes(timeline);
     let mut tracks = Vec::with_capacity(timeline.tracks.len());
     for track in &timeline.tracks {
@@ -114,15 +108,56 @@ pub fn timeline(
         width: timeline.width,
         height: timeline.height,
         sample_rate: timeline.sample_rate,
-        start: settings.start,
-        drop_frame: settings.drop_frame,
+        start: begins.frame,
+        drop_frame: begins.drop_frame,
         tracks,
         media,
-        // The model has no markers yet.
-        markers: vec![],
+        markers: timeline
+            .markers
+            .iter()
+            .map(|marker| marker_of(marker, marker.at, marker.length))
+            .collect(),
         notes,
         native: Some(native_timeline(project, timeline)?),
     })
+}
+
+/// A marker of the project as it is exchanged, at frame `at` for `length` frames: its colour
+/// by the name that `DaVinci` gives it, in capitals.
+fn marker_of(marker: &ModelMarker, at: i64, length: i64) -> Marker {
+    Marker {
+        at,
+        length,
+        color: marker.color.name().to_ascii_uppercase(),
+        name: marker.name.clone(),
+        note: marker.note.clone(),
+    }
+}
+
+/// The markers of a clip that it shows, each at the frame of the clip, counted from its
+/// first, that shows its place, in the order of those frames. One that lasts, lasts to the
+/// frame that shows where it ends, or to the end of the clip where that is not shown, and one
+/// frame at the least.
+fn clip_markers(clip: &ModelClip, rate: Rate) -> Vec<Marker> {
+    let mut markers: Vec<Marker> = clip
+        .markers
+        .iter()
+        .filter_map(|marker| {
+            let at = clip.frame_showing(marker.at, rate)?;
+            let length = if marker.length == 0 {
+                0
+            } else {
+                let end = clip
+                    .frame_showing(marker.at.saturating_add(marker.length), rate)
+                    .unwrap_or(clip.length);
+                // A clip that plays backward shows the end before the start.
+                end.saturating_sub(at).abs().max(1)
+            };
+            Some(marker_of(marker, at, length))
+        })
+        .collect();
+    markers.sort_by_key(|marker| marker.at);
+    markers
 }
 
 /// What the project keeps of a timeline, without its tracks, with its schema and the groups
@@ -390,12 +425,16 @@ fn clip_of(
         ),
         Source::Color { color } => ("Solid Color".to_owned(), Content::Color { rgba: color.0 }),
     };
+    // A name of its own is the name that it is shown by.
+    let shown_by = clip.name.clone().unwrap_or(name);
     let mut made = Clip {
         enabled: clip.enabled,
         timing: timing_of(clip),
         link: clip.link.clone(),
+        own_name: clip.name.clone(),
+        markers: clip_markers(clip, timeline.rate),
         native: Some(serde_json::to_value(clip)?),
-        ..Clip::new(clip.id.clone(), name, clip.length, content)
+        ..Clip::new(clip.id.clone(), shown_by, clip.length, content)
     };
     if of_picture {
         let clock = KeyClock::of(clip, project, timeline.rate);
@@ -487,9 +526,10 @@ fn media_of(media: &ModelMedia) -> Result<Media, FromModelError> {
             rate: audio.rate,
             channels: audio.channels,
         }),
-        // The project reads neither the timecode of a source nor its reel yet.
-        start: None,
-        reel: None,
+        // As its file says them, where the project read them: the number of its first
+        // frame at the rate of its picture.
+        start: facts.timecode.map(|timecode| timecode.frame),
+        reel: facts.reel.clone(),
         offline: false,
         native: Some(serde_json::to_value(media)?),
     })
@@ -581,7 +621,9 @@ fn clip_notes(project: &Project, track: &ModelTrack, clip: &ModelClip, notes: &m
 pub(crate) mod tests {
     use columbina_model::grade::Node;
     use columbina_model::retime::{Retime, RetimeProcess, SpeedPoint};
-    use columbina_model::{Alignment, Composition, Rgba, Speed, Stabilize};
+    use columbina_model::{
+        Alignment, Composition, MarkerColor, Rgba, Speed, Stabilize, Timecode as ModelTimecode,
+    };
 
     use super::*;
 
@@ -706,7 +748,15 @@ pub(crate) mod tests {
     }
 
     fn exchanged(project: &Project) -> Timeline {
-        timeline(project, "t1", Settings::default()).unwrap()
+        timeline(project, "t1").unwrap()
+    }
+
+    /// The first timeline of `project` as it is exchanged where it starts at the timecode of
+    /// frame `frame`, drop-frame or not.
+    pub(crate) fn starting(project: &Project, frame: i64, drop_frame: bool) -> Timeline {
+        let mut project = project.clone();
+        project.timelines[0].start_timecode = ModelTimecode { frame, drop_frame };
+        timeline(&project, "t1").unwrap()
     }
 
     /// The items of a track in short: `gap 10`, `clip c1 40`, `transition x1 5+5`.
@@ -915,32 +965,108 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn the_start_and_the_kind_of_timecode_are_given() {
+    fn the_start_and_the_kind_of_timecode_are_those_of_the_timeline() {
         let mut project = cut();
-        let settings = Settings {
-            start: 90000,
-            drop_frame: false,
-        };
-        let made = timeline(&project, "t1", settings).unwrap();
+        // A timeline that says nothing starts at 00:00:00:00.
+        let made = timeline(&project, "t1").unwrap();
+        assert_eq!((made.start, made.drop_frame), (0, false));
+        project.timelines[0].start_timecode = ModelTimecode::hour(Rate { num: 25, den: 1 });
+        let made = timeline(&project, "t1").unwrap();
         assert_eq!((made.start, made.drop_frame), (90000, false));
-        // 25 frames a second has no drop-frame timecode.
-        let dropping = Settings {
-            start: 0,
+        // 25 frames a second has no drop-frame timecode: no operation leaves a timeline so.
+        project.timelines[0].start_timecode = ModelTimecode {
+            frame: 0,
             drop_frame: true,
         };
         assert!(matches!(
-            timeline(&project, "t1", dropping),
+            timeline(&project, "t1"),
             Err(FromModelError::Timecode(TimecodeError::NoDropFrame { .. }))
         ));
         project.timelines[0].rate = Rate {
             num: 30000,
             den: 1001,
         };
-        assert!(timeline(&project, "t1", dropping).unwrap().drop_frame);
+        assert!(timeline(&project, "t1").unwrap().drop_frame);
         assert!(matches!(
-            timeline(&project, "t9", Settings::default()),
+            timeline(&project, "t9"),
             Err(FromModelError::NoTimeline(id)) if id == "t9"
         ));
+    }
+
+    #[test]
+    fn markers_names_and_the_timecode_of_media_are_carried() {
+        let mut project = cut();
+        let marker = |at: i64, length: i64, color: MarkerColor, name: &str| ModelMarker {
+            length,
+            color,
+            name: name.into(),
+            note: format!("of {name}"),
+            ..ModelMarker::at("", at)
+        };
+        project.timelines[0].markers = vec![
+            marker(12, 0, MarkerColor::Blue, "Start"),
+            marker(60, 25, MarkerColor::Fuchsia, "Scene"),
+        ];
+        // The second clip of picture shows its media from two seconds in, at twice its
+        // speed, for 25 frames: a marker three seconds into the media is shown 12 frames in,
+        // since each frame of the clip shows two of the media; one that lasts half a second
+        // lasts 6 frames there, to the frame that shows its end; and one before what is shown
+        // is not exchanged.
+        let fast = &mut project.timelines[0].tracks[0].clips[1];
+        fast.name = Some("Fast".into());
+        fast.markers = vec![
+            marker(15360, 0, MarkerColor::Red, "Before"),
+            marker(46080, 7680, MarkerColor::Green, "Look"),
+        ];
+        // A title counts its own frames.
+        project.timelines[0].tracks[0].clips[2].markers =
+            vec![marker(5, 3, MarkerColor::Cream, "Word")];
+        project.media[0].facts.timecode = Some(ModelTimecode {
+            frame: 90000,
+            drop_frame: false,
+        });
+        project.media[0].facts.reel = Some("A001".into());
+        let made = exchanged(&project);
+        let said = |m: &Marker| {
+            (
+                m.at,
+                m.length,
+                m.color.clone(),
+                m.name.clone(),
+                m.note.clone(),
+            )
+        };
+        let of = |at: i64, length: i64, color: &str, name: &str| {
+            (
+                at,
+                length,
+                color.to_owned(),
+                name.to_owned(),
+                format!("of {name}"),
+            )
+        };
+        let of_timeline: Vec<_> = made.markers.iter().map(said).collect();
+        assert_eq!(
+            of_timeline,
+            [of(12, 0, "BLUE", "Start"), of(60, 25, "FUCHSIA", "Scene")]
+        );
+        let fast = clip(&made, "c2");
+        assert_eq!(
+            (fast.name.as_str(), fast.own_name.as_deref()),
+            ("Fast", Some("Fast"))
+        );
+        let of_clip: Vec<_> = fast.markers.iter().map(said).collect();
+        assert_eq!(of_clip, [of(12, 6, "GREEN", "Look")]);
+        let title = clip(&made, "c3");
+        let of_title: Vec<_> = title.markers.iter().map(said).collect();
+        assert_eq!(of_title, [of(5, 3, "CREAM", "Word")]);
+        // A clip with no name of its own is named as its media is.
+        let first = clip(&made, "c1");
+        assert_eq!((first.name.as_str(), &first.own_name), ("talk.mp4", &None));
+        assert_eq!(
+            (made.media[0].start, made.media[0].reel.as_deref()),
+            (Some(90000), Some("A001"))
+        );
     }
 
     #[test]

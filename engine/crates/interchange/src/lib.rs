@@ -15,11 +15,14 @@
 //! - [`otio`]: a timeline written as `OpenTimelineIO` JSON, with everything that the project
 //!   keeps of it in its metadata.
 //! - [`edl`]: a track of picture written as a CMX 3600 EDL.
+//! - [`fcpxml`]: a timeline written as the XML of Final Cut Pro, its first track of picture as
+//!   the primary storyline and every other track connected to it, and read from it.
 //! - [`cdl`]: the Primaries of a corrector as an ASC CDL, exactly where they are one and fitted
 //!   where they are not, and the files and the comments of an EDL that carry a CDL.
 
 pub mod cdl;
 pub mod edl;
+pub mod fcpxml;
 pub mod from_model;
 pub mod ir;
 pub mod otio;

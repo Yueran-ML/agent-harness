@@ -20,6 +20,8 @@ from columbina.video.engine import (
     UNREACHABLE,
     UNSTARTED,
     Applied,
+    BurnData,
+    BurnIn,
     Changed,
     Changes,
     Channel,
@@ -30,7 +32,9 @@ from columbina.video.engine import (
     Normalization,
     Progress,
     RenderAudio,
+    RenderClips,
     RenderPicture,
+    Watermark,
     not_found,
     program_of,
 )
@@ -1050,6 +1054,137 @@ async def test_the_settings_of_the_picture_of_a_render_are_asked_for_as_the_prot
             RenderPicture(max_bitrate=5_000_000)
 
 
+async def test_the_rate_and_what_is_burned_into_a_render_are_asked_for_as_the_protocol_says(
+    tmp_path: Path,
+) -> None:
+    async with served(tmp_path / "film") as fake:
+        connected = await attached(tmp_path / "film")
+        timeline = await timeline_with_a_clip(connected)
+        logo = tmp_path / "logo.png"
+        burned = BurnIn(
+            watermark=Watermark(image=logo, anchor="top_right", size=0.2, opacity=0.5),
+            data=BurnData(timecode=True, clip_name=True, text="Reel 1", background=False, y=-0.1),
+        )
+
+        film = await connected.render(
+            timeline,
+            tmp_path / "film.mp4",
+            picture=RenderPicture(rate=(30000, 1001), rate_conversion="flow"),
+            subtitle_formats=("burned",),
+            burn_in=burned,
+        )
+        await asyncio.wait_for(film.finished(), 5)
+        with pytest.raises(EngineError) as fast:
+            await connected.render(
+                timeline, tmp_path / "fast.mp4", picture=RenderPicture(rate=(241, 1))
+            )
+        with pytest.raises(EngineError) as shown:
+            await connected.render(
+                timeline, tmp_path / "shown.wav", video=False, subtitle_formats=("burned",)
+            )
+        with pytest.raises(EngineError) as clear:
+            await connected.render(
+                timeline,
+                tmp_path / "clear.mov",
+                codec="prores",
+                picture=RenderPicture(profile="4444", alpha=True),
+                burn_in=BurnIn(data=BurnData(frame=True)),
+            )
+        await connected.aclose()
+
+        sent = fake.rendered[0]
+        assert (sent["rate"], sent["rate_conversion"]) == ({"num": 30000, "den": 1001}, "flow")
+        assert sent["subtitle_formats"] == ["burned"]
+        assert sent["burn_in"] == {
+            "watermark": {"image": str(logo), "anchor": "top_right", "size": 0.2, "opacity": 0.5},
+            "data": {
+                "timecode": True,
+                "clip_name": True,
+                "text": "Reel 1",
+                "background": False,
+                "y": -0.1,
+            },
+        }
+        assert (fast.value.code, fast.value.data) == (-32602, {"reason": "frame_rate"})
+        assert (shown.value.code, shown.value.data) == (-32602, {"reason": "subtitle_format"})
+        assert (clear.value.code, clear.value.data) == (-32602, {"reason": "burn_in"})
+        # Only what is given is sent; and what cannot be said is not made.
+        assert RenderPicture(rate=(24, 1)).params() == {"rate": {"num": 24, "den": 1}}
+        assert BurnIn().params() == {}
+        assert Watermark(text="DRAFT").params() == {"text": "DRAFT"}
+        assert BurnData(frame=True, size=0.05).params() == {"frame": True, "size": 0.05}
+        with pytest.raises(ValueError, match="rate"):
+            RenderPicture(rate_conversion="blend")
+        with pytest.raises(ValueError, match="one of the two"):
+            Watermark()
+        with pytest.raises(ValueError, match="one of the two"):
+            Watermark(image=logo, text="DRAFT")
+        with pytest.raises(ValueError, match="a part"):
+            BurnData(background=True)
+
+
+async def test_each_clip_is_rendered_as_a_file_of_its_own_and_the_files_are_said_beforehand(
+    tmp_path: Path,
+) -> None:
+    async with served(tmp_path / "film") as fake:
+        connected = await attached(tmp_path / "film")
+        timeline = await timeline_with_a_clip(connected)
+        await connected.apply([edits.append(timeline, edits.of_color("#ff0000ff", 25))])
+        out = tmp_path / "Cut.mov"
+        films = [tmp_path / "Cut_001.mov", tmp_path / "Cut_002.mov"]
+
+        # One film, as it always was; then each clip, and nothing is written by the asking.
+        single = await connected.render_files(timeline, out, codec="prores")
+        said = await connected.render_files(timeline, out, codec="prores", clips=RenderClips())
+        assert not out.exists()
+        assert not films[0].exists()
+        named = await connected.render_files(
+            timeline,
+            out,
+            codec="prores",
+            clips=RenderClips(tracks=("V1",), handles=12, name="{track}-{index}"),
+        )
+        rendering = await connected.render(timeline, out, codec="prores", clips=RenderClips())
+        done = await asyncio.wait_for(rendering.finished(), 5)
+        # A film that is there is in the way of the export, and not of saying its files.
+        again = await connected.render_files(timeline, out, codec="prores", clips=RenderClips())
+        with pytest.raises(EngineError) as there:
+            await connected.render(timeline, out, codec="prores", clips=RenderClips())
+        with pytest.raises(EngineError) as titled:
+            await connected.render(
+                timeline, tmp_path / "t.mov", clips=RenderClips(), subtitle_tracks=("S1",)
+            )
+        with pytest.raises(EngineError) as unnamed:
+            await connected.render_files(
+                timeline, tmp_path / "n.mov", clips=RenderClips(name="{take}")
+            )
+        await connected.aclose()
+
+        assert single == [out]
+        assert said == films == again
+        assert named == [tmp_path / "V1-001.mov", tmp_path / "V1-002.mov"]
+        assert (fake.rendered[0]["mode"], "clips" in fake.rendered[0]) == ("clips", False)
+        assert done.state == "done"
+        assert done.written == tuple(str(film) for film in films)
+        assert done.clips is not None
+        assert (done.clips["index"], done.clips["count"]) == (2, 2)
+        assert all(film.exists() for film in films)
+        assert not out.exists()
+        assert (there.value.code, there.value.data) == (
+            -32002,
+            {"path": str(films[0]), "reason": "exists"},
+        )
+        assert titled.value.code == -32602
+        assert (unnamed.value.code, unnamed.value.data) == (-32602, {"reason": "clips"})
+        # Only what is given is sent.
+        assert RenderClips().params() == {}
+        assert RenderClips(tracks=("V1",), handles=4, name="{clip}").params() == {
+            "tracks": ["V1"],
+            "handles": 4,
+            "name": "{clip}",
+        }
+
+
 def test_what_a_render_tells_is_read_as_the_protocol_says_it() -> None:
     said = {"job": "r1", "state": "running", "frame": 3, "frames": 9, "fps": 24}
 
@@ -1074,6 +1209,14 @@ def test_what_a_render_tells_is_read_as_the_protocol_says_it() -> None:
     odd = Progress.of({**said, "fallback": "yes"})
     assert odd is not None
     assert not odd.fallback
+    # Of an export of each clip as a file of its own: which film it is at, and those finished.
+    film = {"index": 2, "count": 3, "clip": "c2", "frame": 43, "frames": 120}
+    each = Progress.of({**said, "clips": film, "written": ["C:/out/Cut_001.mov", 7]})
+    assert each is not None
+    assert (each.clips, each.written) == (film, ("C:/out/Cut_001.mov",))
+    assert Progress.of({**said, "clips": [2], "written": "all"}) == Progress(
+        "r1", "running", 3, 9, 24.0
+    )
 
 
 # Reaching the engine

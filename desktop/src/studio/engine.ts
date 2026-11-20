@@ -1838,8 +1838,13 @@ export type RenderCodec = 'h264' | 'hevc' | 'prores' | 'av1' | 'dnxhr';
 /** The quality of the picture of an export. */
 export type RenderQuality = 'high' | 'medium' | 'small';
 
-/** Export options from the page. Only the native Save As dialog supplies the output path. */
-export interface RenderOptions {
+/**
+ * Export options from the page. Only the native Save As dialog supplies the output path. Beside
+ * its codec, quality and sound, an export may ask what `RenderPicture` holds of its picture, how
+ * its subtitles are written, what is burned in, and each clip as a file of its own: the main
+ * process checks each and hands it on, and an export that asks none of it is as it always was.
+ */
+export interface RenderOptions extends RenderPicture {
   timeline: string;
   /** The picture's codec and quality: both for a film, neither for the sound alone. */
   codec?: RenderCodec;
@@ -1857,6 +1862,18 @@ export interface RenderOptions {
   name?: string;
   /** The sound of the export (phase 3, T6): its bus, rate, codec and Audio Normalization. */
   audio?: RenderAudio;
+  /** How the subtitle tracks are written, each way once; as SRT beside the film where left out. */
+  subtitle_formats?: RenderSubtitleFormat[];
+  /** What is burned into the picture beside the subtitles: a watermark and a line of data. */
+  burn_in?: RenderBurnIn;
+  /**
+   * `clips`: each clip of the range as a file of its own (Individual Clips), in the folder of the
+   * file chosen in Save As, which names them and is not written itself; an export of subtitle
+   * tracks, or of the sound alone, is not one. One film where left out.
+   */
+  mode?: 'single' | 'clips';
+  /** Of `mode: 'clips'`: which clips, their handles and the names of their files. */
+  clips?: RenderClips;
 }
 
 /** The `audio` of `render.start` (PROTOCOL.md, The sound of an export). */
@@ -1878,8 +1895,8 @@ export interface RenderAudio {
 }
 
 // Phase 5 (Deliver): what `render.start` takes of the picture beside its codec and quality
-// (PROTOCOL.md, Rendering a timeline). No page asks for any of it yet, and the main process hands
-// none of it on: a request without it is rendered as it always was.
+// (PROTOCOL.md, Rendering a timeline). The main process checks each and hands it on (`renderDeliverOf`
+// of `electron/main.cjs`): a request without it is rendered as it always was.
 
 /**
  * A profile of the picture: of ProRes, 422 Proxy, 422 LT, 422, 422 HQ, 4444 or 4444 XQ; of H.264,
@@ -1912,15 +1929,94 @@ export interface RenderPicture {
   encoder?: string;
   /** The timecode of the first frame, `HH:MM:SS:FF` (`;FF` drops frames); left out, the file says none. */
   start_timecode?: string;
+  /**
+   * The frames a second of the film, `num` in `den` seconds, from 1 to 240; left out, the rate of the
+   * timeline. The film lasts as long as the range does: it is no change of speed, and the sound is untouched.
+   */
+  rate?: { num: number; den: number };
+  /** How a frame of a film of another rate is made, with `rate`; the nearest frame of the timeline where left out. */
+  rate_conversion?: RenderRateConversion;
 }
 
 /**
- * How the subtitle tracks of an export (`subtitle_tracks`) are written, as `render.start` takes it
- * in `subtitle_formats`: as SRT beside the film (where it is left out), as WebVTT beside it, or as
- * tracks of the film itself (`.mp4` and `.mov`). No page asks for it yet, and the main process
- * hands none of it on: an export of the page writes SRT, as it always did.
+ * How a frame of a film of another rate than its timeline's is made, as the Retime Process of a clip:
+ * the frame of the timeline nearest its time, the two about it mixed (Frame Blend), or moved along
+ * the motion between them and mixed (Optical Flow).
  */
-export type RenderSubtitleFormat = 'srt' | 'vtt' | 'embedded';
+export type RenderRateConversion = 'nearest' | 'blend' | 'flow';
+
+/**
+ * How the subtitle tracks of an export (`subtitle_tracks`) are written, as `render.start` takes it
+ * in `subtitle_formats`: as SRT beside the film (where it is left out), as WebVTT beside it, as
+ * tracks of the film itself (`.mp4` and `.mov`), or burned into its picture.
+ */
+export type RenderSubtitleFormat = 'srt' | 'vtt' | 'embedded' | 'burned';
+
+/** One of the nine places of a picture that what is burned in is put by: a corner, the middle of a side, or the middle. */
+export type RenderAnchor = 'top_left' | 'top' | 'top_right' | 'left' | 'center' | 'right' | 'bottom_left' | 'bottom' | 'bottom_right';
+
+/**
+ * Where a thing that is burned in is put: that place of the thing at that place of the picture, a
+ * margin in from the edges that it lies on, moved by `x` of the width to the right and `y` of the
+ * height down (-1 to 1); its size as a share of the picture; and how opaque it is (above 0 to 1).
+ */
+export interface RenderPlace {
+  anchor?: RenderAnchor;
+  x?: number;
+  y?: number;
+  size?: number;
+  opacity?: number;
+}
+
+/**
+ * A watermark: a picture, named as `chooseWatermark` of the bridge named the file that the user
+ * chose (its width `size` of the width of the picture, 0.01 to 1), or a line of text of 1 to 256
+ * characters (its letters `size` of the height high, 0.01 to 0.5); one of the two. At the bottom
+ * right where no anchor is given.
+ */
+export type RenderWatermark = RenderPlace & ({ image: string; text?: undefined } | { text: string; image?: undefined });
+
+/**
+ * A line of data, its parts in this order, one at the least: the record timecode (the start
+ * timecode counted on by the frames of the film), the timecode of the source of the clip on top
+ * (where its media says one), the name of that clip, the number of the frame, and a text. A box
+ * of half-opaque black lies behind it unless `background` is false. In the middle at the bottom
+ * where no anchor is given; its letters `size` of the height high (0.01 to 0.5).
+ */
+export interface RenderBurnData extends RenderPlace {
+  timecode?: boolean;
+  source_timecode?: boolean;
+  clip_name?: boolean;
+  frame?: boolean;
+  text?: string;
+  background?: boolean;
+}
+
+/** What is burned into the picture of an export beside its subtitles (PROTOCOL.md, What is burned into the picture). */
+export interface RenderBurnIn {
+  watermark?: RenderWatermark;
+  data?: RenderBurnData;
+}
+
+/** Of an export of each clip as a file of its own (PROTOCOL.md, Each clip as a file of its own). */
+export interface RenderClips {
+  /** The tracks of picture whose clips are rendered, each once; the lowest where left out. */
+  tracks?: string[];
+  /** The frames that each film has before its clip and after it, where the source has them, 0 to 1000. */
+  handles?: number;
+  /**
+   * The name of each file without its extension: `{stem}` is the name of the file chosen, `{index}`
+   * the number of the clip, `{clip}` its name, `{reel}` the name of its reel and `{track}` its
+   * track; `{stem}_{index}` where left out. It names no folder.
+   */
+  name?: string;
+}
+
+/** The picture of a watermark that the user chose in the dialog: the name to ask for it by in `burn_in.watermark.image`, and the name of its file. */
+export interface WatermarkChosen {
+  image: string;
+  name: string;
+}
 
 /** What Audio Normalization of an export did, as `render.progress` tells it. */
 export interface RenderNormalization {
@@ -1961,6 +2057,14 @@ export interface RenderProgress {
   message?: string;
   /** What Audio Normalization did, once it has measured. */
   normalization?: RenderNormalization;
+  /**
+   * Of an export of each clip as a file of its own: the number of the film that is being written
+   * (from 1) of how many, its clip, and the frames written of all the films, of how many. `frame`,
+   * `frames` and `path` are then of that film.
+   */
+  clips?: { index: number; count: number; clip: string; frame: number; frames: number };
+  /** Of such an export: the films that are finished, which an export that is cancelled or fails keeps. */
+  written?: string[];
 }
 
 /** A channel of a meter, as `audio.meters` gives it (PROTOCOL.md, "Meters, loudness and the analysis of sound"): dB (`null` for silence), and where on the scale, 0 to 1. */

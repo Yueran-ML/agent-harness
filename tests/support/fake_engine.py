@@ -4,8 +4,9 @@ It speaks protocol 2 of ``engine/PROTOCOL.md`` over a named pipe of Windows or a
 Unix, one message a line: ``hello``, ``project.get``, ``transaction.apply`` (with names of the
 form ``$name``, and edits beside operations), ``history.undo``, ``history.redo``,
 ``media.import``, ``timeline.duration``, ``render.start`` (with the ``audio`` of the sound of an
-export, the ``profile``, ``alpha`` and ``size`` of its picture, or the sound alone with ``video``
-``null``) and ``render.cancel``. Every change is
+export, the ``profile``, ``alpha`` and ``size`` of its picture, its rate, what is burned in and
+each clip as a file of its own, or the sound alone with ``video`` ``null``), ``render.files``
+and ``render.cancel``. Every change is
 told to every connection that said hello before it is answered, as the engine does. A test makes
 it misbehave through the attributes of :class:`Fake`.
 
@@ -173,9 +174,16 @@ _PICTURE_FIELDS = {
     "b_frames",
     "encoder",
     "start_timecode",
+    "rate",
+    "rate_conversion",
+    "burn_in",
 }
 """What ``render.start`` takes of a picture beside its codec and quality (``PROTOCOL.md``, The
-picture of an export)."""
+picture of an export; Each clip as a file of its own; What is burned into the picture)."""
+
+_CLIP_NAME_PARTS = ("stem", "index", "clip", "reel", "track")
+"""The parts that the name of the file of a clip is made of (``PROTOCOL.md``, Each clip as a
+file of its own)."""
 
 
 def _even_side(side: object) -> bool:
@@ -387,6 +395,7 @@ class Fake:
         self.render_end = "done"
         self.render_hold = False
         self.jobs: dict[str, str] = {}
+        self.films: dict[str, list[tuple[Path, str]]] = {}
         self.sounds: list[tuple[str, dict[str, Any]]] = []
         self.sound_end = "done"
         self.sound_hold = False
@@ -620,8 +629,37 @@ class Fake:
         timeline = self._timeline(str(params.get("timeline")), 0, code=-32602)
         return {"frames": _duration(timeline)}
 
+    def render_files(self, asking: "Connection", params: dict[str, Any]) -> dict[str, Any]:
+        """The files that ``render.start`` would write: none is written, and none looked for."""
+        path, timeline, films = self._render_plan(params, dry=True)
+        files = [film for film, _ in films] or [path]
+        chosen = cast("list[str]", params.get("subtitle_tracks") or [])
+        ways = cast("list[str]", params.get("subtitle_formats", ["srt"]))
+        named = [one for one in timeline["tracks"] if one["id"] in chosen]
+        for way in (way for way in ways if way in ("srt", "vtt")):
+            for track in named:
+                label = track.get("language") or track.get("name") or track["id"]
+                leaf = f"{path.stem}.{way}" if len(named) == 1 else f"{path.stem}.{label}.{way}"
+                files.append(path.with_name(leaf))
+        return {"files": [str(file) for file in files], "revision": self.revision}
+
     def render_start(self, asking: "Connection", params: dict[str, Any]) -> dict[str, Any]:
         self.rendered.append(copy.deepcopy(params))
+        path, timeline, films = self._render_plan(params, dry=False)
+        job = f"r{len(self.rendered)}"
+        frames = self.render_frames if self.render_frames is not None else _duration(timeline)
+        self.jobs[job] = "running"
+        if films:
+            self.films[job] = films
+        asyncio.get_running_loop().call_soon(self._progress, job, path, frames, 0)
+        return {"job": job}
+
+    def _render_plan(
+        self, params: dict[str, Any], *, dry: bool
+    ) -> tuple[Path, dict[str, Any], list[tuple[Path, str]]]:
+        """Check an export as the engine checks it: its file, its timeline, and of an export of
+        each clip as a file of its own the film of each clip with its clip. Where ``dry``, no
+        file that is there is in the way (``render.files``)."""
         timeline = self._timeline(str(params.get("timeline")), 0, code=-32602)
         if params.get("revision", self.revision) != self.revision:
             told = {"reason": "stale_revision", "expected": params["revision"]}
@@ -630,7 +668,8 @@ class Fake:
         if not path.is_absolute():
             message = f"render.start takes an absolute path, and {path} is not one"
             raise RefusedError(-32602, message, {"path": str(path), "reason": "relative"})
-        if path.exists() and not params.get("replace"):
+        clipped = params.get("mode", "single") == "clips"
+        if not dry and not clipped and path.exists() and not params.get("replace"):
             message = f"{path} is there already"
             raise RefusedError(-32002, message, {"path": str(path), "reason": "exists"})
         if "subtitles" in params:
@@ -676,22 +715,119 @@ class Fake:
         if (
             not ways
             or len(set(map(str, ways))) != len(ways)
-            or any(way not in ("srt", "vtt", "embedded") for way in ways)
+            or any(way not in ("srt", "vtt", "embedded", "burned") for way in ways)
             or ("embedded" in ways and (alone or path.suffix.lower() not in (".mp4", ".mov")))
+            or ("burned" in ways and alone)
         ):
-            message = "subtitle_formats: srt, vtt or embedded, each once"
+            message = "subtitle_formats: srt, vtt, embedded or burned, each once"
             raise RefusedError(-32602, message, {"reason": "subtitle_format"})
+        rate: object = params.get("rate")
+        if rate is not None or "rate_conversion" in params:
+            parts = cast("dict[str, Any]", rate) if isinstance(rate, dict) else {}
+            num, den = parts.get("num"), parts.get("den")
+            if (
+                set(parts) != {"num", "den"}
+                or type(num) is not int
+                or type(den) is not int
+                or den < 1
+                or not den <= num <= 240 * den
+                or params.get("rate_conversion", "nearest") not in ("nearest", "blend", "flow")
+            ):
+                message = "rate: 1 to 240 frames a second, converted by nearest, blend or flow"
+                raise RefusedError(-32602, message, {"reason": "frame_rate"})
+        burn: object = params.get("burn_in", {})
+        marks = cast("dict[str, Any]", burn) if isinstance(burn, dict) else {"": None}
+        mark: object = marks.get("watermark", {"text": ""})
+        data: object = marks.get("data", {"frame": True})
+        parts_of_data = {"timecode", "source_timecode", "clip_name", "frame", "text"}
+        if (
+            set(marks) - {"watermark", "data"}
+            or not isinstance(mark, dict)
+            or len({"image", "text"} & set(cast("dict[str, Any]", mark))) != 1
+            or not isinstance(data, dict)
+            or not any(cast("dict[str, Any]", data).get(part) for part in parts_of_data)
+            or (params.get("alpha") and marks)
+        ):
+            message = "burn_in: a watermark of a picture or a text, and data with a part"
+            raise RefusedError(-32602, message, {"reason": "burn_in"})
         chosen = cast("list[str]", params.get("subtitle_tracks") or [])
         subtitles = {one["id"] for one in timeline["tracks"] if one["kind"] == "subtitle"}
         for at, track in enumerate(chosen):
             if track not in subtitles or track in chosen[:at]:
                 message = f"subtitle_tracks: track {track} is not one subtitle track to write"
                 raise RefusedError(-32602, message, {"reason": "subtitle_track", "track": track})
-        job = f"r{len(self.rendered)}"
-        frames = self.render_frames if self.render_frames is not None else _duration(timeline)
-        self.jobs[job] = "running"
-        asyncio.get_running_loop().call_soon(self._progress, job, path, frames, 0)
-        return {"job": job}
+        if params.get("mode", "single") not in ("single", "clips"):
+            raise RefusedError(-32602, "mode: single or clips", {"reason": "params"})
+        if not clipped and "clips" in params:
+            message = "clips: which clips are rendered goes with mode clips"
+            raise RefusedError(-32602, message, {"reason": "clips"})
+        if clipped and (alone or chosen):
+            message = "mode clips renders the picture of each clip, without subtitles"
+            raise RefusedError(-32602, message, {"reason": "clips"})
+        films = self._films(path, timeline, params) if clipped else []
+        for film, _ in films:
+            if not dry and film.exists() and not params.get("replace"):
+                message = f"{film} is there already"
+                raise RefusedError(-32002, message, {"path": str(film), "reason": "exists"})
+        return path, timeline, films
+
+    def _films(
+        self, path: Path, timeline: dict[str, Any], params: dict[str, Any]
+    ) -> list[tuple[Path, str]]:
+        """The film of each clip of an export of each clip as a file of its own, with its clip:
+        the clips that are on of the tracks of picture named (of the lowest where none is) that
+        the frames rendered reach, in the order of their start, each named by the pattern."""
+        asked: object = params.get("clips", {})
+        clips = cast("dict[str, Any]", asked) if isinstance(asked, dict) else {"": None}
+        pictured = [one["id"] for one in timeline["tracks"] if one["kind"] == "video"]
+        tracks: list[str] = clips.get("tracks", pictured[:1])
+        handles: object = clips.get("handles", 0)
+        pattern: object = clips.get("name", "{stem}_{index}")
+        parts = pattern.replace("}", "{").split("{")[1::2] if isinstance(pattern, str) else [""]
+        refused = RefusedError(
+            -32602,
+            "clips: tracks of picture, handles of 0 to 1000 frames, a name, and a clip",
+            {"reason": "clips"},
+        )
+        if (
+            set(clips) - {"tracks", "handles", "name"}
+            or not isinstance(tracks, list)
+            or any(track not in pictured for track in tracks)
+            or len(set(tracks)) != len(tracks)
+            or type(handles) is not int
+            or not 0 <= handles <= 1000
+            or not pattern
+            or any(part not in _CLIP_NAME_PARTS for part in parts)
+            or "/" in str(pattern)
+            or "\\" in str(pattern)
+        ):
+            raise refused
+        frames = cast("dict[str, int]", params.get("range") or {})
+        first, last = frames.get("from", 0), frames.get("to", _duration(timeline))
+        found = [
+            (clip["start"], order, track, clip["id"])
+            for order, track in enumerate(tracks)
+            for one in timeline["tracks"]
+            if one["id"] == track
+            for clip in one.get("clips", [])
+            if clip.get("enabled", True)
+            and clip["start"] < last
+            and clip["start"] + clip["length"] > first
+        ]
+        if not found:
+            raise refused
+        films: list[tuple[Path, str]] = []
+        for index, (_, _, track, clip) in enumerate(sorted(found), start=1):
+            name = (
+                str(pattern)
+                .replace("{stem}", path.stem)
+                .replace("{index}", f"{index:03}")
+                .replace("{clip}", clip)
+                .replace("{reel}", "")
+                .replace("{track}", track)
+            )
+            films.append((path.with_name(f"{name or 'clip'}{path.suffix}"), clip))
+        return films
 
     def scopes_statistics(self, _asking: "Connection", params: dict[str, Any]) -> dict[str, Any]:
         """The figures of a grey frame of 4 x 2, as a monitor of the desktop's engine shows it."""
@@ -1385,7 +1521,21 @@ class Fake:
                 )
             return
         self.jobs[job] = self.render_end
-        if self.render_end == "done":
+        films = self.films.pop(job, [])
+        if self.render_end == "done" and films:
+            # Each clip as a file of its own: every film is written, and the last is told of.
+            for film, _ in films:
+                film.write_bytes(b"a film of the fake engine")
+            told.update(path=str(films[-1][0]), encoder="h264_fake")
+            told["clips"] = {
+                "index": len(films),
+                "count": len(films),
+                "clip": films[-1][1],
+                "frame": frames,
+                "frames": frames,
+            }
+            told["written"] = [str(film) for film, _ in films]
+        elif self.render_end == "done":
             path.write_bytes(b"a film of the fake engine")
             told.update(path=str(path), encoder="h264_fake")
         else:

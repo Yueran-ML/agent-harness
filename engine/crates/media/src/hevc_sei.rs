@@ -710,7 +710,10 @@ mod tests {
         assert_eq!(sizes, [5, 2, 1]);
         assert_eq!(vivid_of(&stream, &pictures[0]), [Ok(metadata(1))]);
         assert_eq!(vivid_of(&stream, &pictures[1]), [Ok(metadata(2))]);
-        assert!(vivid_of(&stream, &pictures[2]).is_empty());
+        assert_eq!(
+            vivid_of(&stream, &pictures[2]),
+            [] as [std::result::Result<vivid::Metadata, vivid::VividError>; 0]
+        );
     }
 
     #[test]

@@ -1275,7 +1275,7 @@ mod tests {
         };
         let set = reference_set(&statistics, 1000.0, 500.0).unwrap();
         assert_eq!(set.target, code_of(pq_value(500.0)));
-        assert!(set.splines.is_empty());
+        assert_eq!(set.splines, [] as [Spline; 0]);
         let display = Display {
             max_pq: value_of(set.target),
             min_pq: 0.0,

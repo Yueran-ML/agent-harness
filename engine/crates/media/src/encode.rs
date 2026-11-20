@@ -871,7 +871,7 @@ pub fn encoders_for_picture(video: &VideoSettings, options: &VideoOptions) -> Ve
 
 /// What a probe of an encoder is kept by: the encoder, the picture, and what is asked of it
 /// that an encoder may refuse.
-#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 struct Probed {
     encoder: EncoderPath,
     codec: Codec,
@@ -3206,7 +3206,7 @@ mod tests {
         // What it cannot be asked, it does not open for, and that is not kept.
         let odd = VideoSettings { width: 0, ..prores };
         assert!(!opens(EncoderPath::ProResKs, &odd, &plain));
-        assert!(encoders_for_picture(&odd, &plain).is_empty());
+        assert_eq!(encoders_for_picture(&odd, &plain), [] as [EncoderPath; 0]);
         forget_encoders(&prores, &plain);
         assert!(!OPENED
             .lock()
@@ -3636,7 +3636,7 @@ mod tests {
                 title: None
             }]
         );
-        assert!(one.subtitles.is_empty());
+        assert_eq!(one.subtitles, [] as [subtitle::TextTrack; 0]);
     }
 
     /// Media Foundation is what writes H.264 and HEVC after the encoders of the card, on

@@ -276,7 +276,10 @@ fn the_table_is_written_whole_and_read_back_as_it_was() {
     assert_eq!(names(dir.path()), ["renders.json"]);
     table.jobs.clear();
     table::write(dir.path(), &table).unwrap();
-    assert!(table::read(dir.path()).0.jobs.is_empty());
+    assert_eq!(
+        table::read(dir.path()).0.jobs,
+        [] as [crate::render_queue::table::Job; 0]
+    );
     assert_eq!(
         table::read(dir.path()).0.next,
         2,
@@ -670,7 +673,7 @@ fn a_job_fails_is_stopped_and_is_tried_again() {
     assert!(job.ended.is_some());
     // The third is stopped: it is cancelled, and ends as its export tells.
     assert_eq!(bench.queue.halt().as_deref(), Some("job-3"));
-    assert_eq!(bench.fake.cancelled(), [second.render.clone()]);
+    assert_eq!(bench.fake.cancelled(), std::slice::from_ref(&second.render));
     assert_eq!(bench.job("job-3").status, Status::Rendering);
     assert!(bench.end(&second.render, "cancelled"));
     let job = bench.job("job-3");

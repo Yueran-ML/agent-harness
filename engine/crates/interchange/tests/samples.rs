@@ -532,8 +532,11 @@ fn lengths(track: &Track) -> Vec<String> {
         .collect()
 }
 
+/// A marker as the tests name one: its frame, its colour and its name.
+type Marked<'a> = (i64, &'a str, &'a str);
+
 /// The clips of a track, each with its markers: the frame, the colour and the name of each.
-fn marked(track: &Track) -> Vec<(&str, Vec<(i64, &str, &str)>)> {
+fn marked(track: &Track) -> Vec<(&str, Vec<Marked<'_>>)> {
     track
         .items
         .iter()

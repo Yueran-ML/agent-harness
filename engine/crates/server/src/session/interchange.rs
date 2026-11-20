@@ -575,7 +575,9 @@ mod tests {
         fn fixed(value: f64) -> Param {
             Param::Fixed(value)
         }
-        let cases: [(&str, fn(&mut Primaries)); 15] = [
+        /// A setting of the Primaries, by its name.
+        type Case = (&'static str, fn(&mut Primaries));
+        let cases: [Case; 15] = [
             ("lift", |p| p.lift.r = fixed(0.05)),
             ("gamma", |p| p.gamma.g = fixed(0.1)),
             ("gain", |p| p.gain.b = fixed(1.25)),

@@ -947,7 +947,8 @@ impl<'a> Writer<'a> {
     /// is laid over what is below it, in the order of the DTD.
     #[allow(
         clippy::too_many_lines,
-        reason = "the settings of a picture, one after another"
+        clippy::single_match_else,
+        reason = "the settings of a picture, one after another, each with its keys or without"
     )]
     fn picture(&mut self, clip: &Clip, place: &Place, local: Local) -> Vec<Element> {
         let mut written = vec![];
@@ -1089,6 +1090,10 @@ impl<'a> Writer<'a> {
     }
 
     /// What is written of the sound of a clip: its level.
+    #[allow(
+        clippy::single_match_else,
+        reason = "its level with its keys or without, as the settings of the picture are written"
+    )]
     fn sound(&mut self, clip: &Clip, place: &Place, local: Local) -> Vec<Element> {
         let mut written = vec![];
         if clip.pan.is_some() {
@@ -1571,7 +1576,7 @@ pub(crate) mod tests {
     }
 
     /// The children of `node` that are elements.
-    fn elements<'a>(node: Node<'a>) -> Vec<Node<'a>> {
+    fn elements(node: Node<'_>) -> Vec<Node<'_>> {
         node.children()
             .filter(roxmltree::Node::is_element)
             .collect()
@@ -1599,7 +1604,7 @@ pub(crate) mod tests {
     }
 
     /// The points of the `timeMap` of `node`: the time and the value of each.
-    fn map_of<'a>(node: Node<'a>) -> Vec<(&'a str, &'a str)> {
+    fn map_of(node: Node<'_>) -> Vec<(&str, &str)> {
         named(node, "timeMap")
             .into_iter()
             .flat_map(|map| named(map, "timept"))

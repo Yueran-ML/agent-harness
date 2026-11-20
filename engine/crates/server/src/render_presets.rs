@@ -583,19 +583,16 @@ pub fn save(root: &Path, preset: Preset, replace: Option<&str>) -> Result<Listed
     if taken(&preset.name, &mine, replace) {
         return Err(name_taken(&preset.name));
     }
-    let id = match replace {
-        Some(id) => {
-            if !file_of(root, id)?.is_file() {
-                return Err(missing(id));
-            }
-            id.to_owned()
+    let id = if let Some(id) = replace {
+        if !file_of(root, id)?.is_file() {
+            return Err(missing(id));
         }
-        None => {
-            if mine.len() >= MOST_PRESETS {
-                return Err(too_many());
-            }
-            free_id(root, &preset.name)
+        id.to_owned()
+    } else {
+        if mine.len() >= MOST_PRESETS {
+            return Err(too_many());
         }
+        free_id(root, &preset.name)
     };
     write_preset(root, &id, &preset)?;
     Ok(Listed::of_user(id, preset))

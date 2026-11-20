@@ -114,6 +114,10 @@ fn malformed(why: impl Into<String>) -> BoxError {
 
 /// The fields of a box of the sample table after its version and flags: its count, and the
 /// bytes of its `count` entries of `width` bytes, which begin `skip` bytes after the count.
+#[allow(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "the type of a box is written as a byte string, such as b\"moov\""
+)]
 fn table<'a>(
     moov: &'a [u8],
     tables: &[Atom],
@@ -139,8 +143,10 @@ fn table<'a>(
 /// The words of 32 bits of `bytes`.
 fn words(bytes: &[u8]) -> Vec<u32> {
     bytes
-        .chunks_exact(4)
-        .map(|four| u32::from_be_bytes([four[0], four[1], four[2], four[3]]))
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .map(|four| u32::from_be_bytes(*four))
         .collect()
 }
 
@@ -165,7 +171,9 @@ fn places(moov: &[u8], tables: &[Atom]) -> Result<Vec<(u64, usize)>, BoxError> {
     } else if let Some((_, entries)) = table(moov, tables, b"co64", 0, 8)? {
         let halves = words(entries);
         halves
-            .chunks_exact(2)
+            .as_chunks::<2>()
+            .0
+            .iter()
             .map(|pair| (u64::from(pair[0]) << 32) | u64::from(pair[1]))
             .collect()
     } else {
@@ -175,7 +183,9 @@ fn places(moov: &[u8], tables: &[Atom]) -> Result<Vec<(u64, usize)>, BoxError> {
     let (_, entries) =
         table(moov, tables, b"stsc", 0, 12)?.ok_or_else(|| malformed("a track without stsc"))?;
     let runs: Vec<(usize, usize)> = words(entries)
-        .chunks_exact(3)
+        .as_chunks::<3>()
+        .0
+        .iter()
         .map(|run| (run[0] as usize, run[1] as usize))
         .collect();
     let mut found = Vec::with_capacity(sizes.len());
@@ -216,7 +226,7 @@ fn shown_order(moov: &[u8], tables: &[Atom], count: usize) -> Result<Vec<usize>,
     let mut decoded = Vec::with_capacity(count);
     let mut time = 0i64;
     if let Some((_, entries)) = table(moov, tables, b"stts", 0, 8)? {
-        for run in words(entries).chunks_exact(2) {
+        for run in words(entries).as_chunks::<2>().0 {
             for _ in 0..run[0] {
                 if decoded.len() == count {
                     break;
@@ -233,7 +243,7 @@ fn shown_order(moov: &[u8], tables: &[Atom], count: usize) -> Result<Vec<usize>,
     let mut shown = decoded;
     if let Some((_, entries)) = table(moov, tables, b"ctts", 0, 8)? {
         let mut sample = 0;
-        for run in words(entries).chunks_exact(2) {
+        for run in words(entries).as_chunks::<2>().0 {
             // Read as signed whatever the version of the box says, as libavformat reads it.
             let offset = i64::from(i32::from_be_bytes(run[1].to_be_bytes()));
             for _ in 0..run[0] {
@@ -416,6 +426,10 @@ mod tests {
     }
 
     /// A box of the sample table: its version and flags of 0, then `words`.
+    #[allow(
+        clippy::trivially_copy_pass_by_ref,
+        reason = "the type of a box is written as a byte string, such as b\"moov\""
+    )]
     fn table_of(kind: &[u8; 4], words: &[u32]) -> Vec<u8> {
         let mut body = vec![0u8; 4];
         for word in words {
@@ -502,6 +516,9 @@ mod tests {
         movie(&samples, &[1, 3, 0, 0])
     }
 
+    /// What is read of a frame: its number, where it is shown, and its metadata.
+    type Read = (usize, Option<usize>, Vec<Result<Metadata, VividError>>);
+
     #[test]
     fn a_film_is_read_frame_by_frame_with_the_order_that_its_frames_are_shown_in() {
         let mut bytes = film();
@@ -521,7 +538,7 @@ mod tests {
         assert_eq!(report.cuvv, Some(Cuvv::VERSION_1));
         assert_eq!(report.faults(Some(4)), Vec::<String>::new());
         assert_eq!(report.faults(None), Vec::<String>::new());
-        let read: Vec<(usize, Option<usize>, Vec<Result<Metadata, VividError>>)> = report
+        let read: Vec<Read> = report
             .frames
             .iter()
             .map(|frame| (frame.sample, frame.presentation, frame.metadata.clone()))

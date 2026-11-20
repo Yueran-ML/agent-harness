@@ -149,9 +149,13 @@ fn master(key: &str, name: &str, note: &str, extension: &str, settings: Value) -
     }
 }
 
+/// A size of `YouTube`: what follows `youtube_` in the key, the name, the size, and the rates
+/// up to 30 frames a second and above.
+type YouTubeSize = (&'static str, &'static str, (u32, u32), [(u64, u64); 2]);
+
 /// The four sizes of `YouTube`: what follows `youtube_` in the key, the name, the size, and the
 /// rates up to 30 frames a second and above.
-const YOUTUBE_SIZES: [(&str, &str, (u32, u32), [(u64, u64); 2]); 4] = [
+const YOUTUBE_SIZES: [YouTubeSize; 4] = [
     ("720p", "720p", (1280, 720), [(50, 75), (75, 112)]),
     ("1080p", "1080p", (1920, 1080), [(80, 120), (120, 180)]),
     ("1440p", "1440p", (2560, 1440), [(160, 240), (240, 360)]),

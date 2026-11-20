@@ -767,6 +767,10 @@ mod tests {
         }
     }
 
+    #[allow(
+        clippy::unnecessary_wraps,
+        reason = "a request as a plan takes it, which may be none"
+    )]
     fn asked(json: Value) -> Option<Request> {
         Some(serde_json::from_value(json).unwrap())
     }

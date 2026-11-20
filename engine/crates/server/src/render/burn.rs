@@ -151,22 +151,21 @@ pub(super) struct Place {
     pub(super) opacity: f64,
 }
 
+/// What a request says of a place, each part where it says it: its anchor, its `x` and `y`,
+/// its size and its opacity.
+type Asked = (
+    Option<Anchor>,
+    Option<f64>,
+    Option<f64>,
+    Option<f64>,
+    Option<f64>,
+);
+
 impl Place {
     /// The place that a request names, what it leaves out being `anchor` and `size`, not moved
     /// and opaque; none where a number of it is beyond what it may be: `x` and `y` from -1 to
     /// 1, `size` within `sizes`, `opacity` above 0 and at most 1.
-    fn of(
-        asked: (
-            Option<Anchor>,
-            Option<f64>,
-            Option<f64>,
-            Option<f64>,
-            Option<f64>,
-        ),
-        anchor: Anchor,
-        size: f64,
-        sizes: (f64, f64),
-    ) -> Option<Place> {
+    fn of(asked: Asked, anchor: Anchor, size: f64, sizes: (f64, f64)) -> Option<Place> {
         let place = Place {
             anchor: asked.0.unwrap_or(anchor),
             x: asked.1.unwrap_or(0.0),
@@ -382,7 +381,7 @@ impl Burn {
         };
         match &self.watermark {
             Some((Mark::Image(picture), place)) => {
-                scene.layers.push(pictured(picture, place, size))
+                scene.layers.push(pictured(picture, place, size));
             }
             Some((Mark::Text(text), place)) => {
                 scene.layers.push(lettered(text, place, size, false));
@@ -507,7 +506,7 @@ fn lettered(text: &str, place: &Place, size: (u32, u32), boxed: bool) -> SceneLa
         align,
         stroke: None,
         shadow: None,
-        background: boxed.then(|| TitleBackground {
+        background: boxed.then_some(TitleBackground {
             color: Rgba([0, 0, 0, 128]),
             padding: pad,
             radius: 0.0,
@@ -562,6 +561,10 @@ mod tests {
 
     use super::*;
 
+    #[allow(
+        clippy::unnecessary_wraps,
+        reason = "a request as a plan takes it, which may be none"
+    )]
     fn request(asked: serde_json::Value) -> Option<BurnRequest> {
         Some(serde_json::from_value(asked).unwrap())
     }
@@ -716,7 +719,7 @@ mod tests {
         assert_eq!(style.align, TextAlign::Right);
         assert!(near(style.x * 1920.0, 1920.0 - 27.0 - 18.0), "{}", style.x);
         assert!(
-            near(style.y * 1080.0, 1080.0 - 27.0 - (68.0 + 36.0) / 2.0),
+            near(style.y * 1080.0, 1080.0 - 27.0 - f64::midpoint(68.0, 36.0)),
             "{}",
             style.y
         );
@@ -821,6 +824,9 @@ mod tests {
             shown: 20,
             ..frame(40, None)
         };
-        assert!(burn.scene((1280, 720), &later).subtitles.is_empty());
+        assert_eq!(
+            burn.scene((1280, 720), &later).subtitles,
+            [] as [std::string::String; 0]
+        );
     }
 }

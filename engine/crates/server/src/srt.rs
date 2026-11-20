@@ -453,7 +453,10 @@ mod tests {
             srt,
             files(&timeline, &both, Path::new("out/cut.mov"), 25..100)
         );
-        assert!(sidecars(&timeline, &both, Path::new("out/cut.mov"), 25..100, &[]).is_empty());
+        assert_eq!(
+            sidecars(&timeline, &both, Path::new("out/cut.mov"), 25..100, &[]),
+            [] as [(std::path::PathBuf, std::string::String); 0]
+        );
     }
 
     /// The tracks that a film holds: each with its language and its name, its cues clipped to
@@ -499,7 +502,10 @@ mod tests {
                 TextTrack::default(),
             ]
         );
-        assert!(embedded(&timeline, &[], &(0..100)).is_empty());
+        assert_eq!(
+            embedded(&timeline, &[], &(0..100)),
+            [] as [columbina_media::TextTrack; 0]
+        );
     }
 
     #[test]

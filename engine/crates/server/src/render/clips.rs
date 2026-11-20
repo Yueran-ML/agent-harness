@@ -348,6 +348,10 @@ mod tests {
         (project, range)
     }
 
+    #[allow(
+        clippy::unnecessary_wraps,
+        reason = "a request as a plan takes it, which may be none"
+    )]
     fn request(asked: serde_json::Value) -> Option<ClipsRequest> {
         Some(serde_json::from_value(asked).unwrap())
     }
@@ -383,7 +387,7 @@ mod tests {
                         assert_eq!(each.clips.len(), 1);
                         assert_eq!(each.clips[0], *clip);
                     }
-                    TrackKind::Video => assert!(each.clips.is_empty()),
+                    TrackKind::Video => assert_eq!(each.clips, [] as [columbina_model::Clip; 0]),
                     _ => assert!(each
                         .clips
                         .iter()

@@ -1693,35 +1693,6 @@ pub(crate) fn tile_grids(input: &ff::format::context::Input) -> Vec<TileGrid> {
     grids
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_name_of_a_layout_is_written_whole_into_as_many_bytes_as_it_takes() {
-        assert_eq!(ChannelLayout::default(6).name(128).as_deref(), Some("5.1"));
-        // Too few bytes at first: written again into as many as it takes.
-        assert_eq!(ChannelLayout::default(6).name(2).as_deref(), Some("5.1"));
-        // 24 channels that no layout of libav is named by: a name of 96 bytes.
-        let names =
-            "FL+FR+FC+LFE+BL+BR+FLC+FRC+BC+SL+SR+TC+TFL+TFC+TFR+TBL+TBC+TBR+DL+DR+WL+WR+SDL+SDR";
-        let text = CString::new(names).unwrap();
-        // SAFETY: a layout that is zeroed is an empty one, which libav writes over.
-        let layout = unsafe {
-            let mut layout: AVChannelLayout = std::mem::zeroed();
-            assert_eq!(
-                ff::ffi::av_channel_layout_from_string(&raw mut layout, text.as_ptr()),
-                0
-            );
-            ChannelLayout(layout)
-        };
-        assert_eq!(layout.channels(), 24);
-        let whole = format!("24 channels ({names})");
-        assert_eq!(layout.name(128).as_deref(), Some(whole.as_str()));
-        assert_eq!(layout.name(16).as_deref(), Some(whole.as_str()));
-    }
-}
-
 #[cfg(windows)]
 extern "C" {
     /// `_putenv_s` of the C library of Windows, by which the libraries of libav read the
@@ -1808,4 +1779,33 @@ pub(crate) fn light_frame(
         std::ptr::copy_nonoverlapping(bytes.as_ptr(), (*made).data, bytes.len());
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_name_of_a_layout_is_written_whole_into_as_many_bytes_as_it_takes() {
+        assert_eq!(ChannelLayout::default(6).name(128).as_deref(), Some("5.1"));
+        // Too few bytes at first: written again into as many as it takes.
+        assert_eq!(ChannelLayout::default(6).name(2).as_deref(), Some("5.1"));
+        // 24 channels that no layout of libav is named by: a name of 96 bytes.
+        let names =
+            "FL+FR+FC+LFE+BL+BR+FLC+FRC+BC+SL+SR+TC+TFL+TFC+TFR+TBL+TBC+TBR+DL+DR+WL+WR+SDL+SDR";
+        let text = CString::new(names).unwrap();
+        // SAFETY: a layout that is zeroed is an empty one, which libav writes over.
+        let layout = unsafe {
+            let mut layout: AVChannelLayout = std::mem::zeroed();
+            assert_eq!(
+                ff::ffi::av_channel_layout_from_string(&raw mut layout, text.as_ptr()),
+                0
+            );
+            ChannelLayout(layout)
+        };
+        assert_eq!(layout.channels(), 24);
+        let whole = format!("24 channels ({names})");
+        assert_eq!(layout.name(128).as_deref(), Some(whole.as_str()));
+        assert_eq!(layout.name(16).as_deref(), Some(whole.as_str()));
+    }
 }

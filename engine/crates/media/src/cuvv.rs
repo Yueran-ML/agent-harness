@@ -168,6 +168,10 @@ pub(crate) fn leading_atoms(bytes: &[u8], within: Range<usize>) -> (Vec<Atom>, u
 }
 
 /// The first box of type `kind` among `atoms`.
+#[allow(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "the type of a box is written as a byte string, such as b\"moov\""
+)]
 pub(crate) fn find<'a>(atoms: &'a [Atom], kind: &[u8; 4]) -> Option<&'a Atom> {
     atoms.iter().find(|atom| &atom.kind == kind)
 }
@@ -177,6 +181,10 @@ pub(crate) fn find<'a>(atoms: &'a [Atom], kind: &[u8; 4]) -> Option<&'a Atom> {
 pub(crate) const VISUAL_ENTRY: usize = 86;
 
 /// Whether a sample entry of this type holds HEVC.
+#[allow(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "the type of a box is written as a byte string, such as b\"moov\""
+)]
 pub(crate) fn is_hevc(kind: &[u8; 4]) -> bool {
     kind == b"hvc1" || kind == b"hev1"
 }
@@ -525,17 +533,29 @@ pub(crate) mod tests {
     use super::*;
 
     /// A box of `kind` that holds `body`.
+    #[allow(
+        clippy::trivially_copy_pass_by_ref,
+        reason = "the type of a box is written as a byte string, such as b\"moov\""
+    )]
     pub(crate) fn atom(kind: &[u8; 4], body: &[u8]) -> Vec<u8> {
         boxed(*kind, body).unwrap()
     }
 
     /// A box that holds boxes.
+    #[allow(
+        clippy::trivially_copy_pass_by_ref,
+        reason = "the type of a box is written as a byte string, such as b\"moov\""
+    )]
     pub(crate) fn parent(kind: &[u8; 4], children: &[Vec<u8>]) -> Vec<u8> {
         atom(kind, &children.concat())
     }
 
     /// A visual sample entry of `kind`: its 78 bytes of fields (the index of its data
     /// reference 1, 64 × 36, the rest as a file has them) and its boxes.
+    #[allow(
+        clippy::trivially_copy_pass_by_ref,
+        reason = "the type of a box is written as a byte string, such as b\"moov\""
+    )]
     pub(crate) fn entry(kind: &[u8; 4], children: &[Vec<u8>]) -> Vec<u8> {
         let mut body = vec![0u8; 78];
         body[7] = 1;
@@ -609,6 +629,10 @@ pub(crate) mod tests {
     }
 
     /// A sample entry of HEVC as libav writes it: `hvcC`, then the boxes of its colours.
+    #[allow(
+        clippy::trivially_copy_pass_by_ref,
+        reason = "the type of a box is written as a byte string, such as b\"moov\""
+    )]
     pub(crate) fn hevc_entry(kind: &[u8; 4]) -> Vec<u8> {
         let mut hvcc = vec![1u8; 23];
         // lengthSizeMinusOne 3, in the low bits of its byte; no arrays.

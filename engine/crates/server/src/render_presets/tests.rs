@@ -177,7 +177,7 @@ fn the_user_s_presets_are_kept_one_file_each_and_updated_renamed_and_removed() {
     assert_eq!(listed.len(), 15);
     assert!(listed.iter().all(|preset| preset.builtin));
     assert_eq!(listed[0].id, "builtin:bilibili_1080p");
-    assert!(unusable.is_empty());
+    assert_eq!(unusable, [] as [serde_json::Value; 0]);
     assert!(!root.exists(), "listing makes no folder");
 
     let saved = save(&root, mine("  Mine  "), None).unwrap();
@@ -216,7 +216,7 @@ fn the_user_s_presets_are_kept_one_file_each_and_updated_renamed_and_removed() {
     assert_eq!(save(&root, mine("a:b"), None).unwrap().id, "a_b");
     assert_eq!(save(&root, mine("a_b"), None).unwrap().id, "a_b (2)");
     let (listed, unusable) = list(&root).unwrap();
-    assert!(unusable.is_empty());
+    assert_eq!(unusable, [] as [serde_json::Value; 0]);
     assert_eq!(
         listed[15..]
             .iter()
@@ -645,10 +645,7 @@ fn a_preset_applied_to_a_timeline_gives_the_settings_of_a_job() {
         applied["warnings"][0]["size"],
         json!({"width": 1080, "height": 1920})
     );
-    assert!(!applied["warnings"][0]["message"]
-        .as_str()
-        .unwrap()
-        .is_empty());
+    assert_ne!(applied["warnings"][0]["message"].as_str().unwrap(), "");
     // On a vertical timeline of its size it warns of nothing.
     (project.timelines[0].width, project.timelines[0].height) = (1080, 1920);
     assert_eq!(

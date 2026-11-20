@@ -218,7 +218,7 @@ fn time_map(node: Xml<'_>) -> Option<(Vec<(Seconds, Seconds)>, bool)> {
             ))
         })
         .collect();
-    points.sort_by(|a, b| a.0.cmp(&b.0));
+    points.sort_by_key(|point| point.0);
     (!points.is_empty()).then_some((points, eased))
 }
 
@@ -637,7 +637,7 @@ impl<'a> Reader<'a> {
         if keys.is_empty() {
             return Keyed::fixed(fixed);
         }
-        keys.sort_by(|a, b| a.0.cmp(&b.0));
+        keys.sort_by_key(|key| key.0);
         let mut made = Keyed {
             value: fixed,
             keys: keys
@@ -1190,7 +1190,7 @@ impl<'a> Reader<'a> {
             let clip = &mut self.placed[index].clip;
             let of_media = matches!(clip.content, Content::Media { .. });
             if of_media && !name.is_empty() && clip.own_name.is_none() && clip.name != name {
-                clip.name = name.to_owned();
+                name.clone_into(&mut clip.name);
                 clip.own_name = Some(name.to_owned());
             }
         }
@@ -1433,6 +1433,10 @@ impl<'a> Reader<'a> {
     /// of lane 0, of the lanes below it and of those above, and the captions of each role;
     /// clips of one lane that lie over one another on tracks of their own; and each
     /// transition between the two clips of its lane that meet at its cut.
+    #[allow(
+        clippy::too_many_lines,
+        reason = "the tracks of the picture, of the sound and of the captions, one after another"
+    )]
     fn tracks(&mut self) -> Vec<Track> {
         let order = |placed: &Placed| match placed.class {
             Class::Video => (0, 0, placed.lane),
@@ -1559,6 +1563,10 @@ impl<'a> Reader<'a> {
 }
 
 /// The timeline of a file, read by its elements alone.
+#[allow(
+    clippy::too_many_lines,
+    reason = "the parts of a file, one after another"
+)]
 fn standard(root: Xml<'_>) -> Result<Timeline, FcpxmlError> {
     let mut resources = BTreeMap::new();
     let mut compounds = vec![];

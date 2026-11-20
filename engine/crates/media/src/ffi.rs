@@ -1753,7 +1753,7 @@ pub(crate) fn set_environment_default(name: &CStr, value: &CStr) {
 
 /// HDR (studio5-vivid). An `AVContentLightMetadata` of `light`: `MaxCLL` and `MaxFALL`, two
 /// `unsigned`s, as the reader of `color.rs` reads them.
-fn light_bytes(light: &crate::encode::ContentLight) -> [u8; 8] {
+fn light_bytes(light: crate::encode::ContentLight) -> [u8; 8] {
     let mut bytes = [0u8; 8];
     bytes[..4].copy_from_slice(&light.max_cll.to_ne_bytes());
     bytes[4..].copy_from_slice(&light.max_fall.to_ne_bytes());
@@ -1763,7 +1763,7 @@ fn light_bytes(light: &crate::encode::ContentLight) -> [u8; 8] {
 /// HDR (studio5-vivid). Have an encoder that is not open yet know the light of the content of
 /// its picture (`MaxCLL` and `MaxFALL`), beside the display that it was mastered on ([`tag`]):
 /// an encoder that writes it into the stream and reads it of its context does (NVENC, SVT-AV1).
-pub(crate) fn light_context(context: &mut ff::codec::Context, light: &crate::encode::ContentLight) {
+pub(crate) fn light_context(context: &mut ff::codec::Context, light: crate::encode::ContentLight) {
     use ff::ffi::{av_frame_side_data_new, AVFrameSideDataType};
     let bytes = light_bytes(light);
     // SAFETY: the context is not open, so its side data may be set; the side data is made by
@@ -1790,7 +1790,7 @@ pub(crate) fn light_context(context: &mut ff::codec::Context, light: &crate::enc
 /// it when it is given new memory ([`writable`]), so it is said once, when the frame is made.
 pub(crate) fn light_frame(
     frame: &mut ff::frame::Video,
-    light: &crate::encode::ContentLight,
+    light: crate::encode::ContentLight,
 ) -> Result<(), String> {
     use ff::ffi::{av_frame_new_side_data, AVFrameSideDataType};
     let bytes = light_bytes(light);

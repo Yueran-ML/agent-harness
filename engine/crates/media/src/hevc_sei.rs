@@ -119,8 +119,8 @@ fn counted(mut value: usize, into: &mut Vec<u8>) {
         into.push(0xFF);
         value -= 255;
     }
-    #[allow(clippy::cast_possible_truncation, reason = "below 255")]
-    into.push(value as u8);
+    // Below 255.
+    into.push(u8::try_from(value).unwrap_or(u8::MAX));
 }
 
 /// A NAL unit that is a prefix SEI of one message, of `payload_type` and `payload`. `slice` is

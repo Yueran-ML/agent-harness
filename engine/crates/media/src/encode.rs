@@ -1512,7 +1512,7 @@ fn open_video(
     }
     ffi::tag(&mut context, tags);
     // HDR (studio5-vivid): the light of the content, for an encoder that reads it of its context.
-    if let Some(light) = &tags.light {
+    if let Some(light) = tags.light {
         ffi::light_context(&mut context, light);
     }
     let mut flags = ff::codec::Flags::GLOBAL_HEADER;
@@ -2163,7 +2163,7 @@ impl Writer {
         let mut frame = ff::frame::Video::new(format, video.width, video.height);
         ffi::tag_frame(&mut frame, tags).map_err(MediaError::Encode)?;
         // HDR (studio5-vivid): the light of the content on every frame, where it is known.
-        if let Some(light) = &tags.light {
+        if let Some(light) = tags.light {
             ffi::light_frame(&mut frame, light).map_err(MediaError::Encode)?;
         }
         Ok(Self {

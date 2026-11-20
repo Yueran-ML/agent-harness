@@ -663,7 +663,7 @@ impl Curve {
 /// The code nearest to `value × scale`, where it lies from 0 to `most`.
 fn code_in(field: &str, value: f64, most: u16, scale: f64) -> Result<u16, VividError> {
     let nearest = (value * scale).round();
-    if !value.is_finite() || nearest < 0.0 || nearest > f64::from(most) {
+    if !value.is_finite() || !(0.0..=f64::from(most)).contains(&nearest) {
         return invalid(format!("{field} is {value}, which its field does not hold"));
     }
     #[allow(

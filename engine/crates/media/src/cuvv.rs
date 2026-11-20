@@ -369,7 +369,7 @@ pub(crate) fn top_level<F: Read + Seek>(file: &mut F) -> Result<Vec<Top>, BoxErr
             }
             size => (8, size),
         };
-        if size < header || size > length - at {
+        if !(header..=length - at).contains(&size) {
             return malformed(format!(
                 "the box at byte {at} of the file does not end in it"
             ));

@@ -738,7 +738,8 @@ impl<'a> Builder<'a> {
                 kind: NoteKind::Marker,
                 place: place.clone(),
                 reason: format!(
-                    "{moved} of its markers shared a place with another, and one place has one                      marker: each is put at the next place that is free"
+                    "{moved} of its markers shared a place with another, and one place has one \
+                     marker: each is put at the next place that is free"
                 ),
             });
         }
@@ -813,7 +814,8 @@ impl<'a> Builder<'a> {
                 kind: NoteKind::Limit,
                 place: Place::Timeline,
                 reason: format!(
-                    "the timeline is said to count drop-frame timecode, which {}/{} frames a                      second has not: its timecode is counted without",
+                    "the timeline is said to count drop-frame timecode, which {}/{} frames a \
+                     second has not: its timecode is counted without",
                     timeline.rate.num, timeline.rate.den
                 ),
             });
@@ -1056,7 +1058,8 @@ impl<'a> Builder<'a> {
             corrector_first(&mut model.grade, made.primaries);
             for unsaid in made.because {
                 let why = format!(
-                    "its CDL is not said exactly by the Primaries of the node that it is put                      as: {}",
+                    "its CDL is not said exactly by the Primaries of the node that it is put \
+                     as: {}",
                     unsaid.reason()
                 );
                 self.note(NoteKind::Grade, track, &clip.id, why);

@@ -610,6 +610,86 @@ pub fn export_markers(timeline: &Timeline) -> Result<Exported, EdlError> {
     Ok(Exported { text, notes })
 }
 
+/// A marker of a list of markers: the frame of the timeline that it is at, counted from the
+/// first of the timeline, and the track and the clip that it is of, which are empty for one
+/// of the timeline.
+struct Listed<'a> {
+    frame: i64,
+    marker: &'a Marker,
+    track: &'a str,
+    clip: &'a str,
+}
+
+/// A field of a line of CSV (RFC 4180): between quotes, with each quote of its own doubled,
+/// where it has a comma, a quote or a line break.
+fn csv_field(text: &str) -> String {
+    if text.contains([',', '"', '\r', '\n']) {
+        format!("\"{}\"", text.replace('"', "\"\""))
+    } else {
+        text.to_owned()
+    }
+}
+
+/// The markers of `timeline` and of its clips as a list of CSV (RFC 4180, its lines ended by
+/// CR and LF), which a sheet opens: a line of heads, and a line for each marker in the order
+/// of their frames, with its timecode in the timeline, its length in frames (1 for a marker
+/// of one place), its colour as `DaVinci` names it (as the timeline names it, where it is
+/// none of `DaVinci`'s), its name, its notes, and, of a marker of a clip, the track and the
+/// name of the clip.
+///
+/// # Errors
+/// The rate of the timeline has no timecode, or none that is drop-frame where the timeline's
+/// is.
+pub fn export_marker_csv(timeline: &Timeline) -> Result<Exported, EdlError> {
+    let record = Counting::of(timeline.rate, timeline.drop_frame)?;
+    let of_timeline = timeline.markers.iter().map(|marker| Listed {
+        frame: marker.at,
+        marker,
+        track: "",
+        clip: "",
+    });
+    let mut rows: Vec<Listed<'_>> = of_timeline.collect();
+    for track in &timeline.tracks {
+        for (at, item) in track.placed() {
+            let Item::Clip(clip) = item else {
+                continue;
+            };
+            rows.extend(clip.markers.iter().map(|marker| Listed {
+                frame: at.saturating_add(marker.at),
+                marker,
+                track: &track.id,
+                clip: &clip.name,
+            }));
+        }
+    }
+    // Those of one frame stay as they were: of the timeline, then of the tracks in order.
+    rows.sort_by_key(|row| row.frame);
+    let mut text = String::from("Timecode,Frames,Color,Name,Notes,Track,Clip\r\n");
+    for row in rows {
+        let known = RESOLVE_COLORS
+            .iter()
+            .find(|color| color.eq_ignore_ascii_case(&row.marker.color));
+        let color = known.copied().unwrap_or(row.marker.color.as_str());
+        let at = record.format(timeline.start.saturating_add(row.frame));
+        // Writing to a `String` never fails.
+        let _ = write!(
+            text,
+            "{at},{},{},{},{},{},{}",
+            row.marker.length.max(1),
+            csv_field(color),
+            csv_field(&row.marker.name),
+            csv_field(&row.marker.note),
+            csv_field(row.track),
+            csv_field(row.clip)
+        );
+        text.push_str("\r\n");
+    }
+    Ok(Exported {
+        text,
+        notes: vec![],
+    })
+}
+
 /// Whether a clip is one that an EDL shows: one that is seen, and no subtitle.
 fn is_shown(clip: &Clip) -> bool {
     clip.enabled && !matches!(clip.content, Content::Subtitle { .. })
@@ -1194,6 +1274,32 @@ check the cut |C:ResolveColorBlue |M:Scene 2 |D:1
         // A timeline with none is an EDL of no event.
         let empty = export_markers(&at_one_hour(&cut())).unwrap();
         assert_eq!(empty.text, "TITLE: Timeline 1\nFCM: NON-DROP FRAME\n");
+    }
+
+    #[test]
+    fn the_markers_of_a_timeline_and_of_its_clips_are_a_list_of_csv() {
+        let mut timeline = marked();
+        // Five frames into the first clip, which begins at frame 10 of the timeline.
+        clip_mut(&mut timeline, "c1").markers =
+            vec![marker(5, 0, "RED", "He said \"no\"", "one,\ntwo")];
+        let exported = export_marker_csv(&timeline).unwrap();
+        let lines = [
+            "Timecode,Frames,Color,Name,Notes,Track,Clip",
+            "01:00:00:10,25,ORANGE,,,,",
+            "01:00:00:15,1,Red,\"He said \"\"no\"\"\",\"one,\ntwo\",V1,talk.mp4",
+            "01:00:02:10,1,Blue,Scene 2,check the cut,,",
+            "01:00:04:00,1,Sand,Sandy,,,",
+            "",
+        ];
+        assert_eq!(exported.text, lines.join("\r\n"));
+        assert_eq!(exported.notes.len(), 0);
+        // A timeline with none is the heads alone.
+        let empty = export_marker_csv(&at_one_hour(&cut())).unwrap();
+        assert_eq!(
+            empty.text,
+            "Timecode,Frames,Color,Name,Notes,Track,Clip\r\n"
+        );
+        assert_eq!(csv_field("plain text"), "plain text");
     }
 
     #[test]

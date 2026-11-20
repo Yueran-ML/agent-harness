@@ -262,6 +262,7 @@ async fn the_cdls_of_an_edl_are_answered_and_put_as_nodes_where_that_is_asked_fo
     // Asked for, each is the first node of the grade of its clip, in the same transaction.
     let mut applying = params;
     applying["cdl"] = json!("apply");
+    applying["name"] = json!("  Reel 2 ");
     let imported = agent.result("timeline.import", Some(applying)).await;
     assert_eq!(imported["cdls"][0]["applied"], true, "{imported}");
     assert_eq!(imported["done"].as_array().unwrap().len(), 1, "{imported}");
@@ -273,8 +274,22 @@ async fn the_cdls_of_an_edl_are_answered_and_put_as_nodes_where_that_is_asked_fo
         (&json!("cdl1"), &json!("CDL"))
     );
     assert_eq!(graded["grade"]["links"].as_array().unwrap().len(), 2);
-    // What it does not take is refused.
+    // It has the name that was asked for, without the spaces about it.
+    let now = project(&mut agent).await["project"].clone();
+    let names: Vec<_> = now["timelines"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|timeline| timeline["id"] == imported["timeline"])
+        .map(|timeline| timeline["name"].clone())
+        .collect();
+    assert_eq!(names, [json!("Reel 2")]);
+    // What it does not take is refused, as is a name of nothing.
     let wrong = json!({ "path": list, "cdl": "ignore" });
     let refused = agent.error("timeline.import", Some(wrong)).await;
     assert_eq!(refused["code"], -32602, "{refused}");
+    let unnamed = json!({ "path": list, "name": "  " });
+    let refused = agent.error("timeline.import", Some(unnamed)).await;
+    assert_eq!(refused["code"], -32602, "{refused}");
+    assert_eq!(refused["data"]["reason"], "name", "{refused}");
 }

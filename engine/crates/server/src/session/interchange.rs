@@ -3,8 +3,9 @@
 //!
 //! `timeline.export` changes nothing: the timeline as the project has it now is written as
 //! OTIO, as FCPXML, as the EDL of one track of picture (with the CDLs of its clips, where they
-//! are asked for), as the EDL of its markers, or as the CDLs of the clips of a track alone, in
-//! a `.cdl` or a `.ccc`. The text is answered, or written to the file that is named, with what
+//! are asked for), as the EDL of its markers or a list of them in CSV, or as the CDLs of the
+//! clips of a track alone, in a `.cdl` or a `.ccc`. The text is answered, or written to the
+//! file that is named, with what
 //! the file does not carry. The CDL of a clip is that of the Primaries of its first corrector
 //! (`cdl::from_grade`), in the working space that the engine grades in: the luma of the
 //! project's timeline space and its "Use S-curve for contrast".
@@ -47,10 +48,10 @@ use crate::grading::LutPlaces;
 use crate::rpc::{self, Fault};
 
 /// What `timeline.export` takes.
-const EXPORT_TAKES: &str = r#"{"timeline":"t1","format":"otio"|"edl"|"fcpxml"|"marker_edl"|"cdl"|"ccc","track"?:"V1","cdl"?:"comments"|"reference","path"?:"<file>","replace"?:false,"luts"?:{"folder":"<folder>"}}"#;
+const EXPORT_TAKES: &str = r#"{"timeline":"t1","format":"otio"|"edl"|"fcpxml"|"marker_edl"|"marker_csv"|"cdl"|"ccc","track"?:"V1","cdl"?:"comments"|"reference","path"?:"<file>","replace"?:false,"luts"?:{"folder":"<folder>"}}"#;
 
 /// What `timeline.import` takes.
-const IMPORT_TAKES: &str = r#"{"path":"<file>","format"?:"otio"|"otioz"|"edl"|"fcpxml","rate"?:{"num":25,"den":1},"start"?:90000,"revision"?:12,"cdl"?:"apply"}"#;
+const IMPORT_TAKES: &str = r#"{"path":"<file>","format"?:"otio"|"otioz"|"edl"|"fcpxml","rate"?:{"num":25,"den":1},"start"?:90000,"name"?:"Reel 2","revision"?:12,"cdl"?:"apply"}"#;
 
 /// What a timeline is written as.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
@@ -60,6 +61,8 @@ enum Format {
     Edl,
     Fcpxml,
     MarkerEdl,
+    /// The markers of the timeline and of its clips, as a list of CSV.
+    MarkerCsv,
     Cdl,
     Ccc,
 }
@@ -139,6 +142,9 @@ struct Import {
     /// left out.
     #[serde(default)]
     start: Option<i64>,
+    /// The name that the timeline is given: that which the file says, where it is left out.
+    #[serde(default)]
+    name: Option<String>,
     /// The revision that the project is to be at, as `transaction.apply` takes one.
     #[serde(default)]
     revision: Option<u64>,
@@ -435,6 +441,10 @@ fn written(project: &Project, asked: &Export) -> Result<Written, Fault> {
             let exported = edl::export_markers(&timeline).map_err(of_edl)?;
             (exported.text, exported.notes)
         }
+        Format::MarkerCsv => {
+            let exported = edl::export_marker_csv(&timeline).map_err(of_edl)?;
+            (exported.text, exported.notes)
+        }
         Format::Edl => {
             let track = track()?;
             match asked.cdl {
@@ -654,6 +664,12 @@ async fn import(
     let rate = rate.unwrap_or(Rate { num: 24, den: 1 });
     let start = asked.start;
     let named = asked.path.clone();
+    // The name that is asked for, without the spaces about it: one of nothing is refused.
+    let renamed = asked.name.as_deref().map(|name| name.trim().to_owned());
+    if renamed.as_deref() == Some("") {
+        let fault = Fault::params("the name of the timeline is empty".to_owned());
+        return Err(fault.with_data(json!({"reason": "name"})).into());
+    }
     // The file is read, and what it wants of the project found, with the state let go.
     let read_file = tokio::task::spawn_blocking(move || {
         // An archive is bytes, and every other file a text.
@@ -670,11 +686,14 @@ async fn import(
         } else {
             parsed(&text_of(&path)?, source, rate, start)
         };
-        let said = said.map_err(|message| {
+        let mut said = said.map_err(|message| {
             let said = format!("{named} cannot be read as a timeline: {message}");
             Fault::new(rpc::CANNOT_READ, said)
                 .with_data(json!({"reason": "not_a_timeline", "path": named, "message": message}))
         })?;
+        if let Some(name) = renamed {
+            said.timeline.name = name;
+        }
         let wanted = to_model::wanted(&said.timeline, &candidates);
         Ok::<_, Fault>((said, wanted))
     });
@@ -713,7 +732,8 @@ async fn import(
                 notes.push(Note {
                     kind: NoteKind::Grade,
                     place: Place::Timeline,
-                    reason: "a CDL saturates about the luma of BT.709, and the project works                              in another space: the saturation of the CDLs is about its luma"
+                    reason: "a CDL saturates about the luma of BT.709, and the project works \
+                             in another space: the saturation of the CDLs is about its luma"
                         .to_owned(),
                 });
             }
@@ -956,6 +976,10 @@ mod tests {
         assert!(list.text.contains("<ColorDecisionList"));
         let markers = written(&project, &asked(Format::MarkerEdl, None)).unwrap();
         assert!(markers.text.starts_with("TITLE: "));
+        let listed = written(&project, &asked(Format::MarkerCsv, None)).unwrap();
+        assert!(listed
+            .text
+            .starts_with("Timecode,Frames,Color,Name,Notes,Track,Clip\r\n"));
         // What the project has beyond what is exchanged, the grade of the clip, is told apart
         // from what a file lacks.
         let beyond: Vec<_> = graded
@@ -1044,8 +1068,12 @@ mod tests {
             "not_a_folder"
         );
         assert_eq!(plain_name("My cut: 2"), "My_cut__2");
-        let params = r#"{"path":"C:/cut.edl","cdl":"apply"}"#;
+        let params = r#"{"path":"C:/cut.edl","cdl":"apply","name":"Reel 2"}"#;
         let asked: Import = serde_json::from_str(params).unwrap();
         assert_eq!(asked.cdl, Some(CdlUse::Apply));
+        assert_eq!(asked.name.as_deref(), Some("Reel 2"));
+        let params = r#"{"timeline":"t1","format":"marker_csv"}"#;
+        let asked: Export = serde_json::from_str(params).unwrap();
+        assert_eq!(asked.format, Format::MarkerCsv);
     }
 }

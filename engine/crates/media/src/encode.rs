@@ -1899,7 +1899,13 @@ impl Writer {
             drop(open_audio(track.settings)?);
         }
         let mut fallbacks = Vec::new();
-        for encoder in encoders_for_picture(&video, options) {
+        // Each encoder in its turn, opened to see only once those before it did not write the
+        // file: one that the file never comes to (Media Foundation, SVT-AV1 on a machine whose
+        // card encodes) is never opened.
+        for encoder in candidates(video.codec).iter().copied() {
+            if !opens(encoder, &video, options) {
+                continue;
+            }
             match Self::create_on_with_tracks(path, encoder, video, tracks, tags, options) {
                 Ok(mut writer) => {
                     writer.fallbacks = fallbacks;

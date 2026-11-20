@@ -48,7 +48,8 @@ pub enum EncoderPath {
     Amf,
     /// The graphics of a Mac.
     VideoToolbox,
-    /// The processor, in `ProRes` (`prores_ks` of libav).
+    /// The processor, in `ProRes` (`prores_ks` of libav, which its frames name as their maker:
+    /// `Lavc`, not Apple's `apl0`).
     ProResKs,
 }
 
@@ -545,7 +546,7 @@ fn open_video(
                 Quality::Small => "proxy",
             };
             options.set("profile", profile);
-            options.set("vendor", "apl0");
+            // Its frames say who made them as libav has it, `Lavc`: not as Apple's encoder.
             // ProRes is coded on the processor, a frame on each thread.
             ffi::set_threads(&mut context, 0, true);
         }

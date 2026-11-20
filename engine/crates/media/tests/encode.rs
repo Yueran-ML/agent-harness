@@ -638,10 +638,12 @@ fn a_file_says_the_colours_and_the_light_of_hdr_that_it_is_written_with() {
                 .unwrap();
         }
         writer.finish().unwrap();
-        // The header of each frame of ProRes says the colours of the file, read with no ffmpeg.
+        // The header of each frame of ProRes says the colours of the file, read with no ffmpeg;
+        // and that libav made it.
         if codec == Codec::ProRes {
-            let (_, colours) = prores_header(&path);
+            let (creator, colours) = prores_header(&path);
             assert_eq!(colours, [9, tags.transfer, 9], "{name}");
+            assert_eq!(&creator, b"Lavc", "{name}");
         }
         let Some(said) = probed(&path) else {
             continue;
@@ -745,7 +747,10 @@ fn a_file_of_sdr_says_bt_709_and_nothing_of_hdr() {
         }
         writer.finish().unwrap();
         if codec == Codec::ProRes {
-            assert_eq!(prores_header(&path).1, [1, 1, 1], "{name}");
+            // FFmpeg's encoder says that it made the frame: not Apple's (`apl0`).
+            assert_eq!(prores_header(&path), (*b"Lavc", [1, 1, 1]), "{name}");
+            let bytes = std::fs::read(&path).unwrap();
+            assert!(!bytes.windows(4).any(|window| window == b"apl0"), "{name}");
         }
         let Some(said) = probed(&path) else {
             continue;

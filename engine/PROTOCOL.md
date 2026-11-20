@@ -7164,7 +7164,8 @@ The answer is `{job:"render-1"}` and is queued before that job's first `render.p
 `frame` counts frames completed, not absolute timeline frames; `frames` is the total. Running
 notifications are sent at most once per 250 ms. The terminal notification is always sent,
 with `state` equal to `done`, `failed`, or `cancelled`. `encoder` is present once opened:
-the name of the libavcodec encoder (`h264_nvenc`, `hevc_amf`, `prores_ks`).
+the name of the libavcodec encoder (`h264_nvenc`, `hevc_amf`, `prores_ks`). ProRes is written
+by FFmpeg's encoder, not by Apple's, and each frame of it says so: its creator is `Lavc`.
 `message` explains a failure, a codec fallback, or a graphics device that was lost and made
 again. `path` reports the actual destination.
 The project revision and undo history are not changed by an export.

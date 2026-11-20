@@ -732,6 +732,7 @@ export const zhCN: Messages = {
       render: {
         quickExport: '快速导出', title: '导出时间线', timeline: '时间线', range: '范围', whole: '整条时间线', marked: '入点到出点',
         codec: '编码', quality: '质量', high: '高', medium: '中', low: '低', subtitles: '另存为 SRT 的字幕轨',
+        prores: 'ProRes（FFmpeg 编码器）',
         exportTo: '导出到…', exporting: '正在导出', cancelling: '正在取消', encoder: '编码器', reveal: '打开所在文件夹',
         frames: (done: number, total: number) => `${done} / ${total} 帧`,
       },

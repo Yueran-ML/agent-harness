@@ -2192,7 +2192,7 @@ export interface PageMethods {
   'render.queue.remove': { removed: string[] };
   'render.queue.reorder': Record<string, never>;
   'render.queue.clear': { removed: string[] };
-  'render.queue.start': { started: string[] };
+  'render.queue.start': { started: string[]; serial: number };
   'render.queue.stop': { stopped: string | null };
   'render.queue.retry': { jobs: import('./render/queue').RenderJob[] };
   'render.presets.list': { presets: import('./render/queue').RenderPreset[]; unusable: import('./render/queue').UnusableRenderPreset[] };

@@ -251,7 +251,7 @@ Before `hello`, every other request is refused with `-32600`.
 | `render.queue.remove` | `{"jobs": ["job-1", ...]}` | `{"removed": ["job-1", ...]}` |
 | `render.queue.reorder` | `{"jobs": ["job-2", "job-1", ...]}`: every job of the queue, in its new order | `{}` |
 | `render.queue.clear` | `{"which": "finished" \| "all"}` | `{"removed": ["job-1", ...]}` |
-| `render.queue.start` | none, `{}`, or `{"jobs": ["job-1", ...]}` | `{"started": ["job-1", ...]}` |
+| `render.queue.start` | none, `{}`, or `{"jobs": ["job-1", ...]}` | `{"started": ["job-1", ...], "serial": n}` |
 | `render.queue.stop` | none, or `{}` | `{"stopped": "job-1" \| null}` |
 | `render.queue.retry` | `{"jobs": ["job-1", ...]}` | `{"jobs": [job, ...]}`: the jobs, each waiting again |
 | `render.presets.list` | none, or `{}` | `{"presets": [preset, ...], "unusable": [{"id", "file", "message"}, ...]}` (see Render presets) |
@@ -7406,7 +7406,7 @@ and stay in the table once they have ended, until they are taken away.
 | `render.queue.remove` | `{"jobs": ["job-1", ...]}` | `{"removed": ["job-1", ...]}`: all of them or none; never the one that renders |
 | `render.queue.reorder` | `{"jobs": ["job-2", "job-1", ...]}` | `{}`: the table in that order, which names every job once |
 | `render.queue.clear` | `{"which": "finished" \| "all"}` | `{"removed": ["job-1", ...]}`: the jobs that ended (`finished`), or all but the one that renders (`all`) |
-| `render.queue.start` | none, `{}`, or `{"jobs": ["job-1", ...]}` | `{"started": ["job-1", ...]}`: a run of every job that waits, or of the jobs named alone (Render Selected) |
+| `render.queue.start` | none, `{}`, or `{"jobs": ["job-1", ...]}` | `{"started": ["job-1", ...], "serial": n}`: a run of every job that waits, or of the jobs named alone (Render Selected); `serial` is that of the queue once the run is made |
 | `render.queue.stop` | none, or `{}` | `{"stopped": "job-1" \| null}`: the run ended; the job that renders is cancelled, the others go on waiting |
 | `render.queue.retry` | `{"jobs": ["job-1", ...]}` | `{"jobs": [job, ...]}`: jobs that ended wait again, with nothing kept of their last rendering |
 
@@ -7476,7 +7476,10 @@ an export asked for apart from it runs is accepted: its first job waits for that
 **What is told.** Each change of the table, and of whether a run goes on, is told to every client
 as `render.queue.changed`, with the queue as `render.queue.list` answers it, before the request
 that made it is answered. `serial` only grows: changes are told by several threads, so a client
-keeps the one of the greatest serial, whatever order they come in. What the export of a job
+keeps the one of the greatest serial, whatever order they come in. A client that follows a run
+takes it to be over at the first `render.queue.changed` whose `serial` is no less than the one
+that `render.queue.start` answered and whose `running` is false; how each job ended is in its
+table (a job that cannot be started tells no progress). What the export of a job
 tells is told as `render.queue.progress` and **not** as `render.progress`: the same params, with
 `job` the job of the queue and `render` the job of the export (which `render.cancel` takes; a job
 cancelled so ends as `cancelled`). The progress of a job that renders is in the table too, but

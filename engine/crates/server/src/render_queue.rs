@@ -1397,7 +1397,13 @@ pub async fn call(
         }
         "render.queue.start" => {
             let request: Start = params_or_default(method, r#"{"jobs"?: ["job-1", ...]}"#, params)?;
-            json!({"started": blocking(move || queue.start(request.jobs.as_deref())).await?})
+            blocking(move || {
+                let started = queue.start(request.jobs.as_deref())?;
+                // The serial from which a client tells the changes of this run from those
+                // told before it: that of the queue once the run is made, or later.
+                Ok(json!({"started": started, "serial": queue.list()["serial"]}))
+            })
+            .await?
         }
         "render.queue.stop" => {
             params_or_default::<Nothing>(method, "{}", params)?;

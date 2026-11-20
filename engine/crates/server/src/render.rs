@@ -112,6 +112,7 @@ enum VideoCodec {
     H264,
     Hevc,
     Prores,
+    Av1,
 }
 
 impl From<VideoCodec> for Codec {
@@ -120,6 +121,7 @@ impl From<VideoCodec> for Codec {
             VideoCodec::H264 => Self::H264,
             VideoCodec::Hevc => Self::Hevc,
             VideoCodec::Prores => Self::ProRes,
+            VideoCodec::Av1 => Self::Av1,
         }
     }
 }
@@ -528,14 +530,19 @@ impl Plan {
             ));
         }
         let container = match (container, codec) {
+            // QuickTime takes any codec but AV1, and MP4 any but ProRes.
             (Some(container), Some(codec))
-                if container == sound::Container::Mov
+                if container == sound::Container::Mov && codec != Codec::Av1
                     || container == sound::Container::Mp4 && codec != Codec::ProRes =>
             {
                 container
             }
             (Some(container), None) if !container.pictured() => container,
-            (_, Some(_)) => return Err(Fault::params("export to .mp4 (h264/hevc) or .mov")),
+            (_, Some(_)) => {
+                return Err(Fault::params(
+                    "export to .mp4 (h264, hevc, av1) or .mov (h264, hevc, prores)",
+                ))
+            }
             (_, None) => return Err(Fault::params("export the sound alone to .wav or .m4a")),
         };
         // A film of a timeline without sound, its sound not asked for, needs no bus.
@@ -576,16 +583,16 @@ impl Plan {
             Fault::new(rpc::REFUSED, format!("colour management: {message}"))
                 .with_data(json!({"reason": "color"}))
         })?;
-        // HDR is written in 10 bits, as HEVC Main 10 or ProRes; H.264 is written in 8 only.
+        // HDR is written in 10 bits, as HEVC Main 10, AV1 or ProRes; H.264 is written in 8 only.
         if output.hdr.is_some() && codec == Some(Codec::H264) {
             return Err(Fault::params(
-                "an output of HDR (PQ or HLG) is exported as hevc or prores, in 10 bits",
+                "an output of HDR (PQ or HLG) is exported as hevc, av1 or prores, in 10 bits",
             )
             .with_data(json!({"reason": "hdr_codec"})));
         }
         let bits = if codec == Some(Codec::ProRes)
             || output.hdr.is_some()
-            || codec == Some(Codec::Hevc)
+            || matches!(codec, Some(Codec::Hevc | Codec::Av1))
                 && project.media.iter().any(|media| {
                     media
                         .facts
@@ -1217,7 +1224,7 @@ fn options_of(request: &Request, video: Option<&VideoSettings>) -> Result<VideoO
             if !fits {
                 return refused(
                     "profile: h264 is of the profile baseline, main or high; hevc of main in 8 \
-                     bits and of main10 in 10",
+                     bits and of main10 in 10; av1 has the one profile, and takes none",
                     "profile",
                 );
             }
@@ -1243,8 +1250,8 @@ fn options_of(request: &Request, video: Option<&VideoSettings>) -> Result<VideoO
                 || most > peak_most
             {
                 return refused(
-                    "bitrate: h264 and hevc take an average from 100000 to 800000000 bits a \
-                     second and a max that is no less, to 1600000000; prores takes none",
+                    "bitrate: h264, hevc and av1 take an average from 100000 to 800000000 bits \
+                     a second and a max that is no less, to 1600000000; prores takes none",
                     "video_bitrate",
                 );
             }
@@ -1259,7 +1266,7 @@ fn options_of(request: &Request, video: Option<&VideoSettings>) -> Result<VideoO
         .is_some_and(|frames| prores_codec || frames == 0 || frames > MOST_KEY_INTERVAL)
     {
         return refused(
-            "keyframe_interval: h264 and hevc take 1 to 6000 frames; prores takes none",
+            "keyframe_interval: h264, hevc and av1 take 1 to 6000 frames; prores takes none",
             "keyframe_interval",
         );
     }
@@ -1268,7 +1275,7 @@ fn options_of(request: &Request, video: Option<&VideoSettings>) -> Result<VideoO
         .is_some_and(|frames| prores_codec || frames > MOST_B_FRAMES)
     {
         return refused(
-            "b_frames: h264 and hevc take 0 to 7; prores takes none",
+            "b_frames: h264, hevc and av1 take 0 to 7; prores takes none",
             "b_frames",
         );
     }
@@ -3185,6 +3192,65 @@ mod tests {
             // And the export is the same each time it is made.
             assert!(exported(&asked("again")) == plain, "{codec}");
         }
+    }
+
+    /// AV1 is exported into MP4, by an encoder of the card or by SVT-AV1 on the processor,
+    /// which every machine has; not into `QuickTime`, and with no profile to name.
+    #[test]
+    fn av1_is_exported_into_mp4_by_the_card_or_the_processor() {
+        if columbina_compose::gpu_for_tests().is_none() {
+            return;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let asked = |leaf: &str| {
+            json!({"timeline": "t1", "path": dir.path().join(leaf), "codec": "av1",
+                "quality": "medium"})
+        };
+        let request =
+            |asked: serde_json::Value| -> Request { serde_json::from_value(asked).unwrap() };
+        let refused = |asked: serde_json::Value| {
+            Plan::new(half_orange(), request(asked), dir.path())
+                .err()
+                .map(|fault| (fault.code, fault.data))
+        };
+        assert_eq!(
+            refused(asked("film.mov")),
+            Some((rpc::INVALID_PARAMS, None))
+        );
+        let mut profiled = asked("film.mp4");
+        profiled["profile"] = json!("main");
+        assert_eq!(
+            refused(profiled),
+            Some((rpc::INVALID_PARAMS, Some(json!({"reason": "profile"}))))
+        );
+        let plan = Plan::new(half_orange(), request(asked("film.mp4")), dir.path()).unwrap();
+        assert_eq!(plan.video.unwrap().codec, Codec::Av1);
+        assert_eq!(plan.video.unwrap().bits, 8);
+        // The film: of the size of a timeline of 320 × 180, its four frames, coded as AV1.
+        let path = exported_at(dir.path(), (320, 180), &asked("made.mp4"));
+        assert_eq!(path.extension().unwrap(), "mp4");
+        let facts = columbina_media::probe(&path).unwrap();
+        let video = facts.video.unwrap();
+        assert_eq!(
+            (video.codec.as_str(), video.width, video.height, video.bits),
+            ("av1", 320, 180, 8)
+        );
+        assert_eq!(columbina_media::frame_count(&path).unwrap(), Some(4));
+        // Its first frame is the orange over the left half, black beside it.
+        let mut decoder = columbina_media::VideoDecoder::open(&path, Hardware::Off).unwrap();
+        let raw = decoder.decoded_at(0).unwrap();
+        let rgba = columbina_media::Converter::new()
+            .rgba_scaled(&raw, 320, 180)
+            .unwrap();
+        let pixel = |x: usize, y: usize| rgba.data.as_chunks::<4>().0[320 * y + x];
+        let (left, right) = (pixel(60, 90), pixel(260, 90));
+        assert!(
+            left[0].abs_diff(200) <= 12
+                && left[1].abs_diff(110) <= 12
+                && left[2].abs_diff(40) <= 12,
+            "{left:?}"
+        );
+        assert!(right[..3].iter().all(|value| *value <= 12), "{right:?}");
     }
 
     #[test]

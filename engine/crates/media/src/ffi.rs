@@ -1683,3 +1683,32 @@ mod tests {
         assert_eq!(layout.name(16).as_deref(), Some(whole.as_str()));
     }
 }
+
+#[cfg(windows)]
+extern "C" {
+    /// `_putenv_s` of the C library of Windows, by which the libraries of libav read the
+    /// environment (`getenv`).
+    fn _putenv_s(name: *const std::ffi::c_char, value: *const std::ffi::c_char) -> c_int;
+}
+
+/// Say `name` = `value` in the environment as a library in C reads it (`getenv`), where the
+/// environment does not say it yet. On Windows the C library keeps the environment that the
+/// program started with, which `std::env::set_var` does not change; `_putenv_s` changes both.
+pub(crate) fn set_environment_default(name: &CStr, value: &CStr) {
+    let (Ok(key), Ok(said)) = (name.to_str(), value.to_str()) else {
+        return;
+    };
+    if std::env::var_os(key).is_some() {
+        return;
+    }
+    #[cfg(windows)]
+    {
+        let _ = said;
+        // SAFETY: both are strings of C that live through the call, which copies them.
+        unsafe {
+            _putenv_s(name.as_ptr(), value.as_ptr());
+        }
+    }
+    #[cfg(not(windows))]
+    std::env::set_var(key, said);
+}

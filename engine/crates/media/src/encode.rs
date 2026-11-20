@@ -25,16 +25,20 @@ pub enum Codec {
     /// `ProRes`, of 10 bits, in `QuickTime` only: 422 in one of its four profiles, or 4444 or
     /// 4444 XQ ([`ProResProfile`]).
     ProRes,
+    /// AV1, of 8 or 10 bits, in MP4 only (libav's `QuickTime` takes none).
+    Av1,
 }
 
 impl Codec {
-    /// Its name, as libav names it (`h264`, `hevc`, `prores`), and as [`crate::probe`] gives it.
+    /// Its name, as libav names it (`h264`, `hevc`, `prores`, `av1`), and as [`crate::probe`]
+    /// gives it.
     #[must_use]
     pub fn name(self) -> &'static str {
         match self {
             Self::H264 => "h264",
             Self::Hevc => "hevc",
             Self::ProRes => "prores",
+            Self::Av1 => "av1",
         }
     }
 }
@@ -53,10 +57,12 @@ pub enum EncoderPath {
     /// The processor, in `ProRes` (`prores_ks` of libav, which its frames name as their maker:
     /// `Lavc`, not Apple's `apl0`).
     ProResKs,
+    /// The processor, in AV1 (SVT-AV1, `libsvtav1` of libav).
+    SvtAv1,
 }
 
 impl EncoderPath {
-    /// Its name, for a log: `nvenc`, `qsv`, `amf`, `videotoolbox` or `prores_ks`.
+    /// Its name, for a log: `nvenc`, `qsv`, `amf`, `videotoolbox`, `prores_ks` or `svt_av1`.
     #[must_use]
     pub fn name(self) -> &'static str {
         match self {
@@ -65,16 +71,18 @@ impl EncoderPath {
             Self::Amf => "amf",
             Self::VideoToolbox => "videotoolbox",
             Self::ProResKs => "prores_ks",
+            Self::SvtAv1 => "svt_av1",
         }
     }
 
     /// Every encoder, on whatever system.
-    pub const ALL: [EncoderPath; 5] = [
+    pub const ALL: [EncoderPath; 6] = [
         Self::Nvenc,
         Self::Qsv,
         Self::Amf,
         Self::VideoToolbox,
         Self::ProResKs,
+        Self::SvtAv1,
     ];
 
     /// The encoder whose encoder of `codec` libav names `name` (`hevc_nvenc`), if there is one.
@@ -92,7 +100,8 @@ impl EncoderPath {
     }
 
     /// Whether its encoder of `codec` has B-frames at all, on some card at least: AMF has none
-    /// of HEVC, and `ProRes` codes every frame by itself. One that has them here may still lack
+    /// of HEVC or AV1, SVT-AV1 orders its frames by itself, and `ProRes` codes every frame by
+    /// itself. One that has them here may still lack
     /// them on the card of this machine, which only opening it tells ([`lacks_b_frames`]).
     #[must_use]
     pub fn has_b_frames(self, codec: Codec) -> bool {
@@ -102,6 +111,7 @@ impl EncoderPath {
                 Self::Nvenc | Self::Qsv | Self::VideoToolbox,
                 Codec::H264 | Codec::Hevc
             ) | (Self::Amf, Codec::H264)
+                | (Self::Nvenc | Self::Qsv, Codec::Av1)
         )
     }
 
@@ -118,6 +128,10 @@ impl EncoderPath {
             (Self::VideoToolbox, Codec::H264) => "h264_videotoolbox",
             (Self::VideoToolbox, Codec::Hevc) => "hevc_videotoolbox",
             (Self::ProResKs, Codec::ProRes) => "prores_ks",
+            (Self::Nvenc, Codec::Av1) => "av1_nvenc",
+            (Self::Qsv, Codec::Av1) => "av1_qsv",
+            (Self::Amf, Codec::Av1) => "av1_amf",
+            (Self::SvtAv1, Codec::Av1) => "libsvtav1",
             _ => return None,
         })
     }
@@ -147,6 +161,16 @@ impl Quality {
             Self::High => 18,
             Self::Medium => 23,
             Self::Small => 28,
+        }
+    }
+
+    /// The quantizer that the encoders of AV1 aim at, whose scale goes further than that of
+    /// H.264 and HEVC (to 63): 23, 29 or 35, for about what those keep at 18, 23 and 28.
+    fn av1_quantizer(self) -> u32 {
+        match self {
+            Self::High => 23,
+            Self::Medium => 29,
+            Self::Small => 35,
         }
     }
 }
@@ -345,7 +369,7 @@ pub struct VideoOptions {
     /// none, as the encoder has it.
     pub b_frames: Option<u8>,
     /// The profile of H.264 or HEVC; where there is none, High of H.264 and Main or Main 10 of
-    /// HEVC, as its bits say.
+    /// HEVC, as its bits say. AV1 has the one profile (Main), and takes none.
     pub profile: Option<Profile>,
     /// The timecode of the first frame, which the file says (in `QuickTime` and MP4, by a
     /// timecode track); where there is none, the file says no timecode.
@@ -679,11 +703,25 @@ pub fn lacks_b_frames(
     lacking
 }
 
+/// The encoders of AV1 that are tried, in order: those of the graphics card, and then SVT-AV1
+/// on the processor, which every machine has.
+const TRIED_AV1: &[EncoderPath] = if cfg!(target_os = "macos") {
+    &[EncoderPath::SvtAv1]
+} else {
+    &[
+        EncoderPath::Nvenc,
+        EncoderPath::Qsv,
+        EncoderPath::Amf,
+        EncoderPath::SvtAv1,
+    ]
+};
+
 /// The encoders that may encode `codec`, in the order that they are tried.
 fn candidates(codec: Codec) -> &'static [EncoderPath] {
     match codec {
         Codec::ProRes => &[EncoderPath::ProResKs],
         Codec::H264 | Codec::Hevc => TRIED,
+        Codec::Av1 => TRIED_AV1,
     }
 }
 
@@ -841,12 +879,15 @@ fn check(
         return refuse("a rate of frames is written with numbers from 1 to 2147483647");
     }
     match (settings.codec, settings.bits) {
-        (Codec::H264, 8) | (Codec::Hevc | Codec::ProRes, 8 | 10) => {}
+        (Codec::H264, 8) | (Codec::Hevc | Codec::ProRes | Codec::Av1, 8 | 10) => {}
         (Codec::H264, _) => return refuse("H.264 is written in 8 bits"),
         _ => return refuse("a picture is written in 8 or 10 bits"),
     }
     if settings.codec == Codec::ProRes && container == Container::Mp4 {
         return refuse("ProRes is written in .mov");
+    }
+    if settings.codec == Codec::Av1 && container == Container::Mov {
+        return refuse("AV1 is written in .mp4");
     }
     if !container.pictured() {
         return refuse("a picture is written in .mp4 or .mov");
@@ -854,15 +895,18 @@ fn check(
     Ok(())
 }
 
-/// The format that the encoder of a picture is given its frames in: of `ProRes`, 4:2:2 in 10
-/// bits, or 4:4:4 for 4444 and 4444 XQ, with a plane of alpha where the picture has alpha.
-fn input_format(settings: &VideoSettings, options: &VideoOptions) -> Pixel {
+/// The format that `encoder` is given the frames of a picture in: of `ProRes`, 4:2:2 in 10
+/// bits, or 4:4:4 for 4444 and 4444 XQ, with a plane of alpha where the picture has alpha; of
+/// the encoders of the graphics card, NV12 or P010; of SVT-AV1, 4:2:0 with its planes apart.
+fn input_format(encoder: EncoderPath, settings: &VideoSettings, options: &VideoOptions) -> Pixel {
     match (settings.codec, settings.bits) {
         (Codec::ProRes, _) => match (options.prores_of(settings).is_4444(), options.alpha) {
             (false, _) => Pixel::YUV422P10LE,
             (true, false) => Pixel::YUV444P10LE,
             (true, true) => Pixel::YUVA444P10LE,
         },
+        (_, 10) if encoder == EncoderPath::SvtAv1 => Pixel::YUV420P10LE,
+        _ if encoder == EncoderPath::SvtAv1 => Pixel::YUV420P,
         (_, 10) => Pixel::P010LE,
         _ => Pixel::NV12,
     }
@@ -912,7 +956,11 @@ fn recipe(encoder: EncoderPath, settings: &VideoSettings, given: &VideoOptions) 
         .key_interval
         .unwrap_or_else(|| u32::try_from(every).unwrap_or(u32::MAX))
         .max(1);
-    let quantizer = settings.quality.quantizer();
+    let quantizer = if codec == Codec::Av1 {
+        settings.quality.av1_quantizer()
+    } else {
+        settings.quality.quantizer()
+    };
     let (mut global_quality, mut fixed_quality, mut frame_threads) = (None, false, false);
     // H.264 in its High profile, which some encoders do not choose by themselves; HEVC in Main
     // or Main 10, as the bits of its frames say.
@@ -954,6 +1002,20 @@ fn recipe(encoder: EncoderPath, settings: &VideoSettings, given: &VideoOptions) 
                 global_quality = Some(i32::try_from(quantizer).unwrap_or(23));
             }
         }
+        EncoderPath::Amf if codec == Codec::Av1 => {
+            // The quantizers of AV1 of AMF go from 0 to 255, four to one of the scale to 63,
+            // and it has none of B-frames.
+            if by_quality {
+                set("rc", "cqp");
+                set("quality", "quality");
+                for frame in ["qp_i", "qp_p"] {
+                    set(frame, &(4 * quantizer).to_string());
+                }
+            } else {
+                set("rc", "vbr_peak");
+                set("quality", "quality");
+            }
+        }
         EncoderPath::Amf => {
             if by_quality {
                 set("rc", "cqp");
@@ -988,12 +1050,24 @@ fn recipe(encoder: EncoderPath, settings: &VideoSettings, given: &VideoOptions) 
             // ProRes is coded on the processor, a frame on each thread.
             frame_threads = true;
         }
+        EncoderPath::SvtAv1 => {
+            // Its preset 8 of 13, fast enough for an export on the processor; a constant rate
+            // factor, or a mean of bits with a most (its VBR).
+            set("preset", "8");
+            if by_quality {
+                set("crf", &quantizer.to_string());
+            }
+        }
     }
     let bits = |rate: u64| usize::try_from(rate).unwrap_or(usize::MAX);
     Recipe {
         gop,
         bit_rate: given.bit_rate.map_or(0, |rate| bits(rate.mean)),
-        max_bit_rate: given.bit_rate.map(|rate| bits(rate.most)),
+        // SVT-AV1 takes a most with a constant rate factor alone: of a rate of bits, its mean.
+        max_bit_rate: given
+            .bit_rate
+            .filter(|_| encoder != EncoderPath::SvtAv1)
+            .map(|rate| bits(rate.most)),
         b_frames: given.b_frames.map(usize::from),
         global_quality,
         fixed_quality,
@@ -1028,7 +1102,7 @@ fn open_video(
     let recipe = recipe(encoder, settings, given);
     context.set_width(settings.width);
     context.set_height(settings.height);
-    context.set_format(input_format(settings, given));
+    context.set_format(input_format(encoder, settings, given));
     context.set_time_base((den, num));
     context.set_frame_rate(Some((num, den)));
     context.set_gop(recipe.gop);
@@ -1043,6 +1117,11 @@ fn open_video(
     let mut flags = ff::codec::Flags::GLOBAL_HEADER;
     if recipe.fixed_quality {
         flags |= ff::codec::Flags::QSCALE;
+    }
+    // SVT-AV1 begins each of its groups of pictures with a key frame, at which the file is
+    // sought, only where the groups are closed; else with a frame that is no key frame.
+    if encoder == EncoderPath::SvtAv1 {
+        flags |= ff::codec::Flags::CLOSED_GOP;
     }
     if let Some(quality) = recipe.global_quality {
         context.set_global_quality(quality);
@@ -1502,7 +1581,7 @@ impl Writer {
         }
         probe::checked(path)?;
         let opened = open_video(encoder, &video, tags, options).map_err(MediaError::Encode)?;
-        let format = input_format(&video, options);
+        let format = input_format(encoder, &video, options);
         let sound = audio.map(open_audio).transpose()?;
 
         // The path is given as a URL of the file protocol, as a file is read (`crate::probe`).
@@ -2024,7 +2103,7 @@ mod tests {
                 _ => Pixel::NV12,
             };
             assert_eq!(
-                input_format(&picture(codec, bits, quality), &plain),
+                input_format(encoder, &picture(codec, bits, quality), &plain),
                 format,
                 "{what}"
             );
@@ -2133,7 +2212,7 @@ mod tests {
             } else {
                 Pixel::YUV422P10LE
             };
-            assert_eq!(input_format(&prores, &options), format);
+            assert_eq!(input_format(ProResKs, &prores, &options), format);
         }
         let with_alpha = VideoOptions {
             prores: Some(ProResProfile::P4444Xq),
@@ -2144,7 +2223,10 @@ mod tests {
             said(&recipe(ProResKs, &prores, &with_alpha)),
             "profile=4444xq alpha_bits=16"
         );
-        assert_eq!(input_format(&prores, &with_alpha), Pixel::YUVA444P10LE);
+        assert_eq!(
+            input_format(ProResKs, &prores, &with_alpha),
+            Pixel::YUVA444P10LE
+        );
         // A timecode is said of the file, not of the encoder.
         let timed = VideoOptions {
             timecode: Some(Timecode {
@@ -2338,6 +2420,135 @@ mod tests {
             .as_ref()
             .unwrap()
             .contains(&Probed::of(EncoderPath::ProResKs, &prores, &plain)));
+    }
+
+    /// AV1 is opened by each of its encoders at its own quantizers, further along their scale
+    /// than those of H.264 and HEVC: those of the cards as they open the others, AMF by
+    /// quantizers of 0 to 255, and SVT-AV1 at its preset 8 by a constant rate factor, its
+    /// frames of 4:2:0 with their planes apart.
+    #[test]
+    #[allow(clippy::too_many_lines, reason = "each encoder in turn")]
+    fn av1_is_opened_by_each_of_its_encoders_at_its_own_quantizers() {
+        use EncoderPath::{Amf, Nvenc, Qsv, SvtAv1};
+        let plain = VideoOptions::default();
+        for (encoder, bits, quality, options, global_quality) in [
+            (
+                Nvenc,
+                8,
+                Quality::High,
+                "preset=p5 tune=hq rc=vbr cq=23",
+                None,
+            ),
+            (
+                Nvenc,
+                10,
+                Quality::Medium,
+                "preset=p5 tune=hq rc=vbr cq=29",
+                None,
+            ),
+            (
+                Nvenc,
+                10,
+                Quality::Small,
+                "preset=p5 tune=hq rc=vbr cq=35",
+                None,
+            ),
+            (Qsv, 8, Quality::Medium, "", Some(29)),
+            (Qsv, 10, Quality::High, "", Some(23)),
+            (
+                Amf,
+                8,
+                Quality::High,
+                "rc=cqp quality=quality qp_i=92 qp_p=92",
+                None,
+            ),
+            (
+                Amf,
+                10,
+                Quality::Small,
+                "rc=cqp quality=quality qp_i=140 qp_p=140",
+                None,
+            ),
+            (SvtAv1, 8, Quality::High, "preset=8 crf=23", None),
+            (SvtAv1, 10, Quality::Medium, "preset=8 crf=29", None),
+        ] {
+            let what = format!("{encoder} of AV1 in {bits} bits, {quality:?}");
+            let settings = picture(Codec::Av1, bits, quality);
+            let recipe = recipe(encoder, &settings, &plain);
+            assert_eq!(said(&recipe), options, "{what}");
+            assert_eq!(recipe.global_quality, global_quality, "{what}");
+            assert_eq!(
+                (
+                    recipe.gop,
+                    recipe.bit_rate,
+                    recipe.max_bit_rate,
+                    recipe.b_frames
+                ),
+                (60, 0, None, None),
+                "{what}"
+            );
+            assert!(!recipe.fixed_quality && !recipe.frame_threads, "{what}");
+            let format = match (encoder, bits) {
+                (SvtAv1, 10) => Pixel::YUV420P10LE,
+                (SvtAv1, _) => Pixel::YUV420P,
+                (_, 10) => Pixel::P010LE,
+                _ => Pixel::NV12,
+            };
+            assert_eq!(input_format(encoder, &settings, &plain), format, "{what}");
+            assert_eq!(
+                EncoderPath::named(encoder.encoder_name(Codec::Av1).unwrap(), Codec::Av1),
+                Some(encoder)
+            );
+        }
+        // By a mean of bits with a most: no quantizer is said.
+        let rated = VideoOptions {
+            bit_rate: Some(BitRate {
+                mean: 4_000_000,
+                most: 6_000_000,
+            }),
+            ..plain
+        };
+        let av1 = picture(Codec::Av1, 8, Quality::Medium);
+        for (encoder, options) in [
+            (Nvenc, "preset=p5 tune=hq rc=vbr"),
+            (Qsv, ""),
+            (Amf, "rc=vbr_peak quality=quality"),
+            (SvtAv1, "preset=8"),
+        ] {
+            let recipe = recipe(encoder, &av1, &rated);
+            assert_eq!(said(&recipe), options, "{encoder}");
+            // SVT-AV1 takes a most with a constant rate factor alone: its mean is aimed at.
+            let most = (encoder != SvtAv1).then_some(6_000_000);
+            assert_eq!(
+                (recipe.bit_rate, recipe.max_bit_rate, recipe.global_quality),
+                (4_000_000, most, None),
+                "{encoder}"
+            );
+        }
+        // In MP4 alone, in 8 or 10 bits, with no profile to name; its B-frames are those of
+        // NVENC and Quick Sync.
+        let refused = |settings: &VideoSettings, container, options: VideoOptions| {
+            matches!(
+                check(settings, container, &options),
+                Err(MediaError::Unsupported(_))
+            )
+        };
+        assert!(!refused(&av1, Container::Mp4, plain));
+        assert!(refused(&av1, Container::Mov, plain));
+        let twelve = VideoSettings { bits: 12, ..av1 };
+        assert!(refused(&twelve, Container::Mp4, plain));
+        for profile in [Profile::Main, Profile::Main10, Profile::High] {
+            let profiled = VideoOptions {
+                profile: Some(profile),
+                ..plain
+            };
+            assert!(refused(&av1, Container::Mp4, profiled), "{profile:?}");
+        }
+        for (encoder, has) in [(Nvenc, true), (Qsv, true), (Amf, false), (SvtAv1, false)] {
+            assert_eq!(encoder.has_b_frames(Codec::Av1), has, "{encoder}");
+        }
+        assert_eq!(EncoderPath::SvtAv1.encoder_name(Codec::Hevc), None);
+        assert!(EncoderPath::of(Codec::Av1).contains(&SvtAv1));
     }
 
     /// B-frames are of H.264 and HEVC, of the encoders that have them: AMF has none of HEVC,

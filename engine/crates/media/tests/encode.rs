@@ -143,12 +143,7 @@ fn written_and_read(
     let video = facts.video.unwrap();
     assert_eq!((video.width, video.height), (1920, 1080));
     assert_eq!(video.rate, rate);
-    let name = match codec {
-        Codec::H264 => "h264",
-        Codec::Hevc => "hevc",
-        Codec::ProRes => "prores",
-    };
-    assert_eq!(video.codec, name);
+    assert_eq!(video.codec, codec.name());
     assert_eq!(
         video.bits,
         if codec == Codec::ProRes { 10 } else { bits_out }
@@ -805,6 +800,81 @@ fn an_encoder_of_the_card_writes_the_rate_the_key_frames_and_the_profile_asked_f
     assert_eq!(EncoderPath::named("libx264", Codec::H264), None);
 }
 
+/// AV1 in 8 and in 10 bits, by each of its encoders that opens here (SVT-AV1, of the
+/// processor, on every machine): every frame is there with its number, in MP4, its index
+/// before its data; `QuickTime` takes none of it.
+#[test]
+fn av1_of_8_and_10_bits_is_written_and_read_back_frame_by_frame() {
+    let _one = one_at_a_time();
+    let found = encoders_for(Codec::Av1);
+    eprintln!("AV1 opens with {found:?}");
+    assert!(found.contains(&EncoderPath::SvtAv1), "{found:?}");
+    let directory = tempfile::tempdir().unwrap();
+    let rate = Rate { num: 30, den: 1 };
+    for encoder in found {
+        for bits in [8, 10] {
+            let file = directory.path().join(format!("{encoder:?}-{bits}.mp4"));
+            written_and_read(&file, encoder, Codec::Av1, bits, bits, rate);
+        }
+    }
+    let settings = VideoSettings {
+        codec: Codec::Av1,
+        width: 640,
+        height: 360,
+        rate,
+        bits: 8,
+        quality: Quality::Medium,
+    };
+    let refused = Writer::create(&directory.path().join("av1.mov"), settings, None)
+        .err()
+        .unwrap();
+    assert_eq!(refused.reason(), "unsupported", "{refused}");
+    // A key frame as often as is asked, of each encoder; and a rate of bits that SVT-AV1 aims
+    // at, far below what noise takes at its quality.
+    let tags = ColorTags::default();
+    for encoder in encoders_for(Codec::Av1) {
+        let keyed = VideoOptions {
+            key_interval: Some(10),
+            ..VideoOptions::default()
+        };
+        let file = directory.path().join(format!("{encoder:?}-keys.mp4"));
+        let mut writer =
+            Writer::create_on_with(&file, encoder, settings, None, &tags, &keyed).unwrap();
+        let mut picture = coloured(640, 360, 8);
+        for frame in 0..30 {
+            stamp(&mut picture, frame);
+            writer.video(&picture).unwrap();
+        }
+        writer.finish().unwrap();
+        let found = gop(&file, 1000).unwrap();
+        assert_eq!((found.packets, found.keys), (30, 3), "{encoder}");
+    }
+    let rated = VideoOptions {
+        bit_rate: Some(BitRate {
+            mean: 1_000_000,
+            most: 1_500_000,
+        }),
+        ..VideoOptions::default()
+    };
+    let size = |options: &VideoOptions, leaf: &str| {
+        let file = directory.path().join(leaf);
+        let encoder = EncoderPath::SvtAv1;
+        let mut writer =
+            Writer::create_on_with(&file, encoder, settings, None, &tags, options).unwrap();
+        for frame in 0..50 {
+            writer.video(&noisy(frame)).unwrap();
+        }
+        writer.finish().unwrap();
+        std::fs::metadata(&file).unwrap().len()
+    };
+    let (by_quality, by_rate) = (
+        size(&VideoOptions::default(), "svt-quality.mp4"),
+        size(&rated, "svt-rate.mp4"),
+    );
+    eprintln!("svt_av1: {by_quality} bytes by quality, {by_rate} by a rate of 1 Mb/s");
+    assert!(by_rate * 2 < by_quality && by_rate < 2 * 2 * 1_500_000 / 8);
+}
+
 #[test]
 fn the_first_encoder_that_opens_writes_the_file() {
     let _one = one_at_a_time();
@@ -1061,17 +1131,18 @@ fn probed(path: &Path) -> Option<String> {
     Some(String::from_utf8_lossy(&output.stdout).into_owned())
 }
 
-/// What `ffprobe` says of the first frame of the stream of HEVC of a file, taken out of the
-/// file as it is coded (Annex B) so that nothing of the file (its `colr`, `mdcv` and `clli`) is
-/// read with it: the colours and the side data that the stream itself says, in its VUI and its
-/// SEI. None without an ffmpeg.
-fn stream_said(path: &Path) -> Option<String> {
+/// What `ffprobe` says of the first frame of the stream of the picture of a file, taken out of
+/// the file as it is coded (`format` `hevc`: Annex B; `ivf` for AV1) so that nothing of the file
+/// (its `colr`, `mdcv` and `clli`) is read with it: the colours and the side data that the
+/// stream itself says, in the VUI and SEI of HEVC or the sequence header and metadata of AV1.
+/// None without an ffmpeg.
+fn stream_said(path: &Path, format: &str) -> Option<String> {
     let ffmpeg = support::ffmpeg_program()?;
-    let raw = path.with_extension("hevc");
+    let raw = path.with_extension(format);
     let copied = std::process::Command::new(ffmpeg)
         .args(["-v", "error", "-y", "-i"])
         .arg(path)
-        .args(["-map", "0:v:0", "-c", "copy", "-f", "hevc"])
+        .args(["-map", "0:v:0", "-c", "copy", "-f", format])
         .arg(&raw)
         .output()
         .ok()?;
@@ -1113,6 +1184,17 @@ fn prores_header(path: &Path) -> ([u8; 4], [u8; 3]) {
         [header[4], header[5], header[6], header[7]],
         [header[14], header[15], header[16]],
     )
+}
+
+/// The number that `ffprobe` says of `key` as a fraction (`red_x="34000/50000"`).
+fn ratio(said: &str, key: &str) -> f64 {
+    let after = said
+        .split(&format!("{key}=\""))
+        .nth(1)
+        .unwrap_or_else(|| panic!("no {key} in {said}"));
+    let (above, rest) = after.split_once('/').unwrap();
+    let below = rest.split('"').next().unwrap();
+    above.parse::<f64>().unwrap() / below.parse::<f64>().unwrap()
 }
 
 /// The encoders of HEVC that open here; NVENC must be among them where the graphics card is
@@ -1170,6 +1252,11 @@ fn a_file_says_the_colours_and_the_light_of_hdr_that_it_is_written_with() {
     for encoder in hevc_encoders() {
         cases.push((format!("pq-{encoder}.mp4"), Codec::Hevc, pq, encoder));
         cases.push((format!("hlg-{encoder}.mp4"), Codec::Hevc, hlg, encoder));
+    }
+    // And every encoder of AV1 that opens here: those of the card, and SVT-AV1.
+    for encoder in encoders_for(Codec::Av1) {
+        cases.push((format!("pq-av1-{encoder}.mp4"), Codec::Av1, pq, encoder));
+        cases.push((format!("hlg-av1-{encoder}.mp4"), Codec::Av1, hlg, encoder));
     }
     for (name, codec, tags, encoder) in cases {
         let path = directory.path().join(&name);
@@ -1240,8 +1327,9 @@ fn a_file_says_the_colours_and_the_light_of_hdr_that_it_is_written_with() {
         // The stream of HEVC by itself, without the file about it: its VUI says the colours,
         // and of PQ its SEI the mastering display, whichever encoder wrote it; the light of
         // the content is known only once every frame is written, so the stream does not say it.
-        if codec == Codec::Hevc {
-            let said = stream_said(&path).unwrap();
+        if matches!(codec, Codec::Hevc | Codec::Av1) {
+            let format = if codec == Codec::Hevc { "hevc" } else { "ivf" };
+            let said = stream_said(&path, format).unwrap();
             eprintln!("the stream of {name} says:\n{said}");
             let has = |line: &str| said.contains(line);
             assert!(
@@ -1251,7 +1339,31 @@ fn a_file_says_the_colours_and_the_light_of_hdr_that_it_is_written_with() {
                     && has("color_range=\"tv\""),
                 "the stream of {name}: {said}"
             );
-            if tags.mastering.is_some() {
+            if tags.mastering.is_some() && codec == Codec::Av1 {
+                // AV1 keeps them as binary fractions: the same numbers, to its steps.
+                assert!(
+                    has("Mastering display metadata"),
+                    "the stream of {name}: {said}"
+                );
+                for (key, wanted, within) in [
+                    ("red_x", 0.68, 1e-4),
+                    ("red_y", 0.32, 1e-4),
+                    ("green_x", 0.265, 1e-4),
+                    ("green_y", 0.69, 1e-4),
+                    ("blue_x", 0.15, 1e-4),
+                    ("blue_y", 0.06, 1e-4),
+                    ("white_point_x", 0.3127, 1e-4),
+                    ("white_point_y", 0.329, 1e-4),
+                    ("max_luminance", 1000.0, 0.01),
+                    ("min_luminance", 0.0001, 1e-4),
+                ] {
+                    let got = ratio(&said, key);
+                    assert!(
+                        (got - wanted).abs() <= within,
+                        "the stream of {name}: {key} is {got}, not {wanted}"
+                    );
+                }
+            } else if tags.mastering.is_some() {
                 assert!(
                     has("Mastering display metadata")
                         && has("max_luminance=\"10000000/10000\"")
@@ -1284,6 +1396,10 @@ fn a_file_of_sdr_says_bt_709_and_nothing_of_hdr() {
     }
     for encoder in encoders(Codec::H264) {
         cases.push((Codec::H264, encoder, 8));
+    }
+    for encoder in encoders_for(Codec::Av1) {
+        cases.push((Codec::Av1, encoder, 8));
+        cases.push((Codec::Av1, encoder, 10));
     }
     for (codec, encoder, bits) in cases {
         let leaf = if codec == Codec::ProRes { "mov" } else { "mp4" };
@@ -1323,8 +1439,9 @@ fn a_file_of_sdr_says_bt_709_and_nothing_of_hdr() {
             !has("Mastering display") && !has("Content light level"),
             "{name}: {said}"
         );
-        if codec == Codec::Hevc {
-            let said = stream_said(&path).unwrap();
+        if matches!(codec, Codec::Hevc | Codec::Av1) {
+            let format = if codec == Codec::Hevc { "hevc" } else { "ivf" };
+            let said = stream_said(&path, format).unwrap();
             assert!(
                 !said.contains("Mastering display") && !said.contains("Content light level"),
                 "the stream of {name}: {said}"

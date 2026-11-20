@@ -1834,7 +1834,7 @@ export interface Imported {
 }
 
 /** The codec of the picture of an export. */
-export type RenderCodec = 'h264' | 'hevc' | 'prores';
+export type RenderCodec = 'h264' | 'hevc' | 'prores' | 'av1';
 /** The quality of the picture of an export. */
 export type RenderQuality = 'high' | 'medium' | 'small';
 

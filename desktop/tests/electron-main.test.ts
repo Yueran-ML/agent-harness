@@ -4004,6 +4004,11 @@ describe('the engine of the studio', () => {
     // PCM is not held by MP4: the film is a .mov.
     const pcm = await render({ ...film, audio: { codec: 'pcm_f32le' } }, 'cut.mov');
     expect([pcm.named, pcm.filters]).toEqual(['Cut.mov', [{ name: 'MOV', extensions: ['mov'] }]]);
+    // AV1 is held by MP4 alone; a codec that the engine has not is refused before Save As opens.
+    const av1 = await render({ ...film, codec: 'av1' }, 'cut.mp4');
+    expect(av1.params).toMatchObject({ codec: 'av1', quality: 'high' });
+    expect([av1.named, av1.filters]).toEqual(['Cut.mp4', [{ name: 'MP4', extensions: ['mp4'] }]]);
+    await expect(shell.invoke('engine-render', { ...film, codec: 'vp9' })).rejects.toThrow('Name a timeline, codec and quality for export.');
     // The sound alone: `video: null`, no codec or quality of picture, into a .wav or an .m4a as its codec says.
     const alone = { timeline: 't1', video: null, subtitle_tracks: [], name: 'Cut', range: { from: 5, to: 30 } };
     const wav = await render(alone, 'cut.wav');

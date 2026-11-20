@@ -121,6 +121,9 @@ pub use probe::{
 fn init() {
     static ONCE: std::sync::Once = std::sync::Once::new();
     ONCE.call_once(|| {
+        // SVT-AV1 writes lines of its own, not through libav's log, unless it is told what it
+        // may say by this variable of the environment: only what is fatal.
+        ffi::set_environment_default(c"SVT_LOG", c"0");
         ffmpeg_next::util::log::set_level(ffmpeg_next::util::log::Level::Quiet);
     });
 }

@@ -1790,7 +1790,7 @@ class Engine:
         timeline: str,
         path: Path,
         *,
-        codec: Literal["h264", "hevc", "prores"] = "h264",
+        codec: Literal["h264", "hevc", "prores", "av1"] = "h264",
         quality: Literal["high", "medium", "small"] = "high",
         frames: tuple[int, int] | None = None,
         subtitle_tracks: Sequence[str] = (),

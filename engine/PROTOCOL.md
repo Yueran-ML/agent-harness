@@ -7126,7 +7126,7 @@ refused with `what` of `bus`, `vca` or `track_group` where the thing at fault is
 {"timeline":"t1","path":"C:/Exports/film.mp4","codec":"h264","quality":"high","range":{"from":0,"to":250},"subtitle_tracks":["S1","S2"],"replace":false,"revision":42}
 ```
 
-`codec` is `h264`, `hevc`, or `prores`; `quality` is `high`, `medium`, or `small`.
+`codec` is `h264`, `hevc`, `prores` or `av1`; `quality` is `high`, `medium`, or `small`.
 `profile` is optional. Of `prores` it is one of the six profiles of ProRes: `proxy` (422 Proxy),
 `lt` (422 LT), `422`, `hq` (422 HQ), `4444` or `4444xq`. Left out, the quality chooses it as it
 always did: `high` is 422, `medium` 422 LT and `small` 422 Proxy. Of `h264` it is `baseline`,
@@ -7157,7 +7157,7 @@ project is at another revision, before anything is written or taken away. Unknow
 refused, including the `subtitles` of earlier drafts.
 
 The path must be absolute, its parent directory must exist, and its extension must be `.mp4`
-(H.264/HEVC) or `.mov` (any codec), in either letter case. Export cannot write inside the project's cache, including
+(H.264, HEVC, AV1) or `.mov` (H.264, HEVC, ProRes), in either letter case. Export cannot write inside the project's cache, including
 through a directory link, or replace a directory or symbolic link. An existing destination or
 SRT with `replace: false` is refused with `-32001` and `{reason:"exists",path}`. A destination
 (movie or SRT, or the `.mov` of a ProRes fallback) that is the file of any media of the project
@@ -7238,7 +7238,7 @@ are refused.
 | `bitrate` | `{"average", "max"?}`, bits a second, of `h264` and `hevc`: the rate is set by a mean of bits (100000 to 800000000) with a most (`max`, no less than the mean, to 1600000000; one and a half times the mean where it is left out), in the encoder's mode of a varying rate (NVENC `vbr`, Quick Sync VBR, AMF `vbr_peak`), and `quality` then chooses nothing of the rate. | a constant quality, by `quality` |
 | `keyframe_interval` | the most frames from a key frame to the next, 1 to 6000, of `h264` and `hevc` | about 2 s of frames |
 | `b_frames` | the most B-frames between two frames that are not, 0 to 7, of `h264` and `hevc`. Asked (above 0) of an encoder that has none, it is refused with `{"reason": "b_frames", "encoder"}` before anything is written: the `encoder` named, where it has none at all (`hevc_amf`) or opens on this machine without them and not with them; or, with none named, every encoder of the codec that opens here | as the encoder has it |
-| `encoder` | the encoder, by the name that libavcodec has for it (as `render.progress` tells it): `h264_nvenc`, `h264_qsv`, `h264_amf`, `hevc_nvenc`, `hevc_qsv`, `hevc_amf`, `prores_ks` (and `h264_videotoolbox`, `hevc_videotoolbox` on macOS). Only that one is tried: where it does not open, the export fails and nothing else is written in its place. | the first that opens for the picture itself (NVENC, Quick Sync, AMF): each is opened once for its size, its bits and what else is asked of it, and that it opened is kept |
+| `encoder` | the encoder, by the name that libavcodec has for it (as `render.progress` tells it): `h264_nvenc`, `h264_qsv`, `h264_amf`, `hevc_nvenc`, `hevc_qsv`, `hevc_amf`, `prores_ks`, `av1_nvenc`, `av1_qsv`, `av1_amf`, `libsvtav1` (and `h264_videotoolbox`, `hevc_videotoolbox` on macOS). Only that one is tried: where it does not open, the export fails and nothing else is written in its place. | the first that opens for the picture itself (NVENC, Quick Sync, AMF): each is opened once for its size, its bits and what else is asked of it, and that it opened is kept |
 | `start_timecode` | the timecode of the first frame of the file, `HH:MM:SS:FF` (hours to 23, the frame one of the second of the timeline), or `HH:MM:SS;FF` to drop frames, at 29.97 and 59.94 frames a second alone, where the numbers that are dropped do not exist and are refused: the first two of each minute (four at 59.94) but of every tenth, so `00:01:00;00` is none and `00:01:00;02` and `00:10:00;00` are. The file says it by a timecode track (`tmcd`). | the file says no timecode |
 
 What cannot be is refused with `-32602` before anything is written, with `{"reason": "size" |
@@ -7247,6 +7247,17 @@ beside it). ProRes is written at the rate of its profile, every frame a key fram
 `keyframe_interval` and `b_frames` are refused for it. Where no hardware encoder opens for H.264
 or HEVC and ProRes is written instead, the ProRes is of the size and the timecode asked for, and
 of nothing else that was asked of the codec that could not be written.
+
+**AV1.** `codec` `av1` is written into `.mp4` alone (libavformat's QuickTime takes none), in 8
+bits, or in 10 where the project has media of more than 8 bits or its output is of HDR, by the
+first of `av1_nvenc`, `av1_qsv`, `av1_amf` and `libsvtav1` (SVT-AV1, on the processor, which
+every machine has) that opens for the picture. `quality` is a constant quality at the
+quantizers 23, 29 and 35 of AV1's scale (a constant rate factor of SVT-AV1, at its preset 8),
+for about what `h264` and `hevc` keep at theirs. It takes `size`, `bitrate` (SVT-AV1 aims at
+the average, and takes no `max`), `keyframe_interval`, `encoder`, `start_timecode`, and
+`b_frames` of NVENC and Quick Sync; it has the one profile, and `profile` is refused for it.
+An output of HDR is tagged as that of `hevc` is, and of PQ the mastering display is said by the
+file (`mdcv`) and by the stream (a metadata OBU).
 
 ### The sound of an export
 

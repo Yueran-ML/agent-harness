@@ -54,6 +54,9 @@ const OF_THE_MAIN_PROCESS = [
   // The export of photos, with a folder chosen in the dialog of the system, and the import and the export of a file of presets of
   // the Photo page, with a file chosen there: the page never names a folder or a file.
   'photo.export', 'photo_presets.import', 'photo_presets.export',
+  // The exchange of a timeline with other editors: written where Save As says, and read from a file chosen in the dialog of the
+  // system, which the page knows only by a word of the shell's.
+  'timeline.export', 'timeline.import',
 ];
 
 /** Methods that the desktop does not call, and why. */
@@ -66,8 +69,6 @@ const NOT_CALLED: Record<string, string> = {
   'render.presets.import': 'the Deliver page is not built yet: the main process will read the file chosen in its dialog',
   'render.presets.export': 'the Deliver page is not built yet: the main process will write the file chosen in its dialog',
   // Until the dialogs that exchange a timeline with other editors are built (plan of phase 5, T20): these name files too.
-  'timeline.export': 'the dialog that exports a timeline is not built yet: the main process will write the file chosen in its dialog',
-  'timeline.import': 'the dialog that imports a timeline is not built yet: the main process will read the file chosen in its dialog',
   'transport.frame_digest': 'a hook of the tests of the engine (`--test-hooks`)',
   'view.detach': 'the view goes with its window',
 };

@@ -2,6 +2,7 @@ import type {
   EngineAnswer, EngineEvent, EngineOpened, Imported, LutExported, Monitor, PageMethod, PhotoExportParams, PhotoImported, PresetsExported,
   PresetsImported, RenderOptions, RenderStarted, StillsExported, StillsImported, ViewRect, WatermarkChosen,
 } from './studio/engine';
+import type { TimelineChosen, TimelineExportAsked, TimelineExported, TimelineImportAsked, TimelineImported } from './studio/exchange/exchange';
 import type { ThemeChoice, ThemeColors, ThemeId } from './themes';
 
 export interface ColumbinaBridge {
@@ -344,6 +345,26 @@ export interface EngineBridge {
    * (`grade.export_lut`). The result is null where nothing was chosen.
    */
   exportLut(asked: { language: string; grade: Record<string, string>; size: 17 | 33 | 65; node?: string; frame?: number; name?: string }): Promise<EngineAnswer<LutExported | null>>;
+  /**
+   * Import Timeline (Reference Manual 20, p. 1191): let the user choose the file of a timeline (`.otio`, `.otioz`, `.edl`, `.fcpxml`,
+   * `.fcpxmld`, `.xml`) in the dialog of the system, titled in the language named. The file is answered as a word that only the
+   * shell can use (`importTimeline`), with its name without its ending and what it is, as its name says: the page is never told
+   * where it is. The result is null where nothing was chosen.
+   */
+  chooseTimeline?(asked: { language: string }): Promise<EngineAnswer<TimelineChosen | null>>;
+  /**
+   * Add the timeline of the file that was chosen last (`chooseTimeline`) to the project, with the media that it is cut from
+   * (`timeline.import`): one step to undo. Of an EDL, the rate that it is counted at, the number of the first frame of its
+   * timeline, and whether the CDL of each clip is put as the first node of its grade. The answer tells what was not carried.
+   */
+  importTimeline?(asked: TimelineImportAsked): Promise<EngineAnswer<TimelineImported>>;
+  /**
+   * Export Timeline (Reference Manual 20, p. 4091): let the user choose a file in Save As, `name` suggested, with the ending of the
+   * format, and write the timeline named there as that format (`timeline.export`); with `luts`, a folder is asked for after it,
+   * where the grade of each graded clip is baked into a LUT. The answer tells what the file does not carry. The result is null
+   * where nothing was chosen.
+   */
+  exportTimeline?(asked: TimelineExportAsked): Promise<EngineAnswer<TimelineExported | null>>;
   /**
    * Let the user choose a file of presets of the Photo page in the dialog of the system, titled in the language named, and keep
    * each preset of it as a new preset of the user's (`photo_presets.import`). The result is null where nothing was chosen.

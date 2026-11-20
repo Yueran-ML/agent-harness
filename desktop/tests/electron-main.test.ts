@@ -5617,6 +5617,180 @@ describe('the engine of the studio', () => {
     await expect(shell.invoke('engine-export-lut', { grade: { level: 'timeline', timeline: 't1' }, size: 17, frame: 1.5 })).rejects.toThrow('whole number');
   });
 
+  it('imports a timeline only from the file that the user chose in the dialog, which the page knows by a word and never by where it is', async () => {
+    const shell = await shellHarness();
+    for (const name of ['engine-choose-timeline', 'engine-import-timeline', 'engine-export-timeline']) {
+      await expect(Promise.resolve().then(() => shell.handlers.get(`columbina:${name}`)!(shell.unrelated, {}))).rejects.toThrow('IPC sender');
+    }
+    expect(await shell.invoke('engine-choose-timeline', { language: 'en' })).toMatchObject({ ok: false });
+    expect(await shell.invoke('engine-import-timeline', { file: 'timeline-file-1' })).toMatchObject({ ok: false });
+    expect(shell.dialog.showOpenDialog).not.toHaveBeenCalled();
+    await openIn(shell);
+    const [main] = connections(shell);
+    const server = shell.engines.servers.get(main.address)!;
+    const imported = {
+      revision: 4, done: [], next_id: 9, names: { $timeline: 't3' }, clamped: [], timeline: 't3',
+      notes: [{ kind: 'transition', place: { track: 'V1', item: 'x1' }, reason: 'a wipe is put as a dissolve' }],
+      beside: { offline: [], left_out: [] }, cdls: [], cdl_references: [],
+    };
+    server.answers.set('timeline.import', () => ({ result: imported }));
+    // Nothing is imported before a file is chosen, whatever the page names.
+    await expect(shell.invoke('engine-import-timeline', { file: 'timeline-file-1', path: 'C:/secret.edl' })).rejects.toThrow('Choose the file of a timeline');
+    const chosen = path.resolve('/cuts/Reel 2.EDL');
+    const before = main.written.length;
+    shell.dialog.showOpenDialog.mockResolvedValueOnce({ canceled: false, filePaths: ['relative.edl', chosen] });
+    expect(await shell.invoke('engine-choose-timeline', { language: 'ja', path: 'C:/secret.edl' }))
+      .toEqual({ ok: true, result: { file: 'timeline-file-1', name: 'Reel 2', format: 'edl' } });
+    const [over, options] = shell.dialog.showOpenDialog.mock.calls.at(-1)!;
+    expect(over).toBe(shell.window);
+    expect(options.title).toBe('タイムラインを読み込む');
+    expect(options.properties).toEqual(['openFile']);
+    expect(options.filters[0].extensions).toEqual(['otio', 'otioz', 'edl', 'fcpxml', 'fcpxmld', 'xml']);
+    expect(options.filters[1].extensions).toEqual(['*']);
+    // Choosing asks the engine nothing.
+    expect(main.written.length).toBe(before);
+    // The file that was chosen is read as the page asks: the name of its timeline, and what an EDL does not say. Whatever
+    // else the page names, a path, a format or a revision, is no part of it.
+    expect(await shell.invoke('engine-import-timeline', {
+      file: 'timeline-file-1', name: '  Reel two ', rate: { num: 30000, den: 1001, path: 'x' }, start: 107892, cdl: true,
+      path: 'C:/secret.edl', format: 'otio', revision: 1,
+    })).toEqual({ ok: true, result: imported });
+    expect(main.written.at(-1)!.method).toBe('timeline.import');
+    expect(main.written.at(-1)!.params).toEqual({ path: chosen, name: 'Reel two', rate: { num: 30000, den: 1001 }, start: 107892, cdl: 'apply' });
+    // What the engine refuses is passed back, and the same file may be asked for again: without what is left out.
+    const refused = { code: -32002, message: 'Reel 2.EDL cannot be read as a timeline', data: { reason: 'not_a_timeline' } };
+    server.answers.set('timeline.import', () => ({ error: refused }));
+    expect(await shell.invoke('engine-import-timeline', { file: 'timeline-file-1' })).toEqual({ ok: false, error: refused });
+    expect(main.written.at(-1)!.params).toEqual({ path: chosen });
+    // An .xml is said to be FCPXML, which the engine does not read from its name; and another file takes the place of the first.
+    const xml = path.resolve('/cuts/Cut.xml');
+    shell.dialog.showOpenDialog.mockResolvedValueOnce({ canceled: false, filePaths: [xml] });
+    expect(await shell.invoke('engine-choose-timeline', { language: 'en' })).toEqual({ ok: true, result: { file: 'timeline-file-2', name: 'Cut', format: 'fcpxml' } });
+    expect(shell.dialog.showOpenDialog.mock.calls.at(-1)![1].title).toBe('Import Timeline');
+    await expect(shell.invoke('engine-import-timeline', { file: 'timeline-file-1' })).rejects.toThrow('Choose the file of a timeline');
+    server.answers.set('timeline.import', () => ({ result: imported }));
+    expect(await shell.invoke('engine-import-timeline', { file: 'timeline-file-2', cdl: false })).toMatchObject({ ok: true });
+    expect(main.written.at(-1)!.params).toEqual({ path: xml, format: 'fcpxml' });
+    // A file whose name does not say what it is is told so, and left to the engine to refuse.
+    const odd = path.resolve('/cuts/cut.txt');
+    shell.dialog.showOpenDialog.mockResolvedValueOnce({ canceled: false, filePaths: [odd] });
+    expect(await shell.invoke('engine-choose-timeline', { language: 'zh-CN' })).toEqual({ ok: true, result: { file: 'timeline-file-3', name: 'cut', format: null } });
+    expect(shell.dialog.showOpenDialog.mock.calls.at(-1)![1].title).toBe('导入时间线');
+    // Nothing chosen is nothing to import, and the file that was chosen before stays.
+    expect(await shell.invoke('engine-choose-timeline', { language: 'en' })).toEqual({ ok: true, result: null });
+    expect(await shell.invoke('engine-import-timeline', { file: 'timeline-file-3' })).toMatchObject({ ok: true });
+    expect(main.written.at(-1)!.params).toEqual({ path: odd });
+    // What the page gives is checked before the engine is asked anything.
+    const asked = main.written.length;
+    for (const name of ['', '   ', 3, null, 'n'.repeat(201)]) {
+      await expect(shell.invoke('engine-import-timeline', { file: 'timeline-file-3', name })).rejects.toThrow('The name of a timeline');
+    }
+    for (const rate of [25, null, { num: 25 }, { num: 0, den: 1 }, { num: 25, den: 1.5 }, { num: '25', den: 1 }]) {
+      await expect(shell.invoke('engine-import-timeline', { file: 'timeline-file-3', rate })).rejects.toThrow('A frame rate');
+    }
+    for (const start of [-1, 1.5, '90000', null]) {
+      await expect(shell.invoke('engine-import-timeline', { file: 'timeline-file-3', start })).rejects.toThrow('whole number of frames');
+    }
+    for (const cdl of ['apply', 1, null]) {
+      await expect(shell.invoke('engine-import-timeline', { file: 'timeline-file-3', cdl })).rejects.toThrow('yes or no');
+    }
+    for (const file of [undefined, 3, 'timeline-file-9', odd]) {
+      await expect(shell.invoke('engine-import-timeline', { file })).rejects.toThrow('Choose the file of a timeline');
+    }
+    expect(main.written.length).toBe(asked);
+  });
+
+  it('exports a timeline only where Save As says, with the ending of its format, and the LUTs of its clips into a folder chosen after it', async () => {
+    const shell = await shellHarness();
+    expect(await shell.invoke('engine-export-timeline', { language: 'en', timeline: 't1', format: 'otio' })).toMatchObject({ ok: false });
+    expect(shell.dialog.showSaveDialog).not.toHaveBeenCalled();
+    await openIn(shell);
+    const [main] = connections(shell);
+    const server = shell.engines.servers.get(main.address)!;
+    server.answers.set('timeline.export', params => ({ result: { path: params.path, notes: [], beyond: [], ...(params.luts ? { luts: [] } : {}) } }));
+    const project = path.resolve('/film');
+    const chosen = path.resolve('/cuts/Cut.edl');
+    shell.dialog.showSaveDialog.mockResolvedValueOnce({ canceled: false, filePath: chosen });
+    // Whatever path the page names is no part of it; Save As asked before a file is replaced.
+    expect(await shell.invoke('engine-export-timeline', {
+      language: 'zh-CN', timeline: 't1', format: 'edl', track: 'V2', cdl: 'comments', name: 'Cut: 2', path: 'C:/secret.edl', replace: false,
+    })).toEqual({ ok: true, result: { path: chosen, notes: [], beyond: [] } });
+    expect(main.written.at(-1)!.method).toBe('timeline.export');
+    expect(main.written.at(-1)!.params).toEqual({ timeline: 't1', format: 'edl', path: chosen, replace: true, track: 'V2', cdl: 'comments' });
+    const [over, options] = shell.dialog.showSaveDialog.mock.calls.at(-1)!;
+    expect(over).toBe(shell.window);
+    expect(options.title).toBe('导出时间线');
+    expect(options.defaultPath).toBe(path.join(project, 'Cut_ 2.edl'));
+    expect(options.filters).toEqual([{ name: 'CMX 3600 EDL', extensions: ['edl'] }]);
+    // Linux asks before a file is replaced only where it is told to (replace: true rests on it).
+    expect(options.properties).toEqual(['showOverwriteConfirmation']);
+    // With the LUTs of the clips, a folder is asked for after the file, and opens beside it.
+    const otio = path.resolve('/cuts/Cut.otio');
+    const luts = path.resolve('/cuts/luts');
+    const folders = shell.dialog.showOpenDialog.mock.calls.length;
+    shell.dialog.showSaveDialog.mockResolvedValueOnce({ canceled: false, filePath: otio });
+    shell.dialog.showOpenDialog.mockResolvedValueOnce({ canceled: false, filePaths: [luts] });
+    expect(await shell.invoke('engine-export-timeline', { language: 'ja', timeline: 't1', format: 'otio', luts: true, folder: 'C:/secret' }))
+      .toEqual({ ok: true, result: { path: otio, notes: [], beyond: [], luts: [] } });
+    expect(main.written.at(-1)!.params).toEqual({ timeline: 't1', format: 'otio', path: otio, replace: true, luts: { folder: luts } });
+    const [, into] = shell.dialog.showOpenDialog.mock.calls.at(-1)!;
+    expect(into.title).toBe('クリップの LUT を書き出すフォルダーを選択');
+    expect(into.defaultPath).toBe(path.dirname(otio));
+    expect(into.properties).toEqual(['openDirectory', 'createDirectory']);
+    const [, saving] = shell.dialog.showSaveDialog.mock.calls.at(-1)!;
+    expect(saving.title).toBe('タイムラインを書き出す');
+    expect(saving.defaultPath).toBe(path.join(project, 'export.otio'));
+    expect(saving.filters).toEqual([{ name: 'OpenTimelineIO', extensions: ['otio'] }]);
+    // No folder chosen, or no file, is nothing exported at all.
+    const before = main.written.filter(each => each.method === 'timeline.export').length;
+    shell.dialog.showSaveDialog.mockResolvedValueOnce({ canceled: false, filePath: otio });
+    expect(await shell.invoke('engine-export-timeline', { language: 'en', timeline: 't1', format: 'otio', luts: true })).toEqual({ ok: true, result: null });
+    expect(await shell.invoke('engine-export-timeline', { language: 'en', timeline: 't1', format: 'fcpxml', luts: false })).toEqual({ ok: true, result: null });
+    expect(main.written.filter(each => each.method === 'timeline.export')).toHaveLength(before);
+    expect(shell.dialog.showOpenDialog.mock.calls.length).toBe(folders + 2);
+    // Every format has its ending and its name in Save As, and the lists of markers a title of their own.
+    for (const [format, ending, title, named] of [
+      ['marker_csv', 'csv', 'Export Markers', 'CSV'], ['marker_edl', 'edl', 'Export Markers', 'Marker list (EDL)'],
+      ['cdl', 'cdl', 'Export Timeline', 'ASC CDL'], ['ccc', 'ccc', 'Export Timeline', 'ASC CDL'], ['fcpxml', 'fcpxml', 'Export Timeline', 'FCPXML 1.10'],
+    ] as const) {
+      const file = path.resolve(`/cuts/list.${ending}`);
+      shell.dialog.showSaveDialog.mockResolvedValueOnce({ canceled: false, filePath: file });
+      expect(await shell.invoke('engine-export-timeline', { language: 'en', timeline: 't2', format, name: 'Main' })).toMatchObject({ ok: true, result: { path: file } });
+      expect(main.written.at(-1)!.params).toEqual({ timeline: 't2', format, path: file, replace: true });
+      const [, shown] = shell.dialog.showSaveDialog.mock.calls.at(-1)!;
+      expect([shown.title, shown.filters, shown.defaultPath]).toEqual([title, [{ name: named, extensions: [ending] }], path.join(project, `Main.${ending}`)]);
+    }
+    // What the engine refuses is passed back.
+    const refused = { code: -32602, message: 'the timeline t9 is not there', data: { reason: 'timeline', timeline: 't9' } };
+    server.answers.set('timeline.export', () => ({ error: refused }));
+    shell.dialog.showSaveDialog.mockResolvedValueOnce({ canceled: false, filePath: chosen });
+    expect(await shell.invoke('engine-export-timeline', { timeline: 't9', format: 'edl' })).toEqual({ ok: false, error: refused });
+    // What the page gives is checked before anything is asked of the user or of the engine.
+    const sent = main.written.length;
+    const asked = shell.dialog.showSaveDialog.mock.calls.length;
+    for (const timeline of [undefined, '', 3]) {
+      await expect(shell.invoke('engine-export-timeline', { timeline, format: 'otio' })).rejects.toThrow('Name the timeline to export by its id.');
+    }
+    await expect(shell.invoke('engine-export-timeline', undefined)).rejects.toThrow('Name the timeline to export by its id.');
+    for (const format of [undefined, 'aaf', 'otioz', 'toString', 3]) {
+      await expect(shell.invoke('engine-export-timeline', { timeline: 't1', format })).rejects.toThrow('A timeline is exported as');
+    }
+    for (const track of ['', 3, null]) {
+      await expect(shell.invoke('engine-export-timeline', { timeline: 't1', format: 'edl', track })).rejects.toThrow('Name a track by its id.');
+    }
+    for (const given of [{ format: 'edl', cdl: 'apply' }, { format: 'edl', cdl: true }, { format: 'otio', cdl: 'comments' }, { format: 'ccc', cdl: 'reference' }]) {
+      await expect(shell.invoke('engine-export-timeline', { timeline: 't1', ...given })).rejects.toThrow('as comments or by reference');
+    }
+    for (const given of ['yes', 1, null]) {
+      await expect(shell.invoke('engine-export-timeline', { timeline: 't1', format: 'otio', luts: given })).rejects.toThrow('yes or no');
+    }
+    expect(shell.dialog.showSaveDialog.mock.calls.length).toBe(asked);
+    // A path that Save As gives in part is none.
+    shell.dialog.showSaveDialog.mockResolvedValueOnce({ canceled: false, filePath: 'Cut.otio' });
+    await expect(shell.invoke('engine-export-timeline', { timeline: 't1', format: 'otio' })).rejects.toThrow('Choose a whole path in Save As.');
+    expect(main.written.length).toBe(sent);
+  });
+
   it('lets a transaction of the page name no file: no media that it adds, and no proxy that it sets', async () => {
     const shell = await shellHarness();
     await openIn(shell);

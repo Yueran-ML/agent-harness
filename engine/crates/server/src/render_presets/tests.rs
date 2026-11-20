@@ -61,6 +61,7 @@ fn the_presets_of_the_studio_are_the_table_that_the_clients_are_tested_against()
 }
 
 #[test]
+#[allow(clippy::too_many_lines, reason = "one case after another")]
 fn every_preset_of_the_studio_is_one_that_render_start_takes() {
     let all = builtin::all();
     assert_eq!(all.len(), 15);
@@ -167,6 +168,7 @@ fn every_preset_of_the_studio_is_one_that_render_start_takes() {
 }
 
 #[test]
+#[allow(clippy::too_many_lines, reason = "one case after another")]
 fn the_user_s_presets_are_kept_one_file_each_and_updated_renamed_and_removed() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path().join("render-presets");
@@ -372,12 +374,12 @@ fn a_preset_is_refused_for_what_it_cannot_be() {
     let set = |preset: &mut Preset, key: &str, value: Value| {
         preset.settings.insert(key.to_owned(), value);
     };
-    assert_eq!(why(&|p| p.name = " ".to_owned()), "out_of_range");
+    assert_eq!(why(&|p| p.name = " ".into()), "out_of_range");
     assert_eq!(why(&|p| p.name = "x".repeat(101)), "out_of_range");
-    assert_eq!(why(&|p| p.name = "a\nb".to_owned()), "out_of_range");
+    assert_eq!(why(&|p| p.name = "a\nb".into()), "out_of_range");
     assert_eq!(why(&|p| p.note = "x".repeat(1001)), "out_of_range");
     for extension in ["", "m p4", "toolongext", "mp4/.."] {
-        assert_eq!(why(&|p| p.extension = extension.to_owned()), "extension");
+        assert_eq!(why(&|p| p.extension = extension.into()), "extension");
     }
     // What is of one export.
     for key in OF_AN_EXPORT {
@@ -437,9 +439,9 @@ fn a_preset_is_refused_for_what_it_cannot_be() {
     );
     // One that can be is kept trimmed, its extension in lower case.
     let kept = with(&|p| {
-        p.name = "  Web  ".to_owned();
-        p.note = "  for the site ".to_owned();
-        p.extension = " MP4 ".to_owned();
+        p.name = "  Web  ".into();
+        p.note = "  for the site ".into();
+        p.extension = " MP4 ".into();
         set(p, "bitrate", json!({"average": 8_000_000}));
         p.high_rate_bitrate = rate(12_000_000, None);
         p.keyframe_seconds = Some(2.0);
@@ -454,13 +456,14 @@ fn a_preset_is_refused_for_what_it_cannot_be() {
         ("Web", "for the site", "mp4")
     );
     let alone = with(&|p| {
-        p.extension = "wav".to_owned();
+        p.extension = "wav".into();
         p.settings = object(json!({"video": null, "audio": {"codec": "pcm_f32le"}}));
     });
     assert!(alone.is_ok());
 }
 
 #[test]
+#[allow(clippy::too_many_lines, reason = "one case after another")]
 fn presets_are_exported_to_a_file_and_imported_from_one() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path().join("render-presets");
@@ -575,6 +578,7 @@ fn presets_are_exported_to_a_file_and_imported_from_one() {
 }
 
 #[test]
+#[allow(clippy::too_many_lines, reason = "one case after another")]
 fn a_preset_applied_to_a_timeline_gives_the_settings_of_a_job() {
     let mut project = Project::sample();
     let youtube = studio("builtin:youtube_1080p");

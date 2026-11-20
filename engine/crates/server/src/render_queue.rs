@@ -567,9 +567,10 @@ impl Queue {
                 .with_data(json!({"reason": "variable", "variable": name})));
             }
         }
-        let size = settings.get("size");
+        let picture = settings.get("size");
         let side = |name: &str, of_timeline: u32| {
-            size.and_then(|size| size.get(name))
+            picture
+                .and_then(|size| size.get(name))
                 .and_then(Value::as_u64)
                 .and_then(|side| u32::try_from(side).ok())
                 .unwrap_or(of_timeline)
@@ -818,7 +819,7 @@ impl Queue {
                     return Err(duplicate(&found.path, &other.id, None));
                 }
             }
-            table.jobs[at] = after.clone();
+            table.jobs[at].clone_from(&after);
             self.commit(state, table)?;
             Queue::listed(state)
         };
@@ -1110,6 +1111,10 @@ impl Queue {
 
     /// Start the next job of the run, if none renders: take the snapshot of the project, make
     /// the name of its file, and have it rendered.
+    #[allow(
+        clippy::too_many_lines,
+        reason = "the job chosen, made ready and started, or what became of it, in turn"
+    )]
     fn step(&self, runner: &dyn Runner) -> Step {
         // The job that is next, marked as rendering so that nothing changes it meanwhile.
         let (job, note) = {

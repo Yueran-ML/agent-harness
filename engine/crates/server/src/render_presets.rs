@@ -280,7 +280,8 @@ fn rate_is_one(rate: Bitrate) -> bool {
 /// frame rate cannot (`video_bitrate`, `keyframe_interval`).
 pub fn checked(mut preset: Preset) -> Result<Preset, Fault> {
     preset.name = checked_name(&preset.name)?;
-    preset.note = preset.note.trim().to_owned();
+    let note = preset.note.trim().to_owned();
+    preset.note = note;
     if preset.note.chars().count() > LONGEST_NOTE {
         return Err(Fault::params(format!(
             "a note of a render preset is of {LONGEST_NOTE} characters at the most"
@@ -319,7 +320,13 @@ pub fn checked(mut preset: Preset) -> Result<Preset, Fault> {
         settings.contains_key("codec"),
         settings.contains_key("quality"),
     );
-    if (alone && (codec || quality)) || (!alone && !(codec && quality)) {
+    // The sound alone has neither; a picture has both.
+    let fits = if alone {
+        !codec && !quality
+    } else {
+        codec && quality
+    };
+    if !fits {
         return Err(not_one(
             "settings",
             "a render preset is of a picture, with a codec and a quality, or of the sound alone \
@@ -611,7 +618,7 @@ pub fn rename(root: &Path, id: &str, name: &str) -> Result<Listed, Fault> {
         return Err(builtin_refused(id));
     }
     let mut preset = get(root, id)?.preset;
-    preset.name = name.to_owned();
+    name.clone_into(&mut preset.name);
     save(root, preset, Some(id))
 }
 

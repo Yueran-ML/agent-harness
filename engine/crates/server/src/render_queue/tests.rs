@@ -388,6 +388,7 @@ fn several_jobs_are_added_at_once_all_of_them_or_none() {
 }
 
 #[test]
+#[allow(clippy::too_many_lines, reason = "one refusal after another")]
 fn a_job_is_refused_for_what_it_cannot_be() {
     let bench = Bench::new();
     let with = |change: &dyn Fn(&mut Value)| {
@@ -611,7 +612,7 @@ fn the_snapshot_is_taken_when_a_job_starts_and_the_job_keeps_its_revision() {
     // The project is edited after the job was added, and before it starts.
     {
         let mut project = bench.project.lock().unwrap();
-        project.0.timelines[0].name = "Final cut".to_owned();
+        project.0.timelines[0].name = "Final cut".into();
         project.1 = 7;
     }
     bench.queue.start(None).unwrap();

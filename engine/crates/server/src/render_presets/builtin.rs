@@ -160,6 +160,7 @@ const YOUTUBE_SIZES: [(&str, &str, (u32, u32), [(u64, u64); 2]); 4] = [
 
 /// The presets of the studio, in the order they are listed.
 #[must_use]
+#[allow(clippy::too_many_lines, reason = "one preset after another")]
 pub fn all() -> Vec<Builtin> {
     let mut presets = vec![
         Platform {

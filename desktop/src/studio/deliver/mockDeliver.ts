@@ -2,7 +2,10 @@
  * The render queue and the render presets of the replay in a browser, which has no shell and no engine: enough of them for the
  * Deliver page to be used there. Jobs are kept while the page lives, and a run of them goes on by a timer, a job a few seconds
  * long, telling what the engine tells (`render.queue.changed`, `render.queue.progress`); nothing is written. A job is refused
- * as the engine refuses one that names no timeline of the project, or the file of another that waits.
+ * as the engine refuses one that names no timeline of the project, a variable that its kind of job does not take, the file of
+ * another that waits, or a file that a job of the replay "wrote" before, unless it says `replace`. What a job would write is
+ * worked out beforehand as the engine works it out (`render.queue.name`, and `nameQueueJob` of the bridge for the page): of a
+ * job of clips, a film of each clip of its tracks in its range, in the folder that is its output.
  *
  * The presets are one of each group of the studio's, as the engine's tests keep them
  * (`engine/crates/server/tests/data/render-presets.json`, to which `tests/deliver-mock.test.ts` holds them), without the notes
@@ -10,9 +13,9 @@
  */
 import type { EngineBridge } from '../../bridge';
 import type { EngineAnswer, Project, Timeline } from '../engine';
-import type { QueueJobAsked, RenderJob, RenderPreset, RenderPresetApplied, RenderPresetWarning, RenderQueue } from '../render/queue';
+import type { QueueJobAsked, QueueNamed, RenderJob, RenderPreset, RenderPresetApplied, RenderPresetWarning, RenderQueue, RenderQueueName } from '../render/queue';
 import { jobEnded } from '../render/queue';
-import { leafOf } from './form';
+import { CLIP_PATTERN_VARIABLES, EACH_CLIP_VARIABLES, FIRST_CLIP_NAME, leafOf, NAME_VARIABLES, variablesOf } from './form';
 
 /** One preset of each group of the studio's, as the engine lists it, without its note. */
 export const REPLAY_PRESETS: readonly RenderPreset[] = [
@@ -97,28 +100,93 @@ export function mockDeliver(notify: (method: string, params: unknown) => void, p
   const presets = () => [...REPLAY_PRESETS, ...[...user].sort((one, other) => one.name.localeCompare(other.name))];
   const presetOf = (id: unknown) => presets().find(each => each.id === id);
   const idsOf = (params: Record<string, unknown>) => (Array.isArray(params.jobs) ? params.jobs.map(String) : []);
-  /** The name of a file with its variables filled, as the engine fills them when a job starts: those that the replay knows. */
-  const filled = (path: string, job: Pick<RenderJob, 'preset'>, timeline: Timeline | undefined, codec: string) => {
-    const size = `${timeline?.width ?? 1920}x${timeline?.height ?? 1080}`;
+  const same = (one: string, other: string) => one.toLowerCase() === other.toLowerCase();
+  /** The words of a name with those of its variables that are known filled, the others left as they are written. */
+  const fill = (text: string, known: Record<string, string>) => text.replace(/\{([^{}]*)\}/g, (whole, name: string) => known[name.trim().toLowerCase()] ?? whole);
+  /**
+   * What a job of these settings would write, were it added now, as `render.queue.name` answers it: the name of its file with the
+   * variables of the queue filled (those that the replay knows), its files, those of them that a job of the replay wrote before,
+   * and the job that waits or renders and writes one of them (`but` is the job that is being changed, which is not in its own
+   * way); or why the name is refused.
+   */
+  const nameOf = (settings: QueueJobAsked['options'] & { path: string }, preset: string | undefined, but?: string): RenderQueueName | EngineAnswer<never> => {
+    const timeline = timelineOf(settings.timeline);
+    if (!timeline) return refused(-32602, `there is no timeline ${settings.timeline}`, { reason: 'missing', timeline: settings.timeline });
+    const leaf = leafOf(settings.path);
+    const folder = settings.path.slice(0, settings.path.length - leaf.length);
+    const dot = leaf.lastIndexOf('.');
+    const [stem, ending] = dot > 0 ? [leaf.slice(0, dot), leaf.slice(dot)] : [leaf, ''];
+    const clips = settings.mode === 'clips' && settings.video !== null;
+    const inName = variablesOf(stem);
+    const pattern = settings.clips?.name;
+    const inPattern = pattern === undefined ? null : variablesOf(pattern);
+    if (!inName.braces || inPattern?.braces === false) return refused(-32602, 'a brace of the name is not of a variable', { reason: 'name' });
+    const ofEachClip = (name: string) => (EACH_CLIP_VARIABLES as readonly string[]).includes(name);
+    // The variables of each clip are of a job of clips alone, in the name of the file or in `clips.name` and not in both; the
+    // counter is of a job of one film alone.
+    const taken = clips ? [...NAME_VARIABLES.filter(each => each !== 'counter'), ...EACH_CLIP_VARIABLES] : NAME_VARIABLES;
+    const wrong = inName.variables.find(each => !(taken as readonly string[]).includes(each))
+      ?? inPattern?.variables.find(each => !CLIP_PATTERN_VARIABLES.includes(each))
+      ?? (inPattern !== null && inPattern.variables.some(ofEachClip) ? inName.variables.find(ofEachClip) : undefined);
+    if (wrong !== undefined) return refused(-32602, `the name holds a variable that this job does not take: ${wrong}`, { reason: 'variable', variable: wrong });
+    const size = `${settings.size?.width ?? timeline.width}x${settings.size?.height ?? timeline.height}`;
+    const rate = settings.rate ?? timeline.rate;
     const known: Record<string, string> = {
-      timeline: timeline?.name ?? '', project: 'Replay', preset: job.preset ?? '', codec, resolution: size, width: size.split('x')[0], height: size.split('x')[1],
-      fps: String(Number(((timeline?.rate.num ?? 25) / (timeline?.rate.den ?? 1)).toFixed(3))), date: stamp().slice(0, 10), time: stamp().slice(11, 19).replace(/:/g, ''), counter: '001',
+      timeline: timeline.name, project: 'Replay', preset: preset ?? '', codec: settings.codec ?? settings.audio?.codec ?? 'audio', resolution: size,
+      width: size.split('x')[0], height: size.split('x')[1], fps: String(Number((rate.num / Math.max(1, rate.den)).toFixed(3))),
+      date: stamp().slice(0, 10), time: stamp().slice(11, 19).replace(/:/g, ''), counter: '001',
     };
-    const leaf = leafOf(path);
-    return `${path.slice(0, path.length - leaf.length)}${leaf.replace(/\{([^{}]*)\}/g, (whole, name: string) => known[name.trim().toLowerCase()] ?? whole)}`;
-  };
-  /** A job as the queue keeps it, made of what the page asks; or why it is refused. */
-  const made = (asked: QueueJobAsked, id: string, offset: number): RenderJob | EngineAnswer<never> => {
-    const timeline = timelineOf(asked.options.timeline);
-    if (!timeline) return refused(-32602, `there is no timeline ${asked.options.timeline}`, { reason: 'missing', timeline: asked.options.timeline });
-    const settings = { ...asked.options, path: `${FOLDER.path}\\${asked.file}.${asked.extension}`, ...(asked.replace ? { replace: true } : {}) };
-    const job = { preset: asked.preset };
+    const variables = [...new Set([...inName.variables, ...(inPattern?.variables ?? [])])];
+    let name: string;
+    let output: string;
+    let files: string[];
+    let clipsName: string | undefined;
+    if (!clips) {
+      name = `${fill(stem, known)}${ending}`;
+      output = `${folder}${name}`;
+      files = [output];
+    } else {
+      // The films are named by `clips.name`; else by the name of the file where it holds a variable of each clip; else `{stem}_{index}`.
+      const own = inName.variables.some(ofEachClip);
+      clipsName = fill(pattern ?? (own ? stem : FIRST_CLIP_NAME), known);
+      // The file that the path names, which a job of clips never writes, is named by what is left without what is of each clip.
+      name = `${fill(own ? stem.replace(/\{([^{}]*)\}/g, (whole, each: string) => (ofEachClip(each.trim().toLowerCase()) ? '' : whole)) : stem, known) || 'export'}${ending}`;
+      const range = settings.range ?? { from: 0, to: framesOfTimeline(timeline) };
+      const pictures = timeline.tracks.filter(track => track.kind === 'video');
+      const tracks = settings.clips?.tracks?.length ? pictures.filter(track => settings.clips!.tracks!.includes(track.id)) : pictures.slice(0, 1);
+      const made = tracks.flatMap(track => (track.kind === 'video' ? track.clips : []).filter(clip => clip.start < range.to && clip.start + clip.length > range.from)
+        .map(clip => ({ clip: clip.id, track: track.name })));
+      const stemOf = name.slice(0, name.length - ending.length);
+      files = made.map((film, at) => `${folder}${fill(clipsName!, { stem: stemOf, index: String(at + 1).padStart(3, '0'), clip: film.clip, reel: '', track: film.track })}${ending}`);
+      output = folder.replace(/[\\/]$/, '');
+    }
+    const others = queue.jobs.filter(job => job.id !== but);
+    const writes = (job: RenderJob, file: string) => (job.files ?? (job.output === undefined ? [] : [job.output])).some(each => same(each, file));
     return {
-      id, name: asked.name ?? timeline.name, kind: 'timeline', settings, ...(asked.preset === undefined ? {} : { preset: asked.preset }), utc_offset: offset,
-      status: 'queued', output: filled(settings.path, job, timeline, asked.options.codec ?? asked.options.audio?.codec ?? 'audio'), added: stamp(),
+      name, path: `${folder}${name}`, output, files, variables,
+      exists: files.filter(file => others.some(job => job.status === 'done' && writes(job, file))),
+      duplicate: others.find(job => !jobEnded(job) && files.some(file => writes(job, file)))?.id ?? null,
+      ...(clipsName === undefined ? {} : { clips_name: clipsName }),
     };
   };
-  const duplicate = (job: RenderJob, others: readonly RenderJob[]) => others.find(other => other.id !== job.id && !jobEnded(other) && other.output?.toLowerCase() === job.output?.toLowerCase());
+  /**
+   * A job as the queue keeps it, made of what the page asks; or why it is refused: as its name is, as another job is in its way
+   * (one of the queue, or one of `others`, the jobs that are added with it, of which it is the one at `others.length`), or as a
+   * file is there.
+   */
+  const made = (asked: QueueJobAsked, id: string, offset: number, others: readonly RenderJob[] | null = null): RenderJob | EngineAnswer<never> => {
+    const settings = { ...asked.options, path: `${FOLDER.path}\\${asked.file}.${asked.extension}`, ...(asked.replace ? { replace: true } : {}) };
+    const named = nameOf(settings, asked.preset, id);
+    if ('ok' in named) return named;
+    const index = others === null ? {} : { index: others.length };
+    const twice = named.duplicate ?? (others ?? []).find(other => (other.files ?? []).some(file => named.files.some(each => same(each, file))))?.id;
+    if (twice !== undefined && twice !== null) return refused(-32001, 'another job writes that file', { reason: 'duplicate', path: named.output, job: twice, ...index });
+    if (named.exists.length > 0 && asked.replace !== true) return refused(-32001, 'a file of that name is there already', { reason: 'exists', path: named.exists[0], ...index });
+    return {
+      id, name: asked.name ?? timelineOf(asked.options.timeline)?.name ?? '', kind: 'timeline', settings, ...(asked.preset === undefined ? {} : { preset: asked.preset }), utc_offset: offset,
+      status: 'queued', output: named.output, files: named.files, added: stamp(),
+    };
+  };
   const halt = () => { if (timer !== null) clearInterval(timer); timer = null; run = []; };
   /** A step of the run: the next job that waits starts, the one that renders goes on, and the run ends once none of it waits. */
   const step = () => {
@@ -145,9 +213,11 @@ export function mockDeliver(notify: (method: string, params: unknown) => void, p
       return;
     }
     notify('render.queue.progress', { ...told, state: 'done' });
+    // A job of clips says the films that it wrote; a job of one film, its file.
+    const ofClips = (rendering.settings as QueueJobAsked['options']).mode === 'clips';
     changed(queue.jobs.map(each => (each.id === rendering.id ? {
       ...each, status: 'done' as const, ended: stamp(), progress: { frame, frames, fps },
-      result: { path: rendering.output, bytes: frames * 40_000, frame, frames, fps, encoder: ENCODER },
+      result: { ...(ofClips ? { written: [...(rendering.files ?? [])] } : { path: rendering.output }), bytes: frames * 40_000, frame, frames, fps, encoder: ENCODER },
     } : each)));
   };
 
@@ -155,6 +225,12 @@ export function mockDeliver(notify: (method: string, params: unknown) => void, p
     switch (method) {
       case 'render.queue.list':
         return ok(queue);
+      case 'render.queue.name': {
+        const settings = params.settings as (QueueJobAsked['options'] & { path?: unknown }) | undefined;
+        if (typeof settings !== 'object' || settings === null || typeof settings.path !== 'string') return refused(-32602, 'the settings of a job name its file', { reason: 'settings' });
+        const named = nameOf({ ...settings, path: settings.path }, typeof params.preset === 'string' ? params.preset : undefined, typeof params.job === 'string' ? params.job : undefined);
+        return 'ok' in named ? named : ok(named);
+      }
       case 'render.queue.start': {
         const named = Array.isArray(params.jobs) ? idsOf(params) : null;
         const waiting = queue.jobs.filter(job => job.status === 'queued' && (named === null || named.includes(job.id))).map(job => job.id);
@@ -245,15 +321,24 @@ export function mockDeliver(notify: (method: string, params: unknown) => void, p
     }
   };
 
-  const bridge: Required<Pick<EngineBridge, 'chooseDeliverFolder' | 'addToQueue' | 'changeQueueJob' | 'revealQueueJob' | 'importRenderPresets' | 'exportRenderPresets' | 'chooseWatermark'>> = {
+  const bridge: Required<Pick<EngineBridge, 'chooseDeliverFolder' | 'addToQueue' | 'changeQueueJob' | 'nameQueueJob' | 'revealQueueJob' | 'importRenderPresets' | 'exportRenderPresets' | 'chooseWatermark'>> = {
     async chooseDeliverFolder() { return ok({ ...FOLDER }); },
+    // What a job would write, as the shell answers it: the names of its files without the folder; with no folder chosen, nothing of what is in its way.
+    async nameQueueJob(asked) {
+      const named = nameOf({ ...asked.job.options, path: `${FOLDER.path}\\${asked.job.file}.${asked.job.extension}` }, asked.job.preset, asked.editing);
+      if ('ok' in named) return named;
+      const placed = asked.folder === FOLDER.folder || asked.editing !== undefined;
+      const answer: QueueNamed = {
+        name: named.name, files: named.files.map(leafOf), exists: placed ? named.exists.map(leafOf) : [], duplicate: placed ? named.duplicate : null,
+        variables: named.variables, ...(named.clips_name === undefined ? {} : { clips_name: named.clips_name }), placed,
+      };
+      return ok(answer);
+    },
     async addToQueue(asked) {
       const jobs: RenderJob[] = [];
       for (const each of asked.jobs) {
-        const job = made(each, `job-${next + jobs.length}`, asked.utc_offset ?? 0);
+        const job = made(each, `job-${next + jobs.length}`, asked.utc_offset ?? 0, jobs);
         if ('ok' in job) return job;
-        const other = duplicate(job, [...queue.jobs, ...jobs]);
-        if (other) return refused(-32001, 'another job writes that file', { reason: 'duplicate', path: job.output, job: other.id, index: jobs.length });
         jobs.push(job);
       }
       next += jobs.length;
@@ -269,8 +354,6 @@ export function mockDeliver(notify: (method: string, params: unknown) => void, p
         const again = made({ ...asked.change, name: asked.name ?? job.name, preset: asked.preset ?? asked.change.preset ?? job.preset }, job.id, job.utc_offset);
         if ('ok' in again) return again;
         to = { ...again, added: job.added };
-        const other = duplicate(to, queue.jobs);
-        if (other) return refused(-32001, 'another job writes that file', { reason: 'duplicate', path: to.output, job: other.id });
       }
       const changedJob = to;
       changed(queue.jobs.map(each => (each.id === job.id ? changedJob : each)));

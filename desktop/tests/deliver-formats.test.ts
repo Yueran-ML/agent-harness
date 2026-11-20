@@ -145,7 +145,7 @@ describe('the files and the codecs of the Deliver page', () => {
     expect(filmsOf('prores')).toEqual(['mov']);
   });
 
-  it('writes subtitles into a film only where the file holds a track of them, and HDR Vivid into HEVC in MP4 or QuickTime', () => {
+  it('writes subtitles into a film only where the file holds a track of them, and HDR Vivid into HEVC of 10 bits in MP4 or QuickTime', () => {
     expect(flat).toContain('`embedded` for a file that holds no track of subtitles (an `.mxf`, or the sound alone)');
     expect(subtitleFormatsOf('mp4')).toEqual(['srt', 'vtt', 'embedded', 'burned']);
     expect(subtitleFormatsOf('mov')).toEqual(['srt', 'vtt', 'embedded', 'burned']);
@@ -155,5 +155,9 @@ describe('the files and the codecs of the Deliver page', () => {
     for (const codec of PICTURE_CODECS) {
       for (const file of FILM_FILES) expect(carriesVivid(codec, file), `${codec} in ${file}`).toBe(codec === 'hevc' && file !== 'mxf');
     }
+    // Of the profiles of HEVC, `main` is of 8 bits: a film of it carries none. Left out, the bits of the output say it, which is of 10 where it is of PQ.
+    expect(flat).toContain('of `hevc` `main` for a picture of 8 bits or `main10` for one of 10');
+    expect(PROFILES.hevc).toEqual(['main', 'main10']);
+    expect([carriesVivid('hevc', 'mp4', null), carriesVivid('hevc', 'mov', 'main10'), carriesVivid('hevc', 'mp4', 'main')]).toEqual([true, true, false]);
   });
 });

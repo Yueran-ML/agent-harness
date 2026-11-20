@@ -222,10 +222,13 @@ const PAGE_METHODS = new Set([
   'view.place', 'view.show', 'timeline.duration', 'media.thumbnail', 'media.waveform', 'render.cancel',
   // The render queue and the render presets of the Deliver page (plan of phase 5, T11), where they name jobs and presets by
   // their ids alone. What names a file is the shell's: a job is added or changed with the folder chosen in the dialog
-  // (`engine-queue-add`, `-change`), and a file of presets is read or written where the dialog says (`engine-render-presets-import`,
-  // `-export`). A preset holds nothing that is burned in, so that it names no picture of a watermark (see `renderPresetOfThePage`).
+  // (`engine-queue-add`, `-change`), its name is worked out beforehand in that folder (`engine-queue-name`), and a file of presets is
+  // read or written where the dialog says (`engine-render-presets-import`, `-export`). A preset names no picture of a watermark and
+  // no path (see `renderPresetOfThePage`).
   'render.queue.list', 'render.queue.remove', 'render.queue.reorder', 'render.queue.clear', 'render.queue.start', 'render.queue.stop', 'render.queue.retry',
   'render.presets.list', 'render.presets.get', 'render.presets.save', 'render.presets.rename', 'render.presets.remove', 'render.presets.apply',
+  // The preview of HDR Vivid, for its panel of the Deliver page: a timeline, a frame and numbers, and no file (see `hdrPreviewOfThePage`).
+  'render.hdr.preview',
   // The figures of the frame shown, which the Primaries palette's Auto Color reads.
   'scopes.statistics',
   // The scopes of the Color page, each a subscription of this connection (see `keepScopes`).
@@ -2035,15 +2038,54 @@ function deliverJobOf(open, given) {
   };
 }
 /**
- * A preset that the page saves: its settings hold nothing that is burned in, and no path. A preset
- * is of no one export (PROTOCOL.md, Render presets), and the picture of a watermark is a file,
- * which the page names only as the shell named it for one export.
+ * A preset that the page saves: its settings hold no path, and of what is burned in no picture of
+ * a watermark. A preset is of no one export and of no one computer (PROTOCOL.md, Render presets):
+ * it may keep a line of data and a watermark of text, but the picture of a watermark is a file,
+ * which the page names only as the shell named it for one export (`watermark-<n>`), and that name
+ * is worth nothing in a preset. Everything else of the settings is the engine's to check.
  */
 function renderPresetOfThePage(params) {
   const settings = params?.settings;
-  if (settings !== undefined && (!plainOf(settings) || settings.burn_in !== undefined || settings.path !== undefined)) {
-    throw new Error('A preset of the page holds no path and nothing that is burned in.');
+  if (settings === undefined) return;
+  if (!plainOf(settings) || settings.path !== undefined) throw new Error('A preset of the page holds no path and no picture of a watermark.');
+  const burn = settings.burn_in;
+  if (burn === undefined) return;
+  const mark = plainOf(burn) ? burn.watermark : null;
+  if (mark === null || (mark !== undefined && (!plainOf(mark) || Object.hasOwn(mark, 'image')))) {
+    throw new Error('A preset of the page holds no path and no picture of a watermark.');
   }
+}
+/** The words that the `hdr` of the preview of HDR Vivid may hold: the choices of its light, its statistics and its curve. */
+const HDR_CHOICES = ['measure', 'frame', 'scene', 'display', 'base', 'given'];
+/**
+ * `render.hdr.preview` as the page asks for it: a timeline and a frame, how the frame is drawn,
+ * and the `hdr` whose `vivid` is looked at. It names no file, and nothing in it can: only the
+ * fields that the method takes, and within `hdr` only numbers, truths, the words of its choices,
+ * and lists and objects of them, 400 values at the most. Whether a number of a set is one that its
+ * field holds is the engine's to say: it tells it wrong at its field, which is what the panel
+ * shows, so none is refused here for its range.
+ */
+function hdrPreviewOfThePage(params) {
+  const wrong = () => new Error('The preview of HDR Vivid takes a timeline, a frame, and numbers and choices of HDR.');
+  if (!plainOf(params) || !onlyOf(params, ['timeline', 'frame', 'height', 'scene', 'targets', 'points', 'hdr'])) throw wrong();
+  if (typeof params.timeline !== 'string' || params.timeline.length === 0 || params.timeline.length > 200) throw wrong();
+  if (!wholeOf(params.frame, 0, Number.MAX_SAFE_INTEGER)) throw wrong();
+  if (params.height !== undefined && !wholeOf(params.height, 16, 2160)) throw wrong();
+  if (params.points !== undefined && !wholeOf(params.points, 2, 257)) throw wrong();
+  if (params.scene !== undefined && typeof params.scene !== 'boolean') throw wrong();
+  if (params.targets !== undefined && !(Array.isArray(params.targets) && params.targets.length <= 4 && params.targets.every((nits) => typeof nits === 'number' && Number.isFinite(nits)))) throw wrong();
+  if (params.hdr === undefined) return;
+  if (!plainOf(params.hdr) || !onlyOf(params.hdr, ['light', 'vivid'])) throw wrong();
+  let values = 0;
+  const look = (value, depth) => {
+    values += 1;
+    if (values > 400 || depth > 6) throw wrong();
+    if (value === undefined || typeof value === 'boolean' || (typeof value === 'number' && Number.isFinite(value)) || HDR_CHOICES.includes(value)) return;
+    if (Array.isArray(value)) { for (const each of value) look(each, depth + 1); return; }
+    if (plainOf(value)) { for (const each of Object.values(value)) look(each, depth + 1); return; }
+    throw wrong();
+  };
+  look(params.hdr, 0);
 }
 /**
  * Look through a transaction of the page: it may name no file. Media is added only from files that
@@ -3055,6 +3097,7 @@ function installHandlers() {
       throw new Error('The page cancels only an export that it started.');
     }
     if (method === 'render.presets.save') renderPresetOfThePage(params);
+    if (method === 'render.hdr.preview') hdrPreviewOfThePage(params);
     if (method.startsWith('transport.')) monitorOf(params?.monitor);
     const open = studio;
     if (!open) return { ok: false, error: { code: null, message: 'No project is open in the studio.', data: null } };
@@ -3577,8 +3620,57 @@ function installHandlers() {
     }
     return answered(open.session.call('render.queue.change', params));
   });
-  // The file of a job of the queue shown in its folder (of photos, their folder opened): the job is named by its id, and the
-  // file is the one that the queue of the engine says it wrote, or writes. The page names no path.
+  // What a job of the Render Settings would write, were it added now (`render.queue.name`), for the page to show as the name is
+  // typed: the job is looked through and its file put into its folder exactly as `engine-queue-add` does it. The folder is the one
+  // that the page names as the shell named it; else, of a job that is being changed (`editing`, which is then not in its own way),
+  // the one that the job has in the queue of the engine. With neither, no folder is chosen yet (it is asked for as the job is
+  // added): the name is worked out as of the folder of the project, and nothing is said of what would be in its way (`placed` is
+  // false). The page is answered the name, the names of the files without their folders, which of them are there, and the job
+  // that writes one of them: no path.
+  ipcMain.handle('columbina:engine-queue-name', async (event, asked) => {
+    checkSender(event);
+    refuseStudioElsewhere();
+    const open = studio;
+    if (!open) return { ok: false, error: { code: null, message: 'No project is open in the studio.', data: null } };
+    const made = deliverJobOf(open, asked?.job);
+    const offset = asked?.utc_offset;
+    if (offset !== undefined && !wholeOf(offset, -720, 840)) throw new Error('The clock of a job is -720 to 840 minutes ahead of UTC.');
+    const editing = asked?.editing;
+    if (editing !== undefined && (typeof editing !== 'string' || !/^job-\d{1,12}$/.test(editing))) throw new Error('Name the job of the render queue that is being changed.');
+    let folder = typeof asked?.folder === 'string' ? DELIVER_FOLDERS.get(open)?.get(asked.folder) : undefined;
+    if (folder === undefined && editing !== undefined) {
+      const listed = await answered(open.session.call('render.queue.list', {}));
+      if (studio !== open) return { ok: false, error: { code: null, message: 'The project of the studio was closed meanwhile.', data: null } };
+      if (!listed.ok) return listed;
+      const file = (Array.isArray(listed.result?.jobs) ? listed.result.jobs : []).find((job) => job?.id === editing)?.settings?.path;
+      if (typeof file === 'string' && path.isAbsolute(file)) folder = path.dirname(file);
+    }
+    const placed = folder !== undefined;
+    if (!placed) folder = path.resolve(open.project, ...STUDIO_FOLDER.map(() => '..'));
+    const named = await answered(open.session.call('render.queue.name', {
+      settings: { ...made.settings, path: path.join(folder, made.leaf) },
+      ...(made.said.preset === undefined ? {} : { preset: made.said.preset }),
+      ...(offset === undefined ? {} : { utc_offset: offset }),
+      ...(editing === undefined ? {} : { job: editing }),
+    }));
+    if (!named.ok) return named;
+    const said = plainOf(named.result) ? named.result : {};
+    const leaves = (files) => (Array.isArray(files) ? files.filter((file) => typeof file === 'string').map((file) => path.basename(file)) : []);
+    return {
+      ok: true,
+      result: {
+        name: typeof said.name === 'string' ? said.name : null,
+        files: leaves(said.files),
+        exists: placed ? leaves(said.exists) : [],
+        duplicate: placed && typeof said.duplicate === 'string' ? said.duplicate : null,
+        variables: Array.isArray(said.variables) ? said.variables.filter((variable) => typeof variable === 'string') : [],
+        ...(typeof said.clips_name === 'string' ? { clips_name: said.clips_name } : {}),
+        placed,
+      },
+    };
+  });
+  // The file of a job of the queue shown in its folder (of photos and of a job of clips, their folder opened): the job is named by
+  // its id, and the file is the one that the queue of the engine says it wrote, or writes. The page names no path.
   ipcMain.handle('columbina:engine-queue-reveal', async (event, asked) => {
     checkSender(event);
     refuseStudioElsewhere();
@@ -3587,7 +3679,15 @@ function installHandlers() {
     const listed = await answered(open.session.call('render.queue.list', {}));
     if (studio !== open || !listed.ok) return false;
     const job = (Array.isArray(listed.result?.jobs) ? listed.result.jobs : []).find((one) => one?.id === asked.job);
-    const file = [job?.result?.path, job?.output].find((one) => typeof one === 'string' && path.isAbsolute(one) && existsSync(one));
+    const there = (one) => typeof one === 'string' && path.isAbsolute(one) && existsSync(one);
+    // A job of clips writes a film of each clip into a folder, which is its `output`: the folder is opened, or that of a film that
+    // it wrote where it says none.
+    if (job?.kind !== 'photos' && job?.settings?.mode === 'clips') {
+      const written = Array.isArray(job.result?.written) ? job.result.written.find(there) : undefined;
+      const folder = [job.output, written === undefined ? undefined : path.dirname(written)].find(there);
+      return folder === undefined ? false : (await shell.openPath(folder)) === '';
+    }
+    const file = [job?.result?.path, job?.output].find(there);
     if (file === undefined) return false;
     if (job.kind === 'photos') return (await shell.openPath(file)) === '';
     shell.showItemInFolder(file);

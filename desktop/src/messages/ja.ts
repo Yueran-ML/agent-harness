@@ -17,6 +17,7 @@ import { fairlightJa } from './fairlight';
 import { deliverJa } from './deliver';
 import { markersJa } from './markers';
 import { exchangeJa } from './exchange';
+import { vividHintsJa, vividLabelsJa } from './vivid';
 import { splitDuration } from './duration';
 import type { Messages, Weekday } from './en';
 import { afterWord, beforeWord, between } from './spacing';
@@ -762,6 +763,8 @@ export const ja: Messages = {
       // Markers, the timecode that a timeline starts at and the name of a clip.
       markers: markersJa,
       deliver: deliverJa,
+      // The panel of HDR Vivid of the Deliver page: its labels here, and its sentences among the hints.
+      vivid: vividLabelsJa,
       exchange: exchangeJa,
       timeline: {
         select: '選択モード', trim: 'トリム編集モード', blade: 'ブレード編集モード', snap: 'スナップ', linked: 'リンク選択', target: 'ターゲットトラック',
@@ -1741,6 +1744,8 @@ export const ja: Messages = {
     },
 
     studio: {
+      // The sentences of the panel of HDR Vivid of the Deliver page.
+      vivid: vividHintsJa,
       emptyBin: 'このビンは空です。', mediaUsed: 'このメディアはタイムラインで使用中です。先にクリップを削除してください。', binUsed: 'このビンにメディアまたは子ビンがあります。先に移動してください。', mediaEditFailed: 'メディアプールを変更できませんでした。', thumbnailFailed: 'サムネイルを読み込めませんでした。',
       mediaPhoto: 'このメディアは写真として使われています。先に写真を外してください。',
       mediaVersion: '写真のバージョンがこのメディアから始まっています。先にそのバージョンを削除してください。',

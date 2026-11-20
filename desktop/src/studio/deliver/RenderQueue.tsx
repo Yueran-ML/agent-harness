@@ -84,7 +84,8 @@ export function movedBy(ids: readonly string[], moved: string, by: -1 | 1): stri
  * project in the order that they are rendered in, each with its name, the preset it was made from, the file it writes, where
  * it stands and, while it renders, how far it is, how fast, how long it has left, and the encoder that writes it (said where
  * the engine fell back to another than the one of the graphics card). A job that ended says why where it did not end well; one
- * whose engine ended while it rendered says that it was interrupted.
+ * whose engine ended while it rendered says that it was interrupted. A job that renders each clip as a file of its own writes
+ * into a folder, which is what it is shown to write: with it, how many films it writes and, once it has written any, which.
  *
  * Start renders every job that waits, or those that are ticked alone; Stop ends the run. A job that waits is changed (it is
  * loaded into the Render Settings), one that ended is tried again, any but the one that renders is taken away, and the file of
@@ -142,7 +143,13 @@ export function RenderQueue({ queue, progress, editing, problem, onDismiss, onSt
           const going = progressOf(job, told);
           const encoder = told?.encoder ?? job.result?.encoder;
           const message = told?.message ?? job.result?.message;
-          const output = job.result?.path ?? job.output;
+          // Of a job of clips: the folder of its films is its output (never the last film that it wrote), with the films that it
+          // writes and those that it has written, by their names.
+          const ofClips = job.kind === 'timeline' && (job.settings as { mode?: unknown }).mode === 'clips';
+          const output = ofClips ? job.output : job.result?.path ?? job.output;
+          const films = ofClips ? job.files ?? [] : [];
+          // While it renders, what its export tells; once it ended, what it came to.
+          const written = ofClips ? (job.status === 'rendering' ? told?.written : job.result?.written) ?? [] : [];
           return <li key={job.id} className="deliver-job" data-job={job.id} data-status={job.status} data-editing={editing === job.id || undefined} data-dragged={dragged === job.id || undefined}
             draggable onDragStart={(event) => { setDragged(job.id); event.dataTransfer.effectAllowed = 'move'; event.dataTransfer.setData('text/plain', job.id); }}
             onDragEnd={() => setDragged(null)} onDragOver={(event) => { if (dragged !== null && dragged !== job.id) { event.preventDefault(); event.dataTransfer.dropEffect = 'move'; } }}
@@ -155,12 +162,18 @@ export function RenderQueue({ queue, progress, editing, problem, onDismiss, onSt
             <p className="caption deliver-job-file" title={output}>
               {job.preset !== undefined && <span data-test="deliver-job-preset">{job.preset} · </span>}
               <span className="mono" data-test="deliver-job-output">{output === undefined ? '' : leafOf(output)}</span>
+              {ofClips && films.length > 0 && <span data-test="deliver-job-files"> · {films.length} {films.length === 1 ? t('file') : t('files')}</span>}
             </p>
+            {ofClips && (written.length > 0 || (films.length > 0 && job.status === 'queued')) && <details className="deliver-job-films" data-test="deliver-job-films">
+              <summary className="caption">{written.length > 0 ? `${films.length > 0 ? `${written.length} / ${films.length}` : written.length} ${t('files written')}` : t('The files of each clip')}</summary>
+              <ul>{(written.length > 0 ? written : films).map(file => <li key={file} className="caption mono" title={file}>{leafOf(file)}</li>)}</ul>
+            </details>}
             {going !== null && <div className="deliver-job-progress" data-test="deliver-job-progress">
               <progress value={going.share} max={1} aria-label={`${t('Rendering')} ${job.name}`} />
               <span className="caption mono">
                 {Math.round(going.share * 100)}%
                 {going.measuring ? ` · ${t('Measuring first')}` : going.fps > 0 ? ` · ${going.fps.toFixed(1)} fps` : ''}
+                {told?.clips !== undefined && !going.measuring && ` · ${t('Clip')} ${told.clips.index} / ${told.clips.count}`}
                 {going.left !== null && ` · ${t('Time left')} ${clockText(going.left)}`}
               </span>
             </div>}

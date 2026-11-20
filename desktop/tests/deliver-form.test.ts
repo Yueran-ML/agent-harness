@@ -4,10 +4,13 @@
  * and what stands in the way of a job before the engine is asked.
  */
 import { describe, expect, it } from 'vitest';
-import type { SubtitleTrack, Timeline } from '../src/studio/engine';
+import type { RenderVivid, RenderVividBase, SubtitleTrack, Timeline } from '../src/studio/engine';
 import {
-  firstForm, folderOf, formOf, leafOf, optionsOf, presetSettingsOf, problemsOf, soundCodecOf, variablesOf, withCodec, withFile, withVideo, type DeliverForm,
+  CLIP_PATTERN_VARIABLES, fileVariablesOf, firstForm, folderOf, formCarriesVivid, formOf, leafOf, optionsOf, presetSettingsOf, problemsOf, rendersClips, soundCodecOf,
+  variablesOf, withCodec, withFile, withVideo, type DeliverForm,
 } from '../src/studio/deliver/form';
+import { draftOf, targetCode, valueOf } from '../src/studio/deliver/vivid/model';
+import { isRenderPresetSettings } from '../src/studio/render/queue';
 import { clip, timeline as fixtureTimeline } from './timeline-fixture';
 
 const subtitles = (id: string, enabled: boolean): SubtitleTrack => ({ id, kind: 'subtitle', name: id, language: 'en', enabled, locked: false, cues: [] });
@@ -129,20 +132,63 @@ describe('the export that the form asks for', () => {
     expect(asked({ data: { ...firstForm().data, frame: true } }).burn_in).toEqual({ data: { frame: true, anchor: 'bottom' } });
   });
 
-  it('asks of HDR only of a film whose output is of PQ', () => {
-    const vivid = { enabled: true, statistics: 'scene' as const, curve: 'base' as const, targets: [600, 1000], sets: [], saturation: [] };
+  it('asks of HDR only of a film whose output is of PQ, and of HDR Vivid what its panel gave, as it gave it', () => {
+    const vivid: RenderVivid = { enabled: true, statistics: 'scene', curve: 'base', targets: [600, 1000] };
     expect(asked({ light: 'measure', codec: 'hevc', vivid }, false)).not.toHaveProperty('hdr');
     expect(asked({ light: 'measure' }, true).hdr).toEqual({ light: 'measure' });
     // The greatest mean of a frame is no more than the greatest of a pixel.
     expect(asked({ light: 'given', maxCll: 1000, maxFall: 1200 }, true).hdr).toEqual({ light: { max_cll: 1000, max_fall: 1000 } });
     expect(asked({}, true)).not.toHaveProperty('hdr');
-    expect(asked({ codec: 'hevc', vivid }, true).hdr).toEqual({ vivid: { enabled: true, statistics: 'scene', curve: 'base', targets: [600, 1000] } });
-    expect(asked({ codec: 'hevc', vivid: { ...vivid, statistics: 'frame', curve: 'display', saturation: [128] } }, true).hdr).toEqual({ vivid: { enabled: true, saturation: [128] } });
-    const sets = [{ target: 2080 }];
-    expect(asked({ codec: 'hevc', vivid: { ...vivid, curve: 'given', sets } }, true).hdr).toEqual({ vivid: { enabled: true, statistics: 'scene', curve: 'given', sets } });
-    // HDR Vivid is carried by HEVC in MP4 or QuickTime, and by nothing else.
+    // The form makes nothing of HDR Vivid and leaves nothing of it out: the value of the panel itself is handed on.
+    expect(asked({ codec: 'hevc', vivid }, true).hdr).toEqual({ vivid });
+    expect(asked({ codec: 'hevc', vivid }, true).hdr!.vivid).toBe(vivid);
+    expect(asked({ codec: 'hevc', extension: 'mov', profile: 'main10', vivid, light: 'measure' }, true).hdr).toEqual({ light: 'measure', vivid });
+    // Off, it asks nothing, whatever else it holds; and a form that the panel has said nothing to has none.
+    expect(asked({ codec: 'hevc', vivid: { ...vivid, enabled: false } }, true)).not.toHaveProperty('hdr');
+    expect(firstForm().vivid).toBeUndefined();
+    // HDR Vivid is carried by HEVC of 10 bits in MP4 or QuickTime, and by nothing else.
     expect(asked({ codec: 'h264', vivid }, true)).not.toHaveProperty('hdr');
+    expect(asked({ codec: 'hevc', profile: 'main', vivid }, true)).not.toHaveProperty('hdr');
     expect(asked({ codec: 'av1', vivid, light: 'measure' }, true).hdr).toEqual({ light: 'measure' });
+    expect([form({ codec: 'hevc' }), form({ codec: 'hevc', extension: 'mov', profile: 'main10' }), form({ codec: 'hevc', profile: 'main' }), form(), withVideo(form({ codec: 'hevc' }), false)]
+      .map(formCarriesVivid)).toEqual([true, true, false, false, false]);
+  });
+
+  it('keeps HDR Vivid whole from its panel to a job, to a preset, and back to the panel', () => {
+    const base: RenderVividBase = { m_p: 8000, m_m: 24, m_a: 512, m_b: 0, m_n: 10, k1: 1, k2: 1, k3: 1, delta_mode: 0, delta: 0 };
+    // What the panel gives of each curve (`valueOf` of its draft): the display's own, a base curve for two displays, a curve of
+    // the user's own of two sets with splines and gains of saturation, and a set for SDR.
+    const values: RenderVivid[] = [
+      { enabled: true },
+      { enabled: true, statistics: 'scene', curve: 'base', targets: [600, 1000], saturation: [128] },
+      {
+        enabled: true, curve: 'given', saturation: [128, 140, 0, 255],
+        sets: [
+          { target: targetCode(1000), base, splines: [{ mode: 0, mb: 12, th: 1024, delta1: 100, delta2: 200, strength: 128 }, { mode: 1, th: 3000, delta1: 0, delta2: 0, strength: 0 }] },
+          { target: targetCode(500) },
+        ],
+      },
+      { enabled: true, statistics: 'scene', curve: 'given', sets: [{ target: 2080, base }] },
+    ];
+    for (const vivid of values) {
+      const said = JSON.stringify(vivid);
+      const start = form({ codec: 'hevc', vivid });
+      const options = optionsOf(start, timeline, null, true);
+      expect(options.hdr, said).toEqual({ vivid });
+      // A job keeps it, and the form that the job is loaded into asks it again.
+      const loaded = formOf({ ...options, path: 'C:\\Exports\\hdr.mp4' }, '', firstForm(), true);
+      expect(loaded.vivid, said).toEqual(vivid);
+      expect(optionsOf(loaded, timeline, null, true), said).toEqual(options);
+      // A preset keeps it, and fills the form with it.
+      const kept = presetSettingsOf(start);
+      expect(kept.hdr, said).toEqual({ vivid });
+      expect(isRenderPresetSettings(kept), said).toBe(true);
+      expect(formOf(kept, 'mp4', firstForm(), false).vivid, said).toEqual(vivid);
+      // And the panel, shown what the form holds, gives the same back.
+      expect(valueOf(draftOf(loaded.vivid)), said).toEqual(vivid);
+    }
+    // Settings that say nothing of HDR Vivid leave the form with none.
+    expect(formOf({ timeline: 't1', path: 'C:\\Exports\\a.mp4', codec: 'hevc', quality: 'high', hdr: { light: 'measure' } }, '', form({ vivid: values[1] }), true).vivid).toBeUndefined();
   });
 
   it('renders each clip as a file of its own, with its tracks, its handles and the names of its films', () => {
@@ -159,12 +205,44 @@ describe('the settings that a preset keeps of the form', () => {
       soundBitrate: 320000, soundRate: 48000, buses: ['B1', 'B2'], splitChannels: true, startTimecode: '01:00:00:00', subtitleTracks: ['S1'], light: 'measure',
       watermark: { ...firstForm().watermark, kind: 'text', text: 'Draft' }, rate: { num: 50, den: 1, conversion: 'blend' }, replace: true, file: 'x',
     }));
+    // The name of the file, whether it replaces one, the buses, the subtitle tracks and the start timecode are of the one export.
     expect(kept).toEqual({
       codec: 'h264', quality: 'high', profile: 'high', size: { width: 1920, height: 1080, scaling: 'fit' }, bitrate: { average: 8_000_000, max: 12_000_000 }, keyframe_interval: 50,
       encoder: 'h264_nvenc', audio: { bitrate: 320000, rate: 48000, split_channels: true },
+      rate: { num: 50, den: 1 }, rate_conversion: 'blend', burn_in: { watermark: { text: 'Draft', anchor: 'bottom_right', size: 0.15 } }, hdr: { light: 'measure' },
     });
+    expect(isRenderPresetSettings(kept)).toBe(true);
     expect(presetSettingsOf(withVideo(form({ soundCodec: 'pcm_s24le', extension: 'mov' }), false))).toEqual({ video: null, audio: { codec: 'pcm_s24le' } });
     expect(presetSettingsOf(form())).toEqual({ codec: 'h264', quality: 'high' });
+  });
+
+  it('keep another frame rate, how subtitles are written, what is burned in but no picture, and each clip as a file without its tracks', () => {
+    // The nearest frame is how a film of another rate is made where nothing is said.
+    expect(presetSettingsOf(form({ rate: { num: 30000, den: 1001, conversion: 'nearest' } }))).toEqual({ codec: 'h264', quality: 'high', rate: { num: 30000, den: 1001 } });
+    // As SRT alone nothing is said; else the ways that the file has, and of the sound alone those that are files beside it.
+    expect(presetSettingsOf(form({ subtitleFormats: ['srt'] }))).not.toHaveProperty('subtitle_formats');
+    expect(presetSettingsOf(form({ subtitleFormats: ['vtt', 'embedded'] })).subtitle_formats).toEqual(['vtt', 'embedded']);
+    expect(presetSettingsOf(form({ codec: 'dnxhr', extension: 'mxf', subtitleFormats: ['vtt', 'embedded'] })).subtitle_formats).toEqual(['vtt']);
+    expect(presetSettingsOf(withVideo(form({ subtitleFormats: ['vtt', 'burned'] }), false))).toEqual({ video: null, subtitle_formats: ['vtt'] });
+    // The line of data and a watermark of text are kept; the picture of a watermark is a file of this computer, named by a word
+    // of the shell's, and is never kept.
+    const data = { ...firstForm().data, timecode: true, text: ' v3 ' };
+    const image = { kind: 'image' as const, image: { image: 'watermark-3', name: 'logo.png' }, text: 'Draft', anchor: 'top_left' as const, size: 0.2, opacity: 0.5 };
+    expect(presetSettingsOf(form({ data, watermark: { ...image, kind: 'text' } })).burn_in)
+      .toEqual({ watermark: { text: 'Draft', anchor: 'top_left', size: 0.2, opacity: 0.5 }, data: { timecode: true, text: 'v3', anchor: 'bottom' } });
+    const marked = presetSettingsOf(form({ data, watermark: image }));
+    expect(marked.burn_in).toEqual({ data: { timecode: true, text: 'v3', anchor: 'bottom' } });
+    expect(presetSettingsOf(form({ watermark: image }))).not.toHaveProperty('burn_in');
+    expect(JSON.stringify([marked, presetSettingsOf(form({ watermark: image }))])).not.toMatch(/watermark-3|logo|image/);
+    expect(isRenderPresetSettings(marked)).toBe(true);
+    // A film with alpha burns nothing in, in a preset as in an export.
+    expect(presetSettingsOf(form({ codec: 'prores', extension: 'mov', profile: '4444', alpha: true, data }))).toEqual({ codec: 'prores', quality: 'high', profile: '4444', alpha: true });
+    // Each clip as a file of its own, with its handles and the names of its films; the tracks are of one timeline.
+    const clips = presetSettingsOf(form({ mode: 'clips', clipTracks: ['v1', 'v2'], handles: 8, clipName: ' {clip}_{index} ' }));
+    expect(clips).toEqual({ codec: 'h264', quality: 'high', mode: 'clips', clips: { handles: 8, name: '{clip}_{index}' } });
+    expect(isRenderPresetSettings(clips)).toBe(true);
+    expect(presetSettingsOf(form({ mode: 'clips' }))).toEqual({ codec: 'h264', quality: 'high', mode: 'clips' });
+    expect(presetSettingsOf(form({ mode: 'single', handles: 8, clipName: '{clip}' }))).toEqual({ codec: 'h264', quality: 'high' });
   });
 });
 
@@ -174,17 +252,48 @@ describe('the form that settings fill', () => {
     bitrate: { average: 40_000_000, max: 60_000_000 }, keyframe_interval: 13, audio: { codec: 'aac' as const, bitrate: 320000 as const, rate: 48000 },
   };
 
-  it('takes the picture and the sound of a preset, and keeps what is of the one export', () => {
-    const base = form({ file: '{timeline}_final', replace: true, subtitleTracks: ['S1'], startTimecode: '01:00:00:00', light: 'measure', buses: ['B1'], profile: 'high', bFrames: 2, mode: 'clips' });
+  it('takes of a preset everything that a preset keeps, and keeps what is of the one export', () => {
+    const base = form({
+      file: '{timeline}_final', replace: true, subtitleTracks: ['S1'], startTimecode: '01:00:00:00', light: 'measure', buses: ['B1'], profile: 'high', bFrames: 2, mode: 'clips',
+      clipTracks: ['v1'], handles: 4, clipName: '{clip}', subtitleFormats: ['vtt'], data: { ...firstForm().data, frame: true }, vivid: { enabled: true },
+    });
     const filled = formOf(applied, 'mp4', base, false);
     expect(filled).toMatchObject({
       codec: 'hevc', extension: 'mp4', video: true, size: { width: 3840, height: 2160, scaling: 'fit' }, bitrate: { average: 40_000_000, max: 60_000_000 }, keyframes: 13,
       soundCodec: 'aac', soundBitrate: 320000, soundRate: 48000,
-      // What the preset leaves out is as it is at first.
+      // What the preset leaves out is as it is at first: of the picture, and of everything else that a preset says.
       profile: null, bFrames: null, encoder: null, rate: null,
-      // What is of the one export stays.
-      file: '{timeline}_final', replace: true, subtitleTracks: ['S1'], startTimecode: '01:00:00:00', light: 'measure', buses: ['B1'], mode: 'clips',
+      mode: 'single', handles: 0, clipName: '{stem}_{index}', subtitleFormats: ['srt'], data: firstForm().data, watermark: firstForm().watermark, light: 'written',
+      // What is of the one export stays: the name of its file, its tracks, its buses and its start timecode.
+      file: '{timeline}_final', replace: true, subtitleTracks: ['S1'], startTimecode: '01:00:00:00', buses: ['B1'], clipTracks: ['v1'],
     });
+    expect(filled.vivid).toBeUndefined();
+    // A preset that says more fills more.
+    const more = formOf({
+      ...applied, rate: { num: 30000, den: 1001 }, rate_conversion: 'flow', subtitle_formats: ['vtt', 'burned'], mode: 'clips', clips: { handles: 12, name: '{timeline}_{clip}' },
+      burn_in: { watermark: { text: 'Draft', anchor: 'top', size: 0.05, opacity: 0.5 }, data: { timecode: true, background: false, anchor: 'top_left' } },
+      hdr: { light: { max_cll: 1000, max_fall: 400 }, vivid: { enabled: true, curve: 'base', targets: [600] } },
+    }, 'mp4', base, false);
+    expect(more).toMatchObject({
+      rate: { num: 30000, den: 1001, conversion: 'flow' }, subtitleFormats: ['vtt', 'burned'], mode: 'clips', handles: 12, clipName: '{timeline}_{clip}', clipTracks: ['v1'],
+      watermark: { kind: 'text', image: null, text: 'Draft', anchor: 'top', size: 0.05, opacity: 0.5 },
+      data: { timecode: true, sourceTimecode: false, clipName: false, frame: false, text: '', background: false, anchor: 'top_left' },
+      light: 'given', maxCll: 1000, maxFall: 400, vivid: { enabled: true, curve: 'base', targets: [600] },
+    });
+    // The picture of a watermark is of this computer, and of no preset: one that says nothing of a watermark leaves the picture
+    // that the form has, and one that has a watermark of text puts it in its place.
+    const image = { kind: 'image' as const, image: { image: 'watermark-3', name: 'logo.png' }, text: '', anchor: 'top_left' as const, size: 0.2, opacity: 1 };
+    expect(formOf(applied, 'mp4', form({ watermark: image }), false).watermark).toEqual(image);
+    expect(formOf({ ...applied, burn_in: { data: { frame: true } } }, 'mp4', form({ watermark: image }), false).watermark).toEqual(image);
+    expect(formOf({ ...applied, burn_in: { watermark: { text: 'Draft' } } }, 'mp4', form({ watermark: image }), false).watermark).toMatchObject({ kind: 'text', image: null, text: 'Draft' });
+    // What the form saves as a preset fills a form again with the same.
+    const saved = form({
+      codec: 'hevc', rate: { num: 50, den: 1, conversion: 'blend' }, subtitleFormats: ['vtt', 'embedded'], mode: 'clips', handles: 6, clipName: '{clip}_{index}', light: 'measure',
+      watermark: { kind: 'text', image: null, text: 'Draft', anchor: 'top_right', size: 0.05, opacity: 0.6 }, data: { ...firstForm().data, clipName: true, anchor: 'top' },
+      vivid: { enabled: true, statistics: 'scene' },
+    });
+    const again = formOf(presetSettingsOf(saved), saved.extension, firstForm(), false);
+    expect(again).toEqual(saved);
     // The sound alone, in the file of the preset; and a film again in a file that holds its picture.
     expect(formOf({ video: null, audio: { codec: 'pcm_s24le' } }, 'wav', base, false)).toMatchObject({ video: false, extension: 'wav', soundCodec: 'pcm_s24le' });
     expect(formOf({ codec: 'prores', quality: 'high', profile: 'hq' }, 'mov', form(), false)).toMatchObject({ video: true, codec: 'prores', extension: 'mov', profile: 'hq' });
@@ -198,7 +307,7 @@ describe('the form that settings fill', () => {
       subtitleTracks: ['S1', 'S2'], subtitleFormats: ['srt', 'embedded'], startTimecode: '00:59:50:00',
       watermark: { kind: 'text', image: null, text: 'Draft', anchor: 'top_right', size: 0.05, opacity: 0.6 },
       data: { timecode: true, sourceTimecode: true, clipName: false, frame: true, text: 'v3', background: false, anchor: 'top' },
-      light: 'given', maxCll: 1000, maxFall: 400, vivid: { enabled: true, statistics: 'scene', curve: 'base', targets: [600], sets: [], saturation: [130] },
+      light: 'given', maxCll: 1000, maxFall: 400, vivid: { enabled: true, statistics: 'scene', curve: 'base', targets: [600], saturation: [130] },
     });
     const options = optionsOf(rich, timeline, { from: 5, to: 60 }, true);
     const loaded = formOf({ ...options, path: 'C:\\Exports\\{timeline}_{resolution}.v2.mp4', replace: true }, '', firstForm(), true);
@@ -248,11 +357,46 @@ describe('what stands in the way of a job', () => {
     expect(problemsOf(form({ light: 'given', maxCll: 400, maxFall: 1000 }), true)).toEqual(['light']);
     expect(problemsOf(form({ light: 'given', maxCll: 1000.5, maxFall: 400 }), true)).toEqual(['light']);
     expect(problemsOf(form({ light: 'given', maxCll: 1000, maxFall: 400 }), true)).toEqual([]);
-    const vivid = { ...firstForm().vivid, enabled: true, curve: 'base' as const };
-    for (const targets of [[], [100], [10001], [500, 500], [500, 600, 700]]) expect(problemsOf(form({ vivid: { ...vivid, targets } }), true), String(targets)).toEqual(['targets']);
-    expect(problemsOf(form({ vivid: { ...vivid, targets: [600, 1000] } }), true)).toEqual([]);
-    // The displays are asked of a base curve alone.
-    expect(problemsOf(form({ vivid: { ...vivid, curve: 'display', targets: [] } }), true)).toEqual([]);
+    const vivid: RenderVivid = { enabled: true, curve: 'base' };
+    for (const targets of [[], [100], [10001], [500, 500], [500, 600, 700]]) expect(problemsOf(form({ codec: 'hevc', vivid: { ...vivid, targets } }), true), String(targets)).toEqual(['targets']);
+    expect(problemsOf(form({ codec: 'hevc', vivid }), true)).toEqual(['targets']);
+    expect(problemsOf(form({ codec: 'hevc', vivid: { ...vivid, targets: [600, 1000] } }), true)).toEqual([]);
+    // The displays are asked of a base curve alone, of HDR Vivid that is on, of a film that carries it.
+    expect(problemsOf(form({ codec: 'hevc', vivid: { enabled: true, targets: [] } }), true)).toEqual([]);
+    expect(problemsOf(form({ codec: 'hevc', vivid: { ...vivid, enabled: false, targets: [] } }), true)).toEqual([]);
+    expect(problemsOf(form({ codec: 'h264', vivid: { ...vivid, targets: [] } }), true)).toEqual([]);
+  });
+
+  it('is a variable that a job of its kind does not take', () => {
+    // Those of each clip are of a job of clips alone.
+    for (const file of ['{clip}', '{timeline}_{reel}', '{index}', '{track}', '{Clip Name}', '{stem}']) expect(problemsOf(form({ file }), true), file).toEqual(['variable']);
+    const clips = { mode: 'clips' as const };
+    expect(rendersClips(form(clips))).toBe(true);
+    for (const file of ['{timeline}_{clip}_{index}', '{Reel Name}_{track}', '{Clip Name}', '{timeline}']) expect(problemsOf(form({ ...clips, file }), true), file).toEqual([]);
+    // Its films are numbered by `{index}`: it takes no counter. `{stem}` is of the names of the films alone.
+    expect(problemsOf(form({ ...clips, file: '{timeline}_{counter}' }), true)).toEqual(['variable']);
+    expect(problemsOf(form({ ...clips, file: '{stem}_{index}' }), true)).toEqual(['variable']);
+    // The names of the films take those of each clip, the name of the file chosen, and those of the queue but the counter.
+    for (const clipName of ['{timeline}_{stem}_{clip}', '{Timeline Name}_{Reel Name}_{index}_{track}', '{date}_{clip}', '', '{stem}_{index}']) {
+      expect(problemsOf(form({ ...clips, clipName }), true), clipName).toEqual([]);
+    }
+    expect(problemsOf(form({ ...clips, clipName: '{clip}_{counter}' }), true)).toEqual(['variable']);
+    expect(problemsOf(form({ ...clips, clipName: '{clip}_{shot}' }), true)).toEqual(['variable']);
+    expect(problemsOf(form({ ...clips, clipName: '{clip' }), true)).toEqual(['braces']);
+    // Written in the name of the file or in the names of the films, not in both; the names of the films as they are at first are not asked for.
+    expect(problemsOf(form({ ...clips, file: '{timeline}_{clip}', clipName: '{index}' }), true)).toEqual(['clip_variables']);
+    expect(problemsOf(form({ ...clips, file: '{timeline}_{clip}', clipName: '{timeline}_{stem}' }), true)).toEqual([]);
+    expect(problemsOf(form({ ...clips, file: '{timeline}_{clip}' }), true)).toEqual([]);
+    // The sound alone renders no clips, and a job of one film looks at no names of films.
+    expect(rendersClips(withVideo(form(clips), false))).toBe(false);
+    expect(problemsOf({ ...withVideo(form(clips), false), file: '{clip}' }, true)).toEqual(['variable']);
+    expect(problemsOf(form({ clipName: '{clip' }), true)).toEqual([]);
+    // What the menus offer is what is taken.
+    expect(fileVariablesOf(form())).toEqual(['timeline', 'project', 'preset', 'codec', 'resolution', 'width', 'height', 'fps', 'date', 'time', 'counter']);
+    expect(fileVariablesOf(form(clips))).toEqual(['timeline', 'project', 'preset', 'codec', 'resolution', 'width', 'height', 'fps', 'date', 'time', 'clip', 'reel', 'index', 'track']);
+    expect(CLIP_PATTERN_VARIABLES).toEqual(['stem', 'index', 'clip', 'reel', 'track', 'timeline', 'project', 'preset', 'codec', 'resolution', 'width', 'height', 'fps', 'date', 'time']);
+    for (const each of fileVariablesOf(form(clips))) expect(problemsOf(form({ ...clips, file: `{${each}}` }), true), each).toEqual([]);
+    for (const each of CLIP_PATTERN_VARIABLES) expect(problemsOf(form({ ...clips, clipName: `{${each}}` }), true), each).toEqual([]);
   });
 
   it('is a codec of two channels beside several buses, and subtitle tracks with no way to write them', () => {

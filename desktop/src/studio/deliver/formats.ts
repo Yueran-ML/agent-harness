@@ -134,9 +134,12 @@ export function subtitleFormatsOf(file: DeliverFile): RenderSubtitleFormat[] {
   return file === 'mxf' ? ['srt', 'vtt', 'burned'] : ['srt', 'vtt', 'embedded', 'burned'];
 }
 
-/** Whether a film may carry the metadata of HDR Vivid: HEVC, in `.mp4` or `.mov`. Whether the output of the project is of PQ is the project's to say. */
-export function carriesVivid(codec: RenderCodec, file: DeliverFile): boolean {
-  return codec === 'hevc' && (file === 'mp4' || file === 'mov');
+/**
+ * Whether a film may carry the metadata of HDR Vivid: HEVC of 10 bits (any profile of it but `main`, which is of 8), in `.mp4` or
+ * `.mov`. Whether the output of the project is of PQ is the project's to say.
+ */
+export function carriesVivid(codec: RenderCodec, file: DeliverFile, profile: RenderProfile | null = null): boolean {
+  return codec === 'hevc' && profile !== 'main' && (file === 'mp4' || file === 'mov');
 }
 /** The codecs whose stream carries the light of the content, so that a pass that measures it first is of use; the others say it in the file alone. */
 export const lightInStream = (codec: RenderCodec) => codec === 'hevc' || codec === 'av1';

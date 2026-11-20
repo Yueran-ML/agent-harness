@@ -16,6 +16,7 @@ import { fairlightZh } from './fairlight';
 import { deliverZh } from './deliver';
 import { markersZh } from './markers';
 import { exchangeZh } from './exchange';
+import { vividHintsZh, vividLabelsZh } from './vivid';
 import { splitDuration } from './duration';
 import type { Messages, Weekday } from './en';
 import { afterWord, beforeWord, between } from './spacing';
@@ -713,6 +714,8 @@ export const zhCN: Messages = {
       // Markers, the timecode that a timeline starts at and the name of a clip.
       markers: markersZh,
       deliver: deliverZh,
+      // The panel of HDR Vivid of the Deliver page: its labels here, and its sentences among the hints.
+      vivid: vividLabelsZh,
       exchange: exchangeZh,
       timeline: {
         select: '选择模式', trim: '修剪编辑模式', blade: '刀片编辑模式', snap: '吸附', linked: '链接选择', target: '目标轨道',
@@ -1661,6 +1664,8 @@ export const zhCN: Messages = {
     },
 
     studio: {
+      // The sentences of the panel of HDR Vivid of the Deliver page.
+      vivid: vividHintsZh,
       emptyBin: '这个素材箱是空的。', mediaUsed: '时间线正在使用这个素材，请先移除对应片段。', binUsed: '素材箱里还有素材或子素材箱，请先移出。', mediaEditFailed: '媒体池修改失败。', thumbnailFailed: '缩略图读取失败。',
       mediaPhoto: '这个素材是一张照片。先移除这张照片。',
       mediaVersion: '有照片的某个版本基于这个素材。先删除那个版本。',

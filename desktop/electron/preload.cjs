@@ -242,6 +242,11 @@ contextBridge.exposeInMainWorld('columbina', {
       ...(asked?.preset === undefined ? {} : { preset: asked.preset }),
       ...(asked?.change === undefined ? {} : { change: queueJobOf(asked.change) }),
     }),
+    // What a job would write, were it added now: the job as `addToQueue` hands one on, the folder by the name of the shell, and no path.
+    nameQueueJob: (asked) => ipcRenderer.invoke('columbina:engine-queue-name', {
+      folder: asked?.folder, utc_offset: asked?.utc_offset, job: queueJobOf(asked?.job),
+      ...(asked?.editing === undefined ? {} : { editing: asked.editing }),
+    }),
     revealQueueJob: (job) => ipcRenderer.invoke('columbina:engine-queue-reveal', { job }),
     importRenderPresets: (asked) => ipcRenderer.invoke('columbina:engine-render-presets-import', { language: asked?.language }),
     exportRenderPresets: (asked) => ipcRenderer.invoke('columbina:engine-render-presets-export', {

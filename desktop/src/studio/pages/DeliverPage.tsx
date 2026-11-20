@@ -6,7 +6,7 @@ import { callEngine, type AudioStandard, type ColorSettings, type Media, type Ti
 import { editingAllowed, inStudio, useStudioKeys } from '../keys';
 import { MonitorPane } from '../MonitorPane';
 import { shownSubtitleTracks } from '../render/RenderDialog';
-import { utcOffset, type DeliverFolder, type QueueJobAsked, type RenderJob, type RenderPresetWarning } from '../render/queue';
+import { utcOffset, type DeliverFolder, type QueueJobAsked, type QueueNameAsked, type RenderJob, type RenderPresetWarning } from '../render/queue';
 import { parseTimecode, startTimecode, timecodeText } from '../timecode';
 import { duration } from '../timeline/geometry';
 import { Timeline, type TimelineHandle } from '../timeline/Timeline';
@@ -18,6 +18,7 @@ import { heldRange, RangeBar, withIn, withOut, type RenderRange } from '../deliv
 import { refusalWords, RenderQueue } from '../deliver/RenderQueue';
 import { RenderSettings, type PresetActions } from '../deliver/RenderSettings';
 import { deliverOf } from '../deliver/store';
+import { useNamePreview } from '../deliver/useNamePreview';
 import { useTimelineLoad } from './useTimelineLoad';
 import '../deliver/deliver.css';
 
@@ -32,7 +33,7 @@ export function fileForSeveral(file: string): string {
 }
 
 type Bridge = Pick<EngineBridge, 'call' | 'onEvent' | 'viewRect' | 'viewShow' | 'chooseWatermark' | 'chooseDeliverFolder' | 'addToQueue' | 'changeQueueJob'
-  | 'revealQueueJob' | 'importRenderPresets' | 'exportRenderPresets'>;
+  | 'nameQueueJob' | 'revealQueueJob' | 'importRenderPresets' | 'exportRenderPresets'>;
 
 /**
  * The Deliver page, as DaVinci Resolve's (Reference Manual 20, pp. 4024–4063): the Render Settings at the left, the viewer of
@@ -44,6 +45,10 @@ type Bridge = Pick<EngineBridge, 'call' | 'onEvent' | 'viewRect' | 'viewShow' | 
  * into the folder that the user chose in its dialog, and the engine keeps it (`render.queue.add`). The page names no folder
  * and no file. The queue is the engine's, kept beside the project: it is followed by what the engine tells of it
  * (`deliver/store.ts`), also while another page shows.
+ *
+ * As the settings change, the shell is asked what the job would write were it added now (`nameQueueJob`, the engine's
+ * `render.queue.name`): the Render Settings show the name with its variables filled, and what is in its way. The HDR section
+ * holds the panel of HDR Vivid, which measures the frame that the playhead of the monitor of this page is at.
  *
  * The timeline is the one of every page, showing only (`readOnly`): a press on it moves the playhead, and the switch in the
  * header of each subtitle track says whether the track goes out. The render range is the entire timeline or from an In to an
@@ -157,6 +162,25 @@ export function DeliverPage({ bridge, native, session, revision, language, media
   }, [selected?.id, session, apply, load]);
 
   const said = (answer: { ok: false; error: { code: number | null; message: string; data: unknown } }) => refusalWords(answer.error, t);
+  // What the job of the form would write, were it added now: asked of the shell while the page finds nothing wrong with the form
+  // and one job is made of it. Its folder is the one that Add or Update would take; the name of the job is no part of what is asked.
+  const nameAsked = useMemo<QueueNameAsked | null>(() => {
+    if (selected === null || problems.length > 0 || several !== null) return null;
+    return {
+      folder: editing !== null && !browsed ? null : folder?.folder ?? null,
+      job: {
+        options: optionsOf(form, selected, whole ? null : { from: held.in, to: held.out }, pq), file: form.file.trim(), extension: form.extension,
+        ...(form.replace ? { replace: true } : {}), ...(presetName === null ? {} : { preset: presetName }),
+      },
+      utc_offset: utcOffset(),
+      ...(editing === null ? {} : { editing: editing.id }),
+    };
+  }, [selected, problems, several, editing, browsed, folder, form, whole, held.in, held.out, pq, presetName]);
+  const sayRefusal = useCallback((failure: unknown) => refusalWords(failure, t), [words]);
+  // The answer may change with the queue (another job that writes the file) and with the project (the name of the timeline).
+  const naming = useNamePreview(bridge, nameAsked, `${snapshot.queue?.serial ?? 0} ${revision}`, sayRefusal);
+  const duplicate = naming.answer?.duplicate ?? null;
+  const named = nameAsked === null ? null : { ...naming, duplicateName: duplicate === null ? null : snapshot.queue?.jobs.find(job => job.id === duplicate)?.name ?? null };
   const noShell = t('This is done in the application, not in a preview');
   const presetActions: PresetActions = useMemo(() => ({
     save: async (name, quickExport, replaced) => {
@@ -329,7 +353,8 @@ export function DeliverPage({ bridge, native, session, revision, language, media
       folder={jobFolder !== null ? { folder: '', path: jobFolder } : folder} onBrowse={() => void browse()} jobName={jobName} onJobName={setJobName} editing={editing}
       problems={problems} startTimecode={{ placeholder: selected ? timecodeText(startTimecode(selected), selected.rate) : '', invalid: !startOk }}
       pq={pq} platform={window.columbina?.platform ?? 'win32'} standards={standards} busy={busy} several={editing === null ? several : null} onSeveral={setSeveral}
-      onChooseWatermark={() => void chooseWatermark()} onAdd={() => void add()} onUpdate={() => void updateJob()} onCancelEdit={() => { setEditing(null); setBrowsed(false); }} />
+      onChooseWatermark={() => void chooseWatermark()} onAdd={() => void add()} onUpdate={() => void updateJob()} onCancelEdit={() => { setEditing(null); setBrowsed(false); }}
+      named={named} bridge={bridge} frame={frame} session={session} revision={revision} />
     <div className="deliver-viewer">
       <MonitorPane controls={timelineMonitor} bridge={bridge} native={native} active notice={noticeOf('timeline')} onRetry={onRetry} name={selected?.name}
         hint={words.hint.studio.timeline.empty} />

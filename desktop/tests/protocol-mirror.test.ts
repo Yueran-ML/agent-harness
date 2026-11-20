@@ -57,6 +57,8 @@ const OF_THE_MAIN_PROCESS = [
   // The Deliver page (plan of phase 5, T11): a job of the render queue is added or changed with the folder chosen in the dialog of
   // the system, and a file of render presets is read or written where that dialog says: the page never names a folder or a file.
   'render.queue.add', 'render.queue.change', 'render.presets.import', 'render.presets.export',
+  // What a job would write, worked out beforehand: its settings name a path, which the main process puts together.
+  'render.queue.name',
   // The exchange of a timeline with other editors: written where Save As says, and read from a file chosen in the dialog of the
   // system, which the page knows only by a word of the shell's.
   'timeline.export', 'timeline.import',

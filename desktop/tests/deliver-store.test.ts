@@ -2,7 +2,8 @@
  * The render queue and the render presets as the Deliver page follows them (`src/studio/deliver/store.ts`), and those of the
  * replay in a browser (`src/studio/deliver/mockDeliver.ts`, `src/mock.ts`): the queue of the greatest serial is kept whatever
  * order the engine tells them in, what a job tells is kept while it renders, the presets are listed again as the library
- * changes, and the replay's presets are those that the engine's tests keep.
+ * changes, and the replay's presets are those that the engine's tests keep. The replay works out what a job would write as the
+ * engine does, of one film and of each clip as a file of its own.
  */
 import { readFileSync } from 'node:fs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -27,7 +28,7 @@ function engine(session = 1) {
     ['render.queue.list', () => queueOf(1)],
     ['render.presets.list', () => ({ presets: builtin, unusable: [] })],
   ]);
-  const call = vi.fn(async (method: string) => {
+  const call = vi.fn(async (method: string, _params?: Record<string, unknown>, _context?: unknown) => {
     const answer = answers.get(method);
     return answer ? { ok: true as const, result: answer() } : { ok: false as const, error: { code: -32601, message: `no ${method}`, data: null } };
   });
@@ -220,6 +221,84 @@ describe('the queue and the presets of the replay in a browser', () => {
     expect(await replay.call('render.queue.stop', {})).toMatchObject({ ok: true, result: { stopped: 'job-2' } });
     expect((await listed())).toMatchObject({ running: false, jobs: [{ id: 'job-2', status: 'cancelled' }] });
     expect(await replay.call('render.queue.start', {})).toMatchObject({ ok: false, error: { data: { reason: 'empty' } } });
+  });
+
+  it('works out what a job would write before it is added, and what is in its way', async () => {
+    vi.useFakeTimers();
+    const tick = async (ms: number) => { await vi.advanceTimersByTimeAsync(ms); await settle(); };
+    const replay = createMockEngine();
+    const film: Timeline = { ...fixtureTimeline([clip('c1', 0, 30), clip('c2', 30, 30)]), id: 't1', name: 'Cut', grade: emptyGrade() };
+    await replay.call('transaction.apply', { ops: [{ op: 'add_timeline', timeline: film }] });
+    const options = { timeline: 't1', codec: 'h264' as const, quality: 'high' as const, subtitle_tracks: [] };
+    const named = (file: string, more: Record<string, unknown> = {}, asked: { folder?: string | null; editing?: string } = {}) =>
+      replay.nameQueueJob!({ folder: 'folder-1', ...asked, job: { options: { ...options, ...more }, file, extension: 'mp4', preset: 'Mine' } });
+    // The variables of the queue filled, the names of the files without their folder, and nothing in the way.
+    expect(await named('{Timeline}_{codec}_{fps}_{preset}')).toEqual({ ok: true, result: {
+      name: 'Cut_h264_25_Mine.mp4', files: ['Cut_h264_25_Mine.mp4'], exists: [], duplicate: null, variables: ['timeline', 'codec', 'fps', 'preset'], placed: true,
+    } });
+    // The size and the rate of the film where the settings give them, else those of the timeline.
+    expect(await named('{resolution}_{fps}', { size: { width: 1280, height: 720 }, rate: { num: 30000, den: 1001 } })).toMatchObject({ result: { name: '1280x720_29.97.mp4' } });
+    // What refuses the job refuses the name alike.
+    expect(await named('{timeline}_{shot}')).toMatchObject({ ok: false, error: { code: -32602, data: { reason: 'variable', variable: 'shot' } } });
+    expect(await named('{clip}_{index}')).toMatchObject({ ok: false, error: { data: { reason: 'variable', variable: 'clip' } } });
+    expect(await named('{timeline')).toMatchObject({ ok: false, error: { data: { reason: 'name' } } });
+    expect(await named('x', { timeline: 't9' })).toMatchObject({ ok: false, error: { data: { reason: 'missing' } } });
+    // Each clip as a file of its own: a film of each clip of the lowest track, named `{stem}_{index}` where nothing else is said.
+    const clips = { mode: 'clips' as const };
+    expect(await named('rushes', clips)).toEqual({ ok: true, result: {
+      name: 'rushes.mp4', files: ['rushes_001.mp4', 'rushes_002.mp4'], exists: [], duplicate: null, variables: [], clips_name: '{stem}_{index}', placed: true,
+    } });
+    // The pattern written in the name of the file: the queue fills its own variables, and hands on those of each clip.
+    expect(await named('{timeline}_{clip}_{index}', clips)).toMatchObject({ ok: true, result: {
+      name: 'Cut__.mp4', files: ['Cut_c1_001.mp4', 'Cut_c2_002.mp4'], variables: ['timeline', 'clip', 'index'], clips_name: 'Cut_{clip}_{index}',
+    } });
+    // Or in the names of the films, of the clips of the range and of the tracks named alone.
+    expect(await named('rushes', { ...clips, clips: { name: '{timeline}_{track}_{clip}', tracks: ['v1'] }, range: { from: 30, to: 60 } }))
+      .toMatchObject({ ok: true, result: { files: ['Cut_V1_c2.mp4'], variables: ['timeline', 'track', 'clip'], clips_name: 'Cut_{track}_{clip}' } });
+    expect(await named('rushes', { ...clips, clips: { tracks: ['v9'] } })).toMatchObject({ ok: true, result: { files: [] } });
+    // Not in both, and no counter in a job of clips.
+    expect(await named('{clip}', { ...clips, clips: { name: '{index}' } })).toMatchObject({ ok: false, error: { data: { reason: 'variable', variable: 'clip' } } });
+    expect(await named('{timeline}_{counter}', clips)).toMatchObject({ ok: false, error: { data: { reason: 'variable', variable: 'counter' } } });
+    expect(await named('{timeline}_{counter}')).toMatchObject({ ok: true, result: { name: 'Cut_001.mp4' } });
+    // The method of the engine itself answers whole paths, which the shell keeps from the page: no method of the page, so it is asked as the shell would.
+    const engine = replay.call as (method: string, params?: Record<string, unknown>) => Promise<unknown>;
+    expect(await engine('render.queue.name', { settings: { ...options, path: 'D:\\Out\\{timeline}.mp4' } })).toEqual({ ok: true, result: {
+      name: 'Cut.mp4', path: 'D:\\Out\\Cut.mp4', output: 'D:\\Out\\Cut.mp4', files: ['D:\\Out\\Cut.mp4'], variables: ['timeline'], exists: [], duplicate: null,
+    } });
+    expect(await engine('render.queue.name', { settings: options })).toMatchObject({ ok: false, error: { data: { reason: 'settings' } } });
+    // A job that waits and writes the same file is in the way, but not in its own; with no folder chosen, nothing is said of it.
+    expect(await replay.addToQueue!({ language: 'en', folder: 'folder-1', jobs: [{ options, file: '{timeline}', extension: 'mp4' }] })).toMatchObject({ ok: true, result: { jobs: [{ id: 'job-1', files: ['C:\\Exports\\Cut.mp4'] }] } });
+    expect(await named('CUT')).toMatchObject({ ok: true, result: { name: 'CUT.mp4', duplicate: 'job-1', exists: [], placed: true } });
+    expect(await named('CUT', {}, { editing: 'job-1' })).toMatchObject({ ok: true, result: { duplicate: null } });
+    expect(await named('CUT', {}, { folder: null })).toMatchObject({ ok: true, result: { name: 'CUT.mp4', duplicate: null, placed: false } });
+    expect(await named('CUT', {}, { folder: null, editing: 'job-1' })).toMatchObject({ ok: true, result: { placed: true } });
+    // Once it is rendered its file is there: the name says so, and another job is refused unless it may replace it.
+    expect(await replay.call('render.queue.start', {})).toMatchObject({ ok: true });
+    await tick(5000);
+    expect(await named('cut')).toMatchObject({ ok: true, result: { exists: ['cut.mp4'], duplicate: null } });
+    expect(await replay.addToQueue!({ language: 'en', folder: 'folder-1', jobs: [{ options, file: 'cut', extension: 'mp4' }] })).toMatchObject({ ok: false, error: { data: { reason: 'exists', index: 0 } } });
+    expect(await replay.addToQueue!({ language: 'en', folder: 'folder-1', jobs: [{ options, file: 'cut', extension: 'mp4', replace: true }] })).toMatchObject({ ok: true, result: { jobs: [{ id: 'job-2' }] } });
+  });
+
+  it('renders each clip as a file of its own into a folder, and says the films that it wrote', async () => {
+    vi.useFakeTimers();
+    const tick = async (ms: number) => { await vi.advanceTimersByTimeAsync(ms); await settle(); };
+    const replay = createMockEngine();
+    const film: Timeline = { ...fixtureTimeline([clip('c1', 0, 30), clip('c2', 30, 30)]), id: 't1', name: 'Cut', grade: emptyGrade() };
+    await replay.call('transaction.apply', { ops: [{ op: 'add_timeline', timeline: film }] });
+    const options = { timeline: 't1', codec: 'prores' as const, quality: 'high' as const, subtitle_tracks: [], mode: 'clips' as const, clips: { handles: 4 } };
+    const films = ['C:\\Exports\\Cut_c1_001.mov', 'C:\\Exports\\Cut_c2_002.mov'];
+    const added = await replay.addToQueue!({ language: 'en', jobs: [{ options, file: '{timeline}_{clip}_{index}', extension: 'mov' }] });
+    // Its output is the folder of its films, and its files are the films.
+    expect(added).toMatchObject({ ok: true, result: { jobs: [{ id: 'job-1', status: 'queued', output: 'C:\\Exports', files: films, settings: { mode: 'clips', path: 'C:\\Exports\\{timeline}_{clip}_{index}.mov' } }] } });
+    // Another job of clips that writes one of its films is in its way.
+    expect(await replay.addToQueue!({ language: 'en', jobs: [{ options: { ...options, range: { from: 0, to: 30 } }, file: 'cut_{clip}_{index}', extension: 'mov' }] }))
+      .toMatchObject({ ok: false, error: { data: { reason: 'duplicate', job: 'job-1' } } });
+    expect(await replay.call('render.queue.start', {})).toMatchObject({ ok: true });
+    await tick(5000);
+    const listed = ((await replay.call('render.queue.list')) as { result: RenderQueue }).result;
+    expect(listed.jobs).toMatchObject([{ id: 'job-1', status: 'done', output: 'C:\\Exports', result: { written: films, frames: 60 } }]);
+    expect(listed.jobs[0].result).not.toHaveProperty('path');
   });
 
   it('lists its presets, applies one, and keeps those that are saved while the page lives', async () => {

@@ -1,19 +1,24 @@
 // @vitest-environment jsdom
 /**
  * The Deliver page (`src/studio/pages/DeliverPage.tsx`, `src/studio/deliver/`): what its Render Settings offer for the file and
- * the codec chosen, what a preset fills, what Add to Render Queue hands the shell, the render range, and the Render Queue as
- * the engine tells of it, with what each of its buttons asks.
+ * the codec chosen, what a preset fills and keeps, what Add to Render Queue hands the shell, the name of the file as the engine
+ * makes it beforehand, the panel of HDR Vivid in its HDR section, the render range, and the Render Queue as the engine tells
+ * of it, with what each of its buttons asks.
  */
 import { readFileSync } from 'node:fs';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { EngineBridge } from '../src/bridge';
 import { appliedTo } from '../src/studio/deliver/mockDeliver';
+import { NAME_DELAY_MS } from '../src/studio/deliver/useNamePreview';
+import { cannedPreview } from '../src/studio/deliver/vivid/canned';
+import { targetCode } from '../src/studio/deliver/vivid/model';
+import { PREVIEW_DELAY_MS } from '../src/studio/deliver/vivid/useVividPreview';
 import { clockText, movedBefore, movedBy, progressOf, refusalWords } from '../src/studio/deliver/RenderQueue';
 import { heldRange, withIn, withOut } from '../src/studio/deliver/RangeBar';
-import { EngineError, type ColorSettings, type EngineEvent, type SubtitleTrack, type Timeline } from '../src/studio/engine';
+import { EngineError, type ColorSettings, type EngineEvent, type RenderVivid, type SubtitleTrack, type Timeline } from '../src/studio/engine';
 import { DeliverPage, fileForSeveral, outputIsPq } from '../src/studio/pages/DeliverPage';
-import type { RenderJob, RenderPreset, RenderQueue } from '../src/studio/render/queue';
+import type { QueueNameAsked, QueueNamed, RenderJob, RenderPreset, RenderQueue } from '../src/studio/render/queue';
 import type { MonitorControls } from '../src/studio/useMonitor';
 import { likeABrowser } from './mounted';
 import { clip, media, timeline as fixtureTimeline } from './timeline-fixture';
@@ -21,7 +26,7 @@ import { clip, media, timeline as fixtureTimeline } from './timeline-fixture';
 const presets: RenderPreset[] = JSON.parse(readFileSync(new URL('../../engine/crates/server/tests/data/render-presets.json', import.meta.url), 'utf8')).presets;
 
 beforeEach(() => { likeABrowser(); vi.stubGlobal('PointerEvent', MouseEvent); });
-afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); delete document.body.dataset.overlay; });
+afterEach(() => { cleanup(); vi.useRealTimers(); vi.restoreAllMocks(); vi.unstubAllGlobals(); delete document.body.dataset.overlay; });
 const settle = () => act(async () => { for (let i = 0; i < 20; i++) await Promise.resolve(); });
 
 const subtitles = (id: string, enabled: boolean): SubtitleTrack => ({ id, kind: 'subtitle', name: id, language: 'en', enabled, locked: false, cues: [] });
@@ -35,7 +40,14 @@ const job = (id: string, status: RenderJob['status'], more: Partial<RenderJob> =
   output: `C:\\Exports\\${id}.mp4`, added: '2026-11-21T00:00:00Z', ...more,
 });
 
-function setup(given: { queue?: RenderQueue; frame?: number; color?: Partial<ColorSettings>; selected?: Timeline | null } = {}) {
+/** What the shell answers of the name of a job: nothing in its way, in a folder that is known, unless a test says otherwise. */
+const named = (more: Partial<QueueNamed> = {}): QueueNamed => ({ name: null, files: more.name ? [more.name] : [], exists: [], duplicate: null, variables: [], placed: true, ...more });
+
+function setup(given: {
+  queue?: RenderQueue; frame?: number; color?: Partial<ColorSettings>; selected?: Timeline | null;
+  /** What the shell answers of the name of a job; without it the shell has no such call, as the replay of an older shell has none. */
+  name?: (asked: QueueNameAsked) => Promise<unknown>;
+} = {}) {
   const selected = given.selected === undefined ? film() : given.selected;
   const listeners = new Set<(event: EngineEvent) => void>();
   const monitor = {
@@ -44,7 +56,7 @@ function setup(given: { queue?: RenderQueue; frame?: number; color?: Partial<Col
     run: vi.fn(), seek: vi.fn(), drag: vi.fn(), proxies: vi.fn(),
   } as unknown as MonitorControls;
   const refusals = new Map<string, { code: number; message: string; data: unknown }>();
-  const call = vi.fn(async (method: string, params?: Record<string, unknown>) => {
+  const call = vi.fn(async (method: string, params?: Record<string, unknown>, _context?: unknown) => {
     const refusal = refusals.get(method);
     if (refusal) return { ok: false as const, error: refusal };
     if (method === 'render.queue.list') return { ok: true as const, result: given.queue ?? { jobs: [], running: false, serial: 1 } };
@@ -52,6 +64,7 @@ function setup(given: { queue?: RenderQueue; frame?: number; color?: Partial<Col
     if (method === 'render.presets.apply') return { ok: true as const, result: appliedTo(presets.find(each => each.id === params!.preset)!, selected!) };
     if (method === 'render.presets.save') return { ok: true as const, result: { id: params!.name, builtin: false, group: 'user', name: params!.name, extension: params!.extension, settings: params!.settings, quick_export: params!.quick_export } };
     if (method === 'audio.standards') return { ok: true as const, result: { standards: [{ id: 'ebu-r128', name: 'EBU R128', target: -23 }, { id: 'spotify', name: 'Spotify', target: -14 }] } };
+    if (method === 'render.hdr.preview') return { ok: true as const, result: cannedPreview(params ?? {}) };
     return { ok: true as const, result: {} };
   });
   const shell = {
@@ -62,6 +75,7 @@ function setup(given: { queue?: RenderQueue; frame?: number; color?: Partial<Col
     revealQueueJob: vi.fn(async (_job: string) => true),
     importRenderPresets: vi.fn(async (_asked: unknown) => ({ ok: true as const, result: null })),
     exportRenderPresets: vi.fn(async (_asked: unknown) => ({ ok: true as const, result: { path: 'C:\\x.json', presets: 1 } })),
+    ...(given.name === undefined ? {} : { nameQueueJob: given.name }),
   };
   const bridge = {
     call, onEvent: (listener: (event: EngineEvent) => void) => { listeners.add(listener); return () => { listeners.delete(listener); }; },
@@ -323,8 +337,15 @@ describe('the Deliver page', () => {
     expect(added(shell).jobs[0].options).toMatchObject({ subtitle_tracks: ['S1', 'S2'], subtitle_formats: ['vtt', 'embedded'] });
   });
 
-  it('names HDR Vivid as uncertified, offers it for HEVC in a film of PQ alone, and leaves the place of its adjustment panel', async () => {
-    const { shell, unmount } = setup();
+  it('holds the panel of HDR Vivid in its HDR section, which alone sets it, and hands on what the panel gives', async () => {
+    vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => { callback(0); return 1; });
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    /** Let what the panel asks stand still for as long as it waits, and the engine answer. */
+    const wait = async () => { act(() => { vi.advanceTimersByTime(PREVIEW_DELAY_MS); }); await settle(); };
+    const panel = () => within(field<HTMLElement>('deliver-vivid'));
+    const enable = () => panel().getByRole('checkbox', { name: 'Write HDR Vivid metadata' }) as HTMLInputElement;
+    const reason = 'HDR Vivid is written into 10-bit HEVC in MP4 or QuickTime, of a project whose output is PQ';
+    const { shell, unmount, asked } = setup();
     await settle();
     expect(outputIsPq(undefined)).toBe(false);
     expect(outputIsPq({ output: 'Rec.709 Gamma 2.4' })).toBe(false);
@@ -333,39 +354,264 @@ describe('the Deliver page', () => {
     expect(outputIsPq({ output: 'Rec.2100 HLG' })).toBe(false);
     tab('hdr');
     expect(field<HTMLElement>('deliver-not-pq').textContent).toBe('The output of the project is not PQ, so nothing of HDR is written');
-    expect(field<HTMLInputElement>('deliver-vivid').disabled).toBe(true);
     expect(select('deliver-light').disabled).toBe(true);
+    // The panel is there, named as uncertified; it says why nothing of it can be written, and asks the engine nothing.
+    expect(panel().getByRole('heading', { name: 'HDR Vivid metadata (uncertified)' })).toBeDefined();
+    expect(panel().getByRole('note').textContent).toBe(reason);
+    expect(enable().disabled).toBe(true);
+    await wait();
+    expect(asked('render.hdr.preview')).toEqual([]);
     unmount();
-    const pq = setup({ color: { output: 'Rec.2020 ST2084' } });
+    const pq = setup({ color: { output: 'Rec.2020 ST2084' }, frame: 30 });
     await settle();
     tab('hdr');
     expect(field('deliver-not-pq')).toBeNull();
-    const vivid = screen.getByRole('checkbox', { name: 'HDR Vivid metadata (uncertified)' }) as HTMLInputElement;
-    // H.264 carries none of it.
-    expect(vivid.disabled).toBe(true);
+    expect(select('deliver-light').disabled).toBe(false);
+    // H.264 carries none of it, and neither does HEVC of 8 bits.
+    expect(panel().getByRole('note').textContent).toBe(reason);
     tab('video');
     choose('deliver-codec', 'hevc');
+    choose('deliver-profile', 'main');
     tab('hdr');
-    expect(field<HTMLInputElement>('deliver-vivid').disabled).toBe(false);
-    expect(field('deliver-vivid-slot')).toBeNull();
-    fireEvent.click(field('deliver-vivid'));
-    // The place of the adjustment panel, which another part of the studio fills: empty, and its curve not offered, until then.
-    expect(field<HTMLElement>('deliver-vivid-slot').dataset.slot).toBe('hdr-vivid-adjust');
-    expect(field<HTMLElement>('deliver-vivid-slot').childElementCount).toBe(0);
-    expect(options('deliver-vivid-curve')).toEqual(['display', 'base']);
-    choose('deliver-vivid-statistics', 'scene');
-    choose('deliver-vivid-curve', 'base');
-    fireEvent.change(field('deliver-vivid-target'), { target: { value: '600' } });
+    expect(enable().disabled).toBe(true);
+    tab('video');
+    choose('deliver-profile', 'main10');
+    tab('hdr');
+    expect(panel().queryByRole('note')).toBeNull();
+    expect(enable().disabled).toBe(false);
+    // One switch of HDR Vivid, one choice of its statistics and of its curve: the panel's. The page has none of its own, and no slot.
+    expect(screen.getAllByRole('checkbox', { name: /HDR Vivid/ })).toHaveLength(1);
+    expect(document.querySelector('[data-test="deliver-vivid-statistics"], [data-test="deliver-vivid-curve"], [data-test="deliver-vivid-target"], [data-slot]')).toBeNull();
+    fireEvent.click(enable());
+    await wait();
+    // The panel measures the frame that the playhead of the monitor of the page is at, of the timeline shown, in the session of the page.
+    expect(pq.asked('render.hdr.preview')).toEqual([{ timeline: 't1', frame: 30, targets: [500], scene: false, hdr: { vivid: { enabled: true } } }]);
+    expect(pq.call.mock.calls.find(([method]) => method === 'render.hdr.preview')![2]).toEqual({ expectedSession: 1 });
+    expect(panel().getByRole('img', { name: 'Tone mapping curves' })).toBeDefined();
+    // What the panel gives goes into the job as it gave it, beside the light of the content.
+    fireEvent.click(panel().getByRole('radio', { name: 'Per scene' }));
+    fireEvent.click(panel().getByRole('radio', { name: 'Base' }));
     choose('deliver-light', 'given');
     fireEvent.change(field('deliver-max-cll'), { target: { value: '1200' } });
     fireEvent.click(field('deliver-add'));
     await settle();
-    expect(added(pq.shell).jobs[0].options).toMatchObject({
-      codec: 'hevc', hdr: { light: { max_cll: 1200, max_fall: 400 }, vivid: { enabled: true, statistics: 'scene', curve: 'base', targets: [600] } },
-    });
+    expect(added(pq.shell).jobs[0].options).toMatchObject({ codec: 'hevc', profile: 'main10' });
+    expect(added(pq.shell).jobs[0].options.hdr).toEqual({ light: { max_cll: 1200, max_fall: 400 }, vivid: { enabled: true, statistics: 'scene', curve: 'base', targets: [500] } });
+    // A curve of the user's own: its sets, and no displays beside them.
+    fireEvent.click(panel().getByRole('radio', { name: 'Custom' }));
+    fireEvent.click(field('deliver-add'));
+    await settle();
+    const given = (added(pq.shell).jobs[0].options.hdr as { vivid: RenderVivid }).vivid;
+    expect(given).toMatchObject({ enabled: true, statistics: 'scene', curve: 'given', sets: [{ target: targetCode(500) }] });
+    expect(given).not.toHaveProperty('targets');
+    // The panel keeps what it was set to while another tab shows: the form holds it.
+    tab('video');
+    tab('hdr');
+    expect((panel().getByRole('radio', { name: 'Custom' }) as HTMLInputElement).checked).toBe(true);
+    expect(enable().checked).toBe(true);
+    // A film that cannot carry it asks for none of it, and the form keeps it for the way back.
+    tab('video');
+    choose('deliver-codec', 'h264');
+    fireEvent.click(field('deliver-add'));
+    await settle();
+    expect(added(pq.shell).jobs[0].options.hdr).toEqual({ light: { max_cll: 1200, max_fall: 400 } });
+    choose('deliver-codec', 'hevc');
+    tab('hdr');
+    expect(enable().checked).toBe(true);
     expect(shell.addToQueue).not.toHaveBeenCalled();
-    // No logo of HDR Vivid is shown.
-    expect(document.querySelector('.deliver-panel img, .deliver-panel svg')).toBeNull();
+    await wait();
+    // No logo of HDR Vivid is shown: the one picture is the plot of its curves.
+    expect(document.querySelector('.deliver-panel img')).toBeNull();
+    expect([...document.querySelectorAll('.deliver-panel svg')].map(each => each.getAttribute('aria-label'))).toEqual(['Tone mapping curves']);
+  });
+
+  it('shows under the name of the file what the engine makes of it, and what is in its way', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const wait = async () => { act(() => { vi.advanceTimersByTime(NAME_DELAY_MS); }); await settle(); };
+    const answers: ((asked: QueueNameAsked) => unknown)[] = [];
+    const name = vi.fn(async (asked: QueueNameAsked) => (answers.shift() ?? (() => ({ ok: true, result: named({ name: `${asked.job.file.replace('{timeline}', 'Main')}.${asked.job.extension}` }) })))(asked));
+    const waiting = job('job-7', 'queued', { name: 'Opening', settings: { timeline: 't1', path: 'D:\\Out\\open.mp4', codec: 'h264', quality: 'high', subtitle_tracks: [] } });
+    const { shell, tell } = setup({ name, queue: { jobs: [waiting], running: false, serial: 3 } });
+    await settle();
+    // Until the engine has answered, the name as it is written.
+    expect(field('deliver-preview').textContent).toBe('{timeline}.mp4');
+    expect(name).not.toHaveBeenCalled();
+    await wait();
+    // What Add would hand the shell, without the name of the job: no folder is chosen yet.
+    expect(name).toHaveBeenCalledTimes(1);
+    expect(name.mock.calls[0][0]).toEqual({
+      folder: null, utc_offset: expect.any(Number),
+      job: { options: { timeline: 't1', subtitle_tracks: ['S1'], codec: 'h264', quality: 'high' }, file: '{timeline}', extension: 'mp4' },
+    });
+    expect(field('deliver-preview-name').textContent).toBe('Main.mp4');
+    expect(field('deliver-preview-pattern')).toBeNull();
+    expect(document.body.textContent).not.toContain('The engine fills the variables when the job starts');
+    // Typed quickly, the name is asked once it stands still; the name of the job is no part of what is asked.
+    fireEvent.change(field('deliver-file-name'), { target: { value: '{timeline}_a' } });
+    fireEvent.change(field('deliver-file-name'), { target: { value: '{timeline}_ab' } });
+    fireEvent.change(field('deliver-job-name'), { target: { value: 'Final' } });
+    expect(field<HTMLElement>('deliver-preview').dataset.pending).toBe('true');
+    await wait();
+    expect(name).toHaveBeenCalledTimes(2);
+    expect(name.mock.calls[1][0].job).toMatchObject({ file: '{timeline}_ab' });
+    expect(name.mock.calls[1][0].job).not.toHaveProperty('name');
+    expect(field('deliver-preview-name').textContent).toBe('Main_ab.mp4');
+    expect(field<HTMLElement>('deliver-preview').dataset.pending).toBeUndefined();
+    // A file that is there: a warning, with whether the job may replace it beside it.
+    answers.push(() => ({ ok: true, result: named({ name: 'cut.mp4', exists: ['cut.mp4'] }) }));
+    fireEvent.change(field('deliver-file-name'), { target: { value: 'cut' } });
+    await wait();
+    const exists = field<HTMLElement>('deliver-preview-exists');
+    expect(exists.textContent).toBe('A file of this name is there already cut.mp4 · The job is not added unless it may replace it');
+    expect(exists.nextElementSibling!.querySelector('[data-test="deliver-replace"]')).not.toBeNull();
+    answers.push(asked => ({ ok: true, result: named({ name: 'cut.mp4', exists: asked.job.replace ? ['cut.mp4'] : [] }) }));
+    fireEvent.click(field('deliver-replace'));
+    await wait();
+    expect(name.mock.calls.at(-1)![0].job).toMatchObject({ replace: true });
+    expect(field<HTMLElement>('deliver-preview-exists').textContent).toContain('The job replaces it when it renders');
+    // Another job of the queue that writes the file is named.
+    answers.push(() => ({ ok: true, result: named({ name: 'open.mp4', duplicate: 'job-7' }) }));
+    fireEvent.change(field('deliver-file-name'), { target: { value: 'open' } });
+    await wait();
+    expect(field('deliver-preview-exists')).toBeNull();
+    expect(field<HTMLElement>('deliver-preview-duplicate').textContent).toBe('Another job of the queue writes this file · Opening');
+    // What the engine refuses of the name is said in the words of the page, and the field is marked.
+    answers.push(() => ({ ok: false, error: { code: -32602, message: 'the name of a device', data: { reason: 'device' } } }));
+    fireEvent.change(field('deliver-file-name'), { target: { value: 'CON' } });
+    await wait();
+    expect(field<HTMLElement>('deliver-preview-refused').textContent).toBe('the name of a device');
+    expect(field('deliver-file-name').getAttribute('aria-invalid')).toBe('true');
+    expect(field('deliver-preview-name')).toBeNull();
+    answers.push(() => ({ ok: false, error: { code: -32602, message: 'x', data: { reason: 'variable', variable: 'reel' } } }));
+    fireEvent.change(field('deliver-file-name'), { target: { value: 'CON2' } });
+    await wait();
+    expect(field<HTMLElement>('deliver-preview-refused').textContent).toBe('The name holds a variable that the queue does not fill');
+    // A name that the page itself finds wrong is not asked of the engine.
+    const before = name.mock.calls.length;
+    fireEvent.change(field('deliver-file-name'), { target: { value: 'a/b' } });
+    await wait();
+    expect(name.mock.calls.length).toBe(before);
+    expect(field('deliver-preview-refused')).toBeNull();
+    expect(field('deliver-preview').textContent).toBe('a/b.mp4');
+    // Once a folder is known, it is named to the shell; and as the queue changes, the name is asked again.
+    fireEvent.change(field('deliver-file-name'), { target: { value: 'cut' } });
+    fireEvent.click(field('deliver-browse'));
+    await settle();
+    await wait();
+    expect(name.mock.calls.at(-1)![0]).toMatchObject({ folder: 'folder-2', job: { file: 'cut' } });
+    const asked = name.mock.calls.length;
+    await tell('render.queue.changed', { jobs: [waiting], running: false, serial: 4 });
+    await wait();
+    expect(name.mock.calls.length).toBe(asked + 1);
+    // A job that is being changed is named, in its own folder, so that it is not in its own way.
+    fireEvent.click(within(card('job-7')).getByRole('button', { name: 'Change job Opening' }));
+    await wait();
+    expect(name.mock.calls.at(-1)![0]).toMatchObject({ folder: null, editing: 'job-7', job: { file: 'open', extension: 'mp4' } });
+    // Several presets at once are several names: none is asked.
+    fireEvent.click(field('deliver-edit-cancel'));
+    await wait();
+    const single = name.mock.calls.length;
+    fireEvent.click(field('deliver-several'));
+    await wait();
+    expect(name.mock.calls.length).toBe(single);
+    expect(field('deliver-preview-pattern').textContent).toBe('open.mp4');
+    expect(shell.addToQueue).not.toHaveBeenCalled();
+  });
+
+  it('offers the variables of each kind of job, and says how many files a job of clips writes', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const wait = async () => { act(() => { vi.advanceTimersByTime(NAME_DELAY_MS); }); await settle(); };
+    const name = vi.fn(async (_asked: QueueNameAsked) => ({ ok: true as const, result: named({ name: 'Main__.mp4', files: ['Main_c1_001.mp4', 'Main_c2_002.mp4', 'Main_c3_003.mp4'], clips_name: 'Main_{clip}_{index}' }) }));
+    const { shell } = setup({ name });
+    await settle();
+    const variables = (test: string) => options(test).filter(Boolean);
+    expect(variables('deliver-variable')).toEqual(['timeline', 'project', 'preset', 'codec', 'resolution', 'width', 'height', 'fps', 'date', 'time', 'counter']);
+    fireEvent.change(field('deliver-file-name'), { target: { value: '{timeline}_{clip}' } });
+    expect(field<HTMLElement>('deliver-problems').textContent).toBe('The name holds a variable that the queue does not fill');
+    // Each clip as a file of its own: those of each clip in the place of the counter, and the names of the films take those of the queue too.
+    fireEvent.click(field('deliver-mode-clips'));
+    expect(field('deliver-problems')).toBeNull();
+    expect(variables('deliver-variable')).toEqual(['timeline', 'project', 'preset', 'codec', 'resolution', 'width', 'height', 'fps', 'date', 'time', 'clip', 'reel', 'index', 'track']);
+    expect(variables('deliver-clip-variable')).toEqual(['stem', 'index', 'clip', 'reel', 'track', 'timeline', 'project', 'preset', 'codec', 'resolution', 'width', 'height', 'fps', 'date', 'time']);
+    choose('deliver-variable', 'index');
+    expect(field('deliver-file-name').value).toBe('{timeline}_{clip}{index}');
+    await wait();
+    // The first film as the engine names it, and how many there are.
+    expect(field('deliver-preview-name').textContent).toBe('Main_c1_001.mp4');
+    expect(field('deliver-preview-count').textContent).toBe(' · 3 files');
+    expect(name.mock.calls.at(-1)![0].job).toMatchObject({ file: '{timeline}_{clip}{index}', options: { mode: 'clips', clips: {}, subtitle_tracks: [] } });
+    // Written in both places, the page says so before the engine is asked; a counter is not of a job of clips.
+    choose('deliver-clip-variable', 'reel');
+    expect(field('deliver-clip-name').value).toBe('{stem}_{index}{reel}');
+    expect(field<HTMLElement>('deliver-problems').textContent).toBe('Write the variables of each clip in the file name or in the clip file names, not in both');
+    expect(field('deliver-clip-name').getAttribute('aria-invalid')).toBe('true');
+    expect(field<HTMLButtonElement>('deliver-add').disabled).toBe(true);
+    fireEvent.change(field('deliver-clip-name'), { target: { value: '{stem}_{index}' } });
+    fireEvent.change(field('deliver-file-name'), { target: { value: '{timeline}_{counter}' } });
+    expect(field<HTMLElement>('deliver-problems').textContent).toBe('The name holds a variable that the queue does not fill');
+    fireEvent.change(field('deliver-file-name'), { target: { value: 'rushes' } });
+    fireEvent.change(field('deliver-clip-name'), { target: { value: '{timeline}_{clip}' } });
+    fireEvent.change(field('deliver-handles'), { target: { value: '12' } });
+    fireEvent.click(field('deliver-add'));
+    await settle();
+    expect(added(shell).jobs[0]).toMatchObject({ file: 'rushes', extension: 'mp4', options: { mode: 'clips', clips: { handles: 12, name: '{timeline}_{clip}' }, subtitle_tracks: [] } });
+  });
+
+  it('keeps in a preset what is burned in but for a picture, HDR, another frame rate and each clip as a file, and fills the form with them', async () => {
+    const saved: RenderPreset = {
+      id: 'Dailies', builtin: false, group: 'user', name: 'Dailies', extension: 'mov', quick_export: false,
+      settings: {
+        codec: 'hevc', quality: 'medium', profile: 'main10', rate: { num: 30000, den: 1001 }, rate_conversion: 'blend', subtitle_formats: ['vtt', 'burned'],
+        burn_in: { watermark: { text: 'Dailies', anchor: 'top_right', size: 0.05 }, data: { timecode: true, clip_name: true, anchor: 'bottom' } },
+        hdr: { light: 'measure', vivid: { enabled: true, statistics: 'scene', curve: 'base', targets: [600, 1000] } }, mode: 'clips', clips: { handles: 8, name: '{clip}_{index}' },
+      },
+    };
+    presets.push(saved);
+    try {
+      const { asked, shell } = setup({ color: { output: 'Rec.2020 ST2084' } });
+      await settle();
+      // The picture of a watermark is chosen for this export: no preset keeps it, and one that says nothing of a watermark leaves it.
+      tab('burn');
+      choose('deliver-watermark', 'image');
+      fireEvent.click(field('deliver-watermark-choose'));
+      await settle();
+      fireEvent.click(field('deliver-data-frame'));
+      fireEvent.click(field('deliver-preset-save'));
+      fireEvent.change(field('deliver-preset-name'), { target: { value: 'Marked' } });
+      fireEvent.click(field('deliver-preset-name-done'));
+      await settle();
+      const kept = asked('render.presets.save').at(-1) as { settings: Record<string, unknown> };
+      expect(kept.settings).toEqual({ codec: 'h264', quality: 'high', burn_in: { data: { frame: true, anchor: 'bottom' } } });
+      expect(JSON.stringify(kept)).not.toContain('watermark');
+      // A preset of the user's fills everything that it keeps.
+      choose('deliver-preset', 'Dailies');
+      await settle();
+      expect(select('deliver-watermark').value).toBe('text');
+      expect(field('deliver-watermark-text').value).toBe('Dailies');
+      expect([field<HTMLInputElement>('deliver-data-timecode').checked, field<HTMLInputElement>('deliver-data-clip').checked, field<HTMLInputElement>('deliver-data-frame').checked]).toEqual([true, true, false]);
+      expect(field<HTMLInputElement>('deliver-mode-clips').checked).toBe(true);
+      expect(field('deliver-handles').value).toBe('8');
+      expect(field('deliver-clip-name').value).toBe('{clip}_{index}');
+      tab('hdr');
+      expect(select('deliver-light').value).toBe('measure');
+      const panel = within(field<HTMLElement>('deliver-vivid'));
+      expect((panel.getByRole('checkbox', { name: 'Write HDR Vivid metadata' }) as HTMLInputElement).checked).toBe(true);
+      expect([(panel.getByRole('radio', { name: 'Per scene' }) as HTMLInputElement).checked, (panel.getByRole('radio', { name: 'Base' }) as HTMLInputElement).checked]).toEqual([true, true]);
+      fireEvent.click(field('deliver-add'));
+      await settle();
+      expect(added(shell).jobs[0]).toMatchObject({
+        extension: 'mov', preset: 'Dailies',
+        options: {
+          codec: 'hevc', quality: 'medium', profile: 'main10', rate: { num: 30000, den: 1001 }, rate_conversion: 'blend', mode: 'clips', clips: { handles: 8, name: '{clip}_{index}' },
+          burn_in: { watermark: { text: 'Dailies', anchor: 'top_right', size: 0.05 }, data: { timecode: true, clip_name: true, anchor: 'bottom' } },
+          hdr: { light: 'measure', vivid: { enabled: true, statistics: 'scene', curve: 'base', targets: [600, 1000] } },
+        },
+      });
+      // Updated, the preset is saved with all of it again.
+      fireEvent.click(field('deliver-preset-update'));
+      await settle();
+      expect(asked('render.presets.save').at(-1)).toMatchObject({ name: 'Dailies', preset: 'Dailies', extension: 'mov', settings: saved.settings });
+    } finally { presets.pop(); }
   });
 
   it('burns in a watermark chosen in the dialog of the shell, and a line of data', async () => {
@@ -441,6 +687,50 @@ describe('the Render Queue', () => {
     // While the film is drawn once to be measured, that is said.
     await tell('render.queue.progress', { job: 'job-2', render: 'render-2', state: 'running', frame: 0, frames: 200, fps: 0, light_pass: { frame: 100, frames: 200 } });
     expect(card('job-2').querySelector('[data-test="deliver-job-progress"]')!.textContent).toBe('50% · Measuring first');
+  });
+
+  it('shows of a job of clips the folder of its films, how many it writes, and those that it has written', async () => {
+    const films = ['C:\\Exports\\Cut_c1_001.mov', 'C:\\Exports\\Cut_c2_002.mov', 'C:\\Exports\\Cut_c3_003.mov'];
+    const clips = (status: RenderJob['status'], more: Partial<RenderJob> = {}) => job('job-1', status, {
+      settings: { timeline: 't1', path: 'C:\\Exports\\{timeline}_{clip}_{index}.mov', codec: 'prores', quality: 'high', mode: 'clips' }, output: 'C:\\Exports', files: films, ...more,
+    });
+    const shown = (test: string) => card('job-1').querySelector<HTMLElement>(`[data-test="${test}"]`);
+    const listed = () => [...shown('deliver-job-films')!.querySelectorAll('li')].map(each => each.textContent);
+    const { tell, shell } = setup({ queue: queue(3, [clips('queued'), job('job-2', 'queued')]) });
+    await settle();
+    // Its output is the folder of its films.
+    expect(shown('deliver-job-output')!.textContent).toBe('Exports');
+    expect(shown('deliver-job-files')!.textContent).toBe(' · 3 files');
+    // While it waits, the films that it would write are listed by their names.
+    expect(shown('deliver-job-films')!.querySelector('summary')!.textContent).toBe('The files of each clip');
+    expect(listed()).toEqual(['Cut_c1_001.mov', 'Cut_c2_002.mov', 'Cut_c3_003.mov']);
+    // A job of one film has none of it.
+    expect(card('job-2').querySelector('[data-test="deliver-job-files"], [data-test="deliver-job-films"]')).toBeNull();
+    // While it renders: which film of how many, by the frames of all of them, and the films that are finished.
+    await tell('render.queue.changed', queue(4, [clips('rendering', { render: 'render-1' }), job('job-2', 'queued')], true));
+    expect(shown('deliver-job-films')).toBeNull();
+    await tell('render.queue.progress', {
+      job: 'job-1', render: 'render-1', state: 'running', frame: 3, frames: 40, fps: 30, path: films[1],
+      clips: { index: 2, count: 3, clip: 'c2', frame: 43, frames: 120 }, written: [films[0]],
+    });
+    expect(shown('deliver-job-progress')!.textContent).toBe('36% · 30.0 fps · Clip 2 / 3 · Time left 00:03');
+    expect(shown('deliver-job-films')!.querySelector('summary')!.textContent).toBe('1 / 3 files written');
+    expect(listed()).toEqual(['Cut_c1_001.mov']);
+    // The folder, never the film that is being written.
+    expect(shown('deliver-job-output')!.textContent).toBe('Exports');
+    // Stopped, it keeps the films that it had finished; done, it wrote them all.
+    await tell('render.queue.changed', queue(5, [clips('cancelled', { error: 'the job was stopped', result: { frame: 43, frames: 120, fps: 30, written: films.slice(0, 2) } }), job('job-2', 'queued')]));
+    expect(shown('deliver-job-films')!.querySelector('summary')!.textContent).toBe('2 / 3 files written');
+    await tell('render.queue.changed', queue(6, [clips('done', { result: { frame: 120, frames: 120, fps: 30, written: films } }), job('job-2', 'queued')]));
+    expect(shown('deliver-job-films')!.querySelector('summary')!.textContent).toBe('3 / 3 files written');
+    expect(listed()).toEqual(['Cut_c1_001.mov', 'Cut_c2_002.mov', 'Cut_c3_003.mov']);
+    // Show in folder names the job to the shell, which opens the folder of its films.
+    fireEvent.click(within(card('job-1')).getByRole('button', { name: 'Show in folder Cut job-1' }));
+    await settle();
+    expect(shell.revealQueueJob).toHaveBeenCalledWith('job-1');
+    // A job of one clip writes one file.
+    await tell('render.queue.changed', queue(7, [clips('queued', { files: films.slice(0, 1) })]));
+    expect(shown('deliver-job-files')!.textContent).toBe(' · 1 file');
   });
 
   it('starts every job that waits or those ticked, stops the run, and tries again, removes, clears and moves jobs', async () => {

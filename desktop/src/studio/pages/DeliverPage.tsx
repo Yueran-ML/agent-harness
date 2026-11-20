@@ -106,7 +106,7 @@ export function DeliverPage({ bridge, native, session, revision, language, media
   useEffect(() => {
     setFolder(null); setEditing(null); setProblem(null); setStandards([]);
     let gone = false;
-    callEngine(bridge, 'audio.standards', {}, { expectedSession: session }).then((result) => { if (!gone) setStandards(result.standards); }, () => {});
+    callEngine(bridge, 'audio.standards', {}, { expectedSession: session }).then((result) => { if (!gone) setStandards(Array.isArray(result?.standards) ? result.standards : []); }, () => {});
     return () => { gone = true; };
   }, [bridge, session]);
   // Another timeline is rendered whole at first, with the subtitle track that it shows; a preset is applied to it anew.

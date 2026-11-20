@@ -888,6 +888,23 @@ describe('the studio as a keyboard and a reader know it', () => {
       .includes(method as string))).toEqual([]);
   });
 
+  it('shows the Deliver page at Ctrl+M, from any page of the studio', async () => {
+    const engine = engineWith(projectOf(mediaOf('m1')));
+    await studio(engine);
+    expect(one('page-media').getAttribute('aria-selected')).toBe('true');
+    // M alone, held down, or with other keys beside Ctrl, is not it.
+    for (const held of [{}, { ctrlKey: true, shiftKey: true }, { ctrlKey: true, altKey: true }, { ctrlKey: true, repeat: true }]) fireEvent.keyDown(one('studio'), { key: 'm', ...held });
+    expect(marked('deliver-page')).toHaveLength(0);
+    fireEvent.keyDown(one('studio'), { key: 'm', ctrlKey: true });
+    expect(one('page-deliver').getAttribute('aria-selected')).toBe('true');
+    expect(marked('deliver-page')).toHaveLength(1);
+    fireEvent.click(one('page-edit'));
+    expect(marked('deliver-page')).toHaveLength(0);
+    fireEvent.keyDown(document.body, { key: 'M', metaKey: true });
+    expect(marked('deliver-page')).toHaveLength(1);
+    await settle();
+  });
+
   it('says where the playhead is in timecode, on a bar that the keyboard reaches', async () => {
     const engine = engineWith(projectOf(mediaOf('m1')), { state: stateOf({ frame: 60, last: 249 }) });
     await studio(engine);

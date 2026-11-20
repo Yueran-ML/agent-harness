@@ -44,6 +44,13 @@
 //! and `albums`, see [`crate::photo`]). Each is written only where the project has some, and
 //! may be left out, as none: so a project with no photo is written as it was in schema 5 but
 //! for its schema, and one of schema 5 is read into schema 6 as it is (see [`crate::upgrade`]).
+//!
+//! Within schema 6 came what a project is exchanged with other editors by: the markers of a
+//! timeline and of a clip (`markers`, see [`crate::marker`]), the timecode that a timeline
+//! starts at (`start_timecode`, see [`crate::timecode`]), a name of a clip's own (`name`), and,
+//! in the facts of media, the timecode of its first frame and the name of its reel
+//! (`timecode`, `reel`). Each is written only where it is there, and may be left out: so a
+//! project without them is written as it was, to the byte, and read as it was.
 
 use serde::ser::SerializeStruct;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
@@ -56,11 +63,13 @@ use crate::color::ColorFacts;
 use crate::color_management::{ColorOverride, ColorSettings};
 use crate::fusion::Composition;
 use crate::grade::{Composite, Grade, Group, Param};
+use crate::marker::Marker;
 use crate::ops::Invalid;
 use crate::photo::{Album, Photo};
 use crate::retime::{Retime, RetimeProcess};
 use crate::stabilize::Stabilize;
 use crate::time::{Rate, Speed, Time};
+use crate::timecode::Timecode;
 
 /// The schema of a project that this engine reads and writes.
 pub const SCHEMA: u32 = 6;
@@ -272,7 +281,23 @@ pub struct Facts {
     pub video: Option<VideoFacts>,
     /// Its sound, if it has any.
     pub audio: Option<AudioFacts>,
+    /// The timecode of its first frame, where the file says one: the number of that frame
+    /// from `00:00:00:00` at the rate of its picture, and whether it is written dropping
+    /// frames (see [`crate::timecode`]), as the `timecode` of the file, of its picture or of
+    /// its timecode track says. Only a file with a picture that is not a still has one. None
+    /// where the file says none, or where it was not read, as in a project whose media was
+    /// probed before it was: left out of the JSON, and read so where it is.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub timecode: Option<Timecode>,
+    /// The name of its reel, or of its tape, where the file says one (`reel_name`): from 1 to
+    /// [`LONGEST_REEL`] characters. None where it says none, or where it was not read: left
+    /// out of the JSON, and read so where it is.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reel: Option<String>,
 }
+
+/// The most characters of the name of the reel of media.
+pub const LONGEST_REEL: usize = 255;
 
 /// The picture of a file.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -376,6 +401,18 @@ pub struct Timeline {
     /// The settings of its sound. It may be left out, as those of a new timeline.
     #[serde(default)]
     pub audio: TimelineAudio,
+    /// The timecode of its first frame, frame 0 (see [`crate::timecode`]): frame `k` is shown
+    /// and exported as the timecode `k` frames after it. It drops frames only at a rate that
+    /// does, and is within the day. It is written only where it is not `00:00:00:00` without
+    /// drop-frame, and may be left out, as that: so a timeline written before it starts at
+    /// `00:00:00:00`, as it was shown. A client that makes a new timeline gives it
+    /// [`Timecode::hour`], `01:00:00:00`, as `DaVinci Resolve` starts one.
+    #[serde(default, skip_serializing_if = "Timecode::is_zero")]
+    pub start_timecode: Timecode,
+    /// Its markers (see [`crate::marker`]), each at a frame of the timeline, in the order of
+    /// their frames. It is written only where there is one, and may be left out, as none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub markers: Vec<Marker>,
 }
 
 /// What a track holds: picture, sound or subtitles.
@@ -691,6 +728,17 @@ pub struct Clip {
     /// none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stabilize: Option<Stabilize>,
+    /// A name of its own, of 1 to [`crate::grade::LONGEST_LABEL`] characters, or none, for
+    /// the name of its media, or of what it is, where it is shown or exported: "custom clip
+    /// names that are tied to a specific timeline", which leave the name of the media as it is
+    /// (Reference Manual 20, p. 879). It is written only where it is there, and may be left
+    /// out, as none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    /// Its markers (see [`crate::marker`]), each at a place of its source, in the order of
+    /// their places. It is written only where there is one, and may be left out, as none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub markers: Vec<Marker>,
 }
 
 impl Clip {
@@ -1706,6 +1754,8 @@ impl Timeline {
             vcas: vec![],
             track_groups: vec![],
             audio: TimelineAudio::default(),
+            start_timecode: Timecode::ZERO,
+            markers: vec![],
         }
     }
 }
@@ -1774,6 +1824,8 @@ impl Clip {
             group: None,
             fusion: None,
             stabilize: None,
+            name: None,
+            markers: vec![],
         }
     }
 
@@ -1823,6 +1875,18 @@ impl Clip {
     #[must_use]
     pub fn end(&self) -> i64 {
         self.start.saturating_add(self.length)
+    }
+
+    /// The name that it is shown and exported by: its own where it has one, else that of its
+    /// media in `project`. None for a clip of a title or a colour with no name of its own, and
+    /// for one whose media the project has not.
+    #[must_use]
+    pub fn name_in<'a>(&'a self, project: &'a Project) -> Option<&'a str> {
+        self.name.as_deref().or_else(|| {
+            let media = self.media()?;
+            let found = project.media.iter().find(|m| m.id == *media)?;
+            Some(found.name.as_str())
+        })
     }
 }
 
@@ -1886,6 +1950,8 @@ impl Project {
                         layout: None,
                         streams: None,
                     }),
+                    timecode: None,
+                    reel: None,
                 },
                 proxy: None,
                 name: "talk.mp4".into(),

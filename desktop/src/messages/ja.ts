@@ -14,6 +14,7 @@
  * - The terms are those of the Japanese guide: ターン, タスク, ステップ, 承認.
  */
 import { fairlightJa } from './fairlight';
+import { markersJa } from './markers';
 import { splitDuration } from './duration';
 import type { Messages, Weekday } from './en';
 import { afterWord, beforeWord, between } from './spacing';
@@ -756,6 +757,8 @@ export const ja: Messages = {
 
     studio: {
       fairlightPage: fairlightJa,
+      // Markers, the timecode that a timeline starts at and the name of a clip.
+      markers: markersJa,
       timeline: {
         select: '選択モード', trim: 'トリム編集モード', blade: 'ブレード編集モード', snap: 'スナップ', linked: 'リンク選択', target: 'ターゲットトラック',
         title: 'タイムライン', position: 'タイムラインの再生ヘッド',

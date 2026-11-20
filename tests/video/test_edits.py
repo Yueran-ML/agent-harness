@@ -215,6 +215,8 @@ def test_operations_set_what_is_given_and_tell_null_from_left_out() -> None:
                 {"id": "", "kind": "subtitle", "name": "", "enabled": True, "locked": False,
                  "language": "en", "cues": []},
             ],
+            # A new timeline starts at 01:00:00:00 at its rate: 3600 seconds of 30 frames.
+            "start_timecode": {"frame": 108000, "drop_frame": False},
         },
     }  # fmt: skip
     assert clip == {

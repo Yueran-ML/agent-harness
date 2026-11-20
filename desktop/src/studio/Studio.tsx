@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent } from 'react';
 import { Film, FolderOpen, Image as PhotoIcon, Palette, PanelRightClose, PanelRightOpen, Scissors, Settings, WandSparkles, X } from 'lucide-react';
 import { useWords } from '../app/locale';
 import { shortcut, studioSupported } from '../app/system';
@@ -25,7 +25,7 @@ import { viewerDisplayOf } from './viewerDisplay';
 import { hasViewerLut, useColorViewerLut } from './colorViewerLut';
 import { duration } from './timeline/geometry';
 import type { Marks } from './timeline/snap';
-import { framesOf, rateOf } from './timecode';
+import { clockOf, framesOf, rateOf } from './timecode';
 import { useMonitor } from './useMonitor';
 import type { ViewerNotice } from './Viewer';
 import type { PhotoSubject } from './color/photoSubject';
@@ -202,7 +202,11 @@ export function Studio({ cwd, engine, language, conversationHidden = false, onTo
     void callEngine(bridge, method, params).catch(fail(said));
   };
   const source = useMonitor(bridge, 'source', sourceState, rate, last, fail(words.hint.studio.failed));
-  const timelineMonitor = useMonitor(bridge, 'timeline', timelineState, (playing ?? selected)?.rate ?? NO_RATE, timelineLast, fail(words.hint.studio.failed));
+  // The timeline monitor writes its frames by the clock of its timeline: from the timecode that the timeline starts at.
+  const shownTimeline = playing ?? selected;
+  const timelineClock = useMemo(() => (shownTimeline ? clockOf(shownTimeline) : NO_RATE),
+    [shownTimeline?.rate.num, shownTimeline?.rate.den, shownTimeline?.start_timecode?.frame, shownTimeline?.start_timecode?.drop_frame]);
+  const timelineMonitor = useMonitor(bridge, 'timeline', timelineState, timelineClock, timelineLast, fail(words.hint.studio.failed));
   // The keys of the Media page go to its source monitor; the Edit page takes its own.
   useStudioKeys(page === 'media' && source.loaded, source.context, source.run);
 

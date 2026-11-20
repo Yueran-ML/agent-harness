@@ -1031,3 +1031,107 @@ def test_the_tool_tells_what_the_edits_of_speed_points_do() -> None:
     assert "at is a frame of the clip" in told
     assert "silent in a freeze" in told
     assert "set_speed is refused (retimed) on such a clip until reset_speed" in told
+
+
+async def test_info_tells_markers_names_and_timecodes(studio: tuple[Desk, Fake]) -> None:
+    """What a project is exchanged with other editors by, as ``video_info`` tells it."""
+    from support.studio import clip_of, timeline_of, track_of
+
+    desk, fake = studio
+    fake.project["media"] = [
+        {
+            "id": "m1",
+            "name": "A001_C003",
+            "bin": None,
+            "path": "A001_C003.mov",
+            "facts": {
+                "duration": {"ticks": 128000, "scale": 12800},
+                "video": {"width": 1920, "height": 1080, "rate": {"num": 25, "den": 1}},
+                "timecode": {"frame": 90000 + 12, "drop_frame": False},
+                "reel": "A001",
+            },
+        },
+        {"id": "m2", "name": "music", "bin": None, "path": "music.wav", "facts": {}},
+    ]
+    # The clip begins 10 frames into its media (512 ticks a frame), at frame 20 of the timeline.
+    marked = {
+        **clip_of("c1", 20, 40, ticks=10 * 512),
+        "name": "Interview, take 2",
+        "markers": [edits.marker(15 * 512, id="r5", name="Laugh"), edits.marker(0, id="r6")],
+    }
+    fake.project["timelines"] = [
+        {
+            **timeline_of(track_of("V1", [marked, clip_of("c2", 60, 10)], kind="video")),
+            "start_timecode": {"frame": 90000, "drop_frame": False},
+            "markers": [edits.marker(50, id="r3", color="red", name="Scene 2", note="Tighten")],
+        }
+    ]
+    told = result(await desk.call("video_info"))
+    timeline = told["timelines"][0]
+    assert timeline["start_timecode"] == {"frame": 90000, "drop_frame": False}
+    assert timeline["starts_at"] == "01:00:00:00"
+    assert timeline["markers"] == [
+        {
+            **edits.marker(50, id="r3", color="red", name="Scene 2", note="Tighten"),
+            "frame": 50,
+            "timecode": "01:00:02:00",
+        }
+    ]
+    first, second = timeline["tracks"][0]["clips"]
+    assert first["name"] == "Interview, take 2"
+    # Frame 15 of the media is the clip's frame 5: frame 25 of the timeline. The other marker is
+    # at a place before what the clip shows, and is shown at no frame.
+    assert first["markers"] == [
+        {**edits.marker(15 * 512, id="r5", name="Laugh"), "frame": 25, "timecode": "01:00:01:00"},
+        {**edits.marker(0, id="r6"), "frame": None},
+    ]
+    assert "name" not in second
+    assert "markers" not in second
+    with_code, without = told["media"]
+    assert with_code["starts_at"] == "01:00:00:12"
+    assert with_code["facts"]["reel"] == "A001"
+    assert "starts_at" not in without
+    # A timeline that says no start, and has no markers, is told as it was.
+    fake.project["timelines"] = [timeline_of(track_of("V1", [clip_of("c2", 60, 10)], kind="video"))]
+    plain = result(await desk.call("video_info"))["timelines"][0]
+    assert "starts_at" not in plain
+    assert "markers" not in plain
+
+
+async def test_the_edit_tool_says_how_markers_names_and_the_start_timecode_are_set(
+    studio: tuple[Desk, Fake],
+) -> None:
+    desk, fake = studio
+    described = desk.tools.registry["video_edit"].schema.description
+    for word in (
+        "add_marker",
+        "set_marker",
+        "remove_marker",
+        "set_markers",
+        "start_timecode",
+        "fuchsia",
+    ):
+        assert word in described, word
+    assert "starts_at" in desk.tools.registry["video_info"].schema.description
+    # The operations that it describes are taken, as one step.
+    changed = result(
+        await desk.call(
+            "video_edit",
+            edits=[
+                edits.add_timeline(
+                    "Cut", edits.Rate(num=25, den=1), id="$film", tracks=[edits.track("video")]
+                ),
+                edits.add_marker("$film", 50, color="red", name="Scene 2"),
+            ],
+        )
+    )
+    assert changed["names"]["$film"] == "t1"
+    assert len(fake.steps) == 1
+    timeline = fake.project["timelines"][0]
+    assert [(one["at"], one["color"], one["name"]) for one in timeline["markers"]] == [
+        (50, "red", "Scene 2")
+    ]
+    # A timeline that the agent adds starts at one hour: the marker is told from there.
+    told = result(await desk.call("video_info"))["timelines"][0]
+    assert told["starts_at"] == "01:00:00:00"
+    assert (told["markers"][0]["frame"], told["markers"][0]["timecode"]) == (50, "01:00:02:00")

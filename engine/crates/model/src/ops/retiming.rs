@@ -334,6 +334,7 @@ mod tests {
                 pitch: None,
                 channels: None,
                 source: None,
+                name: None,
             };
         for op in [
             set_clip(Some(Speed { num: 2, den: 1 }), None, None),

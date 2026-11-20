@@ -77,6 +77,8 @@ fn project_of(media: Media) -> Project {
             vcas: Vec::new(),
             track_groups: Vec::new(),
             audio: columbina_model::TimelineAudio::default(),
+            start_timecode: columbina_model::Timecode::ZERO,
+            markers: Vec::new(),
         }],
         groups: Vec::new(),
         color: columbina_model::ColorSettings::default(),

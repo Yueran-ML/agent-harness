@@ -2,7 +2,7 @@ import { useState, type FormEvent } from 'react';
 import { useWords } from '../../app/locale';
 import { Sheet } from '../../app/Sheet';
 import type { RenderCodec, RenderOptions, RenderQuality, SubtitleTrack, Timeline } from '../engine';
-import { outFrame, timecode } from '../timecode';
+import { clockOf, outFrame, timecode } from '../timecode';
 import { duration } from '../timeline/geometry';
 import type { Marks } from '../timeline/snap';
 import type { RenderRefusal, RenderStart } from './renders';
@@ -117,7 +117,7 @@ export function RenderDialog({ timelines, chosen, marks, running, onStart, onClo
         <label><input type="radio" name="render-range" checked={!marked} onChange={() => setPart('whole')} data-test="range-whole" />{labels.whole}</label>
         <label><input type="radio" name="render-range" checked={marked} disabled={range === null} onChange={() => setPart('marked')} data-test="range-marked" />
           {labels.marked}
-          {range !== null && timeline !== null && <span className="mono caption" data-test="range-marks">{timecode(range.from, timeline.rate)} – {timecode(outFrame(range.to), timeline.rate)}</span>}
+          {range !== null && timeline !== null && <span className="mono caption" data-test="range-marks">{timecode(range.from, clockOf(timeline))} – {timecode(outFrame(range.to), clockOf(timeline))}</span>}
         </label>
         {range === null && <p className="caption" data-test="range-hint">{hints.marks}</p>}
       </fieldset>

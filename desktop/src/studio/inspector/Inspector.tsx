@@ -9,7 +9,7 @@ import { ClipEffects } from './ClipEffects';
 import { ClipColor, ClipTitle, isColor, isTitle } from './ClipTitle';
 import { ClipVideo } from './ClipVideo';
 import { CuePanel, cueOf } from './CuePanel';
-import { FieldsLocked } from './fields';
+import { FieldsLocked, TextField } from './fields';
 import { TimelineSettings } from './TimelineSettings';
 import { TransitionPanel } from './TransitionPanel';
 import { useCommit } from './useCommit';
@@ -17,6 +17,8 @@ import { refusalOf } from './refusal';
 import { AudioConfig } from './AudioConfig';
 import { InsertSlots } from '../fairlight/InsertSlots';
 import { useFairlightText } from '../fairlight/words';
+import { useMarkerText } from '../timeline/markerWords';
+import { ownName } from '../timeline/RenameClip';
 
 type Tab = 'source' | 'video' | 'audio' | 'file' | 'effects';
 
@@ -38,6 +40,10 @@ type Tab = 'source' | 'video' | 'audio' | 'file' | 'effects';
  * The Effects tab, as DaVinci Resolve's beside Video, Audio and File, has the effects of the one clip of picture chosen, which are
  * nodes of its composition (`ClipEffects`), and the effects of the clips of sound chosen (`InsertSlots`). Where the page can open
  * the Fusion page (`onFusion`), it has a button that opens that clip there.
+ *
+ * Above the tabs is the name of the clips chosen: a name of a clip's own, in this timeline only, or without one the
+ * name of its media (Reference Manual 20, p. 879). Written anew it names the clips chosen; left empty, or written as
+ * the media is named, the clip has no name of its own again.
  */
 export function Inspector({ bridge, session, revision, timeline, media, clips: ids, transition: transitionId, cue: cueId = null, onSpeed, frame = 0, onSeek = () => {}, onCurves, onFusion }: {
   bridge: Pick<EngineBridge, 'call' | 'onEvent'>; session: number; revision: number; timeline: Timeline | null; media: readonly Media[];
@@ -50,6 +56,7 @@ export function Inspector({ bridge, session, revision, timeline, media, clips: i
 }) {
   const words = useWords();
   const t = useFairlightText();
+  const mt = useMarkerText();
   const labels = words.label.studio.inspector;
   const { commit, refusal, setRefusal } = useCommit({ bridge, revision, session, timeline });
   // Clips on locked tracks cannot be changed here (Reference Manual 20, p. 762): where some chosen
@@ -95,8 +102,22 @@ export function Inspector({ bridge, session, revision, timeline, media, clips: i
   const firstTab = tabs[0] ?? 'video';
   useEffect(() => { setTab(firstTab); }, [tabKey, firstTab]);
   const mediaClips = chosen.all.filter(clip => clip.source.kind === 'media');
-  const name = (clip: Clip) => clip.source.kind === 'media' ? media.find(item => item.id === (clip.source as { media: string }).media)?.name ?? clip.source.media
+  /** What a clip is shown by without a name of its own: the name of its media, or what it is. */
+  const mediaName = (clip: Clip) => clip.source.kind === 'media' ? media.find(item => item.id === (clip.source as { media: string }).media)?.name ?? clip.source.media
     : clip.source.kind === 'title' ? clip.source.text : words.label.studio.timeline.color;
+  const name = (clip: Clip) => clip.name ?? mediaName(clip);
+  const commonName = chosen.all.length > 0 && chosen.all.every(clip => name(clip) === name(chosen.all[0])) ? name(chosen.all[0]) : null;
+  /** Name the clips chosen: each that is not named so already, in one transaction; nothing written takes the names of their own away. */
+  const rename = (text: string) => void commit(now => {
+    const locations = clipLocations(now);
+    const ops = chosen.all.flatMap(({ id }) => {
+      const clip = locations.get(id)?.clip;
+      if (!clip) return [];
+      const own = ownName(text, mediaName(clip));
+      return own === (clip.name ?? null) ? [] : [{ op: 'set_clip' as const, timeline: now.id, id, name: own }];
+    });
+    return ops.length > 0 ? ops : null;
+  });
   const tabName: Record<Tab, string> = { source: titles.length > 0 ? labels.title : labels.generator, video: labels.video, audio: labels.audio, file: t('File'), effects:t('Effects') };
 
   let body;
@@ -120,6 +141,7 @@ export function Inspector({ bridge, session, revision, timeline, media, clips: i
           disabled={chosen.locked} onClick={() => onSpeed(chosen.all.map(clip => clip.id))} data-test="open-speed"><Gauge size={14} /></button>}
       </div>
       {chosen.locked && <p className="caption" data-test="inspector-locked">{words.hint.studio.inspector.locked}</p>}
+      <TextField key={chosen.all.map(clip => clip.id).join(' ')} name="clip_name" label={mt('Clip name')} value={commonName} allowEmpty disabled={chosen.locked} onCommit={rename} />
       {tabs.length > 1 && <div className="inspector-tabs" role="tablist" aria-label={words.label.studio.editPage.inspector}>
         {tabs.map(each => <button key={each} type="button" role="tab" aria-selected={each === shown} onClick={() => setTab(each)}>{tabName[each]}</button>)}
       </div>}

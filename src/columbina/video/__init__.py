@@ -1341,6 +1341,10 @@ def tools_of(videos: Videos) -> list[Tool[Any, str | look.Looked]]:
                 "List media, bins and timelines, with tracks, clips, source in/out, "
                 "placement, duration, speed, speed points (retime) and transitions; graded "
                 "clips and timelines with their grades in short, and the groups of grades. "
+                "Markers of a timeline and of a clip come with the timeline frame and timecode "
+                "each is shown at (frame null: the clip is trimmed past it); a clip's own name "
+                "where it has one; starts_at is a timeline's start timecode and the timecode "
+                "of a media file's first frame, facts.reel its reel. "
                 "Omit timeline to list all. "
                 "scope=audio lists static mixer settings and this client's latest completed "
                 "analysis per timeline, with snapshot revision and stale status. It does not "
@@ -1586,6 +1590,22 @@ automation. When you delete, move or cut clips for the user as they would by han
 grouped:true to lift/ripple_delete/move/insert_move/blade/ripple_delete_range: then an active
 track group whose linked has "editing" also cuts its other tracks over the same frames (only
 those frames: a music bed under lifted dialogue keeps the rest).
+Markers (basic ops; one marker per place, else out_of_range): {op:"add_marker",timeline:"t1",
+marker:{id:"",at:120,length?:0,color?:"blue",name?:"",note?:""}} marks frame 120 of the
+timeline; with clip:"c1" it marks the clip, and at is then a place of its SOURCE: media ticks
+in the scale of the clip's source in (a title or color clip: its own frame from 0), so it
+stays on its moment however the clip is moved, trimmed or retimed. To mark a clip at a
+timeline frame, take source in + (frame - clip start) frames in ticks (a clip at 1x forward).
+length is in the same unit as at. Colors: blue cyan green yellow red pink purple fuchsia rose
+lavender sky mint lemon sand cocoa cream. set_marker {timeline,clip?,id,at?,length?,color?,
+name?,note?} changes or moves one, remove_marker {timeline,clip?,id} takes it away,
+set_markers {timeline,clip?,markers:[...]} sets them all ([] clears). video_info lists each
+with the timeline frame and timecode it is shown at.
+set_clip name:"Interview, take 2" names a clip in its timeline only (1-100 characters; null:
+the media's name again). set_timeline start_timecode:{frame:90000,drop_frame:false} is the
+timecode of frame 0, counted at the timeline rate rounded (25 fps: 90000 is 01:00:00:00);
+drop_frame only at 29.97/59.94 (01:00:00;00 is frame 107892 at 29.97). A timeline you add
+starts at 01:00:00:00 unless add_timeline says start_timecode. Timeline frames stay 0-based.
 To create a timeline, use {op:"add_timeline",timeline:{id:"$film",name:"Cut",
 rate:{num:25,den:1},width:1920,height:1080,sample_rate:48000,tracks:[]}}, followed in the same
 batch by {edit:"add_track",timeline:"$film",kind:"video"} and an audio track as needed.

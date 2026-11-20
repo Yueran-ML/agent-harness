@@ -1,7 +1,8 @@
 import { useId } from 'react';
 import { useWords } from '../../app/locale';
 import type { Op, Rate, Timeline } from '../engine';
-import { rateText } from '../timecode';
+import { dropsFrames, enteredStart, rateText, startTimecode, timecodeAtRate, timecodeText } from '../timecode';
+import { useMarkerText } from '../timeline/markerWords';
 import { ChoiceField, NumberField, TextField } from './fields';
 import type { Commit } from './useCommit';
 
@@ -24,11 +25,18 @@ export const rateKey = (rate: Rate) => `${rate.num}/${rate.den}`;
  * timeline has a clip or a subtitle, and says that a new timeline can take another; the other
  * settings stay open. Should the engine still refuse a rate (content came meanwhile), it is said
  * in a sentence of its own.
+ *
+ * The timecode that the timeline starts at is typed whole, `01:00:00:00`, and whether it drops
+ * frames is offered only at a rate that can (29.97 and its whole multiples). A change of the
+ * rate keeps what the start is written as: one hour is one hour at the new rate, sent with it.
  */
 export function TimelineSettings({ timeline, commit }: { timeline: Timeline; commit: Commit }) {
   const words = useWords();
   const labels = words.label.studio.inspector;
   const hints = words.hint.studio.inspector;
+  const mt = useMarkerText();
+  const start = startTimecode(timeline);
+  const startText = timecodeText(start, timeline.rate);
   const set = (change: Omit<Extract<Op, { op: 'set_timeline' }>, 'op' | 'id'>) =>
     void commit(() => [{ op: 'set_timeline', id: timeline.id, ...change }], { overrides: { out_of_source: hints.rateRefused } });
   const rateNote = useId();
@@ -52,9 +60,14 @@ export function TimelineSettings({ timeline, commit }: { timeline: Timeline; com
       options={rates.map(rate => ({ value: rateKey(rate), label: words.label.studio.fps(rateText(rate)) }))}
       onCommit={value => {
         const [num, den] = value.split('/').map(Number);
-        set({ rate: { num, den } });
+        set({ rate: { num, den }, ...(timeline.start_timecode ? { start_timecode: timecodeAtRate(timeline.start_timecode, timeline.rate, { num, den }) } : {}) });
       }} />
     {hasClips && <p id={rateNote} className="caption inspector-note" data-test="rate-locked">{hints.rate}</p>}
+    <TextField name="start_timecode" label={mt('Start timecode')} value={startText}
+      onCommit={text => { const read = enteredStart(text, timeline.rate, start.drop_frame); if (read) set({ start_timecode: read }); }} />
+    {dropsFrames(timeline.rate) && <ChoiceField name="drop_frame" label={mt('Drop frame timecode')} value={start.drop_frame ? 'drop' : 'whole'}
+      options={[{ value: 'whole', label: mt('Non-drop frame') }, { value: 'drop', label: mt('Drop frame') }]}
+      onCommit={value => set({ start_timecode: enteredStart(startText, timeline.rate, value === 'drop') ?? start })} />}
     <ChoiceField name="sample_rate" label={labels.sampleRate} value={String(timeline.sample_rate)}
       options={SAMPLE_RATES.map(rate => ({ value: String(rate), label: `${rate / 1000} kHz` }))}
       onCommit={value => set({ sample_rate: Number(value) })} />

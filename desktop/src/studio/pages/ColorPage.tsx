@@ -11,7 +11,7 @@ import {
 import { editingAllowed, inStudio, useStudioKeys } from '../keys';
 import { MonitorPane } from '../MonitorPane';
 import { Thumbnails } from '../media/Thumbnails';
-import { rateOf, timecode } from '../timecode';
+import { clockOf, rateOf, timecode } from '../timecode';
 import type { MonitorControls } from '../useMonitor';
 import { Viewer, type ViewerNotice } from '../Viewer';
 import { useTimelineLoad } from './useTimelineLoad';
@@ -572,7 +572,7 @@ export function ColorPage({
   const currentMedia = current?.clip.source.kind === 'media' ? mediaById.get(current.clip.source.media) : undefined;
   const headValue = (() => {
     if (frame === null || selected === null) return '';
-    if (headTimecode === 'record') return timecode(frame, selected.rate);
+    if (headTimecode === 'record') return timecode(frame, clockOf(selected));
     if (headTimecode === 'recordFrame') return String(frame);
     const source = current === null ? null : sourceFrameAt(current.clip, frame - current.clip.start, selected.rate, currentMedia);
     if (source === null) return headTimecode === 'source' ? '--:--:--:--' : '--';

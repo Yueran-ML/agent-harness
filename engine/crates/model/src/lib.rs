@@ -12,6 +12,7 @@ pub mod fusion;
 pub mod grade;
 pub mod history;
 pub mod keyframes;
+pub mod marker;
 pub mod media_audio;
 pub mod ops;
 pub mod photo;
@@ -25,6 +26,7 @@ pub mod samples;
 pub mod span;
 pub mod stabilize;
 pub mod time;
+pub mod timecode;
 pub mod upgrade;
 
 pub use audio::{
@@ -48,6 +50,7 @@ pub use grade::{
     Qualifier, QualifierMode, ShotMatch, Target,
 };
 pub use history::{Applied, Changed, History, Step, TransactionError, HISTORY_MOST};
+pub use marker::{Marker, MarkerColor};
 pub use media_audio::MediaAudioTrack;
 pub use ops::{
     apply, apply_done, AlbumPlace, InsertsOf, Invalid, LanesOf, Op, OpError, PhotoChange,
@@ -63,3 +66,4 @@ pub use project::{
 };
 pub use stabilize::Stabilize;
 pub use time::{Rate, Speed, Time};
+pub use timecode::Timecode;

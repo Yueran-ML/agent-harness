@@ -121,12 +121,17 @@ const replayAlbums: PhotoAlbum[] = [
   { id: 'l14', name: 'Portfolio', photos: ['p10'] },
 ];
 
-/** An operation as the engine does it: a photo or an album added without an id is given the next one (`p` or `l` and a number). */
+/**
+ * An operation as the engine does it: a photo, an album or a marker added without an id is given the next one (`p`, `l`
+ * or `r` and a number).
+ */
 function named(op: Op, next: () => number): Op {
   if (op.op === 'add_photos') {
     return { ...op, photos: op.photos.map(placed => (placed.photo.id === '' ? { ...placed, photo: { ...placed.photo, id: `p${next()}` } } : placed)) };
   }
   if (op.op === 'add_album' && op.album.id === '') return { ...op, album: { ...op.album, id: `l${next()}` } };
+  if (op.op === 'add_marker' && op.marker.id === '') return { ...op, marker: { ...op.marker, id: `r${next()}` } };
+  if (op.op === 'set_markers') return { ...op, markers: op.markers.map(marker => (marker.id === '' ? { ...marker, id: `r${next()}` } : marker)) };
   return op;
 }
 

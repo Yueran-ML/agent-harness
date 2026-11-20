@@ -71,6 +71,8 @@ fn media() -> Vec<Media> {
                 layout: None,
                 streams: None,
             }),
+            timecode: None,
+            reel: None,
         },
         proxy: None,
         name: format!("{id}.mp4"),
@@ -558,6 +560,7 @@ fn fades(
         pitch: None,
         channels: None,
         source: None,
+        name: None,
     }
 }
 

@@ -56,6 +56,14 @@ of a clip (``track.stabilize``) is refused as the engine refuses one, and is mad
 pans a step further to the right each frame, but at the frames of ``stabilize_lost``; its
 analysis is written at the end as one change, and nothing where it is stopped.
 
+Markers are kept as simply: ``add_marker``, ``remove_marker``, ``set_marker`` and ``set_markers``
+do what they say to the markers of a timeline, or of its clip where they name one; a marker with
+no id, or with a ``$name``, is given ``r`` and the next number, and is written whole; they are
+kept in the order of their places, a second one at a place is refused (``out_of_range``), and a
+timeline or a clip with none is written without ``markers``. A clip whose name is set ``null`` is
+written without one, and a timeline set to start at ``00:00:00:00`` without ``start_timecode``,
+as the engine writes them.
+
 In a test, :func:`served` serves a project in the loop of the test. As a program, run it the way
 the engine is run, ``python fake_engine.py --project DIR --headless [--idle-seconds N]``, and with
 ``--mode`` it ends as an engine that cannot start ends instead:
@@ -184,6 +192,7 @@ def _even_side(side: object) -> bool:
 _KINDS = {"add_media": "media", "add_timeline": "timeline", "add_track": "track", "add_bin": "bin"}
 _LETTERS = {"media": "m", "timeline": "t", "clip": "c", "bin": "b"}
 _TRACK_LETTERS = {"video": "V", "audio": "A", "subtitle": "S"}
+_MARKER_OPS = {"add_marker", "remove_marker", "set_marker", "set_markers"}
 _GRADE_OPS = {
     "add_node",
     "remove_node",
@@ -1402,6 +1411,9 @@ class Fake:
         if op["op"] in _STABILIZE_OPS:
             self._stabilized(op, names, index)
             return
+        if op["op"] in _MARKER_OPS:
+            self._marked(op, names, index)
+            return
         kind = _KINDS.get(op["op"], "clip" if op["op"] == "insert_clip" else None)
         for key in ("timeline", "track", "id"):
             if key in op and key != kind:
@@ -2106,6 +2118,13 @@ class Fake:
         elif name == "set_timeline":
             timeline = self._timeline(str(op["id"]), index)
             timeline.update({key: value for key, value in op.items() if key not in ("op", "id")})
+            # A timeline that starts at 00:00:00:00 is written without where it starts, as the
+            # engine writes it.
+            if timeline.get("start_timecode") in (
+                {"frame": 0},
+                {"frame": 0, "drop_frame": False},
+            ):
+                del timeline["start_timecode"]
         elif name == "remove_track":
             timeline = self._timeline(str(op["timeline"]), index)
             timeline["tracks"] = [one for one in timeline["tracks"] if one["id"] != op["id"]]
@@ -2139,6 +2158,58 @@ class Fake:
                 raise self._refused(index, "missing", "no such media", what="media", id=op["id"])
             told = media.setdefault("color_override", {"input": None, "levels": "auto"})
             told.update({key: op[key] for key in ("input", "levels") if key in op})
+
+    def _marked(self, op: dict[str, Any], names: dict[str, str], index: int) -> None:
+        """Apply an operation on the markers of a timeline, or of a clip of it, simply."""
+        op["timeline"] = self._named(op["timeline"], names, index)
+        if op.get("clip") is None:
+            holder = self._timeline(str(op["timeline"]), index)
+        else:
+            op["clip"] = self._named(op["clip"], names, index)
+            holder = self._found_clip(op["timeline"], op["clip"], index)
+        markers = [dict(one) for one in holder.get("markers", [])]
+
+        def made(marker: dict[str, Any]) -> dict[str, Any]:
+            whole = {"length": 0, "color": "blue", "name": "", "note": "", **marker}
+            given = str(whole.get("id", ""))
+            if not given or given.startswith("$"):
+                whole["id"] = f"r{self.project['next_id']}"
+                self.project["next_id"] += 1
+                if given:
+                    names[given] = whole["id"]
+            return whole
+
+        name = op["op"]
+        if name == "add_marker":
+            op["marker"] = made(op["marker"])
+            markers.append(op["marker"])
+        elif name == "set_markers":
+            markers = [made(one) for one in op["markers"]]
+        else:
+            op["id"] = self._named(op["id"], names, index)
+            found = [one for one in markers if one["id"] == op["id"]]
+            if not found:
+                message = f"there is no marker {op['id']}"
+                raise self._refused(index, "missing", message, what="marker", id=op["id"])
+            if name == "remove_marker":
+                markers.remove(found[0])
+            else:
+                settings = ("at", "length", "color", "name", "note")
+                found[0].update({key: op[key] for key in settings if op.get(key) is not None})
+        ids = [one["id"] for one in markers]
+        if len(set(ids)) != len(ids):
+            raise self._refused(index, "taken", "a marker holds the id", what="marker")
+        places = [one["at"] for one in markers]
+        if len(set(places)) != len(places):
+            message = "a marker is at that place already"
+            raise self._refused(index, "out_of_range", message, what="marker_place")
+        markers.sort(key=lambda one: one["at"])
+        if name == "set_markers":
+            op["markers"] = markers
+        if markers:
+            holder["markers"] = markers
+        else:
+            holder.pop("markers", None)
 
     def _track(self, timeline: str, id: str, index: int) -> dict[str, Any]:
         found = [one for one in self._timeline(timeline, index)["tracks"] if one["id"] == id]
@@ -2185,6 +2256,9 @@ class Fake:
                     # their names.
                     if clip.get("retime_process") == "nearest":
                         del clip["retime_process"]
+                    # And one whose name of its own is taken away, without a name.
+                    if "name" in clip and clip["name"] is None:
+                        del clip["name"]
                 for one in timeline["tracks"]:
                     one.get("clips", []).sort(key=_start)
                 return

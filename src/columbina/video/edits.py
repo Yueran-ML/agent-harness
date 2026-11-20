@@ -11,9 +11,9 @@ is sent has the form that the engine reads.
 
 **Operations** are the changes that the history of the project is made of; most are written by
 the engine as it works edits out, and a client writes few of them itself: a timeline or a bin
-added, the settings of a timeline, a track, a clip or media set; and the photos of the Photo
-page, their versions and their albums (schema 6). Those are here too, as
-``{"op": "set_clip", ...}``.
+added, the settings of a timeline, a track, a clip or media set; the markers of a timeline or
+of a clip; and the photos of the Photo page, their versions and their albums (schema 6). Those
+are here too, as ``{"op": "set_clip", ...}``.
 
 **Values.** Times in media are :class:`Time`, ticks of the scale of the duration of the media.
 Times on a timeline are whole frames. A field that the engine may be given as ``null`` and may
@@ -42,6 +42,7 @@ from columbina.data import Data
 __all__ = [
     "FIRST_VERSION",
     "LEFT_OUT",
+    "MARKER_COLORS",
     "PHOTO_LABELS",
     "PRESET_FULL",
     "Alignment",
@@ -60,6 +61,7 @@ __all__ = [
     "KeyInterp",
     "Keys",
     "LaneThen",
+    "MarkerColor",
     "MediaSource",
     "PhotoFlag",
     "PhotoLabel",
@@ -72,6 +74,7 @@ __all__ = [
     "Speed",
     "SpeedPoint",
     "Stroke",
+    "Timecode",
     "TitleSource",
     "TitleStyle",
     "TrackKind",
@@ -83,6 +86,7 @@ __all__ = [
     "add_cue",
     "add_fusion_node",
     "add_insert",
+    "add_marker",
     "add_photos",
     "add_speed_point",
     "add_timeline",
@@ -109,6 +113,7 @@ __all__ = [
     "freeze_frame",
     "fusion_link",
     "fusion_node",
+    "hour_timecode",
     "insert",
     "insert_move",
     "lane_draw",
@@ -116,6 +121,7 @@ __all__ = [
     "lane_range",
     "lift",
     "location",
+    "marker",
     "move",
     "move_album",
     "move_insert",
@@ -141,6 +147,7 @@ __all__ = [
     "remove_bus",
     "remove_cue",
     "remove_fusion_node",
+    "remove_marker",
     "remove_media",
     "remove_photos",
     "remove_timeline",
@@ -169,6 +176,8 @@ __all__ = [
     "set_fusion_node",
     "set_insert",
     "set_lane",
+    "set_marker",
+    "set_markers",
     "set_media",
     "set_photo_frame",
     "set_photo_preset_amount",
@@ -233,6 +242,18 @@ Alignment = Literal["start", "center", "end"]
 Edge = Literal["in", "out"]
 """An edge of a clip: its start or its end."""
 
+MarkerColor = Literal[
+    "blue", "cyan", "green", "yellow", "red", "pink", "purple", "fuchsia", "rose", "lavender",
+    "sky", "mint", "lemon", "sand", "cocoa", "cream",
+]  # fmt: skip
+"""The colour of a marker: one of the sixteen of DaVinci Resolve's markers."""
+
+MARKER_COLORS: Final[tuple[MarkerColor, ...]] = (
+    "blue", "cyan", "green", "yellow", "red", "pink", "purple", "fuchsia", "rose", "lavender",
+    "sky", "mint", "lemon", "sand", "cocoa", "cream",
+)  # fmt: skip
+"""The colours of a marker, in the order of DaVinci Resolve's menu, as the engine lists them."""
+
 FusionKind = Literal[
     "media_in", "media_out", "merge", "transform", "background", "rectangle", "ellipse",
     "polygon", "blur", "mosaic", "delta_keyer", "tracker", "planar_tracker", "text_plus",
@@ -279,6 +300,32 @@ class Rate(Data):
 
     num: int = Field(gt=0)
     den: int = Field(gt=0)
+
+
+class Timecode(Data):
+    """The number of a frame from ``00:00:00:00``, and whether it is written dropping frames.
+
+    The number counts frames at the rate of the timeline or of the media that it is of; a second
+    of timecode has that rate rounded to a whole number of frames (30 at 29.97). Only 29.97
+    frames a second and its whole multiples drop frames (``01:00:00;00``); the engine refuses
+    ``drop_frame`` at any other rate, and a number that is not within the day.
+
+    Attributes:
+        frame: The number of the frame.
+        drop_frame: Whether it is written dropping frames.
+    """
+
+    frame: int = Field(ge=0)
+    drop_frame: bool = False
+
+
+def hour_timecode(rate: Rate) -> Timecode:
+    """``01:00:00:00`` at ``rate``, without drop-frame: where a new timeline starts.
+
+    As one of DaVinci Resolve starts, and as the engine counts it (``Timecode::hour``): 3600
+    seconds of the rate rounded to a whole number of frames.
+    """
+    return Timecode(frame=max(1, (rate.num + rate.den // 2) // rate.den) * 3600)
 
 
 class Speed(Data):
@@ -1341,20 +1388,32 @@ def add_timeline(
     height: int = 1080,
     sample_rate: int = 48000,
     tracks: Sequence[dict[str, Any]] = (),
+    start_timecode: Timecode | _Kept | None = LEFT_OUT,
+    markers: Sequence[Mapping[str, Any]] = (),
 ) -> dict[str, Any]:
-    """A timeline, with the tracks of :func:`track`. Its ``id`` may be a ``$name``."""
-    return {
-        "op": "add_timeline",
-        "timeline": {
-            "id": id,
-            "name": name,
-            "rate": _json(rate),
-            "width": width,
-            "height": height,
-            "sample_rate": sample_rate,
-            "tracks": list(tracks),
-        },
+    """A timeline, with the tracks of :func:`track`. Its ``id`` may be a ``$name``.
+
+    It starts at ``start_timecode``: where that is left out, at ``01:00:00:00`` at its rate
+    (:func:`hour_timecode`), as a new timeline does; where it is ``None``, the field is not
+    written, and the engine starts the timeline at ``00:00:00:00``, as one that was made before
+    a timeline could start elsewhere. ``markers`` are those of :func:`marker`, at frames of the
+    timeline; none are written where there are none.
+    """
+    timeline: dict[str, Any] = {
+        "id": id,
+        "name": name,
+        "rate": _json(rate),
+        "width": width,
+        "height": height,
+        "sample_rate": sample_rate,
+        "tracks": list(tracks),
     }
+    start = hour_timecode(rate) if start_timecode is LEFT_OUT else start_timecode
+    if start is not None:
+        timeline["start_timecode"] = _json(start)
+    if markers:
+        timeline["markers"] = [dict(one) for one in markers]
+    return {"op": "add_timeline", "timeline": timeline}
 
 
 def remove_timeline(id: str) -> dict[str, Any]:
@@ -1370,8 +1429,15 @@ def set_timeline(
     width: int | None = None,
     height: int | None = None,
     sample_rate: int | None = None,
+    start_timecode: Timecode | None = None,
 ) -> dict[str, Any]:
-    """The settings of a timeline that are given."""
+    """The settings of a timeline that are given.
+
+    ``start_timecode`` is the timecode of its first frame: its frames stay where they are, and
+    are shown and exported from another timecode. One that drops frames is taken only at 29.97
+    frames a second and its whole multiples, so a ``rate`` that drops none is given with a
+    timecode that drops none.
+    """
     return _set(
         {"op": "set_timeline", "id": id},
         name=name,
@@ -1379,6 +1445,7 @@ def set_timeline(
         width=width,
         height=height,
         sample_rate=sample_rate,
+        start_timecode=start_timecode,
     )
 
 
@@ -1442,6 +1509,7 @@ def set_clip(
     pitch_correction: bool | None = None,
     pitch: Mapping[str, Any] | None = None,
     channels: Sequence[Mapping[str, Any]] | _Kept | None = LEFT_OUT,
+    name: str | _Kept | None = LEFT_OUT,
 ) -> dict[str, Any]:
     """The settings of a clip that are given.
 
@@ -1459,6 +1527,9 @@ def set_clip(
     (whole, 4 bands), ``effects`` (whole), ``pitch_correction``, ``pitch``, and ``channels`` (as
     many maps as its track has channels, or ``None`` for the media's channels mixed as libav
     mixes them).
+
+    ``name`` is a name of its own, of 1 to 100 characters, in this timeline only; ``None`` takes
+    it away, and the clip is shown and exported by the name of its media again.
     """
     written = _set(
         {"op": "set_clip", "timeline": timeline, "id": id},
@@ -1486,7 +1557,90 @@ def set_clip(
             written[key] = [dict(one) for one in value]
         elif value is None:
             written[key] = None
-    return _given(written, link=link)
+    return _given(written, link=link, name=name)
+
+
+# Markers
+
+
+def marker(
+    at: int,
+    *,
+    id: str = "",
+    length: int = 0,
+    color: MarkerColor = "blue",
+    name: str = "",
+    note: str = "",
+) -> dict[str, Any]:
+    """A marker, as the engine writes one: at a place, for a length, with a colour and a text.
+
+    Of a timeline, ``at`` is a frame of the timeline, from 0. Of a clip of media it is a place in
+    the media, in ticks of the scale of its duration from its start, as the ``in`` of the clip
+    is, so that the marker stays on its moment of the source however the clip is moved, trimmed
+    or cut; of a clip of a title or a colour it is a frame of the clip, from its first.
+    ``length`` is in the same unit, 0 for a point. The engine gives a marker with no ``id`` one,
+    and refuses a second marker at the place of another of the same timeline or clip.
+    """
+    return {"id": id, "at": at, "length": length, "color": color, "name": name, "note": note}
+
+
+def _of_clip(written: dict[str, Any], clip: str | None) -> dict[str, Any]:
+    """An operation on markers, of the clip ``clip`` where one is given, else of the timeline."""
+    if clip is not None:
+        written["clip"] = clip
+    return written
+
+
+def add_marker(
+    timeline: str,
+    at: int,
+    *,
+    clip: str | None = None,
+    id: str = "",
+    length: int = 0,
+    color: MarkerColor = "blue",
+    name: str = "",
+    note: str = "",
+) -> dict[str, Any]:
+    """A marker is put on a timeline, or on its clip ``clip`` (see :func:`marker`).
+
+    Its ``id`` may be a ``$name``, which the operations after it in the batch name it by.
+    """
+    made = marker(at, id=id, length=length, color=color, name=name, note=note)
+    return _of_clip({"op": "add_marker", "timeline": timeline, "marker": made}, clip)
+
+
+def remove_marker(timeline: str, id: str, *, clip: str | None = None) -> dict[str, Any]:
+    """A marker is taken away from a timeline, or from its clip ``clip``."""
+    return _of_clip({"op": "remove_marker", "timeline": timeline, "id": id}, clip)
+
+
+def set_marker(
+    timeline: str,
+    id: str,
+    *,
+    clip: str | None = None,
+    at: int | None = None,
+    length: int | None = None,
+    color: MarkerColor | None = None,
+    name: str | None = None,
+    note: str | None = None,
+) -> dict[str, Any]:
+    """The settings of a marker that are given; another ``at`` moves it."""
+    written = _of_clip({"op": "set_marker", "timeline": timeline, "id": id}, clip)
+    return _set(written, at=at, length=length, color=color, name=name, note=note)
+
+
+def set_markers(
+    timeline: str, markers: Sequence[Mapping[str, Any]], *, clip: str | None = None
+) -> dict[str, Any]:
+    """All the markers of a timeline, or of its clip ``clip``, set whole: none takes them away.
+
+    Each is one of :func:`marker`; the engine gives those with no ``id`` one, and puts them in
+    the order of their places.
+    """
+    written = {"op": "set_markers", "timeline": timeline, "markers": [dict(one) for one in markers]}
+    return _of_clip(written, clip)
 
 
 def set_clip_keys(timeline: str, id: str, path: str, param: float | Keys) -> dict[str, Any]:

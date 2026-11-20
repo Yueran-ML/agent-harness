@@ -11,8 +11,9 @@ use std::path::Path;
 use columbina_model::fusion::{self, Composition, Input};
 use columbina_model::grade::{Interp, Key, Kind, Link, Node, Param, Port, Pos, Target};
 use columbina_model::{
-    apply, apply_done, Alignment, Bin, Clip, Cue, Grade, Group, Op, Placed, Project, Proxy, Rate,
-    Rgba, Source, Speed, TextAlign, Time, TitleStyle, Track, TrackKind, Transition, TransitionKind,
+    apply, apply_done, Alignment, Bin, Clip, Cue, Grade, Group, Marker, MarkerColor, Op, Placed,
+    Project, Proxy, Rate, Rgba, Source, Speed, TextAlign, Time, TitleStyle, Track, TrackKind,
+    Transition, TransitionKind,
 };
 
 const FILE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/data/ops-examples.json");
@@ -67,6 +68,7 @@ fn set_clip(id: &str) -> Op {
         pitch: None,
         channels: None,
         source: None,
+        name: None,
     }
 }
 
@@ -496,6 +498,7 @@ fn examples() -> Vec<(&'static str, Vec<Op>, Op)> {
                 width: Some(3840),
                 height: Some(2160),
                 sample_rate: Some(96000),
+                start_timecode: None,
             },
         ),
         (
@@ -845,7 +848,202 @@ fn examples() -> Vec<(&'static str, Vec<Op>, Op)> {
     all.extend(fusion_examples());
     all.extend(stabilize_examples());
     all.extend(photo_examples());
+    all.extend(interchange_examples());
     all
+}
+
+/// A marker of a timeline or of a clip, as a client that knows its id writes it.
+fn marker(id: &str, at: i64) -> Marker {
+    Marker::at(id, at)
+}
+
+/// `add_marker` of a marker of t1, or of a clip of it.
+fn add_marker(clip: Option<&str>, marker: Marker) -> Op {
+    Op::AddMarker {
+        timeline: "t1".into(),
+        clip: clip.map(Into::into),
+        marker,
+    }
+}
+
+/// The examples of what a project is exchanged with other editors by: the markers of a
+/// timeline and of a clip, the timecode that a timeline starts at, the name of a clip's own,
+/// and the timecode and the reel of media.
+#[allow(clippy::too_many_lines)]
+fn interchange_examples() -> Vec<(&'static str, Vec<Op>, Op)> {
+    use serde_json::json;
+    let mut named = Clip::of_media("", "m1", at(6), 200, 25);
+    named.name = Some("Interview, take 2".into());
+    named.markers = vec![
+        Marker {
+            length: 3072,
+            color: MarkerColor::Sand,
+            ..marker("", 6 * 15360 + 6144)
+        },
+        marker("r1", 6 * 15360),
+    ];
+    let mut name_c1 = set_clip("c1");
+    if let Op::SetClip { name, .. } = &mut name_c1 {
+        *name = Some(Some("Wide".into()));
+    }
+    let timed = written_op(json!({
+        "op": "set_media_timecode", "id": "m1",
+        "timecode": {"frame": 90000, "drop_frame": false}, "reel": "A001",
+    }));
+    vec![
+        (
+            "add_marker to a timeline",
+            vec![],
+            written_op(json!({
+                "op": "add_marker", "timeline": "t1",
+                "marker": {"id": "", "at": 50, "color": "red", "name": "Scene 2",
+                           "note": "Tighten the cut"},
+            })),
+        ),
+        (
+            "add_marker to a clip, at a second of its media, lasting half a second",
+            vec![add_marker(Some("c1"), marker("r1", 3 * 15360))],
+            written_op(json!({
+                "op": "add_marker", "timeline": "t1", "clip": "c1",
+                "marker": {"id": "", "at": 15360, "length": 7680, "color": "green"},
+            })),
+        ),
+        (
+            "remove_marker",
+            vec![
+                add_marker(None, marker("r1", 50)),
+                add_marker(None, marker("r2", 20)),
+            ],
+            written_op(json!({"op": "remove_marker", "timeline": "t1", "id": "r1"})),
+        ),
+        (
+            "remove_marker of a clip",
+            vec![add_marker(Some("c5"), marker("r1", 5 * 15360))],
+            written_op(json!({"op": "remove_marker", "timeline": "t1", "clip": "c5", "id": "r1"})),
+        ),
+        (
+            "set_marker",
+            vec![add_marker(None, marker("r1", 50))],
+            written_op(json!({
+                "op": "set_marker", "timeline": "t1", "id": "r1", "length": 25,
+                "color": "fuchsia", "name": "Chapter 1", "note": "Opening",
+            })),
+        ),
+        (
+            "set_marker that moves a marker of a clip past another",
+            vec![
+                add_marker(Some("c2"), marker("r1", 15360)),
+                add_marker(Some("c2"), marker("r2", 2 * 15360)),
+            ],
+            written_op(json!({
+                "op": "set_marker", "timeline": "t1", "clip": "c2", "id": "r1", "at": 46080,
+            })),
+        ),
+        (
+            "set_markers, which gives its markers their ids and puts them in order",
+            vec![add_marker(None, marker("r1", 50))],
+            written_op(json!({
+                "op": "set_markers", "timeline": "t1",
+                "markers": [
+                    {"id": "", "at": 120, "color": "cream", "name": "End"},
+                    {"id": "r1", "at": 30, "length": 10},
+                    {"id": "", "at": 0},
+                ],
+            })),
+        ),
+        (
+            "set_markers of a marker of each colour",
+            vec![],
+            Op::SetMarkers {
+                timeline: "t1".into(),
+                clip: None,
+                markers: MarkerColor::ALL
+                    .iter()
+                    .zip((0..).step_by(10))
+                    .map(|(color, at)| Marker {
+                        color: *color,
+                        name: color.name().into(),
+                        ..marker("", at)
+                    })
+                    .collect(),
+            },
+        ),
+        (
+            "set_markers of a clip, of none, which takes them all away",
+            vec![
+                add_marker(Some("c1"), marker("r1", 15360)),
+                add_marker(Some("c1"), marker("r2", 30720)),
+            ],
+            written_op(json!({"op": "set_markers", "timeline": "t1", "clip": "c1", "markers": []})),
+        ),
+        (
+            "set_timeline of the timecode that it starts at",
+            vec![],
+            written_op(json!({
+                "op": "set_timeline", "id": "t1",
+                "start_timecode": {"frame": 90000, "drop_frame": false},
+            })),
+        ),
+        (
+            "set_timeline of a rate with a timecode that drops frames",
+            vec![],
+            written_op(json!({
+                "op": "set_timeline", "id": "t1", "rate": {"num": 30000, "den": 1001},
+                "start_timecode": {"frame": 107_892, "drop_frame": true},
+            })),
+        ),
+        (
+            "set_timeline back to 00:00:00:00, which a timeline is written without",
+            vec![written_op(json!({
+                "op": "set_timeline", "id": "t1", "start_timecode": {"frame": 90000},
+            }))],
+            written_op(json!({
+                "op": "set_timeline", "id": "t1",
+                "start_timecode": {"frame": 0, "drop_frame": false},
+            })),
+        ),
+        (
+            "set_clip of a name of its own",
+            vec![],
+            written_op(json!({
+                "op": "set_clip", "timeline": "t1", "id": "c1", "name": "Interview, take 2",
+            })),
+        ),
+        (
+            "set_clip of no name, for the name of its media",
+            vec![name_c1],
+            written_op(json!({"op": "set_clip", "timeline": "t1", "id": "c1", "name": null})),
+        ),
+        ("set_media_timecode", vec![], timed.clone()),
+        (
+            "set_media_timecode of a file that says none",
+            vec![timed],
+            written_op(json!({"op": "set_media_timecode", "id": "m1"})),
+        ),
+        (
+            "add_timeline that starts at one hour, with markers",
+            vec![],
+            written_op(json!({
+                "op": "add_timeline",
+                "timeline": {
+                    "id": "", "name": "Cut", "rate": {"num": 24000, "den": 1001},
+                    "width": 1920, "height": 1080, "sample_rate": 48000, "tracks": [],
+                    "start_timecode": {"frame": 86400, "drop_frame": false},
+                    "markers": [{"id": "", "at": 240, "name": "Chapter 2"},
+                                {"id": "", "at": 0, "name": "Chapter 1"}],
+                },
+            })),
+        ),
+        (
+            "insert_clip of a clip with a name of its own and markers",
+            vec![],
+            Op::InsertClip {
+                timeline: "t1".into(),
+                track: "V1".into(),
+                clip: named,
+            },
+        ),
+    ]
 }
 
 /// A still of `width` by `height` pixels, turned by `rotation` to be shown upright, as it is
@@ -3343,6 +3541,11 @@ fn the_examples_of_the_operations_are_as_the_engine_applies_them() {
         "put_photos",
         "take_photos",
         "move_photos",
+        "add_marker",
+        "remove_marker",
+        "set_marker",
+        "set_markers",
+        "set_media_timecode",
     ] {
         assert!(names.iter().any(|name| name == op), "no example of {op}");
     }

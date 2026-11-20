@@ -49,6 +49,7 @@ fn set_clip(timeline: Id, id: &str) -> Op {
         pitch: None,
         channels: None,
         source: None,
+        name: None,
     }
 }
 

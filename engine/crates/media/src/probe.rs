@@ -2,7 +2,10 @@
 
 use std::path::Path;
 
-use columbina_model::{AudioFacts, AudioStream, ColorFacts, Facts, Rate, Time, VideoFacts};
+use columbina_model::project::LONGEST_REEL;
+use columbina_model::{
+    AudioFacts, AudioStream, ColorFacts, Facts, Rate, Time, Timecode, VideoFacts,
+};
 use ff::format::context::Input;
 use ff::format::stream::{Disposition, Stream};
 use ff::media::Type;
@@ -37,6 +40,18 @@ use crate::{color, ffi, timing, Hardware, MediaError, VideoDecoder};
 /// - What it says of its colours is read from the parameters of its stream; for a picture of
 ///   PQ or HLG whose stream lacks the mastering display or the light levels, its first frame is
 ///   decoded on the processor for them too (see [`crate::Decoded::color`]).
+/// - The timecode of its first frame is what the file says of it in a `timecode` tag, as
+///   ffprobe shows it: that of its picture (which the demuxer of `QuickTime` and MP4 copies
+///   there from the `tmcd` track of the picture, and that of MXF takes from its source
+///   package), else that of the first other stream that has one (a `tmcd` track that no
+///   picture names), else that of the container (the material package of MXF). It is counted
+///   in frames at the rate of the picture, dropping frames where it is written with a `;` at a
+///   rate that does ([`Timecode::parse`]). A file without a picture, a still, and a file that
+///   says none have none.
+/// - The name of its reel is its `reel_name` tag, sought in the same order: `QuickTime` keeps
+///   it in the `tmcd` track, and MXF in its source package (the name of the tape). It is
+///   trimmed, and cut to the characters that the model keeps; a file that says none, or an
+///   empty one, has none.
 ///
 /// # Errors
 /// The path is not UTF-8; the file is not there, cannot be read, or is not media of the formats
@@ -53,6 +68,7 @@ pub fn probe(path: &Path) -> Result<Facts, MediaError> {
         .map(|stream| stream.index());
     let timed = video.or(audio).ok_or(MediaError::NoStreams)?;
     let stream_of = |index: usize| input.stream(index).ok_or(MediaError::NoStreams);
+    let picture_at = video;
     let mut video = video.map(|index| picture(&stream_of(index)?)).transpose()?;
     if let Some(video) = &mut video {
         video.still = is_still(&input);
@@ -89,11 +105,47 @@ pub fn probe(path: &Path) -> Result<Facts, MediaError> {
             .map(|stream| from_first_frame(path, stream));
     }
     let duration = duration(&mut input, timed, video.as_ref().map(|video| video.rate))?;
+    let timecode = video
+        .as_ref()
+        .filter(|video| !video.still)
+        .and_then(|video| Timecode::parse(&tag(&input, picture_at, "timecode")?, video.rate));
+    let reel = tag(&input, picture_at, "reel_name").and_then(|name| reel_of(&name));
     Ok(Facts {
         duration,
         video,
         audio,
+        timecode,
+        reel,
     })
+}
+
+/// What a file says in the tag `name`: its picture (the stream `picture`), else the first of
+/// its other streams that has the tag, else the container.
+fn tag(input: &Input, picture: Option<usize>, name: &str) -> Option<String> {
+    let of_stream = |stream: Stream| stream.metadata().get(name).map(str::to_owned);
+    picture
+        .and_then(|index| input.stream(index))
+        .and_then(of_stream)
+        .or_else(|| {
+            input
+                .streams()
+                .filter(|stream| Some(stream.index()) != picture)
+                .find_map(of_stream)
+        })
+        .or_else(|| input.metadata().get(name).map(str::to_owned))
+}
+
+/// The name of a reel as the model keeps it: trimmed, without the characters that are not
+/// shown, and no longer than [`LONGEST_REEL`] characters; none where nothing is left.
+fn reel_of(name: &str) -> Option<String> {
+    let kept: String = name
+        .trim()
+        .chars()
+        .filter(|c| !c.is_control())
+        .take(LONGEST_REEL)
+        .collect();
+    let kept = kept.trim();
+    (!kept.is_empty()).then(|| kept.to_owned())
 }
 
 /// A stream of sound of a file.
@@ -691,6 +743,17 @@ mod tests {
     use super::*;
 
     const ONE: i32 = 1 << 16;
+
+    #[test]
+    fn the_name_of_a_reel_is_trimmed_and_cut_to_what_the_model_keeps() {
+        assert_eq!(reel_of("A001").as_deref(), Some("A001"));
+        assert_eq!(reel_of("  A001_C003\t\n").as_deref(), Some("A001_C003"));
+        assert_eq!(reel_of("卷 一\u{0}").as_deref(), Some("卷 一"));
+        assert_eq!(reel_of(""), None);
+        assert_eq!(reel_of(" \u{7} "), None);
+        let long = "r".repeat(LONGEST_REEL + 40);
+        assert_eq!(reel_of(&long).as_deref().map(str::len), Some(LONGEST_REEL));
+    }
 
     #[test]
     fn a_matrix_that_ffmpeg_writes_for_a_display_rotation_of_90_turns_clockwise_by_270() {

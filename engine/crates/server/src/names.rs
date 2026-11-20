@@ -196,6 +196,8 @@ enum Place {
     Photo(usize),
     /// An album that is added.
     Album,
+    /// A marker that is added to a timeline or to a clip.
+    Marker,
     Output(Output),
 }
 
@@ -937,6 +939,10 @@ fn id_at<'a>(op: &'a Op, place: &Place) -> Option<&'a str> {
             Op::AddAlbum { album, .. } => Some(&album.id),
             _ => None,
         },
+        Place::Marker => match op {
+            Op::AddMarker { marker, .. } => Some(&marker.id),
+            _ => None,
+        },
         Place::Output(_) => None,
     }
 }
@@ -992,6 +998,7 @@ fn visit<E>(op: &mut Op, f: &mut impl FnMut(&mut Id, Role) -> Result<(), E>) -> 
         | Op::SetMediaAudio { id, .. }
         | Op::SetMediaColor { id, .. }
         | Op::SetMediaStreams { id, .. }
+        | Op::SetMediaTimecode { id, .. }
         | Op::RemoveTimeline { id }
         | Op::SetTimeline { id, .. }
         | Op::RemoveBin { id }
@@ -1118,6 +1125,37 @@ fn visit<E>(op: &mut Op, f: &mut impl FnMut(&mut Id, Role) -> Result<(), E>) -> 
             f(timeline, Role::Names)?;
             f(track, Role::NamesTrack(of))?;
             f(&mut cue.id, Role::Gives(Place::Cue(None, cue.start)))
+        }
+        // A marker is of a timeline, or of a clip of it; one that is added may be given a name,
+        // which the operations after it name it by. The markers that are set whole, and those
+        // of a clip or of a timeline that is added, take ids, and no names.
+        Op::AddMarker {
+            timeline,
+            clip,
+            marker,
+        } => {
+            f(timeline, Role::Names)?;
+            if let Some(clip) = clip {
+                f(clip, Role::Names)?;
+            }
+            f(&mut marker.id, Role::Gives(Place::Marker))
+        }
+        Op::RemoveMarker { timeline, clip, id }
+        | Op::SetMarker {
+            timeline, clip, id, ..
+        } => {
+            f(timeline, Role::Names)?;
+            if let Some(clip) = clip {
+                f(clip, Role::Names)?;
+            }
+            f(id, Role::Names)
+        }
+        Op::SetMarkers { timeline, clip, .. } => {
+            f(timeline, Role::Names)?;
+            match clip {
+                Some(clip) => f(clip, Role::Names),
+                None => Ok(()),
+            }
         }
         Op::SetBin { id, parent, .. } | Op::MoveAlbum { id, parent, .. } => {
             f(id, Role::Names)?;

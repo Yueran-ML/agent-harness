@@ -17,7 +17,7 @@ import { ClipView } from './ClipView';
 import { Waveforms } from './waveforms';
 import { useEditing } from './useEditing';
 import type { EditAction, EditContext } from './editKeys';
-import type { Marks } from './snap';
+import { snapCandidates, type Marks } from './snap';
 import type { AudioClipboard } from './VolumeLine';
 import { refusalText } from '../inspector/refusal';
 import { CoveringMenu } from '../color/CoveringMenu';
@@ -30,6 +30,14 @@ import { keyTrackHeights, type KeyTrackClipboard } from './keyTrack';
 import { RetimeBars } from './RetimeBars';
 import { OpenRetimeControls, type RetimeControlsState } from './useRetimeControls';
 import { clipLocations } from './selection';
+import { clipName, clockOf } from '../timecode';
+import { TimelineClock } from './clock';
+import { clipOf } from './markers';
+import { MarkerDialog } from './MarkerDialog';
+import { MarkerMarks } from './MarkerMarks';
+import { useMarkerText } from './markerWords';
+import { RenameClip } from './RenameClip';
+import { useMarkers } from './useMarkers';
 import { useFairlightText } from '../fairlight/words';
 import './timeline.css';
 
@@ -169,6 +177,9 @@ export function Timeline({ timeline, media, bridge, session, revision, frame, pl
   useEffect(() => { waves.connect(); return () => waves.disconnect(); }, [waves]);
   useEffect(() => () => scrub.cancel(), [scrub]);
   const byId = useMemo(() => new Map(media.map(item => [item.id, item])), [media]);
+  // What writes the frames of the timeline as timecode: its rate, and the timecode that it starts at. The same until one of them changes.
+  const clock = useMemo(() => (timeline ? clockOf(timeline) : null),
+    [timeline?.rate.num, timeline?.rate.den, timeline?.start_timecode?.frame, timeline?.start_timecode?.drop_frame]);
   const end = useMemo(() => timeline ? duration(timeline) : 0, [timeline]);
   const last = Math.max(0, end - 1);
   // The frame under the playhead as it is shown: where it is dragged or was let go, until the
@@ -286,11 +297,36 @@ export function Timeline({ timeline, media, bridge, session, revision, frame, pl
   // What the clips with speed points read: the same until controls are opened or closed, and null while none are open.
   const retimeOpen = useMemo(() => (openRetime && openRetime.length > 0 ? new Set(openRetime) : null), [openRetime]);
   const editing = useEditing({ timeline, media, bridge, session, revision, frame: shown, focus, source, root, scroll, view, onSeek, fit, zoom, onSpeed, onRetime: toggleRetime, onSelection, onTransition, onCue, onCopyClips, cut, audioOnlyDrop });
-  // The commands of a clip's right-click menu: those of the clipboard and, on a page that has them, the Retime Controls of a clip of media.
+  const mt = useMarkerText();
+  // The markers of the timeline and of its clips, and their keys; an overview draws them, and no more.
+  const markers = useMarkers({ timeline, frame: shown, focus, selected: editing.selected, edit: editing.edit, onSeek, setProblem: editing.setProblem, enabled: !overview });
+  // A key is the markers' first (M, Shift+M, Alt+M, Shift+Up and Shift+Down, and Delete with a marker chosen), else an edit's.
+  const keyDown = (key: Key) => markers.keyDown(key) || editing.keyDown(key);
+  const opened = markers.open === null ? null : markers.shown.find(each => each.key === markers.open) ?? null;
+  // The clip that the marker whose dialog is open is of, where it is of one.
+  const openedOf = opened === null || opened.clip === null || !timeline ? null : clipOf(timeline, opened.clip)?.clip ?? null;
+  // The frames that a marker dragged snaps to: what a clip snaps to, and the other markers. The same call, whatever the playhead does.
+  const snapNow = useRef({ timeline, frame: shown, marks: editing.marks, markers: markers.shown });
+  snapNow.current = { timeline, frame: shown, marks: editing.marks, markers: markers.shown };
+  const markerCandidates = useCallback((except: string) => {
+    const { timeline, frame, marks, markers } = snapNow.current;
+    if (!timeline) return [];
+    return [...new Set([...snapCandidates({ ...timeline, markers: [] }, [], frame, marks), ...markers.filter(each => each.key !== except).map(each => each.from)])].sort((a, b) => a - b);
+  }, []);
+  // The clip whose name is being written, where the dialog of it is open.
+  const [renaming, setRenaming] = useState<string | null>(null);
+  useEffect(() => { setRenaming(null); }, [session, timeline?.id]);
+  const renamed = renaming === null || !timeline ? null : clipOf(timeline, renaming)?.clip ?? null;
+  /** What a clip is shown by without a name of its own: the name of its media, or what it is. */
+  const mediaName = (clip: NonNullable<typeof renamed>) => clipName({ source: clip.source }, media)
+    ?? (clip.source.kind === 'media' ? clip.source.media : clip.source.kind === 'title' ? clip.source.text : labels.color);
+  // The commands of a clip's right-click menu: those of the clipboard, Rename Clip and, on a page that has them, the Retime Controls of a clip of media.
   const clipItems = (clip?: string): TrackMenu['items'] => {
     const items = editing.clipboard.items(clip);
-    if (!clip || !timeline || !toggleRetime || clipLocations(timeline).get(clip)?.clip.source.kind !== 'media') return items;
-    return [...items, { id: 'retime-controls', label: t('Retime Controls'), run: () => toggleRetime([clip]) }];
+    const found = clip && timeline ? clipLocations(timeline).get(clip) : undefined;
+    if (!clip || !found) return items;
+    return [...items, { id: 'rename-clip', label: mt('Rename Clip'), disabled: found.track.locked || editing.pending, run: () => setRenaming(clip) },
+      ...(toggleRetime && found.clip.source.kind === 'media' ? [{ id: 'retime-controls', label: t('Retime Controls'), run: () => toggleRetime([clip]) }] : [])];
   };
   const clipboardMenu = useRef(editing.clipboard.items); clipboardMenu.current = editing.clipboard.items;
   const openEditMenu = useCallback((anchor: HTMLElement) => {
@@ -302,7 +338,7 @@ export function Timeline({ timeline, media, bridge, session, revision, frame, pl
     bridge, timeline: timeline.id, revision, session, sampleRate: timeline.sample_rate,
     snapping: editing.snapping, marks: editing.marks, clipboard: audioClipboard.current, gainLine, onSeek, onFailure: audioFailure,
   } : undefined, [bridge, timeline?.id, timeline?.sample_rate, revision, session, editing.snapping, editing.marks, gainLine, onSeek, audioFailure]);
-  useImperativeHandle(ref, () => ({ keyDown: editing.keyDown, perform: editing.perform, canPerform: editing.canPerform, clearTransition: editing.clearTransition, marks: () => editing.marks, clipboardItems: clipItems }));
+  useImperativeHandle(ref, () => ({ keyDown, perform: editing.perform, canPerform: editing.canPerform, clearTransition: editing.clearTransition, marks: () => editing.marks, clipboardItems: clipItems }));
   useEffect(() => {
     const element = scroll.current;
     if (!element) return;
@@ -362,7 +398,18 @@ export function Timeline({ timeline, media, bridge, session, revision, frame, pl
   useEffect(() => { onMarks?.(editing.marks); }, [editing.marks, onMarks]);
   // The frame under the pointer; the playhead is held to the last frame, but a subtitle may be added past it.
   const under = (event: { clientX: number }) => frameAt(event.clientX - (scroll.current?.getBoundingClientRect().left ?? 0) - HEADER_WIDTH, view.scale, scroll.current?.scrollLeft ?? view.left);
-  const at = (event: { clientX: number }) => Math.min(last, under(event));
+  // The playhead dragged snaps to a marker that it comes near, where snapping is on, as in DaVinci Resolve.
+  const at = (event: { clientX: number }) => {
+    const frame = Math.min(last, under(event));
+    if (!editing.snapping) return frame;
+    let to = frame;
+    let room = 6 / view.scale;
+    for (const each of markers.shown) {
+      const away = Math.abs(each.from - frame);
+      if (away <= room && each.from <= last) { room = away; to = each.from; }
+    }
+    return to;
+  };
   const down = (event: PointerEvent) => {
     if (!timeline || end === 0 || event.button !== 0) return;
     event.preventDefault(); editing.cancel();
@@ -414,7 +461,7 @@ export function Timeline({ timeline, media, bridge, session, revision, frame, pl
     onKeyDown={event => {
       const key = keyOf(event);
       if (!editingAllowed(event.target, key)) return;
-      if (editing.keyDown(key)) { event.preventDefault(); event.stopPropagation(); }
+      if (keyDown(key)) { event.preventDefault(); event.stopPropagation(); }
     }}
     onPointerDown={event => {
       const track = event.target instanceof Element ? event.target.closest<HTMLElement>('[data-track]')?.dataset.track : undefined;
@@ -425,6 +472,16 @@ export function Timeline({ timeline, media, bridge, session, revision, frame, pl
     }}
     onDragOver={editing.dragOver} onDrop={editing.drop} onDragLeave={editing.dragLeave} onDoubleClick={editing.doubleClick}
     onContextMenu={event => {
+      // A marker has a menu of its own: Modify Marker and Remove Marker, as its keys.
+      const marked = !overview && event.target instanceof Element ? event.target.closest<HTMLElement>('[data-marker]')?.dataset.marker : undefined;
+      if (marked !== undefined) {
+        event.preventDefault(); markers.choose(marked);
+        setMenu({ x: event.clientX, y: event.clientY, clipboard: true, items: [
+          { id: 'modify-marker', label: mt('Modify Marker'), run: () => markers.show(marked) },
+          { id: 'remove-marker', label: mt('Remove Marker'), disabled: editing.pending, run: () => markers.remove([marked]) },
+        ] });
+        return;
+      }
       const clip = event.target instanceof Element ? event.target.closest<HTMLElement>('[data-clip]')?.dataset.clip : undefined;
       if (clip && onClipContext && event.target instanceof Element && event.target.closest<HTMLElement>('[data-track]')?.dataset.kind === 'audio') {
         const lane = event.target.closest<HTMLElement>('[data-channel]')?.dataset.channel;
@@ -462,17 +519,25 @@ export function Timeline({ timeline, media, bridge, session, revision, frame, pl
       onTool={editing.chooseTool} onSnapping={editing.setSnapping} onLinked={editing.setLinked} onZoom={zoom} onFit={fit} onFollow={setFollow} onEditMenu={openEditMenu} hideFollow={scrolling !== undefined} curves={curvesOpen} onCurves={onCurves} />}
     {headerMenu && <CoveringMenu menu={headerMenu} onClose={closeMenu} />}
     {menu && (menu.clipboard ? <CoveringMenu menu={{ ...menu, label: words.label.studio.page.edit }} onClose={closeMenu} /> : <TimelineMenu menu={menu} onClose={closeMenu} />)}
+    {timeline && opened && <MarkerDialog key={opened.key} shown={opened} clock={clock ?? timeline.rate}
+      clip={opened.clip === null ? null : openedOf ? openedOf.name ?? mediaName(openedOf) : opened.clip}
+      onDone={change => markers.change(opened.key, change)} onRemove={() => markers.remove([opened.key])} onClose={() => markers.show(null)} />}
+    {timeline && renamed && <RenameClip key={renamed.id} name={renamed.name ?? null} fallback={mediaName(renamed)}
+      onDone={name => void editing.edit([{ op: 'set_clip', timeline: timeline.id, id: renamed.id, name }])} onClose={() => setRenaming(null)} />}
     {editing.problem && <div className="timeline-problem" role="alert"><span>{editing.problem}</span><button type="button" className="icon-btn" aria-label={words.label.close} onClick={() => editing.setProblem(null)}><X size={14} /></button></div>}
     {!timeline ? <p className="caption timeline-empty">{words.hint.studio.timeline.empty}</p> : <div ref={scroll} className="timeline-scroll" onScroll={onScroll}>
       <div className="timeline-content" style={{ width: total, minHeight: RULER_HEIGHT + tracks.reduce((sum, track) => sum + (heights[track.id] ?? trackHeight) + (keyHeights.get(track.id) ?? 0), 0), '--scale': view.scale } as CSSProperties}>
-        <div className="timeline-ruler-row"><Ruler rate={timeline.rate} scale={view.scale} from={from} to={to}
+        <div className="timeline-ruler-row"><Ruler rate={clock ?? timeline.rate} scale={view.scale} from={from} to={to}
           frame={shown} last={last} onDown={down} onSeek={onSeek} />
           {automationRange&&<span className="automation-active-range" style={{left:HEADER_WIDTH+automationRange.from*view.scale,width:(automationRange.to-automationRange.from)*view.scale}}/>}
           {editing.marks.in !== null && <span className="timeline-mark" data-edge="in" style={{ left: HEADER_WIDTH + editing.marks.in * view.scale }} />}
           {editing.marks.out !== null && <span className="timeline-mark" data-edge="out" style={{ left: HEADER_WIDTH + editing.marks.out * view.scale }} />}
           {editing.marks.in !== null && editing.marks.out !== null && <span className="timeline-mark-range" style={{ left: HEADER_WIDTH + editing.marks.in * view.scale, width: (editing.marks.out - editing.marks.in) * view.scale }} />}
+          {markers.shown.length > 0 && <MarkerMarks where="ruler" markers={markers.shown} timeline={timeline} clock={clock ?? timeline.rate} scale={view.scale} from={from} to={to}
+            chosen={markers.chosen} disabled={overview} snapping={editing.snapping} candidates={markerCandidates}
+            onChoose={markers.choose} onOpen={markers.show} onMove={markers.move} onRemove={markers.remove} />}
           <div className="timeline-ruler-corner">{!overview && <AddSubtitleTrack onAdd={editing.addSubtitleTrack} disabled={editing.pending} />}</div></div>
-        <AudioPlayhead.Provider value={shown}><ClipKeyTracks.Provider value={keyContext}><OpenRetimeControls.Provider value={retimeOpen}>{tracks.map(track => <TrackRow key={track.id} timeline={timeline.id} track={track} media={byId} rate={timeline.rate} scale={view.scale}
+        <TimelineClock.Provider value={clock}><AudioPlayhead.Provider value={shown}><ClipKeyTracks.Provider value={keyContext}><OpenRetimeControls.Provider value={retimeOpen}>{tracks.map(track => <TrackRow key={track.id} timeline={timeline.id} track={track} media={byId} rate={timeline.rate} scale={view.scale}
           from={from} to={to} height={heights[track.id] ?? trackHeight} keysHeight={keyHeights.get(track.id) ?? 0} waves={waves} decoration={decorations.get(track.id)} onEdit={editing.edit} onHeight={onHeight} drawClip={drawClip}
           audioOverlay={track.kind === 'audio' && !cut && !overview && !gainLineDisabled?.(track.id) ? audioContext : undefined}
           selected={editing.selected} mixerSelected={selectedTracks?.includes(track.id)} targeted={editing.targets.video_track === track.id || editing.targets.audio_track === track.id} onTarget={editing.target}
@@ -480,8 +545,11 @@ export function Timeline({ timeline, media, bridge, session, revision, frame, pl
           chosenCue={editing.cue !== null && track.kind === 'subtitle' && track.cues.some(each => each.id === editing.cue) ? editing.cue : null}
           shownSubtitles={track.kind === 'subtitle' ? shownSubtitles : null}
           headerDetail={details.get(track.id)} renameOnClick={renameOnClick} heightLocked={lockedHeights?.includes(track.id)} />)}</OpenRetimeControls.Provider></ClipKeyTracks.Provider>
-          {afterRows}</AudioPlayhead.Provider>
+          {afterRows}</AudioPlayhead.Provider></TimelineClock.Provider>
         {ghostViews}
+        {markers.shown.length > 0 && <MarkerMarks where="clips" markers={markers.shown} timeline={timeline} clock={clock ?? timeline.rate} scale={view.scale} from={from} to={to}
+          rows={rows} chosen={markers.chosen} disabled={overview} snapping={editing.snapping} candidates={markerCandidates}
+          onChoose={markers.choose} onOpen={markers.show} onMove={markers.move} onRemove={markers.remove} />}
         {openKeyTracks && openKeyTracks.length > 0 && <KeyframeTracks bridge={bridge} session={session} revision={revision} timeline={timeline} media={media}
           open={openKeyTracks} rows={rows} scale={view.scale} playhead={playheadNow} clipboard={keyClipboard.current} />}
         {openRetime && openRetime.length > 0 && toggleRetime && <RetimeBars bridge={bridge} session={session} revision={revision} timeline={timeline}

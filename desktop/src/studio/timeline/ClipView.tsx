@@ -4,6 +4,7 @@ import type { Clip, Media, Rate, Retime } from '../engine';
 import { hasKeys } from '../inspector/clipKeys';
 import { percentOf } from '../retime';
 import { timecode } from '../timecode';
+import { TimelineClock } from './clock';
 import { ClipKeyMarks } from './ClipKeyMarks';
 import { spanStyle } from './geometry';
 import { OpenRetimeControls } from './useRetimeControls';
@@ -54,12 +55,15 @@ export const ClipView = memo(function ClipView({ clip, kind, media, rate, scale 
   overlay?: ReactNode;
 }) {
   const words = useWords().label.studio.timeline;
-  const name = clip.source.kind === 'media' ? media?.name ?? clip.source.media : clip.source.kind === 'title' ? clip.source.text : words.color;
+  // Where it lies is said by the clock of its timeline, from the timecode that the timeline starts at.
+  const clock = useContext(TimelineClock) ?? rate;
+  // Its own name where it has one; else that of its media, or what it is.
+  const name = clip.name ?? (clip.source.kind === 'media' ? media?.name ?? clip.source.media : clip.source.kind === 'title' ? clip.source.text : words.color);
   const changedSpeed = clip.reverse || clip.speed.num !== clip.speed.den;
   const type = clip.source.kind === 'media' ? kind : clip.source.kind;
   return <div className="timeline-clip" data-clip={clip.id} data-kind={type} data-enabled={clip.enabled} role="option" aria-selected={selected}
     style={spanStyle(clip.start, clip.length)}
-    title={`${name} · ${timecode(clip.start, rate)} – ${timecode(clip.start + clip.length, rate)}`}>
+    title={`${name} · ${timecode(clip.start, clock)} – ${timecode(clip.start + clip.length, clock)}`}>
     <span className="timeline-clip-name">{name}</span>
     {clip.retime ? <RetimedSpeeds clip={clip.id} retime={clip.retime} />
       : changedSpeed && <span className="timeline-clip-speed">{clip.reverse ? '−' : ''}{Number((clip.speed.num / clip.speed.den).toFixed(3))}×</span>}

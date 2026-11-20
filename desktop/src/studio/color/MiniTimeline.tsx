@@ -1,9 +1,10 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type PointerEvent } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent, type PointerEvent } from 'react';
 import { useWords } from '../../app/locale';
 import type { ClipTrack, Timeline } from '../engine';
 import { duration, fitZoom, rulerTicks } from '../timeline/geometry';
+import { MARKER_HEX, shownMarkers } from '../timeline/markers';
 import { Scrub } from '../timeline/scrub';
-import { timecode } from '../timecode';
+import { clockOf, timecode } from '../timecode';
 import { videoTracks } from './clips';
 import { numberText } from './graph';
 
@@ -23,7 +24,8 @@ export const trackState = (track: ClipTrack, skipped: ReadonlySet<string>): Trac
  * The mini-timeline of the Color page (Reference Manual 20, pp. 2974, 3024–3025): the video tracks
  * of the timeline, each clip as long as it lasts, those on top of each other drawn so, the current
  * clip in orange. A click on a clip chooses it and takes the playhead to its first frame. The ruler
- * shows the timeline's timecode; a click on it takes the playhead there, a drag scrubs. The wheel
+ * shows the timeline's timecode and the markers of the timeline and of its clips, each a mark of
+ * its colour that is not pressed; a click on it takes the playhead there, a drag scrubs. The wheel
  * zooms (up out, down in), about the pointer, never out past the whole timeline, which it shows at
  * first; the bar beneath scrolls it. The numbers of the tracks at the left: a click enables or
  * disables the track (an edit of the project), Alt+click marks it red, to be passed over by Up and
@@ -94,6 +96,7 @@ export function MiniTimeline({ timeline, numbers, frame, current, skipped, onCli
     return Math.max(0, Math.min(Math.max(0, end - 1), Math.round((event.clientX - box.left + element.scrollLeft) / scale)));
   };
   const ticks = useMemo(() => rulerTicks(0, end + 1, scale, timeline.rate).filter(tick => tick.major), [end, scale, timeline.rate]);
+  const markers = useMemo(() => shownMarkers(timeline), [timeline]);
   const content = Math.max(width, end * scale + 24);
   const pressed = (event: MouseEvent, track: ClipTrack) => (event.altKey ? onSkip(track) : onEnable(track));
 
@@ -110,7 +113,7 @@ export function MiniTimeline({ timeline, numbers, frame, current, skipped, onCli
     <div ref={lanes} className="color-mini-lanes">
       <div className="color-mini-content" style={{ width: content }}>
         <div className="color-mini-ruler" role="slider" tabIndex={0} aria-label={position} aria-valuemin={0} aria-valuemax={Math.max(0, end - 1)}
-          aria-valuenow={frame} aria-valuetext={timecode(frame, timeline.rate)} data-test="mini-ruler"
+          aria-valuenow={frame} aria-valuetext={timecode(frame, clockOf(timeline))} data-test="mini-ruler"
           onPointerDown={(event: PointerEvent) => {
             if (event.button !== 0) return;
             event.preventDefault();
@@ -126,7 +129,9 @@ export function MiniTimeline({ timeline, numbers, frame, current, skipped, onCli
             scrub.finish(frameAt(event));
           }}
           onPointerCancel={() => { dragging.current = false; scrub.cancel(); }}>
-          {ticks.map(tick => <span key={tick.frame} className="color-mini-tick" style={{ left: tick.frame * scale }} data-label={timecode(tick.frame, timeline.rate)} />)}
+          {ticks.map(tick => <span key={tick.frame} className="color-mini-tick" style={{ left: tick.frame * scale }} data-label={timecode(tick.frame, clockOf(timeline))} />)}
+          {markers.map(each => <span key={each.key} className="color-mini-marker" data-marker={each.key} data-color={each.marker.color} aria-hidden="true"
+            style={{ left: each.from * scale, '--marker': MARKER_HEX[each.marker.color] } as CSSProperties} />)}
         </div>
         {tracks.map(track => <div key={track.id} className="color-mini-track" data-track={track.id} data-state={trackState(track, skipped)}>
           {track.clips.map(clip => <button key={clip.id} type="button" className="color-mini-clip" data-clip={clip.id} data-current={clip.id === current || undefined}

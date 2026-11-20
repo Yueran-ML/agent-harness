@@ -420,7 +420,8 @@ impl Metering {
         // nowhere to carry it, and fails here, at its first frame.
         writer.set_vivid(&metadata).map_err(|error| {
             format!(
-                "HDR Vivid metadata could not be written (it is carried by HEVC of 10 bits                  alone, by an encoder of it that opens on this machine): {error}"
+                "HDR Vivid metadata could not be written (it is carried by HEVC of 10 bits \
+                 alone, by an encoder of it that opens on this machine): {error}"
             )
         })?;
         self.written.push(metadata);

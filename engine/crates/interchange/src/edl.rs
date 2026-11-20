@@ -654,7 +654,7 @@ pub fn export_marker_csv(timeline: &Timeline) -> Result<Exported, EdlError> {
             let Item::Clip(clip) = item else {
                 continue;
             };
-            rows.extend(clip.markers.iter().map(|marker| Listed {
+            rows.extend(clip.markers.iter().map(move |marker| Listed {
                 frame: at.saturating_add(marker.at),
                 marker,
                 track: &track.id,

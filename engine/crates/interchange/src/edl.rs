@@ -54,6 +54,9 @@
 //! A clip that is not seen is left out, as a gap, and so is a transition at it. Where the
 //! picture of a clip is put, how it is cut and its composite mode have no place in an EDL.
 //! What the file does not carry is told with it ([`Exported::notes`]).
+//!
+//! An EDL is read by [`import`], whose module says what is read: what is written here is
+//! read back as it was.
 
 use std::collections::BTreeMap;
 use std::fmt::Write;
@@ -64,6 +67,10 @@ use crate::ir::{
 use crate::timecode::{Counting, TimecodeError};
 use crate::Exported;
 
+mod read;
+
+pub use read::{import, Options, Read};
+
 /// The reel of what has no source, as a CMX 3600 EDL names it.
 pub const NO_REEL: &str = "AX";
 
@@ -73,7 +80,7 @@ pub const REEL_LENGTH: usize = 8;
 /// The most events that the three digits of an event number count.
 pub const MOST_EVENTS: usize = 999;
 
-/// Why a track cannot be written as an EDL.
+/// Why a track cannot be written as an EDL, or an EDL read.
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum EdlError {
     /// The timeline has no such track.
@@ -85,6 +92,21 @@ pub enum EdlError {
     /// The rate of the timeline has no timecode, or none that is drop-frame.
     #[error(transparent)]
     Timecode(#[from] TimecodeError),
+    /// A line of an EDL that is read is not what it is to be: an event whose timecodes the
+    /// rate does not count or whose transition is none, a CDL that is not numbers.
+    #[error("line {line} of the EDL cannot be read: {reason}")]
+    Malformed {
+        /// The number of the line, from 1.
+        line: usize,
+        /// What is wrong with it.
+        reason: String,
+    },
+    /// An event of an EDL that is read begins before the one before it on its track ends.
+    #[error("the event of line {line} of the EDL begins before the one before it ends")]
+    Overlap {
+        /// The number of the line of the event, from 1.
+        line: usize,
+    },
 }
 
 /// The reel that is made of the name of a file: the name without its folders and without its
@@ -633,7 +655,7 @@ fn whole(count: i128) -> i64 {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use columbina_model::{Project, Rate};
 
     use super::*;
@@ -656,7 +678,7 @@ mod tests {
     /// The EDL of the track of picture of [`cut`], written by hand: a clip up to where a
     /// dissolve begins, the dissolve into a clip at twice its speed, a title, a clip that
     /// plays backward, a freeze frame, and a clip with speed points at its mean speed.
-    const CUT: &str = "\
+    pub(crate) const CUT: &str = "\
 TITLE: Timeline 1
 FCM: NON-DROP FRAME
 
@@ -1056,7 +1078,7 @@ FCM: DROP FRAME
 
     /// The EDL of the markers of [`the_markers_of_a_timeline_are_an_edl_of_their_own`],
     /// written by hand in the form of `DaVinci`.
-    const MARKERS: &str = "\
+    pub(crate) const MARKERS: &str = "\
 TITLE: Timeline 1
 FCM: NON-DROP FRAME
 

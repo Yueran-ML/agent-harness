@@ -902,8 +902,9 @@ pub enum CdlError {
         /// What was written.
         text: String,
     },
-    /// A number is one that a CDL may not have: a slope or a saturation below 0, a power of 0
-    /// or below, or one that is not finite.
+    /// A number is one that a CDL may not have: a slope, a power or a saturation below 0, or
+    /// one that is not finite. A power of 0, which a CDL is not to have, is read, as files
+    /// of other programs have it.
     #[error("the {what} of a CDL may not be {value}")]
     Range {
         /// What the number is.
@@ -1058,7 +1059,7 @@ fn checked(
     if let Some(slope) = slope.iter().find(|slope| **slope < 0.0) {
         return Err(refused("slope", *slope));
     }
-    if let Some(power) = power.iter().find(|power| **power <= 0.0) {
+    if let Some(power) = power.iter().find(|power| **power < 0.0) {
         return Err(refused("power", *power));
     }
     if saturation < 0.0 {
@@ -1151,7 +1152,8 @@ pub fn edl_comments(cdl: &Cdl) -> [String; 2] {
 
 /// The CDL that the comments of an event of an EDL carry, if any of them is `*ASC_SOP` or
 /// `*ASC_SAT`: the one that is not there is as it changes nothing. The star may be followed by
-/// blanks, and the three lists of `*ASC_SOP` may have blanks between them.
+/// blanks, the name by a colon, and the three lists of `*ASC_SOP` may have blanks between
+/// them, as other programs write them (`* ASC_SOP: (1 1 1) (0 0 0) (1 1 1)`).
 ///
 /// # Errors
 /// An `*ASC_SOP` is not three lists of three numbers, an `*ASC_SAT` is not one number, or a
@@ -1166,11 +1168,14 @@ pub fn from_edl_comments<'a>(
         };
         let comment = comment.trim_start();
         if let Some(lists) = comment.strip_prefix("ASC_SOP") {
-            let numbers =
-                numbers_in::<9>("slope, offset and power", &lists.replace(['(', ')'], " "))?;
+            let numbers = numbers_in::<9>(
+                "slope, offset and power",
+                &lists.replace(['(', ')', ':'], " "),
+            )?;
             let three = |from: usize| [numbers[from], numbers[from + 1], numbers[from + 2]];
             sop = Some((three(0), three(3), three(6)));
         } else if let Some(value) = comment.strip_prefix("ASC_SAT") {
+            let value = value.trim_start().trim_start_matches(':');
             saturation = Some(numbers_in::<1>("saturation", value)?[0]);
         }
     }
@@ -1891,6 +1896,15 @@ mod tests {
                 saturation: 0.5
             }
         );
+        // With a colon after the name, as the sample of the adapter of OTIO has them.
+        let coloned = [
+            "* ASC_SOP: (0.1 0.2 0.3) (1.0 -0.0122 0.0305) (1.0 0.0 1.0)",
+            "* ASC_SAT: 0.9",
+        ];
+        let read = from_edl_comments(coloned).unwrap().unwrap();
+        assert_eq!(read.slope, [0.1, 0.2, 0.3]);
+        assert_eq!(read.offset, [1.0, -0.0122, 0.0305]);
+        assert!((read.saturation - 0.9).abs() < f64::EPSILON);
         // One of the two alone, and neither.
         let sat = from_edl_comments(["*ASC_SAT 0.5"]).unwrap().unwrap();
         assert_eq!(
@@ -1983,9 +1997,12 @@ mod tests {
             })
         );
         assert!(matches!(
-            read_xml(&with("<Power>1 0 1</Power>")),
+            read_xml(&with("<Power>1 -1 1</Power>")),
             Err(CdlError::Range { what: "power", .. })
         ));
+        // A power of 0 is none that a CDL is to have, and is read all the same.
+        let flat = read_xml(&with("<Power>1 0 1</Power>")).unwrap();
+        assert_eq!(flat[0].cdl.power, [1.0, 0.0, 1.0]);
         assert!(matches!(
             read_xml(&with("<Slope>1 inf 1</Slope>")),
             Err(CdlError::Range { what: "slope", .. })

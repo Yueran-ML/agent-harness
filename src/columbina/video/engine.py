@@ -86,8 +86,15 @@ __all__ = [
     "NodeSide",
     "Normalization",
     "NormalizeMode",
+    "PresetSettings",
     "Progress",
+    "QueueRun",
     "RenderAudio",
+    "RenderJob",
+    "RenderJobKind",
+    "RenderJobStatus",
+    "RenderPreset",
+    "RenderQueue",
     "RenderState",
     "Rendering",
     "SoundAnalysis",
@@ -472,6 +479,309 @@ class RenderPicture:
         return said
 
 
+RenderJobStatus = Literal["queued", "rendering", "done", "failed", "cancelled", "interrupted"]
+"""Where a job of the render queue stands: it waits, it renders, or it ended (``interrupted``:
+its engine ended while it rendered)."""
+
+_JOB_STATUSES: tuple[RenderJobStatus, ...] = (
+    "queued",
+    "rendering",
+    "done",
+    "failed",
+    "cancelled",
+    "interrupted",
+)
+
+RenderJobKind = Literal["timeline", "photos"]
+"""What a job renders: a timeline (its settings are the params of ``render.start``) or photos
+(those of ``photo.export``)."""
+
+
+def _text(said: Mapping[str, Any], key: str) -> str | None:
+    value = said.get(key)
+    return value if isinstance(value, str) else None
+
+
+def _told(said: Mapping[str, Any], key: str) -> dict[str, Any] | None:
+    value = said.get(key)
+    return dict(cast("Mapping[str, Any]", value)) if isinstance(value, Mapping) else None
+
+
+@dataclass(frozen=True)
+class RenderJob:
+    """A job of the render queue of a project (``PROTOCOL.md``, The render queue).
+
+    Attributes:
+        id: ``job-<n>``, never given twice in a project.
+        name: What it is shown by: the name of its timeline, where none was given.
+        kind: A timeline, or photos.
+        settings: What it renders: the params of ``render.start`` (or of ``photo.export``)
+            without ``revision``. The name of the file of its ``path`` may hold variables
+            (``{timeline}``, ``{preset}``, ``{date}``, ``{counter}`` …), filled as it starts.
+        status: Where it stands.
+        added: When it was added, in RFC 3339, UTC.
+        utc_offset: The minutes that the clock of whoever added it is ahead of UTC.
+        preset: The name of the preset that it was made from, to read.
+        output: The file that it writes (of photos, the folder): as its name is made now, as
+            it was made when the job started, then the file that was written.
+        progress: ``{"frame", "frames", "fps"}``, once it has rendered.
+        started: When it started, and
+        ended: when it ended.
+        revision: The revision of the project that it rendered: the snapshot is taken when the
+            job starts, not when it is added.
+        render: While it renders, the job of its export.
+        result: Once it is done: what its export told last (``path``, ``frames``, ``encoder``,
+            ``message`` …) and the ``bytes`` of its file.
+        error: Why it failed, or was stopped.
+    """
+
+    id: str
+    name: str
+    kind: RenderJobKind
+    settings: dict[str, Any]
+    status: RenderJobStatus
+    added: str
+    utc_offset: int = 0
+    preset: str | None = None
+    output: str | None = None
+    progress: dict[str, Any] | None = None
+    started: str | None = None
+    ended: str | None = None
+    revision: int | None = None
+    render: str | None = None
+    result: dict[str, Any] | None = None
+    error: str | None = None
+
+    @property
+    def over(self) -> bool:
+        """Whether the job has ended, one way or another: it may be tried again."""
+        return self.status not in ("queued", "rendering")
+
+    @classmethod
+    def of(cls, said: Mapping[str, Any]) -> "RenderJob | None":
+        """Read a job as the engine lists it; ``None`` where it is not what the protocol says."""
+        id, name, added = said.get("id"), said.get("name"), said.get("added")
+        kind, status, settings = said.get("kind"), said.get("status"), said.get("settings")
+        if not (isinstance(id, str) and isinstance(name, str) and isinstance(added, str)):
+            return None
+        if kind not in ("timeline", "photos") or status not in _JOB_STATUSES:
+            return None
+        if not isinstance(settings, Mapping):
+            return None
+        offset, revision = said.get("utc_offset"), said.get("revision")
+        return cls(
+            id=id,
+            name=name,
+            kind=kind,
+            settings=dict(cast("Mapping[str, Any]", settings)),
+            status=status,
+            added=added,
+            utc_offset=offset if type(offset) is int else 0,
+            preset=_text(said, "preset"),
+            output=_text(said, "output"),
+            progress=_told(said, "progress"),
+            started=_text(said, "started"),
+            ended=_text(said, "ended"),
+            revision=revision if type(revision) is int else None,
+            render=_text(said, "render"),
+            result=_told(said, "result"),
+            error=_text(said, "error"),
+        )
+
+
+@dataclass(frozen=True)
+class RenderQueue:
+    """The render queue of a project, as ``render.queue.list`` answers it.
+
+    Attributes:
+        jobs: Its jobs, in the order they are rendered.
+        running: Whether a run goes on: ``render.start`` is refused as ``busy`` meanwhile.
+        serial: How many times the queue changed since its engine started: of two tellings,
+            the one of the greater serial is the later.
+        set_aside: The file that a ``renders.json`` that was no table was set aside as.
+    """
+
+    jobs: tuple[RenderJob, ...]
+    running: bool
+    serial: int
+    set_aside: str | None = None
+
+    def job(self, id: str) -> RenderJob | None:
+        """The job ``id``, if it is in the queue."""
+        return next((job for job in self.jobs if job.id == id), None)
+
+    @classmethod
+    def of(cls, said: Mapping[str, Any]) -> "RenderQueue":
+        """Read the queue as the engine answers or tells it.
+
+        Raises:
+            EngineError: It is not what the protocol says.
+        """
+        listed, running, serial = said.get("jobs"), said.get("running"), said.get("serial")
+        if not isinstance(listed, list) or type(running) is not bool or type(serial) is not int:
+            raise _unexpected("render.queue.list")
+        return cls(
+            jobs=tuple(_jobs(cast("list[object]", listed), "render.queue.list")),
+            running=running,
+            serial=serial,
+            set_aside=_text(said, "set_aside"),
+        )
+
+
+def _jobs(listed: object, method: str) -> list[RenderJob]:
+    """Read the jobs of an answer.
+
+    Raises:
+        EngineError: One of them is not a job.
+    """
+    if not isinstance(listed, list):
+        raise _unexpected(method)
+    jobs: list[RenderJob] = []
+    for one in cast("list[object]", listed):
+        job = RenderJob.of(cast("Mapping[str, Any]", one)) if isinstance(one, Mapping) else None
+        if job is None:
+            raise _unexpected(method)
+        jobs.append(job)
+    return jobs
+
+
+@dataclass(frozen=True)
+class RenderPreset:
+    """A render preset: the settings of an export under a name (``PROTOCOL.md``, Render presets).
+
+    The presets of the studio are one table in the engine; this client has no copy of it.
+
+    Attributes:
+        id: Of the studio's, ``builtin:<key>``; of the user's, the name of its file.
+        name: What it is shown by.
+        builtin: Whether it comes with the studio: it is then not changed.
+        group: ``bilibili``, ``douyin``, ``youtube``, ``master`` or ``audio`` of the studio's,
+            ``user`` of the user's.
+        extension: The extension of the file that it writes, which says its container.
+        settings: Params of ``render.start``, those that are of no one export.
+        note: What it is for, and where its numbers are from.
+        official: Of the studio's: whether its numbers are those that its platform publishes.
+        high_rate_bitrate: The ``bitrate`` of a timeline of more than 30 frames a second.
+        keyframe_seconds: The seconds from a key frame to the next.
+        quick_export: Whether Quick Export offers it.
+    """
+
+    id: str
+    name: str
+    builtin: bool
+    group: str
+    extension: str
+    settings: dict[str, Any]
+    note: str = ""
+    official: bool | None = None
+    high_rate_bitrate: dict[str, Any] | None = None
+    keyframe_seconds: float | None = None
+    quick_export: bool = False
+
+    @classmethod
+    def of(cls, said: Mapping[str, Any]) -> "RenderPreset | None":
+        """Read a preset as the engine lists it; ``None`` where it is not one."""
+        id, name, group = said.get("id"), said.get("name"), said.get("group")
+        builtin, extension, settings = (
+            said.get("builtin"),
+            said.get("extension"),
+            said.get("settings"),
+        )
+        if not (isinstance(id, str) and isinstance(name, str) and isinstance(group, str)):
+            return None
+        if type(builtin) is not bool or not isinstance(extension, str):
+            return None
+        if not isinstance(settings, Mapping):
+            return None
+        official, seconds = said.get("official"), said.get("keyframe_seconds")
+        return cls(
+            id=id,
+            name=name,
+            builtin=builtin,
+            group=group,
+            extension=extension,
+            settings=dict(cast("Mapping[str, Any]", settings)),
+            note=_text(said, "note") or "",
+            official=official if type(official) is bool else None,
+            high_rate_bitrate=_told(said, "high_rate_bitrate"),
+            keyframe_seconds=(
+                float(seconds)
+                if isinstance(seconds, (int, float)) and not isinstance(seconds, bool)
+                else None
+            ),
+            quick_export=said.get("quick_export") is True,
+        )
+
+
+def _preset(said: object, method: str) -> RenderPreset:
+    """Read a preset of an answer.
+
+    Raises:
+        EngineError: It is not one.
+    """
+    preset = RenderPreset.of(cast("Mapping[str, Any]", said)) if isinstance(said, Mapping) else None
+    if preset is None:
+        raise _unexpected(method)
+    return preset
+
+
+@dataclass(frozen=True)
+class PresetSettings:
+    """What a render preset gives an export of a timeline, as ``render.presets.apply`` answers.
+
+    Attributes:
+        preset: The name of the preset.
+        extension: The extension of the file to write.
+        settings: The params of ``render.start`` of that timeline by the preset, lacking only
+            what is of the one export: its ``path``, its ``range``, its ``subtitle_tracks`` and
+            ``replace``.
+        warnings: What a person is to be told: ``{"warning": "crop" | "enlarged", "message",
+            "timeline", "size"}`` (a vertical preset on a landscape timeline is cut to its
+            middle).
+    """
+
+    preset: str
+    extension: str
+    settings: dict[str, Any]
+    warnings: tuple[dict[str, Any], ...] = ()
+
+    def job(
+        self,
+        path: Path | str,
+        *,
+        name: str | None = None,
+        frames: tuple[int, int] | None = None,
+        subtitle_tracks: Sequence[str] = (),
+        replace: bool = False,
+    ) -> dict[str, Any]:
+        """A job of the render queue that renders these settings into ``path``.
+
+        Args:
+            path: The file to write, an absolute path of the preset's extension. Its name may
+                hold variables (``{timeline}``, ``{preset}``, ``{codec}``, ``{resolution}``,
+                ``{fps}``, ``{date}``, ``{time}``, ``{counter}``), filled as the job starts.
+            name: The name of the job; that of its timeline if it is not given.
+            frames: The frames to render, the first and the one after the last; all if it is
+                not given.
+            subtitle_tracks: The subtitle tracks written beside the film.
+            replace: Whether a file that is there already is written over.
+
+        Returns:
+            What :meth:`Engine.queue_renders` takes.
+        """
+        settings: dict[str, Any] = {**self.settings, "path": str(path)}
+        if frames is not None:
+            settings["range"] = {"from": frames[0], "to": frames[1]}
+        if subtitle_tracks:
+            settings["subtitle_tracks"] = list(subtitle_tracks)
+        if replace:
+            settings["replace"] = True
+        job: dict[str, Any] = {"settings": settings, "preset": self.preset}
+        if name is not None:
+            job["name"] = name
+        return job
+
+
 View = Literal["timeline", "source"]
 """A monitor of the engine: the timeline monitor or the source monitor."""
 
@@ -725,6 +1035,96 @@ class Rendering:
 
     async def aclose(self) -> None:
         """Hear nothing more of the render. It goes on in the engine."""
+        await self._heard.aclose()
+
+
+class QueueRun:
+    """A run of the render queue, as :meth:`Engine.start_render_queue` started it.
+
+    What the engine tells of the queue is heard from before the run was asked for, so none of it
+    is missed. :meth:`progress` passes on what the exports of its jobs tell until the run is
+    over, and :meth:`finished` waits for that. The run goes on in the engine whether or not it
+    is followed here: :meth:`stop` ends it.
+
+    Attributes:
+        jobs: The jobs of the run, by their ids.
+    """
+
+    def __init__(
+        self, engine: "Engine", jobs: Sequence[str], serial: int, heard: "Changes"
+    ) -> None:
+        self.jobs = tuple(jobs)
+        self._engine = engine
+        self._serial = serial
+        self._heard = heard
+        self._over: RenderQueue | None = None
+
+    @property
+    def over(self) -> RenderQueue | None:
+        """The queue as it was when the run was over, once it is."""
+        return self._over
+
+    async def progress(self) -> AsyncIterator[Progress]:
+        """Pass on what the engine tells of the jobs of the run, until the run is over.
+
+        Each is as ``render.progress`` tells it, with ``job`` the job of the queue. A job that
+        cannot be started tells nothing: how each job ended is in the queue (:attr:`over`).
+
+        Raises:
+            EngineError: The connection to the engine was lost, or it was closed. The run may go
+                on in the engine all the same.
+        """
+        if self._over is not None:
+            return
+        try:
+            async for told in self._heard:
+                if told.method == "render.queue.progress":
+                    progress = Progress.of(told.params)
+                    if progress is not None and progress.job in self.jobs:
+                        yield progress
+                elif told.method == "render.queue.changed":
+                    queue = RenderQueue.of(told.params)
+                    # Told by several threads of the engine, in any order: one from before the
+                    # run was started says nothing of it.
+                    if queue.serial >= self._serial and not queue.running:
+                        self._over = queue
+                        return
+        finally:
+            if self._over is not None:
+                await self._heard.aclose()
+        raise EngineError(
+            "the connection to the engine was closed before the run of the render queue ended",
+            code=UNREACHABLE,
+        )
+
+    async def finished(self, told: Callable[[Progress], object] | None = None) -> list[RenderJob]:
+        """Wait for the run to be over, and return its jobs as they are then.
+
+        A job that was removed meanwhile is left out; one that the run was stopped before is
+        still ``queued``.
+
+        Args:
+            told: What is called with each thing told of the jobs, as it comes.
+
+        Raises:
+            EngineError: The connection to the engine was lost, or it was closed.
+        """
+        async for progress in self.progress():
+            if told is not None:
+                told(progress)
+        queue = cast("RenderQueue", self._over)
+        return [job for job in queue.jobs if job.id in self.jobs]
+
+    async def stop(self) -> str | None:
+        """End the run: the job that renders is cancelled, the others go on waiting.
+
+        Returns:
+            The job that was rendering, if one was.
+        """
+        return await self._engine.stop_render_queue()
+
+    async def aclose(self) -> None:
+        """Hear nothing more of the run. It goes on in the engine."""
         await self._heard.aclose()
 
 
@@ -1878,6 +2278,249 @@ class Engine:
             await heard.aclose()
             raise
         return Rendering(self, job, heard)
+
+    # The render queue and the render presets (``PROTOCOL.md``, The render queue, Render presets)
+
+    async def render_presets(self) -> tuple[list[RenderPreset], list[dict[str, Any]]]:
+        """List the render presets: the studio's, then the user's by their names.
+
+        Returns:
+            The presets, and the files of the user's library that are no presets, each
+            ``{"id", "file", "message"}``.
+        """
+        said = await self._call("render.presets.list")
+        listed = _objects(said.get("presets"), "render.presets.list")
+        presets = [_preset(one, "render.presets.list") for one in listed]
+        return presets, _objects(said.get("unusable"), "render.presets.list")
+
+    async def render_preset(self, preset: str) -> RenderPreset:
+        """Read one render preset by its id (``builtin:youtube_1080p``).
+
+        Raises:
+            EngineError: There is none (``missing``), or its file is no preset
+                (``render_presets``).
+        """
+        said = await self._call("render.presets.get", {"preset": preset})
+        return _preset(said, "render.presets.get")
+
+    async def save_render_preset(
+        self,
+        name: str,
+        extension: str,
+        settings: Mapping[str, Any],
+        *,
+        note: str = "",
+        high_rate_bitrate: Mapping[str, int] | None = None,
+        keyframe_seconds: float | None = None,
+        quick_export: bool = False,
+        replace: str | None = None,
+    ) -> RenderPreset:
+        """Keep the settings of an export as a preset of the user's, shared by every project.
+
+        Args:
+            name: Its name, which no other preset has.
+            extension: The extension of the file that it writes (``mp4``, ``mov``, ``wav``).
+            settings: Params of ``render.start``, without what is of one export (``timeline``,
+                ``path``, ``range``, ``replace``, ``revision``, ``subtitle_tracks``,
+                ``start_timecode``, the ``bus`` of the sound).
+            note: What it is for.
+            high_rate_bitrate: The ``bitrate`` of a timeline of more than 30 frames a second.
+            keyframe_seconds: The seconds from a key frame to the next.
+            quick_export: Whether Quick Export offers it.
+            replace: The id of the user's preset that it is put in place of; a new one if it is
+                not given.
+
+        Raises:
+            EngineError: It is not a preset (``settings``, ``extension``, ``size``,
+                ``out_of_range``), its name is taken (``name_taken``), or ``replace`` is of the
+                studio's (``builtin``) or is not there (``missing``).
+        """
+        params: dict[str, Any] = {
+            "name": name,
+            "extension": extension,
+            "settings": dict(settings),
+            "quick_export": quick_export,
+        }
+        if note:
+            params["note"] = note
+        if high_rate_bitrate is not None:
+            params["high_rate_bitrate"] = dict(high_rate_bitrate)
+        if keyframe_seconds is not None:
+            params["keyframe_seconds"] = keyframe_seconds
+        if replace is not None:
+            params["preset"] = replace
+        return _preset(await self._call("render.presets.save", params), "render.presets.save")
+
+    async def rename_render_preset(self, preset: str, name: str) -> RenderPreset:
+        """Rename a preset of the user's; its id stays."""
+        said = await self._call("render.presets.rename", {"preset": preset, "name": name})
+        return _preset(said, "render.presets.rename")
+
+    async def remove_render_preset(self, preset: str) -> None:
+        """Remove a preset of the user's, for good. Jobs made from it keep their settings."""
+        await self._call("render.presets.remove", {"preset": preset})
+
+    async def export_render_presets(
+        self, presets: Sequence[str], path: Path, *, overwrite: bool = False
+    ) -> int:
+        """Write presets into a file of presets, and return how many were written.
+
+        Raises:
+            EngineError: The path is not an absolute file in a folder that is there, a file is
+                there already (``exists``), or a preset is not there (``missing``).
+        """
+        said = await self._call(
+            "render.presets.export",
+            {"presets": list(presets), "path": str(path), "overwrite": overwrite},
+        )
+        return _whole(said, "presets")
+
+    async def import_render_presets(self, path: Path) -> list[RenderPreset]:
+        """Keep every preset of a file of presets as a new preset of the user's.
+
+        Raises:
+            EngineError: The file is not a file of presets (``render_presets``).
+        """
+        said = await self._call("render.presets.import", {"path": str(path)})
+        listed = _objects(said.get("imported"), "render.presets.import")
+        return [_preset(one, "render.presets.import") for one in listed]
+
+    async def apply_render_preset(self, preset: str, timeline: str) -> PresetSettings:
+        """Work out the settings that a preset gives an export of a timeline.
+
+        What follows the timeline is filled: its frame rate chooses the preset's rate of bits
+        and its interval of key frames. Nothing is rendered: the settings are those of a job
+        (:meth:`PresetSettings.job`, :meth:`queue_renders`).
+
+        Raises:
+            EngineError: There is no such preset or timeline (``missing``), an output of HDR is
+                not written as H.264 (``hdr_codec``), or the engine does not write what the
+                preset asks for (``unsupported``).
+        """
+        method = "render.presets.apply"
+        said = await self._call(method, {"preset": preset, "timeline": timeline})
+        name, extension = said.get("preset"), said.get("extension")
+        if not isinstance(name, str) or not isinstance(extension, str):
+            raise _unexpected(method)
+        return PresetSettings(
+            preset=name,
+            extension=extension,
+            settings=_object(said.get("settings"), method),
+            warnings=tuple(_objects(said.get("warnings"), method)),
+        )
+
+    async def render_queue(self) -> RenderQueue:
+        """Read the render queue of the project: its jobs, and whether a run goes on."""
+        return RenderQueue.of(await self._call("render.queue.list"))
+
+    async def queue_renders(
+        self, jobs: Sequence[Mapping[str, Any]], *, utc_offset: int | None = None
+    ) -> list[RenderJob]:
+        """Add jobs to the render queue, all of them or none; nothing is rendered yet.
+
+        Several jobs of one timeline are several outputs of it. A job renders the project as
+        it is when the job starts, not as it is now.
+
+        Args:
+            jobs: Each ``{"settings", "name"?, "preset"?, "kind"?}``: the settings are the
+                params of ``render.start`` without ``revision`` (:meth:`PresetSettings.job`
+                makes one of a preset), or with ``"kind": "photos"`` those of ``photo.export``.
+            utc_offset: The minutes that the clock here is ahead of UTC, by which ``{date}``
+                and ``{time}`` of the names of the files are filled; that of this computer if it
+                is not given.
+
+        Raises:
+            EngineError: A job cannot be (``settings``, ``missing``, ``name``, ``variable``,
+                ``exists``), or would write the file of another that waits (``duplicate``); the
+                ``index`` of the job is in the data of the error.
+        """
+        if utc_offset is None:
+            ahead = datetime.now(UTC).astimezone().utcoffset()
+            utc_offset = round(ahead.total_seconds() / 60) if ahead is not None else 0
+        params = {"jobs": [dict(job) for job in jobs], "utc_offset": utc_offset}
+        said = await self._call("render.queue.add", params)
+        return _jobs(said.get("jobs"), "render.queue.add")
+
+    async def change_queued_render(
+        self,
+        job: str,
+        *,
+        name: str | None = None,
+        settings: Mapping[str, Any] | None = None,
+        preset: str | None = None,
+    ) -> RenderJob:
+        """Give a job that waits another name, other settings or another preset.
+
+        Raises:
+            EngineError: There is no such job (``missing``), it does not wait (``not_queued``),
+                or what is given cannot be.
+        """
+        params: dict[str, Any] = {"job": job}
+        if name is not None:
+            params["name"] = name
+        if settings is not None:
+            params["settings"] = dict(settings)
+        if preset is not None:
+            params["preset"] = preset
+        said = await self._call("render.queue.change", params)
+        changed = RenderJob.of(said)
+        if changed is None:
+            raise _unexpected("render.queue.change")
+        return changed
+
+    async def remove_queued_renders(self, jobs: Sequence[str]) -> list[str]:
+        """Take jobs out of the render queue, all of them or none; never the one that renders."""
+        said = await self._call("render.queue.remove", {"jobs": list(jobs)})
+        return _strings(said.get("removed"), "render.queue.remove")
+
+    async def reorder_render_queue(self, jobs: Sequence[str]) -> None:
+        """Put the jobs of the render queue in an order that names every one of them once."""
+        await self._call("render.queue.reorder", {"jobs": list(jobs)})
+
+    async def clear_render_queue(self, which: Literal["finished", "all"] = "finished") -> list[str]:
+        """Take away the jobs that ended, or all but the one that renders."""
+        said = await self._call("render.queue.clear", {"which": which})
+        return _strings(said.get("removed"), "render.queue.clear")
+
+    async def start_render_queue(self, jobs: Sequence[str] | None = None) -> QueueRun:
+        """Start a run of the render queue: every job that waits, or the jobs named alone.
+
+        The jobs are rendered one at a time, in the order of the queue, each by the project as
+        it is when the job starts. The run is followed by the :class:`QueueRun` returned.
+
+        Raises:
+            EngineError: No job waits (``empty``), or one named is not there (``missing``) or
+                does not wait (``not_queued``).
+        """
+        params: dict[str, Any] = {} if jobs is None else {"jobs": list(jobs)}
+        heard = self.changes()
+        try:
+            said = await self._call("render.queue.start", params)
+            started = _strings(said.get("started"), "render.queue.start")
+            serial = _whole(said, "serial")
+        except BaseException:
+            await heard.aclose()
+            raise
+        return QueueRun(self, started, serial, heard)
+
+    async def stop_render_queue(self) -> str | None:
+        """End the run of the render queue: the job that renders is cancelled, the others wait.
+
+        Returns:
+            The job that was rendering, if one was.
+        """
+        said = await self._call("render.queue.stop")
+        stopped = said.get("stopped")
+        return stopped if isinstance(stopped, str) else None
+
+    async def retry_renders(self, jobs: Sequence[str]) -> list[RenderJob]:
+        """Make jobs that ended wait again; they are rendered by the next run.
+
+        Raises:
+            EngineError: One is not there (``missing``), or has not ended (``not_ended``).
+        """
+        said = await self._call("render.queue.retry", {"jobs": list(jobs)})
+        return _jobs(said.get("jobs"), "render.queue.retry")
 
     async def audio_standards(self) -> list[dict[str, Any]]:
         """Read the engine's loudness presets, including their sources and official status."""

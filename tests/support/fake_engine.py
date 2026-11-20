@@ -5,7 +5,9 @@ Unix, one message a line: ``hello``, ``project.get``, ``transaction.apply`` (wit
 form ``$name``, and edits beside operations), ``history.undo``, ``history.redo``,
 ``media.import``, ``timeline.duration``, ``render.start`` (with the ``audio`` of the sound of an
 export, the ``profile``, ``alpha`` and ``size`` of its picture, or the sound alone with ``video``
-``null``) and ``render.cancel``. Every change is
+``null``), ``render.cancel``, the render queue (``render.queue.*``) and the render presets
+(``render.presets.*``, those of the studio read from the file that the engine's tests keep).
+Every change is
 told to every connection that said hello before it is answered, as the engine does. A test makes
 it misbehave through the attributes of :class:`Fake`.
 
@@ -86,13 +88,14 @@ import contextlib
 import copy
 import json
 import os
+import re
 import struct
 import sys
 import time
 import zlib
 from collections.abc import AsyncGenerator, Callable
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from fractions import Fraction
 from pathlib import Path
 from typing import Any, cast
@@ -172,6 +175,30 @@ _PICTURE_FIELDS = {
 }
 """What ``render.start`` takes of a picture beside its codec and quality (``PROTOCOL.md``, The
 picture of an export)."""
+
+
+_OF_AN_EXPORT = {
+    "timeline",
+    "path",
+    "range",
+    "replace",
+    "revision",
+    "subtitle_tracks",
+    "start_timecode",
+}
+"""The params of ``render.start`` that are of one export, and of no render preset
+(``PROTOCOL.md``, Render presets)."""
+
+_STUDIO_PRESETS = (
+    Path(__file__).resolve().parents[2]
+    / "engine"
+    / "crates"
+    / "server"
+    / "tests"
+    / "data"
+    / "render-presets.json"
+)
+"""The render presets of the studio, as the engine's tests keep them: the fake has no copy."""
 
 
 def _even_side(side: object) -> bool:
@@ -342,6 +369,17 @@ class Fake:
         stabilize_starts: What each ``track.stabilize`` was asked, in order.
         stabilize_lost: The frames of a clip's source at which a measure loses the picture.
         rendered: What each ``render.start`` was asked, in order.
+        queue_jobs: The jobs of the render queue, as ``render.queue.list`` gives them. A job
+            that renders writes a few bytes at its ``output`` and ends a moment later; the
+            variables of the name of its file are filled simply (``{counter}`` is ``001``).
+        queue_run: The jobs of the run of the queue that still wait.
+        queue_end: How a job of the queue ends, unless the queue is stopped: ``done`` or
+            ``failed``.
+        queue_hold: Whether a job of the queue holds on once it renders, until the queue is
+            stopped.
+        queue_added: What each ``render.queue.add`` was asked, in order.
+        user_presets: The render presets of the user's, as ``render.presets.list`` gives them
+            after those of the studio (read from the file that the engine's tests keep).
         looked: What each ``scopes.statistics``, ``timeline.thumbnail`` and ``luts.list`` was
             asked, in order.
         transactions: The operations and edits of every ``transaction.apply``, as they were sent.
@@ -398,6 +436,16 @@ class Fake:
         self.stabilize_lost: set[int] = set()
         self.standards: list[dict[str, Any]] = []
         self.rendered: list[dict[str, Any]] = []
+        self.queue_jobs: list[dict[str, Any]] = []
+        self.queue_next = 1
+        self.queue_serial = 0
+        self.queue_run: list[str] = []
+        self.queue_renders = 0
+        self.queue_end = "done"
+        self.queue_hold = False
+        self.queue_added: list[dict[str, Any]] = []
+        self.studio_presets: list[dict[str, Any]] | None = None
+        self.user_presets: list[dict[str, Any]] = []
         self.looked: list[tuple[str, dict[str, Any]]] = []
         self.transactions: list[list[dict[str, Any]]] = []
         self.gestures: list[dict[str, Any] | None] = []
@@ -618,6 +666,9 @@ class Fake:
 
     def render_start(self, asking: "Connection", params: dict[str, Any]) -> dict[str, Any]:
         self.rendered.append(copy.deepcopy(params))
+        if self.queue_run or any(job["status"] == "rendering" for job in self.queue_jobs):
+            busy = {"reason": "busy", "queue": True}
+            raise RefusedError(-32001, "the render queue is rendering", busy)
         timeline = self._timeline(str(params.get("timeline")), 0, code=-32602)
         if params.get("revision", self.revision) != self.revision:
             told = {"reason": "stale_revision", "expected": params["revision"]}
@@ -793,6 +844,448 @@ class Fake:
             told = {"job": job, "state": "cancelled", "frame": 0, "frames": 0, "fps": 0.0}
             self.tell("render.progress", told)
         return {}
+
+    # The render queue (``PROTOCOL.md``, The render queue)
+
+    def _queue(self) -> dict[str, Any]:
+        """The queue as ``render.queue.list`` answers it and ``render.queue.changed`` tells it."""
+        rendering = any(job["status"] == "rendering" for job in self.queue_jobs)
+        return {
+            "jobs": copy.deepcopy(self.queue_jobs),
+            "running": rendering or bool(self.queue_run),
+            "serial": self.queue_serial,
+        }
+
+    def _queue_changed(self) -> None:
+        self.queue_serial += 1
+        self.tell("render.queue.changed", self._queue())
+
+    def _queued(self, id: object, *, code: int = -32602) -> dict[str, Any]:
+        for job in self.queue_jobs:
+            if job["id"] == id:
+                return job
+        message = f"there is no job {id} in the render queue"
+        raise RefusedError(code, message, {"reason": "missing", "what": "job", "id": id})
+
+    def _job_ids(self, params: dict[str, Any]) -> list[str]:
+        """The jobs that a request names: one at least, each once."""
+        ids = cast("list[str]", params.get("jobs") or [])
+        if not ids or len(set(ids)) != len(ids):
+            raise RefusedError(-32602, "name one job or more, each once", {"reason": "jobs"})
+        return ids
+
+    def _output(self, settings: dict[str, Any], preset: str | None, offset: int) -> str:
+        """The file that a job of a timeline would write: its path, the variables of its name
+        filled (``{counter}`` as ``001``)."""
+        if "revision" in settings:
+            message = "a job of the queue takes no revision"
+            raise RefusedError(-32602, message, {"reason": "settings"})
+        timeline = self._timeline(str(settings.get("timeline")), 0, code=-32602)
+        path = Path(str(settings.get("path")))
+        if not path.is_absolute():
+            raise RefusedError(-32602, "the export path must name an absolute file")
+        size = cast("dict[str, Any]", settings.get("size") or {})
+        width, height = size.get("width", timeline["width"]), size.get("height", timeline["height"])
+        rate = timeline["rate"]
+        local = datetime.now(UTC) + timedelta(minutes=offset)
+        audio = cast("dict[str, Any]", settings.get("audio") or {})
+        filled = {
+            "timeline": timeline["name"],
+            "project": self.directory.name,
+            "preset": preset or "",
+            "codec": settings.get("codec") or audio.get("codec") or "audio",
+            "resolution": f"{width}x{height}",
+            "width": width,
+            "height": height,
+            "fps": str(rate["num"] // rate["den"])
+            if rate["num"] % rate["den"] == 0
+            else f"{rate['num'] / rate['den']:.3f}".rstrip("0"),
+            "date": local.strftime("%Y-%m-%d"),
+            "time": local.strftime("%H%M%S"),
+            "counter": "001",
+        }
+        stem = path.stem
+        for variable in re.findall(r"\{([^{}]*)\}", stem):
+            if variable not in filled:
+                message = f"{{{variable}}} is no variable of the name of a file"
+                raise RefusedError(-32602, message, {"reason": "variable", "variable": variable})
+            stem = stem.replace(f"{{{variable}}}", str(filled[variable]))
+        return str(path.with_name(stem + path.suffix))
+
+    def render_queue_list(self, _asking: "Connection", params: dict[str, Any]) -> dict[str, Any]:
+        return self._queue()
+
+    def render_queue_add(self, asking: "Connection", params: dict[str, Any]) -> dict[str, Any]:
+        self.queue_added.append(copy.deepcopy(params))
+        asked = cast("list[dict[str, Any]]", params.get("jobs") or [])
+        if not 1 <= len(asked) <= 64:
+            message = "render.queue.add takes 1 to 64 jobs"
+            raise RefusedError(-32602, message, {"reason": "jobs"})
+        offset = int(params.get("utc_offset", 0))
+        added: list[dict[str, Any]] = []
+        for index, one in enumerate(asked):
+            settings = cast("dict[str, Any]", one.get("settings") or {})
+            kind = one.get("kind", "timeline")
+            if kind == "photos":
+                output, default = str(settings.get("folder")), "Photos"
+            else:
+                try:
+                    output = self._output(settings, one.get("preset"), offset)
+                except RefusedError as refused:
+                    cast("dict[str, Any]", refused.error.setdefault("data", {}))["index"] = index
+                    raise
+                default = self._timeline(str(settings.get("timeline")), 0)["name"]
+                counted = "{counter}" in str(settings.get("path"))
+                waiting = [*self.queue_jobs, *added]
+                twin = next(
+                    (
+                        job
+                        for job in waiting
+                        if job["output"] == output and job["status"] in ("queued", "rendering")
+                    ),
+                    None,
+                )
+                if twin is not None and not counted:
+                    told = {
+                        "reason": "duplicate",
+                        "path": output,
+                        "job": twin["id"],
+                        "index": index,
+                    }
+                    raise RefusedError(-32001, f"job {twin['id']} writes {output} already", told)
+                if Path(output).exists() and not settings.get("replace") and not counted:
+                    told = {"reason": "exists", "path": output, "index": index}
+                    raise RefusedError(-32001, "the export file already exists", told)
+            job: dict[str, Any] = {
+                "id": f"job-{self.queue_next + len(added)}",
+                "name": one.get("name") or default,
+                "kind": kind,
+                "settings": copy.deepcopy(settings),
+                "utc_offset": offset,
+                "status": "queued",
+                "output": output,
+                "added": datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
+            }
+            if one.get("preset") is not None:
+                job["preset"] = one["preset"]
+            added.append(job)
+        self.queue_next += len(added)
+        self.queue_jobs.extend(added)
+        self._queue_changed()
+        return {"jobs": copy.deepcopy(added)}
+
+    def render_queue_change(self, asking: "Connection", params: dict[str, Any]) -> dict[str, Any]:
+        job = self._queued(params.get("job"))
+        if job["status"] != "queued":
+            told = {"reason": "not_queued", "job": job["id"]}
+            raise RefusedError(-32001, f"job {job['id']} does not wait in the queue", told)
+        if "settings" in params:
+            settings = cast("dict[str, Any]", params["settings"])
+            preset = params.get("preset", job.get("preset"))
+            job["output"] = self._output(settings, preset, job["utc_offset"])
+            job["settings"] = copy.deepcopy(settings)
+        for key in ("name", "preset"):
+            if key in params:
+                job[key] = params[key]
+        self._queue_changed()
+        return copy.deepcopy(job)
+
+    def render_queue_remove(self, asking: "Connection", params: dict[str, Any]) -> dict[str, Any]:
+        ids = self._job_ids(params)
+        for id in ids:
+            if self._queued(id)["status"] == "rendering":
+                told = {"reason": "rendering", "job": id}
+                raise RefusedError(-32001, f"job {id} is rendering: stop the queue first", told)
+        self.queue_jobs = [job for job in self.queue_jobs if job["id"] not in ids]
+        self.queue_run = [id for id in self.queue_run if id not in ids]
+        self._queue_changed()
+        return {"removed": ids}
+
+    def render_queue_reorder(self, asking: "Connection", params: dict[str, Any]) -> dict[str, Any]:
+        ids = cast("list[str]", params.get("jobs") or [])
+        if sorted(ids) != sorted(job["id"] for job in self.queue_jobs):
+            message = "render.queue.reorder takes every job of the queue, each once"
+            raise RefusedError(-32602, message, {"reason": "order"})
+        self.queue_jobs.sort(key=lambda job: ids.index(job["id"]))
+        self._queue_changed()
+        return {}
+
+    def render_queue_clear(self, asking: "Connection", params: dict[str, Any]) -> dict[str, Any]:
+        which = params.get("which")
+        if which not in ("finished", "all"):
+            raise RefusedError(-32602, "render.queue.clear takes which: finished or all")
+        kept = ("queued", "rendering") if which == "finished" else ("rendering",)
+        removed = [job["id"] for job in self.queue_jobs if job["status"] not in kept]
+        self.queue_jobs = [job for job in self.queue_jobs if job["status"] in kept]
+        self.queue_run = [id for id in self.queue_run if id not in removed]
+        if removed:
+            self._queue_changed()
+        return {"removed": removed}
+
+    def render_queue_start(self, asking: "Connection", params: dict[str, Any]) -> dict[str, Any]:
+        if "jobs" in params:
+            started = self._job_ids(params)
+            for id in started:
+                if self._queued(id)["status"] != "queued":
+                    told = {"reason": "not_queued", "job": id}
+                    raise RefusedError(-32001, f"job {id} does not wait in the queue", told)
+        else:
+            started = [job["id"] for job in self.queue_jobs if job["status"] == "queued"]
+        if not started:
+            message = "no job of the render queue waits"
+            raise RefusedError(-32001, message, {"reason": "empty"})
+        self.queue_run.extend(id for id in started if id not in self.queue_run)
+        self._queue_changed()
+        asyncio.get_running_loop().call_soon(self._queue_step)
+        return {"started": started, "serial": self.queue_serial}
+
+    def render_queue_stop(self, _asking: "Connection", params: dict[str, Any]) -> dict[str, Any]:
+        self.queue_run.clear()
+        rendering = next((job for job in self.queue_jobs if job["status"] == "rendering"), None)
+        if rendering is None:
+            self._queue_changed()
+            return {"stopped": None}
+        self._queue_ended(rendering["id"], "cancelled")
+        return {"stopped": rendering["id"]}
+
+    def render_queue_retry(self, asking: "Connection", params: dict[str, Any]) -> dict[str, Any]:
+        ids = self._job_ids(params)
+        again = [self._queued(id) for id in ids]
+        for job in again:
+            if job["status"] in ("queued", "rendering"):
+                told = {"reason": "not_ended", "job": job["id"]}
+                raise RefusedError(-32001, f"job {job['id']} has not ended", told)
+        for job in again:
+            job["status"] = "queued"
+            for key in ("progress", "started", "ended", "revision", "render", "result", "error"):
+                job.pop(key, None)
+        self._queue_changed()
+        return {"jobs": copy.deepcopy(again)}
+
+    def _queue_step(self) -> None:
+        """Start the next job of the run, by the project as it is now, unless one renders."""
+        if any(job["status"] == "rendering" for job in self.queue_jobs):
+            return
+        job = next(
+            (
+                job
+                for job in self.queue_jobs
+                if job["status"] == "queued" and job["id"] in self.queue_run
+            ),
+            None,
+        )
+        if job is None:
+            if self.queue_run:
+                self.queue_run.clear()
+                self._queue_changed()
+            return
+        self.queue_run.remove(job["id"])
+        self.queue_renders += 1
+        job.update(
+            status="rendering",
+            started=datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
+            revision=self.revision,
+            render=f"q{self.queue_renders}",
+        )
+        if job["kind"] == "timeline":
+            # The name of its file is made anew as the job starts: the timeline may be renamed.
+            job["output"] = self._output(job["settings"], job.get("preset"), job["utc_offset"])
+        self._queue_changed()
+        frames = self.render_frames if self.render_frames is not None else 10
+        told = {"job": job["id"], "render": job["render"], "state": "running", "fps": 50.0}
+        self.tell("render.queue.progress", {**told, "frame": 0, "frames": frames})
+        if not self.queue_hold:
+            asyncio.get_running_loop().call_later(
+                0.01, self._queue_ended, job["id"], self.queue_end
+            )
+
+    def _queue_ended(self, id: str, state: str) -> None:
+        """End the job that renders as ``state``, tell of it, and go on with the run."""
+        job = next((job for job in self.queue_jobs if job["id"] == id), None)
+        if job is None or job["status"] != "rendering":
+            return
+        frames = self.render_frames if self.render_frames is not None else 10
+        told: dict[str, Any] = {
+            "job": id,
+            "render": job.pop("render"),
+            "state": state,
+            "frame": frames if state == "done" else 0,
+            "frames": frames,
+            "fps": 50.0,
+        }
+        job["status"] = state
+        job["ended"] = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+        job["progress"] = {"frame": told["frame"], "frames": frames, "fps": 50.0}
+        if state == "done":
+            written = b"a film of the fake engine"
+            if job["kind"] == "timeline":
+                Path(job["output"]).write_bytes(written)
+            told.update(path=job["output"], encoder="h264_fake")
+            job["result"] = {
+                "path": job["output"],
+                "bytes": len(written),
+                "frame": frames,
+                "frames": frames,
+                "fps": 50.0,
+                "encoder": "h264_fake",
+            }
+        else:
+            job["error"] = "the encoder failed" if state == "failed" else "the job was stopped"
+            told["message"] = job["error"]
+        self.tell("render.queue.progress", told)
+        self._queue_changed()
+        asyncio.get_running_loop().call_soon(self._queue_step)
+
+    # Render presets (``PROTOCOL.md``, Render presets)
+
+    def _presets(self) -> list[dict[str, Any]]:
+        """The presets of the studio, as the engine's tests keep them, then the user's."""
+        if self.studio_presets is None:
+            table = json.loads(_STUDIO_PRESETS.read_text(encoding="utf-8"))
+            self.studio_presets = cast("list[dict[str, Any]]", table["presets"])
+        mine = sorted(self.user_presets, key=lambda preset: preset["name"].lower())
+        return [*self.studio_presets, *mine]
+
+    def _preset(self, id: object) -> dict[str, Any]:
+        for preset in self._presets():
+            if preset["id"] == id:
+                return preset
+        message = f"there is no render preset {id}"
+        raise RefusedError(-32602, message, {"reason": "missing", "what": "preset", "id": id})
+
+    def _mine(self, id: object) -> dict[str, Any]:
+        """A preset of the user's: one of the studio's is not changed."""
+        preset = self._preset(id)
+        if preset["builtin"]:
+            message = f"the preset {id} comes with the studio and is not changed"
+            raise RefusedError(-32001, message, {"reason": "builtin", "id": id})
+        return preset
+
+    def _free_name(self, wanted: str, *, but: object = None) -> None:
+        if any(preset["name"] == wanted and preset["id"] != but for preset in self._presets()):
+            message = f"there is a render preset named {wanted} already"
+            raise RefusedError(-32001, message, {"reason": "name_taken", "name": wanted})
+
+    def render_presets_list(self, _asking: "Connection", params: dict[str, Any]) -> dict[str, Any]:
+        return {"presets": copy.deepcopy(self._presets()), "unusable": []}
+
+    def render_presets_get(self, _asking: "Connection", params: dict[str, Any]) -> dict[str, Any]:
+        return copy.deepcopy(self._preset(params.get("preset")))
+
+    def render_presets_save(self, asking: "Connection", params: dict[str, Any]) -> dict[str, Any]:
+        settings = cast("dict[str, Any]", params.get("settings") or {})
+        alone = "video" in settings
+        if _OF_AN_EXPORT & set(settings) or alone == ("codec" in settings):
+            message = "the settings of a render preset are params of render.start, of no one export"
+            raise RefusedError(-32602, message, {"reason": "settings"})
+        replaced = self._mine(params["preset"]) if "preset" in params else None
+        title = str(params.get("name", "")).strip()
+        self._free_name(title, but=None if replaced is None else replaced["id"])
+        saved: dict[str, Any] = {
+            "id": title if replaced is None else replaced["id"],
+            "builtin": False,
+            "group": "user",
+            "name": title,
+            "extension": str(params.get("extension", "")).lower(),
+            "settings": copy.deepcopy(settings),
+            "quick_export": bool(params.get("quick_export", False)),
+        }
+        for key in ("note", "high_rate_bitrate", "keyframe_seconds"):
+            if params.get(key):
+                saved[key] = copy.deepcopy(params[key])
+        if replaced is None:
+            self.user_presets.append(saved)
+        else:
+            self.user_presets[self.user_presets.index(replaced)] = saved
+        self.tell("render.presets.changed", {})
+        return copy.deepcopy(saved)
+
+    def render_presets_rename(self, asking: "Connection", params: dict[str, Any]) -> dict[str, Any]:
+        preset = self._mine(params.get("preset"))
+        title = str(params.get("name", "")).strip()
+        self._free_name(title, but=preset["id"])
+        preset["name"] = title
+        self.tell("render.presets.changed", {})
+        return copy.deepcopy(preset)
+
+    def render_presets_remove(self, asking: "Connection", params: dict[str, Any]) -> dict[str, Any]:
+        preset = self._mine(params.get("preset"))
+        self.user_presets.remove(preset)
+        self.tell("render.presets.changed", {})
+        return {"removed": preset["id"]}
+
+    def render_presets_export(self, asking: "Connection", params: dict[str, Any]) -> dict[str, Any]:
+        path = Path(str(params.get("path")))
+        if not path.is_absolute():
+            message = f"{path} is not an absolute path"
+            raise RefusedError(-32602, message, {"reason": "relative", "path": str(path)})
+        if path.exists() and not params.get("overwrite"):
+            told = {"reason": "exists", "path": str(path)}
+            raise RefusedError(-32001, f"{path} is there already", told)
+        kept = [copy.deepcopy(self._preset(id)) for id in cast("list[str]", params["presets"])]
+        for preset in kept:
+            for key in ("id", "builtin", "group", "official"):
+                preset.pop(key, None)
+        file = {"format": "columbina.render_presets", "version": 1, "presets": kept}
+        path.write_text(json.dumps(file), encoding="utf-8")
+        return {"path": str(path), "presets": len(kept)}
+
+    def render_presets_import(self, asking: "Connection", params: dict[str, Any]) -> dict[str, Any]:
+        path = Path(str(params.get("path")))
+        try:
+            file = json.loads(path.read_text(encoding="utf-8"))
+            read = cast("list[dict[str, Any]]", file["presets"])
+            if file["format"] != "columbina.render_presets" or not read:
+                raise ValueError(file["format"])
+        except (OSError, ValueError, KeyError, TypeError) as error:
+            told = {"reason": "render_presets", "path": str(path), "message": str(error)}
+            raise RefusedError(-32002, f"{path} is not a file of render presets", told) from None
+        imported: list[dict[str, Any]] = []
+        for one in read:
+            title, taken = one["name"], {preset["name"] for preset in self._presets()}
+            number = 2
+            while title in taken:
+                title = f"{one['name']} ({number})"
+                number += 1
+            kept = {**copy.deepcopy(one), "id": title, "builtin": False, "group": "user"}
+            kept["name"] = title
+            self.user_presets.append(kept)
+            imported.append(kept)
+        self.tell("render.presets.changed", {})
+        return {"imported": copy.deepcopy(imported)}
+
+    def render_presets_apply(self, _asking: "Connection", params: dict[str, Any]) -> dict[str, Any]:
+        preset = self._preset(params.get("preset"))
+        timeline = self._timeline(str(params.get("timeline")), 0, code=-32602)
+        settings = {**copy.deepcopy(preset["settings"]), "timeline": timeline["id"]}
+        fps = timeline["rate"]["num"] / timeline["rate"]["den"]
+        if fps > 30.5 and "high_rate_bitrate" in preset:
+            settings["bitrate"] = copy.deepcopy(preset["high_rate_bitrate"])
+        if "keyframe_seconds" in preset:
+            frames = int(fps * preset["keyframe_seconds"] + 0.5)
+            settings["keyframe_interval"] = min(max(frames, 1), 6000)
+        warnings: list[dict[str, Any]] = []
+        size = settings.get("size")
+        if size is not None:
+            of = {"width": timeline["width"], "height": timeline["height"]}
+            to = {"width": size["width"], "height": size["height"]}
+            scaling = size.get("scaling", "fit")
+            same = to["width"] * of["height"] == to["height"] * of["width"]
+            wider, taller = to["width"] > of["width"], to["height"] > of["height"]
+            if scaling == "fill" and not same:
+                message = "the picture of the timeline is cut to its middle"
+                warnings.append({"warning": "crop", "message": message, "timeline": of, "size": to})
+            if (wider and taller) if scaling == "fit" else (wider or taller):
+                message = "the picture of the timeline is enlarged"
+                warnings.append(
+                    {"warning": "enlarged", "message": message, "timeline": of, "size": to}
+                )
+        return {
+            "preset": preset["name"],
+            "extension": preset["extension"],
+            "settings": settings,
+            "warnings": warnings,
+        }
 
     def audio_standards(self, asking: "Connection", params: dict[str, Any]) -> dict[str, Any]:
         return {"standards": copy.deepcopy(self.standards)}

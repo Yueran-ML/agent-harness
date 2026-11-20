@@ -6,29 +6,38 @@
 //! one picture, or along speed points; titles and colours; subtitles; and the media that the
 //! clips are cut from.
 //!
-//! What a project has beyond the cut is told in the notes of the timeline, a note for each
-//! clip, track or timeline that has it: compositions, grades, stabilizers, where a picture is
-//! put and how it is cut and laid over others, fades, the sound of clips and tracks, the
-//! automation and the mixer of the Fairlight page, the Retime Process, and how a title is
-//! drawn. Each thing carries what the project keeps of it as well (`native`), for a format that
-//! has room for it.
+//! So is what more than one format has a place for: where the picture of a clip is put, how
+//! it is cut and laid over what is below it, and the level and the pan of its sound, each as
+//! its value and the points that it is keyed at, on the places of the source that the project
+//! keeps keys on ([`columbina_model::keyframes`]). A format that cannot write them says so in
+//! the notes of its export. The model has no markers and no name of a clip yet: they are left
+//! empty here.
+//!
+//! What a project has beyond that is told in the notes of the timeline, a note for each clip,
+//! track or timeline that has it: compositions, grades, stabilizers, fades, the equalizer,
+//! effects, pitch and channels of clips, the sound of tracks, the automation and the mixer of
+//! the Fairlight page, the Retime Process, and how a title is drawn. Each thing carries what
+//! the project keeps of it as well (`native`), for a format that has room for it.
 //!
 //! The model has no start timecode yet, so the number of the first frame of the timeline and
 //! whether its timecode is drop-frame are given here ([`Settings`]).
 
 use columbina_model::audio::{Equalizer, Strip};
-use columbina_model::project::{Crop, Cue, Media as ModelMedia, Transform};
+use columbina_model::keyframes::KeyClock;
+use columbina_model::project::{
+    Crop as ModelCrop, Cue, Media as ModelMedia, Transform as ModelTransform,
+};
 use columbina_model::retime::SignedSpeed;
 use columbina_model::{
-    span, AudioParam, Clip as ModelClip, ClipPitch, Composite, Project, Source,
+    span, AudioParam, Clip as ModelClip, ClipPitch, Composite, Param, Project, Rate, Source, Time,
     Timeline as ModelTimeline, TimelineAudio, Track as ModelTrack, TrackKind as ModelTrackKind,
     Transition as ModelTransition, TransitionKind as ModelTransitionKind, SCHEMA,
 };
 use serde_json::{json, Value};
 
 use crate::ir::{
-    Clip, Content, Gap, Item, Media, Note, NoteKind, Picture, Place, Sound, SourceRange, Timeline,
-    Timing, Track, TrackKind, Transition, TransitionKind,
+    Clip, Content, Crop, Gap, Item, KeyPoint, Keyed, Media, Note, NoteKind, Picture, Place, Sound,
+    SourceRange, Timeline, Timing, Track, TrackKind, Transform, Transition, TransitionKind,
 };
 use crate::timecode::{Counting, TimecodeError};
 
@@ -109,6 +118,8 @@ pub fn timeline(
         drop_frame: settings.drop_frame,
         tracks,
         media,
+        // The model has no markers yet.
+        markers: vec![],
         notes,
         native: Some(native_timeline(project, timeline)?),
     })
@@ -208,7 +219,9 @@ fn track_of(
     } else {
         for clip in &track.clips {
             room(&mut items, end, clip.start);
-            items.push(Item::Clip(Box::new(clip_of(project, timeline, clip)?)));
+            let of_picture = kind == TrackKind::Video;
+            let made = clip_of(project, timeline, clip, of_picture)?;
+            items.push(Item::Clip(Box::new(made)));
             end = clip.end();
             clip_notes(project, track, clip, notes);
             // A transition is between this clip and the one that begins where it ends.
@@ -276,24 +289,76 @@ fn first_line(text: &str, otherwise: &str) -> String {
 }
 
 fn subtitle_of(cue: &Cue) -> Result<Clip, FromModelError> {
+    let content = Content::Subtitle {
+        text: cue.text.clone(),
+    };
+    let name = first_line(&cue.text, "Subtitle");
     Ok(Clip {
-        id: cue.id.clone(),
-        name: first_line(&cue.text, "Subtitle"),
-        length: cue.length,
-        enabled: true,
-        content: Content::Subtitle {
-            text: cue.text.clone(),
-        },
-        timing: Timing::AS_SOURCE,
-        link: None,
         native: Some(serde_json::to_value(cue)?),
+        ..Clip::new(cue.id.clone(), name, cue.length, content)
     })
 }
 
+/// The time of frame `frame` of `rate`, exactly: so many ticks of the frames of a second.
+fn frame_time(frame: i64, rate: Rate) -> Time {
+    Time {
+        ticks: frame.saturating_mul(i64::from(rate.den)),
+        scale: rate.num,
+    }
+}
+
+/// A setting of the picture of a clip as its value at the first frame of the clip and its
+/// keys, each at the place that the project keeps it at: a frame of what `clock` counts.
+#[allow(
+    clippy::cast_precision_loss,
+    reason = "a frame within 2^53, as the project keeps every whole number"
+)]
+fn keyed(param: &Param, clock: &KeyClock, first: i64) -> Keyed {
+    let keys = match param {
+        Param::Fixed(_) => vec![],
+        Param::Keys(keys) => keys
+            .iter()
+            .map(|key| KeyPoint {
+                at: frame_time(key.frame, clock.rate()),
+                value: key.value,
+            })
+            .collect(),
+    };
+    Keyed {
+        value: param.value_at(first as f64),
+        keys,
+    }
+}
+
+/// A setting of the sound of a clip as its value where the clip begins in its source and its
+/// keys, each at the time of the source that the project keeps it at.
+#[allow(clippy::cast_precision_loss, reason = "a time to read a value at")]
+fn keyed_sound(param: &AudioParam, begins: Option<Time>) -> Keyed {
+    let keys = match param {
+        AudioParam::Fixed(_) => vec![],
+        AudioParam::Keys(keys) => keys
+            .iter()
+            .map(|key| KeyPoint {
+                at: key.at,
+                value: key.value,
+            })
+            .collect(),
+    };
+    let at = begins.map_or(0.0, |time| time.ticks as f64 / f64::from(time.scale.max(1)));
+    Keyed {
+        value: param.value_at(at),
+        keys,
+    }
+}
+
+/// A clip as it is exchanged: with what is of its picture where it is on a track of picture
+/// (`of_picture`), and what is of its sound where it is on a track of sound, as the project
+/// uses them.
 fn clip_of(
     project: &Project,
     timeline: &ModelTimeline,
     clip: &ModelClip,
+    of_picture: bool,
 ) -> Result<Clip, FromModelError> {
     let (name, content) = match &clip.source {
         Source::Media { media, source_in } => {
@@ -325,16 +390,52 @@ fn clip_of(
         ),
         Source::Color { color } => ("Solid Color".to_owned(), Content::Color { rgba: color.0 }),
     };
-    Ok(Clip {
-        id: clip.id.clone(),
-        name,
-        length: clip.length,
+    let mut made = Clip {
         enabled: clip.enabled,
-        content,
         timing: timing_of(clip),
         link: clip.link.clone(),
         native: Some(serde_json::to_value(clip)?),
-    })
+        ..Clip::new(clip.id.clone(), name, clip.length, content)
+    };
+    if of_picture {
+        let clock = KeyClock::of(clip, project, timeline.rate);
+        let first = clock.at(clip.start);
+        let of = |param: &Param| keyed(param, &clock, first);
+        if clip.transform != ModelTransform::NONE {
+            let transform = &clip.transform;
+            made.transform = Some(Transform {
+                x: of(&transform.x),
+                y: of(&transform.y),
+                scale: of(&transform.scale),
+                rotation: of(&transform.rotation),
+                opacity: of(&transform.opacity),
+            });
+        }
+        if clip.crop != ModelCrop::NONE {
+            let crop = &clip.crop;
+            made.crop = Some(Crop {
+                left: of(&crop.left),
+                right: of(&crop.right),
+                top: of(&crop.top),
+                bottom: of(&crop.bottom),
+                softness: of(&crop.softness),
+            });
+        }
+        if clip.composite != Composite::Normal {
+            // As the project names the mode: `screen`, `linear_dodge`.
+            let named = serde_json::to_value(clip.composite)?;
+            made.composite = named.as_str().map(str::to_owned);
+        }
+    } else {
+        let begins = clip.source_in();
+        if clip.gain_db != AudioParam::Fixed(0.0) {
+            made.level = Some(keyed_sound(&clip.gain_db, begins));
+        }
+        if clip.pan != AudioParam::Fixed(0.0) {
+            made.pan = Some(keyed_sound(&clip.pan, begins));
+        }
+    }
+    Ok(made)
 }
 
 /// How a clip plays its source: its speed points where its speed changes on the way, one
@@ -375,7 +476,7 @@ fn media_of(media: &ModelMedia) -> Result<Media, FromModelError> {
         id: media.id.clone(),
         name: media.name.clone(),
         path: media.path.clone(),
-        duration: facts.duration,
+        duration: Some(facts.duration),
         video: facts.video.as_ref().map(|video| Picture {
             width: video.width,
             height: video.height,
@@ -389,6 +490,7 @@ fn media_of(media: &ModelMedia) -> Result<Media, FromModelError> {
         // The project reads neither the timecode of a source nor its reel yet.
         start: None,
         reel: None,
+        offline: false,
         native: Some(serde_json::to_value(media)?),
     })
 }
@@ -414,9 +516,7 @@ fn clip_notes(project: &Project, track: &ModelTrack, clip: &ModelClip, notes: &m
         note(NoteKind::Fade, "its fades are not carried".into());
     }
     if track.kind == ModelTrackKind::Audio {
-        let plain = clip.gain_db == AudioParam::Fixed(0.0)
-            && clip.pan == AudioParam::Fixed(0.0)
-            && clip.eq == Equalizer::clip()
+        let plain = clip.eq == Equalizer::clip()
             && clip.effects.is_empty()
             && !clip.pitch_correction
             && clip.pitch == ClipPitch::default()
@@ -424,9 +524,7 @@ fn clip_notes(project: &Project, track: &ModelTrack, clip: &ModelClip, notes: &m
         if !plain {
             note(
                 NoteKind::ClipSound,
-                "its level and pan, their keys, its equalizer, effects, pitch and channels are \
-                 not carried"
-                    .into(),
+                "its equalizer, effects, pitch and channels are not carried".into(),
             );
         }
         return;
@@ -463,25 +561,6 @@ fn clip_notes(project: &Project, track: &ModelTrack, clip: &ModelClip, notes: &m
     if clip.stabilize.is_some() {
         note(NoteKind::Stabilizer, "its stabilizer is not carried".into());
     }
-    if clip.transform != Transform::NONE {
-        note(
-            NoteKind::Transform,
-            "where its picture is put (its place, size, turn and opacity, and their keys) is \
-             not carried"
-                .into(),
-        );
-    }
-    if clip.crop != Crop::NONE {
-        note(NoteKind::Crop, "its cropping is not carried".into());
-    }
-    if clip.composite != Composite::Normal {
-        note(
-            NoteKind::Composite,
-            "its composite mode is not carried: it is laid over the tracks below it as Normal \
-             lays it"
-                .into(),
-        );
-    }
     if clip.retime_process.shows_two() {
         note(
             NoteKind::RetimeProcess,
@@ -502,7 +581,7 @@ fn clip_notes(project: &Project, track: &ModelTrack, clip: &ModelClip, notes: &m
 pub(crate) mod tests {
     use columbina_model::grade::Node;
     use columbina_model::retime::{Retime, RetimeProcess, SpeedPoint};
-    use columbina_model::{Alignment, Composition, Rate, Rgba, Speed, Stabilize, Time};
+    use columbina_model::{Alignment, Composition, Rgba, Speed, Stabilize};
 
     use super::*;
 
@@ -814,7 +893,8 @@ pub(crate) mod tests {
             (media.id.as_str(), media.name.as_str(), media.path.as_str()),
             ("m1", "talk.mp4", "C:/media/talk.mp4")
         );
-        assert_eq!(media.duration, ticks(153_600));
+        assert_eq!(media.duration, Some(ticks(153_600)));
+        assert!(!media.offline);
         assert_eq!(
             media.video,
             Some(Picture {
@@ -976,13 +1056,9 @@ pub(crate) mod tests {
                 ("grade", place("V1/c1")),
                 ("group_grade", place("V1/c1")),
                 ("stabilizer", place("V1/c1")),
-                ("transform", place("V1/c1")),
-                ("crop", place("V1/c1")),
-                ("composite", place("V1/c1")),
                 ("retime_process", place("V1/c1")),
                 ("title_style", place("V1/c3")),
                 ("fade", place("A1/c7")),
-                ("clip_sound", place("A1/c7")),
                 ("clip_sound", place("A1/c8")),
             ]
         );
@@ -992,10 +1068,79 @@ pub(crate) mod tests {
         };
         assert!(reason(NoteKind::Grade).contains("of 2 nodes"));
         assert!(reason(NoteKind::GroupGrade).contains("Interview"));
+        // What more than one format has a place for is carried, and not noted: the picture
+        // of a clip of picture, and the sound of a clip of sound.
+        let first = clip(&timeline, "c1");
+        let transform = first.transform.as_ref().unwrap();
+        assert_eq!(transform.scale, Keyed::fixed(1.5));
+        assert_eq!(transform.opacity, Keyed::fixed(1.0));
+        assert_eq!(first.crop.as_ref().unwrap().left, Keyed::fixed(0.1));
+        assert_eq!(first.composite.as_deref(), Some("screen"));
+        assert_eq!((&first.level, &first.pan), (&None, &None));
+        let sound = clip(&timeline, "c7");
+        assert_eq!(sound.level, Some(Keyed::fixed(-6.0)));
+        assert_eq!(sound.pan, None);
+        let other = clip(&timeline, "c8");
+        assert_eq!((&other.composite, &other.transform), (&None, &None));
+        let plain = clip(&timeline, "c2");
+        assert_eq!((&plain.transform, &plain.crop), (&None, &None));
+        assert!(plain.markers.is_empty() && plain.own_name.is_none());
+        assert_eq!(timeline.markers, Vec::<crate::ir::Marker>::new());
         // The groups that the clips are graded in go with the timeline.
         let groups = &timeline.native.as_ref().unwrap()["groups"];
         assert_eq!(groups.as_array().unwrap().len(), 2);
         assert_eq!(groups[0]["id"], "k1");
+    }
+
+    #[test]
+    fn the_keys_of_a_setting_are_carried_at_the_places_that_the_project_keeps_them_at() {
+        let mut project = cut();
+        // The second clip of picture shows its media from frame 50: a key before it and one
+        // within it, at frames of the media.
+        let moved: Param = serde_json::from_value(json!({
+            "keys": [
+                { "frame": 40, "value": 0.0, "interp": "linear" },
+                { "frame": 60, "value": 0.5, "interp": "hold" },
+            ]
+        }))
+        .unwrap();
+        project.timelines[0].tracks[0].clips[1].transform.x = moved.clone();
+        // A title has no frames of a source: its keys count its own, of the timeline.
+        project.timelines[0].tracks[0].clips[2].transform.x = moved;
+        // The level of a clip of sound, keyed at times of its media.
+        let level: AudioParam = serde_json::from_value(json!({
+            "keys": [
+                { "at": { "ticks": 0, "scale": 48000 }, "value": -12.0 },
+                { "at": { "ticks": 96000, "scale": 48000 }, "value": 0.0 },
+            ]
+        }))
+        .unwrap();
+        project.timelines[0].tracks[1].clips[0].gain_db = level;
+        let timeline = exchanged(&project);
+        let x = &clip(&timeline, "c2").transform.as_ref().unwrap().x;
+        // Half way from the one key to the other at its first frame, frame 50 of its media.
+        assert!((x.value - 0.25).abs() < 1e-12);
+        let at = |ticks: i64, scale: u32| Time { ticks, scale };
+        assert_eq!(
+            x.keys,
+            [
+                KeyPoint {
+                    at: at(40, 25),
+                    value: 0.0
+                },
+                KeyPoint {
+                    at: at(60, 25),
+                    value: 0.5
+                },
+            ]
+        );
+        let x = &clip(&timeline, "c3").transform.as_ref().unwrap().x;
+        assert!(x.value.abs() < 1e-12);
+        assert_eq!(x.keys[1].at, at(60, 25));
+        let level = clip(&timeline, "c7").level.as_ref().unwrap();
+        assert!((level.value + 12.0).abs() < 1e-12);
+        assert_eq!(level.keys.len(), 2);
+        assert_eq!(level.keys[1].at, at(96000, 48000));
     }
 
     #[test]

@@ -40,14 +40,26 @@
 //!   with no reel of its own (p. 453), and a standard EDL allows eight characters (p. 154). A
 //!   title or a colour has no source, and its reel is `AX`.
 //!
-//! A clip that is not seen is left out, as a gap, and so is a transition at it. What the file
-//! does not carry is told with it ([`Exported::notes`]).
+//! - **A marker of a clip** is a comment of its event, of the form that Avid writes a
+//!   locator in and the adapter of OTIO reads, `* LOC: 01:00:02:10 BLUE    Smile`: the
+//!   timecode of the source that it is at, the name of its colour in seven columns, and its
+//!   name (its note, where it has no name). A locator is one place and one text: the length
+//!   of a marker, and its note beside its name, are left out.
+//! - **The markers of the timeline** are an EDL of their own ([`export_markers`]), as
+//!   `DaVinci` exports and imports them (Timeline Markers to EDL, pp. 4094, 4099): each is an
+//!   event of one frame of the reel `001` at its timecode, with a line after it that says
+//!   its note, its colour, its name and its length,
+//!   `check the cut |C:ResolveColorBlue |M:Scene 2 |D:1`.
+//!
+//! A clip that is not seen is left out, as a gap, and so is a transition at it. Where the
+//! picture of a clip is put, how it is cut and its composite mode have no place in an EDL.
+//! What the file does not carry is told with it ([`Exported::notes`]).
 
 use std::collections::BTreeMap;
 use std::fmt::Write;
 
 use crate::ir::{
-    Clip, Content, Item, Note, NoteKind, Place, Timeline, Timing, TrackKind, TransitionKind,
+    Clip, Content, Item, Marker, Note, NoteKind, Place, Timeline, Timing, TrackKind, TransitionKind,
 };
 use crate::timecode::{Counting, TimecodeError};
 use crate::Exported;
@@ -114,6 +126,18 @@ struct Sourced {
     /// The frames of the source played in a second of timecode, and the frame of the source
     /// that it begins to play at, where that is not one for one.
     motion: Option<(f64, i64)>,
+    /// The frame of the source that the first frame of the clip shows.
+    shown_first: i64,
+    /// The frames of the source in a frame of the clip, as a fraction; below 0, backward.
+    pace: (i128, i128),
+}
+
+impl Sourced {
+    /// The frame of the source that frame `at` of the clip shows, counted from its first.
+    fn shown_at(&self, at: i64) -> i64 {
+        let moved = (i128::from(at) * self.pace.0).div_euclid(self.pace.1.max(1));
+        self.shown_first.saturating_add(whole(moved))
+    }
 }
 
 /// The track `track` of `timeline`, one of picture, as the text of an EDL, with what the file
@@ -180,6 +204,17 @@ pub fn export(timeline: &Timeline, track: &str) -> Result<Exported, EdlError> {
     let mut reels: BTreeMap<String, Vec<String>> = BTreeMap::new();
     let mut own_rates: Vec<String> = vec![];
     let mut unknown_start = false;
+    // Whether a marker has more than a locator says.
+    let mut more_than_a_place = false;
+    if !timeline.markers.is_empty() {
+        notes.push(Note {
+            kind: NoteKind::Marker,
+            place: Place::Timeline,
+            reason: "the markers of the timeline are not in the EDL of a track: they are an \
+                     EDL of their own"
+                .into(),
+        });
+    }
     for (index, (start, item)) in items.iter().enumerate() {
         let clip = match item {
             Item::Clip(clip) if is_shown(clip) => clip,
@@ -237,6 +272,26 @@ pub fn export(timeline: &Timeline, track: &str) -> Result<Exported, EdlError> {
         let first = lead.map_or(0, |transition| -transition.before);
         let end = (clip.length - tail.map_or(0, |transition| transition.before)).max(first);
         let sourced = source_of(timeline, clip, first, end, record);
+        let of_picture = [
+            (
+                clip.transform.is_some(),
+                NoteKind::Transform,
+                "where its picture is put (its place, size, turn and opacity)",
+            ),
+            (clip.crop.is_some(), NoteKind::Crop, "its cropping"),
+            (
+                clip.composite.is_some(),
+                NoteKind::Composite,
+                "its composite mode",
+            ),
+        ];
+        for (_, kind, what) in of_picture.iter().filter(|(there, _, _)| *there) {
+            notes.push(Note {
+                kind: *kind,
+                place: at(&clip.id),
+                reason: format!("{what} has no place in an EDL"),
+            });
+        }
         match &clip.content {
             Content::Media { .. } => {
                 if let Some((media, _)) = &sourced.media {
@@ -320,10 +375,24 @@ pub fn export(timeline: &Timeline, track: &str) -> Result<Exported, EdlError> {
         } else {
             let _ = writeln!(text, "* FROM CLIP NAME:  {}", line(&clip.name));
         }
-        if let Some((_, path)) = &sourced.media {
+        if let Some((_, path)) = sourced.media.as_ref().filter(|(_, path)| !path.is_empty()) {
             let _ = writeln!(text, "* SOURCE FILE: {}", line(path));
         }
+        // The markers of the clip, each at the timecode of the source that it is at.
+        for marker in &clip.markers {
+            let shown = sourced.shown_at(marker.at);
+            more_than_a_place |= locator(&mut text, sourced.counting, shown, marker);
+        }
         before = Some((sourced.reel, source_out, line(&clip.name)));
+    }
+    if more_than_a_place {
+        notes.push(Note {
+            kind: NoteKind::Marker,
+            place: Place::Timeline,
+            reason: "a marker of an EDL is one place and one text: the length of a marker, \
+                     and its note where it has a name too, are left out"
+                .into(),
+        });
     }
     for (reel, media) in &reels {
         if media.len() > 1 {
@@ -361,6 +430,82 @@ pub fn export(timeline: &Timeline, track: &str) -> Result<Exported, EdlError> {
     Ok(Exported { text, notes })
 }
 
+/// A marker as a comment of an event, `* LOC:`, at frame `frame` as `counting` numbers it.
+/// Whether it has more than the comment says: a length, or a note beside its name.
+fn locator(text: &mut String, counting: Counting, frame: i64, marker: &Marker) -> bool {
+    let at = counting.format(frame);
+    let color = if marker.color.is_empty() {
+        "RED".to_owned()
+    } else {
+        marker.color.to_uppercase()
+    };
+    let said = if marker.name.is_empty() {
+        &marker.note
+    } else {
+        &marker.name
+    };
+    // Writing to a `String` never fails.
+    let _ = writeln!(text, "* LOC: {at} {color:<7} {}", line(said));
+    marker.length > 0 || (!marker.name.is_empty() && !marker.note.is_empty())
+}
+
+/// The colours of markers that `DaVinci` has, as it names them after `ResolveColor`.
+const RESOLVE_COLORS: [&str; 16] = [
+    "Blue", "Cyan", "Green", "Yellow", "Red", "Pink", "Purple", "Fuchsia", "Rose", "Lavender",
+    "Sky", "Mint", "Lemon", "Sand", "Cocoa", "Cream",
+];
+
+/// The markers of `timeline` as the text of an EDL of markers, as `DaVinci` exports them and
+/// imports them (see the module): an event of one frame for each, in the order of their
+/// frames, and after it its note, its colour, its name and its length in frames (1 for a
+/// marker of one place). A colour that `DaVinci` has not is written as blue, which is noted.
+///
+/// # Errors
+/// The rate of the timeline has no timecode, or none that is drop-frame where the timeline's
+/// is.
+pub fn export_markers(timeline: &Timeline) -> Result<Exported, EdlError> {
+    let record = Counting::of(timeline.rate, timeline.drop_frame)?;
+    let kind = if record.is_drop_frame() {
+        "DROP FRAME"
+    } else {
+        "NON-DROP FRAME"
+    };
+    let mut text = format!("TITLE: {}\nFCM: {kind}\n", line(&timeline.name));
+    let mut notes = vec![];
+    let mut markers: Vec<&Marker> = timeline.markers.iter().collect();
+    markers.sort_by_key(|marker| marker.at);
+    for (index, marker) in markers.iter().enumerate() {
+        let known = RESOLVE_COLORS
+            .iter()
+            .find(|color| color.eq_ignore_ascii_case(&marker.color));
+        if known.is_none() && !marker.color.is_empty() {
+            notes.push(Note {
+                kind: NoteKind::Marker,
+                place: Place::Timeline,
+                reason: format!(
+                    "the colour {} of the marker {:?} is none of DaVinci's: it is written as \
+                     blue",
+                    marker.color, marker.name
+                ),
+            });
+        }
+        let frame = timeline.start.saturating_add(marker.at);
+        let (at, after) = (record.format(frame), record.format(frame.saturating_add(1)));
+        // Writing to a `String` never fails.
+        let _ = writeln!(
+            text,
+            "\n{:03}  001      V     C        {at} {after} {at} {after}\n\
+             {} |C:ResolveColor{} |M:{} |D:{}",
+            index + 1,
+            line(&marker.note),
+            known.unwrap_or(&RESOLVE_COLORS[0]),
+            line(&marker.name),
+            marker.length.max(1)
+        );
+    }
+    Ok(Exported { text, notes })
+}
+
 /// Whether a clip is one that an EDL shows: one that is seen, and no subtitle.
 fn is_shown(clip: &Clip) -> bool {
     clip.enabled && !matches!(clip.content, Content::Subtitle { .. })
@@ -382,6 +527,8 @@ fn source_of(timeline: &Timeline, clip: &Clip, first: i64, end: i64, record: Cou
         source_in: 0,
         source_out: end - first,
         motion: None,
+        shown_first: -first,
+        pace: (1, 1),
     };
     let Content::Media { media, range } = &clip.content else {
         return no_source();
@@ -405,6 +552,7 @@ fn source_of(timeline: &Timeline, clip: &Clip, first: i64, end: i64, record: Cou
             media: file,
             source_in: begins,
             source_out: begins.saturating_add(end - first),
+            shown_first: begins.saturating_sub(first),
             ..no_source()
         };
     };
@@ -415,7 +563,9 @@ fn source_of(timeline: &Timeline, clip: &Clip, first: i64, end: i64, record: Cou
         };
     let base = f64::from(record.base());
     let from = range.first_frame(rate);
-    let (source_in, source_out, motion) = match &clip.timing {
+    // Beside what the event shows: the frame that the first frame of the clip shows, and
+    // the frames of the source in each frame of the clip.
+    let (source_in, source_out, motion, shown_first, pace) = match &clip.timing {
         Timing::Constant(speed) => {
             // The frames of the source in a frame of the timeline, as a fraction.
             let over = i128::from(speed.num.unsigned_abs())
@@ -436,14 +586,23 @@ fn source_of(timeline: &Timeline, clip: &Clip, first: i64, end: i64, record: Cou
                     from.saturating_add(down(clip.length - end)),
                     from.saturating_add(up(clip.length - first)),
                 );
-                (source_in, source_out, Some((-played, source_out - 1)))
+                let last = from.saturating_add(up(clip.length)) - 1;
+                let motion = Some((-played, source_out - 1));
+                (source_in, source_out, motion, last, (-over, under))
             } else {
                 let source_in = from.saturating_add(down(first));
                 let motion = (over != under).then_some((played, source_in));
-                (source_in, from.saturating_add(up(end)), motion)
+                let source_out = from.saturating_add(up(end));
+                (source_in, source_out, motion, from, (over, under))
             }
         }
-        Timing::Freeze => (from, from.saturating_add(1), Some((0.0, from))),
+        Timing::Freeze => (
+            from,
+            from.saturating_add(1),
+            Some((0.0, from)),
+            from,
+            (0, 1),
+        ),
         Timing::Variable(_) => {
             let to = range.end_frame(rate);
             #[allow(
@@ -451,11 +610,9 @@ fn source_of(timeline: &Timeline, clip: &Clip, first: i64, end: i64, record: Cou
                 reason = "a speed, written with one decimal"
             )]
             let played = (to - from) as f64 / clip.length.max(1) as f64 * base;
-            (
-                from,
-                to,
-                (to - from != clip.length).then_some((played, from)),
-            )
+            let motion = (to - from != clip.length).then_some((played, from));
+            let pace = (i128::from(to - from), i128::from(clip.length.max(1)));
+            (from, to, motion, from, pace)
         }
     };
     Sourced {
@@ -465,6 +622,8 @@ fn source_of(timeline: &Timeline, clip: &Clip, first: i64, end: i64, record: Cou
         source_in: begins.saturating_add(source_in.max(0)),
         source_out: begins.saturating_add(source_out.max(0)),
         motion: motion.map(|(played, from)| (played, begins.saturating_add(from.max(0)))),
+        shown_first: begins.saturating_add(shown_first),
+        pace,
     }
 }
 
@@ -830,6 +989,137 @@ FCM: DROP FRAME
                 (NoteKind::Disabled, on_picture("c2")),
             ]
         );
+    }
+
+    fn marker(at: i64, length: i64, color: &str, name: &str, note: &str) -> Marker {
+        Marker {
+            at,
+            length,
+            color: color.into(),
+            name: name.into(),
+            note: note.into(),
+        }
+    }
+
+    /// The clip `id` of the track of picture of `timeline`.
+    fn clip_mut<'a>(timeline: &'a mut Timeline, id: &str) -> &'a mut Clip {
+        timeline.tracks[0]
+            .items
+            .iter_mut()
+            .find_map(|item| match item {
+                Item::Clip(clip) if clip.id == id => Some(&mut **clip),
+                _ => None,
+            })
+            .unwrap()
+    }
+
+    #[test]
+    fn the_markers_of_a_clip_are_locators_at_the_timecode_of_its_source() {
+        let mut timeline = at_one_hour(&cut());
+        // Six frames into the clip that plays twice as fast from frame 50 of its source.
+        clip_mut(&mut timeline, "c2").markers = vec![marker(6, 0, "green", "Smile", "")];
+        // Four frames into the title, which has no source but its own frames.
+        clip_mut(&mut timeline, "c3").markers = vec![marker(4, 0, "", "", "a note alone")];
+        // Ten frames into the clip that plays backward from frame 149, and at its last.
+        clip_mut(&mut timeline, "c4").markers = vec![
+            marker(10, 0, "YELLOW", "Turn", ""),
+            marker(49, 0, "PURPLE", "End", ""),
+        ];
+        // Anywhere in a freeze frame is its one picture.
+        clip_mut(&mut timeline, "c5").markers = vec![marker(20, 0, "CYAN", "Held", "")];
+        let exported = export(&timeline, "V1").unwrap();
+        for lines in [
+            "* SOURCE FILE: C:/media/talk.mp4\n* LOC: 00:00:02:12 GREEN   Smile\n",
+            "* FROM CLIP NAME:  The Talk\n* LOC: 00:00:00:04 RED     a note alone\n",
+            "* LOC: 00:00:05:14 YELLOW  Turn\n* LOC: 00:00:04:00 PURPLE  End\n",
+            "* LOC: 00:00:06:00 CYAN    Held\n",
+        ] {
+            assert!(exported.text.contains(lines), "{lines}\n{}", exported.text);
+        }
+        assert!(!exported
+            .notes
+            .iter()
+            .any(|note| note.kind == NoteKind::Marker));
+        // A length, or a note beside a name, is more than a locator says.
+        clip_mut(&mut timeline, "c5").markers[0].note = "the last picture".into();
+        let exported = export(&timeline, "V1").unwrap();
+        assert!(exported.text.contains("* LOC: 00:00:06:00 CYAN    Held\n"));
+        let said = exported
+            .notes
+            .iter()
+            .find(|note| note.kind == NoteKind::Marker && note.place == Place::Timeline);
+        assert!(said
+            .unwrap()
+            .reason
+            .contains("its note where it has a name too"));
+    }
+
+    /// The EDL of the markers of [`the_markers_of_a_timeline_are_an_edl_of_their_own`],
+    /// written by hand in the form of `DaVinci`.
+    const MARKERS: &str = "\
+TITLE: Timeline 1
+FCM: NON-DROP FRAME
+
+001  001      V     C        01:00:00:10 01:00:00:11 01:00:00:10 01:00:00:11
+ |C:ResolveColorBlue |M: |D:25
+
+002  001      V     C        01:00:02:10 01:00:02:11 01:00:02:10 01:00:02:11
+check the cut |C:ResolveColorBlue |M:Scene 2 |D:1
+
+003  001      V     C        01:00:04:00 01:00:04:01 01:00:04:00 01:00:04:01
+ |C:ResolveColorSand |M:Sandy |D:1
+";
+
+    fn marked() -> Timeline {
+        let mut timeline = at_one_hour(&cut());
+        timeline.markers = vec![
+            marker(60, 0, "BLUE", "Scene 2", "check the cut"),
+            marker(10, 25, "ORANGE", "", ""),
+            marker(100, 0, "sand", "Sandy", ""),
+        ];
+        timeline
+    }
+
+    #[test]
+    fn the_markers_of_a_timeline_are_an_edl_of_their_own() {
+        let timeline = marked();
+        let exported = export_markers(&timeline).unwrap();
+        assert_eq!(exported.text, MARKERS);
+        // Orange is none of the colours of DaVinci.
+        let [note] = exported.notes.as_slice() else {
+            panic!("one note: {:?}", exported.notes);
+        };
+        assert_eq!(note.kind, NoteKind::Marker);
+        assert!(note.reason.contains("ORANGE"));
+        // The EDL of a track says that they are apart, and has none of them.
+        let of_track = export(&timeline, "V1").unwrap();
+        assert_eq!(of_track.text, CUT);
+        let said = of_track
+            .notes
+            .iter()
+            .find(|note| note.kind == NoteKind::Marker);
+        assert!(said.unwrap().reason.contains("an EDL of their own"));
+        // A timeline with none is an EDL of no event.
+        let empty = export_markers(&at_one_hour(&cut())).unwrap();
+        assert_eq!(empty.text, "TITLE: Timeline 1\nFCM: NON-DROP FRAME\n");
+    }
+
+    #[test]
+    fn where_a_picture_is_put_has_no_place_in_an_edl() {
+        let mut project = cut();
+        let first = &mut project.timelines[0].tracks[0].clips[0];
+        first.transform.scale = columbina_model::Param::Fixed(1.5);
+        first.crop.left = columbina_model::Param::Fixed(0.1);
+        first.composite = columbina_model::Composite::Screen;
+        let exported = export(&at_one_hour(&project), "V1").unwrap();
+        assert_eq!(exported.text, CUT);
+        let noted: Vec<_> = exported
+            .notes
+            .iter()
+            .filter(|note| matches!(&note.place, Place::Item { item, .. } if item == "c1"))
+            .map(|note| note.kind.name())
+            .collect();
+        assert_eq!(noted, ["transform", "crop", "composite"]);
     }
 
     #[test]

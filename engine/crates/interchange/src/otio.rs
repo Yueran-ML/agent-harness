@@ -1,23 +1,24 @@
 //! A timeline written as `OpenTimelineIO` JSON (`.otio`, the `otio_json` adapter), which
-//! `DaVinci Resolve` exports and imports (Reference Manual 20, pp. 4091–4092, 1203–1206), as do
-//! Premiere and the tools built on the library of the Academy Software Foundation.
+//! `DaVinci Resolve` exports and imports (Reference Manual 20, pp. 4091–4092, 1203–1206), as
+//! do Premiere and the tools built on the library of the Academy Software Foundation.
 //!
 //! # What is written
 //!
-//! The objects are those that the library writes at its current version, each with its
-//! `OTIO_SCHEMA`: a `Timeline.1` whose `tracks` are a `Stack.1` of `Track.1`, the tracks of
-//! picture first, from the lowest up, and then those of sound; in each, `Clip.2`, `Gap.1` and
-//! `Transition.1`, with times as `RationalTime.1` and ranges as `TimeRange.1`.
+//! The objects are those that the library writes, each with its `OTIO_SCHEMA`: a `Timeline.1`
+//! whose `tracks` are a `Stack.1` of `Track.1`, the tracks of picture first, from the lowest
+//! up, and then those of sound; in each, `Clip.2`, `Gap.1` and `Transition.1`, with times as
+//! `RationalTime.1` and ranges as `TimeRange.1`.
 //!
 //! - **The timeline.** Its name, and the number of its first frame as its `global_start_time`,
-//!   at its rate.
+//!   at its rate. Its markers are those of the stack.
 //! - **A clip of media.** An `ExternalReference.1` to its file, as a `file:` URL, with how
 //!   long the file lasts as its `available_range`. Its `source_range` begins at the frame of
 //!   its media that it begins in, at the rate of the media, and lasts as long as the clip lasts
 //!   on the timeline, told at that rate too, whatever its speed, as the adapters of the library
 //!   write a clip that is retimed. A clip of sound whose media has no picture counts both in
 //!   frames of the timeline. The frames of a source are counted from the timecode of its
-//!   first frame, where that is known, and from 0 where it is not, which is noted.
+//!   first frame, where that is known, and from 0 where it is not, which is noted. Media
+//!   whose file is not there is a `MissingReference.1` of its name.
 //! - **Speed.** A `LinearTimeWarp.1` whose `time_scalar` is the speed, below 0 backward; a
 //!   `FreezeFrame.1` for a clip held on one picture. OTIO has no speed that changes on the way:
 //!   a clip with speed points is written at the one speed that shows the same range of its
@@ -25,36 +26,48 @@
 //! - **A transition.** Its frames before the cut as `in_offset` and after it as `out_offset`.
 //!   A dissolve and a crossfade are `SMPTE_Dissolve`; a dip to black or to white is `Custom`,
 //!   by its name.
+//! - **A marker.** A `Marker.2`, which every version of the library since 0.12 reads: its
+//!   name, its colour, and its range, in the frames of the timeline for a marker of the
+//!   timeline and in those of the source of its clip for a marker of a clip.
 //! - **A title or a colour.** A clip with a `MissingReference.1`.
 //! - **A clip or a track that is not seen or heard** is written with `enabled` false.
 //!
 //! Each object has every field that the library writes of it (version 0.18): so an item has a
-//! `color` and markers, which are none, and a transition and an effect are `enabled`.
+//! `color`, which is none, and a transition and an effect are `enabled`.
 //!
 //! # What only the studio reads
 //!
 //! Everything else is under `metadata["columbina"]`, which other programs keep and pass on
-//! without reading: on each clip, track and transition, its id and what the project keeps of
-//! it (`native`); on the timeline, its settings, the order of its tracks, what the project
-//! keeps of its media, and its tracks of subtitles, which OTIO has no track for. So a file
-//! that the studio wrote is read back as the timeline that it was written from.
+//! without reading. On each clip, track and transition: its id, what the formats of other
+//! editors have no place for (the text of a title, a colour, the exact range of its media and
+//! its speed as fractions, speed points, where its picture is put, how it is cut and laid over
+//! what is below it, the level and the pan of its sound, each with its keys), and what the
+//! project keeps of it (`native`). On the timeline: its settings, the order of its tracks,
+//! its media, and its tracks of subtitles, which OTIO has no track for. So a file that the
+//! studio wrote is read back as the timeline that it was written from.
 
 use std::fmt::Write as _;
 
-use columbina_model::Rate;
+use columbina_model::{Rate, Time};
 use serde_json::{json, Map, Value};
 
 use crate::ir::{
-    in_frames, Clip, Content, Item, Media, Note, NoteKind, Place, Timeline, Timing, Track,
-    TrackKind, Transition, TransitionKind,
+    in_frames, Clip, Content, Crop, Item, Keyed, Marker, Media, Note, NoteKind, Place, Timeline,
+    Timing, Track, TrackKind, Transform, Transition, TransitionKind,
 };
 use crate::Exported;
 
 /// The version of what is written under `metadata["columbina"]`.
 pub const METADATA_FORMAT: u32 = 1;
 
+/// The key of what only the studio reads, in the metadata of an object.
+const OWN: &str = "columbina";
+
 /// The key of the one media reference of a clip, as the library names it.
 const DEFAULT_MEDIA: &str = "DEFAULT_MEDIA";
+
+/// The colour of a marker that names none, as the library has it.
+const MARKER_COLOR: &str = "RED";
 
 /// `timeline` as the text of an `.otio` file, with what the file does not carry for other
 /// programs.
@@ -91,7 +104,8 @@ pub fn document(timeline: &Timeline) -> (Value, Vec<Note>) {
             }
         }
     }
-    if timeline.media.iter().any(|media| media.start.is_none()) {
+    let unknown_start = |media: &Media| !media.offline && media.start.is_none();
+    if timeline.media.iter().any(unknown_start) {
         notes.push(Note {
             kind: NoteKind::SourceTimecode,
             place: Place::Timeline,
@@ -111,19 +125,20 @@ pub fn document(timeline: &Timeline) -> (Value, Vec<Note>) {
     own.insert("drop_frame".into(), timeline.drop_frame.into());
     let order: Vec<&str> = timeline.tracks.iter().map(|t| t.id.as_str()).collect();
     own.insert("tracks".into(), json!(order));
-    let media: Vec<&Value> = timeline
-        .media
-        .iter()
-        .filter_map(|media| media.native.as_ref())
-        .collect();
-    own.insert("media".into(), json!(media));
+    let media: Vec<Value> = timeline.media.iter().map(media_value).collect();
+    own.insert("media".into(), Value::Array(media));
     own.insert("subtitles".into(), Value::Array(subtitles));
     if let Some(native) = &timeline.native {
         own.insert("native".into(), native.clone());
     }
+    let markers: Vec<Value> = timeline
+        .markers
+        .iter()
+        .map(|marker| marker_value(marker, frames(marker.at), frames(marker.length), rate))
+        .collect();
     let value = json!({
         "OTIO_SCHEMA": "Timeline.1",
-        "metadata": { "columbina": own },
+        "metadata": { OWN: own },
         "name": timeline.name,
         "global_start_time": time(frames(timeline.start), rate),
         "tracks": {
@@ -133,7 +148,7 @@ pub fn document(timeline: &Timeline) -> (Value, Vec<Note>) {
             "source_range": null,
             "effects": [],
             "color": null,
-            "markers": [],
+            "markers": markers,
             "enabled": true,
             "children": children,
         },
@@ -169,6 +184,44 @@ fn range(start: f64, duration: f64, rate: Rate) -> Value {
     })
 }
 
+/// A time of a source as the studio keeps it: so many ticks of a scale.
+fn ticks(time: Time) -> Value {
+    json!({ "ticks": time.ticks, "scale": time.scale })
+}
+
+/// A setting of a clip as the studio keeps it: a number, or its value with its keys.
+fn keyed(setting: &Keyed) -> Value {
+    if setting.keys.is_empty() {
+        return json!(setting.value);
+    }
+    let keys: Vec<Value> = setting
+        .keys
+        .iter()
+        .map(|key| json!({ "at": ticks(key.at), "value": key.value }))
+        .collect();
+    json!({ "value": setting.value, "keys": keys })
+}
+
+fn transform_value(transform: &Transform) -> Value {
+    json!({
+        "x": keyed(&transform.x),
+        "y": keyed(&transform.y),
+        "scale": keyed(&transform.scale),
+        "rotation": keyed(&transform.rotation),
+        "opacity": keyed(&transform.opacity),
+    })
+}
+
+fn crop_value(crop: &Crop) -> Value {
+    json!({
+        "left": keyed(&crop.left),
+        "right": keyed(&crop.right),
+        "top": keyed(&crop.top),
+        "bottom": keyed(&crop.bottom),
+        "softness": keyed(&crop.softness),
+    })
+}
+
 /// What is under `metadata["columbina"]` of a thing: its id, `more` of it, and what the
 /// project keeps of it where that is known.
 fn metadata(id: &str, more: Map<String, Value>, native: Option<&Value>) -> Value {
@@ -177,7 +230,71 @@ fn metadata(id: &str, more: Map<String, Value>, native: Option<&Value>) -> Value
     if let Some(native) = native {
         own.insert("native".into(), native.clone());
     }
-    json!({ "columbina": own })
+    json!({ OWN: own })
+}
+
+/// Media as the metadata of the timeline keeps it: all that is known of it.
+fn media_value(media: &Media) -> Value {
+    let mut own = Map::new();
+    own.insert("id".into(), media.id.clone().into());
+    own.insert("name".into(), media.name.clone().into());
+    own.insert("path".into(), media.path.clone().into());
+    if let Some(duration) = media.duration {
+        own.insert("duration".into(), ticks(duration));
+    }
+    if let Some(picture) = media.video {
+        own.insert(
+            "video".into(),
+            json!({
+                "width": picture.width,
+                "height": picture.height,
+                "rate": { "num": picture.rate.num, "den": picture.rate.den },
+                "still": picture.still,
+            }),
+        );
+    }
+    if let Some(sound) = media.audio {
+        own.insert(
+            "audio".into(),
+            json!({ "rate": sound.rate, "channels": sound.channels }),
+        );
+    }
+    if let Some(start) = media.start {
+        own.insert("start".into(), start.into());
+    }
+    if let Some(reel) = &media.reel {
+        own.insert("reel".into(), reel.clone().into());
+    }
+    if media.offline {
+        own.insert("offline".into(), true.into());
+    }
+    if let Some(native) = &media.native {
+        own.insert("native".into(), native.clone());
+    }
+    Value::Object(own)
+}
+
+/// A marker as a `Marker.2`, from frame `start` for `length` frames of `rate`. What the
+/// studio keeps of it, and OTIO has no field for, is in its metadata: its note, and its place
+/// in frames of the timeline.
+fn marker_value(marker: &Marker, start: f64, length: f64, rate: Rate) -> Value {
+    let mut own = Map::new();
+    own.insert("at".into(), marker.at.into());
+    own.insert("length".into(), marker.length.into());
+    own.insert("color".into(), marker.color.clone().into());
+    own.insert("note".into(), marker.note.clone().into());
+    let color = if marker.color.is_empty() {
+        MARKER_COLOR
+    } else {
+        marker.color.as_str()
+    };
+    json!({
+        "OTIO_SCHEMA": "Marker.2",
+        "metadata": { OWN: own },
+        "name": marker.name,
+        "color": color,
+        "marked_range": range(start, length, rate),
+    })
 }
 
 /// A track of subtitles as the metadata of the timeline keeps it.
@@ -198,6 +315,7 @@ fn subtitle_track(track: &Track) -> Value {
             cue.insert("start".into(), start.into());
             cue.insert("length".into(), clip.length.into());
             cue.insert("text".into(), text.into());
+            cue.insert("name".into(), clip.name.clone().into());
             if let Some(native) = &clip.native {
                 cue.insert("native".into(), native.clone());
             }
@@ -253,6 +371,16 @@ fn track_value(timeline: &Timeline, track: &Track, notes: &mut Vec<Note>) -> Val
     })
 }
 
+/// The name of a kind of transition under `metadata["columbina"]`.
+fn transition_name(kind: TransitionKind) -> &'static str {
+    match kind {
+        TransitionKind::Dissolve => "dissolve",
+        TransitionKind::Crossfade => "crossfade",
+        TransitionKind::DipToBlack => "dip_to_black",
+        TransitionKind::DipToWhite => "dip_to_white",
+    }
+}
+
 /// A transition as a `Transition.1`.
 fn transition_value(
     timeline: &Timeline,
@@ -260,11 +388,11 @@ fn transition_value(
     transition: &Transition,
     notes: &mut Vec<Note>,
 ) -> Value {
-    let (name, kind, standard) = match transition.kind {
-        TransitionKind::Dissolve => ("Cross Dissolve", "dissolve", true),
-        TransitionKind::Crossfade => ("Cross Fade", "crossfade", true),
-        TransitionKind::DipToBlack => ("Dip to Black", "dip_to_black", false),
-        TransitionKind::DipToWhite => ("Dip to White", "dip_to_white", false),
+    let (name, standard) = match transition.kind {
+        TransitionKind::Dissolve => ("Cross Dissolve", true),
+        TransitionKind::Crossfade => ("Cross Fade", true),
+        TransitionKind::DipToBlack => ("Dip to Black", false),
+        TransitionKind::DipToWhite => ("Dip to White", false),
     };
     if !standard {
         notes.push(Note {
@@ -280,7 +408,7 @@ fn transition_value(
         });
     }
     let mut more = Map::new();
-    more.insert("kind".into(), kind.into());
+    more.insert("kind".into(), transition_name(transition.kind).into());
     json!({
         "OTIO_SCHEMA": "Transition.1",
         "metadata": metadata(&transition.id, more, transition.native.as_ref()),
@@ -312,10 +440,37 @@ fn clip_value(timeline: &Timeline, track: &Track, clip: &Clip, notes: &mut Vec<N
     if let Some(link) = &clip.link {
         more.insert("link".into(), link.clone().into());
     }
-    let missing = |name: &str| {
+    if clip.own_name.is_some() {
+        more.insert("own_name".into(), true.into());
+    }
+    if let Some(transform) = &clip.transform {
+        more.insert("transform".into(), transform_value(transform));
+    }
+    if let Some(crop) = &clip.crop {
+        more.insert("crop".into(), crop_value(crop));
+    }
+    if let Some(composite) = &clip.composite {
+        more.insert("composite".into(), composite.clone().into());
+    }
+    if let Some(level) = &clip.level {
+        more.insert("level".into(), keyed(level));
+    }
+    if let Some(pan) = &clip.pan {
+        more.insert("pan".into(), keyed(pan));
+    }
+    let missing = |name: &str, media: Option<&str>| {
+        let own: Map<String, Value> = media
+            .map(|id| ("id".to_owned(), Value::from(id)))
+            .into_iter()
+            .collect();
+        let metadata = if own.is_empty() {
+            json!({})
+        } else {
+            json!({ OWN: own })
+        };
         json!({
             "OTIO_SCHEMA": "MissingReference.1",
-            "metadata": {},
+            "metadata": metadata,
             "name": name,
             "available_range": null,
             "available_image_bounds": null,
@@ -325,6 +480,10 @@ fn clip_value(timeline: &Timeline, track: &Track, clip: &Clip, notes: &mut Vec<N
     let length = frames(clip.length);
     let (reference, start, duration, rate) = match &clip.content {
         Content::Media { media, range } => {
+            more.insert(
+                "range".into(),
+                json!({ "start": ticks(range.start), "duration": ticks(range.duration) }),
+            );
             let found = timeline.media.iter().find(|m| m.id == *media);
             let picture = found.and_then(|m| m.video).filter(|picture| !picture.still);
             let first = found.and_then(|m| m.start).unwrap_or(0);
@@ -339,8 +498,9 @@ fn clip_value(timeline: &Timeline, track: &Track, clip: &Clip, notes: &mut Vec<N
                 ),
             };
             let reference = match found {
-                Some(found) => external(found, rate),
-                None => missing(&clip.name),
+                Some(found) if !found.offline => external(found, rate),
+                Some(found) => missing(&found.name, Some(found.id.as_str())),
+                None => missing(&clip.name, Some(media.as_str())),
             };
             let duration = length * per_second(rate) / per_second(timeline.rate);
             (reference, start, duration, rate)
@@ -352,7 +512,7 @@ fn clip_value(timeline: &Timeline, track: &Track, clip: &Clip, notes: &mut Vec<N
                 "OTIO has no title: it is written as a clip without media, and its text is \
                  kept for the studio alone",
             );
-            (missing(&clip.name), 0.0, length, timeline.rate)
+            (missing(&clip.name, None), 0.0, length, timeline.rate)
         }
         Content::Color { rgba } => {
             let [r, g, b, a] = *rgba;
@@ -364,11 +524,11 @@ fn clip_value(timeline: &Timeline, track: &Track, clip: &Clip, notes: &mut Vec<N
                 NoteKind::Generator,
                 "the colour is written as a clip without media, and kept for the studio alone",
             );
-            (missing(&clip.name), 0.0, length, timeline.rate)
+            (missing(&clip.name, None), 0.0, length, timeline.rate)
         }
         Content::Subtitle { text } => {
             more.insert("subtitle".into(), text.clone().into());
-            (missing(&clip.name), 0.0, length, timeline.rate)
+            (missing(&clip.name, None), 0.0, length, timeline.rate)
         }
     };
     let warp = |scalar: f64| {
@@ -383,7 +543,13 @@ fn clip_value(timeline: &Timeline, track: &Track, clip: &Clip, notes: &mut Vec<N
     };
     let effects = match &clip.timing {
         Timing::Constant(speed) if clip.timing.is_as_source() || speed.is_freeze() => vec![],
-        Timing::Constant(speed) => vec![warp(frames(speed.num) / f64::from(speed.den.max(1)))],
+        Timing::Constant(speed) => {
+            more.insert(
+                "speed".into(),
+                json!({ "num": speed.num, "den": speed.den }),
+            );
+            vec![warp(frames(speed.num) / f64::from(speed.den.max(1)))]
+        }
         Timing::Freeze => vec![json!({
             "OTIO_SCHEMA": "FreezeFrame.1",
             "metadata": {},
@@ -417,6 +583,17 @@ fn clip_value(timeline: &Timeline, track: &Track, clip: &Clip, notes: &mut Vec<N
             }
         }
     };
+    // A marker of a clip is at a place of its source, as OTIO has it: so far from where the
+    // clip begins as it is from the first frame of the clip, in the frames of the range.
+    let scale = per_second(rate) / per_second(timeline.rate);
+    let markers: Vec<Value> = clip
+        .markers
+        .iter()
+        .map(|marker| {
+            let at = start + frames(marker.at) * scale;
+            marker_value(marker, at, frames(marker.length) * scale, rate)
+        })
+        .collect();
     let mut references = Map::new();
     references.insert(DEFAULT_MEDIA.into(), reference);
     json!({
@@ -426,7 +603,7 @@ fn clip_value(timeline: &Timeline, track: &Track, clip: &Clip, notes: &mut Vec<N
         "source_range": range(start, duration, rate),
         "effects": effects,
         "color": null,
-        "markers": [],
+        "markers": markers,
         "enabled": clip.enabled,
         "media_references": references,
         "active_media_reference_key": DEFAULT_MEDIA,
@@ -438,15 +615,18 @@ fn clip_value(timeline: &Timeline, track: &Track, clip: &Clip, notes: &mut Vec<N
 fn external(media: &Media, rate: Rate) -> Value {
     let mut own = Map::new();
     own.insert("id".into(), media.id.clone().into());
+    let available = media.duration.map_or(Value::Null, |duration| {
+        range(
+            frames(media.start.unwrap_or(0)),
+            in_frames(duration, rate),
+            rate,
+        )
+    });
     json!({
         "OTIO_SCHEMA": "ExternalReference.1",
-        "metadata": { "columbina": own },
+        "metadata": { OWN: own },
         "name": media.name,
-        "available_range": range(
-            frames(media.start.unwrap_or(0)),
-            in_frames(media.duration, rate),
-            rate,
-        ),
+        "available_range": available,
         "available_image_bounds": null,
         "target_url": file_url(&media.path),
     })
@@ -485,6 +665,53 @@ pub fn file_url(path: &str) -> String {
     url
 }
 
+/// The path that a `file:` URL names, as [`file_url`] wrote it, each `%` and two digits read
+/// as its byte; what is no `file:` URL is taken for a path, with the same escapes read and
+/// its backslashes made slashes, as the project writes a path.
+#[must_use]
+pub fn path_of_url(url: &str) -> String {
+    // `file:///C:/a` and `file:///a` have no host; `file://server/share` has one.
+    let local = |local: &str| {
+        let bytes = local.as_bytes();
+        let drive = bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':';
+        if drive {
+            local.to_owned()
+        } else {
+            format!("/{local}")
+        }
+    };
+    let path = match url.strip_prefix("file:") {
+        None => url.replace('\\', "/"),
+        Some(rest) => {
+            if let Some(path) = rest.strip_prefix("///") {
+                local(path)
+            } else if let Some(path) = rest.strip_prefix("//localhost/") {
+                local(path)
+            } else {
+                rest.to_owned()
+            }
+        }
+    };
+    let mut bytes = Vec::with_capacity(path.len());
+    let mut rest = path.as_bytes();
+    while let [first, tail @ ..] = rest {
+        let escaped = match (*first, tail) {
+            (b'%', [high, low, ..]) => std::str::from_utf8(&[*high, *low])
+                .ok()
+                .and_then(|digits| u8::from_str_radix(digits, 16).ok()),
+            _ => None,
+        };
+        if let Some(byte) = escaped {
+            bytes.push(byte);
+            rest = &tail[2..];
+        } else {
+            bytes.push(*first);
+            rest = tail;
+        }
+    }
+    String::from_utf8_lossy(&bytes).into_owned()
+}
+
 #[cfg(test)]
 mod tests {
     use std::collections::BTreeSet;
@@ -494,7 +721,7 @@ mod tests {
 
     use super::*;
     use crate::from_model::{self, Settings};
-    use crate::ir::{Gap, Picture, Sound, SourceRange};
+    use crate::ir::{Gap, KeyPoint, Picture, Sound, SourceRange};
 
     const fn ticks(ticks: i64) -> Time {
         Time {
@@ -508,16 +735,7 @@ mod tests {
             Content::Title { text } | Content::Subtitle { text } => text.clone(),
             _ => "a b.mov".to_owned(),
         };
-        Clip {
-            id: id.into(),
-            name,
-            length,
-            enabled: true,
-            content,
-            timing: Timing::AS_SOURCE,
-            link: None,
-            native: None,
-        }
+        Clip::new(id, name, length, content)
     }
 
     /// `length` frames of the media of the demo from its frame `from`, which show `shown` of
@@ -604,10 +822,7 @@ mod tests {
                 subtitles,
             ],
             media: vec![Media {
-                id: "m1".into(),
-                name: "a b.mov".into(),
-                path: "C:/media/a b.mov".into(),
-                duration: ticks(1_440_000),
+                duration: Some(ticks(1_440_000)),
                 video: Some(Picture {
                     width: 1920,
                     height: 1080,
@@ -618,10 +833,9 @@ mod tests {
                     rate: 48000,
                     channels: 2,
                 }),
-                start: None,
-                reel: None,
-                native: None,
+                ..Media::named("m1", "a b.mov", "C:/media/a b.mov")
             }],
+            markers: vec![],
             notes: vec![],
             native: None,
         }
@@ -640,7 +854,16 @@ mod tests {
       "sample_rate": 48000,
       "drop_frame": false,
       "tracks": ["V1", "A1", "S1"],
-      "media": [],
+      "media": [
+        {
+          "id": "m1",
+          "name": "a b.mov",
+          "path": "C:/media/a b.mov",
+          "duration": { "ticks": 1440000, "scale": 24000 },
+          "video": { "width": 1920, "height": 1080, "rate": { "num": 24, "den": 1 }, "still": false },
+          "audio": { "rate": 48000, "channels": 2 }
+        }
+      ],
       "subtitles": [
         {
           "id": "S1",
@@ -648,7 +871,7 @@ mod tests {
           "language": "en",
           "enabled": true,
           "locked": false,
-          "cues": [{ "id": "q1", "start": 30, "length": 20, "text": "Hi" }]
+          "cues": [{ "id": "q1", "start": 30, "length": 20, "text": "Hi", "name": "Hi" }]
         }
       ]
     }
@@ -691,7 +914,16 @@ mod tests {
           },
           {
             "OTIO_SCHEMA": "Clip.2",
-            "metadata": { "columbina": { "id": "a", "link": "l1" } },
+            "metadata": {
+              "columbina": {
+                "id": "a",
+                "link": "l1",
+                "range": {
+                  "start": { "ticks": 48000, "scale": 24000 },
+                  "duration": { "ticks": 48000, "scale": 24000 }
+                }
+              }
+            },
             "name": "a b.mov",
             "source_range": {
               "OTIO_SCHEMA": "TimeRange.1",
@@ -729,7 +961,16 @@ mod tests {
           },
           {
             "OTIO_SCHEMA": "Clip.2",
-            "metadata": { "columbina": { "id": "b" } },
+            "metadata": {
+              "columbina": {
+                "id": "b",
+                "range": {
+                  "start": { "ticks": 240000, "scale": 24000 },
+                  "duration": { "ticks": 48000, "scale": 24000 }
+                },
+                "speed": { "num": 2, "den": 1 }
+              }
+            },
             "name": "a b.mov",
             "source_range": {
               "OTIO_SCHEMA": "TimeRange.1",
@@ -804,7 +1045,16 @@ mod tests {
         "children": [
           {
             "OTIO_SCHEMA": "Clip.2",
-            "metadata": { "columbina": { "id": "c", "link": "l1" } },
+            "metadata": {
+              "columbina": {
+                "id": "c",
+                "link": "l1",
+                "range": {
+                  "start": { "ticks": 48000, "scale": 24000 },
+                  "duration": { "ticks": 96000, "scale": 24000 }
+                }
+              }
+            },
             "name": "a b.mov",
             "source_range": {
               "OTIO_SCHEMA": "TimeRange.1",
@@ -1065,7 +1315,12 @@ mod tests {
         written["tracks"] = tracks.into();
         let read: ModelTimeline = serde_json::from_value(written).unwrap();
         assert_eq!(read, project.timelines[0]);
-        let media: Vec<ModelMedia> = serde_json::from_value(own["media"].clone()).unwrap();
+        let media: Vec<ModelMedia> = own["media"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|media| serde_json::from_value(media["native"].clone()).unwrap())
+            .collect();
         assert_eq!(media, project.media);
         assert_eq!(own["native"]["schema"], columbina_model::SCHEMA);
     }
@@ -1133,6 +1388,156 @@ mod tests {
     }
 
     #[test]
+    fn markers_are_written_at_their_frames_of_the_timeline_and_of_the_source() {
+        let mut timeline = demo();
+        let marker = |at: i64, length: i64, color: &str, name: &str, note: &str| Marker {
+            at,
+            length,
+            color: color.into(),
+            name: name.into(),
+            note: note.into(),
+        };
+        timeline.markers = vec![
+            marker(30, 0, "BLUE", "Scene 2", "check the cut"),
+            marker(100, 12, "", "", ""),
+        ];
+        // The second clip of picture shows its media from frame 240, at twice its speed.
+        if let Item::Clip(clip) = &mut timeline.tracks[0].items[3] {
+            clip.markers = vec![marker(6, 2, "GREEN", "Smile", "")];
+        }
+        let document = read(&export(&timeline));
+        assert_eq!(
+            document["tracks"]["markers"],
+            json!([
+                {
+                    "OTIO_SCHEMA": "Marker.2",
+                    "metadata": { "columbina": {
+                        "at": 30, "length": 0, "color": "BLUE", "note": "check the cut",
+                    } },
+                    "name": "Scene 2",
+                    "color": "BLUE",
+                    "marked_range": {
+                        "OTIO_SCHEMA": "TimeRange.1",
+                        "duration": { "OTIO_SCHEMA": "RationalTime.1", "rate": 24.0, "value": 0.0 },
+                        "start_time": { "OTIO_SCHEMA": "RationalTime.1", "rate": 24.0, "value": 30.0 },
+                    },
+                },
+                {
+                    "OTIO_SCHEMA": "Marker.2",
+                    "metadata": { "columbina": { "at": 100, "length": 12, "color": "", "note": "" } },
+                    "name": "",
+                    "color": "RED",
+                    "marked_range": {
+                        "OTIO_SCHEMA": "TimeRange.1",
+                        "duration": { "OTIO_SCHEMA": "RationalTime.1", "rate": 24.0, "value": 12.0 },
+                        "start_time": { "OTIO_SCHEMA": "RationalTime.1", "rate": 24.0, "value": 100.0 },
+                    },
+                },
+            ])
+        );
+        // Of a clip, in the frames of its range: 6 frames past its frame 240.
+        let of_clip = &child(&document, "b")["markers"];
+        assert_eq!(of_clip[0]["name"], "Smile");
+        assert_eq!(of_clip[0]["color"], "GREEN");
+        assert_eq!(of_clip[0]["marked_range"]["start_time"]["value"], 246.0);
+        assert_eq!(of_clip[0]["marked_range"]["duration"]["value"], 2.0);
+        assert_eq!(child(&document, "a")["markers"], json!([]));
+    }
+
+    #[test]
+    fn what_other_formats_have_no_place_for_is_kept_in_the_metadata_of_a_clip() {
+        let mut timeline = demo();
+        if let Item::Clip(clip) = &mut timeline.tracks[0].items[1] {
+            clip.own_name = Some("Opening".into());
+            clip.name = "Opening".into();
+            clip.transform = Some(Transform {
+                x: Keyed {
+                    value: 0.25,
+                    keys: vec![
+                        KeyPoint {
+                            at: ticks(48000),
+                            value: 0.25,
+                        },
+                        KeyPoint {
+                            at: ticks(72000),
+                            value: 0.5,
+                        },
+                    ],
+                },
+                y: Keyed::fixed(0.0),
+                scale: Keyed::fixed(1.5),
+                rotation: Keyed::fixed(0.0),
+                opacity: Keyed::fixed(0.8),
+            });
+            clip.crop = Some(Crop {
+                left: Keyed::fixed(0.1),
+                right: Keyed::fixed(0.0),
+                top: Keyed::fixed(0.0),
+                bottom: Keyed::fixed(0.0),
+                softness: Keyed::fixed(0.0),
+            });
+            clip.composite = Some("screen".into());
+        }
+        if let Item::Clip(clip) = &mut timeline.tracks[1].items[0] {
+            clip.level = Some(Keyed::fixed(-6.0));
+            clip.pan = Some(Keyed::fixed(0.5));
+        }
+        let document = read(&export(&timeline));
+        let picture = child(&document, "a");
+        assert_eq!(picture["name"], "Opening");
+        let own = &picture["metadata"]["columbina"];
+        assert_eq!(own["own_name"], true);
+        assert_eq!(
+            own["transform"],
+            json!({
+                "x": { "value": 0.25, "keys": [
+                    { "at": { "ticks": 48000, "scale": 24000 }, "value": 0.25 },
+                    { "at": { "ticks": 72000, "scale": 24000 }, "value": 0.5 },
+                ] },
+                "y": 0.0, "scale": 1.5, "rotation": 0.0, "opacity": 0.8,
+            })
+        );
+        assert_eq!(own["crop"]["left"], 0.1);
+        assert_eq!(own["composite"], "screen");
+        let sound = &child(&document, "c")["metadata"]["columbina"];
+        assert_eq!(
+            (&sound["level"], &sound["pan"]),
+            (&json!(-6.0), &json!(0.5))
+        );
+        assert!(sound.get("transform").is_none());
+    }
+
+    #[test]
+    fn media_whose_file_is_not_there_is_a_missing_reference() {
+        let mut timeline = demo();
+        timeline.media[0].offline = true;
+        timeline.media[0].duration = None;
+        timeline.media[0].reel = Some("A001".into());
+        let exported = export(&timeline);
+        let document = read(&exported);
+        let reference = &child(&document, "a")["media_references"]["DEFAULT_MEDIA"];
+        assert_eq!(reference["OTIO_SCHEMA"], "MissingReference.1");
+        assert_eq!(reference["name"], "a b.mov");
+        assert_eq!(reference["metadata"]["columbina"]["id"], "m1");
+        let kept = &document["metadata"]["columbina"]["media"][0];
+        assert_eq!(kept["offline"], true);
+        assert_eq!(kept["reel"], "A001");
+        assert_eq!(kept["path"], "C:/media/a b.mov");
+        assert!(kept.get("duration").is_none());
+        // Its timecode is not asked for.
+        assert!(!exported
+            .notes
+            .iter()
+            .any(|note| note.kind == NoteKind::SourceTimecode));
+        // Media whose length is not known is written without one.
+        timeline.media[0].offline = false;
+        let document = read(&export(&timeline));
+        let reference = &child(&document, "a")["media_references"]["DEFAULT_MEDIA"];
+        assert_eq!(reference["OTIO_SCHEMA"], "ExternalReference.1");
+        assert_eq!(reference["available_range"], Value::Null);
+    }
+
+    #[test]
     fn a_path_is_written_as_a_file_url() {
         let urls = [
             ("C:/media/talk.mp4", "file:///C:/media/talk.mp4"),
@@ -1148,6 +1553,10 @@ mod tests {
         ];
         for (path, url) in urls {
             assert_eq!(file_url(path), url, "{path}");
+            // And read back, with the slashes of a URL.
+            assert_eq!(path_of_url(url), path.replace('\\', "/"), "{url}");
         }
+        assert_eq!(path_of_url("file://localhost/media/a.mov"), "/media/a.mov");
+        assert_eq!(path_of_url(r"C:\media\100%.mov"), "C:/media/100%.mov");
     }
 }

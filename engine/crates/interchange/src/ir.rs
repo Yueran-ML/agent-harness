@@ -13,6 +13,12 @@
 //! timeline ([`Note`]), and what a format cannot write of what is here in the notes of its
 //! export: each has a kind, for a program, and a reason, for a reader.
 //!
+//! Beside the cut, a clip has what more than one format has a place for: a name of its own,
+//! markers, where its picture is put ([`Transform`]) and how it is cut ([`Crop`]) and laid over
+//! what is below it, and the level and the pan of its sound, each one value or keyed points
+//! ([`Keyed`]). A timeline has markers too ([`Marker`]). Media whose file is not there is
+//! still media ([`Media::offline`]): what is known of it is what the file that named it said.
+//!
 //! Each thing also carries what the project itself keeps of it, as the project writes it
 //! (`native`): a format with room for it, as OTIO has in its metadata, writes it whole, so that
 //! a file read back by the studio is the timeline that was written.
@@ -46,6 +52,8 @@ pub struct Timeline {
     pub tracks: Vec<Track>,
     /// The media that its clips are cut from, each once, in the order of the project.
     pub media: Vec<Media>,
+    /// Its markers, in the order of their frames, each at a frame counted from its first.
+    pub markers: Vec<Marker>,
     /// What the project has of it that has no place here.
     pub notes: Vec<Note>,
     /// What the project keeps of it, as the project writes it, without its tracks; with the
@@ -155,8 +163,136 @@ pub struct Clip {
     pub timing: Timing,
     /// The group of linked clips that it is in, if any: picture and sound of one source.
     pub link: Option<String>,
+    /// The name of its own, if it has one apart from that of its media: `name` is then it.
+    pub own_name: Option<String>,
+    /// Its markers, in the order of their frames, each at a frame counted from its first.
+    pub markers: Vec<Marker>,
+    /// Where its picture is put, if it is not as it is fitted to the timeline.
+    pub transform: Option<Transform>,
+    /// How much of its picture is cut away, if any is.
+    pub crop: Option<Crop>,
+    /// Its composite mode, if it is not Normal, as the project names it: `screen`,
+    /// `multiply`, `linear_dodge`.
+    pub composite: Option<String>,
+    /// How much louder its sound is played, in decibels, if not as it is.
+    pub level: Option<Keyed>,
+    /// Where its sound is put between the left, -1, and the right, 1, if not in the middle.
+    pub pan: Option<Keyed>,
     /// What the project keeps of it, as the project writes it.
     pub native: Option<Value>,
+}
+
+impl Clip {
+    /// A clip of `content` that lasts `length` frames, shown by `name`: seen and heard, as
+    /// its source is, in no group, with nothing more.
+    #[must_use]
+    pub fn new(
+        id: impl Into<String>,
+        name: impl Into<String>,
+        length: i64,
+        content: Content,
+    ) -> Self {
+        Self {
+            id: id.into(),
+            name: name.into(),
+            length,
+            enabled: true,
+            content,
+            timing: Timing::AS_SOURCE,
+            link: None,
+            own_name: None,
+            markers: vec![],
+            transform: None,
+            crop: None,
+            composite: None,
+            level: None,
+            pan: None,
+            native: None,
+        }
+    }
+}
+
+/// A marker: a place of a timeline or of a clip that is named.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct Marker {
+    /// The frame that it is at, counted from the first frame of its timeline or of its clip,
+    /// in frames of the timeline.
+    pub at: i64,
+    /// How many frames it lasts: 0 for a marker of one place.
+    pub length: i64,
+    /// The name of its colour in capitals, as OTIO names the colours of markers (`RED`,
+    /// `PINK`, `ORANGE`, `YELLOW`, `GREEN`, `CYAN`, `BLUE`, `PURPLE`, `MAGENTA`, `BLACK`,
+    /// `WHITE`), or as the file that it was read from named it; empty where it has none.
+    pub color: String,
+    /// Its name.
+    pub name: String,
+    /// What is noted at it.
+    pub note: String,
+}
+
+/// A setting of a clip that may change on the way: its value, and the points that it is keyed
+/// at, if it is.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Keyed {
+    /// The value: all through, where there are no keys, and at the first frame of the clip
+    /// where there are.
+    pub value: f64,
+    /// The keys, in the order of their places: none for a setting of one value. Between two
+    /// the value goes on a straight line here, however the project eases it.
+    pub keys: Vec<KeyPoint>,
+}
+
+impl Keyed {
+    /// A setting of one value.
+    #[must_use]
+    pub fn fixed(value: f64) -> Self {
+        Self {
+            value,
+            keys: vec![],
+        }
+    }
+}
+
+/// A key of a setting: a value at a place.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct KeyPoint {
+    /// Where it is: a place of the source of the clip, as the project keeps a key on the
+    /// picture or the sound that it was set on; for a clip that has no source of frames (a
+    /// title, a colour, a still), the time from its first frame.
+    pub at: Time,
+    /// The value there.
+    pub value: f64,
+}
+
+/// Where the picture of a clip is put on the picture of its timeline, once it is fitted to it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Transform {
+    /// How far it is moved right, as a share of the width of the timeline.
+    pub x: Keyed,
+    /// How far it is moved down, as a share of the height of the timeline.
+    pub y: Keyed,
+    /// How much larger it is made, about its middle: 1 as it is.
+    pub scale: Keyed,
+    /// How far it is turned clockwise, in degrees.
+    pub rotation: Keyed,
+    /// How opaque it is: from 0, not seen, to 1.
+    pub opacity: Keyed,
+}
+
+/// How much of the picture of a clip is cut away at each side, as a share of its width or its
+/// height, and how softly.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Crop {
+    /// At the left, as a share of the width.
+    pub left: Keyed,
+    /// At the right.
+    pub right: Keyed,
+    /// At the top, as a share of the height.
+    pub top: Keyed,
+    /// At the bottom.
+    pub bottom: Keyed,
+    /// How far each cut edge fades, as a share of the height.
+    pub softness: Keyed,
 }
 
 /// What a clip shows or plays.
@@ -272,6 +408,35 @@ impl Timing {
     pub fn is_as_source(&self) -> bool {
         *self == Self::AS_SOURCE
     }
+
+    /// The timing of a speed written as a number, as the files of other editors write it: 2
+    /// twice as fast, -1 backward, and 0 a freeze. The speed is kept as a fraction of
+    /// thousandths in its lowest terms: 0.5 as 1/2, and 1.9833 as 1983/1000.
+    #[allow(
+        clippy::cast_possible_truncation,
+        reason = "a speed in thousandths, held within what a whole number holds"
+    )]
+    #[must_use]
+    pub fn of_scalar(scalar: f64) -> Timing {
+        let (mut num, mut den) = (
+            (scalar * 1000.0).round().clamp(-9.0e15, 9.0e15) as i64,
+            1000,
+        );
+        if num == 0 || !scalar.is_finite() {
+            return Timing::Freeze;
+        }
+        // The greatest number that divides both.
+        let (mut a, mut b) = (num.unsigned_abs(), 1000_u64);
+        while b != 0 {
+            (a, b) = (b, a % b);
+        }
+        let shared = i64::try_from(a).unwrap_or(1).max(1);
+        (num, den) = (num / shared, den / shared);
+        Timing::Constant(SignedSpeed {
+            num,
+            den: u32::try_from(den).unwrap_or(1),
+        })
+    }
 }
 
 /// How one clip gives way to another.
@@ -319,21 +484,44 @@ pub struct Media {
     pub id: String,
     /// The name that it is shown by.
     pub name: String,
-    /// Where the file is.
+    /// Where the file is, as the project or the file that named it wrote it: a path, or a URL
+    /// of another editor's file; empty where none was named.
     pub path: String,
-    /// How long it lasts.
-    pub duration: Time,
-    /// Its picture, if it has one.
+    /// How long it lasts, where that is known.
+    pub duration: Option<Time>,
+    /// Its picture, if it is known to have one.
     pub video: Option<Picture>,
-    /// Its sound, if it has any.
+    /// Its sound, if it is known to have any.
     pub audio: Option<Sound>,
     /// The number of its first frame as its own timecode counts it, where that is known: a
     /// source with none is counted from `00:00:00:00`.
     pub start: Option<i64>,
     /// The name of its reel, where it has one of its own.
     pub reel: Option<String>,
+    /// Whether its file is not there: what is known of it is then what the file that named
+    /// it said, its path as written and perhaps a name, a reel and a timecode.
+    pub offline: bool,
     /// What the project keeps of it, as the project writes it.
     pub native: Option<Value>,
+}
+
+impl Media {
+    /// Media known by its id, its name and the path of its file alone.
+    #[must_use]
+    pub fn named(id: impl Into<String>, name: impl Into<String>, path: impl Into<String>) -> Self {
+        Self {
+            id: id.into(),
+            name: name.into(),
+            path: path.into(),
+            duration: None,
+            video: None,
+            audio: None,
+            start: None,
+            reel: None,
+            offline: false,
+            native: None,
+        }
+    }
 }
 
 /// The picture of a file.
@@ -443,6 +631,20 @@ pub enum NoteKind {
     Rate,
     /// More than a format holds.
     Limit,
+    /// A marker that a format has no place for, or puts elsewhere.
+    Marker,
+    /// Media whose file is not there.
+    Offline,
+    /// A track or a stack inside a track, laid flat.
+    Nested,
+    /// An effect that is not one of speed.
+    Effect,
+    /// A thing of a file that is of no kind known here, passed over.
+    Unknown,
+    /// The sound of a file whose events say which channels they are of, not placed.
+    Channels,
+    /// The timelines of a file after its first, not read.
+    Collection,
 }
 
 impl NoteKind {
@@ -475,6 +677,13 @@ impl NoteKind {
             Self::SourceTimecode => "source_timecode",
             Self::Rate => "rate",
             Self::Limit => "limit",
+            Self::Marker => "marker",
+            Self::Offline => "offline",
+            Self::Nested => "nested",
+            Self::Effect => "effect",
+            Self::Unknown => "unknown",
+            Self::Channels => "channels",
+            Self::Collection => "collection",
         }
     }
 }
@@ -492,16 +701,8 @@ mod tests {
     }
 
     fn clip(length: i64) -> Item {
-        Item::Clip(Box::new(Clip {
-            id: "c".into(),
-            name: "c".into(),
-            length,
-            enabled: true,
-            content: Content::Color { rgba: [0; 4] },
-            timing: Timing::AS_SOURCE,
-            link: None,
-            native: None,
-        }))
+        let content = Content::Color { rgba: [0; 4] };
+        Item::Clip(Box::new(Clip::new("c", "c", length, content)))
     }
 
     #[test]
@@ -568,6 +769,20 @@ mod tests {
     }
 
     #[test]
+    fn a_speed_written_as_a_number_is_a_fraction_in_its_lowest_terms() {
+        let speed = |num: i64, den: u32| Timing::Constant(SignedSpeed { num, den });
+        assert_eq!(Timing::of_scalar(1.0), Timing::AS_SOURCE);
+        assert_eq!(Timing::of_scalar(2.0), speed(2, 1));
+        assert_eq!(Timing::of_scalar(0.5), speed(1, 2));
+        assert_eq!(Timing::of_scalar(-1.0), speed(-1, 1));
+        assert_eq!(Timing::of_scalar(-0.25), speed(-1, 4));
+        assert_eq!(Timing::of_scalar(47.6 / 24.0), speed(1983, 1000));
+        assert_eq!(Timing::of_scalar(0.0), Timing::Freeze);
+        assert_eq!(Timing::of_scalar(0.0004), Timing::Freeze);
+        assert_eq!(Timing::of_scalar(f64::NAN), Timing::Freeze);
+    }
+
+    #[test]
     fn each_kind_of_note_has_a_name_of_its_own() {
         let kinds = [
             NoteKind::Fusion,
@@ -595,6 +810,13 @@ mod tests {
             NoteKind::SourceTimecode,
             NoteKind::Rate,
             NoteKind::Limit,
+            NoteKind::Marker,
+            NoteKind::Offline,
+            NoteKind::Nested,
+            NoteKind::Effect,
+            NoteKind::Unknown,
+            NoteKind::Channels,
+            NoteKind::Collection,
         ];
         let names: std::collections::HashSet<&str> = kinds.iter().map(|kind| kind.name()).collect();
         assert_eq!(names.len(), kinds.len());

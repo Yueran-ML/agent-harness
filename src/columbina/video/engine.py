@@ -282,6 +282,14 @@ class Progress:
             ``frames`` and ``path`` are then of that film.
         written: Of such an export, the films that are finished, in the order that they were
             written; an export that is cancelled or fails keeps them.
+        light_pass: While the film is drawn once before it is written, to measure its light
+            or the statistics of its scenes: ``{"frame", "frames"}``, how far that pass is.
+        light: At the end of a film of PQ, the light of its content: ``{"max_cll",
+            "max_fall", "written", "stream"}``, what was measured of the frames written, what
+            the file says, and whether the encoder was told it before the first frame
+            (``PROTOCOL.md``, The HDR of an export).
+        vivid: At the end of a film with HDR Vivid metadata: ``{"frames", "statistics",
+            "curve", "verified"}``, that it was written and read back.
     """
 
     job: str
@@ -297,6 +305,9 @@ class Progress:
     fallback: bool = False
     clips: dict[str, Any] | None = None
     written: tuple[str, ...] = ()
+    light_pass: dict[str, Any] | None = None
+    light: dict[str, Any] | None = None
+    vivid: dict[str, Any] | None = None
 
     @property
     def over(self) -> bool:
@@ -343,6 +354,9 @@ class Progress:
             fallback=params.get("fallback") is True,
             clips=told("clips"),
             written=written,
+            light_pass=told("light_pass"),
+            light=told("light"),
+            vivid=told("vivid"),
         )
 
 
@@ -550,6 +564,97 @@ class RenderPicture:
         return said
 
 
+VividStatistics = Literal["frame", "scene"]
+"""What the statistics of the HDR Vivid metadata of a frame are of: its own picture, or its
+whole scene (the frames between two cuts), measured in a pass before the film is written."""
+
+VividCurve = Literal["display", "base", "given"]
+"""The curve of HDR Vivid metadata: none, a display making its own of the statistics; the base
+curve of each display of ``targets``, said outright; or the sets of parameters of ``sets``."""
+
+
+@dataclass(frozen=True)
+class RenderVivid:
+    """HDR Vivid metadata of an export (T/UWA 005.1), which is not certified.
+
+    Of a film whose output is of PQ, written as HEVC of 10 bits into ``.mp4`` or ``.mov``; the
+    engine refuses it of anything else. See ``PROTOCOL.md``, The HDR of an export. Whoever
+    offers it to a person names it "HDR Vivid metadata (uncertified)", in Chinese
+    "HDR Vivid 元数据（未经认证）", and shows no logo.
+
+    Attributes:
+        enabled: Whether the metadata is written.
+        statistics: What the statistics of each frame are of; its own picture by default.
+        curve: The curve; left to the display by default.
+        targets: Of ``base``: the most nits of one or two displays, each more than 100 and no
+            more than 10000.
+        sets: Of ``given``: one or two sets of tone mapping parameters, each ``{"target",
+            "base"?, "splines"?}`` by the codes of the syntax.
+        saturation: The gains of colour saturation, no more than seven, each the gain times
+            128.
+
+    Raises:
+        ValueError: Displays without the curve ``base``, or sets without the curve ``given``.
+    """
+
+    enabled: bool = True
+    statistics: VividStatistics | None = None
+    curve: VividCurve | None = None
+    targets: tuple[float, ...] | None = None
+    sets: tuple[Mapping[str, Any], ...] | None = None
+    saturation: tuple[int, ...] | None = None
+
+    def __post_init__(self) -> None:
+        if self.targets is not None and self.curve != "base":
+            raise ValueError("the displays are those of the curve base: give curve='base' too")
+        if self.sets is not None and self.curve != "given":
+            raise ValueError("the sets are those of the curve given: give curve='given' too")
+
+    def params(self) -> dict[str, Any]:
+        """As the ``hdr.vivid`` of ``render.start`` takes it: only what is given."""
+        said: dict[str, Any] = {"enabled": self.enabled}
+        if self.statistics is not None:
+            said["statistics"] = self.statistics
+        if self.curve is not None:
+            said["curve"] = self.curve
+        if self.targets is not None:
+            said["targets"] = list(self.targets)
+        if self.sets is not None:
+            said["sets"] = [dict(one) for one in self.sets]
+        if self.saturation is not None:
+            said["saturation"] = list(self.saturation)
+        return said
+
+
+@dataclass(frozen=True)
+class RenderHdr:
+    """The HDR of an export, of a film whose output is of PQ.
+
+    See ``PROTOCOL.md``, The HDR of an export. An export that gives none of it measures the
+    light of its content as it is written, and its file alone says it.
+
+    Attributes:
+        light: The light of the content known before the first frame, so that the encoder is
+            told it for the stream too: ``"measure"``, in a pass of its own over the range
+            (about twice as long), or ``(max_cll, max_fall)`` in nits.
+        vivid: HDR Vivid metadata.
+    """
+
+    light: Literal["measure"] | tuple[int, int] | None = None
+    vivid: RenderVivid | None = None
+
+    def params(self) -> dict[str, Any]:
+        """As the ``hdr`` of ``render.start`` takes it: only what is given."""
+        said: dict[str, Any] = {}
+        if isinstance(self.light, tuple):
+            said["light"] = {"max_cll": self.light[0], "max_fall": self.light[1]}
+        elif self.light is not None:
+            said["light"] = self.light
+        if self.vivid is not None:
+            said["vivid"] = self.vivid.params()
+        return said
+
+
 BurnAnchor = Literal[
     "top_left",
     "top",
@@ -751,6 +856,7 @@ def _render_params(
     subtitle_formats: Sequence[SubtitleFormat] | None,
     burn_in: BurnIn | None,
     clips: RenderClips | None,
+    hdr: RenderHdr | None = None,
 ) -> dict[str, Any]:
     """What ``render.start`` and ``render.files`` are asked of an export: only what is given."""
     params: dict[str, Any] = {
@@ -776,6 +882,8 @@ def _render_params(
         said = clips.params()
         if said:
             params["clips"] = said
+    if hdr is not None and hdr.params():
+        params["hdr"] = hdr.params()
     if frames is not None:
         params["range"] = {"from": frames[0], "to": frames[1]}
     if revision is not None:
@@ -2113,6 +2221,7 @@ class Engine:
         subtitle_formats: Sequence[SubtitleFormat] | None = None,
         burn_in: BurnIn | None = None,
         clips: RenderClips | None = None,
+        hdr: RenderHdr | None = None,
     ) -> Rendering:
         """Have the engine render a timeline into a file, in the background.
 
@@ -2152,6 +2261,9 @@ class Engine:
                 ``path``, which is then not written itself: which clips, their handles and
                 the names of their files. :meth:`render_files` says the files beforehand, and
                 what is told of the render says each as it is finished (``Progress.written``).
+            hdr: Of a film whose output is of PQ: the light of its content known before its
+                first frame, and HDR Vivid metadata; nothing of it is sent where it is not
+                given.
 
         Raises:
             EngineError: The engine refused: no such timeline (``missing``), a relative path, a
@@ -2166,7 +2278,10 @@ class Engine:
                 cannot be (``size``, ``video_bitrate``, ``keyframe_interval``, ``b_frames``,
                 ``encoder``, ``start_timecode``), a rate of frames or a conversion to it that
                 cannot be (``frame_rate``), something burned in that cannot be (``burn_in``),
-                or clips that cannot each be a file (``clips``).
+                clips that cannot each be a file (``clips``), or an ``hdr`` of a film that is
+                not of PQ, a light that cannot be, or HDR Vivid of a codec, a file or
+                parameters that it is not written with (``hdr``, ``hdr_light``,
+                ``hdr_vivid``).
         """
         params = _render_params(
             timeline,
@@ -2182,6 +2297,7 @@ class Engine:
             subtitle_formats=subtitle_formats,
             burn_in=burn_in,
             clips=clips,
+            hdr=hdr,
         )
         params["replace"] = replace
         heard = self.changes()

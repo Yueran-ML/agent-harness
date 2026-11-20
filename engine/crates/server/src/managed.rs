@@ -918,6 +918,9 @@ pub fn grade_luma(settings: &ColorSettings) -> Result<[f32; 3], String> {
 /// BT.2020 of limited range: the most nits of any channel of any pixel, and the mean over the
 /// pixels of the most of their channels (CTA-861.3's `MaxCLL` and `MaxFALL` of one frame).
 /// Each pair of rows on a thread of its own, at most eight.
+// HDR (studio5-vivid): an export measures by `columbina_media::light` now; this is kept with
+// its tests until it is taken away.
+#[cfg_attr(not(test), allow(dead_code))]
 #[must_use]
 pub fn light_of(picture: &columbina_media::Picture) -> (f64, f64) {
     let (width, height) = (picture.width as usize, picture.height as usize);
@@ -988,6 +991,9 @@ pub fn light_of(picture: &columbina_media::Picture) -> (f64, f64) {
 /// [`light_of`] of a frame read back with its chroma kept (4:2:2 or 4:4:4 in 10 bits, as P216
 /// or P416), or of 4:2:0 as P010: each pixel by the sample of chroma that it lies in. Each run
 /// of rows on a thread of its own, at most eight.
+// HDR (studio5-vivid): an export measures by `columbina_media::light` now; this is kept with
+// its tests until it is taken away.
+#[cfg_attr(not(test), allow(dead_code))]
 #[must_use]
 pub fn light_of_native(picture: &columbina_media::NativePicture) -> (f64, f64) {
     use columbina_media::PictureFormat;
@@ -1057,6 +1063,9 @@ pub fn light_of_native(picture: &columbina_media::NativePicture) -> (f64, f64) {
 }
 
 /// The nits of a code of PQ (SMPTE ST 2084), from 0 to 1.
+// HDR (studio5-vivid): an export measures by `columbina_media::light` now; this is kept with
+// its tests until it is taken away.
+#[cfg_attr(not(test), allow(dead_code))]
 fn pq_nits(code: f64) -> f64 {
     let (m1, m2) = (2610.0 / 16384.0, 2523.0 / 4096.0 * 128.0);
     let (c1, c2, c3) = (

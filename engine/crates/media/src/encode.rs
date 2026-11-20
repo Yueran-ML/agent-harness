@@ -14,6 +14,8 @@ use ffmpeg_next as ff;
 
 use crate::ffi::{self, Scaler};
 use crate::subtitle::{self, TextCue, TextTrack};
+// HDR Vivid (studio5-vivid): the SEI of each frame, and its metadata.
+use crate::{hevc_sei, vivid};
 use crate::{probe, Alpha, MediaError, NativePicture, Picture, PictureFormat};
 
 /// What the picture is coded as.
@@ -579,6 +581,11 @@ pub struct ColorTags {
     pub matrix: u8,
     pub full_range: bool,
     pub mastering: Option<Mastering>,
+    /// HDR (studio5-vivid): the light of the content, where it is known before the first frame
+    /// is written (given, or measured in a pass of its own): the encoder and every frame are
+    /// given it, so that an encoder that writes it into the stream does. None, as it always
+    /// was: the file alone says it, once it is finished ([`Writer::set_content_light`]).
+    pub light: Option<ContentLight>,
 }
 
 impl Default for ColorTags {
@@ -589,6 +596,7 @@ impl Default for ColorTags {
             matrix: 1,
             full_range: false,
             mastering: None,
+            light: None,
         }
     }
 }
@@ -1549,6 +1557,10 @@ fn open_video(
         context.set_max_b_frames(most);
     }
     ffi::tag(&mut context, tags);
+    // HDR (studio5-vivid): the light of the content, for an encoder that reads it of its context.
+    if let Some(light) = tags.light {
+        ffi::light_context(&mut context, light);
+    }
     let mut flags = ff::codec::Flags::GLOBAL_HEADER;
     if recipe.fixed_quality {
         flags |= ff::codec::Flags::QSCALE;
@@ -1886,6 +1898,9 @@ pub struct Writer {
     sounds: Vec<Sound>,
     /// Its tracks of subtitles, in their order in the file.
     texts: Vec<Text>,
+    /// HDR Vivid (studio5-vivid): the metadata of the frames given and not yet come out of the
+    /// encoder; none of a film without it.
+    marks: Option<hevc_sei::Marks>,
 }
 
 impl Writer {
@@ -2193,6 +2208,10 @@ impl Writer {
             .collect();
         let mut frame = ff::frame::Video::new(format, video.width, video.height);
         ffi::tag_frame(&mut frame, tags).map_err(MediaError::Encode)?;
+        // HDR (studio5-vivid): the light of the content on every frame, where it is known.
+        if let Some(light) = tags.light {
+            ffi::light_frame(&mut frame, light).map_err(MediaError::Encode)?;
+        }
         Ok(Self {
             output,
             used: encoder,
@@ -2206,6 +2225,7 @@ impl Writer {
             frames: 0,
             sounds,
             texts,
+            marks: None,
         })
     }
 
@@ -2310,11 +2330,12 @@ impl Writer {
             ffi::scale_from(scaler, picture, &mut self.frame).map_err(MediaError::Encode)?;
         }
         self.frame.set_pts(Some(self.frames));
-        send(
+        send_marked(
             &mut self.encoder,
             Some(&self.frame),
             &mut self.output,
             self.track,
+            self.marks.as_mut(),
         )
         .map_err(|error| self.named(error))?;
         self.frames += 1;
@@ -2367,11 +2388,12 @@ impl Writer {
             planes_into(picture, &mut self.frame)?;
         }
         self.frame.set_pts(Some(self.frames));
-        send(
+        send_marked(
             &mut self.encoder,
             Some(&self.frame),
             &mut self.output,
             self.track,
+            self.marks.as_mut(),
         )
         .map_err(|error| self.named(error))?;
         self.frames += 1;
@@ -2433,6 +2455,37 @@ impl Writer {
         .map_err(MediaError::Write)
     }
 
+    /// HDR Vivid (studio5-vivid). Give the dynamic metadata of HDR Vivid of the frame that is
+    /// given next ([`Writer::video`], [`Writer::video_native`]): it is written into the stream
+    /// as an SEI of that frame ([`crate::hevc_sei`]), put into its packet as the encoder gives
+    /// it, whatever order the encoder gives its packets in. Once it is given of a frame it is
+    /// to be given of every frame after: a frame that comes out without it is not written, and
+    /// fails. The `cuvv` box of the file is put into it once it is finished
+    /// ([`crate::cuvv::patch_file`]).
+    ///
+    /// # Errors
+    /// The picture is not HEVC of 10 bits ([`MediaError::Unsupported`]); or the metadata holds
+    /// what cannot be written ([`MediaError::Encode`]).
+    pub fn set_vivid(&mut self, metadata: &vivid::Metadata) -> Result<(), MediaError> {
+        let hevc = self.encoder.id() == ff::codec::Id::HEVC;
+        if !hevc || ffi::depth(self.frame.format()) != Some(10) {
+            return Err(MediaError::Unsupported(
+                "HDR Vivid metadata is carried by HEVC of 10 bits".into(),
+            ));
+        }
+        self.marks
+            .get_or_insert_with(hevc_sei::Marks::default)
+            .add(self.frames, metadata)
+            .map_err(|error| MediaError::Encode(error.to_string()))
+    }
+
+    /// HDR Vivid (studio5-vivid). How many frames were written with their metadata of HDR
+    /// Vivid so far.
+    #[must_use]
+    pub fn vivid_frames(&self) -> u64 {
+        self.marks.as_ref().map_or(0, hevc_sei::Marks::marked)
+    }
+
     /// Encode what is left, the last samples of sound in a shorter frame, and write the end
     /// of the file, with its index moved before its data.
     ///
@@ -2444,8 +2497,17 @@ impl Writer {
         for sound in &mut self.sounds {
             sound.end(&mut self.output)?;
         }
-        send(&mut self.encoder, None, &mut self.output, self.track)
+        let marks = self.marks.as_mut();
+        send_marked(&mut self.encoder, None, &mut self.output, self.track, marks)
             .map_err(|error| self.named(error))?;
+        // HDR Vivid (studio5-vivid): every frame given its metadata came out with it.
+        let left = self.marks.as_ref().map_or(0, hevc_sei::Marks::waiting);
+        if left > 0 {
+            return Err(MediaError::Encode(format!(
+                "{left} frames given HDR Vivid metadata never came out of {}",
+                self.used
+            )));
+        }
         self.output.write_trailer().map_err(|error| {
             MediaError::Write(format!("the end of the file cannot be written: {error}"))
         })
@@ -2600,6 +2662,18 @@ fn send(
     output: &mut ff::format::context::Output,
     track: Track,
 ) -> Result<(), MediaError> {
+    send_marked(encoder, frame, output, track, None)
+}
+
+/// HDR Vivid (studio5-vivid). As [`send`], each packet given the SEI of its frame before it is
+/// written, where `marks` holds the metadata of the frames.
+fn send_marked(
+    encoder: &mut ff::codec::encoder::Encoder,
+    frame: Option<&ff::Frame>,
+    output: &mut ff::format::context::Output,
+    track: Track,
+    mut marks: Option<&mut hevc_sei::Marks>,
+) -> Result<(), MediaError> {
     let sent = match frame {
         Some(frame) => encoder.send_frame(frame),
         None => encoder.send_eof(),
@@ -2608,7 +2682,7 @@ fn send(
         Ok(()) => {}
         // The encoder has packets to be taken first; then it takes the frame.
         Err(ff::Error::Other { errno }) if errno == ff::util::error::EAGAIN => {
-            drain(encoder, output, track)?;
+            drain(encoder, output, track, marks.as_deref_mut())?;
             match frame {
                 Some(frame) => encoder.send_frame(frame),
                 None => encoder.send_eof(),
@@ -2625,7 +2699,7 @@ fn send(
             )))
         }
     }
-    drain(encoder, output, track)
+    drain(encoder, output, track, marks)
 }
 
 /// Write the packets that an encoder has ready into the file.
@@ -2633,11 +2707,18 @@ fn drain(
     encoder: &mut ff::codec::encoder::Encoder,
     output: &mut ff::format::context::Output,
     track: Track,
+    mut marks: Option<&mut hevc_sei::Marks>,
 ) -> Result<(), MediaError> {
     let mut packet = ff::Packet::empty();
     loop {
         match encoder.receive_packet(&mut packet) {
             Ok(()) => {
+                // HDR Vivid (studio5-vivid): the SEI of the frame of this packet, found by the
+                // time that the packet has of the encoder, before it is given that of the file.
+                if let Some(marks) = marks.as_deref_mut() {
+                    hevc_sei::mark_packet(marks, &mut packet)
+                        .map_err(|error| MediaError::Encode(error.to_string()))?;
+                }
                 packet.set_stream(track.index);
                 packet.rescale_ts(track.encoder, track.file);
                 packet.write_interleaved(output).map_err(|error| {

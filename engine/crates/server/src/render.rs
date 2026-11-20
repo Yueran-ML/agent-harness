@@ -7,6 +7,8 @@ mod burn;
 mod clips;
 #[cfg(test)]
 mod colour;
+// HDR (studio5-vivid): the light of the content and HDR Vivid.
+mod hdr;
 pub(crate) mod output;
 #[cfg(test)]
 mod pictures;
@@ -25,9 +27,9 @@ use columbina_compose::{
     Transform, YuvCoding,
 };
 use columbina_media::{
-    BitRate, Codec, ColorTags, ContentLight, DnxProfile, EncoderPath, Hardware, Mastering,
-    MediaError, NativePicture, Picture, ProResProfile, Profile, Quality, SoundWriter, Timecode,
-    Tracks, VideoOptions, VideoSettings, Writer,
+    BitRate, Codec, ColorTags, DnxProfile, EncoderPath, Hardware, Mastering, MediaError,
+    NativePicture, Picture, ProResProfile, Profile, Quality, SoundWriter, Timecode, Tracks,
+    VideoOptions, VideoSettings, Writer,
 };
 use columbina_model::fusion::{self, Fused};
 use columbina_model::{resolve, Project, TrackKind};
@@ -99,6 +101,10 @@ pub struct Request {
     /// The sound: its bus, rate, codec and Audio Normalization (plan T6).
     #[serde(default)]
     audio: Option<sound::AudioRequest>,
+    /// HDR (studio5-vivid): the light of the content known before the first frame, and HDR
+    /// Vivid (`render/hdr.rs`).
+    #[serde(default)]
+    hdr: Option<hdr::Request>,
     range: Option<FrameRange>,
     /// The tracks of subtitles of the timeline that are written beside the film, each as an SRT,
     /// shown or hidden, as the Deliver page of `DaVinci` has a box to tick for each.
@@ -661,6 +667,9 @@ struct Plan {
     /// What the frames are put out as, by the project's colour management: the tags of the
     /// file, the matrix of its Y'CbCr, and of HDR its mastering.
     output: Output,
+    /// HDR (studio5-vivid): the light of the content and HDR Vivid, as they are asked for,
+    /// measured and told.
+    hdr: hdr::Metering,
     subtitle_tracks: Vec<String>,
     /// What is written beside the film for each of those tracks: SRT, where nothing else is
     /// asked for.
@@ -991,6 +1000,8 @@ impl Plan {
         if let Some(video) = &video {
             b_frames_can_be(video, &options, encoder)?;
         }
+        // HDR (studio5-vivid): the light of the content and HDR Vivid, checked as the rest is.
+        let hdr = hdr::Metering::new(request.hdr.take(), &output, video.as_ref(), container)?;
         if !dry {
             output::remove_parts(&parts)?;
         }
@@ -1006,6 +1017,7 @@ impl Plan {
             retimed,
             sound,
             output,
+            hdr,
             subtitle_tracks: request.subtitle_tracks,
             sidecars,
             embed,
@@ -1165,12 +1177,17 @@ impl Worker {
             note["measuring"] = json!({"pass": measuring.pass, "passes": measuring.passes,
                 "frame": measuring.done, "frames": measuring.frames});
         }
+        // HDR (studio5-vivid): the light of the film and its HDR Vivid, once they are known.
+        self.plan.hdr.tell(&mut note);
         (self.notify)(&note);
         self.told = Some(Instant::now());
     }
 
     fn writer(&mut self, outputs: &mut output::Files, tracks: &Tracks) -> Result<Writer, String> {
-        let tags = tags_of(&self.plan.output);
+        let mut tags = tags_of(&self.plan.output);
+        // HDR (studio5-vivid): the light of the content, where it is known before the first
+        // frame is written.
+        tags.light = self.plan.hdr.known_light();
         let (asked, codec) = (self.plan.options, self.plan.video.map(|video| video.codec));
         let named = self.plan.encoder;
         self.writer_with(outputs, tracks, |path, video, tracks| {
@@ -1388,6 +1405,9 @@ impl Worker {
         self.tell("running");
         let mut mixes = self.mixes(&project, timeline)?;
         self.cancelled()?;
+        // HDR (studio5-vivid): the film drawn once before it is written, where its light or the
+        // statistics of its scenes are to be known before its first frame.
+        self.light_pass(&project, timeline)?;
         // The frames a second are of the frames written, not of the measuring before them.
         self.since = Instant::now();
         // A track for each bus, or for each channel of each: one without a name, of a bus
@@ -1459,9 +1479,6 @@ impl Worker {
         let sources = Sources::new(Hardware::Auto, Arc::new(|_, _| {}));
         let mut samples = 0;
         let mut shot = Shot::default();
-        // The light of the content of PQ, measured of each frame: MaxCLL and MaxFALL.
-        let pq = self.plan.output.hdr.is_some_and(|hdr| hdr.pq);
-        let mut light = (0.0f64, 0.0f64);
         self.tell("running");
         for number in 0..self.plan.frames() {
             self.cancelled()?;
@@ -1469,14 +1486,9 @@ impl Worker {
                 // The frame as it goes to the encoder: a frame of 4:2:0 is a picture; one whose
                 // chroma is kept is given as it is.
                 let kept = self.frame_of(drawing, timeline, &sources, number, &mut shot)?;
-                if pq {
-                    let (most, mean) = if kept {
-                        managed::light_of_native(&shot.native)
-                    } else {
-                        managed::light_of(&shot.picture)
-                    };
-                    light = (light.0.max(most), light.1.max(mean));
-                }
+                // HDR (studio5-vivid): the light of the frame of PQ, MaxCLL and MaxFALL, and
+                // its HDR Vivid metadata, given to the writer before the frame.
+                self.plan.hdr.frame(writer, &shot, kept)?;
                 let encoder = self.encoder.clone().unwrap_or_default();
                 let written = if kept {
                     writer.video_native(&shot.native)
@@ -1537,24 +1549,13 @@ impl Worker {
         self.cancelled()?;
         match file {
             File::Movie(mut writer) => {
-                if pq {
-                    #[allow(
-                        clippy::cast_possible_truncation,
-                        clippy::cast_sign_loss,
-                        reason = "nits of at most 10000"
-                    )]
-                    writer
-                        .set_content_light(ContentLight {
-                            max_cll: light.0.ceil() as u32,
-                            max_fall: light.1.ceil() as u32,
-                        })
-                        .map_err(|error| {
-                            format!("the light of the movie could not be said: {error}")
-                        })?;
-                }
+                // HDR (studio5-vivid): the light of the film said to its file; and, once the
+                // file is whole, its cuvv box put in and its HDR Vivid metadata read back.
+                self.plan.hdr.finish(&mut writer)?;
                 writer
                     .finish()
                     .map_err(|error| format!("the movie could not be finished: {error}"))?;
+                self.plan.hdr.close(&output::part_of(&self.plan.path))?;
             }
             File::Sound(writer) => writer
                 .finish()
@@ -2070,6 +2071,8 @@ fn tags_of(output: &Output) -> ColorTags {
             min_nits: hdr.min_nits,
             max_nits: hdr.peak,
         }),
+        // HDR (studio5-vivid): said by the worker where it is known before the first frame.
+        light: None,
     }
 }
 

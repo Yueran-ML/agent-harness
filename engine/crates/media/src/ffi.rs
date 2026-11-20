@@ -1750,3 +1750,62 @@ pub(crate) fn set_environment_default(name: &CStr, value: &CStr) {
     #[cfg(not(windows))]
     std::env::set_var(key, said);
 }
+
+/// HDR (studio5-vivid). An `AVContentLightMetadata` of `light`: `MaxCLL` and `MaxFALL`, two
+/// `unsigned`s, as the reader of `color.rs` reads them.
+fn light_bytes(light: crate::encode::ContentLight) -> [u8; 8] {
+    let mut bytes = [0u8; 8];
+    bytes[..4].copy_from_slice(&light.max_cll.to_ne_bytes());
+    bytes[4..].copy_from_slice(&light.max_fall.to_ne_bytes());
+    bytes
+}
+
+/// HDR (studio5-vivid). Have an encoder that is not open yet know the light of the content of
+/// its picture (`MaxCLL` and `MaxFALL`), beside the display that it was mastered on ([`tag`]):
+/// an encoder that writes it into the stream and reads it of its context does (NVENC, SVT-AV1).
+pub(crate) fn light_context(context: &mut ff::codec::Context, light: crate::encode::ContentLight) {
+    use ff::ffi::{av_frame_side_data_new, AVFrameSideDataType};
+    let bytes = light_bytes(light);
+    // SAFETY: the context is not open, so its side data may be set; the side data is made by
+    // libav in the context's own list, at least as long as the bytes copied into it, and is
+    // freed with the context.
+    unsafe {
+        let context = context.as_mut_ptr();
+        let made = av_frame_side_data_new(
+            &raw mut (*context).decoded_side_data,
+            &raw mut (*context).nb_decoded_side_data,
+            AVFrameSideDataType::AV_FRAME_DATA_CONTENT_LIGHT_LEVEL,
+            bytes.len(),
+            0,
+        );
+        if !made.is_null() && (*made).size >= bytes.len() {
+            std::ptr::copy_nonoverlapping(bytes.as_ptr(), (*made).data, bytes.len());
+        }
+    }
+}
+
+/// HDR (studio5-vivid). Have a frame that is given to an encoder say the light of the content
+/// of its picture, beside the display that it was mastered on ([`tag_frame`]): an encoder that
+/// writes it into the stream and reads it of each frame does (AMF, Quick Sync). The frame keeps
+/// it when it is given new memory ([`writable`]), so it is said once, when the frame is made.
+pub(crate) fn light_frame(
+    frame: &mut ff::frame::Video,
+    light: crate::encode::ContentLight,
+) -> Result<(), String> {
+    use ff::ffi::{av_frame_new_side_data, AVFrameSideDataType};
+    let bytes = light_bytes(light);
+    // SAFETY: the frame is a frame of libav; the side data is made by libav in the frame's own
+    // list, as long as the bytes copied into it, and freed with the frame.
+    unsafe {
+        let made = av_frame_new_side_data(
+            frame.as_mut_ptr(),
+            AVFrameSideDataType::AV_FRAME_DATA_CONTENT_LIGHT_LEVEL,
+            bytes.len(),
+        );
+        if made.is_null() || (*made).size < bytes.len() {
+            return Err("no memory for the light of the content of a frame".to_owned());
+        }
+        std::ptr::copy_nonoverlapping(bytes.as_ptr(), (*made).data, bytes.len());
+    }
+    Ok(())
+}

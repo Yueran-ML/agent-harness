@@ -13,6 +13,10 @@
 //! - [`Writer`] writes a picture and its sound into a file of MP4 or `QuickTime`: the picture in
 //!   H.264 or HEVC by an encoder of the graphics card ([`encoders_for`]), or in `ProRes`, the
 //!   sound in AAC.
+//! - [`light`] measures the light of the frames of a picture of PQ as they are given to their
+//!   encoder (`MaxCLL` and `MaxFALL` of CTA-861.3), and [`vivid`], [`hevc_sei`], [`cuvv`] and
+//!   [`vivid_check`] make, write and read back the dynamic metadata of HDR Vivid: an SEI of
+//!   each frame of HEVC, and a box of the file.
 //! - [`photo`] reads a photograph whole, at the depth of its file, with its orientation, its
 //!   colours and its EXIF: JPEG, PNG, TIFF and WebP with the crate `image`, HEIF and AVIF with
 //!   libav.
@@ -85,17 +89,22 @@
 
 mod audio;
 mod color;
+pub mod cuvv;
 mod decode;
 mod encode;
 mod error;
 #[allow(unsafe_code)]
 mod ffi;
+pub mod hevc_sei;
 mod identity;
+pub mod light;
 mod native;
 pub mod photo;
 mod probe;
 mod subtitle;
 mod timing;
+pub mod vivid;
+pub mod vivid_check;
 
 pub use audio::{sound_start, AudioDecoder, AudioFormat, AudioStreams, Samples};
 pub use color::{levels, YuvMatrix};

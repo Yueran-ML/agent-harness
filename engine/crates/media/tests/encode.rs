@@ -1643,6 +1643,7 @@ fn a_file_says_the_colours_and_the_light_of_hdr_that_it_is_written_with() {
             min_nits: 0.0001,
             max_nits: 1000.0,
         }),
+        light: None,
     };
     let hlg = ColorTags {
         transfer: 18,

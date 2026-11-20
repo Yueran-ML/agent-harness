@@ -33,7 +33,9 @@ from columbina.video.engine import (
     Progress,
     RenderAudio,
     RenderClips,
+    RenderHdr,
     RenderPicture,
+    RenderVivid,
     Watermark,
     not_found,
     program_of,
@@ -1185,6 +1187,92 @@ async def test_each_clip_is_rendered_as_a_file_of_its_own_and_the_files_are_said
         }
 
 
+async def test_the_hdr_of_a_render_is_asked_for_as_the_protocol_says_it(
+    tmp_path: Path,
+) -> None:
+    async with served(tmp_path / "film") as fake:
+        connected = await attached(tmp_path / "film")
+        timeline = await timeline_with_a_clip(connected)
+        vivid = RenderVivid(statistics="scene", curve="base", targets=(500, 300.5))
+        asked = RenderHdr(light="measure", vivid=vivid)
+
+        film = await connected.render(timeline, tmp_path / "film.mp4", codec="hevc", hdr=asked)
+        ended = await asyncio.wait_for(film.finished(), 5)
+        given = await connected.render(
+            timeline, tmp_path / "given.mov", codec="prores", hdr=RenderHdr(light=(1000, 400))
+        )
+        said = await asyncio.wait_for(given.finished(), 5)
+        plain = await connected.render(timeline, tmp_path / "plain.mp4", hdr=RenderHdr())
+        await asyncio.wait_for(plain.finished(), 5)
+
+        async def refused(path: str, hdr: RenderHdr, **more: Any) -> EngineError:
+            with pytest.raises(EngineError) as error:
+                await connected.render(timeline, tmp_path / path, hdr=hdr, **more)
+            return error.value
+
+        on = RenderHdr(vivid=RenderVivid())
+        other_codec = await refused("av1.mp4", on, codec="av1")
+        other_file = await refused("film.mxf", on, codec="hevc")
+        dim = RenderHdr(vivid=RenderVivid(curve="base", targets=(100,)))
+        no_display = await refused("dim.mp4", dim, codec="hevc")
+        unset = await refused("sets.mp4", RenderHdr(vivid=RenderVivid(curve="given")), codec="hevc")
+        dark = await refused("dark.mp4", RenderHdr(light=(400, 401)), codec="hevc")
+        alone = await refused("sound.wav", RenderHdr(light="measure"), video=False)
+        await connected.aclose()
+
+        assert fake.rendered[0]["hdr"] == {
+            "light": "measure",
+            "vivid": {
+                "enabled": True,
+                "statistics": "scene",
+                "curve": "base",
+                "targets": [500, 300.5],
+            },
+        }
+        assert fake.rendered[1]["hdr"] == {"light": {"max_cll": 1000, "max_fall": 400}}
+        # Nothing of it is sent where nothing is asked of it.
+        assert "hdr" not in fake.rendered[2]
+        # The end of the film tells its light, and that its HDR Vivid metadata was written.
+        assert ended.light == {
+            "max_cll": 1000,
+            "max_fall": 400,
+            "written": {"max_cll": 1000, "max_fall": 400},
+            "stream": True,
+        }
+        assert ended.vivid == {
+            "frames": ended.frames,
+            "statistics": "scene",
+            "curve": "base",
+            "verified": True,
+        }
+        assert said.light is not None
+        assert said.light["written"] == {"max_cll": 1000, "max_fall": 400}
+        assert said.vivid is None
+        for error, field in (
+            (other_codec, "codec"),
+            (other_file, "path"),
+            (no_display, "targets"),
+            (unset, "sets"),
+        ):
+            assert (error.code, error.data) == (-32602, {"reason": "hdr_vivid", "field": field})
+        assert (dark.code, dark.data) == (-32602, {"reason": "hdr_light", "field": "light"})
+        assert (alone.code, alone.data) == (-32602, {"reason": "hdr", "field": "hdr"})
+        # What is left out is left to the engine; what goes with a curve is not given without it.
+        assert RenderHdr().params() == {}
+        assert RenderHdr(vivid=RenderVivid()).params() == {"vivid": {"enabled": True}}
+        sets = ({"target": 2771, "splines": []},)
+        assert RenderVivid(curve="given", sets=sets, saturation=(128, 120)).params() == {
+            "enabled": True,
+            "curve": "given",
+            "sets": [{"target": 2771, "splines": []}],
+            "saturation": [128, 120],
+        }
+        with pytest.raises(ValueError, match="base"):
+            RenderVivid(targets=(500,))
+        with pytest.raises(ValueError, match="given"):
+            RenderVivid(sets=sets)
+
+
 def test_what_a_render_tells_is_read_as_the_protocol_says_it() -> None:
     said = {"job": "r1", "state": "running", "frame": 3, "frames": 9, "fps": 24}
 
@@ -1217,6 +1305,23 @@ def test_what_a_render_tells_is_read_as_the_protocol_says_it() -> None:
     assert Progress.of({**said, "clips": [2], "written": "all"}) == Progress(
         "r1", "running", 3, 9, 24.0
     )
+    # The light of a film of PQ, and its HDR Vivid metadata, are told as they are.
+    pass_told = Progress.of({**said, "frame": 0, "light_pass": {"frame": 2, "frames": 9}})
+    assert pass_told is not None
+    assert (pass_told.frame, pass_told.light_pass) == (0, {"frame": 2, "frames": 9})
+    light = {
+        "max_cll": 987,
+        "max_fall": 212,
+        "written": {"max_cll": 1000, "max_fall": 400},
+        "stream": True,
+    }
+    vivid = {"frames": 9, "statistics": "frame", "curve": "display", "verified": True}
+    ended = Progress.of({**said, "state": "done", "light": light, "vivid": vivid})
+    assert ended is not None
+    assert (ended.light, ended.vivid) == (light, vivid)
+    plain = Progress.of(said)
+    assert plain is not None
+    assert (plain.light_pass, plain.light, plain.vivid) == (None, None, None)
 
 
 # Reaching the engine

@@ -245,7 +245,7 @@ Before `hello`, every other request is refused with `-32600`.
 | `track.stop` | `{job}` | `{}`; the track ends between frames, keeping what it tracked (a measure of `track.stabilize` keeps nothing) |
 | `track.edit` | `{grade,node,window,revision?,edit:{kind,...}}` | `{revision}`; one step to undo (see Window tracking) |
 | `track.stabilize` | `{timeline,clip,revision,method?}` | `{job,first,last,frame_size,method}` at once, then `track.progress` and `track.state`; the motion of the whole picture of the clip measured over every frame that it shows, and written as the analysis of its stabilizer at the end, one step to undo (see The stabilizer) |
-| `render.start` | `{"timeline":"t1", "path":"<file>", "codec":"h264", "quality":"high", "range"?:{"from":0,"to":250}, "subtitle_tracks"?:["S1"], "subtitle_formats"?:["srt"], "burn_in"?:{"watermark"?, "data"?}, "replace"?:false, "revision"?:n, "audio"?:{"bus"?, "buses"?, "split_channels"?, "rate"?, "codec"?, "bitrate"?, "normalize"?}, "profile"?:"hq", "alpha"?:false, "size"?:{"width", "height", "scaling"?}, "bitrate"?:{"average", "max"?}, "keyframe_interval"?:n, "b_frames"?:n, "encoder"?:"hevc_nvenc", "start_timecode"?:"01:00:00:00", "rate"?:{"num":30000,"den":1001}, "rate_conversion"?:"nearest", "mode"?:"single", "clips"?:{"tracks"?, "handles"?, "name"?}}`, or with `"video":null` and no `codec` or `quality` (and nothing else of a picture) for the sound alone | `{"job": "render-1"}` (see Rendering a timeline, and The sound of an export) |
+| `render.start` | `{"timeline":"t1", "path":"<file>", "codec":"h264", "quality":"high", "range"?:{"from":0,"to":250}, "subtitle_tracks"?:["S1"], "subtitle_formats"?:["srt"], "burn_in"?:{"watermark"?, "data"?}, "replace"?:false, "revision"?:n, "audio"?:{"bus"?, "buses"?, "split_channels"?, "rate"?, "codec"?, "bitrate"?, "normalize"?}, "profile"?:"hq", "alpha"?:false, "size"?:{"width", "height", "scaling"?}, "bitrate"?:{"average", "max"?}, "keyframe_interval"?:n, "b_frames"?:n, "encoder"?:"hevc_nvenc", "start_timecode"?:"01:00:00:00", "rate"?:{"num":30000,"den":1001}, "rate_conversion"?:"nearest", "mode"?:"single", "clips"?:{"tracks"?, "handles"?, "name"?}, "hdr"?:{"light"?, "vivid"?}}`, or with `"video":null` and no `codec` or `quality` (and nothing else of a picture) for the sound alone | `{"job": "render-1"}` (see Rendering a timeline, The sound of an export, and The HDR of an export) |
 | `render.files` | the parameters of `render.start` | `{"files": ["<path>", …], "revision": n}`: every file that `render.start` with the same parameters would write, were it started (the film, or with `mode: "clips"` the film of each clip, in the order that they are written, and then the SRT and WebVTT beside it), by the project at `revision`. Nothing is written, started or taken away, and where the files would lie is not looked at: no file that is there, no folder that is not and no path that is not absolute is refused; what `render.start` refuses of the settings themselves is refused alike. A film that falls back to ProRes is written to the `.mov` of its name, which is not among them. |
 | `render.cancel` | `{"job": "render-1"}` | `{}` |
 | `audio.meters` | `{"timeline": "t1", "reset"?: false}` | what the meters of the timeline show now: `{"timeline", "playing", "rate": 30, "scale", "strips": [...], "control_room", "loudness": {...}, "lost"}` (see Meters, loudness and the analysis of sound) |
@@ -7088,7 +7088,8 @@ and HEVC) and by every frame given to the encoder, so that the header of each fr
 says them too. The mastering display is said by the file (`mdcv`) and, of HEVC, by the stream
 (an SEI), whichever encoder writes it (NVENC, Quick Sync, AMF): every frame given to the encoder
 carries it. The light of the content is known once the last frame is written, so the file alone
-says it (`clli`). An output of HDR is written in 10 bits (HEVC Main 10, or ProRes); H.264,
+says it (`clli`), unless it is given or measured before the first frame (`hdr.light` of
+`render.start`, see The HDR of an export). An output of HDR is written in 10 bits (HEVC Main 10, or ProRes); H.264,
 which is written in 8, is refused for it (`render.start`, `-32602` with `{"reason":
 "hdr_codec"}`). A space of a camera or of grading as the output is tagged unspecified.
 
@@ -7179,7 +7180,7 @@ real ids. For example:
 | `engine.yielding` | `{"to": "desktop"}`: the engine is about to end, to yield the project to the desktop's engine (see `engine.yield`) |
 | `media.proxy` | `{"media": "m1", "state": "queued" \| "running" \| "done" \| "failed", "progress": 0.5, "message"?: "..."}` (see Proxies) |
 | `media.waveform` | `{"media": "m1"}`, with the requested `stream`, exact `mix` array or `remix` count when present (background analysis finished; query again for data or error) |
-| `render.progress` | `{"job", "state": "running" \| "done" \| "failed" \| "cancelled", "frame", "frames", "fps", "path", "encoder"?, "fallback"?, "message"?, "missing_luts"?, "measuring"?, "normalization"?, "clips"?, "written"?}`; of an export of photos `{"job", "kind": "photos", "state", "frame", "frames", "fps", "path", "failed", "photo"?, "part"?, "files"?, "message"?}` (see Rendering a timeline, Each clip as a file of its own, Grades in the picture, The sound of an export, and Exporting photos) |
+| `render.progress` | `{"job", "state": "running" \| "done" \| "failed" \| "cancelled", "frame", "frames", "fps", "path", "encoder"?, "fallback"?, "message"?, "missing_luts"?, "measuring"?, "normalization"?, "light_pass"?, "light"?, "vivid"?, "clips"?, "written"?}`; of an export of photos `{"job", "kind": "photos", "state", "frame", "frames", "fps", "path", "failed", "photo"?, "part"?, "files"?, "message"?}` (see Rendering a timeline, Each clip as a file of its own, Grades in the picture, The sound of an export, and Exporting photos) |
 | `scopes.frame` | `{"scope_id": "scope-1", "view": "timeline", "frame": n, "width": w, "height": h, "rgba": "<base64>"}`: a picture of a scope, to the connection that subscribed it only (see Scopes) |
 | `gallery.changed` | `{}`: the Gallery was changed; call `gallery.list` again (see The Gallery) |
 | `window_presets.changed` | `{}`: the window presets were changed; call `window_presets.list` again (see Window presets) |
@@ -7254,7 +7255,7 @@ commits to it; and any client may send transactions. So:
 | `-32700` | the line is not JSON (id `null`) | |
 | `-32600` | not a request object, `jsonrpc` is not `"2.0"`, no `method`, a bad `id` (answered with id `null`), a request before `hello`, a second `hello`, a `hello` of another protocol, a line over 16 MiB, `view.*` or `engine.yield` from a client that is not the desktop | `{"reason": "protocol", "supported": [2]}` for a `hello` of another protocol |
 | `-32601` | no such method; `view.*` (but `view.sample` of a frame drawn off screen), `transport.*` and `scopes.*` (but `scopes.statistics` of a frame drawn off screen) in a `--headless` engine; `media.make_proxy` in an engine that makes no proxies; `engine.yield` in an engine that is not headless | |
-| `-32602` | params are not what the method takes (or not an object); an operation that cannot be read; a bad `$name`; a speed of `transport.play` out of −8…8 or 0; `transport.scrub_audio`, `transport.loop` or `transport.play_range` of the source monitor (`{"reason": "monitor"}`); a range of `transport.play_range` that begins before 0 or does not end after it begins (`{"reason": "range"}`); a `level` of `audio.monitor` over 0 dB (`{"reason": "level"}`); `transport.load` of media or a timeline not in the project; `timeline.duration` of a timeline not there; `media.import` or `media.inspect` with no paths or a relative path; `media.thumbnail`, `media.waveform` or `media.make_proxy` of media not there; `media.metadata` of media not there or whose picture is not a still (`{"reason": "not_still", "media": "..."}`); `media.waveform` of a `stream` that is not a stream of sound of the media, or of a `mix` naming a source channel that the media does not have; `media.thumbnail` of a frame outside the media, a height outside 1…270 or a width over 16384; a bad parent or rectangle of `view.*`; `render.start` with a bad path, codec, quality, `profile`, `alpha`, `size`, `bitrate`, `keyframe_interval`, `b_frames`, `encoder`, `start_timecode`, timeline, range (an empty timeline has none, so it cannot be exported), `subtitle_tracks` or `audio` (see The sound of an export), and `render.cancel` of a job that is not there; `scopes.*` with bad settings, a scope that is not the connection's, too many scopes or bins out of range; `luts.list` with a `folder` outside the roots; `grade.export_lut` of a size, path, grade or node that it does not take; `transaction.apply` with a `gesture` id that is empty or longer than 64 characters; `view.sample` off the frame or of an even size, and `view.sample` or `scopes.statistics` naming a node that cannot be drawn; `viewer.fusion`, or a `fusion` of `view.sample` or `scopes.statistics`, naming a clip or a node of a composition that the timeline has not | `{"index": i, "reason": "invalid_op"}` for an operation that cannot be read; see names above; `{"reason": "speed"}`; `{"index": i, "path": "...", "reason": "relative"}`; `{"reason": "parent"}` or `{"reason": "rect"}` (`view.*`); `{"reason": "missing", "media": "..."}` or `{"reason": "missing", "timeline": "..."}` (`render.start` too); `{"reason": "stream", "stream": n}` (`media.waveform`, also of a `mix`); `{"reason": "channel", "stream": n, "channel": c}` (a `mix` of `media.waveform`); `{"reason": "out_of_range", "frame": n}`; `{"reason": "subtitle_track", "track": "..."}` for a `subtitle_tracks` entry that is not a subtitle track of the timeline, or is named twice; `{"reason": "subtitle_format"}` for `subtitle_formats` that cannot be; `{"reason": "burn_in"}` for a `burn_in` that cannot be; `{"reason": "clips"}` for a `mode` or `clips` that cannot be; `{"reason": "profile" \| "alpha" \| "size" \| "video_bitrate" \| "keyframe_interval" \| "b_frames" \| "encoder" \| "start_timecode" \| "frame_rate" \| "hdr_codec"}` (the picture of `render.start`, see The picture of an export); `{"reason": "bus" \| "rate" \| "audio_codec" \| "bitrate" \| "standard" \| "target" \| "channels" \| "tracks" \| "normalize", ...}` (the `audio` of `render.start`); `{"reason": "settings" \| "missing" \| "too_many" \| "bins", ...}` (`scopes.*`, see Scopes); `{"reason": "outside_roots", "folder": "..."}` (`luts.list`); `{"reason": "size" \| "path" \| "missing" \| "not_a_corrector" \| "cannot_bake", ...}` (`grade.export_lut`, see Generate LUT); `{"reason": "gesture"}`; `{"reason": "outside" \| "size" \| "monitor" \| "node" \| "grade" \| "timeline" \| "clip"}` (see Samples and the pointer); `{"reason": "clip" \| "wrong_track" \| "node" \| "monitor" \| "fusion", ...}` (see The Fusion view) |
+| `-32602` | params are not what the method takes (or not an object); an operation that cannot be read; a bad `$name`; a speed of `transport.play` out of −8…8 or 0; `transport.scrub_audio`, `transport.loop` or `transport.play_range` of the source monitor (`{"reason": "monitor"}`); a range of `transport.play_range` that begins before 0 or does not end after it begins (`{"reason": "range"}`); a `level` of `audio.monitor` over 0 dB (`{"reason": "level"}`); `transport.load` of media or a timeline not in the project; `timeline.duration` of a timeline not there; `media.import` or `media.inspect` with no paths or a relative path; `media.thumbnail`, `media.waveform` or `media.make_proxy` of media not there; `media.metadata` of media not there or whose picture is not a still (`{"reason": "not_still", "media": "..."}`); `media.waveform` of a `stream` that is not a stream of sound of the media, or of a `mix` naming a source channel that the media does not have; `media.thumbnail` of a frame outside the media, a height outside 1…270 or a width over 16384; a bad parent or rectangle of `view.*`; `render.start` with a bad path, codec, quality, `profile`, `alpha`, `size`, `bitrate`, `keyframe_interval`, `b_frames`, `encoder`, `start_timecode`, timeline, range (an empty timeline has none, so it cannot be exported), `subtitle_tracks` or `audio` (see The sound of an export), and `render.cancel` of a job that is not there; `scopes.*` with bad settings, a scope that is not the connection's, too many scopes or bins out of range; `luts.list` with a `folder` outside the roots; `grade.export_lut` of a size, path, grade or node that it does not take; `transaction.apply` with a `gesture` id that is empty or longer than 64 characters; `view.sample` off the frame or of an even size, and `view.sample` or `scopes.statistics` naming a node that cannot be drawn; `viewer.fusion`, or a `fusion` of `view.sample` or `scopes.statistics`, naming a clip or a node of a composition that the timeline has not | `{"index": i, "reason": "invalid_op"}` for an operation that cannot be read; see names above; `{"reason": "speed"}`; `{"index": i, "path": "...", "reason": "relative"}`; `{"reason": "parent"}` or `{"reason": "rect"}` (`view.*`); `{"reason": "missing", "media": "..."}` or `{"reason": "missing", "timeline": "..."}` (`render.start` too); `{"reason": "stream", "stream": n}` (`media.waveform`, also of a `mix`); `{"reason": "channel", "stream": n, "channel": c}` (a `mix` of `media.waveform`); `{"reason": "out_of_range", "frame": n}`; `{"reason": "subtitle_track", "track": "..."}` for a `subtitle_tracks` entry that is not a subtitle track of the timeline, or is named twice; `{"reason": "subtitle_format"}` for `subtitle_formats` that cannot be; `{"reason": "burn_in"}` for a `burn_in` that cannot be; `{"reason": "clips"}` for a `mode` or `clips` that cannot be; `{"reason": "profile" \| "alpha" \| "size" \| "video_bitrate" \| "keyframe_interval" \| "b_frames" \| "encoder" \| "start_timecode" \| "frame_rate" \| "hdr_codec"}` (the picture of `render.start`, see The picture of an export); `{"reason": "hdr" \| "hdr_light" \| "hdr_vivid", "field"}` (the `hdr` of `render.start`, see The HDR of an export); `{"reason": "bus" \| "rate" \| "audio_codec" \| "bitrate" \| "standard" \| "target" \| "channels" \| "tracks" \| "normalize", ...}` (the `audio` of `render.start`); `{"reason": "settings" \| "missing" \| "too_many" \| "bins", ...}` (`scopes.*`, see Scopes); `{"reason": "outside_roots", "folder": "..."}` (`luts.list`); `{"reason": "size" \| "path" \| "missing" \| "not_a_corrector" \| "cannot_bake", ...}` (`grade.export_lut`, see Generate LUT); `{"reason": "gesture"}`; `{"reason": "outside" \| "size" \| "monitor" \| "node" \| "grade" \| "timeline" \| "clip"}` (see Samples and the pointer); `{"reason": "clip" \| "wrong_track" \| "node" \| "monitor" \| "fusion", ...}` (see The Fusion view) |
 | `-32001` | a transaction, undo or redo was refused; the project is exactly as it was; or `render.start` or `photo.export` was refused before anything was written or taken away (with `{"reason":"stopping"}` while the engine is stopping; with no `data` when the export could not be started) | the refusal, below |
 | `-32002` | `media.import` or `media.inspect`: a file cannot be read; nothing was added. `transport.load`, `media.thumbnail`, `media.waveform`: the file of the media cannot be opened or decoded. `media.metadata`: the file of the still cannot be opened or read. The analysis of the engine stopped (no `data`) | `{"path": "<as sent>", "reason": "...", "message": "..."}`, below |
 | `-32003` | `view.*`: the view cannot be made, there is none, or its window is gone | `{"reason": "..."}`, see The view |
@@ -7685,6 +7686,92 @@ rendered as it always was.
 The watermark lies under the line of data, and the subtitles over both. What cannot be is
 refused with `-32602` and `{"reason": "burn_in"}` before anything is written; unknown fields
 are refused.
+
+### The HDR of an export
+
+Plan T5 of phase 5. `hdr` of `render.start` is optional, every field of it too; unknown fields
+are refused. **Without it a request is rendered as it always was.** It is of a film whose output
+is of PQ (the output space of the project, see Colour management): of any other output, or of
+the sound alone, `light` and an enabled `vivid` are refused with `-32602` and `{"reason":
+"hdr", "field": "hdr"}` before anything is written.
+
+```json
+{"hdr": {"light": "measure", "vivid": {"enabled": true, "statistics": "frame", "curve": "display"}}}
+```
+
+**The light of the content** (`MaxCLL` and `MaxFALL`, CTA-861.3). Every frame of a film of PQ is
+measured as it is given to the encoder: after the output transform, at the size of the file, as
+the Y'CbCr of 10 bits that the encoder takes, made R'G'B' again by the matrix of the file, each
+pixel with the sample of chroma that it lies in. A pixel is measured by the greatest of its R, G
+and B in linear light (`maxRGB` of CTA-861.3, Annex P), not by its luminance; `MaxCLL` is the
+greatest of that over every pixel of every frame, and `MaxFALL` the greatest over the frames of
+its mean over the pixels of a frame, each in whole nits, rounded up. The pixels are those of the
+whole frame, with the bars of a picture fitted into another shape. A code is counted to the
+4095th of the range of PQ.
+
+`hdr.light` says how the file comes by it:
+
+| `light` | what is written | where |
+|---|---|---|
+| left out | what was measured of the frames as they were written | the file alone (`clli`), written with its index at the end; the stream says nothing of it, its first frames being written before the last is seen |
+| `{"max_cll", "max_fall"}` | these numbers (`max_cll` 1 to 10000, `max_fall` 1 to `max_cll`; else `{"reason": "hdr_light", "field": "light"}`) | the file (`clli`), and the encoder is given them with the mastering display, on its context and on every frame, so that an encoder that writes them into the stream does from the first frame (the SEI of HEVC, the metadata OBU of AV1) |
+| `"measure"` | what a pass of its own over the whole range measured | as given numbers. The pass draws every frame as the film does and writes none, so the export takes about twice as long; `render.progress` carries `light_pass`: `{"frame", "frames"}` while it runs, and `frame` stays 0. It is run for `hevc` and `av1`, whose streams carry the light; `prores` and `dnxhr` say it in the file alone, which is written at the end either way, so no pass is run for them |
+
+Whichever it is, the terminal `render.progress` of a film of PQ carries `light`:
+`{"max_cll", "max_fall", "written": {"max_cll", "max_fall"}, "stream"}`: what was measured of
+the frames written, what the file says, and whether the encoder was told it before the first
+frame (`stream`). Which encoders then write it into the stream is theirs to say: NVENC (HEVC
+and AV1), Quick Sync, AMF and SVT-AV1 are given it as FFmpeg 8.1 has them read it.
+
+**HDR Vivid.** `hdr.vivid` writes the dynamic metadata of HDR Vivid (T/UWA 005.1-2022 of the UHD
+World Association, first of CUVA) into the film: of an output of PQ, written as `hevc` in 10
+bits into `.mp4` or `.mov`. The standard carries it in HEVC, VVC, AVS2 and AVS3 and defines no
+carriage in AV1; here it is written into HEVC alone. Anything else is refused with
+`{"reason": "hdr_vivid", "field"}` (`codec`, `path`, `targets`, `sets` or `saturation`) before
+anything is written. A film whose codec could not be written (no encoder of HEVC of 10 bits
+opens, and ProRes would be written in its place) fails at its first frame instead.
+
+| field | what it asks | left out |
+|---|---|---|
+| `enabled` | whether the metadata is written; `false` asks for nothing, whatever else is said | required |
+| `statistics` | `frame`: each frame carries the statistics of its own picture. `scene`: each frame carries those of its whole scene, the frames between two cuts (wherever a clip of picture that is on, of a track that is on, begins or ends in the range), measured in a pass before the film is written, as `"measure"` of the light is | `frame` |
+| `curve` | `display`: no curve is written (`tone_mapping_enable_mode_flag` 0), and a display makes its own of the statistics, as 9.2.2 of the standard has it. `base`: a set of tone mapping parameters for each display of `targets`, its base curve that which a display of that luminance would make of the statistics itself (9.2.2 and 9.2.3 with the values that the standard presets), with no cubic spline and no adjustment (`base_param_Delta_enable_mode` and its factor 0). `given`: the sets of `sets`, of every frame | `display` |
+| `targets` | of `base`: the most nits of one or two displays, each more than 100 and no more than 10000, none twice. A set for SDR (about 100 nits, the code 2080) is not made: its curve is that of another process of the standard | required of `base`, refused of the others |
+| `sets` | of `given`: one or two sets, each `{"target", "base"?, "splines"?}` by the codes of the syntax (7.3 and 7.4 of the standard): `target` (12 bits: PQ × 4095 of the display, 2080 for SDR); `base`: `{"m_p"` (14 bits, `m_p` × 16383 / 10)`, "m_m"` (6, × 10)`, "m_a"` (10, × 1023)`, "m_b"` (10, × 1023 / 0.25)`, "m_n"` (6, × 10)`, "k1"`, `"k2"` (0 or 1)`, "k3"` (1, or 2 for the maximum of the frame)`, "delta_mode"?` (3 bits)`, "delta"?` (7 bits)`}`; `splines`: none, one or two of `{"mode"` (0 to 3)`, "mb"` (8 bits, of the modes 0 and 2 and no other)`, "th"` (12)`, "delta1"`, `"delta2"` (10)`, "strength"` (8)`}`. A value that its field does not hold, or that the standard reserves, is refused | required of `given`, refused of the others |
+| `saturation` | the gains of colour saturation, no more than seven, each a code of 8 bits (the gain × 128) | none (`color_saturation_mapping_enable_flag` 0) |
+
+The statistics are those of 7.4.2 to 7.4.5 of the standard, of the same count of the frame
+that its light is measured by: the least and the greatest `maxRGB` of its pixels in PQ, their
+mean taken of their linear light and said in PQ (A.6), and what 90% of them are at or below
+less what 10% are (A.7), each as PQ × 4095. Each frame's metadata is an SEI of its access unit:
+a prefix SEI (NAL unit type 39) of `user_data_registered_itu_t_t35` (payload type 4), country
+code 0x26, `terminal_provide_code` 0x0004, `terminal_provide_oriented_code` 0x0005 (version
+1.0), then `dynamic_metadata()` with `system_start_code` 0x01, put into each packet as the
+encoder gives it, before its first slice and after what precedes that slice, of the temporal
+layer of the slice; a frame keeps its own metadata whatever order the encoder gives its packets
+in (B-frames). Once the file is whole, the sample entry of its track of HEVC (`hvc1`) is given
+a `cuvv` box after its own boxes (`cuva_version_map` 0x0001, `terminal_provide_code` 0x0004,
+`terminal_provide_oriented_code` 0x0005, 30 bytes), every box around it made as much longer and
+every chunk offset of every track moved by it; and the file is read back, its box and the SEI
+of every frame in the order that the frames are shown in. A file that does not say what was
+written fails the export, and nothing is published.
+
+The terminal `render.progress` of such a film carries `vivid`: `{"frames", "statistics",
+"curve", "verified": true}`: how many frames carry the metadata, and that the file was read
+back.
+
+What is **not** made: the curve that Appendix A of the standard (informative) would choose for
+a scene before it is encoded, and its cubic splines. The published text does not fix it (the
+gains by which one of its four processes is chosen have no value, a threshold is given in two
+units, and the splines are given no mode), and nothing of it is guessed; `base` is the curve of
+the display itself, said outright, and `given` writes whatever a client works out. HLG, AV1,
+AVS2, AVS3, VVC, and the signalling of HLS, DASH and TS are not written.
+
+The metadata is **not certified**. No device was at hand to show it: what is held to is the
+syntax, read back here and readable by FFmpeg (`ffprobe -show_frames` prints it as "HDR
+Dynamic Metadata CUVA 005.1 2021 (Vivid)"). A page that offers it names it
+"HDR Vivid 元数据（未经认证）" / "HDR Vivid metadata (uncertified)", and shows no logo of HDR
+Vivid: the name and the mark are the UHD World Association's.
 
 ### The sound of an export
 

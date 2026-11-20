@@ -7568,7 +7568,7 @@ are refused.
 | `keyframe_interval` | the most frames from a key frame to the next, 1 to 6000, of `h264` and `hevc` | about 2 s of frames |
 | `b_frames` | the most B-frames between two frames that are not, 0 to 7, of `h264` and `hevc`. Asked (above 0) of an encoder that has none, it is refused with `{"reason": "b_frames", "encoder"}` before anything is written: the `encoder` named, where it has none at all (`hevc_amf`) or opens on this machine without them and not with them; or, with none named, every encoder of the codec that opens here | as the encoder has it |
 | `encoder` | the encoder, by the name that libavcodec has for it (as `render.progress` tells it): `h264_nvenc`, `h264_qsv`, `h264_amf`, `hevc_nvenc`, `hevc_qsv`, `hevc_amf`, `prores_ks`, `av1_nvenc`, `av1_qsv`, `av1_amf`, `libsvtav1`, `dnxhd`, and on Windows `h264_mf`, `hevc_mf` (and `h264_videotoolbox`, `hevc_videotoolbox` on macOS). Only that one is tried: where it does not open, the export fails and nothing else is written in its place. | the first that opens for the picture itself (NVENC, Quick Sync, AMF, and then Media Foundation on Windows): each is opened once for its size, its bits and what else is asked of it, and that it opened is kept |
-| `start_timecode` | the timecode of the first frame of the file, `HH:MM:SS:FF` (hours to 23, the frame one of the second of the timeline), or `HH:MM:SS;FF` to drop frames, at 29.97 and 59.94 frames a second alone, where the numbers that are dropped do not exist and are refused: the first two of each minute (four at 59.94) but of every tenth, so `00:01:00;00` is none and `00:01:00;02` and `00:10:00;00` are. The file says it by a timecode track (`tmcd`). | the file says no timecode |
+| `start_timecode` | the timecode of the first frame of the file, `HH:MM:SS:FF` (hours to 23, the frame one of the second of the timeline), or `HH:MM:SS;FF` to drop frames, at 29.97 and 59.94 frames a second alone, where the numbers that are dropped do not exist and are refused: the first two of each minute (four at 59.94) but of every tenth, so `00:01:00;00` is none and `00:01:00;02` and `00:10:00;00` are. The file says it by a timecode track (`tmcd`). | the timecode that the timeline starts at (see The timecode that a timeline starts at), where it is not `00:00:00:00` and is a timecode at the rate of the film too; else the file says no timecode |
 | `rate` | `{"num", "den"}`, the frames a second of the film, as the project writes a rate, from 1 to 240: the film lasts as long as the range does (it is no change of speed), and frame *n* of it shows the timeline at the time *n* / rate. It has as many frames as last as long as the range, to the nearest, one at the least; `frames` of `render.progress` counts those. The sound is that of the range, untouched: each frame of the film takes the sound of its own time, and the last the rest. `start_timecode`, the cues of subtitles that the film holds (`embedded`) and what is burned in are counted in frames of the film (drop-frame where its rate, 29.97 or 59.94, has it); SRT and WebVTT beside the film say times, which are the same. The rate of the timeline itself, however it is written (`50/2` for `25/1`), converts nothing. An `.mxf` takes its own rates alone (`{"reason": "frame_rate"}`). | the rate of the timeline |
 | `rate_conversion` | how a frame of a film of another rate is made, as the Retime Process of a clip: `nearest` (the frame of the timeline nearest its time, a half counted up), `blend` (Frame Blend: the frame at or before its time and the one after, mixed by how far the time lies beyond the first) or `flow` (Optical Flow: the two moved along the motion between them, then mixed). `blend` and `flow` go by the path that shows a retimed clip between two pictures of its media: each layer of media is shown between the picture that its clip shows at the first frame and the one that it shows at the next, mixed as the media has them, before its grade; a layer whose clip is not there at the next frame, or shows the same picture there (a still, a freeze), a clip that is itself retimed by Frame Blend or Optical Flow, a title and a colour are as they are at the first frame, as the transform, crop, opacity, composition and grade of every layer are. It goes with `rate` (`{"reason": "frame_rate"}` without). | `nearest` |
 
@@ -7625,9 +7625,9 @@ of its own instead of one film, as the Individual Clips of DaVinci Resolve's Del
   its fades and its keys lie at its new ends.
 - `"name"`: the name of each file without its extension, `{stem}_{index}` where left out:
   `{stem}` is the name of the file that `path` names, `{index}` the number of the clip among
-  those rendered, from 1, in three digits at the least, `{clip}` the name of the clip (the
-  name of its media, in this model), `{reel}` the name of its reel (none in this model, so
-  nothing) and `{track}` the id of its track; what else it holds is written as it is. Another
+  those rendered, from 1, in three digits at the least, `{clip}` the name of the clip (its own
+  where it has one, else that of its media), `{reel}` the name of the reel of its media
+  (nothing where the media says none) and `{track}` the id of its track; what else it holds is written as it is. Another
   `{…}`, an empty name and one that names a folder are refused. Each name is made safe as the
   names of SRT files are (`clip` where nothing is left), and names that are the same whatever
   the case of their letters get `-2`, `-3`, …. The files lie in the folder of `path`, with its
@@ -7686,10 +7686,12 @@ rendered as it always was.
 - **`burn_in.data`**: one line of the parts asked for, in this order, two spaces between them:
   `"timecode": true` (the record timecode: `start_timecode` counted on by the frames of the
   film, at the rate of the film, passing over the numbers that a drop-frame timecode drops;
-  from `00:00:00:00` where no `start_timecode` is given), `"source_timecode": true` (the
-  timecode of the source of the clip on top; this model's media says none, and the part is
-  left out until it does), `"clip_name": true` (the name of the clip seen on top of the others
-  that has one: the name of its media, in this model), `"frame": true` (the number of the
+  from the start timecode of the timeline where no `start_timecode` is given, which is
+  `00:00:00:00` where the timeline says none), `"source_timecode": true` (the timecode of the
+  source of the clip on top: what its media says of its first frame, counted on by the frames
+  of the media that the clip has come to; left out where the media says none),
+  `"clip_name": true` (the name of the clip seen on top of the others that has one: its own,
+  else that of its media), `"frame": true` (the number of the
   frame of the film, from 0), `"text": "…"` (one line). One part at the least. `"background"`
   (true where left out) lays a box of half-opaque black behind the line, a third of the height
   of its letters about it.

@@ -221,11 +221,12 @@ fn named(
     })
 }
 
-/// The name of the reel of the source of `clip`, as a file is named after it: absent. The
-/// media of this model says no reel; where it says one (the reel name of the model of markers
-/// and names), it is read here.
-fn reel_name(_project: &Project, _clip: &Clip) -> Option<String> {
-    None
+/// The name of the reel of the source of `clip`, as a file is named after it: what its media
+/// says (`facts.reel`); none of media that says none, and of a title or a colour.
+fn reel_name(project: &Project, clip: &Clip) -> Option<String> {
+    let media = clip.media()?;
+    let found = project.media.iter().find(|item| item.id == *media)?;
+    found.facts.reel.clone().filter(|reel| !reel.is_empty())
 }
 
 /// How many whole frames of `rate` the time `time` holds.

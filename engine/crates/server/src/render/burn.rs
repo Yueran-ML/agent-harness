@@ -440,10 +440,9 @@ impl Data {
     }
 }
 
-/// The name of clip `clip` of `timeline`, as it is burned in: the name of its media; none of a
-/// title, of a colour and of what is no clip. Clips have no names of their own in this model:
-/// where they have one (`Clip::name` of the model of markers and names), that name is what is
-/// read here, before the name of the media.
+/// The name of clip `clip` of `timeline`, as it is burned in: its own name where it has one,
+/// else the name of its media ([`columbina_model::Clip::name_in`]); none of a title or a colour
+/// without a name of its own, and of what is no clip.
 pub(super) fn clip_name(
     project: &Project,
     timeline: &Timeline,
@@ -455,28 +454,38 @@ pub(super) fn clip_name(
         .iter()
         .flat_map(|track| &track.clips)
         .find(|each| each.id == clip)?;
-    let columbina_model::Source::Media { media, .. } = &found.source else {
-        return None;
-    };
-    project
-        .media
-        .iter()
-        .find(|item| item.id == *media)
-        .map(|item| item.name.clone())
+    found
+        .name_in(project)
         .filter(|name| !name.is_empty())
+        .map(str::to_owned)
 }
 
 /// The timecode of the source of clip `clip` at frame `frame` of the timeline, as it is burned
-/// in: absent. The media of this model says no timecode of its own; where it says one
-/// (`facts.timecode` of the model of markers and names), it is read here, counted on by the
-/// frames of the source that the clip has come to at the frame.
+/// in: the timecode that its media says of its first frame (`facts.timecode`), counted on by
+/// the frames of the media that the clip has come to at the frame. None of a clip whose media
+/// says no timecode, of a title or a colour, and of what is no clip.
 fn source_timecode(
-    _project: &Project,
-    _timeline: &Timeline,
-    _clip: &str,
-    _frame: i64,
+    project: &Project,
+    timeline: &Timeline,
+    clip: &str,
+    frame: i64,
 ) -> Option<String> {
-    None
+    let found = timeline
+        .tracks
+        .iter()
+        .flat_map(|track| &track.clips)
+        .find(|each| each.id == clip)?;
+    let media = found.media()?;
+    let facts = &project.media.iter().find(|item| item.id == *media)?.facts;
+    let (first, rate) = (facts.timecode?, facts.video.as_ref()?.rate);
+    let tick = columbina_model::span::source_tick(
+        found,
+        frame - found.start,
+        timeline.rate,
+        facts.duration.scale,
+    );
+    let shown = columbina_model::span::media_frame(tick, rate, facts.duration);
+    Some(first.after(shown, rate).text(rate))
 }
 
 /// A layer of a line of text burned in at `place` of a picture of `size`: white letters, as

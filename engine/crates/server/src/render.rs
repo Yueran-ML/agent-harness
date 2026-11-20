@@ -967,7 +967,13 @@ impl Plan {
             )
             .with_data(json!({"reason": "frame_rate"})));
         }
-        let options = options_of(&request, video.as_ref())?;
+        let mut options = options_of(&request, video.as_ref())?;
+        // A film whose request says no timecode starts at that of its timeline, where the
+        // timeline has one and it is a timecode at the rate of the film too.
+        let start = timeline.start_timecode;
+        if let (None, Some(video), false) = (options.timecode, video.as_ref(), start.is_zero()) {
+            options.timecode = timecode_of(&start.text(timeline.rate), video.rate);
+        }
         // HDR is written in 10 bits: of DNxHR, in HQX or 444.
         if output.hdr.is_some()
             && video.is_some_and(|video| {

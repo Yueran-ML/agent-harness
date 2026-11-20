@@ -499,7 +499,7 @@ fn clip_notes(project: &Project, track: &ModelTrack, clip: &ModelClip, notes: &m
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use columbina_model::grade::Node;
     use columbina_model::retime::{Retime, RetimeProcess, SpeedPoint};
     use columbina_model::{Alignment, Composition, Rate, Rgba, Speed, Stabilize, Time};
@@ -532,7 +532,7 @@ mod tests {
     /// dissolve, the second at twice its speed, a gap, a title, a clip that plays backward, a
     /// freeze frame and a clip with speed points; on `A1` two clips that meet in a crossfade;
     /// and on `S1` two subtitles.
-    fn cut() -> Project {
+    pub(crate) fn cut() -> Project {
         let mut fast = of_media("c2", 30720, 50, 25);
         fast.speed = Speed { num: 2, den: 1 };
         let title = ModelClip::new(

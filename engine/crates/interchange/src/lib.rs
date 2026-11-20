@@ -10,7 +10,20 @@
 //!   and drop-frame.
 //! - [`ir`]: what is exchanged, between the model and the files, and [`from_model`], which makes
 //!   it of a timeline of a project and tells what the project has beyond it.
+//! - [`otio`]: a timeline written as `OpenTimelineIO` JSON, with everything that the project
+//!   keeps of it in its metadata.
 
 pub mod from_model;
 pub mod ir;
+pub mod otio;
 pub mod timecode;
+
+/// The text of a file that a timeline was written as, and what the file does not carry of it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Exported {
+    /// The text of the file.
+    pub text: String,
+    /// What the timeline has that the file does not carry: beside the notes of the timeline
+    /// itself ([`ir::Timeline::notes`]), which tell what the project has beyond the timeline.
+    pub notes: Vec<ir::Note>,
+}

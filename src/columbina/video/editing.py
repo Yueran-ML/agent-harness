@@ -14,7 +14,17 @@ from dataclasses import asdict
 from pathlib import Path
 from typing import Any, Literal, cast
 
-from columbina.video import edits, grading, media, stabilize, story, textcut, titles, words
+from columbina.video import (
+    edits,
+    grading,
+    markers,
+    media,
+    stabilize,
+    story,
+    textcut,
+    titles,
+    words,
+)
 from columbina.video.edits import CueItem
 from columbina.video.engine import Applied, Engine, EngineError, Progress
 from columbina.video.project import ProjectError, identity_of, written
@@ -247,6 +257,26 @@ def _each(
                 raise
             raise titles.TitleError(f"edits[{index}]: {error}") from None
     return done
+
+
+def _starts_at(item: Mapping[str, Any]) -> dict[str, str]:
+    """The timecode of the first frame of media as text, where its file says one.
+
+    It counts frames at the rate of the picture of the media, as the engine reads it
+    (``facts.timecode`` of ``engine/PROTOCOL.md``); media without one is told nothing more.
+    """
+    facts: Any = item.get("facts") or {}
+    code: Any = facts.get("timecode")
+    rate: Any = (facts.get("video") or {}).get("rate")
+    if not isinstance(code, Mapping) or not isinstance(rate, Mapping):
+        return {}
+    try:
+        text = markers.timecode_text(
+            edits.Timecode.model_validate(code), edits.Rate.model_validate(rate)
+        )
+    except ValueError:
+        return {}
+    return {"starts_at": text}
 
 
 def _applied(change: Applied) -> dict[str, Any]:
@@ -607,6 +637,14 @@ class Editor:
         ninety settings, and a clip that is not graded has none to tell of. ``readable`` gives
         the path of a LUT named by an absolute path where the session may read it, to tell
         whether it is there; without it such LUTs are not looked for.
+
+        What a project is exchanged with other editors by is told as the project holds it, a
+        name of a clip's own (``name``) and the reel of media (``facts.reel``) among it, and with
+        what the agent would else have to count: each marker with the ``frame`` of the timeline
+        that it is shown at and its ``timecode`` (:func:`columbina.video.markers.told_markers`;
+        a marker of a clip whose place the clip does not show has ``frame`` ``None``), and
+        ``starts_at``, the timecode that a timeline starts at and that of the first frame of
+        media, written as text, where the project says one.
         """
         revision, project = await self.engine.project()
         timelines = [_timeline(project, timeline)] if timeline else project["timelines"]
@@ -659,6 +697,9 @@ class Editor:
                     if clip.get("stabilize") is not None:
                         # The motion of each frame that its analysis measured is not told.
                         item["stabilize"] = stabilize.brief(clip["stabilize"])
+                    if clip.get("markers"):
+                        # Each at a place of the source, with the frame that shows it.
+                        item["markers"] = markers.told_markers(target, clip)
                     position = placed(clip)
                     if position is not None:
                         item["source_out"] = {
@@ -673,6 +714,10 @@ class Editor:
             graded = grading.brief(target.get("grade"), missing)
             if graded is not None:
                 told["grade"] = graded
+            if target.get("markers"):
+                told["markers"] = markers.told_markers(target)
+            if target.get("start_timecode") is not None:
+                told["starts_at"] = markers.timecode_text(markers.start_of(target), rate)
             summary.append(
                 {
                     **told,
@@ -694,7 +739,8 @@ class Editor:
                 "revision": revision,
                 "bins": project["bins"],
                 "media": [
-                    {**item, "transcribed": item["id"] in transcripts} for item in project["media"]
+                    {**item, **_starts_at(item), "transcribed": item["id"] in transcripts}
+                    for item in project["media"]
                 ],
                 "timelines": summary,
                 **(

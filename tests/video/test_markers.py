@@ -11,11 +11,12 @@ from typing import Any, get_args
 import pytest
 from pydantic import ValidationError
 
-from columbina.video import editing, edits
+from columbina.video import editing, edits, markers
 from columbina.video.edits import Rate, Timecode
 from columbina.video.engine import Engine, EngineError
 from support import fake_engine
 from support.fake_engine import served
+from support.studio import clip_of, timeline_of, track_of
 
 ROOT = Path(__file__).resolve().parents[2]
 PROTOCOL = (ROOT / "engine" / "PROTOCOL.md").read_text(encoding="utf-8")
@@ -264,3 +265,173 @@ async def test_the_fake_engine_keeps_markers_as_the_engine_does(tmp_path: Path) 
         # Back at 00:00:00:00, it is written without where it starts.
         await one.apply([edits.set_timeline(timeline["id"], start_timecode=Timecode(frame=0))])
         assert "start_timecode" not in fake.project["timelines"][0]
+
+
+PAL = Rate(num=25, den=1)
+NTSC = Rate(num=30000, den=1001)
+NTSC_60 = Rate(num=60000, den=1001)
+
+
+def _plain(frame: int) -> Timecode:
+    return Timecode(frame=frame)
+
+
+def _drop(frame: int) -> Timecode:
+    return Timecode(frame=frame, drop_frame=True)
+
+
+@pytest.mark.parametrize(
+    ("code", "rate", "text"),
+    [
+        # The table of the engine's own tests of `Timecode::text` (timecode.rs).
+        (_plain(0), PAL, "00:00:00:00"),
+        (_plain(25 * 3661 + 7), PAL, "01:01:01:07"),
+        (_plain(30), NTSC, "00:00:01:00"),
+        (_plain(1800), NTSC, "00:01:00:00"),
+        (_plain(120 * 61 + 119), Rate(num=120, den=1), "00:01:01:119"),
+        (_plain(86400), Rate(num=24000, den=1001), "01:00:00:00"),
+        (_plain(108000), NTSC, "01:00:00:00"),
+        # SMPTE ST 12-1: 00:00:59;29 is followed by 00:01:00;02.
+        (_drop(1799), NTSC, "00:00:59;29"),
+        (_drop(1800), NTSC, "00:01:00;02"),
+        # The tenth minute keeps its first numbers.
+        (_drop(17981), NTSC, "00:09:59;29"),
+        (_drop(17982), NTSC, "00:10:00;00"),
+        (_drop(17982 + 1800), NTSC, "00:11:00;02"),
+        # An hour of it is an hour of the clock.
+        (_drop(107892), NTSC, "01:00:00;00"),
+        # At 59.94 it passes over four.
+        (_drop(3599), NTSC_60, "00:00:59;59"),
+        (_drop(3600), NTSC_60, "00:01:00;04"),
+        (_drop(215784), NTSC_60, "01:00:00;00"),
+        (_drop(2589407), NTSC, "23:59:59;29"),
+        # A number out of the day is written as the one within it.
+        (_plain(2160000 + 26), PAL, "00:00:01:01"),
+        (_drop(2589408), NTSC, "00:00:00;00"),
+        # One that says it drops frames at a rate that drops none does not.
+        (_drop(90000), PAL, "01:00:00:00"),
+    ],
+)
+def test_a_timecode_is_written_as_the_engine_writes_it(
+    code: Timecode, rate: Rate, text: str
+) -> None:
+    assert markers.timecode_text(code, rate) == text
+
+
+def test_timecode_drops_frames_only_at_29_97_and_its_whole_multiples() -> None:
+    for dropping in (NTSC, NTSC_60, Rate(num=120000, den=1001), Rate(num=60000, den=2002)):
+        assert markers.drops_frames(dropping), dropping
+    for whole in (Rate(num=24000, den=1001), PAL, Rate(num=30, den=1), Rate(num=15000, den=1001)):
+        assert not markers.drops_frames(whole), whole
+    assert [markers.nominal(one) for one in (PAL, NTSC, Rate(num=24000, den=1001), NTSC_60)] == [
+        25,
+        30,
+        24,
+        60,
+    ]
+    assert markers.frames_a_day(PAL, False) == 2_160_000
+    assert markers.frames_a_day(NTSC, False) == 2_592_000
+    assert markers.frames_a_day(NTSC, True) == 2_589_408
+    # The hour that a new timeline starts at is written as one.
+    assert markers.timecode_text(edits.hour_timecode(NTSC), NTSC) == "01:00:00:00"
+
+
+def _tick(frame: int) -> int:
+    """The tick of the media at which its frame begins, at 25 frames and 15360 ticks a second."""
+    return frame * 15360 // 25
+
+
+def _clip(seconds: int = 2, **more: Any) -> dict[str, Any]:
+    """A clip from ``seconds`` into its media, at frame 100 of the timeline, for 50 frames."""
+    return {**clip_of("c9", 100, 50, ticks=seconds * 15360, scale=15360), **more}
+
+
+def test_a_marker_of_a_clip_is_shown_at_the_frame_that_shows_its_place() -> None:
+    """The cases of the engine's own tests of ``Clip::marker_frame`` (marker.rs)."""
+    clip = _clip()
+    # The clip begins 50 frames into its media: frame 60 of the media is its frame 10.
+    assert markers.marker_frame(clip, _tick(60), PAL) == 110
+    # A place within a frame is on show in that frame.
+    assert markers.marker_frame(clip, _tick(60) + 300, PAL) == 110
+    # Its first frame and its last show their places; what is before or after is not shown.
+    assert markers.marker_frame(clip, _tick(50), PAL) == 100
+    assert markers.marker_frame(clip, _tick(99), PAL) == 149
+    assert markers.marker_frame(clip, _tick(50) - 1, PAL) is None
+    assert markers.marker_frame(clip, _tick(100), PAL) is None
+    # Moved, trimmed at its head by 5 frames, trimmed past the place, and slipped.
+    assert markers.marker_frame({**clip, "start": 400}, _tick(60), PAL) == 410
+    trimmed = {**clip_of("c9", 105, 45, ticks=_tick(55), scale=15360)}
+    assert markers.marker_frame(trimmed, _tick(60), PAL) == 110
+    past = {**clip_of("c9", 105, 45, ticks=_tick(70), scale=15360)}
+    assert markers.marker_frame(past, _tick(60), PAL) is None
+    slipped = {**clip_of("c9", 100, 50, ticks=_tick(60), scale=15360)}
+    assert markers.marker_frame(slipped, _tick(60), PAL) == 100
+
+
+def test_a_marker_follows_the_speed_and_the_direction_of_its_clip() -> None:
+    at = _tick(60)
+    # Ten frames of the media into the clip are five frames of the timeline at twice the speed.
+    assert markers.marker_frame(_clip(speed={"num": 2, "den": 1}), at, PAL) == 105
+    assert markers.marker_frame(_clip(speed={"num": 1, "den": 2}), at, PAL) == 120
+    # Backward, the clip shows frames 99 down to 50 of its media: frame 60 at its frame 39.
+    assert markers.marker_frame(_clip(reverse=True), at, PAL) == 139
+    # Along speed points: 20 frames at the speed of the source, then a freeze.
+    frozen = _clip(
+        retime={
+            "points": [
+                {"frame": 0, "speed": {"num": 1, "den": 1}},
+                {"frame": 20, "speed": {"num": 0, "den": 1}},
+            ]
+        }
+    )
+    assert markers.marker_frame(frozen, at, PAL) == 110
+    # The freeze holds frame 70 of the media, which the clip first shows at its frame 20.
+    assert markers.marker_frame(frozen, _tick(70), PAL) == 120
+    assert markers.marker_frame(frozen, _tick(80), PAL) is None
+
+
+def test_a_marker_of_a_title_or_a_colour_counts_the_frames_of_its_clip() -> None:
+    colour = {
+        "id": "c9",
+        "start": 100,
+        "length": 50,
+        "source": {"kind": "color", "color": "#000000ff"},
+    }
+    assert markers.marker_frame(colour, 0, PAL) == 100
+    assert markers.marker_frame(colour, 49, PAL) == 149
+    assert markers.marker_frame(colour, 50, PAL) is None
+    assert markers.marker_frame(colour, -1, PAL) is None
+
+
+def test_markers_are_told_with_the_frame_and_the_timecode_that_they_are_shown_at() -> None:
+    clip = _clip(
+        markers=[edits.marker(_tick(60), id="r5", name="Laugh"), edits.marker(_tick(20), id="r6")]
+    )
+    timeline = {
+        **timeline_of(track_of("V1", [clip], kind="video")),
+        "start_timecode": {"frame": 90000, "drop_frame": False},
+        "markers": [edits.marker(125, id="r3", color="red", length=10)],
+    }
+    assert markers.told_markers(timeline) == [
+        {
+            **edits.marker(125, id="r3", color="red", length=10),
+            "frame": 125,
+            "timecode": "01:00:05:00",
+        }
+    ]
+    # The second is at a place that the clip does not show: it is kept, and shown at no frame.
+    assert markers.told_markers(timeline, clip) == [
+        {**edits.marker(_tick(60), id="r5", name="Laugh"), "frame": 110, "timecode": "01:00:04:10"},
+        {**edits.marker(_tick(20), id="r6"), "frame": None},
+    ]
+    # A timeline that says no start counts from 00:00:00:00; one that drops frames writes a `;`.
+    plain = {key: value for key, value in timeline.items() if key != "start_timecode"}
+    assert markers.told_markers(plain)[0]["timecode"] == "00:00:05:00"
+    dropping = {
+        **timeline_of(rate=(30000, 1001)),
+        "start_timecode": {"frame": 107892, "drop_frame": True},
+        "markers": [edits.marker(1800, id="r3")],
+    }
+    assert markers.told_markers(dropping)[0]["timecode"] == "01:01:00;02"
+    assert markers.start_of(plain) == Timecode(frame=0)
+    assert markers.start_of(dropping) == Timecode(frame=107892, drop_frame=True)

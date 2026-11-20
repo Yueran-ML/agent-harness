@@ -473,12 +473,20 @@ fn measure_the_encoders() {
     }
 }
 
+/// The `ffprobe` beside the ffmpeg of the tests. None without an ffmpeg.
+fn ffprobe_program() -> Option<String> {
+    let ffmpeg = support::ffmpeg_program()?;
+    let (folder, leaf) = match ffmpeg.rfind(['/', '\\']) {
+        Some(at) => ffmpeg.split_at(at + 1),
+        None => ("", ffmpeg),
+    };
+    Some(format!("{folder}{}", leaf.replace("ffmpeg", "ffprobe")))
+}
+
 /// What `ffprobe` says of the picture of a file: its colours and its side data, flat, a line a
 /// field (`streams.stream.0.color_transfer="smpte2084"`). None without an ffmpeg.
 fn probed(path: &Path) -> Option<String> {
-    let ffmpeg = support::ffmpeg_program()?;
-    let ffprobe = ffmpeg.replace("ffmpeg", "ffprobe");
-    let output = std::process::Command::new(ffprobe)
+    let output = std::process::Command::new(ffprobe_program()?)
         .args([
             "-v",
             "error",
@@ -497,7 +505,76 @@ fn probed(path: &Path) -> Option<String> {
     Some(String::from_utf8_lossy(&output.stdout).into_owned())
 }
 
+/// What `ffprobe` says of the first frame of the stream of HEVC of a file, taken out of the
+/// file as it is coded (Annex B) so that nothing of the file (its `colr`, `mdcv` and `clli`) is
+/// read with it: the colours and the side data that the stream itself says, in its VUI and its
+/// SEI. None without an ffmpeg.
+fn stream_said(path: &Path) -> Option<String> {
+    let ffmpeg = support::ffmpeg_program()?;
+    let raw = path.with_extension("hevc");
+    let copied = std::process::Command::new(ffmpeg)
+        .args(["-v", "error", "-y", "-i"])
+        .arg(path)
+        .args(["-map", "0:v:0", "-c", "copy", "-f", "hevc"])
+        .arg(&raw)
+        .output()
+        .ok()?;
+    assert!(copied.status.success(), "{copied:?}");
+    let output = std::process::Command::new(ffprobe_program()?)
+        .args([
+            "-v",
+            "error",
+            "-select_streams",
+            "v:0",
+            "-read_intervals",
+            "%+#1",
+            "-show_frames",
+            "-show_entries",
+            "frame=color_range,color_space,color_transfer,color_primaries:frame_side_data",
+            "-of",
+            "flat",
+        ])
+        .arg(&raw)
+        .output()
+        .ok()?;
+    assert!(output.status.success(), "{output:?}");
+    Some(String::from_utf8_lossy(&output.stdout).into_owned())
+}
+
+/// What the header of the first frame of a file of `ProRes` says: who made it (its creator,
+/// four letters), and the primaries, the transfer and the matrix of its colours, as H.273
+/// numbers them. A frame is its size, `icpf`, and then its header: its size (2 bytes), its
+/// version (2), its creator (4), its width and height (2 each), its flags (1), a byte kept, and
+/// the three of its colours.
+fn prores_header(path: &Path) -> ([u8; 4], [u8; 3]) {
+    let bytes = std::fs::read(path).unwrap();
+    let at = bytes
+        .windows(4)
+        .position(|window| window == b"icpf")
+        .expect("a frame of ProRes");
+    let header = &bytes[at + 4..at + 21];
+    (
+        [header[4], header[5], header[6], header[7]],
+        [header[14], header[15], header[16]],
+    )
+}
+
+/// The encoders of HEVC that open here; NVENC must be among them where the graphics card is
+/// required.
+fn hevc_encoders() -> Vec<EncoderPath> {
+    let found = encoders_for(Codec::Hevc);
+    assert!(
+        found.contains(&EncoderPath::Nvenc) || !gpu_required(),
+        "NVENC is required"
+    );
+    found
+}
+
 #[test]
+#[allow(
+    clippy::too_many_lines,
+    reason = "each encoder in turn: its file, then its stream"
+)]
 fn a_file_says_the_colours_and_the_light_of_hdr_that_it_is_written_with() {
     use columbina_media::{ColorTags, ContentLight, Mastering};
     let _one = one_at_a_time();
@@ -520,17 +597,26 @@ fn a_file_says_the_colours_and_the_light_of_hdr_that_it_is_written_with() {
         ..pq
     };
     let mut cases = vec![
-        ("pq.mov", Codec::ProRes, pq, EncoderPath::ProResKs),
-        ("hlg.mov", Codec::ProRes, hlg, EncoderPath::ProResKs),
+        (
+            "pq.mov".to_owned(),
+            Codec::ProRes,
+            pq,
+            EncoderPath::ProResKs,
+        ),
+        (
+            "hlg.mov".to_owned(),
+            Codec::ProRes,
+            hlg,
+            EncoderPath::ProResKs,
+        ),
     ];
-    if encoders_for(Codec::Hevc).contains(&EncoderPath::Nvenc) {
-        cases.push(("pq.mp4", Codec::Hevc, pq, EncoderPath::Nvenc));
-        cases.push(("hlg.mp4", Codec::Hevc, hlg, EncoderPath::Nvenc));
-    } else {
-        assert!(!gpu_required(), "NVENC is required");
+    // Every encoder of HEVC that opens here: each writes the mastering display into its stream.
+    for encoder in hevc_encoders() {
+        cases.push((format!("pq-{encoder}.mp4"), Codec::Hevc, pq, encoder));
+        cases.push((format!("hlg-{encoder}.mp4"), Codec::Hevc, hlg, encoder));
     }
     for (name, codec, tags, encoder) in cases {
-        let path = directory.path().join(name);
+        let path = directory.path().join(&name);
         let settings = VideoSettings {
             codec,
             width: 320,
@@ -552,8 +638,13 @@ fn a_file_says_the_colours_and_the_light_of_hdr_that_it_is_written_with() {
                 .unwrap();
         }
         writer.finish().unwrap();
+        // The header of each frame of ProRes says the colours of the file, read with no ffmpeg.
+        if codec == Codec::ProRes {
+            let (_, colours) = prores_header(&path);
+            assert_eq!(colours, [9, tags.transfer, 9], "{name}");
+        }
         let Some(said) = probed(&path) else {
-            return;
+            continue;
         };
         let has = |line: &str| said.contains(line);
         let transfer = if tags.transfer == 16 {
@@ -587,6 +678,96 @@ fn a_file_says_the_colours_and_the_light_of_hdr_that_it_is_written_with() {
             );
         } else {
             assert!(!has("Mastering display"), "{name}: {said}");
+        }
+        // The stream of HEVC by itself, without the file about it: its VUI says the colours,
+        // and of PQ its SEI the mastering display, whichever encoder wrote it; the light of
+        // the content is known only once every frame is written, so the stream does not say it.
+        if codec == Codec::Hevc {
+            let said = stream_said(&path).unwrap();
+            eprintln!("the stream of {name} says:\n{said}");
+            let has = |line: &str| said.contains(line);
+            assert!(
+                has("color_primaries=\"bt2020\"")
+                    && has(&format!("color_transfer=\"{transfer}\""))
+                    && has("color_space=\"bt2020nc\"")
+                    && has("color_range=\"tv\""),
+                "the stream of {name}: {said}"
+            );
+            if tags.mastering.is_some() {
+                assert!(
+                    has("Mastering display metadata")
+                        && has("max_luminance=\"10000000/10000\"")
+                        && has("min_luminance=\"1/10000\"")
+                        && has("red_x=\"34000/50000\"")
+                        && has("green_y=\"34500/50000\"")
+                        && has("blue_x=\"7500/50000\"")
+                        && has("white_point_y=\"16450/50000\""),
+                    "the stream of {name}: {said}"
+                );
+            } else {
+                assert!(!has("Mastering display"), "the stream of {name}: {said}");
+            }
+            assert!(!has("Content light level"), "the stream of {name}: {said}");
+        }
+    }
+}
+
+/// A file of SDR says BT.709 of limited range, as it always did, and now on each frame of
+/// `ProRes` too, whose header said nothing of its colours; and no side data of HDR, in the file
+/// or in the stream.
+#[test]
+fn a_file_of_sdr_says_bt_709_and_nothing_of_hdr() {
+    let _one = one_at_a_time();
+    let directory = tempfile::tempdir().unwrap();
+    let mut cases = vec![(Codec::ProRes, EncoderPath::ProResKs, 10)];
+    for encoder in hevc_encoders() {
+        cases.push((Codec::Hevc, encoder, 8));
+        cases.push((Codec::Hevc, encoder, 10));
+    }
+    for encoder in encoders(Codec::H264) {
+        cases.push((Codec::H264, encoder, 8));
+    }
+    for (codec, encoder, bits) in cases {
+        let leaf = if codec == Codec::ProRes { "mov" } else { "mp4" };
+        let name = format!("sdr-{}-{encoder}-{bits}.{leaf}", codec.name());
+        let path = directory.path().join(&name);
+        let settings = VideoSettings {
+            codec,
+            width: 320,
+            height: 180,
+            rate: Rate { num: 25, den: 1 },
+            bits,
+            quality: Quality::Medium,
+        };
+        let mut writer = Writer::create_on(&path, encoder, settings, None).unwrap();
+        for _ in 0..5 {
+            writer.video(&coloured(320, 180, bits)).unwrap();
+        }
+        writer.finish().unwrap();
+        if codec == Codec::ProRes {
+            assert_eq!(prores_header(&path).1, [1, 1, 1], "{name}");
+        }
+        let Some(said) = probed(&path) else {
+            continue;
+        };
+        let has = |line: &str| said.contains(line);
+        assert!(
+            has("color_primaries=\"bt709\"")
+                && has("color_transfer=\"bt709\"")
+                && has("color_space=\"bt709\"")
+                && has("color_range=\"tv\""),
+            "{name}: {said}"
+        );
+        assert!(
+            !has("Mastering display") && !has("Content light level"),
+            "{name}: {said}"
+        );
+        if codec == Codec::Hevc {
+            let said = stream_said(&path).unwrap();
+            assert!(
+                !said.contains("Mastering display") && !said.contains("Content light level"),
+                "the stream of {name}: {said}"
+            );
         }
     }
 }

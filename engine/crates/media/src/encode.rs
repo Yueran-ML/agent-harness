@@ -881,10 +881,12 @@ impl Writer {
     }
 
     /// As [`Writer::create`], the file saying that its picture's colours are `tags`: in the
-    /// parameters of its encoder and stream (and so in the `colr` of MP4 and `QuickTime`), and of
-    /// HDR, its mastering display in the stream's side data (`mdcv`), and in the encoder's where
-    /// it writes it into the stream (SEI). Its light ([`Writer::set_content_light`]) is said
-    /// when it is finished.
+    /// parameters of its encoder and stream (and so in the `colr` of MP4 and `QuickTime`) and
+    /// on every frame given to the encoder (so in the header of each frame of `ProRes`); and of
+    /// HDR, its mastering display in the stream's side data (`mdcv`), and in the encoder's and
+    /// on every frame, of which an encoder that writes it into the stream reads it (the SEI of
+    /// HEVC: NVENC of its context or the frame, AMF and Quick Sync of the frame alone). Its
+    /// light ([`Writer::set_content_light`]) is said when it is finished.
     ///
     /// # Errors
     /// As [`Writer::create`].
@@ -1020,7 +1022,8 @@ impl Writer {
             }
             _ => None,
         };
-        let frame = ff::frame::Video::new(input_format(&video), video.width, video.height);
+        let mut frame = ff::frame::Video::new(input_format(&video), video.width, video.height);
+        ffi::tag_frame(&mut frame, tags).map_err(MediaError::Encode)?;
         Ok(Self {
             output,
             used: encoder,

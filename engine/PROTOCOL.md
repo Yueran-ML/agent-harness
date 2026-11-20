@@ -6816,7 +6816,12 @@ An export is tagged with its output space: its primaries, transfer and matrix (B
 non-constant luminance for Rec.2020 and P3, the Y'CbCr made by that matrix), limited range; and
 of PQ, the mastering display (the primaries of `limit_gamut` or of the output, D65, 0.0001 to
 the most nits of the output) and the light of its content, `MaxCLL` and `MaxFALL`, measured of
-every frame it writes. An output of HDR is written in 10 bits (HEVC Main 10, or ProRes); H.264,
+every frame it writes. The tags are said by the file (`colr`), by the stream (the VUI of H.264
+and HEVC) and by every frame given to the encoder, so that the header of each frame of ProRes
+says them too. The mastering display is said by the file (`mdcv`) and, of HEVC, by the stream
+(an SEI), whichever encoder writes it (NVENC, Quick Sync, AMF): every frame given to the encoder
+carries it. The light of the content is known once the last frame is written, so the file alone
+says it (`clli`). An output of HDR is written in 10 bits (HEVC Main 10, or ProRes); H.264,
 which is written in 8, is refused for it (`render.start`, `-32602` with `{"reason":
 "hdr_codec"}`). A space of a camera or of grading as the output is tagged unspecified.
 

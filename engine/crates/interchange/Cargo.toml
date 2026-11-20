@@ -1,0 +1,12 @@
+[package]
+name = "columbina-interchange"
+edition.workspace = true
+license.workspace = true
+version.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+# The project that is carried to other editors and back.
+columbina-model = { path = "../model" }

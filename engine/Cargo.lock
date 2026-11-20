@@ -317,6 +317,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "columbina-interchange"
+version = "0.1.0"
+dependencies = [
+ "columbina-model",
+]
+
+[[package]]
 name = "columbina-lut"
 version = "0.1.0"
 dependencies = [

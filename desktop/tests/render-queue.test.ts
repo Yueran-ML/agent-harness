@@ -105,6 +105,15 @@ describe('the render presets of the studio, as the engine has them', () => {
       withSettings({ bitrate: { average: 0 } }),
       withSettings({ audio: { bus: 'B1' } }),
       withSettings({ video: null }),
+      // What is of one computer or of one timeline: the picture of a watermark, the tracks of clips.
+      withSettings({ burn_in: { watermark: { image: 'watermark-1' } } }),
+      withSettings({ clips: { tracks: ['V1'] } }),
+      withSettings({ rate_conversion: 'blend' }),
+      withSettings({ rate: { num: 0, den: 1 } }),
+      withSettings({ subtitle_formats: ['ass'] }),
+      withSettings({ subtitle_formats: [] }),
+      withSettings({ mode: 'each' }),
+      withSettings({ hdr: 'measure' }),
       { ...mine, settings: { codec: 'h264' } },
       { ...mine, settings: {} },
       null, 'preset', [],
@@ -112,6 +121,12 @@ describe('the render presets of the studio, as the engine has them', () => {
     expect(isRenderPresetSettings({ video: null })).toBe(true);
     expect(isRenderPresetSettings({ video: null, audio: { codec: 'aac', bitrate: 192000 } })).toBe(true);
     expect(isRenderPresetSettings({ video: 1 })).toBe(false);
+    // What else an export takes, a preset may hold.
+    expect(isRenderPresetSettings({
+      codec: 'dnxhr', quality: 'high', profile: 'dnxhr_hq', rate: { num: 30000, den: 1001 }, rate_conversion: 'blend',
+      subtitle_formats: ['srt', 'embedded'], burn_in: { watermark: { text: 'Draft', anchor: 'top_right' }, data: { timecode: true } },
+      hdr: { light: 'measure' }, mode: 'clips', clips: { name: '{clip}_{index}', handles: 12 },
+    })).toBe(true);
   });
 });
 
@@ -132,6 +147,14 @@ describe('the render queue, as the page reads it', () => {
     };
     expect(isRenderJob(done)).toBe(true);
     expect(isRenderJob({ ...job, kind: 'photos', settings: { photos: ['p1'], folder: 'C:/Exports', format: 'jpeg' } })).toBe(true);
+    // A job of clips: its folder, and the films that it writes.
+    const clips: RenderJob = {
+      ...job, output: 'C:/Exports', files: ['C:/Exports/Cut_a_001.mov', 'C:/Exports/Cut_b_002.mov'],
+      settings: { timeline: 't1', path: 'C:/Exports/{timeline}_{clip}_{index}.mov', codec: 'prores', quality: 'high', mode: 'clips' },
+    };
+    expect(isRenderJob(clips)).toBe(true);
+    expect(isRenderJob({ ...clips, files: [1] })).toBe(false);
+    expect(isRenderJob({ ...clips, files: 'C:/Exports' })).toBe(false);
     for (const bad of [
       { ...job, status: 'paused' }, { ...job, kind: 'clips' }, { ...job, settings: null }, { ...job, id: 1 },
       { ...job, added: undefined }, { ...job, revision: -1 }, { ...job, error: 5 }, null,

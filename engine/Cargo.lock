@@ -388,6 +388,7 @@ dependencies = [
  "base64",
  "columbina-audio",
  "columbina-compose",
+ "columbina-interchange",
  "columbina-lut",
  "columbina-media",
  "columbina-model",

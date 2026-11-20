@@ -129,6 +129,9 @@ mod markers;
 #[path = "rpc/interchange.rs"]
 mod interchange;
 
+#[path = "rpc/render_queue.rs"]
+mod render_queue;
+
 /// How long anything that should happen soon is waited for before the test fails.
 const WAIT: Duration = Duration::from_secs(30);
 

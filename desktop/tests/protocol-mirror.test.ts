@@ -59,6 +59,12 @@ const OF_THE_MAIN_PROCESS = [
 /** Methods that the desktop does not call, and why. */
 const NOT_CALLED: Record<string, string> = {
   'media.inspect': 'the migration of older projects by the agent (Python) reads media so',
+  // Until the Deliver page is built (plan of phase 5, T11): these name files, so that the main process will call them with a
+  // folder or a file chosen in the dialog of the system, as it calls `render.start`.
+  'render.queue.add': 'the Deliver page is not built yet: the main process will add jobs, with the folder chosen in its dialog',
+  'render.queue.change': 'the Deliver page is not built yet: the main process will change jobs, whose settings name a file',
+  'render.presets.import': 'the Deliver page is not built yet: the main process will read the file chosen in its dialog',
+  'render.presets.export': 'the Deliver page is not built yet: the main process will write the file chosen in its dialog',
   'transport.frame_digest': 'a hook of the tests of the engine (`--test-hooks`)',
   'view.detach': 'the view goes with its window',
 };

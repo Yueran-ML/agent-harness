@@ -214,7 +214,11 @@ contextBridge.exposeInMainWorld('columbina', {
         : { mode: asked.size.mode, pixels: asked.size.pixels, width: asked.size.width, height: asked.size.height, percent: asked.size.percent },
       enlarge: asked?.enlarge, strip_gps: asked?.strip_gps, name: asked?.name, suffix: asked?.suffix, overwrite: asked?.overwrite,
     }),
-    render: (options) => ipcRenderer.invoke('columbina:engine-render', { ...exportOf(options), language: options?.language, name: options?.name }),
+    render: (options) => ipcRenderer.invoke('columbina:engine-render', {
+      ...exportOf(options), language: options?.language, name: options?.name,
+      // The extension that Save As offers first: that of a preset of Quick Export.
+      ...(typeof options?.extension === 'string' ? { extension: options.extension } : {}),
+    }),
     // --- The Deliver page (plan of phase 5, T11): the folder of its films is chosen in the dialog of the system, and named by the shell. ---
     chooseDeliverFolder: (asked) => ipcRenderer.invoke('columbina:engine-deliver-folder', { language: asked?.language }),
     addToQueue: (asked) => ipcRenderer.invoke('columbina:engine-queue-add', {

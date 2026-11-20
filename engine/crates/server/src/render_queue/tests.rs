@@ -70,6 +70,32 @@ impl Runner for Fake {
         })
     }
 
+    /// The film; or of an export of clips the films of two clips, c1 and c2 of the reel A on
+    /// V1, named as the export names them.
+    fn files(&self, _project: Project, settings: Value) -> Result<Vec<PathBuf>, Fault> {
+        let path = PathBuf::from(settings["path"].as_str().unwrap_or_default());
+        if settings["mode"] != "clips" {
+            return Ok(vec![path]);
+        }
+        let stem = path.file_stem().unwrap_or_default().to_string_lossy();
+        let extension = path.extension().unwrap_or_default().to_string_lossy();
+        let pattern = settings["clips"]["name"]
+            .as_str()
+            .unwrap_or("{stem}_{index}");
+        Ok([("001", "c1"), ("002", "c2")]
+            .iter()
+            .map(|(index, clip)| {
+                let name = pattern
+                    .replace("{stem}", &stem)
+                    .replace("{index}", index)
+                    .replace("{clip}", clip)
+                    .replace("{reel}", "A")
+                    .replace("{track}", "V1");
+                path.with_file_name(format!("{name}.{extension}"))
+            })
+            .collect())
+    }
+
     fn cancel(&self, render: &str) {
         self.cancelled.lock().unwrap().push(render.to_owned());
     }
@@ -1113,8 +1139,6 @@ fn a_pattern_of_names_is_read_and_filled() {
         height: 1920,
         rate: (30000, 1001),
         now: NOW,
-        clip: "",
-        reel: "",
     };
     let name = |text: &str| Pattern::parse(text).unwrap().name(&facts, 7);
     // What a name cannot hold on Windows is made `_`.
@@ -1170,4 +1194,253 @@ fn names_are_made_safe_and_rates_and_days_are_said_as_they_are_read() {
     assert_eq!(civil(951_782_400), (2000, 2, 29, 0, 0, 0));
     assert_eq!(rfc3339(NOW), "2026-11-20T15:30:45Z");
     assert_eq!(rfc3339(0), "1970-01-01T00:00:00Z");
+}
+
+/// The settings of an export of each clip of the timeline as a film of ProRes, named `name`.
+fn films(bench: &Bench, name: &str) -> Value {
+    json!({
+        "timeline": "t1", "path": bench.out(name), "codec": "prores", "quality": "high",
+        "mode": "clips",
+    })
+}
+
+#[test]
+#[allow(clippy::too_many_lines, reason = "one case after another")]
+fn a_job_of_clips_hands_on_what_is_of_each_clip_and_keeps_its_films() {
+    let bench = Bench::new();
+    // What is of each clip is written in the name of the file: the queue fills its own
+    // variables and hands the rest on as the names of the clips.
+    let added = bench
+        .add(&[films(&bench, "{timeline}_{clip}_{Reel Name}_{index}.mov")])
+        .unwrap();
+    let folder = bench.dir.path().join("out").to_string_lossy().into_owned();
+    assert_eq!(added[0].output.as_deref(), Some(folder.as_str()));
+    assert_eq!(
+        added[0].files,
+        [
+            bench.out("Timeline 1_c1_A_001.mov"),
+            bench.out("Timeline 1_c2_A_002.mov")
+        ]
+    );
+    assert_eq!(
+        added[0].settings["path"],
+        bench.out("{timeline}_{clip}_{Reel Name}_{index}.mov"),
+        "the pattern is kept"
+    );
+    bench.queue.start(None).unwrap();
+    let export = bench.export(1);
+    assert_eq!(
+        export.settings["clips"],
+        json!({"name": "Timeline 1_{clip}_{reel}_{index}"})
+    );
+    // The file itself is named by what is left, and is not written.
+    assert_eq!(export.settings["path"], bench.out("Timeline 1___.mov"));
+    assert_eq!(export.settings["mode"], "clips");
+    // Its films as they are written, with the bytes of all of them.
+    let written = [
+        bench.out("Timeline 1_c1_A_001.mov"),
+        bench.out("Timeline 1_c2_A_002.mov"),
+    ];
+    fs::write(&written[0], b"one").unwrap();
+    fs::write(&written[1], b"two two").unwrap();
+    let done = json!({
+        "job": export.render, "state": "done", "frame": 4, "frames": 4, "fps": 25.0,
+        "path": written[1], "encoder": "prores_ks", "written": written,
+        "clips": {"index": 2, "count": 2, "clip": "c2", "frame": 10, "frames": 10},
+    });
+    assert!(bench.queue.observe(&done));
+    let job = bench.job("job-1");
+    assert_eq!(job.status, Status::Done);
+    assert_eq!(job.output.as_deref(), Some(folder.as_str()), "its folder");
+    assert_eq!(job.files, written);
+    let result = job.result.unwrap();
+    assert_eq!(result["written"], json!(written));
+    assert_eq!(result["bytes"], 10);
+    assert_eq!(result["clips"]["count"], 2);
+    until(|| !bench.running());
+
+    // The names of the clips given apart: the variables of the queue are filled in them too,
+    // plainly, and what else is asked of the clips is kept.
+    bench.project.lock().unwrap().0.timelines[0].name = "a{b}/c".into();
+    let mut apart = films(&bench, "all.mov");
+    apart["clips"] = json!({"name": "{timeline}_{codec}_{stem}_{track}_{index}", "handles": 5});
+    let added = bench.add(&[apart.clone()]).unwrap();
+    assert_eq!(
+        added[0].files,
+        [
+            bench.out("a_b__c_prores_all_V1_001.mov"),
+            bench.out("a_b__c_prores_all_V1_002.mov")
+        ]
+    );
+    bench.queue.start(None).unwrap();
+    let export = bench.export(2);
+    assert_eq!(
+        export.settings["clips"],
+        json!({"name": "a_b__c_prores_{stem}_{track}_{index}", "handles": 5})
+    );
+    assert_eq!(export.settings["path"], bench.out("all.mov"));
+    // A job of clips that is stopped keeps the films that it finished.
+    assert_eq!(bench.queue.halt().as_deref(), Some("job-2"));
+    let first = bench.out("a_b__c_prores_all_V1_001.mov");
+    let cancelled = json!({
+        "job": export.render, "state": "cancelled", "frame": 1, "frames": 4, "fps": 25.0,
+        "written": [first],
+    });
+    assert!(bench.queue.observe(&cancelled));
+    let job = bench.job("job-2");
+    assert_eq!(job.status, Status::Cancelled);
+    assert_eq!(job.result, Some(json!({"written": [first]})));
+    until(|| !bench.running());
+    bench.queue.clear(Which::Finished).unwrap();
+
+    // What is of each clip is said once, in a job of clips, and each where it belongs.
+    let refused = |settings: Value| bench.add(&[settings]).unwrap_err();
+    let named = |fault: &Fault| fault.data.as_ref().unwrap()["variable"].clone();
+    let mut twice = films(&bench, "{clip}.mov");
+    twice["clips"] = json!({"name": "{clip}_{index}"});
+    let fault = refused(twice);
+    assert_eq!(
+        (reason(&fault), named(&fault)),
+        ("variable".to_owned(), json!("clip"))
+    );
+    let fault = refused(films(&bench, "{stem}_{index}.mov"));
+    assert_eq!(
+        (reason(&fault), named(&fault)),
+        ("variable".to_owned(), json!("stem"))
+    );
+    let mut counted = films(&bench, "all.mov");
+    counted["clips"] = json!({"name": "{clip}_{counter}"});
+    let fault = refused(counted);
+    assert_eq!(
+        (reason(&fault), named(&fault)),
+        ("variable".to_owned(), json!("counter"))
+    );
+    let mut unknown = films(&bench, "all.mov");
+    unknown["clips"] = json!({"name": "{clip}_{shot}"});
+    let fault = refused(unknown);
+    assert_eq!(
+        (reason(&fault), named(&fault)),
+        ("variable".to_owned(), json!("shot"))
+    );
+    let mut single = bench.film("{index}.mp4");
+    single["mode"] = json!("single");
+    let fault = refused(single);
+    assert_eq!(
+        (reason(&fault), named(&fault)),
+        ("variable".to_owned(), json!("index"))
+    );
+
+    // Two jobs are in each other's way by the films that they would write, whatever kind they
+    // are of; a counter keeps no job of clips apart.
+    bench.project.lock().unwrap().0.timelines[0].name = "Cut".into();
+    bench
+        .add(&[films(&bench, "{timeline}_{clip}.mov")])
+        .unwrap();
+    let fault = refused(films(&bench, "Cut_{clip}.mov"));
+    assert_eq!(reason(&fault), "duplicate");
+    assert_eq!(
+        fault.data.as_ref().unwrap()["path"],
+        bench.out("Cut_c1.mov")
+    );
+    let fault = refused({
+        let mut one = bench.film("Cut_c2.mov");
+        one["codec"] = json!("prores");
+        one
+    });
+    assert_eq!(reason(&fault), "duplicate");
+    assert_eq!(
+        fault.data.as_ref().unwrap()["path"],
+        bench.out("Cut_c2.mov")
+    );
+    let fault = refused(films(&bench, "N{counter}_{clip}.mov"));
+    assert_eq!(
+        (reason(&fault), named(&fault)),
+        ("variable".to_owned(), json!("counter"))
+    );
+    // A film that is there is in the way of the whole job, unless it replaces it.
+    fs::write(bench.out("Old_c2.mov"), b"old").unwrap();
+    let old = films(&bench, "Old_{clip}.mov");
+    let fault = refused(old.clone());
+    assert_eq!(reason(&fault), "exists");
+    assert_eq!(
+        fault.data.as_ref().unwrap()["path"],
+        bench.out("Old_c2.mov")
+    );
+    let mut replacing = old;
+    replacing["replace"] = json!(true);
+    bench.add(&[replacing]).unwrap();
+}
+
+#[test]
+fn the_name_of_a_job_is_worked_out_before_it_is_added() {
+    let bench = Bench::new();
+    let name = |params: Value| bench.queue.name(&request(params));
+    let mut settings = bench.film("{timeline}_{resolution}_{fps}.mp4");
+    settings["rate"] = json!({"num": 60000, "den": 1001});
+    let said = name(json!({"settings": settings, "preset": "Mine", "utc_offset": 480})).unwrap();
+    let path = bench.out("Timeline 1_1920x1080_59.94.mp4");
+    assert_eq!(
+        said,
+        json!({
+            "name": "Timeline 1_1920x1080_59.94.mp4", "path": path, "output": path,
+            "files": [path], "variables": ["timeline", "resolution", "fps"],
+            "exists": [], "duplicate": null,
+        })
+    );
+    // Nothing is kept of it.
+    assert_eq!(bench.ids(), [] as [String; 0]);
+    assert_eq!(bench.told(CHANGED), [] as [Value; 0]);
+    // What is in its way is answered, and refuses nothing here.
+    fs::write(&path, b"a film").unwrap();
+    let said = name(json!({"settings": settings})).unwrap();
+    assert_eq!(said["exists"], json!([path]));
+    assert_eq!(
+        reason(&bench.add(std::slice::from_ref(&settings)).unwrap_err()),
+        "exists"
+    );
+    let added = bench.add(&[bench.film("{timeline}_{preset}.mp4")]).unwrap();
+    let rival = json!({"settings": bench.film("Timeline 1_.mp4")});
+    assert_eq!(name(rival.clone()).unwrap()["duplicate"], "job-1");
+    // The job that is being changed is not in its own way.
+    let mut own = rival;
+    own["job"] = json!(added[0].id);
+    assert_eq!(name(own).unwrap()["duplicate"], Value::Null);
+    // Of a job of clips: its folder, its films, and the names of its clips as they are handed
+    // on.
+    let said = name(json!({"settings": films(&bench, "{preset}_{clip}.mov"), "preset": "Dailies"}))
+        .unwrap();
+    assert_eq!(said["name"], "Dailies_.mov");
+    assert_eq!(said["clips_name"], "Dailies_{clip}");
+    assert_eq!(
+        said["output"],
+        &*bench.dir.path().join("out").to_string_lossy()
+    );
+    assert_eq!(
+        said["files"],
+        json!([bench.out("Dailies_c1.mov"), bench.out("Dailies_c2.mov")])
+    );
+    assert_eq!(said["variables"], json!(["preset", "clip"]));
+    // What a job is refused for when it is added, its name is refused for.
+    for (bad, why) in [
+        (json!({"settings": bench.film("{shot}.mp4")}), "variable"),
+        (json!({"settings": bench.film("{clip}.mp4")}), "variable"),
+        (json!({"settings": bench.film("a}.mp4")}), "name"),
+        (json!({"settings": {"timeline": "t1"}}), "settings"),
+        (
+            json!({"settings": bench.film("a.mp4"), "utc_offset": 900}),
+            "utc_offset",
+        ),
+        (
+            json!({"settings": bench.film("a.mp4"), "preset": " "}),
+            "out_of_range",
+        ),
+    ] {
+        assert_eq!(reason(&name(bad).unwrap_err()), why);
+    }
+    let mut elsewhere = bench.film("a.mp4");
+    elsewhere["timeline"] = json!("t9");
+    assert_eq!(
+        reason(&name(json!({"settings": elsewhere})).unwrap_err()),
+        "missing"
+    );
 }

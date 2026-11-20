@@ -26,7 +26,7 @@ from columbina.video import (
     words,
 )
 from columbina.video.edits import CueItem
-from columbina.video.engine import Applied, Engine, EngineError, Progress
+from columbina.video.engine import Applied, Engine, EngineError, Progress, RenderAudio
 from columbina.video.project import ProjectError, identity_of, written
 from columbina.video.span import placed, source_span
 from columbina.video.transcribe import Transcriber, TranscriptionError, transcript_of
@@ -587,22 +587,42 @@ class Editor:
         timeline: str,
         path: Path,
         *,
-        codec: Literal["h264", "hevc", "prores"],
+        codec: Literal["h264", "hevc", "prores", "av1", "dnxhr"],
         quality: Literal["high", "medium", "small"],
         subtitle_tracks: Sequence[str],
         replace: bool,
         told: Callable[[Progress], object] | None = None,
+        frames: tuple[int, int] | None = None,
+        audio: RenderAudio | None = None,
+        video: bool = True,
+        settings: Mapping[str, Any] | None = None,
+        beside: Sequence[Path] = (),
+        more: Mapping[str, Any] | None = None,
     ) -> str:
-        """Await an export, relay its progress, and cancel it if the tool is cancelled."""
+        """Await an export, relay its progress, and cancel it if the tool is cancelled.
+
+        With ``settings`` the export is rendered by them as they are, the params of
+        ``render.start`` that a render preset gave (:meth:`Engine.render_settings`), and
+        ``codec``, ``quality``, ``subtitle_tracks``, ``frames``, ``audio`` and ``video`` say
+        nothing. The receipt is what the engine told last of the export, with its ``files``:
+        the film, or the film of each clip, as it was written (ProRes in a ``.mov`` where the
+        codec asked for could not be written), then the files ``beside`` it; and ``more``.
+        """
         path.parent.mkdir(parents=True, exist_ok=True)
-        job = await self.engine.render(
-            timeline,
-            path,
-            codec=codec,
-            quality=quality,
-            subtitle_tracks=subtitle_tracks,
-            replace=replace,
-        )
+        if settings is not None:
+            job = await self.engine.render_settings(settings, path, replace=replace)
+        else:
+            job = await self.engine.render(
+                timeline,
+                path,
+                codec=codec,
+                quality=quality,
+                frames=frames,
+                subtitle_tracks=subtitle_tracks,
+                replace=replace,
+                audio=audio,
+                video=video,
+            )
         try:
             done = await job.finished(told)
         except asyncio.CancelledError:
@@ -615,7 +635,9 @@ class Editor:
             raise EngineError(
                 done.message or f"render {done.state}", code=-32001, data={"reason": done.state}
             )
-        return receipt(asdict(done))
+        films = list(done.written) or [done.path or str(path)]
+        files = [*films, *(str(file) for file in beside)]
+        return receipt({**asdict(done), "files": files, **(more or {})})
 
     async def undone(self, *, redo: bool = False) -> str:
         """Undo or redo the shared project's last transaction, whoever made it."""
@@ -629,7 +651,7 @@ class Editor:
         timeline: str | None = None,
         readable: Callable[[str], Path | None] | None = None,
         *,
-        scope: Literal["audio"] | None = None,
+        scope: Literal["audio", "render_presets"] | None = None,
     ) -> str:
         """List engine ids and timeline positions for subsequent edits.
 
@@ -645,7 +667,15 @@ class Editor:
         a marker of a clip whose place the clip does not show has ``frame`` ``None``), and
         ``starts_at``, the timecode that a timeline starts at and that of the first frame of
         media, written as text, where the project says one.
+
+        With ``scope`` ``render_presets`` the render presets of the engine are listed in short
+        instead (:func:`columbina.video.delivery.presets_told`), which are of no one timeline.
         """
+        if scope == "render_presets":
+            from columbina.video.delivery import presets_told
+
+            told = await presets_told(self.engine)
+            return receipt({"project": str(self.directory), "scope": scope, **told})
         revision, project = await self.engine.project()
         timelines = [_timeline(project, timeline)] if timeline else project["timelines"]
         if scope == "audio":

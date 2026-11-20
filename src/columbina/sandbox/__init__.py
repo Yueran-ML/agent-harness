@@ -211,6 +211,7 @@ def _studio_file(access: Access) -> bool:
         "video_clip_keys",
         "video_stabilize",
         "video_render",
+        "video_render_queue",
         "video_loudness",
         "video_duck",
         "video_undo",

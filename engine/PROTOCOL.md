@@ -250,6 +250,7 @@ Before `hello`, every other request is refused with `-32600`.
 | `render.cancel` | `{"job": "render-1"}` | `{}` |
 | `render.queue.list` | none, or `{}` | `{"jobs": [job, ...], "running": true \| false, "serial": n, "set_aside"?: "<file>"}` (see The render queue) |
 | `render.queue.add` | `{"jobs": [{"settings": {...}, "kind"?: "timeline" \| "photos", "name"?: "...", "preset"?: "..."}, ...], "utc_offset"?: 480}` | `{"jobs": [job, ...]}`: the jobs added, each waiting |
+| `render.queue.name` | `{"settings": {...}, "preset"?: "...", "utc_offset"?: 480, "job"?: "job-1"}` | `{"name", "path", "output", "files": ["<path>", …], "variables": ["timeline", …], "exists": ["<path>", …], "duplicate": "job-1" \| null, "clips_name"?}`: what a job of these settings would write, were it added now |
 | `render.queue.change` | `{"job": "job-1", "name"?: "...", "settings"?: {...}, "preset"?: "..."}` | the job, changed |
 | `render.queue.remove` | `{"jobs": ["job-1", ...]}` | `{"removed": ["job-1", ...]}` |
 | `render.queue.reorder` | `{"jobs": ["job-2", "job-1", ...]}`: every job of the queue, in its new order | `{}` |
@@ -7933,6 +7934,7 @@ and stay in the table once they have ended, until they are taken away.
 |---|---|---|
 | `render.queue.list` | none, or `{}` | `{"jobs": [job, ...], "running": true \| false, "serial": n, "set_aside"?: "<file>"}`: the jobs in the order they are rendered, whether a run goes on, and how many times the queue changed since the engine started |
 | `render.queue.add` | `{"jobs": [{"settings": {...}, "kind"?: "timeline" \| "photos", "name"?: "...", "preset"?: "..."}, ...], "utc_offset"?: 480}` | `{"jobs": [job, ...]}`: 1 to 64 jobs added after those of the table, all of them or none, each `queued` |
+| `render.queue.name` | `{"settings": {...}, "preset"?: "...", "utc_offset"?: 480, "job"?: "job-1"}` | `{"name", "path", "output", "files": ["<path>", …], "variables": ["timeline", …], "exists": ["<path>", …], "duplicate": "job-1" \| null, "clips_name"?}`: the name of the file of a job of a timeline with these settings worked out, as `render.queue.add` works it out, and what is in its way; nothing is kept (see The name of the file) |
 | `render.queue.change` | `{"job": "job-1", "name"?: "...", "settings"?: {...}, "preset"?: "..."}` | the job: what is given of a job that waits is changed (its `settings` whole), what is not is left |
 | `render.queue.remove` | `{"jobs": ["job-1", ...]}` | `{"removed": ["job-1", ...]}`: all of them or none; never the one that renders |
 | `render.queue.reorder` | `{"jobs": ["job-2", "job-1", ...]}` | `{}`: the table in that order, which names every job once |
@@ -7960,15 +7962,23 @@ and stay in the table once they have ended, until they are taken away.
   is left out. The engine reads no time zone.
 - `status`: `queued`, `rendering`, `done`, `failed`, `cancelled` (it was stopped) or
   `interrupted` (its engine ended while it rendered).
-- `output`: the file that it writes (of photos, the folder): as its name is made when the job is
-  added or changed, then as it is made when the job starts, then the file that was written.
+- `output`: the file that it writes (of photos, and of a job that renders each clip as a file
+  of its own, the folder): as its name is made when the job is added or changed, then as it is
+  made when the job starts, then the file that was written.
+- `files`: every file that it writes, as `render.files` says them of its settings (the film, or
+  the film of each clip, and the SRT and WebVTT beside it), by the project as it was when the job
+  was added or changed, and again as it started; once it is done, with the film as it was
+  written (a `.mov`, where it fell back to ProRes), and of a job of clips the films that were
+  written. Left out of a job of photos, whose files are named as they are written.
 - `progress`, `started`, `ended` (RFC 3339, UTC), and while it renders `render`, the job of its
   export.
 - `revision`: the revision of the project that it rendered.
 - `result`, once it is `done`: what the last `render.progress` of its export told (`path`,
-  `frame`, `frames`, `fps`, `encoder`, `message`, `missing_luts`, `normalization`; of photos
-  `files` and `failed`), and the `bytes` of its file. `error`, once it is `failed`, `cancelled` or
-  `interrupted`: why.
+  `frame`, `frames`, `fps`, `encoder`, `fallback`, `message`, `missing_luts`, `normalization`,
+  `light`, `vivid`; of photos `files` and `failed`; of a job of clips `clips` and `written`, the
+  films that it wrote), and the `bytes` of its file, or of all its films together. A job of
+  clips that failed or was stopped keeps the films that it had finished: its `result` is then
+  `{"written": ["<path>", …]}`. `error`, once it is `failed`, `cancelled` or `interrupted`: why.
 
 **When the project is read.** A job that waits is no snapshot: **the snapshot of the project is
 taken when the job starts**, and the job keeps the revision that it rendered. Edits made after a
@@ -7978,14 +7988,19 @@ job was added and before it starts are rendered; edits made while it renders are
 the jobs given, before anything is kept, where its settings are not of the shape that its export
 takes or hold a `revision` (`-32602`, `settings`); where its timeline or a photo is not there
 (`missing`); where its path is not an absolute file in a folder that is there; where the name of
-its file is no pattern (`name`, `variable`, see below); where the file that it would write is
-there and it does not say `replace` (`-32001`, `exists`, `path`); or where another job that
-waits or renders writes that file (`-32001`, `duplicate`, with `path` and the other `job`), in
-the same request or in the table, compared as the system resolves paths. No more than 64 jobs are
-added at once, each named once where jobs are named (`-32602`, `jobs`), and the table holds 500
-(`-32001`, `too_many`). Everything else that `render.start` refuses (a codec that its container
-does not hold, a size that cannot be, a bus that is not there) is found when the job starts, by
-the project as it is then: the job is then `failed`, its `error` the message of the refusal, and
+its file is no pattern (`name`, `variable`, see below); where its export cannot be, as
+`render.files` refuses it of the same settings by the project as it is (a codec that its
+container does not hold, a size that cannot be, a bus that is not there, no clip in the range of
+a job of clips: each with the code and the reason that `render.start` gives it); where a file
+that it would write is there and it does not say `replace` (`-32001`, `exists`, `path`); or
+where another job that waits or renders writes one of its files (`-32001`, `duplicate`, with
+that `path` and the other `job`), in the same request or in the table, compared as the system
+resolves paths. The files of a job are those that `render.files` says, and no other rule: the
+film or the film of each clip, and what is written beside it, so that a job of one film and a
+job of clips are in each other's way where they would write the same file. No more than 64 jobs
+are added at once, each named once where jobs are named (`-32602`, `jobs`), and the table holds
+500 (`-32001`, `too_many`). The job is checked again, whole, when it starts, by the project as
+it is then: one that cannot be then is `failed`, its `error` the message of the refusal, and
 the next job goes on.
 
 **A run.** `render.queue.start` makes a run of the jobs that wait (or of those it names, each of
@@ -8038,11 +8053,11 @@ the names of exported photos are. They are filled when the job **starts**:
 | `{codec}` | the codec of the picture (`h264`); of the sound alone, that of the sound, else `audio` |
 | `{resolution}` | the size of the picture of the file: `1920x1080` |
 | `{width}`, `{height}` | each side of it |
-| `{fps}` | the frames a second of the timeline: `25`, `29.97`, `23.976` |
+| `{fps}` | the frames a second of the film (its `rate`, else the timeline's): `25`, `29.97`, `23.976` |
 | `{date}` | the day the job starts, `2026-11-20`, by the clock of `utc_offset` |
 | `{time}` | the time of that day, `153045` |
-| `{counter}` | the first number from `001` whose file is not there when the job starts |
-| `{clip}`, `{reel}` | the name of a clip and its reel: of Individual Clips, which the queue does not render yet, and refused until it does |
+| `{counter}` | the first number from `001` whose file is not there when the job starts; of a job of one film alone |
+| `{clip}`, `{reel}`, `{index}`, `{track}` | of a job that renders each clip as a file of its own (`"mode": "clips"`) alone: the name of each clip, of its reel, its number and its track, which the export fills for each film (see below) |
 
 A variable is named in any case of its letters, and by the name that DaVinci Resolve has for it
 too (`{Timeline Name}`, `{Project Name}`, `{Render Codec}`, `{Render Resolution}`,
@@ -8054,6 +8069,36 @@ the names of exported photos are: what Windows refuses in a name (`<>:"/\|?*` an
 is given a `_`, it is cut to 180 characters, and a name of nothing is `export`. Two jobs whose
 names are the same as they are added are refused as `duplicate` unless the name has a
 `{counter}`, which keeps them apart as they start.
+
+**The names of the clips.** A job that renders each clip as a file of its own (`"mode":
+"clips"`, see Each clip as a file of its own) names its films by the pattern of the export,
+`clips.name`, which takes exactly `{stem}`, `{index}`, `{clip}`, `{reel}` and `{track}`. In a job
+of the queue the variables above may be written in `clips.name` too
+(`"{timeline}_{clip}_{index}"`): the queue fills its own as the job starts and hands the
+pattern on to the export with only those five left in it. What a variable of the queue is
+filled with is written into the pattern plainly: a brace or a stroke of a folder in it is `_`.
+The pattern may be written in the name of the file instead, where the job gives no
+`clips.name`: `"path": "C:/Out/{timeline}_{clip}_{index}.mov"` names the films
+`Cut_<clip>_001.mov`, …, and the file that `path` names (which a job of clips never writes) is
+then named by what is left without what is of each clip. `{clip}`, `{reel}`, `{index}` and
+`{track}` are refused (`variable`) in the name of the file of a job of one film, and where they
+are written both in the name of the file and in `clips.name`; `{stem}` is of `clips.name`
+alone; and `{counter}` is refused in a job of clips, whose films are numbered by `{index}`. The
+`output` of such a job is the folder of its films, its `files` the films, and it is in the way
+of another job by those films.
+
+**The name beforehand.** `render.queue.name` works out what a job of a timeline with `settings`
+(and `preset`, `utc_offset`) would write if it were added now, by the same rules and the same
+code as `render.queue.add`, for a page to show as the name is typed. It answers `name` (the
+name of the file that `path` names, made), `path` (that file), `output` and `files` as the job
+would have them, `variables` (the variables found, by their names, each once, in the order they
+are written: `["timeline", "clip"]`), and of a job of clips `clips_name`, the pattern handed on
+to the export. What would refuse the job for its settings or its name refuses the method alike
+(`settings`, `missing`, `name`, `variable`, `utc_offset`, `out_of_range`, and what `render.files`
+refuses). What is in its way does **not** refuse it, and is answered: `exists`, the files of it
+that are there (whether or not the job says `replace`), and `duplicate`, the job that waits or
+renders and writes one of its files, or `null`. `job` names the job that would be changed to
+these settings, which is not in its own way. Nothing is kept, and no one is told.
 
 ## Render presets
 
@@ -8079,16 +8124,21 @@ settings of an export under a name: those that come with the studio, and the use
 
 - `settings`: params of `render.start`, those that are of no one export: the picture (`codec`,
   `quality`, `profile`, `alpha`, `size`, `bitrate`, `keyframe_interval`, `b_frames`, `encoder`),
-  the sound (`audio`, without its `bus`), or `"video": null` for the sound alone. A preset holds
-  nothing of `timeline`, `path`, `range`, `replace`, `revision`, `subtitle_tracks` or
-  `start_timecode`. It is of a picture, with a `codec` and a `quality`, or of the sound alone.
+  another frame rate (`rate`, `rate_conversion`), what is burned in (`burn_in`: a line of data
+  and a watermark of text), HDR (`hdr`), how subtitles are written (`subtitle_formats`), each
+  clip as a file of its own (`mode`, and `clips` with its `name` and `handles`), the sound
+  (`audio`, without its `bus`), or `"video": null` for the sound alone. A preset holds nothing
+  of `timeline`, `path`, `range`, `replace`, `revision`, `subtitle_tracks` or `start_timecode`,
+  no `clips.tracks` (the tracks of one timeline) and no `burn_in.watermark.image` (a file of
+  one computer: the shell adds the picture of a watermark to an export, not a preset). It is of
+  a picture, with a `codec` and a `quality`, or of the sound alone.
 - `extension`: of the file that it writes, which says its container (`mp4`, `mov`, `wav`,
   `m4a`), in lower case.
-- **What follows the timeline.** The frame rate, always. The size, where `settings` has no
-  `size`. `high_rate_bitrate` is the `bitrate` of a timeline of more than 30 frames a second (a
-  preset that has one has a `bitrate`), and `keyframe_seconds` (0.1 to 60) the seconds from a key
-  frame to the next, made frames of the timeline (a preset that has it has no
-  `keyframe_interval`).
+- **What follows the timeline.** The frame rate, where `settings` has no `rate`. The size,
+  where `settings` has no `size`. `high_rate_bitrate` is the `bitrate` of a film of more than 30
+  frames a second (a preset that has one has a `bitrate`), and `keyframe_seconds` (0.1 to 60)
+  the seconds from a key frame to the next, made frames of the film (a preset that has it has
+  no `keyframe_interval`): by the `rate` of the preset where it has one, else by the timeline's.
 - `name` (1 to 100 characters, known by it among the user's and the studio's), `note` (to 1000
   characters: what it is for, and where its numbers are from), `quick_export` (whether Quick
   Export offers it).
@@ -8105,7 +8155,7 @@ clients keep no copy of it, and are tested against the file that the engine's te
 | `builtin:bilibili_1080p`, `builtin:bilibili_4k` | MP4; H.264 High at 1920×1080 and HEVC at 3840×2160, fitted; 8 and 40 Mb/s (12 and 60 above 30 frames a second); AAC 320 kb/s at 48 kHz. Bilibili publishes no upload specification and encodes every upload again: `official` is false, and the rates are those that YouTube asks for |
 | `builtin:douyin_vertical` | MP4, H.264 High at 1080×1920, **filled** (a landscape timeline is cut to its middle), 8 Mb/s (12 above 30 frames a second), AAC 256 kb/s. TikTok publishes its container, codec, frame rates and sizes but no rate of bits, and Douyin nothing: `official` is false |
 | `builtin:youtube_720p`, `builtin:youtube_1080p`, `builtin:youtube_1440p`, `builtin:youtube_4k` | YouTube's recommended upload settings: MP4, H.264 High, fitted, a key frame every half second, 5, 8, 16 and 40 Mb/s (7.5, 12, 24 and 60 above 30 frames a second), AAC at 48 kHz (320 kb/s, the most that the engine writes). B-frames are left to the encoder |
-| `builtin:youtube_720p_av1`, `builtin:youtube_1080p_av1`, `builtin:youtube_1440p_av1`, `builtin:youtube_4k_av1` | the same as AV1 (`"codec": "av1"`), for which YouTube publishes no rates of its own (`official` is false). Applying one is refused as `unsupported` by an engine whose `render.start` does not take `av1` |
+| `builtin:youtube_720p_av1`, `builtin:youtube_1080p_av1`, `builtin:youtube_1440p_av1`, `builtin:youtube_4k_av1` | the same as AV1 (`"codec": "av1"`, in an MP4, a key frame every half second), for which YouTube publishes no rates of its own (`official` is false) |
 | `builtin:prores_master` | QuickTime, ProRes 422 HQ, PCM of 24 bits, at the size of the timeline |
 | `builtin:h264_master`, `builtin:h265_master` | QuickTime, H.264 High or H.265 at the highest constant quality, AAC 320 kb/s, at the size of the timeline |
 | `builtin:audio_only` | the sound alone, a WAV of 24 bits |
@@ -8149,8 +8199,9 @@ new ids, and a name that a preset has already is given ` (2)`, ` (3)`, …
 
 **Applying a preset.** `render.presets.apply` gives the settings that the preset makes of a
 timeline (`-32602` and `missing` where it is not there): the preset's, with `timeline`, with
-`bitrate` its `high_rate_bitrate` where the timeline has more than 30 frames a second, and with
-`keyframe_interval` the frames that `keyframe_seconds` last (rounded, 1 to 6000). They are the
+`bitrate` its `high_rate_bitrate` where the film has more than 30 frames a second (by the `rate`
+of the preset, else the timeline's), and with `keyframe_interval` the frames that
+`keyframe_seconds` last at that rate (rounded, 1 to 6000). They are the
 params of `render.start`, and the `settings` of a job of the render queue, lacking only what is
 of the one export: its `path` (a file of `extension`), and its `range`, `subtitle_tracks` and
 `replace` where it has them. `warnings` are for the page to show; none refuses anything:

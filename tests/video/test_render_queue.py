@@ -229,6 +229,8 @@ async def test_a_preset_applied_to_a_timeline_gives_the_settings_of_a_job(tmp_pa
     async with served(tmp_path / "film") as fake:
         connected = await attached(tmp_path / "film")
         timeline = await timeline_with_a_clip(connected)
+        # The subtitle track S1, whose subtitles a job writes beside its film.
+        await connected.apply([edits.add_track(timeline, "subtitle")])
         out = tmp_path / "out"
         out.mkdir()
 
@@ -280,6 +282,12 @@ async def test_a_preset_applied_to_a_timeline_gives_the_settings_of_a_job(tmp_pa
             ("job-2", "Cut", "queued", "Douyin / TikTok Vertical"),
         ]
         assert added[0].output == str(out / "Cut_YouTube 1080p.mp4")
+        # Every file that it writes, as the engine says them: the film, and the SRT beside it.
+        assert added[0].files == (
+            str(out / "Cut_YouTube 1080p.mp4"),
+            str(out / "Cut_YouTube 1080p.srt"),
+        )
+        assert added[1].files == (str(out / "tall.mp4"),)
         assert added[0].settings == job["settings"], "the pattern of its name is kept"
         assert (added[0].utc_offset, added[0].revision, added[0].over) == (480, None, False)
 
@@ -457,3 +465,172 @@ async def test_jobs_that_wait_are_changed_moved_and_cleared(tmp_path: Path) -> N
         assert [one.id for one in between.jobs] == ["job-2", "job-1"]
         assert everything == ["job-2", "job-1"]
         assert after.jobs == ()
+
+
+# What the export gave the queue: the name beforehand, clips, and a run that is joined
+
+
+async def test_the_name_of_a_job_is_worked_out_before_it_is_added(tmp_path: Path) -> None:
+    async with served(tmp_path / "film") as fake:
+        connected = await attached(tmp_path / "film")
+        timeline = await timeline_with_a_clip(connected)
+        out = tmp_path / "out"
+        out.mkdir()
+        settings = film(timeline, out / "{timeline}_{codec}_{preset}.mp4")["settings"]
+
+        free = await connected.render_job_name(settings, preset="Web", utc_offset=0)
+        await connected.queue_renders([{"settings": settings, "preset": "Web"}])
+        taken = await connected.render_job_name(settings, preset="Web")
+        own = await connected.render_job_name(settings, preset="Web", job="job-1")
+        (out / "Cut_h264_Web.mp4").write_bytes(b"a film")
+        there = await connected.render_job_name(settings, preset="Web", job="job-1")
+        with pytest.raises(EngineError) as unknown:
+            await connected.render_job_name({**settings, "path": str(out / "{shot}.mp4")})
+        with pytest.raises(EngineError) as of_a_clip:
+            await connected.render_job_name({**settings, "path": str(out / "{clip}.mp4")})
+        with pytest.raises(EngineError) as nowhere:
+            await connected.render_job_name({**settings, "path": str(out / "none" / "a.mp4")})
+        await connected.aclose()
+
+        file = str(out / "Cut_h264_Web.mp4")
+        assert free == {
+            "name": "Cut_h264_Web.mp4",
+            "path": file,
+            "output": file,
+            "files": [file],
+            "variables": ["timeline", "codec", "preset"],
+            "exists": [],
+            "duplicate": None,
+        }
+        # A job that writes the same file is said, and is not in its own way; a file that is
+        # there is said too. Neither is refused: the name is only asked for.
+        assert (taken["duplicate"], taken["exists"]) == ("job-1", [])
+        assert own["duplicate"] is None
+        assert there["exists"] == [file]
+        assert (reason(unknown), reason(of_a_clip)) == ("variable", "variable")
+        assert unknown.value.data["variable"] == "shot"  # pyright: ignore[reportOptionalSubscript]
+        assert nowhere.value.code == -32602
+        assert fake.asked.count("render.queue.name") == 7
+        assert fake.asked.count("render.queue.add") == 1
+
+
+async def test_a_job_of_clips_hands_on_what_is_of_each_clip_and_keeps_its_films(
+    tmp_path: Path,
+) -> None:
+    async with served(tmp_path / "film") as fake:
+        connected = await attached(tmp_path / "film")
+        timeline = await timeline_with_a_clip(connected)
+        await connected.apply([edits.append(timeline, edits.of_color("#ff0000ff", 25))])
+        out = tmp_path / "out"
+        out.mkdir()
+        films = [str(out / "Cut_001_V1.mov"), str(out / "Cut_002_V1.mov")]
+        clips = film(timeline, out / "{timeline}_{index}_{track}.mov", codec="prores", mode="clips")
+
+        named = await connected.render_job_name(clips["settings"])
+        added = await connected.queue_renders([clips])
+        with pytest.raises(EngineError) as twice:
+            await connected.queue_renders([film(timeline, out / "Cut_002_V1.mov", codec="prores")])
+        with pytest.raises(EngineError) as single:
+            await connected.queue_renders([film(timeline, out / "{clip}.mov", codec="prores")])
+        with pytest.raises(EngineError) as both:
+            await connected.queue_renders(
+                [
+                    film(
+                        timeline,
+                        out / "{timeline}_{index}.mov",
+                        codec="prores",
+                        mode="clips",
+                        clips={"name": "{clip}"},
+                    )
+                ]
+            )
+        with pytest.raises(EngineError) as counted:
+            await connected.queue_renders(
+                [film(timeline, out / "{index}_{counter}.mov", codec="prores", mode="clips")]
+            )
+        ended = await asyncio.wait_for((await connected.start_render_queue()).finished(), 5)
+        await connected.aclose()
+
+        # The queue fills what is its own, and hands on what is of each clip.
+        assert named["clips_name"] == "Cut_{index}_{track}"
+        assert named["files"] == films
+        assert named["output"] == str(out), "the folder: the file named is not written itself"
+        assert named["variables"] == ["timeline", "index", "track"]
+        assert (added[0].output, added[0].files) == (str(out), tuple(films))
+        assert added[0].settings == clips["settings"], "kept as it was asked"
+        # A job of one film that writes a film of the clips is in its way.
+        assert (reason(twice), twice.value.data["job"]) == ("duplicate", "job-1")  # pyright: ignore[reportOptionalSubscript]
+        assert [reason(one) for one in (single, both, counted)] == ["variable"] * 3
+        assert counted.value.data["variable"] == "counter"  # pyright: ignore[reportOptionalSubscript]
+        assert [(one.id, one.status) for one in ended] == [("job-1", "done")]
+        assert ended[0].result is not None
+        assert ended[0].result["written"] == films
+        assert ended[0].files == tuple(films)
+        assert all(Path(one).is_file() for one in films)
+        assert fake.asked.count("render.queue.add") == 5
+
+
+async def test_a_run_that_goes_on_is_followed_by_one_who_did_not_start_it(
+    tmp_path: Path,
+) -> None:
+    async with served(tmp_path / "film") as fake:
+        connected = await attached(tmp_path / "film")
+        timeline = await timeline_with_a_clip(connected)
+        out = tmp_path / "out"
+        out.mkdir()
+        await connected.queue_renders([film(timeline, out / "a.mp4")])
+
+        idle = await connected.follow_render_queue()
+        nothing = await asyncio.wait_for(idle.finished(), 5)
+        fake.queue_hold = True
+        started = await connected.start_render_queue()
+        await asyncio.wait_for(anext(started.progress()), 5)
+        joined = await connected.follow_render_queue()
+        going = joined.over
+        await connected.stop_render_queue()
+        ended = await asyncio.wait_for(joined.finished(), 5)
+        await started.aclose()
+        await connected.aclose()
+
+        # No run goes on: it is over already, with the queue as it is.
+        assert idle.over is not None
+        assert [(one.id, one.status) for one in nothing] == [("job-1", "queued")]
+        assert going is None
+        assert joined.jobs == ("job-1",)
+        assert [(one.id, one.status) for one in ended] == [("job-1", "cancelled")]
+        assert list(connected._readers) == []  # pyright: ignore[reportPrivateUsage]
+
+
+async def test_an_export_is_rendered_by_the_settings_of_a_preset_as_they_are(
+    tmp_path: Path,
+) -> None:
+    async with served(tmp_path / "film") as fake:
+        connected = await attached(tmp_path / "film")
+        timeline = await timeline_with_a_clip(connected)
+        out = tmp_path / "out"
+        out.mkdir()
+        applied = await connected.apply_render_preset("builtin:youtube_1080p_av1", timeline)
+
+        files = await connected.settings_files(applied.settings, out / "web.mp4")
+        rendering = await connected.render_settings(applied.settings, out / "web.mp4")
+        done = await asyncio.wait_for(rendering.finished(), 5)
+        await rendering.aclose()
+        with pytest.raises(EngineError) as there:
+            await connected.render_settings(applied.settings, out / "web.mp4")
+        again = await connected.render_settings(applied.settings, out / "web.mp4", replace=True)
+        await asyncio.wait_for(again.finished(), 5)
+        await again.aclose()
+        await connected.aclose()
+
+        assert files == [out / "web.mp4"]
+        assert (done.state, done.path) == ("done", str(out / "web.mp4"))
+        # The AV1 presets are applied as the others are: a key frame every half second.
+        assert applied.settings["codec"] == "av1"
+        assert applied.settings["keyframe_interval"] == 13
+        assert fake.rendered[0] == {
+            **applied.settings,
+            "path": str(out / "web.mp4"),
+            "replace": False,
+        }
+        assert reason(there) == "exists"
+        assert fake.rendered[-1]["replace"] is True

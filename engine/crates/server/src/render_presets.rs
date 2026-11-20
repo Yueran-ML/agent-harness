@@ -16,10 +16,14 @@
 //! ```
 //!
 //! `settings` are params of `render.start`, those that are of no one export: nothing of a
-//! timeline, a file or a range ([`OF_AN_EXPORT`]). What a preset leaves out follows the
-//! timeline: its size, where `settings` has no `size`; its frame rate, always; and by the frame
-//! rate, the rate of bits above 30 frames a second (`high_rate_bitrate`) and the interval of key
-//! frames (`keyframe_seconds`). A preset is checked as it is saved and as it is read: its
+//! timeline, a file or a range ([`OF_AN_EXPORT`]), no bus of its sound, no tracks of its clips
+//! and no picture of a watermark (a file of one computer). What else `render.start` takes, a
+//! preset may hold: what is burned in (`burn_in`), HDR (`hdr`), another frame rate (`rate`,
+//! `rate_conversion`), how subtitles are written (`subtitle_formats`), each clip as a file
+//! (`mode`, `clips`). What a preset leaves out follows the timeline: its size, where
+//! `settings` has no `size`; its frame rate, where it has no `rate`; and by the frame rate of
+//! the film, the rate of bits above 30 frames a second (`high_rate_bitrate`) and the interval
+//! of key frames (`keyframe_seconds`). A preset is checked as it is saved and as it is read: its
 //! settings are read as `render.start` reads them, so that a preset says nothing that the
 //! engine does not know.
 //!
@@ -278,6 +282,10 @@ fn rate_is_one(rate: Bitrate) -> bool {
 /// and a quality nor of the sound alone, or are not read as `render.start` reads them
 /// (`settings`); its size is not of even sides from 2 to 16384 (`size`); or what follows the
 /// frame rate cannot (`video_bitrate`, `keyframe_interval`).
+#[allow(
+    clippy::too_many_lines,
+    reason = "each thing that a preset may not be, in turn"
+)]
 pub fn checked(mut preset: Preset) -> Result<Preset, Fault> {
     preset.name = checked_name(&preset.name)?;
     let note = preset.note.trim().to_owned();
@@ -313,6 +321,29 @@ pub fn checked(mut preset: Preset) -> Result<Preset, Fault> {
         return Err(not_one(
             "settings",
             "the bus of the sound is of one timeline, and of no preset".to_owned(),
+        ));
+    }
+    // A picture of a file is a name of one computer, and the tracks of clips are of one
+    // timeline.
+    let names_a_file = settings
+        .get("burn_in")
+        .and_then(|burn| burn.get("watermark"))
+        .is_some_and(|watermark| watermark.get("image").is_some());
+    if names_a_file {
+        return Err(not_one(
+            "settings",
+            "the picture of a watermark is a file of one computer, and of no preset: a preset \
+             burns in a line of text"
+                .to_owned(),
+        ));
+    }
+    if settings
+        .get("clips")
+        .is_some_and(|clips| clips.get("tracks").is_some())
+    {
+        return Err(not_one(
+            "settings",
+            "the tracks whose clips are rendered are of one timeline, and of no preset".to_owned(),
         ));
     }
     let alone = settings.contains_key("video");
@@ -795,6 +826,10 @@ pub fn import(root: &Path, path: &Path) -> Result<Vec<Listed>, Fault> {
 /// There is no such timeline (`-32602`, `missing`); the output of the project is of HDR and
 /// the preset writes H.264 (`hdr_codec`); or the settings are not read as `render.start` reads
 /// them, as those of a codec that this engine does not write (`-32001`, `unsupported`).
+#[allow(
+    clippy::too_many_lines,
+    reason = "what follows the timeline, what cannot be, and what is warned of, in turn"
+)]
 pub fn apply(preset: &Preset, project: &Project, timeline: &str) -> Result<Value, Fault> {
     let found = project
         .timelines
@@ -806,7 +841,18 @@ pub fn apply(preset: &Preset, project: &Project, timeline: &str) -> Result<Value
         })?;
     let mut settings = preset.settings.clone();
     settings.insert("timeline".to_owned(), json!(timeline));
-    let fps = f64::from(found.rate.num) / f64::from(found.rate.den.max(1));
+    // The frames a second of the film: those that the preset asks for, or the timeline's.
+    let whole = |part: &str| {
+        settings
+            .get("rate")
+            .and_then(|rate| rate.get(part))
+            .and_then(Value::as_u64)
+            .and_then(|part| u32::try_from(part).ok())
+    };
+    let (num, den) = whole("num")
+        .zip(whole("den"))
+        .unwrap_or((found.rate.num, found.rate.den));
+    let fps = f64::from(num) / f64::from(den.max(1));
     if let Some(rate) = preset.high_rate_bitrate.filter(|_| fps > HIGH_RATE) {
         settings.insert("bitrate".to_owned(), json!(rate));
     }

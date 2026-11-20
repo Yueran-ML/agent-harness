@@ -23,13 +23,25 @@ from columbina.agent import RUNTIME_FACTS, Facts
 from columbina.fs import FS, Access, Fs
 from columbina.kernel import Context, EmitEvent, ServiceKey
 from columbina.tools import TOOLS, Tool, ToolFailure, ToolRun
-from columbina.video import audio, clip_keys, duck, fusion, grading, look, stabilize, titles
+from columbina.video import (
+    audio,
+    clip_keys,
+    delivery,
+    duck,
+    fusion,
+    grading,
+    look,
+    stabilize,
+    titles,
+)
 from columbina.video.editing import Editor, chosen_subtitles, receipt, safe_name, sidecars
 from columbina.video.edits import FusionKind
 from columbina.video.engine import (
     Engine,
     EngineError,
+    Normalization,
     Progress,
+    RenderAudio,
     not_found,
     program_of,
     unsupported,
@@ -66,6 +78,7 @@ _FAILURES = (
     grading.GradeError,
     clip_keys.KeysError,
     fusion.FusionError,
+    delivery.DeliveryError,
     look.LookError,
     stabilize.StabilizeError,
     titles.TitleError,
@@ -231,11 +244,11 @@ class _Timeline(_Project):
 
 
 class _Info(_Timeline):
-    scope: Literal["audio"] | None = Field(
+    scope: Literal["audio", "render_presets"] | None = Field(
         default=None,
         description=(
             "audio: static mixer settings and this client's latest completed analysis; "
-            "omit for the usual project summary."
+            "render_presets: the render presets; omit for the usual project summary."
         ),
     )
 
@@ -293,27 +306,6 @@ class _Edit(_Timeline):
             "created earlier in the same batch."
         ),
     )
-
-
-class _Render(_Timeline):
-    path: str | None = Field(
-        default=None,
-        description=(
-            "Output file; defaults to out/<timeline name>.mp4 under the working "
-            "directory (.mov for ProRes)."
-        ),
-    )
-    codec: Literal["h264", "hevc", "prores"] = "h264"
-    quality: Literal["high", "medium", "small"] = "high"
-    subtitles: Literal["visible", "all"] | list[str] = Field(
-        default="visible",
-        description=(
-            'Subtitle tracks written beside the film as SRT: "visible" (the one subtitle '
-            'track the timeline shows, if any), "all" (every subtitle track, shown or '
-            "hidden), or a list of subtitle track ids; [] for none."
-        ),
-    )
-    replace: bool = False
 
 
 class _Undo(_Project):
@@ -418,6 +410,114 @@ def _compact(schema: dict[str, Any]) -> None:
                 field["anyOf"] = kept
         if "default" in field and field["default"] is None:
             del field["default"]
+
+
+class _Normalize(BaseModel):
+    model_config = ConfigDict(extra="forbid", json_schema_extra=_compact)
+
+    standard: str = Field(description="Engine loudness standard id, as video_loudness takes.")
+    mode: Literal["normalize", "optimize"] = "normalize"
+    target: float | None = Field(default=None, ge=-60, le=0, description="LUFS.")
+
+
+class _RenderSound(BaseModel):
+    model_config = ConfigDict(extra="forbid", json_schema_extra=_compact)
+
+    bus: str | None = Field(default=None, description="Bus id; default the monitored bus.")
+    rate: int | None = Field(default=None, ge=7350, le=192000)
+    codec: Literal["aac", "pcm_s24le", "pcm_f32le", "flac", "mp3", "opus"] | None = None
+    bitrate: Literal[128000, 192000, 256000, 320000] | None = Field(
+        default=None, description="Of aac, mp3 and opus."
+    )
+    normalize: _Normalize | None = Field(
+        default=None, description="Audio Normalization of this export only."
+    )
+
+
+class _Render(_Timeline):
+    model_config = ConfigDict(json_schema_extra=_compact)
+
+    path: str | None = Field(
+        default=None,
+        description=(
+            "Output file; defaults to out/<timeline name> under the working directory, as "
+            ".mp4 (.mov for ProRes and DNxHR, the preset's extension, .wav or the sound "
+            "codec's file for sound_only)."
+        ),
+    )
+    preset: str | None = Field(
+        default=None,
+        description=(
+            "Render preset id or name (video_info scope=render_presets): it gives codec, "
+            "size, bitrate and sound. Not with codec, quality or sound_only."
+        ),
+    )
+    codec: Literal["h264", "hevc", "prores", "av1", "dnxhr"] | None = Field(
+        default=None, description="Default h264. av1 goes into .mp4, dnxhr into .mov."
+    )
+    quality: Literal["high", "medium", "small"] | None = Field(
+        default=None, description="Default high."
+    )
+    range: _AudioRange | None = Field(
+        default=None, description="Timeline frames [from,to) to export; all if omitted."
+    )
+    audio: _RenderSound | None = Field(
+        default=None,
+        description="Sound of the export; with a preset, the keys given replace the preset's.",
+    )
+    sound_only: bool = Field(
+        default=False, description="Export the sound alone; no codec or quality."
+    )
+    subtitles: Literal["visible", "all"] | list[str] = Field(
+        default="visible",
+        description=(
+            'Subtitle tracks written beside the film as SRT: "visible" (the one subtitle '
+            'track the timeline shows, if any), "all" (every subtitle track, shown or '
+            "hidden), or a list of subtitle track ids; [] for none."
+        ),
+    )
+    replace: bool = False
+
+
+class _QueueJob(BaseModel):
+    model_config = ConfigDict(extra="forbid", json_schema_extra=_compact)
+
+    preset: str = Field(description="Render preset id or name.")
+    timeline: str | None = Field(default=None, description="Omit with one timeline.")
+    name: str | None = Field(
+        default=None,
+        description=(
+            "File name without folder or extension; default {timeline}_{preset}. Variables: "
+            "{timeline} {project} {preset} {codec} {resolution} {fps} {date} {time} {counter}."
+        ),
+    )
+    range: _AudioRange | None = Field(default=None, description="Timeline frames [from,to).")
+    subtitles: Literal["visible", "all"] | list[str] = "visible"
+    replace: bool = False
+
+
+class _RenderQueue(_Project):
+    model_config = ConfigDict(json_schema_extra=_compact)
+
+    action: Literal["list", "add", "start", "stop", "retry", "remove", "wait"]
+    jobs: list[_QueueJob] = Field(
+        default_factory=list, max_length=64, description="add: the jobs, all added or none."
+    )
+    folder: str = Field(
+        default="out",
+        description="add: folder the files are written in; made if it is missing.",
+    )
+    ids: list[str] = Field(
+        default_factory=list,
+        max_length=64,
+        description="Job ids: start (omit for every waiting job), retry, remove.",
+    )
+    wait_seconds: int = Field(
+        default=600,
+        ge=0,
+        le=3600,
+        description="start, wait: follow the run this long at most; 0 returns at once.",
+    )
 
 
 class _Graded(_Timeline):
@@ -970,6 +1070,179 @@ def _media_checked(
     return checked
 
 
+def _sound(given: _RenderSound | None) -> RenderAudio | None:
+    """The sound of an export as the client takes it."""
+    if given is None:
+        return None
+    normalize = given.normalize
+    return RenderAudio(
+        bus=given.bus,
+        rate=given.rate,
+        codec=given.codec,
+        bitrate=given.bitrate,
+        normalize=(
+            None
+            if normalize is None
+            else Normalization(normalize.standard, normalize.mode, normalize.target)
+        ),
+    )
+
+
+async def _rendered(
+    args: _Render, editor: Editor, videos: Videos, run: ToolRun, tool: str, path: Path | None
+) -> str:
+    """Export a timeline for ``video_render``.
+
+    By a codec and a quality, by a render preset, or its sound alone. Every file that the
+    export writes is one that the session may write, and the media of the timeline are media
+    that it may read: the engine reads and writes from where it runs, which is not where the
+    session works.
+
+    Raises:
+        DeliveryError: A preset is asked for with a codec, a quality or the sound alone, or
+            the sound alone with a codec or a quality; or there is no such preset.
+    """
+
+    def check(file: str, kind: Literal["read", "write"]) -> Path:
+        return videos.checked(run, tool, file, kind)
+
+    def progress(told: Progress) -> None:
+        if videos.progress is not None:
+            videos.progress(RenderProgress(run.call_id, editor.directory, told))
+
+    if args.preset is not None or args.sound_only:
+        given = [name for name in ("codec", "quality") if getattr(args, name) is not None]
+        if args.preset is not None and args.sound_only:
+            given.append("sound_only")
+        if given:
+            own = "a preset has its own" if args.preset is not None else "the sound alone has no"
+            raise delivery.DeliveryError(f"{own} codec and quality: leave out {', '.join(given)}")
+    target = await editor.timeline(args.timeline)
+    frames = (args.range.start, args.range.to) if args.range is not None else None
+    deliverer = delivery.Deliverer(editor.engine, check)
+    applied = None
+    if args.preset is not None:
+        sound = args.audio.model_dump(exclude_none=True) if args.audio is not None else None
+        applied = await deliverer.planned(
+            args.preset, target, frames=frames, subtitles=args.subtitles, audio=sound
+        )
+        extension = f".{applied.extension}"
+    elif args.sound_only:
+        codec = args.audio.codec if args.audio is not None else None
+        extension = f".{delivery.sound_extension(codec)}"
+    else:
+        extension = ".mov" if args.codec in ("prores", "dnxhr") else ".mp4"
+    if path is None:
+        path = check(str(Path("out") / (safe_name(target["name"]) + extension)), "write")
+    chosen = chosen_subtitles(target, args.subtitles)
+    more: dict[str, Any] = {}
+    if applied is not None:
+        # The engine names every file of the export: the films of clips, and what is beside.
+        files = await deliverer.files(applied.settings, path)
+        beside = [file for file in files if file.suffix.lower() in (".srt", ".vtt")]
+        more["preset"] = applied.preset
+        if applied.warnings:
+            more["warnings"] = list(applied.warnings)
+    else:
+        # Subtitles are written beside the film as SRT files.
+        beside = sidecars(target, path, chosen)
+        for sidecar in beside:
+            check(str(sidecar), "write")
+    if not args.sound_only and (applied is None or path.suffix.lower() == ".mp4"):
+        # The hardware fallback can publish a MOV beside the requested MP4.
+        check(str(path.with_suffix(".mov")), "write")
+    _, project = await editor.engine.project()
+    for media in delivery.media_of(project, target):
+        check(media, "read")
+    return await editor.rendered(
+        target["id"],
+        path,
+        codec=args.codec or "h264",
+        quality=args.quality or "high",
+        subtitle_tracks=chosen,
+        replace=args.replace,
+        told=progress,
+        frames=frames,
+        audio=_sound(args.audio),
+        video=not args.sound_only,
+        settings=applied.settings if applied is not None else None,
+        beside=beside,
+        more=more,
+    )
+
+
+async def _queued(
+    args: _RenderQueue,
+    editor: Editor,
+    videos: Videos,
+    run: ToolRun,
+    tool: str,
+    folder: Path | None,
+) -> dict[str, Any]:
+    """Do what ``video_render_queue`` is asked, and tell how the queue stands.
+
+    The editor is held while the queue is asked and changed, and let go while a run is
+    followed: the run is the engine's, and the timeline may be worked on meanwhile. A run is
+    started only if the session may write every file of its jobs, whoever added them.
+
+    Raises:
+        DeliveryError: ``retry`` or ``remove`` name no job, or ``add`` has none.
+    """
+
+    def check(file: str, kind: Literal["read", "write"]) -> Path:
+        return videos.checked(run, tool, file, kind)
+
+    def progress(told: Progress) -> None:
+        if videos.progress is not None:
+            videos.progress(RenderProgress(run.call_id, editor.directory, told))
+
+    engine = editor.engine
+    deliverer = delivery.Deliverer(engine, check)
+    if args.action in ("retry", "remove") and not args.ids:
+        raise delivery.DeliveryError(f"{args.action} takes ids: the jobs, as list names them")
+    async with editor.lock:
+        if args.action == "list":
+            return delivery.queue_told(await engine.render_queue())
+        if args.action == "add":
+            if folder is None:
+                folder = check(args.folder, "write")
+            folder.mkdir(parents=True, exist_ok=True)
+            asked = [
+                delivery.Asked(
+                    preset=job.preset,
+                    timeline=job.timeline,
+                    name=job.name,
+                    frames=(job.range.start, job.range.to) if job.range is not None else None,
+                    subtitles=job.subtitles,
+                    replace=job.replace,
+                )
+                for job in args.jobs
+            ]
+            return await deliverer.added(asked, folder, editor.timeline)
+        if args.action == "stop":
+            stopped = await engine.stop_render_queue()
+            return {"stopped": stopped, **delivery.queue_told(await engine.render_queue())}
+        if args.action == "retry":
+            again = await engine.retry_renders(args.ids)
+            return {"waiting": [delivery.job_told(job) for job in again]}
+        if args.action == "remove":
+            return {"removed": await engine.remove_queued_renders(args.ids)}
+        if args.action == "start":
+            queue = await engine.render_queue()
+            for job in queue.jobs:
+                if job.status == "queued" and (not args.ids or job.id in args.ids):
+                    for file in job.files or ((job.output,) if job.output else ()):
+                        check(file, "write")
+            following = await engine.start_render_queue(args.ids or None)
+        else:
+            following = await engine.follow_render_queue()
+    started: dict[str, Any] = {"started": list(following.jobs)} if args.action == "start" else {}
+    if args.action == "start" and args.wait_seconds == 0:
+        await following.aclose()
+        return {**started, "running": True}
+    return {**started, **await deliverer.waited(following, args.wait_seconds, progress)}
+
+
 def _failing(error: Exception) -> ToolFailure:
     if isinstance(error, EngineError):
         reason = str((error.data or {}).get("reason", "engine"))
@@ -1003,8 +1276,16 @@ def tools_of(videos: Videos) -> list[Tool[Any, str | look.Looked]]:
                 if isinstance(args, _Render) and args.path is not None
                 else None
             )
+            folder = (
+                videos.checked(run, tool, args.folder, "write")
+                if isinstance(args, _RenderQueue) and args.action == "add"
+                else None
+            )
             batch = _media_checked(args.edits, videos, run, tool) if isinstance(args, _Edit) else []
             editor = await videos.editor(run, tool, args.project)
+            if isinstance(args, _RenderQueue):
+                # It holds the editor itself, and lets it go while a run is followed.
+                return receipt(await _queued(args, editor, videos, run, tool, folder))
             async with editor.lock:
                 if isinstance(args, _Duck):
                     return receipt(
@@ -1072,45 +1353,7 @@ def tools_of(videos: Videos) -> list[Tool[Any, str | look.Looked]]:
                 if isinstance(args, _Correct):
                     return await editor.corrected(args.media, args.sentence, args.wrong, args.right)
                 if isinstance(args, _Render):
-                    target = await editor.timeline(args.timeline)
-                    if path is None:
-                        extension = ".mov" if args.codec == "prores" else ".mp4"
-                        path = videos.checked(
-                            run,
-                            tool,
-                            str(Path("out") / (safe_name(target["name"]) + extension)),
-                            "write",
-                        )
-                    # The hardware fallback can publish a MOV beside the requested MP4, and
-                    # subtitles are written beside the film as SRT files.
-                    videos.checked(run, tool, str(path.with_suffix(".mov")), "write")
-                    chosen = chosen_subtitles(target, args.subtitles)
-                    for sidecar in sidecars(target, path, chosen):
-                        videos.checked(run, tool, str(sidecar), "write")
-                    _, project = await editor.engine.project()
-                    used = {
-                        clip["source"]["media"]
-                        for track in target["tracks"]
-                        for clip in track.get("clips", [])
-                        if clip["source"].get("kind") == "media"
-                    }
-                    for item in project["media"]:
-                        if item["id"] in used:
-                            videos.checked(run, tool, item["path"], "read")
-
-                    def progress(told: Progress) -> None:
-                        if videos.progress is not None:
-                            videos.progress(RenderProgress(run.call_id, editor.directory, told))
-
-                    return await editor.rendered(
-                        target["id"],
-                        path,
-                        codec=args.codec,
-                        quality=args.quality,
-                        subtitle_tracks=chosen,
-                        replace=args.replace,
-                        told=progress,
-                    )
+                    return await _rendered(args, editor, videos, run, tool, path)
                 if isinstance(args, _Undo):
                     return await editor.undone(redo=args.redo)
                 if isinstance(args, _ClipKeys):
@@ -1321,10 +1564,15 @@ def tools_of(videos: Videos) -> list[Tool[Any, str | look.Looked]]:
                 "audio and an SRT beside it for each chosen subtitle track (by default "
                 "the one the timeline shows). Reports progress while waiting. "
                 "Existing files require replace=true. H.264/HEVC use available "
-                "hardware; ProRes MOV is the fallback."
+                "hardware; ProRes MOV is the fallback. preset exports by a render preset "
+                "(a platform's upload format, a master, sound only); range, audio and "
+                "sound_only choose the frames and the sound. The receipt has encoder, "
+                "fallback (not the encoder asked for), light (HDR), files and a preset's "
+                "warnings (crop: the picture is cut to its middle)."
             ),
             long=True,
         ),
+        tool("video_render_queue", _RenderQueue, _RENDER_QUEUE, long=True),
         tool(
             "video_undo",
             _Undo,
@@ -1348,7 +1596,9 @@ def tools_of(videos: Videos) -> list[Tool[Any, str | look.Looked]]:
                 "Omit timeline to list all. "
                 "scope=audio lists static mixer settings and this client's latest completed "
                 "analysis per timeline, with snapshot revision and stale status. It does not "
-                "measure audio or monitor jobs started by other clients."
+                "measure audio or monitor jobs started by other clients. "
+                "scope=render_presets lists the render presets in short (id, name, codec, size, "
+                "bitrate, sound), for video_render and video_render_queue."
             ),
             effect="read",
         ),
@@ -1445,6 +1695,18 @@ def tools_of(videos: Videos) -> list[Tool[Any, str | look.Looked]]:
         tool("video_look", _Look, _LOOK, effect="read"),
     ]
 
+
+_RENDER_QUEUE = (
+    "The render queue of the project, shared with the desktop's Deliver page: several outputs "
+    "of timelines, rendered one after another, each from the project as it is when its job "
+    "starts. list: the jobs and whether a run goes on. add: one job for each preset and "
+    "timeline, its file named in folder; refused where a file exists (replace) or another "
+    "job writes it. start (ids, or every waiting job) and wait follow the run for "
+    "wait_seconds at most and report each job (status, output, result or error) with a "
+    "summary; timed_out: the run goes on, so wait again or stop. stop cancels the job that "
+    "renders and leaves the others waiting. retry makes ended jobs wait again; remove takes "
+    "jobs out. While a run goes on video_render is refused as busy; editing is not."
+)
 
 _EDIT = """Edit the shared timeline with DaVinci-style commands, one atomic batch and undo step.
 Each item is {edit: command, timeline: id, ...} or a basic {op: command, ...}; omitted edit

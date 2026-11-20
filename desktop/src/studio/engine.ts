@@ -1972,6 +1972,8 @@ export interface RenderOptions extends RenderPicture {
   language?: string;
   /** The name of the timeline, which Save As suggests to name the file after. */
   name?: string;
+  /** The extension that Save As offers first, of those that hold the export: that of a preset of Quick Export (`mov` of a master of H.264). */
+  extension?: string;
   /** The sound of the export (phase 3, T6): its bus, rate, codec and Audio Normalization. */
   audio?: RenderAudio;
   /** How the subtitle tracks are written, each way once; as SRT beside the film where left out. */
@@ -2468,6 +2470,7 @@ export interface PageMethods {
   // The render queue of the project, and the render presets (PROTOCOL.md, "The render queue" and "Render presets"). Jobs are added
   // and changed, and files of presets read and written, by the main process, which names the files (see the mirror's test).
   'render.queue.list': import('./render/queue').RenderQueue;
+  'render.queue.name': import('./render/queue').RenderQueueName;
   'render.queue.remove': { removed: string[] };
   'render.queue.reorder': Record<string, never>;
   'render.queue.clear': { removed: string[] };

@@ -332,6 +332,11 @@ describe('the bridge of the main window', () => {
     expect((handed('render', { timeline: 't1', audio: { normalize: 'ebu-r128' } })![1] as { audio: unknown }).audio).toEqual({ normalize: 'ebu-r128' });
     // The name of the timeline goes over, for Save As to suggest a file named after it.
     expect(handed('render', { timeline: 't1', codec: 'h264', quality: 'high', subtitle_tracks: [], name: 'Main', ...more })![1]).toMatchObject({ name: 'Main' });
+    // The extension that a preset of Quick Export prefers goes over where it is one, for Save As to offer first; else nothing of it.
+    expect(handed('render', { timeline: 't1', codec: 'h264', quality: 'high', subtitle_tracks: [], extension: 'mov' })![1]).toMatchObject({ extension: 'mov' });
+    for (const extension of [undefined, null, 7, ['mov']]) {
+      expect(handed('render', { timeline: 't1', codec: 'h264', quality: 'high', subtitle_tracks: [], extension })![1]).not.toHaveProperty('extension');
+    }
     // The settings of Deliver go over one by one, the lists copied, and nothing else that came with them or lies within them.
     const formats = ['burned', 'vtt'];
     const clipTracks = ['V1'];

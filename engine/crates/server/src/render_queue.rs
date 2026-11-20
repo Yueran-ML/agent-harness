@@ -100,6 +100,14 @@ pub trait Runner: Send + Sync {
     /// stopping.
     fn prepare(&self, kind: Kind, project: Project, settings: Value) -> Result<Prepared, Fault>;
 
+    /// The files that an export of a timeline with `settings` would write in `project`, were
+    /// it started (`render.files`): the film, or the film of each clip, and what is written
+    /// beside it. Nothing is looked for where they would be written.
+    ///
+    /// # Errors
+    /// The export cannot be, for another reason than a file that is there.
+    fn files(&self, project: Project, settings: Value) -> Result<Vec<PathBuf>, Fault>;
+
     /// Ask for the export `render` to be cancelled.
     fn cancel(&self, render: &str);
 }
@@ -136,6 +144,12 @@ impl Runner for Exports {
             render: launch.job.clone(),
             go: Box::new(move || launch.start()),
         })
+    }
+
+    fn files(&self, project: Project, settings: Value) -> Result<Vec<PathBuf>, Fault> {
+        let request: crate::render::Request = serde_json::from_value(settings)
+            .map_err(|error| not_settings("render.start", &error))?;
+        self.renders.files(project, request)
     }
 
     fn cancel(&self, render: &str) {
@@ -181,6 +195,20 @@ pub struct Change {
     pub preset: Option<String>,
 }
 
+/// `render.queue.name`: the settings of a job of a timeline whose name is worked out.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Name {
+    pub settings: Map<String, Value>,
+    #[serde(default)]
+    pub preset: Option<String>,
+    #[serde(default)]
+    pub utc_offset: i32,
+    /// The job that would be changed to these settings, which is not in its own way.
+    #[serde(default)]
+    pub job: Option<String>,
+}
+
 /// Which jobs `render.queue.clear` takes away.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -217,15 +245,40 @@ struct State {
     wake: Option<mpsc::Sender<()>>,
 }
 
+/// What is asked of a job, and what it is worked out by.
+struct Asked<'a> {
+    settings: &'a Map<String, Value>,
+    /// The name of the preset that it was made from.
+    preset: Option<&'a str>,
+    project: &'a Project,
+    /// The seconds since 1970 by the clock of the place of the job.
+    now: i64,
+}
+
 /// What a job writes, as it is checked.
 struct Checked {
-    /// The file (of photos, the folder).
+    /// The file that its `path` names, the name of it made (of photos, the folder).
     path: PathBuf,
+    /// What it is shown to write: that file; of a job of clips and of photos, the folder.
+    output: PathBuf,
+    /// Every file that it would write, as `render.files` says them; none, of photos.
+    files: Vec<PathBuf>,
+    /// The settings that it starts with: its `path` and the names of its clips made.
+    settings: Map<String, Value>,
+    /// The variables of its name, by their names.
+    variables: Vec<&'static str>,
     /// The name of the job where none is given.
     name: String,
-    /// Whether no other job is held to write another file: its name has a `{counter}`, or it
-    /// is of photos, whose names are kept apart as they are written.
+    /// Whether no other job is held to write other files: the name of its one film has a
+    /// `{counter}`, or it is of photos, whose names are kept apart as they are written.
     apart: bool,
+}
+
+/// What is in the way of a job: the files of it that are there, and the job that waits or
+/// renders and writes one of its files, with that file.
+struct InTheWay {
+    exists: Vec<PathBuf>,
+    duplicate: Option<(String, PathBuf)>,
 }
 
 /// What the thread of the queue does next.
@@ -308,43 +361,66 @@ fn each_once(ids: &[String]) -> Result<(), Fault> {
     Ok(())
 }
 
-/// Whether the name of the file of a job of a timeline has a `{counter}`.
+/// Whether a job of a timeline with `settings` is kept apart from the others: it writes one
+/// film, and the name of its file has a `{counter}`.
 fn counted(settings: &Map<String, Value>) -> bool {
-    settings
-        .get("path")
-        .and_then(Value::as_str)
-        .and_then(|path| Path::new(path).file_name()?.to_str())
-        .and_then(|file| Pattern::of_file(file).ok())
-        .is_some_and(|(pattern, _)| pattern.has(Variable::Counter))
+    settings.get("mode").and_then(Value::as_str) != Some("clips")
+        && settings
+            .get("path")
+            .and_then(Value::as_str)
+            .and_then(|path| Path::new(path).file_name()?.to_str())
+            .and_then(|file| Pattern::of_file(file).ok())
+            .is_some_and(|(pattern, _)| pattern.has(Variable::Counter))
 }
 
-/// The job of `table`, but `but`, that waits or renders and writes the file `path`.
-fn writer_of<'t>(table: &'t Table, path: &Path, but: Option<&str>) -> Option<&'t Job> {
-    let file = identity(path);
-    table.jobs.iter().find(|job| {
-        Some(job.id.as_str()) != but
-            && job.kind == Kind::Timeline
-            && matches!(job.status, Status::Queued | Status::Rendering)
-            && !counted(&job.settings)
-            && job
-                .output
-                .as_deref()
-                .is_some_and(|output| identity(Path::new(output)) == file)
-    })
+/// The refusal of a variable `name` that is not of the name that it is written in (`-32602`,
+/// `variable`).
+fn not_a_variable(name: &str, why: &str) -> Fault {
+    Fault::params(format!("{{{name}}} {why}"))
+        .with_data(json!({"reason": "variable", "variable": name}))
+}
+
+/// The minutes that a clock is ahead of UTC, `offset`, where a clock has them.
+fn checked_offset(offset: i32) -> Result<i32, Fault> {
+    if !(UTC_OFFSETS.0..=UTC_OFFSETS.1).contains(&offset) {
+        return Err(Fault::params(
+            "utc_offset: the minutes that a clock is ahead of UTC, from -720 to 840",
+        )
+        .with_data(json!({"reason": "utc_offset"})));
+    }
+    Ok(offset)
+}
+
+/// The films that an export of clips told that it wrote (`written` of `render.progress`).
+fn written_of(note: &Value) -> Vec<String> {
+    note["written"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|file| file.as_str().map(str::to_owned))
+        .collect()
 }
 
 /// What a job that is done came to: what the last `render.progress` of it told, without what
-/// names the export and its state, and the bytes of its file.
+/// names the export and its state, and the bytes of its file; of a job of clips, of all its
+/// films together.
 fn result_of(note: &Value) -> Value {
     let mut result = note.as_object().cloned().unwrap_or_default();
     for key in ["job", "state", "measuring"] {
         result.remove(key);
     }
-    let bytes = note["path"]
-        .as_str()
-        .and_then(|path| fs::metadata(path).ok())
-        .filter(fs::Metadata::is_file)
-        .map(|meta| meta.len());
+    let size = |path: &str| {
+        fs::metadata(path)
+            .ok()
+            .filter(fs::Metadata::is_file)
+            .map(|meta| meta.len())
+    };
+    let films = written_of(note);
+    let bytes = if films.is_empty() {
+        note["path"].as_str().and_then(size)
+    } else {
+        Some(films.iter().filter_map(|film| size(film)).sum())
+    };
     if let Some(bytes) = bytes {
         result.insert("bytes".to_owned(), json!(bytes));
     }
@@ -519,23 +595,37 @@ impl Queue {
         }
     }
 
-    /// What a job of a timeline with `settings` writes in `project` at `now` (seconds since
-    /// 1970 by the clock of its place), its `{counter}` the first that `taken` does not take.
+    /// What a job of a timeline writes, as `asked` says it, its `{counter}` the first that
+    /// `taken` does not take: its path with the name of its file made, the settings that it
+    /// starts with, and every file that it would write, as `runner` says them (`render.files`).
+    ///
+    /// # A job of clips
+    ///
+    /// Of a job that renders each clip as a file of its own (`"mode": "clips"`) the names of
+    /// the films are a pattern of the export's (`clips.name`), in which the queue's variables
+    /// may be written too: they are filled here, and what is of each clip (`{clip}`, `{reel}`,
+    /// `{index}`, `{track}`, `{stem}`) is handed on. That pattern may be written in the name of
+    /// the file instead, where no `clips.name` is given: the name of the file is then that
+    /// pattern without what is of each clip.
+    #[allow(
+        clippy::too_many_lines,
+        reason = "each check of the settings in turn, then what they make"
+    )]
     fn timeline_job(
         &self,
-        settings: &Map<String, Value>,
-        preset: Option<&str>,
-        project: &Project,
-        now: i64,
+        asked: &Asked,
+        runner: Option<&dyn Runner>,
         taken: impl Fn(&Path) -> bool,
     ) -> Result<Checked, Fault> {
+        let settings = asked.settings;
         serde_json::from_value::<crate::render::Request>(Value::Object(settings.clone()))
             .map_err(|error| not_settings("render.start", &error))?;
         let id = settings
             .get("timeline")
             .and_then(Value::as_str)
             .unwrap_or_default();
-        let timeline = project
+        let timeline = asked
+            .project
             .timelines
             .iter()
             .find(|timeline| timeline.id == id)
@@ -558,14 +648,53 @@ impl Queue {
             return Err(Fault::params("the export directory must already exist"));
         }
         let (pattern, extension) = Pattern::of_file(file)?;
-        for (variable, name) in [(Variable::Clip, "clip"), (Variable::Reel, "reel")] {
-            if pattern.has(variable) {
-                return Err(Fault::params(format!(
-                    "{{{name}}} is of Individual Clips, which the queue does not render: a job \
-                     writes its timeline as one file"
-                ))
-                .with_data(json!({"reason": "variable", "variable": name})));
-            }
+        // What is of each clip is of a job of clips, and is said once.
+        let clips = settings.get("mode").and_then(Value::as_str) == Some("clips");
+        let named = settings
+            .get("clips")
+            .and_then(|clips| clips.get("name"))
+            .and_then(Value::as_str);
+        let of_a_clip = pattern.of_a_clip();
+        let refusal = if pattern.has(Variable::Stem) {
+            Some((
+                Variable::Stem,
+                "is the name of the file itself: it is written in the names of the clips \
+                 (clips.name)",
+            ))
+        } else if let Some(variable) = of_a_clip.filter(|_| !clips) {
+            Some((
+                variable,
+                "is of a job that renders each clip as a file of its own (mode clips): a job of \
+                 one film writes its timeline as one file",
+            ))
+        } else if let Some(variable) = of_a_clip.filter(|_| named.is_some()) {
+            Some((
+                variable,
+                "is written in the name of the file or in clips.name, and not in both",
+            ))
+        } else {
+            None
+        };
+        if let Some((variable, why)) = refusal {
+            return Err(not_a_variable(variable.name(), why));
+        }
+        let of_clips = if let Some(named) = named {
+            Some(Pattern::parse(named)?)
+        } else if of_a_clip.is_some() {
+            Some(pattern.clone())
+        } else {
+            None
+        };
+        // A counter is the first whose one film is not there: of clips there is no such film.
+        let numbered = pattern.has(Variable::Counter)
+            || of_clips
+                .as_ref()
+                .is_some_and(|names| names.has(Variable::Counter));
+        if clips && numbered {
+            return Err(not_a_variable(
+                "counter",
+                "is of a job of one film: the clips of a job of clips are numbered by {index}",
+            ));
         }
         let picture = settings.get("size");
         let side = |name: &str, of_timeline: u32| {
@@ -575,6 +704,16 @@ impl Queue {
                 .and_then(|side| u32::try_from(side).ok())
                 .unwrap_or(of_timeline)
         };
+        // The frames a second of the film: those asked for, or the timeline's.
+        let whole = |rate: &Value, part: &str| {
+            rate.get(part)
+                .and_then(Value::as_u64)
+                .and_then(|part| u32::try_from(part).ok())
+        };
+        let rate = settings
+            .get("rate")
+            .and_then(|rate| Some((whole(rate, "num")?, whole(rate, "den")?)))
+            .unwrap_or((timeline.rate.num, timeline.rate.den));
         let codec = settings
             .get("codec")
             .and_then(Value::as_str)
@@ -588,72 +727,193 @@ impl Queue {
         let facts = Facts {
             timeline: &timeline.name,
             project: &project_name,
-            preset: preset.unwrap_or(""),
+            preset: asked.preset.unwrap_or(""),
             codec,
             width: side("width", timeline.width),
             height: side("height", timeline.height),
-            rate: (timeline.rate.num, timeline.rate.den),
-            now,
-            clip: "",
-            reel: "",
+            rate,
+            now: asked.now,
+        };
+        let path = pattern
+            .without_clips()
+            .file(folder, extension.as_deref(), &facts, taken);
+        let mut resolved = settings.clone();
+        resolved.insert(
+            "path".to_owned(),
+            Value::String(path.to_string_lossy().into_owned()),
+        );
+        let mut variables = pattern.variables();
+        if let Some(names) = &of_clips {
+            let handed = resolved.entry("clips").or_insert_with(|| json!({}));
+            if let Some(handed) = handed.as_object_mut() {
+                handed.insert("name".to_owned(), Value::String(names.clips_name(&facts)));
+            }
+            for variable in names.variables() {
+                if !variables.contains(&variable) {
+                    variables.push(variable);
+                }
+            }
+        }
+        let files = if let Some(runner) = runner {
+            runner.files(asked.project.clone(), Value::Object(resolved.clone()))?
+        } else {
+            vec![path.clone()]
         };
         Ok(Checked {
-            path: pattern.file(folder, extension.as_deref(), &facts, taken),
+            output: if clips {
+                folder.to_owned()
+            } else {
+                path.clone()
+            },
+            path,
+            files,
+            settings: resolved,
+            variables,
             name: timeline.name.clone(),
             apart: pattern.has(Variable::Counter),
         })
     }
 
-    /// Check a job of `kind` with `settings` as it is added or changed: what it would write
-    /// if it started now.
+    /// Check a job of `kind` as it is added or changed, as `asked` says it: what it would
+    /// write if it started now.
     ///
     /// # Errors
     /// Its settings are not those of its export or hold a `revision` (`settings`); its
     /// timeline, its photos or its folder are not there; its name is no pattern (`name`,
-    /// `variable`); or the file that it would write is there and it does not say `replace`
-    /// (`exists`).
+    /// `variable`); or its export cannot be, as `render.files` refuses it.
     fn check(
         &self,
         kind: Kind,
-        settings: &Map<String, Value>,
-        preset: Option<&str>,
-        project: &Project,
-        now: i64,
+        asked: &Asked,
+        runner: Option<&dyn Runner>,
     ) -> Result<Checked, Fault> {
-        if settings.contains_key("revision") {
+        if asked.settings.contains_key("revision") {
             return Err(Fault::params(
                 "a job of the queue takes no revision: it renders the project as it is when it \
                  starts",
             )
             .with_data(json!({"reason": "settings"})));
         }
-        match kind {
-            Kind::Timeline => {
-                let found = self.timeline_job(settings, preset, project, now, |_| false)?;
-                let replace = settings
-                    .get("replace")
-                    .and_then(Value::as_bool)
-                    .unwrap_or(false);
-                if !found.apart && !replace && fs::symlink_metadata(&found.path).is_ok() {
-                    return Err(Fault::new(rpc::REFUSED, "the export file already exists")
-                        .with_data(
-                            json!({"reason": "exists", "path": found.path.to_string_lossy()}),
-                        ));
-                }
-                Ok(found)
-            }
-            Kind::Photos => {
-                let request: crate::photo::export::Request =
-                    serde_json::from_value(Value::Object(settings.clone()))
-                        .map_err(|error| not_settings("photo.export", &error))?;
-                let plan = crate::photo::export::Plan::new(project, &request, &self.dir)?;
-                Ok(Checked {
-                    path: plan.folder,
-                    name: format!("Photos ({})", request.photos.len()),
-                    apart: true,
-                })
-            }
+        if kind == Kind::Timeline {
+            return self.timeline_job(asked, runner, |_| false);
         }
+        let request: crate::photo::export::Request =
+            serde_json::from_value(Value::Object(asked.settings.clone()))
+                .map_err(|error| not_settings("photo.export", &error))?;
+        let plan = crate::photo::export::Plan::new(asked.project, &request, &self.dir)?;
+        Ok(Checked {
+            path: plan.folder.clone(),
+            output: plan.folder,
+            files: Vec::new(),
+            settings: asked.settings.clone(),
+            variables: Vec::new(),
+            name: format!("Photos ({})", request.photos.len()),
+            apart: true,
+        })
+    }
+
+    /// What is in the way of a job that would write what `found` says, were it added to
+    /// `table` (in place of job `but`): the files of it that are there, and the job that waits
+    /// or renders and writes one of them, with that file.
+    fn in_the_way(table: &Table, found: &Checked, but: Option<&str>) -> InTheWay {
+        let exists: Vec<PathBuf> = found
+            .files
+            .iter()
+            .filter(|file| fs::symlink_metadata(file).is_ok())
+            .cloned()
+            .collect();
+        let mine: Vec<PathBuf> = found.files.iter().map(|file| identity(file)).collect();
+        let duplicate = table.jobs.iter().find_map(|job| {
+            let rival = Some(job.id.as_str()) != but
+                && job.kind == Kind::Timeline
+                && matches!(job.status, Status::Queued | Status::Rendering)
+                && !counted(&job.settings);
+            if !rival {
+                return None;
+            }
+            // A job kept before its files were (an older table) writes its output.
+            let theirs = job
+                .files
+                .iter()
+                .chain(job.output.iter().filter(|_| job.files.is_empty()));
+            theirs
+                .map(|file| identity(Path::new(file)))
+                .find_map(|file| mine.iter().position(|own| *own == file))
+                .map(|at| (job.id.clone(), found.files[at].clone()))
+        });
+        InTheWay { exists, duplicate }
+    }
+
+    /// Refuse a job that would write what `found` says where something is in its way in
+    /// `table`: a file that is there, unless the job replaces it; or a job that waits or
+    /// renders and writes one of its files. A job that is kept apart is never refused so.
+    fn refuse_in_the_way(table: &Table, found: &Checked, but: Option<&str>) -> Result<(), Fault> {
+        if found.apart {
+            return Ok(());
+        }
+        let way = Queue::in_the_way(table, found, but);
+        let replace = found
+            .settings
+            .get("replace")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
+        if let Some(there) = way.exists.first().filter(|_| !replace) {
+            return Err(Fault::new(rpc::REFUSED, "the export file already exists")
+                .with_data(json!({"reason": "exists", "path": there.to_string_lossy()})));
+        }
+        if let Some((other, file)) = &way.duplicate {
+            return Err(duplicate(file, other));
+        }
+        Ok(())
+    }
+
+    /// `render.queue.name`: what a job of a timeline with these settings would write if it
+    /// were added now, worked out as [`Queue::add`] works it out, and what is in its way; of
+    /// the job `job`, as it would be changed to.
+    ///
+    /// ```text
+    /// {"name": "Cut_1920x1080.mp4", "path": "C:/Exports/Cut_1920x1080.mp4",
+    ///  "output": "C:/Exports/Cut_1920x1080.mp4", "files": ["C:/Exports/Cut_1920x1080.mp4"],
+    ///  "variables": ["timeline", "resolution"], "exists": [], "duplicate": null}
+    /// ```
+    ///
+    /// # Errors
+    /// As [`Queue::add`] refuses the settings and the name of a job; a file that is there and a
+    /// job that writes the same file are answered (`exists`, `duplicate`), not refused.
+    pub fn name(&self, request: &Name) -> Result<Value, Fault> {
+        let offset = checked_offset(request.utc_offset)?;
+        let preset = request
+            .preset
+            .as_deref()
+            .map(|preset| checked_name(preset, "preset"))
+            .transpose()?;
+        let (project, _) = (self.snapshot)();
+        let runner = self.lock().runner.clone();
+        let asked = Asked {
+            settings: &request.settings,
+            preset: preset.as_deref(),
+            project: &project,
+            now: (self.clock)() + i64::from(offset) * 60,
+        };
+        let found = self.check(Kind::Timeline, &asked, runner.as_deref())?;
+        let way = Queue::in_the_way(&self.lock().table, &found, request.job.as_deref());
+        let mut said = json!({
+            "name": found.path.file_name().map(|name| name.to_string_lossy().into_owned()),
+            "path": found.path.to_string_lossy(),
+            "output": found.output.to_string_lossy(),
+            "files": lossy(&found.files),
+            "variables": found.variables,
+            "exists": lossy(&way.exists),
+            "duplicate": way.duplicate.map(|(job, _)| job),
+        });
+        if let Some(names) = found
+            .settings
+            .get("clips")
+            .and_then(|clips| clips.get("name"))
+        {
+            said["clips_name"] = names.clone();
+        }
+        Ok(said)
     }
 
     /// The name and the preset of a job to add, each checked, and what the job would write.
@@ -662,6 +922,7 @@ impl Queue {
         new: &NewJob,
         project: &Project,
         now: i64,
+        runner: Option<&dyn Runner>,
     ) -> Result<(Option<String>, Option<String>, Checked), Fault> {
         let name = new
             .name
@@ -673,7 +934,13 @@ impl Queue {
             .as_deref()
             .map(|preset| checked_name(preset, "preset"))
             .transpose()?;
-        let found = self.check(new.kind, &new.settings, preset.as_deref(), project, now)?;
+        let asked = Asked {
+            settings: &new.settings,
+            preset: preset.as_deref(),
+            project,
+            now,
+        };
+        let found = self.check(new.kind, &asked, runner)?;
         Ok((name, preset, found))
     }
 
@@ -692,20 +959,16 @@ impl Queue {
                 "render.queue.add takes 1 to {MOST_AT_ONCE} jobs"
             )));
         }
-        if !(UTC_OFFSETS.0..=UTC_OFFSETS.1).contains(&request.utc_offset) {
-            return Err(Fault::params(
-                "utc_offset: the minutes that a clock is ahead of UTC, from -720 to 840",
-            )
-            .with_data(json!({"reason": "utc_offset"})));
-        }
         let Add { jobs, utc_offset } = request;
+        let utc_offset = checked_offset(utc_offset)?;
         let (project, _) = (self.snapshot)();
+        let runner = self.lock().runner.clone();
         let now = (self.clock)();
         let local = now + i64::from(utc_offset) * 60;
         let mut checked = Vec::with_capacity(jobs.len());
         for (index, new) in jobs.into_iter().enumerate() {
             let found = self
-                .check_new(&new, &project, local)
+                .check_new(&new, &project, local, runner.as_deref())
                 .map_err(|fault| at_index(fault, index))?;
             checked.push((new.kind, new.settings, found));
         }
@@ -723,11 +986,8 @@ impl Queue {
             let mut added = Vec::with_capacity(checked.len());
             for (index, (kind, settings, (name, preset, found))) in checked.into_iter().enumerate()
             {
-                if !found.apart {
-                    if let Some(other) = writer_of(&table, &found.path, None) {
-                        return Err(duplicate(&found.path, &other.id, Some(index)));
-                    }
-                }
+                Queue::refuse_in_the_way(&table, &found, None)
+                    .map_err(|fault| at_index(fault, index))?;
                 let job = Job {
                     id: table.new_id(),
                     name: name.unwrap_or(found.name),
@@ -736,7 +996,8 @@ impl Queue {
                     preset,
                     utc_offset,
                     status: Status::Queued,
-                    output: Some(found.path.to_string_lossy().into_owned()),
+                    output: Some(found.output.to_string_lossy().into_owned()),
+                    files: lossy(&found.files),
                     progress: None,
                     added: names::rfc3339(now),
                     started: None,
@@ -796,15 +1057,16 @@ impl Queue {
             after.settings = settings;
         }
         let (project, _) = (self.snapshot)();
-        let local = (self.clock)() + i64::from(after.utc_offset) * 60;
-        let found = self.check(
-            after.kind,
-            &after.settings,
-            after.preset.as_deref(),
-            &project,
-            local,
-        )?;
-        after.output = Some(found.path.to_string_lossy().into_owned());
+        let runner = self.lock().runner.clone();
+        let asked = Asked {
+            settings: &after.settings,
+            preset: after.preset.as_deref(),
+            project: &project,
+            now: (self.clock)() + i64::from(after.utc_offset) * 60,
+        };
+        let found = self.check(after.kind, &asked, runner.as_deref())?;
+        after.output = Some(found.output.to_string_lossy().into_owned());
+        after.files = lossy(&found.files);
         let note = {
             let mut guard = self.lock();
             let state = &mut *guard;
@@ -814,11 +1076,7 @@ impl Queue {
             if table.jobs[at] != before {
                 return Err(not_queued(&table.jobs[at]));
             }
-            if !found.apart {
-                if let Some(other) = writer_of(&table, &found.path, Some(&after.id)) {
-                    return Err(duplicate(&found.path, &other.id, None));
-                }
-            }
+            Queue::refuse_in_the_way(&table, &found, Some(&after.id))?;
             table.jobs[at].clone_from(&after);
             self.commit(state, table)?;
             Queue::listed(state)
@@ -1051,16 +1309,28 @@ impl Queue {
                         frames: note["frames"].as_u64().unwrap_or(0),
                         fps: note["fps"].as_f64().unwrap_or(0.0),
                     });
+                    let films = written_of(note);
                     if over {
                         job.ended = Some(names::rfc3339(now));
                         job.render = None;
+                        // The films of a job of clips that did not finish are kept.
+                        if said != "done" && !films.is_empty() {
+                            job.result = Some(json!({"written": films}));
+                        }
                     }
                     match said {
                         "done" => {
                             job.status = Status::Done;
                             job.result = Some(result_of(note));
-                            if let Some(path) = note["path"].as_str() {
+                            if !films.is_empty() {
+                                // Of clips: the films that were written, in their folder.
+                                job.files.clone_from(&films);
+                            } else if let Some(path) = note["path"].as_str() {
+                                // The film as it was written: a `.mov`, where it fell back.
                                 job.output = Some(path.to_owned());
+                                if let Some(film) = job.files.first_mut() {
+                                    path.clone_into(film);
+                                }
                             }
                         }
                         "failed" => {
@@ -1160,14 +1430,13 @@ impl Queue {
         // The snapshot is taken now, as the job starts: it renders this revision.
         let (project, revision) = (self.snapshot)();
         let local = (self.clock)() + i64::from(job.utc_offset) * 60;
-        let prepared = self
-            .ready(&job, &project, local)
-            .and_then(|(settings, output)| {
-                let prepared = runner.prepare(job.kind, project, Value::Object(settings))?;
-                Ok((prepared, output))
-            });
+        let prepared = self.ready(&job, &project, local, runner).and_then(|found| {
+            let settings = Value::Object(found.settings.clone());
+            let prepared = runner.prepare(job.kind, project, settings)?;
+            Ok((prepared, found))
+        });
         match prepared {
-            Ok((prepared, output)) => {
+            Ok((prepared, found)) => {
                 let (stop, note) = {
                     let mut guard = self.lock();
                     let state = &mut *guard;
@@ -1175,7 +1444,8 @@ impl Queue {
                         let kept = &mut state.table.jobs[at];
                         kept.revision = Some(revision);
                         kept.render = Some(prepared.render.clone());
-                        kept.output = Some(output);
+                        kept.output = Some(found.output.to_string_lossy().into_owned());
+                        kept.files = lossy(&found.files);
                     }
                     let mut stop = false;
                     if let Some(active) = &mut state.active {
@@ -1234,35 +1504,42 @@ impl Queue {
         }
     }
 
-    /// The settings that `job` starts with in `project` at `now`, and what it writes: of a
-    /// timeline, its `path` with its name made, the `{counter}` the first whose file is not
-    /// there.
+    /// What `job` starts with in `project` at `now`: of a timeline, its settings with the name
+    /// of its file made, the `{counter}` the first whose file is not there, and the files that
+    /// it writes, as `runner` says them.
     fn ready(
         &self,
         job: &Job,
         project: &Project,
         now: i64,
-    ) -> Result<(Map<String, Value>, String), Fault> {
-        let mut settings = job.settings.clone();
-        match job.kind {
-            Kind::Timeline => {
-                let found =
-                    self.timeline_job(&settings, job.preset.as_deref(), project, now, |path| {
-                        fs::symlink_metadata(path).is_ok()
-                    })?;
-                let path = found.path.to_string_lossy().into_owned();
-                settings.insert("path".to_owned(), Value::String(path.clone()));
-                Ok((settings, path))
-            }
-            Kind::Photos => {
-                let folder = settings
-                    .get("folder")
-                    .and_then(Value::as_str)
-                    .unwrap_or_default()
-                    .to_owned();
-                Ok((settings, folder))
-            }
+        runner: &dyn Runner,
+    ) -> Result<Checked, Fault> {
+        let asked = Asked {
+            settings: &job.settings,
+            preset: job.preset.as_deref(),
+            project,
+            now,
+        };
+        if job.kind == Kind::Timeline {
+            return self.timeline_job(&asked, Some(runner), |path| {
+                fs::symlink_metadata(path).is_ok()
+            });
         }
+        let folder = PathBuf::from(
+            job.settings
+                .get("folder")
+                .and_then(Value::as_str)
+                .unwrap_or_default(),
+        );
+        Ok(Checked {
+            path: folder.clone(),
+            output: folder,
+            files: Vec::new(),
+            settings: job.settings.clone(),
+            variables: Vec::new(),
+            name: job.name.clone(),
+            apart: true,
+        })
     }
 }
 
@@ -1288,8 +1565,8 @@ fn rendering(id: &str) -> Fault {
 }
 
 /// A job that would write the file `path` that job `other` writes (`-32001`, `duplicate`).
-fn duplicate(path: &Path, other: &str, index: Option<usize>) -> Fault {
-    let fault = Fault::new(
+fn duplicate(path: &Path, other: &str) -> Fault {
+    Fault::new(
         rpc::REFUSED,
         format!(
             "job {other} of the queue writes {} already: give the file another name, or a \
@@ -1297,11 +1574,15 @@ fn duplicate(path: &Path, other: &str, index: Option<usize>) -> Fault {
             path.display()
         ),
     )
-    .with_data(json!({"reason": "duplicate", "path": path.to_string_lossy(), "job": other}));
-    match index {
-        Some(index) => at_index(fault, index),
-        None => fault,
-    }
+    .with_data(json!({"reason": "duplicate", "path": path.to_string_lossy(), "job": other}))
+}
+
+/// Paths as they are kept in the table.
+fn lossy(paths: &[PathBuf]) -> Vec<String> {
+    paths
+        .iter()
+        .map(|path| path.to_string_lossy().into_owned())
+        .collect()
 }
 
 /// Whether `method` is one of this module's.
@@ -1377,6 +1658,14 @@ pub async fn call(
                 params,
             )?;
             json!({"jobs": blocking(move || queue.add(request)).await?})
+        }
+        "render.queue.name" => {
+            let request: Name = rpc::params(
+                method,
+                r#"{"settings": {...}, "preset"?: "...", "utc_offset"?: 480, "job"?: "job-1"}"#,
+                params,
+            )?;
+            blocking(move || queue.name(&request)).await?
         }
         "render.queue.change" => {
             let request: Change = rpc::params(

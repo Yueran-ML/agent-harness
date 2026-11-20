@@ -51,7 +51,8 @@ const YOUTUBE: &str = "YouTube's recommended upload settings: a key frame every 
                        AAC at 48 kHz (320 kb/s, the most that the engine writes; YouTube asks for \
                        384). B-frames are left to the encoder.";
 const YOUTUBE_AV1: &str = "YouTube takes AV1 and publishes no rate of bits for it: this has the \
-                           rates that it recommends for H.264 at this size.";
+                           rates that it recommends for H.264 at this size, and a key frame every \
+                           half second.";
 const BILIBILI: &str = "Bilibili publishes no upload specification and encodes every upload \
                         again: these are the engine's recommendation, the rates that YouTube asks \
                         for at this size.";
@@ -118,9 +119,8 @@ impl Platform {
                 extension: "mp4".to_owned(),
                 settings,
                 high_rate_bitrate: Some(megabits(high.0, high.1)),
-                // A key frame every half second, of H.264 and HEVC, whose interval the engine
-                // takes.
-                keyframe_seconds: (self.codec != "av1").then_some(0.5),
+                // A key frame every half second.
+                keyframe_seconds: Some(0.5),
                 quick_export: self.quick_export,
             },
         }

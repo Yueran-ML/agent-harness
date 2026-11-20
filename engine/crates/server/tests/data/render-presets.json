@@ -31,8 +31,8 @@
         "average": 12000000,
         "max": 18000000
       },
-      "quick_export": true,
-      "keyframe_seconds": 0.5
+      "keyframe_seconds": 0.5,
+      "quick_export": true
     },
     {
       "id": "builtin:bilibili_4k",
@@ -64,8 +64,8 @@
         "average": 60000000,
         "max": 68000000
       },
-      "quick_export": false,
-      "keyframe_seconds": 0.5
+      "keyframe_seconds": 0.5,
+      "quick_export": false
     },
     {
       "id": "builtin:douyin_vertical",
@@ -98,8 +98,8 @@
         "average": 12000000,
         "max": 18000000
       },
-      "quick_export": true,
-      "keyframe_seconds": 0.5
+      "keyframe_seconds": 0.5,
+      "quick_export": true
     },
     {
       "id": "builtin:youtube_720p",
@@ -132,8 +132,8 @@
         "average": 7500000,
         "max": 11200000
       },
-      "quick_export": false,
-      "keyframe_seconds": 0.5
+      "keyframe_seconds": 0.5,
+      "quick_export": false
     },
     {
       "id": "builtin:youtube_1080p",
@@ -166,8 +166,8 @@
         "average": 12000000,
         "max": 18000000
       },
-      "quick_export": true,
-      "keyframe_seconds": 0.5
+      "keyframe_seconds": 0.5,
+      "quick_export": true
     },
     {
       "id": "builtin:youtube_1440p",
@@ -200,8 +200,8 @@
         "average": 24000000,
         "max": 36000000
       },
-      "quick_export": false,
-      "keyframe_seconds": 0.5
+      "keyframe_seconds": 0.5,
+      "quick_export": false
     },
     {
       "id": "builtin:youtube_4k",
@@ -234,8 +234,8 @@
         "average": 60000000,
         "max": 68000000
       },
-      "quick_export": false,
-      "keyframe_seconds": 0.5
+      "keyframe_seconds": 0.5,
+      "quick_export": false
     },
     {
       "id": "builtin:youtube_720p_av1",
@@ -243,7 +243,7 @@
       "group": "youtube",
       "official": false,
       "name": "YouTube 720p AV1",
-      "note": "YouTube takes AV1 and publishes no rate of bits for it: this has the rates that it recommends for H.264 at this size.",
+      "note": "YouTube takes AV1 and publishes no rate of bits for it: this has the rates that it recommends for H.264 at this size, and a key frame every half second.",
       "extension": "mp4",
       "settings": {
         "codec": "av1",
@@ -267,6 +267,7 @@
         "average": 7500000,
         "max": 11200000
       },
+      "keyframe_seconds": 0.5,
       "quick_export": false
     },
     {
@@ -275,7 +276,7 @@
       "group": "youtube",
       "official": false,
       "name": "YouTube 1080p AV1",
-      "note": "YouTube takes AV1 and publishes no rate of bits for it: this has the rates that it recommends for H.264 at this size.",
+      "note": "YouTube takes AV1 and publishes no rate of bits for it: this has the rates that it recommends for H.264 at this size, and a key frame every half second.",
       "extension": "mp4",
       "settings": {
         "codec": "av1",
@@ -299,6 +300,7 @@
         "average": 12000000,
         "max": 18000000
       },
+      "keyframe_seconds": 0.5,
       "quick_export": false
     },
     {
@@ -307,7 +309,7 @@
       "group": "youtube",
       "official": false,
       "name": "YouTube 1440p AV1",
-      "note": "YouTube takes AV1 and publishes no rate of bits for it: this has the rates that it recommends for H.264 at this size.",
+      "note": "YouTube takes AV1 and publishes no rate of bits for it: this has the rates that it recommends for H.264 at this size, and a key frame every half second.",
       "extension": "mp4",
       "settings": {
         "codec": "av1",
@@ -331,6 +333,7 @@
         "average": 24000000,
         "max": 36000000
       },
+      "keyframe_seconds": 0.5,
       "quick_export": false
     },
     {
@@ -339,7 +342,7 @@
       "group": "youtube",
       "official": false,
       "name": "YouTube 4K AV1",
-      "note": "YouTube takes AV1 and publishes no rate of bits for it: this has the rates that it recommends for H.264 at this size.",
+      "note": "YouTube takes AV1 and publishes no rate of bits for it: this has the rates that it recommends for H.264 at this size, and a key frame every half second.",
       "extension": "mp4",
       "settings": {
         "codec": "av1",
@@ -363,6 +366,7 @@
         "average": 60000000,
         "max": 68000000
       },
+      "keyframe_seconds": 0.5,
       "quick_export": false
     },
     {

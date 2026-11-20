@@ -6,7 +6,9 @@
  * (T12) is built on it.
  */
 import type {
-  PhotoExported, RenderAudio, RenderCodec, RenderNormalization, RenderOptions, RenderPicture, RenderProfile, RenderProgress, RenderQuality, RenderScaling,
+  PhotoExported, RenderAudio, RenderBurnData, RenderBurnIn, RenderClips, RenderCodec, RenderHdr, RenderLight, RenderNormalization,
+  RenderOptions, RenderPicture, RenderProfile, RenderProgress, RenderQuality, RenderRateConversion, RenderScaling, RenderSubtitleFormat,
+  RenderWatermark,
 } from '../engine';
 
 /**
@@ -54,6 +56,16 @@ export interface RenderJobSettings extends RenderPicture {
   audio?: RenderAudio;
   range?: { from: number; to: number };
   subtitle_tracks?: string[];
+  subtitle_formats?: RenderSubtitleFormat[];
+  burn_in?: RenderBurnIn;
+  hdr?: RenderHdr;
+  /**
+   * `clips`: each clip as a file of its own, in the folder of `path`. The names of the films are the pattern `clips.name`, in which
+   * the variables of the queue may be written beside `{stem}`, `{index}`, `{clip}`, `{reel}` and `{track}`; or the name of the file
+   * of `path`, where it holds `{clip}`, `{reel}`, `{index}` or `{track}` and no `clips.name` is given.
+   */
+  mode?: 'single' | 'clips';
+  clips?: RenderClips;
   replace?: boolean;
 }
 
@@ -65,8 +77,15 @@ export interface RenderJobResult {
   frames: number;
   fps: number;
   encoder?: string;
+  /** Whether Windows wrote the film, or ProRes in its place, where the graphics card has no encoder for it. */
+  fallback?: boolean;
   message?: string;
   normalization?: RenderNormalization;
+  /** Of a film of PQ: the light of its content. */
+  light?: RenderLight;
+  /** Of a job of clips: the films that it wrote; alone, where the job failed or was stopped after it had finished some. */
+  written?: string[];
+  clips?: { index: number; count: number; clip: string; frame: number; frames: number };
   /** Of photos. */
   kind?: 'photos';
   failed?: number;
@@ -86,8 +105,10 @@ export interface RenderJob {
   /** The minutes that the clock of whoever added it is ahead of UTC: `{date}` and `{time}` of its name are of that clock. */
   utc_offset: number;
   status: RenderJobStatus;
-  /** The file that it writes (of photos, the folder): as its name is made now, as it was made when it started, then the file written. */
+  /** The file that it writes (of photos and of a job of clips, the folder): as its name is made now, as it was made when it started, then the file written. */
   output?: string;
+  /** Every file that it writes, as `render.files` says them: the film, or the film of each clip, and what is written beside it. */
+  files?: string[];
   progress?: { frame: number; frames: number; fps: number };
   /** RFC 3339, UTC. */
   added: string;
@@ -118,6 +139,27 @@ export interface RenderQueueProgress extends RenderProgress {
   render: string;
 }
 
+/**
+ * `render.queue.name`: what a job of a timeline with some settings would write, were it added now, for a page to show as the name
+ * is typed; and what is in its way, which refuses nothing here (`render.queue.add` would refuse it as `exists` or `duplicate`).
+ */
+export interface RenderQueueName {
+  /** The name of the file that `path` names, its variables filled; null where the path names none. */
+  name: string | null;
+  path: string;
+  /** What the job is shown to write: that file; of a job of clips, the folder of its films. */
+  output: string;
+  files: string[];
+  /** The variables found in the name, by their names, each once, in the order they are written. */
+  variables: string[];
+  /** The files of it that are there. */
+  exists: string[];
+  /** The job that waits or renders and writes one of its files. */
+  duplicate: string | null;
+  /** Of a job of clips: the pattern of the names of its films as it is handed on to the export. */
+  clips_name?: string;
+}
+
 /** A job as `render.queue.add` takes it. */
 export interface NewRenderJob {
   settings: RenderJobSettings | Record<string, unknown>;
@@ -136,15 +178,27 @@ export interface RenderPresetSettings extends Omit<RenderPicture, 'start_timecod
   quality?: RenderQuality;
   video?: null;
   audio?: Omit<RenderAudio, 'bus'>;
+  subtitle_formats?: RenderSubtitleFormat[];
+  /** What is burned in: a line of data, and a watermark of text. The picture of a watermark is a file of one computer, and of no preset. */
+  burn_in?: { watermark?: Extract<RenderWatermark, { text: string }>; data?: RenderBurnData };
+  hdr?: RenderHdr;
+  mode?: 'single' | 'clips';
+  /** Without its tracks, which are of one timeline. */
+  clips?: Omit<RenderClips, 'tracks'>;
 }
 /** What a preset's settings may hold. */
 const PRESET_SETTINGS: readonly (keyof RenderPresetSettings)[] = [
   'codec', 'quality', 'video', 'audio', 'profile', 'alpha', 'size', 'bitrate', 'keyframe_interval', 'b_frames', 'encoder',
+  'rate', 'rate_conversion', 'subtitle_formats', 'burn_in', 'hdr', 'mode', 'clips',
 ];
 const CODECS: readonly RenderJobCodec[] = ['h264', 'hevc', 'prores', 'av1', 'dnxhr'];
 const QUALITIES: readonly RenderQuality[] = ['high', 'medium', 'small'];
-const PROFILES: readonly RenderProfile[] = ['proxy', 'lt', '422', 'hq', '4444', '4444xq', 'baseline', 'main', 'high', 'main10'];
+const PROFILES: readonly RenderProfile[] = [
+  'proxy', 'lt', '422', 'hq', '4444', '4444xq', 'baseline', 'main', 'high', 'main10', 'dnxhr_lb', 'dnxhr_sq', 'dnxhr_hq', 'dnxhr_hqx', 'dnxhr_444',
+];
 const SCALINGS: readonly RenderScaling[] = ['fit', 'fill', 'stretch'];
+const RATE_CONVERSIONS: readonly RenderRateConversion[] = ['nearest', 'blend', 'flow'];
+const SUBTITLE_FORMATS: readonly RenderSubtitleFormat[] = ['srt', 'vtt', 'embedded', 'burned'];
 
 /** A render preset, as `render.presets.list` gives it. */
 export interface RenderPreset {
@@ -211,6 +265,17 @@ export function isRenderPresetSettings(value: unknown): value is RenderPresetSet
   if (value.keyframe_interval !== undefined && !isWhole(value.keyframe_interval)) return false;
   if (value.b_frames !== undefined && !isWhole(value.b_frames)) return false;
   if (value.encoder !== undefined && typeof value.encoder !== 'string') return false;
+  const rate = value.rate;
+  if (rate !== undefined && !(isObject(rate) && isWhole(rate.num) && isWhole(rate.den) && rate.num > 0 && rate.den > 0)) return false;
+  if (value.rate_conversion !== undefined && (rate === undefined || !(RATE_CONVERSIONS as readonly unknown[]).includes(value.rate_conversion))) return false;
+  const formats = value.subtitle_formats;
+  if (formats !== undefined && !(Array.isArray(formats) && formats.length > 0 && formats.every(format => (SUBTITLE_FORMATS as readonly unknown[]).includes(format)))) return false;
+  if (value.mode !== undefined && value.mode !== 'single' && value.mode !== 'clips') return false;
+  // What is of one timeline, or of one computer, is of no preset: the tracks of clips, the picture of a watermark.
+  if (value.clips !== undefined && !(isObject(value.clips) && !('tracks' in value.clips))) return false;
+  const burn = value.burn_in;
+  if (burn !== undefined && !(isObject(burn) && (burn.watermark === undefined || (isObject(burn.watermark) && !('image' in burn.watermark))))) return false;
+  if (value.hdr !== undefined && !isObject(value.hdr)) return false;
   return value.audio === undefined || (isObject(value.audio) && !('bus' in value.audio));
 }
 
@@ -245,6 +310,7 @@ export function isRenderJob(value: unknown): value is RenderJob {
     && typeof value.utc_offset === 'number' && typeof value.added === 'string'
     && ['preset', 'output', 'started', 'ended', 'render', 'error'].every(text)
     && (value.revision === undefined || isWhole(value.revision))
+    && (value.files === undefined || (Array.isArray(value.files) && value.files.every(file => typeof file === 'string')))
     && (value.progress === undefined || isObject(value.progress))
     && (value.result === undefined || isObject(value.result));
 }

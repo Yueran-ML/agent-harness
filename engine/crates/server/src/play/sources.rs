@@ -18,6 +18,8 @@ struct Input {
     still: bool,
     duration: Time,
     rotation: i16,
+    /// Whether its pictures are mirrored before they are turned, as its facts say.
+    mirror: bool,
     proxy_version: u64,
 }
 
@@ -38,6 +40,7 @@ impl Input {
             still: video.still,
             duration: media.facts.duration,
             rotation: video.rotation,
+            mirror: video.mirror,
             proxy_version: 0,
         })
     }
@@ -234,11 +237,13 @@ impl Lease {
             } else {
                 Hardware::Off
             };
-            let decoder = if input.proxy {
+            let mut decoder = if input.proxy {
                 VideoDecoder::open_at_rate(&input.path, hardware, input.rate)?
             } else {
                 VideoDecoder::open(&input.path, hardware)?
             };
+            // Mirrored as its facts say, as it is turned by their rotation.
+            decoder.set_mirrored(input.mirror);
             self.reader = Some(Reader {
                 decoder,
                 converter: Converter::new(),

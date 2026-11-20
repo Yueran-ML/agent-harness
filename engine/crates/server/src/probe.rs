@@ -547,6 +547,8 @@ fn cut_at(
             *grade = cut(grade, &node.node, node.place)?;
             None
         }
+        // A photo is on no timeline, and is not drawn yet.
+        GradeTarget::Photo { .. } => return Err(Fault::photo_not_drawn()),
     };
     if only.is_some() {
         project.timelines[index].grade = Grade::default();

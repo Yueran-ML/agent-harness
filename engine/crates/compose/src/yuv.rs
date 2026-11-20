@@ -22,8 +22,14 @@ use crate::geometry::quarter_turns;
 pub const SHADER: &str = include_str!("yuv.wgsl");
 
 /// The bytes of the uniform of the shader (`Params` in `yuv.wgsl`): the view's and the picture's
-/// part, then the compositor's, which ends with the crop of the layer and its composite mode.
-pub const PARAMS_SIZE: u64 = 208;
+/// part, then the compositor's, which ends with the crop of the layer and its composite mode,
+/// and last where the picture lies in a larger one that it is a part of
+/// ([`crate::Part`], [`PART_PARAMS`] floats), zeros of a picture drawn whole.
+pub const PARAMS_SIZE: u64 = 240;
+
+/// The floats at the end of the uniform that say where a picture lies in a larger one that it is
+/// a part of ([`crate::Part::params`]): `part` and `upright` of `yuv.wgsl`.
+pub const PART_PARAMS: usize = 8;
 
 /// The floats of the first part of the uniform, the view's and the picture's
 /// ([`picture_params`]); the compositor's part follows.
@@ -87,6 +93,9 @@ pub struct Layout {
     pub chroma_location: u8,
     /// How its alpha is taken, or that it has none.
     pub alpha: Alpha,
+    /// Whether it is shown mirrored left to right before it is turned
+    /// ([`NativePicture::mirrored`]).
+    pub mirrored: bool,
 }
 
 impl Layout {
@@ -100,6 +109,7 @@ impl Layout {
             bits: picture.bits,
             chroma_location: picture.chroma_location,
             alpha: picture.alpha,
+            mirrored: picture.mirrored,
         }
     }
 
@@ -490,8 +500,13 @@ pub fn rgb_levels(coding: YuvCoding, format: PictureFormat, bits: u8) -> [f64; 2
 }
 
 /// The first part of the uniform of the shader, for a picture of `layout`, read as `texel`s,
-/// coded as `coding` says, turned `rotation` degrees clockwise to be shown, and drawn (by the
-/// view) into `dest`: x, y, width and height of the target, in pixels.
+/// coded as `coding` says, turned `rotation` degrees clockwise to be shown (and mirrored left to
+/// right before, where its layout says), and drawn (by the view) into `dest`: x, y, width and
+/// height of the target, in pixels.
+///
+/// The turn is said as its quarter turns clockwise, from 0 to 3, and 4 more of a picture that is
+/// mirrored: so that what is said of a picture that is not mirrored is what was said before
+/// pictures were.
 #[must_use]
 #[allow(
     clippy::cast_precision_loss,
@@ -557,7 +572,7 @@ pub fn picture_params(
         scale,
         black,
         luma_range,
-        quarter_turns(rotation) as f32,
+        (quarter_turns(rotation) + if layout.mirrored { 4 } else { 0 }) as f32,
         middle,
         chroma_range,
         step(across),
@@ -602,6 +617,7 @@ mod tests {
             bits,
             chroma_location: 1,
             alpha: Alpha::Opaque,
+            mirrored: false,
         }
     }
 
@@ -749,6 +765,30 @@ mod tests {
                 assert_eq!(levels(coding, bits), coding.levels(ten));
             }
         }
+    }
+
+    #[test]
+    fn a_mirrored_picture_is_said_as_its_quarter_turns_and_four_more() {
+        let limited = YuvCoding::default();
+        let mut eight = layout(8, 8, PictureFormat::Nv12, 8);
+        for (rotation, turns) in [(0, 0.0), (90, 1.0), (180, 2.0), (270, 3.0), (-90, 3.0)] {
+            eight.mirrored = false;
+            let plain = picture_params([0.0; 4], eight, Texel::Float, limited, rotation);
+            assert_eq!(plain[11], turns, "{rotation}");
+            eight.mirrored = true;
+            let mirrored = picture_params([0.0; 4], eight, Texel::Float, limited, rotation);
+            assert_eq!(mirrored[11], turns + 4.0, "{rotation}");
+            // Nothing else is said otherwise.
+            assert_eq!(mirrored[..11], plain[..11]);
+            assert_eq!(mirrored[12..], plain[12..]);
+        }
+        // A picture is marked as its decoder marks it.
+        let picture = NativePicture {
+            mirrored: true,
+            ..nv12()
+        };
+        assert!(Layout::of(&picture).mirrored);
+        assert!(!Layout::of(&nv12()).mirrored);
     }
 
     #[test]

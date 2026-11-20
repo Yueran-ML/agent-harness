@@ -384,6 +384,9 @@ struct Drawn {
     lines: Vec<Vec<[f64; 2]>>,
     #[serde(default)]
     dots: Vec<DrawnDots>,
+    /// A rectangle of the picture, `[left, top, width, height]`, outside which it is darkened.
+    #[serde(default)]
+    shade: Option<[f64; 4]>,
 }
 
 #[derive(Deserialize)]
@@ -442,8 +445,17 @@ impl Drawn {
                 "a point of an overlay lies within {OVERLAY_REACH} pixels of the corner of its picture"
             )));
         }
+        if let Some(shade) = self.shade {
+            let [_, _, width, height] = shade;
+            if !shade.iter().all(|v| v.abs() <= OVERLAY_REACH) || width < 0.0 || height < 0.0 {
+                return Err(refused(format!(
+                    "the shade of an overlay is a rectangle of no less than nothing each way within {OVERLAY_REACH} pixels of the corner of its picture, and {shade:?} is not one"
+                )));
+            }
+        }
         Ok(Marks {
             picture: self.canvas,
+            shade: self.shade,
             lines: self.lines,
             dots: self
                 .dots
@@ -968,7 +980,11 @@ fn overlay_written(monitor: Monitor, marks: Option<&Marks>) -> serde_json::Value
     let dots = marks.map_or(0, |marks| {
         marks.dots.iter().map(|dots| dots.at.len()).sum::<usize>()
     });
-    json!({"monitor":monitor,"lines":lines,"dots":dots})
+    let mut written = json!({"monitor":monitor,"lines":lines,"dots":dots});
+    if marks.is_some_and(|marks| marks.shade.is_some()) {
+        written["shade"] = json!(true);
+    }
+    written
 }
 
 /// What a view shows, as `view.display` says it: null before its first frame.

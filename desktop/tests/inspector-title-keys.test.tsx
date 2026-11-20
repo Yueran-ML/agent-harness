@@ -100,7 +100,7 @@ describe('the keys of the style of a title', () => {
     const projectOf = (c1: Clip) => {
       const timeline: Timeline = { id: 't1', name: 'Main', rate, width: 1920, height: 1080, sample_rate: 48000, grade: emptyGrade(),
         tracks: [{ id: 'v1', kind: 'video', name: 'V1', enabled: true, locked: false, clips: [c1], transitions: [] }] };
-      return { schema: 5, next_id: 9, bins: [], media: [media], timelines: [timeline], groups: [] } as unknown as Project;
+      return { schema: 6, next_id: 9, bins: [], media: [media], timelines: [timeline], groups: [] } as unknown as Project;
     };
     const c1 = (now: Project) => (now.timelines[0].tracks[0] as { clips: Clip[] }).clips[0];
     const styleOf = (now: Project) => (c1(now).source as { style: TitleStyle }).style;

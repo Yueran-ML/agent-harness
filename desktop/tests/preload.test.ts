@@ -199,7 +199,7 @@ describe('the bridge of the main window', () => {
     const { exposed } = bridgeOf('electron/preload.cjs');
     const engine = exposed.columbina.engine as unknown as Record<string, Call>;
     expect(Object.keys(engine).sort()).toEqual(declared('src/bridge.d.ts', 'EngineBridge').sort());
-    expect(Object.keys(engine)).toHaveLength(15);
+    expect(Object.keys(engine)).toHaveLength(21);
   });
 
   it('offers the calls of the themes that the page is told of, and no other', () => {
@@ -258,8 +258,29 @@ describe('the bridge of the main window', () => {
     expect(handed('importStills', { language: 'zh-CN', album: 'a2', paths: ['C:/secret.png'] }, more))
       .toEqual(['columbina:engine-still-import', { language: 'zh-CN', album: 'a2' }]);
     expect(handed('importStills', { language: 'en' })).toEqual(['columbina:engine-still-import', { language: 'en' }]);
+    // An import of photos takes its language and its switches, each true only where it is true, and no path.
+    expect(handed('importAppleLibrary', { language: 'zh-CN', hidden: true, people: 'yes', library: 'C:/secret' }, more))
+      .toEqual(['columbina:engine-import-apple-library', { language: 'zh-CN', hidden: true, people: false }]);
+    expect(handed('importPhotoFolder', { language: 'en', albums: false, folder: 'C:/secret' }))
+      .toEqual(['columbina:engine-import-photo-folder', { language: 'en', albums: false }]);
+    expect(handed('importPhotoFolder', { language: 'ja' })).toEqual(['columbina:engine-import-photo-folder', { language: 'ja', albums: true }]);
+    expect(handed('cancelPhotoImport', more)).toEqual(['columbina:engine-cancel-photo-import']);
     expect(handed('exportStills', { language: 'ja', stills: ['s1', 'ps2'], dir: 'C:/elsewhere' }, more))
       .toEqual(['columbina:engine-still-export', { language: 'ja', stills: ['s1', 'ps2'] }]);
+    // Presets of the Photo page: the file comes from the dialog of the system, or Save As, never from the page.
+    expect(handed('importPhotoPresets', { language: 'en', path: 'C:/secret.json' }, more))
+      .toEqual(['columbina:engine-photo-presets-import', { language: 'en' }]);
+    expect(handed('exportPhotoPresets', { language: 'ja', presets: ['pp1', 'builtin:film_warm'], name: 'Mine', path: 'C:/secret.json' }, more))
+      .toEqual(['columbina:engine-photo-presets-export', { language: 'ja', presets: ['pp1', 'builtin:film_warm'], name: 'Mine' }]);
+    // An export of photos: what photo.export takes but the folder, which the shell asks for; no folder, no path.
+    expect(handed('exportPhotos', {
+      language: 'en', photos: ['p1', 'p2'], format: 'jpeg', quality: 80, bits: 8, space: 'srgb', size: { mode: 'fit', width: 10, height: 20, more: 1 },
+      enlarge: true, strip_gps: false, name: '{name}', suffix: '-web', overwrite: true, folder: 'C:/secret', path: 'C:/secret.jpg',
+    }, more)).toEqual(['columbina:engine-photo-export', {
+      language: 'en', photos: ['p1', 'p2'], format: 'jpeg', quality: 80, bits: 8, space: 'srgb',
+      size: { mode: 'fit', pixels: undefined, width: 10, height: 20, percent: undefined },
+      enlarge: true, strip_gps: false, name: '{name}', suffix: '-web', overwrite: true,
+    }]);
     // Generate LUT: the grade, the size, the node and the frame, and the name Save As suggests; no path.
     expect(handed('exportLut', { language: 'zh-CN', grade: { level: 'clip', timeline: 't1', clip: 'c2' }, size: 33, name: 'Day', path: 'C:/secret.cube' }, more))
       .toEqual(['columbina:engine-export-lut', { language: 'zh-CN', grade: { level: 'clip', timeline: 't1', clip: 'c2' }, size: 33, node: undefined, frame: undefined, name: 'Day' }]);

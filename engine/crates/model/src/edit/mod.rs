@@ -870,6 +870,13 @@ pub enum Edit {
         /// left out, as `DaVinci` does at first. The nodes that are kept keep their keys.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         keyframes: Option<Align>,
+        /// Whether a photo of `to` keeps its own node of the Photo tab, its sliders as the Photo
+        /// page left them, the copy going after it without one of its own (Resolve 21: the Color
+        /// page does not change the Photo page's adjustments); `preserve_nodes` then counts the
+        /// nodes after it. Of no effect on a grade that is not a photo's. False where left out:
+        /// the copy is put in place whole, its node of the Photo tab and all.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        keep_photo_node: bool,
     },
     /// Add the nodes of a grade to the end of other grades (Append Node Graph; p. 3290). It is
     /// read by its old name, `append_grade`, too.
@@ -895,6 +902,8 @@ pub enum Edit {
         to: Vec<Target>,
         /// As of [`Edit::CopyGrade`].
         preserve_nodes: u32,
+        /// As of [`Edit::CopyGrade`].
+        keep_photo_node: bool,
     },
     /// [`Edit::AppendNodeGraph`] of a grade given whole: Append Node Graph of a still (p. 3290),
     /// and Append Node to Selected Clips (p. 3297) of one node. The engine makes it; it is not
@@ -939,6 +948,56 @@ pub enum Edit {
         to: Target,
         /// The node that is set.
         to_node: Id,
+    },
+    /// Set sliders of the Photo tab of a photo (Temperature to Saturation, as Lightroom's Basic
+    /// panel has them): the settings of the node of the Photo tab of the grade of its current
+    /// version, those that are given, the others kept. A grade that has no such node is given
+    /// one, as its first node, fed by the source and feeding what the source fed, with those
+    /// settings and the others at 0 (see [`crate::grade::basic`]). It is done as one `add_node`
+    /// or one `set_node`, and a drag of a slider sends it again and again in a gesture.
+    SetPhotoBasic {
+        /// The photo.
+        photo: Id,
+        /// The settings that change, one at least.
+        settings: crate::grade::BasicChange,
+    },
+    /// Apply a preset of the Photo page to photos, at an amount, as Lightroom applies a Develop
+    /// preset to the photos chosen (see [`crate::photo_preset`]): to the current version of
+    /// each, the sliders of the Photo tab that the preset sets moved to its values, and its nodes
+    /// put after the grade's own, each by its amount; in place of the last preset applied where
+    /// that one's parts are as it left them. The version keeps the preset, so that its amount can
+    /// be moved again. Each photo is one `set_grade` and one `set_version`, all one step.
+    ApplyPhotoPreset {
+        /// The photos, one at least, each once.
+        photos: Vec<Id>,
+        /// The preset: its id, its name and its look.
+        preset: crate::photo_preset::Preset,
+        /// How much of it, from 0 to 100: 100 where it is left out.
+        #[serde(default = "full_amount")]
+        amount: f64,
+    },
+    /// Move the amount of the last preset applied to the current version of photos, each of
+    /// which has one whose parts are as it left them: its sliders and its nodes set as the preset
+    /// at that amount sets them (see [`crate::photo_preset`]). Each photo is one `set_grade` and
+    /// one `set_version`, and a drag of the amount sends it again and again in a gesture.
+    SetPhotoPresetAmount {
+        /// The photos, one at least, each once.
+        photos: Vec<Id>,
+        /// The amount, from 0 to 100.
+        amount: f64,
+    },
+    /// Paste settings of a photo onto photos, as Lightroom's Paste Settings and Sync Settings
+    /// and `DaVinci Resolve`'s Paste Attributes do (see [`crate::photo_settings`]): onto the
+    /// current version of each, the parts given of its frame, its sliders of the Photo tab, its
+    /// nodes after the node of the Photo tab and its last preset, and its rating, flag, label,
+    /// keywords, title and caption. Reset Settings pastes those of a photo that nobody touched.
+    /// Each photo is a `set_grade`, a `set_version` and a `set_photo_frame` where they change
+    /// something, and what is written of them all one `set_photos`, all one step.
+    PastePhotoSettings {
+        /// The photos, one at least, each once.
+        photos: Vec<Id>,
+        /// The settings, each part that is given pasted whole.
+        settings: Box<crate::photo_settings::Settings>,
     },
     /// Set what a track of sound has of sound by a patch, as the operation `set_track_audio`
     /// does; and with `follow_groups`, what the active groups of tracks that it is in link of
@@ -1410,6 +1469,11 @@ fn yes() -> bool {
     true
 }
 
+/// The amount of a preset applied where none is given: all of it.
+fn full_amount() -> f64 {
+    crate::photo_preset::FULL
+}
+
 fn center() -> Alignment {
     Alignment::Center
 }
@@ -1607,9 +1671,10 @@ pub(crate) fn run(project: &mut Project, edit: Edit) -> Result<Expansion, EditEr
             to,
             preserve_nodes,
             keyframes,
+            keep_photo_node,
         } => {
             let (preserve, align) = (preserve_nodes.unwrap_or(0), keyframes.unwrap_or_default());
-            return grade::copy_grade(project, &from, &to, preserve, align);
+            return grade::copy_grade(project, &from, &to, preserve, align, keep_photo_node);
         }
         Edit::AppendNodeGraph {
             from,
@@ -1620,7 +1685,8 @@ pub(crate) fn run(project: &mut Project, edit: Edit) -> Result<Expansion, EditEr
             given,
             to,
             preserve_nodes,
-        } => return grade::copy_given(project, &given, &to, preserve_nodes),
+            keep_photo_node,
+        } => return grade::copy_given(project, &given, &to, preserve_nodes, keep_photo_node),
         Edit::AppendGivenGraph { given, to } => return grade::append_given(project, &given, &to),
         Edit::CollapseGroupGrades { timeline, clips } => {
             return grade::collapse_group_grades(project, &timeline, &clips)
@@ -1638,6 +1704,20 @@ pub(crate) fn run(project: &mut Project, edit: Edit) -> Result<Expansion, EditEr
             to,
             to_node,
         } => return grade::paste_node(project, (&from, &from_node), (&to, &to_node)),
+        Edit::SetPhotoBasic { photo, settings } => {
+            return grade::set_photo_basic(project, &photo, &settings)
+        }
+        Edit::ApplyPhotoPreset {
+            photos,
+            preset,
+            amount,
+        } => return grade::apply_photo_preset(project, &photos, preset, amount),
+        Edit::SetPhotoPresetAmount { photos, amount } => {
+            return grade::set_photo_preset_amount(project, &photos, amount)
+        }
+        Edit::PastePhotoSettings { photos, settings } => {
+            return grade::paste_photo_settings(project, &photos, *settings)
+        }
         edit => edit,
     };
     input::check(&edit)?;
@@ -2125,7 +2205,11 @@ pub fn timeline_of(edit: &Edit) -> Option<&Id> {
         | Edit::AppendGivenGraph { .. }
         | Edit::CollapseGroupGrades { .. }
         | Edit::PasteValue { .. }
-        | Edit::PasteNode { .. } => return None,
+        | Edit::PasteNode { .. }
+        | Edit::SetPhotoBasic { .. }
+        | Edit::ApplyPhotoPreset { .. }
+        | Edit::SetPhotoPresetAmount { .. }
+        | Edit::PastePhotoSettings { .. } => return None,
     };
     Some(timeline)
 }
@@ -2176,8 +2260,10 @@ pub(crate) fn run_change(project: &mut Project, change: Change) -> Result<Expans
         Change::Op(op) => {
             let (done, inverse) = apply_done(project, op).map_err(ChangeError::Op)?;
             // Setting media, the colour settings, the composition of a clip, a link, a node or
-            // the keys of a setting of it, or the stabilizer of a clip or some of its controls
-            // (none among them), to what they are already changes nothing, and makes no step.
+            // the keys of a setting of it, the stabilizer of a clip or some of its controls
+            // (none among them), the ratings, flags or labels of photos, the frame of one, its
+            // current version or the name of one, or an album or its photos, to what they are
+            // already changes nothing, and makes no step.
             if matches!(
                 done,
                 Op::SetMedia { .. }
@@ -2191,6 +2277,11 @@ pub(crate) fn run_change(project: &mut Project, change: Change) -> Result<Expans
                     | Op::SpliceFusionKeys { .. }
                     | Op::SetStabilize { .. }
                     | Op::SetStabilizeSettings { .. }
+                    | Op::SetPhotos { .. }
+                    | Op::SetPhotoFrame { .. }
+                    | Op::SetVersion { .. }
+                    | Op::ChooseVersion { .. }
+                    | Op::SetAlbum { .. }
             ) && done == inverse
             {
                 return Ok(Expansion {

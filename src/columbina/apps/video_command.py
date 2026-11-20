@@ -3,6 +3,8 @@
 Import does not create clips. Create a timeline and place media with ``edit --file FILE``;
 ``story`` writes its editable dialogue, ``apply`` cuts it, and ``render`` exports the timeline.
 Legacy projects are read only by ``migrate``. No Python path renders films independently.
+``import-photos`` takes a library of Apple Photos, or a folder read with Apple's rules for its
+files, into the photos of the project of a folder, telling how far it has come as it goes.
 The engine runs on Windows only, for now; elsewhere every command says so.
 """
 
@@ -15,9 +17,13 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any, cast
 
+from columbina.video.apple_photos import AppleLibraryError, read_library
+from columbina.video.apple_photos.folder import plan_folder
+from columbina.video.apple_photos.mapping import plan_library
 from columbina.video.editing import Editor, Subtitles, chosen_subtitles, safe_name
 from columbina.video.engine import Engine, EngineError, not_found, program_of, unsupported
 from columbina.video.media import MediaUnavailableError, UnreadableMediaError, located
+from columbina.video.photo_import import BATCH, Plan, Progress, Report, import_plan
 from columbina.video.project import ProjectError
 from columbina.video.story import StoryError
 from columbina.video.transcribe import Scripted, Transcriber, TranscriptionError, Whisper
@@ -43,6 +49,13 @@ def _non_negative(value: str) -> int:
     parsed = int(value)
     if parsed < 0:
         raise argparse.ArgumentTypeError("must be zero or greater")
+    return parsed
+
+
+def _positive(value: str) -> int:
+    parsed = int(value)
+    if parsed < 1:
+        raise argparse.ArgumentTypeError("must be one or greater")
     return parsed
 
 
@@ -112,6 +125,18 @@ def arguments(parser: argparse.ArgumentParser) -> None:
     duck.add_argument("--timeline", required=True)
     duck.add_argument("--answer", choices=["yes", "no"], required=True)
     duck.add_argument("--json", action="store_true")
+    photos = whats.add_parser(
+        "import-photos", help="import an Apple Photos library or a folder of photos"
+    )
+    photos.add_argument("--workspace", metavar="DIR", required=True)
+    source = photos.add_mutually_exclusive_group(required=True)
+    source.add_argument("--library", metavar="DIR", help="a .photoslibrary of macOS 10.15 or later")
+    source.add_argument("--folder", metavar="DIR", help="a folder, read with Apple's file rules")
+    photos.add_argument("--hidden", action="store_true", help="import the hidden photos too")
+    photos.add_argument("--people", action="store_true", help="name the people as keywords")
+    photos.add_argument("--no-albums", action="store_true", help="make no albums of folders")
+    photos.add_argument("--batch", type=_positive, default=BATCH, help="photos a transaction")
+    photos.add_argument("--json", action="store_true")
 
 
 def _transcriber(args: argparse.Namespace) -> Transcriber | None:
@@ -288,6 +313,74 @@ def _migration_duck(args: argparse.Namespace, say: Callable[[str], None]) -> int
     return 0
 
 
+async def _photos_imported(
+    args: argparse.Namespace, workspace: Path, program: str, told: Callable[[Progress], None]
+) -> Report:
+    """Plan an import of photos, and take it into the project of the folder."""
+    plan: Plan
+    if args.library is not None:
+        library = await asyncio.to_thread(
+            read_library, args.library, include_hidden=args.hidden, people=args.people
+        )
+        plan = await asyncio.to_thread(plan_library, library)
+    else:
+        plan = await asyncio.to_thread(plan_folder, args.folder, albums=not args.no_albums)
+    async with await Engine.attach(
+        workspace / ".columbina/studio", program=program, client="cli"
+    ) as engine:
+        return await import_plan(engine, plan, batch=args.batch, told=told)
+
+
+def _import_photos(args: argparse.Namespace, say: Callable[[str], None]) -> int:
+    """Import photos, saying how far it has come on a line of its own each time, then what it did.
+
+    Each is JSON where it is asked for, which is how the desktop reads it.
+    """
+    workspace = Path(args.workspace).resolve()
+    # The files are given to the engine as whole paths.
+    for name in ("library", "folder"):
+        given = getattr(args, name)
+        if given is not None:
+            setattr(args, name, Path(given).resolve())
+
+    def told(progress: Progress) -> None:
+        if args.json:
+            said = {"phase": progress.phase, "done": progress.done, "total": progress.total}
+            say(json.dumps({"progress": said}))
+        else:
+            say(f"{progress.phase}: {progress.done} of {progress.total}")
+        # A line that waits in a buffer tells the desktop nothing.
+        sys.stdout.flush()
+
+    try:
+        if not workspace.is_dir():
+            raise ProjectError(f"workspace does not exist: {workspace}")
+        program = program_of(None, os.environ.get("PATH", ""), [Path.cwd(), workspace])
+        if program is None:
+            raise ProjectError(not_found(None))
+        report = asyncio.run(_photos_imported(args, workspace, program, told))
+    except (*_FAILURES, AppleLibraryError) as error:
+        say(
+            json.dumps({"error": str(error)}, ensure_ascii=False)
+            if args.json
+            else f"columbina: {error}"
+        )
+        return 2
+    document = report.document()
+    if args.json:
+        say(json.dumps({"imported": document}, ensure_ascii=False))
+        return 0
+    say(
+        f"{report.photos} photos imported, {report.already} there already, "
+        f"{report.videos} videos, {report.albums} albums, in {report.steps} steps."
+    )
+    for one in report.left_out:
+        say(f"  left out: {one.name}: {one.reason}")
+    for note in report.notes:
+        say(f"  {note}")
+    return 0
+
+
 def _migrate(args: argparse.Namespace, say: Callable[[str], None]) -> int:
     workspace = Path(args.workspace).resolve()
     program = program_of(None, os.environ.get("PATH", ""), [Path.cwd(), workspace])
@@ -340,6 +433,8 @@ def run(args: argparse.Namespace, say: Callable[[str], None]) -> int:
         return _migration_duck(args, say)
     if args.what == "migrate":
         return _migrate(args, say)
+    if args.what == "import-photos":
+        return _import_photos(args, say)
     try:
         said = asyncio.run(_done(args, Path.cwd(), Path(args.project).resolve()))
     except _FAILURES as error:

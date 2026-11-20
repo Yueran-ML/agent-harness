@@ -60,7 +60,7 @@ const mediaOf = (id: string, given: { path?: string; video?: Partial<NonNullable
     audio: { rate: 48000, channels: 2, codec: 'aac' },
   },
 });
-const projectOf = (...media: Media[]): Project => ({ schema: 5, groups: [], bins: [], next_id: 10, media, timelines: [] });
+const projectOf = (...media: Media[]): Project => ({ schema: 6, groups: [], bins: [], next_id: 10, media, timelines: [] });
 const stateOf = (given: Partial<TransportState> = {}): TransportState => ({
   monitor: 'source', media: 'm1', frame: 0, playing: false, speed: 1, exact: true, shown: 0, last: 249, sound: 'off', source: 'original', proxies: true, ...given,
 });
@@ -301,7 +301,7 @@ describe('the media pool', () => {
     expect(marked('viewer')).toHaveLength(2);
     expect(document.querySelectorAll('.cut-viewer > .monitor:not([hidden])')).toHaveLength(1);
     expect(marked('studio-pages')).toEqual([]);
-    expect([...document.querySelectorAll('[role="tab"]')].map(tab => tab.textContent)).toEqual(['Media', 'Cut', 'Edit', 'Fusion', 'Color', 'Fairlight']);
+    expect([...document.querySelectorAll('[role="tab"]')].map(tab => tab.textContent)).toEqual(['Media', 'Cut', 'Edit', 'Fusion', 'Color', 'Photo', 'Fairlight']);
   });
 });
 
@@ -605,7 +605,7 @@ describe('the viewer', () => {
     const bridge = createMockEngine();
     render(<Studio cwd={'F:\\work'} engine={{ bridge, copy: new ProjectCopy(bridge), native: false }} language="en" onClose={() => {}} />);
     await settle();
-    expect(names()).toEqual(['harbour-4k.mp4', 'interview.mov', 'IMG_0412.MOV', 'theme.wav']);
+    expect(names()).toEqual(['harbour-4k.mp4', 'interview.mov', 'IMG_0412.MOV', 'theme.wav', 'IMG_2041.JPG', 'DSC_0718.png', 'harbour-pano.tif']);
     expect(one('loaded').textContent).toBe('harbour-4k.mp4');
     expect(one('timecode').textContent).toBe('00:00:01:07');
     press('l');
@@ -848,14 +848,14 @@ describe('the studio as a keyboard and a reader know it', () => {
     const engine = engineWith(projectOf(mediaOf('m1')));
     await studio(engine);
     const tabs = () => [...document.querySelectorAll<HTMLElement>('[role="tab"]')].map(tab => [tab.textContent, tab.tabIndex]);
-    expect(tabs()).toEqual([['Media', 0], ['Cut', -1], ['Edit', -1], ['Fusion', -1], ['Color', -1], ['Fairlight', -1]]);
+    expect(tabs()).toEqual([['Media', 0], ['Cut', -1], ['Edit', -1], ['Fusion', -1], ['Color', -1], ['Photo', -1], ['Fairlight', -1]]);
     one('page-media').focus();
     fireEvent.keyDown(one('page-media'), { key: 'ArrowRight' });
-    expect(tabs()).toEqual([['Media', -1], ['Cut', 0], ['Edit', -1], ['Fusion', -1], ['Color', -1], ['Fairlight', -1]]);
+    expect(tabs()).toEqual([['Media', -1], ['Cut', 0], ['Edit', -1], ['Fusion', -1], ['Color', -1], ['Photo', -1], ['Fairlight', -1]]);
     expect(document.activeElement).toBe(one('page-cut'));
     expect(marked('cut-page')).toHaveLength(1);
     fireEvent.keyDown(one('page-cut'), { key: 'ArrowRight' });
-    expect(tabs()).toEqual([['Media', -1], ['Cut', -1], ['Edit', 0], ['Fusion', -1], ['Color', -1], ['Fairlight', -1]]);
+    expect(tabs()).toEqual([['Media', -1], ['Cut', -1], ['Edit', 0], ['Fusion', -1], ['Color', -1], ['Photo', -1], ['Fairlight', -1]]);
     expect(document.activeElement).toBe(one('page-edit'));
     fireEvent.keyDown(one('page-edit'), { key: 'ArrowRight' });
     // The Fusion page lies between Edit and Color, as in DaVinci Resolve.
@@ -865,6 +865,10 @@ describe('the studio as a keyboard and a reader know it', () => {
     expect(document.activeElement).toBe(one('page-color'));
     expect(marked('color-page')).toHaveLength(1);
     fireEvent.keyDown(one('page-color'), { key: 'ArrowRight' });
+    // The Photo page lies after Color, as in DaVinci Resolve 21.
+    expect(document.activeElement).toBe(one('page-photo'));
+    expect(marked('photo-page')).toHaveLength(1);
+    fireEvent.keyDown(one('page-photo'), { key: 'ArrowRight' });
     expect(document.activeElement).toBe(one('page-fairlight'));
     expect(marked('fairlight-page')).toHaveLength(1);
     fireEvent.keyDown(one('page-fairlight'), { key: 'ArrowRight' });

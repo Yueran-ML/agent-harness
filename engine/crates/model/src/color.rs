@@ -366,6 +366,7 @@ mod tests {
             codec: codec.into(),
             bits: 10,
             rotation: 0,
+            mirror: false,
             color,
         }
     }

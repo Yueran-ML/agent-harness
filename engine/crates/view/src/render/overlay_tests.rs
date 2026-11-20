@@ -1036,6 +1036,7 @@ fn the_marks_of_a_page_are_drawn_light_over_dark_on_the_picture_and_not_on_its_b
                 at: vec![[60.5, -9.5]],
             },
         ],
+        shade: None,
     };
     assert!(marks.fits(map));
     let overlay_painter = OverlayPainter::new(&gpu.device, wgpu::TextureFormat::Bgra8Unorm);

@@ -2,8 +2,9 @@ import type { EngineBridge, ThemeEntry, ThemesBridge } from './bridge';
 import { createReplayService } from './replay.shared.js';
 import { colorsOf, isThemeId } from './themes';
 import type { RpcMessage } from './protocol';
-import type { EngineAnswer, EngineEvent, Media, Project, ProxyEvent, SourceTransportState as TransportState } from './studio/engine';
+import type { EngineAnswer, EngineEvent, Media, Project, ProxyEvent, SourceTransportState as TransportState, ViewerPhoto } from './studio/engine';
 import type { Transport } from './transport';
+import { applyOp, newLook, newPhoto, type MediaMetadata, type Op, type Photo, type PhotoAlbum, type PhotoPreset } from './studio/engine';
 
 export function createMockTransport(options: { cwd?: string; delayMs?: number } = {}): Transport {
   const listeners = new Set<(message: RpcMessage) => void>();
@@ -31,7 +32,7 @@ export function createMockTransport(options: { cwd?: string; delayMs?: number } 
 const digest = (seed: string) => seed.repeat(64).slice(0, 64);
 const identity = (seed: string, size: number) => ({ size, modified_us: 1_790_000_000_000_000, digest: digest(seed) });
 
-/** The media of the replay: a camera's film, an interview, a phone's film held upright, and music. */
+/** The media of the replay: a camera's film, an interview, a phone's film held upright, music, and three stills for the Photo page. */
 const replayMedia: Media[] = [
   {
     id: 'm1', name: 'harbour-4k.mp4', bin: null, mark_in: null, mark_out: null, path: 'C:\\media\\harbour-4k.mp4', identity: identity('a', 418_000_000),
@@ -61,16 +62,88 @@ const replayMedia: Media[] = [
     id: 'm4', name: 'theme.wav', bin: null, mark_in: null, mark_out: null, path: 'C:\\media\\theme.wav', identity: identity('d', 11_000_000),
     facts: { duration: { ticks: 63 * 48000, scale: 48000 }, video: null, audio: { rate: 48000, channels: 2, codec: 'pcm_s16le' } },
   },
+  still('m5', 'IMG_2041.JPG', 'C:\\photos\\IMG_2041.JPG', 'e', 7_400_000, { width: 6000, height: 4000, codec: 'mjpeg', bits: 8 }),
+  still('m6', 'DSC_0718.png', 'C:\\photos\\DSC_0718.png', 'f', 31_000_000, { width: 4000, height: 6000, codec: 'png', bits: 16 }),
+  still('m7', 'harbour-pano.tif', 'C:\\photos\\harbour-pano.tif', 'a', 96_000_000, { width: 12000, height: 3000, codec: 'tiff', bits: 16 }),
 ];
+
+/** A still of the replay: a picture that holds its frame, as the engine reads a photo. */
+function still(id: string, name: string, path: string, seed: string, size: number, picture: { width: number; height: number; codec: string; bits: number }): Media {
+  return {
+    id, name, bin: null, mark_in: null, mark_out: null, path, identity: identity(seed, size),
+    facts: { duration: { ticks: 1, scale: 25 }, video: { still: true, rate: { num: 25, den: 1 }, rotation: 0, ...picture }, audio: null },
+  };
+}
+
+/**
+ * The photos of the replay, of its three stills, and their albums: a trip, the harbour inside it, and a portfolio. The first has
+ * keywords and a title, and a second version that starts from another still, as an edit of Apple Photos does; the second a time
+ * set by hand, which wins over what its file says.
+ */
+const replayPhotos: Photo[] = [
+  {
+    ...newPhoto('m5'), id: 'p9', rating: 3, flag: 'pick', label: 'orange', keywords: ['Kyoto', 'Morning'], title: 'Kiyomizu-dera',
+    versions: [newLook('Version 1'), { ...newLook('Edited'), media: 'm6' }],
+  },
+  { ...newPhoto('m6'), id: 'p10', rating: 5, time: { utc: 1_790_000_000, offset: 540 } },
+  { ...newPhoto('m7'), id: 'p11', flag: 'reject', label: 'teal' },
+];
+
+/** What the EXIF of the files of the stills of the replay says (`media.metadata`): the PNG has none. */
+/** The presets that the replay lists: the first of each group of the studio's, with the sliders of their looks alone. */
+const replayPresets: PhotoPreset[] = [
+  { id: 'builtin:portrait_soft', name: 'Soft Light', builtin: true, category: 'portrait', look: { basic: { exposure: 0.15, texture: -25 } } },
+  { id: 'builtin:landscape_vivid', name: 'Vivid', builtin: true, category: 'landscape', look: { basic: { vibrance: 30, clarity: 15 } } },
+  { id: 'builtin:film_warm', name: 'Warm Film', builtin: true, category: 'film', look: { basic: { temperature: 10, contrast: -10 } } },
+  { id: 'builtin:japanese_airy', name: 'Airy', builtin: true, category: 'japanese', look: { basic: { exposure: 0.4, contrast: -20 } } },
+  { id: 'builtin:bw_classic', name: 'Classic B&W', builtin: true, category: 'bw', look: { basic: { saturation: -100, contrast: 15 } } },
+  { id: 'builtin:vintage_sepia', name: 'Sepia', builtin: true, category: 'vintage', look: { basic: { saturation: -100, contrast: 5 } } },
+];
+
+const replayMetadata: Readonly<Record<string, Omit<MediaMetadata, 'id'>>> = {
+  m5: {
+    exif: true, orientation: 1, taken: { date: '2026-10-03T07:41:12.5', offset: 540, utc: 1_790_980_872 },
+    make: 'FUJIFILM', model: 'X-T5', lens: 'XF16-55mmF2.8 R LM WR', iso: 160, exposure: [1, 500], aperture: 5.6, focal_length: 23,
+    gps: { latitude: 34.99485, longitude: 135.78504, altitude: 64 },
+  },
+  m6: {
+    exif: false, orientation: null, taken: null, make: null, model: null, lens: null, iso: null, exposure: null, aperture: null,
+    focal_length: null, gps: null,
+  },
+  m7: {
+    exif: true, orientation: 1, taken: { date: '2026-09-12T18:02:40', offset: null, utc: null }, make: 'Canon', model: 'Canon EOS R6',
+    lens: null, iso: 800, exposure: [1, 60], aperture: 4, focal_length: 24, gps: null,
+  },
+};
+const replayAlbums: PhotoAlbum[] = [
+  { id: 'l12', name: 'Trip', photos: ['p9', 'p10'] },
+  { id: 'l13', name: 'Harbour', parent: 'l12', photos: ['p11'] },
+  { id: 'l14', name: 'Portfolio', photos: ['p10'] },
+];
+
+/** An operation as the engine does it: a photo or an album added without an id is given the next one (`p` or `l` and a number). */
+function named(op: Op, next: () => number): Op {
+  if (op.op === 'add_photos') {
+    return { ...op, photos: op.photos.map(placed => (placed.photo.id === '' ? { ...placed, photo: { ...placed.photo, id: `p${next()}` } } : placed)) };
+  }
+  if (op.op === 'add_album' && op.album.id === '') return { ...op, album: { ...op.album, id: `l${next()}` } };
+  return op;
+}
 
 /**
  * An engine of the studio for the replay in a browser, which has no shell and no engine: a
- * project of a few media, a transport that says where it is and plays nothing, and proxies that
- * are being made or failed. The view is nobody's: nothing is drawn.
+ * project of a few media, photos and albums, a transport that says where it is and plays nothing,
+ * and proxies that are being made or failed. Transactions are applied as the page's copy applies
+ * them, and undone and redone, so that the Photo page can be used. The view is nobody's: nothing
+ * is drawn.
  */
 export function createMockEngine(): EngineBridge {
   const listeners = new Set<(event: EngineEvent) => void>();
-  const project: Project = { schema: 5, bins: [], next_id: 5, media: replayMedia, timelines: [], groups: [] };
+  let project: Project = { schema: 6, bins: [], next_id: 15, media: replayMedia, timelines: [], groups: [], photos: replayPhotos, albums: replayAlbums };
+  let revision = 0;
+  // The projects before each transaction, and those undone: the replay takes a step back by the project as it was.
+  const past: Project[] = [];
+  const future: Project[] = [];
   const session = 1;
   const lastOf = (media: Media) => {
     const rate = media.facts.video?.rate ?? { num: 25, den: 1 };
@@ -94,10 +167,16 @@ export function createMockEngine(): EngineBridge {
   };
   const ok = (result: unknown): EngineAnswer => ({ ok: true, result });
   const clamp = (frame: number) => Math.max(0, Math.min(state.last ?? 0, Math.round(frame)));
+  // The replay draws nothing: the timeline monitor shows no photo, and none has a thumbnail. One that the project has is not drawn,
+  // as a headless engine draws none (the Photo page then shows the still of its file, or its icon where the replay has none).
+  const shownPhoto: ViewerPhoto = { monitor: 'timeline', photo: null };
+  const noPhoto = (photo: string) => ((project.photos ?? []).some(each => each.id === photo)
+    ? { code: -32601, message: 'the replay draws no photo', data: null }
+    : { code: -32602, message: `there is no photo ${photo} in the project`, data: { reason: 'missing', photo } });
 
   return {
     async open(cwd) {
-      const opened = { session, project: `${cwd}\\.columbina\\studio`, owned: true, pid: 4242, revision: 0 };
+      const opened = { session, project: `${cwd}\\.columbina\\studio`, owned: true, pid: 4242, revision };
       tell({ kind: 'opened', ...opened });
       proxy({ media: 'm1', state: 'running', progress: 0.4 });
       proxy({ media: 'm3', state: 'failed', message: 'ffmpeg wrote no frame for 60 s' });
@@ -106,7 +185,54 @@ export function createMockEngine(): EngineBridge {
     async call(method, params = {}) {
       switch (method) {
         case 'project.get':
-          return ok({ revision: 0, next_id: project.next_id, project });
+          return ok({ revision, next_id: project.next_id, project });
+        case 'transaction.apply': {
+          // The operations as the copy applies them (`applyOp`), what is added without an id given one, as the engine gives it.
+          let changed = project;
+          let nextId = project.next_id;
+          const done: Op[] = [];
+          try {
+            for (const asked of Array.isArray(params.ops) ? params.ops as Op[] : []) {
+              const op = named(asked, () => nextId++);
+              changed = applyOp({ ...changed, next_id: nextId }, op);
+              done.push(op);
+            }
+          } catch (failure) {
+            const message = failure instanceof Error ? failure.message : String(failure);
+            return { ok: false, error: { code: -32001, message, data: { reason: 'invalid_op' } } };
+          }
+          if (done.length === 0) return { ok: false, error: { code: -32001, message: 'the transaction changes nothing', data: { reason: 'empty' } } };
+          past.push(project);
+          future.length = 0;
+          project = { ...changed, next_id: nextId };
+          revision += 1;
+          notify('project.changed', { revision, by: 'desktop', made_by: 'desktop', next_id: project.next_id, done });
+          return ok({ revision, done, next_id: project.next_id, names: {}, clamped: [] });
+        }
+        case 'history.undo':
+        case 'history.redo': {
+          const [from, to] = method === 'history.undo' ? [past, future] : [future, past];
+          const back = from.pop();
+          if (back === undefined) return ok({ revision, done: null });
+          to.push(project);
+          // Ids are never given twice, so the next one stays as far on as it went.
+          project = { ...back, next_id: Math.max(back.next_id, project.next_id) };
+          revision += 1;
+          // The replay keeps no inverses: it tells of a change that the copy cannot apply to its own, and the copy fetches the
+          // project again, as it does whenever it falls behind.
+          notify('project.changed', { revision, base: -1, by: 'desktop', made_by: 'desktop', next_id: project.next_id, done: [] });
+          return ok({ revision, done: [], next_id: project.next_id });
+        }
+        case 'media.metadata': {
+          const id = String(params.id);
+          const media = replayMedia.find(each => each.id === id);
+          if (!media) return { ok: false, error: { code: -32602, message: `there is no media ${id} in the project`, data: { reason: 'missing', media: id } } };
+          const said = replayMetadata[id];
+          if (media.facts.video?.still !== true || said === undefined) {
+            return { ok: false, error: { code: -32602, message: `media ${id} is not a still`, data: { reason: 'not_still', media: id } } };
+          }
+          return ok({ id, ...said });
+        }
         case 'transport.state':
           return ok(state);
         case 'transport.load': {
@@ -133,6 +259,29 @@ export function createMockEngine(): EngineBridge {
         case 'media.make_proxy':
           proxy({ media: String(params.media), state: 'queued' });
           return ok({});
+        case 'viewer.photo': {
+          // How a photo is to be shown is checked as the engine checks it, before the replay says that it draws none.
+          const how = params.uncropped === true || (params.compare !== undefined && params.compare !== null);
+          const named = typeof params.photo === 'string';
+          if (how && !named) return { ok: false, error: { code: -32602, message: 'a photo is shown uncropped or compared where one is named', data: { reason: 'photo' } } };
+          if (params.uncropped === true && params.compare !== undefined && params.compare !== null) {
+            return { ok: false, error: { code: -32602, message: 'a photo is shown uncropped or compared, not both', data: { reason: 'compare' } } };
+          }
+          if (!named) return ok(shownPhoto);
+          return { ok: false, error: noPhoto(String(params.photo)) };
+        }
+        case 'photo.thumbnail': {
+          const photos = Array.isArray(params.photos) ? params.photos.map(String) : [];
+          return ok({ thumbnails: photos.map(photo => ({ photo, error: noPhoto(photo) })) });
+        }
+        // The presets of the Photo page: the replay lists one of each group of the studio's and keeps none of the user's; it draws
+        // none on a photo, and applies none, as it applies no edit.
+        case 'photo_presets.list':
+          return ok({ presets: replayPresets });
+        case 'photo.preset_thumbnails': {
+          const presets = Array.isArray(params.presets) ? params.presets.map(String) : [];
+          return ok({ thumbnails: presets.map(preset => ({ preset, error: noPhoto(String(params.photo)) })) });
+        }
         default:
           return { ok: false, error: { code: -32601, message: `the replay has no ${method}`, data: null } };
       }

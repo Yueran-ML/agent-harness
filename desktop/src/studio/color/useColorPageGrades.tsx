@@ -36,7 +36,8 @@ export interface ColorPageGrades {
   menu: ReactNode;
 }
 
-export function useColorPageGrades({ bridge, revision, session, area, level, timeline, clips, current, chosen, grade = null, nextId, thumbnailItems }: {
+export function useColorPageGrades({ bridge, revision, session, area, level, timeline, clips, current, chosen, grade = null, nextId, thumbnailItems,
+  photos = null }: {
   bridge: Pick<EngineBridge, 'call'>;
   revision: number;
   session: number;
@@ -56,21 +57,28 @@ export function useColorPageGrades({ bridge, revision, session, area, level, tim
   nextId?: number;
   /** More items of a thumbnail's menu, for the clip right-clicked: Wipe Timeline Clip (T27). */
   thumbnailItems?: (clip: string) => MenuItem[];
+  /**
+   * Where the page grades photos (Resolve 21): the photo whose grade is shown, and those chosen in the strip, in place of the clips.
+   * Its grade is the one shown; = and - do nothing, and Ctrl+C and Ctrl+V copy and paste grades between photos, each photo keeping
+   * its own node of the Photo tab (`keep_photo_node`).
+   */
+  photos?: { current: string | null; chosen: ReadonlySet<string> } | null;
 }): ColorPageGrades {
   const labels = useWords().label.studio.colorPage.nodeMenu;
-  const target = targetOf(level, timeline, current);
+  const target: Target | null = photos !== null ? (photos.current === null ? null : { level: 'photo', photo: photos.current })
+    : targetOf(level, timeline, current);
   const stable = useMemo(() => target, [JSON.stringify(target)]);
   const found = defaultNodeOf(grade, stable, nextId);
   const defaultNode = useMemo(() => found, [JSON.stringify(found)]);
   const shown = useMemo(() => (grade === null ? null : withDefaultNode(grade, defaultNode?.id ?? null)), [grade, defaultNode]);
-  const editing = useGradeEditing({ bridge, revision, session, defaultNode });
+  const editing = useGradeEditing({ bridge, revision, session, defaultNode, grade, target: stable });
   const views = useMemo(() => new NodeViews(), [session]);
   const copied = useRef<Target | null>(null);
   const [menu, setMenu] = useState<Menu | null>(null);
-  useEffect(() => { copied.current = null; setMenu(null); }, [session, timeline?.id]);
+  useEffect(() => { copied.current = null; setMenu(null); }, [session, timeline?.id, photos === null]);
 
-  const now = useRef({ editing, area, timeline, clips, current, chosen, thumbnailItems });
-  now.current = { editing, area, timeline, clips, current, chosen, thumbnailItems };
+  const now = useRef({ editing, area, timeline, clips, current, chosen, thumbnailItems, photos });
+  now.current = { editing, area, timeline, clips, current, chosen, thumbnailItems, photos };
   /** The clips that a command of the thumbnail timeline is for: those chosen, where `clip` is one of them, else it alone. */
   const chosenWith = (clip: string): Clip[] => {
     const { clips: all, chosen: picked } = now.current;
@@ -86,6 +94,18 @@ export function useColorPageGrades({ bridge, revision, session, area, level, tim
       if (command === null) return;
       const state = now.current;
       if (command.kind === 'history') { event.preventDefault(); state.editing.step(command.method); return; }
+      if (state.photos !== null) {
+        // Of photos: whole grades copied from the current photo and pasted onto those chosen, where the strip has the focus.
+        const shown = state.photos.current;
+        if (command.kind === 'prior' || state.area !== 'thumbnails' || shown === null) return;
+        event.preventDefault();
+        if (command.kind === 'copy') { copied.current = { level: 'photo', photo: shown }; return; }
+        if (copied.current === null) return;
+        const onto = state.photos.chosen.has(shown) ? [...state.photos.chosen] : [shown];
+        // The Color page never changes the node of the Photo tab (Resolve 21): each photo keeps its own sliders.
+        state.editing.run(pasteGrade(copied.current, onto.map((photo): Target => ({ level: 'photo', photo })), true));
+        return;
+      }
       if (state.timeline === null) return;
       if (command.kind === 'prior') {
         event.preventDefault();

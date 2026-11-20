@@ -9,6 +9,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use base64::{engine::general_purpose::STANDARD, Engine as _};
+use columbina_media::photo::Orientation;
 use columbina_media::{AudioDecoder, Converter, Hardware, MediaError, Rgba, VideoDecoder};
 use columbina_model::{ChannelSource, Media, Time};
 use serde::Deserialize;
@@ -127,7 +128,23 @@ impl Analysis {
             .map_err(worker_error)?;
         tokio::task::spawn_blocking(move || {
             let _permit = permit;
-            let name = format!("{}-{}-{}.png", stem(&media), spec.frame, spec.height);
+            // A still is named by its size as stored, and a picture turned or mirrored so: the
+            // same file of other facts (read again, `media.refresh`, or put back by an undo) is
+            // not shown as it was cached.
+            let stored = spec
+                .still
+                .map_or_else(String::new, |(width, height)| format!("-{width}x{height}"));
+            let turned = match (spec.rotation, spec.mirror) {
+                (0, false) => String::new(),
+                (rotation, false) => format!("-r{rotation}"),
+                (rotation, true) => format!("-r{rotation}m"),
+            };
+            let name = format!(
+                "{}-{}-{}{stored}{turned}.png",
+                stem(&media),
+                spec.frame,
+                spec.height
+            );
             let cache = cache_path(&shared.project, "thumbs", &name);
             let png = cache
                 .as_ref()
@@ -314,6 +331,11 @@ struct ThumbSpec {
     width: u32,
     height: u32,
     rotation: i16,
+    /// Whether the picture is mirrored before it is turned (a still, as its EXIF says).
+    mirror: bool,
+    /// The size of a still as it is stored, which its file read again may change (an image of
+    /// HEIF whose grid an older engine read as one tile).
+    still: Option<(u32, u32)>,
 }
 
 impl ThumbSpec {
@@ -355,6 +377,8 @@ impl ThumbSpec {
             width: u32::try_from(width).expect("thumbnail width checked above"),
             height: request.height,
             rotation: video.rotation,
+            mirror: video.mirror,
+            still: video.still.then_some((video.width, video.height)),
         })
     }
 }
@@ -379,7 +403,7 @@ fn picture(media: &Media, spec: &ThumbSpec) -> Result<Rgba, Fault> {
         let mut converter = Converter::new();
         converter
             .rgba_scaled(&frame, w, h)
-            .and_then(|rgba| upright(rgba, spec.rotation))
+            .and_then(|rgba| upright(rgba, spec.rotation, spec.mirror))
     };
     if let Some(proxy) = proxy::usable(media) {
         if let Ok(picture) = decode(Path::new(&proxy.path), true) {
@@ -390,36 +414,31 @@ fn picture(media: &Media, spec: &ThumbSpec) -> Result<Rgba, Fault> {
         .map_err(|error| cannot_read(&media.path, error.reason(), &error.to_string()))
 }
 
-/// A picture turned clockwise by `rotation`, a quarter turn or more, to be shown upright. The
-/// model holds no other rotation; one that is not a quarter turn is refused, not drawn.
-fn upright(source: Rgba, rotation: i16) -> Result<Rgba, MediaError> {
-    if rotation == 0 {
-        return Ok(source);
-    }
-    if !matches!(rotation, 90 | 180 | 270) {
+/// A picture turned clockwise by `rotation`, a quarter turn or more, to be shown upright, and
+/// mirrored left to right before that where `mirror` is. The model holds no other rotation;
+/// one that is not a quarter turn is refused, not drawn.
+fn upright(source: Rgba, rotation: i16, mirror: bool) -> Result<Rgba, MediaError> {
+    if !matches!(rotation, 0 | 90 | 180 | 270) {
         return Err(MediaError::Unsupported(format!(
             "a picture turned by {rotation} degrees, not a quarter turn"
         )));
     }
-    let (width, height) = if rotation % 180 != 0 {
-        (source.height, source.width)
-    } else {
-        (source.width, source.height)
-    };
+    if rotation == 0 && !mirror {
+        return Ok(source);
+    }
+    let orientation = Orientation::turned(rotation, mirror);
+    let stored = (source.width, source.height);
+    let (width, height) = orientation.shown_size(stored);
     let mut result = Rgba {
         width,
         height,
         data: vec![0; source.data.len()],
     };
-    for y in 0..source.height {
-        for x in 0..source.width {
-            let (dx, dy) = match rotation {
-                90 => (source.height - 1 - y, x),
-                180 => (source.width - 1 - x, source.height - 1 - y),
-                _ => (y, source.width - 1 - x),
-            };
-            let from = ((y * source.width + x) * 4) as usize;
-            let to = ((dy * width + dx) * 4) as usize;
+    for y in 0..height {
+        for x in 0..width {
+            let (from_x, from_y) = orientation.stored_at(stored, x, y);
+            let from = ((from_y * source.width + from_x) * 4) as usize;
+            let to = ((y * width + x) * 4) as usize;
             result.data[to..to + 4].copy_from_slice(&source.data[from..from + 4]);
         }
     }
@@ -959,7 +978,7 @@ mod tests {
             (180, (3, 2), vec![6, 5, 4, 3, 2, 1]),
             (270, (2, 3), vec![3, 6, 2, 5, 1, 4]),
         ] {
-            let result = upright(source.clone(), turn).unwrap();
+            let result = upright(source.clone(), turn, false).unwrap();
             assert_eq!((result.width, result.height), shape);
             assert_eq!(
                 result
@@ -982,8 +1001,39 @@ mod tests {
             data: vec![0; 24],
         };
         for turn in [45, -90, 360] {
-            let error = upright(source.clone(), turn).unwrap_err();
+            let error = upright(source.clone(), turn, false).unwrap_err();
             assert!(matches!(error, MediaError::Unsupported(_)), "{error}");
+        }
+    }
+
+    #[test]
+    fn a_mirrored_still_is_mirrored_before_it_is_turned() {
+        let source = Rgba {
+            width: 3,
+            height: 2,
+            data: (1..=6).flat_map(|x| [x, x, x, 255]).collect(),
+        };
+        // As EXIF 2, 4, 5 and 7 show it: mirrored; upside down; across its diagonal; mirrored
+        // and turned a quarter clockwise.
+        for (turn, shape, expected) in [
+            (0, (3, 2), vec![3, 2, 1, 6, 5, 4]),
+            (180, (3, 2), vec![4, 5, 6, 1, 2, 3]),
+            (270, (2, 3), vec![1, 4, 2, 5, 3, 6]),
+            (90, (2, 3), vec![6, 3, 5, 2, 4, 1]),
+        ] {
+            let result = upright(source.clone(), turn, true).unwrap();
+            assert_eq!((result.width, result.height), shape);
+            assert_eq!(
+                result
+                    .data
+                    .as_chunks::<4>()
+                    .0
+                    .iter()
+                    .map(|pixel| pixel[0])
+                    .collect::<Vec<_>>(),
+                expected,
+                "{turn}"
+            );
         }
     }
 

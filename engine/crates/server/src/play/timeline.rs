@@ -3,6 +3,7 @@
 
 use std::cell::Cell;
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc, Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -269,6 +270,7 @@ impl Timeline {
         sound: crate::audio::Kind,
         luts: LutPlaces,
         scopes: Scopes,
+        held: Arc<AtomicBool>,
     ) -> Self {
         let (inbox, received) = mpsc::channel();
         frames.redraw_on_invalidate(Monitor::Timeline, {
@@ -326,6 +328,7 @@ impl Timeline {
                         targets: Vec::new(),
                         current: None,
                         aside: false,
+                        held,
                         clock: None,
                         sound: SoundSlot::new(sound),
                         playback: super::sound::Playback::new(),
@@ -576,6 +579,10 @@ struct Worker {
     /// Whether the frame being drawn is drawn aside, for a still, and not shown: handed to no
     /// view and told to no scope ([`Worker::graded_original`]).
     aside: bool,
+    /// Whether the monitor shows a photo in place of its timeline (`crate::photo::monitor`):
+    /// its frames are then handed to no view and told to no scope. It is looked at while the
+    /// view is locked, as the photo monitor sets it.
+    held: Arc<AtomicBool>,
     clock: Option<Clock>,
     sound: SoundSlot,
     /// The sound of the timeline as it plays: its graph, the thread of the mix, and the changes
@@ -1108,8 +1115,12 @@ impl Worker {
         };
         let instance = {
             let slot = lock(&self.view);
+            // A photo shown in place of the timeline stays shown.
+            let held = self.held.load(Ordering::SeqCst);
             slot.as_ref().map(|view| {
-                view.clear();
+                if !held {
+                    view.clear();
+                }
                 view.instance
             })
         };
@@ -2427,7 +2438,7 @@ impl Worker {
         } else {
             &target
         };
-        if !self.aside {
+        if !self.aside && !self.held.load(Ordering::SeqCst) {
             self.scopes.shown(
                 Monitor::Timeline,
                 Shown::Target {
@@ -2465,8 +2476,10 @@ impl Worker {
         });
         let result = {
             let slot = lock(&self.view);
+            // Nothing is handed to a view that shows a photo in place of the timeline.
+            let held = self.held.load(Ordering::SeqCst);
             slot.as_ref()
-                .filter(|view| view.instance == instance)
+                .filter(|view| view.instance == instance && !held)
                 .map(|view| match tag {
                     Some(tag) => view.present_texture_overlay(
                         Arc::clone(target.texture()),
@@ -2823,6 +2836,7 @@ mod tests {
             targets: Vec::new(),
             current: None,
             aside: false,
+            held: Arc::default(),
             clock: None,
             sound: SoundSlot::new(crate::audio::Kind::Null),
             playback: super::super::sound::Playback::new(),

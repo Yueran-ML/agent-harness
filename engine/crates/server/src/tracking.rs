@@ -751,6 +751,7 @@ mod tests {
             codec: String::new(),
             bits: 8,
             rotation,
+            mirror: false,
             color: None,
         };
         assert_eq!(analysis_size(&video(1920, 1080, 0)), [1280, 720]);

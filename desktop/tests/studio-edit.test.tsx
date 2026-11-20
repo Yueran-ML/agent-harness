@@ -42,7 +42,7 @@ const second: Media = { ...media, id: 'm2', name: 'Street', facts: { ...media.fa
 
 /** An engine that keeps a project and the two transports, and tells what changed as the real one does. */
 function fakeEngine(empty = false) {
-  let project: Project = { schema: 5, groups: [], next_id: 10, bins: [], media: [media, second], timelines: empty ? [] : [timeline(), { ...timeline([clip('c3')]), id: 't2', name: 'Alternate' }] };
+  let project: Project = { schema: 6, groups: [], next_id: 10, bins: [], media: [media, second], timelines: empty ? [] : [timeline(), { ...timeline([clip('c3')]), id: 't2', name: 'Alternate' }] };
   let revision = 0;
   let refuse: string | null = null;
   const listeners = new Set<(event: EngineEvent) => void>();
@@ -121,22 +121,27 @@ describe('the Edit page', () => {
     expect(monitor('Source viewer').dataset.focused).toBe('false');
   });
 
-  it('has its pages as DaVinci Resolve orders them, the arrows going round all six', async () => {
+  it('has its pages as DaVinci Resolve orders them, the arrows going round all seven', async () => {
     await mount();
     // The tabs of the pages, not those of the palettes of the Color page.
     const tabs = () => [...document.querySelectorAll<HTMLElement>('.studio-pages [role="tab"]')].map(tab => [tab.textContent, tab.tabIndex]);
-    expect(tabs()).toEqual([['Media', -1], ['Cut', -1], ['Edit', 0], ['Fusion', -1], ['Color', -1], ['Fairlight', -1]]);
+    expect(tabs()).toEqual([['Media', -1], ['Cut', -1], ['Edit', 0], ['Fusion', -1], ['Color', -1], ['Photo', -1], ['Fairlight', -1]]);
     const edit = screen.getByRole('tab', { name: 'Edit' });
     edit.focus();
     fireEvent.keyDown(edit, { key: 'ArrowRight' });
     // The Fusion page lies between Edit and Color, as in DaVinci Resolve.
-    expect(tabs()).toEqual([['Media', -1], ['Cut', -1], ['Edit', -1], ['Fusion', 0], ['Color', -1], ['Fairlight', -1]]);
+    expect(tabs()).toEqual([['Media', -1], ['Cut', -1], ['Edit', -1], ['Fusion', 0], ['Color', -1], ['Photo', -1], ['Fairlight', -1]]);
     fireEvent.keyDown(document.activeElement!, { key: 'ArrowRight' });
-    expect(tabs()).toEqual([['Media', -1], ['Cut', -1], ['Edit', -1], ['Fusion', -1], ['Color', 0], ['Fairlight', -1]]);
+    expect(tabs()).toEqual([['Media', -1], ['Cut', -1], ['Edit', -1], ['Fusion', -1], ['Color', 0], ['Photo', -1], ['Fairlight', -1]]);
+    // The Photo page of DaVinci Resolve 21 comes after Color.
+    fireEvent.keyDown(document.activeElement!, { key: 'ArrowRight' });
+    // Its inspector has a tab named Photo too: the page's tab is the one of the bar of pages.
+    expect(document.activeElement).toBe(document.querySelector('.studio-pages [data-test="page-photo"]'));
+    expect(document.querySelector('[data-test="photo-page"]')).not.toBeNull();
     fireEvent.keyDown(document.activeElement!, { key: 'ArrowRight' });
     expect(document.activeElement).toBe(screen.getByRole('tab', { name: 'Fairlight' }));
     fireEvent.keyDown(document.activeElement!, { key: 'ArrowRight' });
-    expect(tabs()).toEqual([['Media', 0], ['Cut', -1], ['Edit', -1], ['Fusion', -1], ['Color', -1], ['Fairlight', -1]]);
+    expect(tabs()).toEqual([['Media', 0], ['Cut', -1], ['Edit', -1], ['Fusion', -1], ['Color', -1], ['Photo', -1], ['Fairlight', -1]]);
     fireEvent.keyDown(document.activeElement!, { key: 'ArrowRight' });
     expect(document.activeElement).toBe(screen.getByRole('tab', { name: 'Cut' }));
     expect(document.querySelector('[data-test="cut-page"]')).not.toBeNull();
@@ -408,7 +413,7 @@ describe('the Edit page', () => {
     await mount(false, zhCN);
     expect(screen.getByRole('region', { name: '源检视器' })).toBeDefined();
     expect(screen.getByRole('region', { name: '时间线检视器' })).toBeDefined();
-    expect(screen.getAllByRole('tab').map(tab => tab.textContent)).toEqual(['媒体', '快编', '剪辑', 'Fusion', '调色', 'Fairlight']);
+    expect(screen.getAllByRole('tab').map(tab => tab.textContent)).toEqual(['媒体', '快编', '剪辑', 'Fusion', '调色', '照片', 'Fairlight']);
   });
 });
 

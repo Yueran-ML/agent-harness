@@ -45,7 +45,7 @@ const keyMixer = (id: string): GradeNode => ({ id, kind: 'key_mixer', label: '',
   output: { invert: false, gain: 1, offset: 0 },
 } });
 const gradeOf = (...nodes: GradeNode[]): Grade => ({ nodes, links: emptyGrade().links });
-const projectOf = (grade: Grade): Project => ({ schema: 5, next_id: 10, bins: [], groups: [], media: [media], timelines: [timeline([clip('c1', 0, 100, { grade })])] });
+const projectOf = (grade: Grade): Project => ({ schema: 6, next_id: 10, bins: [], groups: [], media: [media], timelines: [timeline([clip('c1', 0, 100, { grade })])] });
 
 /** A grade after the operations of a command, as the page's copy of the project applies them. */
 function applied(grade: Grade, worked: Worked): Grade {

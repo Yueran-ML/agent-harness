@@ -162,14 +162,17 @@ const GradeGraph = memo(function GradeGraph({ layout, zoom, shown, onLabel }: {
       const { node, number, x, y } = placed;
       const name = node.kind === 'corrector' ? node.label : node.label || labels.kinds[node.kind];
       const matched = node.kind === 'corrector' && node.params.shot_match != null;
-      const locked = isLocked(node);
+      // The node of the Photo tab is the Photo page's (Resolve 21): drawn locked, and changed there alone.
+      const owned = node.kind === 'photo';
+      const locked = isLocked(node) || owned;
       const keyed = hasKeyframes(node);
       const lit = shown.port?.node === node.id ? (shown.port.side === 'in' ? `in:${shown.port.kind}:${shown.port.input}` : `out:${shown.port.kind}`) : null;
       return <g key={node.id} className="color-node" data-node={node.id} data-number={number} data-kind={node.kind}
-        data-enabled={node.enabled} data-current={node.id === shown.current || undefined} data-locked={locked || undefined}
+        data-enabled={node.enabled} data-current={node.id === shown.current || undefined} data-locked={locked || undefined} data-owned={owned || undefined}
         data-default={node.id === shown.defaultNode || undefined}
         data-chosen={(node.id !== shown.current && shown.others.has(node.id)) || undefined} data-target={shown.node === node.id || undefined}>
-        <title>{[`${numberText(number)}`, name, labels.kinds[node.kind], node.enabled ? '' : labels.disabled, locked ? labels.locked : '', matched ? labels.matched : '',
+        <title>{[`${numberText(number)}`, name, labels.kinds[node.kind], node.enabled ? '' : labels.disabled, owned ? labels.photos.owned : locked ? labels.locked : '',
+          matched ? labels.matched : '',
           keyed ? labels.keyframesPanel.keyed : '']
           .filter(Boolean).join(' · ')}</title>
         {name && <text className="color-node-label" x={x + NODE_WIDTH / 2} y={y - 6} textAnchor="middle" data-test="node-label"
@@ -179,7 +182,7 @@ const GradeGraph = memo(function GradeGraph({ layout, zoom, shown, onLabel }: {
         <text className="color-node-number" x={x + 9} y={y + PORT_INSET + 4} data-test="node-number">{numberText(number)}</text>
         {node.kind !== 'corrector' && <text className="color-node-kind" x={x + NODE_WIDTH / 2} y={y + NODE_HEIGHT / 2 + 4} textAnchor="middle">{labels.kinds[node.kind]}</text>}
         {matched && <MatchedMark x={x + NODE_WIDTH - 20} y={y + NODE_HEIGHT - 13} title={labels.matched} />}
-        {locked && <LockMark x={x + NODE_WIDTH - 16} y={y + 4} title={labels.locked} />}
+        {locked && <LockMark x={x + NODE_WIDTH - 16} y={y + 4} title={owned ? labels.photos.owned : labels.locked} />}
         {keyed && <KeyedMark x={x + NODE_WIDTH / 2} y={y + NODE_HEIGHT - 8} title={labels.keyframesPanel.keyed} />}
         <Ports placed={placed} lit={lit} />
       </g>;
@@ -234,7 +237,7 @@ const isMixerOf = (node: GradeNode | undefined, kind: LinkKind) => node !== unde
  * are chosen are the view's.
  */
 export function NodeEditor({ grade: real, defaultNode = null, level, levels, onLevel, current, onCurrent, hint, target, gradeKey, views, focused, editing, luts,
-  appendNode, onWindowNode }: {
+  appendNode, onWindowNode, levelNote = null }: {
   grade: Grade | null;
   /** The id of the default node 01 that a grade without nodes is shown with (`defaultNodeOf`), or null. */
   defaultNode?: string | null;
@@ -264,6 +267,11 @@ export function NodeEditor({ grade: real, defaultNode = null, level, levels, onL
    * up, ready for editing".
    */
   onWindowNode?: (node: string) => void;
+  /**
+   * What is shown in place of the levels where the grade shown has none to choose from: a photo's grade (Resolve 21), which has
+   * no group or timeline grades; with the reason as its title.
+   */
+  levelNote?: { label: string; title: string } | null;
 }) {
   const words = useWords();
   const labels = words.label.studio.colorPage;
@@ -339,7 +347,8 @@ export function NodeEditor({ grade: real, defaultNode = null, level, levels, onL
   }, [run]);
   const startLabel = useCallback((id: string) => {
     const node = now.current.grade?.nodes.find(each => each.id === id);
-    if (node) setLabelling({ key: now.current.gradeKey, id, value: node.label });
+    // The node of the Photo tab is labelled on no page: it is the Photo page's.
+    if (node && node.kind !== 'photo') setLabelling({ key: now.current.gradeKey, id, value: node.label });
   }, []);
   const commitLabel = useCallback(() => {
     const { grade, target, labelling: writing } = now.current;
@@ -695,6 +704,16 @@ export function NodeEditor({ grade: real, defaultNode = null, level, levels, onL
   /** The right-click menu of a node (the interaction reference, §2.6). */
   const nodeItems = (node: GradeNode): MenuItem[] => {
     if (target === null || grade === null) return [];
+    // The node of the Photo tab is changed on the Photo page alone (Resolve 21): nodes are added after it here, and nothing else.
+    if (node.kind === 'photo') {
+      return [
+        { id: 'photo-owned', label: labels.photos.owned, disabled: true },
+        { id: 'add-node', label: menuWords.addNode, items: [
+          { id: 'add-serial', label: menuWords.serial, keys: 'Alt+S', run: () => add('serial') },
+          ...NODE_WINDOWS.map(([window, keys]) => ({ id: `add-serial-${window}`, label: menuWords.serialWindow[window], keys, run: () => add('serial', window) })),
+        ] },
+      ];
+    }
     const corrector = node.kind === 'corrector';
     const items: MenuItem[] = [
       { id: 'add-node', label: menuWords.addNode, items: [
@@ -758,14 +777,16 @@ export function NodeEditor({ grade: real, defaultNode = null, level, levels, onL
           onChange={event => setZoom(Number(event.target.value))} onPointerUp={event => event.currentTarget.blur()} data-test="node-zoom" />
       </div>
       <span className="color-gap" />
-      <div className="color-level-dots" role="group" aria-label={labels.level}>
-        {levels.map(each => <button key={each} type="button" className="color-level-dot" aria-pressed={each === level} aria-label={labels.levels[each]}
-          title={labels.levels[each]} onClick={() => onLevel(each)} data-level={each} />)}
-      </div>
-      <select className="field color-level" aria-label={labels.level} value={level}
-        onChange={(event) => { onLevel(event.target.value as GradeLevel); event.currentTarget.blur(); }} data-test="node-level">
-        {levels.map(each => <option key={each} value={each}>{labels.levels[each]}</option>)}
-      </select>
+      {levelNote !== null ? <span className="caption color-level-note" title={levelNote.title} data-test="node-level-note">{levelNote.label}</span> : <>
+        <div className="color-level-dots" role="group" aria-label={labels.level}>
+          {levels.map(each => <button key={each} type="button" className="color-level-dot" aria-pressed={each === level} aria-label={labels.levels[each]}
+            title={labels.levels[each]} onClick={() => onLevel(each)} data-level={each} />)}
+        </div>
+        <select className="field color-level" aria-label={labels.level} value={level}
+          onChange={(event) => { onLevel(event.target.value as GradeLevel); event.currentTarget.blur(); }} data-test="node-level">
+          {levels.map(each => <option key={each} value={each}>{labels.levels[each]}</option>)}
+        </select>
+      </>}
     </div>
     {!complete && <p className="color-incomplete" role="status" data-test="grade-incomplete">{said.incomplete}</p>}
     {editing.problem && <div className="color-nodes-problem" role="alert" data-test="node-problem"><span>{editing.problem}</span>

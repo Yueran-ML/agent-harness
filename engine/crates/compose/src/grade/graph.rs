@@ -14,6 +14,11 @@
 //! ([`Plan::hood_body`]) is made by the steps that the corrector's input comes of (or, for the
 //! key coming in, the step that gives it), and then the corrector up to what the neighbourhood is
 //! of; so a neighbourhood reads only those before it.
+//!
+//! The node of the Photo tab of a photo ([`super::basic`]) is a step of its own: its picture is
+//! what it made, with a full key, as a mixer's is; it reads the neighbourhoods of the haze, of the
+//! tones, of clarity and of texture where its sliders move them, each of the picture that comes
+//! into it; and at rest it is a pass, the identity to the bit.
 
 #![allow(
     clippy::float_cmp,
@@ -29,7 +34,7 @@ use columbina_model::grade::{Grade, NodeKind, Port, OUTPUT, SOURCE};
 use super::layout::{self, CORRECTOR, KEY_INPUT, KEY_OUTPUT};
 use super::maths::{self, Constants, Params, Rgb};
 use super::windows::Position;
-use super::{windows, Luts, Show};
+use super::{basic, windows, Luts, Show};
 use crate::color::{Filter, Neighbourhood};
 use crate::ColorOp;
 
@@ -74,6 +79,34 @@ pub(crate) enum Reads {
     Near(usize),
     /// A wide neighbourhood of Mist, of the H/V Ratio of this channel: the same.
     Wide(usize),
+    /// The haze of a node of the Photo tab: the least of R, G and B of its input, lit.
+    Haze,
+    /// The tones of a node of the Photo tab, which Highlights and Shadows move: the luma of its
+    /// input through Contrast, and its square.
+    Tones,
+    /// The same, over the regions whose contrast Clarity changes.
+    Clarity,
+    /// The same, finely: the fine end of the band of Texture.
+    Fine,
+    /// The same, more widely: the wide end of the band of Texture.
+    Texture,
+}
+
+/// The numbers of the neighbourhoods that a node of the Photo tab reads, each where it reads one.
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct PhotoHoods {
+    pub haze: Option<usize>,
+    pub tones: Option<usize>,
+    pub clarity: Option<usize>,
+    pub fine: Option<usize>,
+    pub texture: Option<usize>,
+}
+
+impl PhotoHoods {
+    /// In the order that [`super::basic`] takes them.
+    fn all(self) -> [Option<usize>; 5] {
+        [self.haze, self.tones, self.clarity, self.fine, self.texture]
+    }
 }
 
 /// A neighbourhood that a step reads, numbered by its place in [`Plan::hoods`].
@@ -131,6 +164,14 @@ pub(crate) enum Step {
     },
     /// A key mixer that is disabled: it gives the key of its first input.
     PassKey { input: usize },
+    /// The node of the Photo tab of a photo, node `node` of the grade, its block at `block`,
+    /// with the neighbourhoods that it reads. One at rest is a [`Step::Pass`].
+    Photo {
+        node: usize,
+        input: From,
+        block: u32,
+        hoods: PhotoHoods,
+    },
 }
 
 impl Step {
@@ -145,7 +186,9 @@ impl Step {
                 ..
             } => *qualifier || key.is_some() || (spatial && windows.is_some()),
             Step::KeyMix { .. } | Step::PassKey { .. } => true,
-            Step::Pass { .. } | Step::Parallel { .. } | Step::Layer { .. } => false,
+            Step::Pass { .. } | Step::Parallel { .. } | Step::Layer { .. } | Step::Photo { .. } => {
+                false
+            }
         }
     }
 }
@@ -365,6 +408,39 @@ impl Plan {
                     inputs: inputs(Port::Rgb, mixer.inputs)?,
                     mode: layout::composite(mixer.composite),
                 },
+                (NodeKind::Photo(settings), true) => {
+                    let input = *inputs(Port::Rgb, 1)?.first()?;
+                    if settings.is_neutral() {
+                        Step::Pass { input }
+                    } else {
+                        let block = plan.fixed;
+                        plan.fixed += basic::BLOCK;
+                        let s = plan.steps.len();
+                        let mut hood = |reads: bool, what: Reads| {
+                            reads.then(|| {
+                                plan.hoods.push(Hood {
+                                    step: s,
+                                    reads: what,
+                                });
+                                plan.hoods.len() - 1
+                            })
+                        };
+                        let texture = basic::reads_texture(settings);
+                        let hoods = PhotoHoods {
+                            haze: hood(basic::reads_haze(settings), Reads::Haze),
+                            tones: hood(basic::reads_tone(settings), Reads::Tones),
+                            clarity: hood(basic::reads_clarity(settings), Reads::Clarity),
+                            fine: hood(texture, Reads::Fine),
+                            texture: hood(texture, Reads::Texture),
+                        };
+                        Step::Photo {
+                            node: n,
+                            input,
+                            block,
+                            hoods,
+                        }
+                    }
+                }
             };
             plan.steps.push(step);
         }
@@ -388,6 +464,12 @@ impl Plan {
                 }
             )
         })
+    }
+
+    /// Whether it has a node of the Photo tab that is not at rest: then the grade needs the
+    /// library of the node.
+    pub(crate) fn photo(&self) -> bool {
+        self.steps.iter().any(|s| matches!(s, Step::Photo { .. }))
     }
 
     /// Whether a corrector of it has a Blur palette that changes the picture at some frame: then
@@ -467,6 +549,14 @@ impl Plan {
                     }
                     params[at + mixer.inputs.len()] = layout::key_output(&mixer.output, frame);
                 }
+                Step::Photo { node, block, .. } => {
+                    let NodeKind::Photo(settings) = &grade.nodes[*node].kind else {
+                        continue;
+                    };
+                    let at = *block as usize;
+                    let values = basic::block(settings, luma);
+                    params[at..at + values.len()].copy_from_slice(&values);
+                }
                 _ => {}
             }
         }
@@ -520,8 +610,16 @@ impl Plan {
         self.hoods
             .iter()
             .map(|hood| {
+                match hood.reads {
+                    Reads::Haze => return basic::haze_filter(),
+                    Reads::Tones => return basic::tone_filter(),
+                    Reads::Clarity => return basic::clarity_filter(),
+                    Reads::Fine => return basic::fine_filter(),
+                    Reads::Texture => return basic::texture_filter(),
+                    _ => {}
+                }
                 let Step::Corrector { node, .. } = &self.steps[hood.step] else {
-                    unreachable!("a neighbourhood is of a corrector");
+                    unreachable!("a neighbourhood but of the Photo tab is of a corrector");
                 };
                 let NodeKind::Corrector(corrector) = &grade.nodes[*node].kind else {
                     unreachable!("the node of a corrector is one");
@@ -542,6 +640,10 @@ impl Plan {
                     (Reads::Morph | Reads::Morph2, Some(qualifier)) => {
                         layout::morph_filter(qualifier, frame)
                     }
+                    (
+                        Reads::Haze | Reads::Tones | Reads::Clarity | Reads::Fine | Reads::Texture,
+                        _,
+                    ) => unreachable!("a neighbourhood of the Photo tab is filtered above"),
                     (_, None) => unreachable!("a neighbourhood of a qualifier is of one"),
                 }
             })
@@ -554,11 +656,34 @@ impl Plan {
     pub(crate) fn hood_body(&self, number: usize) -> String {
         let hood = self.hoods[number];
         let at = hood.step;
+        if let Step::Photo {
+            input,
+            block,
+            hoods,
+            ..
+        } = &self.steps[at]
+        {
+            let mut code = self.code_before(at, *input, None);
+            let _ = match hood.reads {
+                Reads::Haze => writeln!(
+                    code,
+                    "rgb = photo_haze_source({}, $P + {block}u);",
+                    o(*input)
+                ),
+                _ => writeln!(
+                    code,
+                    "rgb = photo_luma_source({}, $P + {block}u, {});",
+                    o(*input),
+                    read_hood(hoods.haze)
+                ),
+            };
+            return code;
+        }
         let Step::Corrector {
             input, key, block, ..
         } = &self.steps[at]
         else {
-            unreachable!("a neighbourhood is of a corrector");
+            unreachable!("a neighbourhood is of a corrector or of the Photo tab");
         };
         // The steps that it reads, through any number of them.
         let mut needed = vec![false; at];
@@ -656,13 +781,36 @@ impl Plan {
         };
         match &self.steps[s] {
             Step::Corrector { input, key, .. } => step(input).into_iter().chain(*key).collect(),
-            Step::Pass { input } => step(input).into_iter().collect(),
+            Step::Pass { input } | Step::Photo { input, .. } => step(input).into_iter().collect(),
             Step::Parallel { inputs } | Step::Layer { inputs, .. } => {
                 inputs.iter().filter_map(step).collect()
             }
             Step::KeyMix { inputs, .. } => inputs.clone(),
             Step::PassKey { input } => vec![*input],
         }
+    }
+
+    /// The WGSL of the steps before step `at` that its `input` comes of (and none other), or
+    /// that `key`, the key coming into it, does: what a neighbourhood of step `at` reads first.
+    fn code_before(&self, at: usize, input: From, key: Option<usize>) -> String {
+        let mut needed = vec![false; at];
+        let mut stack: Vec<usize> = match (key, input) {
+            (Some(key), _) => vec![key],
+            (None, From::Step(s)) => vec![s],
+            (None, From::Source) => Vec::new(),
+        };
+        while let Some(s) = stack.pop() {
+            if needed[s] {
+                continue;
+            }
+            needed[s] = true;
+            stack.extend(self.reads(s));
+        }
+        let mut code = String::from("let grade_source = rgb;\n");
+        for s in (0..at).filter(|s| needed[*s]) {
+            self.step_code(s, &mut code);
+        }
+        code
     }
 
     /// The WGSL of what corrector `s` makes of its `input` before its secondary steps: its
@@ -824,6 +972,20 @@ impl Plan {
                 )
             }
             Step::PassKey { input } => writeln!(code, "let k{s} = k{input};"),
+            Step::Photo {
+                input,
+                block,
+                hoods,
+                ..
+            } => {
+                let [haze, tones, clarity, fine, texture] = hoods.all().map(read_hood);
+                writeln!(
+                    code,
+                    "let o{s} = photo_basic({}, $P + {block}u, {haze}, {tones}, {clarity}, \
+                     {fine}, {texture});\nlet c{s} = o{s};\nlet k{s} = 1.0;",
+                    o(*input)
+                )
+            }
         };
     }
 
@@ -1142,6 +1304,34 @@ impl Plan {
                     k[s] = maths::key(key, at4(out));
                 }
                 Step::PassKey { input } => k[s] = k[*input],
+                Step::Photo {
+                    input,
+                    block,
+                    hoods,
+                    ..
+                } => {
+                    let input = picture(&o, *input);
+                    // What each neighbourhood is about the pixel: as it was filtered, or, of a
+                    // pixel alone, what it filters of the pixel. Where the steps stop at one of
+                    // its own neighbourhoods, those after it are not filtered yet, and are not
+                    // read.
+                    let alone = basic::alone(constants, p, *block, input);
+                    let numbers = hoods.all();
+                    let about: [Rgb; 5] = std::array::from_fn(|i| match (numbers[i], around) {
+                        (Some(n), Some(around)) if n < around.len() => around[n],
+                        _ => alone[i],
+                    });
+                    if let Some(hood) = stop.filter(|hood| hood.step == s) {
+                        return Walked::Stopped(match hood.reads {
+                            Reads::Haze => basic::haze_source(p, *block, input),
+                            _ => basic::luma_source(constants, p, *block, input, about[0]),
+                        });
+                    }
+                    let x = basic::apply(constants, p, *block, input, about);
+                    o[s] = x;
+                    c[s] = x;
+                    k[s] = 1.0;
+                }
             }
         }
         let out = picture(&o, self.output);
@@ -1152,6 +1342,12 @@ impl Plan {
 /// The flat grey of the Highlight mode.
 fn grey() -> f64 {
     layout::HIGHLIGHT_GREY
+}
+
+/// The WGSL of the neighbourhood numbered `number` about the pixel, or of a colour of nothing
+/// where a node of the Photo tab reads none of that kind (and the step that would is off).
+fn read_hood(number: Option<usize>) -> String {
+    number.map_or_else(|| "vec3<f32>(0.0)".to_owned(), |n| format!("$N{n}"))
 }
 
 /// The WGSL of the picture that `from` gives.

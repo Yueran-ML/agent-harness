@@ -474,6 +474,8 @@ mod tests {
             }],
             groups: Vec::new(),
             color: columbina_model::ColorSettings::default(),
+            photos: Vec::new(),
+            albums: Vec::new(),
         }))
     }
 

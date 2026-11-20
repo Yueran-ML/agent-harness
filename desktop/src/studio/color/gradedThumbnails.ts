@@ -67,7 +67,8 @@ export class GradedThumbnails {
 export function stampOf(clip: Clip, groups: readonly Group[], media: ReadonlyMap<string, Media>, color: ColorSettings | undefined): string {
   const group = clip.group === null ? null : groups.find(each => each.id === clip.group) ?? null;
   const source = clip.source.kind === 'media' ? media.get(clip.source.media) : undefined;
-  return JSON.stringify([clip, group, source?.color_override ?? null, source?.identity ?? null, source?.proxy ?? null, color ?? null]);
+  // The facts of its picture too: a size, turn or mirror read again from its file (media.refresh) draws it otherwise.
+  return JSON.stringify([clip, group, source?.color_override ?? null, source?.identity ?? null, source?.proxy ?? null, color ?? null, source?.facts.video ?? null]);
 }
 
 /** What the thumbnail timeline asks of a clip's picture. */

@@ -50,6 +50,7 @@ fn media(id: &str, frames: i64, video: bool) -> Media {
                 codec: "h264".into(),
                 bits: 8,
                 rotation: 0,
+                mirror: false,
                 color: None,
             }),
             audio: Some(AudioFacts {

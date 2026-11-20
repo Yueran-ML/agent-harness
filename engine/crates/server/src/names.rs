@@ -192,6 +192,10 @@ enum Place {
     Node,
     /// A group of clips graded together.
     Group,
+    /// A photo that is added: the one at this place among those of `add_photos`.
+    Photo(usize),
+    /// An album that is added.
+    Album,
     Output(Output),
 }
 
@@ -383,6 +387,19 @@ fn visit_edit<E>(
             return f(node, Role::Names);
         }
         Edit::AppendNode { grade } => return visit_target(grade, f),
+        // The sliders of the Photo tab name the photo whose grade they set.
+        Edit::SetPhotoBasic { photo, .. } => return f(photo, Role::Names),
+        // A preset of the Photo page names the photos that it is applied to, and settings pasted
+        // the photos that they are pasted onto; the nodes of a look or of a grade given are of
+        // their own grade, not of the project.
+        Edit::ApplyPhotoPreset { photos, .. }
+        | Edit::SetPhotoPresetAmount { photos, .. }
+        | Edit::PastePhotoSettings { photos, .. } => {
+            for photo in photos {
+                f(photo, Role::Names)?;
+            }
+            return Ok(());
+        }
         Edit::CopyGrade { from, to, .. } | Edit::AppendNodeGraph { from, to, .. } => {
             visit_target(from, f)?;
             for target in to {
@@ -764,6 +781,7 @@ fn visit_target<E>(
         }
         Target::PreClip { group } | Target::PostClip { group } => f(group, Role::Names),
         Target::Timeline { timeline } => f(timeline, Role::Names),
+        Target::Photo { photo } => f(photo, Role::Names),
     }
 }
 
@@ -786,6 +804,37 @@ fn visit_grade<E>(
     }
     for link in &mut grade.links {
         visit_link(link, f)?;
+    }
+    Ok(())
+}
+
+/// Call `f` on the media that a photo is of, its live video, and the media of its versions,
+/// each of which names media that is there or that an operation before it adds.
+fn visit_photo_media<E>(
+    photo: &mut columbina_model::Photo,
+    f: &mut impl FnMut(&mut Id, Role) -> Result<(), E>,
+) -> Result<(), E> {
+    f(&mut photo.media, Role::Names)?;
+    if let Some(live) = &mut photo.live_video {
+        f(live, Role::Names)?;
+    }
+    for look in &mut photo.versions {
+        visit_look_media(look, f)?;
+    }
+    Ok(())
+}
+
+/// Call `f` on the still that a version of a photo starts from and the live video that it
+/// plays, where it has them.
+fn visit_look_media<E>(
+    look: &mut columbina_model::Look,
+    f: &mut impl FnMut(&mut Id, Role) -> Result<(), E>,
+) -> Result<(), E> {
+    for id in [&mut look.media, &mut look.live_video]
+        .into_iter()
+        .filter_map(Option::as_mut)
+    {
+        f(id, Role::Names)?;
     }
     Ok(())
 }
@@ -880,6 +929,14 @@ fn id_at<'a>(op: &'a Op, place: &Place) -> Option<&'a str> {
             Op::AddGroup { group, .. } => Some(&group.id),
             _ => None,
         },
+        Place::Photo(at) => match op {
+            Op::AddPhotos { photos } => Some(&photos.get(*at)?.photo.id),
+            _ => None,
+        },
+        Place::Album => match op {
+            Op::AddAlbum { album, .. } => Some(&album.id),
+            _ => None,
+        },
         Place::Output(_) => None,
     }
 }
@@ -939,7 +996,8 @@ fn visit<E>(op: &mut Op, f: &mut impl FnMut(&mut Id, Role) -> Result<(), E>) -> 
         | Op::SetTimeline { id, .. }
         | Op::RemoveBin { id }
         | Op::RemoveGroup { id }
-        | Op::SetGroup { id, .. } => f(id, Role::Names),
+        | Op::SetGroup { id, .. }
+        | Op::RemoveAlbum { id } => f(id, Role::Names),
         Op::SetProxy { media, .. } => f(media, Role::Names),
         Op::SetColorSettings { .. } => Ok(()),
         Op::AddTimeline { timeline, .. } => {
@@ -1061,7 +1119,7 @@ fn visit<E>(op: &mut Op, f: &mut impl FnMut(&mut Id, Role) -> Result<(), E>) -> 
             f(track, Role::NamesTrack(of))?;
             f(&mut cue.id, Role::Gives(Place::Cue(None, cue.start)))
         }
-        Op::SetBin { id, parent, .. } => {
+        Op::SetBin { id, parent, .. } | Op::MoveAlbum { id, parent, .. } => {
             f(id, Role::Names)?;
             match parent {
                 Some(Some(parent)) => f(parent, Role::Names),
@@ -1347,6 +1405,98 @@ fn visit<E>(op: &mut Op, f: &mut impl FnMut(&mut Id, Role) -> Result<(), E>) -> 
             let at = timeline.clone();
             f(timeline, Role::Names)?;
             visit_lanes_of(of, &at, f)
+        }
+        // A photo and an album are named as media is; the nodes of the grades of the looks of
+        // a photo, as those of a grade put in whole are not.
+        Op::AddPhotos { photos } => {
+            for placed in &mut *photos {
+                visit_photo_media(&mut placed.photo, f)?;
+                for place in &mut placed.albums {
+                    f(&mut place.album, Role::Names)?;
+                }
+            }
+            for (at, placed) in photos.iter_mut().enumerate() {
+                f(&mut placed.photo.id, Role::Gives(Place::Photo(at)))?;
+            }
+            Ok(())
+        }
+        Op::RemovePhotos { photos } => {
+            for id in photos {
+                f(id, Role::Names)?;
+            }
+            Ok(())
+        }
+        Op::SetPhotos { photos } => {
+            for change in photos {
+                f(&mut change.id, Role::Names)?;
+                if let Some(Some(live)) = &mut change.live_video {
+                    f(live, Role::Names)?;
+                }
+            }
+            Ok(())
+        }
+        Op::AddVersion { photo, look, .. } => {
+            f(photo, Role::Names)?;
+            match look {
+                Some(look) => visit_look_media(look, f),
+                None => Ok(()),
+            }
+        }
+        Op::SetVersion {
+            photo,
+            media,
+            live_video,
+            ..
+        } => {
+            f(photo, Role::Names)?;
+            for id in [media, live_video]
+                .into_iter()
+                .filter_map(|id| id.as_mut().and_then(Option::as_mut))
+            {
+                f(id, Role::Names)?;
+            }
+            Ok(())
+        }
+        Op::SetPhotoFrame { photo, .. }
+        | Op::RemoveVersion { photo, .. }
+        | Op::ChooseVersion { photo, .. } => f(photo, Role::Names),
+        // The album that an album goes into is one that is there, or one that an operation
+        // before it adds; so are those inside an album that is put back, which have their ids.
+        Op::AddAlbum {
+            album, descendants, ..
+        } => {
+            for id in &mut album.photos {
+                f(id, Role::Names)?;
+            }
+            if let Some(parent) = &mut album.parent {
+                f(parent, Role::Names)?;
+            }
+            for inside in descendants {
+                for id in &mut inside.photos {
+                    f(id, Role::Names)?;
+                }
+                f(&mut inside.id, Role::Names)?;
+                if let Some(parent) = &mut inside.parent {
+                    f(parent, Role::Names)?;
+                }
+            }
+            f(&mut album.id, Role::Gives(Place::Album))
+        }
+        Op::SetAlbum { id, photos, .. } => {
+            f(id, Role::Names)?;
+            for id in photos.iter_mut().flatten() {
+                f(id, Role::Names)?;
+            }
+            Ok(())
+        }
+        Op::PutPhotos { album, photos, .. }
+        | Op::TakePhotos { album, photos }
+        | Op::MovePhotos { album, photos, .. } => {
+            f(album, Role::Names)?;
+            for id in photos {
+                f(id, Role::Names)?;
+            }
+            Ok(())
         }
     }
 }

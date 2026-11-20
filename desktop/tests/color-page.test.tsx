@@ -83,7 +83,7 @@ const groupGrade = (id: string): Grade => ({ nodes: [corrector(id, { label: id }
 
 /** An engine that keeps a project and the timeline monitor, and tells what changed as the real one does. */
 function fakeEngine(timelines: Timeline[] = [graded()]) {
-  let project: Project = { schema: 5, next_id: 10, bins: [], media: [m1, m2], timelines, groups: [{ id: 'g1', name: 'Day', pre: groupGrade('pre'), post: groupGrade('post') }] };
+  let project: Project = { schema: 6, next_id: 10, bins: [], media: [m1, m2], timelines, groups: [{ id: 'g1', name: 'Day', pre: groupGrade('pre'), post: groupGrade('post') }] };
   let revision = 0;
   const listeners = new Set<(event: EngineEvent) => void>();
   const tell = (method: string, params: unknown) => listeners.forEach(listener => listener({ kind: 'notification', session: 1, method, params }));
@@ -591,7 +591,7 @@ describe('the Color page', () => {
 
   it('is a page of the studio on Windows only', () => {
     (window as { columbina?: unknown }).columbina = { platform: 'win32' };
-    expect(studioPages()).toEqual(['media', 'cut', 'edit', 'fusion', 'color', 'fairlight']);
+    expect(studioPages()).toEqual(['media', 'cut', 'edit', 'fusion', 'color', 'photo', 'fairlight']);
     (window as { columbina?: unknown }).columbina = { platform: 'darwin' };
     expect(studioPages()).toEqual(['media', 'cut', 'edit']);
     (window as { columbina?: unknown }).columbina = { platform: 'linux' };

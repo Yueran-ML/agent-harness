@@ -108,7 +108,8 @@ impl Highlight {
     }
 
     /// The look of the node that the mode shows.
-    fn look(&self) -> Look {
+    #[must_use]
+    pub fn look(&self) -> Look {
         Look {
             node: self.node.clone(),
             show: if self.mode == Mode::Bw {
@@ -161,13 +162,16 @@ impl Highlight {
             GradeTarget::Clip { .. } => Level::Own,
             GradeTarget::PreClip { .. } => Level::Pre,
             GradeTarget::PostClip { .. } => Level::Post,
+            // A photo is on no timeline: the photo monitor shows its modes
+            // (`crate::photo::monitor`).
+            GradeTarget::Photo { .. } => return false,
         };
         let of = |clip: &str| match &self.grade {
             GradeTarget::Clip { clip: named, .. } => named == clip,
             GradeTarget::PreClip { group } | GradeTarget::PostClip { group } => {
                 clip_group(clip).as_deref() == Some(group.as_str())
             }
-            GradeTarget::Timeline { .. } => false,
+            GradeTarget::Timeline { .. } | GradeTarget::Photo { .. } => false,
         };
         let mut shown = vec![false; clips.len()];
         for ((layer, clip), shown) in scene.layers.iter_mut().zip(clips.iter()).zip(&mut shown) {
@@ -243,6 +247,16 @@ mod tests {
             json!({"mode": "highlight", "grade": {"level": "timeline", "timeline": "t1"},
                 "node": "n1"})
         );
+    }
+
+    #[test]
+    fn a_mode_of_a_node_of_the_grade_of_a_photo_is_read_as_any_other() {
+        let grade = json!({"level": "photo", "photo": "p1"});
+        let on = read(&json!({"mode": "highlight", "grade": grade, "node": "n1"}).to_string())
+            .unwrap()
+            .unwrap();
+        assert_eq!(on.grade, GradeTarget::Photo { photo: "p1".into() });
+        assert_eq!(on.look().show, Show::Highlight);
     }
 
     #[test]

@@ -39,7 +39,7 @@ use columbina_media::{NativePicture, Picture, PictureFormat};
 use columbina_model::grade::Composite;
 use columbina_model::project::{Rgba, TextAlign};
 
-use crate::color::{self, Filter, Inputs, LayerColor, Part, Program, Stage, TextureKind};
+use crate::color::{self, Filter, Inputs, LayerColor, Program, Stage, TextureKind};
 use crate::flow;
 use crate::fusion::{self, Fusion, Reads};
 use crate::geometry::{
@@ -277,6 +277,57 @@ pub struct SceneLayer {
     /// with the canvas as they left it, by the maths of the Layer Mixer of a grade
     /// ([`crate::grade`]), after its own grade. Where nothing is under it, it is laid as it is.
     pub composite: Composite,
+}
+
+/// What the picture of each layer of a picture is a part of, where it is a part of a larger
+/// picture drawn in parts ([`Compositor::set_part`]): a photo drawn in tiles, or the part of it
+/// that a view shows (the server's `photo`). The grade of the layer is then done to the part as
+/// it is done to the whole: its windows are placed on the whole (on the picture that they are
+/// placed on, of which the whole is that picture turned and flipped), and its neighbourhoods
+/// reach as far in the pixels of the picture whatever the size of the canvas, rather than by
+/// the canvas as the timeline that a clip is fitted into.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Part {
+    /// Where the picture lies in the whole as it is shown (turned and mirrored as the layer
+    /// draws it): its left, top, width and height, as shares of the width and height of the
+    /// whole. Its width and height are more than 0.
+    pub within: [f64; 4],
+    /// The quarter turns clockwise, from 0 to 3, by which the whole as it is shown is turned
+    /// from the picture that the windows of its grade are placed on, before it is flipped.
+    pub turns: u8,
+    /// Whether the whole is then flipped left for right.
+    pub flip_horizontal: bool,
+    /// Whether the whole is then flipped top for bottom.
+    pub flip_vertical: bool,
+    /// The width and height of the picture that the windows are placed on (only their ratio
+    /// counts).
+    pub upright: (f64, f64),
+    /// How many pixels of the picture of the layer make a pixel of a frame
+    /// [`color::REFERENCE_HEIGHT`] high: how far its neighbourhoods reach in its pixels.
+    pub units: f32,
+}
+
+impl Part {
+    /// The floats at the end of the uniform of a picture that say where it lies
+    /// ([`yuv::PART_PARAMS`]: `part` and `upright` of `yuv.wgsl`).
+    #[must_use]
+    #[allow(
+        clippy::cast_possible_truncation,
+        reason = "shares and sizes, as the card takes them"
+    )]
+    pub fn params(&self) -> [f32; yuv::PART_PARAMS] {
+        let flips = u8::from(self.flip_horizontal) + 2 * u8::from(self.flip_vertical);
+        [
+            self.within[0] as f32,
+            self.within[1] as f32,
+            self.within[2] as f32,
+            self.within[3] as f32,
+            f32::from(self.turns % 4),
+            f32::from(flips),
+            self.upright.0 as f32,
+            self.upright.1 as f32,
+        ]
+    }
 }
 
 /// Why a frame could not be composed, or read back.
@@ -1511,6 +1562,9 @@ pub struct Compositor {
     fusion_passes: u64,
     /// The number of the frame being composed.
     frame: u64,
+    /// What the pictures of the layers drawn are parts of, where they are parts of larger ones
+    /// ([`Compositor::set_part`]).
+    part: Option<Part>,
 }
 
 impl std::fmt::Debug for Compositor {
@@ -1724,8 +1778,18 @@ impl Compositor {
             letterings: HashMap::new(),
             text_draws: 0,
             frame: 0,
+            part: None,
             gpu,
         }
+    }
+
+    /// Draw the pictures of the layers of the scenes rendered from now on as parts of larger
+    /// pictures, as `part` says ([`Part`]): their windows placed on the whole, and their
+    /// neighbourhoods reaching `part.units` of their pixels for a pixel of the reference frame;
+    /// or each as a picture drawn whole (none), as at first. Titles, colours and compositions
+    /// are drawn as they always are.
+    pub fn set_part(&mut self, part: Option<Part>) {
+        self.part = part;
     }
 
     /// The card that it composes on.
@@ -2738,8 +2802,9 @@ impl Compositor {
         let mut views = Vec::with_capacity(filters.len());
         for (number, filter) in filters.iter().enumerate() {
             let passes = neighbourhood::passes(*filter, units, size);
-            let (program, inputs) = color::program_of(stages, Part::Neighbourhood(number), &views)
-                .expect("a neighbourhood is of an operation");
+            let (program, inputs) =
+                color::program_of(stages, color::Part::Neighbourhood(number), &views)
+                    .expect("a neighbourhood is of an operation");
             let source = self.spares.shared(&self.gpu, size, Role::Source);
             let between = self
                 .spares
@@ -2756,7 +2821,7 @@ impl Compositor {
                 passes,
             });
         }
-        let whole = color::program_of(stages, Part::Whole, &views)
+        let whole = color::program_of(stages, color::Part::Whole, &views)
             .map(|(program, inputs)| (self.number(program), inputs));
         (taps, whole)
     }
@@ -3596,6 +3661,7 @@ impl Compositor {
                     }
                     // Alone, at its own size.
                     let own = (f64::from(shown.0), f64::from(shown.1));
+                    let part = self.part;
                     let mut alone = decoded.to_vec();
                     alone.extend(layer_uniform(
                         &placement(own, own, &Transform::NONE),
@@ -3606,7 +3672,15 @@ impl Compositor {
                         1,
                         None,
                     ));
-                    let units = neighbourhood::units(own.1, frame.1, canvas.1);
+                    // A part of a larger picture: its windows on the whole, and its
+                    // neighbourhoods as far in its pixels as the whole's, whatever the canvas.
+                    if let Some(part) = &part {
+                        alone.extend(part.params());
+                    }
+                    let units = match &part {
+                        Some(part) => part.units,
+                        None => neighbourhood::units(own.1, frame.1, canvas.1),
+                    };
                     neighbourhoods(self, laid, draw, shown, units, alone);
                     laid.colours.push(graded);
                     let mut placed = layer_uniform(
@@ -3621,6 +3695,9 @@ impl Compositor {
                     cut_and_blend(&mut placed, kept, layer.crop.fade(frame.1), blend);
                     let mut values = decoded.to_vec();
                     values.extend(placed);
+                    if let Some(part) = &part {
+                        values.extend(part.params());
+                    }
                     laid.uniforms.push(values);
                 }
                 Source::Color(rgba) => {
@@ -5482,6 +5559,33 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_part_is_said_by_its_place_in_the_whole_then_how_the_whole_is_turned() {
+        let part = Part {
+            within: [0.25, 0.5, 0.5, 0.25],
+            turns: 5,
+            flip_horizontal: false,
+            flip_vertical: true,
+            upright: (6000.0, 4000.0),
+            units: 0.5,
+        };
+        // The turns modulo 4, and the flips as 1 and 2.
+        assert_eq!(
+            part.params(),
+            [0.25, 0.5, 0.5, 0.25, 1.0, 2.0, 6000.0, 4000.0]
+        );
+        let flipped = Part {
+            flip_horizontal: true,
+            ..part
+        };
+        assert_eq!(flipped.params()[5], 3.0);
+        // After every other value of the uniform of a picture, as `yuv.wgsl` lays them out.
+        assert_eq!(
+            u64::try_from((yuv::PICTURE_PARAMS + 24 + yuv::PART_PARAMS) * 4).unwrap(),
+            yuv::PARAMS_SIZE
+        );
+    }
+
+    #[test]
     fn a_layer_is_given_to_the_card_as_rows_of_its_map_its_quad_and_its_opacity() {
         let place = placement((200.0, 100.0), (100.0, 100.0), &Transform::NONE);
         let values = layer_uniform(
@@ -5514,8 +5618,10 @@ mod tests {
             Some([0.1; 4]),
         );
         assert_eq!(u64::try_from(tinted.len() * 4).unwrap(), LAYER_PARAMS_SIZE);
+        // The uniform of a picture: the picture's part, the layer's, and where it lies in a
+        // larger picture that it is a part of.
         assert_eq!(
-            u64::try_from((values.len() + yuv::PICTURE_PARAMS) * 4).unwrap(),
+            u64::try_from((values.len() + yuv::PICTURE_PARAMS + yuv::PART_PARAMS) * 4).unwrap(),
             yuv::PARAMS_SIZE
         );
         assert_eq!(tinted[13], 2.0);

@@ -1,5 +1,6 @@
 import type {
-  EngineAnswer, EngineEvent, EngineOpened, Imported, LutExported, Monitor, PageMethod, RenderOptions, RenderStarted, StillsExported, StillsImported, ViewRect,
+  EngineAnswer, EngineEvent, EngineOpened, Imported, LutExported, Monitor, PageMethod, PhotoExportParams, PhotoImported, PresetsExported,
+  PresetsImported, RenderOptions, RenderStarted, StillsExported, StillsImported, ViewRect,
 } from './studio/engine';
 import type { ThemeChoice, ThemeColors, ThemeId } from './themes';
 
@@ -274,6 +275,9 @@ export interface ColumbinaBridge {
   engine: EngineBridge;
 }
 
+/** What the page asks of an export of photos: what `photo.export` takes but the folder, which the shell asks for, and the language of its dialog. */
+export type PhotoExportAsked = Omit<PhotoExportParams, 'folder' | 'revision'> & { language: string };
+
 /** Renderer ownership of a call; carried by IPC, never passed to an engine method. */
 export interface EngineCallContext { expectedSession: number }
 
@@ -309,6 +313,26 @@ export interface EngineBridge {
    */
   importStills(asked: { language: string; album?: string }): Promise<EngineAnswer<StillsImported | null>>;
   /**
+   * Let the user choose a library of Apple Photos (a `.photoslibrary`, of macOS 10.15 or later) in
+   * the dialog of the system, titled in the language named, and import it into the photos of the
+   * project: its originals where they lie, Apple's renders of edits as the version `Apple 编辑`,
+   * live videos, favourites as picks, keywords, titles, captions, times, places, and its albums
+   * and folders as albums inside one another; its hidden photos and the names of its people as
+   * keywords where they are asked for. It runs in batches, each one step to undo, and tells how
+   * far it has come as `photo-import` events; a run again adds only what is new. The result is
+   * null where nothing was chosen, and `{cancelled: true}` where `cancelPhotoImport` stopped it.
+   */
+  importAppleLibrary?(asked: { language: string; hidden?: boolean; people?: boolean }): Promise<EngineAnswer<PhotoImported | null>>;
+  /**
+   * Let the user choose a folder in the dialog and import its photos, and those of the folders
+   * within it, with Apple's rules for its files: live photos, the edits `IMG_E1234` and
+   * `(Edited)` as the version `Apple 编辑`, sidecars of XMP; its folders become albums unless
+   * `albums` is false. As `importAppleLibrary` otherwise.
+   */
+  importPhotoFolder?(asked: { language: string; albums?: boolean }): Promise<EngineAnswer<PhotoImported | null>>;
+  /** Stop the import of photos that runs: what it did stays. False where none runs. */
+  cancelPhotoImport?(): Promise<boolean>;
+  /**
    * Export (p. 3271): let the user choose a place and type a name in Save As, and write each still
    * named there, its picture and its grade, prefixed by that name (`still.export`). Files that are
    * there already are not replaced. The result is null where nothing was chosen.
@@ -320,6 +344,22 @@ export interface EngineBridge {
    * (`grade.export_lut`). The result is null where nothing was chosen.
    */
   exportLut(asked: { language: string; grade: Record<string, string>; size: 17 | 33 | 65; node?: string; frame?: number; name?: string }): Promise<EngineAnswer<LutExported | null>>;
+  /**
+   * Let the user choose a file of presets of the Photo page in the dialog of the system, titled in the language named, and keep
+   * each preset of it as a new preset of the user's (`photo_presets.import`). The result is null where nothing was chosen.
+   */
+  importPhotoPresets?(asked: { language: string }): Promise<EngineAnswer<PresetsImported | null>>;
+  /**
+   * Let the user choose a file in Save As, `name` suggested, and write the presets of the Photo page named there
+   * (`photo_presets.export`); Save As asks before a file is replaced. The result is null where nothing was chosen.
+   */
+  exportPhotoPresets?(asked: { language: string; presets: string[]; name?: string }): Promise<EngineAnswer<PresetsExported | null>>;
+  /**
+   * Export photos (PROTOCOL.md, "Exporting photos"): let the user choose a folder in the dialog of the system, titled in the language
+   * named, and write the photos named there as `photo.export` writes them, as a job of the queue of exports that `render.progress`
+   * tells of (`kind` `photos`) and `render.cancel` cancels. The page names no folder. The result is null where none was chosen.
+   */
+  exportPhotos?(asked: PhotoExportAsked): Promise<EngineAnswer<{ job: string } | null>>;
   /** Choose an export destination in Save As and start rendering. Existing outputs are not replaced. */
   render(options: RenderOptions): Promise<EngineAnswer<RenderStarted>>;
   /**

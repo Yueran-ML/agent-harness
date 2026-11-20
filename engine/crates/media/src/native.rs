@@ -172,6 +172,12 @@ pub struct NativePicture {
     pub luma_stride: usize,
     /// The bytes from a row of chroma to the next one.
     pub chroma_stride: usize,
+    /// Whether it is shown mirrored left to right, before it is turned by the rotation of its
+    /// media: a still whose EXIF orientation mirrors it (2, 4, 5 or 7), as
+    /// [`crate::VideoFacts::mirror`] says of its media. A decoder that is told so by those facts
+    /// ([`crate::VideoDecoder::set_mirrored`]) marks each of its pictures, and whoever draws a
+    /// picture mirrors it where it is marked, as it turns it by the rotation of the same facts.
+    pub mirrored: bool,
 }
 
 impl fmt::Debug for NativePicture {
@@ -189,6 +195,7 @@ impl fmt::Debug for NativePicture {
             .field("alpha", &self.alpha)
             .field("luma_stride", &self.luma_stride)
             .field("chroma_stride", &self.chroma_stride)
+            .field("mirrored", &self.mirrored)
             .finish_non_exhaustive()
     }
 }

@@ -184,6 +184,9 @@ fn action(method: &str, params: &RawValue) -> Result<Option<Action>, Fault> {
 pub struct Transport {
     source: transport::Transport,
     timeline: Option<timeline::Timeline>,
+    /// What draws the photo that the timeline monitor shows in place of its timeline
+    /// (`viewer.photo`, `crate::photo::monitor`).
+    photo: Option<crate::photo::Monitor>,
     graphics: Arc<Graphics>,
     orders: Arc<tokio::sync::Mutex<()>>,
     test_hooks: bool,
@@ -248,6 +251,7 @@ impl Transport {
         again: transport::Again,
         repair: transport::Again,
         scopes: &Scopes,
+        photos: crate::photo::Library,
     ) -> Self {
         // A capture is of the timeline monitor's sound (T5, for T6): the source monitor plays
         // on an output of no device that writes nothing, so that it never makes the file anew.
@@ -271,6 +275,9 @@ impl Transport {
             again,
             scopes.clone(),
         );
+        // Shared by the timeline's worker and the photo monitor: set while a photo is shown in
+        // place of the timeline.
+        let held = Arc::new(std::sync::atomic::AtomicBool::new(false));
         let timeline = (!headless).then(|| {
             timeline::Timeline::new(
                 Arc::clone(&graphics),
@@ -279,13 +286,27 @@ impl Transport {
                 notify,
                 repair,
                 setup.sound,
-                luts,
+                luts.clone(),
                 scopes.clone(),
+                Arc::clone(&held),
             )
+        });
+        let photo = timeline.as_ref().map(|shown| {
+            let shown = shown.clone();
+            crate::photo::Monitor::new(crate::photo::monitor::Parts {
+                graphics: Arc::clone(&graphics),
+                library: photos,
+                places: luts,
+                view: viewer.slot(Monitor::Timeline),
+                held,
+                scopes: scopes.clone(),
+                release: Arc::new(move || shown.redraw()),
+            })
         });
         Self {
             source,
             timeline,
+            photo,
             graphics,
             orders: Arc::default(),
             test_hooks,
@@ -429,6 +450,13 @@ impl Transport {
         if let Some(timeline) = &self.timeline {
             timeline.project_changed(revision, project);
         }
+        if let Some(photo) = self
+            .photo
+            .as_ref()
+            .filter(|photo| photo.showing().is_some())
+        {
+            photo.project_changed(Arc::new(project.clone()));
+        }
     }
     pub fn proxy_ready(&self, media: &str, path: PathBuf) {
         self.source.proxy_ready(media, path);
@@ -443,14 +471,76 @@ impl Transport {
                 if let Some(timeline) = &self.timeline {
                     timeline.redraw();
                 }
+                if let Some(photo) = &self.photo {
+                    photo.redraw();
+                }
             }
         }
     }
+
+    /// The view of the timeline monitor was zoomed, panned or placed: the photo that it shows,
+    /// if it shows one, is drawn again as the view now shows it (a frame of the timeline is
+    /// laid out by the view alone).
+    pub fn view_changed(&self, monitor: Monitor) {
+        if monitor == Monitor::Timeline {
+            if let Some(photo) = &self.photo {
+                photo.view_changed();
+            }
+        }
+    }
+
+    /// The photo that the timeline monitor shows in place of its timeline, if it shows one.
+    #[must_use]
+    pub fn photo_shown(&self) -> Option<String> {
+        self.photo.as_ref().and_then(crate::photo::Monitor::showing)
+    }
+
+    /// `viewer.photo`: show a photo of `project` on the timeline monitor in place of its
+    /// timeline, as it is, uncropped or compared, or the timeline again (`null`); or, with no
+    /// `photo`, say what it shows.
+    ///
+    /// # Errors
+    /// The engine is headless (`-32601`), the params are not what the method takes or the photo
+    /// is not there (`-32602`), or its picture cannot be read (`-32002`) or drawn (`-32004`).
+    pub async fn photo(
+        &self,
+        project: &Project,
+        params: Option<&RawValue>,
+    ) -> Result<Value, Fault> {
+        let Some(photo) = &self.photo else {
+            return Err(Fault::new(
+                rpc::METHOD_NOT_FOUND,
+                "there is no method viewer.photo in a headless engine: it has no monitor",
+            ));
+        };
+        match crate::photo::calls::read_viewer_photo(params)? {
+            None => Ok(photo.told()),
+            Some((shown, mut how)) => {
+                // A preset tried on the photo is read from the library first: one that is not
+                // there is refused, and what is shown stays.
+                if let Some(tried) = &mut how.tried {
+                    let root = crate::photo_presets::root()?;
+                    let id = tried.id.clone();
+                    let preset = tokio::task::spawn_blocking(move || {
+                        crate::photo_presets::get(&root, &id)
+                    })
+                    .await
+                    .map_err(|error| Fault::new(rpc::CANNOT_READ, error.to_string()))??;
+                    tried.preset = Some(Arc::new(preset));
+                }
+                photo.show_as(shown, Arc::new(project.clone()), how).await
+            }
+        }
+    }
+
     pub fn stop(&self) {
         self.audition.cancel(None);
         self.source.stop();
         if let Some(timeline) = &self.timeline {
             timeline.stop();
+        }
+        if let Some(photo) = &self.photo {
+            photo.stop();
         }
     }
 
@@ -514,6 +604,10 @@ impl Transport {
     pub async fn shown(&self, monitor: Monitor) -> Result<Shown, Fault> {
         self.source.check("transport.state")?;
         match monitor {
+            // The photo shown in place of the timeline, where there is one.
+            Monitor::Timeline if self.photo_shown().is_some() => {
+                self.photo.as_ref().expect("a photo is shown").shown().await
+            }
             Monitor::Timeline => self.timeline.as_ref().expect("not headless").shown().await,
             Monitor::Source => {
                 let snapshot = self.source.snapshot().await?;
@@ -568,7 +662,22 @@ impl Transport {
             ));
         };
         let highlight = crate::highlight::Highlight::read(params)?;
-        timeline.highlight(highlight).await
+        // A mode of a node of a photo's grade is the photo monitor's; turned off, it is off of
+        // both.
+        let of_photo = highlight.as_ref().is_some_and(|highlight| {
+            matches!(
+                highlight.grade,
+                columbina_model::grade::Target::Photo { .. }
+            )
+        });
+        match (&self.photo, of_photo) {
+            (Some(photo), true) => photo.highlight(highlight).await,
+            (Some(photo), false) if highlight.is_none() => {
+                photo.highlight(None).await?;
+                timeline.highlight(None).await
+            }
+            _ => timeline.highlight(highlight).await,
+        }
     }
 
     /// `viewer.fusion`: show on the timeline monitor the picture of a node of the composition
@@ -621,6 +730,10 @@ impl Transport {
             )
             .with_data(serde_json::json!({ "reason": "monitor" })));
         }
+        // Of the monitor: of a photo that it shows too.
+        if let Some(photo) = &self.photo {
+            photo.bypass(asked.on);
+        }
         timeline.bypass(asked.on).await
     }
 
@@ -642,10 +755,25 @@ impl Transport {
         };
         if method == "viewer.lut" {
             let on = crate::viewer_preview::viewer_lut(params)?;
+            if let Some(photo) = &self.photo {
+                photo.viewer_lut(on);
+            }
             return timeline.viewer_lut(on).await;
         }
         let preview = crate::viewer_preview::Preview::read(params)?;
-        timeline.preview(preview).await
+        // A preview on a node of a photo's grade is the photo monitor's; turned off, it is off
+        // of both.
+        let of_photo = preview.as_ref().is_some_and(|preview| {
+            matches!(preview.grade, columbina_model::grade::Target::Photo { .. })
+        });
+        match (&self.photo, of_photo) {
+            (Some(photo), true) => photo.preview(preview).await,
+            (Some(photo), false) if preview.is_none() => {
+                photo.preview(None).await?;
+                timeline.preview(None).await
+            }
+            _ => timeline.preview(preview).await,
+        }
     }
 
     pub async fn frame_digest(&self, params: Option<&RawValue>) -> Result<Value, Fault> {

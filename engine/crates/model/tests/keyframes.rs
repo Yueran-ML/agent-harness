@@ -413,6 +413,7 @@ fn copy(project: &mut Project, from: &str, to: Target, keyframes: Option<Align>)
             to: vec![to.clone()],
             preserve_nodes: None,
             keyframes,
+            keep_photo_node: false,
         },
     );
     match to {
@@ -425,7 +426,7 @@ fn copy(project: &mut Project, from: &str, to: Target, keyframes: Option<Align>)
             .unwrap()
             .pre
             .clone(),
-        Target::PostClip { .. } => unreachable!("not copied to"),
+        Target::PostClip { .. } | Target::Photo { .. } => unreachable!("not copied to"),
     }
 }
 
@@ -445,6 +446,7 @@ fn a_grade_copied_to_the_same_source_keeps_its_keys_on_the_same_pictures() {
         to: vec![clip_target("c3")],
         preserve_nodes: None,
         keyframes: None,
+        keep_photo_node: false,
     };
     assert!(serde_json::to_value(&edit)
         .unwrap()

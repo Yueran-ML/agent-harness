@@ -105,7 +105,7 @@ const timelineOf = (first: Composition | null = comp(), sound = false): Timeline
     ...(sound ? [{ id: 'a1', kind: 'audio' as const, name: 'A1', enabled: true, locked: false, transitions: [], clips: [clip('s1', 0, 100)] }] : []),
   ],
 });
-const projectOf = (timelines: Timeline[] = [timelineOf()]): Project => ({ schema: 5, next_id: 10, bins: [], groups: [], media: [media, m2], timelines });
+const projectOf = (timelines: Timeline[] = [timelineOf()]): Project => ({ schema: 6, next_id: 10, bins: [], groups: [], media: [media, m2], timelines });
 
 /**
  * An engine that keeps a project, applies the operations a transaction sends as the copy does, gives a node added without an id
@@ -2624,7 +2624,7 @@ describe('the Fusion page among the pages', () => {
   it('lies between Edit and Color in the bar of pages, with an icon as the others have', async () => {
     await mount(projectOf(), null);
     const tabs = [...document.querySelectorAll<HTMLElement>('.studio-pages [role="tab"]')];
-    expect(tabs.map(each => each.textContent)).toEqual(['Media', 'Cut', 'Edit', 'Fusion', 'Color', 'Fairlight']);
+    expect(tabs.map(each => each.textContent)).toEqual(['Media', 'Cut', 'Edit', 'Fusion', 'Color', 'Photo', 'Fairlight']);
     expect(tabs.every(each => each.querySelector('svg') !== null)).toBe(true);
     // Nothing of the page is mounted while another page is shown.
     expect(marked('fusion-page')).toBeNull();

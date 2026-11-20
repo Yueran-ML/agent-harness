@@ -39,6 +39,11 @@
 //! source as it always did. So is the stabilizer of such a clip (`stabilize`, see
 //! [`crate::stabilize`]), its controls and what its analysis measured: written only on a clip
 //! that has one, and a clip without it shows its source as it always did.
+//!
+//! Schema 6 added the photos of the Photo page and the albums that they are kept in (`photos`
+//! and `albums`, see [`crate::photo`]). Each is written only where the project has some, and
+//! may be left out, as none: so a project with no photo is written as it was in schema 5 but
+//! for its schema, and one of schema 5 is read into schema 6 as it is (see [`crate::upgrade`]).
 
 use serde::ser::SerializeStruct;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
@@ -52,12 +57,13 @@ use crate::color_management::{ColorOverride, ColorSettings};
 use crate::fusion::Composition;
 use crate::grade::{Composite, Grade, Group, Param};
 use crate::ops::Invalid;
+use crate::photo::{Album, Photo};
 use crate::retime::{Retime, RetimeProcess};
 use crate::stabilize::Stabilize;
 use crate::time::{Rate, Speed, Time};
 
 /// The schema of a project that this engine reads and writes.
-pub const SCHEMA: u32 = 5;
+pub const SCHEMA: u32 = 6;
 
 /// What a thing of a project is known by. It never changes.
 ///
@@ -101,6 +107,14 @@ pub struct Project {
     /// How its colours are managed (see [`crate::color_management`]). It may be left out where
     /// a project is read, and so may any of its fields: the project is then not managed.
     pub color: ColorSettings,
+    /// Its photos (see [`crate::photo`]), in the order that they were added. It is written only
+    /// where there is one, and may be left out where a project is read, as none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub photos: Vec<Photo>,
+    /// Its albums of photos, in the order that they are listed. It is written only where there
+    /// is one, and may be left out, as none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub albums: Vec<Album>,
 }
 
 /// A project as it is written, before it is checked.
@@ -116,6 +130,10 @@ struct RawProject {
     groups: Vec<Group>,
     #[serde(default)]
     color: ColorSettings,
+    #[serde(default)]
+    photos: Vec<Photo>,
+    #[serde(default)]
+    albums: Vec<Album>,
 }
 
 impl TryFrom<RawProject> for Project {
@@ -133,6 +151,8 @@ impl TryFrom<RawProject> for Project {
             timelines: raw.timelines,
             groups: raw.groups,
             color: raw.color,
+            photos: raw.photos,
+            albums: raw.albums,
         };
         project.validate()?;
         Ok(project)
@@ -258,7 +278,8 @@ pub struct Facts {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct VideoFacts {
-    /// A single still image, held for the length of its timeline clip.
+    /// A single still image, held for the length of its timeline clip: of PNG, JPEG, WebP, TIFF
+    /// or `OpenEXR`, or an image of HEIF or AVIF, read whole.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub still: bool,
     /// Its width in pixels, as it is stored.
@@ -273,6 +294,11 @@ pub struct VideoFacts {
     pub bits: u8,
     /// How far the picture is turned clockwise to be shown upright, in degrees: 0, 90, 180 or 270.
     pub rotation: i16,
+    /// Whether the picture is mirrored left to right to be shown upright, before it is turned:
+    /// a still whose EXIF orientation is 2, 4, 5 or 7 (the picture of a video keeps its turn
+    /// alone). Left out of the JSON where it is not.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub mirror: bool,
     /// What the file says of its colours. None where they were not read, as in a project whose
     /// media were probed before colours were: left out of the JSON, and read so where it is.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1603,6 +1629,8 @@ impl Project {
             timelines: vec![],
             groups: vec![],
             color: ColorSettings::default(),
+            photos: vec![],
+            albums: vec![],
         }
     }
 
@@ -1624,7 +1652,8 @@ impl Project {
 
     /// Read a project of this schema, as [`Project::from_value`] does, or one of an earlier
     /// schema, as [`crate::upgrade::from_schema_1`], [`crate::upgrade::from_schema_2`],
-    /// [`crate::upgrade::from_schema_3`] and [`crate::upgrade::from_schema_4`] do.
+    /// [`crate::upgrade::from_schema_3`], [`crate::upgrade::from_schema_4`] and
+    /// [`crate::upgrade::from_schema_5`] do.
     /// Gives back the schema that it was upgraded from, if it was.
     ///
     /// # Errors
@@ -1638,6 +1667,7 @@ impl Project {
             2 => Ok((crate::upgrade::from_schema_2(value)?, Some(2))),
             3 => Ok((crate::upgrade::from_schema_3(value)?, Some(3))),
             4 => Ok((crate::upgrade::from_schema_4(value)?, Some(4))),
+            5 => Ok((crate::upgrade::from_schema_5(value)?, Some(5))),
             _ => Ok((Self::from_value(value)?, None)),
         }
     }
@@ -1846,6 +1876,7 @@ impl Project {
                         codec: "h264".into(),
                         bits: 8,
                         rotation: 0,
+                        mirror: false,
                         color: None,
                     }),
                     audio: Some(AudioFacts {
@@ -1867,6 +1898,8 @@ impl Project {
             timelines: vec![timeline],
             groups: vec![],
             color: ColorSettings::default(),
+            photos: vec![],
+            albums: vec![],
         }
     }
 }
@@ -1901,7 +1934,7 @@ mod tests {
             })
         };
         let expected = serde_json::json!({
-            "schema": 5,
+            "schema": 6,
             "next_id": 3,
             "bins": [],
             "media": [{
@@ -2020,14 +2053,19 @@ mod tests {
 
         // One of another schema.
         let mut value = serde_json::to_value(Project::sample()).unwrap();
-        value["schema"] = 6.into();
+        value["schema"] = 7.into();
         let error = serde_json::from_value::<Project>(value).unwrap_err();
-        assert!(error.to_string().contains("schema 6"), "{error}");
+        assert!(error.to_string().contains("schema 7"), "{error}");
         // And one of an earlier schema, which is read only where it is upgraded.
-        let mut value = serde_json::to_value(Project::sample()).unwrap();
-        value["schema"] = 4.into();
-        let error = serde_json::from_value::<Project>(value).unwrap_err();
-        assert!(error.to_string().contains("schema 4"), "{error}");
+        for earlier in [4, 5] {
+            let mut value = serde_json::to_value(Project::sample()).unwrap();
+            value["schema"] = earlier.into();
+            let error = serde_json::from_value::<Project>(value).unwrap_err();
+            assert!(
+                error.to_string().contains(&format!("schema {earlier}")),
+                "{error}"
+            );
+        }
 
         // One that validate puts right.
         let mut value = serde_json::to_value(Project::sample()).unwrap();

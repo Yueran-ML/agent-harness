@@ -167,17 +167,26 @@ const WORDS = {
     petWaiting: (tool) => (tool ? `Waiting for your yes to ${tool}.` : 'Waiting for your yes.'), petDone: 'Done.', petFailed: 'Something went wrong.',
     chooseExport: 'Export timeline', chooseMedia: 'Choose media to import', media: 'Video, audio and pictures', allFiles: 'All files',
     importStills: 'Import Stills', exportStills: 'Export Stills', stills: 'Still images', generateLut: 'Generate LUT', cube: 'Cube LUT',
-    importTheme: 'Import a theme', exportTheme: 'Export the theme', themeFiles: 'Themes' },
+    importTheme: 'Import a theme', exportTheme: 'Export the theme', themeFiles: 'Themes',
+    importAppleLibrary: 'Choose an Apple Photos library to import', importPhotoFolder: 'Choose a folder of photos to import',
+    importPresets: 'Import presets', exportPresets: 'Export presets', presets: 'Presets',
+    exportPhotos: 'Choose a folder to export the photos into' },
   ja: { chooseFolder: 'プロジェクトフォルダーを選択', chooseFiles: '添付するファイルを選択', open: 'Columbina を開く', quit: 'Columbina を終了', hidePet: 'ペットをしまう',
     petWaiting: (tool) => (tool ? `${tool} の承認を待っています。` : '承認を待っています。'), petDone: '終わりました。', petFailed: 'うまくいきませんでした。',
     chooseExport: 'タイムラインを書き出す', chooseMedia: '読み込むメディアを選択', media: '動画・音声・画像', allFiles: 'すべてのファイル',
     importStills: 'スチルを読み込む', exportStills: 'スチルを書き出す', stills: '静止画', generateLut: 'LUT を生成', cube: 'Cube LUT',
-    importTheme: 'テーマを読み込む', exportTheme: 'テーマを書き出す', themeFiles: 'テーマ' },
+    importTheme: 'テーマを読み込む', exportTheme: 'テーマを書き出す', themeFiles: 'テーマ',
+    importAppleLibrary: '読み込む Apple 写真ライブラリを選択', importPhotoFolder: '読み込む写真のフォルダーを選択',
+    importPresets: 'プリセットを読み込む', exportPresets: 'プリセットを書き出す', presets: 'プリセット',
+    exportPhotos: '写真を書き出すフォルダーを選択' },
   'zh-CN': { chooseFolder: '选择项目文件夹', chooseFiles: '选择要附上的文件', open: '打开 Columbina', quit: '退出 Columbina', hidePet: '收起桌宠',
     petWaiting: (tool) => (tool ? `等你点头：${tool}。` : '等你点头。'), petDone: '做完了。', petFailed: '遇到点难题。',
     chooseExport: '导出时间线', chooseMedia: '选择要导入的媒体', media: '视频、音频和图片', allFiles: '所有文件',
     importStills: '导入静帧', exportStills: '导出静帧', stills: '静帧图像', generateLut: '生成 LUT', cube: 'Cube LUT',
-    importTheme: '导入主题', exportTheme: '导出主题', themeFiles: '主题' },
+    importTheme: '导入主题', exportTheme: '导出主题', themeFiles: '主题',
+    importAppleLibrary: '选择要导入的 Apple 照片图库', importPhotoFolder: '选择要导入的照片文件夹',
+    importPresets: '导入预设', exportPresets: '导出预设', presets: '预设',
+    exportPhotos: '选择导出照片的文件夹' },
 };
 /**
  * The methods of the engine that the page may call. The view is attached and detached by the
@@ -187,6 +196,16 @@ const WORDS = {
  */
 const PAGE_METHODS = new Set([
   'project.get', 'transaction.apply', 'history.undo', 'history.redo', 'media.make_proxy',
+  // The facts of media of the project read again from their files, which name no other file.
+  'media.refresh',
+  // What the EXIF of the file of a still of the project says, read from it and changing nothing.
+  'media.metadata',
+  // A photo of the project shown by the timeline monitor in place of its timeline, and the thumbnails of photos, named by their ids.
+  'viewer.photo', 'photo.thumbnail',
+  // The presets of the Photo page, this user's apart from every project, named by their ids, and thumbnails of a photo with them.
+  // A file of presets is read or written only where the dialog of the system chose it (`engine-photo-presets-import`, `-export`).
+  'photo_presets.list', 'photo_presets.save', 'photo_presets.duplicate', 'photo_presets.rename', 'photo_presets.delete',
+  'photo_presets.apply', 'photo.preset_thumbnails',
   // The LUTs of the folders that a node's LUT is looked for in (names only, nothing outside them),
   // and Display HDR On Viewers If Available, which the page sends again at each connect.
   'luts.list', 'view.display', 'view.viewport',
@@ -244,6 +263,7 @@ const STILL_ENDINGS = ['png', 'tif', 'tiff', 'exr'];
 const MEDIA_ENDINGS = [
   'mp4', 'm4v', 'mov', 'mkv', 'webm', 'avi', 'ts', 'm2ts', 'mts', 'mpg', 'mpeg', 'vob',
   'wav', 'mp3', 'flac', 'ogg', 'oga', 'ogv', 'opus', 'aac', 'm4a', 'png', 'jpg', 'jpeg', 'webp',
+  'tif', 'tiff', 'heic', 'heif', 'avif',
 ];
 /** Where the studio keeps its project in a project folder. */
 const STUDIO_FOLDER = ['.columbina', 'studio'];
@@ -259,6 +279,15 @@ const MIGRATION_LINE_MOST = 2000;
  * `done` where nothing was left to do, `again` where something failed and is tried the next time.
  */
 const migrations = new Map();
+/**
+ * How much of a line that an import of photos writes is read: its last line is what it did, the
+ * first thousand of what it left out and of its notes. How many of each the page is told, and of what kinds.
+ */
+const PHOTO_IMPORT_LINE_MOST = 4 * 1024 * 1024;
+const PHOTOS_TOLD_MOST = 1000;
+const PHOTO_PHASES = ['albums', 'photos', 'videos', 'order'];
+const PHOTO_OMISSIONS = ['icloud', 'referenced', 'missing', 'unreadable', 'not_still', 'refused', 'apple'];
+const NO_PHOTO_IMPORT = 'There is no program of the service here to import photos with.';
 /** How far from the corner of the window a viewer may lie, and how large it may be, in pixels of the screen. */
 const VIEW_PLACE_MOST = 32_768;
 const VIEW_SIZE_MOST = 16_384;
@@ -815,6 +844,7 @@ async function openStudio(cwd) {
       onEvent: (what) => {
         if (what.kind === 'exited' && studio?.number === number) {
           stopMigration(studio);
+          stopPhotoImport(studio);
           studio = null;
           forgetView();
           tellScopesContext();
@@ -841,10 +871,11 @@ async function openStudio(cwd) {
   // `jobs`: the exports that the window started, by their job, with the file that each writes; the
   // page may cancel those, and no other (an agent's), and have the file of one shown in its folder.
   // `migration`: the run of `video migrate` for the folder, while it runs.
+  // `photoImport`: the run of `video import-photos` that the page asked for, while it runs: one at a time.
   // `scopes`: the ids of the scopes that the page subscribed (see `keepScopes`).
   // `previewed`: whether the page asked for a Live Preview since one was last ended (see `endPreview`).
   // `fused`: whether the page has the Fusion view of the timeline monitor on (see `endFusion`).
-  studio = { number, project, workspace: cwd, session, opened, jobs: new Map(), migration: null, duckAnswers: new Map(), scopes: new Set(), windowScopes: new Set(), previewed: false, fused: false };
+  studio = { number, project, workspace: cwd, session, opened, jobs: new Map(), migration: null, photoImport: null, duckAnswers: new Map(), scopes: new Set(), windowScopes: new Set(), previewed: false, fused: false };
   tellStudio(number, { kind: 'opened', ...opened });
   tellScopesContext();
   // A view is made anew for every engine, where the page has said where the viewer is.
@@ -950,6 +981,122 @@ function stopMigration(open) {
   open.migration = null;
   killTree(child);
 }
+/**
+ * Import photos into the project of a studio by `video import-photos` of the program of the
+ * service, which reaches its engine through the lock of the project as `video migrate` does: each
+ * batch is a transaction, which the page sees as it is done. Each line that says how far it has
+ * come is told to the page as a `photo-import` event of the engine; its last line is what it did,
+ * which is the answer. It runs beside the studio for as long as it takes, and is stopped with it or
+ * by `stopPhotoImport`: what it did stays, and a run again goes on from there.
+ */
+function importPhotosIn(open, words) {
+  const command = programCommand(['video', 'import-photos', '--workspace', open.workspace, ...words, '--json']);
+  if (!command) return Promise.reject(new Error(NO_PHOTO_IMPORT));
+  return new Promise((resolve, reject) => {
+    let child;
+    try {
+      // In the folder, as the service works in it: the program of the engine is never looked for there.
+      child = spawn(command.executable, command.args, {
+        cwd: open.workspace, env: { ...command.env, ...engineOfTheService() }, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'],
+      });
+    } catch (error) {
+      reject(new Error(`The photos could not be imported: ${error.message}`));
+      return;
+    }
+    const run = { child, stopped: false };
+    open.photoImport = run;
+    const decoder = new StringDecoder('utf8');
+    let pending = '';
+    let over = false;
+    let last = null;
+    let said = '';
+    let done = false;
+    const heard = (line) => {
+      let document = null;
+      try { document = JSON.parse(line.trim()); } catch { return; }
+      if (document === null || typeof document !== 'object' || Array.isArray(document)) return;
+      const progress = photoProgressOf(document.progress);
+      if (progress !== null) {
+        if (studio === open) tellStudio(open.number, { kind: 'photo-import', ...progress });
+      } else last = document;
+    };
+    const finish = (act, value) => {
+      if (done) return;
+      done = true;
+      if (open.photoImport === run) open.photoImport = null;
+      act(value);
+    };
+    child.stdout.on('data', (chunk) => {
+      if (over) return;
+      pending += decoder.write(chunk);
+      const lines = pending.split('\n');
+      pending = lines.pop();
+      for (const line of lines) heard(line);
+      if (pending.length > PHOTO_IMPORT_LINE_MOST) {
+        over = true;
+        pending = '';
+      }
+    });
+    // What it says besides its answer is told only where it gives none.
+    child.stderr.on('data', (chunk) => { said = `${said}${chunk}`.slice(-MIGRATION_LINE_MOST); });
+    child.on('error', (error) => finish(reject, new Error(`The photos could not be imported: ${error.message}`)));
+    child.on('close', () => {
+      if (run.stopped) {
+        finish(resolve, { cancelled: true });
+        return;
+      }
+      if (over) {
+        finish(reject, new Error('The import of the photos said more than is read.'));
+        return;
+      }
+      heard(pending + decoder.end());
+      if (typeof last?.error === 'string') finish(reject, new Error(short(last.error, MIGRATION_LINE_MOST)));
+      else if (last?.imported !== null && typeof last?.imported === 'object' && !Array.isArray(last.imported)) finish(resolve, photosImportedOf(last.imported));
+      else {
+        const line = said.trim().split('\n').at(-1)?.trim();
+        finish(reject, new Error(line ? short(line, MIGRATION_LINE_MOST) : 'The import of the photos ended without saying what it did.'));
+      }
+    });
+  });
+}
+/** Stop the import of photos of a studio, where one runs: the batches that it took in stay. */
+function stopPhotoImport(open) {
+  const run = open?.photoImport;
+  if (!run) return false;
+  open.photoImport = null;
+  run.stopped = true;
+  killTree(run.child);
+  return true;
+}
+/** How far an import says that it has come, or null where it says nothing of the kind. */
+function photoProgressOf(value) {
+  if (value === null || typeof value !== 'object' || !PHOTO_PHASES.includes(value.phase)) return null;
+  const { done, total } = value;
+  if (!Number.isSafeInteger(done) || !Number.isSafeInteger(total) || done < 0 || total < done) return null;
+  return { phase: value.phase, done, total };
+}
+/** What the page is told an import did: counts, and what it left out and noted, each a known field. */
+function photosImportedOf(report) {
+  const count = (value) => (Number.isSafeInteger(value) && value >= 0 ? value : 0);
+  const text = (value) => (typeof value === 'string' ? short(value, MIGRATION_LINE_MOST) : null);
+  const leftOut = (Array.isArray(report.left_out) ? report.left_out : []).slice(0, PHOTOS_TOLD_MOST)
+    .filter((one) => one !== null && typeof one === 'object' && text(one.name) !== null && text(one.reason) !== null && PHOTO_OMISSIONS.includes(one.kind))
+    .map((one) => ({ name: text(one.name), reason: text(one.reason), kind: one.kind }));
+  const notes = (Array.isArray(report.notes) ? report.notes : []).slice(0, PHOTOS_TOLD_MOST).map(text).filter((one) => one !== null);
+  return {
+    photos: count(report.photos), already: count(report.already), videos: count(report.videos), albums: count(report.albums), steps: count(report.steps),
+    left_out: leftOut, left_out_count: Math.max(count(report.left_out_count), leftOut.length),
+    notes, notes_count: Math.max(count(report.notes_count), notes.length),
+  };
+}
+/** What an import of photos is asked: the language of its dialog, and the switches named, each true or false. */
+function photoImportAsked(asked, switches) {
+  if (asked === null || typeof asked !== 'object' || Array.isArray(asked)) throw new Error('An import of photos is asked with an object.');
+  for (const [key, value] of Object.entries(asked)) {
+    if (key === 'language') continue;
+    if (!switches.includes(key) || typeof value !== 'boolean') throw new Error(`An import of photos takes only the language and ${switches.join(' and ')}, each true or false.`);
+  }
+}
 /** What the page is told of one old project: its folder, the timeline it became and what was left out, or why it was not migrated. */
 function migrationOf(report) {
   const text = (value) => (typeof value === 'string' ? short(value, MIGRATION_LINE_MOST) : null);
@@ -980,6 +1127,7 @@ async function closeStudio() {
   const open = studio;
   if (!open) return;
   stopMigration(open);
+  stopPhotoImport(open);
   studio = null;
   forgetView();
   tellScopesContext();
@@ -1282,6 +1430,43 @@ function renderOptionsOf(given) {
   }
   return options;
 }
+/** The most photos that the page exports at once: more than any album holds, and few enough to be named in one request. */
+const MOST_PHOTOS_EXPORTED = 100000;
+/** The fields of an export of photos that the page gives, each of its type; the folder is the shell's, never the page's. */
+const PHOTO_EXPORT_FIELDS = {
+  format: 'string', quality: 'number', bits: 'number', space: 'string', enlarge: 'boolean', strip_gps: 'boolean', name: 'string', suffix: 'string',
+  overwrite: 'boolean',
+};
+/**
+ * What `photo.export` is asked of what the page gave: the photos, by their ids, each a string; the fields that it takes, each of its
+ * type (the engine checks their values), and the size by its mode and its numbers. Whatever else the page gave, such as a folder,
+ * is no part of it.
+ */
+function photoExportOf(given) {
+  const photos = given?.photos;
+  if (!Array.isArray(photos) || photos.length === 0 || photos.length > MOST_PHOTOS_EXPORTED
+    || !photos.every((id) => typeof id === 'string' && id.length > 0 && id.length <= 256)) {
+    throw new Error('Name the photos to export by their ids.');
+  }
+  if (typeof given.format !== 'string') throw new Error('Name the format of the photos to export.');
+  const params = { photos: [...photos] };
+  for (const [field, type] of Object.entries(PHOTO_EXPORT_FIELDS)) {
+    if (given[field] === undefined) continue;
+    if (typeof given[field] !== type) throw new Error(`The ${field} of an export of photos is a ${type}.`);
+    params[field] = given[field];
+  }
+  if (given.size !== undefined) {
+    const size = given.size;
+    if (size === null || typeof size !== 'object' || typeof size.mode !== 'string') throw new Error('The size of an export of photos has a mode.');
+    params.size = { mode: size.mode };
+    for (const key of ['pixels', 'width', 'height', 'percent']) {
+      if (size[key] === undefined) continue;
+      if (typeof size[key] !== 'number') throw new Error('The size of an export of photos is in numbers.');
+      params.size[key] = size[key];
+    }
+  }
+  return params;
+}
 /** A name of a file made from the name of a timeline: without what Windows refuses in a name. */
 function fileNameOf(name) {
   const cleaned = (typeof name === 'string' ? name : '').replace(/[<>:"/\\|?*\u0000-\u001f]/g, '_').replace(/[. ]+$/, '').trim().slice(0, 120);
@@ -1378,6 +1563,10 @@ function transactionOfThePage(params) {
     // Whether media is a still picture is a fact of its file, which the engine found as it imported
     // it (or a project made before told); the page does not change it.
     if (op.op === 'set_media' && op.still !== undefined) throw new Error('The page does not say whether media is a still picture: the engine knows it from the file.');
+    // Its size, turn and mirror too: the engine reads them again from the file when asked (media.refresh).
+    if (op.op === 'set_media' && ['width', 'height', 'rotation', 'mirror'].some(field => op[field] !== undefined)) {
+      throw new Error('The page does not set the size, turn or mirror of the picture of media: the engine reads them from the file.');
+    }
     if (op.op === 'set_proxy' && op.proxy !== null && op.proxy !== undefined) {
       throw new Error('The page sets no proxy: the engine makes them. It may only take one away.');
     }
@@ -2464,6 +2653,35 @@ function installHandlers() {
     if (studio !== open) return { ok: false, error: { code: null, message: 'The project of the studio was closed meanwhile.', data: null } };
     return answered(open.session.call('still.import', { paths, ...(album === undefined ? {} : { album }) }));
   });
+  // An import of photos: a library of Apple Photos or a folder, chosen in the dialog of the system,
+  // taken in by `video import-photos` (see `importPhotosIn`), one at a time.
+  const importPhotosAsked = async (event, asked, switches, title, words) => {
+    checkSender(event);
+    refuseStudioElsewhere();
+    photoImportAsked(asked, switches);
+    const open = studio;
+    if (!open) return { ok: false, error: { code: null, message: 'No project is open in the studio.', data: null } };
+    if (open.photoImport) throw new Error('Photos are being imported into this project already.');
+    const result = await dialog.showOpenDialog(window, { title: WORDS[spoken(asked.language)][title], properties: ['openDirectory'] });
+    const chosen = result.canceled ? undefined : result.filePaths.find((one) => typeof one === 'string' && path.isAbsolute(one));
+    if (chosen === undefined) return { ok: true, result: null };
+    if (studio !== open) return { ok: false, error: { code: null, message: 'The project of the studio was closed meanwhile.', data: null } };
+    if (open.photoImport) throw new Error('Photos are being imported into this project already.');
+    return answered(importPhotosIn(open, words(chosen)));
+  };
+  ipcMain.handle('columbina:engine-import-apple-library', (event, asked) => importPhotosAsked(
+    event, asked, ['hidden', 'people'], 'importAppleLibrary',
+    (chosen) => ['--library', chosen, ...(asked?.hidden === true ? ['--hidden'] : []), ...(asked?.people === true ? ['--people'] : [])],
+  ));
+  ipcMain.handle('columbina:engine-import-photo-folder', (event, asked) => importPhotosAsked(
+    event, asked, ['albums'], 'importPhotoFolder',
+    (chosen) => ['--folder', chosen, ...(asked?.albums === false ? ['--no-albums'] : [])],
+  ));
+  ipcMain.handle('columbina:engine-cancel-photo-import', (event) => {
+    checkSender(event);
+    refuseStudioElsewhere();
+    return stopPhotoImport(studio);
+  });
   ipcMain.handle('columbina:engine-still-export', async (event, asked) => {
     checkSender(event);
     refuseStudioElsewhere();
@@ -2486,6 +2704,45 @@ function installHandlers() {
     if (studio !== open) return { ok: false, error: { code: null, message: 'The project of the studio was closed meanwhile.', data: null } };
     const prefix = path.basename(chosen.filePath, path.extname(chosen.filePath));
     return answered(open.session.call('still.export', { stills: [...stills], dir: path.dirname(chosen.filePath), ...(prefix ? { prefix } : {}) }));
+  });
+  // Presets of the Photo page: a file of them is read where the dialog of the system chose it, and written where Save As says.
+  ipcMain.handle('columbina:engine-photo-presets-import', async (event, asked) => {
+    checkSender(event);
+    refuseStudioElsewhere();
+    const open = studio;
+    if (!open) return { ok: false, error: { code: null, message: 'No project is open in the studio.', data: null } };
+    const words = WORDS[spoken(asked?.language)];
+    const result = await dialog.showOpenDialog(window, {
+      title: words.importPresets, properties: ['openFile'],
+      filters: [{ name: words.presets, extensions: ['json'] }, { name: words.allFiles, extensions: ['*'] }],
+    });
+    const chosen = result.canceled ? undefined : result.filePaths.find(one => typeof one === 'string' && path.isAbsolute(one));
+    if (chosen === undefined) return { ok: true, result: null };
+    if (studio !== open) return { ok: false, error: { code: null, message: 'The project of the studio was closed meanwhile.', data: null } };
+    return answered(open.session.call('photo_presets.import', { path: chosen }));
+  });
+  ipcMain.handle('columbina:engine-photo-presets-export', async (event, asked) => {
+    checkSender(event);
+    refuseStudioElsewhere();
+    const open = studio;
+    if (!open) return { ok: false, error: { code: null, message: 'No project is open in the studio.', data: null } };
+    const presets = asked?.presets;
+    if (!Array.isArray(presets) || presets.length === 0 || presets.length > 200 || !presets.every(one => typeof one === 'string' && one)) {
+      throw new Error('Name the presets to export by their ids.');
+    }
+    const words = WORDS[spoken(asked?.language)];
+    const folder = path.resolve(open.project, ...STUDIO_FOLDER.map(() => '..'));
+    const chosen = await dialog.showSaveDialog(window, {
+      title: words.exportPresets, defaultPath: path.join(folder, `${fileNameOf(asked?.name)}.json`),
+      filters: [{ name: words.presets, extensions: ['json'] }],
+      // Windows and macOS ask before a file is replaced; Linux only where it is told to.
+      properties: ['showOverwriteConfirmation'],
+    });
+    if (chosen.canceled) return { ok: true, result: null };
+    if (typeof chosen.filePath !== 'string' || !path.isAbsolute(chosen.filePath)) throw new Error('Choose a whole path in Save As.');
+    if (studio !== open) return { ok: false, error: { code: null, message: 'The project of the studio was closed meanwhile.', data: null } };
+    // Save As asked before a file there is replaced; the engine replaces only a file.
+    return answered(open.session.call('photo_presets.export', { presets: [...presets], path: chosen.filePath, overwrite: true }));
   });
   ipcMain.handle('columbina:engine-export-lut', async (event, asked) => {
     checkSender(event);
@@ -2570,12 +2827,39 @@ function installHandlers() {
       return started;
     }
   });
+  // Photos (PROTOCOL.md, "Exporting photos"): written into a folder that the user chose in the dialog of the system, as a job of the
+  // queue of exports, which the page follows by `render.progress` and cancels as it cancels the export of a timeline. The dialog
+  // opens where the last export of photos went, else in the folder of the project.
+  ipcMain.handle('columbina:engine-photo-export', async (event, asked) => {
+    checkSender(event);
+    refuseStudioElsewhere();
+    const open = studio;
+    if (!open) return { ok: false, error: { code: null, message: 'No project is open in the studio.', data: null } };
+    const params = photoExportOf(asked);
+    const words = WORDS[spoken(asked?.language)];
+    const result = await dialog.showOpenDialog(window, {
+      title: words.exportPhotos, defaultPath: open.photoFolder ?? path.resolve(open.project, ...STUDIO_FOLDER.map(() => '..')),
+      properties: ['openDirectory', 'createDirectory'],
+    });
+    const chosen = result.canceled ? undefined : result.filePaths.find(one => typeof one === 'string' && path.isAbsolute(one));
+    if (chosen === undefined) return { ok: true, result: null };
+    if (studio !== open) return { ok: false, error: { code: null, message: 'The project of the studio was closed meanwhile.', data: null } };
+    open.photoFolder = chosen;
+    const started = await answered(open.session.call('photo.export', { ...params, folder: chosen }));
+    // The page cancels it, and shows its folder, as an export that it started.
+    if (started.ok && typeof started.result?.job === 'string' && !open.jobs.has(started.result.job)) {
+      open.jobs.set(started.result.job, { path: chosen, folder: true });
+    }
+    return started;
+  });
   ipcMain.handle('columbina:engine-reveal', async (event, asked) => {
     checkSender(event);
     refuseStudioElsewhere();
-    // Only the file of an export that this window started, where the engine said it wrote it: the page names no path.
+    // Only the file of an export that this window started, where the engine said it wrote it, or the folder that an export of
+    // photos wrote into: the page names no path.
     const job = typeof asked?.job === 'string' ? studio?.jobs.get(asked.job) : undefined;
     if (!job || !existsSync(job.path)) return false;
+    if (job.folder) return (await shell.openPath(job.path)) === '';
     shell.showItemInFolder(job.path);
     return true;
   });
@@ -3146,6 +3430,6 @@ app.on('before-quit', (event) => { if ((service || anyAssistant() || pendingServ
 app.on('window-all-closed', endAll);
 // However the application ends, the stdin of its engine is closed, so that the engine saves the
 // project and ends rather than be left behind.
-app.on('will-quit', () => { stopMigration(studio); studio?.session.abandon(); });
+app.on('will-quit', () => { stopMigration(studio); stopPhotoImport(studio); studio?.session.abandon(); });
 // On macOS a click on the icon in the Dock shows the window that was put away.
 app.on('activate', showWindow);

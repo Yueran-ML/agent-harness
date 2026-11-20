@@ -65,7 +65,10 @@ export function useWindows({ bridge = null, session, revision, timeline, target,
     ? windows.find(each => each.id === choice.id && supported(each) && each.id !== unconfirmed)
     : windows.find(each => each.shape.kind === 'circular' && each.id !== unconfirmed)
       ?? windows.find(each => supported(each) && each.id !== unconfirmed)) ?? null;
-  const enabled = !!target && !!timeline && node?.kind === 'corrector' && node.enabled && !node.locked;
+  // A photo's grade has no timeline: its windows are changed by the numbers of the palette alone, as the engine draws no
+  // on-screen controls of them (`photo_not_drawn`), so nothing is bound to the viewer.
+  const photo = target?.level === 'photo';
+  const enabled = !!target && (!!timeline || photo) && node?.kind === 'corrector' && node.enabled && !node.locked;
   const now = useRef({ identity, object, revision, session, timeline, target, clip, node, realNode, editing, enabled, windows, selected });
   now.current = { identity, object, revision, session, timeline, target, clip, node, realNode, editing, enabled, windows, selected };
 
@@ -127,7 +130,7 @@ export function useWindows({ bridge = null, session, revision, timeline, target,
     setChoice({ identity: now.current.identity, id: answer.selected }); setReported(null);
   }, []);
   const deselected = choice?.identity === identity && choice.deselected === true && unconfirmed === null && windows.some(each => each.enabled);
-  const selection: WindowSelection | null = enabled && complete && realNode?.id === node?.id && realNode?.kind === 'corrector'
+  const selection: WindowSelection | null = enabled && !photo && complete && realNode?.id === node?.id && realNode?.kind === 'corrector'
     && (deselected || (selected?.enabled && realNode.params.windows?.some(each => each.id === selected.id)))
     ? { monitor: 'timeline', revision, timeline: timeline!, target: target!, ...(clip ? { clip } : {}), node: node!.id,
       selected: selected?.id ?? null, visible: true, outline: true, tool: 'window' } : null;
@@ -164,11 +167,16 @@ function hints(words: WindowWords, keys: WindowKeys): string[] {
   return parts;
 }
 
-export function WindowPalette({ controls, capturing, busy, status, edit, notice = null, points = 0 }: {
+export function WindowPalette({ controls, capturing, busy, status, edit, notice = null, points = 0, photo = null }: {
   edit: NodeEdit; controls: ReturnType<typeof useWindows>; capturing: boolean; busy: () => boolean; status: WindowInputStatus;
   notice?: WindowNotice | null;
   /** How many of the selected Curve's points are Shift-selected in the viewer (RM20 p. 3195). */
   points?: number;
+  /**
+   * Of a photo's grade, what is said in place of the keys and clock of the window: a photo has no frames, and its windows are
+   * changed by these numbers alone, with no on-screen controls.
+   */
+  photo?: string | null;
 }) {
   const messages = useWords(); const words = messages.label.studio.colorPage.windowControls;
   const { selected, keys } = controls;
@@ -201,10 +209,11 @@ export function WindowPalette({ controls, capturing, busy, status, edit, notice 
         </div>;
       })}
     </div>
+    {photo !== null && <p className="caption" data-test="window-photo-note">{photo}</p>}
     {selected && <div data-test="window-keys">
       <p>{words.editing}: {selected.label || selected.id}</p>
-      <p>{hints(words, keys).join(' · ')}</p>
-      <p>{words.clock[keys.clock]} · {words.frame} {keys.frame}</p>
+      {photo === null && <p>{hints(words, keys).join(' · ')}</p>}
+      {photo === null && <p>{words.clock[keys.clock]} · {words.frame} {keys.frame}</p>}
       {points > 0 && selected.shape.kind === 'curve' && <p data-test="window-points">
         {fill(words.selectedPoints, { count: points })} · {messages.hint.studio.colorPage.windowControls.selectedPoints}</p>}
     </div>}

@@ -61,7 +61,7 @@ const timelineOf = (clips: Clip[], locked = false): Timeline => ({
  * id the next one, its links with it, as the real engine does; whatever draws the Inspector is told of each change.
  */
 function engineOf(first: Timeline) {
-  let project: Project = { schema: 5, next_id: 20, bins: [], groups: [], media: [media], timelines: [first] };
+  let project: Project = { schema: 6, next_id: 20, bins: [], groups: [], media: [media], timelines: [first] };
   let revision = 17;
   const watchers = new Set<() => void>();
   const call = vi.fn(async (method: string, params?: Record<string, unknown>, _context?: unknown) => {
@@ -354,7 +354,7 @@ describe('Open in Fusion on the Edit page', () => {
 
   /** V1: c1 (frames 0–99); V2 above it: c3 (50–149), with a composition of a Transform and a Merge besides its Blur. */
   const projectOf = (): Project => ({
-    schema: 5, next_id: 20, bins: [], groups: [], media: [media], timelines: [{
+    schema: 6, next_id: 20, bins: [], groups: [], media: [media], timelines: [{
       id: 't1', name: 'Main', rate: { num: 25, den: 1 }, width: 1920, height: 1080, sample_rate: 48000, grade: emptyGrade(),
       tracks: [
         { id: 'v1', kind: 'video', name: 'V1', enabled: true, locked: false, transitions: [], clips: [clip('c1', 0, 100)] },

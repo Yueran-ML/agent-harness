@@ -677,13 +677,15 @@ pub fn of_clip(path: &str) -> Option<&'static Entry> {
     clip().iter().find(|entry| entry.path == path)
 }
 
-/// The settings of a node of a kind that take keys: none for a mixer that has only inputs.
+/// The settings of a node of a kind that take keys: none for a mixer that has only inputs, nor
+/// for the node of the Photo tab, which is of a photo, which has no frames: its settings are
+/// numbers.
 #[must_use]
 pub fn of_kind(kind: Kind) -> &'static [Entry] {
     match kind {
         Kind::Corrector => corrector(),
         Kind::KeyMixer => key_mixer(),
-        Kind::ParallelMixer | Kind::LayerMixer => &[],
+        Kind::ParallelMixer | Kind::LayerMixer | Kind::Photo => &[],
     }
 }
 

@@ -1442,6 +1442,168 @@ pub(crate) fn scale_from(
     Ok(())
 }
 
+/// What side data of a stream, or of a group of streams, says of a still picture: how it is
+/// turned to be shown, its ICC profile and its EXIF, each as its bytes.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Attached {
+    /// A display matrix (`AV_PKT_DATA_DISPLAYMATRIX`): nine words, as libav lays them.
+    pub matrix: Option<[i32; 9]>,
+    /// An ICC profile (`AV_PKT_DATA_ICC_PROFILE`).
+    pub icc: Option<Vec<u8>>,
+    /// EXIF (`AV_PKT_DATA_EXIF`): a structure of TIFF, from its header on.
+    pub exif: Option<Vec<u8>>,
+}
+
+/// What a list of side data of libav holds of [`Attached`].
+///
+/// # Safety
+/// `list` is null, or `count` side data of libav that may be read.
+unsafe fn attached(list: *const ff::ffi::AVPacketSideData, count: c_int) -> Attached {
+    use ff::ffi::AVPacketSideDataType as Kind;
+    let mut found = Attached::default();
+    if list.is_null() {
+        return found;
+    }
+    for at in 0..usize::try_from(count).unwrap_or(0) {
+        // SAFETY: as the caller says; the kind is read as the integer that it is, so that a
+        // kind that the bindings do not know is not taken for one of theirs.
+        let (kind, bytes) = unsafe {
+            let entry = list.add(at);
+            if (*entry).data.is_null() {
+                continue;
+            }
+            (
+                number(&raw const (*entry).type_),
+                std::slice::from_raw_parts((*entry).data, (*entry).size),
+            )
+        };
+        if kind == Kind::AV_PKT_DATA_DISPLAYMATRIX as c_int {
+            if let Some(words) = bytes.get(..36) {
+                let mut matrix = [0; 9];
+                for (word, read) in matrix.iter_mut().zip(words.as_chunks::<4>().0) {
+                    *word = i32::from_ne_bytes(*read);
+                }
+                found.matrix = Some(matrix);
+            }
+        } else if kind == Kind::AV_PKT_DATA_ICC_PROFILE as c_int {
+            found.icc = Some(bytes.to_vec());
+        } else if kind == Kind::AV_PKT_DATA_EXIF as c_int {
+            found.exif = Some(bytes.to_vec());
+        }
+    }
+    found
+}
+
+/// What the side data of the parameters of a stream says of a still picture.
+pub(crate) fn stream_attached(stream: &ff::format::stream::Stream) -> Attached {
+    // SAFETY: the stream is of an open context, and has parameters, whose side data libav made
+    // and keeps as long as the context.
+    unsafe {
+        let parameters = (*stream.as_ptr()).codecpar;
+        attached(
+            (*parameters).coded_side_data,
+            (*parameters).nb_coded_side_data,
+        )
+    }
+}
+
+/// A picture cut into tiles, as libav gives a grid of HEIF and of AVIF (since libav 7.1): a
+/// group of streams, each a tile, to be put together on a canvas.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct TileGrid {
+    /// Whether it is the picture of the file that is shown (the primary item of HEIF).
+    pub default: bool,
+    /// The width and height of the canvas that the tiles are put on.
+    pub canvas: (u32, u32),
+    /// What of the canvas is shown: x, y, width and height.
+    pub shown: [u32; 4],
+    /// The colour of the canvas where no tile lies: R, G, B and A.
+    pub background: [u8; 4],
+    /// Each tile: the index of its stream in the file, and where its top left corner lies on
+    /// the canvas.
+    pub tiles: Vec<(usize, u32, u32)>,
+    /// What the side data of the group says.
+    pub attached: Attached,
+}
+
+/// The grids of tiles of an open file, in the order of its groups of streams. A group whose
+/// numbers do not hold together (a tile of no stream of the group, a place below 0) is left out.
+pub(crate) fn tile_grids(input: &ff::format::context::Input) -> Vec<TileGrid> {
+    use ff::ffi::AVStreamGroupParamsType as Kind;
+    let mut grids = Vec::new();
+    // SAFETY: the context is open; it has `nb_stream_groups` groups, each with `nb_streams`
+    // streams, and a group of the kind of a tile grid has its parameters, with `nb_tiles`
+    // offsets, all made by libav and kept as long as the context. Only what is read is copied.
+    unsafe {
+        let context = input.as_ptr();
+        for at in 0..(*context).nb_stream_groups as usize {
+            let group = *(*context).stream_groups.add(at);
+            if group.is_null()
+                || number(&raw const (*group).type_)
+                    != Kind::AV_STREAM_GROUP_PARAMS_TILE_GRID as c_int
+            {
+                continue;
+            }
+            let grid = (*group).params.tile_grid;
+            if grid.is_null() || (*grid).offsets.is_null() {
+                continue;
+            }
+            let grid = &*grid;
+            let streams = (*group).nb_streams as usize;
+            let mut tiles = Vec::with_capacity(grid.nb_tiles as usize);
+            let mut whole = true;
+            for tile in 0..grid.nb_tiles as usize {
+                let offset = *grid.offsets.add(tile);
+                let (Ok(x), Ok(y)) = (
+                    u32::try_from(offset.horizontal),
+                    u32::try_from(offset.vertical),
+                ) else {
+                    whole = false;
+                    break;
+                };
+                let index = offset.idx as usize;
+                if index >= streams {
+                    whole = false;
+                    break;
+                }
+                let stream = *(*group).streams.add(index);
+                tiles.push((usize::try_from((*stream).index).unwrap_or(usize::MAX), x, y));
+            }
+            let size = |value: c_int| u32::try_from(value).ok();
+            let (
+                Some(width),
+                Some(height),
+                Some(x),
+                Some(y),
+                Some(shown_width),
+                Some(shown_height),
+            ) = (
+                size(grid.coded_width),
+                size(grid.coded_height),
+                size(grid.horizontal_offset),
+                size(grid.vertical_offset),
+                size(grid.width),
+                size(grid.height),
+            )
+            else {
+                continue;
+            };
+            if !whole {
+                continue;
+            }
+            grids.push(TileGrid {
+                default: (*group).disposition & ff::ffi::AV_DISPOSITION_DEFAULT != 0,
+                canvas: (width, height),
+                shown: [x, y, shown_width, shown_height],
+                background: grid.background,
+                tiles,
+                attached: attached(grid.coded_side_data, grid.nb_coded_side_data),
+            });
+        }
+    }
+    grids
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

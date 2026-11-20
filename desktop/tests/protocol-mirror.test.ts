@@ -51,6 +51,9 @@ const notifications = named(protocol, ['method', 'params']);
 /** Methods that the main process of Electron calls, never the page. */
 const OF_THE_MAIN_PROCESS = [
   'hello', 'engine.yield', 'view.attach', 'media.import', 'still.import', 'still.export', 'grade.export_lut', 'render.start',
+  // The export of photos, with a folder chosen in the dialog of the system, and the import and the export of a file of presets of
+  // the Photo page, with a file chosen there: the page never names a folder or a file.
+  'photo.export', 'photo_presets.import', 'photo_presets.export',
 ];
 
 /** Methods that the desktop does not call, and why. */

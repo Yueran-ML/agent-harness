@@ -25,8 +25,15 @@ use crate::{color, ffi, timing, Hardware, MediaError, VideoDecoder};
 ///   names it (`h264`, `hevc`, `prores`); its rotation is how far it is turned clockwise to be
 ///   shown upright, from its display matrix, to the nearest of 0, 90, 180 and 270. A display
 ///   matrix that mirrors the picture is read as a mirror left to right and a turn: the turn
-///   is kept, and the mirror is not, since the facts of a file hold none. (The editing of
-///   Python keeps the turn as ffprobe gives it, counterclockwise: its 90 is 270 here.)
+///   is kept, and the mirror is not, so that a video is shown as it was before stills were
+///   mirrored. (The editing of Python keeps the turn as ffprobe gives it, counterclockwise: its
+///   90 is 270 here.)
+/// - A still of PNG, JPEG, WebP or TIFF is turned and mirrored as its EXIF orientation says
+///   ([`VideoFacts::mirror`]); one whose EXIF says none is as it is stored.
+/// - An image of HEIF or AVIF ([`crate::photo`]) is a still too: its width and height are those
+///   of the picture that it shows, all of its grid where it is cut into tiles (not those of the
+///   one tile that is its best stream), and it is turned and mirrored as its `irot` and `imir`
+///   say (which libav gives as a display matrix), the mirror kept.
 /// - What it says of its colours is read from the parameters of its stream; for a picture of
 ///   PQ or HLG whose stream lacks the mastering display or the light levels, its first frame is
 ///   decoded on the processor for them too (see [`crate::Decoded::color`]).
@@ -48,10 +55,29 @@ pub fn probe(path: &Path) -> Result<Facts, MediaError> {
     let stream_of = |index: usize| input.stream(index).ok_or(MediaError::NoStreams);
     let mut video = video.map(|index| picture(&stream_of(index)?)).transpose()?;
     if let Some(video) = &mut video {
-        video.still = matches!(
-            input.format().name(),
-            "png_pipe" | "jpeg_pipe" | "webp_pipe" | "tiff_pipe" | "exr_pipe"
-        );
+        video.still = is_still(&input);
+        if let Some(orientation) = still_orientation(&input, path) {
+            video.rotation = orientation.rotation();
+            video.mirror = orientation.mirror();
+        }
+        if crate::photo::still_heif(path).is_some() {
+            let shown = crate::photo::heif_shown(&input)?;
+            let [_, _, width, height] = shown.shown;
+            if width == 0 || height == 0 {
+                return Err(MediaError::Unsupported("its picture has no size".into()));
+            }
+            let orientation = shown
+                .attached
+                .matrix
+                .as_ref()
+                .and_then(crate::photo::Orientation::of_display_matrix)
+                .unwrap_or_default();
+            video.still = true;
+            video.width = width;
+            video.height = height;
+            video.rotation = orientation.rotation();
+            video.mirror = orientation.mirror();
+        }
     }
     let audio = audio
         .map(|index| sound_facts(&input, &stream_of(index)?))
@@ -546,6 +572,7 @@ fn picture(stream: &Stream) -> Result<VideoFacts, MediaError> {
         codec: stream.parameters().id().name().to_owned(),
         bits,
         rotation: rotation(stream),
+        mirror: false,
         color: Some(color::of_stream(
             stream,
             ffi::pixel_of_number(parameters.format),
@@ -569,6 +596,25 @@ fn from_first_frame(path: &Path, stream: ColorFacts) -> ColorFacts {
         Some(first) => color::merged(&stream, &first.color()),
         None => stream,
     }
+}
+
+/// Whether an open file is a still: a picture of one of the demuxers of stills of libav.
+pub(crate) fn is_still(input: &Input) -> bool {
+    matches!(
+        input.format().name(),
+        "png_pipe" | "jpeg_pipe" | "webp_pipe" | "tiff_pipe" | "exr_pipe"
+    )
+}
+
+/// How a still is shown upright, where its EXIF says: the orientation of the EXIF of a JPEG, a
+/// PNG or a WebP, the tag of a TIFF. None for a file that is not one of these stills, and for a
+/// still whose EXIF says nothing of it or cannot be read. Only the head of the file is read
+/// (of a PNG, its chunks up to the one of EXIF).
+pub(crate) fn still_orientation(input: &Input, path: &Path) -> Option<crate::photo::Orientation> {
+    if !is_still(input) || input.format().name() == "exr_pipe" {
+        return None;
+    }
+    crate::photo::orientation_of_file(path)
 }
 
 /// The sound of a file.
@@ -619,7 +665,7 @@ fn rotation(stream: &Stream) -> i16 {
 /// mirror left to right, as `av_display_matrix_flip` makes it by turning the signs of `a` and
 /// `d`, and a turn: those signs are turned back, and the turn is given. None for a matrix that
 /// does not turn a picture.
-fn clockwise(matrix: &[i32]) -> Option<i16> {
+pub(crate) fn clockwise(matrix: &[i32]) -> Option<i16> {
     let (mut a, b, mut d, e) = (
         f64::from(matrix[0]),
         f64::from(matrix[1]),

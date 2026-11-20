@@ -549,6 +549,10 @@ fn examples() -> Vec<(&'static str, Vec<Op>, Op)> {
             vec![],
             Op::SetMedia {
                 still: None,
+                width: None,
+                height: None,
+                rotation: None,
+                mirror: None,
                 id: "m1".into(),
                 name: Some("Talk".into()),
                 bin: Some(Some("b4".into())),
@@ -672,6 +676,26 @@ fn examples() -> Vec<(&'static str, Vec<Op>, Op)> {
             }],
             Op::SetMedia {
                 still: Some(true),
+                width: None,
+                height: None,
+                rotation: None,
+                mirror: None,
+                id: "m9".into(),
+                name: None,
+                bin: None,
+                mark_in: None,
+                mark_out: None,
+            },
+        ),
+        (
+            "set_media of a still's picture, as its file is read again",
+            vec![still_media("old.heic", 512, 512, 0)],
+            Op::SetMedia {
+                still: None,
+                width: Some(4032),
+                height: Some(3024),
+                rotation: Some(270),
+                mirror: Some(true),
                 id: "m9".into(),
                 name: None,
                 bin: None,
@@ -820,7 +844,431 @@ fn examples() -> Vec<(&'static str, Vec<Op>, Op)> {
     all.extend(sound_examples());
     all.extend(fusion_examples());
     all.extend(stabilize_examples());
+    all.extend(photo_examples());
     all
+}
+
+/// A still of `width` by `height` pixels, turned by `rotation` to be shown upright, as it is
+/// added with no id.
+fn still_media(name: &str, width: u32, height: u32, rotation: i16) -> Op {
+    let mut media = Project::sample().media[0].clone();
+    media.id = String::new();
+    media.name = name.into();
+    media.path = format!("C:/photos/{name}");
+    media.facts.audio = None;
+    let video = media.facts.video.as_mut().unwrap();
+    video.still = true;
+    (video.width, video.height, video.rotation) = (width, height, rotation);
+    video.codec = "mjpeg".into();
+    Op::AddMedia { media, index: None }
+}
+
+/// A photo of `media` as a client writes it: no id, one version that changes nothing,
+/// unrated, not flagged and with no label.
+fn new_photo(media: &str) -> serde_json::Value {
+    serde_json::json!({
+        "id": "", "media": media,
+        "versions": [{
+            "name": "Version 1",
+            "grade": {"nodes": [], "links": [{"from": "source", "to": "output", "kind": "rgb", "input": 0}]},
+            "frame": {"crop": null, "angle": 0, "turns": 0, "flip_horizontal": false, "flip_vertical": false},
+        }],
+        "version": 0, "rating": 0, "flag": "none", "label": null,
+    })
+}
+
+/// The stills m9 (6000 × 4000) and m10 (4000 × 3000, turned a quarter to be upright), and the
+/// album l11, Trip, with nothing in it.
+fn stills_and_an_album() -> Vec<Op> {
+    vec![
+        still_media("lake.jpg", 6000, 4000, 0),
+        still_media("tower.jpg", 4000, 3000, 90),
+        written_op(serde_json::json!({
+            "op": "add_album", "album": {"id": "", "name": "Trip", "photos": []},
+        })),
+    ]
+}
+
+/// `stills_and_an_album`, and the photos p12 of m9 and p13 of m10 in Trip, with the album l14,
+/// Picks, holding p13.
+fn photos_in_albums() -> Vec<Op> {
+    let mut ops = stills_and_an_album();
+    let mut photos = serde_json::json!([
+        {"photo": new_photo("m9"), "albums": [{"album": "l11"}]},
+        {"photo": new_photo("m10"), "albums": [{"album": "l11"}]},
+    ]);
+    photos[1]["photo"]["rating"] = 2.into();
+    ops.push(written_op(
+        serde_json::json!({"op": "add_photos", "photos": photos}),
+    ));
+    ops.push(written_op(serde_json::json!({
+        "op": "add_album", "album": {"id": "", "name": "Picks", "photos": ["p13"]},
+    })));
+    ops
+}
+
+/// `photos_in_albums` with `then` after it.
+fn photos_then(then: Op) -> Vec<Op> {
+    let mut ops = photos_in_albums();
+    ops.push(then);
+    ops
+}
+
+/// `photos_in_albums`, with Paris (l15) inside Trip and the Louvre (l16), holding p12, inside
+/// Paris.
+fn albums_in_albums() -> Vec<Op> {
+    photos_then(written_op(serde_json::json!({
+        "op": "add_album", "album": {"id": "", "name": "Paris", "parent": "l11", "photos": []},
+    })))
+    .into_iter()
+    .chain([written_op(serde_json::json!({
+        "op": "add_album", "album": {"id": "", "name": "Louvre", "parent": "l15", "photos": ["p12"]},
+    }))])
+    .collect()
+}
+
+/// A live photo of m9 that plays m1, whose current version is Apple's edit of it: the still
+/// m10 with its own live video, m1; with keywords, a title, a caption, a time and a place.
+fn live_photo() -> serde_json::Value {
+    let mut photo = new_photo("m9");
+    let mut edit = photo["versions"][0].clone();
+    edit["name"] = "Apple edit".into();
+    edit["media"] = "m10".into();
+    edit["live_video"] = "m1".into();
+    photo["versions"].as_array_mut().unwrap().push(edit);
+    photo["version"] = 1.into();
+    photo["live_video"] = "m1".into();
+    photo["keywords"] = serde_json::json!(["Lake", "Morning"]);
+    photo["title"] = "Geneva".into();
+    photo["caption"] = "From the jetty".into();
+    photo["time"] = serde_json::json!({"utc": 1_700_000_000, "offset": 60});
+    photo["place"] = serde_json::json!({"latitude": 46.2, "longitude": 6.15});
+    photo["flag"] = "pick".into();
+    photo
+}
+
+/// The grade of the photo p12 (that of its current version).
+fn photo_grade() -> serde_json::Value {
+    serde_json::json!({"level": "photo", "photo": "p12"})
+}
+
+/// The examples of the photos of a project, their versions and their albums (schema 6).
+#[allow(clippy::too_many_lines)]
+fn photo_examples() -> Vec<(&'static str, Vec<Op>, Op)> {
+    // A corrector as the engine writes one, with every setting.
+    let corrector = |id: &str, label: &str| {
+        let mut node = Node::corrector(id);
+        node.label = label.into();
+        serde_json::to_value(node).unwrap()
+    };
+    let mut base = corrector("n7", "Base");
+    base["params"]["primaries"]["saturation"] = 70.into();
+    let mut first =
+        serde_json::json!({"photo": new_photo("m9"), "albums": [{"album": "l11", "at": 0}]});
+    first["photo"]["flag"] = "pick".into();
+    let mut second =
+        serde_json::json!({"photo": new_photo("m10"), "index": 0, "albums": [{"album": "l11"}]});
+    second["photo"]["rating"] = 3.into();
+    second["photo"]["label"] = "teal".into();
+    let copy = written_op(serde_json::json!({"op": "add_version", "photo": "p12", "index": 0}));
+    let warm = written_op(serde_json::json!({
+        "op": "add_version", "photo": "p12",
+        "look": {
+            "name": "Warm",
+            "grade": {
+                "nodes": [corrector("n7", "Warm")],
+                "links": [
+                    {"from": "source", "to": "n7", "kind": "rgb", "input": 0},
+                    {"from": "n7", "to": "output", "kind": "rgb", "input": 0},
+                ],
+            },
+            "frame": {"crop": {"x": 0, "y": 500, "width": 6000, "height": 3000}, "angle": 0, "turns": 0, "flip_horizontal": false, "flip_vertical": false},
+        },
+    }));
+    vec![
+        (
+            "add_photos of two stills into an album, one before the other",
+            stills_and_an_album(),
+            written_op(serde_json::json!({"op": "add_photos", "photos": [first, second]})),
+        ),
+        (
+            "remove_photos taken out of every album",
+            photos_in_albums(),
+            written_op(serde_json::json!({"op": "remove_photos", "photos": ["p13", "p12"]})),
+        ),
+        (
+            "set_photos of ratings, a flag and labels of two photos",
+            photos_in_albums(),
+            written_op(serde_json::json!({"op": "set_photos", "photos": [
+                {"id": "p12", "rating": 4, "flag": "pick", "label": null},
+                {"id": "p13", "rating": 5, "label": "olive"},
+            ]})),
+        ),
+        (
+            "set_photo_frame of a crop of a photo turned a quarter, flipped and straightened",
+            photos_in_albums(),
+            written_op(serde_json::json!({
+                "op": "set_photo_frame", "photo": "p13",
+                "frame": {
+                    "crop": {"x": 100, "y": 50, "width": 3800, "height": 2900.5},
+                    "angle": -2.5, "turns": 1, "flip_horizontal": true, "flip_vertical": false,
+                },
+            })),
+        ),
+        (
+            "add_version as a copy of the current one, before it",
+            photos_in_albums(),
+            copy.clone(),
+        ),
+        (
+            "add_version of a look given whole, at the end",
+            photos_in_albums(),
+            warm.clone(),
+        ),
+        (
+            "remove_version that is before the current one",
+            photos_then(copy.clone()),
+            written_op(serde_json::json!({"op": "remove_version", "photo": "p12", "index": 0})),
+        ),
+        (
+            "set_version of a name",
+            photos_then(copy),
+            written_op(
+                serde_json::json!({"op": "set_version", "photo": "p12", "index": 0, "name": "Final"}),
+            ),
+        ),
+        (
+            "choose_version of another look",
+            photos_then(warm),
+            written_op(serde_json::json!({"op": "choose_version", "photo": "p12", "index": 1})),
+        ),
+        (
+            "add_album holding photos, first in the list",
+            photos_in_albums(),
+            written_op(serde_json::json!({
+                "op": "add_album", "album": {"id": "", "name": "Best", "photos": ["p13", "p12"]},
+                "index": 0,
+            })),
+        ),
+        (
+            "remove_album whose photos stay",
+            photos_in_albums(),
+            written_op(serde_json::json!({"op": "remove_album", "id": "l11"})),
+        ),
+        (
+            "set_album of a name and its photos",
+            photos_in_albums(),
+            written_op(
+                serde_json::json!({"op": "set_album", "id": "l14", "name": "Selects", "photos": ["p12", "p13"]}),
+            ),
+        ),
+        (
+            "move_album to the start",
+            photos_in_albums(),
+            written_op(serde_json::json!({"op": "move_album", "id": "l14", "index": 0})),
+        ),
+        (
+            "add_photos of a live photo whose Apple edit is a version of another still",
+            stills_and_an_album(),
+            written_op(
+                serde_json::json!({"op": "add_photos", "photos": [{"photo": live_photo()}]}),
+            ),
+        ),
+        (
+            "set_photos of keywords, a title, a caption, a time, a place and a live video",
+            photos_in_albums(),
+            written_op(serde_json::json!({"op": "set_photos", "photos": [
+                {
+                    "id": "p12", "keywords": ["Lake", "人物/Ada"], "title": "Morning",
+                    "caption": "Before the wind", "time": {"utc": 1_700_000_000, "offset": 60},
+                    "place": {"latitude": 46.2, "longitude": 6.15, "altitude": 372.0},
+                    "live_video": "m1",
+                },
+                {"id": "p13", "time": null, "place": {"latitude": -33.86, "longitude": 151.2}},
+            ]})),
+        ),
+        (
+            "set_version of the still that it starts from and the live video that it plays",
+            photos_then(written_op(
+                serde_json::json!({"op": "add_version", "photo": "p12", "index": 0}),
+            )),
+            written_op(serde_json::json!({
+                "op": "set_version", "photo": "p12", "index": 0, "media": "m10", "live_video": "m1",
+            })),
+        ),
+        (
+            "add_album inside another album, first among the albums there",
+            albums_in_albums(),
+            written_op(serde_json::json!({
+                "op": "add_album",
+                "album": {"id": "", "name": "Lyon", "parent": "l11", "photos": ["p13"]},
+                "index": 0,
+            })),
+        ),
+        (
+            "remove_album with the albums inside it",
+            albums_in_albums(),
+            written_op(serde_json::json!({"op": "remove_album", "id": "l11"})),
+        ),
+        (
+            "move_album with the albums inside it into another album",
+            albums_in_albums(),
+            written_op(serde_json::json!({
+                "op": "move_album", "id": "l15", "parent": "l14", "index": 0,
+            })),
+        ),
+        (
+            "move_album to the top level, between two",
+            albums_in_albums(),
+            written_op(serde_json::json!({
+                "op": "move_album", "id": "l16", "parent": null, "index": 1,
+            })),
+        ),
+        (
+            "put_photos into an album at its start",
+            photos_in_albums(),
+            written_op(
+                serde_json::json!({"op": "put_photos", "album": "l14", "photos": ["p12"], "at": 0}),
+            ),
+        ),
+        (
+            "take_photos out of an album",
+            photos_in_albums(),
+            written_op(serde_json::json!({"op": "take_photos", "album": "l11", "photos": ["p12"]})),
+        ),
+        (
+            "move_photos within an album",
+            photos_in_albums(),
+            written_op(
+                serde_json::json!({"op": "move_photos", "album": "l11", "photos": ["p13"], "at": 0}),
+            ),
+        ),
+        (
+            "add_node to the grade of a photo",
+            photos_in_albums(),
+            written_op(serde_json::json!({
+                "op": "add_node", "grade": photo_grade(),
+                "node": corrector("", ""),
+                "links": [
+                    {"from": "source", "to": "", "kind": "rgb", "input": 0},
+                    {"from": "", "to": "output", "kind": "rgb", "input": 0},
+                ],
+            })),
+        ),
+        (
+            "set_grade of a photo",
+            photos_in_albums(),
+            written_op(serde_json::json!({
+                "op": "set_grade", "grade": photo_grade(),
+                "value": {
+                    "nodes": [base],
+                    "links": [
+                        {"from": "source", "to": "n7", "kind": "rgb", "input": 0},
+                        {"from": "n7", "to": "output", "kind": "rgb", "input": 0},
+                    ],
+                },
+            })),
+        ),
+        (
+            "add_node of the node of the Photo tab first in the grade of a photo, taking what the \
+             source fed, as the first slider moved adds it",
+            photos_then(graded_photo()),
+            written_op(serde_json::json!({
+                "op": "add_node", "grade": photo_grade(),
+                "node": photo_tab_node("", 1.0, 25.0),
+                "index": 0,
+                "links": [
+                    {"from": "source", "to": "", "kind": "rgb", "input": 0},
+                    {"from": "", "to": "n7", "kind": "rgb", "input": 0},
+                ],
+            })),
+        ),
+        (
+            "set_node of sliders of the Photo tab, the others kept",
+            {
+                let mut setup = photos_then(graded_photo());
+                setup.push(written_op(serde_json::json!({
+                    "op": "add_node", "grade": photo_grade(),
+                    "node": photo_tab_node("n8", 1.0, 25.0),
+                    "index": 0,
+                    "links": [
+                        {"from": "source", "to": "n8", "kind": "rgb", "input": 0},
+                        {"from": "n8", "to": "n7", "kind": "rgb", "input": 0},
+                    ],
+                })));
+                setup
+            },
+            written_op(serde_json::json!({
+                "op": "set_node", "grade": photo_grade(), "id": "n8",
+                "params": {"exposure": -0.5, "texture": 40, "dehaze": 15},
+            })),
+        ),
+        (
+            "set_version of the last preset applied, of a slider and a node, as applying it              keeps it",
+            photos_then(graded_photo()),
+            applied_preset(),
+        ),
+        (
+            "set_version of no preset applied",
+            {
+                let mut setup = photos_then(graded_photo());
+                setup.push(applied_preset());
+                setup
+            },
+            written_op(serde_json::json!({
+                "op": "set_version", "photo": "p12", "index": 0, "preset": null,
+            })),
+        ),
+    ]
+}
+
+/// `set_version` of p12 to the last preset applied to it being Warm Film at 60: Exposure from 0
+/// to 0.5, and n7, the corrector of its grade, at that amount.
+fn applied_preset() -> Op {
+    let mut node = serde_json::to_value(Node::corrector("n7")).unwrap();
+    node["params"]["primaries"]["saturation"] = 70.into();
+    written_op(serde_json::json!({
+        "op": "set_version", "photo": "p12", "index": 0,
+        "preset": {
+            "preset": "builtin:film_warm", "name": "Warm Film", "amount": 60.0,
+            "look": {
+                "basic": {"exposure": 0.5},
+                "grade": {
+                    "nodes": [node],
+                    "links": [
+                        {"from": "source", "to": "n7", "kind": "rgb", "input": 0},
+                        {"from": "n7", "to": "output", "kind": "rgb", "input": 0},
+                    ],
+                },
+            },
+            "base": {"exposure": 0.0},
+        },
+    }))
+}
+
+/// `set_grade` of the grade of p12 to one corrector, n7, between the source and the output.
+fn graded_photo() -> Op {
+    let mut base = serde_json::to_value(Node::corrector("n7")).unwrap();
+    base["params"]["primaries"]["saturation"] = 70.into();
+    written_op(serde_json::json!({
+        "op": "set_grade", "grade": photo_grade(),
+        "value": {
+            "nodes": [base],
+            "links": [
+                {"from": "source", "to": "n7", "kind": "rgb", "input": 0},
+                {"from": "n7", "to": "output", "kind": "rgb", "input": 0},
+            ],
+        },
+    }))
+}
+
+/// The node of the Photo tab, `id`, as a client writes it: every slider, Exposure and Shadows
+/// moved.
+fn photo_tab_node(id: &str, exposure: f64, shadows: f64) -> serde_json::Value {
+    let mut node = serde_json::to_value(Node::new(id, Kind::Photo)).unwrap();
+    node["params"]["exposure"] = exposure.into();
+    node["params"]["shadows"] = shadows.into();
+    node
 }
 
 /// A stabilizer of c1, the picture on V1, measured for Similarity over its first three frames
@@ -2797,6 +3245,7 @@ fn written() -> String {
 }
 
 #[test]
+#[allow(clippy::too_many_lines, reason = "a line for each operation")]
 fn the_examples_of_the_operations_are_as_the_engine_applies_them() {
     let text = written();
     let names: Vec<String> = serde_json::from_str::<serde_json::Value>(&text)
@@ -2879,6 +3328,21 @@ fn the_examples_of_the_operations_are_as_the_engine_applies_them() {
         "splice_fusion_keys",
         "set_stabilize",
         "set_stabilize_settings",
+        "add_photos",
+        "remove_photos",
+        "set_photos",
+        "set_photo_frame",
+        "add_version",
+        "remove_version",
+        "set_version",
+        "choose_version",
+        "add_album",
+        "remove_album",
+        "set_album",
+        "move_album",
+        "put_photos",
+        "take_photos",
+        "move_photos",
     ] {
         assert!(names.iter().any(|name| name == op), "no example of {op}");
     }

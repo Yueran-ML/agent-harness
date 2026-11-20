@@ -343,7 +343,8 @@ impl Shape {
 }
 
 /// The same quantized primitive is consumed by pointer hit and the GPU. Kind: ellipse,
-/// infinite line, filled device disk, or device segment. Every fragment uses A coverage.
+/// infinite line, filled device disk, device segment, or device rectangle shaded by a share of
+/// its colour. Every fragment uses A coverage.
 pub(crate) struct Primitive {
     pub geometry: DeviceCircle,
     pub kind: f32,
@@ -374,6 +375,12 @@ impl Primitive {
     pub(crate) fn alpha(&self, p: [f32; 2], width: f32) -> f32 {
         let geometry = self.geometry;
         let [x, y] = [p[0] - geometry.centre[0], p[1] - geometry.centre[1]];
+        if self.kind > 3.5 {
+            // A shade: its share wherever a pixel's centre lies in the rectangle.
+            let [wide, high, _, _] = geometry.inverse;
+            let inside = x >= 0.0 && y >= 0.0 && x < wide && y < high;
+            return if inside { geometry.scale } else { 0.0 };
+        }
         let distance = if self.kind < 0.5 {
             return geometry.alpha(p, width);
         } else if self.kind < 1.5 {
@@ -436,6 +443,33 @@ impl Primitive {
         )
     }
 
+    /// A rectangle of the device from its top left corner `from` to its bottom right `to`,
+    /// covered by `alpha` of `colour`, which nothing hits: the shade of the marks that the page
+    /// draws outside a rectangle of the picture. None for one with no area, or a corner that is
+    /// no number.
+    pub(crate) fn shade(
+        from: [f32; 2],
+        to: [f32; 2],
+        colour: [f32; 3],
+        alpha: f32,
+    ) -> Option<Self> {
+        let size = [to[0] - from[0], to[1] - from[1]];
+        (from.iter().chain(&size).all(|v| v.is_finite()) && size[0] > 0.0 && size[1] > 0.0)
+            .then_some(Self {
+                geometry: DeviceCircle {
+                    inverse: [size[0], size[1], 0.0, 0.0],
+                    centre: from,
+                    scale: alpha,
+                },
+                kind: 4.0,
+                colour,
+                control: None,
+                anchor: from,
+                edge: false,
+                guide: true,
+            })
+    }
+
     /// The device quad `[origin, first axis, second axis]` the GPU rasterizes for this
     /// primitive. It holds every pixel centre where `alpha` is positive, with a pixel to
     /// spare, so fragment work follows the covered pixels; none when nothing can be covered.
@@ -488,6 +522,10 @@ impl Primitive {
         } else if self.kind < 2.5 {
             let e = f64::from(g.scale) + 1.5;
             boxed([c[0] - e, c[1] - e, c[0] + e, c[1] + e])?
+        } else if self.kind > 3.5 {
+            // A shade covers its rectangle and nothing about it.
+            let size = [f64::from(g.inverse[0]), f64::from(g.inverse[1])];
+            boxed([c[0], c[1], c[0] + size[0], c[1] + size[1]])?
         } else {
             // A segment's stadium within its rectangle grown by the reach.
             let e = reach + 1.0;

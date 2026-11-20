@@ -61,6 +61,7 @@ fn media() -> Vec<Media> {
                 codec: "h264".into(),
                 bits: 8,
                 rotation: 0,
+                mirror: false,
                 color: None,
             }),
             audio: audio.then(|| AudioFacts {

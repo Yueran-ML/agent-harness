@@ -4,7 +4,8 @@ import { Grid2X2, Import, List, RotateCw, Trash2, X } from 'lucide-react';
 import { useWords } from '../app/locale';
 import { studioSupported } from '../app/system';
 import type { EngineBridge } from '../bridge';
-import { callEngine, EngineError, keptColor, type Bin, type ColorSettings, type Media, type Op, type ProxyEvent, type Rate } from './engine';
+import { callEngine, EngineError, keptColor, type Bin, type ColorSettings, type Media, type Op, type Photo, type ProxyEvent, type Rate } from './engine';
+import { mediaUse } from './photo/library';
 import type { Menu } from './color/ColorMenu';
 import { CoveringMenu } from './color/CoveringMenu';
 import { MEDIA_COLOR_REASONS, mediaColorItems } from './media/colorMenu';
@@ -20,8 +21,21 @@ import { EMPTY_SELECTION, type Selection } from './media/selection';
 import { Thumbnails } from './media/Thumbnails';
 export { factsOf, proxyStanding } from './media/facts';
 
+const NO_PHOTOS: readonly Photo[] = [];
+
+/**
+ * What is said of media that the engine keeps as it is used (`in_use`): by a photo, as its still, as the still that a version of
+ * it starts from or as its live video, where the refusal's `by` is a photo of the project; else on a timeline.
+ */
+function inUse(error: unknown, photos: readonly Photo[], said: { mediaUsed: string; mediaPhoto: string; mediaVersion: string; mediaLive: string }): string {
+  const data = error instanceof EngineError && error.data !== null && typeof error.data === 'object' ? error.data as { id?: unknown; by?: unknown } : null;
+  const photo = photos.find(each => each.id === data?.by);
+  const use = photo === undefined || typeof data?.id !== 'string' ? null : mediaUse(photo, data.id);
+  return use === 'photo' ? said.mediaPhoto : use === 'version' ? said.mediaVersion : use === 'live' ? said.mediaLive : said.mediaUsed;
+}
+
 /** Media IDs and metadata are edited through one engine transaction; the original files stay where they are. */
-export const MediaPool = memo(function MediaPool({ media, bins, timelines, proxies, loaded, bridge, session, onImport, onLoad, onMakeAgain, initialGrid = false, onBin, follow = null, color, audioFilters = false }: {
+export const MediaPool = memo(function MediaPool({ media, bins, timelines, proxies, loaded, bridge, session, onImport, onLoad, onMakeAgain, initialGrid = false, onBin, follow = null, color, audioFilters = false, photos = NO_PHOTOS }: {
   media: readonly Media[] | null; bins: readonly Bin[]; timelines: readonly { rate: Rate }[];
   proxies: Readonly<Record<string, ProxyEvent>>; loaded: string | null; bridge: Pick<EngineBridge, 'call' | 'onEvent'>; session: number;
   onImport: (bin: string | null) => void; onLoad: (id: string) => void; onMakeAgain: (id: string) => void;
@@ -35,6 +49,8 @@ export const MediaPool = memo(function MediaPool({ media, bins, timelines, proxi
   color?: ColorSettings;
   /** Fairlight's three views of the shared pool; only its visible list is filtered. */
   audioFilters?: boolean;
+  /** The photos of the project: media that one uses is refused as `in_use` with the photo as `by`, which is then said so. */
+  photos?: readonly Photo[];
 }) {
   const words = useWords();
   const t = useFairlightText();
@@ -45,13 +61,15 @@ export const MediaPool = memo(function MediaPool({ media, bins, timelines, proxi
   const [grid, setGrid] = useState(initialGrid);
   const [audioFilter, setAudioFilter] = useState('all');
   const [problem, setProblem] = useState<{ said: string; detail: string } | null>(null);
+  // What Refresh Media Info found: how many it set again, and the names of those it could not read.
+  const [told, setTold] = useState<{ said: string; failed: string | null } | null>(null);
   // The right-click menu: where, and of which media; its items are made as it is drawn, so the LUTs listed meanwhile show.
   const [menuOf, setMenu] = useState<{ x: number; y: number; of: Media[] } | null>(null);
   const pending = useRef<{ session: number } | null>(null);
   const currentSession = useRef(session);
   currentSession.current = session;
   const [audioOpened, setAudioOpened] = useState<{ session: number; ids: string[] } | null>(null);
-  useEffect(() => { setAudioOpened(null); setMenu(null); setProblem(null); }, [session]);
+  useEffect(() => { setAudioOpened(null); setMenu(null); setProblem(null); setTold(null); }, [session]);
   const selectedBin = bins.some(each => each.id === bin) ? bin : null;
   useEffect(() => { onBin?.(selectedBin); }, [selectedBin, onBin]);
   useEffect(() => { if (follow !== null) setSelection({ ids: [follow], focus: follow, anchor: follow }); }, [follow]);
@@ -72,13 +90,28 @@ export const MediaPool = memo(function MediaPool({ media, bins, timelines, proxi
     } catch (error) {
       const reason = error instanceof EngineError ? (error.data as { reason?: string } | null)?.reason : null;
       const said = reason === 'not_empty' ? words.hint.studio.binUsed
-        : reason === 'in_use' ? words.hint.studio.mediaUsed
+        : reason === 'in_use' ? inUse(error, photos, words.hint.studio)
           : MEDIA_COLOR_REASONS.find(each => each === reason) ? words.hint.studio.edit[reason as typeof MEDIA_COLOR_REASONS[number]]
             : words.hint.studio.mediaEditFailed;
       if (currentSession.current === session) setProblem({ said, detail: error instanceof Error ? error.message : String(error) });
       return false;
     } finally { if (pending.current === request) pending.current = null; }
-  }, [bridge, words, session]);
+  }, [bridge, words, session, photos]);
+  // Refresh Media Info: the engine reads the files of the media chosen again and sets, as one step to undo, what an older
+  // import did not read of them (the turn of a photo); it says which it set and which it could not read.
+  const refresh = useCallback(async (items: readonly Media[]) => {
+    if (items.length === 0 || currentSession.current !== session) return;
+    setProblem(null);
+    setTold(null);
+    try {
+      const answer = await callEngine(bridge, 'media.refresh', { ids: items.map(item => item.id) }, { expectedSession: session });
+      if (currentSession.current !== session) return;
+      const names = answer.failed.map(each => items.find(item => item.id === each.id)?.name ?? each.id);
+      setTold({ said: labels.refreshed(answer.refreshed.length), failed: names.length === 0 ? null : labels.refreshFailed(names.join(', ')) });
+    } catch (error) {
+      if (currentSession.current === session) setProblem({ said: words.hint.studio.mediaEditFailed, detail: error instanceof Error ? error.message : String(error) });
+    }
+  }, [bridge, words, labels, session]);
   const selectBin = (id: string | null) => { setBin(id); setSelection(EMPTY_SELECTION); };
   const move = (ids: string[], target: string | null) => {
     const moving = (media ?? []).filter(each => ids.includes(each.id) && each.bin !== target);
@@ -112,7 +145,8 @@ export const MediaPool = memo(function MediaPool({ media, bins, timelines, proxi
   const menu: Menu | null = menuOf === null ? null : {
     x: menuOf.x, y: menuOf.y, label: labels.menu, items: [...mediaColorItems(menuOf.of, keptColor({ color }), labels, ops => void edit(ops),
       { library: listedLuts.library, favorites: favoriteLuts, words: words.label.studio.colorPage.lutPanel }),
-      { id: 'clip-attributes', label: t('Clip Attributes'), disabled: !audioTargets(menuOf.of).length, run: () => openAudio(menuOf.of) }],
+      { id: 'clip-attributes', label: t('Clip Attributes'), disabled: !audioTargets(menuOf.of).length, run: () => openAudio(menuOf.of) },
+      { id: 'refresh-media', label: labels.refresh, run: () => void refresh(menuOf.of) }],
   };
   return <section className="pool" aria-label={words.label.studio.pool} data-test="pool">
     <header className="pool-head">
@@ -128,6 +162,8 @@ export const MediaPool = memo(function MediaPool({ media, bins, timelines, proxi
     </select>}
     {problem && <div className="pool-problem" role="alert"><p>{problem.said}<span className="caption">{problem.detail}</span></p>
       <button type="button" className="icon-btn" aria-label={words.label.close} onClick={() => setProblem(null)}><X size={14} /></button></div>}
+    {told && <div className="pool-told" role="status" data-test="pool-told"><p>{told.said}{told.failed && <span className="caption">{told.failed}</span>}</p>
+      <button type="button" className="icon-btn" aria-label={words.label.close} onClick={() => setTold(null)}><X size={14} /></button></div>}
     {/* The list keeps a height of its own: what is told of the chosen medium is one pane beneath it that scrolls by itself. */}
     <div className="pool-body">
       <div className="pool-browser">

@@ -16,6 +16,10 @@ path = "src/main.rs"
 base64 = "=0.22.1"
 png = "=0.18.1"
 tempfile.workspace = true
+# The export of photos (`photo::export`): JPEG written in Rust; and the EXIF of the original read,
+# to be written again in the JPEG, the PNG or the TIFF that is exported.
+jpeg-encoder.workspace = true
+kamadak-exif.workspace = true
 # The graph of the sound of a timeline (plan of phase 3, T4b), which the mixer of the transport
 # and the export is built on.
 columbina-audio = { path = "../audio" }
@@ -53,6 +57,8 @@ rustix = { version = "1", features = ["process"] }
 [dev-dependencies]
 # Project::sample, for the tests of the names of a transaction.
 columbina-model = { path = "../model", features = ["sample"] }
+# JPEGs that their EXIF turns, for the tests of stills (already a dependency of columbina-media).
+image.workspace = true
 
 [target.'cfg(windows)'.dev-dependencies]
 # A window of the test's own, for view.attach, and PrintWindow, to read what the view shows.

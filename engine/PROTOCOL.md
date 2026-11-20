@@ -222,6 +222,8 @@ Before `hello`, every other request is refused with `-32600`.
 | `history.redo` | none | as `history.undo` |
 | `media.import` | `{"paths": ["<file>", ...], "bin": "<bin id>"}` (`bin` optional) | `{"revision": n, "added": ["m3", ...], "next_id": k}` |
 | `media.inspect` | `{"paths": ["<file>", ...]}` | `{"media": [media, ...]}` (empty ids; no project change) |
+| `media.refresh` | `{"ids": ["m1", ...]}` | `{"revision": n, "refreshed": [{"id": "m1", "changed": {"rotation": 90, ...}}], "failed": [{"id": "m2", "reason": "not_found", "message": "..."}]}` |
+| `media.metadata` | `{"id": "m9"}` | `{"id": "m9", "exif": true, "orientation": 6, "taken": {"date": "2026-11-18T21:30:05.25", "offset": 480, "utc": 1795008605}, "make": "...", "model": "...", "lens": "...", "iso": 400, "exposure": [1, 250], "aperture": 2.8, "focal_length": 35.0, "gps": {"latitude": 31.24, "longitude": 121.47, "altitude": -12.5}}` |
 | `media.make_proxy` | `{"media": "m1"}` | `{}` (see Proxies) |
 | `media.thumbnail` | `{"media": "m1", "frame": 50, "height": 90}` (`frame` optional) | `{"width": 160, "height": 90, "png": "<base64>"}` |
 | `media.waveform` | `{"media": "m1", "stream"?: 1}`, or `{"media":"m1","mix":[{"stream":1,"channel":0},{"stream":1,"channel":1}]}`, or `{"media":"m1","remix":2}` | `{"rate": 100, "channels": 2, "peaks": "<base64>"}`, or `{"pending": true}`; `mix` returns 1 channel |
@@ -231,9 +233,9 @@ Before `hello`, every other request is refused with `-32600`.
 | `view.show` | `{"monitor":"source" \| "timeline", "shown": true \| false}` | `{}` |
 | `view.detach` | `{"monitor":"source" \| "timeline"}` | `{"detached": true \| false}` |
 | `view.display` | `{"hdr"?: true \| false}` | `{"hdr": true, "source": {"hdr_on": true, "hdr_shown": true, "peak_nits": 400.0, "sdr_white_nits": 148.0} \| null, "timeline": ... \| null}` (see The view) |
-| `view.sample` | `{"monitor": m}` or `{"timeline": "t1", "frame": n}`, `"x": 960.5, "y": 540.5, "size"?: 1, "grade"?: target, "node"?: "n1", "clip"?: "c1"`; with a timeline and a frame, `"fusion"?: {"clip": "c1", "node"?: "n4"}` | `{"frame", "x", "y", "size", "width", "height", "region", "rgb": [r, g, b], "node"?: {"grade", "node", "input", "output", "key"}, "fusion"?: {...}}` (see Samples and the pointer) |
+| `view.sample` | `{"monitor": m}` or `{"timeline": "t1", "frame": n}` or `{"photo": "p1"}`, `"x": 960.5, "y": 540.5, "size"?: 1, "grade"?: target, "node"?: "n1", "clip"?: "c1"`; with a timeline and a frame, `"fusion"?: {"clip": "c1", "node"?: "n4"}` | `{"frame", "x", "y", "size", "width", "height", "region", "rgb": [r, g, b], "node"?: {"grade", "node", "input", "output", "key"}, "fusion"?: {...}}`; of a photo `"photo"` in place of `"frame"` (see Samples and the pointer, Drawing photos) |
 | `view.pointer` | `{"monitor": m, "on": true \| false, "cursor"?: "arrow" \| "crosshair" \| "move" \| "resize_ew" \| "resize_ns"}` | `{"monitor", "on", "cursor"}`, then `view.pointer` notifications (see Samples and the pointer) |
-| `view.overlay` | `{"monitor": "timeline", "overlay": {"canvas": [w, h], "lines"?: [[[x, y], ...], ...], "dots"?: [{"kind": "tick" \| "key" \| "active" \| "current", "at": [[x, y], ...]}, ...]} \| null}` to draw or to clear; `{"monitor": "timeline"}` to ask | `{"monitor": "timeline", "lines": n, "dots": m}`: how many lines and dots the view draws over its picture from now on (see Marks over the picture) |
+| `view.overlay` | `{"monitor": "timeline", "overlay": {"canvas": [w, h], "lines"?: [[[x, y], ...], ...], "dots"?: [{"kind": "tick" \| "key" \| "active" \| "current", "at": [[x, y], ...]}, ...], "shade"?: [x, y, w, h]} \| null}` to draw or to clear; `{"monitor": "timeline"}` to ask | `{"monitor": "timeline", "lines": n, "dots": m, "shade"?: true}`: how many lines and dots the view draws over its picture from now on, and whether it shades it (see Marks over the picture) |
 | `window.bind` | `{monitor:"timeline",revision,timeline,target,clip?,node,selected,visible,outline,tool}` | `{binding,sequence}`; existing Window controls of every shape (see Circular and Gradient Window controls, Linear and Polygon Window controls, Curve Window controls) |
 | `window.input` | `{binding,kind:"down"\|"move"\|"up"\|"cancel"\|"delete"\|"clear_points"\|"delete_points",event?,capture?}` | Down returns `arming` immediately; `window.state` reports the asynchronous result. `delete` names a native middle-button down and answers `{binding,phase:"deleted",selected,point,revision}`; `clear_points` and `delete_points` (Esc and Backspace on a Curve's point selection) answer `{binding,phase:"cleared",cleared}` and `{binding,phase:"deleted",selected,points,revision}` (see Curve Window controls) |
 | `window.unbind` | `{binding}` | Ends capture and clears this connection's Window selection, or releases its still-owned retired binding's pointer |
@@ -272,15 +274,15 @@ Before `hello`, every other request is refused with `-32600`.
 | `scopes.subscribe` | `{"view": "timeline" \| "source", "settings": {"kind": "waveform", ...}}` | `{"scope_id": "scope-1", "size": {"width": 512, "height": 256}, "graticule": {...}, "settings": {...}}`, then `scopes.frame` (see Scopes) |
 | `scopes.set` | `{"scope_id": "scope-1", "settings": {...}}` | as `scopes.subscribe` |
 | `scopes.unsubscribe` | `{"scope_id": "scope-1"}` | `{}` |
-| `scopes.statistics` | `{"view": "timeline" \| "source", "bins"?: 256}`, or `{"timeline": "t1", "frame": n, "bins"?}`; either with `"grade": target, "node": "n1", "at"?: "input" \| "output", "clip"?: "c1"`; the second with `"fusion": {"clip": "c1", "node"?: "n4"}` | the figures of the frame shown, of a frame drawn off screen, of the picture at a node, or of the picture of a node of a composition (see Scopes) |
+| `scopes.statistics` | `{"view": "timeline" \| "source", "bins"?: 256}`, or `{"timeline": "t1", "frame": n, "bins"?}`, or `{"photo": "p1", "bins"?}`; each with `"grade": target, "node": "n1", "at"?: "input" \| "output"`, the first two with `"clip"?: "c1"`; the second with `"fusion": {"clip": "c1", "node"?: "n4"}` | the figures of the frame shown, of a frame drawn off screen, of a photo, of the picture at a node, or of the picture of a node of a composition (see Scopes, Drawing photos) |
 | `luts.list` | none, or `{"folder"?: "Film"}` | `{"roots": [...], "luts": [...], "truncated": false}` (see The library of LUTs) |
-| `luts.preview` | `{"luts": ["Film/Look.cube", ...], "height"?: 72, "frame"?: {"timeline": "t1", "frame": 0, "clip"?: "c1", "grade": target, "node": "n1"}}` | `{"previews": [{"lut", "width", "height", "png": "<base64>"} \| {"lut", "error"}, ...]}` (see Previews of LUTs) |
+| `luts.preview` | `{"luts": ["Film/Look.cube", ...], "height"?: 72, "frame"?: {"timeline": "t1", "frame": 0, "clip"?: "c1", "grade": target, "node": "n1"}, "photo"?: {"photo": "p1", "node": "n1"}}` | `{"previews": [{"lut", "width", "height", "png": "<base64>"} \| {"lut", "error"}, ...]}` (see Previews of LUTs) |
 | `grade.export_lut` | `{"grade": target, "node"?: "n1", "size": 17 \| 33 \| 65, "path": "<name or file>.cube", "frame"?: n, "replace"?: false}` | `{"path", "name", "size", "nodes": [...], "ignored": [{"node", "why"}]}` (see Generate LUT) |
 | `viewer.wipe` | `{"on"?: true, "style"?: "horizontal", "position"?: 0.5, ..., "reference": {"kind": "still", "path": "..."}}`, or `{"on": false}` | what the timeline monitor compares with (see Comparisons in the viewer) |
 | `viewer.split` | `{"on"?: true, "items": [{"kind": "current"}, ...], "selected"?: 0, "outline"?: true}`, or `{"on": false}` | as `viewer.wipe` |
-| `still.grab` | none, or `{"view"?: "timeline", "album"?: "a1", "clip"?: "c3", "level"?: "clip" \| "pre_clip" \| "post_clip", "format"?: "auto" \| "png" \| "exr"}` | the still (see The Gallery) |
+| `still.grab` | none, or `{"view"?: "timeline", "album"?: "a1", "clip"?: "c3", "level"?: "clip" \| "pre_clip" \| "post_clip", "format"?: "auto" \| "png" \| "exr", "photo"?: "p1"}` | the still (see The Gallery) |
 | `still.get` | `{"still": "s1"}` | all the still holds, its grades too, and its `album` |
-| `still.apply` | `{"still": "s1", "to": [target, ...], "mode"?: "apply" \| "append", "keyframes"?: "none" \| "source_timecode" \| "start_frame", "preserve_nodes"?: 0, "revision"?: n}` | as `transaction.apply` |
+| `still.apply` | `{"still": "s1", "to": [target, ...], "mode"?: "apply" \| "append", "keyframes"?: "none" \| "source_timecode" \| "start_frame", "preserve_nodes"?: 0, "keep_photo_node"?: false, "revision"?: n}` | as `transaction.apply` |
 | `still.label` | `{"still": "s1", "label": "Day exterior"}` | `{"id", "label"}` |
 | `still.delete` | `{"stills": ["s1", ...]}` | `{"deleted": [...]}` |
 | `still.restore` | `{"stills": ["s1", ...]}` | `{"restored": {"s1": "a1", ...}}` |
@@ -300,6 +302,18 @@ Before `hello`, every other request is refused with `-32600`.
 | `viewer.preview` | `{"grade": target, "node": "n1", "lut": "Film/Look.cube", "frame"?: n, "monitor"?: "timeline"}`, or `{"on": false}` | `{"monitor": "timeline", "preview": {...} \| null}` (see Live Preview and the Color Viewer LUT) |
 | `viewer.lut` | `{"on": true \| false, "monitor"?: "timeline"}` | `{"monitor": "timeline", "on"}` (see Live Preview and the Color Viewer LUT) |
 | `timeline.thumbnail` | `{"timeline": "t1", "frame": 0, "clip"?: "c1", "height"?: 90}` | `{"width": 160, "height": 90, "png": "<base64>", "frame"}` (see Thumbnails of the Color page) |
+| `viewer.photo` | `{"photo": "p1"}` to show a photo on the timeline monitor in place of its timeline, `{"photo": null}` for the timeline again, `{}` to ask; `"monitor"?: "timeline"`; with a photo, `"uncropped"?: true` (the crop tool), `"compare"?: {"before": "original" \| {"version": n}, "layout": "split" \| "side_by_side"}` or `"preset"?: {"preset": "builtin:film_warm", "amount"?: 100}` (a preset tried on it), one at a time | `{"monitor": "timeline", "photo": "p1" \| null, "version"?, "width"?, "height"?, "scale"?, "draft"?, "missing_luts"?, "uncropped"?, "compare"?, "preset"?}` (see Drawing photos, Presets of the Photo page) |
+| `photo.thumbnail` | `{"photos": ["p1", ...], "height"?: 90, "width"?: 160}` | `{"thumbnails": [{"photo", "version", "width", "height", "png": "<base64>"} \| {"photo", "error": {"code", "message", "data"?}}, ...]}` (see Drawing photos) |
+| `photo.preset_thumbnails` | `{"photo": "p1", "presets": ["builtin:film_warm", ...], "amount"?: 100, "height"?: 90, "width"?: 160}` | `{"thumbnails": [{"preset", "photo", "version", "width", "height", "png"} \| {"preset", "error"}, ...]}` (see Presets of the Photo page) |
+| `photo_presets.list` | none, or `{}` | `{"presets": [{"id", "name", "builtin", "category", "look"}, ...]}` (see Presets of the Photo page) |
+| `photo_presets.save` | `{"name", "photo", "parts": {"sliders", "grade"}}` | the preset |
+| `photo_presets.duplicate` | `{"preset", "name"}` | the copy |
+| `photo_presets.rename` | `{"preset", "name"}` | the preset |
+| `photo_presets.delete` | `{"preset"}` | `{"deleted"}` |
+| `photo_presets.apply` | `{"preset", "photos": [id, ...], "amount"?: 100, "revision"?: n}` | as `transaction.apply` |
+| `photo_presets.export` | `{"presets": [id, ...], "path": "<file>", "overwrite"?: false}` | `{"path", "presets": n}` |
+| `photo_presets.import` | `{"path": "<file>"}` | `{"imported": [preset, ...]}` |
+| `photo.export` | `{"photos": ["p1", ...], "folder": "<directory>", "format": "jpeg" \| "png" \| "tiff", "quality"?: 90, "bits"?: 8 \| 16, "space"?: "srgb" \| "display_p3" \| "adobe_rgb", "size"?: {"mode", ...}, "enlarge"?: false, "strip_gps"?: false, "name"?: "{name}", "suffix"?: "", "overwrite"?: false, "revision"?: n}` | `{"job": "render-1"}` (see Exporting photos) |
 | `window_presets.list` | none, or `{}` | `{"presets": [{"id": "wp1", "name": "Face", "windows": [window, ...]}, ...]}` (see Window presets) |
 | `audio_presets.list` | none, or `{}` | `{presets:[{id,name,payload}, ...]}`; see Audio user presets |
 | `audio_presets.save` | `{name,payload}` | `{id,name,payload}`; see Audio user presets |
@@ -349,6 +363,44 @@ Before `hello`, every other request is refused with `-32600`.
   `media.import`, returning media in input order with empty ids. It does not change the
   project, revision or undo history, and starts no proxies. Clients may name these media and
   add them alongside a timeline in one `transaction.apply`, so a whole migration is one undo.
+- `media.refresh` reads the files of media of the project again, as `media.import` reads them,
+  for what an older engine did not read of them: of the picture, whether it is a still, its
+  `width` and `height` as stored and its `rotation` and `mirror` (a photo that its EXIF turns, an
+  image of HEIF whose grid was read as one tile). The user asks for it; nothing is read again by
+  itself. Each media whose file says otherwise is set by one `set_media` of the settings that
+  differ, all of them in **one transaction**, one step to undo; `refreshed` lists each, in the
+  order given, with the new value of each setting that changed (`still`, `width`, `height`,
+  `rotation`, `mirror`), and media whose facts are as its file says is in neither list and makes
+  no step (nor a revision, where none changed). `failed` lists each that was not refreshed, in
+  the order given, with a `reason`: `missing` (no such media), a reason of a file that cannot be
+  read (`not_found`, `unreadable`, `not_media`, `unsupported` and the others of `media.import`),
+  `other_file` (the file at its path is another one now: its identity is not that of the media),
+  `no_picture` (the media or its file has no picture) or `refused` (the change is refused, with
+  the refusal as `error`: a still with photos whose frames would not fit, a picture made no
+  still while photos are of it). `ids` must name one media at least, each once (`-32602`
+  otherwise). The revision is the project's after the transaction, or as it was.
+- `media.metadata` reads what the EXIF of the file of a still of the project says, for the File
+  tab of the Photo page, as it is asked for: nothing of it is kept in the project, which this
+  does not change, and the thumbnail that the EXIF holds is not sent. It is read of the file
+  without its picture (of a JPEG its segments up to that of EXIF, of a PNG and a WebP their
+  chunks up to that of EXIF, of a HEIF or an AVIF its item of EXIF, of a TIFF the file whole).
+  `exif` is false where the file holds no EXIF, or EXIF that cannot be read, and every other
+  field is then `null`; each is `null` too where the EXIF does not say it. `orientation` is the
+  number that the EXIF says, 1 to 8 (how the media is shown is its facts' `rotation` and
+  `mirror`: of HEIF and AVIF their `irot` and `imir` count, not this). `taken` is
+  `DateTimeOriginal` with `SubSecTimeOriginal`: `date` the date and time of day of the camera's
+  clock, as RFC 3339 writes them without an offset; `offset` the minutes east of UTC that
+  `OffsetTimeOriginal` says, written only where it says it; `utc` the second of UTC since
+  1970 that it was, only where the offset is known (as a photo's `time` is written, see Photos;
+  the fraction of the second is in `date` alone). `make`, `model` and `lens` are the camera's
+  maker, its model and the `LensModel`; `iso` the sensitivity; `exposure` the seconds as a
+  fraction (`[1, 250]` is 1/250 s); `aperture` the f-number; `focal_length` millimetres. `gps`
+  is kept apart, as the EXIF keeps it: `latitude` and `longitude` in degrees north and east
+  (south and west below 0), `altitude` metres above the sea where it is said. Media that is not
+  there is `-32602` `{"reason": "missing", "media": "..."}`, and media whose picture is not a
+  still `-32602` `{"reason": "not_still", "media": "..."}`; a file that cannot be opened or read
+  is `-32002`, as for `media.thumbnail`. What a photo's `time` and `place` say, where they are
+  set, wins over `taken` and `gps` (see Photos).
 - `media.import` reads each file (its identity, and what it holds, as below) and adds it to the
   optional `bin` (otherwise the root) in the same transaction; an unknown bin refuses the
   whole import (`-32001`, `{"reason":"missing","what":"bin","id":…,"index":0}`), without
@@ -385,11 +437,17 @@ Before `hello`, every other request is refused with `-32600`.
     luma; `rotation` how far the picture is turned **clockwise** to be shown upright (0, 90,
     180, 270; a file made with `-display_rotation 90` has 270, where ffprobe, and the Python
     editing, say 90 counterclockwise: a project of it is moved over as `(360 − r) % 360`). A
-    mirrored picture keeps its turn, and its mirror is not told. No `video` for sound only, no
+    mirrored video keeps its turn, and its mirror is not told. A still of PNG, JPEG, WebP or
+    TIFF is turned as its EXIF orientation says, and `mirror` is `true` where that orientation
+    mirrors it left to right before it is turned (2, 4, 5 and 7; optional, omitted when false):
+    the monitors, exports and thumbnails show it so. No `video` for sound only, no
     `audio` for a picture only; a file with neither cannot be read, and neither can one whose
     picture libav cannot decode.
-  - `facts.video.still` is `true` for the PNG/JPEG/WebP image demuxers; it is optional and
-    defaults to `false` (omitted when false). A still clip holds image frame zero for its
+  - `facts.video.still` is `true` for the PNG/JPEG/WebP image demuxers, and for images of HEIF
+    and AVIF (a picture, not a sequence: of the major brands `heic`, `heix`, `heim`, `heis`,
+    `mif1` or `avif`), whose `width` and `height` are those of the whole picture, all of its grid
+    where it is cut into tiles, and whose `rotation` and `mirror` are those of its `irot` and
+    `imir`; it is optional and defaults to `false` (omitted when false). A still clip holds image frame zero for its
     chosen timeline length; the single-packet duration does not limit trims or transitions.
     Insertion without a length or mark out uses five seconds, rounded down to timeline frames.
     Normal video, including a one-frame movie, keeps its source-range limits.
@@ -647,17 +705,23 @@ rest of the project is read as it is. So is a proxy whose `path` is not absolute
 away before the project is checked, so the project is read without it and the engine starts.
 (Such a proxy in an operation, `set_proxy` or `add_media`, is still refused as `not_absolute`.)
 
-### Schema 5
+### Schema 6
 
-The top level is `{schema: 5, next_id, bins: [...], media: [...], timelines: [...], groups: [...], color: {...}}`.
+The top level is `{schema: 6, next_id, bins: [...], media: [...], timelines: [...], groups: [...], color: {...}}`,
+with `photos: [...]` and `albums: [...]` where the project has any (see Photos below).
 Schema 3 differs from schema 2 by the grades (see Grades below) and by colour management: the
 project's `color` and each media item's `color_override` (see Colour management below). Schema 4
 adds the sound of the Fairlight page (see Sound below). Schema 5 lets the settings of a clip's
 `transform` have keys, and adds a clip's `crop` and `composite`; a project of schema 4 has
 neither, and is read with no crop and the normal composite mode, its picture as it was.
-A schema 1, 2, 3 or 4 project is upgraded on open, a schema at a time (1→2→3→4→5); its original
-bytes are kept once in `project.schema1.json`, `project.schema2.json`, `project.schema3.json` or
-`project.schema4.json`.
+Schema 6 adds the photos of the Photo page and their albums; each list is written only where it
+is not empty, and may be left out, as none. So a project without photos is written as it was in
+schema 5 but for `schema`, and a project of schema 5 is read with no photos and no albums; one
+of schema 5 that has `photos` or `albums` already is refused, as a project of an earlier schema
+with a field of a later one is.
+A schema 1, 2, 3, 4 or 5 project is upgraded on open, a schema at a time (1→2→3→4→5→6); its
+original bytes are kept once in `project.schema1.json`, `project.schema2.json`,
+`project.schema3.json`, `project.schema4.json` or `project.schema5.json`.
 Unknown fields are refused. `project.get` and `project.changed` are the source of truth for
 clients; a client must not write `project.json` itself.
 
@@ -1335,13 +1399,15 @@ The page can draw nothing over the viewer, which is the engine's own window. So 
 shows on the picture and works out itself, it has the view draw: the **motion path** of a clip
 in the timeline viewer of the Edit page (DaVinci Resolve Reference Manual 20, pp. 1106–1108), the
 line through the places of the clip's anchor over its frames, a dot at each, and a larger point at
-each key of its position.
+each key of its position; and the **crop box** of the Photo page, its edges, its handles, the
+thirds while it is dragged and the line drawn along a horizon, with the picture outside the box
+shaded.
 
 **`view.overlay`** `{"monitor": "timeline", "overlay": {...}}` has the view of the timeline
 monitor draw lines and dots over its picture from now on, in place of those that it drew before;
 `"overlay": null` has it draw none; and with no `overlay` at all it changes nothing and says what
 is drawn. Each answers `{"monitor": "timeline", "lines": n, "dots": m}`, the lines and the dots
-that are drawn after it (0 and 0 for none).
+that are drawn after it (0 and 0 for none), with `"shade": true` where the picture is shaded.
 
 ```json
 {"monitor": "timeline", "overlay": {
@@ -1369,6 +1435,12 @@ that are drawn after it (0 and 0 for none).
   little larger, to be seen on any picture. They are drawn in the view alone, after the picture
   is mapped to the display and under the Window controls: a sample of the picture
   (`view.sample`), the scopes, a still and an export never hold them.
+- **`shade`** `[x, y, width, height]`, a rectangle of the picture in its pixels, has the view
+  darken the picture outside it (by 60 % of black, under the lines and the dots), as Lightroom's
+  crop tool dims what its box leaves out; the part of the rectangle beyond the picture shades
+  nothing more. Left out or `null`, nothing is shaded. Its numbers are within 10 000 000 pixels
+  of the corner, and its width and height no less than 0 (a rectangle of nothing shades the
+  whole picture); else it is refused as `{"reason": "overlay"}`.
 - **Limits.** The lines and the dots have at most 32768 points together, each within 10 000 000
   pixels of the corner of the picture. More, a `canvas` that is no size of a picture, and
   anything that is not as written above are refused with `-32602`, with `data: {"reason":
@@ -2127,6 +2199,778 @@ yet: the Camera Gyro and the Stabilizer mode of the Tracker palette of the Color
 on the curves of the Color page, and the motion of the picture measured through a transition's
 handles (the frames there are put as the nearest frame of the analysis).
 
+## Photos
+
+Schema 6: the photos of the Photo page of DaVinci Resolve 21 and the albums that they are kept
+in (`crates/model/src/photo.rs`; their operations in `crates/model/src/ops/photo.rs`). A photo is
+a still of the media pool with looks of its own; an album is a list of photos in the order that
+a filmstrip shows them. The engine keeps and changes them, grades them as clips are graded, and
+draws them at their own size (Drawing photos, below).
+
+**A photo** is
+
+```json
+{"id": "p12", "media": "m9",
+ "versions": [{"name": "Version 1",
+   "grade": {"nodes": [], "links": [{"from": "source", "to": "output", "kind": "rgb", "input": 0}]},
+   "frame": {"crop": null, "angle": 0.0, "turns": 0, "flip_horizontal": false, "flip_vertical": false}}],
+ "version": 0, "rating": 0, "flag": "none", "label": null}
+```
+
+| field | is |
+|---|---|
+| `id` | `p` + a number where the engine made it |
+| `media` | media of the project whose `facts.video.still` is `true` (`out_of_range` `photo_media` otherwise); it cannot be taken away while a photo is of it (`in_use`, `by` the photo), nor `set_media` to no still |
+| `live_video` | the video that plays as the live part of a live photo: media whose picture moves, not a still (`out_of_range` `live_video` otherwise). Written only where there is one |
+| `versions` | its looks, one at least, in the order of the version list: each `{name, media?, grade, frame, live_video?}`. `name` at most 100 characters; `media` the still that the version starts from in place of the photo's own (Apple's render of an edit, the JPEG of a pair of RAW and JPEG; `photo_media` where it is no still), whose picture its frame is of; `grade` a grade as a clip's (see Grades), with no keys and no tracked window, which may begin with the node of the Photo tab (below); `frame` below; `live_video` the video that it plays in place of the photo's (Apple's render of the edit of a live photo; `live_video` where its picture does not move). `media` and `live_video` are written only where they are there; `preset` the last preset of the Photo page applied to it (see Presets of the Photo page), written only where there is one |
+| `version` | the place of the current version in `versions`, from 0: the look that the photo shows and that the `photo` level of a grade target names |
+| `rating` | stars, 0 (unrated) to 5 |
+| `flag` | `none`, `pick` or `reject` |
+| `label` | a colour label, or `null`: `orange`, `apricot`, `yellow`, `lime`, `olive`, `green`, `teal`, `navy`, `blue`, `purple`, `violet`, `pink`, `tan`, `beige`, `brown` or `chocolate`, the sixteen clip colours of Resolve (Reference Manual 20, p. 756). It must be written, as `null` where there is none |
+| `keywords` | its keywords, in order, each once, compared as written (an import puts them in NFC): at most 1000, each of 1 to 255 characters (`out_of_range` `keywords`). Written only where there is one |
+| `title` | its title, at most 1000 characters (`title`); none where it is empty, and then not written |
+| `caption` | its caption, at most 10000 characters (`caption`); none where it is empty, and then not written |
+| `time` | when it was taken, set by hand in place of what its file says: `{"utc": seconds, "offset"?: minutes}`, `utc` the seconds of UTC since 1970-01-01T00:00:00Z from the start of the year 1 (−62135596800) to the end of 9999 (253402300799), `offset` the minutes east of UTC of the clock of the place (60 for UTC+01:00), at most 1080 either way, written only where it is known (`photo_time`). Written only where it is set |
+| `place` | where it was taken, set by hand in place of what its file says: `{"latitude", "longitude", "altitude"?}` in degrees (−90…90 north, −180…180 east) and metres above the sea (at most 1000000 either way, written only where it is known), finite numbers (`photo_place`). Written only where it is set |
+
+A photo's `time` and `place`, where they are set, win over what the EXIF of its file says, as
+Apple Photos lets a person put both right; where they are not, what the file says is the photo's.
+What the file says is read, when a client asks, with `media.metadata` (its `taken` and `gps`).
+Media that a photo uses as its live video, or that a version starts from or plays, cannot be
+taken away either (`in_use`, `by` the photo).
+
+**A frame** is how the photo is framed in its own pixels, done in this order, as Lightroom and
+the Photo page frame a photo: the picture is taken upright (turned by its media's
+`facts.video.rotation`); turned clockwise by `turns` quarter turns (0–3), after one or three of
+which its width and height change places; flipped as it is then seen, left for right
+(`flip_horizontal`) and top for bottom (`flip_vertical`); straightened, turned clockwise by
+`angle` degrees (−45…45) about its middle on a canvas of the turned picture's size, the corners
+that the turn brings in being empty; and cropped to `crop`, `{x, y, width, height}` in pixels of
+that canvas from its top left, or to the whole canvas where it is `null` (which must be
+written). A crop is of finite numbers, a pixel each way at least, and within the canvas (to a
+millionth of a pixel); nothing keeps it off the empty corners. The photo is of the size of its
+crop, each side rounded to a whole pixel. Otherwise `out_of_range` `photo_frame`.
+
+**An album** is `{"id": "l11", "name": "Trip", "parent": "l10", "photos": ["p12", "p13"]}`: `id`
+`l` + a number where the engine made it, `name` at most 100 characters, `parent` the album that
+it is inside, and photos of the project, each once. A photo may be in any number of albums, or
+in none. Albums are inside one another as the folders of Apple Photos hold albums, and one may
+hold photos and albums both (a folder is an album with no photos). `parent` is written only
+where there is one, and is read as none, the top level, where it is left out or `null`; it is an
+album of the project (`missing` `album`), never the album itself or one inside it
+(`out_of_range` `album_cycle`), and an album is at most 16 levels down, one at the top being at
+level 1 (`out_of_range` `album_depth`).
+
+`albums` is in the order of the tree: each album, then the albums inside it in this order, then
+the next album beside it. The albums beside one another, inside one album or at the top level,
+keep the order that they have in the list, and are what a place among albums (the `index` of
+`add_album` and `move_album`) counts. A project whose albums are written in another order is read
+in this one, those beside one another kept in their order; the list is so the same whenever the
+tree is, which is what lets the inverses below put it back exactly.
+
+### Operations
+
+| op | fields | inverse |
+|---|---|---|
+| `add_photos` | `photos: [{photo, index?, albums?: [{album, at?}, ...]}, ...]` | `remove_photos` of them, the last first |
+| `remove_photos` | `photos: [id, ...]` | `add_photos` of each where it was, the last first |
+| `set_photos` | `photos: [{id, rating?, flag?, label?, keywords?, title?, caption?, time?, place?, live_video?}, ...]` | `set_photos` of the values given as they were |
+| `set_photo_frame` | `photo`, `frame` (whole) | `set_photo_frame` of the frame as it was |
+| `add_version` | `photo`, `look?` (`{name, grade, frame}`, or `null` or left out for a copy of the current one), `index?` | `remove_version` |
+| `remove_version` | `photo`, `index` | `add_version` of the look where it was |
+| `set_version` | `photo`, `index`, `name?`, `media?` (a still, or `null` for the photo's own), `live_video?` (a video, or `null` for the photo's), `preset?` (the last preset applied, whole, or `null` for none) | `set_version` of the values given as they were |
+| `choose_version` | `photo`, `index` | `choose_version` of the one before |
+| `add_album` | `album` (empty `id` for `l` + `next_id`; its `parent?`), `index?`: its place among the albums inside its parent, at the end where left out, `descendants?` | `remove_album` |
+| `remove_album` | `id` | `add_album` where it was, with `descendants` |
+| `set_album` | `id`, `name?`, `photos?` (whole, in order) | `set_album` of the values given as they were |
+| `move_album` | `id`, `parent?` (an album, or `null` for the top level; left out, it stays inside the one it is in), `index`: its place among the albums beside it there once it is moved | `move_album` back |
+| `put_photos` | `album`, `photos: [id, ...]`, `at?` | `set_album` of the photos it held |
+| `take_photos` | `album`, `photos: [id, ...]` | `set_album` of the photos it held |
+| `move_photos` | `album`, `photos: [id, ...]`, `at`: the place of the first in the list without them | `set_album` of the photos it held |
+
+- `add_photos` adds the photos one after another, in their order: each into the list of photos
+  of the project at its `index`, or at the end, and into each album that it names at that
+  album's `at`, or at its end; the place of each is that in the list as it is once the photos
+  before it are in. A photo with an empty `id` is given one; one with an id keeps it, unless a
+  photo holds it (`taken`) or it is of the engine's shape with a number not made yet
+  (`reserved`); the nodes of the grades of its looks have ids, as those of a grade put in whole
+  do. Its `done` has every id, every `index`, and each photo's albums in the order of the list
+  of albums, each with its `at`. A client adds the photos of media ids by writing each photo
+  with one version, `Version 1` (Resolve's name of a first version), whose grade has no node
+  and whose frame is the whole picture: what `columbina.video.edits.new_photo` and the
+  desktop's `newPhoto` write.
+- `remove_photos` takes the photos away one after another, in their order, from the project
+  and from every album; its inverse puts each back, the last first, where it was taken from in
+  the list of the project and in each album, so that an undo leaves every list as it was.
+- `set_photos` sets, of each photo it names, the settings given: a rating of several photos at
+  once is one operation, and its inverse gives each photo its own rating back. `label: null`
+  takes the label away; so do `time: null`, `place: null` and `live_video: null` theirs (what
+  the file says is then the photo's time and place). `keywords` is the whole list, `[]` for
+  none, and `title` and `caption` `""` for none. Every setting of every entry is checked before
+  any is set, so that one that is wrong changes no photo.
+- `set_version` sets, of a version, its name, the still that it starts from, the live video
+  that it plays and the last preset of the Photo page applied to it (checked as a version keeps
+  it, the ids of the nodes of its look as those of a grade put in whole are: `reserved` where the
+  engine has not made them); a still whose picture its frame is not one of is refused (`photo_frame`), so a
+  client that changes both sets the frame of a version that is current first, or gives the
+  version a frame of the new picture with `add_version`.
+- `set_photo_frame` sets the frame of the current version, whole, as a drag of the crop may
+  send it again and again in a gesture.
+- `add_version` without a `look` copies the current version, named `Version N`, N the count of
+  versions after it is added (or the first number after it that no version has). The current
+  version stays the current one where a version is added or taken away before it; the current
+  version itself is not taken away (`out_of_range` `version`): another is chosen first.
+  `remove_version`, `set_version` and `choose_version` of a place beyond the versions are
+  `out_of_list`.
+- `add_album` adds an album inside its `parent`, or at the top level, at `index` among the
+  albums there (`out_of_list` beyond them). `remove_album` takes the album away with every
+  album inside it, as one step; their photos stay in the project. Its inverse is the
+  `add_album` of the album at its place among the albums beside it, with `descendants`: the
+  albums that were inside it, in the order of the tree, each with its `parent`, its photos and
+  its id. So `add_album` may be given `descendants`, written only where there are some: each has
+  an id, not held by another album and not of the engine's shape with a number not made yet,
+  and is inside the album or inside one before it in the list (so the album has an id too),
+  else `out_of_range` `album_descendants`. Its `done` has the id that the album was given, its
+  `index`, and its `descendants` in the order of the tree.
+- `move_album` moves an album, with every album inside it, to `index` among the albums inside
+  `parent` (at the top level for `null`, or among those beside it where `parent` is left out),
+  as they are without it; `parent` is never the album or one inside it (`album_cycle`), and
+  the deepest album inside it ends no lower than level 16 (`album_depth`). A place past the
+  albums there, or the place that it is at, is `out_of_range` `album index`. Its inverse moves
+  it back to the parent that it was inside, given where `parent` was given, and to its place
+  there; its `done` is as it was given.
+- `put_photos` puts the photos into the album in a row from `at`, none of them in it already;
+  `take_photos` takes them out (they stay in the project); `move_photos` moves them, in their
+  order, to `at` of the list as it is without them. Each is done as the `set_album` of the
+  photos that the album then holds, so its `done` is that `set_album`, and taken back by the
+  `set_album` of those that it held. A photo that is put into an album that holds it, or taken
+  out of or moved in one that does not, is `out_of_range` `album_photos`, as is an album list
+  that holds a photo twice.
+- An operation names photos that are there (`missing` `photo`), albums that are there
+  (`missing` `album`), and lists one photo at least, each once (`out_of_range` `photos`).
+- `set_photos`, `set_photo_frame`, `set_version`, `choose_version` and `set_album` (and so
+  `put_photos`, `take_photos` and `move_photos`) that change nothing make no step; alone in a
+  transaction they are refused as `empty`.
+
+`$names` may be given to photos by `add_photos` and to an album by `add_album`; later
+operations name them where they name a photo (`photo`, `photos`, the `id` of `set_photos`, a
+`photo` target of a grade) or an album (the `parent` of an album that is added or moved too).
+The media that a photo is of, its `live_video`, and the `media` and `live_video` of its versions
+(in `add_photos`, `add_version`, `set_photos` and `set_version`) may name media that an
+`add_media` before them gave a `$name`, as an import of a live photo does. An
+import of a folder of Apple Photos adds the folder with a `$name` and then each album inside it
+naming that `$name` as its `parent`, in one transaction. The `descendants` of an `add_album` have
+their ids already, as an inverse gives them, and name no `$name` given in the same operation.
+
+### The Photo tab
+
+The basic sliders of the Photo page (the Photo tab of its viewer) are Lightroom's Basic panel,
+in its order: Temperature and Tint, Exposure, Contrast, Highlights, Shadows, Whites, Blacks,
+Texture, Clarity, Dehaze, Vibrance and Saturation. As DaVinci Resolve 21 puts them on the first
+node of a photo's grade, the engine keeps them as the **node of the Photo tab**: a node of kind
+`photo` (`crates/model/src/grade/basic.rs`) whose `params` are the thirteen settings, numbers
+(never keys: a photo has no frames), each written:
+
+```json
+{"id": "n15", "kind": "photo", "label": "", "enabled": true, "locked": false, "pos": null,
+ "params": {"temperature": 0.0, "tint": 0.0, "exposure": 0.0, "contrast": 0.0, "highlights": 0.0,
+            "shadows": 0.0, "whites": 0.0, "blacks": 0.0, "texture": 0.0, "clarity": 0.0,
+            "dehaze": 0.0, "vibrance": 0.0, "saturation": 0.0}}
+```
+
+Each is 0 at first and changes nothing there; a node whose every setting is 0 changes nothing,
+to the bit. `exposure` is in stops from −5 to 5, every other from −100 to 100 (`out_of_range`
+with its name, `exposure`, `dehaze`, …); the White Balance of a photo that is not raw is
+relative, as Lightroom shows it for a JPEG. Curves, wheels, windows and qualifiers stay on the
+Color page, in the nodes after it.
+
+It has one RGB input and an RGB output, no key. It is in the grade of a photo alone
+(`out_of_range` `photo_node` in any other grade: of a clip, a group or a timeline, whether by an
+operation, an edit or a project read), once, as the first of the grade's nodes, and where its
+input takes the picture it takes it from the source, and no other input of the grade does: so
+every node after it works on what it made (`out_of_range` `photo_node_place` otherwise: a node
+added before it, `add_serial` after the source, a link from the source into another node, a
+second node of the Photo tab, a look whose node of the Photo tab is not first). Taken out of the
+tree (`extract_node`), its input not linked, it leaves the grade not complete as any such node
+does. `set_keys` and `splice_keys` find no setting of it (`missing` `setting`); `reset_node` sets
+every slider to 0.
+
+The edit that the Photo tab sends:
+
+| edit | fields | behavior |
+|---|---|---|
+| `set_photo_basic` | `photo`, `settings: {temperature?, tint?, exposure?, contrast?, highlights?, shadows?, whites?, blacks?, texture?, clarity?, dehaze?, vibrance?, saturation?}` | Set the settings given of the node of the Photo tab of the grade of the photo's current version, the others kept: one `set_node` of them. A grade that has none is given one, made with those settings and the others at 0, as one `add_node` at `index` 0 whose links take the picture from the source and give it to every input that the source fed; so a photo that nobody adjusted keeps a grade of no node, and undoing the first move of a slider takes the node away again. `settings` names one setting at least (`out_of_range` `settings`); a setting out of its bounds is refused as `set_node` refuses it; a node that is locked is `node_locked`; a photo that is not there `missing` `photo`. A drag of a slider sends it again and again with a `gesture`, one step to undo. |
+
+Copies keep it first: `add_version` without a `look` copies the current grade, node and all;
+`copy_grade` to a photo puts the copied grade in place whole, node of the Photo tab and all (a
+grade copied from a clip has none, and the photo then has none); with `preserve_nodes`, a photo's
+node of the Photo tab is kept in place of the copy's. To a grade that is not a photo's,
+`copy_grade` puts the grade without its node of the Photo tab, what came into that node going
+into what it fed; `append_node_graph` (and Append Node Graph of a still) never appends a node of
+the Photo tab, so a photo keeps its own, first.
+
+The Color page never changes the node of the Photo tab (Resolve 21: the Photo page's adjustments
+cannot be changed there): it copies and applies grades to photos with `keep_photo_node: true`
+(`copy_grade`, and `still.apply`). A photo of `to` then keeps its own node of the Photo tab,
+sliders and all, and takes the rest of the copied grade after it: the copy without its own node
+of the Photo tab (as it goes to a clip), the photo's node put first, taking the picture from the
+source and giving it to every input that the source fed in the copy. A photo that has none takes
+the copy without its node of the Photo tab, whole. `preserve_nodes` N then counts the nodes after
+the node of the Photo tab, of the photo and of the copy alike. It changes nothing of a grade that is
+not a photo's, and is written only where it is `true`. Copying the sliders from photo to photo is
+the Photo page's (its own copy and paste of settings).
+
+What each slider does (`crates/compose/src/grade/basic.rs`, `basic.wgsl`), on the R'G'B' of the
+space that grades are done in (sRGB for `DaVinci YRGB`), in this order, `Y` the luma there; each
+step at 0 is left out:
+
+| slider | what it does |
+|---|---|
+| Temperature, Tint | the Primaries' Temp and Tint (gains of R, G and B that keep the luma of a grey), 100 being a Temp of 4000 and a Tint of 100 |
+| Exposure | a gain of R, G and B of `2^(EV / 2.2)`: stops of light of R'G'B' taken as light to the power 1/2.2 |
+| Dehaze | above 0, the dark channel: the haze of a pixel the least of its R, G and B over a Gaussian of 8 (and no more than its own), `t = max(1 − 0.95 d haze, 0.1)`, the pixel `1 + (x − 1) / t`; below 0, a veil, `x + (1 − x) 0.5 (−d)`; `d` the setting over 100 |
+| Contrast | the Primaries' Contrast as an S-curve about the Pivot 0.435, of slope `2^(c / 100)` at the pivot |
+| Highlights, Shadows | a local tone mapping: an edge-keeping base of `Y` (its mean over a Gaussian of 30 pulled towards `Y` by `v / (v + 0.01)`, `v` its variance there) moved by `s B (1 − B / 0.75)²` from black and the same from white, `s` the setting over 100 (Shadows times 2 above 0, Highlights times 2 below), the detail about it kept |
+| Whites, Blacks | the ends of `Y`: `± 0.2 t²` from luma 0.5 up to white (beyond white `2t − 1`), and the same from 0.5 down to black |
+| Clarity | `c (Y − m) · 0.02 / (v + 0.02) · 4Y(1 − Y)` added, `m` and `v` the mean and variance of `Y` over a Gaussian of 12 |
+| Texture | the band of `Y` between Gaussians of 1 and 4, times 1.5 the setting over 100 above 0 and once below (−100 takes it away) |
+| Vibrance | the Primaries' Color Boost, `x + (x − Y) v (1 − S)`, `S` the saturation |
+| Saturation | the Primaries' Saturation, `x + (x − Y) s / 100` |
+
+The changes of `Y` (Highlights to Texture) are added to R, G and B alike. The Gaussians are in
+pixels of a frame 1080 high that is the shorter side of the photo, as the other neighbourhoods of
+a photo's grade are, so that a photo drawn in tiles is the photo drawn whole; the light of the
+haze is a constant (white), not the brightest haze of the picture, for the same reason. The
+constants are the engine's, to be set against Lightroom and Resolve 21.
+
+### Presets of the Photo page
+
+A preset is a named look that one click puts on the photos chosen, as the presets of Lightroom's
+Develop module do, with an Amount from 0 to 100 that can be moved afterwards
+(`crates/model/src/photo_preset.rs`). The studio comes with 24 (below); the user saves their own
+from a photo, and keeps them apart from every project, as the PowerGrades are kept (see the
+library, below). No LUT of anyone else's is used: every look is made of the studio's own nodes.
+
+**A look** is what a preset sets, `{"basic"?, "grade"?}`, one at least:
+
+| field | is |
+|---|---|
+| `basic` | sliders of the Photo tab, any of the thirteen, each to a value within its bounds (`out_of_range` with its name), one at least |
+| `grade` | nodes that go after the photo's own: a grade from the source to the output of 1 to 32 nodes, complete, with no node of the Photo tab (`photo_node`), no keys (`photo_keys`) and no tracked window (`photo_tracking`), its links in order once read |
+
+A look that sets nothing, a `basic` of no slider, or a `grade` of no node, of more than 32 or not
+complete is `out_of_range` `look`.
+
+**Applying** a preset at an amount `A` (0 to 100; `out_of_range` `amount`) to the current version
+of a photo:
+
+1. Where the version's last preset is *live* (below), it is taken away first: the sliders that it
+   set go back to what they were, and its nodes are taken away, each as `DaVinci` takes a node
+   away (what came into it linked into what it went into). Trying presets one after another so
+   puts each in place of the last, not on top of it.
+2. Each slider that the preset sets goes from what it is (0 where the grade has no node of the
+   Photo tab: `base`) to the preset's value `v`: at 0 it is `base` itself, at 100 `v` itself, and
+   between them `(1 − a) · base + a · v` within its bounds, `a` = `A / 100`. A grade with no node
+   of the Photo tab is given one, first, as `set_photo_basic` gives it, where a slider is not 0.
+3. Its nodes are put after the grade's own, as Append Node Graph puts a grade (p. 3290), with new
+   ids of the engine's. Each corrector of them works at the amount: its Key Output Gain, which is
+   how strongly a node works (p. 3362), is the preset's times `a`, so that a node of no qualifier
+   and no window mixes what came into it with what it makes in the share `a`. A mixer is as it is
+   in the preset. At 0 no node is put in, and the grade is the one that the photo had; at 100 every
+   gain is the preset's own.
+
+The amount works so on the nodes, rather than by mixing each parameter towards the value that
+changes nothing, as there is no such mix of a LUT, a qualifier or the points of a curve; and
+rather than by a layer mixer of the whole look over the picture, which would put a node in the
+grade that the preset does not have, and so make the photo at 100 another than the preset makes.
+
+**The last preset applied** is kept by the version, as its `preset`, so that its amount can be
+moved again, and undone with it:
+
+```json
+{"preset": "builtin:film_warm", "name": "Warm Film", "amount": 60.0,
+ "look": {"basic": {"temperature": 10.0, ...}, "grade": {"nodes": [{"id": "n31", ...}], "links": [...]}},
+ "base": {"temperature": 0.0, ...}}
+```
+
+| field | is |
+|---|---|
+| `preset` | the id of the preset, 1 to 64 characters with no control (`out_of_range` `preset`) |
+| `name` | its name when it was applied, at most 100 characters with no control (`preset_name`): of one of the studio's, its name in English, which a client says in its own language |
+| `amount` | 0 to 100 (`amount`) |
+| `look` | its look as it was put in, its nodes with the ids that they have in the grade (or would have, at 0) |
+| `base` | the sliders that it sets as they were before it was applied, exactly those of its look, each within its bounds (`preset_base`); written only where there are some |
+
+It is **live** while its parts are as it left them: each slider that it sets at its value for its
+amount (compared to the bit), and each of its nodes in the grade with the settings that it gave
+it at its amount; at 0, none of its nodes there. What else the grade has, another slider, another
+node, and the labels of its nodes, whether they are enabled or locked and where they lie, do not
+count. Once a part of it is changed by hand it is live no more: its amount stays, and the next
+preset is put on top of the look as it is.
+
+| edit | fields | behavior |
+|---|---|---|
+| `apply_photo_preset` | `photos: [id, ...]`, `preset: {id, name?, look}`, `amount?` (100 where left out) | Apply the preset to the current version of each photo, as above, and keep it as the version's `preset`: for each photo a `set_grade` (where the grade changes) and a `set_version` of its `preset`, the whole one step to undo, however many photos. `photos` names one at least, each once (`out_of_range` `photos`), each there (`missing` `photo`). A locked node whose settings it would change is `node_locked`, the node of the Photo tab included. |
+| `set_photo_preset_amount` | `photos: [id, ...]`, `amount` | Move the amount of the last preset applied to the current version of each photo: its sliders and its nodes set as the preset at that amount sets them (its nodes taken away at 0, and put after the grade's own again, with the ids that it keeps, from 0), and the amount that the version keeps with it. Each photo has a last preset (`missing` `preset`, the photo's id) that is live (`out_of_range` `preset_changed`); a locked node is `node_locked`. A drag of the amount sends it again and again in a gesture, one step to undo; an amount where it is already changes nothing, which is no step (`empty` alone). |
+
+A client that has the project tells whether the amount can be moved as the engine does, from the
+version's `preset` and grade (the desktop's `presetIsLive`).
+
+**The presets of the studio** have ids `builtin:` and a name, are listed first, in this order, in
+six groups (`category`), and are not changed (`-32001` `{"reason": "builtin"}` to rename or delete
+one; a copy of one is the user's). A slider not named stays as it is; the corrector, where there
+is one, has the custom curve of Y (ganged), the Log wheels (Shadow, Midtone, Highlight, R G B,
+each moving its zone by a quarter of its value) or the HSL curves named, the rest as a new node
+is. Their values are the studio's, to be set against Lightroom and `DaVinci Resolve` on the real
+machine:
+
+| id | group | name | sliders | corrector |
+|---|---|---|---|---|
+| `builtin:portrait_soft` | `portrait` | Soft Light | temperature 4, exposure 0.15, contrast −10, highlights −20, shadows 15, texture −25, clarity −10, vibrance 10, saturation −5 | none |
+| `builtin:portrait_clear` | `portrait` | Clear Skin | temperature −3, exposure 0.2, contrast 5, highlights −15, shadows 20, whites 10, blacks −5, texture −15, clarity 5, dehaze 5, vibrance 12, saturation −3 | none |
+| `builtin:portrait_warm` | `portrait` | Warm Glow | temperature 15, tint 4, exposure 0.1, contrast −5, highlights −15, shadows 10, texture −10, vibrance 8 | Highlight 0.12 0.06 −0.04 |
+| `builtin:portrait_matte` | `portrait` | Matte | contrast −15, highlights −15, shadows 15, texture −15, vibrance 5, saturation −10 | Y curve (0, 0.07) (0.3, 0.31) (0.75, 0.76) (1, 0.96) |
+| `builtin:landscape_vivid` | `landscape` | Vivid | contrast 20, highlights −30, shadows 25, whites 10, blacks −10, clarity 15, dehaze 10, vibrance 30, saturation 5 | none |
+| `builtin:landscape_golden` | `landscape` | Golden Hour | temperature 25, tint 5, exposure 0.1, contrast 10, highlights −25, shadows 15, vibrance 20, saturation 5 | Midtone 0.06 0.03 −0.03, Highlight 0.16 0.08 −0.1 |
+| `builtin:landscape_sky` | `landscape` | Clear Sky | temperature −10, contrast 12, highlights −25, shadows 10, clarity 10, dehaze 20, vibrance 20 | Hue vs Sat (0, 0) (0.42, 0) (0.6, 0.25) (0.75, 0); Hue vs Lum (0, 0) (0.42, 0) (0.6, −0.12) (0.75, 0) |
+| `builtin:landscape_moody` | `landscape` | Moody | exposure −0.3, contrast 15, highlights −40, shadows −10, whites −10, blacks −15, clarity 20, dehaze 10, vibrance −10, saturation −15 | Shadow −0.15 0 0.1, Highlight 0.06 0.03 −0.02 |
+| `builtin:film_warm` | `film` | Warm Film | temperature 10, tint 3, contrast −10, highlights −20, shadows 10, saturation −8 | Y curve (0, 0.05) (0.25, 0.27) (0.75, 0.76) (1, 0.96); Shadow −0.02 0.02 0.03, Highlight 0.1 0.05 −0.04 |
+| `builtin:film_fresh` | `film` | Fresh Film | temperature −5, tint −4, contrast 5, highlights −15, shadows 10, saturation −5 | Shadow −0.1 0.06 0.04, Highlight 0.04 0.06 −0.02; Hue vs Hue (0, 0) (0.2, 0) (0.33, 0.04) (0.45, 0) |
+| `builtin:film_cinema` | `film` | Cinematic | contrast 10, highlights −20, shadows 5, blacks −5, saturation −5 | Y curve (0, 0) (0.25, 0.22) (0.75, 0.78) (1, 1); Shadow −0.24 0 0.18, Highlight 0.16 0.06 −0.12 |
+| `builtin:film_faded` | `film` | Faded Film | contrast −20, highlights −10, shadows 10, saturation −22 | Y curve (0, 0.12) (0.5, 0.5) (1, 0.9); Shadow 0 0 0.08 |
+| `builtin:japanese_airy` | `japanese` | Airy | temperature −8, tint 3, exposure 0.4, contrast −20, highlights −20, shadows 30, whites −10, blacks 15, clarity −10, saturation −15 | Shadow −0.04 0 0.06 |
+| `builtin:japanese_morning` | `japanese` | Morning Light | temperature 6, tint 4, exposure 0.3, contrast −10, highlights −15, shadows 20, blacks 10, saturation −10 | Y curve (0, 0.04) (1, 1); Highlight 0.08 0.04 0.02 |
+| `builtin:japanese_mint` | `japanese` | Mint | temperature −10, tint −8, exposure 0.25, contrast −15, shadows 20, blacks 10, vibrance 5, saturation −12 | Shadow −0.08 0.04 0.04; Hue vs Hue (0, 0) (0.2, 0) (0.33, 0.06) (0.5, 0) |
+| `builtin:japanese_film` | `japanese` | Soft Film | temperature 4, tint −3, exposure 0.2, contrast −12, highlights −20, shadows 15, saturation −18 | Y curve (0, 0.08) (0.3, 0.32) (1, 0.95); Shadow 0 0.06 0.02 |
+| `builtin:bw_classic` | `bw` | Classic B&W | contrast 15, highlights −10, shadows 10, clarity 10, saturation −100 | none |
+| `builtin:bw_contrast` | `bw` | High Contrast B&W | contrast 50, whites 20, blacks −25, clarity 25, saturation −100 | none |
+| `builtin:bw_soft` | `bw` | Soft B&W | contrast −15, highlights −20, shadows 20, texture −10, saturation −100 | Y curve (0, 0.06) (1, 0.96) |
+| `builtin:bw_selenium` | `bw` | Selenium | contrast 20, blacks −5, saturation −100 | Shadow 0.08 0 0.22, Highlight 0.05 0.04 0 |
+| `builtin:vintage_seventies` | `vintage` | Seventies | temperature 20, tint 8, contrast −10, highlights −15, saturation −10 | Y curve (0, 0.08) (0.5, 0.5) (1, 0.92); Shadow 0.04 0 −0.06, Highlight 0.12 0.06 −0.08 |
+| `builtin:vintage_sepia` | `vintage` | Sepia | contrast 5, saturation −100 | Y curve (0, 0.05) (0.25, 0.27) (0.75, 0.76) (1, 0.96); Shadow 0.12 0.04 −0.12, Midtone 0.2 0.08 −0.16, Highlight 0.08 0.05 −0.06 |
+| `builtin:vintage_instant` | `vintage` | Instant Film | temperature 5, exposure 0.15, contrast −15, highlights −25, shadows 15, saturation −15 | Y curve (0, 0.07) (0.5, 0.52) (1, 0.94); Shadow −0.04 0.04 0.1, Highlight 0.08 0.06 0 |
+| `builtin:vintage_cross` | `vintage` | Cross Process | contrast 20, vibrance 10 | Shadow −0.06 0 0.16, Highlight 0.08 0.12 −0.16 |
+
+**The library** of the user's presets is this user's, shared by every project as the
+PowerGrades are: in the folder that `COLUMBINA_PHOTO_PRESETS` names (absolute), else
+`%COLUMBINA_HOME%\photo_presets`, else `%USERPROFILE%\.columbina\photo_presets` (`$HOME`
+elsewhere): `presets.json` `{"format": 1, "next": n, "presets": [{"id": "pp1", "name", "look"}]}`,
+written whole (to a file beside it, then put in its place), and a lock folder `.lock`, one change
+at a time of all the engines that share it (waited for at most 5 s, taken over after 30 s). Their
+ids are `pp` and a number, never given twice; there are 2000 at most (`-32001` `{"reason":
+"too_many"}`). A library of another format, or with a look that is not one, is refused and left as
+it is (`-32002` `{"reason": "photo_presets", "path", "message"}`). No project names a preset of the
+library, and no change of it is a step of a project's history: a photo keeps the look of the last
+preset applied to it whole, so a preset renamed or deleted changes no photo.
+
+| method | params | result |
+|---|---|---|
+| `photo_presets.list` | none, or `{}` | `{"presets": [{"id", "name", "builtin": true \| false, "category": "portrait" \| "landscape" \| "film" \| "japanese" \| "bw" \| "vintage" \| "user", "look"}, ...]}`: the studio's, then the user's in the order they were saved |
+| `photo_presets.save` | `{"name": "Mine", "photo": "p1", "parts": {"sliders": true, "grade": true}}` | the preset, as listed: the look of the current version of the photo, of the parts asked for (`sliders`: every one of the thirteen as it is, 0 where there is no node of the Photo tab; `grade`: the nodes after the node of the Photo tab, the whole of them), as a new preset of the user's |
+| `photo_presets.duplicate` | `{"preset": "builtin:film_warm", "name": "Warm Film copy"}` | the copy, a new preset of the user's |
+| `photo_presets.rename` | `{"preset": "pp1", "name": "Mine"}` | the preset, renamed |
+| `photo_presets.delete` | `{"preset": "pp1"}` | `{"deleted": "pp1"}`: deleted for good (a client asks first) |
+| `photo_presets.apply` | `{"preset": "builtin:film_warm", "photos": ["p1", ...], "amount"?: 100, "revision"?: n}` | as `transaction.apply`: the edit `apply_photo_preset` of the preset read from the library |
+| `photo_presets.export` | `{"presets": ["pp1", "builtin:film_warm", ...], "path": "<file>", "overwrite"?: false}` | `{"path", "presets": n}`: the presets written into a file of presets |
+| `photo_presets.import` | `{"path": "<file>"}` | `{"imported": [preset, ...]}`: each preset of the file kept as a new preset of the user's |
+| `photo.preset_thumbnails` | `{"photo": "p1", "presets": ["builtin:film_warm", ...], "amount"?: 100, "height"?: 90, "width"?: 160}` | `{"thumbnails": [{"preset", "photo", "version", "width", "height", "png": "<base64>"} \| {"preset", "error": {"code", "message", "data"?}}, ...]}` |
+
+A name is 1 to 100 characters once trimmed, with no control (`-32602` `{"reason":
+"out_of_range", "what": "name"}`), and no other preset of the user's has it (`-32001` `{"reason":
+"name_taken", "name"}`). A preset that is not there is `-32602` `{"reason": "missing", "what":
+"preset", "id"}`. Saving a look of the parts asked for that is not one (neither part, or a grade
+of no node or not complete) is `-32602` `{"reason": "out_of_range", "what": "look"}`; a photo that
+is not there `{"reason": "missing", "photo"}`. Every method that changes the library tells every
+client `photo_presets.changed` `{}` before it answers; `export` and `apply` change none. They all
+work in a headless engine.
+
+**Files of presets.** `photo_presets.export` writes `{"format": "columbina.photo_presets",
+"version": 1, "presets": [{"name", "look"}]}` to `path`, absolute (`{"reason": "relative"}`), in a
+folder that is there (`{"reason": "not_a_folder"}`), whole (to a file beside it, then put in its
+place); a file there is replaced only with `overwrite` (`-32001` `{"reason": "exists", "path"}`),
+and a file that cannot be written is `-32001` `{"reason": "write", "path"}`. It writes 1 to 200
+presets, each named once (`-32602` `{"reason": "presets"}`). `photo_presets.import` reads a file
+of 4 MiB at most with 1 to 200 presets, every one checked before any is kept, so that a file that
+is not one changes nothing (`-32002` `{"reason": "photo_presets", "path", "message"}`); the
+presets imported are given new ids, and a name that a preset has already is given ` (2)`,
+` (3)`, … The desktop's main process calls both with a file chosen in the dialog of the system;
+the page names no file.
+
+**Thumbnails with a preset.** `photo.preset_thumbnails` draws small pictures of the current
+version of a photo with each preset on it, at `amount` (0 to 100, `{"reason": "amount"}`), as
+applying it would make it (in place of the last preset where that one is live), each as
+`photo.thumbnail` draws a photo, of 1 to 64 presets (`{"reason": "presets"}`), and of the size
+that `photo.thumbnail` takes (`height`, `width`). A preset that is not there has `error`; a photo
+that is not there, or whose picture cannot be read, refuses the whole as `photo.thumbnail` refuses
+it. Each is kept once drawn, by all that makes its pixels: the look made of the photo's and the
+preset's, and what keeps a thumbnail of a photo. Neither the project nor its history changes.
+
+**A preset tried on the viewer.** `viewer.photo {"photo": "p1", "preset": {"preset":
+"builtin:film_warm", "amount"?: 100}}` shows the photo as applying the preset would make it, as
+the pointer rests on its card, and `{"photo": "p1"}` as it is again. It is shown alone: not
+uncropped or compared (`-32602` `{"reason": "compare"}`); a preset that is not there is refused as
+`photo_presets.apply` refuses it, and what is shown stays. The answer has `"preset"`, the id; the
+project and its history do not change.
+
+### Copying the settings of photos
+
+Copy Settings and Paste Settings of the Photo page put settings of one photo on others, as those of
+Lightroom's Develop module do, and as `DaVinci Resolve`'s Paste Attributes puts chosen attributes of a
+clip on others; Sync Settings puts those of the current photo on the other photos chosen; Reset
+Settings puts those of a photo that nobody touched (`crates/model/src/photo_settings.rs`). A client
+chooses the parts and gives their values; the one edit pastes them:
+
+| edit | fields | behavior |
+|---|---|---|
+| `paste_photo_settings` | `photos: [id, ...]`, `settings: {frame?, basic?, grade?, preset?, rating?, flag?, label?, keywords?, title?, caption?}` | Paste the parts given of `settings` onto the current version of each photo, each part whole, the others as they are: for each photo a `set_grade`, a `set_version` of its `preset` and a `set_photo_frame` where they change something, and one `set_photos` of what is written of the photos that it changes, the whole one step to undo, however many photos. `photos` names one at least, each once (`out_of_range` `photos`), each there (`missing` `photo`); `settings` gives one part at least (`out_of_range` `settings`). A locked node whose settings it would change is `node_locked`, the node of the Photo tab included. Settings that a photo has already change nothing of it; where no photo changes, nothing is done (`empty` alone). |
+
+| part | is | pasted |
+|---|---|---|
+| `frame` | `{crop, angle, turns, flip_horizontal, flip_vertical, canvas?}`: a frame (see Photos), and `canvas`, `{"width", "height"}`, the size of the canvas that its crop is a rectangle of, given where there is a crop (`photo_frame` otherwise, and where the frame is not one of that canvas) | its turns, flips and straightening as they are; its crop as it is onto a canvas of that size, and else of its own shape, its middle at the same share of the canvas, as large as its share of the canvas along the side where that share is the smaller, within the canvas: a crop goes where it lay on the photo copied, as Lightroom pastes a crop of a set aspect. `null` is the whole canvas |
+| `basic` | sliders of the Photo tab, one at least (`settings`), each within its bounds | as `set_photo_basic` sets them; a grade with no node of the Photo tab is given one where a slider is not 0 |
+| `grade` | the nodes after the node of the Photo tab: a grade from the source to the output, with no node of the Photo tab (`photo_node`), no keys (`photo_keys`) and no tracked window (`photo_tracking`); of no node to take them away | in place of the nodes after the photo's own node of the Photo tab, which stays first, takes the picture from the source and gives it to what the source fed in `grade`. A node keeps its id where the project can take it and the photo's node of the Photo tab does not hold it; else it is given one of the engine's |
+| `preset` | the last preset applied, as a version keeps it (see Presets of the Photo page), or `null` | kept by the version as it is given, its nodes named as those of `grade` were named: its amount can be moved there where its parts are as it left them, which they are where the sliders that it sets and its nodes are pasted with it, from a photo where it was as it left it. `null` takes the version's last preset away, its sliders put back and its nodes taken away first where its parts are as it left them, as applying another preset does |
+| `rating`, `flag`, `label`, `keywords`, `title`, `caption` | as `set_photos` takes them | as `set_photos` sets them |
+
+A client copies the settings of the current version of a photo as they are (the desktop's
+`settingsOf`): the frame with the size of its canvas, the sliders chosen (each, 0 where there is no
+node of the Photo tab), the grade without its node of the Photo tab (`Grade::without_photo_node`), the
+last preset where it is as it left it and its sliders and nodes are chosen too, and what is written of
+the photo. Reset Settings pastes the whole picture (`crop` `null`, no turn, flip or angle), the sliders
+chosen at 0, a grade of no node, `preset` `null`, no rating, flag or label, and no keywords, title or
+caption.
+
+### Refusals
+
+The operations refuse as the others do (see Errors), with these of `out_of_range`:
+
+| `what` | meaning |
+|---|---|
+| `photos` | a list of photos that names none, or one twice |
+| `photo_media` | a photo of media whose picture is not a still |
+| `versions` | a photo with no version, or whose `version` is not one of them |
+| `version` | the current version to be taken away |
+| `rating` | more than 5 stars |
+| `photo_frame` | a frame that is not one of the photo's picture (above) |
+| `photo_keys` | a setting of the grade of a photo with keys: `set_keys` of keys, `splice_keys`, a `set_node`, `add_node` or `set_grade` that puts keys there, or a `copy_grade` of a grade with keys to a photo |
+| `photo_tracking` | a window of the grade of a photo that is tracked |
+| `photo_node` | a node of the Photo tab in a grade that is not a photo's |
+| `photo_node_place` | a node of the Photo tab that is not the first of its grade, or not alone fed by the source, or a second one |
+| `settings` | a `set_photo_basic` that names no setting, or a `paste_photo_settings` that gives no part or a `basic` of no slider |
+| `look` | the look of a preset that sets nothing, a `basic` of no slider, or a `grade` of no node, of more than 32 or not complete |
+| `preset` | the id of a preset that is empty, longer than 64 characters or has a control |
+| `preset_name` | the name of a preset that a version keeps that is longer than 100 characters or has a control |
+| `amount` | an amount of a preset that is not from 0 to 100 |
+| `preset_base` | the `base` of the last preset of a version that is not the sliders of its look, or out of their bounds |
+| `preset_changed` | `set_photo_preset_amount` of a photo whose last preset was changed by hand |
+| `album_photos` | a photo twice in an album, put into one that holds it, or taken out of or moved in one that does not |
+| `album index` | `move_album` past the end of the albums beside it there, or to where it is |
+| `album_cycle` | an album inside itself, or moved into one inside it |
+| `album_depth` | an album more than 16 levels down |
+| `album_descendants` | the `descendants` of an `add_album` that are not a tree under the album: one without an id, or not inside the album or inside one before it |
+
+`missing` also names `photo` and `album`; `taken` `photo` and `album`; `in_use` media that a
+photo is of, plays as a live video, or starts a version from.
+
+| `what` | meaning |
+|---|---|
+| `live_video` | the live video of a photo or of a version that is not media whose picture moves |
+| `keywords` | more than 1000 keywords, one empty or longer than 255 characters, or one twice |
+| `title` | a title longer than 1000 characters |
+| `caption` | a caption longer than 10000 characters |
+| `photo_time` | a time before the year 1 or after 9999, or a clock more than 18 hours off UTC |
+| `photo_place` | a latitude or a longitude out of its range, an altitude more than 1000 km off the sea, or a number that is not finite |
+
+**What is not drawn yet.** The on-screen controls of the windows of a photo's grade are not
+drawn in the viewer: `window.bind` of a photo's grade is refused as `-32602` `{"reason":
+"photo_not_drawn"}`, as is the grade of a photo named where a frame of a timeline is drawn (a
+`frame` of `luts.preview`, a `timeline` and `frame` of `view.sample` or `scopes.statistics`, a
+node of a timeline's frame drawn off screen). Tracking a window of a photo is refused as
+`untrackable` (it has no frames). `grade.export_lut` bakes the grade of its current version, and
+window presets are saved from it and recalled into it. A still grabbed (`still.grab`) is of the
+timeline's frame, never of a photo shown in its place, unless it names the photo (`"photo"`, see
+Grabbing): it is then of the photo drawn apart, with the grade of its current version.
+
+### Drawing photos
+
+A photo is drawn at its own size, not as a clip on a timeline (`crates/server/src/photo`): its
+picture, put upright and framed by the frame of its current version, graded by the grade of that
+version through the same nodes as a clip's (the whole Color page grades a photo), in the
+project's colour management. Its size is that of its frame (above): the crop, each side rounded
+to a whole pixel.
+
+**Its picture.** The still that its current version starts from (the version's `media`, Apple's
+render of an edit or the JPEG of a pair of RAW and JPEG; else the photo's own `media`) is read
+whole, at the depth of its file, with what its file says of its colours: its ICC profile, or the numbers of a HEIF or AVIF, or else sRGB (see
+the media of photographs, `columbina_media::photo`). It is turned and mirrored upright as the
+facts of its media say (`rotation` and `mirror`, as a still on a timeline is), then as its
+frame says. Pictures are kept once read, with a pyramid of each (halved again and again, each
+pixel the mean of those it covers), by their media and their file's length and time of writing,
+2 GiB of them, those used longest ago let go first: a setting moved draws the photo again from
+what is kept; a file written again is read again.
+
+**Its colours.** The picture comes in in linear light of the primaries and the white (D65) of
+BT.2020, 1.0 the white of SDR of its file, and its input transform takes it into the space that
+grades are done in, in place of the input transform of its media: with Resolve Color
+Management, the timeline space (by OCIO, as a picture whose input space is `Rec.2020 Linear`,
+but through no Input DRT and no adaptation of white); with ACES, `ACEScct` or `ACEScc` (through
+the reference gamut compression where the project asks for it); with `DaVinci YRGB`, which
+manages nothing, sRGB, so that a JPEG of sRGB is graded and shown in the codes of its file, as a
+still of it is on a timeline, and one of Display P3 or Adobe RGB in what its colours are in
+sRGB. Then the project's Input LUT and the LUTs of its media as a source clip, the grade (read
+as at frame 0: a photo has no frames), the Output LUT and the output transform, as a clip's.
+
+**Its windows and blurs.** The windows of a photo's grade are placed on its picture as its
+media puts it upright, before its frame turns, flips, straightens or crops it: a window stays on
+what it was put on however the photo is framed. A neighbourhood of the grade (Blur, Midtone
+Detail) reaches as far on the photo whatever size it is drawn at: its reach is said in pixels of
+a frame 1080 high that is the shorter side of the picture.
+
+**In the viewer.** `viewer.photo {"photo": "p1"}` has the timeline monitor show photo `p1` in
+place of its timeline (the Photo page, and the Color page as it grades a photo); `{"photo":
+null}` shows the timeline again; `{}` asks what it shows. It answers once the photo is drawn:
+
+```json
+{"monitor": "timeline", "photo": "p1", "version": 0, "width": 6000, "height": 4000, "scale": 1.0}
+```
+
+`width` and `height` are the photo's size; `scale` the pixels of the picture that the view shows
+to a pixel of the photo: 1, unless the photo is longer than 16384 pixels, the largest picture a
+view shows, when the view shows it made 16384 long (an export draws it whole). `draft` is there,
+`true`, while the picture shown is a draft (below), and `missing_luts` lists the LUTs of the
+grade and of the project's Lookup Tables that cannot be read, as the state of the timeline
+monitor lists those of its timeline. A photo that is not there is refused (`-32602`, `{"reason":
+"missing", "photo": id}`), and one whose picture cannot be read as `media.thumbnail` refuses
+media (`-32002`); nothing is shown then. A photo taken away from the project is shown no more:
+the monitor shows its timeline again. `-32601` in a headless engine.
+
+**Uncropped, to be cropped.** `viewer.photo {"photo": "p1", "uncropped": true}` shows the
+current version of the photo framed as it is but for its crop: turned, flipped and straightened,
+the whole canvas that its crop is a rectangle of. The answer has `"uncropped": true`, and `width`
+and `height` are then the canvas's, so that the page draws its crop box over it with
+`view.overlay` in the very pixels that `set_photo_frame` takes the crop in (times `scale`), with
+the picture outside the box shaded (`shade`), and `view.pointer` tells it where the box is
+dragged in those pixels too. Each `set_photo_frame` of the drag is drawn again uncropped, as a
+draft and then sharp. `viewer.photo {"photo": "p1"}` shows it cropped again. This is the
+project drawn otherwise, not changed: no revision, no history.
+
+**Compared.** `viewer.photo {"photo": "p1", "compare": {"before": ..., "layout": ...}}` shows
+the photo beside a look before it, as Lightroom's Before/After views do: `"before": "original"`
+is the photo's own file as it is (upright, with no grade and no frame: its own media, not the
+media of a version that starts from another file), `{"version": n}` the version at place `n`
+(the current one may be named: it is then compared with itself). Both are drawn whole, each
+fitted to the view by its own shape; with `"layout": "side_by_side"` each in a half of the view,
+the look before at the left; with `"split"` both over the whole view, the look before at the
+left of the middle and the photo at its right, a line of a pixel between them (as the Color page
+draws a horizontal wipe). The view is handed a picture of its own size, which it shows with the
+viewport fitted (the page fits it as the comparison begins; a zoom would zoom the whole), and
+which the overlay of the page is not drawn over (no canvas of the photo's). The answer has
+`"compare"` as asked, and `width` and `height` are still the photo's. The scopes measure the
+photo alone, and Bypass Color shows both without their grades; the Color Viewer LUT is over
+both. A version that the photo does not have is refused (`-32602`, `{"reason": "version"}`) and
+changes nothing shown; one taken away later ends the comparison, the photo shown as it is, and
+the answer to `{}` then has no `compare`.
+
+Uncropped and compared go with a photo named (else `-32602`, `{"reason": "photo"}`), and not
+together (`{"reason": "compare"}`). Each `viewer.photo` says the whole of how it is shown: one
+without them shows the photo as it is.
+
+While a photo is shown, the view of the timeline monitor shows the photo: `view.viewport` fits,
+zooms (1:1 is a `scale` of 1) and pans it, and `view.pointer` and `view.overlay` count, as they do
+the pixels of a frame, the pixels of the photo (of the photo made 16384 long, where `scale` is
+less than 1). The engine draws what the view shows: the whole photo at up to twice the size it
+is seen at, or, zoomed in, the part of it that is seen and half as much again about it, drawn
+again as the view is zoomed, panned, placed or attached. As a setting is dragged (a change of
+the project, or of the viewport, while the photo is shown), a draft is drawn from a coarser
+level of its pyramid, and the sharp picture once nothing has changed for 150 ms. The timeline's
+frames are drawn meanwhile as they were, for no view and no scope; once the photo is shown no
+more, the view is cleared and shows the timeline's frame again.
+
+The scopes of the timeline monitor (`scopes.subscribe`, and `scopes.statistics` of `"view":
+"timeline"`) measure the photo shown, whole, at the size the view shows it fitted.
+`viewer.highlight` and `viewer.preview` of a node of the grade of the photo shown show its key
+and a LUT on it on the photo, as they do on a clip; turned off, they are off of the photo and of
+the timeline both. `viewer.bypass` and `viewer.lut` are of the monitor: the photo is shown
+without its grade, and through the Color Viewer LUT or not, as the timeline's frame is.
+
+**Samples and figures.** `view.sample` and `scopes.statistics` measure a photo, drawn apart from
+the monitors, where they name it (`"photo": "p1"`), where their `grade` is a photo's (`{"level":
+"photo", "photo": "p1"}`, with its `node`), or where they name the timeline monitor (`"monitor":
+"timeline"`, `"view": "timeline"`) while it shows a photo. `view.sample` takes `x` and `y` in
+pixels of the photo, from its top left (a pointer on the view divided by `scale`), and averages
+the square about them drawn at the photo's own size; its answer has `"photo"` in place of
+`"frame"`, `width` and `height` the photo's size, `"monitor"` where it named one, and, with a
+node, the colours that go into the node, come out of it and its key, in the space of the grade.
+`scopes.statistics` measures the photo whole, its longer side 2048 pixels at most, as a view
+shows it, or at a node of its grade, in the space of the grade; its answer has `"photo"`, and
+`"node"` where it was at one. A photo named with a `timeline` or `frame` is refused as
+`photo_not_drawn`; with a `clip`, a `fusion`, or the source monitor as `-32602` `{"reason":
+"photo"}`; a node of another photo's grade, or of a timeline's, as `{"reason": "node"}`.
+
+**Thumbnails.** `photo.thumbnail {"photos": ["p1", ...], "height"?: 90, "width"?: 160}` draws
+small pictures of 1 to 64 photos (`{"reason": "photos"}` otherwise) as a view shows them, graded
+and framed by their current versions: each `height` pixels high (1 to 512; `{"reason":
+"height"}`), or, with a `width` (1 to 512; `{"reason": "width"}`), as large as fits within
+`width` × `height`, never larger than the photo. Each is drawn at twice its size (at most the
+photo's own) and made its size by the mean of the pixels, opaque R'G'B' of 8 bits, as the
+thumbnails of the Color page are:
+
+```json
+{"thumbnails": [{"photo": "p1", "version": 0, "width": 135, "height": 90, "png": "<base64>"},
+                {"photo": "p9", "error": {"code": -32602, "message": "there is no photo p9 in the project", "data": {"reason": "missing", "photo": "p9"}}}]}
+```
+
+in the order asked; one that cannot be drawn has `error`, as an error of the protocol is
+written (a photo or its media not there, `-32602`; its picture not read, `-32002`), and the
+others are drawn. A thumbnail is kept once drawn, by all that makes its pixels (the photo's
+current version, its grade and frame, its file and how its media is turned and mirrored, the
+project's colour management, the size asked): asking again draws nothing until one of those
+changes. `version` is the place of the
+version drawn. The filmstrip and the light box of the Photo page show these in place of the
+media's thumbnails.
+
+**Previews of LUTs on a photo.** `luts.preview` with `"photo": {"photo": "p1", "node": "n1"}`
+draws each LUT on node `n1` of the grade of the current version of photo `p1`, in place of the
+LUT it has, as `photo.thumbnail` draws the photo, `height` high; a photo and a `frame` together
+are refused (`{"reason": "photo"}`).
+
+**Exports.** An export of photos (see Exporting photos) draws each whole in tiles, each read
+with the pixels about it that its blurs reach, so that a photo larger than the textures of the
+card is exported whole, and a tile is that part of the photo drawn whole. What draws a photo
+refuses, as `-32602`, a size that is not more than 0 (`{"reason": "scale"}`), an area that is not
+of the photo drawn at that size (`{"reason": "area"}`), an area larger than the card draws at
+once, which is drawn in tiles (`{"reason": "size"}`), and a photo whose current version is not
+one of its versions (`{"reason": "version"}`).
+
+### Exporting photos
+
+`photo.export` writes photos into a folder as files, each drawn whole, graded and framed by its
+current version, at the size asked for, in the space asked for, with its metadata
+(`crates/server/src/photo/export`). It is a job of the queue of exports that `render.start` makes
+jobs of, and is available to every greeted client, including a headless engine (the desktop's
+main process calls it with a folder chosen in its dialog, as it calls `render.start`
+(`columbina:engine-photo-export`); the page does not call it):
+
+```json
+{"photos": ["p1", "p2"], "folder": "C:/Exports/Trip", "format": "jpeg", "quality": 90, "space": "srgb", "size": {"mode": "long_edge", "pixels": 2048}, "enlarge": false, "strip_gps": false, "name": "{name}", "suffix": "-web", "overwrite": false}
+```
+
+| field | what it is | default |
+|---|---|---|
+| `photos` | the photos, by id, one or more, written in this order; one named twice is written twice | |
+| `folder` | where the files go: an absolute directory that is there, not inside the project's cache (also through a link) | |
+| `format` | `jpeg`, `png` or `tiff` | |
+| `quality` | of a JPEG only, 1 to 100: below 90 its chroma is halved both ways (4:2:0), from 90 it is whole (4:4:4) | `90` |
+| `bits` | the bits of a sample: `8`, or `16` of a PNG or a TIFF | `8` |
+| `space` | the space that its colours are written in, whose ICC profile the file embeds: `srgb`, `display_p3` or `adobe_rgb` | `srgb` |
+| `size` | `{"mode": "original"}`; `{"mode": "long_edge", "pixels": n}` or `{"mode": "short_edge", "pixels": n}` (that side `n` pixels long); `{"mode": "fit", "width": w, "height": h}` (as large as fits within `w` × `h`); `{"mode": "percent", "percent": p}` (more than 0, at most 1000). A side is 1 to 65535 pixels | `{"mode": "original"}` |
+| `enlarge` | whether a size larger than the photo's own is written larger; without it, the photo is written at its own | `false` |
+| `strip_gps` | whether every field of GPS is left out of its EXIF, the file's and the place given by hand alike | `false` |
+| `name` | the pattern of the names of the files: text, and `{name}` (the name of the photo's own file, without its extension), `{photo}` (its id), `{version}` (the name of its current version), `{index}` (its place in `photos`, from 1, with as many figures as the last), `{title}` (its title), `{date}` (the day it was taken, `YYYY-MM-DD`: of the time given by hand, else of `DateTimeOriginal`, else nothing) | `{name}` |
+| `suffix` | text put after the name made, before its number and its extension: at most 64 characters, none of `<>:"/\\|?*` or a control | `""` |
+| `overwrite` | whether a file that is there is replaced | `false` |
+| `revision` | as that of `render.start`: refused as `stale_revision` where the project is at another | none |
+
+Unknown fields, formats, spaces and modes are refused (`-32602`). Before a job is made, the
+export is refused as `-32602` where it names no photo, where a photo is not there (`{"reason":
+"missing", "photo": id}`), where the folder is not an absolute directory that is there or is in
+the project's cache (`{"reason": "folder"}`), where a quality is not 1 to 100 or is given to
+another format than JPEG (`{"reason": "quality"}`), where `bits` is not 8 or 16, or is 16 of a JPEG
+(`{"reason": "bits"}`), where a size is not as above (`{"reason": "size"}`), and where the pattern
+names what is not one of its six or has a brace that ends or begins nothing, or the suffix holds
+what a name cannot (`{"reason": "name"}`); and as `-32001` where the project is at another
+revision (`stale_revision`), while an export (of a timeline or of photos) is running (`busy`), or
+while the engine is stopping (`stopping`). The answer is `{"job": "render-2"}`, queued before the
+job's first `render.progress`; `render.cancel {job}` cancels it. The export uses a snapshot of the
+project taken at the start, and changes neither the project nor its history.
+
+**Progress.** `render.progress` of a job of photos has `"kind": "photos"` (that of a timeline has
+no `kind`); `frame` counts the photos done, written or not, of `frames`; `fps` is photos a second;
+`path` is the folder, as the system names it; `failed` is how many could not be written. While it
+runs, `photo` is the photo being written and `part` how much of it, from 0 to 1:
+
+```json
+{"job": "render-2", "kind": "photos", "state": "running", "frame": 1, "frames": 2, "fps": 0.8, "path": "C:\\Exports\\Trip", "failed": 0, "photo": "p2", "part": 0.42}
+```
+
+Its end has `files`, what each photo came to, in the order of `photos`: where it was written,
+at what size, and what of its metadata was left out (`left_out`, below), or why it could not be
+written, as an error of the protocol is written:
+
+```json
+{"job": "render-2", "kind": "photos", "state": "done", "frame": 2, "frames": 2, "fps": 1.1, "path": "C:\\Exports\\Trip", "failed": 1, "message": "1 of 2 photos could not be exported",
+ "files": [{"photo": "p1", "path": "C:\\Exports\\Trip\\IMG_0042-web.jpg", "width": 2048, "height": 1365},
+           {"photo": "p2", "error": {"code": -32002, "message": "...", "data": {"reason": "not_found", "path": "..."}}}]}
+```
+
+A photo that cannot be written does not stop the others: the job is `done` where one or more were
+written (`message` says how many were not), and `failed` where none was (`message` is why the
+first was not). A photo fails as its picture fails to be read (`-32002`), as the card fails to
+draw it (`-32004`, `draw`), where a side would be more than 65535 pixels or a TIFF more than the
+4 GiB that a TIFF holds (`-32602`, `{"reason": "too_large"}`), where its file cannot be written or
+put in its place (`-32001`, `{"reason": "write", "path"}`), or where no name of it is free
+(`-32001`, `{"reason": "exists", "path"}`). Cancelled, the job is `cancelled`: the files written
+whole stay, listed in `files`, and the one being written is taken away. A card lost while a photo
+is drawn fails that photo; the next is drawn on a card made in place of it.
+
+**Size and drawing.** The size of a photo is that of its frame. A size other than its own keeps
+its proportions, each side to the nearest pixel and the side asked for exactly. A photo written
+at its own size is drawn at it; one made smaller is drawn at the smallest scale of a power of 2
+that is not less than the size written (from the level of its pyramid that is read a pixel for a
+pixel), and made the size written by a filter of Lanczos of 3 lobes, in linear light, across and
+then down the rows; one made larger is drawn at its own size and made larger by that filter. The
+photo is drawn in bands of rows (at most 512, fewer of a wide photo) across its width, each band
+in tiles at most 4096 pixels wide, each tile drawn as that part of the photo drawn whole; the
+filter runs over whole rows put together from their tiles and over the rows on either side of
+the ends of the bands, so that no seam is made where tiles meet. At the edges of the photo the
+filter takes the pixels at the edge again. Neither the photo nor its file is held whole.
+
+**Colours.** A photo is drawn through its input transform and its grade as it is shown, then
+back into linear BT.2020 in place of the project's output transform, and its colours are made
+those of `space` by its profile: values beyond the gamut of the space or above its white are
+clipped, and the codes are the nearest, with no dither. The profile embedded is that of the
+space (of a matrix and curves, D65, with no `cicp` tag): `sRGB IEC61966-2.1`, `Display P3` or
+`Adobe RGB 1998`.
+
+**Formats.** A JPEG is baseline, of 8 bits; its EXIF is in APP1 (`Exif\0\0`), its XMP in APP1
+(`http://ns.adobe.com/xap/1.0/\0`), its profile in APP2 (`ICC_PROFILE`). A segment holds at
+most 65533 bytes: EXIF larger than that is written without its maker's note (`left_out`
+`maker_note_dropped`), or not at all where it is larger still (`exif_dropped`), and XMP larger
+than that is not written (`xmp_dropped`). A PNG has the profile in `iCCP`, its EXIF in `eXIf`,
+and in `iTXt` its XMP (`XML:com.adobe.xmp`), its title (`Title`) and its caption
+(`Description`); its samples of 16 bits are big-endian. A TIFF is baseline: uncompressed R'G'B'
+in strips of about 64 KiB, its profile in tag 34675, its XMP in tag 700, its EXIF in its main
+directory and in those that it points at, in the byte order of the EXIF of the original
+(little-endian where it has none), and with a resolution of 72 pixels an inch where the original
+says none.
+
+**Metadata.** The EXIF of the still that the photo is drawn from (else of the photo's own file)
+is written again: the fields of its main picture, in its byte order, but for those that say how
+its pixels were stored (size, samples, strips, tiles, compression), its thumbnail, its profile
+and its XMP. Its `Orientation` is 1, as the pixels are written upright; `PixelXDimension` and
+`PixelYDimension` are the size written; `ColorSpace` is 1 of sRGB and 65535 of the others, and
+the index of interoperability `R98` of sRGB and `R03` of Adobe RGB (none of Display P3);
+`Software` is `Columbina`. The maker's note is kept as it is (a note whose places count from the
+start of the original's EXIF may not be read rightly where it is now). What the photo was given
+by hand is written over what its file says: its caption (else its title) as `ImageDescription`;
+its time as `DateTimeOriginal` (the clock of the place; UTC where its offset is not known) and
+`OffsetTimeOriginal`, with `SubSecTimeOriginal` left out; its place as the fields of GPS
+(version 2.3, degrees, minutes and thousandths of seconds, the altitude to a centimetre). The
+XMP, written where the photo has a title, a caption, keywords or a time, has `dc:title`,
+`dc:description`, `dc:subject`, `photoshop:DateCreated` and `xmp:CreatorTool`; it holds no GPS.
+
+**Names.** A file is named by `name`, made safe (each of `<>:"/\|?*` and the controls made `_`,
+white space at the ends and dots at the end taken away, a name of a device of Windows given a
+`_`, at most 180 characters; the photo's id where nothing is left), then `suffix`, and the
+extension of its format (`.jpg`, `.png`, `.tif`). A name that is taken is numbered ` (2)`,
+` (3)` and on, before its extension: taken is a file or anything else that is there (without
+`overwrite`; with it, anything there but a file), the file of media of the project or of its
+proxy (always: an export never writes over its sources), or a name that the export gave another
+photo, in any case of its letters. A file is written beside where it goes as
+`.columbina-photo-*.part` and put in its place once it is whole; without `overwrite` it is put
+there only where nothing is there by then (a file made there meanwhile makes it take the next
+name), and a file that is not made whole is taken away.
+
 ## The transport
 
 There are two independent transports: the **source monitor** loads one media item, and the
@@ -2475,7 +3319,7 @@ An operation is an object that names itself in `op` (unknown fields are refused,
 | `add_bin` | `bin`, `index?` |
 | `remove_bin` | `id` |
 | `set_bin` | `id`, `name?`, `parent?` |
-| `set_media` | `id`, `name?`, `bin?`, `mark_in?`, `mark_out?`, `still?` |
+| `set_media` | `id`, `name?`, `bin?`, `mark_in?`, `mark_out?`, `still?`, `width?`, `height?`, `rotation?`, `mirror?` |
 | `add_transition` | `timeline`, `track`, `transition` |
 | `remove_transition` | `timeline`, `id` |
 | `set_transition` | `timeline`, `id`, `kind?`, `length?`, `align?`, `fade_in_level_db?`, `fade_out_level_db?` |
@@ -2499,8 +3343,14 @@ color, but not its source kind or media; use the `replace` edit for media replac
 It requires picture without audio for `true`; changing it revalidates existing clips and
 transitions before committing. Its inverse restores the old classification. This lets old
 media-pool images gain unlimited still duration without new ids, together with migration.
-The settings of `set_media` are checked in a fixed order: `bin`, the marks, then `still`
-(`no_stream` without picture, `out_of_range` `still` with sound, then the clips of the media).
+`set_media.width`, `height`, `rotation` and `mirror` set the facts of the picture as its file is
+read again (`media.refresh`): the size as it is stored (each at least 1), the clockwise turn (0,
+90, 180 or 270) and the mirror before it. The clips of the media are laid out by them as those of
+media imported so would be, and nothing keeps the size of before. The inverse sets back the old
+value of each that was given.
+The settings of `set_media` are checked in a fixed order: `bin`, the marks, then the picture
+(`no_stream` without picture; `out_of_range` `still` with sound, `width`, `height`, `rotation`;
+then the clips of the media and the photos of it, whose frames must still fit).
 A `set_media` that sets every given setting to the value it has already changes nothing: alone
 in a transaction it is refused as `empty` and makes no step.
 
@@ -2519,7 +3369,7 @@ changes nothing.
 Basic operations can change locked tracks, as undo/redo must. Interactive clients should send
 edits for clip manipulation; those implement locks, links, clamping and ripple rules.
 
-A thing added with an empty `id` is given one by the engine (`m`/`t`/`c`/`b`/`x`/`q`/`g`, and `n` for a node and `k` for a group, + a number from
+A thing added with an empty `id` is given one by the engine (`m`/`t`/`c`/`b`/`x`/`q`/`g`, and `n` for a node, `k` for a group, `p` for a photo and `l` for an album, + a number from
 `next_id`, never reused; tracks `V<n>`/`A<n>`/`S<n>` within their timeline). An id that starts with `$` is never
 kept (see names below). The rules are in `crates/model/src/ops.rs`.
 
@@ -3288,14 +4138,22 @@ where that holds another project), as a schema 1 project is kept in `project.sch
 
 The picture goes through four levels, in this order (p. 3330): the pre-clip grade of the
 clip's group, the clip's grade, the post-clip grade of its group, and, after the tracks are
-put together, the timeline's grade. An operation names one with a `grade` target:
+put together, the timeline's grade. A photo (schema 6, see Photos) has a grade of its own in
+each of its versions, apart from any timeline. An operation names one with a `grade` target:
 
 ```json
 {"level": "clip", "timeline": "t1", "clip": "c4"}
 {"level": "pre_clip", "group": "k7"}
 {"level": "post_clip", "group": "k7"}
 {"level": "timeline", "timeline": "t1"}
+{"level": "photo", "photo": "p12"}
 ```
+
+The `photo` level is the grade of the current version of the photo. Every operation and edit
+of grades takes it as it takes the others (`copy_grade`, `append_node_graph`, `paste_node`,
+`still.apply`, window presets and `grade.export_lut` too), but for what a photo cannot have: it
+has no frames, so a setting of its grade takes no keys and none of its windows is tracked (see
+Photos, Refusals).
 
 A **group** is `{id, name, pre, post}` (`pre`/`post` are grades; `name` at most 100
 characters). A clip is in at most one group, named by its `group`; a group that a clip is in
@@ -3331,6 +4189,7 @@ Inputs and outputs of each kind of node (`no_port` for any other):
 | `parallel_mixer` | `params.inputs` | — | rgb |
 | `layer_mixer` | `params.inputs` | — | rgb |
 | `key_mixer` | — | `params.inputs.length` | key |
+| `photo` | 1 | — | rgb |
 
 A grade whose output has no link, or with a node whose every RGB input (key input, for a key
 mixer) is not linked or whose RGB output (key output) feeds nothing, is kept but leaves the
@@ -3860,7 +4719,7 @@ operations above when applied, as the other edits are.
 | `add_outside` | `grade`, `node` (a corrector) | Add an Outside node after it (Add Outside Node, Option-O, pp. 3318, 3341–3342): a corrector with `key.input.invert: true`, taking what the node's RGB output fed, with the node's picture linked into its RGB input and the node's key into its key input, so that it works where the node does not. Done as one `add_node`. |
 | `extract_node` | `grade`, `node` | Take the node out of the tree, bridged as by `remove_node`, and keep it unlinked (E, p. 3319). |
 | `reset_node` | `grade`, `node` | Set the node as a new one of its kind, keeping its label, `enabled`, `locked`, `pos` and inputs (`node_locked` where it is locked). |
-| `copy_grade` | `from`, `to: [target, ...]`, `preserve_nodes?` (0…10, default 0), `keyframes?` (`"source_timecode"`, the default, or `"start_frame"`) | `set_grade` each `to` to the grade `from`, ids kept (pp. 3286, 3290), its keys put on the frames of each `to` as `keyframes` says (above; kept nodes keep theirs). With `preserve_nodes` N (Copy Grade: Preserve number of nodes, p. 3285), a `to` of at least N nodes keeps its first N: they take the places of the first N nodes of the copy, whose links are kept, so "the first N nodes of a copied grade are ignored"; a node of the copy after them whose id one of them holds gets a new id. A `to` of fewer than N nodes gets the copy whole. Each kept node must be of the kind of the node of the copy it replaces, with as many inputs (`wrong_node` naming the kept node), and the copy must have N nodes (`out_of_range` `preserve_nodes`, as is N over 10). |
+| `copy_grade` | `from`, `to: [target, ...]`, `preserve_nodes?` (0…10, default 0), `keyframes?` (`"source_timecode"`, the default, or `"start_frame"`), `keep_photo_node?` (default `false`; see The Photo tab) | `set_grade` each `to` to the grade `from`, ids kept (pp. 3286, 3290), its keys put on the frames of each `to` as `keyframes` says (above; kept nodes keep theirs). With `preserve_nodes` N (Copy Grade: Preserve number of nodes, p. 3285), a `to` of at least N nodes keeps its first N: they take the places of the first N nodes of the copy, whose links are kept, so "the first N nodes of a copied grade are ignored"; a node of the copy after them whose id one of them holds gets a new id. A `to` of fewer than N nodes gets the copy whole. Each kept node must be of the kind of the node of the copy it replaces, with as many inputs (`wrong_node` naming the kept node), and the copy must have N nodes (`out_of_range` `preserve_nodes`, as is N over 10). |
 | `append_node_graph` | `from`, `to: [target, ...]`, `keyframes?` (as `copy_grade`) | Add the nodes of `from` after the end of each `to`, with new ids, their keys put on the frames of each `to` as `keyframes` says: what fed the output feeds what the source fed, and what fed the output of `from` feeds the output (Append Node Graph, p. 3290). `append_grade`, its old name, is read as it. |
 | `collapse_group_grades` | `timeline`, `clips: [clip id, ...]` | For each clip, in a group (`ungrouped` if not): put the nodes of the group's pre-clip grade before the clip's nodes and those of its post-clip grade after them, chained as `append_node_graph` chains (the picture goes through them in the order of p. 3330, keyframes at their frames), with new ids for the group's nodes, the clip's keeping theirs; then `set_clip_group` it to `null`. The group keeps its grades and other clips (Collapse Group Grades, pp. 3306–3307). A group grade without nodes adds none; one that is not complete is copied as it is, leaving the clip's grade not complete. The timeline grade is not touched. Done as `set_grade` (when there are nodes to add) and `set_clip_group`. |
 | `paste_value` | `from`, `from_node`, `to`, `to_node`, `param` | Set one field of `params`, by its path with dots (`primaries.saturation`, `primaries.lift`), to its value in the other node (Paste Value, p. 3286). A path that either node lacks is `out_of_range` `param`. |
@@ -3884,7 +4743,9 @@ A wrong node for an edit is `wrong_node`; an empty `to` is `out_of_range` `to`, 
 
 `missing` also names `group`, `node` and `link`; `taken` `node` and `group`; `out_of_range` also
 `label`, `inputs`, `links`, `lut`, `param`, `to`, `clips`, `preserve_nodes`, `pos` and the paths
-of corrector settings.
+of corrector settings. Of the grade of a photo, `out_of_range` names `photo_keys`,
+`photo_tracking` and `photo_node_place`, and of any other grade `photo_node` (see Photos, The
+Photo tab).
 
 **The default node 01.** A clip new to DaVinci's Color page has one ungraded corrector, 01
 (pp. 3309, 3312); a new grade of the engine has no node, which colours the picture as that one
@@ -4048,7 +4909,9 @@ history; a headless engine has it too.
   A node with a qualifier is left out so too (`"why": "qualifier"`), and one whose Blur palette
   changes the picture at some frame (`"why": "blur"`: a Radius ever off 0.50, or Mist with a Mix
   ever below 100), named after `qualifier`, `windows` and `midtone_detail` where several apply;
-  a Blur palette at rest in any mode is baked as the rest of its node. The project's Input, Output
+  a Blur palette at rest in any mode is baked as the rest of its node. The node of the Photo tab
+  of a photo is left out so where Highlights, Shadows, Texture or Clarity is not 0, or Dehaze is
+  above 0 (`"why": "photo_detail"`); with only its other sliders moved it is baked, alone too. The project's Input, Output
   and Viewer LUTs and the transforms of colour management are not of the grade, and are not
   baked.
 - **The cube**: a `TITLE`, `LUT_3D_SIZE` and `size`³ rows, red fastest (Adobe's form, as
@@ -5473,6 +6336,24 @@ One Still Per Scene are not done. Each grab is logged as `still_grabbed` `{"widt
 build reads it back in some 30 ms and writes it in some 0.3 s as a PNG (deflated fast) or 0.2 s
 as an OpenEXR (RTX 4080 Laptop).
 
+**A still of a photo.** `still.grab {"photo": "p1", "album"?, "format"?}` grabs photo `p1` (the
+Color page as it grades a photo) in place of the frame of the monitor: the current version of the
+photo drawn apart from the monitors, as `photo.thumbnail` draws it, graded and framed, through the
+output transform, never highlighted, bypassed or compared, its longer side 3840 pixels at most (a
+photo longer than that drawn smaller, a shorter one at its own size). It needs no monitor, and so
+works in a headless engine too. It holds the grade of the version, node of the Photo tab and all,
+as its clip grade, in `grades.clip` and in `frozen.clip` alike (a photo has no keys), no timeline
+grade, `keyframes` `{"clip": null, "timeline": null}`, `level` `clip`, and an empty number (`name`
+`""`); its `source` has no timeline, frame, clip, group, track or shot (each `null`), the media
+that the version starts from as `media`, and `photo` `{"id", "version", "name"}`: the photo, the
+place of its version and the version's name. `gallery.list` gives the id of the photo as
+`source.photo`. A `clip`, or a `level` other than `clip`, with a photo is refused (`-32602`
+`{"reason": "photo"}`); a photo that is not there is `{"reason": "missing", "photo"}`; one whose
+file cannot be read is refused as `media.thumbnail` refuses media (`-32002`), nothing kept. Applied
+to a photo (`still.apply` with `{"level": "photo", ...}`), its grade is put in place whole, as
+`copy_grade` puts one, or, with `keep_photo_node`, after the photo's own node of the Photo tab,
+without the still's; to a clip, without its node of the Photo tab.
+
 ### Applying a still's grade
 
 `still.apply` sets the grades of `to` (targets as in Grades) from the still, as one transaction:
@@ -5488,7 +6369,11 @@ grade is refused (`-32001` `{"reason": "no_grade", "still", "grade"}`).
   `copy_grade` sets it: the ids of its nodes kept; with `preserve_nodes` N (0–10, Copy Grade:
   Preserve number of nodes, p. 3285) a target of at least N nodes keeps its first N in place of
   the first N of the still's, each of their kind and inputs (`wrong_node` otherwise; a still of
-  fewer nodes is `out_of_range` `preserve_nodes`).
+  fewer nodes is `out_of_range` `preserve_nodes`). With `keep_photo_node: true` (the Color page
+  grading photos), a photo keeps its own node of the Photo tab, the still's grade going after it
+  without one of its own, and N counts the nodes after it, as `copy_grade` with `keep_photo_node`
+  does (see The Photo tab); of an append, which never appends a node of the Photo tab, it changes
+  nothing.
 - `mode` `"append"` (Append Node Graph, p. 3290): its nodes after the target's, chained as
   `append_node_graph` chains them, with new ids, and those that lie somewhere of their own moved
   right of the target's nodes as `append_node_graph` moves them. `preserve_nodes` is of applying
@@ -5574,7 +6459,7 @@ those of the `set_grade` worked out.
 
 Every method that changes the Gallery tells every client `gallery.changed` `{}` before it
 answers, so that each can call `gallery.list` again. They work in a headless engine (an
-agent's), but for `still.grab`.
+agent's), but for `still.grab` of the timeline monitor (of a photo, it does).
 
 **Refusals.** `-32602` for params that are not the method's; `{"reason": "missing", "what":
 "still" | "album", "id"}` for an id of no still or album of the Gallery (of one of no shape of
@@ -6004,7 +6889,8 @@ real ids. For example:
 → in a new project, `"names": {"$c": "c2", "$t": "t1", "$v": "V1"}`.
 
 - Names may bind media, bins, timelines, tracks, clips, transitions, cues, nodes and groups (see
-  Grades), the nodes of a composition (see Compositions), including those
+  Grades), the nodes of a composition (see Compositions), photos (each of `add_photos`) and
+  albums (`add_album`, see Photos), including those
   inside an added timeline or track. A name can be referenced only by a **later input entry**,
   not elsewhere inside the same added object.
 - A clip's `link` (including `set_clip.link`) may declare a new `$group` on its first use. Later
@@ -6049,10 +6935,11 @@ real ids. For example:
 | `engine.yielding` | `{"to": "desktop"}`: the engine is about to end, to yield the project to the desktop's engine (see `engine.yield`) |
 | `media.proxy` | `{"media": "m1", "state": "queued" \| "running" \| "done" \| "failed", "progress": 0.5, "message"?: "..."}` (see Proxies) |
 | `media.waveform` | `{"media": "m1"}`, with the requested `stream`, exact `mix` array or `remix` count when present (background analysis finished; query again for data or error) |
-| `render.progress` | `{"job", "state": "running" \| "done" \| "failed" \| "cancelled", "frame", "frames", "fps", "path", "encoder"?, "message"?, "missing_luts"?, "measuring"?, "normalization"?}` (see Rendering a timeline, Grades in the picture, and The sound of an export) |
+| `render.progress` | `{"job", "state": "running" \| "done" \| "failed" \| "cancelled", "frame", "frames", "fps", "path", "encoder"?, "message"?, "missing_luts"?, "measuring"?, "normalization"?}`; of an export of photos `{"job", "kind": "photos", "state", "frame", "frames", "fps", "path", "failed", "photo"?, "part"?, "files"?, "message"?}` (see Rendering a timeline, Grades in the picture, The sound of an export, and Exporting photos) |
 | `scopes.frame` | `{"scope_id": "scope-1", "view": "timeline", "frame": n, "width": w, "height": h, "rgba": "<base64>"}`: a picture of a scope, to the connection that subscribed it only (see Scopes) |
 | `gallery.changed` | `{}`: the Gallery was changed; call `gallery.list` again (see The Gallery) |
 | `window_presets.changed` | `{}`: the window presets were changed; call `window_presets.list` again (see Window presets) |
+| `photo_presets.changed` | `{}`: the presets of the Photo page were changed; call `photo_presets.list` again (see Presets of the Photo page) |
 | `audio_presets.changed` | `{}`: the audio presets were changed; call `audio_presets.list` again (see Audio user presets) |
 | `view.pointer` | `{"monitor", "kind": "down" \| "move" \| "wheel" \| "up" \| "cancel", "button", "buttons", "delta", "clicks", "middle_moved", "x", "y", "inside", "window": {"x", "y"}, "shift", "ctrl", "alt"}`: what the pointer did on a view that takes it, to the connection that asked only (see Samples and the pointer) |
 | `window.state` | `{binding,capture,sequence,phase,reason,selected,event,revision,keys,selected_points}`: owner-only arming, armed, refused and ended states (see Circular and Gradient Window controls) |
@@ -6123,9 +7010,9 @@ commits to it; and any client may send transactions. So:
 | `-32700` | the line is not JSON (id `null`) | |
 | `-32600` | not a request object, `jsonrpc` is not `"2.0"`, no `method`, a bad `id` (answered with id `null`), a request before `hello`, a second `hello`, a `hello` of another protocol, a line over 16 MiB, `view.*` or `engine.yield` from a client that is not the desktop | `{"reason": "protocol", "supported": [2]}` for a `hello` of another protocol |
 | `-32601` | no such method; `view.*` (but `view.sample` of a frame drawn off screen), `transport.*` and `scopes.*` (but `scopes.statistics` of a frame drawn off screen) in a `--headless` engine; `media.make_proxy` in an engine that makes no proxies; `engine.yield` in an engine that is not headless | |
-| `-32602` | params are not what the method takes (or not an object); an operation that cannot be read; a bad `$name`; a speed of `transport.play` out of −8…8 or 0; `transport.scrub_audio`, `transport.loop` or `transport.play_range` of the source monitor (`{"reason": "monitor"}`); a range of `transport.play_range` that begins before 0 or does not end after it begins (`{"reason": "range"}`); a `level` of `audio.monitor` over 0 dB (`{"reason": "level"}`); `transport.load` of media or a timeline not in the project; `timeline.duration` of a timeline not there; `media.import` or `media.inspect` with no paths or a relative path; `media.thumbnail`, `media.waveform` or `media.make_proxy` of media not there; `media.waveform` of a `stream` that is not a stream of sound of the media, or of a `mix` naming a source channel that the media does not have; `media.thumbnail` of a frame outside the media, a height outside 1…270 or a width over 16384; a bad parent or rectangle of `view.*`; `render.start` with a bad path, codec, quality, timeline, range (an empty timeline has none, so it cannot be exported), `subtitle_tracks` or `audio` (see The sound of an export), and `render.cancel` of a job that is not there; `scopes.*` with bad settings, a scope that is not the connection's, too many scopes or bins out of range; `luts.list` with a `folder` outside the roots; `grade.export_lut` of a size, path, grade or node that it does not take; `transaction.apply` with a `gesture` id that is empty or longer than 64 characters; `view.sample` off the frame or of an even size, and `view.sample` or `scopes.statistics` naming a node that cannot be drawn; `viewer.fusion`, or a `fusion` of `view.sample` or `scopes.statistics`, naming a clip or a node of a composition that the timeline has not | `{"index": i, "reason": "invalid_op"}` for an operation that cannot be read; see names above; `{"reason": "speed"}`; `{"index": i, "path": "...", "reason": "relative"}`; `{"reason": "parent"}` or `{"reason": "rect"}` (`view.*`); `{"reason": "missing", "media": "..."}` or `{"reason": "missing", "timeline": "..."}` (`render.start` too); `{"reason": "stream", "stream": n}` (`media.waveform`, also of a `mix`); `{"reason": "channel", "stream": n, "channel": c}` (a `mix` of `media.waveform`); `{"reason": "out_of_range", "frame": n}`; `{"reason": "subtitle_track", "track": "..."}` for a `subtitle_tracks` entry that is not a subtitle track of the timeline, or is named twice; `{"reason": "bus" \| "rate" \| "audio_codec" \| "bitrate" \| "standard" \| "target", ...}` (the `audio` of `render.start`); `{"reason": "settings" \| "missing" \| "too_many" \| "bins", ...}` (`scopes.*`, see Scopes); `{"reason": "outside_roots", "folder": "..."}` (`luts.list`); `{"reason": "size" \| "path" \| "missing" \| "not_a_corrector" \| "cannot_bake", ...}` (`grade.export_lut`, see Generate LUT); `{"reason": "gesture"}`; `{"reason": "outside" \| "size" \| "monitor" \| "node" \| "grade" \| "timeline" \| "clip"}` (see Samples and the pointer); `{"reason": "clip" \| "wrong_track" \| "node" \| "monitor" \| "fusion", ...}` (see The Fusion view) |
-| `-32001` | a transaction, undo or redo was refused; the project is exactly as it was; or `render.start` was refused before anything was written or taken away (with `{"reason":"stopping"}` while the engine is stopping; with no `data` when the export could not be started) | the refusal, below |
-| `-32002` | `media.import` or `media.inspect`: a file cannot be read; nothing was added. `transport.load`, `media.thumbnail`, `media.waveform`: the file of the media cannot be opened or decoded. The analysis of the engine stopped (no `data`) | `{"path": "<as sent>", "reason": "...", "message": "..."}`, below |
+| `-32602` | params are not what the method takes (or not an object); an operation that cannot be read; a bad `$name`; a speed of `transport.play` out of −8…8 or 0; `transport.scrub_audio`, `transport.loop` or `transport.play_range` of the source monitor (`{"reason": "monitor"}`); a range of `transport.play_range` that begins before 0 or does not end after it begins (`{"reason": "range"}`); a `level` of `audio.monitor` over 0 dB (`{"reason": "level"}`); `transport.load` of media or a timeline not in the project; `timeline.duration` of a timeline not there; `media.import` or `media.inspect` with no paths or a relative path; `media.thumbnail`, `media.waveform` or `media.make_proxy` of media not there; `media.metadata` of media not there or whose picture is not a still (`{"reason": "not_still", "media": "..."}`); `media.waveform` of a `stream` that is not a stream of sound of the media, or of a `mix` naming a source channel that the media does not have; `media.thumbnail` of a frame outside the media, a height outside 1…270 or a width over 16384; a bad parent or rectangle of `view.*`; `render.start` with a bad path, codec, quality, timeline, range (an empty timeline has none, so it cannot be exported), `subtitle_tracks` or `audio` (see The sound of an export), and `render.cancel` of a job that is not there; `scopes.*` with bad settings, a scope that is not the connection's, too many scopes or bins out of range; `luts.list` with a `folder` outside the roots; `grade.export_lut` of a size, path, grade or node that it does not take; `transaction.apply` with a `gesture` id that is empty or longer than 64 characters; `view.sample` off the frame or of an even size, and `view.sample` or `scopes.statistics` naming a node that cannot be drawn; `viewer.fusion`, or a `fusion` of `view.sample` or `scopes.statistics`, naming a clip or a node of a composition that the timeline has not | `{"index": i, "reason": "invalid_op"}` for an operation that cannot be read; see names above; `{"reason": "speed"}`; `{"index": i, "path": "...", "reason": "relative"}`; `{"reason": "parent"}` or `{"reason": "rect"}` (`view.*`); `{"reason": "missing", "media": "..."}` or `{"reason": "missing", "timeline": "..."}` (`render.start` too); `{"reason": "stream", "stream": n}` (`media.waveform`, also of a `mix`); `{"reason": "channel", "stream": n, "channel": c}` (a `mix` of `media.waveform`); `{"reason": "out_of_range", "frame": n}`; `{"reason": "subtitle_track", "track": "..."}` for a `subtitle_tracks` entry that is not a subtitle track of the timeline, or is named twice; `{"reason": "bus" \| "rate" \| "audio_codec" \| "bitrate" \| "standard" \| "target", ...}` (the `audio` of `render.start`); `{"reason": "settings" \| "missing" \| "too_many" \| "bins", ...}` (`scopes.*`, see Scopes); `{"reason": "outside_roots", "folder": "..."}` (`luts.list`); `{"reason": "size" \| "path" \| "missing" \| "not_a_corrector" \| "cannot_bake", ...}` (`grade.export_lut`, see Generate LUT); `{"reason": "gesture"}`; `{"reason": "outside" \| "size" \| "monitor" \| "node" \| "grade" \| "timeline" \| "clip"}` (see Samples and the pointer); `{"reason": "clip" \| "wrong_track" \| "node" \| "monitor" \| "fusion", ...}` (see The Fusion view) |
+| `-32001` | a transaction, undo or redo was refused; the project is exactly as it was; or `render.start` or `photo.export` was refused before anything was written or taken away (with `{"reason":"stopping"}` while the engine is stopping; with no `data` when the export could not be started) | the refusal, below |
+| `-32002` | `media.import` or `media.inspect`: a file cannot be read; nothing was added. `transport.load`, `media.thumbnail`, `media.waveform`: the file of the media cannot be opened or decoded. `media.metadata`: the file of the still cannot be opened or read. The analysis of the engine stopped (no `data`) | `{"path": "<as sent>", "reason": "...", "message": "..."}`, below |
 | `-32003` | `view.*`: the view cannot be made, there is none, or its window is gone | `{"reason": "..."}`, see The view |
 | `-32004` | `transport.*`: no media is loaded, the transport has stopped, or the test hook could not draw; `scopes.statistics`: the monitor shows nothing, or its frame could not be measured; `viewer.fusion` of a clip while the timeline monitor shows no timeline | `{"reason": "..."}`, see The transport; `not_loaded` or `draw` (see Scopes); `not_loaded` (see The Fusion view) |
 
@@ -6146,7 +7033,8 @@ transaction, undo or redo, with
 `"index": i` (the place of the refused operation in `ops`) when an operation was refused, and
 `{"reason": "empty", "message": ...}` for a transaction with no operations. An undo or a redo is
 refused only through a bug of the engine. The refusals that are not of a transaction
-(`stale_revision`, and `busy`, `exists`, `part_exists`, `source` and `stopping` of `render.start`) carry no
+(`stale_revision`, and `busy`, `exists`, `part_exists`, `source` and `stopping` of `render.start`,
+and `busy` and `stopping` of `photo.export`) carry no
 `message` in `data`: it is the `message` of the error. Each `reason` and its fields:
 
 | reason | fields | meaning |
@@ -6171,12 +7059,12 @@ refused only through a bug of the engine. The refusals that are not of a transac
 | `not_absolute` | `path` | the `path` of a proxy is not absolute (`C:\…`, `\\server\…` or `/…`) |
 | `not_a_proxy_path` | `path` | the `path` of a proxy is not a file of the engine's own: `<id>-<12 hex digits>.mov` directly in `<project>/cache/proxies` (see Security) |
 | `empty` | | the transaction has no operations |
-| `stale_revision` | `expected`, `actual` | `transaction.apply` or `render.start` with a `revision` that is not the project's (see Methods, and Rendering a timeline) |
-| `busy` | | `render.start` while an export is running |
+| `stale_revision` | `expected`, `actual` | `transaction.apply`, `render.start` or `photo.export` with a `revision` that is not the project's (see Methods, Rendering a timeline, and Exporting photos) |
+| `busy` | | `render.start` or `photo.export` while an export (of a timeline or of photos) is running |
 | `exists` | `path` | `render.start` without `replace` onto an existing movie or SRT |
 | `part_exists` | `path` | `render.start` where the partial file `<path>.part` of the movie or an SRT is there (see Rendering a timeline) |
 | `source` | `path`, `media` | `render.start` onto the file of media of the project, or of its proxy |
-| `stopping` | | `render.start` while the engine is stopping |
+| `stopping` | | `render.start` or `photo.export` while the engine is stopping |
 
 ### Additional schema 2 and edit refusals
 

@@ -1,5 +1,6 @@
 //! Lines and dots that a page has the view draw over its picture: the motion path of a clip in
-//! the timeline viewer of the Edit page (`view.overlay` of `PROTOCOL.md`).
+//! the timeline viewer of the Edit page, and the crop box of the Photo page with the picture
+//! outside it shaded (`view.overlay` of `PROTOCOL.md`).
 //!
 //! The page says what is where, in pixels of the picture from its top left corner (a pixel's
 //! centre at `.5`, as the pointer is told); the view says how each kind of mark looks, so that
@@ -24,6 +25,9 @@ pub const HALO: f32 = 1.0;
 const LIGHT: [f32; 3] = [1.0, 1.0, 1.0];
 /// The colour under every mark.
 const DARK: [f32; 3] = [0.0, 0.0, 0.0];
+/// How much of the picture outside a shaded rectangle is covered by black: what Lightroom's crop
+/// tool dims outside its box looks like, chosen by eye.
+pub const SHADE: f32 = 0.6;
 
 /// What a dot marks, which says how it is drawn.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -68,6 +72,9 @@ pub struct Marks {
     pub lines: Vec<Vec<[f64; 2]>>,
     /// Dots, drawn in this order over the lines: the last lie on top.
     pub dots: Vec<Dots>,
+    /// A rectangle of the picture, left, top, width and height in its pixels, outside which the
+    /// picture is darkened by [`SHADE`] under the lines and the dots; or none.
+    pub shade: Option<[f64; 4]>,
 }
 
 impl Marks {
@@ -80,7 +87,8 @@ impl Marks {
     /// What is drawn for the marks where `map` places the picture: the strokes of the lines,
     /// then the disks of the dots, in device pixels. With `under`, the dark marks that lie
     /// beneath them, each larger by [`HALO`]; a line's are as long, and drawn wider by the
-    /// painter.
+    /// painter; and, first of all, the shade: four rectangles about the one that is not shaded,
+    /// which meet on the same device edges and so cover each pixel once.
     #[allow(
         clippy::cast_possible_truncation,
         reason = "quantize once for the CPU and the GPU, as the Window controls do"
@@ -92,6 +100,9 @@ impl Marks {
         };
         let colour = |own: [f32; 3]| if under { DARK } else { own };
         let mut out = Vec::new();
+        if let Some(shade) = self.shade.filter(|_| under) {
+            out.extend(self.shaded(shade, map));
+        }
         for line in &self.lines {
             out.extend(line.windows(2).filter_map(|ends| {
                 Primitive::stroke(device(ends[0]), device(ends[1]), colour(LIGHT))
@@ -109,6 +120,38 @@ impl Marks {
             );
         }
         out
+    }
+
+    /// The rectangles that shade the picture about `rect` (left, top, width, height in its
+    /// pixels, kept within it), in device pixels: above, below, left and right of it.
+    #[allow(
+        clippy::cast_possible_truncation,
+        reason = "quantize once for the CPU and the GPU, as the Window controls do"
+    )]
+    fn shaded(&self, rect: [f64; 4], map: ViewportMap) -> Vec<Primitive> {
+        let (width, height) = (f64::from(self.picture.0), f64::from(self.picture.1));
+        if !rect.iter().all(|v| v.is_finite()) {
+            return Vec::new();
+        }
+        let left = rect[0].clamp(0.0, width);
+        let top = rect[1].clamp(0.0, height);
+        let right = (rect[0] + rect[2].max(0.0)).clamp(left, width);
+        let bottom = (rect[1] + rect[3].max(0.0)).clamp(top, height);
+        let device = |x: f64, y: f64| {
+            let (x, y) = map.to_device((x, y));
+            [x as f32, y as f32]
+        };
+        [
+            (0.0, 0.0, width, top),
+            (0.0, bottom, width, height),
+            (0.0, top, left, bottom),
+            (right, top, width, bottom),
+        ]
+        .into_iter()
+        .filter_map(|(x0, y0, x1, y1)| {
+            Primitive::shade(device(x0, y0), device(x1, y1), DARK, SHADE)
+        })
+        .collect()
     }
 }
 
@@ -146,6 +189,7 @@ mod tests {
                     at: vec![[110.0, 20.0]],
                 },
             ],
+            shade: None,
         }
     }
 
@@ -221,9 +265,81 @@ mod tests {
                 kind: DotKind::Key,
                 at: vec![[f64::INFINITY, 0.0], [5.0, 5.0]],
             }],
+            shade: None,
         };
         let drawn = odd.primitives(map(), false);
         assert_eq!(drawn.len(), 1);
         assert_eq!(drawn[0].geometry.centre, [10.0, 60.0]);
+    }
+
+    #[test]
+    fn the_shade_covers_the_picture_about_its_rectangle_once_under_the_marks() {
+        let shaded = Marks {
+            shade: Some([50.0, 20.0, 100.0, 40.0]),
+            ..marks()
+        };
+        // Over the marks, nothing is shaded; under them, the shade comes first.
+        assert_eq!(
+            shaded.primitives(map(), false).len(),
+            marks().primitives(map(), false).len()
+        );
+        let under = shaded.primitives(map(), true);
+        assert_eq!(under.len(), marks().primitives(map(), true).len() + 4);
+        let rectangles: Vec<_> = under[..4].iter().collect();
+        assert!(rectangles.iter().all(|p| p.kind > 3.5 && p.colour == DARK));
+        // The picture lies 50 device pixels down and is shown twice as large: a pixel of the
+        // screen is in one rectangle at most, and in none inside the crop.
+        let covered = |at: [f32; 2]| {
+            rectangles
+                .iter()
+                .map(|p| p.alpha(at, LINE_WIDTH))
+                .filter(|alpha| *alpha > 0.0)
+                .count()
+        };
+        // Inside: from (100, 90) to (300, 170) on the screen.
+        assert_eq!(covered([200.5, 130.5]), 0);
+        assert_eq!(covered([100.5, 90.5]), 0);
+        // Above, below, at the left and at the right, and at the corners: once each.
+        for at in [
+            [200.5, 60.5],
+            [200.5, 200.5],
+            [50.5, 130.5],
+            [350.5, 130.5],
+            [10.5, 60.5],
+            [390.5, 240.5],
+            [99.5, 89.5],
+            [300.5, 170.5],
+        ] {
+            assert_eq!(covered(at), 1, "{at:?}");
+        }
+        let alpha = rectangles
+            .iter()
+            .map(|p| p.alpha([200.5, 60.5], LINE_WIDTH))
+            .fold(0.0_f32, f32::max);
+        assert!((alpha - SHADE).abs() < 1e-6);
+        // A rectangle as large as the picture shades nothing, and one off it all of it.
+        let whole = Marks {
+            shade: Some([0.0, 0.0, 200.0, 100.0]),
+            ..marks()
+        };
+        assert_eq!(
+            whole.primitives(map(), true).len(),
+            marks().primitives(map(), true).len()
+        );
+        let none = Marks {
+            shade: Some([500.0, 500.0, 10.0, 10.0]),
+            ..marks()
+        };
+        let drawn = none.primitives(map(), true);
+        assert!(drawn[0].alpha([200.5, 130.5], LINE_WIDTH) > 0.0);
+        // One that is no number shades nothing.
+        let odd = Marks {
+            shade: Some([f64::NAN, 0.0, 10.0, 10.0]),
+            ..marks()
+        };
+        assert_eq!(
+            odd.primitives(map(), true).len(),
+            marks().primitives(map(), true).len()
+        );
     }
 }

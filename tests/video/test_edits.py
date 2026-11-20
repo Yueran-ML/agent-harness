@@ -238,6 +238,11 @@ def test_operations_set_what_is_given_and_tell_null_from_left_out() -> None:
     assert edits.set_media("m1", name="Talk", mark_out=LEFT_OUT) == {
         "op": "set_media", "id": "m1", "name": "Talk",
     }  # fmt: skip
+    # The picture as its file is read again: only what is given is written.
+    assert edits.set_media("m1", width=4032, height=3024, rotation=270, mirror=False) == {
+        "op": "set_media", "id": "m1", "width": 4032, "height": 3024, "rotation": 270,
+        "mirror": False,
+    }  # fmt: skip
     assert edits.set_track("t1", "A1", locked=True) == {
         "op": "set_track", "timeline": "t1", "id": "A1", "locked": True,
     }  # fmt: skip

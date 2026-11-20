@@ -162,6 +162,7 @@ fn described(target: &Target) -> String {
         Target::PreClip { group } => format!("pre-clip grade of group {group}"),
         Target::PostClip { group } => format!("post-clip grade of group {group}"),
         Target::Timeline { timeline } => format!("timeline {timeline}"),
+        Target::Photo { photo } => format!("photo {photo}"),
     }
 }
 
@@ -224,12 +225,41 @@ fn grade_at<'p>(
         Target::PreClip { group } => (&group_of(group)?.pre, at(frame.unwrap_or(0))),
         Target::PostClip { group } => (&group_of(group)?.post, at(frame.unwrap_or(0))),
         Target::Timeline { timeline } => (&timeline_of(timeline)?.grade, at(frame.unwrap_or(0))),
+        // The grade of the current version of a photo, which has no keys and no frames.
+        Target::Photo { photo } => {
+            let look = project
+                .photos
+                .iter()
+                .find(|found| found.id == *photo)
+                .and_then(columbina_model::Photo::current)
+                .ok_or_else(|| {
+                    refused(
+                        format!("there is no photo {photo}"),
+                        json!({"reason": "missing", "photo": photo}),
+                    )
+                })?;
+            (&look.grade, 0.0)
+        }
     })
 }
 
 /// Why a corrector cannot be baked, if it cannot: it reads the pixels about each one, or it has a
-/// qualifier, whose node "will be completely ignored" (p. 3413).
+/// qualifier, whose node "will be completely ignored" (p. 3413). The node of the Photo tab of a
+/// photo cannot be baked where a slider of it reads the pixels about each one (Highlights,
+/// Shadows, Texture, Clarity, and Dehaze above 0: `photo_detail`).
 fn unbakeable(node: &Node) -> Option<&'static str> {
+    if let NodeKind::Photo(basic) = &node.kind {
+        let local = [
+            basic.highlights,
+            basic.shadows,
+            basic.texture,
+            basic.clarity,
+        ]
+        .iter()
+        .any(|value| *value != 0.0)
+            || basic.dehaze > 0.0;
+        return local.then_some("photo_detail");
+    }
     let NodeKind::Corrector(corrector) = &node.kind else {
         return None;
     };
@@ -275,7 +305,7 @@ fn alone(grade: &Grade, id: &str) -> Result<Grade, Fault> {
                 json!({"reason": "missing", "node": id}),
             )
         })?;
-    if !matches!(node.kind, NodeKind::Corrector(_)) {
+    if !matches!(node.kind, NodeKind::Corrector(_) | NodeKind::Photo(_)) {
         return Err(refused(
             format!("node {id} is not a corrector, and does nothing alone"),
             json!({"reason": "not_a_corrector", "node": id}),

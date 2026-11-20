@@ -1,0 +1,1430 @@
+/*
+ * The Photo page, laid out as the Photo page of DaVinci Resolve 21: a bar at the top; beneath it the albums and the stills at
+ * the left, the viewer (or the LightBox) in the middle and the inspector at the right; the filmstrip at the foot.
+ *
+ * The page is also the body of the studio (`.studio-body`, a row of panes in Studio.css), so the rule that makes it a grid
+ * names both classes, as the Color page's does. The parts are named one by one, so that a sheet that the page opens (a dialog,
+ * drawn above the window) is not taken for one of them.
+ */
+.studio-body.photo-page {
+  display: grid;
+}
+
+.photo-page {
+  grid-template-columns: clamp(220px, 22cqi, 320px) minmax(0, 1fr) clamp(240px, 24cqi, 340px);
+  grid-template-rows: auto minmax(200px, 1fr) auto;
+  grid-template-areas:
+    "bar bar bar"
+    "side center inspector"
+    "strip strip strip";
+  /*
+   * The colours of the sixteen labels of a photo, the clip colours of Resolve, Orange to Chocolate. They are what a label is, not
+   * a colour of the theme, and are the same in either theme, as the colours of the nodes of the Fusion page are.
+   */
+  --photo-label-orange: #ef8a2c;
+  --photo-label-apricot: #f2b06e;
+  --photo-label-yellow: #e6c63f;
+  --photo-label-lime: #a2c93e;
+  --photo-label-olive: #6f8d34;
+  --photo-label-green: #43a55c;
+  --photo-label-teal: #2fa3a0;
+  --photo-label-navy: #33508a;
+  --photo-label-blue: #4c8edb;
+  --photo-label-purple: #8c5cd0;
+  --photo-label-violet: #bd6ad6;
+  --photo-label-pink: #e27bb3;
+  --photo-label-tan: #c6a67c;
+  --photo-label-beige: #d9c9a9;
+  --photo-label-brown: #925f3e;
+  --photo-label-chocolate: #64412b;
+}
+
+.photo-bar, .photo-side, .photo-center, .photo-inspector, .photo-strip {
+  min-width: 0;
+  min-height: 0;
+  background: var(--ink-1);
+}
+
+.photo-empty {
+  padding: var(--s3);
+}
+
+.photo-gap {
+  flex: 1;
+}
+
+/* --- The bar. */
+.photo-bar {
+  grid-area: bar;
+  min-height: 36px;
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  padding: 0 var(--s2);
+  overflow-x: auto;
+}
+
+.photo-tool {
+  height: 28px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 0 var(--s2);
+  border-radius: var(--r1);
+  font-size: var(--text-caption);
+  color: var(--moon-2);
+  white-space: nowrap;
+}
+
+.photo-tool:hover:not(:disabled) {
+  color: var(--moon-0);
+  background: var(--ink-3);
+}
+
+.photo-tool[aria-pressed='true'] {
+  color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.photo-tool:disabled {
+  color: var(--moon-3);
+}
+
+.photo-bar-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--text-caption);
+  font-weight: 600;
+  color: var(--moon-1);
+}
+
+.photo-note {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s1);
+  min-width: 0;
+  padding: 0 var(--s1) 0 var(--s2);
+  border-radius: var(--r1);
+  background: var(--warn-wash);
+  font-size: var(--text-caption);
+  color: var(--moon-0);
+}
+
+.photo-keys {
+  display: inline-flex;
+  color: var(--moon-3);
+}
+
+/* --- The albums and the stills, at the left. */
+.photo-side {
+  grid-area: side;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  background: var(--line);
+}
+
+/* The albums and the stills, or the presets, under the tabs at the top of the left. */
+.photo-side-tabs {
+  background: var(--ink-1);
+}
+
+.photo-side-panel {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  background: var(--line);
+}
+
+.photo-albums, .photo-stills {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  padding: var(--s2);
+  background: var(--ink-1);
+}
+
+.photo-panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s1);
+  margin-bottom: var(--s1);
+}
+
+.photo-tools {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--s1);
+}
+
+.photo-album-tree, .photo-still-list {
+  flex: 1;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  overflow: auto;
+}
+
+.photo-album {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 28px;
+  padding-right: 4px;
+  border-radius: var(--r1);
+  font-size: var(--text-caption);
+  color: var(--moon-1);
+  cursor: default;
+}
+
+.photo-album:hover {
+  background: var(--ink-2);
+}
+
+.photo-album[aria-selected='true'] {
+  background: var(--accent-soft);
+  color: var(--moon-0);
+}
+
+.photo-album:focus-visible, .photo-still:focus-visible, .photo-card:focus-visible {
+  outline: 1px solid var(--accent);
+  outline-offset: -1px;
+}
+
+.photo-album svg {
+  flex: none;
+}
+
+.photo-album-expand {
+  flex: none;
+  width: 12px;
+  display: flex;
+}
+
+.photo-album-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.photo-album-count {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+}
+
+.photo-still {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  padding: 2px 4px;
+  border-radius: var(--r1);
+  font-size: var(--text-caption);
+  color: var(--moon-1);
+}
+
+.photo-still:hover {
+  background: var(--ink-2);
+}
+
+.photo-still[aria-selected='true'] {
+  background: var(--accent-soft);
+  color: var(--moon-0);
+}
+
+.photo-still .pool-thumbnail {
+  flex: none;
+  width: 48px;
+}
+
+.photo-still-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.photo-still-mark {
+  flex: none;
+  display: inline-flex;
+  color: var(--ok);
+}
+
+.photo-add {
+  margin-top: var(--s2);
+}
+
+/* --- The viewer, or the LightBox, in the middle. */
+.photo-center {
+  grid-area: center;
+  display: flex;
+  flex-direction: column;
+  background: var(--ink-0);
+}
+
+.photo-viewer {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--s2);
+  padding: var(--s3);
+}
+
+.photo-viewer-picture {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--moon-3);
+}
+
+/* The still scaled to fit the viewer, never larger than the engine drew it. */
+.photo-viewer-picture img {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+}
+
+.photo-viewer-note {
+  flex: none;
+  max-width: 60ch;
+  text-align: center;
+  color: var(--moon-3);
+}
+
+.photo-lightbox {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.photo-filters {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s2) var(--s3);
+  padding: var(--s2);
+  border-bottom: 1px solid var(--line);
+  background: var(--ink-1);
+}
+
+.photo-filters[data-filtered] {
+  box-shadow: inset 0 -2px 0 var(--accent);
+}
+
+.photo-filter {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s1);
+  font-size: var(--text-caption);
+  color: var(--moon-2);
+}
+
+.photo-filter .field {
+  width: auto;
+  min-width: 0;
+  min-height: 26px;
+  height: 26px;
+  font-size: var(--text-caption);
+}
+
+.photo-filter-graded {
+  color: var(--moon-3);
+}
+
+.photo-filter-count {
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+}
+
+.photo-grid {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  align-content: start;
+  gap: var(--s2);
+  margin: 0;
+  padding: var(--s2);
+  list-style: none;
+  overflow: auto;
+}
+
+/* --- A photo, in the filmstrip or the LightBox. */
+.photo-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s1);
+  min-width: 0;
+  padding: 2px;
+  border: 2px solid transparent;
+  border-radius: var(--r1);
+  font-size: 10px;
+  color: var(--moon-2);
+}
+
+.photo-card[data-chosen] {
+  border-color: var(--moon-3);
+}
+
+/* The current photo: outlined in the accent, as the Color page outlines its current clip. */
+.photo-card[data-current] {
+  border-color: var(--accent);
+}
+
+/* A photo rejected is dimmed, as Lightroom dims it. */
+.photo-card[data-flag='reject'] .photo-card-picture {
+  opacity: 0.45;
+}
+
+.photo-card-picture {
+  display: flex;
+  width: 100%;
+  aspect-ratio: 3 / 2;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  background: var(--ink-0);
+  color: var(--moon-3);
+}
+
+.photo-card-picture img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.photo-card-foot {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 15px;
+}
+
+.photo-card-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.photo-card-versions {
+  flex: none;
+  font-family: var(--font-mono);
+  color: var(--moon-3);
+}
+
+.photo-marks {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.photo-stars {
+  letter-spacing: -1px;
+  color: var(--warn);
+}
+
+.photo-flag {
+  display: inline-flex;
+}
+
+.photo-flag[data-flag='pick'] {
+  color: var(--moon-0);
+}
+
+.photo-flag[data-flag='reject'] {
+  color: var(--bad);
+}
+
+.photo-swatch {
+  flex: none;
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+  box-shadow: inset 0 0 0 1px var(--line-strong);
+}
+
+.photo-swatch[data-label='none'] {
+  background: transparent;
+}
+
+/* --- The filmstrip, at the foot. */
+.photo-strip {
+  grid-area: strip;
+}
+
+.photo-strip-list {
+  display: flex;
+  gap: var(--s2);
+  min-height: 112px;
+  margin: 0;
+  padding: var(--s2);
+  list-style: none;
+  overflow-x: auto;
+  overscroll-behavior: contain;
+}
+
+.photo-strip-list .photo-card {
+  flex: none;
+  width: 120px;
+}
+
+/* --- The inspector, at the right. */
+.photo-inspector {
+  grid-area: inspector;
+  display: flex;
+  flex-direction: column;
+}
+
+.photo-tabs {
+  flex: none;
+  display: flex;
+  gap: var(--s1);
+  padding: var(--s1) var(--s2) 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.photo-tabs [role='tab'] {
+  height: 30px;
+  padding: 0 var(--s2);
+  border-radius: var(--r1) var(--r1) 0 0;
+  font-size: var(--text-caption);
+  color: var(--moon-2);
+}
+
+.photo-tabs [role='tab']:hover {
+  color: var(--moon-0);
+}
+
+.photo-tabs [role='tab'][aria-selected='true'] {
+  color: var(--accent);
+  box-shadow: inset 0 -2px 0 var(--accent);
+}
+
+.photo-tab-panel {
+  flex: 1;
+  min-height: 0;
+  padding: var(--s3);
+  overflow: auto;
+}
+
+.photo-tab-later {
+  max-width: 40ch;
+}
+
+.photo-file {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s3);
+}
+
+.photo-file-name {
+  margin: 0;
+  font-size: var(--text-ui);
+  overflow-wrap: anywhere;
+  color: var(--moon-0);
+}
+
+.photo-facts {
+  margin: 0;
+  font-size: var(--text-caption);
+}
+
+.photo-facts > div {
+  display: grid;
+  grid-template-columns: 90px minmax(0, 1fr);
+  gap: var(--s2);
+  margin: 4px 0;
+}
+
+.photo-facts dt {
+  color: var(--moon-2);
+}
+
+.photo-facts dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+  user-select: text;
+  color: var(--moon-1);
+}
+
+.photo-setting {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s1);
+}
+
+.photo-setting-name {
+  font-size: var(--text-caption);
+  color: var(--moon-2);
+}
+
+.photo-choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s1);
+}
+
+.photo-star {
+  color: var(--moon-3);
+}
+
+.photo-star[data-lit] {
+  color: var(--warn);
+}
+
+.photo-flag-choice[aria-pressed='true'] {
+  color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.photo-label-field {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+}
+
+.photo-label-field .field {
+  min-height: 28px;
+  font-size: var(--text-caption);
+}
+
+.photo-versions .overline {
+  margin: 0 0 var(--s1);
+}
+
+.photo-version-list {
+  margin: 0 0 var(--s2);
+  padding: 0;
+  list-style: none;
+}
+
+.photo-version {
+  display: flex;
+  align-items: center;
+  gap: var(--s1);
+  border-radius: var(--r1);
+}
+
+.photo-version[data-current] {
+  background: var(--accent-soft);
+}
+
+.photo-version-name {
+  flex: 1;
+  min-width: 0;
+  height: 28px;
+  padding: 0 var(--s2);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  text-align: left;
+  font-size: var(--text-caption);
+  color: var(--moon-1);
+}
+
+.photo-version-name:disabled {
+  color: var(--accent);
+}
+
+.photo-confirm-name {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+/* --- What the File tab says of a file, and what is written of a photo. */
+.photo-file-name {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+}
+
+/* The mark of a live photo, and of a version that plays a video of its own. */
+.photo-live {
+  flex: none;
+  padding: 0 4px;
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  font-size: 9px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--moon-1);
+}
+
+.photo-metadata .overline {
+  margin: 0 0 var(--s1);
+}
+
+.photo-facts dd {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+
+/* Whence a time or a place is: set by hand, which wins, in the accent; from the file, quietly. */
+.photo-source {
+  padding: 0 4px;
+  border-radius: var(--r1);
+  font-size: 10px;
+  color: var(--moon-2);
+  background: var(--ink-3);
+}
+
+.photo-source[data-source='hand'] {
+  color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.photo-overridden {
+  color: var(--moon-3);
+}
+
+.photo-text {
+  min-height: 28px;
+  padding: 4px var(--s2);
+  font-size: var(--text-caption);
+}
+
+textarea.photo-text {
+  resize: vertical;
+}
+
+.photo-keywords {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.photo-keyword {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s1);
+  padding: 1px 2px 1px 6px;
+  border-radius: 999px;
+  font-size: var(--text-caption);
+  color: var(--moon-0);
+  background: var(--ink-3);
+}
+
+/* A keyword that only some of the photos chosen have. */
+.photo-keyword[data-partial] {
+  color: var(--moon-2);
+  background: transparent;
+  box-shadow: inset 0 0 0 1px var(--line-strong);
+}
+
+.photo-keyword-remove {
+  display: inline-grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  border-radius: 999px;
+  color: var(--moon-2);
+}
+
+.photo-keyword-remove:hover {
+  color: var(--moon-0);
+  background: var(--ink-4);
+}
+
+.photo-version-file {
+  flex: none;
+  max-width: 40%;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: 10px;
+  color: var(--moon-2);
+}
+
+/* --- The engine's view of the photo, with its tools above it. */
+.photo-viewer[data-drawn] {
+  align-items: stretch;
+  justify-content: flex-start;
+  gap: 0;
+  padding: 0;
+}
+
+.photo-viewer[data-drawn] > .viewer {
+  flex: 1;
+  min-height: 0;
+}
+
+.photo-viewer-tools {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: var(--s1);
+  padding: var(--s1) var(--s2);
+  background: var(--ink-1);
+}
+
+.photo-viewer-size {
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+}
+
+/* --- The import of photos, above the albums. */
+.photo-import {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
+  padding: var(--s2);
+  background: var(--ink-1);
+}
+
+.photo-import-commands {
+  justify-content: flex-start;
+}
+
+.photo-import-progress {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s2);
+  font-size: var(--text-caption);
+  color: var(--moon-1);
+}
+
+.photo-import-progress progress {
+  flex: 1;
+  min-width: 80px;
+  accent-color: var(--accent);
+}
+
+.photo-import-summary {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s1);
+  font-size: var(--text-caption);
+  color: var(--moon-1);
+}
+
+.photo-import-summary > p {
+  margin: 0;
+}
+
+.photo-left-out summary {
+  cursor: pointer;
+  color: var(--moon-1);
+}
+
+/* What the user is to do something about: originals in iCloud alone, files elsewhere on the Mac. */
+.photo-left-out[data-kind='icloud'] summary,
+.photo-left-out[data-kind='referenced'] summary {
+  color: var(--warn);
+}
+
+.photo-left-out ul {
+  max-height: 160px;
+  margin: var(--s1) 0 0;
+  padding-left: var(--s4);
+  overflow: auto;
+  color: var(--moon-2);
+}
+
+.photo-import-options {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
+}
+
+.photo-check {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+}
+
+/* A narrow studio: the viewer above the filmstrip, the albums and the inspector beneath, the page scrolled. */
+@container studio (max-width: 760px) {
+  .studio-body.photo-page {
+    overflow: auto;
+  }
+
+  .photo-page {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(240px, 1fr) auto minmax(260px, auto) auto;
+    grid-template-areas:
+      "bar"
+      "center"
+      "strip"
+      "side"
+      "inspector";
+  }
+}
+
+/* --- The crop tool and the comparison, over the viewer. The bar and the panel span it. */
+.photo-viewer > .photo-viewer-tools,
+.photo-crop {
+  align-self: stretch;
+}
+
+.photo-crop {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s1) var(--s2);
+  padding: var(--s1) var(--s2);
+  background: var(--ink-1);
+  font-size: var(--text-caption);
+  color: var(--moon-1);
+}
+
+.photo-crop-field,
+.photo-crop-ratio {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s1);
+}
+
+.photo-crop-ratio input {
+  width: 7ch;
+}
+
+.photo-crop-angle input[type='range'] {
+  width: 12rem;
+}
+
+.photo-crop-angle output {
+  min-width: 6ch;
+  font-variant-numeric: tabular-nums;
+}
+
+/* A draft shown while a setting changes: said quietly. */
+.photo-badge {
+  flex: none;
+  padding: 0 var(--s1);
+  border-radius: var(--r1);
+  font-size: var(--text-caption);
+  color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.photo-viewer-missing {
+  max-width: 40ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--warn);
+}
+
+/* --- Setting the time and the place of a photo by hand, in the File tab. */
+.photo-set {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--s1) var(--s2);
+  padding: var(--s2) 0;
+}
+
+.photo-set label {
+  display: inline-flex;
+  flex-direction: column;
+  gap: var(--s1);
+  font-size: var(--text-caption);
+  color: var(--moon-2);
+}
+
+.photo-set input[type='number'] {
+  width: 12ch;
+}
+
+.photo-set-error {
+  flex-basis: 100%;
+  font-size: var(--text-caption);
+  color: var(--bad);
+}
+
+/* --- The presets, at the left: a card of each with the photo drawn with it, in their groups, and the amount of the last applied. */
+.photo-presets {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
+  padding: var(--s2);
+  background: var(--ink-1);
+}
+
+.photo-preset-filter select {
+  height: 26px;
+  max-width: 100%;
+  padding: 0 var(--s1);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r1);
+  background: var(--ink-1);
+  color: var(--moon-1);
+  font-size: var(--text-caption);
+}
+
+.photo-preset-amount {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s1);
+  padding: var(--s2);
+  border: 1px solid var(--line);
+  border-radius: var(--r1);
+  background: var(--ink-2);
+}
+
+.photo-preset-amount-head {
+  display: flex;
+  align-items: baseline;
+  gap: var(--s1);
+  font-size: var(--text-caption);
+}
+
+.photo-preset-applied {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--moon-0);
+}
+
+.photo-preset-amount output {
+  font-variant-numeric: tabular-nums;
+  color: var(--moon-1);
+}
+
+.photo-preset-amount input[type='range'] {
+  width: 100%;
+  accent-color: var(--accent);
+}
+
+.photo-preset-list {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+
+.photo-preset-group + .photo-preset-group {
+  margin-top: var(--s2);
+}
+
+.photo-preset-group-name {
+  margin: 0 0 var(--s1);
+  font-size: var(--text-caption);
+  font-weight: 600;
+  color: var(--moon-2);
+}
+
+.photo-preset-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(88px, 1fr));
+  gap: var(--s2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.photo-preset {
+  position: relative;
+  min-width: 0;
+}
+
+.photo-preset-card {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 3px;
+  border: 1px solid transparent;
+  border-radius: var(--r1);
+  color: var(--moon-1);
+  font-size: var(--text-caption);
+  text-align: left;
+}
+
+.photo-preset-card:hover:not(:disabled) {
+  background: var(--ink-2);
+  color: var(--moon-0);
+}
+
+.photo-preset-card:focus-visible {
+  outline: 1px solid var(--accent);
+  outline-offset: -1px;
+}
+
+.photo-preset-card[aria-pressed='true'] {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--moon-0);
+}
+
+.photo-preset-picture {
+  aspect-ratio: 3 / 2;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  border-radius: var(--r1);
+  background: var(--ink-0);
+  color: var(--moon-3);
+}
+
+.photo-preset-picture img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.photo-preset-name {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  padding-right: 18px;
+}
+
+.photo-preset-more {
+  position: absolute;
+  right: 2px;
+  bottom: 2px;
+  width: 20px;
+  height: 20px;
+}
+
+.photo-preset-menu {
+  position: absolute;
+  z-index: 2;
+  right: 0;
+  top: 100%;
+  min-width: 140px;
+  display: flex;
+  flex-direction: column;
+  padding: var(--s1);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r1);
+  background: var(--ink-3);
+}
+
+.photo-preset-menu [role='menuitem'] {
+  padding: 4px var(--s2);
+  border-radius: var(--r1);
+  font-size: var(--text-caption);
+  color: var(--moon-1);
+  text-align: left;
+}
+
+.photo-preset-menu [role='menuitem']:hover, .photo-preset-menu [role='menuitem']:focus-visible {
+  background: var(--accent-soft);
+  color: var(--moon-0);
+  outline: none;
+}
+
+.photo-preset-parts {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s1);
+  margin: var(--s2) 0 0;
+  padding: 0;
+  border: none;
+  font-size: var(--text-caption);
+}
+
+.photo-preset-parts label {
+  display: flex;
+  align-items: center;
+  gap: var(--s1);
+}
+
+/* --- Copy, Paste, Sync and Reset Settings in the bar, and the export of photos. */
+.photo-tool-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.photo-export-status {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s2);
+  min-width: 0;
+  padding: 0 var(--s1) 0 var(--s2);
+  border-radius: var(--r1);
+  background: var(--ink-2);
+  font-size: var(--text-caption);
+  color: var(--moon-1);
+  white-space: nowrap;
+}
+
+.photo-export-status[data-state='failed'], .photo-export-failed {
+  color: var(--bad);
+}
+
+.photo-export-bar {
+  width: 96px;
+  margin: 0;
+}
+
+/* --- The Photo tab: Lightroom's Basic panel, a histogram above its groups. */
+.photo-basic {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s3);
+}
+
+.photo-histogram {
+  width: 100%;
+  height: 72px;
+  border-radius: var(--r1);
+  background: var(--ink-0);
+}
+
+.photo-histogram-luma {
+  fill: var(--moon-3);
+  opacity: 0.6;
+}
+
+.photo-histogram-line {
+  fill: none;
+  stroke-width: 1;
+  vector-effect: non-scaling-stroke;
+  opacity: 0.85;
+}
+
+.photo-histogram-line[data-channel='red'] { stroke: var(--red); }
+.photo-histogram-line[data-channel='green'] { stroke: var(--green); }
+.photo-histogram-line[data-channel='blue'] { stroke: var(--photo-label-blue); }
+
+.photo-basic-group {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
+}
+
+.photo-basic-group .overline {
+  margin: 0;
+}
+
+.photo-slider {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 7ch;
+  grid-template-areas:
+    "name value"
+    "track track";
+  align-items: center;
+  gap: 2px var(--s2);
+}
+
+.photo-slider-name {
+  grid-area: name;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  font-size: var(--text-caption);
+  color: var(--moon-2);
+  user-select: none;
+}
+
+.photo-slider[data-changed] .photo-slider-name {
+  color: var(--moon-1);
+}
+
+/* The sliders that the last preset applied set, while it is as it left them. */
+.photo-slider-mark {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+
+.photo-slider-value {
+  grid-area: value;
+  width: 100%;
+  padding: 1px 3px;
+  border: 1px solid transparent;
+  border-radius: var(--r1);
+  background: var(--ink-0);
+  color: var(--moon-1);
+  font-size: var(--text-caption);
+  text-align: right;
+}
+
+.photo-slider-value:focus {
+  border-color: var(--accent);
+}
+
+.photo-slider[data-changed] .photo-slider-value {
+  color: var(--accent);
+}
+
+.photo-slider-track {
+  grid-area: track;
+  position: relative;
+  height: 14px;
+  cursor: ew-resize;
+  touch-action: none;
+}
+
+.photo-slider-track::before {
+  content: '';
+  position: absolute;
+  inset: 6px 0;
+  border-radius: 1px;
+  background: var(--line-strong);
+}
+
+/* White balance as Lightroom draws it: cooler to warmer, greener to more magenta. */
+.photo-slider[data-slider='temperature'] .photo-slider-track::before {
+  background: linear-gradient(to right, var(--photo-label-blue), var(--photo-label-yellow));
+}
+
+.photo-slider[data-slider='tint'] .photo-slider-track::before {
+  background: linear-gradient(to right, var(--photo-label-green), var(--photo-label-pink));
+}
+
+.photo-slider-fill {
+  position: absolute;
+  top: 6px;
+  height: 2px;
+  background: var(--accent);
+}
+
+.photo-slider-thumb {
+  position: absolute;
+  top: 2px;
+  width: 10px;
+  height: 10px;
+  margin-left: -5px;
+  border-radius: 50%;
+  background: var(--moon-0);
+  box-shadow: 0 0 0 1px var(--ink-0);
+}
+
+.photo-slider-track:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+  border-radius: var(--r1);
+}
+
+.photo-slider-track[data-disabled] {
+  cursor: default;
+  opacity: 0.5;
+}
+
+.photo-basic-reset {
+  align-self: flex-start;
+}
+
+/* --- The dialogs of Copy, Sync and Reset Settings, and of the export of photos. */
+.photo-settings, .photo-export {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s3);
+  font-size: var(--text-caption);
+}
+
+.photo-settings p, .photo-export p {
+  margin: 0;
+}
+
+.photo-settings-group, .photo-export-group {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s1);
+  margin: 0;
+  padding: 0;
+  border: none;
+}
+
+.photo-settings-group legend, .photo-export-group legend {
+  margin-bottom: var(--s1);
+  font-weight: 600;
+  color: var(--moon-1);
+}
+
+.photo-settings-check, .photo-export-check, .photo-export-group > label {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s1);
+}
+
+.photo-settings-check[data-disabled] {
+  color: var(--moon-3);
+}
+
+.photo-settings-sliders {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: var(--s2);
+  padding-left: var(--s3);
+}
+
+.photo-settings-slider-group {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.photo-settings-written {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
+  gap: var(--s1);
+}
+
+.photo-export-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s2);
+}
+
+.photo-export-row > label {
+  min-width: 11ch;
+  color: var(--moon-2);
+}
+
+.photo-export-number {
+  width: 10ch;
+}
+
+.photo-export-text {
+  flex: 1;
+  min-width: 16ch;
+}
+
+.photo-export-count {
+  margin-left: var(--s1);
+  color: var(--moon-2);
+}
+
+.photo-export-tokens {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s1);
+}
+
+.photo-export-refusal {
+  color: var(--bad);
+}

@@ -8,9 +8,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useWords } from '../../app/locale';
 import type { EngineBridge } from '../../bridge';
-import { callEngine, type Applied } from '../engine';
+import { callEngine, type Applied, type Grade, type Target } from '../engine';
 import { refusalText } from '../inspector/refusal';
-import { isRefused, onDefaultNode, type DefaultNode, type Worked } from './nodeEdits';
+import { isRefused, onDefaultNode, sparingPhotoNode, type DefaultNode, type Worked } from './nodeEdits';
 
 export type HistoryMethod = 'history.undo' | 'history.redo';
 
@@ -29,17 +29,20 @@ export interface GradeEditing {
   setProblem: (problem: string | null) => void;
 }
 
-export function useGradeEditing({ bridge, revision, session, defaultNode = null }: {
+export function useGradeEditing({ bridge, revision, session, defaultNode = null, grade = null, target = null }: {
   bridge: Pick<EngineBridge, 'call'>;
   revision: number;
   session: number;
   /** The default node that the grade shown is shown with, where it has no node (`defaultNodeOf`). */
   defaultNode?: DefaultNode | null;
+  /** The grade shown, as the project has it, and its target: where it is a photo's, its node of the Photo tab is spared (`sparingPhotoNode`). */
+  grade?: Grade | null;
+  target?: Target | null;
 }): GradeEditing {
   const words = useWords().hint.studio;
   const [problem, setProblem] = useState<string | null>(null);
-  const now = useRef({ bridge, revision, session, words, defaultNode });
-  now.current = { bridge, revision, session, words, defaultNode };
+  const now = useRef({ bridge, revision, session, words, defaultNode, grade, target });
+  now.current = { bridge, revision, session, words, defaultNode, grade, target };
   const busy = useRef(false);
   const queued = useRef<HistoryMethod[]>([]);
   const live = useRef(true);
@@ -72,7 +75,7 @@ export function useGradeEditing({ bridge, revision, session, defaultNode = null 
   }, []);
 
   const run = useCallback((asked: Worked, then?: (applied: Applied) => void, failed?: () => void) => {
-    const worked = onDefaultNode(asked, now.current.defaultNode);
+    const worked = onDefaultNode(sparingPhotoNode(asked, now.current.grade, now.current.target), now.current.defaultNode);
     if (worked === null || (!isRefused(worked) && worked.length === 0)) { failed?.(); return; }
     if (isRefused(worked)) { setProblem(now.current.words.edit[worked.refused]); failed?.(); return; }
     void send('transaction.apply', { revision: now.current.revision, ops: worked }, then, failed);

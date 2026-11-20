@@ -4,7 +4,7 @@
 
 #[cfg(test)]
 mod colour;
-mod output;
+pub(crate) mod output;
 #[cfg(test)]
 mod pictures;
 mod sound;
@@ -140,6 +140,10 @@ struct Active {
     thread: JoinHandle<()>,
 }
 
+/// What a job runs on its thread once it is started, given the flag to set when it is done
+/// (before it tells its end).
+type Run = Box<dyn FnOnce(&AtomicBool) + Send>;
+
 /// The caller queues the job id before releasing its first notification.
 pub struct Launch {
     pub job: String,
@@ -168,7 +172,92 @@ impl Renders {
         }
     }
 
+    /// Check an export of a timeline of `project` and make it a job, started by its
+    /// [`Launch`].
+    ///
+    /// # Errors
+    /// As [`Renders::launch`]; or the export cannot be (see `Plan::new`).
     pub fn prepare(&self, project: Project, request: Request) -> Result<Launch, Fault> {
+        self.launch("timeline-export", |job, cancel| {
+            let plan = Plan::new(project, request, &self.project_dir)?;
+            let mut worker = Worker {
+                plan,
+                graphics: Arc::clone(&self.graphics),
+                luts: self.luts.clone(),
+                missing: Vec::new(),
+                notify: Arc::clone(&self.notify),
+                cancel,
+                job,
+                frame: 0,
+                since: Instant::now(),
+                told: None,
+                encoder: None,
+                message: None,
+                restored: 0,
+                normalization: None,
+                measuring: None,
+                #[cfg(test)]
+                lose_at: None,
+            };
+            Ok(Box::new(move |completed: &AtomicBool| {
+                worker.since = Instant::now();
+                let result = worker.run();
+                let status = if result.is_ok() {
+                    "done"
+                } else if worker.cancel.load(Ordering::Acquire) {
+                    "cancelled"
+                } else {
+                    "failed"
+                };
+                if let Err(error) = result {
+                    worker.message = Some(error);
+                }
+                completed.store(true, Ordering::Release);
+                worker.tell(status);
+            }))
+        })
+    }
+
+    /// Check an export of photos of `project` (`photo.export`) and make it a job of the same
+    /// queue, its pictures read through `library`, started by its [`Launch`].
+    ///
+    /// # Errors
+    /// As [`Renders::launch`]; or the export cannot be (see
+    /// [`crate::photo::export::Plan::new`]).
+    pub fn prepare_photos(
+        &self,
+        project: Project,
+        request: &crate::photo::export::Request,
+        library: crate::photo::Library,
+    ) -> Result<Launch, Fault> {
+        self.launch("photo-export", |job, cancel| {
+            let plan = crate::photo::export::Plan::new(&project, request, &self.project_dir)?;
+            let work = crate::photo::export::Job::new(
+                Arc::new(project),
+                plan,
+                Arc::clone(&self.graphics),
+                library,
+                self.luts.clone(),
+                Arc::clone(&self.notify),
+                cancel,
+                job,
+            );
+            Ok(Box::new(move |completed: &AtomicBool| work.run(completed)))
+        })
+    }
+
+    /// Make a job of what `make` makes of its id and its flag of cancellation, on a thread of
+    /// its own named `thread`, which waits for its [`Launch`] to start: one job at a time, of
+    /// timelines and of photos alike.
+    ///
+    /// # Errors
+    /// The engine is stopping (`-32001`, `stopping`), a job is running (`-32001`, `busy`),
+    /// `make` refuses (and no id is taken), or no thread can be made.
+    fn launch(
+        &self,
+        thread: &str,
+        make: impl FnOnce(String, Arc<AtomicBool>) -> Result<Run, Fault>,
+    ) -> Result<Launch, Fault> {
         let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
         if state.stopped {
             return Err(Fault::new(rpc::REFUSED, "the engine is stopping")
@@ -185,50 +274,18 @@ impl Renders {
         if let Some(old) = state.active.take() {
             let _ = old.thread.join();
         }
-        let plan = Plan::new(project, request, &self.project_dir)?;
-        state.next += 1;
-        let job = format!("render-{}", state.next);
+        let job = format!("render-{}", state.next + 1);
         let cancel = Arc::new(AtomicBool::new(false));
+        let run = make(job.clone(), Arc::clone(&cancel))?;
+        state.next += 1;
         let done = Arc::new(AtomicBool::new(false));
-        let mut worker = Worker {
-            plan,
-            graphics: Arc::clone(&self.graphics),
-            luts: self.luts.clone(),
-            missing: Vec::new(),
-            notify: Arc::clone(&self.notify),
-            cancel: Arc::clone(&cancel),
-            job: job.clone(),
-            frame: 0,
-            since: Instant::now(),
-            told: None,
-            encoder: None,
-            message: None,
-            restored: 0,
-            normalization: None,
-            measuring: None,
-            #[cfg(test)]
-            lose_at: None,
-        };
         let (go, ready) = mpsc::channel();
         let completed = Arc::clone(&done);
         let thread = std::thread::Builder::new()
-            .name("timeline-export".into())
+            .name(thread.into())
             .spawn(move || {
                 if ready.recv().is_ok() {
-                    worker.since = Instant::now();
-                    let result = worker.run();
-                    let status = if result.is_ok() {
-                        "done"
-                    } else if worker.cancel.load(Ordering::Acquire) {
-                        "cancelled"
-                    } else {
-                        "failed"
-                    };
-                    if let Err(error) = result {
-                        worker.message = Some(error);
-                    }
-                    completed.store(true, Ordering::Release);
-                    worker.tell(status);
+                    run(&completed);
                 }
                 completed.store(true, Ordering::Release);
             })

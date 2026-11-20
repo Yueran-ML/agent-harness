@@ -11,7 +11,8 @@ is sent has the form that the engine reads.
 
 **Operations** are the changes that the history of the project is made of; most are written by
 the engine as it works edits out, and a client writes few of them itself: a timeline or a bin
-added, the settings of a timeline, a track, a clip or media set. Those are here too, as
+added, the settings of a timeline, a track, a clip or media set; and the photos of the Photo
+page, their versions and their albums (schema 6). Those are here too, as
 ``{"op": "set_clip", ...}``.
 
 **Values.** Times in media are :class:`Time`, ticks of the scale of the duration of the media.
@@ -39,7 +40,10 @@ from pydantic import (
 from columbina.data import Data
 
 __all__ = [
+    "FIRST_VERSION",
     "LEFT_OUT",
+    "PHOTO_LABELS",
+    "PRESET_FULL",
     "Alignment",
     "AttributeItem",
     "AudioParamName",
@@ -57,6 +61,8 @@ __all__ = [
     "Keys",
     "LaneThen",
     "MediaSource",
+    "PhotoFlag",
+    "PhotoLabel",
     "Rate",
     "Retime",
     "Shadow",
@@ -71,19 +77,24 @@ __all__ = [
     "TrackKind",
     "Transform",
     "TransitionKind",
+    "add_album",
     "add_bin",
     "add_bus",
     "add_cue",
     "add_fusion_node",
     "add_insert",
+    "add_photos",
     "add_speed_point",
     "add_timeline",
     "add_track",
     "add_track_group",
     "add_transition",
     "add_vca",
+    "add_version",
     "append",
+    "apply_photo_preset",
     "blade",
+    "choose_version",
     "clear_lanes",
     "clear_speed_point",
     "clip_gain_keys",
@@ -104,34 +115,50 @@ __all__ = [
     "lane_points",
     "lane_range",
     "lift",
+    "location",
     "move",
+    "move_album",
     "move_insert",
+    "move_photos",
     "move_track",
+    "new_look",
+    "new_photo",
     "nudge_clip_gain",
     "of_color",
     "of_media",
     "of_title",
     "overwrite",
     "paste_attributes",
+    "paste_photo_settings",
+    "photo_grade",
+    "photo_settings",
     "place_on_top",
+    "preset_look",
+    "put_photos",
+    "remove_album",
     "remove_attributes",
     "remove_bin",
     "remove_bus",
     "remove_cue",
     "remove_fusion_node",
     "remove_media",
+    "remove_photos",
     "remove_timeline",
     "remove_track",
     "remove_track_group",
     "remove_transition",
     "remove_vca",
+    "remove_version",
+    "rename_version",
     "replace",
+    "reset_photo_settings",
     "reset_speed",
     "reverse_segment",
     "ripple_delete",
     "ripple_delete_range",
     "ripple_overwrite",
     "roll",
+    "set_album",
     "set_bin",
     "set_bus",
     "set_clip",
@@ -143,6 +170,9 @@ __all__ = [
     "set_insert",
     "set_lane",
     "set_media",
+    "set_photo_frame",
+    "set_photo_preset_amount",
+    "set_photos",
     "set_retime",
     "set_segment_speed",
     "set_speed",
@@ -156,14 +186,19 @@ __all__ = [
     "set_track_group",
     "set_transition",
     "set_vca",
+    "set_version",
     "slide",
     "slip",
     "smart_insert",
     "splice_clip_keys",
     "splice_fusion_keys",
+    "take_photos",
+    "taken",
     "track",
     "trim",
     "untangled",
+    "whole_frame",
+    "without_photo_node",
 ]
 
 TrackKind = Literal["video", "audio", "subtitle"]
@@ -1779,6 +1814,10 @@ def set_media(
     *,
     name: str | None = None,
     still: bool | None = None,
+    width: int | None = None,
+    height: int | None = None,
+    rotation: int | None = None,
+    mirror: bool | None = None,
     bin: str | _Kept | None = LEFT_OUT,
     mark_in: Time | _Kept | None = LEFT_OUT,
     mark_out: Time | _Kept | None = LEFT_OUT,
@@ -1786,10 +1825,20 @@ def set_media(
     """The settings of media that are given: ``None`` is the root for ``bin``, none for a mark.
 
     ``mark_out`` is where the range marked ends: to mark frame ``n`` as the Out, give the start
-    of frame ``n + 1``, and the Out frame is in the range, as in DaVinci Resolve.
+    of frame ``n + 1``, and the Out frame is in the range, as in DaVinci Resolve. ``width``,
+    ``height``, ``rotation`` (degrees clockwise: 0, 90, 180 or 270) and ``mirror`` set the
+    picture as its file is read again, as ``media.refresh`` sets them.
     """
     return _given(
-        _set({"op": "set_media", "id": id}, name=name, still=still),
+        _set(
+            {"op": "set_media", "id": id},
+            name=name,
+            still=still,
+            width=width,
+            height=height,
+            rotation=rotation,
+            mirror=mirror,
+        ),
         bin=bin,
         mark_in=mark_in,
         mark_out=mark_out,
@@ -2104,3 +2153,651 @@ def clear_lanes(
     if paths is not None:
         written["paths"] = list(paths)
     return _set(written, then=then, at=at)
+
+
+# Photos and albums (schema 6, the Photo page)
+#
+# A photo is a still of the media pool with versions of its own, each a look: a name, a grade and
+# a frame (how it is turned, flipped, straightened and cropped in its own pixels); one of them is
+# current. An album lists photos, each once, in the order of a filmstrip. The grade of a photo is
+# changed by the operations and edits of grades, with the target ``photo_grade(id)``. The
+# engine's ``engine/PROTOCOL.md`` ("Photos") says what each operation does and refuses.
+
+PhotoFlag = Literal["none", "pick", "reject"]
+"""Whether a photo is picked or rejected."""
+
+PhotoLabel = Literal[
+    "orange", "apricot", "yellow", "lime", "olive", "green", "teal", "navy",
+    "blue", "purple", "violet", "pink", "tan", "beige", "brown", "chocolate",
+]  # fmt: skip
+"""The colour label of a photo: one of the sixteen clip colours of DaVinci Resolve."""
+
+PHOTO_LABELS: Final[tuple[PhotoLabel, ...]] = (
+    "orange", "apricot", "yellow", "lime", "olive", "green", "teal", "navy",
+    "blue", "purple", "violet", "pink", "tan", "beige", "brown", "chocolate",
+)  # fmt: skip
+"""The colour labels, in the order of the menu, Orange to Chocolate."""
+
+FIRST_VERSION: Final = "Version 1"
+"""The name of the first version of a photo, as DaVinci Resolve names a first version."""
+
+
+def whole_frame() -> dict[str, Any]:
+    """The frame of a new photo: the whole picture, upright, not flipped or straightened."""
+    return {
+        "crop": None,
+        "angle": 0.0,
+        "turns": 0,
+        "flip_horizontal": False,
+        "flip_vertical": False,
+    }
+
+
+def new_look(
+    name: str, *, media: str | None = None, live_video: str | None = None
+) -> dict[str, Any]:
+    """A look named ``name`` that changes nothing: a grade with no node, and the whole picture.
+
+    With ``media`` it starts from that still in place of the photo's own (Apple's render of an
+    edit, the JPEG of a pair of RAW and JPEG); with ``live_video`` it plays that video as the
+    live part in place of the photo's (Apple's render of the edit of a live photo).
+    """
+    grade = {"nodes": [], "links": [{"from": "source", "to": "output", "kind": "rgb", "input": 0}]}
+    look: dict[str, Any] = {"name": name, "grade": grade, "frame": whole_frame()}
+    if media is not None:
+        look["media"] = media
+    if live_video is not None:
+        look["live_video"] = live_video
+    return look
+
+
+def taken(utc: int, offset: int | None = None) -> dict[str, int]:
+    """When a photo was taken, set by hand over what its file says.
+
+    ``utc`` is seconds since 1970 in UTC, and ``offset`` the minutes east of UTC of the clock of
+    the place (60 for UTC+01:00), where it is known.
+    """
+    return {"utc": utc} if offset is None else {"utc": utc, "offset": offset}
+
+
+def location(latitude: float, longitude: float, altitude: float | None = None) -> dict[str, float]:
+    """Where a photo was taken: degrees north and east, and metres above the sea if known."""
+    place = {"latitude": latitude, "longitude": longitude}
+    if altitude is not None:
+        place["altitude"] = altitude
+    return place
+
+
+def new_photo(media: str, *, id: str = "", live_video: str | None = None) -> dict[str, Any]:
+    """A photo of the still ``media`` as a client adds it.
+
+    It has one version, and is unrated, not flagged and with no label. Its ``id`` is empty for the
+    engine to give it one, or a ``$name``. With ``live_video`` it is a live photo, which plays
+    that video as its live part.
+    """
+    photo: dict[str, Any] = {
+        "id": id,
+        "media": media,
+        "versions": [new_look(FIRST_VERSION)],
+        "version": 0,
+        "rating": 0,
+        "flag": "none",
+        "label": None,
+    }
+    if live_video is not None:
+        photo["live_video"] = live_video
+    return photo
+
+
+def photo_grade(photo: str) -> dict[str, str]:
+    """The ``grade`` target of the current version of a photo, for the operations of grades."""
+    return {"level": "photo", "photo": photo}
+
+
+PHOTO_BASIC: Final[tuple[tuple[str, float, float], ...]] = (
+    ("temperature", -100.0, 100.0),
+    ("tint", -100.0, 100.0),
+    ("exposure", -5.0, 5.0),
+    ("contrast", -100.0, 100.0),
+    ("highlights", -100.0, 100.0),
+    ("shadows", -100.0, 100.0),
+    ("whites", -100.0, 100.0),
+    ("blacks", -100.0, 100.0),
+    ("texture", -100.0, 100.0),
+    ("clarity", -100.0, 100.0),
+    ("dehaze", -100.0, 100.0),
+    ("vibrance", -100.0, 100.0),
+    ("saturation", -100.0, 100.0),
+)
+"""The sliders of the Photo tab, in the order of Lightroom's Basic panel, with their lowest and
+highest values: Exposure in stops, the rest from -100 to 100. Each is 0 at first, which changes
+nothing (PROTOCOL.md, "The Photo tab")."""
+
+
+def _sliders(settings: Mapping[str, float]) -> dict[str, float]:
+    """The sliders given, checked against their bounds, in the order of the Basic panel.
+
+    Raises:
+        ValueError: One is not a slider of the Photo tab, or is out of its bounds.
+    """
+    bounds = {name: (low, high) for name, low, high in PHOTO_BASIC}
+    for name in settings:
+        if name not in bounds:
+            raise ValueError(
+                f"{name} is not a slider of the Photo tab: "
+                + ", ".join(name for name, _, _ in PHOTO_BASIC)
+            )
+    out: dict[str, float] = {}
+    for name, low, high in PHOTO_BASIC:
+        if name in settings:
+            value = float(settings[name])
+            if not low <= value <= high:
+                raise ValueError(f"{name} is from {low:g} to {high:g}, not {value:g}")
+            out[name] = value
+    return out
+
+
+def photo_basic(**settings: float) -> dict[str, float]:
+    """The settings of a node of the Photo tab (its ``params``): the sliders given, the others 0.
+
+    Raises:
+        ValueError: One is not a slider of the Photo tab, or is out of its bounds.
+    """
+    return {name: 0.0 for name, _, _ in PHOTO_BASIC} | _sliders(settings)
+
+
+def set_photo_basic(photo: str, **settings: float) -> dict[str, Any]:
+    """The edit that the Photo tab sends: the sliders given of a photo, the others kept.
+
+    They are set on the node of the Photo tab of the grade of the current version of ``photo``;
+    where the grade has none, the engine adds it, first, fed by the source, with those sliders and
+    the others at 0. It is worked out into one ``add_node`` or one ``set_node``. A drag of a slider
+    sends it again and again in a gesture.
+
+    Raises:
+        ValueError: No slider is given, one is not a slider of the Photo tab, or one is out of its
+            bounds.
+    """
+    given = _sliders(settings)
+    if not given:
+        raise ValueError("give one slider of the Photo tab at least, such as exposure=0.5")
+    return {"edit": "set_photo_basic", "photo": photo, "settings": given}
+
+
+PRESET_FULL: Final = 100.0
+"""The amount of a preset of the Photo page as it is: all of it."""
+
+
+def _amount(amount: float) -> float:
+    value = float(amount)
+    if not 0.0 <= value <= PRESET_FULL:
+        raise ValueError(f"an amount is from 0 to 100, not {value:g}")
+    return value
+
+
+def preset_look(
+    *, basic: Mapping[str, float] | None = None, grade: Mapping[str, Any] | None = None
+) -> dict[str, Any]:
+    """The look of a preset of the Photo page.
+
+    It is the sliders of the Photo tab that it sets, each to its value, and the nodes that go after
+    a photo's own (a grade from the source to the output).
+
+    Raises:
+        ValueError: It sets nothing, or a slider is not one of the Photo tab or out of its
+            bounds.
+    """
+    look: dict[str, Any] = {}
+    if basic is not None:
+        sliders = _sliders(basic)
+        if not sliders:
+            raise ValueError("a look sets one slider at least where it sets sliders")
+        look["basic"] = sliders
+    if grade is not None:
+        look["grade"] = dict(grade)
+    if not look:
+        raise ValueError("a look sets sliders, nodes, or both")
+    return look
+
+
+def apply_photo_preset(
+    photos: Sequence[str],
+    preset: str,
+    look: Mapping[str, Any],
+    *,
+    name: str = "",
+    amount: float = PRESET_FULL,
+) -> dict[str, Any]:
+    """The edit that applies a preset of the Photo page to the current version of each photo.
+
+    The sliders that its ``look`` sets go from what they are to its values, its nodes go after
+    the grade's own, each by the ``amount`` (0 to 100), in place of the last preset applied where
+    that one is as it left it; and the version keeps it, so that its amount can be moved again.
+    It is one step to undo, however many photos. The engine's ``photo_presets.apply`` makes it of
+    a preset of the library by its id.
+
+    Raises:
+        ValueError: No photo, one twice, or an amount out of 0 to 100.
+    """
+    chosen = list(photos)
+    if not chosen or len(set(chosen)) != len(chosen):
+        raise ValueError("name one photo at least, each once")
+    return {
+        "edit": "apply_photo_preset",
+        "photos": chosen,
+        "preset": {"id": preset, "name": name, "look": dict(look)},
+        "amount": _amount(amount),
+    }
+
+
+def set_photo_preset_amount(photos: Sequence[str], amount: float) -> dict[str, Any]:
+    """The edit that moves the amount of the last preset applied to the current version of photos.
+
+    Each photo has one, as it left it (the engine refuses it otherwise, ``preset_changed``). A
+    drag of the amount sends it again and again in a gesture.
+
+    Raises:
+        ValueError: No photo, one twice, or an amount out of 0 to 100.
+    """
+    chosen = list(photos)
+    if not chosen or len(set(chosen)) != len(chosen):
+        raise ValueError("name one photo at least, each once")
+    return {"edit": "set_photo_preset_amount", "photos": chosen, "amount": _amount(amount)}
+
+
+PHOTO_SETTING_PARTS: Final[tuple[str, ...]] = (
+    "frame",
+    "basic",
+    "grade",
+    "preset",
+    "rating",
+    "flag",
+    "label",
+    "keywords",
+    "title",
+    "caption",
+)
+"""The parts of the settings of a photo that ``paste_photo_settings`` pastes, in the order of the
+dialog of Copy Settings (PROTOCOL.md, "Copying the settings of photos")."""
+
+_LOOK_PARTS: Final = ("basic", "grade", "preset")
+
+
+def _parts(parts: Iterable[str]) -> list[str]:
+    chosen = list(dict.fromkeys(parts))
+    wrong = [part for part in chosen if part not in PHOTO_SETTING_PARTS]
+    if wrong:
+        raise ValueError(
+            f"{', '.join(wrong)} is not a part of the settings of a photo: "
+            + ", ".join(PHOTO_SETTING_PARTS)
+        )
+    return chosen
+
+
+def _slider_names(sliders: Iterable[str] | None) -> list[str]:
+    names = [name for name, _, _ in PHOTO_BASIC]
+    if sliders is None:
+        return names
+    given = set(sliders)
+    wrong = given - set(names)
+    if wrong:
+        raise ValueError(
+            f"{', '.join(sorted(wrong))} is not a slider of the Photo tab: " + ", ".join(names)
+        )
+    return [name for name in names if name in given]
+
+
+def without_photo_node(grade: Mapping[str, Any]) -> dict[str, Any]:
+    """A grade without its node of the Photo tab: what came into it linked into what it fed.
+
+    It is what Copy Settings copies of a photo's grade as the nodes after its node of the Photo
+    tab (``Grade::without_photo_node`` of the engine).
+    """
+    nodes = list(grade.get("nodes", []))
+    links = list(grade.get("links", []))
+    tab = nodes[0] if nodes and nodes[0].get("kind") == "photo" else None
+    if tab is None:
+        return {"nodes": nodes, "links": links}
+    into = next(
+        (
+            link["from"]
+            for link in links
+            if link["to"] == tab["id"] and link["kind"] == "rgb" and link["input"] == 0
+        ),
+        None,
+    )
+    kept = [link for link in links if tab["id"] not in (link["from"], link["to"])]
+    if into is not None:
+        kept += [
+            {**link, "from": into}
+            for link in links
+            if link["from"] == tab["id"] and link["kind"] == "rgb"
+        ]
+    kept.sort(key=lambda link: (link["to"], link["kind"] != "rgb", link["input"]))
+    return {"nodes": nodes[1:], "links": kept}
+
+
+def photo_settings(
+    photo: Mapping[str, Any],
+    *,
+    upright: tuple[int, int] | None = None,
+    parts: Iterable[str] = _LOOK_PARTS,
+    sliders: Iterable[str] | None = None,
+) -> dict[str, Any]:
+    """What Copy Settings copies of the parts named of the current version of ``photo``.
+
+    ``photo`` is a photo of the project as the engine writes it. ``frame`` is its frame with the
+    size of its canvas, which ``upright`` (the width and height of its picture as its media is
+    shown) gives where it has a crop; ``basic`` the sliders named (every one where ``sliders`` is
+    none), each 0 where the grade has no node of the Photo tab; ``grade`` its nodes after the node
+    of the Photo tab; ``preset`` the last preset applied to it, where there is one, which can be
+    moved where it is pasted where it was as it left it and its sliders and its nodes are pasted
+    with it; and what is written of it. :func:`paste_photo_settings` pastes them.
+
+    Raises:
+        ValueError: A part or a slider is not one, or the photo has a crop and no ``upright``.
+    """
+    chosen = _parts(parts)
+    look = photo["versions"][photo["version"]]
+    grade = look["grade"]
+    settings: dict[str, Any] = {}
+    if "frame" in chosen:
+        frame = dict(look["frame"])
+        if frame.get("crop") is not None:
+            if upright is None:
+                raise ValueError("give the upright size of the picture of a photo that has a crop")
+            width, height = upright
+            turned = frame.get("turns", 0) % 2 == 1
+            frame["canvas"] = {
+                "width": float(height if turned else width),
+                "height": float(width if turned else height),
+            }
+        settings["frame"] = frame
+    if "basic" in chosen:
+        nodes = grade.get("nodes", [])
+        params: Mapping[str, float] = (
+            nodes[0]["params"] if nodes and nodes[0].get("kind") == "photo" else {}
+        )
+        settings["basic"] = {name: float(params.get(name, 0.0)) for name in _slider_names(sliders)}
+    if "grade" in chosen:
+        settings["grade"] = without_photo_node(grade)
+    if "preset" in chosen and look.get("preset") is not None:
+        settings["preset"] = dict(look["preset"])
+    for part in ("rating", "flag", "label"):
+        if part in chosen:
+            settings[part] = photo.get(part)
+    if "keywords" in chosen:
+        settings["keywords"] = list(photo.get("keywords", []))
+    for part in ("title", "caption"):
+        if part in chosen:
+            settings[part] = photo.get(part, "")
+    return settings
+
+
+def reset_photo_settings(
+    parts: Iterable[str] = PHOTO_SETTING_PARTS, *, sliders: Iterable[str] | None = None
+) -> dict[str, Any]:
+    """The settings of the parts named of a photo that nobody touched: what Reset Settings pastes.
+
+    They are the whole picture, the sliders named (every one where ``sliders`` is none) at 0, no
+    node after the node of the Photo tab, the last preset taken away, and no rating, flag, label,
+    keywords, title or caption.
+
+    Raises:
+        ValueError: A part or a slider is not one.
+    """
+    chosen = _parts(parts)
+    neutral: dict[str, Any] = {
+        "frame": whole_frame(),
+        "basic": dict.fromkeys(_slider_names(sliders), 0.0),
+        "grade": {
+            "nodes": [],
+            "links": [{"from": "source", "to": "output", "kind": "rgb", "input": 0}],
+        },
+        "preset": None,
+        "rating": 0,
+        "flag": "none",
+        "label": None,
+        "keywords": [],
+        "title": "",
+        "caption": "",
+    }
+    return {part: neutral[part] for part in PHOTO_SETTING_PARTS if part in chosen}
+
+
+def paste_photo_settings(photos: Sequence[str], settings: Mapping[str, Any]) -> dict[str, Any]:
+    """The edit that pastes settings onto the current version of each photo, each part given whole.
+
+    Copy Settings and Paste Settings, Sync Settings (those of the current photo onto the others
+    chosen) and Reset Settings (:func:`reset_photo_settings`) of the Photo page all send it. A crop
+    goes where it lay, of its own shape, on a picture of another size; the nodes go after each
+    photo's own node of the Photo tab; ``preset`` ``None`` takes the last preset away. It is one
+    step to undo, however many photos (:func:`photo_settings` makes the settings of a photo).
+
+    Raises:
+        ValueError: No photo, one twice, no part, a part that is not one, or a slider out of its
+            bounds.
+    """
+    chosen = list(photos)
+    if not chosen or len(set(chosen)) != len(chosen):
+        raise ValueError("name one photo at least, each once")
+    given = dict(settings)
+    if not given:
+        raise ValueError(
+            "give one part of the settings at least: " + ", ".join(PHOTO_SETTING_PARTS)
+        )
+    _parts(given)
+    if "basic" in given:
+        given["basic"] = _sliders(given["basic"])
+        if not given["basic"]:
+            raise ValueError("give one slider of the Photo tab at least where sliders are given")
+    return {"edit": "paste_photo_settings", "photos": chosen, "settings": given}
+
+
+def add_photos(
+    media: Sequence[str],
+    *,
+    album: str | None = None,
+    at: int | None = None,
+    names: Sequence[str] | None = None,
+) -> dict[str, Any]:
+    """A photo of each of the stills ``media``, in their order, at the end of the project's.
+
+    With ``album``, they go into it in a row from ``at`` (its end where none). ``names`` gives the
+    photos ``$names`` that later operations of the transaction name them by.
+
+    Raises:
+        ValueError: ``names`` is not one name for each photo.
+    """
+    ids = list(names) if names is not None else ["" for _ in media]
+    if len(ids) != len(media):
+        raise ValueError("give one name for each photo")
+    photos: list[dict[str, Any]] = []
+    for k, (one, id) in enumerate(zip(media, ids, strict=True)):
+        placed: dict[str, Any] = {"photo": new_photo(one, id=id)}
+        if album is not None:
+            placed["albums"] = [{"album": album} if at is None else {"album": album, "at": at + k}]
+        photos.append(placed)
+    return {"op": "add_photos", "photos": photos}
+
+
+def remove_photos(photos: Sequence[str]) -> dict[str, Any]:
+    """Photos taken away from the project and from every album; their media stays."""
+    return {"op": "remove_photos", "photos": list(photos)}
+
+
+def set_photos(
+    photos: Sequence[str],
+    *,
+    rating: int | None = None,
+    flag: PhotoFlag | None = None,
+    label: PhotoLabel | _Kept | None = LEFT_OUT,
+    keywords: Sequence[str] | None = None,
+    title: str | None = None,
+    caption: str | None = None,
+    time: Mapping[str, int] | _Kept | None = LEFT_OUT,
+    place: Mapping[str, float] | _Kept | None = LEFT_OUT,
+    live_video: str | _Kept | None = LEFT_OUT,
+) -> dict[str, Any]:
+    """The settings given of several photos at once, each the same.
+
+    The rating is of 0 to 5 stars; ``keywords`` is the whole list, ``[]`` for none, and
+    ``title`` and ``caption`` ``""`` for none; ``time`` (:func:`taken`) and ``place``
+    (:func:`location`) win over what the file says, and ``None`` gives it back; ``None`` takes
+    the label or the live video away. A setting left out stays as it is.
+    """
+    return {
+        "op": "set_photos",
+        "photos": [
+            _given(
+                _set(
+                    {"id": id},
+                    rating=rating,
+                    flag=flag,
+                    keywords=None if keywords is None else list(keywords),
+                    title=title,
+                    caption=caption,
+                ),
+                label=label,
+                time=None if time is None else time if time is LEFT_OUT else dict(time),
+                place=None if place is None else place if place is LEFT_OUT else dict(place),
+                live_video=live_video,
+            )
+            for id in photos
+        ],
+    }
+
+
+def set_photo_frame(
+    photo: str,
+    *,
+    crop: tuple[float, float, float, float] | None = None,
+    angle: float = 0.0,
+    turns: int = 0,
+    flip_horizontal: bool = False,
+    flip_vertical: bool = False,
+) -> dict[str, Any]:
+    """The frame of the current version of a photo, whole.
+
+    The picture is turned by ``turns`` quarter turns clockwise, flipped, straightened by ``angle``
+    degrees clockwise (-45 to 45), and cropped to ``crop`` (x, y, width, height in pixels of the
+    turned picture), or not where it is none.
+    """
+    frame: dict[str, Any] = {
+        "crop": None,
+        "angle": angle,
+        "turns": turns,
+        "flip_horizontal": flip_horizontal,
+        "flip_vertical": flip_vertical,
+    }
+    if crop is not None:
+        x, y, width, height = crop
+        frame["crop"] = {"x": x, "y": y, "width": width, "height": height}
+    return {"op": "set_photo_frame", "photo": photo, "frame": frame}
+
+
+def add_version(
+    photo: str, *, look: Mapping[str, Any] | None = None, index: int | None = None
+) -> dict[str, Any]:
+    """A version of a photo at ``index`` (the end where none).
+
+    It is ``look``, or a copy of the current one named ``Version N``. The current version stays
+    the current one.
+    """
+    written: dict[str, Any] = {"op": "add_version", "photo": photo}
+    if look is not None:
+        written["look"] = dict(look)
+    return _set(written, index=index)
+
+
+def remove_version(photo: str, index: int) -> dict[str, Any]:
+    """A version of a photo that is not its current one, taken away."""
+    return {"op": "remove_version", "photo": photo, "index": index}
+
+
+def rename_version(photo: str, index: int, name: str) -> dict[str, Any]:
+    """A version of a photo renamed."""
+    return {"op": "set_version", "photo": photo, "index": index, "name": name}
+
+
+def set_version(
+    photo: str,
+    index: int,
+    *,
+    name: str | None = None,
+    media: str | _Kept | None = LEFT_OUT,
+    live_video: str | _Kept | None = LEFT_OUT,
+    preset: Mapping[str, Any] | _Kept | None = LEFT_OUT,
+) -> dict[str, Any]:
+    """The settings given of a version of a photo.
+
+    They are its name, the still that it starts from (``None``: the photo's own; its frame is to
+    be one of that picture), the video that it plays as the live part (``None``: the photo's),
+    and the last preset of the Photo page applied to it, whole (``None``: none).
+    """
+    written = _set({"op": "set_version", "photo": photo, "index": index}, name=name)
+    kept = dict(preset) if isinstance(preset, Mapping) else preset
+    return _given(written, media=media, live_video=live_video, preset=kept)
+
+
+def choose_version(photo: str, index: int) -> dict[str, Any]:
+    """The current version of a photo: the one that it shows and that its grade is."""
+    return {"op": "choose_version", "photo": photo, "index": index}
+
+
+def add_album(
+    name: str,
+    *,
+    photos: Sequence[str] = (),
+    parent: str | None = None,
+    id: str = "",
+    index: int | None = None,
+) -> dict[str, Any]:
+    """An album of photos of the project, each once, inside ``parent`` or at the top level.
+
+    It goes at ``index`` among the albums there, or after them. Its ``id`` may be a ``$name``,
+    and ``parent`` one given by an operation before it: a folder of Apple Photos is added so,
+    then each album inside it with the folder's name as its ``parent``.
+    """
+    album: dict[str, Any] = {"id": id, "name": name, "photos": list(photos)}
+    if parent is not None:
+        album["parent"] = parent
+    return _set({"op": "add_album", "album": album}, index=index)
+
+
+def remove_album(id: str) -> dict[str, Any]:
+    """An album taken away with the albums inside it; their photos stay in the project."""
+    return {"op": "remove_album", "id": id}
+
+
+def set_album(
+    id: str, *, name: str | None = None, photos: Sequence[str] | None = None
+) -> dict[str, Any]:
+    """The settings of an album that are given: its name, or its photos, whole, in order."""
+    return _set(
+        {"op": "set_album", "id": id}, name=name, photos=None if photos is None else list(photos)
+    )
+
+
+def move_album(id: str, index: int, *, parent: str | _Kept | None = LEFT_OUT) -> dict[str, Any]:
+    """An album moved, with the albums inside it, to ``index`` among the albums beside it.
+
+    It goes inside ``parent``, or to the top level where it is ``None``; left out, it stays
+    inside the album that it is in.
+    """
+    return _given({"op": "move_album", "id": id}, parent=parent) | {"index": index}
+
+
+def put_photos(album: str, photos: Sequence[str], *, at: int | None = None) -> dict[str, Any]:
+    """Photos that an album does not hold, put into it in a row from ``at`` (its end if none)."""
+    return _set({"op": "put_photos", "album": album, "photos": list(photos)}, at=at)
+
+
+def take_photos(album: str, photos: Sequence[str]) -> dict[str, Any]:
+    """Photos taken out of an album; they stay in the project."""
+    return {"op": "take_photos", "album": album, "photos": list(photos)}
+
+
+def move_photos(album: str, photos: Sequence[str], at: int) -> dict[str, Any]:
+    """Photos of an album moved, in their order, to ``at`` of its list as it is without them."""
+    return {"op": "move_photos", "album": album, "photos": list(photos), "at": at}

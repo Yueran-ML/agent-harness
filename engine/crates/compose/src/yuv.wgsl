@@ -37,7 +37,8 @@ struct Params {
     // What a texel is multiplied by to be a code (255 for 8 bits, 1023.98 for 10 bits in words
     // of 16-bit unorm, 1/64 for them as integers, 65535/16 and 1/16 for 12 bits); the code of
     // black and the range of codes to white of luma (of R'G'B'A, from 0 to 1: 0 and 1 of full
-    // range); the quarter turns clockwise that the picture is turned to be shown.
+    // range); the quarter turns clockwise that the picture is turned to be shown, and 4 more of
+    // one that is mirrored left to right before it is turned (a still, as its EXIF says).
     luma: vec4<f32>,
     // The code of no colour and the range of codes of chroma; then the samples of chroma to a
     // sample of luma across and down: 0.5 where chroma is halved (across of 4:2:0 and 4:2:2,
@@ -77,6 +78,16 @@ struct Params {
     // Its composite mode, numbered as `grade/layout.rs` numbers them, and the weights of R, G
     // and B in the luma of the working space: read by a layer that is blended alone.
     blend: vec4<f32>,
+    // Of a picture that is a part of a larger one (`Compositor::set_part`: a photo drawn in
+    // tiles, or the part of it that a view shows): where the part lies in the whole as it is
+    // shown, x, y, width and height as shares of the whole. A width of 0 (as the uniform of
+    // every other picture is, with zeros past its end) is of a picture drawn whole.
+    part: vec4<f32>,
+    // Of such a part, the picture that the windows of its grade are placed on, the whole as it
+    // is shown being that picture turned and flipped: x its quarter turns clockwise, y 1 where
+    // it is then flipped left for right and 2 more where top for bottom, z and w its width and
+    // height (of which only their ratio counts).
+    upright: vec4<f32>,
 };
 
 @group(0) @binding(0) var<uniform> params: Params;
@@ -160,9 +171,11 @@ fn alpha(place: vec2<f32>) -> f32 {
 // premultiplied by it (as they are stored, or multiplied here where it is straight), so that
 // points of it are averaged as they are seen; where it has none, alpha is 1.
 fn sample_at(shown: vec2<f32>) -> vec4<f32> {
-    // Where it is in the picture as it is stored, which is turned clockwise to be shown.
+    // Where it is in the picture as it is stored, which is turned clockwise to be shown, and
+    // mirrored before that where it is.
+    let turns = u32(params.luma.w + 0.5);
     var stored: vec2<f32>;
-    switch u32(params.luma.w + 0.5) {
+    switch turns & 3u {
         case 1u: {
             stored = vec2<f32>(shown.y, 1.0 - shown.x);
         }
@@ -175,6 +188,9 @@ fn sample_at(shown: vec2<f32>) -> vec4<f32> {
         default: {
             stored = shown;
         }
+    }
+    if turns >= 4u {
+        stored.x = 1.0 - stored.x;
     }
     // In luma texels, from the centre of the first.
     let place = stored * params.planes.xy - vec2<f32>(0.5, 0.5);
@@ -259,9 +275,46 @@ fn colour(rgb: vec3<f32>) -> vec3<f32> {
 }
 // colour: end
 
-// The dimensions in the same space as colour_at, before clip placement.
-fn colour_size() -> vec2<f32> { return select(params.planes.xy, params.planes.yx, (u32(params.luma.w) & 1u) != 0u); }
-fn colour_window_at() -> vec2<f32> { return colour_at; }
+// The dimensions in the same space as colour_window_at, before clip placement: the picture as
+// it is shown; of a part of a larger picture (`params.part`), the picture that the windows of
+// its grade are placed on.
+fn colour_size() -> vec2<f32> {
+    if params.part.z > 0.0 {
+        return params.upright.zw;
+    }
+    return select(params.planes.xy, params.planes.yx, (u32(params.luma.w) & 1u) != 0u);
+}
+
+// Where the pixel lies for the windows of the grade, from 0 to 1 across and down: where it lies
+// in the picture as it is shown (`colour_at`); of a part of a larger picture, where it lies in
+// the picture that the windows are placed on, its place in the whole taken, and the flips and
+// then the turns of the whole undone.
+fn colour_window_at() -> vec2<f32> {
+    if params.part.z <= 0.0 {
+        return colour_at;
+    }
+    var at = params.part.xy + colour_at * params.part.zw;
+    let flips = u32(params.upright.y + 0.5);
+    if (flips & 1u) != 0u {
+        at.x = 1.0 - at.x;
+    }
+    if (flips & 2u) != 0u {
+        at.y = 1.0 - at.y;
+    }
+    switch u32(params.upright.x + 0.5) % 4u {
+        case 1u: {
+            at = vec2<f32>(at.y, 1.0 - at.x);
+        }
+        case 2u: {
+            at = vec2<f32>(1.0 - at.x, 1.0 - at.y);
+        }
+        case 3u: {
+            at = vec2<f32>(1.0 - at.y, at.x);
+        }
+        default: {}
+    }
+    return at;
+}
 
 // R'G'B' of the picture at `shown`, over black where it has alpha.
 fn rgb_at(shown: vec2<f32>) -> vec3<f32> {

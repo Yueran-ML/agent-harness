@@ -38,6 +38,8 @@ export interface VideoFacts {
   bits: number;
   /** How far the picture is turned clockwise to be shown upright, in degrees. */
   rotation: number;
+  /** A still mirrored left to right before it is turned (EXIF orientation 2, 4, 5 or 7). */
+  mirror?: boolean;
 }
 
 /**
@@ -333,9 +335,396 @@ export interface Timeline {
 }
 /**
  * A project. `color` is always written by the engine; a project that a client builds may leave it
- * out, and it is read as not colour managed (`keptColor`).
+ * out, and it is read as not colour managed (`keptColor`). `photos` and `albums` (schema 6) are
+ * written only where there are some, and are none where they are left out.
  */
-export interface Project { schema: 5; next_id: number; bins: Bin[]; media: Media[]; timelines: Timeline[]; groups: Group[]; color?: ColorSettings }
+export interface Project {
+  schema: 6; next_id: number; bins: Bin[]; media: Media[]; timelines: Timeline[]; groups: Group[]; color?: ColorSettings;
+  photos?: Photo[]; albums?: PhotoAlbum[];
+}
+
+// Photos (schema 6, PROTOCOL.md "Photos"; engine/crates/model/src/photo.rs), as the Photo page of
+// DaVinci Resolve 21 keeps them: stills of the media pool with looks of their own, kept in albums.
+
+/** Whether a photo is picked or rejected. */
+export type PhotoFlag = 'none' | 'pick' | 'reject';
+export const PHOTO_FLAGS: readonly PhotoFlag[] = ['none', 'pick', 'reject'];
+/** The colour labels of a photo: the sixteen clip colours of Resolve, Orange to Chocolate, in the order of its menu. */
+export const PHOTO_LABELS = [
+  'orange', 'apricot', 'yellow', 'lime', 'olive', 'green', 'teal', 'navy',
+  'blue', 'purple', 'violet', 'pink', 'tan', 'beige', 'brown', 'chocolate',
+] as const;
+export type PhotoLabel = (typeof PHOTO_LABELS)[number];
+/** The most stars of a photo. */
+export const MOST_STARS = 5;
+/** The name of the first version of a photo, as Resolve names a first version. */
+export const FIRST_VERSION = 'Version 1';
+/** A rectangle of a picture, in its pixels from its top left. */
+export interface PhotoRect { x: number; y: number; width: number; height: number }
+/**
+ * How a photo is framed in its own pixels, in this order: upright (its media's rotation), turned clockwise by `turns`
+ * quarter turns (0–3), flipped as it is then seen, straightened clockwise by `angle` degrees (−45…45) about its middle on a
+ * canvas of the turned picture's size, and cropped to `crop` of that canvas (`null`: all of it). The photo is of the size of
+ * its crop, each side rounded to a whole pixel.
+ */
+export interface PhotoFrame { crop: PhotoRect | null; angle: number; turns: number; flip_horizontal: boolean; flip_vertical: boolean }
+/**
+ * A version of a photo: its name, its grade (no keys, no tracked window) and its frame; and, where it has them (the engine
+ * writes them only then), the still that it starts from in place of the photo's own (`media`: Apple's render of an edit, the
+ * JPEG of a pair of RAW and JPEG), whose picture its frame is of, and the video that it plays as the live part in place of
+ * the photo's (`live_video`); and the last preset of the Photo page applied to it (`preset`), whose amount can be moved again.
+ */
+export interface PhotoLook { name: string; media?: string; grade: Grade; frame: PhotoFrame; live_video?: string; preset?: AppliedPreset }
+/** When a photo was taken, set by hand: seconds of UTC since 1970, and minutes east of UTC of the clock of the place, if known. */
+export interface PhotoTime { utc: number; offset?: number }
+/** Where a photo was taken, set by hand: degrees north and east, and metres above the sea, if known. */
+export interface PhotoLocation { latitude: number; longitude: number; altitude?: number }
+/** The bounds of a time set by hand: the first second of the year 1 and the last of the year 9999, in seconds of UTC. */
+export const EARLIEST_PHOTO_TIME = -62_135_596_800;
+export const LATEST_PHOTO_TIME = 253_402_300_799;
+/** The most minutes that the clock of a place is off UTC, either way. */
+export const MOST_PHOTO_OFFSET = 18 * 60;
+/** The most metres that a place is above or below the sea. */
+export const MOST_PHOTO_ALTITUDE = 1_000_000;
+/** The most degrees that a photo is straightened, either way. */
+export const MOST_PHOTO_ANGLE = 45;
+/** The bounds of what is written of a photo (PROTOCOL.md "Photos"). */
+export const MOST_KEYWORDS = 1000;
+export const LONGEST_KEYWORD = 255;
+export const LONGEST_TITLE = 1000;
+export const LONGEST_CAPTION = 10_000;
+/**
+ * A photo: a still of the media pool, shown and graded by the current one of its versions (`version`, a place in `versions`).
+ * What the engine writes only where it is there: the video of a live photo (`live_video`), its keywords, title and caption,
+ * and when and where it was taken where they are set by hand over what its file says.
+ */
+export interface Photo {
+  id: string; media: string; live_video?: string; versions: PhotoLook[]; version: number;
+  /** Stars, 0 (unrated) to 5. */
+  rating: number;
+  flag: PhotoFlag;
+  label: PhotoLabel | null;
+  keywords?: string[];
+  title?: string;
+  caption?: string;
+  time?: PhotoTime;
+  place?: PhotoLocation;
+}
+/**
+ * An album: photos of the project in the order that a filmstrip shows them, each once, inside the album `parent` (at the top
+ * level where it has none: the engine then writes no `parent`). Albums are inside one another as the folders of Apple Photos
+ * hold albums, at most `MOST_ALBUM_DEPTH` levels down, and are listed in the order of their tree (`orderAlbums`). Not an album
+ * of the Gallery.
+ */
+export interface PhotoAlbum { id: string; name: string; parent?: string | null; photos: string[] }
+/** The most levels of albums inside one another; one at the top is at level 1. */
+export const MOST_ALBUM_DEPTH = 16;
+/** An album that `add_photos` puts a photo into, and where (`at`: its end where none). */
+export interface AlbumPlace { album: string; at?: number | null }
+/** A photo that `add_photos` adds, at `index` of the photos of the project (the end where none), and the albums it goes into. */
+export interface PhotoPlace { photo: Photo; index?: number | null; albums?: AlbumPlace[] }
+/** What `set_photos` changes of a photo: each setting given; `label: null` takes the label away. */
+export interface PhotoChange {
+  id: string; rating?: number; flag?: PhotoFlag; label?: PhotoLabel | null;
+  /** The whole list, `[]` for none. */
+  keywords?: string[];
+  /** `''` for none. */
+  title?: string;
+  caption?: string;
+  /** `null`: what its file says. */
+  time?: PhotoTime | null;
+  place?: PhotoLocation | null;
+  /** `null`: none. */
+  live_video?: string | null;
+}
+
+/** The frame of a new photo: the whole picture, upright, not flipped or straightened. */
+export function wholeFrame(): PhotoFrame {
+  return { crop: null, angle: 0, turns: 0, flip_horizontal: false, flip_vertical: false };
+}
+
+/** A look that changes nothing: a grade with no node, and the whole picture. */
+export function newLook(name: string): PhotoLook {
+  return { name, grade: emptyGrade(), frame: wholeFrame() };
+}
+
+/** A photo of `media` as a client adds it: no id (the engine gives it one), one version, unrated, not flagged, no label. */
+export function newPhoto(media: string): Photo {
+  return { id: '', media, versions: [newLook(FIRST_VERSION)], version: 0, rating: 0, flag: 'none', label: null };
+}
+
+/**
+ * The settings of the node of the Photo tab of a photo (a node of kind `photo`, PROTOCOL.md "The Photo tab"): Lightroom's
+ * Basic sliders, which Resolve 21 puts on the first node of a photo. Each is 0 at first and changes nothing there; each is a
+ * number, never keys (a photo has no frames). The engine writes them all.
+ */
+export interface PhotoBasic {
+  temperature: number; tint: number; exposure: number; contrast: number; highlights: number; shadows: number;
+  whites: number; blacks: number; texture: number; clarity: number; dehaze: number; vibrance: number; saturation: number;
+}
+export type PhotoBasicSetting = keyof PhotoBasic;
+/** The sliders of the Photo tab in the order of the Basic panel, with their bounds: `exposure` in stops, the rest ±100. */
+export const PHOTO_BASIC: readonly { name: PhotoBasicSetting; low: number; high: number; default: number }[] = [
+  { name: 'temperature', low: -100, high: 100, default: 0 },
+  { name: 'tint', low: -100, high: 100, default: 0 },
+  { name: 'exposure', low: -5, high: 5, default: 0 },
+  { name: 'contrast', low: -100, high: 100, default: 0 },
+  { name: 'highlights', low: -100, high: 100, default: 0 },
+  { name: 'shadows', low: -100, high: 100, default: 0 },
+  { name: 'whites', low: -100, high: 100, default: 0 },
+  { name: 'blacks', low: -100, high: 100, default: 0 },
+  { name: 'texture', low: -100, high: 100, default: 0 },
+  { name: 'clarity', low: -100, high: 100, default: 0 },
+  { name: 'dehaze', low: -100, high: 100, default: 0 },
+  { name: 'vibrance', low: -100, high: 100, default: 0 },
+  { name: 'saturation', low: -100, high: 100, default: 0 },
+];
+
+/** The settings of a new node of the Photo tab: every slider at 0, which changes nothing. */
+export function newPhotoBasic(): PhotoBasic {
+  return {
+    temperature: 0, tint: 0, exposure: 0, contrast: 0, highlights: 0, shadows: 0,
+    whites: 0, blacks: 0, texture: 0, clarity: 0, dehaze: 0, vibrance: 0, saturation: 0,
+  };
+}
+
+/** The node of the Photo tab of a grade, where it has one: its first node, where that is of kind `photo` (`Grade::photo_node`). */
+export function photoBasicNode(grade: Grade): Extract<GradeNode, { kind: 'photo' }> | null {
+  const first = grade.nodes[0];
+  return first !== undefined && first.kind === 'photo' ? first : null;
+}
+
+/** The sliders of the Photo tab of a grade as they are: those of its node of the Photo tab, or all at 0 where it has none. */
+export function photoBasicOf(grade: Grade): PhotoBasic {
+  return photoBasicNode(grade)?.params ?? newPhotoBasic();
+}
+
+/**
+ * The edit that the Photo tab sends (PROTOCOL.md "The Photo tab"): the sliders given of the node of the Photo tab of the
+ * current version of `photo`, the others kept; the engine adds the node, first, where the grade has none. A drag sends it
+ * again and again with a `gesture`. It is worked out into an `add_node` or a `set_node`, which is what `done` carries.
+ */
+export interface SetPhotoBasic { edit: 'set_photo_basic'; photo: string; settings: Partial<PhotoBasic> }
+
+/** `set_photo_basic` of the sliders `settings` of `photo`. */
+export function setPhotoBasic(photo: string, settings: Partial<PhotoBasic>): SetPhotoBasic {
+  return { edit: 'set_photo_basic', photo, settings: { ...settings } };
+}
+
+/**
+ * What a preset of the Photo page sets (PROTOCOL.md, "Presets of the Photo page"): sliders of the Photo tab, each to its value,
+ * and nodes that go after the grade's own, a grade from the source to the output; either or both, each written only where it is
+ * there.
+ */
+export interface PresetLook { basic?: Partial<PhotoBasic>; grade?: Grade }
+/** The amount of a preset as it is: all of it. */
+export const FULL_AMOUNT = 100;
+/**
+ * The last preset applied to a version of a photo (its `preset`), kept so that its amount can be moved again: its id and name,
+ * its look as it was put in (its nodes with the ids they have in the grade), the amount (0 to 100), and the sliders that it sets
+ * as they were before (`base`, written only where there are some).
+ */
+export interface AppliedPreset { preset: string; name: string; amount: number; look: PresetLook; base?: Partial<PhotoBasic> }
+/** A preset as the edit `apply_photo_preset` is given it. */
+export interface GivenPreset { id: string; name?: string; look: PresetLook }
+/** The edit that applies a preset to photos (each its current version), at an amount: one step to undo. */
+export interface ApplyPhotoPreset { edit: 'apply_photo_preset'; photos: string[]; preset: GivenPreset; amount?: number }
+/** The edit that moves the amount of the last preset applied to photos; a drag sends it again and again in a gesture. */
+export interface SetPhotoPresetAmount { edit: 'set_photo_preset_amount'; photos: string[]; amount: number }
+
+/** `set_photo_preset_amount` of `photos` to `amount`. */
+export function setPhotoPresetAmount(photos: readonly string[], amount: number): SetPhotoPresetAmount {
+  return { edit: 'set_photo_preset_amount', photos: [...photos], amount };
+}
+
+// Settings of a photo pasted onto others (PROTOCOL.md, "Copying the settings of photos"; engine/crates/model/src/photo_settings.rs):
+// Copy, Paste and Sync Settings of the Photo page, and Reset Settings.
+
+/** The size of a canvas, in pixels. */
+export interface CanvasSize { width: number; height: number }
+/** The frame of a photo as it is copied: its frame, and the size of the canvas that its crop is of, given where it has a crop. */
+export interface CopiedFrame extends PhotoFrame { canvas?: CanvasSize }
+/**
+ * The settings that `paste_photo_settings` pastes onto photos, each part that is given pasted whole: the frame (its crop put on a
+ * picture of another size where it lay, of its own shape), sliders of the Photo tab, the nodes after the node of the Photo tab (a
+ * grade from the source to the output with no node of the Photo tab), the last preset applied (`null`: taken away), and the rating,
+ * flag, label, keywords, title and caption.
+ */
+export interface PastedSettings {
+  frame?: CopiedFrame;
+  basic?: Partial<PhotoBasic>;
+  grade?: Grade;
+  preset?: AppliedPreset | null;
+  rating?: number;
+  flag?: PhotoFlag;
+  label?: PhotoLabel | null;
+  keywords?: string[];
+  title?: string;
+  caption?: string;
+}
+/** The edit that pastes settings onto the current version of each photo: one step to undo, however many photos. */
+export interface PastePhotoSettings { edit: 'paste_photo_settings'; photos: string[]; settings: PastedSettings }
+
+/** `paste_photo_settings` of `settings` onto `photos`. */
+export function pastePhotoSettings(photos: readonly string[], settings: PastedSettings): PastePhotoSettings {
+  return { edit: 'paste_photo_settings', photos: [...photos], settings };
+}
+
+/**
+ * A grade without its node of the Photo tab (`Grade::without_photo_node`): what came into that node linked into what it went
+ * into. What is copied of a photo's grade as the nodes after its node of the Photo tab.
+ */
+export function withoutPhotoNode(grade: Grade): Grade {
+  const tab = photoBasicNode(grade);
+  if (tab === null) return grade;
+  const into = grade.links.find(link => link.to === tab.id && link.kind === 'rgb' && link.input === 0)?.from;
+  const links = grade.links.filter(link => link.from !== tab.id && link.to !== tab.id);
+  if (into !== undefined) {
+    for (const out of grade.links) if (out.from === tab.id && out.kind === 'rgb') links.push({ ...out, from: into });
+  }
+  return { nodes: grade.nodes.filter(node => node !== tab), links: sortLinks(links) };
+}
+
+/**
+ * `base` moved `amount` (0 to 100) of the way to `value`, within `low` and `high`, as the engine moves a slider that a preset sets
+ * (`photo_preset::mix`, the same doubles in the same order): `base` itself at 0 and `value` itself at 100.
+ */
+export function presetMix(base: number, value: number, amount: number, low: number, high: number): number {
+  if (amount <= 0) return base;
+  if (amount >= FULL_AMOUNT) return value;
+  const a = amount / FULL_AMOUNT;
+  return Math.min(high, Math.max(low, (1 - a) * base + a * value));
+}
+
+/** A node of a preset's look as it is put in at `amount`: a corrector with its Key Output Gain the preset's times the amount over 100. */
+export function presetNodeAt(node: GradeNode, amount: number): GradeNode {
+  if (node.kind !== 'corrector' || typeof node.params.key.output.gain !== 'number') return node;
+  const gain = node.params.key.output.gain * (amount / FULL_AMOUNT);
+  return { ...node, params: { ...node.params, key: { ...node.params.key, output: { ...node.params.key.output, gain } } } };
+}
+
+/** Whether two values written as JSON are the same: objects by their keys whatever their order, arrays by their items. */
+function sameValue(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  if (typeof a !== 'object' || typeof b !== 'object' || a === null || b === null) return false;
+  if (Array.isArray(a) !== Array.isArray(b)) return false;
+  if (Array.isArray(a)) return a.length === (b as unknown[]).length && a.every((item, at) => sameValue(item, (b as unknown[])[at]));
+  const keys = Object.keys(a);
+  return keys.length === Object.keys(b).length
+    && keys.every(key => Object.hasOwn(b, key) && sameValue((a as Record<string, unknown>)[key], (b as Record<string, unknown>)[key]));
+}
+
+/**
+ * Whether the preset `applied` is in `grade` as it left it, as the engine tells it (`photo_preset::is_live`): each slider that it
+ * sets at its value for its amount (0 where the grade has no node of the Photo tab), and each of its nodes there with the settings
+ * that it gave it; at 0, none of its nodes there. Only then can its amount be moved.
+ */
+export function presetIsLive(grade: Grade, applied: AppliedPreset): boolean {
+  const basic = photoBasicOf(grade);
+  for (const slider of PHOTO_BASIC) {
+    const value = applied.look.basic?.[slider.name];
+    if (value === undefined) continue;
+    const base = applied.base?.[slider.name] ?? slider.default;
+    // To the bit, as the engine compares them: 0 is not −0.
+    if (!Object.is(basic[slider.name], presetMix(base, value, applied.amount, slider.low, slider.high))) return false;
+  }
+  const nodes = applied.look.grade?.nodes ?? [];
+  if (applied.amount <= 0) return nodes.every(node => !grade.nodes.some(there => there.id === node.id));
+  return nodes.every((node) => {
+    const there = grade.nodes.find(each => each.id === node.id);
+    const made = presetNodeAt(node, applied.amount);
+    return there !== undefined && there.kind === made.kind && sameValue(there.params, made.params);
+  });
+}
+
+/**
+ * A preset that the engine lists (`photo_presets.list`): one of the studio's (`builtin`, in a `category`, named by the page in its
+ * own language from its id; `name` is its name in English), or one of the user's (`category` `user`), with its look.
+ */
+export interface PhotoPreset {
+  id: string; name: string; builtin: boolean;
+  category: 'portrait' | 'landscape' | 'film' | 'japanese' | 'bw' | 'vintage' | 'user';
+  look: PresetLook;
+}
+/** A thumbnail of a photo with a preset on it (`photo.preset_thumbnails`): a PNG, or why it could not be drawn. */
+export type PresetThumbnail =
+  | { preset: string; photo: string; version: number; width: number; height: number; png: string }
+  | { preset: string; error: { code: number; message: string; data?: Record<string, unknown> } };
+/** What a client keeps of a user's preset from the parts of a version: the sliders of the Photo tab and the grade after them. */
+export interface PresetParts { sliders: boolean; grade: boolean }
+
+/** The current look of a photo. */
+export function currentLook(photo: Photo): PhotoLook {
+  const look = photo.versions[photo.version];
+  if (look === undefined) throw new CopyMismatch(`photo ${photo.id} has no version ${photo.version}`);
+  return look;
+}
+
+/**
+ * The size of the canvas that the crop of `frame` is a rectangle of, of a picture of `width` by `height` upright: after one or
+ * three quarter turns its sides change places.
+ */
+export function frameCanvas(frame: PhotoFrame, width: number, height: number): { width: number; height: number } {
+  return frame.turns % 2 === 1 ? { width: height, height: width } : { width, height };
+}
+
+/** The album that an album is inside, or null at the top level. */
+export function albumParent(album: PhotoAlbum): string | null {
+  return album.parent ?? null;
+}
+
+/**
+ * Albums in the order of their tree, as the engine keeps them (`order_albums`): each album, then the albums inside it in this
+ * order, then the next album beside it; those beside one another keep their order. One whose parent is not among them is at
+ * the top level; those in a loop of parents come last, as they were.
+ */
+export function orderAlbums(albums: readonly PhotoAlbum[]): PhotoAlbum[] {
+  const ids = new Set(albums.map(album => album.id));
+  const inside = new Map<string, number[]>();
+  const tops: number[] = [];
+  albums.forEach((album, at) => {
+    const parent = albumParent(album);
+    if (parent !== null && ids.has(parent)) inside.set(parent, [...(inside.get(parent) ?? []), at]);
+    else tops.push(at);
+  });
+  const seen = albums.map(() => false);
+  const order: number[] = [];
+  const stack = [...tops].reverse();
+  for (let at = stack.pop(); at !== undefined; at = stack.pop()) {
+    if (seen[at]) continue;
+    seen[at] = true;
+    order.push(at);
+    stack.push(...[...(inside.get(albums[at].id) ?? [])].reverse());
+  }
+  albums.forEach((_, at) => { if (!seen[at]) order.push(at); });
+  return order.map(at => albums[at]);
+}
+
+/** The end of the albums inside the album at `at` of `albums`, which are in the order of their tree: right after it. */
+export function albumSubtreeEnd(albums: readonly PhotoAlbum[], at: number): number {
+  const inside = new Set([albums[at].id]);
+  let end = at + 1;
+  for (; end < albums.length; end++) {
+    const parent = albumParent(albums[end]);
+    if (parent === null || !inside.has(parent)) break;
+    inside.add(albums[end].id);
+  }
+  return end;
+}
+
+/** The place of the album at `at` among the albums beside it, those of its parent. */
+export function albumSiblingIndex(albums: readonly PhotoAlbum[], at: number): number {
+  const parent = albumParent(albums[at]);
+  return albums.slice(0, at).filter(album => albumParent(album) === parent).length;
+}
+
+/** The name of a new version that copies the current one, as the engine names it: `Version N`, N past the count of versions and the names taken. */
+export function newVersionName(photo: Photo): string {
+  for (let number = photo.versions.length + 1; ; number++) {
+    const name = `Version ${number}`;
+    if (photo.versions.every(look => look.name !== name)) return name;
+  }
+}
 
 // The sound of schema 4 (PROTOCOL.md, "Sound"; engine/crates/model/src/audio.rs and audio/), as
 // DaVinci Resolve's Fairlight page has it (Reference Manual 20, Ch. 170-182).
@@ -744,7 +1133,9 @@ export type GradeNode = { id: string; label: string; enabled: boolean; locked?: 
   | { kind: 'corrector'; params: Corrector }
   | { kind: 'parallel_mixer'; params: ParallelMixer }
   | { kind: 'layer_mixer'; params: LayerMixer }
-  | { kind: 'key_mixer'; params: KeyMixer });
+  | { kind: 'key_mixer'; params: KeyMixer }
+  /** The node of the Photo tab of a photo: first in its grade, once, and in no grade but a photo's. */
+  | { kind: 'photo'; params: PhotoBasic });
 export type NodeKind = GradeNode['kind'];
 /** What a link carries: the picture or a key. */
 export type LinkKind = 'rgb' | 'key';
@@ -752,12 +1143,16 @@ export type LinkKind = 'rgb' | 'key';
 export interface Link { from: string; to: string; kind: LinkKind; input: number }
 /** Nodes in the order they were added (an editor's numbering), links in the engine's order (see `sortLinks`). */
 export interface Grade { nodes: GradeNode[]; links: Link[] }
-/** One of the four grades a picture goes through, in this order: pre_clip, clip, post_clip, timeline. */
+/**
+ * One of the four grades a picture goes through, in this order: pre_clip, clip, post_clip, timeline; or the grade of the
+ * current version of a photo (schema 6), which takes no keys.
+ */
 export type Target =
   | { level: 'clip'; timeline: string; clip: string }
   | { level: 'pre_clip'; group: string }
   | { level: 'post_clip'; group: string }
-  | { level: 'timeline'; timeline: string };
+  | { level: 'timeline'; timeline: string }
+  | { level: 'photo'; photo: string };
 /** A group of clips graded together; a clip names it in its `group`. */
 export interface Group { id: string; name: string; pre: Grade; post: Grade }
 
@@ -1044,7 +1439,8 @@ type Settings<T, K extends keyof T> = { [P in K]?: T[P] | null };
 export type Op =
   | { op: 'add_media'; media: Media; index?: number | null }
   | { op: 'remove_media'; id: string }
-  | ({ op: 'set_media'; id: string; still?: boolean | null } & Settings<Media, 'name' | 'bin' | 'mark_in' | 'mark_out'>)
+  | ({ op: 'set_media'; id: string; still?: boolean | null; width?: number | null; height?: number | null; rotation?: number | null; mirror?: boolean | null }
+    & Settings<Media, 'name' | 'bin' | 'mark_in' | 'mark_out'>)
   | { op: 'set_proxy'; media: string; proxy: Proxy | null }
   /** The layout and the streams of the sound of media, null for not read; set by the engine of media of an older project. */
   | { op: 'set_media_streams'; id: string; layout?: string | null; streams?: AudioStream[] | null }
@@ -1139,7 +1535,43 @@ export type Op =
   /** `lane: null` takes the lane of `path` away. */
   | { op: 'set_lane'; timeline: string; of: LanesOf; path: string; lane: Lane | null }
   /** `points` in place of the `remove` points of the lane from its point `at` on, as `Array.prototype.splice`. */
-  | { op: 'splice_lane'; timeline: string; of: LanesOf; path: string; at: number; remove: number; points: LanePoint[] };
+  | { op: 'splice_lane'; timeline: string; of: LanesOf; path: string; at: number; remove: number; points: LanePoint[] }
+  // Photos and albums (schema 6, PROTOCOL.md "Photos"). The grade of a photo is changed by the operations of grades,
+  // with the target `{level: 'photo', photo}`.
+  /** Photos added one after another, each at its `index` and into its albums at their `at`; its inverse takes them away, the last first. */
+  | { op: 'add_photos'; photos: PhotoPlace[] }
+  /** Photos taken away one after another, from the project and every album. */
+  | { op: 'remove_photos'; photos: string[] }
+  | { op: 'set_photos'; photos: PhotoChange[] }
+  /** The frame of the current version of a photo, whole. */
+  | { op: 'set_photo_frame'; photo: string; frame: PhotoFrame }
+  /** A version at `index` (the end where none): `look`, or a copy of the current one where it is left out or null. */
+  | { op: 'add_version'; photo: string; look?: PhotoLook | null; index?: number | null }
+  | { op: 'remove_version'; photo: string; index: number }
+  /**
+   * `media: null` starts it from the photo's own still again, `live_video: null` plays the photo's, and `preset: null` keeps no
+   * preset applied; a preset is given whole.
+   */
+  | { op: 'set_version'; photo: string; index: number; name?: string | null; media?: string | null; live_video?: string | null; preset?: AppliedPreset | null }
+  | { op: 'choose_version'; photo: string; index: number }
+  /**
+   * An album inside its `parent` (the top level where none), at `index` among the albums there (after them where none); with
+   * `descendants`, the albums inside it in the order of their tree, as the inverse of `remove_album` puts them back.
+   */
+  | { op: 'add_album'; album: PhotoAlbum; index?: number | null; descendants?: PhotoAlbum[] }
+  /** An album taken away with every album inside it; their photos stay. */
+  | { op: 'remove_album'; id: string }
+  | { op: 'set_album'; id: string; name?: string | null; photos?: string[] | null }
+  /**
+   * The album, with the albums inside it, moved into `parent` (null: the top level; left out: the one it is in), to `index`
+   * among the albums there as they are without it.
+   */
+  | { op: 'move_album'; id: string; parent?: string | null; index: number }
+  /** Done as the `set_album` of the photos the album then holds, as are `take_photos` and `move_photos`. */
+  | { op: 'put_photos'; album: string; photos: string[]; at?: number | null }
+  | { op: 'take_photos'; album: string; photos: string[] }
+  /** The photos moved, in their order, to `at` of the album's list as it is without them. */
+  | { op: 'move_photos'; album: string; photos: string[]; at: number };
 
 /** Who asked for a change, or made the step that it takes back or does again. */
 export type ClientKind = 'desktop' | 'agent' | 'cli' | 'engine';
@@ -1239,6 +1671,106 @@ export interface MissingLut { name: string; message: string }
 export interface LivePreview { grade: Target; node: string; lut: string; frame?: number }
 /** A preview of a LUT (`luts.preview`): its picture, or why it cannot be read. */
 export type LutPreview = { lut: string; width: number; height: number; png: string } | { lut: string; error: string };
+/**
+ * What `luts.preview` is asked (PROTOCOL.md, "Previews of LUTs"): the LUTs, on the test image; on a
+ * frame of a timeline in place of the LUT of a node (`frame`); or on a photo in place of the LUT of
+ * a node of the grade of its current version (`photo`), drawn as `photo.thumbnail` draws it.
+ */
+export interface LutPreviewParams {
+  luts: string[];
+  height?: number;
+  frame?: { timeline: string; frame: number; clip?: string; grade: Target; node: string };
+  photo?: { photo: string; node: string };
+}
+
+/**
+ * What `viewer.photo` answers (PROTOCOL.md, "Drawing photos"): the photo that the timeline monitor
+ * shows in place of its timeline, or none. It is asked with `{photo: id}` to show one,
+ * `{photo: null}` to show the timeline again, and `{}` to say what it shows.
+ */
+export interface ViewerPhoto {
+  monitor: 'timeline';
+  photo: string | null;
+  /** Of the photo shown: the place of its current version, and its size in its own pixels. */
+  version?: number;
+  width?: number;
+  height?: number;
+  /**
+   * Pixels of the picture that the view shows (that `view.viewport`, `view.pointer` and
+   * `view.overlay` count) to a pixel of the photo: 1, unless the photo is longer than 16384.
+   */
+  scale?: number;
+  /** Whether the picture shown is a draft, drawn while a setting is dragged; the sharp one follows. */
+  draft?: boolean;
+  /** The LUTs that the photo's grade and the project's Lookup Tables name and that cannot be read. */
+  missing_luts?: MissingLut[];
+  /** Shown uncropped, for the crop tool: `width` and `height` are then those of the canvas that its crop is a rectangle of. */
+  uncropped?: boolean;
+  /** Shown compared with a look before it: the view then shows a picture of its own size. */
+  compare?: PhotoCompare;
+}
+
+/** What a photo is compared with: its own file as it is (no grade, no frame), or one of its versions by its place. */
+export type PhotoBefore = 'original' | { version: number };
+/** A comparison of the photo shown with a look before it: side by side, or split down the middle; the look before at the left. */
+export interface PhotoCompare { before: PhotoBefore; layout: 'split' | 'side_by_side' }
+/**
+ * What `viewer.photo` is asked: a photo to show, `null` for the timeline again, or nothing to ask what is shown; with a photo,
+ * uncropped (the crop tool) or compared, not both.
+ */
+export interface ViewerPhotoParams { photo?: string | null; monitor?: 'timeline'; uncropped?: boolean; compare?: PhotoCompare | null }
+
+/**
+ * What `photo.thumbnail` is asked: 1 to 64 photos, each drawn graded and framed `height` pixels
+ * high (1 to 512, 90 by default), or within `width` × `height` where a width is given.
+ */
+export interface PhotoThumbnailParams { photos: string[]; height?: number; width?: number }
+/** A thumbnail of a photo (`photo.thumbnail`), of its current version: a PNG of R'G'B'A of 8 bits, opaque; or why it cannot be drawn. */
+export type PhotoThumbnail =
+  | { photo: string; version: number; width: number; height: number; png: string }
+  | { photo: string; error: { code: number; message: string; data?: Record<string, unknown> } };
+
+/** The size that a photo is exported at (PROTOCOL.md, "Exporting photos"): its own, a side so long, within a width and a height, or a percentage of its own. */
+export type PhotoExportSize =
+  | { mode: 'original' }
+  | { mode: 'long_edge' | 'short_edge'; pixels: number }
+  | { mode: 'fit'; width: number; height: number }
+  | { mode: 'percent'; percent: number };
+
+/**
+ * What `photo.export` is asked (PROTOCOL.md, "Exporting photos"): the photos written into `folder`
+ * (an absolute directory that is there) as JPEG, PNG or TIFF, in a space whose profile they embed,
+ * at a size, named by a pattern (`{name}`, `{photo}`, `{version}`, `{index}`, `{title}`, `{date}`)
+ * and a suffix, never over a file that is there unless `overwrite`. The main process of Electron is
+ * to call it with a folder chosen in its dialog; it answers `{ job }`, a job of the queue of exports.
+ */
+export interface PhotoExportParams {
+  photos: string[];
+  folder: string;
+  format: 'jpeg' | 'png' | 'tiff';
+  /** Of a JPEG only, 1 to 100 (90). */
+  quality?: number;
+  /** 8, or 16 of a PNG or a TIFF (8). */
+  bits?: 8 | 16;
+  space?: 'srgb' | 'display_p3' | 'adobe_rgb';
+  size?: PhotoExportSize;
+  /** Whether a size larger than the photo's own is written larger (false). */
+  enlarge?: boolean;
+  /** Whether every field of GPS is left out (false). */
+  strip_gps?: boolean;
+  name?: string;
+  suffix?: string;
+  overwrite?: boolean;
+  revision?: number;
+}
+
+/**
+ * What a photo of an export came to (`files` of the last `render.progress` of the job): its file, its size and what of its
+ * metadata did not fit in a JPEG and was left out; or why it could not be written.
+ */
+export type PhotoExported =
+  | { photo: string; path: string; width: number; height: number; left_out?: ('maker_note_dropped' | 'exif_dropped' | 'xmp_dropped')[] }
+  | { photo: string; error: { code: number; message: string; data?: Record<string, unknown> } };
 
 /** A folder that a corrector's `lut` is looked for in, in the order of `luts.list` (PROTOCOL.md, "The library of LUTs"). */
 export interface LutRoot { place: 'project' | 'library'; path: string; exists: boolean }
@@ -1314,6 +1846,35 @@ export interface Stepped {
 }
 
 /** The result of `media.import`: the media added, in the order of the files. */
+/**
+ * What the EXIF of the file of a still says (`media.metadata`, PROTOCOL.md): each `null` where it does not say it, or where the
+ * file holds no EXIF (`exif` false). Nothing of it is kept in the project; a photo's `time` and `place`, where they are set,
+ * win over its `taken` and `gps`.
+ */
+export interface MediaMetadata {
+  id: string;
+  exif: boolean;
+  /** The orientation that the EXIF says, 1 to 8 (how the media is shown is its facts' rotation and mirror). */
+  orientation: number | null;
+  /**
+   * When it was taken: the camera's clock as RFC 3339 writes it without an offset, the minutes east of UTC that it was where the
+   * EXIF says it, and then the second of UTC since 1970 that it was.
+   */
+  taken: { date: string; offset: number | null; utc: number | null } | null;
+  make: string | null;
+  model: string | null;
+  lens: string | null;
+  iso: number | null;
+  /** Seconds, as a fraction: `[1, 250]` is 1/250 s. */
+  exposure: [number, number] | null;
+  /** The f-number. */
+  aperture: number | null;
+  /** Millimetres. */
+  focal_length: number | null;
+  /** Kept apart, as the EXIF keeps it: degrees north and east, and metres above the sea where it is said. */
+  gps: { latitude: number; longitude: number; altitude: number | null } | null;
+}
+
 export interface Imported {
   revision: number;
   added: string[];
@@ -1377,13 +1938,20 @@ export type RenderStarted = { job: string } | { cancelled: true };
 /** What the engine tells of an export as it goes, at most every 250 ms, and once at its end (`render.progress`). */
 export interface RenderProgress {
   job: string;
+  /** `photos` of an export of photos (`photo.export`); left out of an export of a timeline. */
+  kind?: 'photos';
   state: 'running' | 'done' | 'failed' | 'cancelled';
-  /** Frames done, and of how many. */
+  /** Frames done, and of how many; of an export of photos, the photos done (written or not). */
   frame: number;
   frames: number;
   fps: number;
-  /** Where the film is written: another file than the one chosen where ProRes was written instead. */
+  /** Where the film is written: another file than the one chosen where ProRes was written instead; of an export of photos, its folder. */
   path?: string;
+  /** Of an export of photos: how many could not be written; while it runs, the photo being written and how much of it (0 to 1); at its end, what each photo came to. */
+  failed?: number;
+  photo?: string;
+  part?: number;
+  files?: PhotoExported[];
   /** The encoder of libavcodec, once one is open, such as `h264_nvenc` or `prores_ks`. */
   encoder?: string;
   /** Why it failed, that it fell back to ProRes, or that the graphics device was made again. */
@@ -1527,6 +2095,43 @@ export interface MigrationReport {
   error?: string;
 }
 
+/** How far an import of photos has come: albums made, photos added, videos added, or the photos put into their albums. */
+export interface PhotoImportProgress {
+  phase: 'albums' | 'photos' | 'videos' | 'order';
+  done: number;
+  total: number;
+}
+
+/** Why something was not imported, for the page to say in its language. */
+export type PhotoOmission = 'icloud' | 'referenced' | 'missing' | 'unreadable' | 'not_still' | 'refused' | 'apple';
+
+/**
+ * What an import of photos did (`columbina video import-photos`): the photos that it added, those
+ * that the project had already, the videos added as media, the albums made, its steps to undo (a
+ * batch each), and what it left out and noted, the first thousand of each with their counts.
+ * `cancelled` where the page stopped it: what it did up to then stays, and a run again goes on.
+ */
+export type PhotoImported =
+  | {
+    photos: number;
+    already: number;
+    videos: number;
+    albums: number;
+    steps: number;
+    left_out: { name: string; reason: string; kind: PhotoOmission }[];
+    left_out_count: number;
+    notes: string[];
+    notes_count: number;
+  }
+  | { cancelled: true };
+
+/** What `media.refresh` read again of each media item: what changed of each that changed, and why each that could not be read was not. */
+export interface MediaRefreshed {
+  revision: number;
+  refreshed: { id: string; changed: { still?: boolean; width?: number; height?: number; rotation?: number; mirror?: boolean } }[];
+  failed: { id: string; reason: string; message: string }[];
+}
+
 /** The methods of the engine that the page may call, and what each answers. */
 export interface PageMethods {
   'audio.audition': { audition: number | null; playing: boolean; position: Time | null; error: string | null };
@@ -1536,8 +2141,10 @@ export interface PageMethods {
   'history.undo': Stepped;
   'history.redo': Stepped;
   'media.make_proxy': Record<string, never>;
+  'media.refresh': MediaRefreshed;
   'timeline.duration': { frames: number };
   'media.thumbnail': { width: number; height: number; png: string };
+  'media.metadata': MediaMetadata;
   'media.waveform': { rate: number; channels: number; peaks: string } | { pending: true };
   'luts.list': LutLibrary;
   'view.display': ViewDisplay;
@@ -1561,7 +2168,7 @@ export interface PageMethods {
   'scopes.unsubscribe': Record<string, never>;
   'view.sample': ViewSample;
   'view.pointer': { monitor: Monitor; on: boolean; cursor: PointerCursor | null };
-  'view.overlay': { monitor: 'timeline'; lines: number; dots: number };
+  'view.overlay': { monitor: 'timeline'; lines: number; dots: number; shade?: true };
   'window.bind': { binding: number; sequence: number };
   'window.input': WindowState;
   'window.unbind': { binding: number; phase: 'ended' };
@@ -1617,6 +2224,17 @@ export interface PageMethods {
   'audio_presets.delete': { deleted: string };
   // The LUT browser's thumbnails and Live Preview, and the Color Viewer LUT on the Color page alone (PROTOCOL.md, "Previews of LUTs").
   'luts.preview': { previews: LutPreview[] };
+  // Photos drawn: shown on the timeline monitor in place of its timeline, and their thumbnails (PROTOCOL.md, "Drawing photos").
+  'viewer.photo': ViewerPhoto;
+  'photo.thumbnail': { thumbnails: PhotoThumbnail[] };
+  // Presets of the Photo page, this user's and the studio's, and thumbnails of a photo with them (PROTOCOL.md, "Presets of the Photo page").
+  'photo_presets.list': { presets: PhotoPreset[] };
+  'photo_presets.save': PhotoPreset;
+  'photo_presets.duplicate': PhotoPreset;
+  'photo_presets.rename': PhotoPreset;
+  'photo_presets.delete': { deleted: string };
+  'photo_presets.apply': Applied;
+  'photo.preset_thumbnails': { thumbnails: PresetThumbnail[] };
   'viewer.preview': { monitor: 'timeline'; preview: LivePreview | null };
   'viewer.lut': { monitor: 'timeline'; on: boolean };
   // The Fusion view of the timeline monitor: the node of a composition that is viewed (PROTOCOL.md, "The Fusion view").
@@ -1652,6 +2270,8 @@ export interface EngineNotifications {
   'gallery.changed': Record<string, never>;
   'window_presets.changed': Record<string, never>;
   'audio_presets.changed': Record<string, never>;
+  /** The presets of the Photo page of this user were changed: list them again. */
+  'photo_presets.changed': Record<string, never>;
   'view.pointer': ViewPointer;
   'window.state': WindowState;
   'window.unbound': WindowUnbound;
@@ -1726,11 +2346,15 @@ export interface Still {
   /** Of an imported still, the path it was taken from. */
   imported?: string;
 }
-/** Where a still came from (Still Properties, p. 3258); null of an imported picture. */
+/**
+ * Where a still came from (Still Properties, p. 3258); null of an imported picture. A still of a photo (`still.grab` with
+ * `photo`) has no timeline, frame or clip, and names the photo, the place of its version and the version's name.
+ */
 export interface StillSource {
-  timeline: { id: string; name: string; rate: Rate };
-  frame: number;
-  record_timecode: string;
+  timeline: { id: string; name: string; rate: Rate } | null;
+  frame: number | null;
+  record_timecode: string | null;
+  photo?: { id: string; version: number; name: string } | null;
   clip?: { id: string } | null;
   media?: { id: string; name?: string } | null;
   group?: string | null;
@@ -1753,6 +2377,10 @@ export interface StillsImported { added: Still[] }
 export interface StillsExported { written: { image: string; json: string }[] }
 /** What `grade.export_lut` answers (Generate LUT): where the cube is, its name in the library where it lies there, and the nodes baked and left out. */
 export interface LutExported { path: string; name: string | null; size: number; nodes: string[]; ignored: { node: string; why: string }[] }
+/** What `photo_presets.import` kept of a file of presets chosen in the dialog: each a new preset of the user's. */
+export interface PresetsImported { imported: PhotoPreset[] }
+/** Where `photo_presets.export` wrote the presets named, and how many. */
+export interface PresetsExported { path: string; presets: number }
 
 /** The styles of a wipe that the engine draws (p. 3000); Alpha is not done. */
 export type WipeStyle = 'horizontal' | 'vertical' | 'diagonal' | 'mix' | 'difference' | 'box' | 'venetian_blind' | 'checkerboard';
@@ -1838,12 +2466,19 @@ export interface ViewSampleParams {
   node?: string;
   /** For a grade of a group: the clip whose picture is taken, rather than the one on top. */
   clip?: string;
+  /**
+   * A photo, sampled in its own pixels, drawn apart (PROTOCOL.md, "Drawing photos"); a photo is
+   * sampled so too where `grade` is a photo's, or where the timeline monitor shows one.
+   */
+  photo?: string;
 }
 
 /** The answer to `view.sample`: R'G'B' of the frame as it is shown, and of the node's input and output. */
 export interface ViewSample {
   monitor?: Monitor;
   timeline?: string;
+  /** The photo sampled, in its pixels: `width` and `height` are then its size. */
+  photo?: string;
   frame: number | null;
   x: number;
   y: number;
@@ -1959,6 +2594,8 @@ export interface ViewOverlay {
   canvas: [width: number, height: number];
   lines: OverlayPoint[][];
   dots: { kind: OverlayDot; at: OverlayPoint[] }[];
+  /** A rectangle of the picture, left, top, width and height, outside which the picture is darkened (the crop box). */
+  shade?: [x: number, y: number, width: number, height: number] | null;
 }
 
 /** The pointer on a view, where an event of the engine tells it. */
@@ -1977,6 +2614,8 @@ export interface ScopeStatisticsParams {
   node?: string;
   at?: NodePlace;
   clip?: string;
+  /** A photo, measured whole, drawn apart; as it is where `grade` is a photo's or the timeline monitor shows one. */
+  photo?: string;
 }
 
 /** A channel's figures in `scopes.statistics`: its least, greatest and mean signal (0 to 1, or beyond). */
@@ -1987,6 +2626,8 @@ export interface ScopeStatistics {
   view?: Monitor; frame: number; width: number; height: number; samples: number;
   /** The timeline of the frame, where it was named or measured at a node. */
   timeline?: string;
+  /** The photo measured, where one was. */
+  photo?: string;
   /** The node at which the picture was taken. */
   node?: { grade: Target; node: string; at: NodePlace };
   red: ChannelFigures; green: ChannelFigures; blue: ChannelFigures; luma: ChannelFigures;
@@ -2032,6 +2673,8 @@ export type EngineEvent =
    * there was something to say.
    */
   | { kind: 'migrated'; session: number; migrations: MigrationReport[]; error: string | null }
+  /** How far an import of photos into the project has come, as it is said (see `importAppleLibrary`). */
+  | ({ kind: 'photo-import'; session: number } & PhotoImportProgress)
   /**
    * The pixels of the screen that the viewer covers changed (the page was zoomed): the page
    * measures the viewer again and says where it is. Told with no session where none is open.
@@ -2228,8 +2871,80 @@ function inGrade(project: Project, target: Target, change: (grade: Grade) => Gra
     case 'timeline': return inTimeline(project, target.timeline, timeline => ({ ...timeline, grade: sorted(timeline.grade) }));
     case 'pre_clip': return inGroup(project, target.group, group => ({ ...group, pre: sorted(group.pre) }));
     case 'post_clip': return inGroup(project, target.group, group => ({ ...group, post: sorted(group.post) }));
+    case 'photo': return inPhoto(project, target.photo, photo => ({
+      ...photo, versions: replaced(photo.versions, photo.version, { ...currentLook(photo), grade: sorted(currentLook(photo).grade) }),
+    }));
     default: throw new CopyMismatch(`the grade of level ${(target as { level: unknown }).level} is not known to the copy`);
   }
+}
+
+/** A photo as the engine keeps it: the links of the grade of each of its looks in their order. */
+function keptPhoto(photo: Photo): Photo {
+  return keptPhotoDetails({ ...photo, versions: photo.versions.map(look => keptLookMedia({ ...look, grade: kept(look.grade) })) });
+}
+
+/** A photo as the engine writes it: none of its live video, keywords, title, caption, time and place where they are none. */
+function keptPhotoDetails(photo: Photo): Photo {
+  const kept: Record<string, unknown> = { ...photo };
+  for (const key of ['live_video', 'time', 'place'] as const) if (photo[key] == null) delete kept[key];
+  for (const key of ['title', 'caption'] as const) if (!photo[key]) delete kept[key];
+  if (photo.keywords !== undefined && photo.keywords.length === 0) delete kept.keywords;
+  return kept as unknown as Photo;
+}
+
+/** A version as the engine writes it: no `media`, `live_video` or `preset` where it has none. */
+function keptLookMedia(look: PhotoLook): PhotoLook {
+  const kept: Record<string, unknown> = { ...look };
+  for (const key of ['media', 'live_video', 'preset'] as const) if (look[key] == null) delete kept[key];
+  return kept as unknown as PhotoLook;
+}
+
+/** `project` with `photos` and `albums`, each written only where it is not empty, as the engine writes them. */
+function withPhotos(project: Project, photos: Photo[], albums: PhotoAlbum[]): Project {
+  const { photos: _photos, albums: _albums, ...rest } = project;
+  return { ...rest, ...(photos.length > 0 ? { photos } : {}), ...(albums.length > 0 ? { albums } : {}) };
+}
+
+function inPhoto(project: Project, id: string, change: (photo: Photo) => Photo): Project {
+  const photos = project.photos ?? [];
+  const at = placeOf(photos, id, 'photo');
+  return withPhotos(project, replaced(photos, at, change(photos[at])), project.albums ?? []);
+}
+
+function inAlbum(project: Project, id: string, change: (album: PhotoAlbum) => PhotoAlbum): Project {
+  const albums = project.albums ?? [];
+  const at = placeOf(albums, id, 'album');
+  return withPhotos(project, project.photos ?? [], replaced(albums, at, change(albums[at])));
+}
+
+/** An album as the engine writes it: no `parent` at the top level. */
+function keptAlbum(album: PhotoAlbum): PhotoAlbum {
+  if (album.parent != null) return album;
+  const { parent: _parent, ...top } = album;
+  return top;
+}
+
+/** The place in `albums` that an album is put at to be at `index` among those inside `parent`: that of the album there, or the end. */
+function albumPlace(albums: readonly PhotoAlbum[], parent: string | null, index: number): number {
+  let count = 0;
+  for (let at = 0; at < albums.length; at++) {
+    if (albumParent(albums[at]) !== parent) continue;
+    if (count === index) return at;
+    count++;
+  }
+  return albums.length;
+}
+
+/** `index` as a place among `beside` albums, which it is not past. */
+function albumIndex(index: number, beside: number): number {
+  if (!Number.isInteger(index) || index < 0 || index > beside) throw new CopyMismatch(`there is no place ${index} among ${beside} albums`);
+  return index;
+}
+
+/** The version `index` of a photo, which it has. */
+function versionOf(photo: Photo, index: number): number {
+  if (!Number.isInteger(index) || index < 0 || index >= photo.versions.length) throw new CopyMismatch(`photo ${photo.id} has no version ${index} in the copy`);
+  return index;
 }
 
 const sameInput = (a: Pick<Link, 'to' | 'kind' | 'input'>, b: Pick<Link, 'to' | 'kind' | 'input'>): boolean =>
@@ -2258,6 +2973,7 @@ function inputsOf(grade: Grade, id: string, kind: LinkKind): number {
     case 'corrector': return 1;
     case 'parallel_mixer': case 'layer_mixer': return kind === 'rgb' ? node.params.inputs : 0;
     case 'key_mixer': return kind === 'key' ? node.params.inputs.length : 0;
+    case 'photo': return kind === 'rgb' ? 1 : 0;
     default: return 0;
   }
 }
@@ -2558,6 +3274,20 @@ export function applyOp(project: Project, op: Op): Project {
         const { still: _old, ...picture } = media.facts.video;
         media = { ...media, facts: { ...media.facts, video: op.still ? { ...picture, still: true } : picture } };
       }
+      // The picture as its file is read again (media.refresh); a mirror that is not is left out, as the engine writes it.
+      if (op.width != null || op.height != null || op.rotation != null || op.mirror != null) {
+        if (!media.facts.video) throw new CopyMismatch(`media ${op.id} has no picture`);
+        const { mirror: _mirror, ...picture } = media.facts.video;
+        const mirror = op.mirror ?? media.facts.video.mirror ?? false;
+        const read = {
+          ...picture,
+          ...(op.width == null ? {} : { width: op.width }),
+          ...(op.height == null ? {} : { height: op.height }),
+          ...(op.rotation == null ? {} : { rotation: op.rotation }),
+          ...(mirror ? { mirror: true } : {}),
+        };
+        media = { ...media, facts: { ...media.facts, video: read } };
+      }
       return { ...project, media: replaced(project.media, at, media) };
     }
     case 'set_proxy': {
@@ -2797,6 +3527,93 @@ export function applyOp(project: Project, op: Op): Project {
       const points = [...lane.points.slice(0, op.at), ...op.points, ...lane.points.slice(op.at + op.remove)];
       return { ...lanes, [op.path]: { ...lane, points } };
     }));
+    case 'add_photos': {
+      let photos = [...(project.photos ?? [])];
+      let albums = [...(project.albums ?? [])];
+      for (const placed of op.photos) {
+        const photo = keptPhoto(placed.photo);
+        photos = inserted(photos, photo, placed.index);
+        for (const place of placed.albums ?? []) {
+          const at = placeOf(albums, place.album, 'album');
+          albums = replaced(albums, at, { ...albums[at], photos: inserted(albums[at].photos, photo.id, place.at) });
+        }
+      }
+      return withPhotos(project, photos, albums);
+    }
+    case 'remove_photos': {
+      const photos = project.photos ?? [];
+      for (const id of op.photos) placeOf(photos, id, 'photo');
+      const gone = new Set(op.photos);
+      return withPhotos(project, photos.filter(photo => !gone.has(photo.id)),
+        (project.albums ?? []).map(album => ({ ...album, photos: album.photos.filter(id => !gone.has(id)) })));
+    }
+    case 'set_photos': {
+      let changed = project;
+      for (const change of op.photos) {
+        changed = inPhoto(changed, change.id, photo => keptPhotoDetails(patched(photo, change,
+          ['rating', 'flag', 'label', 'keywords', 'title', 'caption', 'time', 'place', 'live_video'], ['label', 'time', 'place', 'live_video'])));
+      }
+      return changed;
+    }
+    case 'set_photo_frame': return inPhoto(project, op.photo, photo => ({
+      ...photo, versions: replaced(photo.versions, photo.version, { ...currentLook(photo), frame: op.frame }),
+    }));
+    case 'add_version': return inPhoto(project, op.photo, photo => {
+      const look = op.look == null ? { ...currentLook(photo), name: newVersionName(photo) } : keptLookMedia({ ...op.look, grade: kept(op.look.grade) });
+      const index = op.index ?? photo.versions.length;
+      return { ...photo, versions: inserted(photo.versions, look, index), version: index <= photo.version ? photo.version + 1 : photo.version };
+    });
+    case 'remove_version': return inPhoto(project, op.photo, photo => {
+      const index = versionOf(photo, op.index);
+      if (index === photo.version) throw new CopyMismatch(`version ${index} of photo ${photo.id} is its current one`);
+      return { ...photo, versions: without(photo.versions, index), version: index < photo.version ? photo.version - 1 : photo.version };
+    });
+    case 'set_version': return inPhoto(project, op.photo, photo => {
+      const index = versionOf(photo, op.index);
+      const look = keptLookMedia(patched(photo.versions[index], op, ['name', 'media', 'live_video', 'preset'], ['media', 'live_video', 'preset']));
+      return { ...photo, versions: replaced(photo.versions, index, look) };
+    });
+    case 'choose_version': return inPhoto(project, op.photo, photo => ({ ...photo, version: versionOf(photo, op.index) }));
+    case 'add_album': {
+      const albums = project.albums ?? [];
+      const album = keptAlbum(op.album);
+      const parent = albumParent(album);
+      if (parent !== null) placeOf(albums, parent, 'album');
+      const beside = albums.filter(each => albumParent(each) === parent).length;
+      const at = albumPlace(albums, parent, albumIndex(op.index ?? beside, beside));
+      const tree = [album, ...(op.descendants ?? []).map(keptAlbum)];
+      return withPhotos(project, project.photos ?? [], orderAlbums([...albums.slice(0, at), ...tree, ...albums.slice(at)]));
+    }
+    case 'remove_album': {
+      const albums = project.albums ?? [];
+      const at = placeOf(albums, op.id, 'album');
+      return withPhotos(project, project.photos ?? [], [...albums.slice(0, at), ...albums.slice(albumSubtreeEnd(albums, at))]);
+    }
+    case 'set_album': return inAlbum(project, op.id, album => patched(album, op, ['name', 'photos']));
+    case 'move_album': {
+      const albums = project.albums ?? [];
+      const at = placeOf(albums, op.id, 'album');
+      const end = albumSubtreeEnd(albums, at);
+      const parent = op.parent === undefined ? albumParent(albums[at]) : op.parent;
+      const tree = albums.slice(at, end);
+      const rest = [...albums.slice(0, at), ...albums.slice(end)];
+      if (parent !== null) placeOf(rest, parent, 'album outside the one moved');
+      const beside = rest.filter(each => albumParent(each) === parent).length;
+      const place = albumPlace(rest, parent, albumIndex(op.index, beside));
+      const moved = [keptAlbum({ ...tree[0], parent }), ...tree.slice(1)];
+      return withPhotos(project, project.photos ?? [], orderAlbums([...rest.slice(0, place), ...moved, ...rest.slice(place)]));
+    }
+    case 'put_photos': return inAlbum(project, op.album, album => {
+      const at = op.at ?? album.photos.length;
+      if (!Number.isInteger(at) || at < 0 || at > album.photos.length) throw new CopyMismatch(`index ${at} is past the end of album ${album.id}`);
+      return { ...album, photos: [...album.photos.slice(0, at), ...op.photos, ...album.photos.slice(at)] };
+    });
+    case 'take_photos': return inAlbum(project, op.album, album => ({ ...album, photos: album.photos.filter(id => !op.photos.includes(id)) }));
+    case 'move_photos': return inAlbum(project, op.album, album => {
+      const rest = album.photos.filter(id => !op.photos.includes(id));
+      if (!Number.isInteger(op.at) || op.at < 0 || op.at > rest.length) throw new CopyMismatch(`index ${op.at} is past the end of album ${album.id}`);
+      return { ...album, photos: [...rest.slice(0, op.at), ...op.photos, ...rest.slice(op.at)] };
+    });
     default: throw new CopyMismatch(`the operation ${(op as { op: unknown }).op} is not known to the copy`);
   }
 }

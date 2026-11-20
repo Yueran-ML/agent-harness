@@ -78,6 +78,19 @@ impl Fault {
         let data = serde_json::to_value(error).unwrap_or(serde_json::Value::Null);
         Self::new(REFUSED, error.to_string()).with_data(data)
     }
+
+    /// A grade of a photo is named where what is asked of it is not drawn yet: the on-screen
+    /// controls of its windows in the viewer (`window.bind`), and a photo named where a frame
+    /// of a timeline is drawn. Photos are drawn (`crate::photo`), and their grades shown in the
+    /// viewer, the scopes, the samples and the previews: `-32602` with `reason`
+    /// `photo_not_drawn`.
+    pub fn photo_not_drawn() -> Self {
+        Self::params(
+            "this is not drawn of a photo yet: the controls of the windows of a photo's grade are \
+             not drawn in the viewer, and a photo is not a frame of a timeline",
+        )
+        .with_data(serde_json::json!({ "reason": "photo_not_drawn" }))
+    }
 }
 
 /// A request, as it was read from a line.

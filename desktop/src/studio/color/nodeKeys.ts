@@ -66,6 +66,8 @@ export const NODE_KEYED: Readonly<Record<NodeKind, readonly string[]>> = {
   key_mixer: ['inputs.*.gain', 'inputs.*.offset', 'output.gain', 'output.offset'],
   parallel_mixer: [],
   layer_mixer: [],
+  // The node of the Photo tab is of a photo, which has no frames: its sliders are numbers.
+  photo: [],
 };
 
 /** A setting of a node: its path in the node's `params`, as `set_keys` names it, and what it is. */

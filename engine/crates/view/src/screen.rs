@@ -539,7 +539,9 @@ impl Screen {
                 if self.uploaded != Some(number) {
                     let uploaded = match frame {
                         Frame::Picture(picture, _, _) => self.painter.upload(picture),
-                        Frame::Texture { texture, .. } => self.painter.use_texture(texture),
+                        Frame::Texture {
+                            texture, region, ..
+                        } => self.painter.use_texture_part(texture, *region),
                     };
                     if let Err(message) = uploaded {
                         self.shared.report(Event::Error { message });

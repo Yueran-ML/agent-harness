@@ -33,7 +33,7 @@ import { refusalOf } from '../inspector/refusal';
 import { ColorMenu, type Menu, type MenuItem } from './ColorMenu';
 import type { GradeLevel } from './clips';
 import {
-  applyParams, applyTargets, grabParams, KEYFRAMES_USING, keepApplySettings, keepMemories, MEMORY_LETTERS, pickStills, PRESERVE_MOST,
+  applyParams, applyTargets, grabParams, KEYFRAMES_USING, keepApplySettings, keepMemories, MEMORY_LETTERS, photoGrabParams, photoTargets, pickStills, PRESERVE_MOST,
   readApplySettings, readMemories, searched, STILL_SIZES, stepStill, thumbnailHeight, useGallery, type ApplySettings, type Memories,
 } from './stills';
 import './gallery.css';
@@ -82,7 +82,7 @@ function StillPicture({ still, height, thumbnail }: { still: Still; height: numb
 }
 
 export function useColorGallery({ bridge, session, project, language, revision, level, timeline, clips, chosenClips, current, groups, wipedStill,
-  onWipe, onRefused, onFailed }: {
+  onWipe, onRefused, onFailed, photos = null }: {
   bridge: GalleryBridge;
   session: number;
   /** The folder of the project, which the memories are kept by. */
@@ -104,6 +104,11 @@ export function useColorGallery({ bridge, session, project, language, revision, 
   /** Why the engine refused to change grades, said where the node editor says it. */
   onRefused: (text: string) => void;
   onFailed: (failure: unknown) => void;
+  /**
+   * Where the page grades photos (Resolve 21): the current photo and those chosen in the strip. A grab is of the current photo,
+   * with the grade of its current version, and an apply goes to the photos chosen, or the current one.
+   */
+  photos?: { current: string | null; chosen: readonly string[] } | null;
 }): ColorGallery {
   const words = useWords();
   const labels = words.label.studio.colorPage.galleryPanel;
@@ -152,8 +157,18 @@ export function useColorGallery({ bridge, session, project, language, revision, 
     setCurrentStill(old => (old !== null && !there.has(old) ? null : old));
   }, [everyStill, gallery.loaded]);
 
-  const now = useRef({ bridge, revision, level, timeline, clips, chosenClips, current, groups, settings, memories, album, shown, chosen, currentStill, language, labels });
-  now.current = { bridge, revision, level, timeline, clips, chosenClips, current, groups, settings, memories, album, shown, chosen, currentStill, language, labels };
+  const now = useRef({ bridge, revision, level, timeline, clips, chosenClips, current, groups, settings, memories, album, shown, chosen, currentStill, language, labels,
+    photos });
+  now.current = { bridge, revision, level, timeline, clips, chosenClips, current, groups, settings, memories, album, shown, chosen, currentStill, language, labels,
+    photos };
+  /** What a grab into `album` sends: of the current photo where the page grades photos, else of the frame shown; null where there is nothing to grab. */
+  const grabbing = (album: string | null): Record<string, unknown> | null => {
+    const state = now.current;
+    if (state.photos !== null) return state.photos.current === null ? null : photoGrabParams(album, state.photos.current);
+    return state.timeline === null ? null : grabParams(album, state.current, state.level);
+  };
+  // Whether a grade can be applied: to photos, where one is current or chosen; to clips, where a timeline is shown.
+  const canApply = photos !== null ? photos.current !== null || photos.chosen.length > 0 : timeline !== null;
 
   /** Say why a change of the Gallery was refused, in the panel. */
   const refused = useCallback((failure: unknown) => {
@@ -168,14 +183,14 @@ export function useColorGallery({ bridge, session, project, language, revision, 
   }, [refused]);
 
   const grab = useCallback(() => {
-    const state = now.current;
-    if (state.timeline === null) return;
-    void galleryCall(callEngine(state.bridge, 'still.grab', grabParams(state.album?.id ?? null, state.current, state.level)));
+    const asked = grabbing(now.current.album?.id ?? null);
+    if (asked !== null) void galleryCall(callEngine(now.current.bridge, 'still.grab', asked));
   }, [galleryCall]);
 
   const apply = useCallback((still: string, mode: 'apply' | 'append', keyframes?: ApplySettings['keyframes']) => {
     const state = now.current;
-    const to: Target[] = applyTargets(state.level, state.timeline, state.clips, state.chosenClips, state.current, state.groups);
+    const to: Target[] = state.photos !== null ? photoTargets(state.photos.current, state.photos.chosen)
+      : applyTargets(state.level, state.timeline, state.clips, state.chosenClips, state.current, state.groups);
     if (to.length === 0) return;
     const using = keyframes === undefined ? state.settings : { ...state.settings, keyframes };
     callEngine(state.bridge, 'still.apply', applyParams(still, to, mode, using, state.revision)).catch((failure: unknown) => {
@@ -217,11 +232,13 @@ export function useColorGallery({ bridge, session, project, language, revision, 
 
   const storeMemory = useCallback((slot: number) => {
     const state = now.current;
-    if (state.timeline === null || slot < 0 || slot >= MEMORY_LETTERS.length) return;
+    if (grabbing(null) === null || slot < 0 || slot >= MEMORY_LETTERS.length) return;
     void (async () => {
       const album = await memoryAlbum();
       if (album === null) return;
-      const still = await galleryCall(callEngine(state.bridge, 'still.grab', grabParams(album, state.current, state.level)));
+      const asked = grabbing(album);
+      if (asked === null) return;
+      const still = await galleryCall(callEngine(state.bridge, 'still.grab', asked));
       if (still !== null) keepInMemory(slot, still.id, album);
     })();
   }, [galleryCall, memoryAlbum, keepInMemory]);
@@ -305,7 +322,6 @@ export function useColorGallery({ bridge, session, project, language, revision, 
 
   const stillItems = (still: string): MenuItem[] => {
     const of = chosen.includes(still) ? chosen : [still];
-    const canApply = timeline !== null;
     return [
       { id: 'apply-grade', label: labels.applyGrade, disabled: !canApply, run: () => apply(still, 'apply') },
       { id: 'append-graph', label: labels.appendNodeGraph, disabled: !canApply, run: () => apply(still, 'append') },
@@ -333,8 +349,8 @@ export function useColorGallery({ bridge, session, project, language, revision, 
   const memoryItems = (slot: number): MenuItem[] => {
     const still = memories.slots[slot];
     return [
-      { id: 'apply-grade', label: labels.applyGrade, disabled: still === null || timeline === null, run: () => { if (still) apply(still, 'apply'); } },
-      { id: 'append-graph', label: labels.appendNodeGraph, disabled: still === null || timeline === null, run: () => { if (still) apply(still, 'append'); } },
+      { id: 'apply-grade', label: labels.applyGrade, disabled: still === null || !canApply, run: () => { if (still) apply(still, 'apply'); } },
+      { id: 'append-graph', label: labels.appendNodeGraph, disabled: still === null || !canApply, run: () => { if (still) apply(still, 'append'); } },
       { id: 'clear-memory', label: labels.clearMemory, disabled: still === null, run: () => clearMemory(slot) },
     ];
   };
@@ -406,7 +422,8 @@ export function useColorGallery({ bridge, session, project, language, revision, 
           [labels.stillId, asked.still.name || asked.still.id],
           [labels.labelField, asked.still.label],
           [labels.created, new Date(asked.still.created).toLocaleString(language)],
-          [labels.timeline, asked.still.source?.timeline.name ?? ''],
+          [labels.timeline, asked.still.source?.timeline?.name ?? ''],
+          ...(asked.still.source?.photo ? [[words.label.studio.page.photo, asked.still.source.photo.name]] : []),
           [labels.clip, asked.still.source?.media?.name ?? asked.still.source?.clip?.id ?? ''],
           [labels.recordTimecode, asked.still.source?.record_timecode ?? ''],
           [labels.sourceTimecode, asked.still.source?.source_timecode ?? ''],

@@ -57,6 +57,8 @@ mod managed;
 mod meters;
 mod names;
 mod notice;
+mod photo;
+mod photo_presets;
 mod play;
 mod presentation;
 mod probe;

@@ -180,7 +180,7 @@ async function shellHarness(kept?: string, env: Record<string, string> = {}, sys
   // The runs of an assistant, `columbina feishu --json` or `columbina wecom --json`, which write their
   // lines through a reader of lines too, and end when the test says so.
   const bots: any[] = [];
-  // The runs of `columbina video migrate`, which end when the test says so.
+  // The runs of `columbina video migrate` and `video import-photos`, which end when the test says so.
   const migrations: any[] = [];
   const lineReaders: any[] = [];
   const setup = {
@@ -245,7 +245,7 @@ async function shellHarness(kept?: string, env: Record<string, string> = {}, sys
       });
       return child;
     }
-    if (args.includes('video') && (args.includes('migrate') || args.includes('migration-duck'))) {
+    if (args.includes('video') && (args.includes('migrate') || args.includes('migration-duck') || args.includes('import-photos'))) {
       const child = Object.assign(new EventEmitter(), {
         pid: 800 + migrations.length, exitCode: null as number | null, signalCode: null, executable: _executable, args, options,
         stdout: new EventEmitter(), stderr: new EventEmitter(), stdin: Object.assign(new EventEmitter(), { end: vi.fn() }), killed: false,
@@ -4344,6 +4344,136 @@ describe('the engine of the studio', () => {
     expect(main.written.filter(request => request.method === 'render.cancel')).toHaveLength(1);
   });
 
+  describe('and its imports of photos', () => {
+    const service = { COLUMBINA_SERVICE_EXECUTABLE: python };
+    const library = path.resolve('/photos/Mine.photoslibrary');
+    const folder = path.resolve('/photos/From iPhone');
+    /** Write lines as the import writes them, in pieces as a pipe may give them. */
+    const written = (run: any, ...pieces: string[]) => { for (const piece of pieces) run.stdout.emit('data', Buffer.from(piece, 'utf8')); };
+    const line = (value: unknown) => `${JSON.stringify(value)}\n`;
+    const closed = async (run: any, code = 0) => {
+      run.exitCode = code;
+      run.emit('close', code, null);
+      await settledAll();
+    };
+    const progressOf = (shell: Shell) => told(shell).filter(event => event.kind === 'photo-import');
+    /** Ask for an import with a folder chosen in the dialog, and return the answer to come and the run. */
+    async function started(shell: Shell, name: string, asked: unknown, chosen: string) {
+      shell.dialog.showOpenDialog.mockResolvedValueOnce({ canceled: false, filePaths: [chosen] });
+      const answer = shell.invoke(name, asked);
+      await settledAll();
+      return { answer, run: shell.migrations.at(-1) };
+    }
+
+    it('import a library chosen in the dialog by the program of the service, telling the page how far they have come', async () => {
+      const shell = await shellHarness(undefined, service);
+      const { cwd } = await openIn(shell);
+      const { answer, run } = await started(shell, 'engine-import-apple-library', { language: 'zh-CN', hidden: true, people: false }, library);
+      expect(shell.dialog.showOpenDialog.mock.calls.at(-1)![1]).toEqual({ title: '选择要导入的 Apple 照片图库', properties: ['openDirectory'] });
+      expect(run.executable).toBe(python);
+      expect(run.args).toEqual(['-m', 'columbina', 'video', 'import-photos', '--workspace', cwd, '--library', library, '--hidden', '--json']);
+      // In the folder, with the engine of the window, which it reaches through the lock of the project.
+      expect(run.options.cwd).toBe(cwd);
+      expect(run.options.env.COLUMBINA_ENGINE).toBe(builtEngine());
+      expect(run.options.windowsHide).toBe(true);
+      // One at a time.
+      await expect(shell.invoke('engine-import-photo-folder', { language: 'en', albums: true })).rejects.toThrow('being imported into this project already');
+      written(run, line({ progress: { phase: 'albums', done: 1, total: 1 } }), '{"progress": {"phase": "photos", "do', 'ne": 50, "total": 120}}\nwarming');
+      written(run, ' up\n', line({ progress: { phase: 'secret', done: 1, total: 1 } }), line({ progress: { phase: 'photos', done: 9, total: 3 } }));
+      await settledAll();
+      expect(progressOf(shell)).toEqual([
+        { kind: 'photo-import', session: 1, phase: 'albums', done: 1, total: 1 },
+        { kind: 'photo-import', session: 1, phase: 'photos', done: 50, total: 120 },
+      ]);
+      written(run, JSON.stringify({ imported: {
+        photos: 120, already: 2, videos: 3, albums: 4, steps: 6, secret: 'x',
+        left_out: [{ name: 'IMG_9.HEIC', reason: 'the original is in iCloud only', kind: 'icloud' }, { name: 'x', reason: 'y', kind: 'secret' }, 'junk'],
+        left_out_count: 3, notes: ['IMG_7.JPG: the RAW is left out', 7], notes_count: 2,
+      } }));
+      await closed(run);
+      expect(await answer).toEqual({ ok: true, result: {
+        photos: 120, already: 2, videos: 3, albums: 4, steps: 6,
+        left_out: [{ name: 'IMG_9.HEIC', reason: 'the original is in iCloud only', kind: 'icloud' }], left_out_count: 3,
+        notes: ['IMG_7.JPG: the RAW is left out'], notes_count: 2,
+      } });
+      // Another may run now.
+      const next = await started(shell, 'engine-import-apple-library', { language: 'en', hidden: false, people: true }, library);
+      expect(next.run.args).toEqual(['-m', 'columbina', 'video', 'import-photos', '--workspace', cwd, '--library', library, '--people', '--json']);
+    });
+
+    it('import a folder, without albums where asked, and say why they could not', async () => {
+      const shell = await shellHarness(undefined, service);
+      const { cwd } = await openIn(shell);
+      const first = await started(shell, 'engine-import-photo-folder', { language: 'ja', albums: false }, folder);
+      expect(shell.dialog.showOpenDialog.mock.calls.at(-1)![1]).toEqual({ title: '読み込む写真のフォルダーを選択', properties: ['openDirectory'] });
+      expect(first.run.args).toEqual(['-m', 'columbina', 'video', 'import-photos', '--workspace', cwd, '--folder', folder, '--no-albums', '--json']);
+      written(first.run, line({ error: `${folder} is not a folder` }));
+      await closed(first.run, 2);
+      expect(await first.answer).toEqual({ ok: false, error: { code: null, message: `${folder} is not a folder`, data: null } });
+      // One that says nothing that is read is told of by the last line it wrote of itself.
+      const second = await started(shell, 'engine-import-photo-folder', { language: 'en', albums: true }, folder);
+      expect(second.run.args).toEqual(['-m', 'columbina', 'video', 'import-photos', '--workspace', cwd, '--folder', folder, '--json']);
+      second.run.stderr.emit('data', Buffer.from('Traceback (most recent call last):\nModuleNotFoundError: No module named columbina\n', 'utf8'));
+      await closed(second.run, 1);
+      expect(await second.answer).toMatchObject({ ok: false, error: { message: 'ModuleNotFoundError: No module named columbina' } });
+      // One that could not be started is told of.
+      const third = await started(shell, 'engine-import-photo-folder', { language: 'en' }, folder);
+      third.run.emit('error', new Error('spawn ENOENT'));
+      expect(await third.answer).toMatchObject({ ok: false, error: { message: 'The photos could not be imported: spawn ENOENT' } });
+      // A dialog that was cancelled starts nothing.
+      const runs = shell.migrations.length;
+      shell.dialog.showOpenDialog.mockResolvedValueOnce({ canceled: true, filePaths: [] });
+      expect(await shell.invoke('engine-import-photo-folder', { language: 'en' })).toEqual({ ok: true, result: null });
+      expect(shell.migrations).toHaveLength(runs);
+    });
+
+    it('are stopped by the page or with the studio, and what they did stays', async () => {
+      const shell = await shellHarness(undefined, service);
+      await openIn(shell);
+      expect(await shell.invoke('engine-cancel-photo-import')).toBe(false);
+      const first = await started(shell, 'engine-import-apple-library', { language: 'en' }, library);
+      written(first.run, line({ progress: { phase: 'photos', done: 50, total: 120 } }));
+      expect(await shell.invoke('engine-cancel-photo-import')).toBe(true);
+      await settledAll();
+      expect(first.run.killed).toBe(true);
+      expect(shell.spawn.mock.calls.some(([program, args]) => program === 'taskkill.exe' && args.includes(String(first.run.pid)))).toBe(true);
+      expect(await first.answer).toEqual({ ok: true, result: { cancelled: true } });
+      expect(await shell.invoke('engine-cancel-photo-import')).toBe(false);
+      // Closing the studio stops the one that runs, and nothing more is told of it.
+      const second = await started(shell, 'engine-import-photo-folder', { language: 'en' }, folder);
+      await shell.invoke('engine-close');
+      await settledAll();
+      expect(second.run.killed).toBe(true);
+      expect(await second.answer).toEqual({ ok: true, result: { cancelled: true } });
+      const before = progressOf(shell).length;
+      written(second.run, line({ progress: { phase: 'photos', done: 1, total: 2 } }));
+      expect(progressOf(shell)).toHaveLength(before);
+    });
+
+    it('take only the switches that they know, with a studio open and a service to run them with', async () => {
+      const shell = await shellHarness(undefined, service);
+      expect(await shell.invoke('engine-import-apple-library', { language: 'en' })).toMatchObject({ ok: false, error: { message: 'No project is open in the studio.' } });
+      expect(shell.dialog.showOpenDialog).not.toHaveBeenCalled();
+      await openIn(shell);
+      const dialogs = shell.dialog.showOpenDialog.mock.calls.length;
+      await expect(shell.invoke('engine-import-apple-library', { language: 'en', library: 'C:\\secret' })).rejects.toThrow('takes only');
+      await expect(shell.invoke('engine-import-apple-library', { hidden: 'yes' })).rejects.toThrow('takes only');
+      await expect(shell.invoke('engine-import-photo-folder', { hidden: true })).rejects.toThrow('takes only');
+      await expect(shell.invoke('engine-import-photo-folder', null)).rejects.toThrow('with an object');
+      expect(shell.dialog.showOpenDialog.mock.calls).toHaveLength(dialogs);
+      // A folder that is no whole path is not taken.
+      shell.dialog.showOpenDialog.mockResolvedValueOnce({ canceled: false, filePaths: ['relative/folder'] });
+      expect(await shell.invoke('engine-import-photo-folder', { language: 'en' })).toEqual({ ok: true, result: null });
+      // In development without a service, the shell replays: there is no program to import with.
+      const replay = await shellHarness();
+      await openIn(replay);
+      replay.dialog.showOpenDialog.mockResolvedValueOnce({ canceled: false, filePaths: [library] });
+      expect(await replay.invoke('engine-import-apple-library', { language: 'en' }))
+        .toMatchObject({ ok: false, error: { message: 'There is no program of the service here to import photos with.' } });
+      expect(replay.migrations).toEqual([]);
+    });
+  });
+
   describe('and the old projects of its folder', () => {
     const service = { COLUMBINA_SERVICE_EXECUTABLE: python };
     /** End a run of `video migrate`, with what it writes, and how it ends. */
@@ -4557,7 +4687,7 @@ describe('the engine of the studio', () => {
     await expect(shell.invoke('engine-open-lut-folder', { path: library })).rejects.toThrow('No application opens folders.');
   });
 
-  it('refuses a transaction of the page that says whether media is a still picture', async () => {
+  it('refuses a transaction of the page that says whether media is a still picture, or sets the size, turn or mirror of its picture', async () => {
     const shell = await shellHarness();
     await openIn(shell);
     const [main] = connections(shell);
@@ -4565,6 +4695,11 @@ describe('the engine of the studio', () => {
     for (const still of [true, false, null]) {
       await expect(shell.invoke('engine-call', { method: 'transaction.apply', params: { ops: [{ op: 'set_media', id: 'm1', still }] } }))
         .rejects.toThrow('still picture');
+    }
+    // Nor its size, turn or mirror, which the engine reads again from the file (media.refresh).
+    for (const fields of [{ width: 4032 }, { height: 3024 }, { rotation: 90 }, { mirror: true }, { mirror: null }]) {
+      await expect(shell.invoke('engine-call', { method: 'transaction.apply', params: { ops: [{ op: 'set_media', id: 'm1', name: 'Shot', ...fields }] } }))
+        .rejects.toThrow('turn or mirror');
     }
     expect(main.written.length).toBe(count);
   });
@@ -4871,6 +5006,15 @@ describe('the engine of the studio', () => {
       // The recording of automation (T16), and the rest of it (T16b).
       'automation.record', 'automation.touch', 'automation.punch', 'automation.punch_out',
       'automation.all_read', 'automation.join', 'automation.fill', 'automation.copy', 'clips.copy',
+      // Refresh Media Info of the media pool, which reads again the files that the project names.
+      'media.refresh',
+      // What the EXIF of the file of a still says, for the File tab of the Photo page.
+      'media.metadata',
+      // The photo that the timeline monitor shows, and the thumbnails of photos, for the Photo page.
+      'viewer.photo', 'photo.thumbnail',
+      // The presets of the Photo page, named by their ids, and thumbnails of a photo with them (P7).
+      'photo_presets.list', 'photo_presets.save', 'photo_presets.duplicate', 'photo_presets.rename', 'photo_presets.delete',
+      'photo_presets.apply', 'photo.preset_thumbnails',
     ];
     for (const method of allowed) {
       const params = method === 'transaction.apply' ? { ops: [{ op: 'remove_clip', timeline: 't1', id: 'c1' }] } : { frame: 3, monitor: 'source' };
@@ -4878,7 +5022,8 @@ describe('the engine of the studio', () => {
       expect((method === 'scopes.statistics' ? view : main).written.at(-1)).toMatchObject({ method, params });
     }
     const sent = main.written.length + view.written.length;
-    for (const method of ['render.start', 'view.attach', 'view.detach', 'media.import', 'still.import', 'still.export', 'grade.export_lut', 'hello', 'project.changed', 'transport', '', 7, undefined, 'constructor']) {
+    for (const method of ['render.start', 'view.attach', 'view.detach', 'media.import', 'still.import', 'still.export', 'grade.export_lut',
+      'photo_presets.import', 'photo_presets.export', 'hello', 'project.changed', 'transport', '', 7, undefined, 'constructor']) {
       await expect(shell.invoke('engine-call', { method, params: {} })).rejects.toThrow('no method of the engine');
     }
     for (const params of [[1], 'ops', 3]) {
@@ -5004,6 +5149,99 @@ describe('the engine of the studio', () => {
     for (const stills of [undefined, [], [''], [3], 's1']) {
       await expect(shell.invoke('engine-still-export', { stills })).rejects.toThrow('Name the stills to export by their ids.');
     }
+  });
+
+  it('imports presets of the Photo page only from a file chosen in the dialog, and exports them where Save As says', async () => {
+    const shell = await shellHarness();
+    expect(await shell.invoke('engine-photo-presets-import', { language: 'en' })).toMatchObject({ ok: false });
+    expect(await shell.invoke('engine-photo-presets-export', { language: 'en', presets: ['pp1'] })).toMatchObject({ ok: false });
+    expect(shell.dialog.showOpenDialog).not.toHaveBeenCalled();
+    await openIn(shell);
+    const [main] = connections(shell);
+    const server = shell.engines.servers.get(main.address)!;
+    server.answers.set('photo_presets.import', () => ({ result: { imported: [{ id: 'pp2', name: 'Warm', builtin: false, category: 'user', look: {} }] } }));
+    server.answers.set('photo_presets.export', params => ({ result: { path: params.path, presets: params.presets.length } }));
+    const chosen = path.resolve('/looks/presets.json');
+    shell.dialog.showOpenDialog.mockResolvedValueOnce({ canceled: false, filePaths: ['relative.json', chosen] });
+    // Whatever path the page names is no part of it.
+    expect(await shell.invoke('engine-photo-presets-import', { language: 'zh-CN', path: 'C:\\secret.json' }))
+      .toMatchObject({ ok: true, result: { imported: [{ id: 'pp2' }] } });
+    expect(main.written.at(-1)).toMatchObject({ method: 'photo_presets.import', params: { path: chosen } });
+    const [over, options] = shell.dialog.showOpenDialog.mock.calls.at(-1)!;
+    expect(over).toBe(shell.window);
+    expect(options.title).toBe('导入预设');
+    expect(options.properties).toEqual(['openFile']);
+    expect(options.filters[0].extensions).toEqual(['json']);
+    const asked = main.written.length;
+    expect(await shell.invoke('engine-photo-presets-import', { language: 'en' })).toEqual({ ok: true, result: null });
+    expect(main.written.length).toBe(asked);
+    // Export: where Save As says, which asked before a file is replaced.
+    const file = path.resolve('/out/Mine.json');
+    shell.dialog.showSaveDialog.mockResolvedValueOnce({ canceled: false, filePath: file });
+    expect(await shell.invoke('engine-photo-presets-export', { language: 'ja', presets: ['pp1', 'builtin:film_warm'], name: 'My/Looks', path: 'C:\\x.json' }))
+      .toEqual({ ok: true, result: { path: file, presets: 2 } });
+    expect(main.written.at(-1)).toMatchObject({ method: 'photo_presets.export', params: { presets: ['pp1', 'builtin:film_warm'], path: file, overwrite: true } });
+    const [, saving] = shell.dialog.showSaveDialog.mock.calls.at(-1)!;
+    expect(saving.title).toBe('プリセットを書き出す');
+    expect(path.basename(saving.defaultPath)).toBe('My_Looks.json');
+    expect(saving.properties).toEqual(['showOverwriteConfirmation']);
+    shell.dialog.showSaveDialog.mockResolvedValueOnce({ canceled: true, filePath: '' });
+    const before = main.written.length;
+    expect(await shell.invoke('engine-photo-presets-export', { language: 'en', presets: ['pp1'] })).toEqual({ ok: true, result: null });
+    expect(main.written.length).toBe(before);
+    for (const presets of [undefined, [], [''], [3], 'pp1', Array.from({ length: 201 }, (_, k) => `pp${k}`)]) {
+      await expect(shell.invoke('engine-photo-presets-export', { presets })).rejects.toThrow('Name the presets to export by their ids.');
+    }
+  });
+
+  it('exports photos into a folder chosen in the dialog, which the page names not, and lets the page cancel and show that export', async () => {
+    const shell = await shellHarness();
+    expect(await shell.invoke('engine-photo-export', { language: 'en', photos: ['p1'], format: 'jpeg' })).toMatchObject({ ok: false });
+    expect(shell.dialog.showOpenDialog).not.toHaveBeenCalled();
+    const { cwd } = await openIn(shell);
+    const [main] = connections(shell);
+    const server = shell.engines.servers.get(main.address)!;
+    server.answers.set('photo.export', () => ({ result: { job: 'render-5' } }));
+    server.answers.set('render.cancel', () => ({ result: {} }));
+    const chosen = path.resolve('/exports/trip');
+    const opened = shell.dialog.showOpenDialog.mock.calls.length;
+    shell.dialog.showOpenDialog.mockResolvedValueOnce({ canceled: false, filePaths: ['relative', chosen] });
+    // A folder that the page names, and a field that photo.export does not take, are no part of it.
+    expect(await shell.invoke('engine-photo-export', {
+      language: 'zh-CN', photos: ['p1', 'p2'], format: 'jpeg', quality: 80, size: { mode: 'long_edge', pixels: 2048, more: 1 },
+      strip_gps: true, folder: 'C:\\secret', revision: 3, path: 'C:\\secret.jpg',
+    })).toEqual({ ok: true, result: { job: 'render-5' } });
+    const request = main.written.at(-1)!;
+    expect(request.method).toBe('photo.export');
+    expect(request.params).toEqual({
+      photos: ['p1', 'p2'], format: 'jpeg', quality: 80, size: { mode: 'long_edge', pixels: 2048 }, strip_gps: true, folder: chosen,
+    });
+    const [over, options] = shell.dialog.showOpenDialog.mock.calls.at(-1)!;
+    expect(over).toBe(shell.window);
+    expect(options.title).toBe('选择导出照片的文件夹');
+    expect(options.properties).toEqual(['openDirectory', 'createDirectory']);
+    expect(options.defaultPath).toBe(cwd);
+    // The page cancels it and shows its folder, as an export that it started.
+    expect(await shell.invoke('engine-call', { method: 'render.cancel', params: { job: 'render-5' } })).toEqual({ ok: true, result: {} });
+    expect(await shell.invoke('engine-reveal', { job: 'render-5' })).toBe(true);
+    expect(shell.system.openPath).toHaveBeenLastCalledWith(chosen);
+    expect(shell.system.showItemInFolder).not.toHaveBeenCalled();
+    // The next opens where this one went; where no folder is chosen, the engine is asked nothing.
+    shell.dialog.showOpenDialog.mockResolvedValueOnce({ canceled: true, filePaths: [] });
+    const asked = main.written.length;
+    expect(await shell.invoke('engine-photo-export', { language: 'ja', photos: ['p1'], format: 'png' })).toEqual({ ok: true, result: null });
+    expect(main.written.length).toBe(asked);
+    const [, again] = shell.dialog.showOpenDialog.mock.calls.at(-1)!;
+    expect(again.defaultPath).toBe(chosen);
+    expect(again.title).toBe('写真を書き出すフォルダーを選択');
+    for (const given of [{ format: 'jpeg' }, { photos: [], format: 'jpeg' }, { photos: [3], format: 'jpeg' }, { photos: 'p1', format: 'jpeg' }]) {
+      await expect(shell.invoke('engine-photo-export', given)).rejects.toThrow('Name the photos to export by their ids.');
+    }
+    await expect(shell.invoke('engine-photo-export', { photos: ['p1'] })).rejects.toThrow('Name the format of the photos to export.');
+    await expect(shell.invoke('engine-photo-export', { photos: ['p1'], format: 'jpeg', quality: '90' })).rejects.toThrow('The quality of an export of photos is a number.');
+    await expect(shell.invoke('engine-photo-export', { photos: ['p1'], format: 'jpeg', size: { pixels: 3 } })).rejects.toThrow('has a mode');
+    await expect(shell.invoke('engine-photo-export', { photos: ['p1'], format: 'jpeg', size: { mode: 'fit', width: '3' } })).rejects.toThrow('in numbers');
+    expect(shell.dialog.showOpenDialog.mock.calls.length - opened).toBe(2);
   });
 
   it('generates a LUT of the grade the page names where Save As says, opening in the library of LUTs', async () => {
@@ -5238,7 +5476,11 @@ describe('the engine of the studio', () => {
         ['engine-call', { method: 'project.get' }],
         ['engine-import', {}],
         ['engine-still-import', {}],
+        ['engine-import-apple-library', { language: 'en' }],
+        ['engine-import-photo-folder', { language: 'en' }],
+        ['engine-cancel-photo-import', {}],
         ['engine-still-export', { stills: ['s1'] }],
+        ['engine-photo-export', { photos: ['p1'], format: 'jpeg' }],
         ['engine-render', { timeline: 't1', codec: 'hevc', quality: 'high', subtitle_tracks: [] }],
         ['engine-view-rect', { monitor: 'source', x: 0, y: 0, width: 400, height: 180 }],
         ['engine-view-show', { monitor: 'source', shown: true }],
@@ -5601,7 +5843,7 @@ describe('the engine of the studio', () => {
 
   it('answers only its own window', async () => {
     const shell = await shellHarness();
-    for (const name of ['engine-open', 'engine-call', 'engine-import', 'engine-still-import', 'engine-still-export', 'engine-export-lut', 'engine-render', 'engine-reveal', 'engine-open-lut-folder', 'engine-view-rect', 'engine-view-show', 'engine-close']) {
+    for (const name of ['engine-open', 'engine-call', 'engine-import', 'engine-still-import', 'engine-import-apple-library', 'engine-import-photo-folder', 'engine-cancel-photo-import', 'engine-still-export', 'engine-photo-export', 'engine-export-lut', 'engine-render', 'engine-reveal', 'engine-open-lut-folder', 'engine-view-rect', 'engine-view-show', 'engine-close']) {
       await expect(Promise.resolve().then(() => shell.handlers.get(`columbina:${name}`)!(shell.unrelated, { cwd: path.resolve('/film') })))
         .rejects.toThrow('IPC sender');
     }

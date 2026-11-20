@@ -239,6 +239,17 @@ mod tests {
     }
 
     #[test]
+    fn a_preview_of_a_node_of_the_grade_of_a_photo_is_read_as_any_other() {
+        let grade = json!({"level": "photo", "photo": "p1"});
+        let preview = Preview::read(Some(&raw(&json!({
+            "grade": grade, "node": "n1", "lut": "Film/Look.cube",
+        }))))
+        .unwrap()
+        .unwrap();
+        assert_eq!(preview.grade, GradeTarget::Photo { photo: "p1".into() });
+    }
+
+    #[test]
     fn the_viewer_lut_is_turned_on_and_off_of_the_timeline_monitor() {
         assert!(viewer_lut(Some(&raw(&json!({"on": true})))).unwrap());
         assert!(!viewer_lut(Some(&raw(&json!({"on": false, "monitor": "timeline"})))).unwrap());

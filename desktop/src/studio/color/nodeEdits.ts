@@ -23,7 +23,8 @@ export type GradeEdit =
   | { edit: 'add_serial'; grade: Target; node: string; windows?: PowerWindow[] }
   | { edit: 'add_serial_before' | 'add_parallel' | 'add_layer' | 'add_outside' | 'extract_node' | 'reset_node'; grade: Target; node: string }
   | { edit: 'append_node'; grade: Target }
-  | { edit: 'copy_grade'; from: Target; to: Target[]; preserve_nodes?: number }
+  /** `keep_photo_node`: a photo of `to` keeps its own node of the Photo tab, the copy going after it without one (the Color page grading photos). */
+  | { edit: 'copy_grade'; from: Target; to: Target[]; preserve_nodes?: number; keep_photo_node?: boolean }
   | { edit: 'append_node_graph'; from: Target; to: Target[] }
   | { edit: 'paste_node'; from: Target; from_node: string; to: Target; to_node: string }
   | { edit: 'collapse_group_grades'; timeline: string; clips: string[] };
@@ -34,7 +35,7 @@ export type GradeChange = Op | GradeEdit;
  * Why the editor sends nothing: a refusal of its own, in the words of the engine's (`hint.studio.edit`),
  * where it knows the engine would refuse.
  */
-export interface Refused { refused: 'wrong_node' | 'missing' | 'node_locked' }
+export interface Refused { refused: 'wrong_node' | 'missing' | 'node_locked' | 'photo_node' }
 /** A command worked out: the changes of one transaction, or why there are none to send, or nothing to do. */
 export type Worked = GradeChange[] | Refused | null;
 export const isRefused = (worked: Worked): worked is Refused => worked !== null && !Array.isArray(worked);
@@ -173,9 +174,11 @@ export function toggleNodes(grade: Target, of: Grade, ids: readonly string[]): W
  * that had previously been individually disabled".
  */
 export function toggleAll(grade: Target, of: Grade): Worked {
-  if (of.nodes.length === 0) return null;
-  const on = of.nodes.every(node => !node.enabled);
-  return of.nodes.filter(node => node.enabled !== on).map(node => ({ op: 'set_node', grade, id: node.id, enabled: on }));
+  // The node of the Photo tab is the Photo page's (`isPhotoNode`): it stays as it is.
+  const nodes = of.nodes.filter(node => !isPhotoNode(node));
+  if (nodes.length === 0) return null;
+  const on = nodes.every(node => !node.enabled);
+  return nodes.filter(node => node.enabled !== on).map(node => ({ op: 'set_node', grade, id: node.id, enabled: on }));
 }
 
 /** The three resets of p. 3316: the current node (Shift+Home), every node (Ctrl+Shift+Home), or the whole grade (Ctrl+Home). */
@@ -191,14 +194,17 @@ export function reset(how: ResetHow, grade: Target, of: Grade, current: string |
     if (current === null) return null;
     return isLocked(nodeOf(of, current)) ? { refused: 'node_locked' } : [{ edit: 'reset_node', grade, node: current }];
   }
-  // A locked node keeps its settings; the others are reset (p. 3382).
+  // A locked node keeps its settings; the others are reset (p. 3382). So does the node of the Photo tab, the Photo page's.
   if (how === 'keepNodes') {
-    if (of.nodes.length === 0) return null;
-    const open = of.nodes.filter(node => !isLocked(node));
+    const nodes = of.nodes.filter(node => !isPhotoNode(node));
+    if (nodes.length === 0) return null;
+    const open = nodes.filter(node => !isLocked(node));
     return open.length === 0 ? { refused: 'node_locked' } : open.map(node => ({ edit: 'reset_node', grade, node: node.id }));
   }
-  const empty = emptyGrade();
-  if (of.nodes.length === 0 && JSON.stringify(of.links) === JSON.stringify(empty.links)) return null;
+  // A photo's grade keeps its node of the Photo tab, alone between the source and the output.
+  const photo = photoNodeOf(of);
+  const empty = photo === null ? emptyGrade() : photoAlone(photo);
+  if (JSON.stringify(of.nodes) === JSON.stringify(empty.nodes) && JSON.stringify(sortLinks(of.links)) === JSON.stringify(sortLinks(empty.links))) return null;
   return [{ op: 'set_grade', grade, value: empty }];
 }
 
@@ -207,7 +213,10 @@ export function reset(how: ResetHow, grade: Target, of: Grade, current: string |
  * chosen again after another has its original taken anew.
  */
 export function restoreOriginal(grade: Target, of: Grade, original: Grade): Worked {
-  return JSON.stringify(of) === JSON.stringify(original) ? null : [{ op: 'set_grade', grade, value: original }];
+  // The node of the Photo tab stays as the Photo page left it.
+  const photo = photoNodeOf(of);
+  const value = photo === null ? original : { ...original, nodes: original.nodes.map(node => (node.id === photo.id && isPhotoNode(node) ? photo : node)) };
+  return JSON.stringify(of) === JSON.stringify(value) ? null : [{ op: 'set_grade', grade, value }];
 }
 
 /** Change a node's label (Change Label, or a double-click on the label, p. 3313); an empty one takes it away. */
@@ -336,9 +345,9 @@ export function applyPrior(timeline: string, clips: readonly Clip[], current: st
 }
 
 /** Paste a whole grade, copied with Ctrl+C in the thumbnail timeline, onto the clips chosen (Ctrl+V, p. 3286). */
-export function pasteGrade(from: Target, to: readonly Target[]): Worked {
+export function pasteGrade(from: Target, to: readonly Target[], keepPhotoNode = false): Worked {
   const others = to.filter(each => JSON.stringify(each) !== JSON.stringify(from));
-  return others.length === 0 ? null : [{ edit: 'copy_grade', from, to: others }];
+  return others.length === 0 ? null : [{ edit: 'copy_grade', from, to: others, ...(keepPhotoNode ? { keep_photo_node: true } : {}) }];
 }
 
 /** Collapse Group Grades on clips (pp. 3306–3307): those in no group are left out, as the engine would refuse them. */
@@ -468,28 +477,102 @@ export interface DefaultNode {
   target: Target;
   /** The id that the engine will give the node. */
   id: string;
+  /** The node that it is made after: the node of the Photo tab of a photo's grade that has no other; the source where none. */
+  after?: string;
 }
 
-/** The default node of a grade, where it has no node and its source goes to its output; null where it has nodes, or `next_id` is not known. */
+/**
+ * The default node of a grade, where it has no node and its source goes to its output, or where it is a photo's whose node of the
+ * Photo tab is alone between them (Resolve 21's Color page then grades after the Photo page's node); null where it has other
+ * nodes, or `next_id` is not known.
+ */
 export function defaultNodeOf(grade: Grade | null, target: Target | null, nextId: number | undefined): DefaultNode | null {
-  if (grade === null || target === null || nextId === undefined || grade.nodes.length > 0) return null;
-  const empty = emptyGrade();
-  return JSON.stringify(sortLinks(grade.links)) === JSON.stringify(empty.links) ? { target, id: `n${nextId}` } : null;
+  if (grade === null || target === null || nextId === undefined) return null;
+  const alone = aloneAfter(grade);
+  if (alone === undefined) return null;
+  return alone === null ? { target, id: `n${nextId}` } : { target, id: `n${nextId}`, after: alone.id };
 }
 
-/** A grade as the editor shows it: one without nodes with its default node `id` between the source and the output. */
+/**
+ * A grade as the editor shows it: one without nodes with its default node `id` between the source and the output, and one whose
+ * node of the Photo tab is alone with it after that node.
+ */
 export function withDefaultNode(grade: Grade, id: string | null): Grade {
-  if (id === null || grade.nodes.length > 0) return grade;
+  if (id === null) return grade;
+  const alone = aloneAfter(grade);
+  if (alone === undefined) return grade;
+  const from = alone === null ? 'source' : alone.id;
   return {
-    nodes: [newCorrectorNode(id)],
-    links: sortLinks([{ from: 'source', to: id, kind: 'rgb', input: 0 }, { from: id, to: 'output', kind: 'rgb', input: 0 }]),
+    nodes: [...(alone === null ? [] : [alone]), newCorrectorNode(id)],
+    links: sortLinks([...(alone === null ? [] : [{ from: 'source', to: alone.id, kind: 'rgb' as const, input: 0 }]),
+      { from, to: id, kind: 'rgb', input: 0 }, { from: id, to: 'output', kind: 'rgb', input: 0 }]),
   };
 }
 
-/** The change that makes the default node of a grade: Add Serial after its source. */
-export const makeDefaultNode = (target: Target): GradeChange => ({ edit: 'add_serial', grade: target, node: 'source' });
+/** The change that makes the default node of a grade: Add Serial after its source, or after the node of the Photo tab. */
+export const makeDefaultNode = (target: Target, after = 'source'): GradeChange => ({ edit: 'add_serial', grade: target, node: after });
 
-const sameTarget = (a: Target, b: Target) => JSON.stringify(a) === JSON.stringify(b);
+/**
+ * Whether a grade is shown with a default node, and after what: null where it has no node and its source goes to its output,
+ * the node of the Photo tab where it is a photo's that has that node alone between them; undefined where it is neither.
+ */
+function aloneAfter(grade: Grade): GradeNode | null | undefined {
+  if (grade.nodes.length === 0) return JSON.stringify(sortLinks(grade.links)) === JSON.stringify(emptyGrade().links) ? null : undefined;
+  const photo = grade.nodes.length === 1 && isPhotoNode(grade.nodes[0]) ? grade.nodes[0] : null;
+  if (photo === null) return undefined;
+  return JSON.stringify(sortLinks(grade.links)) === JSON.stringify(photoAlone(photo).links) ? photo : undefined;
+}
+
+/** Whether a node is the node of the Photo tab of a photo's grade (PROTOCOL.md, "The Photo tab"): the Photo page's sliders. */
+export const isPhotoNode = (node: GradeNode | undefined): boolean => node?.kind === 'photo';
+/** The node of the Photo tab of a grade, where it has one. */
+export const photoNodeOf = (grade: Grade | null): GradeNode | null => grade?.nodes.find(isPhotoNode) ?? null;
+/** A photo's grade of its node of the Photo tab alone, between the source and the output. */
+function photoAlone(photo: GradeNode): Grade {
+  return { nodes: [photo], links: sortLinks([{ from: 'source', to: photo.id, kind: 'rgb', input: 0 }, { from: photo.id, to: 'output', kind: 'rgb', input: 0 }]) };
+}
+
+/**
+ * A command of the node editor as it may be sent where the grade shown (`of`, named `target`) has a node of the Photo tab, which the
+ * Color page does not change (Resolve 21: the Photo page's adjustments cannot be changed on the Color page; only where it lies may
+ * change): the deletions and the turnings on and off of nodes chosen with it go without it; any other change of it (its settings,
+ * label, lock, its input, a node added before it or pasted onto it, the whole grade put in place with it otherwise) is
+ * `photo_node`. A grade without one, and the changes of other grades, are kept as they are.
+ */
+export function sparingPhotoNode(worked: Worked, of: Grade | null, target: Target | null): Worked {
+  const photo = photoNodeOf(of);
+  if (photo === null || target === null || worked === null || isRefused(worked)) return worked;
+  const id = photo.id;
+  const here = (change: GradeChange) => sameTarget('op' in change || change.edit !== 'paste_node' ? (change as { grade?: Target }).grade ?? null : change.to, target);
+  const spared = worked.filter(change => !(here(change) && 'op' in change && ((change.op === 'remove_node' && change.id === id)
+    || (change.op === 'set_node' && change.id === id && change.enabled != null && change.params == null && change.label == null
+      && change.locked == null && change.pos == null))));
+  const touched = spared.some((change) => {
+    if (!here(change)) return false;
+    if ('op' in change) {
+      switch (change.op) {
+        case 'set_node': return change.id === id && (change.params != null || change.label != null || change.enabled != null || change.locked != null);
+        case 'connect': return change.link.to === id;
+        case 'disconnect': return change.to === id;
+        case 'add_node': return (change.links ?? []).some(link => link.to === id);
+        case 'set_grade': {
+          const kept = change.value.nodes[0];
+          return kept === undefined || kept.id !== id || JSON.stringify({ ...kept, pos: null }) !== JSON.stringify({ ...photo, pos: null });
+        }
+        default: return false;
+      }
+    }
+    switch (change.edit) {
+      case 'add_serial_before': case 'add_parallel': case 'add_layer': case 'add_outside': case 'extract_node': case 'reset_node': return change.node === id;
+      case 'paste_node': return change.to_node === id;
+      default: return false;
+    }
+  });
+  if (touched || (spared.length === 0 && worked.length > 0)) return { refused: 'photo_node' };
+  return spared;
+}
+
+const sameTarget = (a: Target | null, b: Target | null) => a !== null && b !== null && JSON.stringify(a) === JSON.stringify(b);
 
 /** Whether a change is to the grade as the editor shows it with its default node: its nodes or links, or the node itself. */
 function onShown(change: GradeChange, shown: DefaultNode): boolean {
@@ -521,5 +604,5 @@ export function onDefaultNode(worked: Worked, shown: DefaultNode | null): Worked
     || ('edit' in change && change.edit === 'reset_node' && sameTarget(change.grade, shown.target) && change.node === shown.id);
   const kept = worked.filter(change => !own(change));
   if (kept.length === 0) return null;
-  return kept.some(change => onShown(change, shown)) ? [makeDefaultNode(shown.target), ...kept] : kept;
+  return kept.some(change => onShown(change, shown)) ? [makeDefaultNode(shown.target, shown.after), ...kept] : kept;
 }

@@ -170,10 +170,10 @@ fn a_file_that_is_not_text_is_refused_and_left_as_it_was() {
 #[test]
 fn a_project_of_another_schema_is_refused_and_left_as_it_was() {
     let mut value = serde_json::to_value(Project::sample()).unwrap();
-    value["schema"] = 6.into();
+    value["schema"] = 7.into();
     let error = refused(
         &serde_json::to_vec_pretty(&value).unwrap(),
-        "the project is of schema 6",
+        "the project is of schema 7",
     );
     assert!(matches!(error, StoreError::NotAProject { .. }), "{error}");
 }
@@ -320,6 +320,39 @@ fn a_project_of_schema_4_is_upgraded_and_its_file_is_kept_once_beside_it() {
     );
     let (_, again) = Store::open(dir.path()).unwrap();
     assert_eq!(again, project);
+}
+
+/// A project as the engine of phase 4 wrote it, of schema 5.
+const SCHEMA_5: &str = include_str!("../../model/tests/data/schema5.json");
+
+#[test]
+fn a_project_of_schema_5_is_upgraded_with_no_photos_and_its_file_is_kept_once_beside_it() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(dir.path().join(PROJECT_FILE), SCHEMA_5).unwrap();
+
+    let (store, project) = Store::open(dir.path()).unwrap();
+
+    assert_eq!(project.schema, columbina_model::SCHEMA);
+    assert!(project.photos.is_empty() && project.albums.is_empty());
+    let kept = dir.path().join(old_schema_file(5));
+    assert_eq!(kept.file_name().unwrap(), "project.schema5.json");
+    assert_eq!(fs::read_to_string(&kept).unwrap(), SCHEMA_5);
+    store.save(&project).unwrap();
+    // Saved, it is what it was but for its schema.
+    let mut was: serde_json::Value = serde_json::from_str(SCHEMA_5).unwrap();
+    was["schema"] = columbina_model::SCHEMA.into();
+    let saved: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(dir.path().join(PROJECT_FILE)).unwrap()).unwrap();
+    assert_eq!(saved, was);
+    let (_, again) = Store::open(dir.path()).unwrap();
+    assert_eq!(again, project);
+    // Opened again, it is of this schema, and nothing more is kept.
+    let old: Vec<_> = fs::read_dir(dir.path())
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+        .filter(|name| name.starts_with("project.schema"))
+        .collect();
+    assert_eq!(old, ["project.schema5.json"]);
 }
 
 /// A project as the engine of the Color page wrote it, of schema 3.

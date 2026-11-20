@@ -326,7 +326,7 @@ describe('Stabilization of the Video tab', () => {
 
 describe('the stabilizer in the copy of the project', () => {
   it('is set whole and taken away as the engine writes it, and kept by a copy of its clip', () => {
-    const project = { schema: 5, next_id: 9, bins: [], media: [media], timelines: [timelineOf([clip('c1', 10, 60)])], groups: [] } as unknown as Project;
+    const project = { schema: 6, next_id: 9, bins: [], media: [media], timelines: [timelineOf([clip('c1', 10, 60)])], groups: [] } as unknown as Project;
     const clipsOf = (now: Project) => (now.timelines[0].tracks[0] as { clips: Clip[] }).clips;
     const stabilized = applyOp(project, { op: 'set_stabilize', timeline: 't1', clip: 'c1', value: measured() });
     expect(clipsOf(stabilized)[0].stabilize).toStrictEqual(measured());

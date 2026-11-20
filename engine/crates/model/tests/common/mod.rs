@@ -543,8 +543,15 @@ fn bin_or_media_of(project: &Project, spec: &Spec, kind: u8) -> Op {
                     scale: duration.scale,
                 }),
             };
+            // Now and then the picture as its file would be read again: another size (now and
+            // then none), another turn (now and then not a quarter), a mirror.
+            let turns = [0, 90, 180, 270, 45];
             Op::SetMedia {
                 still: None,
+                width: bit(spec, 4).then(|| u32::try_from(spec.c % 5 * 640).unwrap()),
+                height: bit(spec, 4).then(|| u32::try_from(spec.a % 4 * 480 + 1).unwrap()),
+                rotation: bit(spec, 5).then(|| turns[spec.c % turns.len()]),
+                mirror: bit(spec, 6).then_some(spec.a.is_multiple_of(2)),
                 id,
                 name: bit(spec, 0).then(|| "Renamed".into()),
                 bin: bit(spec, 1).then(|| some_bin(spec.c)),

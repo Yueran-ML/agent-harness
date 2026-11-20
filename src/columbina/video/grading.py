@@ -781,6 +781,11 @@ def _node_summary(
         )
         if kind == "layer_mixer":
             item["composite"] = params.get("composite", "normal")
+    elif kind == "photo":
+        # The node of the Photo tab of a photo: its sliders that are moved.
+        if into is not None:
+            item["input"] = into.get((id, "rgb", 0))
+        item["settings"] = {name: value for name, value in params.items() if value != 0}
     elif kind == "key_mixer":
         inputs: list[dict[str, Any]] = []
         for at, one in enumerate(_items(params.get("inputs"))):
@@ -991,8 +996,21 @@ def target_of(
 
 
 def grade_at(project: Mapping[str, Any], target: Mapping[str, Any]) -> dict[str, Any]:
-    """The grade that a checked target names; the empty grade where none is written."""
+    """The grade that a checked target names; the empty grade where none is written.
+
+    That of a photo (schema 6) is the grade of its current version.
+    """
     level = target["level"]
+    if level == "photo":
+        photos = cast("list[dict[str, Any]]", project.get("photos", []))
+        photo = next((one for one in photos if one.get("id") == target["photo"]), None)
+        if photo is None:
+            raise GradeError(f"there is no photo {target['photo']}")
+        versions = cast("list[dict[str, Any]]", photo.get("versions", []))
+        version = int(photo.get("version", 0))
+        if not 0 <= version < len(versions):
+            raise GradeError(f"photo {target['photo']} has no version {version}")
+        return _object(versions[version].get("grade")) or EMPTY_GRADE
     if level in ("pre_clip", "post_clip"):
         group = next((one for one in _groups(project) if one.get("id") == target["group"]), None)
         if group is None:
@@ -1007,6 +1025,8 @@ def grade_at(project: Mapping[str, Any], target: Mapping[str, Any]) -> dict[str,
 
 def _named(target: Mapping[str, Any]) -> str:
     level = target["level"]
+    if level == "photo":
+        return f"the grade of photo {target['photo']}"
     if level == "clip":
         return f"the grade of clip {target['clip']}"
     if level == "timeline":

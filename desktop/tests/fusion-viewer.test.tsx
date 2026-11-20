@@ -67,7 +67,7 @@ const timelineOf = (first: Composition = comp(), locked = false): Timeline => ({
   id: 't1', name: 'Main', rate: { num: 25, den: 1 }, width: 1920, height: 1080, sample_rate: 48000, grade: emptyGrade(),
   tracks: [{ id: 'v1', kind: 'video', name: 'V1', enabled: true, locked, transitions: [], clips: [clip('c1', 0, 100, { fusion: first }), clip('c2', 100, 100)] }],
 });
-const projectOf = (timelines: Timeline[] = [timelineOf()]): Project => ({ schema: 5, next_id: 10, bins: [], groups: [], media: [media], timelines });
+const projectOf = (timelines: Timeline[] = [timelineOf()]): Project => ({ schema: 6, next_id: 10, bins: [], groups: [], media: [media], timelines });
 
 /**
  * An engine that keeps a project and applies the operations of a transaction as the copy does; that has a Fusion view as the real

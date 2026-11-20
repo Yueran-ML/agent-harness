@@ -166,7 +166,30 @@ pub enum Sample {
     /// of 440 Hz at amplitude 0.25 for 2 s from 0, stream 1 a sine of 880 Hz at amplitude 0.5
     /// for 1.5 s from 0.5 s, as a microphone that started late.
     LateStream,
+    /// A tile of a grid of HEIF: HEVC of 64×64, lossless 4:2:0 of 8 bits, one picture, as raw
+    /// HEVC (Annex B), of one colour: [`TILE_COLOURS`] by its number, from 0 to 3. Its VUI says
+    /// nothing of its colours, so that it is limited range, as it is made.
+    HevcTile(u8),
+    /// As [`Sample::HevcTile`], HEVC Main 10 of the colour `0x4080C0`.
+    HevcTile10,
+    /// The tiles of [`Sample::HevcTile`] in AV1, of 8 bits, lossy: raw AV1 (OBUs, one still
+    /// picture each).
+    Av1Tile(u8),
+    /// A still AVIF of 64×48 (`libaom-av1`, lossless 4:4:4 of 8 bits), as `ffmpeg` writes it: four
+    /// quadrants of 32×24, red, lime and blue, white, left to right and top to bottom.
+    AvifQuadrants,
+    /// A still AVIF of 64×48 of 10 bits 4:2:0 (`libaom-av1`, lossy), of the colour `0x4080C0`.
+    Avif10,
 }
+
+/// The colours of the tiles of [`Sample::HevcTile`] and [`Sample::Av1Tile`], as `ffmpeg` names
+/// them, and their R', G' and B' of 8 bits.
+pub const TILE_COLOURS: [(&str, [u8; 3]); 4] = [
+    ("red", [255, 0, 0]),
+    ("lime", [0, 255, 0]),
+    ("blue", [0, 0, 255]),
+    ("yellow", [255, 255, 0]),
+];
 
 /// The codes of R', G' and B' of [`Sample::RampPng`] (and [`Sample::RampTiff`]) at `(x, y)`.
 pub fn ramp(x: u32, y: u32) -> [u8; 3] {
@@ -259,7 +282,12 @@ impl Sample {
             | Sample::HotExr
             | Sample::AlphaExr
             | Sample::Sited420(_)
-            | Sample::Sited422(_) => Some(1),
+            | Sample::Sited422(_)
+            | Sample::HevcTile(_)
+            | Sample::HevcTile10
+            | Sample::Av1Tile(_)
+            | Sample::AvifQuadrants
+            | Sample::Avif10 => Some(1),
             Sample::Wav
             | Sample::Evc
             | Sample::Noise
@@ -343,6 +371,23 @@ impl Sample {
             Sample::LeftRight => "v1-left-440-right-880.wav",
             Sample::Mono => "v1-mono-440.wav",
             Sample::LateStream => "v1-stream-from-0.5s.mov",
+            Sample::HevcTile(index) => match index {
+                0 => "v1-tile-0.hevc",
+                1 => "v1-tile-1.hevc",
+                2 => "v1-tile-2.hevc",
+                3 => "v1-tile-3.hevc",
+                _ => panic!("no tile {index}"),
+            },
+            Sample::HevcTile10 => "v1-tile-10bit.hevc",
+            Sample::Av1Tile(index) => match index {
+                0 => "v1-tile-0.obu",
+                1 => "v1-tile-1.obu",
+                2 => "v1-tile-2.obu",
+                3 => "v1-tile-3.obu",
+                _ => panic!("no tile {index}"),
+            },
+            Sample::AvifQuadrants => "v1-quadrants.avif",
+            Sample::Avif10 => "v1-10bit.avif",
         }
     }
 }
@@ -1218,6 +1263,101 @@ fn recipes(sample: Sample, encoders: &str) -> Vec<Recipe> {
             ),
             false,
             &["-f", "mxf"],
+        ),
+        Sample::HevcTile(index) => one_step(
+            named(
+                encoders,
+                "libx265",
+                &[
+                    "-x265-params",
+                    "lossless=1:log-level=error",
+                    "-pix_fmt",
+                    "yuv420p",
+                    "-frames:v",
+                    "1",
+                ],
+            ),
+            &format!(
+                "color=c={}:size=64x64,format=yuv420p[v]",
+                TILE_COLOURS[usize::from(index)].0
+            ),
+            false,
+            &["-f", "hevc"],
+        ),
+        Sample::HevcTile10 => one_step(
+            named(
+                encoders,
+                "libx265",
+                &[
+                    "-x265-params",
+                    "lossless=1:log-level=error",
+                    "-pix_fmt",
+                    "yuv420p10le",
+                    "-frames:v",
+                    "1",
+                ],
+            ),
+            "color=c=0x4080C0:size=64x64,format=yuv420p10le[v]",
+            false,
+            &["-f", "hevc"],
+        ),
+        Sample::Av1Tile(index) => one_step(
+            named(
+                encoders,
+                "libaom-av1",
+                &[
+                    "-still-picture",
+                    "1",
+                    "-pix_fmt",
+                    "yuv420p",
+                    "-frames:v",
+                    "1",
+                ],
+            ),
+            &format!(
+                "color=c={}:size=64x64,format=yuv420p[v]",
+                TILE_COLOURS[usize::from(index)].0
+            ),
+            false,
+            &["-f", "obu"],
+        ),
+        Sample::AvifQuadrants => one_step(
+            named(
+                encoders,
+                "libaom-av1",
+                &[
+                    "-aom-params",
+                    "lossless=1",
+                    "-still-picture",
+                    "1",
+                    "-pix_fmt",
+                    "yuv444p",
+                    "-frames:v",
+                    "1",
+                ],
+            ),
+            "color=c=red:size=32x24[a];color=c=lime:size=32x24[b];\
+             color=c=blue:size=32x24[c];color=c=white:size=32x24[d];\
+             [a][b]hstack[t];[c][d]hstack[u];[t][u]vstack,format=yuv444p[v]",
+            false,
+            &[],
+        ),
+        Sample::Avif10 => one_step(
+            named(
+                encoders,
+                "libaom-av1",
+                &[
+                    "-still-picture",
+                    "1",
+                    "-pix_fmt",
+                    "yuv420p10le",
+                    "-frames:v",
+                    "1",
+                ],
+            ),
+            "color=c=0x4080C0:size=64x48,format=yuv420p10le[v]",
+            false,
+            &[],
         ),
         Sample::Webm => one_step(
             named(

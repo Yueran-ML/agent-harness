@@ -6,6 +6,14 @@
 //! the shape of the ids that the engine makes with a number that it has not made yet. The nodes
 //! of a grade that is put in whole, by `set_grade`, `add_group` or with a clip or a timeline,
 //! have their ids, which are checked so.
+//!
+//! The grade of a photo ([`Target::Photo`], that of its current version) is changed by the same
+//! operations. A photo has no frames, so what would give a setting of its grade keys is refused
+//! (`out_of_range`, `photo_keys`): `set_keys` of keys, `splice_keys`, and a node or a grade put
+//! in with keys; and so is a window that is tracked (`photo_tracking`). Its node of the Photo tab
+//! stays its first, fed by the source alone (`photo_node_place`: a node added before it, a link
+//! from the source into another node while it takes the picture, a second one); and no grade but
+//! a photo's has one (`photo_node`).
 
 use std::collections::HashSet;
 
@@ -15,6 +23,7 @@ use crate::grade::{
     changed, check_label, check_node, check_node_id, merge, Grade, Group, Key, Link, Node,
     NodeKind, Param, Port, Pos, Target,
 };
+use crate::photo;
 use crate::project::{Id, Project};
 
 /// The grade that `target` names.
@@ -30,7 +39,19 @@ pub(crate) fn grade_at<'a>(project: &'a Project, target: &Target) -> Result<&'a 
         Target::Timeline { timeline } => {
             Ok(&project.timelines[timeline_at(project, timeline)?].grade)
         }
+        Target::Photo { photo } => Ok(&photo_look(project, photo)?.grade),
     }
+}
+
+/// The current look of the photo `id`.
+fn photo_look<'a>(project: &'a Project, id: &str) -> Result<&'a photo::Look, OpError> {
+    project
+        .photos
+        .iter()
+        .find(|p| p.id == id)
+        .ok_or_else(|| missing("photo", id))?
+        .current()
+        .ok_or(OpError::OutOfRange { what: "versions" })
 }
 
 /// The group that clip `clip` of timeline `timeline` is in, if it is in one.
@@ -58,6 +79,25 @@ fn grade_mut<'a>(project: &'a mut Project, target: &Target) -> Result<&'a mut Gr
             let t = timeline_at(project, timeline)?;
             Ok(&mut project.timelines[t].grade)
         }
+        Target::Photo { photo } => Ok(&mut project
+            .photos
+            .iter_mut()
+            .find(|p| p.id == *photo)
+            .ok_or_else(|| missing("photo", photo))?
+            .current_mut()
+            .ok_or(OpError::OutOfRange { what: "versions" })?
+            .grade),
+    }
+}
+
+/// Check what a grade becomes: where it is the grade of a photo, which has no frames, no setting
+/// of it has keys, no window of it is tracked, and its node of the Photo tab is first (see
+/// [`photo::check_grade`]); where it is any other, it has no node of the Photo tab
+/// ([`crate::grade::check_off_photos`]).
+fn fits(target: &Target, grade: &Grade) -> Result<(), OpError> {
+    match target {
+        Target::Photo { .. } => photo::check_grade(grade),
+        _ => crate::grade::check_off_photos(grade),
     }
 }
 
@@ -87,11 +127,14 @@ pub(super) fn check_ids(counter: &Counter, grade: &Grade) -> Result<(), OpError>
     Ok(())
 }
 
-/// Check a group but for its id: its name and its grades, whose links are in order.
+/// Check a group but for its id: its name and its grades, whose links are in order, and which
+/// have no node of the Photo tab.
 pub(super) fn check_group(group: &Group) -> Result<(), OpError> {
     check_label(&group.name)?;
     group.pre.check()?;
-    group.post.check()
+    group.post.check()?;
+    crate::grade::check_off_photos(&group.pre)?;
+    crate::grade::check_off_photos(&group.post)
 }
 
 /// Whether a node of a grade that is put in whole may keep `id` in `project`: it is the id of
@@ -165,6 +208,7 @@ pub(super) fn add_node(
     }
     new.sort_links();
     new.check_links()?;
+    fits(target, &new)?;
     *grade_mut(project, target)? = new;
     project.next_id = counter.next;
     Ok(Op::RemoveNode {
@@ -212,6 +256,7 @@ pub(super) fn remove_node(
     new.links.extend(bridge);
     new.sort_links();
     new.check_links()?;
+    fits(target, &new)?;
     *grade_mut(project, target)? = new;
     Ok(Op::AddNode {
         grade: target.clone(),
@@ -232,6 +277,7 @@ pub(super) fn connect(project: &mut Project, target: &Target, link: Link) -> Res
     new.links.push(link.clone());
     new.sort_links();
     new.check_links()?;
+    fits(target, &new)?;
     *grade_mut(project, target)? = new;
     Ok(match old {
         Some(old) => Op::Connect {
@@ -333,6 +379,7 @@ pub(super) fn set_node(
     new.nodes[at] = node;
     // A mixer with fewer inputs has none for the links into those that it had.
     new.check_links()?;
+    fits(target, &new)?;
     let inverse = Op::SetNode {
         grade: target.clone(),
         id: id.into(),
@@ -393,6 +440,9 @@ fn with_keys(
     *held = serde_json::to_value(&after).map_err(refused)?;
     let new = NodeKind::from_params(kind, params).map_err(refused)?;
     new.check()?;
+    if matches!(target, Target::Photo { .. }) && after.is_animated() {
+        return Err(range("photo_keys"));
+    }
     grade_mut(project, target)?.nodes[at].kind = new;
     Ok(before)
 }
@@ -472,6 +522,7 @@ pub(super) fn set_grade(
     value.sort_links();
     check_ids(&Counter::of(project), &value)?;
     value.check()?;
+    fits(target, &value)?;
     let old = std::mem::replace(grade_mut(project, target)?, value);
     Ok(Op::SetGrade {
         grade: target.clone(),

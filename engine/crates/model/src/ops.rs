@@ -15,9 +15,9 @@
 //!
 //! A thing that is added with an empty id is given one by the engine.
 //!
-//! - A bin, media, a timeline, a clip, a transition and a subtitle are given a letter for their
-//!   kind (`b`, `m`, `t`, `c`, `x` or `q`) and the number in `next_id`, which then goes up by
-//!   one. A number whose id is held already by a thing of the same kind is passed over, as it may
+//! - A bin, media, a timeline, a clip, a transition, a subtitle, a photo and an album are given
+//!   a letter for their kind (`b`, `m`, `t`, `c`, `x`, `q`, `p` or `l`) and the number in
+//!   `next_id`, which then goes up by one. A number whose id is held already by a thing of the same kind is passed over, as it may
 //!   be in a project that was written elsewhere. A clip that is added with an empty `link` is put
 //!   in a new group of linked clips, whose id is made so with `g`.
 //! - A track is given `V` if it holds picture, `A` if it holds sound and `S` if it holds
@@ -33,10 +33,11 @@
 //!   The things of each track are then put in order.
 //!
 //! A thing that is added with an id keeps it, unless a thing of its kind holds it already: bins,
-//! media and timelines among those of the project, a track among those of its timeline, and a
+//! media, timelines, photos and albums among those of the project, a track among those of its timeline, and a
 //! clip, a transition or a subtitle among all those of the project. Then the operation is
 //! refused. An id of the shape of those that the engine makes, one of the letters `b`, `m`, `t`,
-//! `c`, `x`, `q` and `g` and a number below [`LARGEST`] written without a leading 0, is refused
+//! `c`, `x`, `q`, `g`, `n`, `k`, `p` and `l` and a number below [`LARGEST`] written without a
+//! leading 0, is refused
 //! too if its number is `next_id` or above: the engine may make it later. One with a lower number
 //! is kept if no thing of its kind holds it: the engine never makes that number again, so the id
 //! is the thing's alone. It may be one that the engine made and the inverse of an operation
@@ -133,6 +134,18 @@
 //! that reaches the end of its media may end less than one tick past that end; whoever reads the
 //! media for it stops at the end.
 //!
+//! A photo (see [`crate::photo`], and `ops/photo.rs` for its operations) is of media of the
+//! project that is a still, which cannot be taken away while a photo is of it. It has one
+//! version at least, of which the current one is one, a rating of 0 to 5 stars, and looks whose
+//! names have at most [`LONGEST_LABEL`] characters, whose grades are checked as that of a clip
+//! is and have no keys and no tracked window, and whose frames are those of its picture. An
+//! album holds photos of the project, each once, and has a name of at most [`LONGEST_LABEL`]
+//! characters. The live video of a photo or of a version is media of the project whose picture
+//! moves, and the media that a version starts from is a still, whose picture its frame is of;
+//! media that a photo uses in any of these ways is not taken away either. What is written of a
+//! photo (its keywords, title, caption, and when and where it was taken) is within the bounds of
+//! [`crate::photo`].
+//!
 //! A project that is read is checked as the operations check what they add, by
 //! [`Project::validate`], so that the inverse of an operation on it is never refused.
 //!
@@ -157,6 +170,7 @@ use crate::grade::{
     Composite, Grade, Group, Key, Link, Node, Param, Port, Pos, Target, LONGEST_LABEL,
     LONGEST_PATH, MOST_INPUTS,
 };
+use crate::photo::{Album, Flag, Frame, Label, Location, Look, Photo, Taken};
 use crate::project::{
     Alignment, AudioStream, Bin, Clip, Crop, Cue, Id, Media, Project, Proxy, Source, Timeline,
     Track, TrackKind, Transform, Transition, TransitionKind,
@@ -171,6 +185,7 @@ mod clip_keys;
 mod color;
 mod fusion;
 mod grade;
+mod photo;
 mod retiming;
 mod sound;
 mod stabilizing;
@@ -189,7 +204,7 @@ pub const LARGEST: i64 = (1 << 53) - 1;
 const LARGEST_COUNT: u64 = LARGEST.unsigned_abs();
 
 /// The letters of the ids that the engine makes with `next_id`.
-const NUMBERED: [char; 9] = ['b', 'm', 't', 'c', 'x', 'q', 'g', 'n', 'k'];
+const NUMBERED: [char; 11] = ['b', 'm', 't', 'c', 'x', 'q', 'g', 'n', 'k', 'p', 'l'];
 
 /// The most characters of the text of a title or a subtitle.
 const LONGEST_TEXT: usize = 1000;
@@ -507,6 +522,21 @@ pub enum Op {
         /// Refresh the still-image classification after inspecting an older import.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         still: Option<bool>,
+        /// The width of its picture as it is stored, as its file is read again
+        /// (`media.refresh`): of an image of HEIF read before, the width of all of its grid.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        width: Option<u32>,
+        /// The height of its picture as it is stored, as `width` is.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        height: Option<u32>,
+        /// How far its picture is turned clockwise to be shown upright: 0, 90, 180 or 270, as its
+        /// file is read again.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        rotation: Option<i16>,
+        /// Whether its picture is mirrored left to right before it is turned, as its file is read
+        /// again.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        mirror: Option<bool>,
         /// Its name.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         name: Option<String>,
@@ -1198,6 +1228,275 @@ pub enum Op {
         /// The points that are put there.
         points: Vec<crate::audio::LanePoint>,
     },
+    /// Add photos to the project (see [`crate::photo`]), one after another in their order: each
+    /// at its `index` in the list of photos, or at the end, and into the albums that it names,
+    /// each at its `at`, or at the end. The place of each is that in the list as it is once those
+    /// before it are in. A photo with an empty id is given one by the engine. Its inverse takes
+    /// them away, the last first.
+    AddPhotos {
+        /// The photos, each with where it goes.
+        photos: Vec<PhotoPlace>,
+    },
+    /// Take photos away from the project, one after another in their order, and out of every
+    /// album that holds them. Its inverse adds them back, the last first, each at the place that
+    /// it was taken from in the list of photos and in each album.
+    RemovePhotos {
+        /// The photos, each once.
+        photos: Vec<Id>,
+    },
+    /// Set the rating, the flag, the label, the keywords, the title, the caption, when and where
+    /// it was taken and the live video of photos, those that are given of each. Its inverse sets
+    /// those back.
+    SetPhotos {
+        /// What changes of each photo, each once.
+        photos: Vec<PhotoChange>,
+    },
+    /// Set the frame of the current version of a photo, whole. Its inverse sets it back.
+    SetPhotoFrame {
+        /// The photo.
+        photo: Id,
+        /// What its frame becomes.
+        frame: Frame,
+    },
+    /// Add a version to a photo, at `index` in its versions or at the end: the look given, or a
+    /// copy of its current one named after the count of its versions (`Version 2`). Its current
+    /// version stays the current one. Its inverse takes it away.
+    AddVersion {
+        /// The photo.
+        photo: Id,
+        /// The look of the version, or none for a copy of the current one.
+        #[serde(default)]
+        look: Option<Look>,
+        /// Where it goes in the versions.
+        #[serde(default)]
+        index: Option<usize>,
+    },
+    /// Take a version of a photo away; not its current one, which another is chosen in place of
+    /// first. Its inverse adds it back where it was.
+    RemoveVersion {
+        /// The photo.
+        photo: Id,
+        /// The place of the version, from 0.
+        index: usize,
+    },
+    /// Set the settings of a version of a photo that are given.
+    SetVersion {
+        /// The photo.
+        photo: Id,
+        /// The place of the version, from 0.
+        index: usize,
+        /// Its name.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        name: Option<String>,
+        /// The still that it starts from, or `null` for the photo's own; its frame is to be one
+        /// of that picture.
+        #[serde(
+            default,
+            deserialize_with = "nullable",
+            skip_serializing_if = "Option::is_none"
+        )]
+        media: Option<Option<Id>>,
+        /// The live video that it plays, or `null` for the photo's.
+        #[serde(
+            default,
+            deserialize_with = "nullable",
+            skip_serializing_if = "Option::is_none"
+        )]
+        live_video: Option<Option<Id>>,
+        /// The last preset of the Photo page applied to it, whole, or `null` for none
+        /// ([`crate::photo_preset::AppliedPreset`]).
+        #[serde(
+            default,
+            deserialize_with = "nullable",
+            skip_serializing_if = "Option::is_none"
+        )]
+        preset: Option<Option<crate::photo_preset::AppliedPreset>>,
+    },
+    /// Choose the current version of a photo: the one that it shows and that the Color page
+    /// grades. Its inverse chooses the one before.
+    ChooseVersion {
+        /// The photo.
+        photo: Id,
+        /// The place of the version, from 0.
+        index: usize,
+    },
+    /// Add an album inside its `parent` (at the top level where it has none), at `index` among
+    /// the albums beside it there, or after them; with the albums inside it, `descendants`,
+    /// where they are given, as the inverse of [`Op::RemoveAlbum`] puts them back. Its photos
+    /// are photos of the project, each once.
+    AddAlbum {
+        /// The album, with an empty id for the engine to give it one.
+        album: Album,
+        /// Its place among the albums of its parent, from 0.
+        #[serde(default)]
+        index: Option<usize>,
+        /// The albums inside it, each with its id and with its parent the album or one before
+        /// it, in the order of their tree. It is written only where there are some.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        descendants: Vec<Album>,
+    },
+    /// Take an album away, with the albums inside it. Their photos stay in the project. Its
+    /// inverse puts them all back where they were.
+    RemoveAlbum {
+        /// The album.
+        id: Id,
+    },
+    /// Set the settings of an album that are given: its name, and its photos, whole, in order.
+    SetAlbum {
+        /// The album.
+        id: Id,
+        /// Its name.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        name: Option<String>,
+        /// Its photos, each once.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        photos: Option<Vec<Id>>,
+    },
+    /// Move an album, with the albums inside it, into another album or to the top level
+    /// (`parent`), and to `index` among the albums beside it there once it is moved.
+    MoveAlbum {
+        /// The album.
+        id: Id,
+        /// The album that it goes into, or `null` for the top level; left out, it stays in the
+        /// one that it is in.
+        #[serde(
+            default,
+            deserialize_with = "nullable",
+            skip_serializing_if = "Option::is_none"
+        )]
+        parent: Option<Option<Id>>,
+        /// Its place among the albums beside it once it is moved, from 0.
+        index: usize,
+    },
+    /// Put photos into an album, in their order, from `at` in its list or at its end. Done as
+    /// the [`Op::SetAlbum`] of the photos that the album then holds, and taken back by the one
+    /// of those that it held.
+    PutPhotos {
+        /// The album.
+        album: Id,
+        /// The photos, none in the album already, each once.
+        photos: Vec<Id>,
+        /// Where the first goes in the list of the album.
+        #[serde(default)]
+        at: Option<usize>,
+    },
+    /// Take photos out of an album; they stay in the project. Done and taken back as
+    /// [`Op::PutPhotos`] is.
+    TakePhotos {
+        /// The album.
+        album: Id,
+        /// The photos, each in the album, each once.
+        photos: Vec<Id>,
+    },
+    /// Move photos of an album, in their order, to `at` in its list as it is without them. Done
+    /// and taken back as [`Op::PutPhotos`] is.
+    MovePhotos {
+        /// The album.
+        album: Id,
+        /// The photos, each in the album, each once.
+        photos: Vec<Id>,
+        /// Where the first goes in the list of the album without them.
+        at: usize,
+    },
+}
+
+/// A photo that [`Op::AddPhotos`] adds, and where it goes.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PhotoPlace {
+    /// The photo, with an empty id for the engine to give it one.
+    pub photo: Photo,
+    /// Where it goes in the list of photos of the project, or none for the end.
+    #[serde(default)]
+    pub index: Option<usize>,
+    /// The albums that it goes into, each once.
+    #[serde(default)]
+    pub albums: Vec<AlbumPlace>,
+}
+
+/// An album that a photo goes into, and where.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AlbumPlace {
+    /// The album.
+    pub album: Id,
+    /// Where the photo goes in its list, or none for the end.
+    #[serde(default)]
+    pub at: Option<usize>,
+}
+
+/// What [`Op::SetPhotos`] changes of a photo: each setting that is given.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PhotoChange {
+    /// The photo.
+    pub id: Id,
+    /// Its rating, from 0 to 5 stars.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rating: Option<u8>,
+    /// Its flag.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub flag: Option<Flag>,
+    /// Its colour label, or `null` for none.
+    #[serde(
+        default,
+        deserialize_with = "nullable",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[allow(clippy::option_option, reason = "left out and null are told apart")]
+    pub label: Option<Option<Label>>,
+    /// Its keywords, whole, in order.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub keywords: Option<Vec<String>>,
+    /// Its title; empty for none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+    /// Its caption; empty for none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub caption: Option<String>,
+    /// When it was taken, or `null` for what its file says.
+    #[serde(
+        default,
+        deserialize_with = "nullable",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[allow(clippy::option_option, reason = "left out and null are told apart")]
+    pub time: Option<Option<Taken>>,
+    /// Where it was taken, or `null` for what its file says.
+    #[serde(
+        default,
+        deserialize_with = "nullable",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[allow(clippy::option_option, reason = "left out and null are told apart")]
+    pub place: Option<Option<Location>>,
+    /// Its live video, or `null` for none.
+    #[serde(
+        default,
+        deserialize_with = "nullable",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[allow(clippy::option_option, reason = "left out and null are told apart")]
+    pub live_video: Option<Option<Id>>,
+}
+
+impl PhotoChange {
+    /// A change of the photo `id` that sets nothing, to be given the settings that change.
+    #[must_use]
+    pub fn of(id: impl Into<Id>) -> Self {
+        Self {
+            id: id.into(),
+            rating: None,
+            flag: None,
+            label: None,
+            keywords: None,
+            title: None,
+            caption: None,
+            time: None,
+            place: None,
+            live_video: None,
+        }
+    }
 }
 
 /// Read a field that must be there and may be `null`.
@@ -1225,8 +1524,8 @@ fn nullable<'de, D: serde::Deserializer<'de>, T: Deserialize<'de>>(
 pub enum OpError {
     /// A thing that the operation names is not there. `what` is `bin`, `media`, `timeline`,
     /// `track`, `clip`, `transition`, `cue`, `group`, `node`, `link`, `setting` for a path
-    /// that is of no setting of the node that takes keys, or `fusion` for the composition of a
-    /// clip that has none.
+    /// that is of no setting of the node that takes keys, `fusion` for the composition of a
+    /// clip that has none, `photo` or `album`.
     #[error("there is no {what} {id}")]
     Missing {
         /// The kind of the thing.
@@ -1325,8 +1624,8 @@ pub enum OpError {
         /// The frame.
         start: i64,
     },
-    /// A thing that another names is to be taken away: media that a clip uses (`what` is
-    /// `media`, `by` the clip), a track of sound that a group of tracks, a sidechain or a
+    /// A thing that another names is to be taken away: media that a clip or a photo uses
+    /// (`what` is `media`, `by` the clip or the photo), a track of sound that a group of tracks, a sidechain or a
     /// Ducker names (`what` is `track`, `by` the group, track or bus that names it), or a
     /// Tracker of a composition that the centre of another node follows (`what` is `node`,
     /// `by` the node that follows it).
@@ -1391,6 +1690,20 @@ pub enum OpError {
     /// Tracker, `center.follow.tracker` (a pattern that no Tracker may have).
     /// Of the stabilizer of a clip ([`crate::stabilize`]): `stabilize.cropping_ratio`,
     /// `stabilize.smooth`, `stabilize.strength` and `stabilize.analysis`.
+    /// Of photos ([`crate::photo`]): `photos` (a list that names none, or one twice),
+    /// `photo_media` (media that is not a still), `versions` (a photo with none, or whose
+    /// current one is not among them), `version` (the current version is to be taken away),
+    /// `rating` (more than 5 stars), `photo_frame` (a frame that is not one of its picture),
+    /// `photo_keys` (a setting of the grade of a photo with keys), `photo_tracking` (a window
+    /// of the grade of a photo that is tracked), `album_photos` (a photo twice in an album, put
+    /// into one that holds it, or taken out of or moved in one that does not),
+    /// `album index` (an album moved past the end of the albums beside it, or to where it is),
+    /// `album_cycle` (an album inside itself), `album_depth` (an album more than
+    /// [`crate::photo::MOST_ALBUM_DEPTH`] levels down), `album_descendants` (the albums
+    /// given inside an album that is added are not those of a tree under it), `live_video`
+    /// (the live video of a photo or of a version that is not media whose picture moves),
+    /// `keywords`, `title`, `caption`, `photo_time` and `photo_place` (what is written of a
+    /// photo out of its bounds).
     #[error("{}", range_message(.what))]
     OutOfRange {
         /// The setting.
@@ -1714,7 +2027,7 @@ pub enum OpError {
 #[error("{} {}", thing_of(.what, .id), .error)]
 pub struct Invalid {
     /// The kind of the thing: `project`, `bin`, `media`, `timeline`, `track`, `clip`,
-    /// `transition`, `cue`, `group`, `bus`, `vca` or `track_group`.
+    /// `transition`, `cue`, `group`, `bus`, `vca`, `track_group`, `photo` or `album`.
     pub what: &'static str,
     /// Its id, which is empty for the project.
     pub id: Id,
@@ -2073,6 +2386,73 @@ fn range_message(what: &str) -> String {
         }
         "stabilize.smooth" => "the Smooth of the stabilizer is not from 0 to 1".into(),
         "stabilize.strength" => "the Strength of the stabilizer is not from -1 to 1".into(),
+        "photos" => "it names no photo, or one photo twice".into(),
+        "photo_media" => "a photo is of media whose picture is a still".into(),
+        "versions" => {
+            "a photo has one version at least, and its current version is one of them".into()
+        }
+        "version" => "the current version of a photo is not taken away: another is chosen first"
+            .into(),
+        "rating" => format!(
+            "the rating is not from 0 to {} stars",
+            crate::photo::MOST_STARS
+        ),
+        "photo_frame" => format!(
+            "the frame of the photo is not a straightening from -{0} to {0} degrees, 0 to 3 \
+             quarter turns, and a crop of finite numbers, a pixel each way at least, within the \
+             picture as it is turned",
+            crate::photo::MOST_ANGLE
+        ),
+        "photo_keys" => {
+            "a photo has no frames: the settings of its grade are numbers, and take no keys".into()
+        }
+        "photo_tracking" => "a photo has no frames: no window of its grade is tracked".into(),
+        "photo_node" => "only the grade of a photo has the node of the Photo tab".into(),
+        "photo_node_place" => "the node of the Photo tab is the first node of the grade of its \
+                               photo, once, and where it takes the picture it takes it from the \
+                               source, which no other node then does"
+            .into(),
+        "settings" => "it gives no setting to change".into(),
+        "album_photos" => "an album holds each photo once: one that is put into it is not in it \
+                           already, and one that is taken out of it or moved in it is in it"
+            .into(),
+        "album index" => "the place of the album is past the end of the albums beside it, or \
+                          the one that it is at"
+            .into(),
+        "album_cycle" => "an album would be inside itself".into(),
+        "live_video" => "the live video of a photo or of a version is media whose picture moves, \
+                         not a still"
+            .into(),
+        "keywords" => format!(
+            "a photo has at most {} keywords, each of 1 to {} characters, none twice",
+            crate::photo::MOST_KEYWORDS,
+            crate::photo::LONGEST_KEYWORD
+        ),
+        "title" => format!(
+            "the title of a photo is longer than {} characters",
+            crate::photo::LONGEST_TITLE
+        ),
+        "caption" => format!(
+            "the caption of a photo is longer than {} characters",
+            crate::photo::LONGEST_CAPTION
+        ),
+        "photo_time" => format!(
+            "the time is not a second from the year 1 to the year 9999 in UTC, with a clock at \
+             most {} minutes off UTC",
+            crate::photo::MOST_OFFSET
+        ),
+        "photo_place" => format!(
+            "the place is not of a latitude from -90 to 90, a longitude from -180 to 180 and an \
+             altitude of at most {} metres either way, finite numbers",
+            crate::photo::MOST_ALTITUDE
+        ),
+        "album_depth" => format!(
+            "albums are at most {} levels inside one another",
+            crate::photo::MOST_ALBUM_DEPTH
+        ),
+        "album_descendants" => "the albums inside an album that is added each have an id, and \
+                                are inside it or inside one before them"
+            .into(),
         "stabilize.analysis" => format!(
             "the analysis of the stabilizer is not of frames of 1 to {} pixels a side, at frames \
              within 2^53 of 0, one at least, with motions of finite numbers whose zoom and \
@@ -2284,11 +2664,28 @@ pub fn apply(project: &mut Project, op: Op) -> Result<Op, OpError> {
         Op::SetMedia {
             id,
             still,
+            width,
+            height,
+            rotation,
+            mirror,
             name,
             bin,
             mark_in,
             mark_out,
-        } => set_media(project, &id, name, bin, (mark_in, mark_out), still),
+        } => set_media(
+            project,
+            &id,
+            name,
+            bin,
+            (mark_in, mark_out),
+            PictureFacts {
+                still,
+                width,
+                height,
+                rotation,
+                mirror,
+            },
+        ),
         Op::AddTransition {
             timeline,
             track,
@@ -2569,6 +2966,42 @@ pub fn apply(project: &mut Project, op: Op) -> Result<Op, OpError> {
             remove,
             points,
         } => automation::splice_lane(project, &timeline, of, path, (at, remove), points),
+        Op::AddPhotos { photos } => photo::add_photos(project, photos),
+        Op::RemovePhotos { photos } => photo::remove_photos(project, &photos),
+        Op::SetPhotos { photos } => photo::set_photos(project, photos),
+        Op::SetPhotoFrame { photo, frame } => photo::set_photo_frame(project, &photo, frame),
+        Op::AddVersion { photo, look, index } => photo::add_version(project, &photo, look, index),
+        Op::RemoveVersion { photo, index } => photo::remove_version(project, &photo, index),
+        Op::SetVersion {
+            photo,
+            index,
+            name,
+            media,
+            live_video,
+            preset,
+        } => photo::set_version(
+            project,
+            &photo,
+            index,
+            photo::VersionChange {
+                name,
+                media,
+                live_video,
+                preset,
+            },
+        ),
+        Op::ChooseVersion { photo, index } => photo::choose_version(project, &photo, index),
+        Op::AddAlbum {
+            album,
+            index,
+            descendants,
+        } => photo::add_album(project, album, index, descendants),
+        Op::RemoveAlbum { id } => photo::remove_album(project, &id),
+        Op::SetAlbum { id, name, photos } => photo::set_album(project, &id, name, photos),
+        Op::MoveAlbum { id, parent, index } => photo::move_album(project, &id, parent, index),
+        Op::PutPhotos { album, photos, at } => photo::put_photos(project, &album, photos, at),
+        Op::TakePhotos { album, photos } => photo::take_photos(project, &album, &photos),
+        Op::MovePhotos { album, photos, at } => photo::move_photos(project, &album, photos, at),
     }
 }
 
@@ -2588,6 +3021,10 @@ pub fn apply(project: &mut Project, op: Op) -> Result<Op, OpError> {
 /// # Panics
 /// Only if a thing that an operation added is not in the project after it, which would be a
 /// bug of this module.
+#[allow(
+    clippy::too_many_lines,
+    reason = "an arm for each kind of operation that is given back otherwise than as it was given"
+)]
 pub fn apply_done(project: &mut Project, op: Op) -> Result<(Op, Op), OpError> {
     // What an operation adds is read back from the project, so only the others are kept.
     let kept = match op {
@@ -2602,7 +3039,10 @@ pub fn apply_done(project: &mut Project, op: Op) -> Result<(Op, Op), OpError> {
         | Op::AddBus { .. }
         | Op::AddVca { .. }
         | Op::AddTrackGroup { .. }
-        | Op::AddInsert { .. } => None,
+        | Op::AddInsert { .. }
+        | Op::AddPhotos { .. }
+        | Op::AddVersion { .. }
+        | Op::AddAlbum { .. } => None,
         _ => Some(op.clone()),
     };
     let inverse = apply(project, op)?;
@@ -2634,6 +3074,10 @@ pub fn apply_done(project: &mut Project, op: Op) -> Result<(Op, Op), OpError> {
         ) => sound::done(project, op, &inverse),
         // A lane is given back with the scale that it was given.
         Some(op @ Op::SetLane { .. }) => automation::done(project, op),
+        // A change of the photos of an album is given back as the photos that it then holds.
+        Some(op @ (Op::PutPhotos { .. } | Op::TakePhotos { .. } | Op::MovePhotos { .. })) => {
+            photo::done(project, op)
+        }
         // A group that the engine made is named as it was made.
         Some(Op::SetClip {
             timeline,
@@ -2762,6 +3206,9 @@ fn added(project: &Project, inverse: &Op) -> Option<Op> {
                 index: Some(at),
             })
         }
+        Op::RemovePhotos { .. } | Op::RemoveAlbum { .. } | Op::RemoveVersion { .. } => {
+            photo::added(project, inverse)
+        }
         _ => sound::added(project, inverse),
     }
 }
@@ -2839,6 +3286,13 @@ fn remove_media(project: &mut Project, id: &str) -> Result<Op, OpError> {
             by: clip.id.clone(),
         });
     }
+    if let Some(photo) = project.photos.iter().find(|p| photo::uses_media(p, id)) {
+        return Err(OpError::InUse {
+            what: "media",
+            id: id.into(),
+            by: photo.id.clone(),
+        });
+    }
     let media = project.media.remove(at);
     Ok(Op::AddMedia {
         media,
@@ -2865,6 +3319,7 @@ fn add_timeline(
     timeline.grade.sort_links();
     grade::check_ids(&counter, &timeline.grade)?;
     timeline.grade.check()?;
+    crate::grade::check_off_photos(&timeline.grade)?;
     if timeline.id.is_empty() {
         timeline.id = counter.make('t', held)?;
     }
@@ -3582,6 +4037,27 @@ fn set_bin(
     Ok(inverse)
 }
 
+/// What `set_media` sets of the facts of the picture of media, each where it is given.
+#[derive(Clone, Copy)]
+struct PictureFacts {
+    still: Option<bool>,
+    width: Option<u32>,
+    height: Option<u32>,
+    rotation: Option<i16>,
+    mirror: Option<bool>,
+}
+
+impl PictureFacts {
+    /// Whether it sets anything.
+    fn any(&self) -> bool {
+        self.still.is_some()
+            || self.width.is_some()
+            || self.height.is_some()
+            || self.rotation.is_some()
+            || self.mirror.is_some()
+    }
+}
+
 #[allow(clippy::option_option, reason = "left out and null are told apart")]
 fn set_media(
     project: &mut Project,
@@ -3589,7 +4065,7 @@ fn set_media(
     name: Option<String>,
     bin: Option<Option<Id>>,
     (mark_in, mark_out): (Option<Option<Time>>, Option<Option<Time>>),
-    still: Option<bool>,
+    picture: PictureFacts,
 ) -> Result<Op, OpError> {
     let at = project
         .media
@@ -3608,25 +4084,57 @@ fn set_media(
         bin_at(project, bin)?;
     }
     check_marks(&new)?;
-    if let Some(still) = still {
+    if picture.any() {
         let video = new.facts.video.as_mut().ok_or_else(|| OpError::NoStream {
             media: id.into(),
             kind: TrackKind::Video,
         })?;
-        if video.still != still {
-            video.still = still;
-            if still && new.facts.audio.is_some() {
-                return Err(range("still"));
+        let before = video.clone();
+        if let Some(still) = picture.still {
+            if video.still != still {
+                video.still = still;
+                if still && new.facts.audio.is_some() {
+                    return Err(range("still"));
+                }
             }
-            // The clips and transitions of the media are checked again as they would be.
+        }
+        if let Some(width) = picture.width {
+            if width == 0 {
+                return Err(range("width"));
+            }
+            video.width = width;
+        }
+        if let Some(height) = picture.height {
+            if height == 0 {
+                return Err(range("height"));
+            }
+            video.height = height;
+        }
+        if let Some(rotation) = picture.rotation {
+            if !matches!(rotation, 0 | 90 | 180 | 270) {
+                return Err(range("rotation"));
+            }
+            video.rotation = rotation;
+        }
+        if let Some(mirror) = picture.mirror {
+            video.mirror = mirror;
+        }
+        if *video != before {
+            // The clips and transitions of the media, and the photos of it, whose frames are
+            // in its pixels, are checked again as they would be.
             let mut checked = project.clone();
             checked.media[at] = new.clone();
             checked.validate().map_err(|invalid| invalid.error)?;
         }
     }
+    let video = old.facts.video.as_ref();
     let inverse = Op::SetMedia {
         id: id.into(),
-        still: still.and_then(|_| old.facts.video.as_ref().map(|video| video.still)),
+        still: picture.still.and(video.map(|video| video.still)),
+        width: picture.width.and(video.map(|video| video.width)),
+        height: picture.height.and(video.map(|video| video.height)),
+        rotation: picture.rotation.and(video.map(|video| video.rotation)),
+        mirror: picture.mirror.and(video.map(|video| video.mirror)),
         name: name.map(|_| old.name.clone()),
         bin: bin.map(|_| old.bin.clone()),
         mark_in: mark_in.map(|_| old.mark_in),
@@ -4254,6 +4762,7 @@ fn check_clip(project: &Project, rate: Rate, kind: TrackKind, clip: &Clip) -> Re
         (Source::Media { .. }, None) => unreachable!("the media of a clip was found above"),
     }
     clip.grade.check()?;
+    crate::grade::check_off_photos(&clip.grade)?;
     fusion::check_of(kind, clip)?;
     stabilizing::check_of(kind, clip)?;
     match &clip.group {
@@ -4790,22 +5299,24 @@ impl Project {
     /// Everything is checked that an operation checks of what it adds: each clip as
     /// [`Op::InsertClip`] checks it, each media as [`Op::AddMedia`] does, the settings of each
     /// timeline, each track with its transitions and subtitles, that a timeline shows at most one
-    /// track of subtitles, the bins, the groups, every grade, the colour management, and every
+    /// track of subtitles, the bins, the groups, every grade, the colour management, each photo
+    /// as [`Op::AddPhotos`] checks it, each album as [`Op::AddAlbum`] does, and every
     /// integer against [`LARGEST`]. Every thing has an id, and no two things of a kind share one: bins, media,
-    /// timelines and groups in the project, tracks in their timeline, clips, transitions and
-    /// subtitles in the project, and nodes in their grade.
+    /// timelines, groups, photos and albums in the project, tracks in their timeline, clips,
+    /// transitions and subtitles in the project, and nodes in their grade.
     ///
     /// Three things are put right rather than refused. The output of a track that names no bus
     /// goes to the first bus of its timeline, or to none where it has none (see
     /// [`audio::place_outputs`]). The things of each track are put in order:
     /// its clips and subtitles in the order of their start, and its transitions in the order of
-    /// their cuts; and the links of each grade in the order of the inputs that they go into.
+    /// their cuts; the links of each grade in the order of the inputs that they go into; and
+    /// the albums in the order of their tree ([`crate::photo::order_albums`]).
     /// `next_id` is raised above the number of every id of the project that the engine could
     /// have made, so that the engine never makes such an id again.
     ///
     /// # Errors
     /// A thing of the project is not as an operation would have made it. The things of the
-    /// tracks may have been put in order by then, and nothing else is changed.
+    /// tracks and the albums may have been put in order by then, and nothing else is changed.
     pub fn validate(&mut self) -> Result<(), Invalid> {
         for timeline in &mut self.timelines {
             for bus in &mut timeline.buses {
@@ -4825,6 +5336,12 @@ impl Project {
             group.pre.sort_links();
             group.post.sort_links();
         }
+        for photo in &mut self.photos {
+            for look in &mut photo.versions {
+                look.grade.sort_links();
+            }
+        }
+        crate::photo::order_albums(&mut self.albums);
         self.check_all()?;
         let bins = self.bins.iter().map(|b| &b.id);
         let media = self.media.iter().map(|m| &m.id);
@@ -4842,7 +5359,13 @@ impl Project {
             .iter()
             .map(|t| &t.grade)
             .chain(tracks.flat_map(|r| &r.clips).map(|c| &c.grade))
-            .chain(self.groups.iter().flat_map(|k| [&k.pre, &k.post]));
+            .chain(self.groups.iter().flat_map(|k| [&k.pre, &k.post]))
+            .chain(
+                self.photos
+                    .iter()
+                    .flat_map(|p| &p.versions)
+                    .map(|look| &look.grade),
+            );
         let nodes = grades.flat_map(|g| &g.nodes).map(|n| &n.id);
         let fused = self
             .timelines
@@ -4863,6 +5386,8 @@ impl Project {
             .chain(grade_groups)
             .chain(nodes)
             .chain(fused)
+            .chain(self.photos.iter().map(|p| &p.id))
+            .chain(self.albums.iter().map(|a| &a.id))
             .filter_map(|id| engine_number(id))
             .max();
         if let Some(highest) = highest {
@@ -4910,6 +5435,7 @@ impl Project {
             timeline
                 .grade
                 .check()
+                .and_then(|()| crate::grade::check_off_photos(&timeline.grade))
                 .map_err(wrong("timeline", &timeline.id))?;
             let mut track_ids = HashSet::new();
             for track in &timeline.tracks {
@@ -4938,6 +5464,22 @@ impl Project {
                 id,
                 error,
             })?;
+        }
+        let mut photo_ids = HashSet::new();
+        for photo in &self.photos {
+            named("photo", &photo.id, &mut photo_ids)?;
+            photo::check_photo(self, photo).map_err(wrong("photo", &photo.id))?;
+        }
+        let mut album_ids = HashSet::new();
+        for album in &self.albums {
+            named("album", &album.id, &mut album_ids)?;
+            crate::grade::check_label(&album.name).map_err(wrong("album", &album.id))?;
+            photo::check_album_photos(&album.photos, &photo_ids)
+                .map_err(wrong("album", &album.id))?;
+        }
+        for album in &self.albums {
+            crate::photo::check_album_place(&self.albums, album)
+                .map_err(wrong("album", &album.id))?;
         }
         Ok(())
     }
@@ -8029,6 +8571,10 @@ mod tests {
         // Media in a bin keeps it from being taken away.
         let kept = Op::SetMedia {
             still: None,
+            width: None,
+            height: None,
+            rotation: None,
+            mirror: None,
             id: "m1".into(),
             name: None,
             bin: Some(Some("b3".into())),
@@ -8056,6 +8602,10 @@ mod tests {
         };
         let set = |bin: Option<Option<Id>>, mark_in, mark_out| Op::SetMedia {
             still: None,
+            width: None,
+            height: None,
+            rotation: None,
+            mirror: None,
             id: "m1".into(),
             name: Some("Talk".into()),
             bin,
@@ -8080,6 +8630,10 @@ mod tests {
         assert_eq!(refused(set(None, None, at(153_601))), marks);
         let other_scale = Op::SetMedia {
             still: None,
+            width: None,
+            height: None,
+            rotation: None,
+            mirror: None,
             id: "m1".into(),
             name: None,
             bin: None,
@@ -8102,6 +8656,10 @@ mod tests {
         );
         let elsewhere = Op::SetMedia {
             still: None,
+            width: None,
+            height: None,
+            rotation: None,
+            mirror: None,
             id: "m9".into(),
             name: None,
             bin: None,
@@ -8132,10 +8690,112 @@ mod tests {
         }
     }
 
+    /// A `set_media` of the facts of the picture of `id` alone.
+    fn set_picture(
+        id: &str,
+        size: Option<(u32, u32)>,
+        rotation: Option<i16>,
+        mirror: Option<bool>,
+    ) -> Op {
+        Op::SetMedia {
+            id: id.into(),
+            still: None,
+            width: size.map(|(width, _)| width),
+            height: size.map(|(_, height)| height),
+            rotation,
+            mirror,
+            name: None,
+            bin: None,
+            mark_in: None,
+            mark_out: None,
+        }
+    }
+
+    #[test]
+    fn the_picture_of_media_is_set_as_its_file_is_read_again_and_put_back_as_it_was() {
+        let mut project = Project::sample();
+        let before = project.clone();
+        let set = set_picture("m1", Some((1080, 1920)), Some(90), Some(true));
+        let (done, inverse) = apply_done(&mut project, set.clone()).unwrap();
+        assert_eq!(done, set);
+        let video = project.media[0].facts.video.as_ref().unwrap();
+        assert_eq!(
+            (video.width, video.height, video.rotation, video.mirror),
+            (1080, 1920, 90, true)
+        );
+        // The inverse names what was set, and only that, as it was.
+        assert_eq!(
+            inverse,
+            set_picture("m1", Some((1920, 1080)), Some(0), Some(false))
+        );
+        apply(&mut project, inverse).unwrap();
+        assert_eq!(project, before);
+        // One setting alone is set alone, and its inverse names it alone.
+        let mut project = Project::sample();
+        let turned = set_picture("m1", None, Some(270), None);
+        let inverse = apply(&mut project, turned).unwrap();
+        assert_eq!(inverse, set_picture("m1", None, Some(0), None));
+        let video = project.media[0].facts.video.as_ref().unwrap();
+        assert_eq!(
+            (video.width, video.rotation, video.mirror),
+            (1920, 270, false)
+        );
+    }
+
+    #[test]
+    fn the_picture_of_media_is_refused_where_it_is_no_picture_and_set_as_it_is_makes_no_step() {
+        assert_eq!(
+            refused(set_picture("m1", Some((0, 1080)), None, None)),
+            range("width")
+        );
+        assert_eq!(
+            refused(set_picture("m1", Some((1920, 0)), None, None)),
+            range("height")
+        );
+        for turn in [45, -90, 360] {
+            assert_eq!(
+                refused(set_picture("m1", None, Some(turn), None)),
+                range("rotation")
+            );
+        }
+        // A bin that is not there is told of first, as the settings are written.
+        let mut binned = set_picture("m1", None, Some(45), None);
+        if let Op::SetMedia { bin, .. } = &mut binned {
+            *bin = Some(Some("b9".into()));
+        }
+        assert_eq!(refused(binned), missing("bin", "b9"));
+        let sound = sample_with(vec![Op::AddMedia {
+            media: media("sound", false, true),
+            index: None,
+        }]);
+        assert_eq!(
+            refused_in(sound, set_picture("sound", None, None, Some(true))),
+            OpError::NoStream {
+                media: "sound".into(),
+                kind: TrackKind::Video
+            }
+        );
+        let mut history = crate::History::new(Project::sample());
+        let same = set_picture("m1", Some((1920, 1080)), Some(0), Some(false));
+        let changes = vec![crate::edit::Change::Op(same)];
+        assert_eq!(
+            history
+                .change(changes, "test", |change, _| change)
+                .unwrap_err(),
+            crate::TransactionError::Empty
+        );
+        assert_eq!(history.revision(), 0);
+        assert!(!history.can_undo());
+    }
+
     #[test]
     fn a_still_is_checked_after_the_bin_and_marks_and_setting_it_as_it_is_makes_no_step() {
         let still = |id: &str, bin: Option<Option<Id>>| Op::SetMedia {
             still: Some(true),
+            width: None,
+            height: None,
+            rotation: None,
+            mirror: None,
             id: id.into(),
             name: None,
             bin,
@@ -8162,6 +8822,10 @@ mod tests {
         let mut history = crate::History::new(Project::sample());
         let same = Op::SetMedia {
             still: Some(false),
+            width: None,
+            height: None,
+            rotation: None,
+            mirror: None,
             id: "m1".into(),
             name: None,
             bin: None,
@@ -8540,6 +9204,10 @@ mod tests {
             (
                 Op::SetMedia {
                     still: None,
+                    width: None,
+                    height: None,
+                    rotation: None,
+                    mirror: None,
                     id: "m1".into(),
                     name: None,
                     bin: Some(None),

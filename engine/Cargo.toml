@@ -34,6 +34,20 @@ nnnoiseless = { version = "=0.5.2", default-features = false }
 # Loudness after ITU-R BS.1770 (crates/audio, T9): the measure of the tests, beside ffmpeg's, over
 # many signals; the meters run on our own code, which takes no memory on the thread of the mix.
 ebur128 = "=0.1.11"
+# Photographs (crates/media, `photo`): JPEG, PNG, TIFF and WebP read with what they say of their
+# colours, their EXIF and their orientation, every depth kept; nothing of AVIF, whose decoder
+# would be another library of the system (HEIF and AVIF are read by libav).
+image = { version = "=0.25.10", default-features = false, features = ["jpeg", "png", "tiff", "webp"] }
+# The EXIF of a photograph: how it is turned, when and with what it was taken, where.
+kamadak-exif = "=0.6.2"
+# The ICC profiles of photographs, their colours converted into the engine's spaces: the version
+# that `image` takes (one copy of it), with the curves of profiles evaluated as functions in
+# floats, so that values beyond 0..1 are kept.
+moxcms = { version = "=0.8.1", features = ["extended_range"] }
+# The export of photos (crates/server, `photo::export`): JPEG written in Rust, with its ICC profile
+# and its segments of EXIF and XMP. This software is based in part on the work of the
+# Independent JPEG Group (the IJG terms of `jpeg-encoder`).
+jpeg-encoder = "=0.7.1"
 # Text laid out and drawn into pixels (crates/compose), with the fonts of the system.
 cosmic-text = "=0.19.0"
 # The picture, put together and drawn on the graphics card (crates/compose, crates/view): Direct3D 12

@@ -291,6 +291,59 @@ fn a_block_of_a_picture_lands_where_the_picture_is_fitted_moved_scaled_and_turne
 }
 
 #[test]
+fn a_picture_marked_mirrored_is_mirrored_left_to_right_before_it_is_turned() {
+    let Some(gpu) = gpu_for_tests() else { return };
+    let mut compositor = Compositor::new(Arc::clone(&gpu));
+    for ten in [false, true] {
+        let (mut picture, grey, block) = block_picture(ten);
+        picture.mirrored = true;
+        let picture = Arc::new(picture);
+        // Mirrored, fitted to 128 × 72: the block over x 32 to 48 of the picture, so over x 64
+        // to 96 and y 16 to 32 of the canvas.
+        let frame = preview(
+            &gpu,
+            &mut compositor,
+            &scene(
+                128,
+                72,
+                vec![layer(
+                    Source::Picture(Arc::clone(&picture), 0),
+                    Transform::NONE,
+                    1.0,
+                )],
+            ),
+        );
+        assert_near(frame.at(80, 24), block, 1.5, "mirrored, block");
+        assert_near(frame.at(48, 24), grey, 1.5, "mirrored, where the block was");
+        // Mirrored, then turned a quarter by its media (EXIF 7), into a canvas that stands:
+        // shown 36 × 64, fitted to 72 × 128, the block over x 40 to 56 and y 64 to 96, below
+        // where it lies turned alone (y 32 to 64).
+        let frame = preview(
+            &gpu,
+            &mut compositor,
+            &scene(
+                72,
+                128,
+                vec![layer(
+                    Source::Picture(Arc::clone(&picture), 90),
+                    Transform::NONE,
+                    1.0,
+                )],
+            ),
+        );
+        assert_near(frame.at(48, 80), block, 1.5, "mirrored and turned, block");
+        assert_near(frame.at(48, 48), grey, 1.5, "mirrored and turned, above it");
+        assert_near(
+            frame.at(20, 80),
+            grey,
+            1.5,
+            "mirrored and turned, beside it",
+        );
+    }
+    assert_no_errors(&gpu);
+}
+
+#[test]
 fn the_edge_of_a_picture_that_falls_between_pixels_is_smoothed() {
     let Some(gpu) = gpu_for_tests() else { return };
     let mut compositor = Compositor::new(Arc::clone(&gpu));

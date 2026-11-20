@@ -308,9 +308,9 @@
 .pool-bin-expand { flex: none; width: 12px; display: flex; }
 .pool-bin-name { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 12px; }
 .pool-name-field { width: 100%; min-width: 0; border: 1px solid var(--accent); background: var(--ink-1); color: var(--moon-1); padding: 3px; font: inherit; }
-.pool-problem { display: flex; align-items: flex-start; gap: var(--s1); padding: var(--s2); border-bottom: 1px solid var(--line); }
-.pool-problem p { flex: 1; margin: 0; font-size: 12px; }
-.pool-problem .caption { display: block; overflow-wrap: anywhere; margin-top: 3px; }
+.pool-problem, .pool-told { display: flex; align-items: flex-start; gap: var(--s1); padding: var(--s2); border-bottom: 1px solid var(--line); }
+.pool-problem p, .pool-told p { flex: 1; margin: 0; font-size: 12px; }
+.pool-problem .caption, .pool-told .caption { display: block; overflow-wrap: anywhere; margin-top: 3px; }
 .pool-list[data-layout='grid'] { display: grid; grid-template-columns: repeat(auto-fill, minmax(125px, 1fr)); gap: var(--s1); align-content: start; }
 .pool-list[data-layout='grid'] .pool-item { flex-direction: column; min-width: 0; }
 .pool-list[data-layout='grid'] .pool-words { width: 100%; }

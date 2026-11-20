@@ -141,6 +141,8 @@ const samples: Record<string, unknown[][]> = {
   'label.studio.bits': [[8], [10]],
   'label.studio.proxy.making': [[0], [42], [100]],
   'label.studio.media.selected': [[1], [3], [1000]],
+  'label.studio.media.refreshed': [[0], [1], [3]],
+  'label.studio.media.refreshFailed': [['clip.mov'], ['a.jpg, b.heic']],
   'label.studio.inspector.useLongest': [[1], [24]],
   'hint.studio.inspector.longest': [[1], [24]],
   'label.studio.render.frames': [[0, 250], [36, 250]],

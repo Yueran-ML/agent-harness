@@ -65,7 +65,7 @@ const timelineOf = (first: Composition = comp()): Timeline => ({
   id: 't1', name: 'Main', rate: { num: 25, den: 1 }, width: 1920, height: 1080, sample_rate: 48000, grade: emptyGrade(),
   tracks: [{ id: 'v1', kind: 'video', name: 'V1', enabled: true, locked: false, transitions: [], clips: [clip('c1', 0, 100, { fusion: first }), clip('c2', 100, 100)] }],
 });
-const projectOf = (first: Composition = comp()): Project => ({ schema: 5, next_id: 10, bins: [], groups: [], media: [media], timelines: [timelineOf(first)] });
+const projectOf = (first: Composition = comp()): Project => ({ schema: 6, next_id: 10, bins: [], groups: [], media: [media], timelines: [timelineOf(first)] });
 
 /**
  * An engine that keeps a project and applies the operations of a transaction as the copy does, giving a node added without an

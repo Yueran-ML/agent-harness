@@ -32,10 +32,12 @@ fn flows_at(place: vec2<f32>) -> vec4<f32> {
 }
 
 // Where `shown`, a place in the pictures as they are shown (from 0 to 1 across and down), is in
-// the pictures as they are stored, which are turned clockwise to be shown: in their pixels.
+// the pictures as they are stored, which are turned clockwise to be shown (and mirrored before,
+// of 4 turns more): in their pixels.
 fn flow_stored(shown: vec2<f32>) -> vec2<f32> {
+    let turns = u32(params.luma.w + 0.5);
     var stored = shown;
-    switch u32(params.luma.w + 0.5) {
+    switch turns & 3u {
         case 1u: {
             stored = vec2<f32>(shown.y, 1.0 - shown.x);
         }
@@ -47,15 +49,22 @@ fn flow_stored(shown: vec2<f32>) -> vec2<f32> {
         }
         default: {}
     }
+    if turns >= 4u {
+        stored.x = 1.0 - stored.x;
+    }
     return stored * params.planes.xy;
 }
 
 // A move `by` in the pictures as they are stored, in their pixels, as a move in the pictures as
 // they are shown, from 0 to 1 across and down.
 fn flow_shown_move(by: vec2<f32>) -> vec2<f32> {
-    let share = by / params.planes.xy;
+    let turns = u32(params.luma.w + 0.5);
+    var share = by / params.planes.xy;
+    if turns >= 4u {
+        share.x = -share.x;
+    }
     var shown = share;
-    switch u32(params.luma.w + 0.5) {
+    switch turns & 3u {
         case 1u: {
             shown = vec2<f32>(-share.y, share.x);
         }

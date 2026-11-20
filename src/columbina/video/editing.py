@@ -146,6 +146,8 @@ _TIMELINE_OPERATIONS = frozenset(
         "disconnect_fusion", "set_fusion_node", "set_fusion_keys", "splice_fusion_keys",
         # The stabilizer of a clip (phase 4).
         "set_stabilize", "set_stabilize_settings",
+        # The markers of a timeline or of a clip (phase 5).
+        "add_marker", "remove_marker", "set_marker", "set_markers",
     }
 )  # fmt: skip
 """The basic operations whose ``timeline`` the tool's fills where it is left out."""
@@ -204,6 +206,28 @@ def _filled(batch: Sequence[dict[str, Any]], target: str) -> None:
                     one[field] = _with_timeline(one[field], target)
         elif "edit" in one or one.get("op") in _TIMELINE_OPERATIONS:
             one.setdefault("timeline", target)
+
+
+def _started(batch: Sequence[dict[str, Any]]) -> None:
+    """Start each timeline that a batch adds at ``01:00:00:00``, unless it says where it starts.
+
+    A new timeline starts there, as one of DaVinci Resolve does; the engine starts a timeline
+    where it is told to, and at ``00:00:00:00`` where it is told nothing, as a timeline that was
+    made before does. One whose rate is not a rate is left as it is, for the engine to refuse.
+    """
+    for one in batch:
+        timeline = one.get("timeline")
+        if one.get("op") != "add_timeline" or not isinstance(timeline, Mapping):
+            continue
+        given = dict(cast("Mapping[str, Any]", timeline))
+        if "start_timecode" in given:
+            continue
+        try:
+            rate = edits.Rate.model_validate(given.get("rate"))
+        except ValueError:
+            continue
+        given["start_timecode"] = edits.hour_timecode(rate).model_dump(mode="json")
+        one["timeline"] = given
 
 
 def _each(
@@ -293,6 +317,9 @@ class Editor:
     ) -> str:
         """Only fill omitted timeline targets; the engine interprets every edit.
 
+        A timeline that the batch adds without saying where it starts is started at
+        ``01:00:00:00`` at its rate, as a new timeline is.
+
         An edit of a grade takes no timeline of its own: its grades are named by targets, and
         a target of a clip or a timeline that leaves its timeline out is given the tool's.
 
@@ -307,6 +334,7 @@ class Editor:
             EngineError: The engine refused the batch.
         """
         batch = _each(operations, titles.sourced)
+        _started(batch)
         if any(titles.is_set_title(one) for one in batch):
             return receipt(_applied(await self._titled(batch, timeline)))
         if any(_timeline_left_out(one) for one in batch):

@@ -465,6 +465,9 @@ def _timeline(
         width=canvas.width,
         height=canvas.height,
         tracks=tracks,
+        # A film that is migrated was made before a timeline could start elsewhere: it starts
+        # at 00:00:00:00, as it was shown.
+        start_timecode=None,
     )
     return [add, *links, *transitions]
 

@@ -1,4 +1,5 @@
-//! A timeline written as `OpenTimelineIO` JSON (`.otio`, the `otio_json` adapter), which
+//! A timeline written as `OpenTimelineIO` JSON (`.otio`, the `otio_json` adapter) and read
+//! from it ([`import`], whose module says what is read), which
 //! `DaVinci Resolve` exports and imports (Reference Manual 20, pp. 4091–4092, 1203–1206), as
 //! do Premiere and the tools built on the library of the Academy Software Foundation.
 //!
@@ -44,7 +45,7 @@
 //! what is below it, the level and the pan of its sound, each with its keys), and what the
 //! project keeps of it (`native`). On the timeline: its settings, the order of its tracks,
 //! its media, and its tracks of subtitles, which OTIO has no track for. So a file that the
-//! studio wrote is read back as the timeline that it was written from.
+//! studio wrote is read back as the timeline that it was written from ([`import`]).
 
 use std::fmt::Write as _;
 
@@ -56,6 +57,10 @@ use crate::ir::{
     Timing, Track, TrackKind, Transform, Transition, TransitionKind,
 };
 use crate::Exported;
+
+mod read;
+
+pub use read::{import, OtioError};
 
 /// The version of what is written under `metadata["columbina"]`.
 pub const METADATA_FORMAT: u32 = 1;
@@ -713,7 +718,7 @@ pub fn path_of_url(url: &str) -> String {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use std::collections::BTreeSet;
 
     use columbina_model::retime::SignedSpeed;
@@ -769,7 +774,7 @@ mod tests {
     /// frames a second, cut on a track of picture after a second of nothing, into a clip, a
     /// dissolve, a clip at twice its speed and a title that is not seen; its sound on a track
     /// of sound; and a subtitle.
-    fn demo() -> Timeline {
+    pub(crate) fn demo() -> Timeline {
         let clip = |clip: Clip| Item::Clip(Box::new(clip));
         let mut first = of_media("a", 48, 48, 48);
         first.link = Some("l1".into());

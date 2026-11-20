@@ -248,6 +248,7 @@ Before `hello`, every other request is refused with `-32600`.
 | `render.start` | `{"timeline":"t1", "path":"<file>", "codec":"h264", "quality":"high", "range"?:{"from":0,"to":250}, "subtitle_tracks"?:["S1"], "subtitle_formats"?:["srt"], "burn_in"?:{"watermark"?, "data"?}, "replace"?:false, "revision"?:n, "audio"?:{"bus"?, "buses"?, "split_channels"?, "rate"?, "codec"?, "bitrate"?, "normalize"?}, "profile"?:"hq", "alpha"?:false, "size"?:{"width", "height", "scaling"?}, "bitrate"?:{"average", "max"?}, "keyframe_interval"?:n, "b_frames"?:n, "encoder"?:"hevc_nvenc", "start_timecode"?:"01:00:00:00", "rate"?:{"num":30000,"den":1001}, "rate_conversion"?:"nearest", "mode"?:"single", "clips"?:{"tracks"?, "handles"?, "name"?}, "hdr"?:{"light"?, "vivid"?}}`, or with `"video":null` and no `codec` or `quality` (and nothing else of a picture) for the sound alone | `{"job": "render-1"}` (see Rendering a timeline, The sound of an export, and The HDR of an export) |
 | `render.files` | the parameters of `render.start` | `{"files": ["<path>", …], "revision": n}`: every file that `render.start` with the same parameters would write, were it started (the film, or with `mode: "clips"` the film of each clip, in the order that they are written, and then the SRT and WebVTT beside it), by the project at `revision`. Nothing is written, started or taken away, and where the files would lie is not looked at: no file that is there, no folder that is not and no path that is not absolute is refused; what `render.start` refuses of the settings themselves is refused alike. A film that falls back to ProRes is written to the `.mov` of its name, which is not among them. |
 | `render.cancel` | `{"job": "render-1"}` | `{}` |
+| `render.hdr.preview` | `{"timeline": "t1", "frame": 0, "height"?: 270, "scene"?: false, "targets"?: [500], "points"?: 65, "hdr"?: {"vivid"?: {...}}}` | `{"timeline", "frame", "width", "height", "mastering_nits", "light": {"max", "average"}, "statistics": {...}, "scene": {"index", "from", "to", "statistics"?, "drawn"?}, "basis": "frame" \| "scene", "axis": [...], "references": [...], "sets": [...], "faults": [...], "valid"}` (see The HDR of an export, The preview of HDR Vivid) |
 | `render.queue.list` | none, or `{}` | `{"jobs": [job, ...], "running": true \| false, "serial": n, "set_aside"?: "<file>"}` (see The render queue) |
 | `render.queue.add` | `{"jobs": [{"settings": {...}, "kind"?: "timeline" \| "photos", "name"?: "...", "preset"?: "..."}, ...], "utc_offset"?: 480}` | `{"jobs": [job, ...]}`: the jobs added, each waiting |
 | `render.queue.change` | `{"job": "job-1", "name"?: "...", "settings"?: {...}, "preset"?: "..."}` | the job, changed |
@@ -7794,6 +7795,83 @@ syntax, read back here and readable by FFmpeg (`ffprobe -show_frames` prints it 
 Dynamic Metadata CUVA 005.1 2021 (Vivid)"). A page that offers it names it
 "HDR Vivid 元数据（未经认证）" / "HDR Vivid metadata (uncertified)", and shows no logo of HDR
 Vivid: the name and the mark are the UHD World Association's.
+
+#### The preview of HDR Vivid
+
+`render.hdr.preview` says what an export of PQ would say of the light of one frame of a
+timeline and of its HDR Vivid metadata, for the panel that sets `hdr.vivid`: nothing is
+written, and nothing of the project changes. It is refused as `render.start` refuses `hdr`
+where the output of the project is not of PQ (`-32602`, `{"reason": "hdr", "field": "hdr"}`);
+a timeline that is not there is `{"reason": "missing", "timeline"}`, a frame that it has not
+`{"reason": "out_of_range", "frame"}`, and a `height`, `points` or `targets` beyond what it
+takes `{"reason": "height" | "points" | "targets"}`. A frame that cannot be drawn or read is
+`-32004` with `{"reason": "draw"}`.
+
+| field | what it asks | left out |
+|---|---|---|
+| `timeline`, `frame` | the frame of the timeline that is measured | required |
+| `height` | how many pixels high the frame is drawn, 16 to 2160 (no higher than the timeline) | 270 |
+| `scene` | whether the statistics of the scene of the frame are measured too, which draws its frames | `false` |
+| `targets` | the most nits of up to four displays whose own curve is told | those of `hdr.vivid.targets` |
+| `points` | how many points each curve is told as, 2 to 257 | 65 |
+| `hdr` | the `hdr` of `render.start`: its `vivid` is looked at (`light` and `enabled` are taken and not looked at); a number of a set may be any whole number, to be said wrong and not refused | nothing given is checked or drawn |
+
+**The frame that is measured is not a frame of an export.** It is drawn off screen as
+`timeline.thumbnail` draws its own, through the same grades and the same output transform, and
+counted as an export counts its frames (each pixel by the greatest of its R', G' and B' in PQ,
+to the 4095th); but it is the R'G'B' of the output as the card has it, not the Y'CbCr of 10
+bits and 4:2:0 that the encoder takes; it is small, 270 pixels high by default, since the
+statistics are of the whole picture and hardly move with its size, while the greatest light is
+that of the brightest pixel, and a highlight of a few pixels is dimmer in a small picture (a
+`height` of the timeline's measures every pixel); and it is the frame of the timeline itself,
+not scaled to another size of file, with nothing burned in, and not mixed of two where the film
+has another rate. `width` and `height` of the answer say the size that it was drawn at.
+
+- `light`: the greatest and the mean light of the frame in nits, as `MaxCLL` and `MaxFALL`
+  count one frame. `mastering_nits`: the most nits of the display that the film is mastered on.
+- `statistics`: `{"minimum", "average", "maximum"}`, each `{"code", "pq", "nits"}` (the code
+  of 12 bits that the stream carries, the value of PQ from 0 to 1, and the nits), and
+  `"variance": {"code", "pq"}`, a width of PQ that has no nits.
+- `scene`: the scene of the frame among those of the timeline (the frames between two cuts,
+  wherever a clip of picture that is on, of a track that is on, begins or ends): its `index`
+  from 0, its first frame `from` and the frame after its last `to`. The first scene of an
+  export of a range begins where the range does. With `scene: true`, `statistics` of the scene
+  as above and `drawn`, of how many frames of it they are: all of them, or of a scene of more
+  than 240 frames, no more than 240 evenly apart (an export measures every one). They are kept
+  for the next request of the same scene of the project at the same revision.
+- `basis`: of which statistics the curves below are made: `scene` where `hdr.vivid.statistics`
+  is `scene` and the scene was measured, else `frame`.
+- `axis`: the decades of nits from 0.01 to 10000, each `{"nits", "pq"}`, for the axes of a plot.
+- `references`: for each display asked for, what a display of that luminance makes of the
+  statistics itself (9.2.2 and 9.2.3 of the standard, with the values that it presets), which
+  is the set that `curve: "base"` writes for it: `{"target", "target_nits", "max_lum": {"pq",
+  "nits"}, "base": {...}, "values": {...}, "points": [...]}`. `target` is the code of the
+  display; `max_lum` the highest luminance correction value of the frame for it, the light
+  that the curve shows at the most of the display; `base` the base curve as the codes of
+  `hdr.vivid.sets`, so that a client copies it into a set; `values` the same parameters as
+  numbers (`m_p`, `m_m`, `m_a`, `m_b`, `m_n`, `k1`, `k2`, `k3`); `points` the curve from black
+  to `max_lum`, evenly apart in PQ, each `{"in", "out", "in_nits", "out_nits"}`. A display of
+  100 nits or less, or of more than 10000, has `{"target_nits", "fault"}` alone.
+- `sets`: for each set of `hdr.vivid.sets`: `{"target", "sdr", "faults": [...]}`, and, of a set
+  with nothing wrong, `target_nits`, `values` and `delta` (the factor of adjustment) of its
+  base curve, `points` of that curve from black to the `max_lum` of its display (of a set
+  without a base curve, the curve of its display), and `reference`, the curve of its display
+  as above, for a client to put back. A set for SDR (`target` 2080, `sdr` true) is checked and
+  not drawn.
+- `faults`: everything that `render.start` would refuse of `hdr.vivid`, each `{"field",
+  "reason", "message"}`: `field` the path of what is wrong (`targets`, `sets`,
+  `sets[0].base.m_p`, `sets[1].splines[0].mb`, `saturation[3]`); `reason` `range` (no code of
+  the bits of its field), `reserved` (a value that the standard reserves), `mb` (carried of
+  another mode, or missing of one that carries it), `count` (more or fewer than the syntax
+  has), `curve` (what is of another curve; or parameters whose curve has no value at some
+  light) or `syntax` (the writer's own word); `message` the sentence. `valid` is whether there
+  is none. The faults of a set are in its own `faults` too.
+
+**What a curve here is.** The base curve of formula 16 of the standard, of a display whose most
+luminance is the target of its set, which uses the parameters as they are (9.2.1). What a
+display does after it is not drawn: the linear and cubic splines of 9.3 (those that a display
+puts in the dark itself, and those of a set), and the conversion of 9.4. The splines of a set
+are checked, and written by an export as they are given.
 
 ### The sound of an export
 

@@ -6912,7 +6912,7 @@ real ids. For example:
 | `engine.yielding` | `{"to": "desktop"}`: the engine is about to end, to yield the project to the desktop's engine (see `engine.yield`) |
 | `media.proxy` | `{"media": "m1", "state": "queued" \| "running" \| "done" \| "failed", "progress": 0.5, "message"?: "..."}` (see Proxies) |
 | `media.waveform` | `{"media": "m1"}`, with the requested `stream`, exact `mix` array or `remix` count when present (background analysis finished; query again for data or error) |
-| `render.progress` | `{"job", "state": "running" \| "done" \| "failed" \| "cancelled", "frame", "frames", "fps", "path", "encoder"?, "message"?, "missing_luts"?, "measuring"?, "normalization"?}`; of an export of photos `{"job", "kind": "photos", "state", "frame", "frames", "fps", "path", "failed", "photo"?, "part"?, "files"?, "message"?}` (see Rendering a timeline, Grades in the picture, The sound of an export, and Exporting photos) |
+| `render.progress` | `{"job", "state": "running" \| "done" \| "failed" \| "cancelled", "frame", "frames", "fps", "path", "encoder"?, "fallback"?, "message"?, "missing_luts"?, "measuring"?, "normalization"?}`; of an export of photos `{"job", "kind": "photos", "state", "frame", "frames", "fps", "path", "failed", "photo"?, "part"?, "files"?, "message"?}` (see Rendering a timeline, Grades in the picture, The sound of an export, and Exporting photos) |
 | `scopes.frame` | `{"scope_id": "scope-1", "view": "timeline", "frame": n, "width": w, "height": h, "rgba": "<base64>"}`: a picture of a scope, to the connection that subscribed it only (see Scopes) |
 | `gallery.changed` | `{}`: the Gallery was changed; call `gallery.list` again (see The Gallery) |
 | `window_presets.changed` | `{}`: the window presets were changed; call `window_presets.list` again (see Window presets) |
@@ -7179,6 +7179,9 @@ notifications are sent at most once per 250 ms. The terminal notification is alw
 with `state` equal to `done`, `failed`, or `cancelled`. `encoder` is present once opened:
 the name of the libavcodec encoder (`h264_nvenc`, `hevc_amf`, `prores_ks`). ProRes is written
 by FFmpeg's encoder, not by Apple's, and each frame of it says so: its creator is `Lavc`.
+`fallback` is `true` where the film was not written by an encoder of the graphics card as it
+was asked: Media Foundation wrote it (`encoder` is `h264_mf` or `hevc_mf`), or ProRes was
+written in the place of the codec asked for; `message` says which, and why.
 `message` explains a failure, a codec fallback, or a graphics device that was lost and made
 again. `path` reports the actual destination.
 The project revision and undo history are not changed by an export.
@@ -7204,8 +7207,17 @@ audio track has no sound. H.264 uses 8-bit picture; HEVC uses
 chroma is made of others on the way: 4:2:0 for H.264 and HEVC, 4:2:2 for ProRes 422, 4:4:4 for
 ProRes 4444 and 4444 XQ. The picture is tagged with the colours of the project's output space (Colour management,
 What colour management does to the picture). If no hardware
-encoder can open H.264/HEVC, the engine tries ProRes in a `.mov`, reports that change, and
-checks the new destination against the same overwrite rules.
+encoder can open H.264/HEVC for the picture, the engine writes it, on Windows, with Media
+Foundation, the encoders of the system (`h264_mf`, in High, on the processor where the hardware
+has none; `hevc_mf`, in Main, by a transform of the hardware): into the file asked for, in 8
+bits, at a quality of its own scale (80, 65 and 50 of 100 for `high`, `medium` and `small`, with
+a mean of 0.15, 0.10 and 0.06 bits a pixel said beside it, which a transform that sets no rate
+by quality goes by) or at the `bitrate` asked for, with the `keyframe_interval` asked for; it has no B-frames and
+takes no `profile`. Before a film is given to it, it is given one frame of the size to see that
+it encodes it. Where that does not open either (a picture of 10 bits, a system without it), the
+engine tries ProRes in a `.mov`, reports that change, and checks the new destination against
+the same overwrite rules. Either way `fallback` is `true` and `message` says what wrote the
+film. An `encoder` asked for by name is no fallback, and has none.
 
 Each track in `subtitle_tracks` gets an SRT, in the order of the tracks of the timeline: one
 track uses `film.srt`; multiple tracks use `film.<language-or-track-name>.srt`. Unsafe filename characters are

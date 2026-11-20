@@ -325,6 +325,7 @@ impl Renders {
                 told: None,
                 encoder: None,
                 message: None,
+                fallback: false,
                 restored: 0,
                 normalization: None,
                 measuring: None,
@@ -679,6 +680,9 @@ struct Worker {
     told: Option<Instant>,
     encoder: Option<String>,
     message: Option<String>,
+    /// Whether the film was written by what writes it where no encoder of the card opens: Media
+    /// Foundation, or `ProRes` in the place of the codec asked for.
+    fallback: bool,
     /// How many times a card was made again for the export after one was lost.
     restored: u32,
     /// What Audio Normalization did, told with each `render.progress` once it is found.
@@ -716,6 +720,9 @@ impl Worker {
         }
         if let Some(message) = &self.message {
             note["message"] = json!(message);
+        }
+        if self.fallback {
+            note["fallback"] = json!(true);
         }
         if !self.missing.is_empty() {
             note["missing_luts"] = json!(self.missing);
@@ -789,6 +796,7 @@ impl Worker {
                 self.plan.video = Some(video);
                 self.plan.options = fallen_back(&self.plan.options);
                 self.plan.encoder = None;
+                self.fallback = true;
                 self.message = Some(format!(
                     "hardware encoding is unavailable ({why}); writing ProRes to {}",
                     self.plan.path.display()
@@ -797,7 +805,21 @@ impl Worker {
             }
             Err(error) => return Err(error.to_string()),
         };
-        self.encoder = Some(writer.encoder().name().into());
+        // The encoder by the name that libav has for it, as it is asked for by.
+        let used = writer.encoder();
+        let name = used.encoder_name(video.codec).unwrap_or(used.name());
+        self.encoder = Some(name.into());
+        // Media Foundation wrote it, where it was not asked for by name: no encoder of the
+        // graphics card opened for this picture.
+        if used.is_fallback() && self.plan.encoder.is_none() {
+            self.fallback = true;
+            self.tell_too(&format!(
+                "no hardware encoder of {} opens for this picture on this machine; it is \
+                 encoded by Windows Media Foundation ({name}), without what was asked of the \
+                 profile",
+                video.codec.name()
+            ));
+        }
         Ok(writer)
     }
 
@@ -1751,6 +1773,7 @@ mod tests {
             told: None,
             encoder: None,
             message: None,
+            fallback: false,
             restored: 0,
             normalization: None,
             measuring: None,
@@ -3288,6 +3311,67 @@ mod tests {
         }
     }
 
+    /// A film that Media Foundation writes, because no encoder of the card opened and none was
+    /// asked for by name, says which encoder made it and that it was a fallback; one that an
+    /// encoder of the card wrote says its name as libav has it, and no fallback.
+    #[test]
+    fn a_film_says_which_encoder_made_it_and_whether_it_was_a_fallback() {
+        let dir = tempfile::tempdir().unwrap();
+        let mf = columbina_media::EncoderPath::MediaFoundation;
+        let picture = VideoSettings {
+            codec: Codec::H264,
+            width: 1280,
+            height: 720,
+            rate: columbina_model::Rate { num: 25, den: 1 },
+            bits: 8,
+            quality: Quality::Medium,
+        };
+        if !columbina_media::opens(mf, &picture, &VideoOptions::default()) {
+            return;
+        }
+        let told = Arc::new(Mutex::new(Vec::new()));
+        let seen = Arc::clone(&told);
+        let mut worker = worker(dir.path());
+        worker.notify = Arc::new(move |note| seen.lock().unwrap().push(note.clone()));
+        worker.plan.video = Some(picture);
+        let by_the_foundation =
+            |path: &Path, video: VideoSettings, audio: Option<AudioSettings>| {
+                let (tags, plain) = (ColorTags::default(), VideoOptions::default());
+                Writer::create_on_with(path, mf, video, audio, &tags, &plain)
+            };
+        let mut outputs = output::Files::new(false);
+        let writer = worker
+            .writer_with(&mut outputs, None, by_the_foundation)
+            .unwrap();
+        assert_eq!(worker.encoder.as_deref(), Some("h264_mf"));
+        assert!(worker.fallback);
+        let message = worker.message.clone().unwrap();
+        assert!(
+            message.contains("Media Foundation (h264_mf)") && message.contains("h264"),
+            "{message}"
+        );
+        // The file is the one asked for, not a .mov in its place.
+        assert_eq!(worker.plan.path, dir.path().join("film.mp4"));
+        drop(writer);
+        worker.tell("done");
+        let last = told.lock().unwrap().last().cloned().unwrap();
+        assert_eq!(last["encoder"], "h264_mf");
+        assert_eq!(last["fallback"], true);
+        // Asked for by its name, it is no fallback: it is what was asked for.
+        drop(outputs);
+        let mut worker = self::worker(dir.path());
+        worker.plan.video = Some(picture);
+        worker.plan.encoder = Some(mf);
+        worker.plan.path = dir.path().join("named.mp4");
+        let mut outputs = output::Files::new(false);
+        let writer = worker
+            .writer_with(&mut outputs, None, by_the_foundation)
+            .unwrap();
+        assert_eq!(worker.encoder.as_deref(), Some("h264_mf"));
+        assert!(!worker.fallback && worker.message.is_none());
+        drop(writer);
+    }
+
     #[test]
     fn unavailable_hardware_falls_back_to_a_real_prores_mov_with_an_explanation() {
         let dir = tempfile::tempdir().unwrap();
@@ -3296,6 +3380,7 @@ mod tests {
         let mut writer = worker.writer_with(&mut outputs, None, no_hardware).unwrap();
         assert_eq!(worker.plan.path, dir.path().join("film.mov"));
         assert_eq!(worker.encoder.as_deref(), Some("prores_ks"));
+        assert!(worker.fallback);
         assert!(worker.message.as_ref().unwrap().contains("ProRes"));
         assert!(!dir.path().join("film.mp4.part").exists());
         writer

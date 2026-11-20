@@ -59,10 +59,14 @@ pub enum EncoderPath {
     ProResKs,
     /// The processor, in AV1 (SVT-AV1, `libsvtav1` of libav).
     SvtAv1,
+    /// Media Foundation, the encoders that Windows has of its own, in H.264 and HEVC of 8 bits:
+    /// what writes them where no encoder of the graphics card opens ([`EncoderPath::is_fallback`]).
+    MediaFoundation,
 }
 
 impl EncoderPath {
-    /// Its name, for a log: `nvenc`, `qsv`, `amf`, `videotoolbox`, `prores_ks` or `svt_av1`.
+    /// Its name, for a log: `nvenc`, `qsv`, `amf`, `videotoolbox`, `prores_ks`, `svt_av1` or
+    /// `mf`.
     #[must_use]
     pub fn name(self) -> &'static str {
         match self {
@@ -72,18 +76,27 @@ impl EncoderPath {
             Self::VideoToolbox => "videotoolbox",
             Self::ProResKs => "prores_ks",
             Self::SvtAv1 => "svt_av1",
+            Self::MediaFoundation => "mf",
         }
     }
 
     /// Every encoder, on whatever system.
-    pub const ALL: [EncoderPath; 6] = [
+    pub const ALL: [EncoderPath; 7] = [
         Self::Nvenc,
         Self::Qsv,
         Self::Amf,
         Self::VideoToolbox,
         Self::ProResKs,
         Self::SvtAv1,
+        Self::MediaFoundation,
     ];
+
+    /// Whether it is what writes a codec of the graphics card where no card encodes it: Media
+    /// Foundation, for H.264 and HEVC. A file that it wrote is told to be a fallback.
+    #[must_use]
+    pub fn is_fallback(self) -> bool {
+        self == Self::MediaFoundation
+    }
 
     /// The encoder whose encoder of `codec` libav names `name` (`hevc_nvenc`), if there is one.
     #[must_use]
@@ -132,6 +145,8 @@ impl EncoderPath {
             (Self::Qsv, Codec::Av1) => "av1_qsv",
             (Self::Amf, Codec::Av1) => "av1_amf",
             (Self::SvtAv1, Codec::Av1) => "libsvtav1",
+            (Self::MediaFoundation, Codec::H264) => "h264_mf",
+            (Self::MediaFoundation, Codec::Hevc) => "hevc_mf",
             _ => return None,
         })
     }
@@ -550,9 +565,17 @@ impl Default for AudioSettings {
 /// The bits a second of the sound of AAC, where none are asked for.
 pub const AUDIO_BIT_RATE: u32 = 192_000;
 
-/// The encoders of the graphics card that are tried, in order.
+/// The encoders of H.264 and HEVC that are tried, in order: those of the graphics card, and on
+/// Windows, after them, Media Foundation.
 const TRIED: &[EncoderPath] = if cfg!(target_os = "macos") {
     &[EncoderPath::VideoToolbox]
+} else if cfg!(windows) {
+    &[
+        EncoderPath::Nvenc,
+        EncoderPath::Qsv,
+        EncoderPath::Amf,
+        EncoderPath::MediaFoundation,
+    ]
 } else {
     &[EncoderPath::Nvenc, EncoderPath::Qsv, EncoderPath::Amf]
 };
@@ -643,8 +666,16 @@ pub fn opens(encoder: EncoderPath, video: &VideoSettings, options: &VideoOptions
         return true;
     }
     crate::init();
-    // Not while the probes are held: an encoder of the card may take a while to open.
-    let opened = open_video(encoder, video, &ColorTags::default(), options).is_ok();
+    // Not while the probes are held: an encoder of the card may take a while to open. Media
+    // Foundation may open for a picture that it then takes no frame of (a size that its
+    // transform does not encode), so it is given a frame to see.
+    let opened = match open_video(encoder, video, &ColorTags::default(), options) {
+        Ok(opened) if encoder.is_fallback() => {
+            encodes_a_frame(opened, input_format(encoder, video, options), video)
+        }
+        Ok(_) => true,
+        Err(_) => false,
+    };
     if opened {
         OPENED
             .lock()
@@ -653,6 +684,31 @@ pub fn opens(encoder: EncoderPath, video: &VideoSettings, options: &VideoOptions
             .insert(probed);
     }
     opened
+}
+
+/// Whether an encoder that opened for the picture `video` encodes a frame of it: a grey frame
+/// is given to it, and then the end, and a packet must come out.
+fn encodes_a_frame(mut opened: ff::encoder::Video, format: Pixel, video: &VideoSettings) -> bool {
+    let mut frame = ff::frame::Video::new(format, video.width, video.height);
+    for plane in 0..frame.planes() {
+        frame.data_mut(plane).fill(128);
+    }
+    frame.set_pts(Some(0));
+    if opened.send_frame(&frame).is_err() || opened.send_eof().is_err() {
+        return false;
+    }
+    let mut packet = ff::Packet::empty();
+    // The transform may answer that it has nothing yet a few times before its packet.
+    for _ in 0..1000 {
+        match opened.receive_packet(&mut packet) {
+            Ok(()) => return true,
+            Err(ff::Error::Other { errno }) if errno == ff::util::error::EAGAIN => {
+                std::thread::sleep(std::time::Duration::from_millis(2));
+            }
+            Err(_) => return false,
+        }
+    }
+    false
 }
 
 /// Forget that the encoders of the picture `video` opened with what `options` ask: none of
@@ -962,9 +1018,13 @@ fn recipe(encoder: EncoderPath, settings: &VideoSettings, given: &VideoOptions) 
         settings.quality.quantizer()
     };
     let (mut global_quality, mut fixed_quality, mut frame_threads) = (None, false, false);
+    // The mean bits a second that are said where the rate is set by quality: none, but of
+    // Media Foundation.
+    let mut nominal = 0_u64;
     // H.264 in its High profile, which some encoders do not choose by themselves; HEVC in Main
     // or Main 10, as the bits of its frames say.
-    if codec == Codec::H264 && encoder != EncoderPath::VideoToolbox {
+    let foundation = encoder == EncoderPath::MediaFoundation;
+    if codec == Codec::H264 && encoder != EncoderPath::VideoToolbox && !foundation {
         set("profile", "high");
     }
     // HEVC of 10 bits is Main 10, as HDR10 and HLG are written, asked for by name of the
@@ -979,8 +1039,14 @@ fn recipe(encoder: EncoderPath, settings: &VideoSettings, given: &VideoOptions) 
     {
         set("profile", "main10");
     }
-    // The profile asked for, by the name that the encoder has for it.
-    if let Some(profile) = given.profile {
+    // The profile asked for, by the name that the encoder has for it. Media Foundation has no
+    // names for them: it is told High of H.264 by its number, where it would write Baseline,
+    // and writes Main of HEVC by itself.
+    if foundation {
+        if codec == Codec::H264 {
+            set("profile", "100");
+        }
+    } else if let Some(profile) = given.profile {
         set("profile", profile.option(encoder));
     }
     // The rate is set by quality, the bits a second left at 0 (their default is 200 kb/s); or
@@ -1050,6 +1116,32 @@ fn recipe(encoder: EncoderPath, settings: &VideoSettings, given: &VideoOptions) 
             // ProRes is coded on the processor, a frame on each thread.
             frame_threads = true;
         }
+        EncoderPath::MediaFoundation => {
+            // A quality of 0 to 100, or a mean of bits with a most (its peak-constrained VBR).
+            // HEVC is encoded by a transform of the hardware, the only ones that Windows has
+            // of it.
+            if by_quality {
+                let (quality, hundredths) = match settings.quality {
+                    Quality::High => (80, 15),
+                    Quality::Medium => (65, 10),
+                    Quality::Small => (50, 6),
+                };
+                set("rate_control", "quality");
+                set("quality", &quality.to_string());
+                // Beside the quality, a mean of bits that fits the picture (15, 10 or 6
+                // hundredths of a bit a pixel): a transform must be told one, and one that
+                // sets no rate by quality goes by it.
+                let pixels = u64::from(settings.width) * u64::from(settings.height);
+                let a_second =
+                    pixels * u64::from(settings.rate.num) / u64::from(settings.rate.den).max(1);
+                nominal = a_second * hundredths / 100;
+            } else {
+                set("rate_control", "pc_vbr");
+            }
+            if codec == Codec::Hevc {
+                set("hw_encoding", "1");
+            }
+        }
         EncoderPath::SvtAv1 => {
             // Its preset 8 of 13, fast enough for an export on the processor; a constant rate
             // factor, or a mean of bits with a most (its VBR).
@@ -1062,7 +1154,7 @@ fn recipe(encoder: EncoderPath, settings: &VideoSettings, given: &VideoOptions) 
     let bits = |rate: u64| usize::try_from(rate).unwrap_or(usize::MAX);
     Recipe {
         gop,
-        bit_rate: given.bit_rate.map_or(0, |rate| bits(rate.mean)),
+        bit_rate: bits(given.bit_rate.map_or(nominal, |rate| rate.mean)),
         // SVT-AV1 takes a most with a constant rate factor alone: of a rate of bits, its mean.
         max_bit_rate: given
             .bit_rate
@@ -2549,6 +2641,101 @@ mod tests {
         }
         assert_eq!(EncoderPath::SvtAv1.encoder_name(Codec::Hevc), None);
         assert!(EncoderPath::of(Codec::Av1).contains(&SvtAv1));
+    }
+
+    /// Media Foundation is what writes H.264 and HEVC after the encoders of the card, on
+    /// Windows: by a quality of its own scale, told High of H.264 by its number, its HEVC by a
+    /// transform of the hardware; and it is known to be a fallback.
+    #[test]
+    fn media_foundation_is_tried_after_the_cards_and_opened_by_its_own_scale() {
+        use EncoderPath::MediaFoundation;
+        let plain = VideoOptions::default();
+        for (codec, quality, options) in [
+            (
+                Codec::H264,
+                Quality::High,
+                "profile=100 rate_control=quality quality=80",
+            ),
+            (
+                Codec::H264,
+                Quality::Medium,
+                "profile=100 rate_control=quality quality=65",
+            ),
+            (
+                Codec::H264,
+                Quality::Small,
+                "profile=100 rate_control=quality quality=50",
+            ),
+            (
+                Codec::Hevc,
+                Quality::High,
+                "rate_control=quality quality=80 hw_encoding=1",
+            ),
+        ] {
+            let settings = picture(codec, 8, quality);
+            let recipe = recipe(MediaFoundation, &settings, &plain);
+            assert_eq!(said(&recipe), options, "{codec:?} {quality:?}");
+            assert_eq!(
+                (recipe.gop, recipe.max_bit_rate, recipe.b_frames),
+                (60, None, None)
+            );
+            // A mean of bits that fits 1080p at 29.97 beside the quality: 15, 10 or 6
+            // hundredths of a bit a pixel.
+            let mean = match quality {
+                Quality::High => 9_321_878,
+                Quality::Medium => 6_214_585,
+                Quality::Small => 3_728_751,
+            };
+            assert_eq!(recipe.bit_rate, mean, "{codec:?} {quality:?}");
+            assert_eq!(recipe.global_quality, None);
+            assert_eq!(
+                input_format(MediaFoundation, &settings, &plain),
+                Pixel::NV12
+            );
+        }
+        // A mean of bits with a most; a profile that is asked for is not one that it has a
+        // name for, and is not said.
+        let asked = VideoOptions {
+            bit_rate: Some(BitRate {
+                mean: 4_000_000,
+                most: 6_000_000,
+            }),
+            profile: Some(Profile::Main),
+            ..plain
+        };
+        let h264 = picture(Codec::H264, 8, Quality::High);
+        let rated = recipe(MediaFoundation, &h264, &asked);
+        assert_eq!(said(&rated), "profile=100 rate_control=pc_vbr");
+        assert_eq!(
+            (rated.bit_rate, rated.max_bit_rate),
+            (4_000_000, Some(6_000_000))
+        );
+        // It is the fallback, and no other is; it has no B-frames, and no AV1 or ProRes.
+        for encoder in EncoderPath::ALL {
+            assert_eq!(
+                encoder.is_fallback(),
+                encoder == MediaFoundation,
+                "{encoder}"
+            );
+        }
+        assert!(!MediaFoundation.has_b_frames(Codec::H264));
+        assert_eq!(MediaFoundation.encoder_name(Codec::H264), Some("h264_mf"));
+        assert_eq!(MediaFoundation.encoder_name(Codec::Hevc), Some("hevc_mf"));
+        assert_eq!(MediaFoundation.encoder_name(Codec::Av1), None);
+        assert_eq!(
+            EncoderPath::named("hevc_mf", Codec::Hevc),
+            Some(MediaFoundation)
+        );
+        // After the encoders of the card, on Windows; nowhere else.
+        for codec in [Codec::H264, Codec::Hevc] {
+            let tried = EncoderPath::of(codec);
+            assert_eq!(
+                tried.last() == Some(&MediaFoundation),
+                cfg!(windows),
+                "{tried:?}"
+            );
+        }
+        assert!(!EncoderPath::of(Codec::Av1).contains(&MediaFoundation));
     }
 
     /// B-frames are of H.264 and HEVC, of the encoders that have them: AMF has none of HEVC,

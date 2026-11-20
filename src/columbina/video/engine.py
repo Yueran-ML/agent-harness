@@ -265,6 +265,9 @@ class Progress:
         fps: How many frames it writes a second, lately.
         path: The file that it wrote, once it is done.
         encoder: The encoder of FFmpeg that it wrote with (``h264_nvenc``, ``prores_ks``).
+        fallback: Whether the film was not written by an encoder of the graphics card as it
+            was asked: Windows wrote it (Media Foundation, ``h264_mf`` or ``hevc_mf``), or
+            ProRes was written in the place of the codec asked for.
         message: Why it failed, or what it could not do (Audio Normalization of a film
             without sound, a standard that it could not meet).
         measuring: While Audio Normalization measures the sound, before the first frame is
@@ -285,6 +288,7 @@ class Progress:
     message: str | None = None
     measuring: dict[str, Any] | None = None
     normalization: dict[str, Any] | None = None
+    fallback: bool = False
 
     @property
     def over(self) -> bool:
@@ -322,6 +326,7 @@ class Progress:
             message=text("message"),
             measuring=told("measuring"),
             normalization=told("normalization"),
+            fallback=params.get("fallback") is True,
         )
 
 

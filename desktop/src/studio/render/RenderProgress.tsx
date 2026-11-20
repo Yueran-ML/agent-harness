@@ -3,7 +3,7 @@ import { useState, useSyncExternalStore } from 'react';
 import { useWords } from '../../app/locale';
 import { sentenceOf } from '../../key/form';
 import { fileName } from '../timecode';
-import { fellBack, type RenderJob, type Renders } from './renders';
+import { encodedBySystem, fellBack, type RenderJob, type Renders } from './renders';
 
 /**
  * The strip of the export of the window, where there is one: it alone follows the progress, so
@@ -63,6 +63,7 @@ export function RenderProgress({ job, onCancel, onReveal, onDismiss }: {
       </>}
       {detail && <p className="caption" lang="en" title={detail} data-test="render-detail">{detail}</p>}
       {fellBack(job) && <p className="caption" data-test="render-fallback">{hints.fallback}</p>}
+      {encodedBySystem(job) && <p className="caption" data-test="render-fallback-system">{hints.fallbackSystem}</p>}
       {unrevealed && <p className="caption" lang="en">{job.path}</p>}
     </div>
     {going && <button type="button" className="btn btn-quiet" disabled={job.state === 'cancelling'} onClick={onCancel} data-test="render-cancel">{words.label.cancel}</button>}

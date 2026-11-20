@@ -1942,6 +1942,8 @@ export interface RenderProgress {
   files?: PhotoExported[];
   /** The encoder of libavcodec, once one is open, such as `h264_nvenc` or `prores_ks`. */
   encoder?: string;
+  /** Whether the film was not written by an encoder of the graphics card as it was asked: Windows (Media Foundation) wrote it, or ProRes in its place. */
+  fallback?: boolean;
   /** Why it failed, that it fell back to ProRes, or that the graphics device was made again. */
   message?: string;
   /** What Audio Normalization did, once it has measured. */

@@ -1695,6 +1695,7 @@ export const zhCN: Messages = {
         cancelled: '导出已取消，没有写出文件。',
         stopped: '导出过程中工作室的引擎停止了。',
         fallback: '这台电脑没有 H.264 或 HEVC 的硬件编码器，所以影片改用 ProRes 写进了 .mov 文件。',
+        fallbackSystem: '显卡没有这部影片可用的编码器，所以改由 Windows 自带的编码器（Media Foundation）编码。速度会慢一些，文件仍是你要的那个。',
         refused: {
           busy: '这个项目正在进行另一个导出，可能是 Agent 发起的。等它完成后再试。',
           exists: '这次导出要在影片旁写的文件已经存在，例如 SRT 或 .mov 文件。换一个文件名，或者先把它们移走。',

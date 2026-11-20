@@ -1044,6 +1044,13 @@ def test_what_a_render_tells_is_read_as_the_protocol_says_it() -> None:
     )
     assert Progress.of({**said, "state": "paused"}) is None
     assert Progress.of({**said, "job": 1}) is None
+    # A film that the card did not encode says so, and by which encoder.
+    system = Progress.of({**said, "state": "done", "encoder": "h264_mf", "fallback": True})
+    assert system is not None
+    assert (system.encoder, system.fallback) == ("h264_mf", True)
+    odd = Progress.of({**said, "fallback": "yes"})
+    assert odd is not None
+    assert not odd.fallback
 
 
 # Reaching the engine

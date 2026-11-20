@@ -95,7 +95,9 @@ fn one_at_a_time() -> MutexGuard<'static, ()> {
 /// The encoders of `codec` to be tried here; NVENC must be among them where the graphics card
 /// is required.
 fn encoders(codec: Codec) -> Vec<EncoderPath> {
-    let found = encoders_for(codec);
+    let mut found = encoders_for(codec);
+    // Media Foundation, which writes where no card does, has tests of its own.
+    found.retain(|encoder| !encoder.is_fallback());
     eprintln!("{codec:?} opens with {found:?}");
     if gpu_required() && codec != Codec::ProRes {
         assert!(
@@ -875,6 +877,77 @@ fn av1_of_8_and_10_bits_is_written_and_read_back_frame_by_frame() {
     assert!(by_rate * 2 < by_quality && by_rate < 2 * 2 * 1_500_000 / 8);
 }
 
+/// Media Foundation, where Windows has it (its H.264 on every Windows but the editions without
+/// media; its HEVC where the hardware has a transform for it): every frame is there with its
+/// number, in H.264 High or HEVC Main of 8 bits, a key frame as often as is asked; and it
+/// refuses 10 bits, which the export then writes otherwise.
+#[test]
+fn media_foundation_writes_h264_and_hevc_of_8_bits_where_windows_has_it() {
+    let _one = one_at_a_time();
+    let mf = EncoderPath::MediaFoundation;
+    let directory = tempfile::tempdir().unwrap();
+    let rate = Rate { num: 30, den: 1 };
+    let mut wrote = Vec::new();
+    for codec in [Codec::H264, Codec::Hevc] {
+        let found = encoders_for(codec);
+        // Tried last, after the encoders of the card.
+        assert!(
+            !found[..found.len().saturating_sub(1)].contains(&mf),
+            "{found:?}"
+        );
+        if !found.contains(&mf) {
+            eprintln!("Media Foundation does not open for {codec:?} here");
+            continue;
+        }
+        wrote.push(codec);
+        let file = directory.path().join(format!("mf-{}.mp4", codec.name()));
+        written_and_read(&file, mf, codec, 8, 8, rate);
+        if let Some(said) = probed(&file) {
+            let profile = if codec == Codec::H264 { "High" } else { "Main" };
+            assert!(said.contains(&format!("profile=\"{profile}\"")), "{said}");
+            assert!(said.contains("color_space=\"bt709\""), "{said}");
+        }
+        // 60 frames at 30 a second: a key frame every 2 s, or every 15 frames where asked.
+        assert_eq!(gop(&file, 1000).unwrap().keys, 1, "{codec:?}");
+        let settings = VideoSettings {
+            codec,
+            width: 1280,
+            height: 720,
+            rate,
+            bits: 8,
+            quality: Quality::Medium,
+        };
+        let keyed = VideoOptions {
+            key_interval: Some(15),
+            ..VideoOptions::default()
+        };
+        let file = directory
+            .path()
+            .join(format!("mf-keys-{}.mp4", codec.name()));
+        let tags = ColorTags::default();
+        let mut writer = Writer::create_on_with(&file, mf, settings, None, &tags, &keyed).unwrap();
+        let mut picture = coloured(1280, 720, 8);
+        for frame in 0..60 {
+            stamp(&mut picture, frame);
+            writer.video(&picture).unwrap();
+        }
+        writer.finish().unwrap();
+        let found = gop(&file, 1000).unwrap();
+        assert_eq!((found.packets, found.keys), (60, 4), "{codec:?}");
+        // 10 bits are not its own: it does not open for them.
+        let ten = VideoSettings {
+            bits: 10,
+            ..settings
+        };
+        if codec == Codec::Hevc {
+            assert!(!columbina_media::opens(mf, &ten, &VideoOptions::default()));
+        }
+    }
+    eprintln!("Media Foundation wrote {wrote:?}");
+    // Windows has its H.264 of its own.
+    assert!(wrote.contains(&Codec::H264) || !cfg!(windows));
+}
+
 #[test]
 fn the_first_encoder_that_opens_writes_the_file() {
     let _one = one_at_a_time();
@@ -1200,7 +1273,8 @@ fn ratio(said: &str, key: &str) -> f64 {
 /// The encoders of HEVC that open here; NVENC must be among them where the graphics card is
 /// required.
 fn hevc_encoders() -> Vec<EncoderPath> {
-    let found = encoders_for(Codec::Hevc);
+    let mut found = encoders_for(Codec::Hevc);
+    found.retain(|encoder| !encoder.is_fallback());
     assert!(
         found.contains(&EncoderPath::Nvenc) || !gpu_required(),
         "NVENC is required"

@@ -83,11 +83,16 @@ impl<'a> Work<'a> {
     }
 
     /// A clip with one edge moved, as [`edged`] moves it, and with its keys where they were on
-    /// the timeline where they count its own frames and its head is the edge that moved.
+    /// the timeline where they count its own frames and its head is the edge that moved; and
+    /// so its markers, where they count its own frames ([`Clip::marks_own_frames`]): those of
+    /// a clip of media are at places of its media, and stay there.
     pub fn edged(&self, clip: &Clip, edge: Edge, delta: i64, keep_start: bool) -> Clip {
         let mut new = edged(clip, edge, delta, keep_start, self.rate());
         if edge == Edge::In && self.own_frames(clip) {
             new.shift_keys(-delta);
+        }
+        if edge == Edge::In && clip.marks_own_frames() {
+            shift_markers(&mut new, -delta);
         }
         new
     }
@@ -552,6 +557,15 @@ impl<'a> Work<'a> {
                 value: new.fusion.clone(),
             })?;
         }
+        // Its markers: those that a half of a clip cut in two keeps, and those of a clip of no
+        // source, moved as its keys are.
+        if old.markers != new.markers {
+            self.op(Op::SetMarkers {
+                timeline: self.timeline_id(),
+                clip: Some(new.id.clone()),
+                markers: new.markers.clone(),
+            })?;
+        }
         Ok(())
     }
 
@@ -952,6 +966,13 @@ pub(super) fn beyond(track: &Track, clip: &str) -> (i64, i64) {
 /// ([`crate::retime::Retime::with_length`]) and the second those from it on
 /// ([`crate::retime::Retime::from_frame`]), each beginning in the media where the lowest place
 /// of its own path is, and each kept as one speed where it has but one.
+///
+/// Each marker of the clip goes to the half that shows its place ([`crate::marker`]), whole,
+/// with its id: a marker stays with the part of the source that it marks. One whose place the
+/// clip does not show goes to the half that would come to show it first, trimmed out again:
+/// at one speed, the half on its side of the cut in the media; with speed points, the first.
+/// The markers of a clip of no source, which count its frames, are moved back in the second
+/// half by the frames of the first, as its keys are.
 pub(super) fn halves_of(clip: &Clip, at: i64, rate: Rate, own: bool) -> (Clip, Clip) {
     let a = at - clip.start;
     let b = clip.length - a;
@@ -1001,7 +1022,47 @@ pub(super) fn halves_of(clip: &Clip, at: i64, rate: Rate, own: bool) -> (Clip, C
     if own {
         second.shift_keys(-a);
     }
+    share_markers(clip, a, rate, &mut first, &mut second);
     (first, second)
+}
+
+/// Give each marker of `clip`, cut `a` frames from its start into `first` and `second`, to the
+/// half that it stays with ([`halves_of`]).
+fn share_markers(clip: &Clip, a: i64, rate: Rate, first: &mut Clip, second: &mut Clip) {
+    if clip.markers.is_empty() {
+        return;
+    }
+    // Where the half that shows the later part of the media begins in it, at one speed:
+    // forward the second half, backward the first.
+    let later = if clip.reverse { &*first } else { &*second };
+    let later = later.source_in().map(|time| time.ticks);
+    let in_second = |place: i64| match (later, &clip.retime) {
+        // Its own frames.
+        (None, _) => place >= a,
+        (Some(later), None) => (place >= later) != clip.reverse,
+        (Some(_), Some(_)) => clip
+            .frame_showing(place, rate)
+            .is_some_and(|frame| frame >= a),
+    };
+    let (tail, head): (Vec<_>, Vec<_>) = clip
+        .markers
+        .iter()
+        .cloned()
+        .partition(|marker| in_second(marker.at));
+    first.markers = head;
+    second.markers = tail;
+    if clip.marks_own_frames() {
+        shift_markers(second, -a);
+    }
+}
+
+/// Put every marker of a clip that counts its own frames `by` frames later (earlier where `by`
+/// is below 0), so that each stays at its frame of the timeline where the head of the clip
+/// moves the other way.
+fn shift_markers(clip: &mut Clip, by: i64) {
+    for marker in &mut clip.markers {
+        marker.at = marker.at.saturating_add(by);
+    }
 }
 
 /// Give a clip the speed points of `trimmed`, kept as one speed where they are of one, and have
@@ -1221,6 +1282,7 @@ pub(super) fn set_fades(timeline: &str, clip: &str, fade_in: i64, fade_out: i64)
         pitch: None,
         channels: None,
         source: None,
+        name: None,
     }
 }
 

@@ -3,7 +3,7 @@ import { Check, ChevronRight, ExternalLink, MessageCircle, TriangleAlert } from 
 import { Words } from '../app/locale';
 import { messagesFor } from '../i18n';
 import { blankInside, hostOf, sentenceOf } from '../key/form';
-import { themes } from '../themes';
+import { applyTheme, lookOf } from '../themes';
 import { appIdFits, complete, CONSOLE, documentOf, formOf, storedOf, type Form, type Stored } from './form';
 
 /** The words of the window, in the language that it speaks. */
@@ -58,7 +58,9 @@ export function QqApp() {
         if (!here) return;
         setLanguage(context.language);
         document.documentElement.lang = context.language;
-        if (themes.some(theme => theme === context.theme)) document.documentElement.dataset.theme = context.theme;
+        // The theme of the main window: one of the two, or the colours of the user's own over its base.
+        const look = lookOf(context.theme);
+        if (look) applyTheme(look);
         // The program says why it could not answer in a document of its own. The status of a
         // bot says what went wrong with its assistant under the same name, which is no failure here.
         const status = context.status as { set_up?: unknown; error?: unknown } | null;

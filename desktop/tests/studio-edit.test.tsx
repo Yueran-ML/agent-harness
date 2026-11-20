@@ -274,7 +274,8 @@ describe('the Edit page', () => {
       tracks: [
         { id: '', kind: 'video', name: 'V1', enabled: true, locked: false, clips: [], transitions: [] },
         { id: '', kind: 'audio', name: 'A1', enabled: true, locked: false, clips: [], transitions: [] },
-      ], grade: emptyGrade() } }] }]);
+      // It starts at 01:00:00:00 at its rate, without drop-frame: 3600 seconds of 30 frames of timecode at 29.97.
+      ], grade: emptyGrade(), start_timecode: { frame: 108000, drop_frame: false } } }] }]);
     expect(screen.queryByRole('dialog')).toBeNull();
     expect((screen.getByRole('combobox', { name: 'Timeline' }) as HTMLSelectElement).value).toBe('t10');
     expect(calls(bridge, 'transport.load')).toEqual([{ monitor: 'timeline', timeline: 't10' }]);

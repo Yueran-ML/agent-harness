@@ -1,5 +1,6 @@
-import type { EngineBridge } from './bridge';
+import type { EngineBridge, ThemeEntry, ThemesBridge } from './bridge';
 import { createReplayService } from './replay.shared.js';
+import { colorsOf, isThemeId } from './themes';
 import type { RpcMessage } from './protocol';
 import type { EngineAnswer, EngineEvent, Media, Project, ProxyEvent, SourceTransportState as TransportState, ViewerPhoto } from './studio/engine';
 import type { Transport } from './transport';
@@ -120,12 +121,17 @@ const replayAlbums: PhotoAlbum[] = [
   { id: 'l14', name: 'Portfolio', photos: ['p10'] },
 ];
 
-/** An operation as the engine does it: a photo or an album added without an id is given the next one (`p` or `l` and a number). */
+/**
+ * An operation as the engine does it: a photo, an album or a marker added without an id is given the next one (`p`, `l`
+ * or `r` and a number).
+ */
 function named(op: Op, next: () => number): Op {
   if (op.op === 'add_photos') {
     return { ...op, photos: op.photos.map(placed => (placed.photo.id === '' ? { ...placed, photo: { ...placed.photo, id: `p${next()}` } } : placed)) };
   }
   if (op.op === 'add_album' && op.album.id === '') return { ...op, album: { ...op.album, id: `l${next()}` } };
+  if (op.op === 'add_marker' && op.marker.id === '') return { ...op, marker: { ...op.marker, id: `r${next()}` } };
+  if (op.op === 'set_markers') return { ...op, markers: op.markers.map(marker => (marker.id === '' ? { ...marker, id: `r${next()}` } : marker)) };
   return op;
 }
 
@@ -298,6 +304,50 @@ export function createMockEngine(): EngineBridge {
     async scopesWindow() { return { open: false }; },
     async close() {},
     onEvent(listener) {
+      listeners.add(listener);
+      return () => { listeners.delete(listener); };
+    },
+  };
+}
+
+/**
+ * The themes of the user's own for the replay in a browser, which has no shell and no folder: kept
+ * in memory while the page lives, and checked as the shell checks what is kept. A file can be
+ * neither imported nor exported, and the bar of the window is the browser's.
+ */
+export function createMockThemes(): ThemesBridge {
+  const kept = new Map<string, Extract<ThemeEntry, { usable: true }>>();
+  const listeners = new Set<() => void>();
+  const changed = () => queueMicrotask(() => { for (const listener of [...listeners]) listener(); });
+  const idFor = (name: string) => {
+    const stem = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60) || 'theme';
+    let id = stem;
+    for (let number = 2; kept.has(id); number += 1) id = `${stem}-${number}`;
+    return id;
+  };
+  return {
+    async list() {
+      return { folder: '', themes: [...kept.values()].sort((one, other) => one.id.localeCompare(other.id)).map(entry => ({ ...entry, colors: { ...entry.colors } })) };
+    },
+    async save(theme) {
+      const name = typeof theme?.name === 'string' ? theme.name.trim() : '';
+      if (!name || Array.from(name).length > 60 || !isThemeId(theme.base)) throw new Error('The theme is not one that can be kept.');
+      const id = theme.id === null ? idFor(name) : theme.id;
+      if (!/^[a-z0-9-]{1,64}$/.test(id)) throw new Error('A theme is named by its file.');
+      const entry = { id, usable: true as const, name, base: theme.base, colors: colorsOf(theme.colors), problems: [] };
+      kept.set(id, entry);
+      changed();
+      return { ...entry, colors: { ...entry.colors } };
+    },
+    async remove(id) {
+      kept.delete(id);
+      changed();
+    },
+    async importFile() { return null; },
+    async exportFile() { return false; },
+    async openFolder() {},
+    async previewBar() {},
+    onChanged(listener) {
       listeners.add(listener);
       return () => { listeners.delete(listener); };
     },

@@ -388,5 +388,6 @@ fn set_sound_of_clip(project: &Project, timeline: &str, clip: &str, n: [usize; 3
             })
         }),
         source: None,
+        name: None,
     }
 }

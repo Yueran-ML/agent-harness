@@ -40,9 +40,9 @@ function held<T>() {
 }
 
 /** Open the window over a shell that answers as the test says. */
-async function opened(given: { language?: string; theme?: string; status?: unknown } = {}) {
+async function opened(given: { language?: string; theme?: unknown; status?: unknown } = {}) {
   const shell = {
-    context: vi.fn(async () => ({ language: 'en', theme: 'moonveil', status: { set_up: false, running: false } as unknown, ...given })),
+    context: vi.fn(async () => ({ language: 'en', theme: { base: 'moonveil', colors: {} }, status: { set_up: false, running: false } as unknown, ...given })),
     store: vi.fn(async (_document: { domain: string; app_id: string; app_secret: string }): Promise<unknown> => ({
       stored: { domain: 'feishu', app_id: 'cli_a1b2c3d4' }, secret_in: 'keyring',
     })),
@@ -228,7 +228,7 @@ describe('the window for the app of Feishu', () => {
   });
 
   it('opens at the app that is set up, whose App Secret is typed again, with the steps folded', async () => {
-    await opened({ status: set, theme: 'moonwhite' });
+    await opened({ status: set, theme: { base: 'moonwhite', colors: {} } });
     expect((one('feishu-platform') as HTMLSelectElement).value).toBe('lark');
     expect(field('feishu-app-id').value).toBe('cli_a1b2c3d4');
     expect(document.activeElement).toBe(one('feishu-secret'));

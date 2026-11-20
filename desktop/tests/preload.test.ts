@@ -111,7 +111,9 @@ describe('the bridge of the main window', () => {
     expect(taken).toEqual(['columbina:send']);
     // And it listens to everything that the shell tells of.
     expect([...heard].sort()).toEqual([...told].sort());
-    expect(told.length).toBe(10);
+    // Among them, that the folder of the themes changed.
+    expect(told).toContain('columbina:themes');
+    expect(told.length).toBe(11);
   });
 
   it('hands on what a call names, and nothing else that came with it', () => {
@@ -197,7 +199,42 @@ describe('the bridge of the main window', () => {
     const { exposed } = bridgeOf('electron/preload.cjs');
     const engine = exposed.columbina.engine as unknown as Record<string, Call>;
     expect(Object.keys(engine).sort()).toEqual(declared('src/bridge.d.ts', 'EngineBridge').sort());
-    expect(Object.keys(engine)).toHaveLength(20);
+    expect(Object.keys(engine)).toHaveLength(21);
+  });
+
+  it('offers the calls of the themes that the page is told of, and no other', () => {
+    const { exposed } = bridgeOf('electron/preload.cjs');
+    const themes = exposed.columbina.themes as unknown as Record<string, Call>;
+    expect(Object.keys(themes).sort()).toEqual(declared('src/bridge.d.ts', 'ThemesBridge').sort());
+    expect(Object.keys(themes)).toHaveLength(8);
+  });
+
+  it('hands the shell what a call of the themes names, and nothing else that came with it', () => {
+    const { exposed, invoked, listening } = bridgeOf('electron/preload.cjs');
+    const themes = exposed.columbina.themes as unknown as Record<string, Call>;
+    const handed = (call: string, ...given: unknown[]) => {
+      themes[call](...given);
+      return invoked.at(-1);
+    };
+    const more = { language: 'ja', path: 'C:/secret.json', then: 'more' };
+    expect(handed('list', more)).toEqual(['columbina:themes']);
+    expect(handed('save', { id: 'sakura', name: 'Sakura', base: 'moonwhite', colors: { accent: '#d0567f' }, ...more }))
+      .toEqual(['columbina:theme-save', { id: 'sakura', name: 'Sakura', base: 'moonwhite', colors: { accent: '#d0567f' } }]);
+    // The colours go over as a copy of what was named, and anything else as it is, for the shell to refuse.
+    expect(handed('save', { name: 'x', colors: 'red' })).toEqual(['columbina:theme-save', { id: undefined, name: 'x', base: undefined, colors: 'red' }]);
+    expect(handed('save')).toEqual(['columbina:theme-save', { id: undefined, name: undefined, base: undefined, colors: undefined }]);
+    expect(handed('remove', 'sakura', more)).toEqual(['columbina:theme-delete', 'sakura']);
+    expect(handed('importFile', more)).toEqual(['columbina:theme-import', { language: 'ja' }]);
+    expect(handed('exportFile', { id: 'sakura', ...more })).toEqual(['columbina:theme-export', { id: 'sakura', language: 'ja' }]);
+    expect(handed('openFolder', more)).toEqual(['columbina:theme-folder']);
+    expect(handed('previewBar', { color: '#ffffff', symbolColor: '#000000', ...more }))
+      .toEqual(['columbina:theme-preview', { color: '#ffffff', symbolColor: '#000000' }]);
+    const heard: unknown[] = [];
+    const stop = themes.onChanged((value: unknown) => heard.push(value));
+    for (const listener of listening.get('columbina:themes')!) listener({ sender: 'the shell' }, undefined);
+    expect(heard).toEqual([undefined]);
+    stop();
+    expect(listening.get('columbina:themes')!.size).toBe(0);
   });
 
   it('hands the engine what a call names, and nothing else that came with it', () => {
@@ -235,6 +272,15 @@ describe('the bridge of the main window', () => {
       .toEqual(['columbina:engine-photo-presets-import', { language: 'en' }]);
     expect(handed('exportPhotoPresets', { language: 'ja', presets: ['pp1', 'builtin:film_warm'], name: 'Mine', path: 'C:/secret.json' }, more))
       .toEqual(['columbina:engine-photo-presets-export', { language: 'ja', presets: ['pp1', 'builtin:film_warm'], name: 'Mine' }]);
+    // An export of photos: what photo.export takes but the folder, which the shell asks for; no folder, no path.
+    expect(handed('exportPhotos', {
+      language: 'en', photos: ['p1', 'p2'], format: 'jpeg', quality: 80, bits: 8, space: 'srgb', size: { mode: 'fit', width: 10, height: 20, more: 1 },
+      enlarge: true, strip_gps: false, name: '{name}', suffix: '-web', overwrite: true, folder: 'C:/secret', path: 'C:/secret.jpg',
+    }, more)).toEqual(['columbina:engine-photo-export', {
+      language: 'en', photos: ['p1', 'p2'], format: 'jpeg', quality: 80, bits: 8, space: 'srgb',
+      size: { mode: 'fit', pixels: undefined, width: 10, height: 20, percent: undefined },
+      enlarge: true, strip_gps: false, name: '{name}', suffix: '-web', overwrite: true,
+    }]);
     // Generate LUT: the grade, the size, the node and the frame, and the name Save As suggests; no path.
     expect(handed('exportLut', { language: 'zh-CN', grade: { level: 'clip', timeline: 't1', clip: 'c2' }, size: 33, name: 'Day', path: 'C:/secret.cube' }, more))
       .toEqual(['columbina:engine-export-lut', { language: 'zh-CN', grade: { level: 'clip', timeline: 't1', clip: 'c2' }, size: 33, node: undefined, frame: undefined, name: 'Day' }]);

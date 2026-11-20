@@ -10,6 +10,7 @@ const { StringDecoder } = require('node:string_decoder');
 const { pathToFileURL, fileURLToPath } = require('node:url');
 const pets = require('./pets.cjs');
 const engine = require('./engine.cjs');
+const themeFiles = require('./themes.cjs');
 
 let window;
 let service = null;
@@ -80,6 +81,37 @@ const titleBarThemes = {
   moonveil: { color: '#17161a', symbolColor: '#eceae4', height: 40 },
   moonwhite: { color: '#f5f4f0', symbolColor: '#1b1c24', height: 40 },
 };
+// How long the folder of the themes is let settle after a change before the page is told.
+const THEMES_SETTLE_MS = 200;
+/** The name of the file of a theme of the user's own that a choice names, or null. */
+function customThemeOf(choice) {
+  if (typeof choice !== 'string' || !choice.startsWith('custom:')) return null;
+  const id = choice.slice('custom:'.length);
+  return /^[a-z0-9-]{1,64}$/.test(id) ? id : null;
+}
+/** Whether a choice of a theme is one that can be kept: one of the two, or one of the user's own by a name that a file can have. */
+const isThemeChoice = (choice) => (typeof choice === 'string' && Object.hasOwn(titleBarThemes, choice)) || customThemeOf(choice) !== null;
+/**
+ * What a choice of a theme looks like, as the windows are told it: one of the two, or the base
+ * and the colours of a theme of the user's own whose file can be used. Null for anything else.
+ */
+function lookOfChoice(choice) {
+  if (typeof choice === 'string' && Object.hasOwn(titleBarThemes, choice)) return { base: choice, colors: {} };
+  const id = customThemeOf(choice);
+  if (id === null) return null;
+  const found = themeFiles.readTheme(themesFolder(), id);
+  return found?.usable ? { base: found.base, colors: { ...found.colors } } : null;
+}
+/** A colour in hex that lets nothing through, as the bar of a window takes it; null for anything else. */
+function solidOf(colour) {
+  const hex = themeFiles.hexOf(colour);
+  return hex === null ? null : hex.slice(0, 7);
+}
+/** The bar of the window in a look: the surface and the text that it names, or those of its base. */
+function barOf(look) {
+  const bar = titleBarThemes[look.base];
+  return { color: solidOf(look.colors['ink-0']) ?? bar.color, symbolColor: solidOf(look.colors['moon-0']) ?? bar.symbolColor, height: bar.height };
+}
 
 // How much is kept of what a service wrote for errors: so many lines, and of a line so many characters.
 const TAIL_LINES = 30;
@@ -135,20 +167,26 @@ const WORDS = {
     petWaiting: (tool) => (tool ? `Waiting for your yes to ${tool}.` : 'Waiting for your yes.'), petDone: 'Done.', petFailed: 'Something went wrong.',
     chooseExport: 'Export timeline', chooseMedia: 'Choose media to import', media: 'Video, audio and pictures', allFiles: 'All files',
     importStills: 'Import Stills', exportStills: 'Export Stills', stills: 'Still images', generateLut: 'Generate LUT', cube: 'Cube LUT',
+    importTheme: 'Import a theme', exportTheme: 'Export the theme', themeFiles: 'Themes',
     importAppleLibrary: 'Choose an Apple Photos library to import', importPhotoFolder: 'Choose a folder of photos to import',
-    importPresets: 'Import presets', exportPresets: 'Export presets', presets: 'Presets' },
+    importPresets: 'Import presets', exportPresets: 'Export presets', presets: 'Presets',
+    exportPhotos: 'Choose a folder to export the photos into' },
   ja: { chooseFolder: 'プロジェクトフォルダーを選択', chooseFiles: '添付するファイルを選択', open: 'Columbina を開く', quit: 'Columbina を終了', hidePet: 'ペットをしまう',
     petWaiting: (tool) => (tool ? `${tool} の承認を待っています。` : '承認を待っています。'), petDone: '終わりました。', petFailed: 'うまくいきませんでした。',
     chooseExport: 'タイムラインを書き出す', chooseMedia: '読み込むメディアを選択', media: '動画・音声・画像', allFiles: 'すべてのファイル',
     importStills: 'スチルを読み込む', exportStills: 'スチルを書き出す', stills: '静止画', generateLut: 'LUT を生成', cube: 'Cube LUT',
+    importTheme: 'テーマを読み込む', exportTheme: 'テーマを書き出す', themeFiles: 'テーマ',
     importAppleLibrary: '読み込む Apple 写真ライブラリを選択', importPhotoFolder: '読み込む写真のフォルダーを選択',
-    importPresets: 'プリセットを読み込む', exportPresets: 'プリセットを書き出す', presets: 'プリセット' },
+    importPresets: 'プリセットを読み込む', exportPresets: 'プリセットを書き出す', presets: 'プリセット',
+    exportPhotos: '写真を書き出すフォルダーを選択' },
   'zh-CN': { chooseFolder: '选择项目文件夹', chooseFiles: '选择要附上的文件', open: '打开 Columbina', quit: '退出 Columbina', hidePet: '收起桌宠',
     petWaiting: (tool) => (tool ? `等你点头：${tool}。` : '等你点头。'), petDone: '做完了。', petFailed: '遇到点难题。',
     chooseExport: '导出时间线', chooseMedia: '选择要导入的媒体', media: '视频、音频和图片', allFiles: '所有文件',
     importStills: '导入静帧', exportStills: '导出静帧', stills: '静帧图像', generateLut: '生成 LUT', cube: 'Cube LUT',
+    importTheme: '导入主题', exportTheme: '导出主题', themeFiles: '主题',
     importAppleLibrary: '选择要导入的 Apple 照片图库', importPhotoFolder: '选择要导入的照片文件夹',
-    importPresets: '导入预设', exportPresets: '导出预设', presets: '预设' },
+    importPresets: '导入预设', exportPresets: '导出预设', presets: '预设',
+    exportPhotos: '选择导出照片的文件夹' },
 };
 /**
  * The methods of the engine that the page may call. The view is attached and detached by the
@@ -315,6 +353,10 @@ let preferences = {
   wecomOn: false, wecomLanguage: null, qqOn: false, qqLanguage: null, language: null,
   petOn: false, pet: 'builtin/moon', petAt: null,
 };
+// What the windows wear, as the theme that was chosen looks: its base and the colours of a theme
+// of the user's own. And the watch over the folder of the themes, once the page has listed them.
+let themeLook = { base: 'moonveil', colors: {} };
+let themesWatch = null;
 // The icon in the tray, once the window was put away there, and whether the user asked from there to quit.
 let tray = null;
 let quitting = false;
@@ -352,6 +394,8 @@ const assistantLogPath = (one) => path.join(app.getPath('logs'), `columbina-${on
 /** Whether the application runs an assistant: in Feishu, in WeCom, or in both. */
 const anyAssistant = () => Object.values(assistants).some((one) => one.child !== null);
 const preferencesPath = () => path.join(app.getPath('userData'), 'preferences.json');
+/** The folder of the themes of the user's own. */
+const themesFolder = () => path.join(app.getPath('userData'), 'themes');
 
 /** Text as it may be shown: on one line, without what steers a terminal. */
 function plain(text) {
@@ -387,9 +431,9 @@ function listenForErrors(child) {
 function readPreferences() {
   let kept = null;
   try { kept = JSON.parse(readFileSync(preferencesPath(), 'utf8')); } catch { /* Nothing was kept, or it cannot be read. */ }
-  // Whatever the file holds, only a theme that there is and folders that can be folders are taken from it.
+  // Whatever the file holds, only a theme that there can be and folders that can be folders are taken from it.
   const given = kept ?? {};
-  const theme = typeof given.theme === 'string' && Object.hasOwn(titleBarThemes, given.theme) ? given.theme : 'moonveil';
+  const theme = isThemeChoice(given.theme) ? given.theme : 'moonveil';
   const recent = [];
   for (const folder of Array.isArray(given.recent) ? given.recent : []) {
     if (typeof folder !== 'string' || !path.isAbsolute(folder)) continue;
@@ -467,6 +511,24 @@ function closeToTheWorld(opened) {
 }
 function tell(channel, value) {
   if (window && !window.isDestroyed() && !window.webContents.isDestroyed()) window.webContents.send(channel, value);
+}
+/** Draw the bar of the main window, and what lies behind the page, in the colours of a theme. */
+function showBar(bar) {
+  if (process.platform === 'win32' || process.platform === 'linux') window.setTitleBarOverlay(bar);
+  window.setBackgroundColor(bar.color);
+}
+/**
+ * Watch the folder of the themes, made where it is not there, and tell the page once a change has
+ * settled. A theme of the user's own that is chosen is read again for the windows that open later.
+ */
+function watchThemesFolder() {
+  if (themesWatch?.watching()) return;
+  try { themeFiles.makeFolder(themesFolder()); } catch { /* It is watched once it can be made. */ }
+  themesWatch = themeFiles.watchThemes(themesFolder(), () => {
+    const look = customThemeOf(preferences.theme) === null ? null : lookOfChoice(preferences.theme);
+    if (look !== null) themeLook = look;
+    tell('columbina:themes');
+  }, THEMES_SETTLE_MS);
 }
 function directoryKey(directory) {
   return process.platform === 'win32' ? directory.toLowerCase() : directory;
@@ -1082,13 +1144,17 @@ async function keepScopes(open, method, params) {
   if (method === 'scopes.unsubscribe') open.scopes.delete(params?.scope_id);
   return result;
 }
+/** What another window is told to wear: the base of the theme, and the colours of a theme of the user's own. */
+function lookToTell() {
+  return { base: themeLook.base, colors: { ...themeLook.colors } };
+}
 /** Tell the window of the scopes something, where it is open. */
 function tellScopes(channel, value) {
   if (scopesWindow && !scopesWindow.isDestroyed() && !scopesWindow.webContents.isDestroyed()) scopesWindow.webContents.send(channel, value);
 }
 /** What the window of the scopes measures and speaks: the engine open, whether its viewer has something loaded, the language and theme. */
 function scopesContext() {
-  return { session: studio?.number ?? null, loaded: scopesAsked.loaded, language: scopesAsked.language, theme: preferences.theme };
+  return { session: studio?.number ?? null, loaded: scopesAsked.loaded, language: scopesAsked.language, theme: lookToTell() };
 }
 function tellScopesContext() { tellScopes('columbina-scopes:context', scopesContext()); }
 /** Let go the scopes of the window of the scopes, which is closed or loaded again. */
@@ -1127,7 +1193,7 @@ function openScopesWindow(asked) {
   if (scopesWindow) { tellScopesContext(); return; }
   const opened = new BrowserWindow({
     parent: window, width: 640, height: 420, minWidth: 240, minHeight: 180, ...scopesBounds(asked?.bounds),
-    show: false, backgroundColor: titleBarThemes[preferences.theme].color, title: 'Columbina', icon: path.join(__dirname, 'icon.ico'),
+    show: false, backgroundColor: barOf(themeLook).color, title: 'Columbina', icon: path.join(__dirname, 'icon.ico'),
     webPreferences: { preload: path.join(__dirname, 'scopes-preload.cjs'), contextIsolation: true, nodeIntegration: false, sandbox: true, webSecurity: true },
   });
   scopesWindow = opened;
@@ -1363,6 +1429,43 @@ function renderOptionsOf(given) {
     options.range = { from, to };
   }
   return options;
+}
+/** The most photos that the page exports at once: more than any album holds, and few enough to be named in one request. */
+const MOST_PHOTOS_EXPORTED = 100000;
+/** The fields of an export of photos that the page gives, each of its type; the folder is the shell's, never the page's. */
+const PHOTO_EXPORT_FIELDS = {
+  format: 'string', quality: 'number', bits: 'number', space: 'string', enlarge: 'boolean', strip_gps: 'boolean', name: 'string', suffix: 'string',
+  overwrite: 'boolean',
+};
+/**
+ * What `photo.export` is asked of what the page gave: the photos, by their ids, each a string; the fields that it takes, each of its
+ * type (the engine checks their values), and the size by its mode and its numbers. Whatever else the page gave, such as a folder,
+ * is no part of it.
+ */
+function photoExportOf(given) {
+  const photos = given?.photos;
+  if (!Array.isArray(photos) || photos.length === 0 || photos.length > MOST_PHOTOS_EXPORTED
+    || !photos.every((id) => typeof id === 'string' && id.length > 0 && id.length <= 256)) {
+    throw new Error('Name the photos to export by their ids.');
+  }
+  if (typeof given.format !== 'string') throw new Error('Name the format of the photos to export.');
+  const params = { photos: [...photos] };
+  for (const [field, type] of Object.entries(PHOTO_EXPORT_FIELDS)) {
+    if (given[field] === undefined) continue;
+    if (typeof given[field] !== type) throw new Error(`The ${field} of an export of photos is a ${type}.`);
+    params[field] = given[field];
+  }
+  if (given.size !== undefined) {
+    const size = given.size;
+    if (size === null || typeof size !== 'object' || typeof size.mode !== 'string') throw new Error('The size of an export of photos has a mode.');
+    params.size = { mode: size.mode };
+    for (const key of ['pixels', 'width', 'height', 'percent']) {
+      if (size[key] === undefined) continue;
+      if (typeof size[key] !== 'number') throw new Error('The size of an export of photos is in numbers.');
+      params.size[key] = size[key];
+    }
+  }
+  return params;
 }
 /** A name of a file made from the name of a timeline: without what Windows refuses in a name. */
 function fileNameOf(name) {
@@ -1864,14 +1967,82 @@ function installHandlers() {
   });
   ipcMain.handle('columbina:set-theme', (event, theme) => {
     checkSender(event);
-    if (!Object.hasOwn(titleBarThemes, theme)) throw new Error('Unknown application theme.');
-    if (process.platform === 'win32' || process.platform === 'linux') window.setTitleBarOverlay(titleBarThemes[theme]);
-    window.setBackgroundColor(titleBarThemes[theme].color);
+    // One of the two, or a theme of the user's own whose file can be used now.
+    const look = lookOfChoice(theme);
+    if (look === null) throw new Error('Unknown application theme.');
+    showBar(barOf(look));
+    themeLook = look;
     // The next start opens in this theme, before the page has read anything.
     if (preferences.theme !== theme) {
       preferences.theme = theme;
       keepPreferences();
     }
+  });
+  ipcMain.handle('columbina:themes', (event) => {
+    checkSender(event);
+    watchThemesFolder();
+    return { folder: themesFolder(), themes: themeFiles.listThemes(themesFolder()) };
+  });
+  // The bar of the window while a theme is being made: what the page shows of it, in hex, and nothing else.
+  ipcMain.handle('columbina:theme-preview', (event, asked) => {
+    checkSender(event);
+    const color = solidOf(asked?.color);
+    const symbolColor = solidOf(asked?.symbolColor);
+    if (color === null || symbolColor === null) throw new Error('The bar of the window takes colours in hex.');
+    showBar({ color, symbolColor, height: titleBarThemes.moonveil.height });
+  });
+  ipcMain.handle('columbina:theme-save', (event, asked) => {
+    checkSender(event);
+    const theme = themeFiles.checkedTheme(asked);
+    const folder = themesFolder();
+    // A theme that is new is given a file of its own; one that was edited keeps its file.
+    const id = asked.id === null || asked.id === undefined ? themeFiles.newId(folder, theme.name) : asked.id;
+    themeFiles.writeTheme(folder, id, theme);
+    return { id, usable: true, ...theme, problems: [] };
+  });
+  // A theme that is deleted goes to the trash of the system, from where it can be taken back.
+  ipcMain.handle('columbina:theme-delete', async (event, id) => {
+    checkSender(event);
+    await shell.trashItem(themeFiles.fileOf(themesFolder(), id));
+  });
+  // A file that the user chose is read as a theme, and kept in the folder as the application writes a theme.
+  ipcMain.handle('columbina:theme-import', async (event, asked) => {
+    checkSender(event);
+    const words = WORDS[spoken(asked?.language)];
+    const result = await dialog.showOpenDialog(window, {
+      title: words.importTheme, properties: ['openFile'],
+      filters: [{ name: words.themeFiles, extensions: ['json'] }, { name: words.allFiles, extensions: ['*'] }],
+    });
+    const chosen = result.canceled ? undefined : result.filePaths.find((file) => typeof file === 'string' && path.isAbsolute(file));
+    if (chosen === undefined) return null;
+    const read = themeFiles.readThemeAt(chosen) ?? { usable: false, why: 'unreadable' };
+    if (!read.usable) return { imported: false, why: read.why };
+    const folder = themesFolder();
+    const id = themeFiles.newId(folder, read.name);
+    themeFiles.writeTheme(folder, id, read);
+    return { imported: true, id, name: read.name, problems: read.problems };
+  });
+  // A theme of the folder is written where Save As says, as the application writes a theme.
+  ipcMain.handle('columbina:theme-export', async (event, asked) => {
+    checkSender(event);
+    const found = themeFiles.readTheme(themesFolder(), asked?.id);
+    if (!found?.usable) throw new Error('That theme cannot be used, and is not exported.');
+    const words = WORDS[spoken(asked?.language)];
+    const chosen = await dialog.showSaveDialog(window, {
+      title: words.exportTheme, defaultPath: `${found.id}.json`,
+      filters: [{ name: words.themeFiles, extensions: ['json'] }],
+      properties: ['showOverwriteConfirmation'],
+    });
+    if (chosen.canceled) return false;
+    if (typeof chosen.filePath !== 'string' || !path.isAbsolute(chosen.filePath)) throw new Error('Choose a whole path in Save As.');
+    themeFiles.writeThemeAt(chosen.filePath, found);
+    return true;
+  });
+  ipcMain.handle('columbina:theme-folder', async (event) => {
+    checkSender(event);
+    themeFiles.makeFolder(themesFolder());
+    const failed = await shell.openPath(themesFolder());
+    if (failed) throw new Error(failed);
   });
   ipcMain.handle('columbina:pets', (event) => {
     checkSender(event);
@@ -2192,7 +2363,7 @@ function installHandlers() {
     // A window of its own, so that the key is never in the window that shows what a model wrote.
     const opened = new BrowserWindow({
       parent: window, modal: true, width: 540, height: 680, resizable: false, minimizable: false, maximizable: false,
-      show: false, backgroundColor: titleBarThemes[preferences.theme].color, title: 'Columbina',
+      show: false, backgroundColor: barOf(themeLook).color, title: 'Columbina',
       icon: path.join(__dirname, 'icon.ico'),
       webPreferences: { preload: path.join(__dirname, 'key-preload.cjs'), contextIsolation: true, nodeIntegration: false, sandbox: true, webSecurity: true },
     });
@@ -2214,7 +2385,7 @@ function installHandlers() {
     checkKeySender(event);
     const list = await runProgram(['setup', '--list']);
     keyListed = namesAndPages(list);
-    return { ...keyAsked, theme: preferences.theme, list };
+    return { ...keyAsked, theme: lookToTell(), list };
   });
   ipcMain.handle('columbina-key:check', async (event, given) => {
     checkKeySender(event);
@@ -2656,12 +2827,39 @@ function installHandlers() {
       return started;
     }
   });
+  // Photos (PROTOCOL.md, "Exporting photos"): written into a folder that the user chose in the dialog of the system, as a job of the
+  // queue of exports, which the page follows by `render.progress` and cancels as it cancels the export of a timeline. The dialog
+  // opens where the last export of photos went, else in the folder of the project.
+  ipcMain.handle('columbina:engine-photo-export', async (event, asked) => {
+    checkSender(event);
+    refuseStudioElsewhere();
+    const open = studio;
+    if (!open) return { ok: false, error: { code: null, message: 'No project is open in the studio.', data: null } };
+    const params = photoExportOf(asked);
+    const words = WORDS[spoken(asked?.language)];
+    const result = await dialog.showOpenDialog(window, {
+      title: words.exportPhotos, defaultPath: open.photoFolder ?? path.resolve(open.project, ...STUDIO_FOLDER.map(() => '..')),
+      properties: ['openDirectory', 'createDirectory'],
+    });
+    const chosen = result.canceled ? undefined : result.filePaths.find(one => typeof one === 'string' && path.isAbsolute(one));
+    if (chosen === undefined) return { ok: true, result: null };
+    if (studio !== open) return { ok: false, error: { code: null, message: 'The project of the studio was closed meanwhile.', data: null } };
+    open.photoFolder = chosen;
+    const started = await answered(open.session.call('photo.export', { ...params, folder: chosen }));
+    // The page cancels it, and shows its folder, as an export that it started.
+    if (started.ok && typeof started.result?.job === 'string' && !open.jobs.has(started.result.job)) {
+      open.jobs.set(started.result.job, { path: chosen, folder: true });
+    }
+    return started;
+  });
   ipcMain.handle('columbina:engine-reveal', async (event, asked) => {
     checkSender(event);
     refuseStudioElsewhere();
-    // Only the file of an export that this window started, where the engine said it wrote it: the page names no path.
+    // Only the file of an export that this window started, where the engine said it wrote it, or the folder that an export of
+    // photos wrote into: the page names no path.
     const job = typeof asked?.job === 'string' ? studio?.jobs.get(asked.job) : undefined;
     if (!job || !existsSync(job.path)) return false;
+    if (job.folder) return (await shell.openPath(job.path)) === '';
     shell.showItemInFolder(job.path);
     return true;
   });
@@ -2799,7 +2997,7 @@ function installAssistant(one) {
     // A window of its own, so that the secret is never in the window that shows what a model wrote.
     const opened = new BrowserWindow({
       parent: window, modal: true, width: 560, height: 720, resizable: false, minimizable: false, maximizable: false,
-      show: false, backgroundColor: titleBarThemes[preferences.theme].color, title: 'Columbina',
+      show: false, backgroundColor: barOf(themeLook).color, title: 'Columbina',
       icon: path.join(__dirname, 'icon.ico'),
       webPreferences: { preload: path.join(__dirname, `${kind}-preload.cjs`), contextIsolation: true, nodeIntegration: false, sandbox: true, webSecurity: true },
     });
@@ -2821,7 +3019,7 @@ function installAssistant(one) {
   ipcMain.handle(`columbina-${kind}:context`, async (event) => {
     checkAssistantSender(event, one);
     const status = await runProgram([kind, '--status', '--json']);
-    return { ...one.asked, theme: preferences.theme, status };
+    return { ...one.asked, theme: lookToTell(), status };
   });
   ipcMain.handle(`columbina-${kind}:store`, async (event, given) => {
     checkAssistantSender(event, one);
@@ -3127,7 +3325,15 @@ app.whenReady().then(() => {
   installHandlers();
   preferences = readPreferences();
   // The window opens in the theme that was chosen last, so that it does not begin in another one.
-  const theme = titleBarThemes[preferences.theme];
+  // A theme of the user's own whose file is gone, or cannot be used, gives way to its base.
+  const chosen = lookOfChoice(preferences.theme);
+  if (chosen === null) {
+    const id = customThemeOf(preferences.theme);
+    preferences.theme = (id === null ? null : themeFiles.baseOf(themesFolder(), id)) ?? 'moonveil';
+    keepPreferences();
+  }
+  themeLook = chosen ?? { base: preferences.theme, colors: {} };
+  const theme = barOf(themeLook);
   if (process.platform === 'darwin') {
     // On macOS the menu stands at the top of the screen, and the keys that copy and paste, close
     // the window or leave go through it. These are all the menu that the application has there.

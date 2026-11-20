@@ -6,7 +6,11 @@ import { en } from '../src/messages/en';
 import { ja } from '../src/messages/ja';
 import { zhCN } from '../src/messages/zh-CN';
 import { initialSize, sizes, sizeStorageKey, storeSize } from '../src/size';
-import { initialTheme, storeTheme, themes, themeStorageKey } from '../src/themes';
+import {
+  applyTheme, baseColors, colorsOf, contrastIn, contrastProblems, contrastRules, customOf, derivedTokens, initialLook, initialTheme,
+  isThemeChoice, lookOf, normalHex, resolveTheme, sayContrast, storeTheme, themeLookStorageKey, themes, themeStorageKey, themeTokens,
+  type ContrastRule, type Palette, type ThemeToken,
+} from '../src/themes';
 import { blockOf, colourOf, contrast, over, rgbOf, selectorOf, themeColour, tokens, washOf } from './stylesheet';
 
 const read = (file: string) => readFileSync(new URL(`../${file}`, import.meta.url), 'utf8');
@@ -78,6 +82,261 @@ describe('the themes', () => {
     vi.stubGlobal('localStorage', broken);
     expect(initialTheme()).toBe('moonveil');
     expect(() => storeTheme('moonwhite')).not.toThrow();
+  });
+});
+
+/** A colour of a theme as the stylesheet writes it, in hex or as red, green and blue with how much of it there is. */
+function sheetColour(theme: string, name: ThemeToken): { rgb: [number, number, number]; alpha: number } {
+  const block = blockOf(tokens, selectorOf(theme));
+  const hex = new RegExp(`^\\s*--${name}:\\s*(#[0-9a-f]{6});`, 'm').exec(block);
+  return hex ? { rgb: rgbOf(hex[1]), alpha: 1 } : washOf(theme, name);
+}
+
+/** How well the text of a rule stands out in a theme, measured on the stylesheet itself. */
+function measured(theme: string, rule: ContrastRule): number {
+  const page = sheetColour(theme, 'ink-0').rgb;
+  const under = rule.over ? over(sheetColour(theme, rule.over), page) : page;
+  const surface = over(sheetColour(theme, rule.on), under);
+  return contrast(over(sheetColour(theme, rule.text), surface), surface);
+}
+
+describe('the colours of a theme', () => {
+  it('are those that both themes of the stylesheet give, beside the shadow and the light from above', () => {
+    // The block of the light theme names only what differs between the two.
+    const named = [...blockOf(tokens, selectorOf('moonwhite')).matchAll(/^\s*--([a-z0-9-]+):/gm)].map(found => found[1]);
+    expect(named.filter(name => name !== 'shadow' && name !== 'glow').sort()).toEqual([...themeTokens].sort());
+    const root = blockOf(tokens, ':root');
+    for (const token of themeTokens) expect(root, token).toMatch(new RegExp(`^\\s*--${token}:`, 'm'));
+  });
+
+  it.each(themes)('are kept by the page as the stylesheet has them in the theme %s', (theme) => {
+    for (const token of themeTokens) {
+      const sheet = sheetColour(theme, token);
+      const kept = baseColors[theme][token];
+      expect(kept, token).toMatch(sheet.alpha === 1 ? /^#[0-9a-f]{6}$/ : /^#[0-9a-f]{8}$/);
+      expect(rgbOf(kept), token).toEqual(sheet.rgb);
+      // Eight digits say how much there is in steps of 1/255.
+      const alpha = kept.length === 9 ? Number.parseInt(kept.slice(7), 16) / 255 : 1;
+      expect(Math.abs(alpha - sheet.alpha), token).toBeLessThanOrEqual(0.5 / 255);
+    }
+  });
+
+  it('are taken in hex alone, and written in six or eight small digits', () => {
+    expect(normalHex('#ABC')).toBe('#aabbcc');
+    expect(normalHex('#D0567F')).toBe('#d0567f');
+    expect(normalHex('#d0567f80')).toBe('#d0567f80');
+    for (const value of ['red', 'rgb(1 2 3)', '#12', '#1234', '#1234567', 'url(x)', '#fff;}', ' #ffffff', '#ffffff ', '#gggggg', 12, null, undefined, {}, ['#fff']]) {
+      expect(normalHex(value), String(value)).toBeNull();
+    }
+    // Under the names of a theme only, and nothing that every object has.
+    const given = JSON.parse('{"accent": "#ABC", "glow": "#ffffff", "ink-0": "red", "__proto__": "#000000", "constructor": "#000000", "ok": "#1d7a57"}');
+    expect(colorsOf(given)).toEqual({ accent: '#aabbcc', ok: '#1d7a57' });
+    expect(colorsOf(null)).toEqual({});
+    expect(colorsOf(['#ffffff'])).toEqual({});
+  });
+});
+
+describe('a theme of the user\'s own', () => {
+  const same = (palette: Palette, base: 'moonveil' | 'moonwhite', but: ThemeToken[]) =>
+    themeTokens.filter(token => !but.includes(token) && palette[token] !== baseColors[base][token]);
+
+  it.each(themes)('is its base to the digit where it changes nothing, on %s', (base) => {
+    expect(resolveTheme(base, {})).toEqual(baseColors[base]);
+    // A colour written as the base has it changes nothing either, not even what goes with it.
+    expect(resolveTheme(base, { accent: baseColors[base].accent, 'moon-0': baseColors[base]['moon-0'].toUpperCase() })).toEqual(baseColors[base]);
+  });
+
+  it('takes the colours that it names, and keeps the base\'s for the rest that go with nothing it changed', () => {
+    const palette = resolveTheme('moonwhite', { 'ink-2': '#FAFAFA', 'moon-3': '#999', warn: '#7a4f00cc' });
+    expect([palette['ink-2'], palette['moon-3'], palette.warn]).toEqual(['#fafafa', '#999999', '#7a4f00cc']);
+    // The wash of a warning goes with the warning. The button goes with neither surface nor text changed here.
+    expect(palette['warn-wash']).toBe('#7a4f0017');
+    expect(same(palette, 'moonwhite', ['ink-2', 'moon-3', 'warn', 'warn-wash'])).toEqual([]);
+  });
+
+  it('works out the colours that go with the accent', () => {
+    const dark = resolveTheme('moonveil', { accent: '#d0567f' });
+    // As much of it as the base lets through of its own.
+    expect(dark['accent-wash']).toBe('#d0567f1f');
+    expect(dark.focus).toBe('#d0567f99');
+    // A third of the way to the text, and a little more.
+    expect(dark['accent-strong']).toBe('#da8aa2');
+    expect(same(dark, 'moonveil', ['accent', 'accent-wash', 'focus', 'accent-strong', 'accent-ink'])).toEqual([]);
+    const light = resolveTheme('moonwhite', { accent: '#d0567f' });
+    expect([light['accent-wash'], light.focus]).toEqual(['#d0567f14', '#d0567f8c']);
+  });
+
+  it('writes on the accent in whichever of the page and its text stands out more there', () => {
+    // A light accent on the night takes the dark of the page, a dark one the paper of the text.
+    expect(resolveTheme('moonveil', { accent: '#ffe08a' })['accent-ink']).toBe(baseColors.moonveil['ink-0']);
+    expect(resolveTheme('moonveil', { accent: '#2b1a6e' })['accent-ink']).toBe(baseColors.moonveil['moon-0']);
+    expect(resolveTheme('moonwhite', { accent: '#1a3d8f' })['accent-ink']).toBe(baseColors.moonwhite['ink-0']);
+    expect(resolveTheme('moonwhite', { accent: '#c8e6ff' })['accent-ink']).toBe(baseColors.moonwhite['moon-0']);
+    // What lets something through is written on as if it did not.
+    expect(resolveTheme('moonveil', { accent: '#ffe08a', 'ink-0': '#10101080' })['accent-ink']).toBe('#101010');
+    // Where it is named, it is what is named.
+    expect(resolveTheme('moonveil', { accent: '#ffe08a', 'accent-ink': '#123456' })['accent-ink']).toBe('#123456');
+  });
+
+  it('works out the washes of how something went from their colours', () => {
+    const dark = resolveTheme('moonveil', { ok: '#00ff00', warn: '#ffff00', bad: '#ff0000' });
+    expect([dark['ok-wash'], dark['warn-wash'], dark['bad-wash']]).toEqual(['#00ff001a', '#ffff001a', '#ff00001a']);
+    const light = resolveTheme('moonwhite', { ok: '#00ff00', warn: '#ffff00', bad: '#ff0000' });
+    expect([light['ok-wash'], light['warn-wash'], light['bad-wash']]).toEqual(['#00ff0017', '#ffff0017', '#ff000014']);
+  });
+
+  it('works out the lines, the main button and the scrim from the text and the page', () => {
+    const dark = resolveTheme('moonveil', { 'moon-0': '#f0e8d0' });
+    expect([dark.line, dark['line-strong']]).toEqual(['#f0e8d014', '#f0e8d029']);
+    expect(dark.button).toBe('#f0e8d0');
+    // Lighter under the pointer on the night: most of the way to white.
+    expect(dark['button-hover']).toBe('#f9f6ec');
+    // The scrim is the darker of the two, darker still, and lets through as much as the base's.
+    expect(dark.scrim).toBe('#09090aa8');
+    expect(dark['accent-strong']).toBe('#bec1ef');
+    expect(dark['button-ink']).toBe(baseColors.moonveil['button-ink']);
+    const light = resolveTheme('moonwhite', { 'ink-0': '#fff8f0', 'moon-0': '#202020' });
+    expect([light.line, light['line-strong']]).toEqual(['#2020201a', '#20202033']);
+    expect([light.button, light['button-ink']]).toEqual(['#202020', '#fff8f0']);
+    // Black under the pointer on paper.
+    expect(light['button-hover']).toBe('#000000');
+    expect(light.scrim).toBe('#0d0d0d52');
+    // A button that is named is what goes under the pointer, and not the text.
+    expect(resolveTheme('moonveil', { button: '#a3acff' })['button-hover']).toBe('#dadeff');
+    expect(resolveTheme('moonveil', { button: '#a3acff', 'moon-0': '#ffffff' }).button).toBe('#a3acff');
+  });
+
+  it('works out every colour that goes with another, and no other', () => {
+    expect([...derivedTokens].sort()).toEqual([
+      'accent-ink', 'accent-strong', 'accent-wash', 'bad-wash', 'button', 'button-hover', 'button-ink', 'focus', 'line', 'line-strong',
+      'ok-wash', 'scrim', 'warn-wash',
+    ]);
+    // Every colour that is not worked out stays what the base has, whatever else changes.
+    const all = Object.fromEntries(themeTokens.filter(token => !derivedTokens.includes(token)).map(token => [token, '#808080']));
+    for (const base of themes) {
+      const palette = resolveTheme(base, all);
+      for (const token of themeTokens.filter(token => !derivedTokens.includes(token))) expect(palette[token], token).toBe('#808080');
+      for (const token of derivedTokens) expect(palette[token], token).toMatch(/^#[0-9a-f]{6}([0-9a-f]{2})?$/);
+    }
+  });
+
+  it('is named by a choice of its file, whose name holds small letters, digits and hyphens alone', () => {
+    expect(customOf('custom:sakura-2')).toBe('sakura-2');
+    expect(isThemeChoice('custom:sakura-2')).toBe(true);
+    for (const choice of ['custom:', 'custom:Sakura', 'custom:../x', 'custom:a/b', `custom:${'a'.repeat(65)}`, 'custom:a b', 'moonveil', 'sakura']) {
+      expect(customOf(choice), choice).toBeNull();
+    }
+    expect(isThemeChoice('moonwhite')).toBe(true);
+    for (const choice of ['custom:../x', 'constructor', '', null, 7]) expect(isThemeChoice(choice)).toBe(false);
+  });
+
+  it('is worn as told only where the base is one of the two', () => {
+    expect(lookOf({ base: 'moonwhite', colors: { accent: '#ABC', glow: '#fff', ok: 'red' } })).toEqual({ base: 'moonwhite', colors: { accent: '#aabbcc' } });
+    expect(lookOf({ base: 'moonveil' })).toEqual({ base: 'moonveil', colors: {} });
+    for (const value of [null, 'moonwhite', { base: 'sakura', colors: {} }, { base: 'constructor' }, [], { colors: {} }]) expect(lookOf(value)).toBeNull();
+  });
+});
+
+describe('how well text stands out', () => {
+  it('is measured by a table that holds the text, the explaining words, the accent, the buttons and how things went', () => {
+    const pairs = contrastRules.map(rule => `${rule.text} on ${rule.on}${rule.over ? ` over ${rule.over}` : ''} ${rule.least}`);
+    for (const surface of ['ink-0', 'ink-1', 'ink-2', 'ink-3', 'ink-4']) {
+      expect(pairs).toContain(`moon-0 on ${surface} 7`);
+      expect(pairs).toContain(`moon-1 on ${surface} 4.5`);
+    }
+    expect(pairs).toEqual(expect.arrayContaining([
+      'moon-2 on ink-2 4.5', 'accent on ink-0 4.5', 'accent-ink on accent 4.5', 'button-ink on button 7', 'button-ink on button-hover 7',
+      'ok on ok-wash over ink-2 4.5', 'warn on warn-wash over ink-2 4.5', 'bad on bad-wash over ink-2 4.5', 'warn on warn-wash over ink-0 4.5',
+    ]));
+    // What is read, and what explains, as the stylesheet says.
+    expect(tokens.replace(/\s*\n\s*\*\s*/g, ' ')).toContain('7 to 1 or more for what is read, 4.5 to 1 or more for what explains');
+    expect(new Set(contrastRules.map(rule => rule.least))).toEqual(new Set([7, 4.5]));
+  });
+
+  it.each(themes)('is enough for every rule of the table in the theme %s, as the stylesheet has it and as the page keeps it', (theme) => {
+    for (const rule of contrastRules) {
+      const said = `${rule.text} on ${rule.on}${rule.over ? ` over ${rule.over}` : ''}`;
+      expect(measured(theme, rule), said).toBeGreaterThanOrEqual(rule.least);
+      expect(Math.abs(contrastIn(baseColors[theme], rule) - measured(theme, rule)), said).toBeLessThan(0.05);
+    }
+    expect(contrastProblems(baseColors[theme])).toEqual([]);
+  });
+
+  it('is told of where a theme of the user\'s own falls short, and each pair with what it has', () => {
+    // Grey text on a grey page, and a pale warning.
+    const palette = resolveTheme('moonwhite', { 'moon-1': '#9a9a9a', warn: '#e0c080' });
+    const found = contrastProblems(palette);
+    expect(found.map(({ rule }) => `${rule.text} on ${rule.on}${rule.over ? ` over ${rule.over}` : ''}`)).toEqual([
+      'moon-1 on ink-0', 'moon-1 on ink-1', 'moon-1 on ink-2', 'moon-1 on ink-3', 'moon-1 on ink-4',
+      'warn on warn-wash over ink-0', 'warn on warn-wash over ink-2',
+    ]);
+    for (const { rule, contrast: had } of found) expect(had).toBeLessThan(rule.least);
+    expect(sayContrast(found[0].contrast)).toBe('2.5');
+    // Just below what is needed never reads as enough.
+    expect(sayContrast(4.4999)).toBe('4.4');
+    expect(sayContrast(7)).toBe('7');
+  });
+});
+
+describe('putting a theme on', () => {
+  /** The root of a page, as far as a theme touches it. */
+  const rootOf = () => {
+    const properties = new Map<string, string>();
+    return {
+      dataset: {} as Record<string, string>,
+      style: {
+        setProperty: (name: string, value: string) => { properties.set(name, value); },
+        removeProperty: (name: string) => { properties.delete(name); return ''; },
+      },
+      properties,
+    };
+  };
+
+  it('is the stylesheet alone for each of the two, with nothing written on the root', () => {
+    const root = rootOf();
+    for (const theme of themes) {
+      applyTheme({ base: theme, colors: {} }, root as unknown as HTMLElement);
+      expect(root.dataset.theme).toBe(theme);
+      expect(root.properties.size).toBe(0);
+    }
+  });
+
+  it('writes every colour of a theme of the user\'s own on the root over its base, and takes them away with it', () => {
+    const root = rootOf();
+    applyTheme({ base: 'moonwhite', colors: { accent: '#d0567f', glow: 'url(x)' } as never }, root as unknown as HTMLElement);
+    expect(root.dataset.theme).toBe('moonwhite');
+    expect([...root.properties.keys()].sort()).toEqual(themeTokens.map(token => `--${token}`).sort());
+    expect(root.properties.get('--accent')).toBe('#d0567f');
+    expect(root.properties.get('--ink-0')).toBe(baseColors.moonwhite['ink-0']);
+    for (const value of root.properties.values()) expect(value).toMatch(/^#[0-9a-f]{6}([0-9a-f]{2})?$/);
+    applyTheme({ base: 'moonveil', colors: {} }, root as unknown as HTMLElement);
+    expect(root.dataset.theme).toBe('moonveil');
+    expect(root.properties.size).toBe(0);
+  });
+
+  it('is a theme of the user\'s own as it was last chosen, before the shell has said anything', () => {
+    const kept = storage();
+    vi.stubGlobal('localStorage', kept);
+    storeTheme('custom:sakura', { base: 'moonwhite', colors: { accent: '#d0567f', glow: '#fff' } as never });
+    expect(initialTheme()).toBe('custom:sakura');
+    expect(JSON.parse(kept.kept[themeLookStorageKey])).toEqual({ choice: 'custom:sakura', base: 'moonwhite', colors: { accent: '#d0567f' } });
+    expect(initialLook()).toEqual({ base: 'moonwhite', colors: { accent: '#d0567f' } });
+    // What was kept of another theme is not this one's.
+    expect(initialLook('custom:other')).toEqual({ base: 'moonveil', colors: {} });
+    // One of the two keeps nothing beside its name.
+    storeTheme('moonwhite');
+    expect(kept.kept).toEqual({ [themeStorageKey]: 'moonwhite' });
+    expect(initialLook()).toEqual({ base: 'moonwhite', colors: {} });
+  });
+
+  it('is the dark one where what was kept of a theme of the user\'s own cannot be read', () => {
+    for (const look of ['{"choice": "custom:sakura", "base": "sakura"}', '{"choice": "custom:sakura"', 'null', '7']) {
+      vi.stubGlobal('localStorage', storage({ [themeStorageKey]: 'custom:sakura', [themeLookStorageKey]: look }));
+      expect(initialLook()).toEqual({ base: 'moonveil', colors: {} });
+    }
+    vi.stubGlobal('localStorage', broken);
+    expect(initialLook('custom:sakura')).toEqual({ base: 'moonveil', colors: {} });
+    expect(() => storeTheme('custom:sakura', { base: 'moonwhite', colors: {} })).not.toThrow();
   });
 });
 
@@ -153,8 +412,10 @@ describe('the size of type', () => {
     // Every choice that the window keeps has a name of its own. Two under one name would undo each other.
     const sources = ['src/app/App.tsx', 'src/app/locale.ts', 'src/app/opening.ts', 'src/BackgroundMusic.tsx', 'src/size.ts', 'src/themes.ts'];
     const names = sources.flatMap(file => [...read(file).matchAll(/[kK]ey = '(columbina-[^']+)';/g)].map(found => found[1]));
-    // One of them keeps whether the conversation beside the studio is put away.
-    expect(names).toHaveLength(7);
+    // One of them keeps whether the conversation beside the studio is put away, and one what the
+    // theme of the user's own that was chosen looks like.
+    expect(names).toHaveLength(8);
+    expect(names).toContain(themeLookStorageKey);
     expect(names).toContain('columbina-studio-conversation');
     expect(new Set(names).size).toBe(names.length);
     expect(names).toContain(sizeStorageKey);
@@ -165,6 +426,10 @@ describe('the size of type', () => {
     for (const page of ['src/main.tsx', 'src/key/main.tsx']) {
       expect(read(page), page).toContain('document.documentElement.dataset.size = initialSize();');
     }
+    // And so is the theme of the main window, as it looked when it was chosen last.
+    const main = read('src/main.tsx');
+    expect(main).toContain('applyTheme(initialLook());');
+    expect(main.indexOf('applyTheme(initialLook());')).toBeLessThan(main.indexOf('ReactDOM.createRoot'));
   });
 });
 
@@ -278,9 +543,10 @@ describe('the status line under full access', () => {
   });
 
   it.each(themes)('can be read in the theme %s', (theme) => {
-    // The words of a warning on the wash of a warning, over the page.
-    const under = over(washOf(theme, 'warn-wash'), rgbOf(themeColour(theme, 'ink-0')));
-    expect(contrast(rgbOf(themeColour(theme, 'warn')), under)).toBeGreaterThanOrEqual(4.5);
+    // The words of a warning on the wash of a warning, over the page: a rule of the table that every theme is measured by.
+    const rule = contrastRules.find(each => each.text === 'warn' && each.on === 'warn-wash' && each.over === 'ink-0');
+    expect(rule).toEqual({ text: 'warn', on: 'warn-wash', over: 'ink-0', least: 4.5 });
+    expect(measured(theme, rule!)).toBeGreaterThanOrEqual(4.5);
   });
 
   it('measures contrast as the guidelines do', () => {

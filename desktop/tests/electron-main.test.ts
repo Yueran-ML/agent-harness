@@ -15,6 +15,10 @@ import { EngineWorld, loadEngine } from './engineFakes';
 
 const mainPath = fileURLToPath(new URL('../electron/main.cjs', import.meta.url));
 const source = readFileSync(mainPath, 'utf8');
+// The themes of the user's own are the shell's own part here, over files that the tests hold.
+const themesPath = fileURLToPath(new URL('../electron/themes.cjs', import.meta.url));
+const themesSource = readFileSync(themesPath, 'utf8');
+const themesFolder = path.resolve('/columbina-test/userData/themes');
 
 const preferencesFile = path.resolve('/columbina-test/userData/preferences.json');
 const logFile = path.resolve('/columbina-test/logs/columbina-service.log');
@@ -44,6 +48,8 @@ interface System {
   argv?: string[];
   /** What happens to the application after its script ran and before it is ready, such as a second start. */
   beforeReady?: (app: EventEmitter) => void;
+  /** The files in the folder of the themes when the shell starts, by their names, and what they hold. */
+  themes?: Record<string, string>;
 }
 
 /** What a login shell writes by itself, before it says its PATH. */
@@ -317,7 +323,12 @@ async function shellHarness(kept?: string, env: Record<string, string> = {}, sys
     show = vi.fn();
     constructor(public options: unknown) { super(); notifications.push(this); }
   }
-  const world = { openExternal: vi.fn(), showItemInFolder: vi.fn(), openPath: vi.fn(async (_folder: string) => '') };
+  // The files that a theme is read from and written to, by their paths: the folder of the themes, and wherever the user chose.
+  const themeDisk = new Map<string, string>(Object.entries(system.themes ?? {}).map(([name, text]) => [path.join(themesFolder, name), text]));
+  const world = {
+    openExternal: vi.fn(), showItemInFolder: vi.fn(), openPath: vi.fn(async (_folder: string) => ''),
+    trashItem: vi.fn(async (file: string) => { themeDisk.delete(path.resolve(file)); }),
+  };
   // The icons that the shell put in the tray, and the pictures that it made for them.
   const trays: any[] = [];
   class TestTray extends EventEmitter {
@@ -407,6 +418,44 @@ async function shellHarness(kept?: string, env: Record<string, string> = {}, sys
   const shellProcess = { platform, env, execPath: 'Columbina.exe', resourcesPath: resources, argv: ['Columbina.exe', ...(system.argv ?? [])], pid: 4242, kill };
   modules['node:net'] = engines.net;
   modules['./engine.cjs'] = loadEngine(modules, { process: shellProcess, setTimeout, clearTimeout });
+  // The folder of the themes, and the watches over it, each with what it calls.
+  const themeWatches: (EventEmitter & { folder: string; changed: () => void; close: any })[] = [];
+  const themeFs = {
+    lstatSync: (file: string) => {
+      const text = themeDisk.get(path.resolve(file));
+      if (text === undefined) throw missing(file);
+      return { isFile: () => true, size: Buffer.byteLength(text) };
+    },
+    readFileSync: (file: string) => {
+      const text = themeDisk.get(path.resolve(file));
+      if (text === undefined) throw missing(file);
+      return text;
+    },
+    readdirSync: (folder: string) => [...themeDisk.keys()].filter(file => path.dirname(file) === path.resolve(folder)).map(file => path.basename(file)),
+    writeFileSync: vi.fn((file: string, text: string) => { themeDisk.set(path.resolve(file), String(text)); }),
+    renameSync: vi.fn((from: string, to: string) => {
+      const text = themeDisk.get(path.resolve(from));
+      if (text === undefined) throw missing(from);
+      themeDisk.delete(path.resolve(from));
+      themeDisk.set(path.resolve(to), text);
+    }),
+    mkdirSync: vi.fn(),
+    watch: vi.fn((folder: string, changed: () => void) => {
+      const watching = Object.assign(new EventEmitter(), { folder, changed, close: vi.fn() });
+      themeWatches.push(watching);
+      return watching;
+    }),
+  };
+  const themesModule = { exports: {} as Record<string, unknown> };
+  runInNewContext(themesSource, {
+    require: (name: string) => {
+      if (name === 'node:fs') return themeFs;
+      if (name === 'node:path') return path;
+      throw new Error(`Unexpected module: ${name}`);
+    },
+    module: themesModule, exports: themesModule.exports, setTimeout, clearTimeout,
+  }, { filename: themesPath });
+  modules['./themes.cjs'] = themesModule.exports;
   runInNewContext(source, {
     require: (name: string) => { if (!(name in modules)) throw new Error(`Unexpected module: ${name}`); return modules[name]; },
     __dirname: path.dirname(mainPath),
@@ -450,7 +499,7 @@ async function shellHarness(kept?: string, env: Record<string, string> = {}, sys
     dialog, files, gone, absent, listed, preferences, writeFileSync, notifications, Notification: TestNotification, system: world, net,
     partitions, trays, pictures,
     setups, setup, keyWindow, asKeyWindow, feishuWindow, asFeishuWindow, wecomWindow, asWecomWindow, menu, logins, signIns, bots,
-    lineReaders, engines, migrations,
+    lineReaders, engines, migrations, themeDisk, themeFs, themeWatches,
     live: () => live, peakLive: () => peakLive,
   };
 }
@@ -661,6 +710,243 @@ describe('Electron window themes', () => {
     const unrelatedFrame = { sender: shell.event.sender, senderFrame: { url: shell.event.senderFrame.url } };
     expect(() => shell.handlers.get('columbina:set-theme')!(unrelatedFrame, themes[0])).toThrow('IPC sender');
     expect(shell.window.setTitleBarOverlay).not.toHaveBeenCalled();
+  });
+});
+
+describe('the themes of the user\'s own', () => {
+  /** The text of the file of a theme, with whatever is given over what makes it one. */
+  const themeText = (given: Record<string, unknown> = {}) => JSON.stringify({
+    'columbina-theme': 1, name: 'Sakura', base: 'moonwhite', colors: { accent: '#d0567f' }, ...given,
+  });
+  const inFolder = (name: string) => path.join(themesFolder, name);
+  const bar = (theme: string) => ({ color: themeColour(theme, 'ink-0'), symbolColor: themeColour(theme, 'moon-0'), height: 40 });
+  const sakura = { 'sakura.json': themeText({ colors: { 'ink-0': '#FBF5F6', 'moon-0': '#2a1b20cc', accent: '#d0567f' } }) };
+
+  it('are listed from their folder as they are read, and the folder is watched from then on', async () => {
+    const shell = await shellHarness(undefined, {}, {
+      themes: {
+        ...sakura, 'broken.json': '{', 'odd.json': themeText({ colors: { glow: '#ffffff', accent: 'red', ok: '#0A0' } }),
+        'Upper.json': themeText(), 'notes.txt': 'not a theme',
+      },
+    });
+    expect(shell.themeFs.watch).not.toHaveBeenCalled();
+    expect(await shell.invoke('themes')).toEqual({
+      folder: themesFolder,
+      themes: [
+        { id: 'broken', usable: false, why: 'json' },
+        { id: 'odd', usable: true, name: 'Sakura', base: 'moonwhite', colors: { ok: '#00aa00' }, problems: [{ key: 'glow', why: 'unknown' }, { key: 'accent', why: 'value' }] },
+        { id: 'sakura', usable: true, name: 'Sakura', base: 'moonwhite', colors: { 'ink-0': '#fbf5f6', 'moon-0': '#2a1b20cc', accent: '#d0567f' }, problems: [] },
+      ],
+    });
+    expect(shell.themeFs.mkdirSync).toHaveBeenCalledWith(themesFolder, { recursive: true });
+    expect(shell.themeWatches.map(watching => watching.folder)).toEqual([themesFolder]);
+    // Listed again, the folder is watched by the one watch.
+    await shell.invoke('themes');
+    expect(shell.themeWatches).toHaveLength(1);
+    // A watch that failed is made again at the next listing.
+    shell.themeWatches[0].emit('error', new Error('The folder went away.'));
+    expect(shell.themeWatches[0].close).toHaveBeenCalled();
+    await shell.invoke('themes');
+    expect(shell.themeWatches).toHaveLength(2);
+  });
+
+  it('tell the page once a change in their folder has settled', async () => {
+    vi.useFakeTimers();
+    try {
+      const shell = await shellHarness();
+      await shell.invoke('themes');
+      const told = () => shell.sent.filter(([channel]) => channel === 'columbina:themes').length;
+      for (let at = 0; at < 3; at += 1) shell.themeWatches[0].changed();
+      await vi.advanceTimersByTimeAsync(199);
+      expect(told()).toBe(0);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(told()).toBe(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('are kept as the application writes a theme, beside their place first, each new one in a file of its own', async () => {
+    const shell = await shellHarness();
+    const kept = await shell.invoke('theme-save', { id: null, name: ' Sakura Night ', base: 'moonwhite', colors: { accent: '#D0567F', ok: '#0a0' } });
+    expect(kept).toEqual({ id: 'sakura-night', usable: true, name: 'Sakura Night', base: 'moonwhite', colors: { accent: '#d0567f', ok: '#00aa00' }, problems: [] });
+    const text = `${JSON.stringify({ 'columbina-theme': 1, name: 'Sakura Night', base: 'moonwhite', colors: { accent: '#d0567f', ok: '#00aa00' } }, null, 2)}\n`;
+    expect(shell.themeDisk.get(inFolder('sakura-night.json'))).toBe(text);
+    expect(shell.themeFs.writeFileSync).toHaveBeenCalledWith(inFolder('sakura-night.json.tmp'), text, 'utf8');
+    expect(shell.themeFs.renameSync).toHaveBeenCalledWith(inFolder('sakura-night.json.tmp'), inFolder('sakura-night.json'));
+    expect(shell.themeDisk.has(inFolder('sakura-night.json.tmp'))).toBe(false);
+    // Another new one of the same name has a file of its own; one that was edited keeps its file.
+    expect((await shell.invoke('theme-save', { id: null, name: 'Sakura night', base: 'moonveil', colors: {} })).id).toBe('sakura-night-2');
+    expect((await shell.invoke('theme-save', { id: 'sakura-night', name: 'Renamed', base: 'moonveil', colors: {} })).id).toBe('sakura-night');
+    expect(JSON.parse(shell.themeDisk.get(inFolder('sakura-night.json'))!).name).toBe('Renamed');
+    // A name of no ASCII letters gives a file named `theme`.
+    expect((await shell.invoke('theme-save', { id: null, name: '樱花', base: 'moonveil', colors: {} })).id).toBe('theme');
+  });
+
+  it('are refused whole where anything that the page hands over to be kept is wrong, and nothing is written', async () => {
+    const shell = await shellHarness();
+    const good = { id: null, name: 'Sakura', base: 'moonwhite', colors: { accent: '#d0567f' } };
+    for (const asked of [
+      undefined, null, 'sakura', { ...good, name: '' }, { ...good, name: 'n'.repeat(61) }, { ...good, base: 'frostlight' },
+      { ...good, colors: { accent: 'red' } }, { ...good, colors: { accent: 'url(x)' } }, { ...good, colors: { accent: '#fff;}' } },
+      { ...good, colors: { glow: '#ffffff' } }, { ...good, colors: JSON.parse('{"__proto__": "#ffffff"}') }, { ...good, colors: { constructor: '#fff' } },
+      { ...good, id: '../sakura' }, { ...good, id: 'Sakura' }, { ...good, id: 'a/b' }, { ...good, id: 7 },
+    ]) {
+      expect(() => shell.invoke('theme-save', asked), JSON.stringify(asked)).toThrow();
+    }
+    expect(shell.themeFs.writeFileSync).not.toHaveBeenCalled();
+    expect(shell.themeDisk.size).toBe(0);
+  });
+
+  it('go to the trash of the system when they are deleted, and nothing outside their folder does', async () => {
+    const shell = await shellHarness(undefined, {}, { themes: sakura });
+    await shell.invoke('theme-delete', 'sakura');
+    expect(shell.system.trashItem).toHaveBeenCalledExactlyOnceWith(inFolder('sakura.json'));
+    expect(shell.themeDisk.has(inFolder('sakura.json'))).toBe(false);
+    for (const id of ['../sakura', 'a/b', '..\\preferences', '', 'Sakura', 'sakura.json', null, 7, { id: 'sakura' }]) {
+      await expect((async () => shell.invoke('theme-delete', id))(), String(id)).rejects.toThrow('A theme is named by its file.');
+    }
+    expect(shell.system.trashItem).toHaveBeenCalledOnce();
+  });
+
+  it('are imported from a file that the user chose, and kept as the application writes a theme', async () => {
+    const shell = await shellHarness(undefined, {}, { themes: { 'sakura.json': themeText() } });
+    const chosen = path.resolve('/downloads/Sakura.json');
+    shell.themeDisk.set(chosen, `﻿${themeText({ colors: { ACCENT: '#fff', accent: '#ABC' }, comment: 'by a friend' })}`);
+    shell.dialog.showOpenDialog.mockResolvedValueOnce({ canceled: false, filePaths: [chosen] });
+    expect(await shell.invoke('theme-import', { language: 'zh-CN' }))
+      .toEqual({ imported: true, id: 'sakura-2', name: 'Sakura', problems: [{ key: 'ACCENT', why: 'unknown' }] });
+    expect(shell.themeDisk.get(inFolder('sakura-2.json')))
+      .toBe(`${JSON.stringify({ 'columbina-theme': 1, name: 'Sakura', base: 'moonwhite', colors: { accent: '#aabbcc' } }, null, 2)}\n`);
+    const [over, options] = shell.dialog.showOpenDialog.mock.calls.at(-1)!;
+    expect(over).toBe(shell.window);
+    expect(options).toEqual({
+      title: '导入主题', properties: ['openFile'],
+      filters: [{ name: '主题', extensions: ['json'] }, { name: '所有文件', extensions: ['*'] }],
+    });
+    // Nothing chosen, nothing kept.
+    expect(await shell.invoke('theme-import', { language: 'en' })).toBeNull();
+    // A file that is no theme is said to be none, and is not kept.
+    shell.themeDisk.set(chosen, themeText({ base: 'frostlight' }));
+    shell.dialog.showOpenDialog.mockResolvedValueOnce({ canceled: false, filePaths: [chosen] });
+    expect(await shell.invoke('theme-import', { language: 'en' })).toEqual({ imported: false, why: 'base' });
+    shell.dialog.showOpenDialog.mockResolvedValueOnce({ canceled: false, filePaths: [path.resolve('/downloads/gone.json')] });
+    expect(await shell.invoke('theme-import', { language: 'en' })).toEqual({ imported: false, why: 'unreadable' });
+    expect([...shell.themeDisk.keys()].filter(file => path.dirname(file) === themesFolder).sort())
+      .toEqual([inFolder('sakura-2.json'), inFolder('sakura.json')]);
+  });
+
+  it('are exported where Save As says, as the application writes a theme', async () => {
+    const shell = await shellHarness(undefined, {}, { themes: { 'sakura.json': `﻿${themeText({ colors: { accent: '#ABC', glow: '#fff' } })}`, 'broken.json': '{' } });
+    const to = path.resolve('/shared/sakura.json');
+    shell.dialog.showSaveDialog.mockResolvedValueOnce({ canceled: false, filePath: to });
+    expect(await shell.invoke('theme-export', { id: 'sakura', language: 'ja' })).toBe(true);
+    expect(shell.themeDisk.get(to)).toBe(`${JSON.stringify({ 'columbina-theme': 1, name: 'Sakura', base: 'moonwhite', colors: { accent: '#aabbcc' } }, null, 2)}\n`);
+    const [over, options] = shell.dialog.showSaveDialog.mock.calls.at(-1)!;
+    expect(over).toBe(shell.window);
+    expect(options).toEqual({
+      title: 'テーマを書き出す', defaultPath: 'sakura.json', filters: [{ name: 'テーマ', extensions: ['json'] }], properties: ['showOverwriteConfirmation'],
+    });
+    expect(await shell.invoke('theme-export', { id: 'sakura', language: 'en' })).toBe(false);
+    for (const id of ['broken', 'gone']) {
+      await expect((async () => shell.invoke('theme-export', { id, language: 'en' }))()).rejects.toThrow('cannot be used');
+    }
+    await expect((async () => shell.invoke('theme-export', { id: '../preferences', language: 'en' }))()).rejects.toThrow('A theme is named by its file.');
+    expect(shell.dialog.showSaveDialog).toHaveBeenCalledTimes(2);
+  });
+
+  it('have their folder opened, made where it is not there', async () => {
+    const shell = await shellHarness();
+    await shell.invoke('theme-folder');
+    expect(shell.themeFs.mkdirSync).toHaveBeenCalledWith(themesFolder, { recursive: true });
+    expect(shell.system.openPath).toHaveBeenCalledWith(themesFolder);
+    shell.system.openPath.mockResolvedValueOnce('No application opens it.');
+    await expect((async () => shell.invoke('theme-folder'))()).rejects.toThrow('No application opens it.');
+  });
+
+  it('draw the bar of the window in the surface and the text that they name, and are kept for the next start', async () => {
+    const shell = await shellHarness(undefined, {}, { themes: { ...sakura, 'accent.json': themeText({ base: 'moonveil' }) } });
+    shell.invoke('set-theme', 'custom:sakura');
+    // What lets something through is drawn as if it did not.
+    const drawn = { color: '#fbf5f6', symbolColor: '#2a1b20', height: 40 };
+    expect(shell.window.setTitleBarOverlay).toHaveBeenLastCalledWith(drawn);
+    expect(shell.window.setBackgroundColor).toHaveBeenLastCalledWith('#fbf5f6');
+    expect(shell.preferences().theme).toBe('custom:sakura');
+    // One that names neither is drawn in its base.
+    shell.invoke('set-theme', 'custom:accent');
+    expect(shell.window.setTitleBarOverlay).toHaveBeenLastCalledWith(bar('moonveil'));
+    // The windows that open later wear it.
+    shell.invoke('set-theme', 'custom:sakura');
+    expect(await shell.invoke('engine-scopes-window', { open: true, loaded: false, language: 'en' })).toEqual({ open: true });
+    const scopes = shell.windows.at(-1);
+    expect(scopes.options.backgroundColor).toBe('#fbf5f6');
+    expect(shell.handlers.get('columbina-scopes:context')!({ sender: scopes.webContents, senderFrame: scopes.webContents.mainFrame })).toMatchObject({
+      theme: { base: 'moonwhite', colors: { 'ink-0': '#fbf5f6', 'moon-0': '#2a1b20cc', accent: '#d0567f' } },
+    });
+  });
+
+  it('are refused where their file is gone or cannot be used, and the window stays as it is', async () => {
+    const shell = await shellHarness(undefined, {}, { themes: { 'broken.json': '{', 'old.json': themeText({ 'columbina-theme': 2 }) } });
+    for (const theme of ['custom:broken', 'custom:old', 'custom:gone', 'custom:', 'custom:../x', 'custom:Sakura', 'custom:constructor/..']) {
+      expect(() => shell.invoke('set-theme', theme), theme).toThrow('Unknown application theme.');
+    }
+    expect(shell.window.setTitleBarOverlay).not.toHaveBeenCalled();
+    expect(shell.preferences()).toBeNull();
+  });
+
+  it('draw the bar while one is being made in two colours in hex, and in nothing else', async () => {
+    const shell = await shellHarness();
+    shell.invoke('theme-preview', { color: '#FBF5F6', symbolColor: '#2a1b20cc', more: 'url(x)' });
+    expect(shell.window.setTitleBarOverlay).toHaveBeenLastCalledWith({ color: '#fbf5f6', symbolColor: '#2a1b20', height: 40 });
+    expect(shell.window.setBackgroundColor).toHaveBeenLastCalledWith('#fbf5f6');
+    for (const asked of [
+      undefined, null, {}, { color: '#fbf5f6' }, { color: 'red', symbolColor: '#000000' }, { color: '#fbf5f6', symbolColor: 'url(x)' },
+      { color: '#fff;} body{', symbolColor: '#000000' }, { color: 'rgb(1 2 3)', symbolColor: '#000' }, { color: 0xfbf5f6, symbolColor: '#000' },
+    ]) {
+      expect(() => shell.invoke('theme-preview', asked), JSON.stringify(asked)).toThrow('The bar of the window takes colours in hex.');
+    }
+    expect(shell.window.setTitleBarOverlay).toHaveBeenCalledOnce();
+    // Nothing of it is kept.
+    expect(shell.preferences()).toBeNull();
+  });
+
+  it('are reached from their own window only', async () => {
+    const shell = await shellHarness(undefined, {}, { themes: sakura });
+    const calls: [string, unknown][] = [
+      ['themes', undefined], ['theme-save', { id: null, name: 'x', base: 'moonveil', colors: {} }], ['theme-delete', 'sakura'],
+      ['theme-import', { language: 'en' }], ['theme-export', { id: 'sakura', language: 'en' }], ['theme-folder', undefined],
+      ['theme-preview', { color: '#000000', symbolColor: '#ffffff' }], ['set-theme', 'custom:sakura'],
+    ];
+    for (const [name, asked] of calls) {
+      await expect((async () => shell.handlers.get(`columbina:${name}`)!(shell.unrelated, asked))(), name).rejects.toThrow('IPC sender');
+    }
+    expect(shell.system.trashItem).not.toHaveBeenCalled();
+    expect(shell.dialog.showOpenDialog).not.toHaveBeenCalled();
+    expect(shell.themeFs.writeFileSync).not.toHaveBeenCalled();
+    expect(shell.window.setTitleBarOverlay).not.toHaveBeenCalled();
+  });
+
+  it('open the window in the one that was chosen last, and the other windows too', async () => {
+    const shell = await shellHarness(JSON.stringify({ theme: 'custom:sakura' }), { COLUMBINA_SERVICE_EXECUTABLE: python }, { themes: sakura });
+    expect(shell.window.options.backgroundColor).toBe('#fbf5f6');
+    expect(shell.window.options.titleBarOverlay).toEqual({ color: '#fbf5f6', symbolColor: '#2a1b20', height: 40 });
+    // Nothing is written while it can be used.
+    expect(shell.writeFileSync).not.toHaveBeenCalled();
+    shell.setup.answer = () => ({ out: '{"use": null, "services": []}\n', code: 0 });
+    void shell.invoke('set-up-service', { language: 'en' });
+    await Promise.resolve();
+    expect(shell.keyWindow().options.backgroundColor).toBe('#fbf5f6');
+    expect((await shell.asKeyWindow('context')).theme).toEqual({ base: 'moonwhite', colors: { 'ink-0': '#fbf5f6', 'moon-0': '#2a1b20cc', accent: '#d0567f' } });
+  });
+
+  it.each([
+    ['whose file is gone', {}, 'moonveil'],
+    ['whose file cannot be used', { 'sakura.json': themeText({ 'columbina-theme': 2 }) }, 'moonwhite'],
+    ['whose file is no JSON', { 'sakura.json': '{"base": "moonwhite"' }, 'moonveil'],
+  ])('open in the base of one %s, and keep that', async (_what, files, base) => {
+    const shell = await shellHarness(JSON.stringify({ theme: 'custom:sakura', recent: [] }), {}, { themes: files });
+    expect(shell.window.options.titleBarOverlay).toEqual(bar(base));
+    expect(shell.preferences().theme).toBe(base);
   });
 });
 
@@ -1441,7 +1727,7 @@ describe('the window for the key', () => {
   it('is told what is set up, and what it was opened for', async () => {
     const { shell } = await opened({ service: 'deepseek', language: 'zh-CN' }, JSON.stringify({ theme: 'moonwhite' }));
     await expect(shell.asKeyWindow('context')).resolves.toEqual({
-      service: 'deepseek', language: 'zh-CN', theme: 'moonwhite', list,
+      service: 'deepseek', language: 'zh-CN', theme: { base: 'moonwhite', colors: {} }, list,
     });
     expect(shell.setups.at(-1)!.args).toEqual(['-m', 'columbina', 'setup', '--list']);
   });
@@ -2950,7 +3236,7 @@ describe('the assistant in Feishu', () => {
 
     it('tells its page the language, the theme and what is set up', async () => {
       const { shell } = await opened(JSON.stringify({ theme: 'moonwhite' }));
-      await expect(shell.asFeishuWindow('context')).resolves.toEqual({ language: 'zh-CN', theme: 'moonwhite', status: app });
+      await expect(shell.asFeishuWindow('context')).resolves.toEqual({ language: 'zh-CN', theme: { base: 'moonwhite', colors: {} }, status: app });
       expect(shell.setups.at(-1)!.args).toEqual(['-m', 'columbina', 'feishu', '--status', '--json']);
       // A language that the shell does not speak is English.
       await shell.asFeishuWindow('close');
@@ -3263,7 +3549,7 @@ describe('the assistant in WeCom', () => {
 
     it('tells its page the language, the theme and the bot, and says when it has closed whether a bot was stored there', async () => {
       const { shell, closed } = await opened(JSON.stringify({ theme: 'moonwhite' }));
-      await expect(shell.asWecomWindow('context')).resolves.toEqual({ language: 'ja', theme: 'moonwhite', status: bot });
+      await expect(shell.asWecomWindow('context')).resolves.toEqual({ language: 'ja', theme: { base: 'moonwhite', colors: {} }, status: bot });
       expect(shell.setups.at(-1)!.args).toEqual(['-m', 'columbina', 'wecom', '--status', '--json']);
       await shell.asWecomWindow('store', { bot_id: 'aibTestBot0123', secret: 'made up' });
       await shell.asWecomWindow('close');
@@ -4642,10 +4928,10 @@ describe('the engine of the studio', () => {
     await shell.invoke('engine-scopes-window', { open: true, loaded: false, language: 'zh-CN' });
     expect(shell.windows).toHaveLength(before + 1);
     expect(shell.sent.filter(([channel]) => channel === 'columbina-scopes:context').at(-1)![1])
-      .toEqual({ session: 1, loaded: false, language: 'zh-CN', theme: 'moonveil' });
+      .toEqual({ session: 1, loaded: false, language: 'zh-CN', theme: { base: 'moonveil', colors: {} } });
     const as = (name: string, ...args: unknown[]) => shell.handlers.get(`columbina-scopes:${name}`)!(
       { sender: scopes.webContents, senderFrame: scopes.webContents.mainFrame }, ...args);
-    expect(await as('context')).toEqual({ session: 1, loaded: false, language: 'zh-CN', theme: 'moonveil' });
+    expect(await as('context')).toEqual({ session: 1, loaded: false, language: 'zh-CN', theme: { base: 'moonveil', colors: {} } });
     // The main window, or a frame of another page, is not the window of the scopes.
     expect(() => shell.handlers.get('columbina-scopes:context')!(shell.event)).toThrow('not the window of the scopes');
     expect(() => shell.handlers.get('columbina-scopes:context')!({ sender: scopes.webContents, senderFrame: { url: 'file:///elsewhere/scopes.html' } }))
@@ -4908,6 +5194,56 @@ describe('the engine of the studio', () => {
     }
   });
 
+  it('exports photos into a folder chosen in the dialog, which the page names not, and lets the page cancel and show that export', async () => {
+    const shell = await shellHarness();
+    expect(await shell.invoke('engine-photo-export', { language: 'en', photos: ['p1'], format: 'jpeg' })).toMatchObject({ ok: false });
+    expect(shell.dialog.showOpenDialog).not.toHaveBeenCalled();
+    const { cwd } = await openIn(shell);
+    const [main] = connections(shell);
+    const server = shell.engines.servers.get(main.address)!;
+    server.answers.set('photo.export', () => ({ result: { job: 'render-5' } }));
+    server.answers.set('render.cancel', () => ({ result: {} }));
+    const chosen = path.resolve('/exports/trip');
+    const opened = shell.dialog.showOpenDialog.mock.calls.length;
+    shell.dialog.showOpenDialog.mockResolvedValueOnce({ canceled: false, filePaths: ['relative', chosen] });
+    // A folder that the page names, and a field that photo.export does not take, are no part of it.
+    expect(await shell.invoke('engine-photo-export', {
+      language: 'zh-CN', photos: ['p1', 'p2'], format: 'jpeg', quality: 80, size: { mode: 'long_edge', pixels: 2048, more: 1 },
+      strip_gps: true, folder: 'C:\\secret', revision: 3, path: 'C:\\secret.jpg',
+    })).toEqual({ ok: true, result: { job: 'render-5' } });
+    const request = main.written.at(-1)!;
+    expect(request.method).toBe('photo.export');
+    expect(request.params).toEqual({
+      photos: ['p1', 'p2'], format: 'jpeg', quality: 80, size: { mode: 'long_edge', pixels: 2048 }, strip_gps: true, folder: chosen,
+    });
+    const [over, options] = shell.dialog.showOpenDialog.mock.calls.at(-1)!;
+    expect(over).toBe(shell.window);
+    expect(options.title).toBe('选择导出照片的文件夹');
+    expect(options.properties).toEqual(['openDirectory', 'createDirectory']);
+    expect(options.defaultPath).toBe(cwd);
+    // The page cancels it and shows its folder, as an export that it started.
+    expect(await shell.invoke('engine-call', { method: 'render.cancel', params: { job: 'render-5' } })).toEqual({ ok: true, result: {} });
+    expect(await shell.invoke('engine-reveal', { job: 'render-5' })).toBe(true);
+    expect(shell.system.openPath).toHaveBeenLastCalledWith(chosen);
+    expect(shell.system.showItemInFolder).not.toHaveBeenCalled();
+    // The next opens where this one went; where no folder is chosen, the engine is asked nothing.
+    shell.dialog.showOpenDialog.mockResolvedValueOnce({ canceled: true, filePaths: [] });
+    const asked = main.written.length;
+    expect(await shell.invoke('engine-photo-export', { language: 'ja', photos: ['p1'], format: 'png' })).toEqual({ ok: true, result: null });
+    expect(main.written.length).toBe(asked);
+    const [, again] = shell.dialog.showOpenDialog.mock.calls.at(-1)!;
+    expect(again.defaultPath).toBe(chosen);
+    expect(again.title).toBe('写真を書き出すフォルダーを選択');
+    for (const given of [{ format: 'jpeg' }, { photos: [], format: 'jpeg' }, { photos: [3], format: 'jpeg' }, { photos: 'p1', format: 'jpeg' }]) {
+      await expect(shell.invoke('engine-photo-export', given)).rejects.toThrow('Name the photos to export by their ids.');
+    }
+    await expect(shell.invoke('engine-photo-export', { photos: ['p1'] })).rejects.toThrow('Name the format of the photos to export.');
+    await expect(shell.invoke('engine-photo-export', { photos: ['p1'], format: 'jpeg', quality: '90' })).rejects.toThrow('The quality of an export of photos is a number.');
+    await expect(shell.invoke('engine-photo-export', { photos: ['p1'], format: 'jpeg', size: { pixels: 3 } })).rejects.toThrow('has a mode');
+    await expect(shell.invoke('engine-photo-export', { photos: ['p1'], format: 'jpeg', size: { mode: 'fit', width: '3' } })).rejects.toThrow('in numbers');
+    expect(shell.dialog.showOpenDialog.mock.calls.length - opened).toBe(2);
+  });
+
   it('generates a LUT of the grade the page names where Save As says, opening in the library of LUTs', async () => {
     const shell = await shellHarness();
     expect(await shell.invoke('engine-export-lut', { language: 'en', grade: { level: 'clip', timeline: 't1', clip: 'c1' }, size: 33 })).toMatchObject({ ok: false });
@@ -5144,6 +5480,7 @@ describe('the engine of the studio', () => {
         ['engine-import-photo-folder', { language: 'en' }],
         ['engine-cancel-photo-import', {}],
         ['engine-still-export', { stills: ['s1'] }],
+        ['engine-photo-export', { photos: ['p1'], format: 'jpeg' }],
         ['engine-render', { timeline: 't1', codec: 'hevc', quality: 'high', subtitle_tracks: [] }],
         ['engine-view-rect', { monitor: 'source', x: 0, y: 0, width: 400, height: 180 }],
         ['engine-view-show', { monitor: 'source', shown: true }],
@@ -5506,7 +5843,7 @@ describe('the engine of the studio', () => {
 
   it('answers only its own window', async () => {
     const shell = await shellHarness();
-    for (const name of ['engine-open', 'engine-call', 'engine-import', 'engine-still-import', 'engine-import-apple-library', 'engine-import-photo-folder', 'engine-cancel-photo-import', 'engine-still-export', 'engine-export-lut', 'engine-render', 'engine-reveal', 'engine-open-lut-folder', 'engine-view-rect', 'engine-view-show', 'engine-close']) {
+    for (const name of ['engine-open', 'engine-call', 'engine-import', 'engine-still-import', 'engine-import-apple-library', 'engine-import-photo-folder', 'engine-cancel-photo-import', 'engine-still-export', 'engine-photo-export', 'engine-export-lut', 'engine-render', 'engine-reveal', 'engine-open-lut-folder', 'engine-view-rect', 'engine-view-show', 'engine-close']) {
       await expect(Promise.resolve().then(() => shell.handlers.get(`columbina:${name}`)!(shell.unrelated, { cwd: path.resolve('/film') })))
         .rejects.toThrow('IPC sender');
     }

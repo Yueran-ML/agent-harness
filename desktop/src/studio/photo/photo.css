@@ -1156,3 +1156,275 @@ textarea.photo-text {
   align-items: center;
   gap: var(--s1);
 }
+
+/* --- Copy, Paste, Sync and Reset Settings in the bar, and the export of photos. */
+.photo-tool-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.photo-export-status {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s2);
+  min-width: 0;
+  padding: 0 var(--s1) 0 var(--s2);
+  border-radius: var(--r1);
+  background: var(--ink-2);
+  font-size: var(--text-caption);
+  color: var(--moon-1);
+  white-space: nowrap;
+}
+
+.photo-export-status[data-state='failed'], .photo-export-failed {
+  color: var(--bad);
+}
+
+.photo-export-bar {
+  width: 96px;
+  margin: 0;
+}
+
+/* --- The Photo tab: Lightroom's Basic panel, a histogram above its groups. */
+.photo-basic {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s3);
+}
+
+.photo-histogram {
+  width: 100%;
+  height: 72px;
+  border-radius: var(--r1);
+  background: var(--ink-0);
+}
+
+.photo-histogram-luma {
+  fill: var(--moon-3);
+  opacity: 0.6;
+}
+
+.photo-histogram-line {
+  fill: none;
+  stroke-width: 1;
+  vector-effect: non-scaling-stroke;
+  opacity: 0.85;
+}
+
+.photo-histogram-line[data-channel='red'] { stroke: var(--red); }
+.photo-histogram-line[data-channel='green'] { stroke: var(--green); }
+.photo-histogram-line[data-channel='blue'] { stroke: var(--photo-label-blue); }
+
+.photo-basic-group {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
+}
+
+.photo-basic-group .overline {
+  margin: 0;
+}
+
+.photo-slider {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 7ch;
+  grid-template-areas:
+    "name value"
+    "track track";
+  align-items: center;
+  gap: 2px var(--s2);
+}
+
+.photo-slider-name {
+  grid-area: name;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  font-size: var(--text-caption);
+  color: var(--moon-2);
+  user-select: none;
+}
+
+.photo-slider[data-changed] .photo-slider-name {
+  color: var(--moon-1);
+}
+
+/* The sliders that the last preset applied set, while it is as it left them. */
+.photo-slider-mark {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+
+.photo-slider-value {
+  grid-area: value;
+  width: 100%;
+  padding: 1px 3px;
+  border: 1px solid transparent;
+  border-radius: var(--r1);
+  background: var(--ink-0);
+  color: var(--moon-1);
+  font-size: var(--text-caption);
+  text-align: right;
+}
+
+.photo-slider-value:focus {
+  border-color: var(--accent);
+}
+
+.photo-slider[data-changed] .photo-slider-value {
+  color: var(--accent);
+}
+
+.photo-slider-track {
+  grid-area: track;
+  position: relative;
+  height: 14px;
+  cursor: ew-resize;
+  touch-action: none;
+}
+
+.photo-slider-track::before {
+  content: '';
+  position: absolute;
+  inset: 6px 0;
+  border-radius: 1px;
+  background: var(--line-strong);
+}
+
+/* White balance as Lightroom draws it: cooler to warmer, greener to more magenta. */
+.photo-slider[data-slider='temperature'] .photo-slider-track::before {
+  background: linear-gradient(to right, var(--photo-label-blue), var(--photo-label-yellow));
+}
+
+.photo-slider[data-slider='tint'] .photo-slider-track::before {
+  background: linear-gradient(to right, var(--photo-label-green), var(--photo-label-pink));
+}
+
+.photo-slider-fill {
+  position: absolute;
+  top: 6px;
+  height: 2px;
+  background: var(--accent);
+}
+
+.photo-slider-thumb {
+  position: absolute;
+  top: 2px;
+  width: 10px;
+  height: 10px;
+  margin-left: -5px;
+  border-radius: 50%;
+  background: var(--moon-0);
+  box-shadow: 0 0 0 1px var(--ink-0);
+}
+
+.photo-slider-track:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+  border-radius: var(--r1);
+}
+
+.photo-slider-track[data-disabled] {
+  cursor: default;
+  opacity: 0.5;
+}
+
+.photo-basic-reset {
+  align-self: flex-start;
+}
+
+/* --- The dialogs of Copy, Sync and Reset Settings, and of the export of photos. */
+.photo-settings, .photo-export {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s3);
+  font-size: var(--text-caption);
+}
+
+.photo-settings p, .photo-export p {
+  margin: 0;
+}
+
+.photo-settings-group, .photo-export-group {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s1);
+  margin: 0;
+  padding: 0;
+  border: none;
+}
+
+.photo-settings-group legend, .photo-export-group legend {
+  margin-bottom: var(--s1);
+  font-weight: 600;
+  color: var(--moon-1);
+}
+
+.photo-settings-check, .photo-export-check, .photo-export-group > label {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s1);
+}
+
+.photo-settings-check[data-disabled] {
+  color: var(--moon-3);
+}
+
+.photo-settings-sliders {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: var(--s2);
+  padding-left: var(--s3);
+}
+
+.photo-settings-slider-group {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.photo-settings-written {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
+  gap: var(--s1);
+}
+
+.photo-export-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s2);
+}
+
+.photo-export-row > label {
+  min-width: 11ch;
+  color: var(--moon-2);
+}
+
+.photo-export-number {
+  width: 10ch;
+}
+
+.photo-export-text {
+  flex: 1;
+  min-width: 16ch;
+}
+
+.photo-export-count {
+  margin-left: var(--s1);
+  color: var(--moon-2);
+}
+
+.photo-export-tokens {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s1);
+}
+
+.photo-export-refusal {
+  color: var(--bad);
+}

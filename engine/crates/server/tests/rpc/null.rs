@@ -330,6 +330,8 @@ fn timeline(id: &str, media: &[String], quick: bool) -> Timeline {
         }],
         track_groups: vec![],
         audio: columbina_model::TimelineAudio::default(),
+        start_timecode: columbina_model::Timecode::ZERO,
+        markers: vec![],
     }
 }
 

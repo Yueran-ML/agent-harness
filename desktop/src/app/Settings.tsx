@@ -4,7 +4,7 @@ import { MusicSettings, type BackgroundMusic } from '../BackgroundMusic';
 import { called, changedBeyondKey } from '../key/form';
 import type { Hello } from '../protocol';
 import { sizes, type SizeId } from '../size';
-import { themes, type ThemeId } from '../themes';
+import type { ThemeChoice, ThemeLook } from '../themes';
 import type { GitHub } from '../useGitHub';
 import type { ServiceModels } from '../useModels';
 import type { Updates } from '../useUpdates';
@@ -18,6 +18,8 @@ import { ModelPicker } from './ModelPicker';
 import { PetSettings } from './PetSettings';
 import { QqGroups } from './QqGroups';
 import { Schedules } from './Schedules';
+import { ThemeSettings } from './ThemeEditor';
+import type { ThemeLibrary } from './themeLibrary';
 import { effortOf, type Effort } from './effort';
 import { Sheet } from './Sheet';
 import { languages, useWords, type LanguageChoice } from './locale';
@@ -29,15 +31,19 @@ import { anotherServiceChosen, presetOf, presets, servicesToSwitchTo, servicesTo
 export type SettingsPart = 'appearance' | 'model' | 'account' | 'permissions';
 
 export function Settings({
-  workspace, part, theme, onTheme, size, onSize, language, onLanguage, shownLanguage, reasoning, onReasoning,
+  workspace, part, theme, onTheme, themeLibrary, onThemePreview, size, onSize, language, onLanguage, shownLanguage, reasoning, onReasoning,
   playOpening, onPlayOpening, onPlayNow,
   tellMe, onTellMe, music, github, models, updates, checkingUpdates, onCheckingUpdates, skipped, onSkip, onOpen, onChooseModel,
   onSwitchService, onChooseEffort, onCommand, notKept, onClose,
 }: {
   workspace: Workspace;
   part: SettingsPart;
-  theme: ThemeId;
-  onTheme: (theme: ThemeId) => void;
+  theme: ThemeChoice;
+  onTheme: (theme: ThemeChoice) => void;
+  /** The themes of the user's own. */
+  themeLibrary: ThemeLibrary;
+  /** Show a theme that is being made on the whole window, or stop showing it with null. */
+  onThemePreview: (look: ThemeLook | null) => void;
   size: SizeId;
   onSize: (size: SizeId) => void;
   language: LanguageChoice;
@@ -169,21 +175,7 @@ export function Settings({
   >
     <section className="setting" ref={at('appearance')}>
       <h3>{words.label.appearance}</h3>
-      <div className="setting-row">
-        <span className="setting-name" id="setting-theme">{words.label.theme}</span>
-        {/* Buttons that are pressed or not: they need no keys beyond those of a button. */}
-        <div className="segments" role="group" aria-labelledby="setting-theme">
-          {themes.map(id => <button
-            type="button"
-            key={id}
-            aria-pressed={theme === id}
-            onClick={() => onTheme(id)}
-            data-test={`theme-${id}`}
-          >
-            <span className="swatch" data-swatch={id} aria-hidden="true" />{words.label.themeNames[id]}
-          </button>)}
-        </div>
-      </div>
+      <ThemeSettings theme={theme} onTheme={onTheme} library={themeLibrary} onPreview={onThemePreview} language={shownLanguage} />
       <div className="setting-row">
         <label className="setting-name" htmlFor="setting-language">{words.label.language}</label>
         <select

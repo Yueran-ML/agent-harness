@@ -1111,6 +1111,132 @@ select.field {
   background: linear-gradient(135deg, #f5f4f0 50%, #3a46b5 50%);
 }
 
+/* --- The themes of the user's own, and the editor in which one is made. */
+.segments-wrap {
+  flex-wrap: wrap;
+}
+
+.swatch[data-swatch='none'] {
+  background: repeating-linear-gradient(135deg, var(--ink-3) 0 3px, var(--ink-1) 3px 6px);
+}
+
+.theme-mark {
+  display: inline-flex;
+  color: var(--warn);
+}
+
+.theme-actions {
+  flex-wrap: wrap;
+}
+
+.theme-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.theme-list > li {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
+  padding: var(--s2) var(--s3);
+  border: 1px solid var(--line);
+  border-radius: var(--r2);
+}
+
+.theme-row {
+  display: flex;
+  align-items: center;
+  gap: var(--s3);
+}
+
+.theme-row-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--moon-0);
+}
+
+.theme-row-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--s1);
+}
+
+.theme-editor {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s3);
+  padding: var(--s3) var(--s4);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r2);
+  background: var(--ink-1);
+}
+
+.theme-group {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.theme-color {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 34px 124px minmax(96px, auto);
+  align-items: center;
+  gap: var(--s2);
+}
+
+.theme-color-name {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  color: var(--moon-1);
+}
+
+.theme-color input[type='color'] {
+  width: 34px;
+  height: 28px;
+  padding: 2px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r1);
+  background: var(--ink-2);
+  cursor: pointer;
+}
+
+.theme-color .field {
+  width: 124px;
+}
+
+.theme-color .count {
+  justify-self: start;
+}
+
+.theme-color-rule {
+  grid-column: 1 / -1;
+}
+
+.theme-problems {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s1);
+  margin: 0;
+  padding-left: var(--s4);
+}
+
+.theme-editor-foot {
+  justify-content: flex-end;
+}
+
 .choices {
   display: flex;
   flex-direction: column;

@@ -222,7 +222,7 @@ Before `hello`, every other request is refused with `-32600`.
 | `history.redo` | none | as `history.undo` |
 | `media.import` | `{"paths": ["<file>", ...], "bin": "<bin id>"}` (`bin` optional) | `{"revision": n, "added": ["m3", ...], "next_id": k}` |
 | `media.inspect` | `{"paths": ["<file>", ...]}` | `{"media": [media, ...]}` (empty ids; no project change) |
-| `media.refresh` | `{"ids": ["m1", ...]}` | `{"revision": n, "refreshed": [{"id": "m1", "changed": {"rotation": 90, ...}}], "failed": [{"id": "m2", "reason": "not_found", "message": "..."}]}` |
+| `media.refresh` | `{"ids": ["m1", ...]}` | `{"revision": n, "refreshed": [{"id": "m1", "changed": {"rotation": 90, "timecode": {"frame": 90000, "drop_frame": false}, "reel": "A001", ...}}], "failed": [{"id": "m2", "reason": "not_found", "message": "..."}]}` |
 | `media.metadata` | `{"id": "m9"}` | `{"id": "m9", "exif": true, "orientation": 6, "taken": {"date": "2026-11-18T21:30:05.25", "offset": 480, "utc": 1795008605}, "make": "...", "model": "...", "lens": "...", "iso": 400, "exposure": [1, 250], "aperture": 2.8, "focal_length": 35.0, "gps": {"latitude": 31.24, "longitude": 121.47, "altitude": -12.5}}` |
 | `media.make_proxy` | `{"media": "m1"}` | `{}` (see Proxies) |
 | `media.thumbnail` | `{"media": "m1", "frame": 50, "height": 90}` (`frame` optional) | `{"width": 160, "height": 90, "png": "<base64>"}` |
@@ -366,11 +366,14 @@ Before `hello`, every other request is refused with `-32600`.
 - `media.refresh` reads the files of media of the project again, as `media.import` reads them,
   for what an older engine did not read of them: of the picture, whether it is a still, its
   `width` and `height` as stored and its `rotation` and `mirror` (a photo that its EXIF turns, an
-  image of HEIF whose grid was read as one tile). The user asks for it; nothing is read again by
-  itself. Each media whose file says otherwise is set by one `set_media` of the settings that
-  differ, all of them in **one transaction**, one step to undo; `refreshed` lists each, in the
+  image of HEIF whose grid was read as one tile); and the timecode of its first frame and the
+  name of its reel (see The timecode and the reel of media). The user asks for it; nothing is
+  read again by itself. Each media whose file says otherwise is set by one `set_media` of the
+  settings of its picture that differ, and by a `set_media_timecode` where its timecode or its
+  reel does, all of them in **one transaction**, one step to undo; `refreshed` lists each, in the
   order given, with the new value of each setting that changed (`still`, `width`, `height`,
-  `rotation`, `mirror`), and media whose facts are as its file says is in neither list and makes
+  `rotation`, `mirror`, `timecode`, `reel`, the last two `null` where the file says none now),
+  and media whose facts are as its file says is in neither list and makes
   no step (nor a revision, where none changed). `failed` lists each that was not refreshed, in
   the order given, with a `reason`: `missing` (no such media), a reason of a file that cannot be
   read (`not_found`, `unreadable`, `not_media`, `unsupported` and the others of `media.import`),
@@ -724,6 +727,10 @@ original bytes are kept once in `project.schema1.json`, `project.schema2.json`,
 `project.schema3.json`, `project.schema4.json` or `project.schema5.json`.
 Unknown fields are refused. `project.get` and `project.changed` are the source of truth for
 clients; a client must not write `project.json` itself.
+Within schema 6 a timeline may have `start_timecode` and `markers`, a clip `name` and `markers`,
+and the facts of media `timecode` and `reel` (see Markers, timecode and names below): each is
+written only where it is there, so a project without them is written as it was, and a project
+of schema 5 that has one is refused, as one with `photos` is.
 
 - A bin is `{id, name, parent}` (`parent: null` for the root). Bins cannot contain themselves,
   and a nonempty bin cannot be removed. Media adds `name`, nullable `bin`, `mark_in` and
@@ -737,7 +744,9 @@ clients; a client must not write `project.json` itself.
   out.
 - A timeline is `{id, name, rate: {num, den}, width, height, sample_rate, tracks, grade}`. Width and
   height are even integers, 16–16384; sample rate is 44100, 48000 or 96000. Frames are integers
-  at the timeline rate. Video tracks stack in list order, the first at the bottom.
+  at the timeline rate. Video tracks stack in list order, the first at the bottom. It has
+  `start_timecode` where it does not start at `00:00:00:00`, and `markers` where it has any
+  (see Markers, timecode and names).
 - Every track has `id`, `kind`, `name`, `enabled`, `locked`. Video/audio tracks additionally
   have both `clips` and `transitions`; subtitle tracks instead have both `language` and `cues`.
   Fields of another track kind are refused, even empty arrays. Track ids are unique within a timeline.
@@ -746,7 +755,8 @@ clients; a client must not write `project.json` itself.
   when it is read, and so is an operation that would make two (`subtitle_shown`, below).
 - A clip is `{id, start, length, source, enabled, speed, reverse, link, transform, crop,
   composite, gain_db, pan, fade_in, fade_out, grade, group}`, and `retime`, `retime_process`,
-  `fusion` and `stabilize` where it has them (below). `grade` is the clip's graph and `group` a group id or `null`
+  `fusion`, `stabilize`, `name` and `markers` where it has them (below; the last two under
+  Markers, timecode and names). `grade` is the clip's graph and `group` a group id or `null`
   (see Grades). `start >= 0`, `length > 0`; same-track clips cannot overlap.
   `speed: {num, den}` is a positive rational from 1/100 to 100; direction is the separate `reverse`
   flag. `link` is a group id or `null`. Time conversion uses integer ticks, rounded down, so a
@@ -1048,6 +1058,158 @@ every track of sound is stereo with its clips' channels mixed as before; every c
 +3 dB on both sides (equal power, as before; a new one is 0 dB); an audio track that was
 `enabled: false` becomes `enabled: true, mute: true`. A schema 3 project that has any field of
 schema 4 is refused.
+
+## Markers, timecode and names
+
+What a project is exchanged with other editors by (OTIO, FCPXML, EDL), added within schema 6:
+the markers of a timeline and of a clip, the timecode that a timeline starts at, a name of a
+clip's own, and the timecode of the first frame of media and the name of its reel. Each is
+written only where it is there, and may be left out where a project or an operation is read: a
+project without them is written as it was before them, to the byte.
+
+An engine of schema 6 that was built before them reads no project and no operation that has
+one: it refuses the field as unknown, by its name (`unknown field` and the name), and with it
+the whole project where the field is in `project.json`. No engine of schema 6 was released
+before them (schema 6 came with the photos); an engine of an earlier schema says that a project
+of schema 6 is not its own before it looks at anything else of it.
+
+### Markers
+
+A marker is `{id, at, length?, color?, name?, note?}`, as DaVinci Resolve keeps one (Reference
+Manual 20, ch. 41, pp. 865–879):
+
+```json
+{"id": "r7", "at": 120, "length": 0, "color": "blue", "name": "Scene 2", "note": "Tighten the cut"}
+```
+
+- `at` is where it is. Of a timeline (`timeline.markers`), a frame of the timeline, from 0;
+  nothing ripples it. Of a clip (`clip.markers`), a place of the **source** of the clip, so
+  that it marks a moment of what was shot and moves with it: for a clip of media, ticks from
+  the start of the media, in the scale of the duration of that media, as `source.in` counts
+  where the clip begins (a still is counted so too); for a clip of a title or a colour, which
+  have no source, a frame of the clip from its first, 0.
+- `length` is how long it lasts, in the unit of `at`: 0, a point, where it is left out.
+- `color` is one of `blue` (where it is left out), `cyan`, `green`, `yellow`, `red`, `pink`,
+  `purple`, `fuchsia`, `rose`, `lavender`, `sky`, `mint`, `lemon`, `sand`, `cocoa` and `cream`.
+- `name` has at most 100 characters and `note` at most 1000; each is empty where it is left out.
+- `id` names it among the markers of its timeline, or of its clip, only: the engine makes it of
+  `r` and `next_id`, and a marker that is added with an id keeps it unless a marker beside it
+  holds it (`taken`) or the engine may make it later (`reserved`). A copy of a clip keeps the
+  ids of its markers.
+
+The engine writes a marker whole, and the markers of a timeline or of a clip in the order of
+their places. **One place has one marker**: a marker that is put or moved to the place of
+another of its timeline or of its clip is refused (`out_of_range`, `what: "marker_place"`), as
+M at a frame that has a marker opens that marker in DaVinci rather than put a second one there
+(p. 869). A timeline or a clip has at most 4096.
+
+A marker of a clip is shown at the frame of the timeline that shows its place: the first frame
+of the clip in which that place of its source is on show, whatever its speed, its direction or
+its speed points. So nothing is done to the markers of a clip of media where the clip is moved,
+slipped, slid, rolled, trimmed or retimed: each stays on its moment of the source.
+
+- **Trimmed past.** A marker whose place the clip no longer shows is **kept**: it is of the
+  source, not of the stretch that is shown. It is not shown and not exported, and is shown
+  again once the clip is trimmed back over it (the manual does not say what becomes of one).
+  So `at` of a clip's marker may lie before or after what the clip shows, and before 0.
+- **Cut in two.** The blade, and every edit that cuts a clip, gives each marker to the half
+  that shows its place, whole and with its id: a marker stays with the part of the source that
+  it marks, and a marker at the frame of the cut goes to the second half, which begins there.
+  A marker that the clip does not show goes to the half on its side of the cut in the media,
+  the one that would come to show it first if it were trimmed out again (of a clip with speed
+  points, to the first half). The first half is given its markers by a `set_markers`, and the
+  second is put in with its own.
+- **A title or a colour.** Its markers count its own frames, as its keys do: an edit that moves
+  its head moves them the other way (a `set_markers`), so that they stay at their frames of the
+  timeline, and those of the second half of one that is cut count from its first frame.
+  `trim_clip` itself moves nothing.
+
+| op | fields | inverse |
+|---|---|---|
+| `add_marker` | `timeline`, `clip?` (the clip that the marker is of; left out, a marker of the timeline), `marker` (`{id, at, length?, color?, name?, note?}`, `id` empty for the engine to give it one, or a `$name`). In `done` the marker is whole, with its id. Refused where a marker of that timeline or clip holds its id (`taken`, `what: "marker"`) or its place (`out_of_range`, `marker_place`), where there are 4096 already (`out_of_range`, `markers`), and for a marker that may not be: before frame 0 of a timeline or of less than no length (`out_of_range`, `marker`), a name or a note too long (`out_of_range`, `marker_name`, `marker_note`), a number beyond 2^53 (`too_large`, `marker`) | `remove_marker` |
+| `remove_marker` | `timeline`, `clip?`, `id`. A marker of the timeline is not one of a clip, nor the other way: `missing`, `what: "marker"` | `add_marker` of the marker as it was |
+| `set_marker` | `timeline`, `clip?`, `id`, `at?`, `length?`, `color?`, `name?`, `note?`: the settings given; another `at` moves it among the others. Refused as `add_marker` refuses what it makes | `set_marker` of the old values of the settings given |
+| `set_markers` | `timeline`, `clip?`, `markers: [marker, ...]`: all the markers of the timeline, or of the clip, whole, none (`[]`) to take them all away (Clear All). Each with an empty id is given one (a `$name` is not taken here: `dollar`); in `done` they are whole, with their ids, in the order of their places | `set_markers` of those there were |
+
+A clip, a track or a timeline that is added (`insert_clip`, `add_track`, `add_timeline`) brings
+its markers: those with an empty id are given one after the clip, or after the tracks of the
+timeline, in the order given, and all are checked as above. `$name`s are given by `add_marker`
+only.
+
+### The timecode that a timeline starts at
+
+`timeline.start_timecode` is `{"frame": n, "drop_frame": false}`: the number of the first
+frame of the timeline, frame 0, counted from `00:00:00:00` at the rate of the timeline, and
+whether it is written dropping frames. Frame `k` of the timeline is frame `n + k` of timecode;
+the frames of the timeline, of its clips and of its markers are numbered from 0 as before, so
+nothing else changes.
+
+- A second of timecode has the rate rounded to a whole number of frames: 30 at 29.97, 24 at
+  23.976. `n` is from 0 to the end of the day (24 hours of timecode), else `out_of_range`
+  (`what: "start_timecode"`).
+- `drop_frame` may be `true` only at a rate that is a whole multiple of 30000/1001 (29.97,
+  59.94, 119.88): else `out_of_range` (`start_timecode`). Drop-frame timecode passes over the
+  numbers `;00` and `;01` (at 59.94 `;00` to `;03`) at the start of every minute but each
+  tenth, and is written with a `;` before its frames: `{"frame": 107892, "drop_frame": true}`
+  at 29.97 is `01:00:00;00`. A `set_timeline` to a rate that drops none is refused while the
+  timecode drops frames, and taken with a `start_timecode` that does not, in the same operation.
+- It is written only where it is not `{"frame": 0, "drop_frame": false}`, and a timeline that
+  is read without it starts at `00:00:00:00`, without drop-frame: so every timeline made before
+  it starts where it was shown to.
+- **A new timeline starts at `01:00:00:00`**, as one of DaVinci Resolve does: the client that
+  makes it writes `start_timecode: {"frame": 3600 × (rate rounded), "drop_frame": false}` in its
+  `add_timeline` (90000 at 25, 86400 at 23.976 and 24, 108000 at 29.97). The engine adds
+  nothing: an `add_timeline` without it starts at `00:00:00:00`, as the inverse of taking away
+  a timeline made before must.
+
+The engine tells frames, never timecode, in what a page shows by timecode (`transport.state`,
+`timeline.duration`, the frames of clips and markers): a client shows frame `k` as the timecode
+`start_timecode.frame + k`, written with `drop_frame`. One thing the engine writes as text, the
+`record_timecode` of a still (see The Gallery), is still counted from `00:00:00:00` without
+drop-frame.
+
+### The name of a clip
+
+`clip.name` is a name of the clip's own, of 1 to 100 characters, in its timeline only ("custom
+clip names that are tied to a specific timeline", p. 879): the name of its media, and the other
+clips of that media, are as they were. It is written only on a clip that has one; a clip
+without it is shown and exported by the name of its media, or by what it is (a title, a
+colour). `set_clip` sets it with `name`, and takes it away with `name: null`; an empty one, or
+one too long, is `out_of_range` (`what: "clip_name"`). Both halves of a clip that is cut have
+it, and so has a copy.
+
+### The timecode and the reel of media
+
+`media.facts` has two more fields, read-only as the rest of the facts, each written only where
+the file says it:
+
+```json
+"facts": {"duration": {...}, "video": {...}, "audio": {...},
+          "timecode": {"frame": 90000, "drop_frame": false}, "reel": "A001"}
+```
+
+- `timecode` is the timecode of the first frame of the file: its number from `00:00:00:00` at
+  the rate of the picture (`facts.video.rate`), and whether it is written dropping frames. It
+  is what the file says in a `timecode` tag, as ffprobe shows it: that of the picture's stream
+  (which libav takes from the `tmcd` track of a QuickTime or MP4 file, and from the source
+  package of an MXF file), else that of the first other stream that has one (a `tmcd` track
+  that no picture names), else that of the container (the material package of MXF). Written
+  with a `;` at a rate that drops frames, it is drop-frame. A file without a picture, a still,
+  and a file that says none or one that is no timecode (an hour from 24 on, more frames than a
+  second has) have none.
+- `reel` is the name of its reel, or of its tape: the `reel_name` tag, sought in the same
+  order (QuickTime keeps it in the `tmcd` track, MXF in its source package; the MP4 that FFmpeg
+  writes keeps none). It is trimmed and has from 1 to 255 characters.
+
+`media.import` and `media.inspect` read both. Media that was probed before they were read has
+neither until its file is read again: `media.refresh` sets them with `set_media_timecode`, in
+the same transaction as its `set_media` and told in `changed` as `timecode` and `reel` (`null`
+for one that the file does not say), of media of sound alone too (a reel). Nothing is read
+again by itself, and no project is rewritten for them.
+
+| op | fields | inverse |
+|---|---|---|
+| `set_media_timecode` | `id`, `timecode` (`{"frame", "drop_frame"}`, or `null` or left out for none), `reel` (the name, or `null` or left out for none): **both** are set, whole, as the file says them. A timecode of media without a picture that moves, out of the day at the rate of its picture, or dropping frames at a rate that does not, is `out_of_range` (`what: "timecode"`); a reel of no character or of more than 255 is `out_of_range` (`reel`) | `set_media_timecode` of what the facts said before |
 
 ## The view
 
@@ -2612,6 +2774,34 @@ uncropped or compared (`-32602` `{"reason": "compare"}`); a preset that is not t
 `photo_presets.apply` refuses it, and what is shown stays. The answer has `"preset"`, the id; the
 project and its history do not change.
 
+### Copying the settings of photos
+
+Copy Settings and Paste Settings of the Photo page put settings of one photo on others, as those of
+Lightroom's Develop module do, and as `DaVinci Resolve`'s Paste Attributes puts chosen attributes of a
+clip on others; Sync Settings puts those of the current photo on the other photos chosen; Reset
+Settings puts those of a photo that nobody touched (`crates/model/src/photo_settings.rs`). A client
+chooses the parts and gives their values; the one edit pastes them:
+
+| edit | fields | behavior |
+|---|---|---|
+| `paste_photo_settings` | `photos: [id, ...]`, `settings: {frame?, basic?, grade?, preset?, rating?, flag?, label?, keywords?, title?, caption?}` | Paste the parts given of `settings` onto the current version of each photo, each part whole, the others as they are: for each photo a `set_grade`, a `set_version` of its `preset` and a `set_photo_frame` where they change something, and one `set_photos` of what is written of the photos that it changes, the whole one step to undo, however many photos. `photos` names one at least, each once (`out_of_range` `photos`), each there (`missing` `photo`); `settings` gives one part at least (`out_of_range` `settings`). A locked node whose settings it would change is `node_locked`, the node of the Photo tab included. Settings that a photo has already change nothing of it; where no photo changes, nothing is done (`empty` alone). |
+
+| part | is | pasted |
+|---|---|---|
+| `frame` | `{crop, angle, turns, flip_horizontal, flip_vertical, canvas?}`: a frame (see Photos), and `canvas`, `{"width", "height"}`, the size of the canvas that its crop is a rectangle of, given where there is a crop (`photo_frame` otherwise, and where the frame is not one of that canvas) | its turns, flips and straightening as they are; its crop as it is onto a canvas of that size, and else of its own shape, its middle at the same share of the canvas, as large as its share of the canvas along the side where that share is the smaller, within the canvas: a crop goes where it lay on the photo copied, as Lightroom pastes a crop of a set aspect. `null` is the whole canvas |
+| `basic` | sliders of the Photo tab, one at least (`settings`), each within its bounds | as `set_photo_basic` sets them; a grade with no node of the Photo tab is given one where a slider is not 0 |
+| `grade` | the nodes after the node of the Photo tab: a grade from the source to the output, with no node of the Photo tab (`photo_node`), no keys (`photo_keys`) and no tracked window (`photo_tracking`); of no node to take them away | in place of the nodes after the photo's own node of the Photo tab, which stays first, takes the picture from the source and gives it to what the source fed in `grade`. A node keeps its id where the project can take it and the photo's node of the Photo tab does not hold it; else it is given one of the engine's |
+| `preset` | the last preset applied, as a version keeps it (see Presets of the Photo page), or `null` | kept by the version as it is given, its nodes named as those of `grade` were named: its amount can be moved there where its parts are as it left them, which they are where the sliders that it sets and its nodes are pasted with it, from a photo where it was as it left it. `null` takes the version's last preset away, its sliders put back and its nodes taken away first where its parts are as it left them, as applying another preset does |
+| `rating`, `flag`, `label`, `keywords`, `title`, `caption` | as `set_photos` takes them | as `set_photos` sets them |
+
+A client copies the settings of the current version of a photo as they are (the desktop's
+`settingsOf`): the frame with the size of its canvas, the sliders chosen (each, 0 where there is no
+node of the Photo tab), the grade without its node of the Photo tab (`Grade::without_photo_node`), the
+last preset where it is as it left it and its sliders and nodes are chosen too, and what is written of
+the photo. Reset Settings pastes the whole picture (`crop` `null`, no turn, flip or angle), the sliders
+chosen at 0, a grade of no node, `preset` `null`, no rating, flag or label, and no keywords, title or
+caption.
+
 ### Refusals
 
 The operations refuse as the others do (see Errors), with these of `out_of_range`:
@@ -2628,7 +2818,7 @@ The operations refuse as the others do (see Errors), with these of `out_of_range
 | `photo_tracking` | a window of the grade of a photo that is tracked |
 | `photo_node` | a node of the Photo tab in a grade that is not a photo's |
 | `photo_node_place` | a node of the Photo tab that is not the first of its grade, or not alone fed by the source, or a second one |
-| `settings` | a `set_photo_basic` that names no setting |
+| `settings` | a `set_photo_basic` that names no setting, or a `paste_photo_settings` that gives no part or a `basic` of no slider |
 | `look` | the look of a preset that sets nothing, a `basic` of no slider, or a `grade` of no node, of more than 32 or not complete |
 | `preset` | the id of a preset that is empty, longer than 64 characters or has a control |
 | `preset_name` | the name of a preset that a version keeps that is longer than 100 characters or has a control |
@@ -2820,8 +3010,8 @@ one of its versions (`{"reason": "version"}`).
 current version, at the size asked for, in the space asked for, with its metadata
 (`crates/server/src/photo/export`). It is a job of the queue of exports that `render.start` makes
 jobs of, and is available to every greeted client, including a headless engine (the desktop's
-main process is to call it with a folder chosen in its dialog, as it calls `render.start`; the
-page does not call it):
+main process calls it with a folder chosen in its dialog, as it calls `render.start`
+(`columbina:engine-photo-export`); the page does not call it):
 
 ```json
 {"photos": ["p1", "p2"], "folder": "C:/Exports/Trip", "format": "jpeg", "quality": 90, "space": "srgb", "size": {"mode": "long_edge", "pixels": 2048}, "enlarge": false, "strip_gps": false, "name": "{name}", "suffix": "-web", "overwrite": false}
@@ -3279,10 +3469,10 @@ An operation is an object that names itself in `op` (unknown fields are refused,
 | `shift_cues` | `timeline`, `track`, `cues: [id, ...]`, `by` |
 | `set_proxy` | `media`, `proxy` (a proxy, or `null` or left out to take it away; its inverse sets the one before). A proxy must be a file of the engine's own (see Security), else it is refused as `not_a_proxy_path`; so must one on media that `add_media` adds |
 | `set_media_streams` | `id`, `layout` and `streams` of its `facts.audio` (each `null` or left out for not read; its inverse sets those before). Media without sound is `no_stream` (`kind: "audio"`). Nothing else is checked, as nothing is where a project is read: a channel of a clip that names a stream that the media has not plays silence. The engine sets them of media of an older project (see Streams read later); one that sets them to what they are changes nothing (alone in a transaction, `empty`) |
-| `set_timeline` | `id`, `name?`, `rate?`, `width?`, `height?`, `sample_rate?` |
+| `set_timeline` | `id`, `name?`, `rate?`, `width?`, `height?`, `sample_rate?`, `start_timecode?` (`{"frame", "drop_frame"}`: the timecode of its first frame, see The timecode that a timeline starts at) |
 | `set_track` | `timeline`, `id`, `name?`, `color?` (`#rrggbbaa`, null restores the unspecified default), `enabled?`, `locked?`, `language?`, `mute?`, `solo?`, `solo_safe?` (the last three of a track of sound only; on another `wrong_track` with `what` of the setting) |
 | `move_track` | `timeline`, `id`, `index`: zero-based index in the final complete track list, including video, audio and subtitle tracks; preserves the existing object and every ID/reference. Out-of-range or unchanged indexes are refused as `out_of_range` (`what: "track index"`). Like other basic track operations it can be undone while locked. |
-| `set_clip` | `timeline`, `id`, `enabled?`, `speed?`, `reverse?`, `link?`, `transform?`, `crop?` (whole), `composite?`, `retime_process?` (`nearest`, `frame_blend` or `optical_flow`), `gain_db?`, `pan?`, `fade_in?`, `fade_out?`, `audio_fade_in?`, `audio_fade_out?` (an `AudioFade` or `null` for a straight fade over the frames), `eq?`, `effects?`, `pitch_correction?`, `pitch?`, `channels?` (see Operations of sound), `source?` |
+| `set_clip` | `timeline`, `id`, `enabled?`, `speed?`, `reverse?`, `link?`, `transform?`, `crop?` (whole), `composite?`, `retime_process?` (`nearest`, `frame_blend` or `optical_flow`), `gain_db?`, `pan?`, `fade_in?`, `fade_out?`, `audio_fade_in?`, `audio_fade_out?` (an `AudioFade` or `null` for a straight fade over the frames), `eq?`, `effects?`, `pitch_correction?`, `pitch?`, `channels?` (see Operations of sound), `source?`, `name?` (a name of its own, or `null` to take it away; see The name of a clip) |
 | `set_clip_keys` | `timeline`, `id`, `path`, `param` (a number, or `{"keys": [...]}`): one setting of a clip that takes keys, by its path in the clip: `transform.x`, `transform.y`, `transform.scale`, `transform.rotation`, `transform.opacity`, and `crop.left`, `crop.right`, `crop.top`, `crop.bottom`, `crop.softness`, and, of a clip whose source is a title, `title.size`, `title.x`, `title.y` of its style, and `title.stroke.width`, `title.shadow.x`, `title.shadow.y`, `title.shadow.blur`, `title.background.padding`, `title.background.radius` of a title whose style has that part (all listed with their bounds under `clip` in `crates/model/tests/data/catalog.json`, whose `default` for the parts of a style is what a client gives a new one: a stroke of 4, a shadow of 4, 4 and 4, a box of 16 with corners of 8; those of `title.x` and `title.y`, as those of `transform.x` and `transform.y`, are what a control offers, and the model takes any finite number). Any other path is `missing` with `what` `setting`, and so is a path under `title` on a clip that is not a title, or of a part that its style does not have. Its inverse is the `set_clip_keys` of the setting as it was. |
 | `splice_clip_keys` | `timeline`, `id`, `path`, `at`, `remove`, `keys`: puts `keys` in the place of the `remove` keys of the setting from key `at` on, as `splice_keys` does for a node. `at + remove` beyond the keys is `out_of_list`; a setting keeps one key at least (`out_of_range`, `keys`); a number becomes the keys that are put, and its `done` is then the `set_clip_keys` of those keys, its inverse the `set_clip_keys` of the number. What either makes is checked as the clip is (`out_of_range`, `transform` or `crop`, and `size`, `position`, `stroke`, `shadow` or `background` for the style of a title). |
 | `set_retime` | `timeline`, `id`, `retime` (the speed points `{points: [...]}`, or `null`, which must be written, for the speed of the source, forward), `length?` (the new length of the clip in frames, for a change that makes it longer or shorter): sets how the clip plays its source, whole, so a drag may send it again and again. Speed points of one speed are written as the `speed` and `reverse` of the clip. `start` and `source.in` stay: `trim_clip` moves them. Refused for a title, a colour or a still (`out_of_range`, `retime_source`), for speed points that are not those of a clip of that length (`out_of_range`: `retime`, `speed`, `retime_unit`), where the clip would show what is not in its media (`out_of_source`), and where it would cover frames of another clip of its track (`overlap`): nothing is moved out of its way. A clip with speed points refuses the `speed` and `reverse` of `set_clip` (`out_of_range`, `retimed`). Inverse: `set_retime` of how the clip played before, and of its length. |

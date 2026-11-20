@@ -1,20 +1,24 @@
 import { useId, useRef, type KeyboardEvent } from 'react';
 import { useWords } from '../../app/locale';
+import type { EngineBridge } from '../../bridge';
 import type { Media, Op, Photo } from '../engine';
 import { FileTab } from './FileTab';
 import type { MetadataReader } from './metadata';
+import { PhotoTab } from './PhotoTab';
 
 /** The tabs of the inspector of the Photo page, as Resolve 21 has them. */
 export type InspectorTab = 'raw' | 'photo' | 'effects' | 'file';
 export const INSPECTOR_TABS: readonly InspectorTab[] = ['raw', 'photo', 'effects', 'file'];
 
 /**
- * The inspector at the right of the Photo page, with the four tabs of Resolve 21: Raw, Photo, Effects and File. Raw (P9), Photo
- * (P6) and Effects come with their tasks and say what they will hold; File tells of the photo, its file and what the EXIF of the
- * file says, and sets what is kept of the photo (`FileTab`).
+ * The inspector at the right of the Photo page, with the four tabs of Resolve 21: Raw, Photo, Effects and File. Raw (P9) and Effects
+ * come with their tasks and say what they will hold; Photo has the basic sliders of the photo (`PhotoTab`); File tells of the photo,
+ * its file and what the EXIF of the file says, and sets what is kept of the photo (`FileTab`).
  */
-export function PhotoInspector({ tab, onTab, photo, media, picture, mediaById, chosen, reader, onEdit, onApply }: {
+export function PhotoInspector({ tab, onTab, bridge, session, revision, look, photo, media, picture, mediaById, chosen, reader, onEdit, onApply, onProblem }: {
   tab: InspectorTab; onTab: (tab: InspectorTab) => void;
+  /** The engine, the revision of the project as the copy has it, and what tells the look of the current photo from another. */
+  bridge: Pick<EngineBridge, 'call'>; session: number; revision: number; look: string | null;
   /** The current photo, which File tells of, its own still, and the still that its current version shows. */
   photo: Photo | null; media: Media | undefined; picture: Media | undefined;
   mediaById: ReadonlyMap<string, Media>;
@@ -23,6 +27,8 @@ export function PhotoInspector({ tab, onTab, photo, media, picture, mediaById, c
   reader: MetadataReader;
   onEdit: (ops: Op[]) => void;
   onApply: (ops: Op[]) => Promise<boolean>;
+  /** Say that a change of the Photo tab was refused. */
+  onProblem: (failure: unknown) => void;
 }) {
   const words = useWords();
   const labels = words.label.studio.photoPage;
@@ -50,7 +56,10 @@ export function PhotoInspector({ tab, onTab, photo, media, picture, mediaById, c
       {tab === 'file'
         ? <FileTab photo={photo} media={media} picture={picture} mediaById={mediaById} chosen={chosen} reader={reader} onEdit={onEdit}
           onApply={onApply} />
-        : <p className="caption photo-tab-later" data-test="inspector-later">{said[tab]}</p>}
+        : tab === 'photo'
+          ? <PhotoTab bridge={bridge} session={session} revision={revision} photo={photo} look={look} chosen={chosen} onApply={onApply}
+            onProblem={onProblem} />
+          : <p className="caption photo-tab-later" data-test="inspector-later">{said[tab]}</p>}
     </div>
   </aside>;
 }

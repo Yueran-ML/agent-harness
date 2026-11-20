@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } fro
 import { Check, ExternalLink, KeyRound, TriangleAlert } from 'lucide-react';
 import { Words } from '../app/locale';
 import { messagesFor } from '../i18n';
-import { themes } from '../themes';
+import { applyTheme, lookOf } from '../themes';
 import {
   blankInside, called, checkable, checkedOf, checkOf, chosen, complete, documentOf, forgottenOf, formFor, hostOf, keyKept, listedOf,
   looksLikeAKey, nameFits, onlyTheKey, sentenceOf, serviceCalled, serviceOf, storedOf, takesKey, tokensOf,
@@ -69,7 +69,9 @@ export function KeyApp() {
         if (!here) return;
         setLanguage(context.language);
         document.documentElement.lang = context.language;
-        if (themes.some(theme => theme === context.theme)) document.documentElement.dataset.theme = context.theme;
+        // The theme of the main window: one of the two, or the colours of the user's own over its base.
+        const look = lookOf(context.theme);
+        if (look) applyTheme(look);
         const read = listedOf(context.list);
         if (read === null) {
           const said = (context.list as { error?: unknown } | null)?.error;

@@ -3,7 +3,7 @@ import { Check, ChevronRight, ExternalLink, MessageCircle, TriangleAlert } from 
 import { Words } from '../app/locale';
 import { messagesFor } from '../i18n';
 import { sentenceOf } from '../key/form';
-import { themes } from '../themes';
+import { applyTheme, lookOf } from '../themes';
 import {
   appIdFits, blankInside, complete, CONSOLES, documentOf, formOf, hostOf, OTHER, SCOPES, storedOf,
   type Form, type Platform, type Stored,
@@ -75,7 +75,9 @@ export function FeishuApp() {
         if (!here) return;
         setLanguage(context.language);
         document.documentElement.lang = context.language;
-        if (themes.some(theme => theme === context.theme)) document.documentElement.dataset.theme = context.theme;
+        // The theme of the main window: one of the two, or the colours of the user's own over its base.
+        const look = lookOf(context.theme);
+        if (look) applyTheme(look);
         // The program says why it could not answer in a document of its own. The status of an
         // app says what went wrong with its assistant under the same name, which is no failure here.
         const status = context.status as { set_up?: unknown; error?: unknown } | null;

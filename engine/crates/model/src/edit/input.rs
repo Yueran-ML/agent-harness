@@ -115,7 +115,8 @@ pub(super) fn check(edit: &Edit) -> Result<(), OpError> {
         | Edit::PasteNode { .. }
         | Edit::SetPhotoBasic { .. }
         | Edit::ApplyPhotoPreset { .. }
-        | Edit::SetPhotoPresetAmount { .. } => Ok(()),
+        | Edit::SetPhotoPresetAmount { .. }
+        | Edit::PastePhotoSettings { .. } => Ok(()),
     }
 }
 

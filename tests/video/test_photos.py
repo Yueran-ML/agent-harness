@@ -367,3 +367,116 @@ def test_the_last_preset_of_a_version_is_set_whole_or_taken_away() -> None:
     )
     again = edits.set_version(written["photo"], written["index"], preset=written["preset"])
     assert again == written
+
+
+def _photo_with_settings() -> dict[str, Any]:
+    """A photo of m1 turned a quarter and cropped, with Exposure 0.5 and Clarity 20, a corrector
+    after them, a last preset, a rating, a flag, a label, a keyword and a title."""
+    tab = {
+        "id": "n3",
+        "kind": "photo",
+        "label": "",
+        "enabled": True,
+        "params": edits.photo_basic(exposure=0.5, clarity=20),
+    }
+    corrector: dict[str, Any] = {
+        "id": "n4",
+        "kind": "corrector",
+        "label": "",
+        "enabled": True,
+        "params": {},
+    }
+    grade = {
+        "nodes": [tab, corrector],
+        "links": [
+            {"from": "source", "to": "n3", "kind": "rgb", "input": 0},
+            {"from": "n4", "to": "output", "kind": "rgb", "input": 0},
+            {"from": "n3", "to": "n4", "kind": "rgb", "input": 0},
+        ],
+    }
+    frame = {
+        "crop": {"x": 10.0, "y": 20.0, "width": 300.0, "height": 200.0},
+        "angle": 2.5,
+        "turns": 1,
+        "flip_horizontal": False,
+        "flip_vertical": True,
+    }
+    preset = {
+        "preset": "builtin:film_warm",
+        "name": "Warm Film",
+        "amount": 60.0,
+        "look": {"basic": {"exposure": 1.0}},
+        "base": {"exposure": 0.0},
+    }
+    photo = edits.new_photo("m1", id="p1")
+    photo["versions"][0] |= {"grade": grade, "frame": frame, "preset": preset}
+    return photo | {
+        "rating": 4,
+        "flag": "pick",
+        "label": "teal",
+        "keywords": ["Lake"],
+        "title": "Geneva",
+    }
+
+
+def test_the_settings_of_a_photo_are_copied_pasted_and_reset_as_the_protocol_says() -> None:
+    photo = _photo_with_settings()
+    copied = edits.photo_settings(photo, upright=(600, 400), parts=edits.PHOTO_SETTING_PARTS)
+    assert list(copied) == list(edits.PHOTO_SETTING_PARTS)
+    # The canvas of a picture turned a quarter is upright.
+    assert copied["frame"]["canvas"] == {"width": 400.0, "height": 600.0}
+    assert copied["frame"]["crop"] == photo["versions"][0]["frame"]["crop"]
+    assert copied["basic"] == edits.photo_basic(exposure=0.5, clarity=20)
+    # The nodes after the node of the Photo tab, fed by the source.
+    assert copied["grade"] == {
+        "nodes": [photo["versions"][0]["grade"]["nodes"][1]],
+        "links": [
+            {"from": "source", "to": "n4", "kind": "rgb", "input": 0},
+            {"from": "n4", "to": "output", "kind": "rgb", "input": 0},
+        ],
+    }
+    assert copied["preset"]["preset"] == "builtin:film_warm"
+    assert (copied["rating"], copied["flag"], copied["label"]) == (4, "pick", "teal")
+    assert (copied["keywords"], copied["title"], copied["caption"]) == (["Lake"], "Geneva", "")
+    # The look alone, of two sliders.
+    look = edits.photo_settings(photo, sliders=["clarity", "exposure"])
+    assert look["basic"] == {"exposure": 0.5, "clarity": 20.0}
+    assert set(look) == {"basic", "grade", "preset"}
+    pasted = edits.paste_photo_settings(["p2", "p3"], copied)
+    assert pasted == {"edit": "paste_photo_settings", "photos": ["p2", "p3"], "settings": copied}
+    assert set(pasted) <= _fields_of(_rows_of_edits()["paste_photo_settings"]) | {"edit"}
+    # Reset Settings: the whole picture, the sliders named at 0, no node, no preset.
+    assert edits.reset_photo_settings(["frame", "basic", "grade", "preset"], sliders=["tint"]) == {
+        "frame": edits.whole_frame(),
+        "basic": {"tint": 0.0},
+        "grade": {
+            "nodes": [],
+            "links": [{"from": "source", "to": "output", "kind": "rgb", "input": 0}],
+        },
+        "preset": None,
+    }
+    assert edits.reset_photo_settings(["rating", "keywords", "title"]) == {
+        "rating": 0,
+        "keywords": [],
+        "title": "",
+    }
+    # The protocol names every part.
+    table = PROTOCOL[PROTOCOL.index("### Copying the settings of photos") :]
+    table = table[: table.index("### Refusals")]
+    assert all(f"`{part}`" in table for part in edits.PHOTO_SETTING_PARTS)
+    with pytest.raises(ValueError, match="upright size"):
+        edits.photo_settings(photo, parts=["frame"])
+    with pytest.raises(ValueError, match="not a part"):
+        edits.photo_settings(photo, parts=["stars"])
+    with pytest.raises(ValueError, match="not a slider"):
+        edits.reset_photo_settings(["basic"], sliders=["sharpness"])
+    with pytest.raises(ValueError, match="each once"):
+        edits.paste_photo_settings(["p1", "p1"], copied)
+    with pytest.raises(ValueError, match="one part"):
+        edits.paste_photo_settings(["p1"], {})
+    with pytest.raises(ValueError, match="not a part"):
+        edits.paste_photo_settings(["p1"], {"stars": 3})
+    with pytest.raises(ValueError, match="exposure is from -5 to 5"):
+        edits.paste_photo_settings(["p1"], {"basic": {"exposure": 6}})
+    with pytest.raises(ValueError, match="one slider"):
+        edits.paste_photo_settings(["p1"], {"basic": {}})

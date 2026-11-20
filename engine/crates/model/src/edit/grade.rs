@@ -1,8 +1,9 @@
 //! The edits of grades: adding nodes as the keys of the Color page add them (Reference Manual
 //! 20, p. 3318), taking a node out of its tree, resetting one, copying grades, nodes and single
 //! settings from one grade to others (pp. 3285–3297), putting the grades of a clip's group
-//! into its own (pp. 3306–3307), setting the sliders of the Photo tab of a photo, and applying
-//! a preset of the Photo page to photos and moving its amount.
+//! into its own (pp. 3306–3307), setting the sliders of the Photo tab of a photo, applying
+//! a preset of the Photo page to photos and moving its amount, and pasting the settings of a
+//! photo onto others.
 
 use std::collections::{HashMap, HashSet};
 
@@ -13,9 +14,10 @@ use crate::grade::{
 };
 use crate::keyframes::{aligned, Align, KeyBase};
 use crate::ops::{
-    apply_done, grade_at, group_of_clip, keeps_node_id, reserve_node_ids, Op, OpError,
+    apply_done, grade_at, group_of_clip, keeps_node_id, reserve_node_ids, Op, OpError, PhotoChange,
 };
 use crate::photo_preset::{self, AppliedPreset, Preset};
+use crate::photo_settings::{self, Settings as PhotoSettings};
 use crate::project::{Id, Project};
 
 /// The operations that an edit has been worked out into so far.
@@ -589,6 +591,187 @@ pub(super) fn set_photo_preset_amount(
         set_preset_look(project, &mut steps, (photo, index), (&grade, made), kept)?;
     }
     Ok(steps.finish())
+}
+
+/// Paste `settings` onto the current version of each of `photos` (see
+/// [`crate::photo_settings`]): its frame, sliders of the Photo tab, the nodes after the node of the
+/// Photo tab, the last preset applied, and what is written of it, each part that is given. Each
+/// photo is a `set_grade`, a `set_version` and a `set_photo_frame` where they change something,
+/// and the rating, flag, label, keywords, title and caption of all of them one `set_photos`, all
+/// one step.
+pub(super) fn paste_photo_settings(
+    project: &mut Project,
+    photos: &[Id],
+    mut settings: PhotoSettings,
+) -> Result<Expansion, EditError> {
+    photos_once(photos)?;
+    settings.check()?;
+    let mut steps = Steps::default();
+    let mut written = Vec::new();
+    for photo in photos {
+        paste_onto(project, &mut steps, photo, &settings)?;
+        let change = written_change(project, photo, &settings)?;
+        if change != PhotoChange::of(photo.as_str()) {
+            written.push(change);
+        }
+    }
+    if !written.is_empty() {
+        steps.apply(project, Op::SetPhotos { photos: written })?;
+    }
+    Ok(steps.finish())
+}
+
+/// Paste the frame, the grade and the last preset of `settings` onto the current version of
+/// photo `photo`. The last preset is taken away first where it is `null`; the nodes given are put
+/// after the node of the Photo tab, each whose id the project cannot take, or the node of the
+/// Photo tab holds, given a new one, as the preset given names them; then the sliders are set.
+fn paste_onto(
+    project: &mut Project,
+    steps: &mut Steps,
+    photo: &str,
+    settings: &PhotoSettings,
+) -> Result<(), EditError> {
+    let (index, before, last) = current_version(project, photo)?;
+    let mut grade = before.clone();
+    let mut kept = last.clone();
+    if let Some(None) = &settings.preset {
+        if let Some(last) = &last {
+            if photo_preset::is_live(&grade, last) {
+                grade = photo_preset::stripped(&grade, last, NEW_PHOTO_NODE);
+            }
+        }
+        kept = None;
+    }
+    let mut names = HashMap::new();
+    if let Some(given) = &settings.grade {
+        let tab = grade.photo_node().map(|node| node.id.clone());
+        let renamed_ones: Vec<Id> = given
+            .nodes
+            .iter()
+            .filter(|node| !keeps_node_id(project, &node.id) || tab.as_ref() == Some(&node.id))
+            .map(|node| node.id.clone())
+            .collect();
+        if !renamed_ones.is_empty() {
+            let mut held = ids_of(given);
+            held.extend(tab);
+            let ids = reserve_node_ids(project, &held, renamed_ones.len())?;
+            names = renamed_ones.into_iter().zip(ids).collect();
+        }
+        grade = photo_settings::with_grade(&grade, &renamed(given, &names));
+    }
+    if let Some(basic) = &settings.basic {
+        grade = photo_preset::with_sliders(&grade, basic, NEW_PHOTO_NODE);
+    }
+    if let Some(Some(given)) = &settings.preset {
+        let mut given = given.clone();
+        if let Some(nodes) = &given.look.grade {
+            given.look.grade = Some(renamed(nodes, &names));
+        }
+        kept = Some(given);
+    }
+    let grade = photo_node_named(project, grade)?;
+    if let Some(node) = photo_preset::locked_change(&before, &grade) {
+        return Err(OpError::NodeLocked { node }.into());
+    }
+    let target = Target::Photo {
+        photo: photo.into(),
+    };
+    if grade != before {
+        steps.apply(
+            project,
+            Op::SetGrade {
+                grade: target,
+                value: grade,
+            },
+        )?;
+    }
+    if kept != last {
+        let set = Op::SetVersion {
+            photo: photo.into(),
+            index,
+            name: None,
+            media: None,
+            live_video: None,
+            preset: Some(kept),
+        };
+        steps.apply(project, set)?;
+    }
+    if let Some(copied) = &settings.frame {
+        let (width, height) = picture_of_photo(project, photo)?;
+        let frame = copied.on(width, height);
+        let had = project
+            .photos
+            .iter()
+            .find(|each| each.id == photo)
+            .and_then(|found| found.current())
+            .map(|look| &look.frame);
+        if had != Some(&frame) {
+            let set = Op::SetPhotoFrame {
+                photo: photo.into(),
+                frame,
+            };
+            steps.apply(project, set)?;
+        }
+    }
+    Ok(())
+}
+
+/// The size of the upright picture that the current version of photo `photo` starts from.
+fn picture_of_photo(project: &Project, photo: &str) -> Result<(u32, u32), EditError> {
+    let found = project
+        .photos
+        .iter()
+        .find(|each| each.id == photo)
+        .ok_or_else(|| OpError::Missing {
+            what: "photo",
+            id: photo.into(),
+        })?;
+    let look = found
+        .current()
+        .ok_or(OpError::OutOfRange { what: "versions" })?;
+    let media = look.media.as_deref().unwrap_or(&found.media);
+    project
+        .media
+        .iter()
+        .find(|each| each.id == media)
+        .and_then(crate::photo::upright_still)
+        .ok_or_else(|| {
+            OpError::OutOfRange {
+                what: "photo_media",
+            }
+            .into()
+        })
+}
+
+/// What `settings` writes of photo `photo` that it does not have already: its rating, flag,
+/// label, keywords, title and caption, each where it is given and is other than the photo's.
+fn written_change(
+    project: &Project,
+    photo: &str,
+    settings: &PhotoSettings,
+) -> Result<PhotoChange, EditError> {
+    let found = project
+        .photos
+        .iter()
+        .find(|each| each.id == photo)
+        .ok_or_else(|| OpError::Missing {
+            what: "photo",
+            id: photo.into(),
+        })?;
+    let mut change = PhotoChange::of(photo);
+    change.rating = settings.rating.filter(|rating| *rating != found.rating);
+    change.flag = settings.flag.filter(|flag| *flag != found.flag);
+    change.label = settings.label.filter(|label| *label != found.label);
+    change.keywords = settings
+        .keywords
+        .clone()
+        .filter(|keywords| *keywords != found.keywords);
+    change.title = settings.title.clone().filter(|title| *title != found.title);
+    change.caption = settings
+        .caption
+        .clone()
+        .filter(|caption| *caption != found.caption);
+    Ok(change)
 }
 
 /// `grade` with each node whose id the project cannot take given a new one of the engine's.

@@ -1,4 +1,5 @@
 import type { EngineAnswer, EngineEvent } from '../studio/engine';
+import type { ThemeLook } from '../themes';
 
 /** What the floating window of the video scopes is told of what it measures. */
 export interface ScopesWindowContext {
@@ -7,7 +8,8 @@ export interface ScopesWindowContext {
   /** Whether the timeline viewer has something loaded: until then a scope has nothing to measure. */
   loaded: boolean;
   language: string;
-  theme: string;
+  /** The theme of the main window: its base, and the colours of a theme of the user's own. */
+  theme: ThemeLook;
 }
 
 /** What the floating window of the video scopes can ask of the shell. It can ask nothing else of the system. */

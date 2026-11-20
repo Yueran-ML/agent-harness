@@ -287,9 +287,10 @@ describe('what the packed application holds of the shell', () => {
       'pet-preload.cjs', 'scopes-preload.cjs', 'mock-service.mjs',
     ]));
     const packer = read('electron/package.mjs');
-    // The pets are a part of the shell of their own, which it requires beside itself.
+    // The pets and the themes of the user's own are parts of the shell of their own, which it requires beside itself.
     expect(shell).toContain("require('./pets.cjs')");
-    for (const file of ['main.cjs', 'pets.cjs', ...named]) expect(packer, file).toContain(`'/electron/${file}'`);
+    expect(shell).toContain("require('./themes.cjs')");
+    for (const file of ['main.cjs', 'pets.cjs', 'themes.cjs', ...named]) expect(packer, file).toContain(`'/electron/${file}'`);
   });
 
   it('is the seven pages of the build', () => {

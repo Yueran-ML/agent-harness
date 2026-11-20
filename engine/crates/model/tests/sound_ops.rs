@@ -724,6 +724,7 @@ fn set_clip_sets_the_sound_of_schema_4_of_a_clip() {
             }),
             channels: Some(Some(vec![channel.clone(), channel.clone()])),
             source: None,
+            name: None,
         },
     );
     let clip = &project.timelines[0].tracks[1].clips[0];

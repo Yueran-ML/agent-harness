@@ -19,7 +19,9 @@
 //!   a letter for their kind (`b`, `m`, `t`, `c`, `x`, `q`, `p` or `l`) and the number in
 //!   `next_id`, which then goes up by one. A number whose id is held already by a thing of the same kind is passed over, as it may
 //!   be in a project that was written elsewhere. A clip that is added with an empty `link` is put
-//!   in a new group of linked clips, whose id is made so with `g`.
+//!   in a new group of linked clips, whose id is made so with `g`. A marker is given `r` and
+//!   the number so too, and is told apart among the markers of its timeline or of its clip
+//!   only (see [`crate::marker`]).
 //! - A track is given `V` if it holds picture, `A` if it holds sound and `S` if it holds
 //!   subtitles, and a number one above the highest number of the ids of that letter among the
 //!   tracks of its timeline, whatever they hold: beside `V1` and `V3`, a new track of picture is
@@ -29,14 +31,15 @@
 //!   be given the id that it had, and so may a new track after `V2` is taken away.
 //! - The tracks and the things on them inside a timeline or a track that is added are given
 //!   theirs after it, in the order of their lists as they are given: the first track, then its
-//!   clips (each clip, then its group), its transitions and its subtitles, then the next track.
+//!   clips (each clip, then its group and its markers), its transitions and its subtitles, then
+//!   the next track; and the markers of a timeline after its tracks.
 //!   The things of each track are then put in order.
 //!
 //! A thing that is added with an id keeps it, unless a thing of its kind holds it already: bins,
 //! media, timelines, photos and albums among those of the project, a track among those of its timeline, and a
 //! clip, a transition or a subtitle among all those of the project. Then the operation is
 //! refused. An id of the shape of those that the engine makes, one of the letters `b`, `m`, `t`,
-//! `c`, `x`, `q`, `g`, `n`, `k`, `p` and `l` and a number below [`LARGEST`] written without a
+//! `c`, `x`, `q`, `g`, `n`, `k`, `p`, `l` and `r` and a number below [`LARGEST`] written without a
 //! leading 0, is refused
 //! too if its number is `next_id` or above: the engine may make it later. One with a lower number
 //! is kept if no thing of its kind holds it: the engine never makes that number again, so the id
@@ -53,7 +56,13 @@
 //! # What is checked
 //!
 //! A timeline has no 0 in its rate, a picture of an even number of pixels from 16 to 16384 each
-//! way, and sound of 44100, 48000 or 96000 samples a second. A track of picture or of sound holds
+//! way, and sound of 44100, 48000 or 96000 samples a second. The timecode that it starts at is
+//! within the day at its rate, and drops frames only at a rate that does (see
+//! [`crate::timecode`]). Its markers, and those of a clip, are as [`crate::marker`] has them:
+//! each with an id of its own among them, no two at one place, a length of 0 or more, and a
+//! name and a note no longer than they may be; those of a timeline are at no frame before its
+//! first. The name of a clip's own, where it has one, has from 1 to
+//! [`LONGEST_LABEL`] characters. A track of picture or of sound holds
 //! clips and transitions and no language; a track of subtitles holds subtitles, and a language
 //! that is empty or a short tag of BCP 47. A timeline shows one track of subtitles at a time, as
 //! `DaVinci` does: at most one of its tracks of subtitles is enabled. So a track of
@@ -126,7 +135,10 @@
 //! A bin is in a bin that is there, or at the root, and is never inside itself. Media is in a bin
 //! that is there, or at the root. Media does not last less than no time, and its picture has no 0
 //! in its rate. Its marks count ticks of the scale of its duration, are within it, and the mark in
-//! is before the mark out. The path of a proxy is absolute, on Windows or on Unix, and the media
+//! is before the mark out. The timecode of its first frame, where its facts have one, is of
+//! media with a picture that moves, within the day at the rate of that picture, and drops
+//! frames only at a rate that does; the name of its reel has from 1 to
+//! [`crate::project::LONGEST_REEL`] characters. The path of a proxy is absolute, on Windows or on Unix, and the media
 //! it is set on is there. A thing is not put past the end of its list.
 //!
 //! The ticks that the frames of a clip last are rounded down, as [`Rate::ticks_of`] counts
@@ -170,21 +182,24 @@ use crate::grade::{
     Composite, Grade, Group, Key, Link, Node, Param, Port, Pos, Target, LONGEST_LABEL,
     LONGEST_PATH, MOST_INPUTS,
 };
+use crate::marker::{Marker, MarkerColor};
 use crate::photo::{Album, Flag, Frame, Label, Location, Look, Photo, Taken};
 use crate::project::{
-    Alignment, AudioStream, Bin, Clip, Crop, Cue, Id, Media, Project, Proxy, Source, Timeline,
-    Track, TrackKind, Transform, Transition, TransitionKind,
+    Alignment, AudioStream, Bin, Clip, Crop, Cue, Facts, Id, Media, Project, Proxy, Source,
+    Timeline, Track, TrackKind, Transform, Transition, TransitionKind, LONGEST_REEL,
 };
 use crate::retime::{Retime, RetimeProcess};
 use crate::span;
 use crate::stabilize::{Controls, Stabilize};
 use crate::time::{Rate, Speed, Time};
+use crate::timecode::Timecode;
 
 mod automation;
 mod clip_keys;
 mod color;
 mod fusion;
 mod grade;
+mod marking;
 mod photo;
 mod retiming;
 mod sound;
@@ -204,7 +219,7 @@ pub const LARGEST: i64 = (1 << 53) - 1;
 const LARGEST_COUNT: u64 = LARGEST.unsigned_abs();
 
 /// The letters of the ids that the engine makes with `next_id`.
-const NUMBERED: [char; 11] = ['b', 'm', 't', 'c', 'x', 'q', 'g', 'n', 'k', 'p', 'l'];
+const NUMBERED: [char; 12] = ['b', 'm', 't', 'c', 'x', 'q', 'g', 'n', 'k', 'p', 'l', 'r'];
 
 /// The most characters of the text of a title or a subtitle.
 const LONGEST_TEXT: usize = 1000;
@@ -365,6 +380,10 @@ pub enum Op {
         /// The samples a second of its sound.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         sample_rate: Option<u32>,
+        /// The timecode of its first frame (see [`crate::timecode`]). Its frames stay where
+        /// they are, and are shown and exported from another timecode.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        start_timecode: Option<Timecode>,
     },
     /// Set the settings of a track that are given.
     SetTrack {
@@ -486,6 +505,71 @@ pub enum Op {
         /// media is given other media by taking it away and putting a new one in its place.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         source: Option<Source>,
+        /// A name of its own, or `null` to take it away, for the name of its media.
+        #[serde(
+            default,
+            deserialize_with = "nullable",
+            skip_serializing_if = "Option::is_none"
+        )]
+        name: Option<Option<String>>,
+    },
+    /// Put a marker on a timeline, or on a clip of it, among its markers in the order of their
+    /// places (see [`crate::marker`]).
+    AddMarker {
+        /// The timeline.
+        timeline: Id,
+        /// The clip that the marker is of, or none, for a marker of the timeline.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        clip: Option<Id>,
+        /// The marker, with an empty id for the engine to give it one.
+        marker: Marker,
+    },
+    /// Take a marker away from a timeline, or from a clip of it.
+    RemoveMarker {
+        /// The timeline.
+        timeline: Id,
+        /// The clip that the marker is of, or none, for a marker of the timeline.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        clip: Option<Id>,
+        /// The marker.
+        id: Id,
+    },
+    /// Set the settings of a marker that are given: another place moves it.
+    SetMarker {
+        /// The timeline.
+        timeline: Id,
+        /// The clip that the marker is of, or none, for a marker of the timeline.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        clip: Option<Id>,
+        /// The marker.
+        id: Id,
+        /// Where it is.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        at: Option<i64>,
+        /// How long it lasts: 0 for a point.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        length: Option<i64>,
+        /// Its colour.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        color: Option<MarkerColor>,
+        /// Its name.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        name: Option<String>,
+        /// Its note.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        note: Option<String>,
+    },
+    /// Set all the markers of a timeline, or of a clip of it, whole: none takes them all away.
+    /// An edit that cuts a clip in two gives each half its markers so.
+    SetMarkers {
+        /// The timeline.
+        timeline: Id,
+        /// The clip that the markers are of, or none, for those of the timeline.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        clip: Option<Id>,
+        /// The markers, each with an empty id for the engine to give it one, or with one of
+        /// its own among them.
+        markers: Vec<Marker>,
     },
     /// Add a bin, at `index` in the list of bins, or at the end if there is none.
     AddBin {
@@ -1063,6 +1147,21 @@ pub enum Op {
         #[serde(default)]
         streams: Option<Vec<AudioStream>>,
     },
+    /// Set what the facts of media say of where it lies on the clock or on its tape: the
+    /// timecode of its first frame and the name of its reel, each `None` where its file says
+    /// none. The engine sets them as it reads the file of media again (`media.refresh`), of
+    /// media that was probed before they were read; a client may too. Both are set, whole:
+    /// one that is left out is taken away.
+    SetMediaTimecode {
+        /// The media.
+        id: Id,
+        /// The timecode of its first frame, at the rate of its picture.
+        #[serde(default)]
+        timecode: Option<Timecode>,
+        /// The name of its reel.
+        #[serde(default)]
+        reel: Option<String>,
+    },
     /// Set what a track of sound has of sound by a patch (see [`audio`]): its `format`,
     /// `channels`, `order`, `mute`, `solo`, `solo_safe`, `adc`, `automation_arm` and `strip`, of
     /// which any field may be patched. A format of a number of channels that is given without
@@ -1525,7 +1624,7 @@ pub enum OpError {
     /// A thing that the operation names is not there. `what` is `bin`, `media`, `timeline`,
     /// `track`, `clip`, `transition`, `cue`, `group`, `node`, `link`, `setting` for a path
     /// that is of no setting of the node that takes keys, `fusion` for the composition of a
-    /// clip that has none, `photo` or `album`.
+    /// clip that has none, `photo`, `album` or `marker`.
     #[error("there is no {what} {id}")]
     Missing {
         /// The kind of the thing.
@@ -2284,6 +2383,40 @@ fn range_message(what: &str) -> String {
     match what {
         "width" | "height" => format!("the {what} is not an even number from 16 to 16384"),
         "sample_rate" => "the sample rate is not 44100, 48000 or 96000".into(),
+        "start_timecode" => "the timecode that the timeline starts at is not a frame of the day \
+                             at its rate, or drops frames at a rate that does not: only 29.97 \
+                             frames a second and its whole multiples do"
+            .into(),
+        "timecode" => "the timecode of the first frame of the media is not of a picture that \
+                       moves, a frame of the day at its rate, or drops frames at a rate that \
+                       does not"
+            .into(),
+        "reel" => format!(
+            "the name of the reel of the media is not of 1 to {} characters",
+            crate::project::LONGEST_REEL
+        ),
+        "clip_name" => format!(
+            "the name of a clip's own is not of 1 to {LONGEST_LABEL} characters: null takes it \
+             away"
+        ),
+        "marker" => "the marker lasts less than nothing, or is before the first frame of its \
+                     timeline"
+            .into(),
+        "marker_name" => format!(
+            "the name of a marker is longer than {} characters",
+            crate::marker::LONGEST_NAME
+        ),
+        "marker_note" => format!(
+            "the note of a marker is longer than {} characters",
+            crate::marker::LONGEST_NOTE
+        ),
+        "marker_place" => "a marker is at that place already: a timeline or a clip has one \
+                           marker at a place"
+            .into(),
+        "markers" => format!(
+            "a timeline or a clip has at most {} markers",
+            crate::marker::MOST_MARKERS
+        ),
         "start" => "it starts before the timeline does".into(),
         "length" => "it lasts no frame".into(),
         "speed" => "the speed is not from 1/100 to 100".into(),
@@ -2564,6 +2697,44 @@ pub fn apply(project: &mut Project, op: Op) -> Result<Op, OpError> {
             layout,
             streams,
         } => set_media_streams(project, &id, layout, streams),
+        Op::SetMediaTimecode { id, timecode, reel } => {
+            set_media_timecode(project, &id, timecode, reel)
+        }
+        Op::AddMarker {
+            timeline,
+            clip,
+            marker,
+        } => marking::add_marker(project, &timeline, clip, marker),
+        Op::RemoveMarker { timeline, clip, id } => {
+            marking::remove_marker(project, &timeline, clip, &id)
+        }
+        Op::SetMarker {
+            timeline,
+            clip,
+            id,
+            at,
+            length,
+            color,
+            name,
+            note,
+        } => marking::set_marker(
+            project,
+            &timeline,
+            clip,
+            &id,
+            marking::MarkerSettings {
+                at,
+                length,
+                color,
+                name,
+                note,
+            },
+        ),
+        Op::SetMarkers {
+            timeline,
+            clip,
+            markers,
+        } => marking::set_markers(project, &timeline, clip, markers),
         Op::SetTimeline {
             id,
             name,
@@ -2571,6 +2742,7 @@ pub fn apply(project: &mut Project, op: Op) -> Result<Op, OpError> {
             width,
             height,
             sample_rate,
+            start_timecode,
         } => set_timeline(
             project,
             &id,
@@ -2580,6 +2752,7 @@ pub fn apply(project: &mut Project, op: Op) -> Result<Op, OpError> {
                 width,
                 height,
                 sample_rate,
+                start_timecode,
             },
         ),
         Op::SetTrack {
@@ -2631,6 +2804,7 @@ pub fn apply(project: &mut Project, op: Op) -> Result<Op, OpError> {
             pitch,
             channels,
             source,
+            name,
         } => set_clip(
             project,
             &timeline,
@@ -2656,6 +2830,7 @@ pub fn apply(project: &mut Project, op: Op) -> Result<Op, OpError> {
                 pitch,
                 channels,
                 source,
+                name,
             },
         ),
         Op::AddBin { bin, index } => add_bin(project, bin, index),
@@ -3035,6 +3210,7 @@ pub fn apply_done(project: &mut Project, op: Op) -> Result<(Op, Op), OpError> {
         | Op::AddBin { .. }
         | Op::AddTransition { .. }
         | Op::AddCue { .. }
+        | Op::AddMarker { .. }
         | Op::AddGroup { .. }
         | Op::AddBus { .. }
         | Op::AddVca { .. }
@@ -3078,6 +3254,8 @@ pub fn apply_done(project: &mut Project, op: Op) -> Result<(Op, Op), OpError> {
         Some(op @ (Op::PutPhotos { .. } | Op::TakePhotos { .. } | Op::MovePhotos { .. })) => {
             photo::done(project, op)
         }
+        // Markers that are set whole are given back with the ids that they were given.
+        Some(op @ Op::SetMarkers { .. }) => marking::done(project, op),
         // A group that the engine made is named as it was made.
         Some(Op::SetClip {
             timeline,
@@ -3102,6 +3280,7 @@ pub fn apply_done(project: &mut Project, op: Op) -> Result<(Op, Op), OpError> {
             pitch,
             channels,
             source,
+            name,
         }) if group.is_empty() => {
             let t = &project.timelines
                 [timeline_at(project, &timeline).expect("a clip that was set is in its timeline")];
@@ -3130,6 +3309,7 @@ pub fn apply_done(project: &mut Project, op: Op) -> Result<(Op, Op), OpError> {
                 pitch,
                 channels,
                 source,
+                name,
             }
         }
         Some(op) => first_keys(op, &inverse),
@@ -3209,6 +3389,7 @@ fn added(project: &Project, inverse: &Op) -> Option<Op> {
         Op::RemovePhotos { .. } | Op::RemoveAlbum { .. } | Op::RemoveVersion { .. } => {
             photo::added(project, inverse)
         }
+        Op::RemoveMarker { .. } => marking::added(project, inverse),
         _ => sound::added(project, inverse),
     }
 }
@@ -3273,6 +3454,33 @@ fn set_media_streams(
     })
 }
 
+/// Set the timecode of the first frame of media and the name of its reel, as its file says
+/// them, each none where it says none.
+fn set_media_timecode(
+    project: &mut Project,
+    id: &str,
+    timecode: Option<Timecode>,
+    reel: Option<String>,
+) -> Result<Op, OpError> {
+    let media = project
+        .media
+        .iter_mut()
+        .find(|m| m.id == id)
+        .ok_or_else(|| missing("media", id))?;
+    let mut facts = media.facts.clone();
+    let before = (
+        std::mem::replace(&mut facts.timecode, timecode),
+        std::mem::replace(&mut facts.reel, reel),
+    );
+    check_source_timecode(&facts)?;
+    media.facts = facts;
+    Ok(Op::SetMediaTimecode {
+        id: id.into(),
+        timecode: before.0,
+        reel: before.1,
+    })
+}
+
 fn remove_media(project: &mut Project, id: &str) -> Result<Op, OpError> {
     let at = project
         .media
@@ -3324,6 +3532,8 @@ fn add_timeline(
         timeline.id = counter.make('t', held)?;
     }
     name(&mut counter, &mut claims, &[], &mut timeline.tracks)?;
+    marking::name(&mut counter, &mut timeline.markers)?;
+    marking::check_all(&timeline.markers, true)?;
     for bus in &mut timeline.buses {
         audio::name_inserts(&mut bus.strip);
         audio::automation::fill_scales(&mut bus.lanes);
@@ -3455,6 +3665,7 @@ fn insert_clip(
         counter.check(&clip.id)?;
     }
     link(&mut counter, &mut clip.link, &links_of(project))?;
+    marking::name(&mut counter, &mut clip.markers)?;
     clip.grade.sort_links();
     grade::check_ids(&counter, &clip.grade)?;
     if let Some(composition) = &mut clip.fusion {
@@ -3696,6 +3907,7 @@ struct TimelineSettings {
     width: Option<u32>,
     height: Option<u32>,
     sample_rate: Option<u32>,
+    start_timecode: Option<Timecode>,
 }
 
 fn set_timeline(project: &mut Project, id: &str, set: TimelineSettings) -> Result<Op, OpError> {
@@ -3710,6 +3922,7 @@ fn set_timeline(project: &mut Project, id: &str, set: TimelineSettings) -> Resul
     swap(&mut new.width, set.width);
     swap(&mut new.height, set.height);
     swap(&mut new.sample_rate, set.sample_rate);
+    swap(&mut new.start_timecode, set.start_timecode);
     check_settings(&new)?;
     if new.rate != old.rate {
         for track in &old.tracks {
@@ -3723,6 +3936,7 @@ fn set_timeline(project: &mut Project, id: &str, set: TimelineSettings) -> Resul
         width: set.width.map(|_| old.width),
         height: set.height.map(|_| old.height),
         sample_rate: set.sample_rate.map(|_| old.sample_rate),
+        start_timecode: set.start_timecode.map(|_| old.start_timecode),
     };
     let timeline = &mut project.timelines[t];
     new.tracks = std::mem::take(&mut timeline.tracks);
@@ -3822,6 +4036,7 @@ struct ClipSettings {
     pitch: Option<ClipPitch>,
     channels: Option<Option<Vec<ChannelMap>>>,
     source: Option<Source>,
+    name: Option<Option<String>>,
 }
 
 fn set_clip(
@@ -3858,6 +4073,7 @@ fn set_clip(
     swap(&mut new.pitch_correction, set.pitch_correction);
     swap(&mut new.pitch, set.pitch);
     swap(&mut new.channels, set.channels.clone());
+    swap(&mut new.name, set.name.clone());
     if let Some(source) = &set.source {
         let alike = matches!(
             (&old.source, source),
@@ -3904,6 +4120,7 @@ fn set_clip(
         pitch: set.pitch.map(|_| old.pitch),
         channels: set.channels.map(|_| old.channels.clone()),
         source: set.source.map(|_| old.source.clone()),
+        name: set.name.map(|_| old.name.clone()),
     };
     project.timelines[t].tracks[r].clips[at] = new;
     project.next_id = counter.next;
@@ -4518,8 +4735,8 @@ fn claim(
 }
 
 /// Give an id to each track of `tracks` and each thing on them that has none, and a new group to
-/// each clip with an empty one, in the order of the lists: a track, then its clips, its
-/// transitions and its subtitles, then the next track.
+/// each clip with an empty one, in the order of the lists: a track, then its clips (each with
+/// its markers), its transitions and its subtitles, then the next track.
 fn name(
     counter: &mut Counter,
     claims: &mut Claims,
@@ -4549,6 +4766,7 @@ fn name(
             if let Some(group) = &mut clip.link {
                 give(counter, 'g', group, &mut claims.groups)?;
             }
+            marking::name(counter, &mut clip.markers)?;
         }
         for transition in &mut track.transitions {
             give(counter, 'x', &mut transition.id, &mut claims.transitions)?;
@@ -4608,11 +4826,13 @@ fn one_shown(tracks: &[Track]) -> Result<(), (&Track, OpError)> {
 }
 
 /// Put the clips of a track in the order of their start, its transitions in the order of their
-/// cuts, its subtitles in the order of their start, and the links of the grades and of the
-/// compositions of its clips in the order of the inputs that they go into.
+/// cuts, its subtitles in the order of their start, the markers of its clips in the order of
+/// their places, and the links of the grades and of the compositions of its clips in the order
+/// of the inputs that they go into.
 fn order(track: &mut Track) {
     track.clips.sort_by_key(|c| c.start);
     for clip in &mut track.clips {
+        crate::marker::order(&mut clip.markers);
         clip.grade.sort_links();
         if let Some(composition) = &mut clip.fusion {
             composition.sort_links();
@@ -4765,6 +4985,7 @@ fn check_clip(project: &Project, rate: Rate, kind: TrackKind, clip: &Clip) -> Re
     crate::grade::check_off_photos(&clip.grade)?;
     fusion::check_of(kind, clip)?;
     stabilizing::check_of(kind, clip)?;
+    marking::check_of(clip)?;
     match &clip.group {
         Some(group) if !project.groups.iter().any(|k| k.id == *group) => {
             Err(missing("group", group))
@@ -5059,6 +5280,7 @@ fn check_media(project: &Project, media: &Media) -> Result<(), OpError> {
         }
         check_rate(video.rate)?;
     }
+    check_source_timecode(&media.facts)?;
     if let Some(proxy) = &media.proxy {
         check_proxy(proxy)?;
     }
@@ -5068,6 +5290,23 @@ fn check_media(project: &Project, media: &Media) -> Result<(), OpError> {
     check_marks(media)?;
     crate::media_audio::check(media)?;
     crate::color_management::check_override(media)
+}
+
+/// Check what the facts of media say of where it lies on the clock or on its tape: a timecode
+/// is of a picture that is not a still, within the day at its rate, and drops frames only at a
+/// rate that does; the name of a reel has from 1 to [`LONGEST_REEL`] characters.
+fn check_source_timecode(facts: &Facts) -> Result<(), OpError> {
+    if let Some(timecode) = &facts.timecode {
+        let Some(video) = facts.video.as_ref().filter(|video| !video.still) else {
+            return Err(range("timecode"));
+        };
+        check_rate(video.rate)?;
+        timecode.check(video.rate, "timecode")?;
+    }
+    match &facts.reel {
+        Some(reel) if !(1..=LONGEST_REEL).contains(&reel.chars().count()) => Err(range("reel")),
+        _ => Ok(()),
+    }
 }
 
 /// Check the marks of media: each counts ticks of the scale of its duration and is within it,
@@ -5159,7 +5398,8 @@ fn check_rate(rate: Rate) -> Result<(), OpError> {
     }
 }
 
-/// Check the settings of a timeline: its rate, the size of its picture and the rate of its sound.
+/// Check the settings of a timeline: its rate, the size of its picture, the rate of its sound
+/// and the timecode that it starts at.
 fn check_settings(timeline: &Timeline) -> Result<(), OpError> {
     check_rate(timeline.rate)?;
     let size = |pixels: u32| (16..=16384).contains(&pixels) && pixels.is_multiple_of(2);
@@ -5172,7 +5412,9 @@ fn check_settings(timeline: &Timeline) -> Result<(), OpError> {
     if ![44100, 48000, 96000].contains(&timeline.sample_rate) {
         return Err(range("sample_rate"));
     }
-    Ok(())
+    timeline
+        .start_timecode
+        .check(timeline.rate, "start_timecode")
 }
 
 /// Check that an integer to be written is one that JavaScript reads exactly.
@@ -5303,13 +5545,15 @@ impl Project {
     /// as [`Op::AddPhotos`] checks it, each album as [`Op::AddAlbum`] does, and every
     /// integer against [`LARGEST`]. Every thing has an id, and no two things of a kind share one: bins, media,
     /// timelines, groups, photos and albums in the project, tracks in their timeline, clips,
-    /// transitions and subtitles in the project, and nodes in their grade.
+    /// transitions and subtitles in the project, nodes in their grade, and markers among those
+    /// of their timeline or of their clip.
     ///
     /// Three things are put right rather than refused. The output of a track that names no bus
     /// goes to the first bus of its timeline, or to none where it has none (see
     /// [`audio::place_outputs`]). The things of each track are put in order:
     /// its clips and subtitles in the order of their start, and its transitions in the order of
-    /// their cuts; the links of each grade in the order of the inputs that they go into; and
+    /// their cuts; the markers of each timeline and of each clip in the order of their places;
+    /// the links of each grade in the order of the inputs that they go into; and
     /// the albums in the order of their tree ([`crate::photo::order_albums`]).
     /// `next_id` is raised above the number of every id of the project that the engine could
     /// have made, so that the engine never makes such an id again.
@@ -5330,6 +5574,7 @@ impl Project {
                 audio::place_outputs(&timeline.buses, track);
                 order(track);
             }
+            crate::marker::order(&mut timeline.markers);
             timeline.grade.sort_links();
         }
         for group in &mut self.groups {
@@ -5375,6 +5620,14 @@ impl Project {
             .filter_map(|c| c.fusion.as_ref())
             .flat_map(|composition| &composition.nodes)
             .map(|n| &n.id);
+        let markers = self
+            .timelines
+            .iter()
+            .flat_map(|t| {
+                let clips = t.tracks.iter().flat_map(|r| &r.clips);
+                t.markers.iter().chain(clips.flat_map(|c| &c.markers))
+            })
+            .map(|marker| &marker.id);
         let highest = bins
             .chain(media)
             .chain(timelines)
@@ -5386,6 +5639,7 @@ impl Project {
             .chain(grade_groups)
             .chain(nodes)
             .chain(fused)
+            .chain(markers)
             .chain(self.photos.iter().map(|p| &p.id))
             .chain(self.albums.iter().map(|a| &a.id))
             .filter_map(|id| engine_number(id))
@@ -5432,6 +5686,7 @@ impl Project {
         for timeline in &self.timelines {
             named("timeline", &timeline.id, &mut timeline_ids)?;
             check_settings(timeline).map_err(wrong("timeline", &timeline.id))?;
+            marking::check_all(&timeline.markers, true).map_err(wrong("timeline", &timeline.id))?;
             timeline
                 .grade
                 .check()
@@ -5502,6 +5757,8 @@ fn routing_of(timeline: &Timeline) -> Timeline {
         vcas: timeline.vcas.clone(),
         track_groups: timeline.track_groups.clone(),
         audio: timeline.audio.clone(),
+        start_timecode: Timecode::ZERO,
+        markers: vec![],
     }
 }
 
@@ -8029,6 +8286,7 @@ mod tests {
             pitch: None,
             channels: None,
             source: None,
+            name: None,
         }
     }
 
@@ -8085,6 +8343,7 @@ mod tests {
                 width: None,
                 height: None,
                 sample_rate: None,
+                start_timecode: None,
             };
             change(&mut op);
             op
@@ -9153,6 +9412,7 @@ mod tests {
                     width: Some(1280),
                     height: None,
                     sample_rate: None,
+                    start_timecode: None,
                 },
                 serde_json::json!({ "op": "set_timeline", "id": "t1", "name": "Cut", "width": 1280 }),
             ),

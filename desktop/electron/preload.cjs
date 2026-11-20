@@ -24,6 +24,20 @@ contextBridge.exposeInMainWorld('columbina', {
   }),
   stop: () => ipcRenderer.invoke('columbina:stop'),
   setTheme: (theme) => ipcRenderer.invoke('columbina:set-theme', theme),
+  // The themes of the user's own. The shell checks everything that the page hands over of them.
+  themes: {
+    list: () => ipcRenderer.invoke('columbina:themes'),
+    save: (theme) => ipcRenderer.invoke('columbina:theme-save', {
+      id: theme?.id, name: theme?.name, base: theme?.base,
+      colors: theme?.colors !== null && typeof theme?.colors === 'object' ? { ...theme.colors } : theme?.colors,
+    }),
+    remove: (id) => ipcRenderer.invoke('columbina:theme-delete', id),
+    importFile: (asked) => ipcRenderer.invoke('columbina:theme-import', { language: asked?.language }),
+    exportFile: (asked) => ipcRenderer.invoke('columbina:theme-export', { id: asked?.id, language: asked?.language }),
+    openFolder: () => ipcRenderer.invoke('columbina:theme-folder'),
+    previewBar: (bar) => ipcRenderer.invoke('columbina:theme-preview', { color: bar?.color, symbolColor: bar?.symbolColor }),
+    onChanged: (callback) => subscribe('columbina:themes', callback),
+  },
   setLanguage: (language) => ipcRenderer.invoke('columbina:set-language', language),
   loginItem: () => ipcRenderer.invoke('columbina:login-item'),
   setLoginItem: (on) => ipcRenderer.invoke('columbina:set-login-item', on === true),
@@ -134,6 +148,15 @@ contextBridge.exposeInMainWorld('columbina', {
     // Generate LUT: the grade and the size the page names, the file chosen in Save As.
     exportLut: (asked) => ipcRenderer.invoke('columbina:engine-export-lut', {
       language: asked?.language, grade: asked?.grade, size: asked?.size, node: asked?.node, frame: asked?.frame, name: asked?.name,
+    }),
+    // Photos: written into a folder that the shell asks for in the dialog of the system, as `photo.export` takes them; the page names
+    // no folder.
+    exportPhotos: (asked) => ipcRenderer.invoke('columbina:engine-photo-export', {
+      language: asked?.language, photos: Array.isArray(asked?.photos) ? [...asked.photos] : asked?.photos, format: asked?.format,
+      quality: asked?.quality, bits: asked?.bits, space: asked?.space,
+      size: asked?.size === undefined || asked.size === null ? asked?.size
+        : { mode: asked.size.mode, pixels: asked.size.pixels, width: asked.size.width, height: asked.size.height, percent: asked.size.percent },
+      enlarge: asked?.enlarge, strip_gps: asked?.strip_gps, name: asked?.name, suffix: asked?.suffix, overwrite: asked?.overwrite,
     }),
     render: (options) => ipcRenderer.invoke('columbina:engine-render', {
       timeline: options?.timeline, codec: options?.codec, quality: options?.quality,

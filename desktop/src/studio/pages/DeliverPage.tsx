@@ -237,7 +237,10 @@ export function DeliverPage({ bridge, native, session, revision, language, media
           jobs.push(jobOf(formOf(made.settings, made.extension, form, false), made.preset, fileForSeveral(form.file)));
         }
       }
-      const answer = await bridge.addToQueue({ language, folder: folder?.folder ?? null, utc_offset: utcOffset(), jobs });
+      // A new job made of one that is being changed goes where the shell asks, unless a folder was chosen meanwhile: the folder
+      // that is shown is that of the job, which the page cannot name.
+      const into = editing !== null && !browsed ? null : folder?.folder ?? null;
+      const answer = await bridge.addToQueue({ language, folder: into, utc_offset: utcOffset(), jobs });
       if (!live.current) return;
       if (!answer.ok) setProblem(said(answer));
       else if (answer.result !== null) { setFolder(answer.result.folder); setEditing(null); setBrowsed(false); }

@@ -245,6 +245,17 @@ describe('the bridge of the main window', () => {
     for (const asked of ['true', 1, {}, undefined]) expect(handed('viewShow', asked, 'timeline')).toEqual(['columbina:engine-view-show', { monitor: 'timeline', shown: false }]);
     expect(handed('render', { timeline: 't1', codec: 'prores', quality: 'high', subtitle_tracks: ['S2', 'S1'], subtitles: true, range: { from: 0, to: 25, path: 'secret' }, path: 'secret', replace: true, ...more }))
       .toEqual(['columbina:engine-render', { timeline: 't1', codec: 'prores', quality: 'high', subtitle_tracks: ['S2', 'S1'], range: { from: 0, to: 25 }, language: 'ja' }]);
+    // The sound alone and the sound of the export go over, the fields of the sound one by one.
+    expect(handed('render', { timeline: 't1', video: null, subtitle_tracks: [], audio: { bus: 'B1', rate: 48000, codec: 'aac', bitrate: 192000, path: 'secret',
+      normalize: { standard: 'ebu-r128', mode: 'normalize', target: -23, path: 'secret' } }, ...more }))
+      .toEqual(['columbina:engine-render', { timeline: 't1', codec: undefined, quality: undefined, subtitle_tracks: [], range: undefined, language: 'ja', name: undefined, video: null,
+        audio: { bus: 'B1', rate: 48000, codec: 'aac', bitrate: 192000, normalize: { standard: 'ebu-r128', mode: 'normalize', target: -23 } } }]);
+    const sound = handed('render', { timeline: 't1', codec: 'h264', quality: 'high', subtitle_tracks: [], audio: { rate: 44100 } })![1] as { audio: object };
+    expect(Object.keys(sound)).not.toContain('video');
+    expect(Object.keys(sound.audio)).toEqual(['rate']);
+    // What is no sound is left for the main process to refuse.
+    for (const audio of [null, 'aac', ['aac']]) expect((handed('render', { timeline: 't1', audio })![1] as { audio: unknown }).audio).toEqual(audio);
+    expect((handed('render', { timeline: 't1', audio: { normalize: 'ebu-r128' } })![1] as { audio: unknown }).audio).toEqual({ normalize: 'ebu-r128' });
     // The name of the timeline goes over, for Save As to suggest a file named after it.
     expect(handed('render', { timeline: 't1', codec: 'h264', quality: 'high', subtitle_tracks: [], name: 'Main', ...more })![1]).toMatchObject({ name: 'Main' });
     // The page names the job of an export to have its file shown, and no path.

@@ -1,6 +1,13 @@
 const { contextBridge, ipcRenderer, webUtils } = require('electron');
 /** The ids of files that go with a message, and nothing else that came with them. */
 const idsOf = (ids) => (Array.isArray(ids) ? ids.filter((id) => typeof id === 'string') : []);
+/** The `audio` of an export as the page gave it, its fields one by one, and nothing else that came with them. */
+const fieldsOf = (value, fields) => (value === null || typeof value !== 'object' || Array.isArray(value) ? value
+  : Object.fromEntries(fields.filter((field) => value[field] !== undefined).map((field) => [field, value[field]])));
+const soundOf = (audio) => {
+  const sound = fieldsOf(audio, ['bus', 'rate', 'codec', 'bitrate', 'normalize']);
+  return sound === audio || sound.normalize === undefined ? sound : { ...sound, normalize: fieldsOf(sound.normalize, ['standard', 'target', 'mode']) };
+};
 const subscribe = (channel, callback) => {
   const listener = (_event, value) => callback(value);
   ipcRenderer.on(channel, listener);
@@ -140,6 +147,10 @@ contextBridge.exposeInMainWorld('columbina', {
       subtitle_tracks: Array.isArray(options?.subtitle_tracks) ? [...options.subtitle_tracks] : options?.subtitle_tracks,
       range: options?.range === undefined ? undefined : { from: options.range?.from, to: options.range?.to },
       language: options?.language, name: options?.name,
+      // The sound alone (`video: null`), and the sound of the export, its fields one by one: the
+      // main process checks both, and lets nothing else through.
+      ...(options?.video === undefined ? {} : { video: options.video }),
+      ...(options?.audio === undefined ? {} : { audio: soundOf(options.audio) }),
     }),
     reveal: (job) => ipcRenderer.invoke('columbina:engine-reveal', { job }),
     // A root of LUTs that `luts.list` gave, which the shell opens only if the engine lists it.

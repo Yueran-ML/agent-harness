@@ -14,13 +14,21 @@
 //! | `{date}` | the day the job starts, `2026-11-20` |
 //! | `{time}` | the time of the day it starts, `153045` |
 //! | `{counter}` | the first number from `001` whose file is not there yet |
-//! | `{clip}`, `{reel}` | the name of the clip and its reel, of Individual Clips alone |
+//! | `{clip}`, `{reel}`, `{index}`, `{track}`, `{stem}` | of a job that renders each clip as a file of its own (`mode: "clips"`) alone: left as they are, for the export to fill for each clip |
 //!
 //! A variable is named in any case of its letters, and by the name that `DaVinci Resolve` has for
 //! it too (`{Timeline Name}`, `{Render Resolution}`). The name that the variables make is made
 //! safe as the name of a file ([`safe`]), as `fileNameOf` of the desktop and the names of
 //! exported photos are. Only the name is a pattern: the folder is taken as it is written, and so
 //! is the extension, what follows the last dot of the name.
+//!
+//! # The names of the clips
+//!
+//! The export of each clip as a file of its own names its files by a pattern of its own
+//! (`clips.name` of `render.start`), which takes exactly `{stem}`, `{index}`, `{clip}`, `{reel}`
+//! and `{track}`. The queue works its own variables out first and hands that pattern on with
+//! only those five left in it ([`Pattern::clips_name`]): what a variable of the queue is filled
+//! with is written into it plainly, without a brace or a stroke of a folder.
 
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
@@ -51,11 +59,35 @@ pub enum Variable {
     Counter,
     Clip,
     Reel,
+    Index,
+    Track,
+    Stem,
+}
+
+impl Variable {
+    /// Whether it is of each clip of an export of clips, filled by the export and not by the
+    /// queue.
+    #[must_use]
+    pub fn of_a_clip(self) -> bool {
+        matches!(
+            self,
+            Self::Clip | Self::Reel | Self::Index | Self::Track | Self::Stem
+        )
+    }
+
+    /// The name that it is written by.
+    #[must_use]
+    pub fn name(self) -> &'static str {
+        NAMES
+            .iter()
+            .find(|(_, variable)| *variable == self)
+            .map_or("", |(name, _)| *name)
+    }
 }
 
 /// The variables by their names, and by those that `DaVinci Resolve` has for them, in lower case
 /// with `_` for each blank.
-const NAMES: [(&str, Variable); 22] = [
+const NAMES: [(&str, Variable); 25] = [
     ("timeline", Variable::Timeline),
     ("project", Variable::Project),
     ("preset", Variable::Preset),
@@ -69,6 +101,9 @@ const NAMES: [(&str, Variable); 22] = [
     ("counter", Variable::Counter),
     ("clip", Variable::Clip),
     ("reel", Variable::Reel),
+    ("index", Variable::Index),
+    ("track", Variable::Track),
+    ("stem", Variable::Stem),
     ("timeline_name", Variable::Timeline),
     ("project_name", Variable::Project),
     ("render_codec", Variable::Codec),
@@ -163,46 +198,51 @@ impl Pattern {
         self.0.contains(&Piece::Filled(variable))
     }
 
+    /// The variables that it is filled with, each once, in the order they are written, by
+    /// their names.
+    #[must_use]
+    pub fn variables(&self) -> Vec<&'static str> {
+        let mut found = Vec::new();
+        for piece in &self.0 {
+            if let Piece::Filled(variable) = piece {
+                if !found.contains(&variable.name()) {
+                    found.push(variable.name());
+                }
+            }
+        }
+        found
+    }
+
+    /// The first of what it is filled with that is of each clip of an export of clips.
+    #[must_use]
+    pub fn of_a_clip(&self) -> Option<Variable> {
+        self.0.iter().find_map(|piece| match piece {
+            Piece::Filled(variable) if variable.of_a_clip() => Some(*variable),
+            _ => None,
+        })
+    }
+
+    /// It without what is of each clip.
+    #[must_use]
+    pub fn without_clips(&self) -> Pattern {
+        Pattern(
+            self.0
+                .iter()
+                .filter(|piece| !matches!(piece, Piece::Filled(variable) if variable.of_a_clip()))
+                .cloned()
+                .collect(),
+        )
+    }
+
     /// The name that it makes of `facts`, `{counter}` being `counter`, made safe ([`safe`]);
-    /// `export` where it makes nothing.
+    /// `export` where it makes nothing. What is of each clip makes nothing of it.
     #[must_use]
     pub fn name(&self, facts: &Facts, counter: u32) -> String {
-        let (year, month, day, hour, minute, second) = civil(facts.now);
         let mut name = String::new();
         for piece in &self.0 {
-            let variable = match piece {
-                Piece::Text(text) => {
-                    name.push_str(text);
-                    continue;
-                }
-                Piece::Filled(variable) => *variable,
-            };
-            match variable {
-                Variable::Timeline => name.push_str(facts.timeline),
-                Variable::Project => name.push_str(facts.project),
-                Variable::Preset => name.push_str(facts.preset),
-                Variable::Codec => name.push_str(facts.codec),
-                Variable::Resolution => {
-                    let _ = write!(name, "{}x{}", facts.width, facts.height);
-                }
-                Variable::Width => {
-                    let _ = write!(name, "{}", facts.width);
-                }
-                Variable::Height => {
-                    let _ = write!(name, "{}", facts.height);
-                }
-                Variable::Fps => name.push_str(&fps(facts.rate)),
-                Variable::Date => {
-                    let _ = write!(name, "{year:04}-{month:02}-{day:02}");
-                }
-                Variable::Time => {
-                    let _ = write!(name, "{hour:02}{minute:02}{second:02}");
-                }
-                Variable::Counter => {
-                    let _ = write!(name, "{counter:03}");
-                }
-                Variable::Clip => name.push_str(facts.clip),
-                Variable::Reel => name.push_str(facts.reel),
+            match piece {
+                Piece::Text(text) => name.push_str(text),
+                Piece::Filled(variable) => name.push_str(&facts.filled(*variable, counter)),
             }
         }
         let made = safe(&name);
@@ -211,6 +251,30 @@ impl Pattern {
         } else {
             made
         }
+    }
+
+    /// The pattern of the names of the clips of an export of clips (`clips.name` of
+    /// `render.start`) that it makes of `facts`: what is of each clip left as it is written
+    /// (`{clip}`), and each variable of the queue filled, plainly, so that nothing of what it
+    /// is filled with is read as a part of that pattern or as a folder.
+    #[must_use]
+    pub fn clips_name(&self, facts: &Facts) -> String {
+        let mut name = String::new();
+        for piece in &self.0 {
+            match piece {
+                Piece::Text(text) => name.push_str(text),
+                Piece::Filled(variable) if variable.of_a_clip() => {
+                    let _ = write!(name, "{{{}}}", variable.name());
+                }
+                Piece::Filled(variable) => {
+                    for c in facts.filled(*variable, 1).chars() {
+                        let plain = !matches!(c, '{' | '}' | '/' | '\\');
+                        name.push(if plain { c } else { '_' });
+                    }
+                }
+            }
+        }
+        name
     }
 
     /// The file in `folder` that it names of `facts`, with `extension`: where it has a
@@ -254,8 +318,32 @@ pub struct Facts<'a> {
     pub rate: (u32, u32),
     /// The seconds since 1970 by the clock of the place: those of UTC and the offset of the job.
     pub now: i64,
-    pub clip: &'a str,
-    pub reel: &'a str,
+}
+
+impl Facts<'_> {
+    /// What `variable` is filled with, `{counter}` being `counter`; nothing, of what is of each
+    /// clip of an export of clips.
+    fn filled(&self, variable: Variable, counter: u32) -> String {
+        let (year, month, day, hour, minute, second) = civil(self.now);
+        match variable {
+            Variable::Timeline => self.timeline.to_owned(),
+            Variable::Project => self.project.to_owned(),
+            Variable::Preset => self.preset.to_owned(),
+            Variable::Codec => self.codec.to_owned(),
+            Variable::Resolution => format!("{}x{}", self.width, self.height),
+            Variable::Width => self.width.to_string(),
+            Variable::Height => self.height.to_string(),
+            Variable::Fps => fps(self.rate),
+            Variable::Date => format!("{year:04}-{month:02}-{day:02}"),
+            Variable::Time => format!("{hour:02}{minute:02}{second:02}"),
+            Variable::Counter => format!("{counter:03}"),
+            Variable::Clip
+            | Variable::Reel
+            | Variable::Index
+            | Variable::Track
+            | Variable::Stem => String::new(),
+        }
+    }
 }
 
 /// The frames a second of `rate` as they are said: `25`, `29.97`, `23.976`.

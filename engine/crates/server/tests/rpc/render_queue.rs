@@ -237,6 +237,78 @@ async fn jobs_are_made_of_presets_kept_beside_the_project_and_found_by_the_next_
         .await;
     assert_eq!(nothing["data"]["reason"], "missing");
 
+    // The name of a job is worked out before it is added, by the rules that add it, and what
+    // is in its way is answered: here, the job that writes that file already.
+    let named = client
+        .result(
+            "render.queue.name",
+            Some(json!({"settings": first, "preset": "Mine", "utc_offset": 480})),
+        )
+        .await;
+    let film = json!(output.path().join("Export_Mine.mov"));
+    assert_eq!(named["name"], "Export_Mine.mov");
+    assert_eq!(named["path"], film);
+    assert_eq!(named["output"], film);
+    assert_eq!(named["files"], json!([film]));
+    assert_eq!(named["variables"], json!(["timeline", "preset"]));
+    assert_eq!(named["exists"], json!([]));
+    assert_eq!(named["duplicate"], "job-1");
+    let own = client
+        .result(
+            "render.queue.name",
+            Some(json!({"settings": first, "preset": "Mine", "job": "job-1"})),
+        )
+        .await;
+    assert_eq!(own["duplicate"], Value::Null);
+    let no_name = client
+        .error("render.queue.name", Some(json!({"settings": unknown})))
+        .await;
+    assert_eq!(no_name["data"]["reason"], "variable");
+    // Each clip as a file of its own: what is of each clip is handed on to the export, which
+    // says the films, and the job is shown to write into their folder.
+    let mut each = applied["settings"].clone();
+    each["mode"] = json!("clips");
+    each["path"] = json!(output.path().join("{timeline}_{index}_{track}.mov"));
+    let named = client
+        .result("render.queue.name", Some(json!({"settings": each})))
+        .await;
+    let films = json!([output.path().join("Export_001_V1.mov")]);
+    assert_eq!(named["clips_name"], "Export_{index}_{track}");
+    assert_eq!(named["output"], json!(output.path()));
+    assert_eq!(named["files"], films);
+    let clips = client
+        .result(
+            "render.queue.add",
+            Some(json!({"jobs": [{"settings": each}]})),
+        )
+        .await;
+    assert_eq!(clips["jobs"][0]["id"], "job-3");
+    assert_eq!(clips["jobs"][0]["output"], json!(output.path()));
+    assert_eq!(clips["jobs"][0]["files"], films);
+    let mut one = applied["settings"].clone();
+    one["path"] = json!(output.path().join("Export_001_V1.mov"));
+    let rival = client
+        .error(
+            "render.queue.add",
+            Some(json!({"jobs": [{"settings": one}]})),
+        )
+        .await;
+    assert_eq!(rival["data"]["reason"], "duplicate");
+    assert_eq!(rival["data"]["job"], "job-3");
+    // What the export itself refuses is refused as the job is added.
+    let mut held = applied["settings"].clone();
+    held["path"] = json!(output.path().join("film.mp4"));
+    let container = client
+        .error(
+            "render.queue.add",
+            Some(json!({"jobs": [{"settings": held}]})),
+        )
+        .await;
+    assert_eq!(container["code"], -32602);
+    client
+        .result("render.queue.remove", Some(json!({"jobs": ["job-3"]})))
+        .await;
+
     // A job that waits is renamed and moved.
     let renamed = client
         .result(
@@ -282,11 +354,11 @@ async fn jobs_are_made_of_presets_kept_beside_the_project_and_found_by_the_next_
             Some(json!({"jobs": [{"settings": third}]})),
         )
         .await;
-    assert_eq!(added["jobs"][0]["id"], "job-3");
+    assert_eq!(added["jobs"][0]["id"], "job-4");
     let removed = client
-        .result("render.queue.remove", Some(json!({"jobs": ["job-3"]})))
+        .result("render.queue.remove", Some(json!({"jobs": ["job-4"]})))
         .await;
-    assert_eq!(removed["removed"], json!(["job-3"]));
+    assert_eq!(removed["removed"], json!(["job-4"]));
     let cleared = client
         .result("render.queue.clear", Some(json!({"which": "all"})))
         .await;

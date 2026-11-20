@@ -93,10 +93,15 @@ pub struct Job {
     #[serde(default)]
     pub utc_offset: i32,
     pub status: Status,
-    /// The file that it writes (of photos, the folder): as its name was made when the job was
-    /// added or changed, and as it is made again when the job starts.
+    /// The file that it writes (of photos and of a job of clips, the folder): as its name was
+    /// made when the job was added or changed, and as it is made again when the job starts.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub output: Option<String>,
+    /// Every file that it writes, as `render.files` says them of its settings: the film, or
+    /// the film of each clip, and what is written beside it; then the films that were written.
+    /// None, of photos.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub files: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub progress: Option<Progress>,
     /// When it was added, started and ended, in RFC 3339, UTC.

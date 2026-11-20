@@ -77,19 +77,16 @@ fn every_preset_of_the_studio_is_one_that_render_start_takes() {
         assert_eq!(builtin::find(&preset.id()).as_ref(), Some(preset));
         let settings = &preset.preset.settings;
         let codec = settings.get("codec").and_then(Value::as_str);
-        // `render.start` takes AV1 once the branch that writes it is merged: until then the
-        // rest of an AV1 preset is checked as that of HEVC, and applying it is refused.
-        let av1 = codec == Some("av1");
-        let mut asked = preset.preset.clone();
-        if av1 {
-            asked.settings.insert("codec".to_owned(), json!("hevc"));
-        }
+        let asked = preset.preset.clone();
         let kept =
             checked(asked.clone()).unwrap_or_else(|fault| panic!("{key}: {}", fault.message));
         assert_eq!(kept, asked, "{key} is kept as it is written");
-        match apply(&preset.preset, &project, "t1") {
-            Ok(applied) => assert_eq!(applied["settings"]["timeline"], "t1", "{key}"),
-            Err(fault) => assert!(av1 && reason(&fault) == "unsupported", "{key}: {fault:?}"),
+        // Every one of them is applied, the AV1 ones too.
+        let applied = apply(&preset.preset, &project, "t1")
+            .unwrap_or_else(|fault| panic!("{key}: {}", fault.message));
+        assert_eq!(applied["settings"]["timeline"], "t1", "{key}");
+        if let Some(codec) = codec {
+            assert_eq!(applied["settings"]["codec"], codec, "{key}");
         }
         // What the encoders take, which a shape does not say.
         match codec {
@@ -106,7 +103,12 @@ fn every_preset_of_the_studio_is_one_that_render_start_takes() {
             // Main or Main 10 is as the bits of the project say.
             Some("hevc") => assert!(!settings.contains_key("profile"), "{key}"),
             Some("h264") => assert_eq!(settings["profile"], "high", "{key}"),
-            Some("av1") => {}
+            // It has the one profile, and is written into an MP4.
+            Some("av1") => {
+                assert!(!settings.contains_key("profile"), "{key}");
+                assert_eq!(preset.preset.extension, "mp4", "{key}");
+                assert_eq!(preset.preset.keyframe_seconds, Some(0.5), "{key}");
+            }
             Some(other) => panic!("{key}: {other}"),
             None => {
                 assert_eq!(settings["video"], Value::Null, "{key}");
@@ -364,6 +366,7 @@ fn a_file_that_is_no_preset_is_listed_as_unusable_and_the_others_are_listed() {
 }
 
 #[test]
+#[allow(clippy::too_many_lines, reason = "one case after another")]
 fn a_preset_is_refused_for_what_it_cannot_be() {
     let with = |change: &dyn Fn(&mut Preset)| {
         let mut preset = mine("Mine");
@@ -410,6 +413,51 @@ fn a_preset_is_refused_for_what_it_cannot_be() {
     assert_eq!(
         why(&|p| set(p, "size", json!({"width": 0, "height": 1080}))),
         "size"
+    );
+    // What else an export takes, a preset may hold; but the picture of a watermark, which is
+    // a file of one computer, and the tracks of clips, which are of one timeline.
+    let held = with(&|p| {
+        set(
+            p,
+            "burn_in",
+            json!({
+                "watermark": {"text": "Draft", "anchor": "top_right", "opacity": 0.5},
+                "data": {"timecode": true, "clip_name": true},
+            }),
+        );
+        set(p, "hdr", json!({"light": "measure"}));
+        set(p, "rate", json!({"num": 30000, "den": 1001}));
+        set(p, "rate_conversion", json!("blend"));
+        set(p, "subtitle_formats", json!(["srt", "embedded"]));
+        set(p, "mode", json!("clips"));
+        set(p, "clips", json!({"name": "{clip}_{index}", "handles": 12}));
+    })
+    .unwrap();
+    assert_eq!(held.settings["burn_in"]["watermark"]["text"], "Draft");
+    assert_eq!(held.settings["clips"]["handles"], 12);
+    assert_eq!(
+        why(&|p| set(
+            p,
+            "burn_in",
+            json!({"watermark": {"image": "C:/logos/mark.png"}})
+        )),
+        "settings"
+    );
+    assert_eq!(
+        why(&|p| set(p, "clips", json!({"tracks": ["V1"]}))),
+        "settings"
+    );
+    assert_eq!(
+        why(&|p| set(p, "rate_conversion", json!("warp"))),
+        "settings"
+    );
+    assert_eq!(
+        why(&|p| set(p, "subtitle_formats", json!(["ass"]))),
+        "settings"
+    );
+    assert_eq!(
+        why(&|p| set(p, "hdr", json!({"light": "guess"}))),
+        "settings"
     );
     // What follows the frame rate.
     let rate = |average: u64, max: Option<u64>| Some(Bitrate { average, max });
@@ -626,6 +674,15 @@ fn a_preset_applied_to_a_timeline_gives_the_settings_of_a_job() {
         assert_eq!(applied["settings"]["bitrate"]["average"], bits, "{rate:?}");
         assert_eq!(applied["settings"]["keyframe_interval"], frames, "{rate:?}");
     }
+    // A preset of a frame rate of its own chooses its rate of bits and its key frames by that
+    // rate, whatever the timeline's.
+    let mut fast = youtube.clone();
+    fast.settings
+        .insert("rate".to_owned(), json!({"num": 60, "den": 1}));
+    let applied = apply(&fast, &project, "t1").unwrap();
+    assert_eq!(applied["settings"]["bitrate"]["average"], 12_000_000);
+    assert_eq!(applied["settings"]["keyframe_interval"], 30);
+    assert_eq!(applied["settings"]["rate"], json!({"num": 60, "den": 1}));
     // A vertical preset on a landscape timeline: the middle of it, and the page is told.
     let vertical = studio("builtin:douyin_vertical");
     let applied = apply(&vertical, &project, "t1").unwrap();

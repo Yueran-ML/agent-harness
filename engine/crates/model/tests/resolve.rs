@@ -222,6 +222,7 @@ fn project_of(plan: &Plan) -> Project {
                 pitch: None,
                 channels: None,
                 source: None,
+                name: None,
             };
             apply(&mut project, op).unwrap();
         }

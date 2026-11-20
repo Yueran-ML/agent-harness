@@ -443,6 +443,7 @@ pub(super) fn set_speed(
             pitch: None,
             channels: None,
             source: None,
+            name: None,
         };
         // A clip that gets shorter is shortened at its old speed, and one that gets longer is
         // lengthened at its new one, so that it never shows more than its media has.

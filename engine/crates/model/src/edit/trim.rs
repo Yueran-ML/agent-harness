@@ -778,6 +778,7 @@ mod tests {
                 pitch: None,
                 channels: None,
                 source: None,
+                name: None,
             }],
         );
         edit(&mut project, trim("c5", Edge::In, 10, false));
@@ -996,6 +997,7 @@ mod tests {
             pitch: None,
             channels: None,
             source: None,
+            name: None,
         }
     }
 
@@ -1090,6 +1092,7 @@ mod tests {
             pitch: None,
             channels: None,
             source: None,
+            name: None,
         };
         let mut project = with(project(), vec![backward]);
         edit(&mut project, trim_alone("c5", Edge::Out, 10, false));

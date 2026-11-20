@@ -1,0 +1,4225 @@
+{
+  "schema": 6,
+  "next_id": 37,
+  "bins": [
+    {
+      "id": "b4",
+      "name": "Rushes",
+      "parent": null
+    },
+    {
+      "id": "b25",
+      "name": "Selects",
+      "parent": "b4"
+    }
+  ],
+  "media": [
+    {
+      "id": "m1",
+      "path": "C:/media/talk.mp4",
+      "identity": {
+        "size": 12500000,
+        "modified_us": 1790000000000000,
+        "digest": "0000000000000000000000000000000000000000000000000000000000000000"
+      },
+      "facts": {
+        "duration": {
+          "ticks": 153600,
+          "scale": 15360
+        },
+        "video": {
+          "width": 1920,
+          "height": 1080,
+          "rate": {
+            "num": 25,
+            "den": 1
+          },
+          "codec": "h264",
+          "bits": 8,
+          "rotation": 0
+        },
+        "audio": {
+          "rate": 48000,
+          "channels": 2,
+          "codec": "aac",
+          "layout": "5.1(side)",
+          "streams": [
+            {
+              "index": 1,
+              "channels": 6,
+              "layout": "5.1(side)"
+            },
+            {
+              "index": 2,
+              "channels": 1,
+              "layout": null
+            }
+          ]
+        }
+      },
+      "name": "Talk",
+      "bin": "b4",
+      "mark_in": {
+        "ticks": 15360,
+        "scale": 15360
+      },
+      "mark_out": {
+        "ticks": 122880,
+        "scale": 15360
+      },
+      "color_override": {
+        "input": null,
+        "levels": "full",
+        "lut": {
+          "1d": "Shapers/log.cube",
+          "3d": "Film/Look.cube"
+        },
+        "inverse_drt": false
+      },
+      "audio_config": [
+        {
+          "name": "Left",
+          "format": "mono",
+          "order": "smpte",
+          "channels": [
+            {
+              "source": {
+                "stream": 1,
+                "channel": 0
+              },
+              "enabled": true,
+              "mute": false,
+              "level_db": 0.0
+            }
+          ]
+        },
+        {
+          "name": "Right",
+          "format": "mono",
+          "order": "smpte",
+          "channels": [
+            {
+              "source": {
+                "stream": 1,
+                "channel": 1
+              },
+              "enabled": true,
+              "mute": true,
+              "level_db": -3.0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "m9",
+      "path": "C:/photos/lake.jpg",
+      "identity": {
+        "size": 12500000,
+        "modified_us": 1790000000000000,
+        "digest": "0000000000000000000000000000000000000000000000000000000000000000"
+      },
+      "facts": {
+        "duration": {
+          "ticks": 153600,
+          "scale": 15360
+        },
+        "video": {
+          "still": true,
+          "width": 4032,
+          "height": 3024,
+          "rate": {
+            "num": 25,
+            "den": 1
+          },
+          "codec": "mjpeg",
+          "bits": 8,
+          "rotation": 270,
+          "mirror": true
+        },
+        "audio": null
+      },
+      "name": "lake.jpg",
+      "bin": null,
+      "mark_in": null,
+      "mark_out": null,
+      "color_override": {
+        "input": null,
+        "levels": "auto",
+        "lut": {
+          "1d": null,
+          "3d": null
+        },
+        "inverse_drt": true
+      }
+    },
+    {
+      "id": "m10",
+      "path": "C:/photos/tower.jpg",
+      "identity": {
+        "size": 12500000,
+        "modified_us": 1790000000000000,
+        "digest": "0000000000000000000000000000000000000000000000000000000000000000"
+      },
+      "facts": {
+        "duration": {
+          "ticks": 153600,
+          "scale": 15360
+        },
+        "video": {
+          "still": true,
+          "width": 4000,
+          "height": 3000,
+          "rate": {
+            "num": 25,
+            "den": 1
+          },
+          "codec": "mjpeg",
+          "bits": 8,
+          "rotation": 90
+        },
+        "audio": null
+      },
+      "name": "tower.jpg",
+      "bin": null,
+      "mark_in": null,
+      "mark_out": null,
+      "color_override": {
+        "input": null,
+        "levels": "auto",
+        "lut": {
+          "1d": null,
+          "3d": null
+        },
+        "inverse_drt": true
+      }
+    },
+    {
+      "id": "m15",
+      "path": "C:/media/b-roll.mov",
+      "identity": {
+        "size": 12500000,
+        "modified_us": 1790000000000000,
+        "digest": "0000000000000000000000000000000000000000000000000000000000000000"
+      },
+      "facts": {
+        "duration": {
+          "ticks": 153600,
+          "scale": 15360
+        },
+        "video": {
+          "width": 1920,
+          "height": 1080,
+          "rate": {
+            "num": 25,
+            "den": 1
+          },
+          "codec": "h264",
+          "bits": 8,
+          "rotation": 0
+        },
+        "audio": {
+          "rate": 48000,
+          "channels": 2,
+          "codec": "aac"
+        }
+      },
+      "name": "b-roll.mov",
+      "bin": null,
+      "mark_in": null,
+      "mark_out": null,
+      "color_override": {
+        "input": null,
+        "levels": "auto",
+        "lut": {
+          "1d": null,
+          "3d": null
+        },
+        "inverse_drt": true
+      }
+    }
+  ],
+  "timelines": [
+    {
+      "id": "t16",
+      "name": "Second",
+      "rate": {
+        "num": 30,
+        "den": 1
+      },
+      "width": 1920,
+      "height": 1080,
+      "sample_rate": 48000,
+      "tracks": [
+        {
+          "id": "A1",
+          "kind": "audio",
+          "name": "",
+          "enabled": true,
+          "locked": false,
+          "clips": [
+            {
+              "id": "c17",
+              "start": 0,
+              "length": 30,
+              "source": {
+                "kind": "media",
+                "media": "m1",
+                "in": {
+                  "ticks": 15360,
+                  "scale": 15360
+                }
+              },
+              "enabled": true,
+              "speed": {
+                "num": 1,
+                "den": 1
+              },
+              "reverse": false,
+              "link": null,
+              "transform": {
+                "x": 0.0,
+                "y": 0.0,
+                "scale": 1.0,
+                "rotation": 0.0,
+                "opacity": 1.0
+              },
+              "crop": {
+                "left": 0.0,
+                "right": 0.0,
+                "top": 0.0,
+                "bottom": 0.0,
+                "softness": 0.0
+              },
+              "composite": "normal",
+              "gain_db": 0.0,
+              "pan": 0.0,
+              "fade_in": 0,
+              "fade_out": 0,
+              "audio_fade_in": null,
+              "audio_fade_out": null,
+              "eq": {
+                "on": false,
+                "bands": [
+                  {
+                    "on": false,
+                    "kind": "high_pass",
+                    "freq": 80.0,
+                    "gain_db": 0.0,
+                    "q": 1.0,
+                    "slope": 12,
+                    "range": null
+                  },
+                  {
+                    "on": true,
+                    "kind": "bell",
+                    "freq": 300.0,
+                    "gain_db": 0.0,
+                    "q": 1.0,
+                    "slope": 12,
+                    "range": null
+                  },
+                  {
+                    "on": true,
+                    "kind": "bell",
+                    "freq": 3000.0,
+                    "gain_db": 0.0,
+                    "q": 1.0,
+                    "slope": 12,
+                    "range": null
+                  },
+                  {
+                    "on": false,
+                    "kind": "low_pass",
+                    "freq": 16000.0,
+                    "gain_db": 0.0,
+                    "q": 1.0,
+                    "slope": 12,
+                    "range": null
+                  }
+                ],
+                "gain_db": 0.0
+              },
+              "effects": [],
+              "pitch_correction": false,
+              "pitch": {
+                "semitones": 0,
+                "cents": 0.0
+              },
+              "channels": null,
+              "grade": {
+                "nodes": [],
+                "links": [
+                  {
+                    "from": "source",
+                    "to": "output",
+                    "kind": "rgb",
+                    "input": 0
+                  }
+                ]
+              },
+              "group": null
+            }
+          ],
+          "transitions": [],
+          "format": "stereo",
+          "channels": 2,
+          "order": "smpte",
+          "mute": false,
+          "solo": false,
+          "solo_safe": false,
+          "adc": true,
+          "automation_arm": false,
+          "strip": {
+            "trim_db": 0.0,
+            "invert": false,
+            "track_fx": null,
+            "order": [
+              "fx",
+              "dynamics",
+              "eq"
+            ],
+            "inserts": [],
+            "inserts_on": true,
+            "dynamics": {
+              "on": false,
+              "expander": {
+                "on": false,
+                "mode": "expander",
+                "threshold_db": -35.0,
+                "range_db": 18.0,
+                "ratio": 1.1,
+                "attack_ms": 1.4,
+                "hold_ms": 0.0,
+                "release_ms": 93.0
+              },
+              "compressor": {
+                "on": false,
+                "threshold_db": -15.0,
+                "ratio": 2.0,
+                "knee_db": 0.0,
+                "mix": 0.0,
+                "attack_ms": 1.4,
+                "hold_ms": 0.0,
+                "release_ms": 93.0,
+                "sidechain": {
+                  "on": false,
+                  "listen": false,
+                  "source": null
+                }
+              },
+              "limiter": {
+                "on": false,
+                "threshold_db": -21.0,
+                "attack_ms": 0.71,
+                "hold_ms": 0.0,
+                "release_ms": 90.0
+              },
+              "makeup_db": 0.0
+            },
+            "eq": {
+              "on": false,
+              "bands": [
+                {
+                  "on": false,
+                  "kind": "high_pass",
+                  "freq": 80.0,
+                  "gain_db": 0.0,
+                  "q": 1.0,
+                  "slope": 12,
+                  "range": null
+                },
+                {
+                  "on": true,
+                  "kind": "bell",
+                  "freq": 100.0,
+                  "gain_db": 0.0,
+                  "q": 1.0,
+                  "slope": 12,
+                  "range": "low"
+                },
+                {
+                  "on": true,
+                  "kind": "bell",
+                  "freq": 500.0,
+                  "gain_db": 0.0,
+                  "q": 1.0,
+                  "slope": 12,
+                  "range": "medium_low"
+                },
+                {
+                  "on": true,
+                  "kind": "bell",
+                  "freq": 2000.0,
+                  "gain_db": 0.0,
+                  "q": 1.0,
+                  "slope": 12,
+                  "range": "medium_high"
+                },
+                {
+                  "on": true,
+                  "kind": "bell",
+                  "freq": 8000.0,
+                  "gain_db": 0.0,
+                  "q": 1.0,
+                  "slope": 12,
+                  "range": "high"
+                },
+                {
+                  "on": false,
+                  "kind": "low_pass",
+                  "freq": 16000.0,
+                  "gain_db": 0.0,
+                  "q": 1.0,
+                  "slope": 12,
+                  "range": null
+                }
+              ],
+              "gain_db": 0.0
+            },
+            "fader_db": 0.0,
+            "pan": {
+              "on": true,
+              "x": 0.0,
+              "y": 0.0,
+              "rotate": 0.0,
+              "spread": 99.0,
+              "divergence": 0.0,
+              "lfe_db": -100.0,
+              "lfe_on": false,
+              "lfe_pre": false
+            },
+            "sends": [],
+            "outputs": [
+              {
+                "bus": "B1",
+                "on": true
+              }
+            ],
+            "vcas": []
+          },
+          "lanes": {}
+        }
+      ],
+      "grade": {
+        "nodes": [],
+        "links": [
+          {
+            "from": "source",
+            "to": "output",
+            "kind": "rgb",
+            "input": 0
+          }
+        ]
+      },
+      "buses": [
+        {
+          "id": "B1",
+          "name": "Bus 1",
+          "color": "#5aa0e0ff",
+          "format": "stereo",
+          "strip": {
+            "trim_db": 0.0,
+            "invert": false,
+            "track_fx": null,
+            "order": [
+              "fx",
+              "dynamics",
+              "eq"
+            ],
+            "inserts": [],
+            "inserts_on": true,
+            "dynamics": {
+              "on": false,
+              "expander": {
+                "on": false,
+                "mode": "expander",
+                "threshold_db": -35.0,
+                "range_db": 18.0,
+                "ratio": 1.1,
+                "attack_ms": 1.4,
+                "hold_ms": 0.0,
+                "release_ms": 93.0
+              },
+              "compressor": {
+                "on": false,
+                "threshold_db": -15.0,
+                "ratio": 2.0,
+                "knee_db": 0.0,
+                "mix": 0.0,
+                "attack_ms": 1.4,
+                "hold_ms": 0.0,
+                "release_ms": 93.0,
+                "sidechain": {
+                  "on": false,
+                  "listen": false,
+                  "source": null
+                }
+              },
+              "limiter": {
+                "on": false,
+                "threshold_db": -21.0,
+                "attack_ms": 0.71,
+                "hold_ms": 0.0,
+                "release_ms": 90.0
+              },
+              "makeup_db": 0.0
+            },
+            "eq": {
+              "on": false,
+              "bands": [
+                {
+                  "on": false,
+                  "kind": "high_pass",
+                  "freq": 80.0,
+                  "gain_db": 0.0,
+                  "q": 1.0,
+                  "slope": 12,
+                  "range": null
+                },
+                {
+                  "on": true,
+                  "kind": "bell",
+                  "freq": 100.0,
+                  "gain_db": 0.0,
+                  "q": 1.0,
+                  "slope": 12,
+                  "range": "low"
+                },
+                {
+                  "on": true,
+                  "kind": "bell",
+                  "freq": 500.0,
+                  "gain_db": 0.0,
+                  "q": 1.0,
+                  "slope": 12,
+                  "range": "medium_low"
+                },
+                {
+                  "on": true,
+                  "kind": "bell",
+                  "freq": 2000.0,
+                  "gain_db": 0.0,
+                  "q": 1.0,
+                  "slope": 12,
+                  "range": "medium_high"
+                },
+                {
+                  "on": true,
+                  "kind": "bell",
+                  "freq": 8000.0,
+                  "gain_db": 0.0,
+                  "q": 1.0,
+                  "slope": 12,
+                  "range": "high"
+                },
+                {
+                  "on": false,
+                  "kind": "low_pass",
+                  "freq": 16000.0,
+                  "gain_db": 0.0,
+                  "q": 1.0,
+                  "slope": 12,
+                  "range": null
+                }
+              ],
+              "gain_db": 0.0
+            },
+            "fader_db": 0.0,
+            "pan": {
+              "on": true,
+              "x": 0.0,
+              "y": 0.0,
+              "rotate": 0.0,
+              "spread": 99.0,
+              "divergence": 0.0,
+              "lfe_db": -100.0,
+              "lfe_on": false,
+              "lfe_pre": false
+            },
+            "sends": [],
+            "outputs": [],
+            "vcas": []
+          },
+          "mute": false,
+          "solo": false,
+          "solo_safe": false,
+          "lanes": {}
+        }
+      ],
+      "vcas": [],
+      "track_groups": [],
+      "audio": {
+        "monitor": "B1",
+        "meter": "ppm",
+        "custom_meter": {
+          "detector": "sample",
+          "scale": "iec",
+          "decay_s": 1.7,
+          "peak": "medium_hold_fall"
+        },
+        "prefader_metering": false,
+        "loudness": {
+          "standard": "ebu_r128",
+          "target": -23.0,
+          "scale": "ebu9",
+          "relative": true,
+          "lock_to_transport": true
+        },
+        "exclusive_solo": false,
+        "follows_edit": true,
+        "groups_bypassed": false,
+        "record": {
+          "mode": "write",
+          "touch": "off",
+          "on_stop": "return",
+          "categories": {
+            "fader": true,
+            "mute": true,
+            "pan": true,
+            "eq": true,
+            "comp": true,
+            "gate": true,
+            "lim": true,
+            "sends": true,
+            "plugins": true,
+            "misc": true
+          },
+          "preview": false,
+          "active_range": null
+        }
+      }
+    },
+    {
+      "id": "t1",
+      "name": "Final",
+      "rate": {
+        "num": 50,
+        "den": 1
+      },
+      "width": 3840,
+      "height": 2160,
+      "sample_rate": 96000,
+      "tracks": [
+        {
+          "id": "A1",
+          "kind": "audio",
+          "name": "A1",
+          "enabled": true,
+          "locked": false,
+          "clips": [
+            {
+              "id": "c2",
+              "start": 1,
+              "length": 90,
+              "source": {
+                "kind": "media",
+                "media": "m1",
+                "in": {
+                  "ticks": 614,
+                  "scale": 15360
+                }
+              },
+              "enabled": false,
+              "speed": {
+                "num": 1,
+                "den": 1
+              },
+              "reverse": false,
+              "link": "g7",
+              "transform": {
+                "x": 0.25,
+                "y": -0.125,
+                "scale": 1.5,
+                "rotation": 90.0,
+                "opacity": 0.5
+              },
+              "crop": {
+                "left": 0.0,
+                "right": 0.0,
+                "top": 0.0,
+                "bottom": 0.0,
+                "softness": 0.0
+              },
+              "composite": "normal",
+              "gain_db": {
+                "keys": [
+                  {
+                    "at": {
+                      "ticks": 15360,
+                      "scale": 15360
+                    },
+                    "value": -12.0,
+                    "interp": "linear"
+                  },
+                  {
+                    "at": {
+                      "ticks": 30720,
+                      "scale": 15360
+                    },
+                    "value": 0.0,
+                    "interp": "ease_in"
+                  }
+                ]
+              },
+              "pan": -0.5,
+              "fade_in": 10,
+              "fade_out": 5,
+              "audio_fade_in": null,
+              "audio_fade_out": null,
+              "eq": {
+                "on": true,
+                "bands": [
+                  {
+                    "on": true,
+                    "kind": "high_pass",
+                    "freq": 80.0,
+                    "gain_db": 0.0,
+                    "q": 0.7,
+                    "slope": 12,
+                    "range": null
+                  },
+                  {
+                    "on": true,
+                    "kind": "bell",
+                    "freq": 400.0,
+                    "gain_db": -3.0,
+                    "q": 1.0,
+                    "slope": 12,
+                    "range": null
+                  },
+                  {
+                    "on": true,
+                    "kind": "bell",
+                    "freq": 3000.0,
+                    "gain_db": 2.0,
+                    "q": 1.0,
+                    "slope": 12,
+                    "range": null
+                  },
+                  {
+                    "on": true,
+                    "kind": "high_shelf",
+                    "freq": 10000.0,
+                    "gain_db": 0.0,
+                    "q": 0.7,
+                    "slope": 12,
+                    "range": null
+                  }
+                ],
+                "gain_db": 0.0
+              },
+              "effects": [
+                {
+                  "id": "",
+                  "on": true,
+                  "effect": {
+                    "kind": "gain",
+                    "gain_db": 2.0
+                  }
+                }
+              ],
+              "pitch_correction": true,
+              "pitch": {
+                "semitones": -2,
+                "cents": 25.0
+              },
+              "channels": [
+                {
+                  "source": {
+                    "stream": 1,
+                    "channel": 1
+                  },
+                  "enabled": true,
+                  "mute": false,
+                  "level_db": 0.0
+                },
+                {
+                  "source": {
+                    "stream": 1,
+                    "channel": 0
+                  },
+                  "enabled": true,
+                  "mute": false,
+                  "level_db": -3.0
+                }
+              ],
+              "grade": {
+                "nodes": [],
+                "links": [
+                  {
+                    "from": "source",
+                    "to": "output",
+                    "kind": "rgb",
+                    "input": 0
+                  }
+                ]
+              },
+              "group": null
+            },
+            {
+              "id": "c19",
+              "start": 120,
+              "length": 25,
+              "source": {
+                "kind": "media",
+                "media": "m1",
+                "in": {
+                  "ticks": 76800,
+                  "scale": 15360
+                }
+              },
+              "enabled": true,
+              "speed": {
+                "num": 1,
+                "den": 1
+              },
+              "reverse": false,
+              "link": null,
+              "transform": {
+                "x": 0.0,
+                "y": 0.0,
+                "scale": 1.0,
+                "rotation": 0.0,
+                "opacity": 1.0
+              },
+              "crop": {
+                "left": 0.0,
+                "right": 0.0,
+                "top": 0.0,
+                "bottom": 0.0,
+                "softness": 0.0
+              },
+              "composite": "normal",
+              "gain_db": 0.0,
+              "pan": 0.0,
+              "fade_in": 0,
+              "fade_out": 0,
+              "audio_fade_in": null,
+              "audio_fade_out": null,
+              "eq": {
+                "on": false,
+                "bands": [
+                  {
+                    "on": false,
+                    "kind": "high_pass",
+                    "freq": 80.0,
+                    "gain_db": 0.0,
+                    "q": 1.0,
+                    "slope": 12,
+                    "range": null
+                  },
+                  {
+                    "on": true,
+                    "kind": "bell",
+                    "freq": 300.0,
+                    "gain_db": 0.0,
+                    "q": 1.0,
+                    "slope": 12,
+                    "range": null
+                  },
+                  {
+                    "on": true,
+                    "kind": "bell",
+                    "freq": 3000.0,
+                    "gain_db": 0.0,
+                    "q": 1.0,
+                    "slope": 12,
+                    "range": null
+                  },
+                  {
+                    "on": false,
+                    "kind": "low_pass",
+                    "freq": 16000.0,
+                    "gain_db": 0.0,
+                    "q": 1.0,
+                    "slope": 12,
+                    "range": null
+                  }
+                ],
+                "gain_db": 0.0
+              },
+              "effects": [],
+              "pitch_correction": false,
+              "pitch": {
+                "semitones": 0,
+                "cents": 0.0
+              },
+              "channels": null,
+              "grade": {
+                "nodes": [],
+                "links": [
+                  {
+                    "from": "source",
+                    "to": "output",
+                    "kind": "rgb",
+                    "input": 0
+                  }
+                ]
+              },
+              "group": null
+            }
+          ],
+          "transitions": [],
+          "format": "stereo",
+          "channels": 2,
+          "order": "smpte",
+          "mute": true,
+          "solo": false,
+          "solo_safe": false,
+          "adc": true,
+          "automation_arm": false,
+          "strip": {
+            "trim_db": 0.0,
+            "invert": false,
+            "track_fx": {
+              "on": false,
+              "sources": [
+                {
+                  "track": "A2"
+                }
+              ],
+              "amount_db": 12.0,
+              "lookahead_ms": 15.0,
+              "rise_ms": 10.0,
+              "hold_ms": 150.0,
+              "recovery_ms": 750.0
+            },
+            "order": [
+              "fx",
+              "dynamics",
+              "eq"
+            ],
+            "inserts": [],
+            "inserts_on": true,
+            "dynamics": {
+              "on": false,
+              "expander": {
+                "on": false,
+                "mode": "expander",
+                "threshold_db": -35.0,
+                "range_db": 18.0,
+                "ratio": 1.1,
+                "attack_ms": 1.4,
+                "hold_ms": 0.0,
+                "release_ms": 93.0
+              },
+              "compressor": {
+                "on": false,
+                "threshold_db": -15.0,
+                "ratio": 2.0,
+                "knee_db": 0.0,
+                "mix": 0.0,
+                "attack_ms": 1.4,
+                "hold_ms": 0.0,
+                "release_ms": 93.0,
+                "sidechain": {
+                  "on": false,
+                  "listen": false,
+                  "source": null
+                }
+              },
+              "limiter": {
+                "on": false,
+                "threshold_db": -21.0,
+                "attack_ms": 0.71,
+                "hold_ms": 0.0,
+                "release_ms": 90.0
+              },
+              "makeup_db": 0.0
+            },
+            "eq": {
+              "on": false,
+              "bands": [
+                {
+                  "on": false,
+                  "kind": "high_pass",
+                  "freq": 80.0,
+                  "gain_db": 0.0,
+                  "q": 1.0,
+                  "slope": 12,
+                  "range": null
+                },
+                {
+                  "on": true,
+                  "kind": "bell",
+                  "freq": 100.0,
+                  "gain_db": 0.0,
+                  "q": 1.0,
+                  "slope": 12,
+                  "range": "low"
+                },
+                {
+                  "on": true,
+                  "kind": "bell",
+                  "freq": 500.0,
+                  "gain_db": 0.0,
+                  "q": 1.0,
+                  "slope": 12,
+                  "range": "medium_low"
+                },
+                {
+                  "on": true,
+                  "kind": "bell",
+                  "freq": 2000.0,
+                  "gain_db": 0.0,
+                  "q": 1.0,
+                  "slope": 12,
+                  "range": "medium_high"
+                },
+                {
+                  "on": true,
+                  "kind": "bell",
+                  "freq": 8000.0,
+                  "gain_db": 0.0,
+                  "q": 1.0,
+                  "slope": 12,
+                  "range": "high"
+                },
+                {
+                  "on": false,
+                  "kind": "low_pass",
+                  "freq": 16000.0,
+                  "gain_db": 0.0,
+                  "q": 1.0,
+                  "slope": 12,
+                  "range": null
+                }
+              ],
+              "gain_db": 0.0
+            },
+            "fader_db": -6.0,
+            "pan": {
+              "on": true,
+              "x": 0.25,
+              "y": 0.0,
+              "rotate": 0.0,
+              "spread": 99.0,
+              "divergence": 0.0,
+              "lfe_db": -100.0,
+              "lfe_on": false,
+              "lfe_pre": false
+            },
+            "sends": [],
+            "outputs": [
+              {
+                "bus": "B1",
+                "on": true
+              }
+            ],
+            "vcas": []
+          },
+          "lanes": {
+            "fader_db": {
+              "points": [
+                {
+                  "at": {
+                    "ticks": 0,
+                    "scale": 48000
+                  },
+                  "value": -10.0
+                },
+                {
+                  "at": {
+                    "ticks": 48000,
+                    "scale": 48000
+                  },
+                  "value": 0.0
+                }
+              ],
+              "kind": "continuous",
+              "scale": "linear"
+            }
+          }
+        },
+        {
+          "id": "V1",
+          "kind": "video",
+          "name": "V1",
+          "enabled": true,
+          "locked": false,
+          "clips": [
+            {
+              "id": "c1",
+              "start": 20,
+              "length": 100,
+              "source": {
+                "kind": "media",
+                "media": "m1",
+                "in": {
+                  "ticks": 0,
+                  "scale": 15360
+                }
+              },
+              "enabled": true,
+              "speed": {
+                "num": 1,
+                "den": 2
+              },
+              "reverse": false,
+              "retime_process": "optical_flow",
+              "link": null,
+              "transform": {
+                "x": 0.25,
+                "y": 0.0,
+                "scale": 1.0,
+                "rotation": 0.0,
+                "opacity": {
+                  "keys": [
+                    {
+                      "frame": 10,
+                      "value": 0.5,
+                      "interp": "linear"
+                    }
+                  ]
+                }
+              },
+              "crop": {
+                "left": {
+                  "keys": [
+                    {
+                      "frame": 0,
+                      "value": 1.0,
+                      "interp": "linear"
+                    },
+                    {
+                      "frame": 20,
+                      "value": 0.0,
+                      "interp": "hold"
+                    }
+                  ]
+                },
+                "right": 0.25,
+                "top": 0.0,
+                "bottom": 0.5,
+                "softness": 0.0625
+              },
+              "composite": "multiply",
+              "gain_db": 0.0,
+              "pan": 0.0,
+              "fade_in": 0,
+              "fade_out": 0,
+              "audio_fade_in": null,
+              "audio_fade_out": null,
+              "eq": {
+                "on": false,
+                "bands": [
+                  {
+                    "on": false,
+                    "kind": "high_pass",
+                    "freq": 80.0,
+                    "gain_db": 0.0,
+                    "q": 1.0,
+                    "slope": 12,
+                    "range": null
+                  },
+                  {
+                    "on": true,
+                    "kind": "bell",
+                    "freq": 300.0,
+                    "gain_db": 0.0,
+                    "q": 1.0,
+                    "slope": 12,
+                    "range": null
+                  },
+                  {
+                    "on": true,
+                    "kind": "bell",
+                    "freq": 3000.0,
+                    "gain_db": 0.0,
+                    "q": 1.0,
+                    "slope": 12,
+                    "range": null
+                  },
+                  {
+                    "on": false,
+                    "kind": "low_pass",
+                    "freq": 16000.0,
+                    "gain_db": 0.0,
+                    "q": 1.0,
+                    "slope": 12,
+                    "range": null
+                  }
+                ],
+                "gain_db": 0.0
+              },
+              "effects": [],
+              "pitch_correction": false,
+              "pitch": {
+                "semitones": 0,
+                "cents": 0.0
+              },
+              "channels": null,
+              "grade": {
+                "nodes": [
+                  {
+                    "id": "n27",
+                    "kind": "corrector",
+                    "label": "",
+                    "enabled": true,
+                    "locked": false,
+                    "pos": null,
+                    "params": {
+                      "primaries": {
+                        "lift": {
+                          "y": 0.0,
+                          "r": 0.0,
+                          "g": 0.0,
+                          "b": 0.0
+                        },
+                        "gamma": {
+                          "y": 0.0,
+                          "r": 0.0,
+                          "g": 0.0,
+                          "b": 0.0
+                        },
+                        "gain": {
+                          "y": 1.0,
+                          "r": 1.0,
+                          "g": 1.0,
+                          "b": 1.0
+                        },
+                        "offset": {
+                          "r": 25.0,
+                          "g": 25.0,
+                          "b": 25.0
+                        },
+                        "contrast": 1.0,
+                        "pivot": 0.435,
+                        "saturation": 50.0,
+                        "hue": 50.0,
+                        "lum_mix": 100.0,
+                        "temperature": 0.0,
+                        "tint": 0.0,
+                        "color_boost": 0.0,
+                        "midtone_detail": 0.0,
+                        "shadows": 0.0,
+                        "highlights": 0.0
+                      },
+                      "log": {
+                        "shadow": {
+                          "r": 0.0,
+                          "g": 0.0,
+                          "b": 0.0
+                        },
+                        "midtone": {
+                          "r": 0.0,
+                          "g": 0.0,
+                          "b": 0.0
+                        },
+                        "highlight": {
+                          "r": 0.0,
+                          "g": 0.0,
+                          "b": 0.0
+                        },
+                        "low_range": 0.333,
+                        "high_range": 0.55
+                      },
+                      "curves": {
+                        "ganged": true,
+                        "y": {
+                          "points": [
+                            [
+                              0.0,
+                              0.0
+                            ],
+                            [
+                              1.0,
+                              1.0
+                            ]
+                          ],
+                          "intensity": 100.0
+                        },
+                        "r": {
+                          "points": [
+                            [
+                              0.0,
+                              0.0
+                            ],
+                            [
+                              1.0,
+                              1.0
+                            ]
+                          ],
+                          "intensity": 100.0
+                        },
+                        "g": {
+                          "points": [
+                            [
+                              0.0,
+                              0.0
+                            ],
+                            [
+                              1.0,
+                              1.0
+                            ]
+                          ],
+                          "intensity": 100.0
+                        },
+                        "b": {
+                          "points": [
+                            [
+                              0.0,
+                              0.0
+                            ],
+                            [
+                              1.0,
+                              1.0
+                            ]
+                          ],
+                          "intensity": 100.0
+                        }
+                      },
+                      "hsl": {
+                        "hue_vs_hue": [],
+                        "hue_vs_sat": [],
+                        "hue_vs_lum": [],
+                        "lum_vs_sat": [],
+                        "sat_vs_sat": [],
+                        "sat_vs_lum": []
+                      },
+                      "lut": null,
+                      "soft_clip": {
+                        "low": {
+                          "r": 0.0,
+                          "g": 0.0,
+                          "b": 0.0
+                        },
+                        "high": {
+                          "r": 100.0,
+                          "g": 100.0,
+                          "b": 100.0
+                        },
+                        "low_soft": {
+                          "r": 0.0,
+                          "g": 0.0,
+                          "b": 0.0
+                        },
+                        "high_soft": {
+                          "r": 0.0,
+                          "g": 0.0,
+                          "b": 0.0
+                        }
+                      },
+                      "blur": {
+                        "mode": "blur",
+                        "radius": {
+                          "r": 0.5,
+                          "g": 0.5,
+                          "b": 0.5
+                        },
+                        "ratio": {
+                          "r": 0.5,
+                          "g": 0.5,
+                          "b": 0.5
+                        },
+                        "scaling": {
+                          "r": 0.25,
+                          "g": 0.25,
+                          "b": 0.25
+                        },
+                        "coring_softness": 0.0,
+                        "level": 0.0,
+                        "mix": 100.0,
+                        "linked": {
+                          "radius": true,
+                          "ratio": true,
+                          "scaling": true
+                        }
+                      },
+                      "key": {
+                        "input": {
+                          "invert": false,
+                          "matte": true,
+                          "gain": 1.0,
+                          "offset": 0.0
+                        },
+                        "output": {
+                          "invert": false,
+                          "gain": 1.0,
+                          "offset": 0.0
+                        },
+                        "qualifier": {
+                          "invert": false,
+                          "matte": true,
+                          "gain": 1.0,
+                          "offset": 0.0
+                        },
+                        "input_blur": {
+                          "radius": 0.0,
+                          "ratio": 0.5
+                        }
+                      },
+                      "shot_match": null,
+                      "qualifier": null,
+                      "windows": []
+                    }
+                  }
+                ],
+                "links": [
+                  {
+                    "from": "source",
+                    "to": "n27",
+                    "kind": "rgb",
+                    "input": 0
+                  }
+                ]
+              },
+              "group": null,
+              "stabilize": {
+                "method": "perspective",
+                "camera_lock": true,
+                "zoom": false,
+                "cropping_ratio": 0.5,
+                "smooth": 0.6,
+                "strength": 0.8
+              }
+            },
+            {
+              "id": "c5",
+              "start": 120,
+              "length": 50,
+              "source": {
+                "kind": "media",
+                "media": "m1",
+                "in": {
+                  "ticks": 61440,
+                  "scale": 15360
+                }
+              },
+              "enabled": true,
+              "speed": {
+                "num": 1,
+                "den": 1
+              },
+              "reverse": false,
+              "link": "g23",
+              "transform": {
+                "x": 0.0,
+                "y": 0.0,
+                "scale": 1.0,
+                "rotation": 0.0,
+                "opacity": 1.0
+              },
+              "crop": {
+                "left": 0.0,
+                "right": 0.0,
+                "top": 0.0,
+                "bottom": 0.0,
+                "softness": 0.0
+              },
+              "composite": "normal",
+              "gain_db": 0.0,
+              "pan": 0.0,
+              "fade_in": 0,
+              "fade_out": 0,
+              "audio_fade_in": null,
+              "audio_fade_out": null,
+              "eq": {
+                "on": false,
+                "bands": [
+                  {
+                    "on": false,
+                    "kind": "high_pass",
+                    "freq": 80.0,
+                    "gain_db": 0.0,
+                    "q": 1.0,
+                    "slope": 12,
+                    "range": null
+                  },
+                  {
+                    "on": true,
+                    "kind": "bell",
+                    "freq": 300.0,
+                    "gain_db": 0.0,
+                    "q": 1.0,
+                    "slope": 12,
+                    "range": null
+                  },
+                  {
+                    "on": true,
+                    "kind": "bell",
+                    "freq": 3000.0,
+                    "gain_db": 0.0,
+                    "q": 1.0,
+                    "slope": 12,
+                    "range": null
+                  },
+                  {
+                    "on": false,
+                    "kind": "low_pass",
+                    "freq": 16000.0,
+                    "gain_db": 0.0,
+                    "q": 1.0,
+                    "slope": 12,
+                    "range": null
+                  }
+                ],
+                "gain_db": 0.0
+              },
+              "effects": [],
+              "pitch_correction": false,
+              "pitch": {
+                "semitones": 0,
+                "cents": 0.0
+              },
+              "channels": null,
+              "grade": {
+                "nodes": [],
+                "links": [
+                  {
+                    "from": "source",
+                    "to": "output",
+                    "kind": "rgb",
+                    "input": 0
+                  }
+                ]
+              },
+              "group": null
+            }
+          ],
+          "transitions": [
+            {
+              "id": "x6",
+              "kind": "dip_white",
+              "left": "c1",
+              "right": "c5",
+              "length": 20,
+              "align": "start",
+              "fade_in_level_db": 0,
+              "fade_out_level_db": 0
+            }
+          ]
+        },
+        {
+          "id": "V2",
+          "kind": "video",
+          "name": "",
+          "enabled": true,
+          "locked": false,
+          "clips": [
+            {
+              "id": "c8",
+              "start": 10,
+              "length": 30,
+              "source": {
+                "kind": "title",
+                "text": "Hello",
+                "style": {
+                  "font": "",
+                  "size": 96,
+                  "color": "#ffffffff",
+                  "x": 0.5,
+                  "y": 0.5,
+                  "align": "center",
+                  "stroke": {
+                    "color": "#000000ff",
+                    "width": {
+                      "keys": [
+                        {
+                          "frame": 0,
+                          "value": 2.0,
+                          "interp": "linear"
+                        },
+                        {
+                          "frame": 24,
+                          "value": 8.0,
+                          "interp": "linear"
+                        }
+                      ]
+                    }
+                  },
+                  "shadow": {
+                    "color": "#00000080",
+                    "x": 4.0,
+                    "y": 4.0,
+                    "blur": 6.0
+                  },
+                  "background": {
+                    "color": "#202020c0",
+                    "padding": 16.0,
+                    "radius": 8.0
+                  },
+                  "spans": [
+                    {
+                      "from": 2,
+                      "to": 5,
+                      "color": "#ff0000ff",
+                      "scale": 1.5,
+                      "bold": true,
+                      "italic": true
+                    }
+                  ]
+                }
+              },
+              "enabled": true,
+              "speed": {
+                "num": 1,
+                "den": 1
+              },
+              "reverse": false,
+              "link": null,
+              "transform": {
+                "x": 0.0,
+                "y": 0.0,
+                "scale": 1.0,
+                "rotation": 0.0,
+                "opacity": 1.0
+              },
+              "crop": {
+                "left": 0.0,
+                "right": 0.0,
+                "top": 0.0,
+                "bottom": 0.0,
+                "softness": 0.0
+              },
+              "composite": "normal",
+              "gain_db": 0.0,
+              "pan": 0.0,
+              "fade_in": 0,
+              "fade_out": 0,
+              "audio_fade_in": null,
+              "audio_fade_out": null,
+              "eq": {
+                "on": false,
+                "bands": [
+                  {
+                    "on": false,
+                    "kind": "high_pass",
+                    "freq": 80.0,
+                    "gain_db": 0.0,
+                    "q": 1.0,
+                    "slope": 12,
+                    "range": null
+                  },
+                  {
+                    "on": true,
+                    "kind": "bell",
+                    "freq": 300.0,
+                    "gain_db": 0.0,
+                    "q": 1.0,
+                    "slope": 12,
+                    "range": null
+                  },
+                  {
+                    "on": true,
+                    "kind": "bell",
+                    "freq": 3000.0,
+                    "gain_db": 0.0,
+                    "q": 1.0,
+                    "slope": 12,
+                    "range": null
+                  },
+                  {
+                    "on": false,
+                    "kind": "low_pass",
+                    "freq": 16000.0,
+                    "gain_db": 0.0,
+                    "q": 1.0,
+                    "slope": 12,
+                    "range": null
+                  }
+                ],
+                "gain_db": 0.0
+              },
+              "effects": [],
+              "pitch_correction": false,
+              "pitch": {
+                "semitones": 0,
+                "cents": 0.0
+              },
+              "channels": null,
+              "grade": {
+                "nodes": [],
+                "links": [
+                  {
+                    "from": "source",
+                    "to": "output",
+                    "kind": "rgb",
+                    "input": 0
+                  }
+                ]
+              },
+              "group": null,
+              "fusion": {
+                "nodes": [
+                  {
+                    "id": "MediaIn1",
+                    "kind": "media_in",
+                    "label": "",
+                    "pass_through": false,
+                    "pos": null,
+                    "params": {}
+                  },
+                  {
+                    "id": "MediaOut1",
+                    "kind": "media_out",
+                    "label": "",
+                    "pass_through": false,
+                    "pos": null,
+                    "params": {}
+                  }
+                ],
+                "links": [
+                  {
+                    "from": "MediaIn1",
+                    "to": "MediaOut1",
+                    "input": "input"
+                  }
+                ]
+              }
+            },
+            {
+              "id": "c21",
+              "start": 60,
+              "length": 20,
+              "source": {
+                "kind": "color",
+                "color": "#000000ff"
+              },
+              "enabled": true,
+              "speed": {
+                "num": 1,
+                "den": 1
+              },
+              "reverse": false,
+              "link": "g22",
+              "transform": {
+                "x": 0.0,
+                "y": 0.0,
+                "scale": 1.0,
+                "rotation": 0.0,
+                "opacity": 1.0
+              },
+              "crop": {
+                "left": 0.0,
+                "right": 0.0,
+                "top": 0.0,
+                "bottom": 0.0,
+                "softness": 0.0
+              },
+              "composite": "normal",
+              "gain_db": 0.0,
+              "pan": 0.0,
+              "fade_in": 0,
+              "fade_out": 0,
+              "audio_fade_in": null,
+              "audio_fade_out": null,
+              "eq": {
+                "on": false,
+                "bands": [
+                  {
+                    "on": false,
+                    "kind": "high_pass",
+                    "freq": 80.0,
+                    "gain_db": 0.0,
+                    "q": 1.0,
+                    "slope": 12,
+                    "range": null
+                  },
+                  {
+                    "on": true,
+                    "kind": "bell",
+                    "freq": 300.0,
+                    "gain_db": 0.0,
+                    "q": 1.0,
+                    "slope": 12,
+                    "range": null
+                  },
+                  {
+                    "on": true,
+                    "kind": "bell",
+                    "freq": 3000.0,
+                    "gain_db": 0.0,
+                    "q": 1.0,
+                    "slope": 12,
+                    "range": null
+                  },
+                  {
+                    "on": false,
+                    "kind": "low_pass",
+                    "freq": 16000.0,
+                    "gain_db": 0.0,
+                    "q": 1.0,
+                    "slope": 12,
+                    "range": null
+                  }
+                ],
+                "gain_db": 0.0
+              },
+              "effects": [],
+              "pitch_correction": false,
+              "pitch": {
+                "semitones": 0,
+                "cents": 0.0
+              },
+              "channels": null,
+              "grade": {
+                "nodes": [],
+                "links": [
+                  {
+                    "from": "source",
+                    "to": "output",
+                    "kind": "rgb",
+                    "input": 0
+                  }
+                ]
+              },
+              "group": null
+            },
+            {
+              "id": "c20",
+              "start": 100,
+              "length": 40,
+              "source": {
+                "kind": "title",
+                "text": "Chapter 2",
+                "style": {
+                  "font": "",
+                  "size": 96,
+                  "color": "#ffffffff",
+                  "x": 0.5,
+                  "y": 0.5,
+                  "align": "center"
+                }
+              },
+              "enabled": true,
+              "speed": {
+                "num": 1,
+                "den": 1
+              },
+              "reverse": false,
+              "link": null,
+              "transform": {
+                "x": 0.0,
+                "y": 0.0,
+                "scale": 1.0,
+                "rotation": 0.0,
+                "opacity": 1.0
+              },
+              "crop": {
+                "left": 0.0,
+                "right": 0.0,
+                "top": 0.0,
+                "bottom": 0.0,
+                "softness": 0.0
+              },
+              "composite": "normal",
+              "gain_db": 0.0,
+              "pan": 0.0,
+              "fade_in": 0,
+              "fade_out": 0,
+              "audio_fade_in": null,
+              "audio_fade_out": null,
+              "eq": {
+                "on": false,
+                "bands": [
+                  {
+                    "on": false,
+                    "kind": "high_pass",
+                    "freq": 80.0,
+                    "gain_db": 0.0,
+                    "q": 1.0,
+                    "slope": 12,
+                    "range": null
+                  },
+                  {
+                    "on": true,
+                    "kind": "bell",
+                    "freq": 300.0,
+                    "gain_db": 0.0,
+                    "q": 1.0,
+                    "slope": 12,
+                    "range": null
+                  },
+                  {
+                    "on": true,
+                    "kind": "bell",
+                    "freq": 3000.0,
+                    "gain_db": 0.0,
+                    "q": 1.0,
+                    "slope": 12,
+                    "range": null
+                  },
+                  {
+                    "on": false,
+                    "kind": "low_pass",
+                    "freq": 16000.0,
+                    "gain_db": 0.0,
+                    "q": 1.0,
+                    "slope": 12,
+                    "range": null
+                  }
+                ],
+                "gain_db": 0.0
+              },
+              "effects": [],
+              "pitch_correction": false,
+              "pitch": {
+                "semitones": 0,
+                "cents": 0.0
+              },
+              "channels": null,
+              "grade": {
+                "nodes": [],
+                "links": [
+                  {
+                    "from": "source",
+                    "to": "output",
+                    "kind": "rgb",
+                    "input": 0
+                  }
+                ]
+              },
+              "group": null
+            }
+          ],
+          "transitions": []
+        },
+        {
+          "id": "S1",
+          "kind": "subtitle",
+          "name": "Chinese",
+          "color": "#5aa0e0ff",
+          "enabled": false,
+          "locked": true,
+          "language": "zh-Hans",
+          "cues": [
+            {
+              "id": "q3",
+              "start": 10,
+              "length": 30,
+              "text": "你好！"
+            },
+            {
+              "id": "q26",
+              "start": 60,
+              "length": 40,
+              "text": "再见\nGoodbye"
+            }
+          ]
+        },
+        {
+          "id": "A2",
+          "kind": "audio",
+          "name": "",
+          "enabled": true,
+          "locked": false,
+          "clips": [
+            {
+              "id": "c18",
+              "start": 10,
+              "length": 20,
+              "source": {
+                "kind": "media",
+                "media": "m1",
+                "in": {
+                  "ticks": 30720,
+                  "scale": 15360
+                }
+              },
+              "enabled": true,
+              "speed": {
+                "num": 1,
+                "den": 1
+              },
+              "reverse": false,
+              "link": null,
+              "transform": {
+                "x": 0.0,
+                "y": 0.0,
+                "scale": 1.0,
+                "rotation": 0.0,
+                "opacity": 1.0
+              },
+              "crop": {
+                "left": 0.0,
+                "right": 0.0,
+                "top": 0.0,
+                "bottom": 0.0,
+                "softness": 0.0
+              },
+              "composite": "normal",
+              "gain_db": 0.0,
+              "pan": 0.0,
+              "fade_in": 0,
+              "fade_out": 0,
+              "audio_fade_in": null,
+              "audio_fade_out": null,
+              "eq": {
+                "on": false,
+                "bands": [
+                  {
+                    "on": false,
+                    "kind": "high_pass",
+                    "freq": 80.0,
+                    "gain_db": 0.0,
+                    "q": 1.0,
+                    "slope": 12,
+                    "range": null
+                  },
+                  {
+                    "on": true,
+                    "kind": "bell",
+                    "freq": 300.0,
+                    "gain_db": 0.0,
+                    "q": 1.0,
+                    "slope": 12,
+                    "range": null
+                  },
+                  {
+                    "on": true,
+                    "kind": "bell",
+                    "freq": 3000.0,
+                    "gain_db": 0.0,
+                    "q": 1.0,
+                    "slope": 12,
+                    "range": null
+                  },
+                  {
+                    "on": false,
+                    "kind": "low_pass",
+                    "freq": 16000.0,
+                    "gain_db": 0.0,
+                    "q": 1.0,
+                    "slope": 12,
+                    "range": null
+                  }
+                ],
+                "gain_db": 0.0
+              },
+              "effects": [],
+              "pitch_correction": false,
+              "pitch": {
+                "semitones": 0,
+                "cents": 0.0
+              },
+              "channels": null,
+              "grade": {
+                "nodes": [],
+                "links": [
+                  {
+                    "from": "source",
+                    "to": "output",
+                    "kind": "rgb",
+                    "input": 0
+                  }
+                ]
+              },
+              "group": null
+            }
+          ],
+          "transitions": [],
+          "format": "mono",
+          "channels": 1,
+          "order": "smpte",
+          "mute": false,
+          "solo": false,
+          "solo_safe": false,
+          "adc": true,
+          "automation_arm": false,
+          "strip": {
+            "trim_db": 0.0,
+            "invert": false,
+            "track_fx": null,
+            "order": [
+              "fx",
+              "dynamics",
+              "eq"
+            ],
+            "inserts": [],
+            "inserts_on": true,
+            "dynamics": {
+              "on": false,
+              "expander": {
+                "on": false,
+                "mode": "expander",
+                "threshold_db": -35.0,
+                "range_db": 18.0,
+                "ratio": 1.1,
+                "attack_ms": 1.4,
+                "hold_ms": 0.0,
+                "release_ms": 93.0
+              },
+              "compressor": {
+                "on": false,
+                "threshold_db": -15.0,
+                "ratio": 2.0,
+                "knee_db": 0.0,
+                "mix": 0.0,
+                "attack_ms": 1.4,
+                "hold_ms": 0.0,
+                "release_ms": 93.0,
+                "sidechain": {
+                  "on": false,
+                  "listen": false,
+                  "source": null
+                }
+              },
+              "limiter": {
+                "on": false,
+                "threshold_db": -21.0,
+                "attack_ms": 0.71,
+                "hold_ms": 0.0,
+                "release_ms": 90.0
+              },
+              "makeup_db": 0.0
+            },
+            "eq": {
+              "on": false,
+              "bands": [
+                {
+                  "on": false,
+                  "kind": "high_pass",
+                  "freq": 80.0,
+                  "gain_db": 0.0,
+                  "q": 1.0,
+                  "slope": 12,
+                  "range": null
+                },
+                {
+                  "on": true,
+                  "kind": "bell",
+                  "freq": 100.0,
+                  "gain_db": 0.0,
+                  "q": 1.0,
+                  "slope": 12,
+                  "range": "low"
+                },
+                {
+                  "on": true,
+                  "kind": "bell",
+                  "freq": 500.0,
+                  "gain_db": 0.0,
+                  "q": 1.0,
+                  "slope": 12,
+                  "range": "medium_low"
+                },
+                {
+                  "on": true,
+                  "kind": "bell",
+                  "freq": 2000.0,
+                  "gain_db": 0.0,
+                  "q": 1.0,
+                  "slope": 12,
+                  "range": "medium_high"
+                },
+                {
+                  "on": true,
+                  "kind": "bell",
+                  "freq": 8000.0,
+                  "gain_db": 0.0,
+                  "q": 1.0,
+                  "slope": 12,
+                  "range": "high"
+                },
+                {
+                  "on": false,
+                  "kind": "low_pass",
+                  "freq": 16000.0,
+                  "gain_db": 0.0,
+                  "q": 1.0,
+                  "slope": 12,
+                  "range": null
+                }
+              ],
+              "gain_db": 0.0
+            },
+            "fader_db": 0.0,
+            "pan": {
+              "on": true,
+              "x": 0.0,
+              "y": 0.0,
+              "rotate": 0.0,
+              "spread": 99.0,
+              "divergence": 0.0,
+              "lfe_db": -100.0,
+              "lfe_on": false,
+              "lfe_pre": false
+            },
+            "sends": [],
+            "outputs": [
+              {
+                "bus": "B1",
+                "on": true
+              }
+            ],
+            "vcas": []
+          },
+          "lanes": {}
+        },
+        {
+          "id": "S2",
+          "kind": "subtitle",
+          "name": "English",
+          "enabled": true,
+          "locked": false,
+          "language": "en",
+          "cues": []
+        },
+        {
+          "id": "A3",
+          "kind": "audio",
+          "name": "",
+          "enabled": true,
+          "locked": false,
+          "clips": [
+            {
+              "id": "c24",
+              "start": 0,
+              "length": 30,
+              "source": {
+                "kind": "media",
+                "media": "m1",
+                "in": {
+                  "ticks": 15360,
+                  "scale": 15360
+                }
+              },
+              "enabled": true,
+              "speed": {
+                "num": 1,
+                "den": 1
+              },
+              "reverse": false,
+              "link": null,
+              "transform": {
+                "x": 0.0,
+                "y": 0.0,
+                "scale": 1.0,
+                "rotation": 0.0,
+                "opacity": 1.0
+              },
+              "crop": {
+                "left": 0.0,
+                "right": 0.0,
+                "top": 0.0,
+                "bottom": 0.0,
+                "softness": 0.0
+              },
+              "composite": "normal",
+              "gain_db": 0.0,
+              "pan": 0.0,
+              "fade_in": 0,
+              "fade_out": 0,
+              "audio_fade_in": null,
+              "audio_fade_out": null,
+              "eq": {
+                "on": false,
+                "bands": [
+                  {
+                    "on": false,
+                    "kind": "high_pass",
+                    "freq": 80.0,
+                    "gain_db": 0.0,
+                    "q": 1.0,
+                    "slope": 12,
+                    "range": null
+                  },
+                  {
+                    "on": true,
+                    "kind": "bell",
+                    "freq": 300.0,
+                    "gain_db": 0.0,
+                    "q": 1.0,
+                    "slope": 12,
+                    "range": null
+                  },
+                  {
+                    "on": true,
+                    "kind": "bell",
+                    "freq": 3000.0,
+                    "gain_db": 0.0,
+                    "q": 1.0,
+                    "slope": 12,
+                    "range": null
+                  },
+                  {
+                    "on": false,
+                    "kind": "low_pass",
+                    "freq": 16000.0,
+                    "gain_db": 0.0,
+                    "q": 1.0,
+                    "slope": 12,
+                    "range": null
+                  }
+                ],
+                "gain_db": 0.0
+              },
+              "effects": [],
+              "pitch_correction": false,
+              "pitch": {
+                "semitones": 0,
+                "cents": 0.0
+              },
+              "channels": [
+                {
+                  "source": {
+                    "stream": 1,
+                    "channel": 0
+                  },
+                  "enabled": true,
+                  "mute": false,
+                  "level_db": 0.0
+                },
+                {
+                  "source": {
+                    "stream": 1,
+                    "channel": 1
+                  },
+                  "enabled": true,
+                  "mute": false,
+                  "level_db": 0.0
+                },
+                {
+                  "source": [
+                    {
+                      "stream": 1,
+                      "channel": 0
+                    },
+                    {
+                      "stream": 1,
+                      "channel": 1
+                    }
+                  ],
+                  "enabled": true,
+                  "mute": false,
+                  "level_db": 0.0
+                },
+                {
+                  "source": null,
+                  "enabled": true,
+                  "mute": false,
+                  "level_db": 0.0
+                },
+                {
+                  "source": null,
+                  "enabled": true,
+                  "mute": false,
+                  "level_db": 0.0
+                },
+                {
+                  "source": null,
+                  "enabled": true,
+                  "mute": false,
+                  "level_db": 0.0
+                }
+              ],
+              "grade": {
+                "nodes": [],
+                "links": [
+                  {
+                    "from": "source",
+                    "to": "output",
+                    "kind": "rgb",
+                    "input": 0
+                  }
+                ]
+              },
+              "group": null
+            }
+          ],
+          "transitions": [],
+          "format": "5.1",
+          "channels": 6,
+          "order": "smpte",
+          "mute": true,
+          "solo": false,
+          "solo_safe": true,
+          "adc": true,
+          "automation_arm": false,
+          "strip": {
+            "trim_db": 0.0,
+            "invert": false,
+            "track_fx": {
+              "on": true,
+              "sources": [
+                {
+                  "track": "A1"
+                }
+              ],
+              "amount_db": 12.0,
+              "lookahead_ms": 15.0,
+              "rise_ms": 10.0,
+              "hold_ms": 150.0,
+              "recovery_ms": 750.0
+            },
+            "order": [
+              "fx",
+              "dynamics",
+              "eq"
+            ],
+            "inserts": [
+              {
+                "id": "fx1",
+                "on": true,
+                "effect": {
+                  "kind": "gain",
+                  "gain_db": 3.0
+                }
+              }
+            ],
+            "inserts_on": true,
+            "dynamics": {
+              "on": false,
+              "expander": {
+                "on": false,
+                "mode": "expander",
+                "threshold_db": -35.0,
+                "range_db": 18.0,
+                "ratio": 1.1,
+                "attack_ms": 1.4,
+                "hold_ms": 0.0,
+                "release_ms": 93.0
+              },
+              "compressor": {
+                "on": false,
+                "threshold_db": -15.0,
+                "ratio": 2.0,
+                "knee_db": 0.0,
+                "mix": 0.0,
+                "attack_ms": 1.4,
+                "hold_ms": 0.0,
+                "release_ms": 93.0,
+                "sidechain": {
+                  "on": false,
+                  "listen": false,
+                  "source": null
+                }
+              },
+              "limiter": {
+                "on": false,
+                "threshold_db": -21.0,
+                "attack_ms": 0.71,
+                "hold_ms": 0.0,
+                "release_ms": 90.0
+              },
+              "makeup_db": 0.0
+            },
+            "eq": {
+              "on": false,
+              "bands": [
+                {
+                  "on": false,
+                  "kind": "high_pass",
+                  "freq": 80.0,
+                  "gain_db": 0.0,
+                  "q": 1.0,
+                  "slope": 12,
+                  "range": null
+                },
+                {
+                  "on": true,
+                  "kind": "bell",
+                  "freq": 100.0,
+                  "gain_db": 0.0,
+                  "q": 1.0,
+                  "slope": 12,
+                  "range": "low"
+                },
+                {
+                  "on": true,
+                  "kind": "bell",
+                  "freq": 500.0,
+                  "gain_db": 0.0,
+                  "q": 1.0,
+                  "slope": 12,
+                  "range": "medium_low"
+                },
+                {
+                  "on": true,
+                  "kind": "bell",
+                  "freq": 2000.0,
+                  "gain_db": 0.0,
+                  "q": 1.0,
+                  "slope": 12,
+                  "range": "medium_high"
+                },
+                {
+                  "on": true,
+                  "kind": "bell",
+                  "freq": 8000.0,
+                  "gain_db": 0.0,
+                  "q": 1.0,
+                  "slope": 12,
+                  "range": "high"
+                },
+                {
+                  "on": false,
+                  "kind": "low_pass",
+                  "freq": 16000.0,
+                  "gain_db": 0.0,
+                  "q": 1.0,
+                  "slope": 12,
+                  "range": null
+                }
+              ],
+              "gain_db": 0.0
+            },
+            "fader_db": -6.0,
+            "pan": {
+              "on": true,
+              "x": 0.0,
+              "y": 0.0,
+              "rotate": 0.0,
+              "spread": 99.0,
+              "divergence": 0.0,
+              "lfe_db": -100.0,
+              "lfe_on": false,
+              "lfe_pre": false
+            },
+            "sends": [],
+            "outputs": [
+              {
+                "bus": "B1",
+                "on": true
+              }
+            ],
+            "vcas": []
+          },
+          "lanes": {}
+        }
+      ],
+      "grade": {
+        "nodes": [
+          {
+            "id": "n3",
+            "kind": "corrector",
+            "label": "Look",
+            "enabled": true,
+            "locked": false,
+            "pos": null,
+            "params": {
+              "primaries": {
+                "lift": {
+                  "y": 0.0,
+                  "r": 0.0,
+                  "g": 0.0,
+                  "b": 0.0
+                },
+                "gamma": {
+                  "y": 0.0,
+                  "r": 0.0,
+                  "g": 0.0,
+                  "b": 0.0
+                },
+                "gain": {
+                  "y": 1.0,
+                  "r": 1.0,
+                  "g": 1.0,
+                  "b": 1.0
+                },
+                "offset": {
+                  "r": 25.0,
+                  "g": 25.0,
+                  "b": 25.0
+                },
+                "contrast": 1.0,
+                "pivot": 0.435,
+                "saturation": 50.0,
+                "hue": 50.0,
+                "lum_mix": 100.0,
+                "temperature": 0.0,
+                "tint": 0.0,
+                "color_boost": 0.0,
+                "midtone_detail": 0.0,
+                "shadows": 0.0,
+                "highlights": 0.0
+              },
+              "log": {
+                "shadow": {
+                  "r": 0.0,
+                  "g": 0.0,
+                  "b": 0.0
+                },
+                "midtone": {
+                  "r": 0.0,
+                  "g": 0.0,
+                  "b": 0.0
+                },
+                "highlight": {
+                  "r": 0.0,
+                  "g": 0.0,
+                  "b": 0.0
+                },
+                "low_range": 0.333,
+                "high_range": 0.55
+              },
+              "curves": {
+                "ganged": true,
+                "y": {
+                  "points": [
+                    [
+                      0.0,
+                      0.0
+                    ],
+                    [
+                      1.0,
+                      1.0
+                    ]
+                  ],
+                  "intensity": 100.0
+                },
+                "r": {
+                  "points": [
+                    [
+                      0.0,
+                      0.0
+                    ],
+                    [
+                      1.0,
+                      1.0
+                    ]
+                  ],
+                  "intensity": 100.0
+                },
+                "g": {
+                  "points": [
+                    [
+                      0.0,
+                      0.0
+                    ],
+                    [
+                      1.0,
+                      1.0
+                    ]
+                  ],
+                  "intensity": 100.0
+                },
+                "b": {
+                  "points": [
+                    [
+                      0.0,
+                      0.0
+                    ],
+                    [
+                      1.0,
+                      1.0
+                    ]
+                  ],
+                  "intensity": 100.0
+                }
+              },
+              "hsl": {
+                "hue_vs_hue": [],
+                "hue_vs_sat": [],
+                "hue_vs_lum": [],
+                "lum_vs_sat": [],
+                "sat_vs_sat": [],
+                "sat_vs_lum": []
+              },
+              "lut": null,
+              "soft_clip": {
+                "low": {
+                  "r": 0.0,
+                  "g": 0.0,
+                  "b": 0.0
+                },
+                "high": {
+                  "r": 100.0,
+                  "g": 100.0,
+                  "b": 100.0
+                },
+                "low_soft": {
+                  "r": 0.0,
+                  "g": 0.0,
+                  "b": 0.0
+                },
+                "high_soft": {
+                  "r": 0.0,
+                  "g": 0.0,
+                  "b": 0.0
+                }
+              },
+              "blur": {
+                "mode": "blur",
+                "radius": {
+                  "r": 0.5,
+                  "g": 0.5,
+                  "b": 0.5
+                },
+                "ratio": {
+                  "r": 0.5,
+                  "g": 0.5,
+                  "b": 0.5
+                },
+                "scaling": {
+                  "r": 0.25,
+                  "g": 0.25,
+                  "b": 0.25
+                },
+                "coring_softness": 0.0,
+                "level": 0.0,
+                "mix": 100.0,
+                "linked": {
+                  "radius": true,
+                  "ratio": true,
+                  "scaling": true
+                }
+              },
+              "key": {
+                "input": {
+                  "invert": false,
+                  "matte": true,
+                  "gain": 1.0,
+                  "offset": 0.0
+                },
+                "output": {
+                  "invert": false,
+                  "gain": 1.0,
+                  "offset": 0.0
+                },
+                "qualifier": {
+                  "invert": false,
+                  "matte": true,
+                  "gain": 1.0,
+                  "offset": 0.0
+                },
+                "input_blur": {
+                  "radius": 0.0,
+                  "ratio": 0.5
+                }
+              },
+              "shot_match": null,
+              "qualifier": null,
+              "windows": []
+            }
+          },
+          {
+            "id": "n4",
+            "kind": "layer_mixer",
+            "label": "",
+            "enabled": true,
+            "locked": false,
+            "pos": null,
+            "params": {
+              "inputs": 2,
+              "composite": "normal"
+            }
+          }
+        ],
+        "links": [
+          {
+            "from": "source",
+            "to": "n3",
+            "kind": "rgb",
+            "input": 0
+          },
+          {
+            "from": "n3",
+            "to": "n4",
+            "kind": "rgb",
+            "input": 0
+          },
+          {
+            "from": "source",
+            "to": "n4",
+            "kind": "rgb",
+            "input": 1
+          },
+          {
+            "from": "n4",
+            "to": "output",
+            "kind": "rgb",
+            "input": 0
+          }
+        ]
+      },
+      "buses": [
+        {
+          "id": "B1",
+          "name": "Bus 1",
+          "color": "#5aa0e0ff",
+          "format": "stereo",
+          "strip": {
+            "trim_db": 0.0,
+            "invert": false,
+            "track_fx": null,
+            "order": [
+              "fx",
+              "dynamics",
+              "eq"
+            ],
+            "inserts": [],
+            "inserts_on": true,
+            "dynamics": {
+              "on": false,
+              "expander": {
+                "on": false,
+                "mode": "expander",
+                "threshold_db": -35.0,
+                "range_db": 18.0,
+                "ratio": 1.1,
+                "attack_ms": 1.4,
+                "hold_ms": 0.0,
+                "release_ms": 93.0
+              },
+              "compressor": {
+                "on": false,
+                "threshold_db": -15.0,
+                "ratio": 2.0,
+                "knee_db": 0.0,
+                "mix": 0.0,
+                "attack_ms": 1.4,
+                "hold_ms": 0.0,
+                "release_ms": 93.0,
+                "sidechain": {
+                  "on": false,
+                  "listen": false,
+                  "source": null
+                }
+              },
+              "limiter": {
+                "on": false,
+                "threshold_db": -21.0,
+                "attack_ms": 0.71,
+                "hold_ms": 0.0,
+                "release_ms": 90.0
+              },
+              "makeup_db": 0.0
+            },
+            "eq": {
+              "on": false,
+              "bands": [
+                {
+                  "on": false,
+                  "kind": "high_pass",
+                  "freq": 80.0,
+                  "gain_db": 0.0,
+                  "q": 1.0,
+                  "slope": 12,
+                  "range": null
+                },
+                {
+                  "on": true,
+                  "kind": "bell",
+                  "freq": 100.0,
+                  "gain_db": 0.0,
+                  "q": 1.0,
+                  "slope": 12,
+                  "range": "low"
+                },
+                {
+                  "on": true,
+                  "kind": "bell",
+                  "freq": 500.0,
+                  "gain_db": 0.0,
+                  "q": 1.0,
+                  "slope": 12,
+                  "range": "medium_low"
+                },
+                {
+                  "on": true,
+                  "kind": "bell",
+                  "freq": 2000.0,
+                  "gain_db": 0.0,
+                  "q": 1.0,
+                  "slope": 12,
+                  "range": "medium_high"
+                },
+                {
+                  "on": true,
+                  "kind": "bell",
+                  "freq": 8000.0,
+                  "gain_db": 0.0,
+                  "q": 1.0,
+                  "slope": 12,
+                  "range": "high"
+                },
+                {
+                  "on": false,
+                  "kind": "low_pass",
+                  "freq": 16000.0,
+                  "gain_db": 0.0,
+                  "q": 1.0,
+                  "slope": 12,
+                  "range": null
+                }
+              ],
+              "gain_db": 0.0
+            },
+            "fader_db": 0.0,
+            "pan": {
+              "on": true,
+              "x": 0.0,
+              "y": 0.0,
+              "rotate": 0.0,
+              "spread": 99.0,
+              "divergence": 0.0,
+              "lfe_db": -100.0,
+              "lfe_on": false,
+              "lfe_pre": false
+            },
+            "sends": [],
+            "outputs": [],
+            "vcas": []
+          },
+          "mute": false,
+          "solo": false,
+          "solo_safe": false,
+          "lanes": {}
+        },
+        {
+          "id": "B2",
+          "name": "Score",
+          "color": "#c04080ff",
+          "format": "5.1",
+          "strip": {
+            "trim_db": 0.0,
+            "invert": false,
+            "track_fx": null,
+            "order": [
+              "fx",
+              "dynamics",
+              "eq"
+            ],
+            "inserts": [
+              {
+                "id": "fx1",
+                "on": true,
+                "effect": {
+                  "kind": "limiter",
+                  "input_db": 0.0,
+                  "soft": false,
+                  "ceiling_db": -1.0,
+                  "release_ms": 100.0,
+                  "sidechain": {
+                    "on": false,
+                    "listen": false,
+                    "source": null
+                  }
+                }
+              }
+            ],
+            "inserts_on": true,
+            "dynamics": {
+              "on": false,
+              "expander": {
+                "on": false,
+                "mode": "expander",
+                "threshold_db": -35.0,
+                "range_db": 18.0,
+                "ratio": 1.1,
+                "attack_ms": 1.4,
+                "hold_ms": 0.0,
+                "release_ms": 93.0
+              },
+              "compressor": {
+                "on": false,
+                "threshold_db": -15.0,
+                "ratio": 2.0,
+                "knee_db": 0.0,
+                "mix": 0.0,
+                "attack_ms": 1.4,
+                "hold_ms": 0.0,
+                "release_ms": 93.0,
+                "sidechain": {
+                  "on": false,
+                  "listen": false,
+                  "source": null
+                }
+              },
+              "limiter": {
+                "on": false,
+                "threshold_db": -21.0,
+                "attack_ms": 0.71,
+                "hold_ms": 0.0,
+                "release_ms": 90.0
+              },
+              "makeup_db": 0.0
+            },
+            "eq": {
+              "on": false,
+              "bands": [
+                {
+                  "on": false,
+                  "kind": "high_pass",
+                  "freq": 80.0,
+                  "gain_db": 0.0,
+                  "q": 1.0,
+                  "slope": 12,
+                  "range": null
+                },
+                {
+                  "on": true,
+                  "kind": "bell",
+                  "freq": 100.0,
+                  "gain_db": 0.0,
+                  "q": 1.0,
+                  "slope": 12,
+                  "range": "low"
+                },
+                {
+                  "on": true,
+                  "kind": "bell",
+                  "freq": 500.0,
+                  "gain_db": 0.0,
+                  "q": 1.0,
+                  "slope": 12,
+                  "range": "medium_low"
+                },
+                {
+                  "on": true,
+                  "kind": "bell",
+                  "freq": 2000.0,
+                  "gain_db": 0.0,
+                  "q": 1.0,
+                  "slope": 12,
+                  "range": "medium_high"
+                },
+                {
+                  "on": true,
+                  "kind": "bell",
+                  "freq": 8000.0,
+                  "gain_db": 0.0,
+                  "q": 1.0,
+                  "slope": 12,
+                  "range": "high"
+                },
+                {
+                  "on": false,
+                  "kind": "low_pass",
+                  "freq": 16000.0,
+                  "gain_db": 0.0,
+                  "q": 1.0,
+                  "slope": 12,
+                  "range": null
+                }
+              ],
+              "gain_db": 0.0
+            },
+            "fader_db": -3.0,
+            "pan": {
+              "on": true,
+              "x": 0.0,
+              "y": 0.0,
+              "rotate": 0.0,
+              "spread": 99.0,
+              "divergence": 0.0,
+              "lfe_db": -100.0,
+              "lfe_on": false,
+              "lfe_pre": false
+            },
+            "sends": [],
+            "outputs": [
+              {
+                "bus": "B1",
+                "on": true
+              }
+            ],
+            "vcas": []
+          },
+          "mute": true,
+          "solo": false,
+          "solo_safe": false,
+          "lanes": {}
+        }
+      ],
+      "vcas": [
+        {
+          "id": "VCA1",
+          "name": "All",
+          "fader_db": -4.5,
+          "mute": false,
+          "solo": true,
+          "vcas": [],
+          "lanes": {}
+        }
+      ],
+      "track_groups": [
+        {
+          "id": "TG1",
+          "name": "Dialogue",
+          "color": "#e08a3aff",
+          "members": [
+            "A1",
+            "A2"
+          ],
+          "all_tracks": false,
+          "linked": [
+            "fader"
+          ],
+          "active": false
+        }
+      ],
+      "audio": {
+        "monitor": "B2",
+        "meter": "ppm",
+        "custom_meter": {
+          "detector": "sample",
+          "scale": "iec",
+          "decay_s": 1.7,
+          "peak": "medium_hold_fall"
+        },
+        "prefader_metering": false,
+        "loudness": {
+          "standard": "youtube",
+          "target": -14.0,
+          "scale": "ebu9",
+          "relative": true,
+          "lock_to_transport": true
+        },
+        "exclusive_solo": true,
+        "follows_edit": true,
+        "groups_bypassed": false,
+        "record": {
+          "mode": "write",
+          "touch": "off",
+          "on_stop": "return",
+          "categories": {
+            "fader": true,
+            "mute": true,
+            "pan": true,
+            "eq": true,
+            "comp": true,
+            "gate": true,
+            "lim": true,
+            "sends": true,
+            "plugins": true,
+            "misc": true
+          },
+          "preview": false,
+          "active_range": null
+        }
+      }
+    }
+  ],
+  "groups": [
+    {
+      "id": "k29",
+      "name": "Interview",
+      "pre": {
+        "nodes": [],
+        "links": [
+          {
+            "from": "source",
+            "to": "output",
+            "kind": "rgb",
+            "input": 0
+          }
+        ]
+      },
+      "post": {
+        "nodes": [],
+        "links": [
+          {
+            "from": "source",
+            "to": "output",
+            "kind": "rgb",
+            "input": 0
+          }
+        ]
+      }
+    }
+  ],
+  "color": {
+    "science": "yrgb",
+    "automatic": false,
+    "processing_mode": "sdr",
+    "preset": "sdr_rec709",
+    "output": "Rec.709 Gamma 2.4",
+    "separate_gamma": false,
+    "input": "Rec.709 Gamma 2.4",
+    "timeline": "Rec.709 Gamma 2.4",
+    "working_luminance": "sdr_100",
+    "custom_luminance": 100.0,
+    "hdr_203_nits": false,
+    "limit_gamut": null,
+    "input_drt": "none",
+    "input_sat_rolloff": {
+      "start": 100.0,
+      "limit": 1000.0
+    },
+    "output_drt": "none",
+    "output_sat_rolloff": {
+      "start": 100.0,
+      "limit": 1000.0
+    },
+    "inverse_drt": false,
+    "white_point_adaptation": true,
+    "color_space_aware_tools": true,
+    "resize_in": "linear",
+    "graphics_white": 100.0,
+    "aces_version": "2.0",
+    "idt": "Rec.709 Gamma 2.4",
+    "odt": "Rec.709",
+    "gamut_compress": false,
+    "node_luts_in": "timeline",
+    "lut_interpolation": "trilinear",
+    "input_lut": {
+      "1d": null,
+      "3d": null
+    },
+    "output_lut": {
+      "1d": null,
+      "3d": null
+    },
+    "viewer_lut": {
+      "1d": null,
+      "3d": null
+    },
+    "s_curve_contrast": true
+  },
+  "photos": [
+    {
+      "id": "p31",
+      "media": "m10",
+      "versions": [
+        {
+          "name": "Version 1",
+          "grade": {
+            "nodes": [],
+            "links": [
+              {
+                "from": "source",
+                "to": "output",
+                "kind": "rgb",
+                "input": 0
+              }
+            ]
+          },
+          "frame": {
+            "crop": null,
+            "angle": 0.0,
+            "turns": 0,
+            "flip_horizontal": false,
+            "flip_vertical": false
+          }
+        }
+      ],
+      "version": 0,
+      "rating": 3,
+      "flag": "none",
+      "label": "teal"
+    },
+    {
+      "id": "p12",
+      "media": "m9",
+      "live_video": "m1",
+      "versions": [
+        {
+          "name": "Final",
+          "media": "m10",
+          "grade": {
+            "nodes": [
+              {
+                "id": "n7",
+                "kind": "corrector",
+                "label": "",
+                "enabled": true,
+                "locked": false,
+                "pos": null,
+                "params": {
+                  "primaries": {
+                    "lift": {
+                      "y": 0.0,
+                      "r": 0.0,
+                      "g": 0.0,
+                      "b": 0.0
+                    },
+                    "gamma": {
+                      "y": 0.0,
+                      "r": 0.0,
+                      "g": 0.0,
+                      "b": 0.0
+                    },
+                    "gain": {
+                      "y": 1.0,
+                      "r": 1.0,
+                      "g": 1.0,
+                      "b": 1.0
+                    },
+                    "offset": {
+                      "r": 25.0,
+                      "g": 25.0,
+                      "b": 25.0
+                    },
+                    "contrast": 1.0,
+                    "pivot": 0.435,
+                    "saturation": 70.0,
+                    "hue": 50.0,
+                    "lum_mix": 100.0,
+                    "temperature": 0.0,
+                    "tint": 0.0,
+                    "color_boost": 0.0,
+                    "midtone_detail": 0.0,
+                    "shadows": 0.0,
+                    "highlights": 0.0
+                  },
+                  "log": {
+                    "shadow": {
+                      "r": 0.0,
+                      "g": 0.0,
+                      "b": 0.0
+                    },
+                    "midtone": {
+                      "r": 0.0,
+                      "g": 0.0,
+                      "b": 0.0
+                    },
+                    "highlight": {
+                      "r": 0.0,
+                      "g": 0.0,
+                      "b": 0.0
+                    },
+                    "low_range": 0.333,
+                    "high_range": 0.55
+                  },
+                  "curves": {
+                    "ganged": true,
+                    "y": {
+                      "points": [
+                        [
+                          0.0,
+                          0.0
+                        ],
+                        [
+                          1.0,
+                          1.0
+                        ]
+                      ],
+                      "intensity": 100.0
+                    },
+                    "r": {
+                      "points": [
+                        [
+                          0.0,
+                          0.0
+                        ],
+                        [
+                          1.0,
+                          1.0
+                        ]
+                      ],
+                      "intensity": 100.0
+                    },
+                    "g": {
+                      "points": [
+                        [
+                          0.0,
+                          0.0
+                        ],
+                        [
+                          1.0,
+                          1.0
+                        ]
+                      ],
+                      "intensity": 100.0
+                    },
+                    "b": {
+                      "points": [
+                        [
+                          0.0,
+                          0.0
+                        ],
+                        [
+                          1.0,
+                          1.0
+                        ]
+                      ],
+                      "intensity": 100.0
+                    }
+                  },
+                  "hsl": {
+                    "hue_vs_hue": [],
+                    "hue_vs_sat": [],
+                    "hue_vs_lum": [],
+                    "lum_vs_sat": [],
+                    "sat_vs_sat": [],
+                    "sat_vs_lum": []
+                  },
+                  "lut": null,
+                  "soft_clip": {
+                    "low": {
+                      "r": 0.0,
+                      "g": 0.0,
+                      "b": 0.0
+                    },
+                    "high": {
+                      "r": 100.0,
+                      "g": 100.0,
+                      "b": 100.0
+                    },
+                    "low_soft": {
+                      "r": 0.0,
+                      "g": 0.0,
+                      "b": 0.0
+                    },
+                    "high_soft": {
+                      "r": 0.0,
+                      "g": 0.0,
+                      "b": 0.0
+                    }
+                  },
+                  "blur": {
+                    "mode": "blur",
+                    "radius": {
+                      "r": 0.5,
+                      "g": 0.5,
+                      "b": 0.5
+                    },
+                    "ratio": {
+                      "r": 0.5,
+                      "g": 0.5,
+                      "b": 0.5
+                    },
+                    "scaling": {
+                      "r": 0.25,
+                      "g": 0.25,
+                      "b": 0.25
+                    },
+                    "coring_softness": 0.0,
+                    "level": 0.0,
+                    "mix": 100.0,
+                    "linked": {
+                      "radius": true,
+                      "ratio": true,
+                      "scaling": true
+                    }
+                  },
+                  "key": {
+                    "input": {
+                      "invert": false,
+                      "matte": true,
+                      "gain": 1.0,
+                      "offset": 0.0
+                    },
+                    "output": {
+                      "invert": false,
+                      "gain": 1.0,
+                      "offset": 0.0
+                    },
+                    "qualifier": {
+                      "invert": false,
+                      "matte": true,
+                      "gain": 1.0,
+                      "offset": 0.0
+                    },
+                    "input_blur": {
+                      "radius": 0.0,
+                      "ratio": 0.5
+                    }
+                  },
+                  "shot_match": null,
+                  "qualifier": null,
+                  "windows": []
+                }
+              }
+            ],
+            "links": [
+              {
+                "from": "source",
+                "to": "n7",
+                "kind": "rgb",
+                "input": 0
+              },
+              {
+                "from": "n7",
+                "to": "output",
+                "kind": "rgb",
+                "input": 0
+              }
+            ]
+          },
+          "frame": {
+            "crop": null,
+            "angle": 0.0,
+            "turns": 0,
+            "flip_horizontal": false,
+            "flip_vertical": false
+          },
+          "live_video": "m1"
+        },
+        {
+          "name": "Version 1",
+          "grade": {
+            "nodes": [
+              {
+                "id": "n36",
+                "kind": "photo",
+                "label": "",
+                "enabled": true,
+                "locked": false,
+                "pos": null,
+                "params": {
+                  "temperature": 0.0,
+                  "tint": 0.0,
+                  "exposure": 1.0,
+                  "contrast": 0.0,
+                  "highlights": 0.0,
+                  "shadows": 25.0,
+                  "whites": 0.0,
+                  "blacks": 0.0,
+                  "texture": 0.0,
+                  "clarity": 0.0,
+                  "dehaze": 0.0,
+                  "vibrance": 0.0,
+                  "saturation": 0.0
+                }
+              },
+              {
+                "id": "n7",
+                "kind": "corrector",
+                "label": "Base",
+                "enabled": true,
+                "locked": false,
+                "pos": null,
+                "params": {
+                  "primaries": {
+                    "lift": {
+                      "y": 0.0,
+                      "r": 0.0,
+                      "g": 0.0,
+                      "b": 0.0
+                    },
+                    "gamma": {
+                      "y": 0.0,
+                      "r": 0.0,
+                      "g": 0.0,
+                      "b": 0.0
+                    },
+                    "gain": {
+                      "y": 1.0,
+                      "r": 1.0,
+                      "g": 1.0,
+                      "b": 1.0
+                    },
+                    "offset": {
+                      "r": 25.0,
+                      "g": 25.0,
+                      "b": 25.0
+                    },
+                    "contrast": 1.0,
+                    "pivot": 0.435,
+                    "saturation": 70.0,
+                    "hue": 50.0,
+                    "lum_mix": 100.0,
+                    "temperature": 0.0,
+                    "tint": 0.0,
+                    "color_boost": 0.0,
+                    "midtone_detail": 0.0,
+                    "shadows": 0.0,
+                    "highlights": 0.0
+                  },
+                  "log": {
+                    "shadow": {
+                      "r": 0.0,
+                      "g": 0.0,
+                      "b": 0.0
+                    },
+                    "midtone": {
+                      "r": 0.0,
+                      "g": 0.0,
+                      "b": 0.0
+                    },
+                    "highlight": {
+                      "r": 0.0,
+                      "g": 0.0,
+                      "b": 0.0
+                    },
+                    "low_range": 0.333,
+                    "high_range": 0.55
+                  },
+                  "curves": {
+                    "ganged": true,
+                    "y": {
+                      "points": [
+                        [
+                          0.0,
+                          0.0
+                        ],
+                        [
+                          1.0,
+                          1.0
+                        ]
+                      ],
+                      "intensity": 100.0
+                    },
+                    "r": {
+                      "points": [
+                        [
+                          0.0,
+                          0.0
+                        ],
+                        [
+                          1.0,
+                          1.0
+                        ]
+                      ],
+                      "intensity": 100.0
+                    },
+                    "g": {
+                      "points": [
+                        [
+                          0.0,
+                          0.0
+                        ],
+                        [
+                          1.0,
+                          1.0
+                        ]
+                      ],
+                      "intensity": 100.0
+                    },
+                    "b": {
+                      "points": [
+                        [
+                          0.0,
+                          0.0
+                        ],
+                        [
+                          1.0,
+                          1.0
+                        ]
+                      ],
+                      "intensity": 100.0
+                    }
+                  },
+                  "hsl": {
+                    "hue_vs_hue": [],
+                    "hue_vs_sat": [],
+                    "hue_vs_lum": [],
+                    "lum_vs_sat": [],
+                    "sat_vs_sat": [],
+                    "sat_vs_lum": []
+                  },
+                  "lut": null,
+                  "soft_clip": {
+                    "low": {
+                      "r": 0.0,
+                      "g": 0.0,
+                      "b": 0.0
+                    },
+                    "high": {
+                      "r": 100.0,
+                      "g": 100.0,
+                      "b": 100.0
+                    },
+                    "low_soft": {
+                      "r": 0.0,
+                      "g": 0.0,
+                      "b": 0.0
+                    },
+                    "high_soft": {
+                      "r": 0.0,
+                      "g": 0.0,
+                      "b": 0.0
+                    }
+                  },
+                  "blur": {
+                    "mode": "blur",
+                    "radius": {
+                      "r": 0.5,
+                      "g": 0.5,
+                      "b": 0.5
+                    },
+                    "ratio": {
+                      "r": 0.5,
+                      "g": 0.5,
+                      "b": 0.5
+                    },
+                    "scaling": {
+                      "r": 0.25,
+                      "g": 0.25,
+                      "b": 0.25
+                    },
+                    "coring_softness": 0.0,
+                    "level": 0.0,
+                    "mix": 100.0,
+                    "linked": {
+                      "radius": true,
+                      "ratio": true,
+                      "scaling": true
+                    }
+                  },
+                  "key": {
+                    "input": {
+                      "invert": false,
+                      "matte": true,
+                      "gain": 1.0,
+                      "offset": 0.0
+                    },
+                    "output": {
+                      "invert": false,
+                      "gain": 1.0,
+                      "offset": 0.0
+                    },
+                    "qualifier": {
+                      "invert": false,
+                      "matte": true,
+                      "gain": 1.0,
+                      "offset": 0.0
+                    },
+                    "input_blur": {
+                      "radius": 0.0,
+                      "ratio": 0.5
+                    }
+                  },
+                  "shot_match": null,
+                  "qualifier": null,
+                  "windows": []
+                }
+              }
+            ],
+            "links": [
+              {
+                "from": "source",
+                "to": "n36",
+                "kind": "rgb",
+                "input": 0
+              },
+              {
+                "from": "n36",
+                "to": "n7",
+                "kind": "rgb",
+                "input": 0
+              },
+              {
+                "from": "n7",
+                "to": "output",
+                "kind": "rgb",
+                "input": 0
+              }
+            ]
+          },
+          "frame": {
+            "crop": null,
+            "angle": 0.0,
+            "turns": 0,
+            "flip_horizontal": false,
+            "flip_vertical": false
+          },
+          "preset": {
+            "preset": "builtin:film_warm",
+            "name": "Warm Film",
+            "amount": 60.0,
+            "look": {
+              "basic": {
+                "exposure": 0.5
+              },
+              "grade": {
+                "nodes": [
+                  {
+                    "id": "n7",
+                    "kind": "corrector",
+                    "label": "",
+                    "enabled": true,
+                    "locked": false,
+                    "pos": null,
+                    "params": {
+                      "primaries": {
+                        "lift": {
+                          "y": 0.0,
+                          "r": 0.0,
+                          "g": 0.0,
+                          "b": 0.0
+                        },
+                        "gamma": {
+                          "y": 0.0,
+                          "r": 0.0,
+                          "g": 0.0,
+                          "b": 0.0
+                        },
+                        "gain": {
+                          "y": 1.0,
+                          "r": 1.0,
+                          "g": 1.0,
+                          "b": 1.0
+                        },
+                        "offset": {
+                          "r": 25.0,
+                          "g": 25.0,
+                          "b": 25.0
+                        },
+                        "contrast": 1.0,
+                        "pivot": 0.435,
+                        "saturation": 70.0,
+                        "hue": 50.0,
+                        "lum_mix": 100.0,
+                        "temperature": 0.0,
+                        "tint": 0.0,
+                        "color_boost": 0.0,
+                        "midtone_detail": 0.0,
+                        "shadows": 0.0,
+                        "highlights": 0.0
+                      },
+                      "log": {
+                        "shadow": {
+                          "r": 0.0,
+                          "g": 0.0,
+                          "b": 0.0
+                        },
+                        "midtone": {
+                          "r": 0.0,
+                          "g": 0.0,
+                          "b": 0.0
+                        },
+                        "highlight": {
+                          "r": 0.0,
+                          "g": 0.0,
+                          "b": 0.0
+                        },
+                        "low_range": 0.333,
+                        "high_range": 0.55
+                      },
+                      "curves": {
+                        "ganged": true,
+                        "y": {
+                          "points": [
+                            [
+                              0.0,
+                              0.0
+                            ],
+                            [
+                              1.0,
+                              1.0
+                            ]
+                          ],
+                          "intensity": 100.0
+                        },
+                        "r": {
+                          "points": [
+                            [
+                              0.0,
+                              0.0
+                            ],
+                            [
+                              1.0,
+                              1.0
+                            ]
+                          ],
+                          "intensity": 100.0
+                        },
+                        "g": {
+                          "points": [
+                            [
+                              0.0,
+                              0.0
+                            ],
+                            [
+                              1.0,
+                              1.0
+                            ]
+                          ],
+                          "intensity": 100.0
+                        },
+                        "b": {
+                          "points": [
+                            [
+                              0.0,
+                              0.0
+                            ],
+                            [
+                              1.0,
+                              1.0
+                            ]
+                          ],
+                          "intensity": 100.0
+                        }
+                      },
+                      "hsl": {
+                        "hue_vs_hue": [],
+                        "hue_vs_sat": [],
+                        "hue_vs_lum": [],
+                        "lum_vs_sat": [],
+                        "sat_vs_sat": [],
+                        "sat_vs_lum": []
+                      },
+                      "lut": null,
+                      "soft_clip": {
+                        "low": {
+                          "r": 0.0,
+                          "g": 0.0,
+                          "b": 0.0
+                        },
+                        "high": {
+                          "r": 100.0,
+                          "g": 100.0,
+                          "b": 100.0
+                        },
+                        "low_soft": {
+                          "r": 0.0,
+                          "g": 0.0,
+                          "b": 0.0
+                        },
+                        "high_soft": {
+                          "r": 0.0,
+                          "g": 0.0,
+                          "b": 0.0
+                        }
+                      },
+                      "blur": {
+                        "mode": "blur",
+                        "radius": {
+                          "r": 0.5,
+                          "g": 0.5,
+                          "b": 0.5
+                        },
+                        "ratio": {
+                          "r": 0.5,
+                          "g": 0.5,
+                          "b": 0.5
+                        },
+                        "scaling": {
+                          "r": 0.25,
+                          "g": 0.25,
+                          "b": 0.25
+                        },
+                        "coring_softness": 0.0,
+                        "level": 0.0,
+                        "mix": 100.0,
+                        "linked": {
+                          "radius": true,
+                          "ratio": true,
+                          "scaling": true
+                        }
+                      },
+                      "key": {
+                        "input": {
+                          "invert": false,
+                          "matte": true,
+                          "gain": 1.0,
+                          "offset": 0.0
+                        },
+                        "output": {
+                          "invert": false,
+                          "gain": 1.0,
+                          "offset": 0.0
+                        },
+                        "qualifier": {
+                          "invert": false,
+                          "matte": true,
+                          "gain": 1.0,
+                          "offset": 0.0
+                        },
+                        "input_blur": {
+                          "radius": 0.0,
+                          "ratio": 0.5
+                        }
+                      },
+                      "shot_match": null,
+                      "qualifier": null,
+                      "windows": []
+                    }
+                  }
+                ],
+                "links": [
+                  {
+                    "from": "source",
+                    "to": "n7",
+                    "kind": "rgb",
+                    "input": 0
+                  },
+                  {
+                    "from": "n7",
+                    "to": "output",
+                    "kind": "rgb",
+                    "input": 0
+                  }
+                ]
+              }
+            },
+            "base": {
+              "exposure": 0.0
+            }
+          }
+        }
+      ],
+      "version": 1,
+      "rating": 4,
+      "flag": "pick",
+      "label": null,
+      "keywords": [
+        "Lake",
+        "人物/Ada"
+      ],
+      "title": "Morning",
+      "caption": "Before the wind",
+      "time": {
+        "utc": 1700000000,
+        "offset": 60
+      },
+      "place": {
+        "latitude": 46.2,
+        "longitude": 6.15,
+        "altitude": 372.0
+      }
+    },
+    {
+      "id": "p13",
+      "media": "m10",
+      "versions": [
+        {
+          "name": "Version 1",
+          "grade": {
+            "nodes": [],
+            "links": [
+              {
+                "from": "source",
+                "to": "output",
+                "kind": "rgb",
+                "input": 0
+              }
+            ]
+          },
+          "frame": {
+            "crop": {
+              "x": 100.0,
+              "y": 50.0,
+              "width": 3800.0,
+              "height": 2900.5
+            },
+            "angle": -2.5,
+            "turns": 1,
+            "flip_horizontal": true,
+            "flip_vertical": false
+          }
+        }
+      ],
+      "version": 0,
+      "rating": 5,
+      "flag": "none",
+      "label": "olive",
+      "place": {
+        "latitude": -33.86,
+        "longitude": 151.2
+      }
+    },
+    {
+      "id": "p30",
+      "media": "m9",
+      "versions": [
+        {
+          "name": "Version 1",
+          "grade": {
+            "nodes": [],
+            "links": [
+              {
+                "from": "source",
+                "to": "output",
+                "kind": "rgb",
+                "input": 0
+              }
+            ]
+          },
+          "frame": {
+            "crop": null,
+            "angle": 0.0,
+            "turns": 0,
+            "flip_horizontal": false,
+            "flip_vertical": false
+          }
+        }
+      ],
+      "version": 0,
+      "rating": 0,
+      "flag": "pick",
+      "label": null
+    },
+    {
+      "id": "p33",
+      "media": "m9",
+      "live_video": "m1",
+      "versions": [
+        {
+          "name": "Version 1",
+          "grade": {
+            "nodes": [],
+            "links": [
+              {
+                "from": "source",
+                "to": "output",
+                "kind": "rgb",
+                "input": 0
+              }
+            ]
+          },
+          "frame": {
+            "crop": null,
+            "angle": 0.0,
+            "turns": 0,
+            "flip_horizontal": false,
+            "flip_vertical": false
+          }
+        },
+        {
+          "name": "Apple edit",
+          "media": "m10",
+          "grade": {
+            "nodes": [],
+            "links": [
+              {
+                "from": "source",
+                "to": "output",
+                "kind": "rgb",
+                "input": 0
+              }
+            ]
+          },
+          "frame": {
+            "crop": null,
+            "angle": 0.0,
+            "turns": 0,
+            "flip_horizontal": false,
+            "flip_vertical": false
+          },
+          "live_video": "m1"
+        }
+      ],
+      "version": 1,
+      "rating": 0,
+      "flag": "pick",
+      "label": null,
+      "keywords": [
+        "Lake",
+        "Morning"
+      ],
+      "title": "Geneva",
+      "caption": "From the jetty",
+      "time": {
+        "utc": 1700000000,
+        "offset": 60
+      },
+      "place": {
+        "latitude": 46.2,
+        "longitude": 6.15
+      }
+    }
+  ],
+  "albums": [
+    {
+      "id": "l14",
+      "name": "Selects",
+      "photos": [
+        "p12",
+        "p13"
+      ]
+    },
+    {
+      "id": "l32",
+      "name": "Best",
+      "photos": [
+        "p13",
+        "p12"
+      ]
+    },
+    {
+      "id": "l11",
+      "name": "Trip",
+      "photos": [
+        "p13",
+        "p30",
+        "p12",
+        "p31"
+      ]
+    },
+    {
+      "id": "l34",
+      "name": "Lyon",
+      "parent": "l11",
+      "photos": [
+        "p13"
+      ]
+    }
+  ]
+}

@@ -367,9 +367,23 @@ pub fn from_schema_4(mut value: serde_json::Value) -> Result<Project, ReadError>
 /// The fields that schema 6 adds to a project.
 pub(crate) const PROJECT_6: [&str; 2] = ["photos", "albums"];
 
+/// The fields that schema 6 adds to a timeline: the timecode that it starts at, and its
+/// markers.
+pub(crate) const TIMELINE_6: [&str; 2] = ["start_timecode", "markers"];
+
+/// The fields that schema 6 adds to a clip: a name of its own, and its markers.
+pub(crate) const CLIP_6: [&str; 2] = ["name", "markers"];
+
+/// The fields that schema 6 adds to the facts of media: the timecode of its first frame, and
+/// the name of its reel.
+pub(crate) const FACTS_6: [&str; 2] = ["timecode", "reel"];
+
 /// Read a project of schema 5 into this schema, and check it as a project that is read is
-/// checked. Schema 6 adds the photos of a project and its albums, which a project of schema 5
-/// has none of, and which are left out, and so read as none: the project is as it was.
+/// checked. Schema 6 adds the photos of a project and its albums, the markers of a timeline
+/// and of a clip, the timecode that a timeline starts at, a name of a clip's own, and the
+/// timecode and the reel of media: a project of schema 5 has none of them, and they are left
+/// out, and so read as none. The project is as it was, and its timelines start at
+/// `00:00:00:00`, as they were shown.
 ///
 /// # Errors
 /// It is not an object, it names no schema or another one than 5, it has a field of schema 6
@@ -381,8 +395,31 @@ pub fn from_schema_5(mut value: serde_json::Value) -> Result<Project, ReadError>
     }
     let project = value.as_object_mut().ok_or(ReadError::NotAnObject)?;
     fresh(5, project, &PROJECT_6)?;
+    for media in objects(project.get("media")) {
+        if let Some(facts) = media.get("facts").and_then(serde_json::Value::as_object) {
+            fresh(5, facts, &FACTS_6)?;
+        }
+    }
+    for timeline in objects(project.get("timelines")) {
+        fresh(5, timeline, &TIMELINE_6)?;
+        for track in objects(timeline.get("tracks")) {
+            for clip in objects(track.get("clips")) {
+                fresh(5, clip, &CLIP_6)?;
+            }
+        }
+    }
     project.insert("schema".into(), SCHEMA.into());
     Project::from_value(value)
+}
+
+/// The objects of a list of a project, where it is one.
+fn objects(
+    list: Option<&serde_json::Value>,
+) -> impl Iterator<Item = &serde_json::Map<String, serde_json::Value>> {
+    list.and_then(serde_json::Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(serde_json::Value::as_object)
 }
 
 /// Refuse an object of a project of `schema` that has a field of the schema after it.
@@ -866,6 +903,39 @@ mod tests {
         value["photos"] = serde_json::json!([]);
         let error = from_schema_4(value).unwrap_err();
         assert!(error.to_string().contains("photos"), "{error}");
+        // And one whose timeline, clip or media has what schema 6 adds to it.
+        let marker = serde_json::json!([{ "id": "r1", "at": 0 }]);
+        let timecode = serde_json::json!({ "frame": 90000, "drop_frame": false });
+        for (path, field, given) in [
+            (&["timelines", "0"][..], "markers", marker.clone()),
+            (&["timelines", "0"][..], "start_timecode", timecode.clone()),
+            (
+                &["timelines", "0", "tracks", "0", "clips", "0"][..],
+                "markers",
+                marker,
+            ),
+            (
+                &["timelines", "0", "tracks", "0", "clips", "0"][..],
+                "name",
+                "Take 2".into(),
+            ),
+            (&["media", "0", "facts"][..], "timecode", timecode),
+            (&["media", "0", "facts"][..], "reel", "A001".into()),
+        ] {
+            let mut value = written_5();
+            let mut at = &mut value;
+            for part in path {
+                at = match part.parse::<usize>() {
+                    Ok(index) => &mut at[index],
+                    Err(_) => &mut at[*part],
+                };
+            }
+            at[field] = given;
+            let error = from_schema_5(value).unwrap_err();
+            assert!(matches!(error, ReadError::Json(_)), "{error}");
+            assert!(error.to_string().contains(field), "{error}");
+            assert!(error.to_string().contains("schema 5"), "{error}");
+        }
     }
 
     #[test]

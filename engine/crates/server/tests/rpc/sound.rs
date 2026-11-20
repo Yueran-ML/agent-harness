@@ -100,6 +100,8 @@ fn timeline(id: &str, tracks: Vec<Track>) -> Timeline {
         vcas: vec![],
         track_groups: vec![],
         audio: columbina_model::TimelineAudio::default(),
+        start_timecode: columbina_model::Timecode::ZERO,
+        markers: vec![],
     }
 }
 

@@ -6,9 +6,9 @@ use std::collections::HashSet;
 
 use columbina_model::span::{source_span, source_tick};
 use columbina_model::{
-    apply, Alignment, Bin, Clip, Cue, Media, Op, Project, Proxy, Rate, Rgba, Source, Speed,
-    TextAlign, Time, Timeline, TitleStyle, Track, TrackKind, Transform, Transition, TransitionKind,
-    LARGEST,
+    apply, Alignment, Bin, Clip, Cue, Marker, MarkerColor, Media, Op, Project, Proxy, Rate, Rgba,
+    Source, Speed, TextAlign, Time, Timecode, Timeline, TitleStyle, Track, TrackKind, Transform,
+    Transition, TransitionKind, LARGEST,
 };
 use proptest::prelude::*;
 
@@ -38,11 +38,12 @@ const RATES: [Rate; 3] = [
 
 /// The kinds of operation, as `op_of` numbers them, each as often as it is wanted: clips are
 /// put in, moved, trimmed and set most often, and timelines are taken away least. 27 is an
-/// operation on grades or groups, 28 one of colour management, and 29 one of sound.
-const KINDS: [u8; 72] = [
+/// operation on grades or groups, 28 one of colour management, 29 one of sound, and 30 one on
+/// markers or on the timecode of media.
+const KINDS: [u8; 78] = [
     0, 0, 1, 2, 3, 4, 4, 5, 6, 6, 6, 6, 6, 6, 7, 7, 8, 8, 8, 8, 9, 9, 9, 9, 10, 10, 11, 12, 12, 13,
     13, 13, 13, 14, 15, 16, 17, 17, 18, 18, 18, 19, 20, 20, 21, 21, 22, 23, 24, 24, 24, 25, 26, 26,
-    26, 27, 27, 27, 27, 27, 27, 28, 28, 28, 29, 29, 29, 29, 29, 29, 29, 29,
+    26, 27, 27, 27, 27, 27, 27, 28, 28, 28, 29, 29, 29, 29, 29, 29, 29, 29, 30, 30, 30, 30, 30, 30,
 ];
 
 /// The speeds that a clip is set to, the last of them too slow.
@@ -295,6 +296,7 @@ pub fn op_of(project: &Project, spec: &Spec) -> Op {
         27 => grades::grade_op_of(project, [spec.a, spec.b, spec.c, spec.d]),
         28 => colors::color_op_of(project, [spec.a, spec.b, spec.c, spec.d]),
         29 => sounds::sound_op_of(project, [spec.a, spec.b, spec.c, spec.d]),
+        30 => marker_op_of(project, spec, chosen, timeline_id),
         _ => {
             let Op::InsertClip {
                 timeline,
@@ -313,6 +315,100 @@ pub fn op_of(project: &Project, spec: &Spec) -> Op {
                 timeline,
                 track,
                 clip,
+            }
+        }
+    }
+}
+
+/// An operation on the markers of a timeline or, three times in four where there is one, of a
+/// clip; or, one time in six, the timecode and the reel of media set. A marker is now and then
+/// before the first frame, of less than no length, of too long a name or a note, of an id that
+/// is held or reserved, or at the place of another.
+fn marker_op_of(
+    project: &Project,
+    spec: &Spec,
+    chosen: Option<&Placed>,
+    timeline_id: String,
+) -> Op {
+    let (timeline, clip, markers): (String, Option<String>, &[Marker]) = match chosen {
+        Some(placed) if !spec.b.is_multiple_of(4) => (
+            placed.timeline.id.clone(),
+            Some(if spec.b % 32 == 1 {
+                "c99".into()
+            } else {
+                placed.clip.id.clone()
+            }),
+            &placed.clip.markers,
+        ),
+        _ => {
+            let markers = project
+                .timelines
+                .iter()
+                .find(|t| t.id == timeline_id)
+                .map_or(&[][..], |t| &t.markers);
+            (timeline_id, None, markers)
+        }
+    };
+    let ids: Vec<String> = markers.iter().map(|m| m.id.clone()).collect();
+    let marker = |n: usize| Marker {
+        id: if n == 0 {
+            id_of(spec, &["r1", "r2", "r90000", "$m", "x"])
+        } else {
+            String::new()
+        },
+        at: match (spec.a % 12 + n) % 12 {
+            0 => -3,
+            1 => markers.first().map_or(0, |other| other.at),
+            _ => spec.start % 500 + 40 * i64::try_from(n).unwrap(),
+        },
+        length: [0, 0, 25, -1][(spec.b / 4 % 4 + n) % 4],
+        color: MarkerColor::ALL[(spec.a % 16 + n) % 16],
+        name: if spec.c % 16 == 1 {
+            "x".repeat(101)
+        } else {
+            format!("Marker {}", spec.a % 4)
+        },
+        note: if spec.c % 16 == 2 {
+            "y".repeat(1001)
+        } else {
+            String::new()
+        },
+    };
+    match spec.d % 6 {
+        0 | 1 => Op::AddMarker {
+            timeline,
+            clip,
+            marker: marker(0),
+        },
+        2 => Op::RemoveMarker {
+            timeline,
+            clip,
+            id: pick(&ids, spec.c, "r99"),
+        },
+        3 => Op::SetMarker {
+            timeline,
+            clip,
+            id: pick(&ids, spec.c, "r99"),
+            at: bit(spec, 4).then_some(spec.start % 300 - 2),
+            length: bit(spec, 5).then_some(spec.length % 30 - 1),
+            color: bit(spec, 6).then(|| MarkerColor::ALL[spec.b % 16]),
+            name: bit(spec, 7).then(|| marker(0).name),
+            note: bit(spec, 8).then(|| "Check the focus".into()),
+        },
+        4 => Op::SetMarkers {
+            timeline,
+            clip,
+            markers: (0..spec.a % 4).map(marker).collect(),
+        },
+        _ => {
+            let media: Vec<String> = project.media.iter().map(|m| m.id.clone()).collect();
+            Op::SetMediaTimecode {
+                id: pick(&media, spec.b, "m99"),
+                timecode: bit(spec, 4).then(|| Timecode {
+                    frame: [90000, 107_892, -1, LARGEST][spec.c % 4],
+                    drop_frame: bit(spec, 5),
+                }),
+                reel: bit(spec, 6).then(|| ["A001", "", "卷一"][spec.c % 3].into()),
             }
         }
     }
@@ -394,6 +490,12 @@ fn set_timeline_of(spec: &Spec, id: String) -> Op {
         width: bit(spec, 2).then(|| [1280, 3840, 1919][spec.b % 3]),
         height: bit(spec, 3).then(|| [720, 2160, 8][spec.b % 3]),
         sample_rate: bit(spec, 4).then(|| [44100, 96000, 22050][spec.c % 3]),
+        // One hour, or a timecode that drops frames, which only some of the rates take, or one
+        // out of the day.
+        start_timecode: bit(spec, 5).then(|| Timecode {
+            frame: [90000, 0, 107_892, -1, LARGEST][spec.c % 5],
+            drop_frame: bit(spec, 6),
+        }),
     }
 }
 
@@ -487,6 +589,12 @@ fn set_clip_of(
         pitch: None,
         channels: None,
         source: source.filter(|_| bit(spec, 11)),
+        // A name of its own, none, or now and then one of no characters.
+        name: bit(spec, 16).then(|| match (spec.d >> 17) % 4 {
+            0 => None,
+            1 => Some(String::new()),
+            _ => Some(format!("Take {}", spec.a % 5)),
+        }),
     }
 }
 
@@ -1102,6 +1210,7 @@ pub fn messy() -> Project {
 /// Check that a project is still one that the operations could have made: `validate` would
 /// neither refuse it nor change it. Since `validate` checks clips as the operations do, the
 /// main invariants are checked here a second way too.
+#[allow(clippy::too_many_lines, reason = "an invariant after another")]
 pub fn check(project: &Project) {
     let mut copy = project.clone();
     copy.validate()
@@ -1122,12 +1231,41 @@ pub fn check(project: &Project) {
     for media in &project.media {
         note(&media.id);
     }
+    // The markers of a timeline or of a clip: each with an id of its own among them, in the
+    // order of their places, no two at one.
+    let marked = |markers: &[Marker], of: &str| {
+        let mut held = HashSet::new();
+        for marker in markers {
+            note(&marker.id);
+            assert!(
+                held.insert(marker.id.as_str()),
+                "marker {} twice",
+                marker.id
+            );
+            assert!(marker.length >= 0, "{marker:?} of {of}");
+        }
+        for pair in markers.windows(2) {
+            assert!(pair[0].at < pair[1].at, "markers of {of} out of order");
+        }
+    };
     for timeline in &project.timelines {
         note(&timeline.id);
+        marked(&timeline.markers, &timeline.id);
+        assert!(
+            timeline.markers.iter().all(|marker| marker.at >= 0),
+            "a marker before {}",
+            timeline.id
+        );
+        timeline
+            .start_timecode
+            .check(timeline.rate, "start_timecode")
+            .unwrap();
         for track in &timeline.tracks {
             note(&track.id);
             for clip in &track.clips {
                 note(&clip.id);
+                marked(&clip.markers, &clip.id);
+                assert!(clip.name.as_ref().is_none_or(|name| !name.is_empty()));
                 assert!(ids.insert(clip.id.clone()), "clip {} twice", clip.id);
                 if let Some(group) = &clip.link {
                     note(group);
@@ -1226,7 +1364,7 @@ fn goes_forward(grade: &columbina_model::Grade) -> bool {
 
 /// The number of an id of the shape of those that the engine makes.
 fn engine_number(id: &str) -> Option<u64> {
-    let digits = id.strip_prefix(['b', 'm', 't', 'c', 'x', 'q', 'g', 'n', 'k'])?;
+    let digits = id.strip_prefix(['b', 'm', 't', 'c', 'x', 'q', 'g', 'n', 'k', 'r'])?;
     let plain = !digits.is_empty()
         && digits.bytes().all(|b| b.is_ascii_digit())
         && (digits == "0" || !digits.starts_with('0'));

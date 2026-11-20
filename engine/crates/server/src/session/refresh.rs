@@ -1,18 +1,20 @@
 //! `media.refresh`: the files of media of the project read again, for what an older engine did
 //! not read of them (the turn and the mirror of a photo that its EXIF turns, the whole of an
-//! image of HEIF whose grid was read as one tile), set as one step that the user asked for.
+//! image of HEIF whose grid was read as one tile, the timecode of the first frame of a file and
+//! the name of its reel), set as one step that the user asked for.
 //!
 //! The files are read with the state let go, as `media.import` reads them; what differs is then
 //! found against the project as it is once the state is held, so that a change made meanwhile
 //! is neither lost nor made again. Each `set_media` is tried on a copy of the project first, in
 //! the order given: one that is refused (a still with photos whose frames would not fit) is told
-//! as failed, and the others are applied together, as one transaction.
+//! as failed, and the others are applied together, as one transaction. The timecode and the
+//! reel are set by a `set_media_timecode` beside it, of media of sound alone too.
 
 use std::collections::HashSet;
 use std::sync::Arc;
 
 use columbina_media::MediaError;
-use columbina_model::{apply_done, Media, Op, Project, VideoFacts};
+use columbina_model::{apply_done, Facts, Media, Op, Project, VideoFacts};
 use serde::{Deserialize, Serialize};
 use serde_json::value::RawValue;
 use serde_json::{json, Map, Value};
@@ -27,8 +29,13 @@ struct Refresh {
     ids: Vec<String>,
 }
 
-/// A `set_media`, and the new value of each setting that it changes.
-type Change = (Op, Map<String, Value>);
+/// The operations that set media as its file was read again (a `set_media`, a
+/// `set_media_timecode`, or both), and the new value of each setting that they change.
+type Change = (Vec<Op>, Map<String, Value>);
+
+/// One operation that sets media as its file was read again, and the new value of each
+/// setting that it changes.
+type Set = (Op, Map<String, Value>);
 
 /// A media item that was refreshed: its id, and the new value of each setting that changed.
 #[derive(Serialize)]
@@ -90,8 +97,8 @@ pub(super) async fn media_refresh(
     for (media, found) in ids.iter().zip(read) {
         match refresh_one(&mut checked, media, found) {
             Ok(None) => {}
-            Ok(Some((op, changed))) => {
-                ops.push(op);
+            Ok(Some((set, changed))) => {
+                ops.extend(set);
                 refreshed.push(Refreshed {
                     id: media.clone(),
                     changed,
@@ -168,9 +175,9 @@ async fn read_each(engine: &Engine, ids: &[String]) -> Vec<Read> {
     read
 }
 
-/// The `set_media` that sets media `id` of `checked` as its file was `found` again, and what it
-/// changes, applied to `checked` so that the next is tried after it; none where nothing differs,
-/// or why it is not set.
+/// The operations that set media `id` of `checked` as its file was `found` again, and what they
+/// change, applied to `checked` so that the next is tried after them; none where nothing
+/// differs, or why it is not set.
 fn refresh_one(checked: &mut Project, id: &str, found: Read) -> Result<Option<Change>, Failed> {
     let fresh = match found {
         Read::Media(media) => media,
@@ -190,27 +197,66 @@ fn refresh_one(checked: &mut Project, id: &str, found: Read) -> Result<Option<Ch
             format!("the file at {} is another one now", media.path),
         ));
     }
-    let (Some(now), Some(read)) = (&media.facts.video, &fresh.facts.video) else {
+    let picture = match (&media.facts.video, &fresh.facts.video) {
+        (Some(now), Some(read)) => set_media(id, now, read),
         // Sound alone, as it was: there is no picture to read again.
-        if media.facts.video.is_none() && fresh.facts.video.is_none() {
-            return Ok(None);
+        (None, None) => None,
+        _ => {
+            return Err(Failed::new(
+                id,
+                "no_picture",
+                "the media or its file has no picture",
+            ))
         }
-        return Err(Failed::new(
-            id,
-            "no_picture",
-            "the media or its file has no picture",
-        ));
     };
-    let Some((op, changed)) = set_media(id, now, read) else {
-        return Ok(None);
+    let (mut ops, mut changed) = match picture {
+        Some((op, changed)) => (vec![op], changed),
+        None => (Vec::new(), Map::new()),
     };
-    match apply_done(checked, op.clone()) {
-        Ok(_) => Ok(Some((op, changed))),
-        Err(error) => Err(Failed {
-            error: serde_json::to_value(&error).ok(),
-            ..Failed::new(id, "refused", error.to_string())
-        }),
+    if let Some((op, timed)) = set_timecode(id, &media.facts, &fresh.facts) {
+        ops.push(op);
+        changed.extend(timed);
     }
+    if ops.is_empty() {
+        return Ok(None);
+    }
+    // All of them, or none: a copy is tried, and taken for the project once each is applied.
+    let mut tried = checked.clone();
+    for op in &ops {
+        if let Err(error) = apply_done(&mut tried, op.clone()) {
+            return Err(Failed {
+                error: serde_json::to_value(&error).ok(),
+                ..Failed::new(id, "refused", error.to_string())
+            });
+        }
+    }
+    *checked = tried;
+    Ok(Some((ops, changed)))
+}
+
+/// The `set_media_timecode` that makes the timecode of the first frame of media `id` and the
+/// name of its reel, which are those of `now`, as its file was `read` again, and the new value
+/// of each that it changes (`null` for one that the file does not say); none where neither
+/// differs.
+fn set_timecode(id: &str, now: &Facts, read: &Facts) -> Option<Set> {
+    let mut changed = Map::new();
+    if now.timecode != read.timecode {
+        changed.insert("timecode".to_owned(), json!(read.timecode));
+    }
+    if now.reel != read.reel {
+        changed.insert("reel".to_owned(), json!(read.reel));
+    }
+    if changed.is_empty() {
+        return None;
+    }
+    Some((
+        Op::SetMediaTimecode {
+            id: id.to_owned(),
+            timecode: read.timecode,
+            reel: read.reel.clone(),
+        },
+        changed,
+    ))
 }
 
 /// Read the file of media `id` at `path` again, as `media.import` reads it, with the state let
@@ -247,7 +293,7 @@ fn cannot(id: &str, error: &MediaError) -> Failed {
 
 /// The `set_media` that makes the picture of media `id`, which is `now`, as its file was `read`
 /// again, and the new value of each setting that it changes; none where nothing differs.
-fn set_media(id: &str, now: &VideoFacts, read: &VideoFacts) -> Option<Change> {
+fn set_media(id: &str, now: &VideoFacts, read: &VideoFacts) -> Option<Set> {
     let mut changed = Map::new();
     let mut differs = |name: &str, before: Value, after: Value| {
         let differ = before != after;
@@ -320,5 +366,118 @@ mod tests {
             Value::Object(changed),
             json!({"still": true, "width": 4032, "height": 3024})
         );
+    }
+
+    #[test]
+    fn the_timecode_and_the_reel_of_media_are_set_as_its_file_says_them_now() {
+        use columbina_model::Timecode;
+        let now = Project::sample().media[0].facts.clone();
+        assert!(set_timecode("m1", &now, &now).is_none());
+        let mut read = now.clone();
+        read.timecode = Some(Timecode::hour(now.video.as_ref().unwrap().rate));
+        read.reel = Some("A001".into());
+        let (op, changed) = set_timecode("m1", &now, &read).unwrap();
+        assert_eq!(
+            op,
+            Op::SetMediaTimecode {
+                id: "m1".into(),
+                timecode: read.timecode,
+                reel: Some("A001".into()),
+            }
+        );
+        assert_eq!(
+            Value::Object(changed),
+            json!({"timecode": {"frame": 90000, "drop_frame": false}, "reel": "A001"})
+        );
+        // Both are set, whole: the one that does not differ is set to what it is, and only the
+        // other is told; one that the file no longer says is told as null.
+        let (op, changed) = set_timecode("m1", &read, &now).unwrap();
+        assert_eq!(
+            op,
+            Op::SetMediaTimecode {
+                id: "m1".into(),
+                timecode: None,
+                reel: None,
+            }
+        );
+        assert_eq!(
+            Value::Object(changed),
+            json!({"timecode": null, "reel": null})
+        );
+        let mut renamed = read.clone();
+        renamed.reel = Some("A002".into());
+        let (op, changed) = set_timecode("m1", &read, &renamed).unwrap();
+        assert_eq!(
+            op,
+            Op::SetMediaTimecode {
+                id: "m1".into(),
+                timecode: read.timecode,
+                reel: Some("A002".into()),
+            }
+        );
+        assert_eq!(Value::Object(changed), json!({"reel": "A002"}));
+    }
+
+    #[test]
+    fn media_read_again_gains_its_timecode_and_its_reel_beside_what_differs_of_its_picture() {
+        use columbina_model::Timecode;
+        let mut project = Project::sample();
+        let mut fresh = project.media[0].clone();
+        fresh.facts.timecode = Some(Timecode {
+            frame: 107_000,
+            drop_frame: false,
+        });
+        fresh.facts.reel = Some("A001".into());
+        fresh.facts.video.as_mut().unwrap().rotation = 90;
+        let (ops, changed) = refresh_one(&mut project, "m1", Read::Media(Box::new(fresh.clone())))
+            .ok()
+            .flatten()
+            .unwrap();
+        assert!(matches!(
+            ops.as_slice(),
+            [Op::SetMedia { .. }, Op::SetMediaTimecode { .. }]
+        ));
+        assert_eq!(
+            Value::Object(changed),
+            json!({
+                "rotation": 90,
+                "timecode": {"frame": 107_000, "drop_frame": false},
+                "reel": "A001",
+            })
+        );
+        // The copy that the next is tried on has them, and read again nothing differs.
+        assert_eq!(project.media[0].facts, fresh.facts);
+        assert!(
+            refresh_one(&mut project, "m1", Read::Media(Box::new(fresh)))
+                .ok()
+                .flatten()
+                .is_none()
+        );
+        // Sound alone has no picture to read again, and gains the name of its reel.
+        let mut sound = Project::sample();
+        sound.timelines.clear();
+        sound.media[0].facts.video = None;
+        let mut fresh = sound.media[0].clone();
+        fresh.facts.reel = Some("SOUND 12".into());
+        let (ops, changed) = refresh_one(&mut sound, "m1", Read::Media(Box::new(fresh)))
+            .ok()
+            .flatten()
+            .unwrap();
+        assert!(matches!(ops.as_slice(), [Op::SetMediaTimecode { .. }]));
+        assert_eq!(Value::Object(changed), json!({"reel": "SOUND 12"}));
+        // A timecode that the model refuses fails the media, and leaves the copy as it was.
+        let mut project = Project::sample();
+        let before = project.clone();
+        let mut fresh = project.media[0].clone();
+        fresh.facts.timecode = Some(Timecode {
+            frame: 0,
+            drop_frame: true,
+        });
+        fresh.facts.video.as_mut().unwrap().rotation = 90;
+        let failed = refresh_one(&mut project, "m1", Read::Media(Box::new(fresh)))
+            .err()
+            .unwrap();
+        assert_eq!(failed.reason, "refused");
+        assert_eq!(project, before);
     }
 }

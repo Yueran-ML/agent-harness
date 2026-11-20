@@ -1,0 +1,440 @@
+{
+  "presets": [
+    {
+      "id": "builtin:bilibili_1080p",
+      "builtin": true,
+      "group": "bilibili",
+      "official": false,
+      "name": "Bilibili 1080p",
+      "note": "Bilibili publishes no upload specification and encodes every upload again: these are the engine's recommendation, the rates that YouTube asks for at this size.",
+      "extension": "mp4",
+      "settings": {
+        "codec": "h264",
+        "quality": "high",
+        "size": {
+          "width": 1920,
+          "height": 1080,
+          "scaling": "fit"
+        },
+        "bitrate": {
+          "average": 8000000,
+          "max": 12000000
+        },
+        "audio": {
+          "codec": "aac",
+          "bitrate": 320000,
+          "rate": 48000
+        },
+        "profile": "high"
+      },
+      "high_rate_bitrate": {
+        "average": 12000000,
+        "max": 18000000
+      },
+      "quick_export": true,
+      "keyframe_seconds": 0.5
+    },
+    {
+      "id": "builtin:bilibili_4k",
+      "builtin": true,
+      "group": "bilibili",
+      "official": false,
+      "name": "Bilibili 4K",
+      "note": "Bilibili publishes no upload specification and encodes every upload again: these are the engine's recommendation, the rates that YouTube asks for at this size.",
+      "extension": "mp4",
+      "settings": {
+        "codec": "hevc",
+        "quality": "high",
+        "size": {
+          "width": 3840,
+          "height": 2160,
+          "scaling": "fit"
+        },
+        "bitrate": {
+          "average": 40000000,
+          "max": 45000000
+        },
+        "audio": {
+          "codec": "aac",
+          "bitrate": 320000,
+          "rate": 48000
+        }
+      },
+      "high_rate_bitrate": {
+        "average": 60000000,
+        "max": 68000000
+      },
+      "quick_export": false,
+      "keyframe_seconds": 0.5
+    },
+    {
+      "id": "builtin:douyin_vertical",
+      "builtin": true,
+      "group": "douyin",
+      "official": false,
+      "name": "Douyin / TikTok Vertical",
+      "note": "TikTok publishes the container, the codec (MP4 and H.264 recommended), the frame rates (23 to 60) and the sizes that it takes, but no rate of bits, and Douyin publishes no specification: the rate is the engine's recommendation. A landscape timeline is cut to its middle.",
+      "extension": "mp4",
+      "settings": {
+        "codec": "h264",
+        "quality": "high",
+        "size": {
+          "width": 1080,
+          "height": 1920,
+          "scaling": "fill"
+        },
+        "bitrate": {
+          "average": 8000000,
+          "max": 12000000
+        },
+        "audio": {
+          "codec": "aac",
+          "bitrate": 256000,
+          "rate": 48000
+        },
+        "profile": "high"
+      },
+      "high_rate_bitrate": {
+        "average": 12000000,
+        "max": 18000000
+      },
+      "quick_export": true,
+      "keyframe_seconds": 0.5
+    },
+    {
+      "id": "builtin:youtube_720p",
+      "builtin": true,
+      "group": "youtube",
+      "official": true,
+      "name": "YouTube 720p",
+      "note": "YouTube's recommended upload settings: a key frame every half second, its rate of bits for this size (the higher one above 30 frames a second), AAC at 48 kHz (320 kb/s, the most that the engine writes; YouTube asks for 384). B-frames are left to the encoder.",
+      "extension": "mp4",
+      "settings": {
+        "codec": "h264",
+        "quality": "high",
+        "size": {
+          "width": 1280,
+          "height": 720,
+          "scaling": "fit"
+        },
+        "bitrate": {
+          "average": 5000000,
+          "max": 7500000
+        },
+        "audio": {
+          "codec": "aac",
+          "bitrate": 320000,
+          "rate": 48000
+        },
+        "profile": "high"
+      },
+      "high_rate_bitrate": {
+        "average": 7500000,
+        "max": 11200000
+      },
+      "quick_export": false,
+      "keyframe_seconds": 0.5
+    },
+    {
+      "id": "builtin:youtube_1080p",
+      "builtin": true,
+      "group": "youtube",
+      "official": true,
+      "name": "YouTube 1080p",
+      "note": "YouTube's recommended upload settings: a key frame every half second, its rate of bits for this size (the higher one above 30 frames a second), AAC at 48 kHz (320 kb/s, the most that the engine writes; YouTube asks for 384). B-frames are left to the encoder.",
+      "extension": "mp4",
+      "settings": {
+        "codec": "h264",
+        "quality": "high",
+        "size": {
+          "width": 1920,
+          "height": 1080,
+          "scaling": "fit"
+        },
+        "bitrate": {
+          "average": 8000000,
+          "max": 12000000
+        },
+        "audio": {
+          "codec": "aac",
+          "bitrate": 320000,
+          "rate": 48000
+        },
+        "profile": "high"
+      },
+      "high_rate_bitrate": {
+        "average": 12000000,
+        "max": 18000000
+      },
+      "quick_export": true,
+      "keyframe_seconds": 0.5
+    },
+    {
+      "id": "builtin:youtube_1440p",
+      "builtin": true,
+      "group": "youtube",
+      "official": true,
+      "name": "YouTube 1440p",
+      "note": "YouTube's recommended upload settings: a key frame every half second, its rate of bits for this size (the higher one above 30 frames a second), AAC at 48 kHz (320 kb/s, the most that the engine writes; YouTube asks for 384). B-frames are left to the encoder.",
+      "extension": "mp4",
+      "settings": {
+        "codec": "h264",
+        "quality": "high",
+        "size": {
+          "width": 2560,
+          "height": 1440,
+          "scaling": "fit"
+        },
+        "bitrate": {
+          "average": 16000000,
+          "max": 24000000
+        },
+        "audio": {
+          "codec": "aac",
+          "bitrate": 320000,
+          "rate": 48000
+        },
+        "profile": "high"
+      },
+      "high_rate_bitrate": {
+        "average": 24000000,
+        "max": 36000000
+      },
+      "quick_export": false,
+      "keyframe_seconds": 0.5
+    },
+    {
+      "id": "builtin:youtube_4k",
+      "builtin": true,
+      "group": "youtube",
+      "official": true,
+      "name": "YouTube 4K",
+      "note": "YouTube's recommended upload settings: a key frame every half second, its rate of bits for this size (the higher one above 30 frames a second), AAC at 48 kHz (320 kb/s, the most that the engine writes; YouTube asks for 384). B-frames are left to the encoder.",
+      "extension": "mp4",
+      "settings": {
+        "codec": "h264",
+        "quality": "high",
+        "size": {
+          "width": 3840,
+          "height": 2160,
+          "scaling": "fit"
+        },
+        "bitrate": {
+          "average": 40000000,
+          "max": 45000000
+        },
+        "audio": {
+          "codec": "aac",
+          "bitrate": 320000,
+          "rate": 48000
+        },
+        "profile": "high"
+      },
+      "high_rate_bitrate": {
+        "average": 60000000,
+        "max": 68000000
+      },
+      "quick_export": false,
+      "keyframe_seconds": 0.5
+    },
+    {
+      "id": "builtin:youtube_720p_av1",
+      "builtin": true,
+      "group": "youtube",
+      "official": false,
+      "name": "YouTube 720p AV1",
+      "note": "YouTube takes AV1 and publishes no rate of bits for it: this has the rates that it recommends for H.264 at this size.",
+      "extension": "mp4",
+      "settings": {
+        "codec": "av1",
+        "quality": "high",
+        "size": {
+          "width": 1280,
+          "height": 720,
+          "scaling": "fit"
+        },
+        "bitrate": {
+          "average": 5000000,
+          "max": 7500000
+        },
+        "audio": {
+          "codec": "aac",
+          "bitrate": 320000,
+          "rate": 48000
+        }
+      },
+      "high_rate_bitrate": {
+        "average": 7500000,
+        "max": 11200000
+      },
+      "quick_export": false
+    },
+    {
+      "id": "builtin:youtube_1080p_av1",
+      "builtin": true,
+      "group": "youtube",
+      "official": false,
+      "name": "YouTube 1080p AV1",
+      "note": "YouTube takes AV1 and publishes no rate of bits for it: this has the rates that it recommends for H.264 at this size.",
+      "extension": "mp4",
+      "settings": {
+        "codec": "av1",
+        "quality": "high",
+        "size": {
+          "width": 1920,
+          "height": 1080,
+          "scaling": "fit"
+        },
+        "bitrate": {
+          "average": 8000000,
+          "max": 12000000
+        },
+        "audio": {
+          "codec": "aac",
+          "bitrate": 320000,
+          "rate": 48000
+        }
+      },
+      "high_rate_bitrate": {
+        "average": 12000000,
+        "max": 18000000
+      },
+      "quick_export": false
+    },
+    {
+      "id": "builtin:youtube_1440p_av1",
+      "builtin": true,
+      "group": "youtube",
+      "official": false,
+      "name": "YouTube 1440p AV1",
+      "note": "YouTube takes AV1 and publishes no rate of bits for it: this has the rates that it recommends for H.264 at this size.",
+      "extension": "mp4",
+      "settings": {
+        "codec": "av1",
+        "quality": "high",
+        "size": {
+          "width": 2560,
+          "height": 1440,
+          "scaling": "fit"
+        },
+        "bitrate": {
+          "average": 16000000,
+          "max": 24000000
+        },
+        "audio": {
+          "codec": "aac",
+          "bitrate": 320000,
+          "rate": 48000
+        }
+      },
+      "high_rate_bitrate": {
+        "average": 24000000,
+        "max": 36000000
+      },
+      "quick_export": false
+    },
+    {
+      "id": "builtin:youtube_4k_av1",
+      "builtin": true,
+      "group": "youtube",
+      "official": false,
+      "name": "YouTube 4K AV1",
+      "note": "YouTube takes AV1 and publishes no rate of bits for it: this has the rates that it recommends for H.264 at this size.",
+      "extension": "mp4",
+      "settings": {
+        "codec": "av1",
+        "quality": "high",
+        "size": {
+          "width": 3840,
+          "height": 2160,
+          "scaling": "fit"
+        },
+        "bitrate": {
+          "average": 40000000,
+          "max": 45000000
+        },
+        "audio": {
+          "codec": "aac",
+          "bitrate": 320000,
+          "rate": 48000
+        }
+      },
+      "high_rate_bitrate": {
+        "average": 60000000,
+        "max": 68000000
+      },
+      "quick_export": false
+    },
+    {
+      "id": "builtin:prores_master",
+      "builtin": true,
+      "group": "master",
+      "official": true,
+      "name": "ProRes Master",
+      "note": "ProRes 422 HQ in QuickTime, written by FFmpeg's encoder, at the size and the frame rate of the timeline, with PCM of 24 bits.",
+      "extension": "mov",
+      "settings": {
+        "codec": "prores",
+        "quality": "high",
+        "profile": "hq",
+        "audio": {
+          "codec": "pcm_s24le"
+        }
+      },
+      "quick_export": true
+    },
+    {
+      "id": "builtin:h264_master",
+      "builtin": true,
+      "group": "master",
+      "official": true,
+      "name": "H.264 Master",
+      "note": "H.264 High in QuickTime at the highest constant quality, at the size and the frame rate of the timeline, with AAC at 320 kb/s.",
+      "extension": "mov",
+      "settings": {
+        "codec": "h264",
+        "quality": "high",
+        "profile": "high",
+        "audio": {
+          "codec": "aac",
+          "bitrate": 320000
+        }
+      },
+      "quick_export": true
+    },
+    {
+      "id": "builtin:h265_master",
+      "builtin": true,
+      "group": "master",
+      "official": true,
+      "name": "H.265 Master",
+      "note": "H.265 in QuickTime at the highest constant quality (Main, or Main 10 where the project has more than 8 bits), at the size and the frame rate of the timeline, with AAC at 320 kb/s.",
+      "extension": "mov",
+      "settings": {
+        "codec": "hevc",
+        "quality": "high",
+        "audio": {
+          "codec": "aac",
+          "bitrate": 320000
+        }
+      },
+      "quick_export": true
+    },
+    {
+      "id": "builtin:audio_only",
+      "builtin": true,
+      "group": "audio",
+      "official": true,
+      "name": "Audio Only",
+      "note": "The sound alone, of the bus that is monitored, as a WAV of 24 bits at the rate of the timeline.",
+      "extension": "wav",
+      "settings": {
+        "video": null,
+        "audio": {
+          "codec": "pcm_s24le"
+        }
+      },
+      "quick_export": true
+    }
+  ]
+}

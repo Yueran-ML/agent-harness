@@ -65,6 +65,7 @@ mod probe;
 mod proxy;
 mod queue;
 mod render;
+mod render_presets;
 mod render_queue;
 mod rpc;
 mod scopes;

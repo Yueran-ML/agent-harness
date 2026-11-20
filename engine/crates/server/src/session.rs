@@ -1683,6 +1683,9 @@ async fn dispatch(
         _ if crate::render_queue::is_method(method) => {
             crate::render_queue::call(engine, connection, id, method, params).await
         }
+        _ if crate::render_presets::is_method(method) => {
+            crate::render_presets::call(engine, connection, id, method, params).await
+        }
         "viewer.wipe" | "viewer.split" | "viewer.highlight" | "viewer.fusion" | "viewer.bypass"
         | "viewer.preview" | "viewer.lut" => {
             let result = if method == "viewer.preview" {

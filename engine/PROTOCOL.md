@@ -254,6 +254,14 @@ Before `hello`, every other request is refused with `-32600`.
 | `render.queue.start` | none, `{}`, or `{"jobs": ["job-1", ...]}` | `{"started": ["job-1", ...]}` |
 | `render.queue.stop` | none, or `{}` | `{"stopped": "job-1" \| null}` |
 | `render.queue.retry` | `{"jobs": ["job-1", ...]}` | `{"jobs": [job, ...]}`: the jobs, each waiting again |
+| `render.presets.list` | none, or `{}` | `{"presets": [preset, ...], "unusable": [{"id", "file", "message"}, ...]}` (see Render presets) |
+| `render.presets.get` | `{"preset": "builtin:youtube_1080p"}` | the preset |
+| `render.presets.save` | `{"name", "extension", "settings": {...}, "note"?, "high_rate_bitrate"?: {"average", "max"?}, "keyframe_seconds"?: 0.5, "quick_export"?: false, "preset"?: id}` | the preset |
+| `render.presets.rename` | `{"preset", "name"}` | the preset |
+| `render.presets.remove` | `{"preset"}` | `{"removed"}` |
+| `render.presets.export` | `{"presets": [id, ...], "path": "<file>", "overwrite"?: false}` | `{"path", "presets": n}` |
+| `render.presets.import` | `{"path": "<file>"}` | `{"imported": [preset, ...]}` |
+| `render.presets.apply` | `{"preset", "timeline": "t1"}` | `{"preset", "extension", "settings": {...}, "warnings": [...]}` |
 | `audio.meters` | `{"timeline": "t1", "reset"?: false}` | what the meters of the timeline show now: `{"timeline", "playing", "rate": 30, "scale", "strips": [...], "control_room", "loudness": {...}, "lost"}` (see Meters, loudness and the analysis of sound) |
 | `audio.loudness` | `{"timeline": "t1", "action"?: "start" \| "pause" \| "reset" \| "reset_peak"}` | the loudness meter after the action: `{"running", "standard", "target", "momentary", ...}` |
 | `audio.monitor` | `{"mute"?: bool, "level"?: dB \| null, "dim"?: bool}` (phase 3, T20b) | the monitor after the change: `{"mute", "level", "dim"}` (see Meters, loudness and the analysis of sound) |
@@ -6952,6 +6960,7 @@ real ids. For example:
 | `render.progress` | `{"job", "state": "running" \| "done" \| "failed" \| "cancelled", "frame", "frames", "fps", "path", "encoder"?, "message"?, "missing_luts"?, "measuring"?, "normalization"?}`; of an export of photos `{"job", "kind": "photos", "state", "frame", "frames", "fps", "path", "failed", "photo"?, "part"?, "files"?, "message"?}` (see Rendering a timeline, Grades in the picture, The sound of an export, and Exporting photos) |
 | `render.queue.changed` | `{"jobs": [job, ...], "running": true \| false, "serial": n, "set_aside"?: "<file>"}`: the render queue as `render.queue.list` answers it, each time its table or whether it runs changes; a client keeps the one of the greatest `serial` (see The render queue) |
 | `render.queue.progress` | as `render.progress`, of a job of the render queue: `job` is the job of the queue (`job-1`) and `render` its export (`render-7`) |
+| `render.presets.changed` | `{}`: the user's render presets were changed; call `render.presets.list` again (see Render presets) |
 | `scopes.frame` | `{"scope_id": "scope-1", "view": "timeline", "frame": n, "width": w, "height": h, "rgba": "<base64>"}`: a picture of a scope, to the connection that subscribed it only (see Scopes) |
 | `gallery.changed` | `{}`: the Gallery was changed; call `gallery.list` again (see The Gallery) |
 | `window_presets.changed` | `{}`: the window presets were changed; call `window_presets.list` again (see Window presets) |
@@ -7511,6 +7520,117 @@ the names of exported photos are: what Windows refuses in a name (`<>:"/\|?*` an
 is given a `_`, it is cut to 180 characters, and a name of nothing is `export`. Two jobs whose
 names are the same as they are added are refused as `duplicate` unless the name has a
 `{counter}`, which keeps them apart as they start.
+
+## Render presets
+
+Plan T10 of phase 5 (the presets of the Deliver page, p. 4034–4044). A render preset is the
+settings of an export under a name: those that come with the studio, and the user's own.
+
+| method | params | result |
+|---|---|---|
+| `render.presets.list` | none, or `{}` | `{"presets": [preset, ...], "unusable": [{"id", "file", "message"}, ...]}`: the studio's in their order, then the user's by their names; and the files of the library that are no presets |
+| `render.presets.get` | `{"preset": "builtin:youtube_1080p"}` | the preset, as listed |
+| `render.presets.save` | `{"name": "Mine", "extension": "mp4", "settings": {...}, "note"?: "...", "high_rate_bitrate"?: {"average", "max"?}, "keyframe_seconds"?: 0.5, "quick_export"?: false, "preset"?: "Mine"}` | the preset, as listed: a new preset of the user's, or with `preset` (the id of one of the user's) that one replaced, under its id |
+| `render.presets.rename` | `{"preset": "Mine", "name": "Mine 2"}` | the preset, renamed; its id stays |
+| `render.presets.remove` | `{"preset": "Mine"}` | `{"removed": "Mine"}`: removed for good (a client asks first) |
+| `render.presets.export` | `{"presets": ["builtin:youtube_1080p", "Mine", ...], "path": "<file>", "overwrite"?: false}` | `{"path", "presets": n}`: the presets written into a file of presets |
+| `render.presets.import` | `{"path": "<file>"}` | `{"imported": [preset, ...]}`: each preset of the file kept as a new preset of the user's |
+| `render.presets.apply` | `{"preset": "builtin:youtube_1080p", "timeline": "t1"}` | `{"preset": "YouTube 1080p", "extension": "mp4", "settings": {...}, "warnings": [{"warning", "message", ...}, ...]}`: the settings of an export of that timeline by the preset |
+
+**A preset.**
+
+```json
+{"id":"builtin:youtube_1080p","builtin":true,"group":"youtube","official":true,"name":"YouTube 1080p","note":"...","extension":"mp4","settings":{"codec":"h264","quality":"high","profile":"high","size":{"width":1920,"height":1080,"scaling":"fit"},"bitrate":{"average":8000000,"max":12000000},"audio":{"codec":"aac","bitrate":320000,"rate":48000}},"high_rate_bitrate":{"average":12000000,"max":18000000},"keyframe_seconds":0.5,"quick_export":true}
+```
+
+- `settings`: params of `render.start`, those that are of no one export: the picture (`codec`,
+  `quality`, `profile`, `alpha`, `size`, `bitrate`, `keyframe_interval`, `b_frames`, `encoder`),
+  the sound (`audio`, without its `bus`), or `"video": null` for the sound alone. A preset holds
+  nothing of `timeline`, `path`, `range`, `replace`, `revision`, `subtitle_tracks` or
+  `start_timecode`. It is of a picture, with a `codec` and a `quality`, or of the sound alone.
+- `extension`: of the file that it writes, which says its container (`mp4`, `mov`, `wav`,
+  `m4a`), in lower case.
+- **What follows the timeline.** The frame rate, always. The size, where `settings` has no
+  `size`. `high_rate_bitrate` is the `bitrate` of a timeline of more than 30 frames a second (a
+  preset that has one has a `bitrate`), and `keyframe_seconds` (0.1 to 60) the seconds from a key
+  frame to the next, made frames of the timeline (a preset that has it has no
+  `keyframe_interval`).
+- `name` (1 to 100 characters, known by it among the user's and the studio's), `note` (to 1000
+  characters: what it is for, and where its numbers are from), `quick_export` (whether Quick
+  Export offers it).
+- `id`: of the studio's, `builtin:<key>`; of the user's, the name of its file. `builtin`; `group`:
+  `bilibili`, `douyin`, `youtube`, `master` or `audio` of the studio's, `user` of the user's.
+  `official`, of the studio's alone: whether its numbers are those that its platform publishes.
+
+**The presets of the studio** are one table in the engine (`render_presets::builtin`); the
+clients keep no copy of it, and are tested against the file that the engine's tests keep of it
+(`crates/server/tests/data/render-presets.json`).
+
+| id | what it writes |
+|---|---|
+| `builtin:bilibili_1080p`, `builtin:bilibili_4k` | MP4; H.264 High at 1920×1080 and HEVC at 3840×2160, fitted; 8 and 40 Mb/s (12 and 60 above 30 frames a second); AAC 320 kb/s at 48 kHz. Bilibili publishes no upload specification and encodes every upload again: `official` is false, and the rates are those that YouTube asks for |
+| `builtin:douyin_vertical` | MP4, H.264 High at 1080×1920, **filled** (a landscape timeline is cut to its middle), 8 Mb/s (12 above 30 frames a second), AAC 256 kb/s. TikTok publishes its container, codec, frame rates and sizes but no rate of bits, and Douyin nothing: `official` is false |
+| `builtin:youtube_720p`, `builtin:youtube_1080p`, `builtin:youtube_1440p`, `builtin:youtube_4k` | YouTube's recommended upload settings: MP4, H.264 High, fitted, a key frame every half second, 5, 8, 16 and 40 Mb/s (7.5, 12, 24 and 60 above 30 frames a second), AAC at 48 kHz (320 kb/s, the most that the engine writes). B-frames are left to the encoder |
+| `builtin:youtube_720p_av1`, `builtin:youtube_1080p_av1`, `builtin:youtube_1440p_av1`, `builtin:youtube_4k_av1` | the same as AV1 (`"codec": "av1"`), for which YouTube publishes no rates of its own (`official` is false). Applying one is refused as `unsupported` by an engine whose `render.start` does not take `av1` |
+| `builtin:prores_master` | QuickTime, ProRes 422 HQ, PCM of 24 bits, at the size of the timeline |
+| `builtin:h264_master`, `builtin:h265_master` | QuickTime, H.264 High or H.265 at the highest constant quality, AAC 320 kb/s, at the size of the timeline |
+| `builtin:audio_only` | the sound alone, a WAV of 24 bits |
+
+**The library.** The user's presets are this user's, shared by every project, as the presets of
+the Photo page are: `%COLUMBINA_HOME%\render-presets`, else `%USERPROFILE%\.columbina\render-presets`
+(`~/.columbina/render-presets`), or the folder that `COLUMBINA_RENDER_PRESETS` names. Each is a
+file of its own, `<id>.json`: the preset as above without `id`, `builtin`, `group` and
+`official`, with `"format": "columbina.render_preset"` and `"version": 1`. Its id is the name of
+its file: the name that it was first saved under, made safe as the name of a file, and numbered
+(` (2)`) where a file of that name is there; it stays when the preset is renamed. A file is
+written whole (beside itself, then put in its place). Each file is checked as it is read, as a
+preset is checked when it is saved; one that is no preset (not JSON, of another format or
+version, or of settings that cannot be) is listed in `unusable` with why, and the others are
+listed all the same; asked for by its id, it is refused with `-32002` and
+`{"reason":"render_presets","path","message"}`. No project names a preset: a job of the queue
+keeps the settings that a preset gave it, and its name to read, so a preset renamed or removed
+changes no job. A change of the library tells every client `render.presets.changed` `{}` before
+it is answered; `export` and `apply` change nothing.
+
+**Refusals.** A preset that is not there is `-32602` and `missing`. One of the studio's is not
+saved over, renamed or removed (`-32001`, `builtin`: save a copy of it). A name that a preset
+has already is `-32001` and `name_taken`; the library holds 1000 (`too_many`). A preset that is
+not one is `-32602`: a name or a note that is too long (`out_of_range`, with `what`), an
+extension that is not of 1 to 8 letters and figures (`extension`), settings that hold what is of
+one export or the bus of a timeline, that are neither of a picture nor of the sound alone, or
+that `render.start` does not read (`settings`), a size whose sides are not even or not from 2 to
+16384 (`size`), a `high_rate_bitrate` without a `bitrate` or whose most is less than its mean
+(`video_bitrate`), `keyframe_seconds` out of its range or beside a `keyframe_interval`
+(`keyframe_interval`).
+
+**Files of presets.** `render.presets.export` writes presets (of the studio or of the user's, 1
+to 200, each once, else `-32602` and `presets`) into a file of JSON that `render.presets.import`
+reads back, here or on another computer: `{"format": "columbina.render_presets", "version": 1,
+"presets": [preset, ...]}`, each as a file of the library holds it. The path is absolute, in a
+folder that is there (`relative`, `not_a_folder`); a file there is replaced only with
+`overwrite` (`-32001`, `exists`), and one that cannot be written is `-32001` and `write`. A file
+is read whole, 4 MiB at most; every preset of it is checked before any is kept, so that a file
+that is not one changes nothing (`-32002`, `render_presets`); the presets imported are given
+new ids, and a name that a preset has already is given ` (2)`, ` (3)`, …
+
+**Applying a preset.** `render.presets.apply` gives the settings that the preset makes of a
+timeline (`-32602` and `missing` where it is not there): the preset's, with `timeline`, with
+`bitrate` its `high_rate_bitrate` where the timeline has more than 30 frames a second, and with
+`keyframe_interval` the frames that `keyframe_seconds` last (rounded, 1 to 6000). They are the
+params of `render.start`, and the `settings` of a job of the render queue, lacking only what is
+of the one export: its `path` (a file of `extension`), and its `range`, `subtitle_tracks` and
+`replace` where it has them. `warnings` are for the page to show; none refuses anything:
+
+- `{"warning": "crop", "message", "timeline": {"width", "height"}, "size": {"width", "height"}}`:
+  the preset fills a picture of another shape than the timeline's (a vertical preset on a
+  landscape timeline), so that the middle of the timeline is kept and the rest cut away;
+- `{"warning": "enlarged", ...}`: the picture of the timeline is made larger than it is.
+
+It is refused where the preset asks for what cannot be, as far as that is known without asking
+the hardware: with `-32602` and `hdr_codec` where the output of the project is of HDR and the
+preset writes H.264, and with `-32001` and `{"reason":"unsupported","preset"}` where its
+settings are not read as `render.start` reads them, as those of a codec that this engine does
+not write. Whether an encoder of the card opens is found when the export starts.
 
 ## Static processor curves
 

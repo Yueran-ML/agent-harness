@@ -9,6 +9,8 @@ import { clipName, clockOf, durationCode, timecode } from '../timecode';
 import { clipOf, colorName, MARKER_HEX, markerOps, shownMarkers, type ShownMarker } from '../timeline/markers';
 import { useMarkerText } from '../timeline/markerWords';
 import { listed, sortedBy, WHOLE_LIST, type ListView, type MarkerSort } from './list';
+import { useExchange } from '../exchange/Exchange';
+import { useExchangeText } from '../exchange/words';
 import './markerList.css';
 
 /** The columns that the list is sorted by, in their order, each named by its head. */
@@ -48,6 +50,10 @@ function Cell({ value, label, longest, onCommit }: { value: string; label: strin
  * away by the button at its end. The markers that are ticked are taken away, or given a colour,
  * together, as one step to undo.
  *
+ * The markers are exported as lists (p. 878), where the shell exchanges timelines: as CSV, those of the timeline and of its clips,
+ * and as an EDL of markers, those of the timeline, as DaVinci Resolve reads one. Both are of the whole timeline, however the list
+ * is narrowed, and are written where Save As says.
+ *
  * Every change is an edit of the timeline, worked out from the timeline as the engine has it and
  * sent with its revision, as the inspector sends its own; what the engine refuses is said above
  * the list.
@@ -58,6 +64,8 @@ export function MarkerList({ bridge, session, revision, timeline, media, onSeek 
 }) {
   const words = useWords();
   const t = useMarkerText();
+  const exchange = useExchange();
+  const exchangeText = useExchangeText();
   const { commit, refusal, setRefusal } = useCommit({ bridge, revision, session, timeline });
   const [view, setView] = useState<ListView>(WHOLE_LIST);
   const [picked, setPicked] = useState<ReadonlySet<string>>(() => new Set());
@@ -101,6 +109,10 @@ export function MarkerList({ bridge, session, revision, timeline, media, onSeek 
       <label className="marker-list-clips"><input type="checkbox" checked={view.clips} data-test="marker-clips"
         onChange={event => setView(old => ({ ...old, clips: event.target.checked }))} />{t('Show clip markers')}</label>
     </div>
+    {exchange !== null && timeline !== null && <div className="marker-list-bar" role="group" aria-label={exchangeText('Export')} data-test="marker-export">
+      <button type="button" className="btn btn-quiet" onClick={() => exchange.exportMarkers('marker_csv', timeline)} data-test="marker-export-csv">{exchangeText('Export markers as CSV')}…</button>
+      <button type="button" className="btn btn-quiet" onClick={() => exchange.exportMarkers('marker_edl', timeline)} data-test="marker-export-edl">{exchangeText('Export markers as EDL')}…</button>
+    </div>}
     {ticked.length > 0 && <div className="marker-list-bar" role="group" aria-label={t('Markers')} data-test="marker-chosen">
       <span className="caption">{words.label.studio.media.selected(ticked.length)}</span>
       <select className="field" aria-label={t('Color of selected markers')} value="" data-test="marker-recolor"

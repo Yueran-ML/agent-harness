@@ -30,6 +30,7 @@ import { EditMixer } from '../audio/EditMixer';
 import { useFairlightText } from '../fairlight/words';
 import { MarkerList } from '../markers/MarkerList';
 import { useMarkerText } from '../timeline/markerWords';
+import { ExchangeButton } from '../exchange/Exchange';
 
 /**
  * How wide the Edit page has to be for the two monitors side by side. Narrower (a small window, or
@@ -262,6 +263,7 @@ export function EditPage({
       <button type="button" className="btn btn-quiet" onClick={() => setCreating(true)} data-test="new-timeline">
         <Plus size={14} aria-hidden="true" />{labels.editPage.newTimeline}
       </button>
+      <ExchangeButton />
       <span className="edit-bar-gap" />
       {normalize.menu}
       <button type="button" className="btn btn-quiet" aria-pressed={mixerOpen} onClick={() => setMixerOpen(open => !open)}>{audioText('Mixer')}</button>

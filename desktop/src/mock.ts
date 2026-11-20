@@ -5,6 +5,7 @@ import type { RpcMessage } from './protocol';
 import type { EngineAnswer, EngineEvent, Media, Project, ProxyEvent, SourceTransportState as TransportState, ViewerPhoto } from './studio/engine';
 import type { Transport } from './transport';
 import { applyOp, newLook, newPhoto, type MediaMetadata, type Op, type Photo, type PhotoAlbum, type PhotoPreset } from './studio/engine';
+import { carriesClips, EXPORT_FORMATS, type TimelineChosen, type TimelineExported, type TimelineImported } from './studio/exchange/exchange';
 
 export function createMockTransport(options: { cwd?: string; delayMs?: number } = {}): Transport {
   const listeners = new Set<(message: RpcMessage) => void>();
@@ -122,6 +123,51 @@ const replayAlbums: PhotoAlbum[] = [
 ];
 
 /**
+ * What the replay answers of an import of a timeline, for the sheet of the import to show: an EDL of three events whose third
+ * names a reel that the project has no file of. It reads no file, and adds no timeline.
+ */
+const replayImported = (revision: number, applied: boolean): TimelineImported => ({
+  revision, timeline: null,
+  notes: [
+    { kind: 'transition', place: { track: 'V1', item: 'x1' }, reason: 'an EDL says of a wipe only its number, 001: it is put as a dissolve of the same length' },
+    { kind: 'reel', place: { media: 'A001C003' }, reason: 'the EDL names a reel and no file: the media is found by its reel and the timecode of what is shown of it' },
+    { kind: 'offline', place: { media: 'A001C003' }, reason: 'no media of the project has the reel A001C003, and the EDL names no file of it' },
+  ],
+  beside: {
+    offline: [{ id: 'A001C003', name: 'A001C003', path: null, reel: 'A001C003' }],
+    left_out: [{ track: 'V1', at: 96, length: 48, clip: 'c3', name: 'A001C003' }],
+  },
+  cdls: [
+    { clip: 'c16', cdl: { slope: [1.1, 1, 0.92], offset: [0.01, 0, -0.01], power: [1, 1, 1], saturation: 0.9 }, applied },
+    { clip: 'c17', cdl: { slope: [1, 1, 1], offset: [0, 0, 0], power: [1, 1, 1], saturation: 1 }, applied },
+  ],
+  cdl_references: [],
+});
+
+/**
+ * What the replay answers of an export of a timeline, for its dialog to show: it writes no file. A list of markers lacks
+ * nothing; a timeline is told with what an EDL does not carry, and what no format exchanges.
+ */
+function replayExported(asked: { timeline: string; format: string; name?: string; luts?: boolean }): TimelineExported {
+  const format = EXPORT_FORMATS.find(each => each.id === asked.format) ?? EXPORT_FORMATS[0];
+  const path = `C:\\exports\\${asked.name || 'Timeline'}.${format.ending}`;
+  if (!carriesClips(format.id)) return { path, notes: [], beyond: [] };
+  return {
+    path,
+    notes: format.id === 'otio' ? [] : [
+      { kind: 'transform', place: { track: 'V1', item: 'c1' }, reason: 'where its picture is put has no place in this file' },
+      { kind: 'track_sound', place: { track: 'A1' }, reason: 'the level and the pan of the track have no place in this file' },
+      { kind: 'marker', place: { timeline: true }, reason: 'the markers of the timeline are written as an EDL of their own' },
+    ],
+    beyond: [
+      { kind: 'grade', place: { track: 'V1', item: 'c1' }, reason: 'its grade is kept by the project alone: a CDL says the Primaries of its first corrector, and a LUT the whole of it' },
+      { kind: 'mixer', place: { timeline: true }, reason: 'the buses and the sends of the mixer are kept by the project alone' },
+    ],
+    ...(asked.luts === true ? { luts: [{ track: 'V1', clip: 'c1', path: `C:\\exports\\luts\\${asked.name || 'Timeline'}.c1.cube` }] } : {}),
+  };
+}
+
+/**
  * An operation as the engine does it: a photo, an album or a marker added without an id is given the next one (`p`, `l`
  * or `r` and a number).
  */
@@ -140,7 +186,8 @@ function named(op: Op, next: () => number): Op {
  * project of a few media, photos and albums, a transport that says where it is and plays nothing,
  * and proxies that are being made or failed. Transactions are applied as the page's copy applies
  * them, and undone and redone, so that the Photo page can be used. The view is nobody's: nothing
- * is drawn.
+ * is drawn. A timeline is exchanged with no file: the dialogs open, and are answered what an engine
+ * could answer, so that what they show of it can be seen.
  */
 export function createMockEngine(): EngineBridge {
   const listeners = new Set<(event: EngineEvent) => void>();
@@ -295,6 +342,10 @@ export function createMockEngine(): EngineBridge {
     async importStills() { return ok(null) as EngineAnswer<null>; },
     async exportStills() { return ok(null) as EngineAnswer<null>; },
     async exportLut() { return ok(null) as EngineAnswer<null>; },
+    // The exchange of a timeline: no dialog of the system and no file, but an answer for each dialog of the page to show.
+    async chooseTimeline() { return ok({ file: 'timeline-file-1', name: 'Harbour cut', format: 'edl' }) as EngineAnswer<TimelineChosen>; },
+    async importTimeline(asked) { return ok(replayImported(revision, asked.cdl === true)) as EngineAnswer<TimelineImported>; },
+    async exportTimeline(asked) { return ok(replayExported(asked)) as EngineAnswer<TimelineExported>; },
     async render() { return { ok: true, result: { cancelled: true } }; },
     async reveal() { return false; },
     async openLutFolder() { return false; },

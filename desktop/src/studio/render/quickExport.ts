@@ -5,7 +5,7 @@
  * nothing of a preset itself.
  */
 import type { RenderCodec, RenderOptions, RenderQuality } from '../engine';
-import { isRenderPreset, type RenderPreset, type RenderPresetApplied, type RenderPresetSettings } from './queue';
+import { isRenderPreset, quickExportPresets, type RenderPreset, type RenderPresetApplied, type RenderPresetSettings } from './queue';
 
 /**
  * The presets that Quick Export offers, of what `render.presets.list` answered: those marked for it (`quick_export`), of the
@@ -16,7 +16,8 @@ import { isRenderPreset, type RenderPreset, type RenderPresetApplied, type Rende
 export function quickPresets(listed: unknown): RenderPreset[] {
   const presets = typeof listed === 'object' && listed !== null ? (listed as { presets?: unknown }).presets : undefined;
   if (!Array.isArray(presets)) return [];
-  return presets.filter(isRenderPreset).filter(preset => preset.quick_export && preset.settings.mode !== 'clips');
+  // Which presets are marked for Quick Export is said in one place (`quickExportPresets`).
+  return quickExportPresets(presets.filter(isRenderPreset)).filter(preset => preset.settings.mode !== 'clips');
 }
 
 /** What is said of a preset applied to a timeline: the size of its picture, its codec, its rate of bits or its quality, and its sound. */

@@ -47,7 +47,7 @@ const edl: TimelineChosen = { file: 'timeline-file-1', name: 'Reel 2', format: '
 
 describe('what the dialogs make of what the engine tells', () => {
   it('has a name for every kind of note that the engine has, in each language', () => {
-    const source = readFileSync(new URL('../../engine/crates/interchange/src/ir.rs', import.meta.url), 'utf8');
+    const source = readFileSync('../engine/crates/interchange/src/ir.rs', 'utf8');
     const kinds = [...source.matchAll(/Self::\w+ => "([a-z_]+)"/g)].map(found => found[1]);
     expect(kinds.length).toBeGreaterThan(30);
     expect(Object.keys(NOTE_KINDS).sort()).toEqual([...kinds].sort());
@@ -57,7 +57,7 @@ describe('what the dialogs make of what the engine tells', () => {
   });
 
   it('writes each format with the ending that the shell gives its file', () => {
-    const shell = readFileSync(new URL('../electron/main.cjs', import.meta.url), 'utf8');
+    const shell = readFileSync('electron/main.cjs', 'utf8');
     for (const format of EXPORT_FORMATS) expect(shell, format.id).toContain(`${format.id}: { ending: '${format.ending}'`);
     expect(EXPORT_FORMATS.map(each => each.id)).toEqual(['otio', 'fcpxml', 'edl', 'marker_edl', 'marker_csv', 'cdl', 'ccc']);
     // An EDL and CDLs are of one track of picture; the lists of markers have no clips, whose grades could go as LUTs.

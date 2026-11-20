@@ -23,7 +23,7 @@ import type { MonitorControls } from '../src/studio/useMonitor';
 import { likeABrowser } from './mounted';
 import { clip, media, timeline as fixtureTimeline } from './timeline-fixture';
 
-const presets: RenderPreset[] = JSON.parse(readFileSync(new URL('../../engine/crates/server/tests/data/render-presets.json', import.meta.url), 'utf8')).presets;
+const presets: RenderPreset[] = JSON.parse(readFileSync('../engine/crates/server/tests/data/render-presets.json', 'utf8')).presets;
 
 beforeEach(() => { likeABrowser(); vi.stubGlobal('PointerEvent', MouseEvent); });
 afterEach(() => { cleanup(); vi.useRealTimers(); vi.restoreAllMocks(); vi.unstubAllGlobals(); delete document.body.dataset.overlay; });

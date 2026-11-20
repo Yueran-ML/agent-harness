@@ -5843,9 +5843,10 @@ describe('the engine of the studio', () => {
       return { result: { name: path.basename(file), path: file, output: file, files: [file, file.replace(/\.mp4$/, '.srt')], variables: ['timeline', 'resolution'], exists: [file], duplicate: 'job-4' } };
     });
     // With no folder chosen yet, the name alone: worked out as of the folder of the project, with nothing said of what is in its way, and no dialog opened.
+    const dialogs = shell.dialog.showOpenDialog.mock.calls.length;
     const unplaced = await shell.invoke('engine-queue-name', { folder: null, utc_offset: 480, job, path: 'C:\\secret' });
     expect(unplaced).toEqual({ ok: true, result: { name: 'Cut_1920x1080.mp4', files: ['Cut_1920x1080.mp4', 'Cut_1920x1080.srt'], exists: [], duplicate: null, variables: ['timeline', 'resolution'], placed: false } });
-    expect(shell.dialog.showOpenDialog).not.toHaveBeenCalled();
+    expect(shell.dialog.showOpenDialog.mock.calls.length).toBe(dialogs);
     // The settings are those that `engine-queue-add` would hand on, the preset to fill `{preset}` by, the clock; and the name of the job is no part of it.
     const first = main.written.at(-1)!;
     expect(first.method).toBe('render.queue.name');
@@ -5889,12 +5890,15 @@ describe('the engine of the studio', () => {
     const asked = main.written.length;
     for (const wrong of [
       { folder: null }, { folder: null, job: { ...job, file: 'a/b' } }, { folder: null, job: { ...job, file: '..' } }, { folder: null, job: { ...job, extension: 'exe' } },
-      { folder: null, job: { ...job, path: 'C:\\secret.mp4' } }, { folder: null, job: { ...job, options: { ...job.options, path: 'C:\\secret.mp4' } } },
+      { folder: null, job: { ...job, path: 'C:\\secret.mp4' } }, { folder: null, job: { ...job, options: { ...job.options, codec: 'vp9' } } },
       { folder: null, job, utc_offset: 9000 }, { folder: null, job, editing: 'render-1' }, { folder: null, job, editing: 3 },
     ]) {
       await expect(shell.invoke('engine-queue-name', wrong), JSON.stringify(wrong).slice(0, 120)).rejects.toThrow();
     }
     expect(main.written.length).toBe(asked);
+    // A path among the options of an export is no part of what is handed on, as it is none of an export that is added.
+    await shell.invoke('engine-queue-name', { folder: chosen.result.folder, job: { ...job, options: { ...job.options, path: 'C:\\secret.mp4', replace: true, revision: 4 } } });
+    expect(main.written.at(-1)!.params.settings).toEqual({ timeline: 't1', codec: 'h264', quality: 'high', subtitle_tracks: [], path: path.join(folder, '{timeline}_{resolution}.mp4') });
   });
 
   it('hands on the HDR of an export field by field, and refuses what the engine would not read', async () => {

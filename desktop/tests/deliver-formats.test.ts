@@ -77,7 +77,8 @@ describe('the files and the codecs of the Deliver page', () => {
     // The codecs, the profiles and the encoders that the shell knows are those of the table.
     const list = (name: string) => [...piece(`const ${name} = [`, '];').matchAll(/'([^']+)'/g)].map(found => found[1]);
     expect(sorted(list('RENDER_CODECS'))).toEqual(sorted(PICTURE_CODECS));
-    expect(sorted(list('RENDER_PROFILES'))).toEqual(sorted(Object.values(PROFILES).flat()));
+    // `main` is a profile of H.264 and of HEVC: the shell lists it once.
+    expect(sorted(list('RENDER_PROFILES'))).toEqual(sorted([...new Set(Object.values(PROFILES).flat())]));
     expect(sorted(list('RENDER_ENCODERS'))).toEqual(sorted(Object.values(ENCODERS).flat()));
     expect(sorted(list('RENDER_AUDIO_CODECS'))).toEqual(sorted(SOUND_CODECS));
     expect(list('RENDER_AUDIO_BITRATES')).toEqual([]);
@@ -86,7 +87,7 @@ describe('the files and the codecs of the Deliver page', () => {
 
   it('names the profiles and the encoders that the protocol names', () => {
     for (const profile of Object.values(PROFILES).flat()) expect(protocol, profile).toContain(`\`${profile}\``);
-    expect(Object.keys(PROFILE_NAMES).sort()).toEqual(Object.values(PROFILES).flat().sort());
+    expect(Object.keys(PROFILE_NAMES).sort()).toEqual([...new Set(Object.values(PROFILES).flat())].sort());
     expect(/of `prores` it is one of the six profiles/i.test(flat)).toBe(true);
     expect(PROFILES.prores).toHaveLength(6);
     expect(PROFILES.av1).toEqual([]);

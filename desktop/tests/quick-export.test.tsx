@@ -23,7 +23,7 @@ import { clip, timeline } from './timeline-fixture';
 import { likeABrowser } from './mounted';
 
 const studio = (JSON.parse(
-  readFileSync(new URL('../../engine/crates/server/tests/data/render-presets.json', import.meta.url), 'utf8'),
+  readFileSync('../engine/crates/server/tests/data/render-presets.json', 'utf8'),
 ) as { presets: RenderPreset[] }).presets;
 const builtin = (key: string): RenderPreset => {
   const found = studio.find(preset => preset.id === `builtin:${key}`);

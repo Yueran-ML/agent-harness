@@ -644,6 +644,10 @@ async fn inspected(engine: &Engine, paths: Vec<String>) -> Vec<Inspected> {
 }
 
 /// `timeline.import`.
+#[allow(
+    clippy::too_many_lines,
+    reason = "the file read, what it wants inspected, and the transaction made of it, in turn"
+)]
 async fn import(
     engine: &Engine,
     connection: &Connection,

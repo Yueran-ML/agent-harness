@@ -667,13 +667,13 @@ impl Queue {
                 "is of a job that renders each clip as a file of its own (mode clips): a job of \
                  one film writes its timeline as one file",
             ))
-        } else if let Some(variable) = of_a_clip.filter(|_| named.is_some()) {
-            Some((
-                variable,
-                "is written in the name of the file or in clips.name, and not in both",
-            ))
         } else {
-            None
+            of_a_clip.filter(|_| named.is_some()).map(|variable| {
+                (
+                    variable,
+                    "is written in the name of the file or in clips.name, and not in both",
+                )
+            })
         };
         if let Some((variable, why)) = refusal {
             return Err(not_a_variable(variable.name(), why));

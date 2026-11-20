@@ -599,8 +599,10 @@ pub fn to_primaries(cdl: &Cdl) -> FromCdl {
             ]
         };
     }
-    let mut primaries = Primaries::default();
-    primaries.lum_mix = Param::Fixed(0.0);
+    let mut primaries = Primaries {
+        lum_mix: Param::Fixed(0.0),
+        ..Primaries::default()
+    };
     let [red, green, blue] = wheels;
     let lift = bounds::LIFT;
     primaries.lift.r = held(red[0], lift.low, lift.high);

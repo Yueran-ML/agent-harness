@@ -228,6 +228,107 @@ async fn render_works_headlessly_with_clipped_srt_and_no_burned_subtitles() {
     assert_eq!(engine.ended().await, 0);
 }
 
+/// What `render.start` takes of the picture beside its codec and quality, through the engine: a
+/// request that names what cannot be is refused with what is wrong, before anything is written;
+/// one that can be is rendered as it asks.
+#[tokio::test]
+async fn render_takes_the_settings_of_the_picture_and_refuses_what_cannot_be() {
+    if columbina_compose::gpu_for_tests().is_none() {
+        return;
+    }
+    let dir = project_dir();
+    let output = project_dir();
+    let engine = engine(
+        dir.path(),
+        &["--headless", "--no-proxies", "--idle-seconds", "1"],
+    )
+    .await;
+    let mut client = engine.client("agent").await;
+    let timeline = timeline(&mut client, 20).await;
+    let refused = output.path().join("refused.mov");
+    for (field, value, reason) in [
+        ("profile", json!("main"), "profile"),
+        ("alpha", json!(true), "alpha"),
+        ("size", json!({"width": 161, "height": 90}), "size"),
+        ("bitrate", json!({"average": 5_000_000}), "video_bitrate"),
+        ("keyframe_interval", json!(12), "keyframe_interval"),
+        ("b_frames", json!(2), "b_frames"),
+        ("encoder", json!("h264_nvenc"), "encoder"),
+        ("start_timecode", json!("01:00:00:25"), "start_timecode"),
+    ] {
+        let mut params = request(&timeline, &refused);
+        params[field] = value;
+        let error = client.error("render.start", Some(params)).await;
+        assert_eq!(error["code"], -32602, "{field}: {error}");
+        assert_eq!(error["data"]["reason"], reason, "{field}: {error}");
+    }
+    // What is no field of the request, or of its size, is refused too.
+    for (field, value) in [
+        ("width", json!(160)),
+        (
+            "size",
+            json!({"width": 160, "height": 90, "filter": "sharp"}),
+        ),
+        ("profile", json!("ProRes 4444")),
+    ] {
+        let mut params = request(&timeline, &refused);
+        params[field] = value;
+        let error = client.error("render.start", Some(params)).await;
+        assert_eq!(error["code"], -32602, "{field}: {error}");
+    }
+    assert!(!refused.exists() && !refused.with_extension("mov.part").exists());
+    // ProRes 4444 XQ with alpha, at half the size of the timeline, from 01:00:00:00.
+    let path = output.path().join("small.mov");
+    let mut params = request(&timeline, &path);
+    params["profile"] = json!("4444xq");
+    params["alpha"] = json!(true);
+    params["size"] = json!({"width": 160, "height": 90, "scaling": "fit"});
+    params["start_timecode"] = json!("01:00:00:00");
+    let job = client.result("render.start", Some(params)).await["job"].clone();
+    let done = finished(&mut client, &job).await;
+    assert_eq!(done["state"], "done", "{done}");
+    assert_eq!(done["encoder"], "prores_ks");
+    // The timeline lasts as long as its subtitles: 50 frames, the red clip over the first 20.
+    assert_eq!(
+        (done["frames"].as_i64(), done["frame"].as_i64()),
+        (Some(50), Some(50))
+    );
+    let facts = columbina_media::probe(&path).unwrap();
+    let video = facts.video.unwrap();
+    assert_eq!(
+        (video.width, video.height, video.codec.as_str()),
+        (160, 90, "prores")
+    );
+    let bytes = std::fs::read(&path).unwrap();
+    let names = |tag: &[u8; 4]| bytes.windows(4).any(|window| window == tag);
+    assert!(names(b"ap4x") && names(b"tmcd") && names(b"Lavc"));
+    let mut decoder = VideoDecoder::open(&path, Hardware::Off).unwrap();
+    for frame in [0, 19] {
+        let raw = decoder.decoded_at(frame).unwrap();
+        let picture = Converter::new().native(&raw).unwrap();
+        assert_eq!(picture.alpha, columbina_media::Alpha::Straight);
+        // The red of the timeline, opaque all over.
+        for (x, y) in [(0, 0), (80, 45), (159, 89)] {
+            assert!(picture.alpha_at(x, y) > 1.0 - 1e-9, "at ({x}, {y})");
+        }
+        let rgba = Converter::new().rgba_scaled(&raw, 160, 90).unwrap();
+        let pixel = rgba.data.as_chunks::<4>().0[160 * 45 + 80];
+        assert!(
+            pixel[0] > 240 && pixel[1] < 12 && pixel[2] < 12,
+            "{pixel:?}"
+        );
+    }
+    // After the clip the timeline has nothing, and neither has the film.
+    let raw = decoder.decoded_at(30).unwrap();
+    let picture = Converter::new().native(&raw).unwrap();
+    for (x, y) in [(0, 0), (80, 45), (159, 89)] {
+        assert!(picture.alpha_at(x, y) < 1e-9, "at ({x}, {y})");
+    }
+    assert!(decoder.frame_at(50).is_err());
+    drop(client);
+    assert_eq!(engine.ended().await, 0);
+}
+
 #[tokio::test]
 async fn render_cancellation_keeps_previous_files_and_releases_the_single_job_slot() {
     if columbina_compose::gpu_for_tests().is_none() {

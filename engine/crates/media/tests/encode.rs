@@ -11,9 +11,9 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::Instant;
 
 use columbina_media::{
-    encoders_for, probe, Alpha, AudioDecoder, AudioSettings, Codec, ColorTags, Converter,
-    EncoderPath, Hardware, NativePicture, Picture, PictureFormat, ProResProfile, Quality, Rate,
-    Samples, VideoDecoder, VideoOptions, VideoSettings, Writer,
+    encoders_for, gop, probe, Alpha, AudioDecoder, AudioSettings, BitRate, Codec, ColorTags,
+    Converter, EncoderPath, Hardware, NativePicture, Picture, PictureFormat, ProResProfile,
+    Profile, Quality, Rate, Samples, Timecode, VideoDecoder, VideoOptions, VideoSettings, Writer,
 };
 use support::number_in;
 
@@ -362,7 +362,11 @@ fn prores_422_keeps_the_chroma_of_each_row_of_a_picture_of_4_2_2() {
 
 /// A picture of `ProRes` of `prores`, with alpha or without, and nothing else asked of it.
 fn of_prores(prores: Option<ProResProfile>, alpha: bool) -> VideoOptions {
-    VideoOptions { prores, alpha }
+    VideoOptions {
+        prores,
+        alpha,
+        ..VideoOptions::default()
+    }
 }
 
 /// Whether a file names the profile of `ProRes` `profile` as the format of its picture.
@@ -546,6 +550,259 @@ fn prores_is_written_in_each_of_its_six_profiles_and_4444_with_alpha() {
         .unwrap();
     assert_eq!(refused.reason(), "unsupported", "{refused}");
     assert!(!file.exists());
+}
+
+/// A picture of 640 × 360 in 8 bits whose luma is noise, another at each frame: what no encoder
+/// can write in few bits.
+fn noisy(frame: i64) -> Picture {
+    let mut picture = coloured(640, 360, 8);
+    let mut state = 0x9e37_79b9_7f4a_7c15_u64 ^ u64::try_from(frame + 1).unwrap();
+    for byte in &mut picture.luma {
+        state ^= state << 13;
+        state ^= state >> 7;
+        state ^= state << 17;
+        *byte = 16 + u8::try_from(state % 220).unwrap();
+    }
+    picture
+}
+
+/// The timecode that a file says of its picture, as `ffprobe` reads it. None without an ffmpeg.
+fn timecode_said(path: &Path) -> Option<String> {
+    let output = std::process::Command::new(ffprobe_program()?)
+        .args([
+            "-v",
+            "error",
+            "-show_entries",
+            "stream_tags=timecode:format_tags=timecode",
+            "-of",
+            "flat",
+        ])
+        .arg(path)
+        .output()
+        .ok()?;
+    assert!(output.status.success(), "{output:?}");
+    Some(String::from_utf8_lossy(&output.stdout).into_owned())
+}
+
+/// Whether a file has a track of timecode.
+fn has_timecode_track(path: &Path) -> bool {
+    let bytes = std::fs::read(path).unwrap();
+    bytes.windows(4).any(|window| window == b"tmcd")
+}
+
+#[test]
+#[allow(
+    clippy::too_many_lines,
+    reason = "each thing asked of each encoder in turn"
+)]
+fn an_encoder_of_the_card_writes_the_rate_the_key_frames_and_the_profile_asked_for() {
+    let _one = one_at_a_time();
+    let directory = tempfile::tempdir().unwrap();
+    let tags = ColorTags::default();
+    let settings = |codec, bits| VideoSettings {
+        codec,
+        width: 640,
+        height: 360,
+        rate: Rate { num: 25, den: 1 },
+        bits,
+        quality: Quality::Medium,
+    };
+    let plain = VideoOptions::default();
+    // 50 frames, 2 s, of noise or of numbered pictures, written as `options` ask.
+    let written = |name: &str, encoder, video: VideoSettings, options: &VideoOptions, noise| {
+        let path = directory.path().join(name);
+        let made = Writer::create_on_with(&path, encoder, video, None, &tags, options);
+        let mut writer = match made {
+            Ok(writer) => writer,
+            // An encoder may lack what is asked (B-frames, of some cards): it says so.
+            Err(error) => {
+                assert_eq!(error.reason(), "encode", "{name}: {error}");
+                eprintln!("{name}: {error}");
+                return None;
+            }
+        };
+        let mut picture = coloured(640, 360, video.bits);
+        for frame in 0..50 {
+            if noise {
+                writer.video(&noisy(frame)).unwrap();
+            } else {
+                stamp(&mut picture, frame);
+                writer.video(&picture).unwrap();
+            }
+        }
+        writer.finish().unwrap();
+        Some(path)
+    };
+    for encoder in encoders(Codec::H264) {
+        let h264 = settings(Codec::H264, 8);
+        let name = |what: &str| format!("{encoder}-{what}.mp4");
+        // By quality, noise takes what bits it takes; by a mean of 1 Mb/s and at most
+        // 1.5 Mb/s, about 2 s of that: far less, and no more than its most allows.
+        let by_quality = written(&name("quality"), encoder, h264, &plain, true).unwrap();
+        let rated = VideoOptions {
+            bit_rate: Some(BitRate {
+                mean: 1_000_000,
+                most: 1_500_000,
+            }),
+            ..plain
+        };
+        let by_rate = written(&name("rate"), encoder, h264, &rated, true).unwrap();
+        let size = |path: &Path| std::fs::metadata(path).unwrap().len();
+        eprintln!(
+            "{encoder}: {} bytes by quality, {} by a rate of 1 Mb/s",
+            size(&by_quality),
+            size(&by_rate)
+        );
+        assert!(size(&by_rate) * 2 < size(&by_quality), "{encoder}");
+        // 2 s at the most, and as much again for what an encoder overshoots at its start.
+        assert!(size(&by_rate) < 2 * 2 * 1_500_000 / 8, "{encoder}");
+        assert!(size(&by_rate) > 2 * 1_000_000 / 8 / 4, "{encoder}");
+        assert_eq!(probe(&by_rate).unwrap().video.unwrap().codec, "h264");
+        // A key frame every 2 s where nothing is asked: 50 frames have one; every 10 frames,
+        // five.
+        let numbered = written(&name("plain"), encoder, h264, &plain, false).unwrap();
+        assert_eq!(gop(&numbered, 1000).unwrap().keys, 1, "{encoder}");
+        assert!(!has_timecode_track(&numbered), "{encoder}");
+        let keyed = VideoOptions {
+            key_interval: Some(10),
+            ..plain
+        };
+        let often = written(&name("keys"), encoder, h264, &keyed, false).unwrap();
+        let found = gop(&often, 1000).unwrap();
+        assert_eq!((found.packets, found.keys), (50, 5), "{encoder}");
+        // Every frame is still there, in its order.
+        let mut decoder = VideoDecoder::open(&often, Hardware::Off).unwrap();
+        for frame in 0..50 {
+            let picture = decoder.next().unwrap().unwrap();
+            assert_eq!(
+                number_in(&picture.luma, picture.luma_stride, picture.bits),
+                Some(frame),
+                "{encoder}"
+            );
+        }
+        // No B-frames where none are allowed; some where two are, of an encoder that has them.
+        let none = VideoOptions {
+            b_frames: Some(0),
+            ..plain
+        };
+        let straight = written(&name("b0"), encoder, h264, &none, true).unwrap();
+        assert!(!gop(&straight, 1000).unwrap().b_frames, "{encoder}");
+        let two = VideoOptions {
+            b_frames: Some(2),
+            ..plain
+        };
+        if let Some(between) = written(&name("b2"), encoder, h264, &two, true) {
+            assert!(gop(&between, 1000).unwrap().b_frames, "{encoder}");
+        }
+        // The profile asked for, where ffprobe is there to read it.
+        for (profile, said) in [
+            (Profile::Baseline, "Baseline"),
+            (Profile::Main, "Main"),
+            (Profile::High, "High"),
+        ] {
+            let options = VideoOptions {
+                profile: Some(profile),
+                ..plain
+            };
+            let leaf = name(&format!("{profile:?}"));
+            let Some(path) = written(&leaf, encoder, h264, &options, false) else {
+                continue;
+            };
+            if let Some(probed) = probed(&path) {
+                assert!(
+                    probed.contains(&format!("profile=\"{said}\""))
+                        || probed.contains(&format!("profile=\"Constrained {said}\"")),
+                    "{encoder} {profile:?}: {probed}"
+                );
+            }
+        }
+        // The timecode of the first frame, in a track of the file.
+        let timed = VideoOptions {
+            timecode: Some(Timecode {
+                hours: 1,
+                minutes: 2,
+                seconds: 3,
+                frames: 4,
+                drop_frame: false,
+            }),
+            ..plain
+        };
+        let path = written(&name("timecode"), encoder, h264, &timed, false).unwrap();
+        assert!(has_timecode_track(&path), "{encoder}");
+        if let Some(said) = timecode_said(&path) {
+            assert!(
+                said.contains("timecode=\"01:02:03:04\""),
+                "{encoder}: {said}"
+            );
+        }
+    }
+    for encoder in hevc_encoders() {
+        for (bits, profile, said) in [(8, Profile::Main, "Main"), (10, Profile::Main10, "Main 10")]
+        {
+            let options = VideoOptions {
+                profile: Some(profile),
+                key_interval: Some(25),
+                ..plain
+            };
+            let leaf = format!("{encoder}-{profile:?}.mp4");
+            let hevc = settings(Codec::Hevc, bits);
+            let path = written(&leaf, encoder, hevc, &options, false).unwrap();
+            assert_eq!(gop(&path, 1000).unwrap().keys, 2, "{encoder}");
+            if let Some(probed) = probed(&path) {
+                assert!(
+                    probed.contains(&format!("profile=\"{said}\"")),
+                    "{encoder} {profile:?}: {probed}"
+                );
+            }
+        }
+    }
+    // ProRes says its timecode in QuickTime, dropping frames at 29.97 frames a second.
+    let prores = VideoSettings {
+        rate: Rate {
+            num: 30000,
+            den: 1001,
+        },
+        ..settings(Codec::ProRes, 10)
+    };
+    let timed = VideoOptions {
+        timecode: Some(Timecode {
+            hours: 0,
+            minutes: 59,
+            seconds: 59,
+            frames: 28,
+            drop_frame: true,
+        }),
+        ..plain
+    };
+    let path = written("timecode.mov", EncoderPath::ProResKs, prores, &timed, false).unwrap();
+    assert!(has_timecode_track(&path));
+    if let Some(said) = timecode_said(&path) {
+        assert!(said.contains("timecode=\"00:59:59;28\""), "{said}");
+    }
+    let path = written("plain.mov", EncoderPath::ProResKs, prores, &plain, false).unwrap();
+    assert!(!has_timecode_track(&path));
+    // What a codec cannot have is refused before a file is made.
+    let refused = directory.path().join("refused.mov");
+    let keyed = VideoOptions {
+        key_interval: Some(10),
+        ..plain
+    };
+    let error = Writer::create_with(&refused, prores, None, &tags, &keyed)
+        .err()
+        .unwrap();
+    assert_eq!(error.reason(), "unsupported", "{error}");
+    assert!(!refused.exists());
+    // An encoder is found by the name that libav has for it, of its codec alone.
+    assert_eq!(
+        EncoderPath::named("hevc_nvenc", Codec::Hevc),
+        Some(EncoderPath::Nvenc)
+    );
+    assert_eq!(
+        EncoderPath::named("prores_ks", Codec::ProRes),
+        Some(EncoderPath::ProResKs)
+    );
+    assert_eq!(EncoderPath::named("hevc_nvenc", Codec::H264), None);
+    assert_eq!(EncoderPath::named("libx264", Codec::H264), None);
 }
 
 #[test]

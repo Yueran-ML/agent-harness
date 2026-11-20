@@ -106,9 +106,9 @@ pub use decode::{
     video_start, Converter, Decoded, Hardware, HardwarePath, Picture, Rgba, VideoDecoder,
 };
 pub use encode::{
-    encoders_for, AudioCodec, AudioSettings, Codec, ColorTags, ContentLight, EncoderPath,
-    Mastering, ProResProfile, Quality, SoundWriter, VideoOptions, VideoSettings, Writer,
-    AUDIO_BIT_RATE,
+    encoders_for, AudioCodec, AudioSettings, BitRate, Codec, ColorTags, ContentLight, EncoderPath,
+    Mastering, ProResProfile, Profile, Quality, SoundWriter, Timecode, VideoOptions, VideoSettings,
+    Writer, AUDIO_BIT_RATE,
 };
 pub use error::MediaError;
 pub use identity::identity;

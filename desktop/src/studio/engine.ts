@@ -1877,15 +1877,36 @@ export interface RenderAudio {
 // (PROTOCOL.md, Rendering a timeline). No page asks for any of it yet, and the main process hands
 // none of it on: a request without it is rendered as it always was.
 
-/** A profile of ProRes: 422 Proxy, 422 LT, 422, 422 HQ, 4444 or 4444 XQ. */
-export type RenderProfile = 'proxy' | 'lt' | '422' | 'hq' | '4444' | '4444xq';
+/**
+ * A profile of the picture: of ProRes, 422 Proxy, 422 LT, 422, 422 HQ, 4444 or 4444 XQ; of H.264,
+ * Baseline, Main or High; of HEVC, Main (8 bits) or Main 10 (10 bits).
+ */
+export type RenderProfile = 'proxy' | 'lt' | '422' | 'hq' | '4444' | '4444xq' | 'baseline' | 'main' | 'high' | 'main10';
+
+/**
+ * How the picture of a timeline is made the size of the picture of a file: the whole of it as large
+ * as fits, with bars; the picture filled, what lies beyond it cut away; or the whole stretched.
+ */
+export type RenderScaling = 'fit' | 'fill' | 'stretch';
 
 /** What else the picture of an export is encoded by, each the engine's own where it is left out. */
 export interface RenderPicture {
-  /** The profile of ProRes; left out, that of the quality: 422 (high), 422 LT (medium), 422 Proxy (small). */
+  /** The profile; left out, of ProRes that of the quality (422, 422 LT, 422 Proxy), of H.264 High, of HEVC Main or Main 10 as its bits say. */
   profile?: RenderProfile;
   /** Whether the film has alpha, nothing where the timeline has nothing: of the profiles `4444` and `4444xq` alone. */
   alpha?: boolean;
+  /** The size of the picture of the file, each side even, from 2 to 16384, and how the timeline is scaled to it (fitted where left out); left out, the size of the timeline. */
+  size?: { width: number; height: number; scaling?: RenderScaling };
+  /** Bits a second of H.264 or HEVC: a mean, and a most (one and a half times the mean where left out); left out, a constant quality. */
+  bitrate?: { average: number; max?: number };
+  /** The most frames from a key frame to the next, of H.264 or HEVC; left out, about 2 s of them. */
+  keyframe_interval?: number;
+  /** The most B-frames between two frames that are not, of H.264 or HEVC. */
+  b_frames?: number;
+  /** The encoder, as libavcodec names it (`hevc_nvenc`), and no other; left out, the first that opens. */
+  encoder?: string;
+  /** The timecode of the first frame, `HH:MM:SS:FF` (`;FF` drops frames); left out, the file says none. */
+  start_timecode?: string;
 }
 
 /** What Audio Normalization of an export did, as `render.progress` tells it. */

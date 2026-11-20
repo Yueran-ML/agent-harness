@@ -18,12 +18,13 @@ use std::time::{Duration, Instant};
 
 use columbina_compose::flow::Pair;
 use columbina_compose::{
-    Compositor, Fusion, LayerColor, Sampling, Scene, SceneLayer, Source, Target, Text, Transform,
-    YuvCoding,
+    Compositor, Fusion, LayerColor, Sampling, Scaling, Scene, SceneLayer, Source, Target, Text,
+    Transform, YuvCoding,
 };
 use columbina_media::{
-    AudioSettings, Codec, ColorTags, ContentLight, Hardware, Mastering, MediaError, NativePicture,
-    Picture, ProResProfile, Quality, SoundWriter, VideoOptions, VideoSettings, Writer,
+    AudioSettings, BitRate, Codec, ColorTags, ContentLight, EncoderPath, Hardware, Mastering,
+    MediaError, NativePicture, Picture, ProResProfile, Profile, Quality, SoundWriter, Timecode,
+    VideoOptions, VideoSettings, Writer,
 };
 use columbina_model::fusion::{self, Fused};
 use columbina_model::{resolve, Project, TrackKind};
@@ -50,13 +51,35 @@ pub struct Request {
     codec: Option<VideoCodec>,
     #[serde(default)]
     quality: Option<VideoQuality>,
-    /// The profile of the picture: of `ProRes`, one of its six. Left out, that of the quality.
+    /// The profile of the picture: of `ProRes`, one of its six; of H.264 and HEVC, one of
+    /// theirs. Left out, that of the quality of `ProRes`, and High, Main or Main 10 of the
+    /// others.
     #[serde(default)]
     profile: Option<VideoProfile>,
     /// Whether the picture has alpha, nothing where the timeline has nothing: of `ProRes` 4444
     /// and 4444 XQ alone.
     #[serde(default)]
     alpha: bool,
+    /// The size of the picture of the file, and how the picture of the timeline is made that
+    /// size. Left out, the size of the timeline.
+    #[serde(default)]
+    size: Option<SizeRequest>,
+    /// The bits a second of the picture, a mean with a most. Left out, the rate is set by the
+    /// quality.
+    #[serde(default)]
+    bitrate: Option<BitrateRequest>,
+    /// The most frames from a key frame to the next. Left out, about 2 s of them.
+    #[serde(default)]
+    keyframe_interval: Option<u32>,
+    /// The most B-frames between two frames that are not. Left out, as the encoder has it.
+    #[serde(default)]
+    b_frames: Option<u32>,
+    /// The encoder, as libav names it (`hevc_nvenc`). Left out, the first that opens.
+    #[serde(default)]
+    encoder: Option<String>,
+    /// The timecode of the first frame of the file (`01:00:00:00`). Left out, none is said.
+    #[serde(default)]
+    start_timecode: Option<String>,
     /// Given as `null`, the sound is exported alone (`Some(())`); left out, with its picture.
     #[serde(default, deserialize_with = "given_as_null")]
     video: Option<()>,
@@ -119,7 +142,8 @@ impl From<VideoQuality> for Quality {
     }
 }
 
-/// The `profile` of `render.start`: the six of `ProRes`, by the names that follow "`ProRes`".
+/// The `profile` of `render.start`: the six of `ProRes`, by the names that follow "`ProRes`",
+/// and those of H.264 and HEVC.
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
 enum VideoProfile {
     #[serde(rename = "proxy")]
@@ -134,20 +158,88 @@ enum VideoProfile {
     P4444,
     #[serde(rename = "4444xq")]
     P4444Xq,
+    #[serde(rename = "baseline")]
+    Baseline,
+    #[serde(rename = "main")]
+    Main,
+    #[serde(rename = "high")]
+    High,
+    #[serde(rename = "main10")]
+    Main10,
 }
 
-impl From<VideoProfile> for ProResProfile {
-    fn from(value: VideoProfile) -> Self {
+impl VideoProfile {
+    /// The profile of `ProRes` that it is, if it is one.
+    fn prores(self) -> Option<ProResProfile> {
+        Some(match self {
+            Self::Proxy => ProResProfile::Proxy,
+            Self::Lt => ProResProfile::Lt,
+            Self::Standard => ProResProfile::Standard,
+            Self::Hq => ProResProfile::Hq,
+            Self::P4444 => ProResProfile::P4444,
+            Self::P4444Xq => ProResProfile::P4444Xq,
+            _ => return None,
+        })
+    }
+
+    /// The profile of H.264 or HEVC that it is, if it is one.
+    fn coded(self) -> Option<Profile> {
+        Some(match self {
+            Self::Baseline => Profile::Baseline,
+            Self::Main => Profile::Main,
+            Self::High => Profile::High,
+            Self::Main10 => Profile::Main10,
+            _ => return None,
+        })
+    }
+}
+
+/// The `size` of `render.start`.
+#[derive(Clone, Copy, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SizeRequest {
+    width: u32,
+    height: u32,
+    #[serde(default)]
+    scaling: ScalingName,
+}
+
+/// How the picture of the timeline is made the size of the file: `fit` where it is left out.
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+enum ScalingName {
+    #[default]
+    Fit,
+    Fill,
+    Stretch,
+}
+
+impl From<ScalingName> for Scaling {
+    fn from(value: ScalingName) -> Self {
         match value {
-            VideoProfile::Proxy => Self::Proxy,
-            VideoProfile::Lt => Self::Lt,
-            VideoProfile::Standard => Self::Standard,
-            VideoProfile::Hq => Self::Hq,
-            VideoProfile::P4444 => Self::P4444,
-            VideoProfile::P4444Xq => Self::P4444Xq,
+            ScalingName::Fit => Self::Fit,
+            ScalingName::Fill => Self::Fill,
+            ScalingName::Stretch => Self::Stretch,
         }
     }
 }
+
+/// The `bitrate` of `render.start`: the mean bits a second, and the most (one and a half times
+/// the mean where it is left out).
+#[derive(Clone, Copy, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct BitrateRequest {
+    average: u64,
+    #[serde(default)]
+    max: Option<u64>,
+}
+
+/// The least and the most mean bits a second of a picture, and the most that its most may be.
+const BIT_RATES: (u64, u64, u64) = (100_000, 800_000_000, 1_600_000_000);
+
+/// The most frames from a key frame to the next that are asked for, and the most B-frames.
+const MOST_KEY_INTERVAL: u32 = 6000;
+const MOST_B_FRAMES: u32 = 7;
 
 #[derive(Clone, Copy, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -370,6 +462,11 @@ struct Plan {
     video: Option<VideoSettings>,
     /// What else the picture is encoded by: nothing, of a request that asks for nothing more.
     options: VideoOptions,
+    /// The encoder that is asked for by its name, and no other; none, the first that opens.
+    encoder: Option<EncoderPath>,
+    /// How the picture of the timeline is made the size of the picture of the file, where that
+    /// is another size.
+    scaled: Option<Scaling>,
     /// The sound; none for a film of a timeline without sound whose sound was not asked for.
     sound: Option<sound::SoundPlan>,
     /// What the frames are put out as, by the project's colour management: the tags of the
@@ -424,6 +521,12 @@ impl Plan {
                 ))
             }
         };
+        if !pictured && request.asks_of_picture() {
+            return Err(Fault::params(
+                "the sound alone (video null) takes nothing of a picture: no profile, alpha, \
+                 size, bitrate, keyframe_interval, b_frames, encoder or start_timecode",
+            ));
+        }
         let container = match (container, codec) {
             (Some(container), Some(codec))
                 if container == sound::Container::Mov
@@ -494,15 +597,44 @@ impl Plan {
         } else {
             8
         };
+        // The size of the picture of the file: that of the timeline, or the one asked for, the
+        // picture of the timeline scaled to it where it is another.
+        let (width, height, scaled) = match request.size {
+            None => (timeline.width, timeline.height, None),
+            Some(size) => {
+                let even = |side: u32| (2..=16384).contains(&side) && side.is_multiple_of(2);
+                if !even(size.width) || !even(size.height) {
+                    return Err(Fault::params(
+                        "size: a picture is written with an even width and height from 2 to 16384",
+                    )
+                    .with_data(json!({"reason": "size"})));
+                }
+                let same = (size.width, size.height) == (timeline.width, timeline.height);
+                let scaled = (!same).then(|| Scaling::from(size.scaling));
+                (size.width, size.height, scaled)
+            }
+        };
         let video = codec.map(|codec| VideoSettings {
             codec,
-            width: timeline.width,
-            height: timeline.height,
+            width,
+            height,
             rate: timeline.rate,
             quality: request.quality.map_or(Quality::High, Quality::from),
             bits,
         });
-        let options = options_of(&request, codec)?;
+        let options = options_of(&request, video.as_ref())?;
+        let encoder = match (&request.encoder, codec) {
+            (Some(name), Some(codec)) => {
+                Some(EncoderPath::named(name, codec).ok_or_else(|| {
+                    Fault::params(format!(
+                        "encoder: {name} is no encoder of {} that the engine writes with",
+                        codec.name()
+                    ))
+                    .with_data(json!({"reason": "encoder", "encoder": name}))
+                })?)
+            }
+            _ => None,
+        };
         output::remove_parts(&parts)?;
         Ok(Self {
             project: Arc::new(project),
@@ -511,6 +643,8 @@ impl Plan {
             range,
             video,
             options,
+            encoder,
+            scaled,
             sound,
             output,
             subtitle_tracks: request.subtitle_tracks,
@@ -594,15 +728,20 @@ impl Worker {
     ) -> Result<Writer, String> {
         let tags = tags_of(&self.plan.output);
         let (asked, codec) = (self.plan.options, self.plan.video.map(|video| video.codec));
+        let named = self.plan.encoder;
         self.writer_with(outputs, audio, |path, video, audio| {
             // The ProRes written where no encoder of the card opens is what it always was: what
-            // was asked of the codec that could not be written is not asked of it.
-            let options = if Some(video.codec) == codec {
-                asked
-            } else {
-                VideoOptions::default()
-            };
-            Writer::create_with(path, video, audio, &tags, &options)
+            // was asked of the codec that could not be written is not asked of it, but the
+            // timecode of the file.
+            if Some(video.codec) != codec {
+                let options = fallen_back(&asked);
+                return Writer::create_with(path, video, audio, &tags, &options);
+            }
+            match named {
+                // The encoder asked for by its name, and no other.
+                Some(encoder) => Writer::create_on_with(path, encoder, video, audio, &tags, &asked),
+                None => Writer::create_with(path, video, audio, &tags, &asked),
+            }
         })
     }
 
@@ -638,7 +777,8 @@ impl Worker {
                 video.codec = Codec::ProRes;
                 video.bits = 10;
                 self.plan.video = Some(video);
-                self.plan.options = VideoOptions::default();
+                self.plan.options = fallen_back(&self.plan.options);
+                self.plan.encoder = None;
                 self.message = Some(format!(
                     "hardware encoding is unavailable ({why}); writing ProRes to {}",
                     self.plan.path.display()
@@ -869,8 +1009,21 @@ impl Worker {
         let sampling = self.plan.video.as_ref().map_or(Sampling::Yuv420, |video| {
             sampling_of(video, &self.plan.options)
         });
-        let target = Target::export_sampled(&gpu, timeline.width, timeline.height, bits, sampling)
-            .map_err(|error| error.to_string())?;
+        let (width, height) = (timeline.width, timeline.height);
+        let target = match (self.plan.scaled, &self.plan.video) {
+            // The picture of the timeline made the size of the picture of the file on the card.
+            (Some(scaling), Some(video)) => Target::export_scaled(
+                &gpu,
+                width,
+                height,
+                bits,
+                sampling,
+                (video.width, video.height),
+                scaling,
+            ),
+            _ => Target::export_sampled(&gpu, width, height, bits, sampling),
+        }
+        .map_err(|error| error.to_string())?;
         target.set_matrix(self.plan.output.matrix);
         Ok(Drawing {
             grading: Grading::new(self.luts.clone()),
@@ -985,10 +1138,6 @@ struct Shot {
 /// encoder takes it, so that no sample of chroma is made of others on the way. `ProRes` 422
 /// takes 4:2:2, and 4444 and 4444 XQ take 4:4:4, with alpha where the film has alpha; the
 /// encoders of H.264 and HEVC take 4:2:0, as they always were given it.
-#[allow(
-    clippy::trivially_copy_pass_by_ref,
-    reason = "it grows with what more is asked of a picture"
-)]
 fn sampling_of(video: &VideoSettings, options: &VideoOptions) -> Sampling {
     if video.codec != Codec::ProRes {
         return Sampling::Yuv420;
@@ -1003,25 +1152,187 @@ fn sampling_of(video: &VideoSettings, options: &VideoOptions) -> Sampling {
     }
 }
 
-/// What else the picture of `request` is encoded by, checked against its `codec`: nothing
-/// where the request asks for nothing more than it always could.
-fn options_of(request: &Request, codec: Option<Codec>) -> Result<VideoOptions, Fault> {
+/// What is asked of the ProRes that is written where no encoder of the card opens for the codec
+/// asked for: nothing of what was asked of that codec, but the timecode of the file.
+fn fallen_back(asked: &VideoOptions) -> VideoOptions {
+    VideoOptions {
+        timecode: asked.timecode,
+        ..VideoOptions::default()
+    }
+}
+
+impl Request {
+    /// Whether it asks anything of a picture beside its codec and quality.
+    fn asks_of_picture(&self) -> bool {
+        self.profile.is_some()
+            || self.alpha
+            || self.size.is_some()
+            || self.bitrate.is_some()
+            || self.keyframe_interval.is_some()
+            || self.b_frames.is_some()
+            || self.encoder.is_some()
+            || self.start_timecode.is_some()
+    }
+}
+
+/// What else the picture of `request` is encoded by, checked against the picture `video` that
+/// it makes: nothing where the request asks for nothing more than it always could.
+#[allow(
+    clippy::too_many_lines,
+    reason = "each thing asked of the picture in turn"
+)]
+fn options_of(request: &Request, video: Option<&VideoSettings>) -> Result<VideoOptions, Fault> {
     let refused = |message: &str, reason: &str| {
         Err(Fault::params(message).with_data(json!({"reason": reason})))
     };
-    let prores = request.profile.map(ProResProfile::from);
-    if prores.is_some() && codec != Some(Codec::ProRes) {
-        return refused("a profile is of a picture of prores", "profile");
-    }
+    let Some(video) = video else {
+        return Ok(VideoOptions::default());
+    };
+    let prores_codec = video.codec == Codec::ProRes;
+    // A profile of ProRes for ProRes, and one of H.264 or HEVC for those, that its bits have.
+    let (prores, profile) = match request.profile {
+        None => (None, None),
+        Some(profile) if prores_codec => {
+            let Some(prores) = profile.prores() else {
+                return refused(
+                    "profile: prores is of the profile proxy, lt, 422, hq, 4444 or 4444xq",
+                    "profile",
+                );
+            };
+            (Some(prores), None)
+        }
+        Some(profile) => {
+            let fits = matches!(
+                (video.codec, profile.coded(), video.bits),
+                (
+                    Codec::H264,
+                    Some(Profile::Baseline | Profile::Main | Profile::High),
+                    _
+                ) | (Codec::Hevc, Some(Profile::Main), 8)
+                    | (Codec::Hevc, Some(Profile::Main10), 10)
+            );
+            if !fits {
+                return refused(
+                    "profile: h264 is of the profile baseline, main or high; hevc of main in 8 \
+                     bits and of main10 in 10",
+                    "profile",
+                );
+            }
+            (None, profile.coded())
+        }
+    };
     if request.alpha && !prores.is_some_and(ProResProfile::is_4444) {
         return refused(
             "alpha is exported as prores of the profile 4444 or 4444xq",
             "alpha",
         );
     }
+    let bit_rate = match request.bitrate {
+        None => None,
+        Some(asked) => {
+            let most = asked
+                .max
+                .unwrap_or_else(|| asked.average.saturating_add(asked.average / 2));
+            let (least, mean_most, peak_most) = BIT_RATES;
+            if prores_codec
+                || !(least..=mean_most).contains(&asked.average)
+                || most < asked.average
+                || most > peak_most
+            {
+                return refused(
+                    "bitrate: h264 and hevc take an average from 100000 to 800000000 bits a \
+                     second and a max that is no less, to 1600000000; prores takes none",
+                    "video_bitrate",
+                );
+            }
+            Some(BitRate {
+                mean: asked.average,
+                most,
+            })
+        }
+    };
+    if request
+        .keyframe_interval
+        .is_some_and(|frames| prores_codec || frames == 0 || frames > MOST_KEY_INTERVAL)
+    {
+        return refused(
+            "keyframe_interval: h264 and hevc take 1 to 6000 frames; prores takes none",
+            "keyframe_interval",
+        );
+    }
+    if request
+        .b_frames
+        .is_some_and(|frames| prores_codec || frames > MOST_B_FRAMES)
+    {
+        return refused(
+            "b_frames: h264 and hevc take 0 to 7; prores takes none",
+            "b_frames",
+        );
+    }
+    let timecode = match &request.start_timecode {
+        None => None,
+        Some(said) => {
+            let Some(timecode) = timecode_of(said, video.rate) else {
+                return refused(
+                    "start_timecode: a timecode is HH:MM:SS:FF, hours to 23, the frame one of \
+                     the second; HH:MM:SS;FF drops frames, at 29.97 and 59.94 frames a second \
+                     alone",
+                    "start_timecode",
+                );
+            };
+            Some(timecode)
+        }
+    };
     Ok(VideoOptions {
         prores,
         alpha: request.alpha,
+        bit_rate,
+        key_interval: request.keyframe_interval,
+        b_frames: request
+            .b_frames
+            .and_then(|frames| u8::try_from(frames).ok()),
+        profile,
+        timecode,
+    })
+}
+
+/// The timecode that `said` writes, `HH:MM:SS:FF` (or `HH:MM:SS;FF`, dropping frames), of a
+/// picture of `rate` frames a second: none where it is not written so, names no time of the day
+/// or no frame of the second, or drops frames at a rate that drops none.
+fn timecode_of(said: &str, rate: columbina_model::Rate) -> Option<Timecode> {
+    let bytes = said.as_bytes();
+    if bytes.len() != 11 || bytes[2] != b':' || bytes[5] != b':' {
+        return None;
+    }
+    let drop_frame = match bytes[8] {
+        b':' => false,
+        b';' => true,
+        _ => return None,
+    };
+    let two = |at: usize| -> Option<u8> {
+        let digits = &bytes[at..at + 2];
+        digits
+            .iter()
+            .all(u8::is_ascii_digit)
+            .then(|| (digits[0] - b'0') * 10 + (digits[1] - b'0'))
+    };
+    let (hours, minutes, seconds, frames) = (two(0)?, two(3)?, two(6)?, two(9)?);
+    let a_second = u64::from(rate.num).div_ceil(u64::from(rate.den).max(1));
+    let drops = rate.den == 1001 && (rate.num == 30000 || rate.num == 60000);
+    if hours > 23
+        || minutes > 59
+        || seconds > 59
+        || u64::from(frames) >= a_second
+        || (drop_frame && !drops)
+    {
+        return None;
+    }
+    Some(Timecode {
+        hours,
+        minutes,
+        seconds,
+        frames,
+        drop_frame,
     })
 }
 
@@ -2254,7 +2565,7 @@ mod tests {
         let project = half_orange();
         for profile in [VideoProfile::P4444, VideoProfile::P4444Xq] {
             let (frames, named) = exported_prores(&project, 6, Some(profile), true);
-            assert_eq!(named, [ProResProfile::from(profile)]);
+            assert_eq!(named, [profile.prores().unwrap()]);
             for (number, frame) in frames.iter().enumerate() {
                 assert_eq!(
                     (frame.format, frame.alpha),
@@ -2276,7 +2587,7 @@ mod tests {
             }
             // Without alpha the same film lies over black, as every export does.
             let (frames, named) = exported_prores(&project, 6, Some(profile), false);
-            assert_eq!(named, [ProResProfile::from(profile)]);
+            assert_eq!(named, [profile.prores().unwrap()]);
             for (number, frame) in frames.iter().enumerate() {
                 assert_eq!(
                     (frame.format, frame.alpha),
@@ -2399,6 +2710,430 @@ mod tests {
             asked[field] = value;
             assert!(serde_json::from_value::<Request>(asked).is_err(), "{field}");
         }
+    }
+
+    /// A request for a film of timeline t1 of [`half_orange`] at `path`, of `codec` at the
+    /// quality high, which asks nothing more.
+    fn film(path: PathBuf, codec: VideoCodec) -> Request {
+        Request {
+            timeline: "t1".into(),
+            path,
+            codec: Some(codec),
+            quality: Some(VideoQuality::High),
+            ..Request::default()
+        }
+    }
+
+    #[test]
+    fn a_request_that_asks_nothing_more_is_planned_as_it_always_was() {
+        let dir = tempfile::tempdir().unwrap();
+        let project = half_orange();
+        for (codec, leaf, bits) in [
+            (VideoCodec::H264, "film.mp4", 8),
+            (VideoCodec::Hevc, "film.mp4", 8),
+            (VideoCodec::Prores, "film.mov", 10),
+        ] {
+            let request = film(dir.path().join(leaf), codec);
+            assert!(!request.asks_of_picture());
+            let plan = Plan::new(project.clone(), request, dir.path()).unwrap();
+            // The size and the rate of the timeline, the quality asked for, and nothing else.
+            assert_eq!(
+                plan.video,
+                Some(VideoSettings {
+                    codec: codec.into(),
+                    width: 64,
+                    height: 36,
+                    rate: columbina_model::Rate { num: 25, den: 1 },
+                    bits,
+                    quality: Quality::High,
+                })
+            );
+            assert_eq!(plan.options, VideoOptions::default());
+            assert_eq!((plan.encoder, plan.scaled), (None, None));
+        }
+        // The size of the timeline, asked for by name, is no other size: nothing is scaled.
+        let mut request = film(dir.path().join("film.mov"), VideoCodec::Prores);
+        request.size = Some(SizeRequest {
+            width: 64,
+            height: 36,
+            scaling: ScalingName::Fill,
+        });
+        let plan = Plan::new(project, request, dir.path()).unwrap();
+        assert_eq!(plan.scaled, None);
+        assert_eq!(plan.options, VideoOptions::default());
+    }
+
+    #[test]
+    fn what_is_asked_of_the_picture_is_planned_as_it_is_asked() {
+        let dir = tempfile::tempdir().unwrap();
+        let project = half_orange();
+        let asked = json!({"timeline": "t1", "path": dir.path().join("film.mp4"), "codec": "hevc",
+            "quality": "medium", "size": {"width": 1280, "height": 720, "scaling": "fill"},
+            "bitrate": {"average": 8_000_000, "max": 12_000_000}, "keyframe_interval": 48,
+            "b_frames": 2, "profile": "main", "encoder": "hevc_qsv",
+            "start_timecode": "01:00:00:00"});
+        let request: Request = serde_json::from_value(asked.clone()).unwrap();
+        assert!(request.asks_of_picture());
+        let plan = Plan::new(project.clone(), request, dir.path()).unwrap();
+        let video = plan.video.unwrap();
+        assert_eq!((video.width, video.height, video.bits), (1280, 720, 8));
+        assert_eq!(plan.scaled, Some(Scaling::Fill));
+        assert_eq!(plan.encoder, Some(EncoderPath::Qsv));
+        assert_eq!(
+            plan.options,
+            VideoOptions {
+                prores: None,
+                alpha: false,
+                bit_rate: Some(BitRate {
+                    mean: 8_000_000,
+                    most: 12_000_000
+                }),
+                key_interval: Some(48),
+                b_frames: Some(2),
+                profile: Some(Profile::Main),
+                timecode: Some(Timecode {
+                    hours: 1,
+                    minutes: 0,
+                    seconds: 0,
+                    frames: 0,
+                    drop_frame: false
+                }),
+            }
+        );
+        // The way to scale is to fit where it is not said; the most bits a second one and a
+        // half times their mean.
+        let mut some = asked.clone();
+        some["size"] = json!({"width": 1280, "height": 720});
+        some["bitrate"] = json!({"average": 8_000_000});
+        let request: Request = serde_json::from_value(some).unwrap();
+        let plan = Plan::new(project.clone(), request, dir.path()).unwrap();
+        assert_eq!(plan.scaled, Some(Scaling::Fit));
+        assert_eq!(plan.options.bit_rate.unwrap().most, 12_000_000);
+        // What is not a field of the size or of the rate of bits is not read.
+        for (field, value) in [
+            (
+                "size",
+                json!({"width": 1280, "height": 720, "filter": "sharp"}),
+            ),
+            ("size", json!({"width": 1280})),
+            (
+                "size",
+                json!({"width": 1280, "height": 720, "scaling": "crop"}),
+            ),
+            ("bitrate", json!({"average": 8_000_000, "min": 1})),
+            ("bitrate", json!(8_000_000)),
+            ("keyframe_interval", json!(-1)),
+            ("b_frames", json!(1.5)),
+            ("encoder", json!(7)),
+            ("start_timecode", json!(3600)),
+        ] {
+            let mut wrong = asked.clone();
+            wrong[field] = value;
+            assert!(serde_json::from_value::<Request>(wrong).is_err(), "{field}");
+        }
+    }
+
+    #[test]
+    #[allow(clippy::too_many_lines, reason = "each refusal in turn")]
+    fn what_cannot_be_asked_of_the_picture_is_refused_with_a_reason() {
+        let dir = tempfile::tempdir().unwrap();
+        let project = half_orange();
+        let h264 = json!({"timeline": "t1", "path": dir.path().join("film.mp4"),
+            "codec": "h264", "quality": "high"});
+        let prores = json!({"timeline": "t1", "path": dir.path().join("film.mov"),
+            "codec": "prores", "quality": "high"});
+        let reason = |base: &serde_json::Value, field: &str, value: serde_json::Value| {
+            let mut asked = base.clone();
+            asked[field] = value;
+            let request: Request = serde_json::from_value(asked).unwrap();
+            match Plan::new(project.clone(), request, dir.path()) {
+                Ok(_) => "taken".to_owned(),
+                Err(fault) => {
+                    assert_eq!(fault.code, rpc::INVALID_PARAMS);
+                    fault.data.map_or_else(
+                        || "refused".to_owned(),
+                        |data| data["reason"].as_str().unwrap().to_owned(),
+                    )
+                }
+            }
+        };
+        // A size is even, from 2 to 16384 each way.
+        for size in [
+            (63, 36),
+            (64, 35),
+            (0, 36),
+            (64, 0),
+            (16386, 36),
+            (64, 16386),
+        ] {
+            let size = json!({"width": size.0, "height": size.1});
+            assert_eq!(reason(&h264, "size", size), "size");
+        }
+        assert_eq!(
+            reason(&h264, "size", json!({"width": 2, "height": 16384})),
+            "taken"
+        );
+        // A rate of bits: of H.264 and HEVC, within its bounds, its most no less than its mean.
+        for bitrate in [
+            json!({"average": 99_999}),
+            json!({"average": 800_000_001_u64}),
+            json!({"average": 5_000_000, "max": 4_999_999}),
+            json!({"average": 5_000_000, "max": 1_600_000_001_u64}),
+        ] {
+            assert_eq!(reason(&h264, "bitrate", bitrate), "video_bitrate");
+        }
+        let rate = json!({"average": 5_000_000, "max": 5_000_000});
+        assert_eq!(reason(&h264, "bitrate", rate.clone()), "taken");
+        assert_eq!(reason(&prores, "bitrate", rate), "video_bitrate");
+        // Key frames and B-frames: of H.264 and HEVC, within their bounds.
+        for frames in [0, 6001] {
+            let frames = json!(frames);
+            assert_eq!(
+                reason(&h264, "keyframe_interval", frames),
+                "keyframe_interval"
+            );
+        }
+        assert_eq!(reason(&h264, "keyframe_interval", json!(6000)), "taken");
+        assert_eq!(
+            reason(&prores, "keyframe_interval", json!(12)),
+            "keyframe_interval"
+        );
+        assert_eq!(reason(&h264, "b_frames", json!(8)), "b_frames");
+        assert_eq!(reason(&h264, "b_frames", json!(0)), "taken");
+        assert_eq!(reason(&prores, "b_frames", json!(0)), "b_frames");
+        // A profile is one of its codec, and of HEVC of its bits (8 here, as the project's
+        // media are).
+        for (base, profile, said) in [
+            (&h264, "baseline", "taken"),
+            (&h264, "main", "taken"),
+            (&h264, "high", "taken"),
+            (&h264, "main10", "profile"),
+            (&h264, "hq", "profile"),
+            (&prores, "main", "profile"),
+            (&prores, "high", "profile"),
+            (&prores, "4444", "taken"),
+        ] {
+            assert_eq!(reason(base, "profile", json!(profile)), said, "{profile}");
+        }
+        let mut hevc = h264.clone();
+        hevc["codec"] = json!("hevc");
+        assert_eq!(reason(&hevc, "profile", json!("main")), "taken");
+        assert_eq!(reason(&hevc, "profile", json!("main10")), "profile");
+        assert_eq!(reason(&hevc, "profile", json!("high")), "profile");
+        // An encoder is one of the codec, by the name that libav has for it.
+        for (base, encoder, said) in [
+            (&h264, "h264_nvenc", "taken"),
+            (&h264, "h264_qsv", "taken"),
+            (&h264, "h264_amf", "taken"),
+            (&h264, "hevc_nvenc", "encoder"),
+            (&h264, "libx264", "encoder"),
+            (&h264, "prores_ks", "encoder"),
+            (&h264, "", "encoder"),
+            (&prores, "prores_ks", "taken"),
+            (&prores, "prores_aw", "encoder"),
+        ] {
+            assert_eq!(reason(base, "encoder", json!(encoder)), said, "{encoder}");
+        }
+        // A timecode is a time of the day and a frame of the second of the timeline (25 here),
+        // which drops no frames.
+        for (timecode, said) in [
+            ("00:00:00:00", "taken"),
+            ("23:59:59:24", "taken"),
+            ("24:00:00:00", "start_timecode"),
+            ("00:60:00:00", "start_timecode"),
+            ("00:00:60:00", "start_timecode"),
+            ("00:00:00:25", "start_timecode"),
+            ("00:00:00;00", "start_timecode"),
+            ("0:00:00:00", "start_timecode"),
+            ("00:00:00.00", "start_timecode"),
+            ("00-00-00-00", "start_timecode"),
+            ("aa:bb:cc:dd", "start_timecode"),
+            ("", "start_timecode"),
+        ] {
+            assert_eq!(
+                reason(&h264, "start_timecode", json!(timecode)),
+                said,
+                "{timecode}"
+            );
+        }
+        // At 29.97 frames a second frames may be dropped, and a second has 30.
+        let ntsc = columbina_model::Rate {
+            num: 30000,
+            den: 1001,
+        };
+        assert_eq!(
+            timecode_of("01:00:00;02", ntsc),
+            Some(Timecode {
+                hours: 1,
+                minutes: 0,
+                seconds: 0,
+                frames: 2,
+                drop_frame: true
+            })
+        );
+        assert!(timecode_of("00:00:00:29", ntsc).is_some());
+        assert_eq!(timecode_of("00:00:00:30", ntsc), None);
+        // The sound alone takes nothing of a picture.
+        let alone = json!({"timeline": "t1", "path": dir.path().join("sound.wav"), "video": null});
+        for (field, value) in [
+            ("profile", json!("high")),
+            ("alpha", json!(true)),
+            ("size", json!({"width": 64, "height": 36})),
+            ("bitrate", json!({"average": 5_000_000})),
+            ("keyframe_interval", json!(12)),
+            ("b_frames", json!(0)),
+            ("encoder", json!("h264_nvenc")),
+            ("start_timecode", json!("01:00:00:00")),
+        ] {
+            assert_eq!(reason(&alone, field, value), "refused", "{field}");
+        }
+        // Nothing was written or taken away.
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
+    }
+
+    /// The first frame of the film at `path` as the decoder of the processor reads it, and how
+    /// many frames the film has.
+    fn first_frame(path: &Path) -> (NativePicture, u64) {
+        let mut decoder = columbina_media::VideoDecoder::open(path, Hardware::Off).unwrap();
+        let raw = decoder.decoded_at(0).unwrap();
+        let picture = columbina_media::Converter::new().native(&raw).unwrap();
+        let frames = columbina_media::frame_count(path).unwrap().unwrap();
+        (picture, frames)
+    }
+
+    /// Export what `asked` asks of [`half_orange`], its clip from the first frame on and its
+    /// timeline of `size`, and give the file.
+    fn exported_at(dir: &Path, size: (u32, u32), asked: &serde_json::Value) -> PathBuf {
+        let mut project = half_orange();
+        let timeline = &mut project.timelines[0];
+        (timeline.width, timeline.height) = size;
+        timeline.tracks[0].clips[0].start = 0;
+        let request: Request = serde_json::from_value(asked.clone()).unwrap();
+        let mut worker = worker(dir);
+        worker.plan = Plan::new(project, request, dir).unwrap();
+        worker.run().unwrap();
+        worker.plan.path.clone()
+    }
+
+    /// [`exported_at`] the 64 × 36 of [`half_orange`].
+    fn exported_as(dir: &Path, asked: &serde_json::Value) -> PathBuf {
+        exported_at(dir, (64, 36), asked)
+    }
+
+    #[test]
+    fn an_export_is_scaled_to_the_size_asked_for_as_it_is_asked() {
+        use columbina_media::Alpha;
+        if columbina_compose::gpu_for_tests().is_none() {
+            return;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let film = |leaf: &str, size: serde_json::Value, more: serde_json::Value| {
+            let mut asked = json!({"timeline": "t1", "path": dir.path().join(leaf),
+                "codec": "prores", "quality": "high", "profile": "4444", "size": size});
+            for (field, value) in more.as_object().unwrap() {
+                asked[field] = value.clone();
+            }
+            first_frame(&exported_as(dir.path(), &asked))
+        };
+        let nothing = json!({});
+        // Half the size: the orange over the left half, as it was.
+        let (half, frames) = film(
+            "half.mov",
+            json!({"width": 32, "height": 18}),
+            nothing.clone(),
+        );
+        assert_eq!((half.width, half.height, frames), (32, 18, 4));
+        assert_codes(&half, (6, 9), ORANGE, 12);
+        assert_codes(&half, (25, 9), BLACK, 12);
+        // A square: fitted, the timeline lies across rows 8 to 27 with black above and below.
+        let square = json!({"width": 36, "height": 36});
+        let (fitted, _) = film("fit.mov", square.clone(), nothing.clone());
+        assert_eq!((fitted.width, fitted.height), (36, 36));
+        assert_codes(&fitted, (6, 18), ORANGE, 12);
+        assert_codes(&fitted, (6, 3), BLACK, 12);
+        assert_codes(&fitted, (6, 32), BLACK, 12);
+        assert_codes(&fitted, (28, 18), BLACK, 12);
+        // Filled: the middle of the timeline over all of it, the orange to the middle column.
+        let covered = json!({"width": 36, "height": 36, "scaling": "fill"});
+        let (filled, _) = film("fill.mov", covered, nothing.clone());
+        for y in [3, 18, 32] {
+            assert_codes(&filled, (6, y), ORANGE, 12);
+            assert_codes(&filled, (28, y), BLACK, 12);
+        }
+        // Stretched: the whole timeline over all of it.
+        let stretch = json!({"width": 36, "height": 36, "scaling": "stretch"});
+        let (stretched, _) = film("stretch.mov", stretch, nothing);
+        for y in [3, 18, 32] {
+            assert_codes(&stretched, (6, y), ORANGE, 12);
+            assert_codes(&stretched, (28, y), BLACK, 12);
+        }
+        // With alpha, the bars of what is fitted are nothing, as where the timeline has nothing.
+        let (through, _) = film("alpha.mov", square, json!({"alpha": true}));
+        assert_eq!(through.alpha, Alpha::Straight);
+        for (x, y, alpha) in [(6, 18, 1.0), (6, 3, 0.0), (6, 32, 0.0), (28, 18, 0.0)] {
+            assert!(
+                (through.alpha_at(x, y) - alpha).abs() < 1e-9,
+                "at ({x}, {y}): {}",
+                through.alpha_at(x, y)
+            );
+        }
+    }
+
+    /// An export that names the size of its timeline, however it would be scaled, is the export
+    /// that names no size, byte for byte: nothing is scaled, and the file is what it always was.
+    #[test]
+    fn an_export_at_the_size_of_its_timeline_is_the_export_that_names_no_size_to_the_byte() {
+        if columbina_compose::gpu_for_tests().is_none() {
+            return;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let mut codecs = vec![("prores", "mov")];
+        for (codec, name) in [(Codec::H264, "h264"), (Codec::Hevc, "hevc")] {
+            if !columbina_media::encoders_for(codec).is_empty() {
+                codecs.push((name, "mp4"));
+            }
+        }
+        for (codec, leaf) in codecs {
+            let asked = |name: &str| {
+                json!({"timeline": "t1", "path": dir.path().join(format!("{name}-{codec}.{leaf}")),
+                    "codec": codec, "quality": "medium"})
+            };
+            // A timeline of 320 × 180, which the encoders of the card take.
+            let exported = |asked: &serde_json::Value| {
+                std::fs::read(exported_at(dir.path(), (320, 180), asked)).unwrap()
+            };
+            let plain = exported(&asked("plain"));
+            for scaling in ["fit", "fill", "stretch"] {
+                let mut sized = asked(scaling);
+                sized["size"] = json!({"width": 320, "height": 180, "scaling": scaling});
+                assert!(exported(&sized) == plain, "{codec}, {scaling}");
+            }
+            // And the export is the same each time it is made.
+            assert!(exported(&asked("again")) == plain, "{codec}");
+        }
+    }
+
+    #[test]
+    fn an_export_says_the_timecode_of_its_first_frame_where_one_is_asked_for() {
+        if columbina_compose::gpu_for_tests().is_none() {
+            return;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let tracked = |path: &Path| {
+            let bytes = std::fs::read(path).unwrap();
+            bytes.windows(4).any(|window| window == b"tmcd")
+        };
+        let mut asked = json!({"timeline": "t1", "path": dir.path().join("plain.mov"),
+            "codec": "prores", "quality": "small"});
+        // A film that asks for none has no track of timecode, as none ever had.
+        assert!(!tracked(&exported_as(dir.path(), &asked)));
+        asked["path"] = json!(dir.path().join("timed.mov"));
+        asked["start_timecode"] = json!("01:00:00:00");
+        let timed = exported_as(dir.path(), &asked);
+        assert!(tracked(&timed));
+        // Its picture is the same film.
+        let (picture, frames) = first_frame(&timed);
+        assert_eq!((picture.width, picture.height, frames), (64, 36, 4));
     }
 
     fn no_hardware(

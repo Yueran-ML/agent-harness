@@ -964,6 +964,69 @@ async def test_the_picture_of_a_render_is_asked_for_as_the_protocol_says_it(
         assert RenderPicture(profile="hq").params() == {"profile": "hq"}
 
 
+async def test_the_settings_of_the_picture_of_a_render_are_asked_for_as_the_protocol_says_them(
+    tmp_path: Path,
+) -> None:
+    async with served(tmp_path / "film") as fake:
+        connected = await attached(tmp_path / "film")
+        timeline = await timeline_with_a_clip(connected)
+        asked = RenderPicture(
+            profile="main",
+            size=(1280, 720),
+            scaling="fill",
+            bitrate=8_000_000,
+            max_bitrate=12_000_000,
+            keyframe_interval=48,
+            b_frames=2,
+            encoder="hevc_nvenc",
+            start_timecode="01:00:00:00",
+        )
+
+        film = await connected.render(timeline, tmp_path / "film.mp4", codec="hevc", picture=asked)
+        await asyncio.wait_for(film.finished(), 5)
+        with pytest.raises(EngineError) as odd:
+            await connected.render(
+                timeline, tmp_path / "odd.mp4", picture=RenderPicture(size=(1281, 720))
+            )
+        with pytest.raises(EngineError) as rated:
+            await connected.render(
+                timeline,
+                tmp_path / "rated.mov",
+                codec="prores",
+                picture=RenderPicture(bitrate=8_000_000),
+            )
+        with pytest.raises(EngineError) as alone:
+            await connected.render(
+                timeline,
+                tmp_path / "sound.wav",
+                video=False,
+                picture=RenderPicture(size=(1280, 720)),
+            )
+        await connected.aclose()
+
+        sent = fake.rendered[0]
+        assert {key: sent[key] for key in asked.params()} == {
+            "profile": "main",
+            "size": {"width": 1280, "height": 720, "scaling": "fill"},
+            "bitrate": {"average": 8_000_000, "max": 12_000_000},
+            "keyframe_interval": 48,
+            "b_frames": 2,
+            "encoder": "hevc_nvenc",
+            "start_timecode": "01:00:00:00",
+        }
+        assert "alpha" not in sent
+        assert (odd.value.code, odd.value.data) == (-32602, {"reason": "size"})
+        assert (rated.value.code, rated.value.data) == (-32602, {"reason": "video_bitrate"})
+        assert alone.value.code == -32602
+        # What is left out is left to the engine; what goes with another is not given alone.
+        assert RenderPicture(size=(640, 360)).params() == {"size": {"width": 640, "height": 360}}
+        assert RenderPicture(bitrate=5_000_000).params() == {"bitrate": {"average": 5_000_000}}
+        with pytest.raises(ValueError, match="size"):
+            RenderPicture(scaling="fit")
+        with pytest.raises(ValueError, match="bitrate"):
+            RenderPicture(max_bitrate=5_000_000)
+
+
 def test_what_a_render_tells_is_read_as_the_protocol_says_it() -> None:
     said = {"job": "r1", "state": "running", "frame": 3, "frames": 9, "fps": 24}
 

@@ -391,25 +391,62 @@ class RenderAudio:
         return said
 
 
-RenderProfile = Literal["proxy", "lt", "422", "hq", "4444", "4444xq"]
+RenderProfile = Literal[
+    "proxy", "lt", "422", "hq", "4444", "4444xq", "baseline", "main", "high", "main10"
+]
 """A profile of the picture of an export: of ProRes, 422 Proxy, 422 LT, 422, 422 HQ, 4444 or
-4444 XQ."""
+4444 XQ; of H.264, Baseline, Main or High; of HEVC, Main (8 bits) or Main 10 (10 bits)."""
+
+RenderScaling = Literal["fit", "fill", "stretch"]
+"""How the picture of a timeline is made the size of the picture of a file: the whole of it as
+large as fits, with bars; the picture filled, what lies beyond it cut away; or the whole
+stretched over the whole."""
 
 
 @dataclass(frozen=True)
 class RenderPicture:
     """What else the picture of an export is encoded by, the engine's own where it is not given.
 
-    See ``PROTOCOL.md``, Rendering a timeline.
+    See ``PROTOCOL.md``, Rendering a timeline and The picture of an export. An export that
+    gives none of it is rendered as it always was.
 
     Attributes:
-        profile: The profile of ProRes; that of the quality (422, 422 LT, 422 Proxy) by default.
+        profile: The profile of the picture; of ProRes that of the quality (422, 422 LT, 422
+            Proxy) by default, of H.264 High, of HEVC Main or Main 10 as its bits say.
         alpha: Whether the film has alpha, nothing where the timeline has nothing: of the
             profiles ``4444`` and ``4444xq`` alone.
+        size: The width and height of the picture of the file, each even, from 2 to 16384; that
+            of the timeline by default.
+        scaling: How the picture of the timeline is made that size; fitted by default.
+        bitrate: The mean bits a second of H.264 or HEVC; a constant quality by default.
+        max_bitrate: The most bits a second; one and a half times the mean by default.
+        keyframe_interval: The most frames from a key frame to the next, of H.264 or HEVC;
+            about 2 s of them by default.
+        b_frames: The most B-frames between two frames that are not, of H.264 or HEVC.
+        encoder: The encoder, as libavcodec names it (``hevc_nvenc``); the first that opens by
+            default.
+        start_timecode: The timecode of the first frame (``01:00:00:00``); none by default.
+
+    Raises:
+        ValueError: A way to scale without a size, or a most without a mean of bits.
     """
 
     profile: RenderProfile | None = None
     alpha: bool = False
+    size: tuple[int, int] | None = None
+    scaling: RenderScaling | None = None
+    bitrate: int | None = None
+    max_bitrate: int | None = None
+    keyframe_interval: int | None = None
+    b_frames: int | None = None
+    encoder: str | None = None
+    start_timecode: str | None = None
+
+    def __post_init__(self) -> None:
+        if self.scaling is not None and self.size is None:
+            raise ValueError("a picture is scaled to a size: give the size too")
+        if self.max_bitrate is not None and self.bitrate is None:
+            raise ValueError("the most bits a second go with their mean: give the bitrate too")
 
     def params(self) -> dict[str, Any]:
         """As ``render.start`` takes it: only what is given."""
@@ -418,6 +455,20 @@ class RenderPicture:
             said["profile"] = self.profile
         if self.alpha:
             said["alpha"] = True
+        if self.size is not None:
+            size: dict[str, Any] = {"width": self.size[0], "height": self.size[1]}
+            if self.scaling is not None:
+                size["scaling"] = self.scaling
+            said["size"] = size
+        if self.bitrate is not None:
+            rate = {"average": self.bitrate}
+            if self.max_bitrate is not None:
+                rate["max"] = self.max_bitrate
+            said["bitrate"] = rate
+        for key in ("keyframe_interval", "b_frames", "encoder", "start_timecode"):
+            value = getattr(self, key)
+            if value is not None:
+                said[key] = value
         return said
 
 
@@ -1772,8 +1823,10 @@ class Engine:
                 Normalization; the engine's defaults where it is not given.
             video: Whether the picture is rendered; without it the sound is rendered alone,
                 into a ``.wav`` or an ``.m4a``, and ``codec`` and ``quality`` are not sent.
-            picture: What else the picture is encoded by: the profile of ProRes and its alpha;
-                nothing of it is sent where it is not given.
+            picture: What else the picture is encoded by: its profile, its alpha, its size and
+                how it is scaled to it, its rate of bits, its key frames and B-frames, its
+                encoder and the timecode of its first frame; nothing of it is sent where it is
+                not given.
 
         Raises:
             EngineError: The engine refused: no such timeline (``missing``), a relative path, a
@@ -1781,7 +1834,10 @@ class Engine:
                 the timeline's (``subtitle_track``), a revision that is not the project's, or a
                 bus, rate, codec, rate of bits, standard or target of the sound that cannot be
                 (``bus``, ``rate``, ``audio_codec``, ``bitrate``, ``standard``, ``target``), or
-                a profile or an alpha that the codec cannot have (``profile``, ``alpha``).
+                a profile or an alpha that the codec cannot have (``profile``, ``alpha``), or
+                a size, rate of bits, interval of key frames, B-frames, encoder or timecode that
+                cannot be (``size``, ``video_bitrate``, ``keyframe_interval``, ``b_frames``,
+                ``encoder``, ``start_timecode``).
         """
         params: dict[str, Any] = {
             "timeline": timeline,

@@ -67,6 +67,23 @@ impl EncoderPath {
         }
     }
 
+    /// Every encoder, on whatever system.
+    pub const ALL: [EncoderPath; 5] = [
+        Self::Nvenc,
+        Self::Qsv,
+        Self::Amf,
+        Self::VideoToolbox,
+        Self::ProResKs,
+    ];
+
+    /// The encoder whose encoder of `codec` libav names `name` (`hevc_nvenc`), if there is one.
+    #[must_use]
+    pub fn named(name: &str, codec: Codec) -> Option<EncoderPath> {
+        Self::ALL
+            .into_iter()
+            .find(|encoder| encoder.encoder_name(codec) == Some(name))
+    }
+
     /// The name of its encoder of `codec` in libav (`hevc_nvenc`), if it encodes `codec`.
     #[must_use]
     pub fn encoder_name(self, codec: Codec) -> Option<&'static str> {
@@ -184,6 +201,82 @@ impl ProResProfile {
     }
 }
 
+/// The bits a second that a picture is encoded at, where its rate is not set by its quality:
+/// the mean that the encoder aims at, and the most that it may reach.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct BitRate {
+    /// The mean, bits a second.
+    pub mean: u64,
+    /// The most, bits a second: at least the mean.
+    pub most: u64,
+}
+
+/// A profile of H.264 or of HEVC.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Profile {
+    /// H.264 Baseline (Constrained Baseline, of the encoders that have no other).
+    Baseline,
+    /// H.264 Main, or HEVC Main (8 bits).
+    Main,
+    /// H.264 High.
+    High,
+    /// HEVC Main 10 (10 bits).
+    Main10,
+}
+
+impl Profile {
+    /// Its name, as `encoder` of libav names it.
+    fn option(self, encoder: EncoderPath) -> &'static str {
+        match self {
+            Self::Baseline if encoder == EncoderPath::Amf => "constrained_baseline",
+            Self::Baseline => "baseline",
+            Self::Main => "main",
+            Self::High => "high",
+            Self::Main10 => "main10",
+        }
+    }
+
+    /// Whether it is a profile of a picture of `codec` in `bits` bits.
+    fn fits(self, codec: Codec, bits: u8) -> bool {
+        matches!(
+            (codec, self, bits),
+            (Codec::H264, Self::Baseline | Self::Main | Self::High, 8)
+                | (Codec::Hevc, Self::Main, 8)
+                | (Codec::Hevc, Self::Main10, 10)
+        )
+    }
+}
+
+/// The timecode of the first frame of a file: hours, minutes, seconds and frames, counted
+/// without dropping any, or dropping the first frames of a minute as NTSC does (at 29.97 and
+/// 59.94 frames a second alone).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct Timecode {
+    pub hours: u8,
+    pub minutes: u8,
+    pub seconds: u8,
+    pub frames: u8,
+    pub drop_frame: bool,
+}
+
+impl fmt::Display for Timecode {
+    /// `01:00:00:00`, or `01:00:00;00` where frames are dropped.
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let Self {
+            hours,
+            minutes,
+            seconds,
+            frames,
+            drop_frame,
+        } = *self;
+        let mark = if drop_frame { ';' } else { ':' };
+        write!(
+            formatter,
+            "{hours:02}:{minutes:02}:{seconds:02}{mark}{frames:02}"
+        )
+    }
+}
+
 /// What else a picture is encoded by, beside its [`VideoSettings`]: nothing by default, and
 /// then it is encoded as it always was.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -194,14 +287,25 @@ pub struct VideoOptions {
     /// Whether the picture has alpha: of `ProRes` 4444 and 4444 XQ alone, whose frames are then
     /// given with a plane of alpha ([`Writer::video_native`]), written in 16 bits.
     pub alpha: bool,
+    /// The bits a second of H.264 and HEVC, a mean with a most; where there is none, the rate
+    /// is set by the quality (a constant quality), as it always was.
+    pub bit_rate: Option<BitRate>,
+    /// The most frames from a key frame to the next, of H.264 and HEVC; where there is none,
+    /// about 2 s of them.
+    pub key_interval: Option<u32>,
+    /// The most B-frames between two frames that are not, of H.264 and HEVC; where there is
+    /// none, as the encoder has it.
+    pub b_frames: Option<u8>,
+    /// The profile of H.264 or HEVC; where there is none, High of H.264 and Main or Main 10 of
+    /// HEVC, as its bits say.
+    pub profile: Option<Profile>,
+    /// The timecode of the first frame, which the file says (in `QuickTime` and MP4, by a
+    /// timecode track); where there is none, the file says no timecode.
+    pub timecode: Option<Timecode>,
 }
 
 impl VideoOptions {
     /// The profile of `ProRes` that a picture of `settings` is written in.
-    #[allow(
-        clippy::trivially_copy_pass_by_ref,
-        reason = "it grows with what more is asked of a picture"
-    )]
     fn prores_of(&self, settings: &VideoSettings) -> ProResProfile {
         self.prores
             .unwrap_or_else(|| ProResProfile::of(settings.quality))
@@ -532,10 +636,6 @@ fn check_audio(settings: &AudioSettings, container: Container) -> Result<(), Med
 
 /// Refuse a picture that cannot be written so, before anything is opened.
 #[allow(clippy::too_many_lines, reason = "each thing that cannot be, in turn")]
-#[allow(
-    clippy::trivially_copy_pass_by_ref,
-    reason = "it grows with what more is asked of a picture"
-)]
 fn check(
     settings: &VideoSettings,
     container: Container,
@@ -548,6 +648,58 @@ fn check(
     if options.alpha && !(settings.codec == Codec::ProRes && options.prores_of(settings).is_4444())
     {
         return refuse("alpha is written in ProRes 4444 or 4444 XQ");
+    }
+    if settings.codec == Codec::ProRes
+        && (options.bit_rate.is_some()
+            || options.key_interval.is_some()
+            || options.b_frames.is_some())
+    {
+        return refuse(
+            "ProRes is written at the rate of its profile, every frame a key frame: it takes \
+             no rate of bits, interval of key frames or B-frames",
+        );
+    }
+    if options
+        .bit_rate
+        .is_some_and(|rate| rate.mean == 0 || rate.most < rate.mean)
+    {
+        return refuse("a rate of bits is a mean above 0 and a most that is no less");
+    }
+    let whole = |rate: u64| usize::try_from(rate).is_ok() && i64::try_from(rate).is_ok();
+    if options
+        .bit_rate
+        .is_some_and(|rate| !whole(rate.mean) || !whole(rate.most))
+    {
+        return refuse("a rate of bits too high");
+    }
+    if options.key_interval == Some(0) {
+        return refuse("a key frame is written every frame or more");
+    }
+    if options
+        .profile
+        .is_some_and(|profile| !profile.fits(settings.codec, settings.bits))
+    {
+        return refuse(
+            "a profile is baseline, main or high of H.264, main of HEVC of 8 bits or main10 \
+             of HEVC of 10",
+        );
+    }
+    if let Some(timecode) = &options.timecode {
+        let Rate { num, den } = settings.rate;
+        // The frames of a second, to the whole number above; NTSC's rates drop frames.
+        let frames = u64::from(num).div_ceil(u64::from(den).max(1));
+        let drops = den == 1001 && (num == 30000 || num == 60000);
+        if timecode.hours > 23
+            || timecode.minutes > 59
+            || timecode.seconds > 59
+            || u64::from(timecode.frames) >= frames
+            || (timecode.drop_frame && !drops)
+        {
+            return refuse(
+                "a timecode is hours to 23, minutes and seconds to 59 and a frame of the \
+                 second, dropping frames at 29.97 or 59.94 frames a second alone",
+            );
+        }
     }
     if settings.width == 0
         || settings.height == 0
@@ -579,10 +731,6 @@ fn check(
 
 /// The format that the encoder of a picture is given its frames in: of `ProRes`, 4:2:2 in 10
 /// bits, or 4:4:4 for 4444 and 4444 XQ, with a plane of alpha where the picture has alpha.
-#[allow(
-    clippy::trivially_copy_pass_by_ref,
-    reason = "it grows with what more is asked of a picture"
-)]
 fn input_format(settings: &VideoSettings, options: &VideoOptions) -> Pixel {
     match (settings.codec, settings.bits) {
         (Codec::ProRes, _) => match (options.prores_of(settings).is_4444(), options.alpha) {
@@ -595,12 +743,134 @@ fn input_format(settings: &VideoSettings, options: &VideoOptions) -> Pixel {
     }
 }
 
+/// What an encoder of a picture is opened with, beside the size, the rate and the colours of
+/// the picture: worked out of the settings before anything is opened ([`recipe`]), so that it
+/// can be held to what it always was.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+struct Recipe {
+    /// A key frame at least every so many frames.
+    gop: u32,
+    /// The mean bits a second that are aimed at; 0 where the rate is set by quality.
+    bit_rate: usize,
+    /// The most bits a second, where the rate is set by bits.
+    max_bit_rate: Option<usize>,
+    /// The most B-frames between two frames that are not, where it is said.
+    b_frames: Option<usize>,
+    /// The quality of the whole picture, of the encoders that take it so (the ICQ of Quick
+    /// Sync, the lambda of `VideoToolbox`).
+    global_quality: Option<i32>,
+    /// Whether that quality is a fixed scale (`VideoToolbox`).
+    fixed_quality: bool,
+    /// Whether it is coded on the processor, a frame on each thread (`ProRes`).
+    frame_threads: bool,
+    /// The options of the encoder's own, by their names, in the order they are given.
+    options: Vec<(&'static str, String)>,
+}
+
+/// What `encoder` is opened with for a picture of `settings`, and what else `given` asks of
+/// it. With nothing more asked, it is what every file was written with.
+#[allow(clippy::too_many_lines, reason = "each encoder in turn")]
+fn recipe(encoder: EncoderPath, settings: &VideoSettings, given: &VideoOptions) -> Recipe {
+    let codec = settings.codec;
+    let mut options: Vec<(&'static str, String)> = Vec::new();
+    // An option said twice is the last that was said, where the first stood.
+    let mut set = |name: &'static str, value: &str| match options
+        .iter_mut()
+        .find(|(said, _)| *said == name)
+    {
+        Some((_, was)) => value.clone_into(was),
+        None => options.push((name, value.to_owned())),
+    };
+    // A key frame every 2 s or so, so that the file is sought in quickly; or as often as asked.
+    let every = (2 * u64::from(settings.rate.num)).div_ceil(u64::from(settings.rate.den).max(1));
+    let gop = given
+        .key_interval
+        .unwrap_or_else(|| u32::try_from(every).unwrap_or(u32::MAX))
+        .max(1);
+    let quantizer = settings.quality.quantizer();
+    let (mut global_quality, mut fixed_quality, mut frame_threads) = (None, false, false);
+    // H.264 in its High profile, which some encoders do not choose by themselves; HEVC in Main
+    // or Main 10, as the bits of its frames say.
+    if codec == Codec::H264 && encoder != EncoderPath::VideoToolbox {
+        set("profile", "high");
+    }
+    // HEVC of 10 bits is Main 10, as HDR10 and HLG are written, asked for by name of NVENC.
+    if codec == Codec::Hevc && settings.bits > 8 && encoder == EncoderPath::Nvenc {
+        set("profile", "main10");
+    }
+    // The profile asked for, by the name that the encoder has for it.
+    if let Some(profile) = given.profile {
+        set("profile", profile.option(encoder));
+    }
+    // The rate is set by quality, the bits a second left at 0 (their default is 200 kb/s); or
+    // by a mean of bits a second with a most, each encoder in its mode of a varying rate.
+    let by_quality = given.bit_rate.is_none();
+    match encoder {
+        EncoderPath::Nvenc => {
+            set("preset", "p5");
+            set("tune", "hq");
+            set("rc", "vbr");
+            if by_quality {
+                set("cq", &quantizer.to_string());
+            }
+        }
+        EncoderPath::Qsv => {
+            // A global quality without a highest rate is ICQ, its constant quality; a rate
+            // with a most above it, its VBR.
+            if by_quality {
+                global_quality = Some(i32::try_from(quantizer).unwrap_or(23));
+            }
+        }
+        EncoderPath::Amf => {
+            if by_quality {
+                set("rc", "cqp");
+                set("quality", "quality");
+                for frame in ["qp_i", "qp_p", "qp_b"] {
+                    set(frame, &quantizer.to_string());
+                }
+            } else {
+                set("rc", "vbr_peak");
+                set("quality", "quality");
+            }
+        }
+        EncoderPath::VideoToolbox => {
+            // A constant quality of 0 to 100, in units of lambda.
+            if by_quality {
+                let quality = match settings.quality {
+                    Quality::High => 75,
+                    Quality::Medium => 60,
+                    Quality::Small => 45,
+                };
+                fixed_quality = true;
+                global_quality = Some(quality * ff::ffi::FF_QP2LAMBDA);
+            }
+        }
+        EncoderPath::ProResKs => {
+            // Its frames say who made them as libav has it, `Lavc`: not as Apple's encoder.
+            set("profile", given.prores_of(settings).option());
+            // Alpha in 16 bits, as the frames give it; a picture without alpha has none.
+            if given.alpha {
+                set("alpha_bits", "16");
+            }
+            // ProRes is coded on the processor, a frame on each thread.
+            frame_threads = true;
+        }
+    }
+    let bits = |rate: u64| usize::try_from(rate).unwrap_or(usize::MAX);
+    Recipe {
+        gop,
+        bit_rate: given.bit_rate.map_or(0, |rate| bits(rate.mean)),
+        max_bit_rate: given.bit_rate.map(|rate| bits(rate.most)),
+        b_frames: given.b_frames.map(usize::from),
+        global_quality,
+        fixed_quality,
+        frame_threads,
+        options,
+    }
+}
+
 /// Open the encoder of a picture, for a file whose header holds what the decoder needs (as MP4
 /// and `QuickTime` have it); the reason it cannot be opened, if it cannot.
-#[allow(
-    clippy::trivially_copy_pass_by_ref,
-    reason = "it grows with what more is asked of a picture"
-)]
 fn open_video(
     encoder: EncoderPath,
     settings: &VideoSettings,
@@ -622,67 +892,34 @@ fn open_video(
         i32::try_from(num).map_err(|_| "a rate too high")?,
         i32::try_from(den).map_err(|_| "a rate too high")?,
     );
+    let recipe = recipe(encoder, settings, given);
     context.set_width(settings.width);
     context.set_height(settings.height);
     context.set_format(input_format(settings, given));
     context.set_time_base((den, num));
     context.set_frame_rate(Some((num, den)));
-    // A key frame every 2 s or so, so that the file is sought in quickly.
-    let every = (2 * u64::from(settings.rate.num)).div_ceil(u64::from(settings.rate.den));
-    context.set_gop(u32::try_from(every).unwrap_or(u32::MAX).max(1));
-    // Rate is set by quality, not by bits a second (whose default is 200 kb/s).
-    context.set_bit_rate(0);
+    context.set_gop(recipe.gop);
+    context.set_bit_rate(recipe.bit_rate);
+    if let Some(most) = recipe.max_bit_rate {
+        context.set_max_bit_rate(most);
+    }
+    if let Some(most) = recipe.b_frames {
+        context.set_max_b_frames(most);
+    }
     ffi::tag(&mut context, tags);
     let mut flags = ff::codec::Flags::GLOBAL_HEADER;
-    let quantizer = settings.quality.quantizer();
+    if recipe.fixed_quality {
+        flags |= ff::codec::Flags::QSCALE;
+    }
+    if let Some(quality) = recipe.global_quality {
+        context.set_global_quality(quality);
+    }
+    if recipe.frame_threads {
+        ffi::set_threads(&mut context, 0, true);
+    }
     let mut options = ff::Dictionary::new();
-    // H.264 in its High profile, which some encoders do not choose by themselves; HEVC in Main
-    // or Main 10, as the bits of its frames say.
-    if codec == Codec::H264 && encoder != EncoderPath::VideoToolbox {
-        options.set("profile", "high");
-    }
-    // HEVC of 10 bits is Main 10, as HDR10 and HLG are written, asked for by name of NVENC.
-    if codec == Codec::Hevc && settings.bits > 8 && encoder == EncoderPath::Nvenc {
-        options.set("profile", "main10");
-    }
-    match encoder {
-        EncoderPath::Nvenc => {
-            options.set("preset", "p5");
-            options.set("tune", "hq");
-            options.set("rc", "vbr");
-            options.set("cq", &quantizer.to_string());
-        }
-        EncoderPath::Qsv => {
-            // A global quality without a highest rate is ICQ, its constant quality.
-            context.set_global_quality(i32::try_from(quantizer).unwrap_or(23));
-        }
-        EncoderPath::Amf => {
-            options.set("rc", "cqp");
-            options.set("quality", "quality");
-            for frame in ["qp_i", "qp_p", "qp_b"] {
-                options.set(frame, &quantizer.to_string());
-            }
-        }
-        EncoderPath::VideoToolbox => {
-            // A constant quality of 0 to 100, in units of lambda.
-            let quality = match settings.quality {
-                Quality::High => 75,
-                Quality::Medium => 60,
-                Quality::Small => 45,
-            };
-            flags |= ff::codec::Flags::QSCALE;
-            context.set_global_quality(quality * ff::ffi::FF_QP2LAMBDA);
-        }
-        EncoderPath::ProResKs => {
-            options.set("profile", given.prores_of(settings).option());
-            // Alpha in 16 bits, as the frames give it; a picture without alpha has none.
-            if given.alpha {
-                options.set("alpha_bits", "16");
-            }
-            // Its frames say who made them as libav has it, `Lavc`: not as Apple's encoder.
-            // ProRes is coded on the processor, a frame on each thread.
-            ffi::set_threads(&mut context, 0, true);
-        }
+    for (word, value) in &recipe.options {
+        options.set(word, value);
     }
     context.set_flags(flags);
     context
@@ -1150,6 +1387,13 @@ impl Writer {
             stream.set_time_base(opened.time_base());
             stream.set_rate(rate);
             stream.set_avg_frame_rate(rate);
+            // The timecode of the first frame, which MP4 and QuickTime keep in a track of
+            // timecode beside the picture.
+            if let Some(timecode) = &options.timecode {
+                let mut said = ff::Dictionary::new();
+                said.set("timecode", &timecode.to_string());
+                stream.set_metadata(said);
+            }
             stream.index()
         };
         if video.codec == Codec::Hevc {
@@ -1557,5 +1801,332 @@ fn described(error: ff::Error) -> String {
         format!("{error:?}")
     } else {
         text
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A picture of 1080p at 29.97 frames a second.
+    fn picture(codec: Codec, bits: u8, quality: Quality) -> VideoSettings {
+        VideoSettings {
+            codec,
+            width: 1920,
+            height: 1080,
+            rate: Rate {
+                num: 30000,
+                den: 1001,
+            },
+            bits,
+            quality,
+        }
+    }
+
+    /// The options of a recipe, as a command line would say them.
+    fn said(recipe: &Recipe) -> String {
+        let options: Vec<String> = recipe
+            .options
+            .iter()
+            .map(|(name, value)| format!("{name}={value}"))
+            .collect();
+        options.join(" ")
+    }
+
+    /// Every encoder is opened, where nothing more is asked of it, with what it was opened with
+    /// before anything more could be asked: its options by their names and values, a key frame
+    /// every 2 s, the rate set by quality, and nothing said of B-frames. This is written out,
+    /// encoder by encoder, as the files of every version before were written.
+    #[test]
+    fn an_encoder_is_opened_as_it_always_was_where_nothing_more_is_asked() {
+        use EncoderPath::{Amf, Nvenc, ProResKs, Qsv, VideoToolbox};
+        let plain = VideoOptions::default();
+        let lambda = ff::ffi::FF_QP2LAMBDA;
+        #[rustfmt::skip]
+        let always = [
+            (Nvenc, Codec::H264, 8, Quality::High, "profile=high preset=p5 tune=hq rc=vbr cq=18", None),
+            (Nvenc, Codec::H264, 8, Quality::Medium, "profile=high preset=p5 tune=hq rc=vbr cq=23", None),
+            (Nvenc, Codec::H264, 8, Quality::Small, "profile=high preset=p5 tune=hq rc=vbr cq=28", None),
+            (Nvenc, Codec::Hevc, 8, Quality::High, "preset=p5 tune=hq rc=vbr cq=18", None),
+            (Nvenc, Codec::Hevc, 10, Quality::Medium, "profile=main10 preset=p5 tune=hq rc=vbr cq=23", None),
+            (Nvenc, Codec::Hevc, 10, Quality::Small, "profile=main10 preset=p5 tune=hq rc=vbr cq=28", None),
+            (Qsv, Codec::H264, 8, Quality::High, "profile=high", Some(18)),
+            (Qsv, Codec::H264, 8, Quality::Small, "profile=high", Some(28)),
+            (Qsv, Codec::Hevc, 8, Quality::Medium, "", Some(23)),
+            (Qsv, Codec::Hevc, 10, Quality::High, "", Some(18)),
+            (Amf, Codec::H264, 8, Quality::Medium, "profile=high rc=cqp quality=quality qp_i=23 qp_p=23 qp_b=23", None),
+            (Amf, Codec::Hevc, 8, Quality::High, "rc=cqp quality=quality qp_i=18 qp_p=18 qp_b=18", None),
+            (Amf, Codec::Hevc, 10, Quality::Small, "rc=cqp quality=quality qp_i=28 qp_p=28 qp_b=28", None),
+            (VideoToolbox, Codec::H264, 8, Quality::High, "", Some(75 * lambda)),
+            (VideoToolbox, Codec::H264, 8, Quality::Medium, "", Some(60 * lambda)),
+            (VideoToolbox, Codec::Hevc, 10, Quality::Small, "", Some(45 * lambda)),
+            (ProResKs, Codec::ProRes, 10, Quality::High, "profile=standard", None),
+            (ProResKs, Codec::ProRes, 10, Quality::Medium, "profile=lt", None),
+            (ProResKs, Codec::ProRes, 10, Quality::Small, "profile=proxy", None),
+            (ProResKs, Codec::ProRes, 8, Quality::High, "profile=standard", None),
+            (Nvenc, Codec::Hevc, 8, Quality::Small, "preset=p5 tune=hq rc=vbr cq=28", None),
+        ];
+        for (encoder, codec, bits, quality, options, global_quality) in always {
+            let what = format!("{encoder} of {} in {bits} bits, {quality:?}", codec.name());
+            let recipe = recipe(encoder, &picture(codec, bits, quality), &plain);
+            assert_eq!(said(&recipe), options, "{what}");
+            assert_eq!(recipe.global_quality, global_quality, "{what}");
+            // 2 s of 29.97 frames a second, to the frame above; no rate of bits; no B-frames said.
+            assert_eq!(
+                (
+                    recipe.gop,
+                    recipe.bit_rate,
+                    recipe.max_bit_rate,
+                    recipe.b_frames
+                ),
+                (60, 0, None, None),
+                "{what}"
+            );
+            assert_eq!(recipe.fixed_quality, encoder == VideoToolbox, "{what}");
+            assert_eq!(recipe.frame_threads, encoder == ProResKs, "{what}");
+            // And the frames are given in the format they always were.
+            let format = match (codec, bits) {
+                (Codec::ProRes, _) => Pixel::YUV422P10LE,
+                (_, 10) => Pixel::P010LE,
+                _ => Pixel::NV12,
+            };
+            assert_eq!(
+                input_format(&picture(codec, bits, quality), &plain),
+                format,
+                "{what}"
+            );
+        }
+        // A key frame every 2 s at other rates: 50 at 25, 48 at 23.976, 120 at 59.94.
+        for (num, den, gop) in [
+            (25, 1, 50),
+            (24000, 1001, 48),
+            (60000, 1001, 120),
+            (1, 2, 1),
+        ] {
+            let settings = VideoSettings {
+                rate: Rate { num, den },
+                ..picture(Codec::H264, 8, Quality::High)
+            };
+            assert_eq!(recipe(Nvenc, &settings, &plain).gop, gop);
+        }
+    }
+
+    /// What more is asked changes what it names, and nothing else.
+    #[test]
+    #[allow(clippy::too_many_lines, reason = "each thing asked in turn")]
+    fn what_more_is_asked_of_an_encoder_changes_what_it_names_alone() {
+        use EncoderPath::{Amf, Nvenc, ProResKs, Qsv, VideoToolbox};
+        let h264 = picture(Codec::H264, 8, Quality::Medium);
+        let hevc = picture(Codec::Hevc, 10, Quality::Medium);
+        let rated = VideoOptions {
+            bit_rate: Some(BitRate {
+                mean: 8_000_000,
+                most: 12_000_000,
+            }),
+            ..VideoOptions::default()
+        };
+        // A mean of bits with a most: no quality is said, each encoder in its varying rate.
+        for (encoder, options) in [
+            (Nvenc, "profile=high preset=p5 tune=hq rc=vbr"),
+            (Qsv, "profile=high"),
+            (Amf, "profile=high rc=vbr_peak quality=quality"),
+            (VideoToolbox, ""),
+        ] {
+            let recipe = recipe(encoder, &h264, &rated);
+            assert_eq!(said(&recipe), options, "{encoder}");
+            assert_eq!(
+                (recipe.bit_rate, recipe.max_bit_rate, recipe.global_quality),
+                (8_000_000, Some(12_000_000), None),
+                "{encoder}"
+            );
+            assert!(!recipe.fixed_quality, "{encoder}");
+            assert_eq!(recipe.gop, 60);
+        }
+        // Key frames, B-frames and a profile: each alone.
+        let keyed = VideoOptions {
+            key_interval: Some(12),
+            ..VideoOptions::default()
+        };
+        let plain = recipe(Nvenc, &h264, &VideoOptions::default());
+        assert_eq!(
+            recipe(Nvenc, &h264, &keyed),
+            Recipe {
+                gop: 12,
+                ..plain.clone()
+            }
+        );
+        let between = VideoOptions {
+            b_frames: Some(2),
+            ..VideoOptions::default()
+        };
+        assert_eq!(
+            recipe(Nvenc, &h264, &between),
+            Recipe {
+                b_frames: Some(2),
+                ..plain.clone()
+            }
+        );
+        let profiled = |profile| VideoOptions {
+            profile: Some(profile),
+            ..VideoOptions::default()
+        };
+        let main = recipe(Nvenc, &h264, &profiled(Profile::Main));
+        assert_eq!(said(&main), "profile=main preset=p5 tune=hq rc=vbr cq=23");
+        let baseline = recipe(Amf, &h264, &profiled(Profile::Baseline));
+        assert!(said(&baseline).starts_with("profile=constrained_baseline rc=cqp"));
+        let high = recipe(VideoToolbox, &h264, &profiled(Profile::High));
+        assert_eq!(said(&high), "profile=high");
+        let ten = recipe(Qsv, &hevc, &profiled(Profile::Main10));
+        assert_eq!(
+            (said(&ten).as_str(), ten.global_quality),
+            ("profile=main10", Some(23))
+        );
+        // The profiles of ProRes, and alpha.
+        let prores = picture(Codec::ProRes, 10, Quality::Small);
+        for (profile, name) in ProResProfile::ALL
+            .into_iter()
+            .zip(["proxy", "lt", "standard", "hq", "4444", "4444xq"])
+        {
+            let options = VideoOptions {
+                prores: Some(profile),
+                ..VideoOptions::default()
+            };
+            assert_eq!(
+                said(&recipe(ProResKs, &prores, &options)),
+                format!("profile={name}")
+            );
+            let format = if profile.is_4444() {
+                Pixel::YUV444P10LE
+            } else {
+                Pixel::YUV422P10LE
+            };
+            assert_eq!(input_format(&prores, &options), format);
+        }
+        let with_alpha = VideoOptions {
+            prores: Some(ProResProfile::P4444Xq),
+            alpha: true,
+            ..VideoOptions::default()
+        };
+        assert_eq!(
+            said(&recipe(ProResKs, &prores, &with_alpha)),
+            "profile=4444xq alpha_bits=16"
+        );
+        assert_eq!(input_format(&prores, &with_alpha), Pixel::YUVA444P10LE);
+        // A timecode is said of the file, not of the encoder.
+        let timed = VideoOptions {
+            timecode: Some(Timecode {
+                hours: 1,
+                minutes: 0,
+                seconds: 0,
+                frames: 0,
+                drop_frame: false,
+            }),
+            ..VideoOptions::default()
+        };
+        assert_eq!(recipe(Nvenc, &h264, &timed), plain);
+        assert_eq!(timed.timecode.unwrap().to_string(), "01:00:00:00");
+        let dropped = Timecode {
+            hours: 23,
+            minutes: 59,
+            seconds: 59,
+            frames: 29,
+            drop_frame: true,
+        };
+        assert_eq!(dropped.to_string(), "23:59:59;29");
+    }
+
+    #[test]
+    #[allow(clippy::too_many_lines, reason = "each thing asked in turn")]
+    fn what_cannot_be_asked_of_a_codec_is_refused_before_anything_is_opened() {
+        let mov = Container::Mov;
+        let refused = |settings: &VideoSettings, options: VideoOptions| {
+            matches!(
+                check(settings, mov, &options),
+                Err(MediaError::Unsupported(_))
+            )
+        };
+        let h264 = picture(Codec::H264, 8, Quality::High);
+        let hevc8 = picture(Codec::Hevc, 8, Quality::High);
+        let hevc10 = picture(Codec::Hevc, 10, Quality::High);
+        let prores = picture(Codec::ProRes, 10, Quality::High);
+        let plain = VideoOptions::default();
+        for settings in [&h264, &hevc8, &hevc10, &prores] {
+            assert!(!refused(settings, plain));
+        }
+        let rate = |mean, most| VideoOptions {
+            bit_rate: Some(BitRate { mean, most }),
+            ..plain
+        };
+        assert!(!refused(&h264, rate(5_000_000, 5_000_000)));
+        assert!(refused(&h264, rate(0, 5_000_000)));
+        assert!(refused(&h264, rate(5_000_000, 4_999_999)));
+        assert!(refused(&h264, rate(u64::MAX, u64::MAX)));
+        let keyed = |frames| VideoOptions {
+            key_interval: Some(frames),
+            ..plain
+        };
+        assert!(!refused(&hevc8, keyed(1)) && refused(&hevc8, keyed(0)));
+        let between = VideoOptions {
+            b_frames: Some(2),
+            ..plain
+        };
+        assert!(!refused(&h264, between));
+        // ProRes takes none of the three.
+        assert!(refused(&prores, rate(5_000_000, 5_000_000)));
+        assert!(refused(&prores, keyed(12)) && refused(&prores, between));
+        // A profile is of its codec and its bits.
+        let profiled = |profile| VideoOptions {
+            profile: Some(profile),
+            ..plain
+        };
+        for (settings, fitting) in [
+            (&h264, [true, true, true, false]),
+            (&hevc8, [false, true, false, false]),
+            (&hevc10, [false, false, false, true]),
+            (&prores, [false, false, false, false]),
+        ] {
+            let every = [
+                Profile::Baseline,
+                Profile::Main,
+                Profile::High,
+                Profile::Main10,
+            ];
+            for (profile, fits) in every.into_iter().zip(fitting) {
+                assert_eq!(
+                    refused(settings, profiled(profile)),
+                    !fits,
+                    "{profile:?} of {settings:?}"
+                );
+            }
+        }
+        // A timecode is a time of the day, its frame one of the second; frames are dropped at
+        // 29.97 and 59.94 alone.
+        let timed = |hours, minutes, seconds, frames, drop_frame| VideoOptions {
+            timecode: Some(Timecode {
+                hours,
+                minutes,
+                seconds,
+                frames,
+                drop_frame,
+            }),
+            ..plain
+        };
+        assert!(!refused(&h264, timed(23, 59, 59, 29, true)));
+        assert!(!refused(&prores, timed(1, 0, 0, 0, false)));
+        for wrong in [
+            timed(24, 0, 0, 0, false),
+            timed(0, 60, 0, 0, false),
+            timed(0, 0, 60, 0, false),
+            timed(0, 0, 0, 30, false),
+        ] {
+            assert!(refused(&h264, wrong));
+        }
+        let pal = VideoSettings {
+            rate: Rate { num: 25, den: 1 },
+            ..h264
+        };
+        assert!(!refused(&pal, timed(0, 0, 0, 24, false)));
+        assert!(refused(&pal, timed(0, 0, 0, 25, false)));
+        assert!(refused(&pal, timed(0, 0, 0, 0, true)));
     }
 }

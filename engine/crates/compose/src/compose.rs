@@ -95,6 +95,12 @@ const CONVERT_FULL_SHADER: &str = include_str!("convert_full.wgsl");
 /// The shader that takes the colours of a canvas that keeps its alpha out of that alpha.
 const STRAIGHT_SHADER: &str = include_str!("straight.wgsl");
 
+/// The shader that makes the canvas of an export the size of its file.
+const SCALE_SHADER: &str = include_str!("scale.wgsl");
+
+/// The bytes of the uniform of `scale.wgsl`.
+const SCALE_PARAMS_SIZE: u64 = 48;
+
 /// The shader of a stage of colour over the canvas, which, as it is written, copies it.
 const STAGE_SHADER: &str = include_str!("stage.wgsl");
 
@@ -381,7 +387,9 @@ impl ComposeError {
 /// its own format ([`Target::texture`]). An **export** target's canvas is then made NV12 (8 bits)
 /// or P010 (10 bits) on the card, and read back into a [`Picture`] with [`Target::read_picture`];
 /// or, of an export whose chroma is kept ([`Target::export_sampled`]: 4:2:2 or 4:4:4 in 10 bits,
-/// the last with alpha too), into a [`NativePicture`] with [`Target::read_native`].
+/// the last with alpha too), into a [`NativePicture`] with [`Target::read_native`]. The pictures
+/// of an export may be of another size than its canvas ([`Target::export_scaled`]): the canvas
+/// is then made that size on the card before it is made Y'CbCr.
 ///
 /// A target is made for a size and kept from frame to frame; one that is being read must not
 /// be rendered into at the same time (render into another, to read one while the next is drawn).
@@ -430,8 +438,72 @@ impl Sampling {
     }
 }
 
+/// How the canvas of an export is made the size of the pictures of its file, where that is
+/// another size: as `DaVinci Resolve` scales a timeline to the resolution of a render.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum Scaling {
+    /// The whole canvas, as large as fits, in the middle: bars above and below it or beside
+    /// it, black (nothing, of a picture with alpha), where its shape is another.
+    #[default]
+    Fit,
+    /// The picture filled: the canvas as small as covers it, its middle kept and what lies
+    /// beyond the picture, above and below or at the sides, cut away.
+    Fill,
+    /// The whole canvas over the whole picture, wider or higher than it was where the shapes
+    /// differ.
+    Stretch,
+}
+
+impl Scaling {
+    /// The part of a canvas of `canvas` that is shown, and the part of a picture of `picture`
+    /// that it lies over: the left, top, right and bottom of each, in its own pixels. What
+    /// fits lies on whole pixels of the picture, in its middle (to the pixel above and to the
+    /// left where the bars are not alike).
+    #[must_use]
+    pub fn parts(self, canvas: (u32, u32), picture: (u32, u32)) -> ([f64; 4], [f64; 4]) {
+        let (cw, ch) = (f64::from(canvas.0), f64::from(canvas.1));
+        let (pw, ph) = (f64::from(picture.0), f64::from(picture.1));
+        let whole = ([0.0, 0.0, cw, ch], [0.0, 0.0, pw, ph]);
+        if canvas.0 == 0 || canvas.1 == 0 {
+            return whole;
+        }
+        match self {
+            Self::Stretch => whole,
+            Self::Fit => {
+                let scale = (pw / cw).min(ph / ch);
+                let (width, height) = (
+                    (cw * scale).round().clamp(1.0, pw),
+                    (ch * scale).round().clamp(1.0, ph),
+                );
+                let (left, top) = (((pw - width) / 2.0).floor(), ((ph - height) / 2.0).floor());
+                (whole.0, [left, top, left + width, top + height])
+            }
+            Self::Fill => {
+                let scale = (pw / cw).max(ph / ch);
+                let (width, height) = ((pw / scale).min(cw), (ph / scale).min(ch));
+                let (left, top) = ((cw - width) / 2.0, (ch - height) / 2.0);
+                ([left, top, left + width, top + height], whole.1)
+            }
+        }
+    }
+}
+
+/// The picture of an export that is of another size than its canvas: the canvas scaled to it.
+struct Scaled {
+    /// Of the size of the pictures read back, in the format of the canvas.
+    texture: wgpu::Texture,
+    /// The uniform of `scale.wgsl`: the parts of the canvas and of the picture.
+    params: wgpu::Buffer,
+}
+
 /// The buffers that the planes of an export are written into and read back from.
 struct Export {
+    /// The size of the pictures read back: that of the canvas, unless it is scaled.
+    width: u32,
+    height: u32,
+    /// What the canvas is scaled into before it is made Y'CbCr, where the pictures are of
+    /// another size.
+    scaled: Option<Scaled>,
     bits: u8,
     sampling: Sampling,
     /// The bytes from a row of luma (and of alpha) to the next.
@@ -520,7 +592,6 @@ impl Target {
     /// # Errors
     /// The size is none or more than the card takes, `bits` is neither 8 nor 10, or it is 8
     /// and the sampling is not 4:2:0.
-    #[allow(clippy::too_many_lines, reason = "each buffer of the export in turn")]
     pub fn export_sampled(
         gpu: &Arc<Gpu>,
         width: u32,
@@ -528,6 +599,49 @@ impl Target {
         bits: u8,
         sampling: Sampling,
     ) -> Result<Target, ComposeError> {
+        Self::export_of(gpu, (width, height), bits, sampling, None)
+    }
+
+    /// A target for an export whose pictures are `picture` wide and high, of a canvas of
+    /// `width` × `height`: the canvas, composed as that of any export, is made the size of the
+    /// pictures on the card as `scaling` says (fitted, filled or stretched), each pixel the mean
+    /// of what it covers of the canvas, and then made Y'CbCr and read back as
+    /// [`Target::export_sampled`] says. A scene is of the size of the canvas
+    /// ([`Target::size`]); what is read back is of the size of the pictures
+    /// ([`Target::picture_size`]).
+    ///
+    /// # Errors
+    /// As [`Target::export_sampled`], of either size.
+    pub fn export_scaled(
+        gpu: &Arc<Gpu>,
+        width: u32,
+        height: u32,
+        bits: u8,
+        sampling: Sampling,
+        picture: (u32, u32),
+        scaling: Scaling,
+    ) -> Result<Target, ComposeError> {
+        Self::export_of(
+            gpu,
+            (width, height),
+            bits,
+            sampling,
+            Some((picture, scaling)),
+        )
+    }
+
+    /// An export of a canvas of `canvas`, its pictures of that size or of another one, scaled.
+    #[allow(clippy::too_many_lines, reason = "each buffer of the export in turn")]
+    fn export_of(
+        gpu: &Arc<Gpu>,
+        canvas_size: (u32, u32),
+        bits: u8,
+        sampling: Sampling,
+        scaled: Option<((u32, u32), Scaling)>,
+    ) -> Result<Target, ComposeError> {
+        check_size(gpu, canvas_size.0, canvas_size.1)?;
+        // The planes are of the size of the pictures.
+        let (width, height) = scaled.map_or(canvas_size, |(picture, _)| picture);
         check_size(gpu, width, height)?;
         if !matches!(bits, 8 | 10) {
             return Err(ComposeError::Target(format!(
@@ -602,7 +716,34 @@ impl Target {
                 buffer("columbina alpha read", luma_size, read),
             )
         });
+        let scaled = scaled.map(|(picture, scaling)| {
+            let params = buffer(
+                "columbina scale",
+                SCALE_PARAMS_SIZE,
+                wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            );
+            let (from, to) = scaling.parts(canvas_size, picture);
+            #[allow(clippy::cast_possible_truncation, reason = "places in pixels")]
+            let values: Vec<f32> = from
+                .iter()
+                .chain(&to)
+                .map(|value| *value as f32)
+                .chain([f32::from(u8::from(sampling.has_alpha())), 0.0, 0.0, 0.0])
+                .collect();
+            let bytes: Vec<u8> = values
+                .iter()
+                .flat_map(|value| value.to_le_bytes())
+                .collect();
+            gpu.queue().write_buffer(&params, 0, &bytes);
+            Scaled {
+                texture: canvas(gpu, width, height, WORKING_FORMAT, "export scaled"),
+                params,
+            }
+        });
         let export = Export {
+            width,
+            height,
+            scaled,
             bits,
             sampling,
             stride,
@@ -618,6 +759,7 @@ impl Target {
             alpha,
             params,
         };
+        let (width, height) = canvas_size;
         let texture = canvas(gpu, width, height, WORKING_FORMAT, "export");
         Ok(Target {
             gpu: Arc::clone(gpu),
@@ -666,6 +808,15 @@ impl Target {
         (self.width, self.height)
     }
 
+    /// The size of the pictures that an export is read back as: that of its canvas, unless it
+    /// is scaled ([`Target::export_scaled`]); none for a preview.
+    #[must_use]
+    pub fn picture_size(&self) -> Option<(u32, u32)> {
+        self.export
+            .as_ref()
+            .map(|export| (export.width, export.height))
+    }
+
     /// The bits of the pictures of an export; none for a preview.
     #[must_use]
     pub fn bits(&self) -> Option<u8> {
@@ -712,8 +863,8 @@ impl Target {
         }
         let buffers = [&export.luma_read, &export.chroma_read];
         wait_mapped(&self.gpu, &buffers)?;
-        picture.width = self.width;
-        picture.height = self.height;
+        picture.width = export.width;
+        picture.height = export.height;
         picture.bits = export.bits;
         picture.luma_stride = export.stride;
         picture.chroma_stride = export.stride;
@@ -759,8 +910,8 @@ impl Target {
         let mut buffers = vec![&export.luma_read, &export.chroma_read];
         buffers.extend(export.alpha.as_ref().map(|(_, read)| read));
         wait_mapped(&self.gpu, &buffers)?;
-        picture.width = self.width;
-        picture.height = self.height;
+        picture.width = export.width;
+        picture.height = export.height;
         picture.bits = export.bits;
         picture.format = match (export.sampling, export.bits) {
             (Sampling::Yuv420, 8) => PictureFormat::Nv12,
@@ -1729,6 +1880,9 @@ pub struct Compositor {
     /// What takes the colours of a canvas that keeps its alpha out of that alpha
     /// (`straight.wgsl`), made as an export with alpha is first rendered.
     straight: Option<wgpu::RenderPipeline>,
+    /// What makes the canvas of an export the size of its pictures (`scale.wgsl`), and what
+    /// binds what it reads, made as an export that is scaled is first rendered.
+    scale: Option<(wgpu::RenderPipeline, wgpu::BindGroupLayout)>,
     sampler: wgpu::Sampler,
     /// The sampler that operations of colour read their textures with.
     colour_sampler: wgpu::Sampler,
@@ -1972,6 +2126,7 @@ impl Compositor {
             convert: None,
             convert_full: None,
             straight: None,
+            scale: None,
             sampler,
             colour_sampler,
             colour_params: colour_buffer(device, 4096),
@@ -2610,8 +2765,16 @@ impl Compositor {
         }
         debug_assert!(std::ptr::eq(current, main), "the frame ends in the target");
         if let Some(export) = &target.export {
-            let view = main.create_view(&wgpu::TextureViewDescriptor::default());
-            self.convert(&mut encoder, &view, export, target.height);
+            // The canvas itself, or the canvas made the size of the pictures of the file.
+            let shown = match &export.scaled {
+                Some(scaled) => {
+                    self.scale_pass(&mut encoder, main, scaled);
+                    &scaled.texture
+                }
+                None => main,
+            };
+            let view = shown.create_view(&wgpu::TextureViewDescriptor::default());
+            self.convert(&mut encoder, &view, export, export.height);
         }
         self.gpu.queue().submit([encoder.finish()]);
         self.give_back(draws, sources);
@@ -3297,6 +3460,62 @@ impl Compositor {
         let view = to.create_view(&wgpu::TextureViewDescriptor::default());
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("columbina straight"),
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view: &view,
+                depth_slice: None,
+                resolve_target: None,
+                ops: wgpu::Operations {
+                    load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+                    store: wgpu::StoreOp::Store,
+                },
+            })],
+            depth_stencil_attachment: None,
+            timestamp_writes: None,
+            occlusion_query_set: None,
+            multiview_mask: None,
+        });
+        pass.set_pipeline(pipeline);
+        pass.set_bind_group(0, &bind, &[]);
+        pass.draw(0..3, 0..1);
+    }
+
+    /// Make the canvas `from` of an export the size of its pictures, into the texture of
+    /// `scaled`, as its parts say.
+    fn scale_pass(
+        &mut self,
+        encoder: &mut wgpu::CommandEncoder,
+        from: &wgpu::Texture,
+        scaled: &Scaled,
+    ) {
+        let device = self.gpu.device();
+        let (pipeline, layout) = self
+            .scale
+            .get_or_insert_with(|| scale_pipeline(device, scaled.texture.format()));
+        let bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("columbina scale"),
+            layout,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: wgpu::BindingResource::TextureView(
+                        &from.create_view(&wgpu::TextureViewDescriptor::default()),
+                    ),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::Sampler(&self.sampler),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: scaled.params.as_entire_binding(),
+                },
+            ],
+        });
+        let view = scaled
+            .texture
+            .create_view(&wgpu::TextureViewDescriptor::default());
+        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("columbina scale"),
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                 view: &view,
                 depth_slice: None,
@@ -5426,6 +5645,81 @@ fn layer_pipeline(
         multiview_mask: None,
         cache: None,
     })
+}
+
+/// The pipeline that makes a canvas the size of the pictures of an export, into a texture of
+/// `format` (`scale.wgsl`), and what binds what it reads: the canvas, read between its pixels,
+/// and the parts of the canvas and of the picture.
+fn scale_pipeline(
+    device: &wgpu::Device,
+    format: wgpu::TextureFormat,
+) -> (wgpu::RenderPipeline, wgpu::BindGroupLayout) {
+    let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        label: Some("columbina scale"),
+        entries: &[
+            wgpu::BindGroupLayoutEntry {
+                binding: 0,
+                visibility: wgpu::ShaderStages::FRAGMENT,
+                ty: wgpu::BindingType::Texture {
+                    sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                    view_dimension: wgpu::TextureViewDimension::D2,
+                    multisampled: false,
+                },
+                count: None,
+            },
+            wgpu::BindGroupLayoutEntry {
+                binding: 1,
+                visibility: wgpu::ShaderStages::FRAGMENT,
+                ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                count: None,
+            },
+            wgpu::BindGroupLayoutEntry {
+                binding: 2,
+                visibility: wgpu::ShaderStages::FRAGMENT,
+                ty: wgpu::BindingType::Buffer {
+                    ty: wgpu::BufferBindingType::Uniform,
+                    has_dynamic_offset: false,
+                    min_binding_size: wgpu::BufferSize::new(SCALE_PARAMS_SIZE),
+                },
+                count: None,
+            },
+        ],
+    });
+    let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        label: Some("columbina scale"),
+        source: wgpu::ShaderSource::Wgsl(SCALE_SHADER.into()),
+    });
+    let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+        label: Some("columbina scale"),
+        bind_group_layouts: &[Some(&layout)],
+        immediate_size: 0,
+    });
+    let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        label: Some("columbina scale"),
+        layout: Some(&pipeline_layout),
+        vertex: wgpu::VertexState {
+            module: &module,
+            entry_point: Some("vs"),
+            compilation_options: wgpu::PipelineCompilationOptions::default(),
+            buffers: &[],
+        },
+        primitive: wgpu::PrimitiveState::default(),
+        depth_stencil: None,
+        multisample: wgpu::MultisampleState::default(),
+        fragment: Some(wgpu::FragmentState {
+            module: &module,
+            entry_point: Some("fs"),
+            compilation_options: wgpu::PipelineCompilationOptions::default(),
+            targets: &[Some(wgpu::ColorTargetState {
+                format,
+                blend: None,
+                write_mask: wgpu::ColorWrites::ALL,
+            })],
+        }),
+        multiview_mask: None,
+        cache: None,
+    });
+    (pipeline, layout)
 }
 
 /// The pipeline that takes the colours of a canvas of `format` that keeps its alpha out of

@@ -50,14 +50,34 @@
 //! Every marker is added without an id, for the engine to give it one, also those of a clip
 //! that carries what its project kept of it, whose ids were of that project.
 //!
+//! # Ids of another project
+//!
+//! A clip that carries what its project kept of it (`native`) carries the ids of the nodes of
+//! its grade and of its composition, which that project made: `n12`. The engine takes no id
+//! of the shape of those that it makes, a letter and a number, unless it has made it, so
+//! that such a clip would be refused by a project whose counter is not past them. Each such
+//! id is therefore given anew, as `in12`, which the engine never makes, and whatever names
+//! the node (the links of the grade and of the composition, and what follows a Tracker) names
+//! it by its new id. So are the nodes of the grade of the timeline. The other ids of a clip
+//! are given by the transaction (its own, its group of linked clips) or by the engine (its
+//! markers), and the group that it is graded in is taken away.
+//!
+//! # The CDLs of an EDL
+//!
+//! Where the caller gives the CDL of a clip ([`import_graded`]), it is put as a corrector at
+//! the head of the grade of the clip, labelled `CDL`, with the Primaries that say it
+//! ([`crate::cdl::to_primaries`]); what they do not say exactly is noted.
+//!
 //! # What the model cannot hold
 //!
 //! Media whose file is not there, and the clips that were left out, are given back beside
 //! the operations ([`Beside`]).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
-use columbina_model::grade::{Interp, Key, LONGEST_LABEL};
+use columbina_model::grade::{
+    Grade, Interp, Key, Link, Node, NodeKind, Port, Primaries, LONGEST_LABEL, SOURCE,
+};
 use columbina_model::marker::{LONGEST_NAME, LONGEST_NOTE, MOST_MARKERS};
 use columbina_model::retime::Retime;
 use columbina_model::{
@@ -68,6 +88,7 @@ use columbina_model::{
 };
 use serde_json::{json, Value};
 
+use crate::cdl::{self, Cdl};
 use crate::ir::{
     Clip, Content, Item, Keyed, Marker, Media, Note, NoteKind, Place, SourceRange, Timeline,
     Timing, Track, TrackKind, Transition, TransitionKind,
@@ -281,6 +302,9 @@ pub struct Import {
     /// What was not carried: by the file into what was imported, and by the import into the
     /// project.
     pub notes: Vec<Note>,
+    /// The clips that were put on the timeline: the name that each has in the transaction
+    /// (`$clip1`), by the id that it has in what was imported.
+    pub clips: BTreeMap<String, String>,
 }
 
 /// Why an import cannot be made.
@@ -318,6 +342,10 @@ struct Builder<'a> {
     links: BTreeMap<&'a str, Vec<String>>,
     /// How many clips, transitions and subtitles were named.
     named: [usize; 3],
+    /// The CDL of each clip that has one, by the id of the clip.
+    cdls: &'a BTreeMap<String, Cdl>,
+    /// The clips that were put, each with its name in the transaction.
+    put: BTreeMap<String, String>,
 }
 
 /// The import of `timeline` into a project whose media is `project`, given what was
@@ -326,14 +354,29 @@ struct Builder<'a> {
 /// # Errors
 /// What the project keeps of a thing (`native`) is not what the model reads, or the model
 /// refuses the timeline as a whole (its rate, the size of its picture, the rate of its sound).
-#[allow(
-    clippy::too_many_lines,
-    reason = "the media, the tracks and the links of an import, one after another"
-)]
 pub fn import(
     timeline: &Timeline,
     project: &[Candidate],
     inspected: &[Inspected],
+) -> Result<Import, ToModelError> {
+    import_graded(timeline, project, inspected, &BTreeMap::new())
+}
+
+/// [`import`], with the CDL of each clip of picture that `cdls` has one for, by the id of the
+/// clip in `timeline`, put as a corrector at the head of its grade: as an EDL says the grade
+/// of each of its events.
+///
+/// # Errors
+/// As [`import`].
+#[allow(
+    clippy::too_many_lines,
+    reason = "the media, the tracks and the links of an import, one after another"
+)]
+pub fn import_graded(
+    timeline: &Timeline,
+    project: &[Candidate],
+    inspected: &[Inspected],
+    cdls: &BTreeMap<String, Cdl>,
 ) -> Result<Import, ToModelError> {
     let mut ops = vec![];
     let mut notes = timeline.notes.clone();
@@ -418,6 +461,8 @@ pub fn import(
         beside,
         links: BTreeMap::new(),
         named: [0; 3],
+        cdls,
+        put: BTreeMap::new(),
     };
     let mut made = builder.settings()?;
     let mut counts = [0_usize; 3];
@@ -460,7 +505,94 @@ pub fn import(
         ops,
         beside: builder.beside,
         notes: builder.notes,
+        clips: builder.put,
     })
+}
+
+/// Whether an id is of the shape of those that the engine makes, which it takes only where
+/// it has made them: a small letter and a number.
+fn engine_made(id: &str) -> bool {
+    let mut letters = id.chars();
+    let first = letters.next();
+    let number = letters.as_str();
+    first.is_some_and(|first| first.is_ascii_lowercase())
+        && !number.is_empty()
+        && number.bytes().all(|digit| digit.is_ascii_digit())
+}
+
+/// Write `renamed` in place of what names a node in `value`: the ids, the two ends of the
+/// links, and the node that a Center follows.
+fn rename(value: &mut Value, renamed: &BTreeMap<String, String>) {
+    match value {
+        Value::Array(items) => {
+            for item in items {
+                rename(item, renamed);
+            }
+        }
+        Value::Object(fields) => {
+            for (key, field) in fields.iter_mut() {
+                let names = matches!(key.as_str(), "id" | "from" | "to" | "node");
+                match field {
+                    Value::String(id) if names => {
+                        if let Some(anew) = renamed.get(id.as_str()) {
+                            anew.clone_into(id);
+                        }
+                    }
+                    field => rename(field, renamed),
+                }
+            }
+        }
+        _ => {}
+    }
+}
+
+/// Give anew the ids of the nodes of a grade or of a composition, as the project writes one,
+/// that are of the shape of those that an engine makes (see the module): `n12` as `in12`, or
+/// with as many `i` before it as tell it from the ids that there are.
+fn nodes_anew(graph: &mut Value) {
+    let Some(nodes) = graph.get("nodes").and_then(Value::as_array) else {
+        return;
+    };
+    let ids = nodes
+        .iter()
+        .filter_map(|node| node.get("id").and_then(Value::as_str));
+    let mut taken: BTreeSet<String> = ids.clone().map(str::to_owned).collect();
+    let mut renamed = BTreeMap::new();
+    for id in ids.filter(|id| engine_made(id)) {
+        let mut anew = format!("i{id}");
+        while taken.contains(&anew) {
+            anew.insert(0, 'i');
+        }
+        taken.insert(anew.clone());
+        renamed.insert(id.to_owned(), anew);
+    }
+    if !renamed.is_empty() {
+        rename(graph, &renamed);
+    }
+}
+
+/// Put a corrector with the Primaries `primaries` at the head of `grade`, labelled `CDL`:
+/// what came from the source comes from it, and it from the source.
+fn corrector_first(grade: &mut Grade, primaries: Primaries) {
+    let mut number = 1;
+    let mut id = "cdl1".to_owned();
+    while grade.nodes.iter().any(|node| node.id == id) {
+        number += 1;
+        id = format!("cdl{number}");
+    }
+    let mut node = Node::corrector(id.clone());
+    "CDL".clone_into(&mut node.label);
+    if let NodeKind::Corrector(corrector) = &mut node.kind {
+        corrector.primaries = primaries;
+    }
+    for link in &mut grade.links {
+        if link.from == SOURCE && link.kind == Port::Rgb {
+            id.clone_into(&mut link.from);
+        }
+    }
+    grade.links.push(Link::rgb(SOURCE, id));
+    grade.nodes.insert(0, node);
+    grade.sort_links();
 }
 
 /// The id of a thing on the project that clips are tried on: a name of the transaction is no
@@ -707,6 +839,10 @@ impl<'a> Builder<'a> {
             if let Some(fields) = kept.as_object_mut() {
                 fields.insert("tracks".to_owned(), json!([]));
             }
+            // The nodes of its grade were named by the project that it was written from.
+            if let Some(grade) = kept.get_mut("grade") {
+                nodes_anew(grade);
+            }
             serde_json::from_value(kept)?
         } else {
             let mut made = ModelTimeline::new(TIMELINE, timeline.name.clone(), timeline.rate);
@@ -887,7 +1023,15 @@ impl<'a> Builder<'a> {
         let mut model = match &clip.native {
             // As the project keeps it, on the media of this project.
             Some(native) => {
-                let mut kept: ModelClip = serde_json::from_value(native.clone())?;
+                // The nodes of its grade and of its composition were named by the project
+                // that it was written from.
+                let mut written = native.clone();
+                for graph in ["grade", "fusion"] {
+                    if let Some(graph) = written.get_mut(graph) {
+                        nodes_anew(graph);
+                    }
+                }
+                let mut kept: ModelClip = serde_json::from_value(written)?;
                 if let (Source::Media { media, .. }, Source::Media { media: here, .. }) =
                     (&mut kept.source, &source)
                 {
@@ -905,6 +1049,19 @@ impl<'a> Builder<'a> {
         };
         model.id.clone_from(&name);
         (model.start, model.length, model.link) = (start, clip.length, None);
+        // The CDL that the file says of it is the first node of its grade.
+        let said = self.cdls.get(&clip.id).copied();
+        if let Some(said) = said.filter(|_| kind == ModelTrackKind::Video) {
+            let made = cdl::to_primaries(&said);
+            corrector_first(&mut model.grade, made.primaries);
+            for unsaid in made.because {
+                let why = format!(
+                    "its CDL is not said exactly by the Primaries of the node that it is put                      as: {}",
+                    unsaid.reason()
+                );
+                self.note(NoteKind::Grade, track, &clip.id, why);
+            }
+        }
         if clip.native.is_some() {
             // Its name and its markers are as its project kept them, but for the ids of the
             // markers, which were of that project: the engine gives them new ones.
@@ -952,6 +1109,7 @@ impl<'a> Builder<'a> {
                 .push(name.clone());
         }
         made.clips.push(model);
+        self.put.insert(clip.id.clone(), name.clone());
         Ok(Some(name))
     }
 
@@ -1673,5 +1831,156 @@ mod tests {
             super::import(&odd, &candidates(&project), &[]),
             Err(ToModelError::Refused(_))
         ));
+    }
+
+    /// A grade of one corrector, `id`, between the source and the output.
+    fn graded(id: &str) -> Grade {
+        let mut grade = Grade {
+            nodes: vec![Node::corrector(id)],
+            links: vec![
+                Link::rgb(SOURCE, id),
+                Link::rgb(id, columbina_model::grade::OUTPUT),
+            ],
+        };
+        grade.sort_links();
+        grade
+    }
+
+    #[test]
+    fn the_ids_of_the_nodes_of_another_project_are_given_anew() {
+        assert!(engine_made("n12") && engine_made("r7") && engine_made("z0"));
+        for kept in ["in12", "MediaIn1", "n", "12", "source", "n1a", ""] {
+            assert!(!engine_made(kept), "{kept}");
+        }
+        // A grade as the project writes it, with a node that is named as the engine names
+        // one, a node that is not, and one that a Center follows.
+        let mut graph = json!({
+            "nodes": [
+                { "id": "n12", "label": "n12", "center": { "node": "n13", "output": "center" } },
+                { "id": "n13" },
+                { "id": "in13" },
+                { "id": "Look" },
+            ],
+            "links": [
+                { "from": "source", "to": "n12" },
+                { "from": "n12", "to": "n13" },
+                { "from": "n13", "to": "in13" },
+                { "from": "in13", "to": "Look" },
+                { "from": "Look", "to": "output" },
+            ],
+        });
+        nodes_anew(&mut graph);
+        assert_eq!(
+            graph,
+            json!({
+                "nodes": [
+                    { "id": "in12", "label": "n12", "center": { "node": "iin13", "output": "center" } },
+                    { "id": "iin13" },
+                    { "id": "in13" },
+                    { "id": "Look" },
+                ],
+                "links": [
+                    { "from": "source", "to": "in12" },
+                    { "from": "in12", "to": "iin13" },
+                    { "from": "iin13", "to": "in13" },
+                    { "from": "in13", "to": "Look" },
+                    { "from": "Look", "to": "output" },
+                ],
+            })
+        );
+        // A timeline of a project whose counter is at 100, with a graded clip and a grade of
+        // its own, is taken by a project whose counter is behind it, and by one ahead.
+        let mut source = from_model::tests::cut();
+        source.next_id = 100;
+        source.timelines[0].tracks[0].clips[0].grade = graded("n12");
+        source.timelines[0].grade = graded("n40");
+        let exchanged = from_model::timeline(&source, "t1").unwrap();
+        for next_id in [3, 1_000_000] {
+            let mut target = Project::sample();
+            target.next_id = next_id;
+            let import = import(&exchanged, &candidates(&target), &[]).unwrap();
+            assert_eq!(import.beside, Beside::default(), "{next_id}");
+            let now = imported(&target, &import);
+            let added = now.timelines.last().unwrap();
+            let clip = &added.tracks[0].clips[0];
+            assert_eq!(clip.grade, graded("in12"), "{next_id}");
+            assert!(clip.grade.is_complete());
+            assert_eq!(added.grade, graded("in40"), "{next_id}");
+            // Every clip of the timeline was put, and is named.
+            assert_eq!(import.clips.len(), 8, "{next_id}");
+            assert_eq!(import.clips["c1"], "$clip1");
+        }
+    }
+
+    #[test]
+    fn the_cdl_of_a_clip_is_the_first_node_of_its_grade() {
+        let project = project();
+        let cut = timeline(
+            vec![media("c", "talk.mp4", "")],
+            vec![
+                track(
+                    "V1",
+                    TrackKind::Video,
+                    vec![
+                        boxed(clip("p1", "c", 0, 50)),
+                        boxed(clip("p2", "c", 50, 50)),
+                    ],
+                ),
+                track("A1", TrackKind::Audio, vec![boxed(clip("s1", "c", 0, 50))]),
+            ],
+        );
+        let warm = Cdl {
+            slope: [1.25, 1.0, 1.0],
+            offset: [0.0, 0.0, -0.1],
+            ..Cdl::IDENTITY
+        };
+        // One that the Primaries do not say exactly, and one of a clip of sound.
+        let below = Cdl {
+            slope: [0.5, 1.0, 1.0],
+            offset: [-0.6, 0.0, 0.0],
+            power: [2.0, 1.0, 1.0],
+            saturation: 1.0,
+        };
+        let cdls: BTreeMap<String, Cdl> = [("p1", warm), ("p2", below), ("s1", warm)]
+            .into_iter()
+            .map(|(clip, cdl)| (clip.to_owned(), cdl))
+            .collect();
+        let import = import_graded(&cut, &candidates(&project), &[], &cdls).unwrap();
+        let named: Vec<_> = import.clips.iter().collect();
+        assert_eq!(
+            named,
+            [
+                (&"p1".to_owned(), &"$clip1".to_owned()),
+                (&"p2".to_owned(), &"$clip2".to_owned()),
+                (&"s1".to_owned(), &"$clip3".to_owned()),
+            ]
+        );
+        assert_eq!(noted(&import), [("grade", "V1/p2".to_owned())]);
+        assert!(import.notes[0].reason.contains("after its Gamma"));
+        let now = imported(&project, &import);
+        let added = now.timelines.last().unwrap();
+        let first = &added.tracks[0].clips[0];
+        let [node] = first.grade.nodes.as_slice() else {
+            panic!("one node: {:?}", first.grade);
+        };
+        assert_eq!((node.id.as_str(), node.label.as_str()), ("cdl1", "CDL"));
+        assert!(first.grade.is_complete());
+        let primaries = &node.as_corrector().unwrap().primaries;
+        assert_eq!(primaries.gain.r, Param::Fixed(1.25));
+        assert_eq!(primaries.offset.b, Param::Fixed(15.0));
+        assert_eq!(primaries.lum_mix, Param::Fixed(0.0));
+        // The Primaries are the CDL again.
+        let back = cdl::from_primaries(primaries, 0.0, &cdl::Working::default());
+        assert_eq!(back.fit, cdl::Fit::Exact);
+        // A clip of sound has no grade to put it in.
+        assert_eq!(added.tracks[1].clips[0].grade.nodes.len(), 0);
+        // Before the nodes that a grade has: what came from the source comes from it.
+        let mut grade = graded("n1");
+        corrector_first(&mut grade, Primaries::default());
+        let ids: Vec<_> = grade.nodes.iter().map(|node| node.id.as_str()).collect();
+        assert_eq!(ids, ["cdl1", "n1"]);
+        assert!(grade.links.contains(&Link::rgb("cdl1", "n1")));
+        assert!(grade.links.contains(&Link::rgb(SOURCE, "cdl1")));
+        assert!(grade.is_complete());
     }
 }

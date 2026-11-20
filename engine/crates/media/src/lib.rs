@@ -94,6 +94,7 @@ mod identity;
 mod native;
 pub mod photo;
 mod probe;
+mod subtitle;
 mod timing;
 
 pub use audio::{sound_start, AudioDecoder, AudioFormat, AudioStreams, Samples};
@@ -106,9 +107,10 @@ pub use decode::{
     video_start, Converter, Decoded, Hardware, HardwarePath, Picture, Rgba, VideoDecoder,
 };
 pub use encode::{
-    encoders_for, AudioCodec, AudioSettings, BitRate, Codec, ColorTags, ContentLight, EncoderPath,
-    Mastering, ProResProfile, Profile, Quality, SoundWriter, Timecode, VideoOptions, VideoSettings,
-    Writer, AUDIO_BIT_RATE,
+    encoders_for, encoders_for_picture, lacks_b_frames, mxf_takes, opens, AudioCodec,
+    AudioSettings, BitRate, Codec, ColorTags, ContentLight, DnxProfile, EncoderPath, Mastering,
+    ProResProfile, Profile, Quality, SoundTrack, SoundWriter, Timecode, Tracks, VideoOptions,
+    VideoSettings, Writer, AUDIO_BIT_RATE, DNXHR_LEAST,
 };
 pub use error::MediaError;
 pub use identity::identity;
@@ -116,11 +118,15 @@ pub use native::{Alpha, NativePicture, PictureFormat};
 pub use probe::{
     frame_count, frame_numbers, gop, probe, sounds, Gop, SoundStream, Sounds, DEMUXERS,
 };
+pub use subtitle::{TextCue, TextTrack};
 
 /// Make libav ready to be used, once: its log is turned off.
 fn init() {
     static ONCE: std::sync::Once = std::sync::Once::new();
     ONCE.call_once(|| {
+        // SVT-AV1 writes lines of its own, not through libav's log, unless it is told what it
+        // may say by this variable of the environment: only what is fatal.
+        ffi::set_environment_default(c"SVT_LOG", c"0");
         ffmpeg_next::util::log::set_level(ffmpeg_next::util::log::Level::Quiet);
     });
 }

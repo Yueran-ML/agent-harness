@@ -29,6 +29,11 @@
 //!
 //! Subtitles are drawn over the timeline grade, in a preview only: white with a black outline, in
 //! the middle at the bottom, letters a twentieth of the height of the canvas high.
+//!
+//! What is burned into the pictures of an export (subtitles, a watermark, a timecode) is a
+//! scene of its own, composed over the pictures themselves once they are of the size that
+//! they are written at and went through their output transform ([`Target::export_over`]): its
+//! layers and its subtitles are drawn at that size, over the frame and not over black.
 
 use std::collections::hash_map::Entry;
 use std::collections::HashMap;
@@ -149,7 +154,8 @@ const SHRINKS: usize = 8;
 const PLANES_KEPT_FOR: u64 = 300;
 
 /// What a frame shows: layers over a black canvas of `width` × `height`, and subtitles over
-/// them (in a preview only).
+/// them (in a preview, and in what is burned into the pictures of an export:
+/// [`Target::export_over`]).
 #[derive(Clone, Debug)]
 pub struct Scene {
     pub width: u32,
@@ -162,6 +168,12 @@ pub struct Scene {
     pub layers: Vec<SceneLayer>,
     /// The texts of the subtitles shown, a line (or more) each, from the top down.
     pub subtitles: Vec<String>,
+    /// What is done to the colours of the subtitles themselves, before they are laid on the
+    /// canvas. Nothing in a preview, where they go through the output transform with the
+    /// canvas under them; in what is drawn over pictures that went through it already
+    /// ([`Target::export_over`]), that output transform, so that they are the subtitles of the
+    /// preview.
+    pub subtitle_colour: Stage,
     /// The timeline grade: done over the canvas once the layers are laid on it, under the
     /// subtitles.
     pub grade: Stage,
@@ -185,6 +197,7 @@ impl Default for Scene {
             units: 1.0,
             layers: Vec::new(),
             subtitles: Vec::new(),
+            subtitle_colour: Stage::default(),
             grade: Stage::default(),
             output: Stage::default(),
             luma: crate::grade::REC709_LUMA,
@@ -403,6 +416,9 @@ pub struct Target {
     texture: Arc<wgpu::Texture>,
     work: OnceLock<wgpu::Texture>,
     export: Option<Export>,
+    /// Whether a scene is composed over what its texture holds, not over black
+    /// ([`Target::export_over`]).
+    over: bool,
 }
 
 /// How the chroma of the pictures of an export is sampled, and whether they have alpha.
@@ -566,6 +582,7 @@ impl Target {
             texture: Arc::new(texture),
             work: OnceLock::new(),
             export: None,
+            over: false,
         })
     }
 
@@ -768,7 +785,43 @@ impl Target {
             texture: Arc::new(texture),
             work: OnceLock::new(),
             export: Some(export),
+            over: false,
         })
+    }
+
+    /// A target that draws over the pictures of the export `base`, in their place: of the size
+    /// of its pictures ([`Target::picture_size`]), sampled and in the bits that they are. A
+    /// scene composed into it is laid over what `base` holds once a scene was composed into
+    /// `base` (its canvas after its output transform, or that made the size of its pictures),
+    /// not over black, and what is read back of it is that picture with the scene over it:
+    /// what is burned into the pictures of an export, drawn at the size that they are written
+    /// at, after everything else. Each frame is composed into `base` first and into this next,
+    /// and read back of this alone. Its Y'CbCr is made by a matrix of its own
+    /// ([`Target::set_matrix`]).
+    ///
+    /// # Errors
+    /// `base` is no export, or one whose pictures have alpha (whose colours are apart from
+    /// their alpha by then, and are not drawn over); or as [`Target::export_sampled`].
+    pub fn export_over(base: &Target) -> Result<Target, ComposeError> {
+        let Some(export) = &base.export else {
+            return Err(ComposeError::Target(
+                "pictures are drawn over those of an export".into(),
+            ));
+        };
+        if export.sampling.has_alpha() {
+            return Err(ComposeError::Target(
+                "pictures with alpha are not drawn over".into(),
+            ));
+        }
+        let size = (export.width, export.height);
+        let mut over = Self::export_of(&base.gpu, size, export.bits, export.sampling, None)?;
+        // Its canvas is the one that the pictures of the base are made Y'CbCr of.
+        over.texture = match &export.scaled {
+            Some(scaled) => Arc::new(scaled.texture.clone()),
+            None => Arc::clone(&base.texture),
+        };
+        over.over = true;
+        Ok(over)
     }
 
     /// Make the frames of an export Y'CbCr by the matrix `matrix` from now on: that of its
@@ -2493,7 +2546,7 @@ impl Compositor {
         let mut grade = self.stage_work(&scene.grade, size);
         let mut output = self.stage_work(&scene.output, size);
         let layered = draws.len();
-        if target.export.is_none() && !scene.subtitles.is_empty() {
+        if (target.export.is_none() || target.over) && !scene.subtitles.is_empty() {
             let size = subtitle_size(scene.height);
             let place = placement(canvas, canvas, &Transform::NONE);
             #[allow(clippy::cast_possible_truncation, reason = "a size of letters")]
@@ -2516,7 +2569,13 @@ impl Compositor {
                         Some([1.0; 4]),
                     ));
                     draws.push(Draw::Texture(view, false));
-                    colours.push(None);
+                    // Their own colour, where they have one: as that of a layer after the last.
+                    let coloured = color::program(&[&scene.subtitle_colour]);
+                    colours.push(coloured.map(|(program, inputs)| Graded {
+                        layer: scene.layers.len(),
+                        program: self.number(program),
+                        inputs,
+                    }));
                 }
                 Ok(None) => {}
                 Err(message) => {
@@ -2730,7 +2789,10 @@ impl Compositor {
             calls.len()
         };
         let under = backdrop.as_ref();
-        let begin = if keeps_alpha {
+        // Over what the canvas holds, of what is drawn over the pictures of an export.
+        let begin = if target.over {
+            Begin::Kept
+        } else if keeps_alpha {
             Begin::Clear
         } else {
             Begin::Opaque

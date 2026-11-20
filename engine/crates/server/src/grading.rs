@@ -478,6 +478,14 @@ impl Grading {
         };
     }
 
+    /// Colour `scene`, what is burned into the pictures of an export after their output
+    /// transform, by the colour management in force ([`Colour::apply_over`]): no grade is done
+    /// to it.
+    pub fn colour_over(&self, scene: &mut Scene) {
+        self.colour.apply_over(scene);
+        scene.luma = self.options.luma;
+    }
+
     /// The grade of the layer of clip `clip` at `frame` of the timeline: its group's pre-clip
     /// grade, its own and its group's post-clip grade, each at the frame of its keys there, that
     /// of the picture of its source shown.

@@ -34,6 +34,8 @@ export interface RenderJob {
   fps: number;
   path: string | null;
   encoder: string | null;
+  /** Whether the engine said that the film was not written by an encoder of the graphics card as it was asked (`fallback`). */
+  fallback: boolean;
   message: string | null;
 }
 
@@ -84,7 +86,7 @@ export class Renders {
       this.early.clear();
       this.job = {
         job: result.job, session, name: options.name, codec: options.codec ?? null,
-        state: 'running', frame: 0, frames: 0, fps: 0, path: null, encoder: null, message: null,
+        state: 'running', frame: 0, frames: 0, fps: 0, path: null, encoder: null, fallback: false, message: null,
       };
       if (told) this.take(told);
       return { kind: 'started' };
@@ -163,6 +165,7 @@ export class Renders {
       fps: number(told.fps, job.fps),
       path: typeof told.path === 'string' ? told.path : job.path,
       encoder: typeof told.encoder === 'string' ? told.encoder : job.encoder,
+      fallback: told.fallback === true || job.fallback,
       message: typeof told.message === 'string' ? told.message : job.message,
     };
   }
@@ -192,6 +195,10 @@ export function refusalOf(code: number | null, data: unknown, message: string): 
   return { kind: 'refused', reason: 'other', detail: message };
 }
 
+/** Whether a film was encoded by Windows itself (Media Foundation, `h264_mf` or `hevc_mf`) as a fallback: the graphics card has no encoder for it. One asked for by its name is no fallback. */
+export function encodedBySystem(job: Pick<RenderJob, 'encoder' | 'fallback' | 'state'>): boolean {
+  return job.state === 'done' && job.fallback && (job.encoder ?? '').endsWith('_mf');
+}
 /** Whether a film came out as ProRes in a .mov where H.264 or HEVC was asked for: the computer has no encoder for them. */
 export function fellBack(job: Pick<RenderJob, 'codec' | 'encoder' | 'state'>): boolean {
   return job.state === 'done' && job.codec !== 'prores' && (job.encoder ?? '').startsWith('prores');

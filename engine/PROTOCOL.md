@@ -245,7 +245,8 @@ Before `hello`, every other request is refused with `-32600`.
 | `track.stop` | `{job}` | `{}`; the track ends between frames, keeping what it tracked (a measure of `track.stabilize` keeps nothing) |
 | `track.edit` | `{grade,node,window,revision?,edit:{kind,...}}` | `{revision}`; one step to undo (see Window tracking) |
 | `track.stabilize` | `{timeline,clip,revision,method?}` | `{job,first,last,frame_size,method}` at once, then `track.progress` and `track.state`; the motion of the whole picture of the clip measured over every frame that it shows, and written as the analysis of its stabilizer at the end, one step to undo (see The stabilizer) |
-| `render.start` | `{"timeline":"t1", "path":"<file>", "codec":"h264", "quality":"high", "range"?:{"from":0,"to":250}, "subtitle_tracks"?:["S1"], "replace"?:false, "revision"?:n, "audio"?:{"bus"?, "rate"?, "codec"?, "bitrate"?, "normalize"?}, "profile"?:"hq", "alpha"?:false, "size"?:{"width", "height", "scaling"?}, "bitrate"?:{"average", "max"?}, "keyframe_interval"?:n, "b_frames"?:n, "encoder"?:"hevc_nvenc", "start_timecode"?:"01:00:00:00"}`, or with `"video":null` and no `codec` or `quality` (and nothing else of a picture) for the sound alone | `{"job": "render-1"}` (see Rendering a timeline, and The sound of an export) |
+| `render.start` | `{"timeline":"t1", "path":"<file>", "codec":"h264", "quality":"high", "range"?:{"from":0,"to":250}, "subtitle_tracks"?:["S1"], "subtitle_formats"?:["srt"], "burn_in"?:{"watermark"?, "data"?}, "replace"?:false, "revision"?:n, "audio"?:{"bus"?, "buses"?, "split_channels"?, "rate"?, "codec"?, "bitrate"?, "normalize"?}, "profile"?:"hq", "alpha"?:false, "size"?:{"width", "height", "scaling"?}, "bitrate"?:{"average", "max"?}, "keyframe_interval"?:n, "b_frames"?:n, "encoder"?:"hevc_nvenc", "start_timecode"?:"01:00:00:00", "rate"?:{"num":30000,"den":1001}, "rate_conversion"?:"nearest", "mode"?:"single", "clips"?:{"tracks"?, "handles"?, "name"?}}`, or with `"video":null` and no `codec` or `quality` (and nothing else of a picture) for the sound alone | `{"job": "render-1"}` (see Rendering a timeline, and The sound of an export) |
+| `render.files` | the parameters of `render.start` | `{"files": ["<path>", …], "revision": n}`: every file that `render.start` with the same parameters would write, were it started (the film, or with `mode: "clips"` the film of each clip, in the order that they are written, and then the SRT and WebVTT beside it), by the project at `revision`. Nothing is written, started or taken away, and where the files would lie is not looked at: no file that is there, no folder that is not and no path that is not absolute is refused; what `render.start` refuses of the settings themselves is refused alike. A film that falls back to ProRes is written to the `.mov` of its name, which is not among them. |
 | `render.cancel` | `{"job": "render-1"}` | `{}` |
 | `audio.meters` | `{"timeline": "t1", "reset"?: false}` | what the meters of the timeline show now: `{"timeline", "playing", "rate": 30, "scale", "strips": [...], "control_room", "loudness": {...}, "lost"}` (see Meters, loudness and the analysis of sound) |
 | `audio.loudness` | `{"timeline": "t1", "action"?: "start" \| "pause" \| "reset" \| "reset_peak"}` | the loudness meter after the action: `{"running", "standard", "target", "momentary", ...}` |
@@ -7178,7 +7179,7 @@ real ids. For example:
 | `engine.yielding` | `{"to": "desktop"}`: the engine is about to end, to yield the project to the desktop's engine (see `engine.yield`) |
 | `media.proxy` | `{"media": "m1", "state": "queued" \| "running" \| "done" \| "failed", "progress": 0.5, "message"?: "..."}` (see Proxies) |
 | `media.waveform` | `{"media": "m1"}`, with the requested `stream`, exact `mix` array or `remix` count when present (background analysis finished; query again for data or error) |
-| `render.progress` | `{"job", "state": "running" \| "done" \| "failed" \| "cancelled", "frame", "frames", "fps", "path", "encoder"?, "message"?, "missing_luts"?, "measuring"?, "normalization"?}`; of an export of photos `{"job", "kind": "photos", "state", "frame", "frames", "fps", "path", "failed", "photo"?, "part"?, "files"?, "message"?}` (see Rendering a timeline, Grades in the picture, The sound of an export, and Exporting photos) |
+| `render.progress` | `{"job", "state": "running" \| "done" \| "failed" \| "cancelled", "frame", "frames", "fps", "path", "encoder"?, "fallback"?, "message"?, "missing_luts"?, "measuring"?, "normalization"?, "clips"?, "written"?}`; of an export of photos `{"job", "kind": "photos", "state", "frame", "frames", "fps", "path", "failed", "photo"?, "part"?, "files"?, "message"?}` (see Rendering a timeline, Each clip as a file of its own, Grades in the picture, The sound of an export, and Exporting photos) |
 | `scopes.frame` | `{"scope_id": "scope-1", "view": "timeline", "frame": n, "width": w, "height": h, "rgba": "<base64>"}`: a picture of a scope, to the connection that subscribed it only (see Scopes) |
 | `gallery.changed` | `{}`: the Gallery was changed; call `gallery.list` again (see The Gallery) |
 | `window_presets.changed` | `{}`: the window presets were changed; call `window_presets.list` again (see Window presets) |
@@ -7253,7 +7254,7 @@ commits to it; and any client may send transactions. So:
 | `-32700` | the line is not JSON (id `null`) | |
 | `-32600` | not a request object, `jsonrpc` is not `"2.0"`, no `method`, a bad `id` (answered with id `null`), a request before `hello`, a second `hello`, a `hello` of another protocol, a line over 16 MiB, `view.*` or `engine.yield` from a client that is not the desktop | `{"reason": "protocol", "supported": [2]}` for a `hello` of another protocol |
 | `-32601` | no such method; `view.*` (but `view.sample` of a frame drawn off screen), `transport.*` and `scopes.*` (but `scopes.statistics` of a frame drawn off screen) in a `--headless` engine; `media.make_proxy` in an engine that makes no proxies; `engine.yield` in an engine that is not headless | |
-| `-32602` | params are not what the method takes (or not an object); an operation that cannot be read; a bad `$name`; a speed of `transport.play` out of −8…8 or 0; `transport.scrub_audio`, `transport.loop` or `transport.play_range` of the source monitor (`{"reason": "monitor"}`); a range of `transport.play_range` that begins before 0 or does not end after it begins (`{"reason": "range"}`); a `level` of `audio.monitor` over 0 dB (`{"reason": "level"}`); `transport.load` of media or a timeline not in the project; `timeline.duration` of a timeline not there; `media.import` or `media.inspect` with no paths or a relative path; `media.thumbnail`, `media.waveform` or `media.make_proxy` of media not there; `media.metadata` of media not there or whose picture is not a still (`{"reason": "not_still", "media": "..."}`); `media.waveform` of a `stream` that is not a stream of sound of the media, or of a `mix` naming a source channel that the media does not have; `media.thumbnail` of a frame outside the media, a height outside 1…270 or a width over 16384; a bad parent or rectangle of `view.*`; `render.start` with a bad path, codec, quality, `profile`, `alpha`, `size`, `bitrate`, `keyframe_interval`, `b_frames`, `encoder`, `start_timecode`, timeline, range (an empty timeline has none, so it cannot be exported), `subtitle_tracks` or `audio` (see The sound of an export), and `render.cancel` of a job that is not there; `scopes.*` with bad settings, a scope that is not the connection's, too many scopes or bins out of range; `luts.list` with a `folder` outside the roots; `grade.export_lut` of a size, path, grade or node that it does not take; `transaction.apply` with a `gesture` id that is empty or longer than 64 characters; `view.sample` off the frame or of an even size, and `view.sample` or `scopes.statistics` naming a node that cannot be drawn; `viewer.fusion`, or a `fusion` of `view.sample` or `scopes.statistics`, naming a clip or a node of a composition that the timeline has not | `{"index": i, "reason": "invalid_op"}` for an operation that cannot be read; see names above; `{"reason": "speed"}`; `{"index": i, "path": "...", "reason": "relative"}`; `{"reason": "parent"}` or `{"reason": "rect"}` (`view.*`); `{"reason": "missing", "media": "..."}` or `{"reason": "missing", "timeline": "..."}` (`render.start` too); `{"reason": "stream", "stream": n}` (`media.waveform`, also of a `mix`); `{"reason": "channel", "stream": n, "channel": c}` (a `mix` of `media.waveform`); `{"reason": "out_of_range", "frame": n}`; `{"reason": "subtitle_track", "track": "..."}` for a `subtitle_tracks` entry that is not a subtitle track of the timeline, or is named twice; `{"reason": "profile" \| "alpha" \| "size" \| "video_bitrate" \| "keyframe_interval" \| "b_frames" \| "encoder" \| "start_timecode"}` (the picture of `render.start`, see The picture of an export); `{"reason": "bus" \| "rate" \| "audio_codec" \| "bitrate" \| "standard" \| "target", ...}` (the `audio` of `render.start`); `{"reason": "settings" \| "missing" \| "too_many" \| "bins", ...}` (`scopes.*`, see Scopes); `{"reason": "outside_roots", "folder": "..."}` (`luts.list`); `{"reason": "size" \| "path" \| "missing" \| "not_a_corrector" \| "cannot_bake", ...}` (`grade.export_lut`, see Generate LUT); `{"reason": "gesture"}`; `{"reason": "outside" \| "size" \| "monitor" \| "node" \| "grade" \| "timeline" \| "clip"}` (see Samples and the pointer); `{"reason": "clip" \| "wrong_track" \| "node" \| "monitor" \| "fusion", ...}` (see The Fusion view) |
+| `-32602` | params are not what the method takes (or not an object); an operation that cannot be read; a bad `$name`; a speed of `transport.play` out of −8…8 or 0; `transport.scrub_audio`, `transport.loop` or `transport.play_range` of the source monitor (`{"reason": "monitor"}`); a range of `transport.play_range` that begins before 0 or does not end after it begins (`{"reason": "range"}`); a `level` of `audio.monitor` over 0 dB (`{"reason": "level"}`); `transport.load` of media or a timeline not in the project; `timeline.duration` of a timeline not there; `media.import` or `media.inspect` with no paths or a relative path; `media.thumbnail`, `media.waveform` or `media.make_proxy` of media not there; `media.metadata` of media not there or whose picture is not a still (`{"reason": "not_still", "media": "..."}`); `media.waveform` of a `stream` that is not a stream of sound of the media, or of a `mix` naming a source channel that the media does not have; `media.thumbnail` of a frame outside the media, a height outside 1…270 or a width over 16384; a bad parent or rectangle of `view.*`; `render.start` with a bad path, codec, quality, `profile`, `alpha`, `size`, `bitrate`, `keyframe_interval`, `b_frames`, `encoder`, `start_timecode`, timeline, range (an empty timeline has none, so it cannot be exported), `subtitle_tracks` or `audio` (see The sound of an export), and `render.cancel` of a job that is not there; `scopes.*` with bad settings, a scope that is not the connection's, too many scopes or bins out of range; `luts.list` with a `folder` outside the roots; `grade.export_lut` of a size, path, grade or node that it does not take; `transaction.apply` with a `gesture` id that is empty or longer than 64 characters; `view.sample` off the frame or of an even size, and `view.sample` or `scopes.statistics` naming a node that cannot be drawn; `viewer.fusion`, or a `fusion` of `view.sample` or `scopes.statistics`, naming a clip or a node of a composition that the timeline has not | `{"index": i, "reason": "invalid_op"}` for an operation that cannot be read; see names above; `{"reason": "speed"}`; `{"index": i, "path": "...", "reason": "relative"}`; `{"reason": "parent"}` or `{"reason": "rect"}` (`view.*`); `{"reason": "missing", "media": "..."}` or `{"reason": "missing", "timeline": "..."}` (`render.start` too); `{"reason": "stream", "stream": n}` (`media.waveform`, also of a `mix`); `{"reason": "channel", "stream": n, "channel": c}` (a `mix` of `media.waveform`); `{"reason": "out_of_range", "frame": n}`; `{"reason": "subtitle_track", "track": "..."}` for a `subtitle_tracks` entry that is not a subtitle track of the timeline, or is named twice; `{"reason": "subtitle_format"}` for `subtitle_formats` that cannot be; `{"reason": "burn_in"}` for a `burn_in` that cannot be; `{"reason": "clips"}` for a `mode` or `clips` that cannot be; `{"reason": "profile" \| "alpha" \| "size" \| "video_bitrate" \| "keyframe_interval" \| "b_frames" \| "encoder" \| "start_timecode" \| "frame_rate" \| "hdr_codec"}` (the picture of `render.start`, see The picture of an export); `{"reason": "bus" \| "rate" \| "audio_codec" \| "bitrate" \| "standard" \| "target" \| "channels" \| "tracks" \| "normalize", ...}` (the `audio` of `render.start`); `{"reason": "settings" \| "missing" \| "too_many" \| "bins", ...}` (`scopes.*`, see Scopes); `{"reason": "outside_roots", "folder": "..."}` (`luts.list`); `{"reason": "size" \| "path" \| "missing" \| "not_a_corrector" \| "cannot_bake", ...}` (`grade.export_lut`, see Generate LUT); `{"reason": "gesture"}`; `{"reason": "outside" \| "size" \| "monitor" \| "node" \| "grade" \| "timeline" \| "clip"}` (see Samples and the pointer); `{"reason": "clip" \| "wrong_track" \| "node" \| "monitor" \| "fusion", ...}` (see The Fusion view) |
 | `-32001` | a transaction, undo or redo was refused; the project is exactly as it was; or `render.start` or `photo.export` was refused before anything was written or taken away (with `{"reason":"stopping"}` while the engine is stopping; with no `data` when the export could not be started) | the refusal, below |
 | `-32002` | `media.import` or `media.inspect`: a file cannot be read; nothing was added. `transport.load`, `media.thumbnail`, `media.waveform`: the file of the media cannot be opened or decoded. `media.metadata`: the file of the still cannot be opened or read. The analysis of the engine stopped (no `data`) | `{"path": "<as sent>", "reason": "...", "message": "..."}`, below |
 | `-32003` | `view.*`: the view cannot be made, there is none, or its window is gone | `{"reason": "..."}`, see The view |
@@ -7392,7 +7393,7 @@ refused with `what` of `bus`, `vca` or `track_group` where the thing at fault is
 {"timeline":"t1","path":"C:/Exports/film.mp4","codec":"h264","quality":"high","range":{"from":0,"to":250},"subtitle_tracks":["S1","S2"],"replace":false,"revision":42}
 ```
 
-`codec` is `h264`, `hevc`, or `prores`; `quality` is `high`, `medium`, or `small`.
+`codec` is `h264`, `hevc`, `prores`, `av1` or `dnxhr`; `quality` is `high`, `medium`, or `small`.
 `profile` is optional. Of `prores` it is one of the six profiles of ProRes: `proxy` (422 Proxy),
 `lt` (422 LT), `422`, `hq` (422 HQ), `4444` or `4444xq`. Left out, the quality chooses it as it
 always did: `high` is 422, `medium` 422 LT and `small` 422 Proxy. Of `h264` it is `baseline`,
@@ -7423,7 +7424,7 @@ project is at another revision, before anything is written or taken away. Unknow
 refused, including the `subtitles` of earlier drafts.
 
 The path must be absolute, its parent directory must exist, and its extension must be `.mp4`
-(H.264/HEVC) or `.mov` (any codec), in either letter case. Export cannot write inside the project's cache, including
+(H.264, HEVC, AV1), `.mov` (H.264, HEVC, ProRes, DNxHR) or `.mxf` (DNxHR), in either letter case. Export cannot write inside the project's cache, including
 through a directory link, or replace a directory or symbolic link. An existing destination or
 SRT with `replace: false` is refused with `-32001` and `{reason:"exists",path}`. A destination
 (movie or SRT, or the `.mov` of a ProRes fallback) that is the file of any media of the project
@@ -7445,6 +7446,9 @@ notifications are sent at most once per 250 ms. The terminal notification is alw
 with `state` equal to `done`, `failed`, or `cancelled`. `encoder` is present once opened:
 the name of the libavcodec encoder (`h264_nvenc`, `hevc_amf`, `prores_ks`). ProRes is written
 by FFmpeg's encoder, not by Apple's, and each frame of it says so: its creator is `Lavc`.
+`fallback` is `true` where the film was not written by an encoder of the graphics card as it
+was asked: Media Foundation wrote it (`encoder` is `h264_mf` or `hevc_mf`), or ProRes was
+written in the place of the codec asked for; `message` says which, and why.
 `message` explains a failure, a codec fallback, or a graphics device that was lost and made
 again. `path` reports the actual destination.
 The project revision and undo history are not changed by an export.
@@ -7470,8 +7474,17 @@ audio track has no sound. H.264 uses 8-bit picture; HEVC uses
 chroma is made of others on the way: 4:2:0 for H.264 and HEVC, 4:2:2 for ProRes 422, 4:4:4 for
 ProRes 4444 and 4444 XQ. The picture is tagged with the colours of the project's output space (Colour management,
 What colour management does to the picture). If no hardware
-encoder can open H.264/HEVC, the engine tries ProRes in a `.mov`, reports that change, and
-checks the new destination against the same overwrite rules.
+encoder can open H.264/HEVC for the picture, the engine writes it, on Windows, with Media
+Foundation, the encoders of the system (`h264_mf`, in High, on the processor where the hardware
+has none; `hevc_mf`, in Main, by a transform of the hardware): into the file asked for, in 8
+bits, at a quality of its own scale (80, 65 and 50 of 100 for `high`, `medium` and `small`, with
+a mean of 0.15, 0.10 and 0.06 bits a pixel said beside it, which a transform that sets no rate
+by quality goes by) or at the `bitrate` asked for, with the `keyframe_interval` asked for; it has no B-frames and
+takes no `profile`. Before a film is given to it, it is given one frame of the size to see that
+it encodes it. Where that does not open either (a picture of 10 bits, a system without it), the
+engine tries ProRes in a `.mov`, reports that change, and checks the new destination against
+the same overwrite rules. Either way `fallback` is `true` and `message` says what wrote the
+film. An `encoder` asked for by name is no fallback, and has none.
 
 Each track in `subtitle_tracks` gets an SRT, in the order of the tracks of the timeline: one
 track uses `film.srt`; multiple tracks use `film.<language-or-track-name>.srt`. Unsafe filename characters are
@@ -7491,6 +7504,35 @@ are, so `{\an8}` places a line at the top as players expect.
 Tracks not listed are omitted, shown or not; a listed track with no cue in the range produces
 an empty SRT.
 
+`subtitle_formats` says how the tracks of `subtitle_tracks` are written: a list of `srt`,
+`vtt`, `embedded` and `burned`, each once and in any order; left out, `["srt"]`, as it always
+was. An empty list, a way named twice, `embedded` for a file that holds no track of subtitles
+(an `.mxf`, or the sound alone), or `burned` for the sound alone is refused with `-32602` and
+`{"reason":"subtitle_format"}` before anything is written. `burned` draws the cues into the
+picture (see What is burned into the picture); it writes nothing beside the film unless `srt`
+or `vtt` is asked for with it.
+
+- `srt`: the SRT beside the film, as above.
+- `vtt`: WebVTT beside the film, a file for each track named as its SRT is but `.vtt`
+  (`film.vtt`, or `film.<language-or-track-name>.vtt`), checked against the same rules of
+  overwriting. It begins with `WEBVTT` and an empty line; its cues are those of the SRT, clipped
+  and timed alike, each with its number, its times written `00:00:01.400` (a point before the
+  milliseconds); every line ends with LF; `&`, `<` and `>` are written as `&amp;`, `&lt;` and
+  `&gt;`, so that no text is read as a tag and none holds the arrow of a cue; an empty line
+  inside a cue is one space. `{\…}` override codes are written as they are, and WebVTT has no
+  meaning for them. A track with no cue in the range is its header alone.
+- `embedded`: each track is a track of the film itself, in `.mp4` and `.mov` (3GPP Timed
+  Text, libavformat's `mov_text`: `tx3g` in MP4), in the order of the tracks of the timeline,
+  after the sound. It says its language where the track has one that the file has a code for
+  (the first part of its BCP 47 tag: ISO 639-2 in MP4, `eng`, `zho`, `deu`; the language of
+  QuickTime that libavformat knows by `eng`, `chi`, `ger`; else none, `und`) and its name (the
+  name of the track and of its handler). Each cue is a sample from its frame for its frames,
+  timed in frames of the film, its text as it is (lines parted by LF; at most 65535 bytes of
+  UTF-8); between cues the film shows nothing; a cue that another starts in is cut short
+  there, and cues that start at one frame are one sample, a line each. The text has the
+  default style of libavcodec's `mov_text` (centred at the bottom, 18 points, white). Where
+  ProRes is written in the place of the codec asked for, the `.mov` holds the tracks too.
+
 ### The picture of an export
 
 Beside `codec`, `quality`, `profile` and `alpha`, `render.start` takes these of the picture, each
@@ -7503,16 +7545,146 @@ are refused.
 | `size` | `{"width", "height", "scaling"?}`: the size of the picture of the file, each side even, from 2 to 16384. The picture of the timeline is made that size on the card, each pixel the mean of what it covers of the timeline: `scaling` `fit` (the default: the whole timeline, as large as fits, in the middle, with bars above and below or at the sides where the shapes differ, black, or nothing of a film with `alpha`), `fill` (the picture filled: the middle of the timeline kept, and what lies beyond the picture cut away) or `stretch` (the whole timeline over the whole picture). The size of the timeline itself scales nothing, whatever `scaling` says. | the size of the timeline |
 | `bitrate` | `{"average", "max"?}`, bits a second, of `h264` and `hevc`: the rate is set by a mean of bits (100000 to 800000000) with a most (`max`, no less than the mean, to 1600000000; one and a half times the mean where it is left out), in the encoder's mode of a varying rate (NVENC `vbr`, Quick Sync VBR, AMF `vbr_peak`), and `quality` then chooses nothing of the rate. | a constant quality, by `quality` |
 | `keyframe_interval` | the most frames from a key frame to the next, 1 to 6000, of `h264` and `hevc` | about 2 s of frames |
-| `b_frames` | the most B-frames between two frames that are not, 0 to 7, of `h264` and `hevc`; an encoder that has none fails the export, saying so | as the encoder has it |
-| `encoder` | the encoder, by the name that libavcodec has for it (as `render.progress` tells it): `h264_nvenc`, `h264_qsv`, `h264_amf`, `hevc_nvenc`, `hevc_qsv`, `hevc_amf`, `prores_ks` (and `h264_videotoolbox`, `hevc_videotoolbox` on macOS). Only that one is tried: where it does not open, the export fails and nothing else is written in its place. | the first that opens (NVENC, Quick Sync, AMF) |
-| `start_timecode` | the timecode of the first frame of the file, `HH:MM:SS:FF` (hours to 23, the frame one of the second of the timeline), or `HH:MM:SS;FF` to drop frames, at 29.97 and 59.94 frames a second alone. The file says it by a timecode track (`tmcd`). | the file says no timecode |
+| `b_frames` | the most B-frames between two frames that are not, 0 to 7, of `h264` and `hevc`. Asked (above 0) of an encoder that has none, it is refused with `{"reason": "b_frames", "encoder"}` before anything is written: the `encoder` named, where it has none at all (`hevc_amf`) or opens on this machine without them and not with them; or, with none named, every encoder of the codec that opens here | as the encoder has it |
+| `encoder` | the encoder, by the name that libavcodec has for it (as `render.progress` tells it): `h264_nvenc`, `h264_qsv`, `h264_amf`, `hevc_nvenc`, `hevc_qsv`, `hevc_amf`, `prores_ks`, `av1_nvenc`, `av1_qsv`, `av1_amf`, `libsvtav1`, `dnxhd`, and on Windows `h264_mf`, `hevc_mf` (and `h264_videotoolbox`, `hevc_videotoolbox` on macOS). Only that one is tried: where it does not open, the export fails and nothing else is written in its place. | the first that opens for the picture itself (NVENC, Quick Sync, AMF, and then Media Foundation on Windows): each is opened once for its size, its bits and what else is asked of it, and that it opened is kept |
+| `start_timecode` | the timecode of the first frame of the file, `HH:MM:SS:FF` (hours to 23, the frame one of the second of the timeline), or `HH:MM:SS;FF` to drop frames, at 29.97 and 59.94 frames a second alone, where the numbers that are dropped do not exist and are refused: the first two of each minute (four at 59.94) but of every tenth, so `00:01:00;00` is none and `00:01:00;02` and `00:10:00;00` are. The file says it by a timecode track (`tmcd`). | the file says no timecode |
+| `rate` | `{"num", "den"}`, the frames a second of the film, as the project writes a rate, from 1 to 240: the film lasts as long as the range does (it is no change of speed), and frame *n* of it shows the timeline at the time *n* / rate. It has as many frames as last as long as the range, to the nearest, one at the least; `frames` of `render.progress` counts those. The sound is that of the range, untouched: each frame of the film takes the sound of its own time, and the last the rest. `start_timecode`, the cues of subtitles that the film holds (`embedded`) and what is burned in are counted in frames of the film (drop-frame where its rate, 29.97 or 59.94, has it); SRT and WebVTT beside the film say times, which are the same. The rate of the timeline itself, however it is written (`50/2` for `25/1`), converts nothing. An `.mxf` takes its own rates alone (`{"reason": "frame_rate"}`). | the rate of the timeline |
+| `rate_conversion` | how a frame of a film of another rate is made, as the Retime Process of a clip: `nearest` (the frame of the timeline nearest its time, a half counted up), `blend` (Frame Blend: the frame at or before its time and the one after, mixed by how far the time lies beyond the first) or `flow` (Optical Flow: the two moved along the motion between them, then mixed). `blend` and `flow` go by the path that shows a retimed clip between two pictures of its media: each layer of media is shown between the picture that its clip shows at the first frame and the one that it shows at the next, mixed as the media has them, before its grade; a layer whose clip is not there at the next frame, or shows the same picture there (a still, a freeze), a clip that is itself retimed by Frame Blend or Optical Flow, a title and a colour are as they are at the first frame, as the transform, crop, opacity, composition and grade of every layer are. It goes with `rate` (`{"reason": "frame_rate"}` without). | `nearest` |
 
 What cannot be is refused with `-32602` before anything is written, with `{"reason": "size" |
-"video_bitrate" | "keyframe_interval" | "b_frames" | "encoder" | "start_timecode"}` (`encoder`
-beside it). ProRes is written at the rate of its profile, every frame a key frame: `bitrate`,
+"video_bitrate" | "keyframe_interval" | "b_frames" | "encoder" | "start_timecode" |
+"frame_rate"}` (`encoder` beside it). ProRes is written at the rate of its profile, every frame a key frame: `bitrate`,
 `keyframe_interval` and `b_frames` are refused for it. Where no hardware encoder opens for H.264
 or HEVC and ProRes is written instead, the ProRes is of the size and the timecode asked for, and
 of nothing else that was asked of the codec that could not be written.
+
+**AV1.** `codec` `av1` is written into `.mp4` alone (libavformat's QuickTime takes none), in 8
+bits, or in 10 where the project has media of more than 8 bits or its output is of HDR, by the
+first of `av1_nvenc`, `av1_qsv`, `av1_amf` and `libsvtav1` (SVT-AV1, on the processor, which
+every machine has) that opens for the picture. `quality` is a constant quality at the
+quantizers 23, 29 and 35 of AV1's scale (a constant rate factor of SVT-AV1, at its preset 8),
+for about what `h264` and `hevc` keep at theirs. It takes `size`, `bitrate` (SVT-AV1 aims at
+the average, and takes no `max`), `keyframe_interval`, `encoder`, `start_timecode`, and
+`b_frames` of NVENC and Quick Sync; it has the one profile, and `profile` is refused for it.
+An output of HDR is tagged as that of `hevc` is, and of PQ the mastering display is said by the
+file (`mdcv`) and by the stream (a metadata OBU).
+
+**DNxHR.** `codec` `dnxhr` is written by libavcodec's `dnxhd`, on the processor, into `.mov`
+or `.mxf` (OP1a). `profile` is `dnxhr_lb`, `dnxhr_sq`, `dnxhr_hq` (4:2:2 in 8 bits), `dnxhr_hqx`
+(4:2:2 in 10 bits) or `dnxhr_444` (4:4:4 in 10 bits); left out, the quality chooses it: `high`
+is HQ, `medium` SQ and `small` LB. The frames are read back from the card as 4:2:2 or 4:4:4 in
+10 bits, as the profile samples its chroma, and for the profiles of 8 bits each code is rounded
+to the nearest of 8. It is written at the rate of its profile, every frame a key frame:
+`bitrate`, `keyframe_interval` and `b_frames` are refused for it, as `alpha` is; it takes `size`
+and `start_timecode`. Its picture is 256 × 120 at the least (`{"reason": "size"}`, of the
+timeline or of the `size` asked for). An output of HDR is written in `dnxhr_hqx` or `dnxhr_444`
+alone (`{"reason": "hdr_codec"}`). An `.mxf` holds DNxHR and no other picture, at 24, 25, 30,
+48, 50, 60, 72, 75, 90, 96, 100 or 120 frames a second, or at 1000/1001 of one of those but 25,
+50, 75 and 100 (a timeline of another rate is refused with `{"reason": "frame_rate"}`), and its
+sound is PCM of 24 bits at 48 kHz and no other (see The sound of an export).
+
+### Each clip as a file of its own
+
+`"mode": "clips"` (`"single"` where it is left out) renders each clip of the range as a file
+of its own instead of one film, as the Individual Clips of DaVinci Resolve's Deliver page do
+(Reference Manual 20, p. 4046). `clips` says which, and is refused without the mode:
+
+- `"tracks"`: the tracks of picture whose clips are rendered, each named once; the lowest
+  track of picture where it is left out. The clips that are on of those tracks that the range
+  reaches, in the order of their start (and of the tracks as they are named, where they start
+  together): each **whole**, never in part, as Resolve snaps the range to the clips (p. 4060).
+  1 to 4096 clips.
+- `"handles"`: 0 to 1000 frames (0 where left out) that each film has before the first frame
+  of its clip and after its last (Resolve's Add X frame handles, p. 4053), where the source has
+  them: as many as the media has before
+  the place that the clip begins at and after the place that it ends at (a frame less than it
+  says, at its end), and no more before it than the timeline has frames before the clip. A
+  clip that is no media (a title, a colour) and a clip that is retimed (another speed than its
+  source's, backwards, or with speed points) has none. The clip is lengthened in its place:
+  its fades and its keys lie at its new ends.
+- `"name"`: the name of each file without its extension, `{stem}_{index}` where left out:
+  `{stem}` is the name of the file that `path` names, `{index}` the number of the clip among
+  those rendered, from 1, in three digits at the least, `{clip}` the name of the clip (the
+  name of its media, in this model), `{reel}` the name of its reel (none in this model, so
+  nothing) and `{track}` the id of its track; what else it holds is written as it is. Another
+  `{…}`, an empty name and one that names a folder are refused. Each name is made safe as the
+  names of SRT files are (`clip` where nothing is left), and names that are the same whatever
+  the case of their letters get `-2`, `-3`, …. The files lie in the folder of `path`, with its
+  extension; `path` itself is not written. A client that has variables of its own for names
+  (the queue) works them out first and hands on a `name` in which only these five are left.
+
+**What a film of a clip holds.** It is rendered as any film is, with every other setting of
+the request, of the timeline with that clip alone: the clip as its track shows it were the
+track on (its source, its composition and its stabilizer, its transform, crop, composite mode,
+opacity and fades, its grade and its group's), then the timeline's grade and the output
+transform; and the sound of the clips that are linked with it (its link group), through the
+tracks and the buses of the timeline, by the `audio` of the request. It holds **nothing of
+the other tracks of picture** (no title or picture that lies over or under it), **no
+transition** into a neighbour (the clip is whole, to its own first and last frame), **no
+subtitle** (`subtitle_tracks` is refused with the mode, burned in or beside), and no sound of
+clips that are not linked with it. The film of a clip without linked sound has the sound
+that the request asks for, silent. The grade of the timeline is always rendered into the films
+(Resolve's Render Timeline Effects, on).
+`burn_in` is burned into each film; its timecode is `start_timecode` counted from the first
+frame of each film. (Resolve writes the timecode of the source into each file, and can render
+at the source's size and rate: this model's media says no timecode, and the films are of the
+size and the rate of the request.)
+
+`render.progress` of such an export tells of the film that is being written as it does of one
+film (`frame`, `frames`, `path`, `encoder`), and beside it `"clips": {"index", "count", "clip",
+"frame", "frames"}` (the number of that film, from 1, of how many; its clip; and the frames
+written of all the films, of how many) and `"written": ["<path>", …]`, the films that are
+finished. Each film is published when it is finished: an export that is cancelled or fails
+keeps the films in `written` and takes away the one that it was at. What cannot be is refused
+with `-32602` and `{"reason": "clips"}`; a film that is there is refused as `exists`, as the
+one film is. `render.files` says the files beforehand.
+
+### What is burned into the picture
+
+Subtitles (`"burned"` in `subtitle_formats`), a watermark and a line of data (`burn_in`) are
+drawn into the picture itself. They are one scene of their own for each frame, of the size of
+the pictures of the file, composed on the card over the picture **once it is scaled to the
+size of the file (`size`) and went through its output transform**, the last thing before it is
+made Y'CbCr and read back: so letters are drawn at the size that they are written at, whatever
+the size of the timeline, and are as sharp as that size has them. Their colours are those of
+titles: Rec.709, white at the Graphics White Level of the project's colour management, and
+then through the Output LUT and the output transform; so in an output of HDR what is burned in
+is where a title of the timeline is, not at the peak. A film with `alpha` takes none of it
+(`{"reason": "burn_in"}`), nor does the sound alone. A film into which nothing is burned is
+rendered as it always was.
+
+- **Subtitles.** The cues of the tracks of `subtitle_tracks`, shown or hidden, that cover the
+  frame of the timeline that the frame of the film shows, a track at a time in their order:
+  drawn as the viewer draws the subtitles of a timeline, white with a black outline, in the
+  middle, their bottom a twentieth of the height above the bottom, letters a twentieth of the
+  height of the picture of the file high. (The model has no style of a track or of a cue;
+  where it has one, it is read where these are drawn.)
+- **`burn_in.watermark`**: `{"image": "<absolute path>"}` (a still, as media of stills is read:
+  PNG, TIFF, OpenEXR, with its alpha) or `{"text": "…"}` (one line of 1 to 256 characters,
+  white), one of the two, with where it is put (below).
+- **`burn_in.data`**: one line of the parts asked for, in this order, two spaces between them:
+  `"timecode": true` (the record timecode: `start_timecode` counted on by the frames of the
+  film, at the rate of the film, passing over the numbers that a drop-frame timecode drops;
+  from `00:00:00:00` where no `start_timecode` is given), `"source_timecode": true` (the
+  timecode of the source of the clip on top; this model's media says none, and the part is
+  left out until it does), `"clip_name": true` (the name of the clip seen on top of the others
+  that has one: the name of its media, in this model), `"frame": true` (the number of the
+  frame of the film, from 0), `"text": "…"` (one line). One part at the least. `"background"`
+  (true where left out) lays a box of half-opaque black behind the line, a third of the height
+  of its letters about it.
+- **Where each is put**: `"anchor"` is one of `top_left`, `top`, `top_right`, `left`,
+  `center`, `right`, `bottom_left`, `bottom`, `bottom_right` (`bottom_right` of a watermark and
+  `bottom` of the data where left out): that place of the thing lies at that place of the
+  picture, 0.025 of the height of the picture in from the edges that the place lies on; `"x"`
+  and `"y"` (−1 to 1, 0 where left out) move it by that share of the width to the right and of
+  the height down. `"size"` is the height of the letters of a text as a share of the height of
+  the picture (0.01 to 0.5; 0.04 of a watermark and 0.035 of the data where left out), and the
+  width of an image as a share of the width of the picture (0.01 to 1; 0.15), its shape kept.
+  `"opacity"` is above 0 and at most 1 (1 where left out).
+
+The watermark lies under the line of data, and the subtitles over both. What cannot be is
+refused with `-32602` and `{"reason": "burn_in"}` before anything is written; unknown fields
+are refused.
 
 ### The sound of an export
 
@@ -7550,14 +7722,43 @@ preroll where the graph settles within 10 s.
   WAV and AAC have it), 7.0 and 7.1 with the surrounds at the sides and the rears at the back
   (`FL FR FC LFE BL BR SL SR`), the S of 4.0 at the back centre.
 - `rate`: samples a second of the file, 7350 to 192000; by default the timeline's
-  (`sample_rate`). Another rate is made by the windowed sinc that makes the device's rate. AAC
+  (`sample_rate`), and 48000 in `.mxf`, which holds no other. Another rate is made by the windowed sinc that makes the device's rate. AAC
   takes only the rates of the table of MPEG-4 audio: 7350, 8000, 11025, 12000, 16000, 22050,
   24000, 32000, 44100, 48000, 64000, 88200 and 96000.
-- `codec`: `aac` (in `.mp4`, `.mov`, `.m4a`), `pcm_s24le` or `pcm_f32le` (in `.mov`, `.wav`); by
-  default `pcm_s24le` in `.wav` and `aac` else. AAC and PCM of 24 bits are clipped to −1…1, the
-  one place where the sound of an export is clipped; PCM of floats is written as the graph gives
-  it, over 1 too.
-- `bitrate`: of AAC only, 128000, 192000 (the default), 256000 or 320000.
+- `codec`: which file holds which is this table, and what a file does not hold is refused
+  (`{"reason": "audio_codec"}`); by default the codec of the file, the first of its row that
+  the table marks so.
+
+  | `codec` | written by | `.mp4` | `.mov` | `.mxf` | `.wav` | `.m4a` | `.flac` | `.mp3` | `.opus` |
+  |---|---|---|---|---|---|---|---|---|---|
+  | `aac` | libavcodec's `aac` | default | default | | | default | | | |
+  | `pcm_s24le` | | | yes | default | default | | | | |
+  | `pcm_f32le` | | | yes | | yes | | | | |
+  | `flac` | libavcodec's `flac`, in 24 bits | yes | | | | | default | | |
+  | `mp3` | LAME (`libmp3lame`) | yes | yes | | | | | default | |
+  | `opus` | `libopus`, in Ogg where it is alone | yes | | | | | | | default |
+
+  All but PCM of floats are clipped to −1…1, the one place where the sound of an export is
+  clipped; PCM of floats is written as the graph gives it, over 1 too. FLAC keeps every
+  sample to the step of its 24 bits. MP3 and Opus are written with one or two channels (a bus
+  of more is refused with `{"reason": "channels", "bus"}`, unless each of its channels is a
+  track, `split_channels`), MP3 at 32000, 44100 or 48000 samples a second and Opus at 8000,
+  12000, 16000, 24000 or 48000 (`{"reason": "rate"}` at another).
+- `bitrate`: of AAC, MP3 and Opus, 128000, 192000 (the default), 256000 or 320000; PCM and
+  FLAC take none.
+- `buses`: in the place of `bus`, several buses (1 to 16), each a main output or the bus
+  monitored and each named once: the film has a track of sound for each, in this order, named
+  after its bus (the name of the track and of its handler, in MP4 and QuickTime). Each bus is
+  rendered by a graph of its own, started at the same sample. Of a film only (`.mp4`, `.mov`,
+  `.mxf`): the sound alone is one track (`{"reason": "tracks"}`). `bus` and `buses` together
+  are refused (`{"reason": "bus"}`), and Audio Normalization is of one bus
+  (`{"reason": "normalize"}` with several).
+- `split_channels`: `true` writes each channel of each bus as a track of its own, of one
+  channel, in the order that the file has the channels of the bus, named after its bus and its
+  speaker (`Bus 1 L`, `Bus 1 R`; `C`, `LFE`, `S`, `Ls`, `Rs`, `Lrs`, `Rrs`; after its bus alone
+  where it has one channel). Of a film only, and of 16 tracks at the most
+  (`{"reason": "tracks"}`). Audio Normalization, of one bus, is done before its channels are
+  taken apart.
 - `normalize`: Audio Normalization of the Deliver page (p. 4055), of this export only, never of
   the project: `{"standard", "target"?, "mode": "normalize" | "optimize"}`. `standard` is an id
   of the table of loudness standards (`ebu-r128`, `spotify`, `apple-podcasts`, …); `target`, in
@@ -7579,11 +7780,14 @@ While Audio Normalization measures, before the first frame is written, `render.p
 `frames` samples of it measured); each pass is told as it starts. `fps` counts from the end of
 the measuring.
 
-With `"video": null` the sound is exported alone, without `codec` or `quality`, into a `.wav` or
-an `.m4a`; the range is still in frames of the timeline, and the progress counts them. A bus,
-rate, codec, rate of bits, standard or target that cannot be is refused with `-32602` and
-`{"reason": "bus" | "rate" | "audio_codec" | "bitrate" | "standard" | "target"}` (`bus`,
-`rate`, `bitrate` or `standard` beside it) before anything is written.
+With `"video": null` the sound is exported alone, without `codec` or `quality`, into a `.wav`,
+an `.m4a`, a `.flac`, an `.mp3` or an `.opus`, in the codec of that file where none is asked
+for; the range is still in frames of the timeline, and the progress counts them. `encoder` of
+`render.progress` is then the encoder of the sound (`pcm_s24le`, `aac`, `flac`, `libmp3lame`,
+`libopus`). A bus, rate, codec, rate of bits, standard or target that cannot be is refused with
+`-32602` and `{"reason": "bus" | "rate" | "audio_codec" | "bitrate" | "standard" | "target" |
+"channels" | "tracks" | "normalize"}` (`bus`, `rate`, `bitrate` or `standard` beside it) before
+anything is written.
 
 `render.progress` carries, once Audio Normalization has measured, `normalization`:
 `{"standard", "mode", "target", "true_peak_max", "gain_db", "ceiling_db" | null,

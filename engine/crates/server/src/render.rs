@@ -1,7 +1,10 @@
 //! One background export of an immutable project snapshot, using original media and the
-//! same compositor and graph of the sound as playback. Subtitles are sidecars, never burned in.
-//! The sound may be exported alone (`"video": null`), as WAV or MPEG-4 audio.
+//! same compositor and graph of the sound as playback. Subtitles are sidecars, tracks of the
+//! film, or burned into its picture. The sound may be exported alone (`"video": null`), and
+//! each clip may be a film of its own (`"mode": "clips"`).
 
+mod burn;
+mod clips;
 #[cfg(test)]
 mod colour;
 pub(crate) mod output;
@@ -22,9 +25,9 @@ use columbina_compose::{
     Transform, YuvCoding,
 };
 use columbina_media::{
-    AudioSettings, BitRate, Codec, ColorTags, ContentLight, EncoderPath, Hardware, Mastering,
+    BitRate, Codec, ColorTags, ContentLight, DnxProfile, EncoderPath, Hardware, Mastering,
     MediaError, NativePicture, Picture, ProResProfile, Profile, Quality, SoundWriter, Timecode,
-    VideoOptions, VideoSettings, Writer,
+    Tracks, VideoOptions, VideoSettings, Writer,
 };
 use columbina_model::fusion::{self, Fused};
 use columbina_model::{resolve, Project, TrackKind};
@@ -80,6 +83,16 @@ pub struct Request {
     /// The timecode of the first frame of the file (`01:00:00:00`). Left out, none is said.
     #[serde(default)]
     start_timecode: Option<String>,
+    /// The frames a second of the film, where they are not the timeline's: the film lasts as
+    /// long as the range does, and each of its frames shows the timeline at its own time.
+    /// Left out, the rate of the timeline.
+    #[serde(default)]
+    rate: Option<columbina_model::Rate>,
+    /// How a frame of a film of another rate is made of the frames of the timeline about its
+    /// time: the nearest, the two mixed, or the two moved along the motion between them and
+    /// mixed. Left out, the nearest. It goes with `rate`.
+    #[serde(default)]
+    rate_conversion: Option<RateConversion>,
     /// Given as `null`, the sound is exported alone (`Some(())`); left out, with its picture.
     #[serde(default, deserialize_with = "given_as_null")]
     video: Option<()>,
@@ -91,12 +104,147 @@ pub struct Request {
     /// shown or hidden, as the Deliver page of `DaVinci` has a box to tick for each.
     #[serde(default)]
     subtitle_tracks: Vec<String>,
+    /// How the tracks of `subtitle_tracks` are written: as SRT beside the film, as `WebVTT`
+    /// beside it, as tracks of the film itself. Left out, as SRT beside the film.
+    #[serde(default)]
+    subtitle_formats: Option<Vec<SubtitleFormat>>,
+    /// What is burned into the picture beside the subtitles: a watermark and a line of data.
+    #[serde(default)]
+    burn_in: Option<burn::BurnRequest>,
+    /// Whether the range is rendered as one film, or each of its clips as a file of its own.
+    /// Left out, as one film.
+    #[serde(default)]
+    mode: Option<RenderMode>,
+    /// Of an export of each clip as a file of its own: which clips, their handles and the
+    /// names of their files.
+    #[serde(default)]
+    clips: Option<clips::ClipsRequest>,
     #[serde(default)]
     replace: bool,
     /// The revision of the project that the client prepared the export by, as the names of its
     /// SRT files; refused as `stale_revision` where the project is not at it any more.
     #[serde(default)]
     pub revision: Option<u64>,
+}
+
+/// How the range of an export is rendered (`mode`).
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+enum RenderMode {
+    /// As one film.
+    #[default]
+    Single,
+    /// Each clip as a file of its own (Individual Clips).
+    Clips,
+}
+
+/// A way to write the subtitles of an export (`subtitle_formats`).
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+enum SubtitleFormat {
+    /// `SubRip`, beside the film.
+    Srt,
+    /// `WebVTT`, beside the film.
+    Vtt,
+    /// A track of the film, of MP4 or `QuickTime`.
+    Embedded,
+    /// Burned into the picture.
+    Burned,
+}
+
+/// How the frames of a film of another rate than its timeline's are made (`rate_conversion`):
+/// as the three ways to retime a clip (Retime Process) are.
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+enum RateConversion {
+    /// The frame of the timeline nearest in time.
+    #[default]
+    Nearest,
+    /// The two frames of the timeline about the time, mixed by how near each is (Frame Blend).
+    Blend,
+    /// The two frames, each moved along the motion between them to where it would be at the
+    /// time, and then mixed (Optical Flow).
+    Flow,
+}
+
+/// The least and the most frames a second that a film is written at.
+const FRAME_RATES: (u32, u32) = (1, 240);
+
+/// The frames of a film that is written at another rate than its timeline's: `to` frames a
+/// second, of a timeline of `from`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Retimed {
+    from: columbina_model::Rate,
+    to: columbina_model::Rate,
+    conversion: RateConversion,
+}
+
+/// What a frame of a film shows: the frame of the timeline `frame`, and, of a film of another
+/// rate whose frame lies between two of the timeline, the frame after it with how much of it
+/// is shown.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Shown {
+    pub(crate) frame: i64,
+    pub(crate) next: Option<Next>,
+}
+
+/// The frame of the timeline after the one that a frame of a film shows, which it is mixed
+/// with: its number, how much of it is shown (above 0, below 1), and whether the two are moved
+/// along the motion between them first.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Next {
+    pub(crate) frame: i64,
+    pub(crate) weight: f32,
+    pub(crate) flow: bool,
+}
+
+impl Retimed {
+    /// How many frames of the film last as long as `frames` of the timeline, to the nearest:
+    /// `frames × to / from`, a half counted up.
+    fn at_rate(&self, frames: i64) -> i64 {
+        let above = i128::from(frames) * i128::from(self.to.num) * i128::from(self.from.den);
+        let below = i128::from(self.to.den) * i128::from(self.from.num);
+        i64::try_from((2 * above + below).div_euclid(2 * below)).unwrap_or(i64::MAX)
+    }
+
+    /// How many frames a film of `length` frames of the timeline has: as many as last as long,
+    /// one at the least.
+    fn frames(&self, length: i64) -> i64 {
+        self.at_rate(length).max(1)
+    }
+
+    /// What frame `number` of the film shows of `length` frames of the timeline, counted from
+    /// the first of them: the time of the frame is `number / to` seconds, which is
+    /// `number × from / to` frames into the timeline. The nearest frame of the timeline (a
+    /// half counted up); or the frame at or before the time, mixed with the one after it by
+    /// how far the time lies beyond it. Never a frame beyond the last.
+    #[allow(
+        clippy::cast_precision_loss,
+        clippy::cast_possible_truncation,
+        reason = "a share of a frame, from 0 to 1"
+    )]
+    fn shown(&self, number: i64, length: i64) -> Shown {
+        let above = i128::from(number) * i128::from(self.to.den) * i128::from(self.from.num);
+        let below = i128::from(self.to.num) * i128::from(self.from.den);
+        let last = (length - 1).max(0);
+        let before = i64::try_from(above.div_euclid(below)).unwrap_or(i64::MAX);
+        let beyond = above.rem_euclid(below);
+        if self.conversion == RateConversion::Nearest {
+            let nearest = before.saturating_add(i64::from(2 * beyond >= below));
+            return Shown {
+                frame: nearest.min(last),
+                next: None,
+            };
+        }
+        let frame = before.min(last);
+        let weight = (beyond as f64 / below as f64) as f32;
+        let next = (beyond > 0 && before < last).then(|| Next {
+            frame: frame + 1,
+            weight,
+            flow: self.conversion == RateConversion::Flow,
+        });
+        Shown { frame, next }
+    }
 }
 
 /// A field given as `null`: `Some(())`; anything else is refused.
@@ -112,6 +260,8 @@ enum VideoCodec {
     H264,
     Hevc,
     Prores,
+    Av1,
+    Dnxhr,
 }
 
 impl From<VideoCodec> for Codec {
@@ -120,6 +270,8 @@ impl From<VideoCodec> for Codec {
             VideoCodec::H264 => Self::H264,
             VideoCodec::Hevc => Self::Hevc,
             VideoCodec::Prores => Self::ProRes,
+            VideoCodec::Av1 => Self::Av1,
+            VideoCodec::Dnxhr => Self::DnxHr,
         }
     }
 }
@@ -143,7 +295,7 @@ impl From<VideoQuality> for Quality {
 }
 
 /// The `profile` of `render.start`: the six of `ProRes`, by the names that follow "`ProRes`",
-/// and those of H.264 and HEVC.
+/// those of H.264 and HEVC, and the five of `DNxHR`, as libav names them.
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
 enum VideoProfile {
     #[serde(rename = "proxy")]
@@ -166,6 +318,16 @@ enum VideoProfile {
     High,
     #[serde(rename = "main10")]
     Main10,
+    #[serde(rename = "dnxhr_lb")]
+    DnxLb,
+    #[serde(rename = "dnxhr_sq")]
+    DnxSq,
+    #[serde(rename = "dnxhr_hq")]
+    DnxHq,
+    #[serde(rename = "dnxhr_hqx")]
+    DnxHqx,
+    #[serde(rename = "dnxhr_444")]
+    Dnx444,
 }
 
 impl VideoProfile {
@@ -178,6 +340,18 @@ impl VideoProfile {
             Self::Hq => ProResProfile::Hq,
             Self::P4444 => ProResProfile::P4444,
             Self::P4444Xq => ProResProfile::P4444Xq,
+            _ => return None,
+        })
+    }
+
+    /// The profile of `DNxHR` that it is, if it is one.
+    fn dnx(self) -> Option<DnxProfile> {
+        Some(match self {
+            Self::DnxLb => DnxProfile::Lb,
+            Self::DnxSq => DnxProfile::Sq,
+            Self::DnxHq => DnxProfile::Hq,
+            Self::DnxHqx => DnxProfile::Hqx,
+            Self::Dnx444 => DnxProfile::P444,
             _ => return None,
         })
     }
@@ -323,6 +497,8 @@ impl Renders {
                 told: None,
                 encoder: None,
                 message: None,
+                fallback: false,
+                films: Films::default(),
                 restored: 0,
                 normalization: None,
                 measuring: None,
@@ -331,7 +507,7 @@ impl Renders {
             };
             Ok(Box::new(move |completed: &AtomicBool| {
                 worker.since = Instant::now();
-                let result = worker.run();
+                let result = worker.run_all();
                 let status = if result.is_ok() {
                     "done"
                 } else if worker.cancel.load(Ordering::Acquire) {
@@ -346,6 +522,16 @@ impl Renders {
                 worker.tell(status);
             }))
         })
+    }
+
+    /// The files that an export of a timeline of `project` would write, were it started: the
+    /// film, or the film of each clip, and what is written beside it. Nothing is looked for
+    /// where they would be written, and nothing is written or taken away.
+    ///
+    /// # Errors
+    /// The export cannot be, for another reason than a file that is there (see `Plan::new`).
+    pub fn files(&self, project: Project, request: Request) -> Result<Vec<PathBuf>, Fault> {
+        Plan::made(project, request, &self.project_dir, true).map(|plan| plan.written)
     }
 
     /// Check an export of photos of `project` (`photo.export`) and make it a job of the same
@@ -467,22 +653,45 @@ struct Plan {
     /// How the picture of the timeline is made the size of the picture of the file, where that
     /// is another size.
     scaled: Option<Scaling>,
+    /// How the frames of the film are taken from the timeline, where the film is written at
+    /// another rate than the timeline's.
+    retimed: Option<Retimed>,
     /// The sound; none for a film of a timeline without sound whose sound was not asked for.
     sound: Option<sound::SoundPlan>,
     /// What the frames are put out as, by the project's colour management: the tags of the
     /// file, the matrix of its Y'CbCr, and of HDR its mastering.
     output: Output,
     subtitle_tracks: Vec<String>,
+    /// What is written beside the film for each of those tracks: SRT, where nothing else is
+    /// asked for.
+    sidecars: Vec<srt::Sidecar>,
+    /// Whether those tracks are tracks of the film too.
+    embed: bool,
+    /// What is burned into the picture: the subtitles of those tracks, a watermark, a line of
+    /// data. None of a film into which nothing is.
+    burn: Option<burn::Burn>,
+    /// Of an export of each clip as a file of its own, the film of each clip, in the order
+    /// that they are written; none of an export of one film.
+    films: Vec<clips::Film>,
+    /// Every file that the export writes: the film or the films, and what is written beside.
+    written: Vec<PathBuf>,
     replace: bool,
     project_dir: PathBuf,
 }
 
 impl Plan {
+    fn new(project: Project, request: Request, dir: &Path) -> Result<Self, Fault> {
+        Self::made(project, request, dir, false)
+    }
+
+    /// The plan of an export, as [`Plan::new`] makes it; or, where `dry`, the plan that it
+    /// would be: nothing is looked for where it would be written, nothing is refused for being
+    /// there already, and no partial file is taken away (`render.files`).
     #[allow(
         clippy::too_many_lines,
         reason = "each check of the request in turn, then what it makes"
     )]
-    fn new(project: Project, mut request: Request, dir: &Path) -> Result<Self, Fault> {
+    fn made(project: Project, mut request: Request, dir: &Path, dry: bool) -> Result<Self, Fault> {
         let index = project
             .timelines
             .iter()
@@ -504,6 +713,35 @@ impl Plan {
                 "the export range must be nonempty and inside the timeline",
             ));
         }
+        // The rate of the film: the timeline's, or another, at which it lasts as long.
+        let retimed = match (request.rate, request.rate_conversion) {
+            (None, None) => None,
+            (None, Some(_)) => {
+                return Err(Fault::params(
+                    "rate_conversion: how the frames of another rate are made goes with rate",
+                )
+                .with_data(json!({"reason": "frame_rate"})))
+            }
+            (Some(to), conversion) => {
+                let (least, most) = FRAME_RATES;
+                let (num, den) = (u64::from(to.num), u64::from(to.den));
+                if num < u64::from(least) * den || num > u64::from(most) * den {
+                    return Err(Fault::params(format!(
+                        "rate: a film is written at {least} to {most} frames a second"
+                    ))
+                    .with_data(json!({"reason": "frame_rate"})));
+                }
+                let from = timeline.rate;
+                // The rate of the timeline itself, however it is written, converts nothing.
+                let same = num * u64::from(from.den) == u64::from(from.num) * den;
+                (!same).then(|| Retimed {
+                    from,
+                    to,
+                    conversion: conversion.unwrap_or_default(),
+                })
+            }
+        };
+        let rate = retimed.map_or(timeline.rate, |retimed| retimed.to);
         let extension = request
             .path
             .extension()
@@ -524,20 +762,31 @@ impl Plan {
         if !pictured && request.asks_of_picture() {
             return Err(Fault::params(
                 "the sound alone (video null) takes nothing of a picture: no profile, alpha, \
-                 size, bitrate, keyframe_interval, b_frames, encoder or start_timecode",
+                 size, bitrate, keyframe_interval, b_frames, encoder, start_timecode, rate, \
+                 rate_conversion or burn_in",
             ));
         }
-        let container = match (container, codec) {
-            (Some(container), Some(codec))
-                if container == sound::Container::Mov
-                    || container == sound::Container::Mp4 && codec != Codec::ProRes =>
-            {
-                container
-            }
-            (Some(container), None) if !container.pictured() => container,
-            (_, Some(_)) => return Err(Fault::params("export to .mp4 (h264/hevc) or .mov")),
-            (_, None) => return Err(Fault::params("export the sound alone to .wav or .m4a")),
+        // QuickTime takes any codec but AV1, MP4 any but ProRes and DNxHR, and MXF DNxHR alone.
+        let holds = |container: sound::Container, codec: Codec| match container {
+            sound::Container::Mov => codec != Codec::Av1,
+            sound::Container::Mp4 => !matches!(codec, Codec::ProRes | Codec::DnxHr),
+            sound::Container::Mxf => codec == Codec::DnxHr,
+            _ => false,
         };
+        let container =
+            match (container, codec) {
+                (Some(container), Some(codec)) if holds(container, codec) => container,
+                (Some(container), None) if !container.pictured() => container,
+                (_, Some(_)) => return Err(Fault::params(
+                    "export to .mp4 (h264, hevc, av1), .mov (h264, hevc, prores, dnxhr) or .mxf \
+                     (dnxhr)",
+                )),
+                (_, None) => {
+                    return Err(Fault::params(
+                        "export the sound alone to .wav, .m4a, .flac, .mp3 or .opus",
+                    ))
+                }
+            };
         // A film of a timeline without sound, its sound not asked for, needs no bus.
         let sound = if request.audio.is_none() && codec.is_some() && !has_sound(timeline) {
             None
@@ -559,33 +808,104 @@ impl Plan {
             return Err(Fault::params(format!("subtitle_tracks: track {id} {why}"))
                 .with_data(json!({"reason": "subtitle_track", "track": id})));
         }
+        // How they are written: each way once, and as tracks of a film of MP4 or QuickTime
+        // alone.
+        let formats = request
+            .subtitle_formats
+            .take()
+            .unwrap_or_else(|| vec![SubtitleFormat::Srt]);
+        let twice = (1..formats.len()).any(|at| formats[..at].contains(&formats[at]));
+        let embed = formats.contains(&SubtitleFormat::Embedded);
+        let held =
+            codec.is_some() && matches!(container, sound::Container::Mp4 | sound::Container::Mov);
+        let burned = formats.contains(&SubtitleFormat::Burned);
+        if formats.is_empty() || twice || (embed && !held) || (burned && codec.is_none()) {
+            return Err(Fault::params(
+                "subtitle_formats: srt, vtt, embedded or burned, each once; subtitles are \
+                 embedded in a film of .mp4 or .mov, and burned into a picture",
+            )
+            .with_data(json!({"reason": "subtitle_format"})));
+        }
+        let sidecars: Vec<srt::Sidecar> = formats
+            .iter()
+            .filter_map(|format| match format {
+                SubtitleFormat::Srt => Some(srt::Sidecar::Srt),
+                SubtitleFormat::Vtt => Some(srt::Sidecar::Vtt),
+                SubtitleFormat::Embedded | SubtitleFormat::Burned => None,
+            })
+            .collect();
+        // What is burned into the picture: of a film without alpha, whose picture is whole.
+        let chosen = if burned {
+            request.subtitle_tracks.clone()
+        } else {
+            Vec::new()
+        };
+        let burn = burn::Burn::new(request.burn_in.take(), chosen)?;
+        if burn.is_some() && request.alpha {
+            return Err(
+                Fault::params("burn_in: nothing is burned into a picture with alpha")
+                    .with_data(json!({"reason": "burn_in"})),
+            );
+        }
+        // Each clip as a file of its own: of a film, and without subtitles, which are of the
+        // timeline and not of a clip.
+        let mode = request.mode.unwrap_or_default();
+        if mode == RenderMode::Single && request.clips.is_some() {
+            return Err(clips::refused(
+                "clips: which clips are rendered goes with mode clips",
+            ));
+        }
+        let films = if mode == RenderMode::Clips {
+            if codec.is_none() || !request.subtitle_tracks.is_empty() {
+                return Err(clips::refused(
+                    "mode clips renders the picture of each clip, with the sound of the clips \
+                     linked with it: not the sound alone, and no subtitles",
+                ));
+            }
+            clips::films(&project, index, &range, &request.path, request.clips.take())?
+        } else {
+            Vec::new()
+        };
+        // Every file that the export writes: the film, or the film of each clip, and what is
+        // written beside it.
+        let mut written: Vec<PathBuf> = if films.is_empty() {
+            vec![request.path.clone()]
+        } else {
+            films.iter().map(|film| film.path.clone()).collect()
+        };
+        written.extend(
+            srt::sidecars(
+                timeline,
+                &request.subtitle_tracks,
+                &request.path,
+                range.clone(),
+                &sidecars,
+            )
+            .into_iter()
+            .map(|(path, _)| path),
+        );
         // Every check first: a refused export takes no partial file away.
         let mut parts: Vec<PathBuf> = vec![];
-        parts.extend(output::check(&request.path, dir, request.replace)?);
-        output::not_a_source(&request.path, &project)?;
-        for (path, _) in srt::files(
-            timeline,
-            &request.subtitle_tracks,
-            &request.path,
-            range.clone(),
-        ) {
-            parts.extend(output::check(&path, dir, request.replace)?);
-            output::not_a_source(&path, &project)?;
+        if !dry {
+            for path in &written {
+                parts.extend(output::check(path, dir, request.replace)?);
+                output::not_a_source(path, &project)?;
+            }
         }
         let output = managed::output_of_settings(&project.color).map_err(|message| {
             Fault::new(rpc::REFUSED, format!("colour management: {message}"))
                 .with_data(json!({"reason": "color"}))
         })?;
-        // HDR is written in 10 bits, as HEVC Main 10 or ProRes; H.264 is written in 8 only.
+        // HDR is written in 10 bits, as HEVC Main 10, AV1 or ProRes; H.264 is written in 8 only.
         if output.hdr.is_some() && codec == Some(Codec::H264) {
             return Err(Fault::params(
-                "an output of HDR (PQ or HLG) is exported as hevc or prores, in 10 bits",
+                "an output of HDR (PQ or HLG) is exported as hevc, av1 or prores, in 10 bits",
             )
             .with_data(json!({"reason": "hdr_codec"})));
         }
-        let bits = if codec == Some(Codec::ProRes)
+        let bits = if matches!(codec, Some(Codec::ProRes | Codec::DnxHr))
             || output.hdr.is_some()
-            || codec == Some(Codec::Hevc)
+            || matches!(codec, Some(Codec::Hevc | Codec::Av1))
                 && project.media.iter().any(|media| {
                     media
                         .facts
@@ -618,11 +938,44 @@ impl Plan {
             codec,
             width,
             height,
-            rate: timeline.rate,
+            rate,
             quality: request.quality.map_or(Quality::High, Quality::from),
             bits,
         });
+        if codec == Some(Codec::DnxHr)
+            && (width < columbina_media::DNXHR_LEAST.0 || height < columbina_media::DNXHR_LEAST.1)
+        {
+            return Err(Fault::params(
+                "size: dnxhr is written at least 256 pixels wide and 120 high",
+            )
+            .with_data(json!({"reason": "size"})));
+        }
+        if container == sound::Container::Mxf && !columbina_media::mxf_takes(rate) {
+            return Err(Fault::params(
+                "an .mxf is written at 24, 25, 30, 48, 50, 60, 72, 75, 90, 96, 100 or 120 frames \
+                 a second, or at 1000/1001 of one of those but 25, 50, 75 and 100: the film \
+                 has another rate (the timeline's, or the rate asked for)",
+            )
+            .with_data(json!({"reason": "frame_rate"})));
+        }
         let options = options_of(&request, video.as_ref())?;
+        // HDR is written in 10 bits: of DNxHR, in HQX or 444.
+        if output.hdr.is_some()
+            && video.is_some_and(|video| {
+                video.codec == Codec::DnxHr
+                    && options
+                        .dnx
+                        .unwrap_or_else(|| DnxProfile::of(video.quality))
+                        .bits()
+                        < 10
+            })
+        {
+            return Err(Fault::params(
+                "an output of HDR (PQ or HLG) is exported as dnxhr of the profile dnxhr_hqx or \
+                 dnxhr_444, in 10 bits",
+            )
+            .with_data(json!({"reason": "hdr_codec"})));
+        }
         let encoder = match (&request.encoder, codec) {
             (Some(name), Some(codec)) => {
                 Some(EncoderPath::named(name, codec).ok_or_else(|| {
@@ -635,7 +988,12 @@ impl Plan {
             }
             _ => None,
         };
-        output::remove_parts(&parts)?;
+        if let Some(video) = &video {
+            b_frames_can_be(video, &options, encoder)?;
+        }
+        if !dry {
+            output::remove_parts(&parts)?;
+        }
         Ok(Self {
             project: Arc::new(project),
             timeline: index,
@@ -645,13 +1003,87 @@ impl Plan {
             options,
             encoder,
             scaled,
+            retimed,
             sound,
             output,
             subtitle_tracks: request.subtitle_tracks,
+            sidecars,
+            embed,
+            burn,
+            films,
+            written,
             replace: request.replace,
             project_dir: dir.to_owned(),
         })
     }
+}
+
+impl Plan {
+    /// How many frames the film has: those of its range, or, of a film of another rate than
+    /// its timeline's, as many as last as long.
+    fn frames(&self) -> i64 {
+        self.frames_of(&self.range)
+    }
+
+    /// How many frames a film of the frames `range` of the timeline has.
+    fn frames_of(&self, range: &Range<i64>) -> i64 {
+        let length = range.end - range.start;
+        self.retimed
+            .map_or(length, |retimed| retimed.frames(length))
+    }
+
+    /// What frame `number` of the film shows, counted from 0: the frame of the range after as
+    /// many, or, of a film of another rate, the frame or the two frames of the timeline about
+    /// its time ([`Retimed::shown`]).
+    fn shown(&self, number: i64) -> Shown {
+        let Some(retimed) = self.retimed else {
+            return Shown {
+                frame: self.range.start + number,
+                next: None,
+            };
+        };
+        let within = retimed.shown(number, self.range.end - self.range.start);
+        Shown {
+            frame: self.range.start + within.frame,
+            next: within.next.map(|next| Next {
+                frame: self.range.start + next.frame,
+                ..next
+            }),
+        }
+    }
+
+    /// The sample at `rate` that the sound has come to once `done` frames of the film are
+    /// written. The sound is that of the range, untouched by the rate of the film: a film of
+    /// another rate than its timeline's takes it by the time of its own frames, and all of it
+    /// with its last.
+    fn sample_after(
+        &self,
+        timeline: &columbina_model::Timeline,
+        done: i64,
+        rate: u32,
+    ) -> Result<i64, String> {
+        let Some(retimed) = self.retimed else {
+            return sample_at(timeline, done, rate);
+        };
+        let whole = sample_at(timeline, self.range.end - self.range.start, rate)?;
+        if done >= self.frames() {
+            return Ok(whole);
+        }
+        Ok(resolve::samples_at(done, retimed.to, rate).min(whole))
+    }
+}
+
+/// Where an export of each clip as a file of its own has come to: how many films it writes,
+/// the number of the one being written (from 1) and its clip, the frames of the films
+/// written before it and of them all, and the files written so far.
+#[derive(Default)]
+struct Films {
+    count: usize,
+    index: usize,
+    clip: String,
+    before: i64,
+    total: i64,
+    written: Vec<PathBuf>,
 }
 
 struct Worker {
@@ -669,12 +1101,17 @@ struct Worker {
     told: Option<Instant>,
     encoder: Option<String>,
     message: Option<String>,
+    /// Whether the film was written by what writes it where no encoder of the card opens: Media
+    /// Foundation, or `ProRes` in the place of the codec asked for.
+    fallback: bool,
     /// How many times a card was made again for the export after one was lost.
     restored: u32,
     /// What Audio Normalization did, told with each `render.progress` once it is found.
     normalization: Option<serde_json::Value>,
     /// How far Audio Normalization has measured, told while it measures.
     measuring: Option<sound::Measuring>,
+    /// Where an export of each clip as a file of its own has come to; nothing of one film.
+    films: Films,
     /// The frame, counted from the start of the export, at which a test loses the card.
     #[cfg(test)]
     lose_at: Option<i64>,
@@ -699,13 +1136,24 @@ impl Worker {
             return;
         }
         let mut note = json!({"job":self.job, "state":state, "frame":self.frame,
-            "frames":self.plan.range.end - self.plan.range.start,
+            "frames":self.plan.frames(),
             "fps":self.frame as f64 / self.since.elapsed().as_secs_f64().max(0.001), "path":self.plan.path});
         if let Some(encoder) = &self.encoder {
             note["encoder"] = json!(encoder);
         }
         if let Some(message) = &self.message {
             note["message"] = json!(message);
+        }
+        if self.fallback {
+            note["fallback"] = json!(true);
+        }
+        // Of an export of each clip as a file of its own: which film it is at, how far all of
+        // them have come, and the files that are written.
+        if self.films.count > 0 {
+            note["clips"] = json!({"index": self.films.index, "count": self.films.count,
+                "clip": self.films.clip, "frame": self.films.before + self.frame,
+                "frames": self.films.total});
+            note["written"] = json!(self.films.written);
         }
         if !self.missing.is_empty() {
             note["missing_luts"] = json!(self.missing);
@@ -721,26 +1169,24 @@ impl Worker {
         self.told = Some(Instant::now());
     }
 
-    fn writer(
-        &mut self,
-        outputs: &mut output::Files,
-        audio: Option<AudioSettings>,
-    ) -> Result<Writer, String> {
+    fn writer(&mut self, outputs: &mut output::Files, tracks: &Tracks) -> Result<Writer, String> {
         let tags = tags_of(&self.plan.output);
         let (asked, codec) = (self.plan.options, self.plan.video.map(|video| video.codec));
         let named = self.plan.encoder;
-        self.writer_with(outputs, audio, |path, video, audio| {
+        self.writer_with(outputs, tracks, |path, video, tracks| {
             // The ProRes written where no encoder of the card opens is what it always was: what
             // was asked of the codec that could not be written is not asked of it, but the
             // timecode of the file.
             if Some(video.codec) != codec {
                 let options = fallen_back(&asked);
-                return Writer::create_with(path, video, audio, &tags, &options);
+                return Writer::create_with_tracks(path, video, tracks, &tags, &options);
             }
             match named {
                 // The encoder asked for by its name, and no other.
-                Some(encoder) => Writer::create_on_with(path, encoder, video, audio, &tags, &asked),
-                None => Writer::create_with(path, video, audio, &tags, &asked),
+                Some(encoder) => {
+                    Writer::create_on_with_tracks(path, encoder, video, tracks, &tags, &asked)
+                }
+                None => Writer::create_with_tracks(path, video, tracks, &tags, &asked),
             }
         })
     }
@@ -748,8 +1194,8 @@ impl Worker {
     fn writer_with(
         &mut self,
         outputs: &mut output::Files,
-        audio: Option<AudioSettings>,
-        mut open: impl FnMut(&Path, VideoSettings, Option<AudioSettings>) -> Result<Writer, MediaError>,
+        tracks: &Tracks,
+        mut open: impl FnMut(&Path, VideoSettings, &Tracks) -> Result<Writer, MediaError>,
     ) -> Result<Writer, String> {
         let mut movie = outputs
             .add(&self.plan.path)
@@ -758,9 +1204,12 @@ impl Worker {
             .plan
             .video
             .ok_or("an export of sound alone has no picture")?;
-        let writer = match open(&movie, video, audio) {
+        let writer = match open(&movie, video, tracks) {
             Ok(writer) => writer,
-            Err(MediaError::NoEncoder(why)) if video.codec != Codec::ProRes => {
+            // Only a codec of the graphics card has ProRes written in its place.
+            Err(MediaError::NoEncoder(why))
+                if !matches!(video.codec, Codec::ProRes | Codec::DnxHr) =>
+            {
                 // Recheck the actual destination before creating a fallback. A requested MP4
                 // does not authorize overwriting an unrelated existing MOV or subtitle file.
                 self.plan.path.set_extension("mov");
@@ -779,15 +1228,30 @@ impl Worker {
                 self.plan.video = Some(video);
                 self.plan.options = fallen_back(&self.plan.options);
                 self.plan.encoder = None;
+                self.fallback = true;
                 self.message = Some(format!(
                     "hardware encoding is unavailable ({why}); writing ProRes to {}",
                     self.plan.path.display()
                 ));
-                open(&movie, video, audio).map_err(|error| error.to_string())?
+                open(&movie, video, tracks).map_err(|error| error.to_string())?
             }
             Err(error) => return Err(error.to_string()),
         };
-        self.encoder = Some(writer.encoder().name().into());
+        // The encoder by the name that libav has for it, as it is asked for by.
+        let used = writer.encoder();
+        let name = used.encoder_name(video.codec).unwrap_or(used.name());
+        self.encoder = Some(name.into());
+        // Media Foundation wrote it, where it was not asked for by name: no encoder of the
+        // graphics card opened for this picture.
+        if used.is_fallback() && self.plan.encoder.is_none() {
+            self.fallback = true;
+            self.tell_too(&format!(
+                "no hardware encoder of {} opens for this picture on this machine; it is \
+                 encoded by Windows Media Foundation ({name}), without what was asked of the \
+                 profile",
+                video.codec.name()
+            ));
+        }
         Ok(writer)
     }
 
@@ -850,12 +1314,67 @@ impl Worker {
         sound::Mix::start(project, self.plan.timeline, &plan, finish, at).map(Some)
     }
 
+    /// The sound of each bus of the export, in the order of its plan: the first as
+    /// [`Worker::mix`] makes it, with its Audio Normalization, and each bus after it started at
+    /// the same sample, by a graph of its own. None for a film without sound.
+    fn mixes(
+        &mut self,
+        project: &Arc<Project>,
+        timeline: &columbina_model::Timeline,
+    ) -> Result<Vec<sound::Mix>, String> {
+        let Some(first) = self.mix(project, timeline)? else {
+            return Ok(Vec::new());
+        };
+        let mut mixes = vec![first];
+        if let Some(plan) = &self.plan.sound {
+            let at = sample_at(timeline, self.plan.range.start, timeline.sample_rate)?;
+            let index = self.plan.timeline;
+            for bus in &plan.more {
+                let finish = columbina_audio::deliver::Finish::default();
+                mixes.push(sound::Mix::of_bus(project, index, plan, bus, finish, at)?);
+            }
+        }
+        Ok(mixes)
+    }
+
     /// Adds `why` to the message of the export.
     fn tell_too(&mut self, why: &str) {
         self.message = Some(match self.message.take() {
             Some(earlier) => format!("{earlier}; {why}"),
             None => why.to_owned(),
         });
+    }
+
+    /// Run the export: its one film ([`Worker::run`]); or, of an export of each clip as a
+    /// file of its own, the film of each clip, one after another, each rendered and published
+    /// as a film is, of the project that shows its clip alone. An export that is cancelled or
+    /// fails keeps the films that it finished, and takes away the one that it was at.
+    fn run_all(&mut self) -> Result<(), String> {
+        let films = std::mem::take(&mut self.plan.films);
+        if films.is_empty() {
+            return self.run();
+        }
+        self.films.count = films.len();
+        self.films.total = films
+            .iter()
+            .map(|film| self.plan.frames_of(&film.range))
+            .sum();
+        for (index, film) in films.into_iter().enumerate() {
+            self.cancelled()?;
+            self.plan.project = film.project;
+            self.plan.range = film.range;
+            self.plan.path = film.path;
+            self.films.index = index + 1;
+            self.films.clip = film.clip;
+            // The frames of the films written before this one are counted apart from its own.
+            self.films.before += self.frame;
+            self.frame = 0;
+            self.told = None;
+            self.normalization = None;
+            self.run()?;
+            self.films.written.push(self.plan.path.clone());
+        }
+        Ok(())
     }
 
     #[allow(
@@ -867,31 +1386,57 @@ impl Worker {
         let project = Arc::clone(&self.plan.project);
         let timeline = &project.timelines[self.plan.timeline];
         self.tell("running");
-        let mut mix = self.mix(&project, timeline)?;
+        let mut mixes = self.mixes(&project, timeline)?;
         self.cancelled()?;
         // The frames a second are of the frames written, not of the measuring before them.
         self.since = Instant::now();
-        let audio = match (&mix, &self.plan.sound) {
-            (Some(mix), Some(plan)) => Some(sound::settings(plan, mix.layout())),
-            _ => None,
+        // A track for each bus, or for each channel of each: one without a name, of a bus
+        // asked for as it always was.
+        let mut tracks = match &self.plan.sound {
+            Some(plan) => sound::tracks(plan, &mixes),
+            None => Tracks::default(),
         };
+        // The tracks of subtitles that the film holds itself, where it is asked for.
+        if self.plan.embed {
+            tracks.subtitles =
+                srt::embedded(timeline, &self.plan.subtitle_tracks, &self.plan.range);
+            // Their cues are counted in frames of the film: at its own rate, where that is
+            // another than the timeline's.
+            if let Some(retimed) = self.plan.retimed {
+                for cue in tracks
+                    .subtitles
+                    .iter_mut()
+                    .flat_map(|track| &mut track.cues)
+                {
+                    let (start, end) = (cue.start, cue.start + cue.length);
+                    cue.start = retimed.at_rate(start);
+                    cue.length = (retimed.at_rate(end) - cue.start).max(1);
+                }
+            }
+        }
+        let split = self.plan.sound.as_ref().is_some_and(|plan| plan.split);
         let mut outputs = output::Files::new(self.plan.replace);
         let mut file = if self.plan.video.is_some() {
-            File::Movie(self.writer(&mut outputs, audio)?)
+            File::Movie(self.writer(&mut outputs, &tracks)?)
         } else {
             let part = outputs
                 .add(&self.plan.path)
                 .map_err(|error| error.to_string())?;
-            let settings = audio.ok_or("an export of sound alone has sound")?;
+            let settings = tracks
+                .sounds
+                .first()
+                .map(|track| track.settings)
+                .ok_or("an export of sound alone has sound")?;
             let writer = SoundWriter::create(&part, settings).map_err(|error| error.to_string())?;
             self.encoder = Some(writer.encoder().into());
             File::Sound(writer)
         };
-        let sidecars = srt::files(
+        let sidecars = srt::sidecars(
             timeline,
             &self.plan.subtitle_tracks,
             &self.plan.path,
             self.plan.range.clone(),
+            &self.plan.sidecars,
         );
         for (path, text) in sidecars {
             let stale = output::check(&path, &self.plan.project_dir, self.plan.replace)
@@ -918,13 +1463,12 @@ impl Worker {
         let pq = self.plan.output.hdr.is_some_and(|hdr| hdr.pq);
         let mut light = (0.0f64, 0.0f64);
         self.tell("running");
-        for frame in self.plan.range.clone() {
+        for number in 0..self.plan.frames() {
             self.cancelled()?;
             if let (File::Movie(writer), Some(drawing)) = (&mut file, &mut drawing) {
-                let (mut scene, clips) = scene(&project, timeline, frame, &sources)?;
-                self.draw(drawing, timeline, (&mut scene, &clips, frame), &mut shot)?;
-                // A frame of 4:2:0 is a picture; one whose chroma is kept is given as it is.
-                let kept = drawing.target.sampling() != Some(Sampling::Yuv420);
+                // The frame as it goes to the encoder: a frame of 4:2:0 is a picture; one whose
+                // chroma is kept is given as it is.
+                let kept = self.frame_of(drawing, timeline, &sources, number, &mut shot)?;
                 if pq {
                     let (most, mean) = if kept {
                         managed::light_of_native(&shot.native)
@@ -947,13 +1491,33 @@ impl Worker {
                 })?;
             }
             self.frame += 1;
-            if let Some(mix) = &mut mix {
+            if !mixes.is_empty() {
                 let rate = self.plan.sound.as_ref().map_or(48_000, |plan| plan.rate);
-                let end = sample_at(timeline, self.frame, rate)?;
+                let end = self.plan.sample_after(timeline, self.frame, rate)?;
                 let needed = usize::try_from(end - samples).map_err(|_| "invalid audio block")?;
-                let run = mix.take(needed)?;
-                file.audio(&run)
-                    .map_err(|error| format!("the sound encoder failed: {error}"))?;
+                let failed = |error: MediaError| format!("the sound encoder failed: {error}");
+                // The tracks in the order of the buses; of a bus whose channels are each a
+                // track, in the order that the file has its channels.
+                let mut track = 0;
+                for mix in &mut mixes {
+                    let run = mix.take(needed)?;
+                    if !split {
+                        file.audio_of(track, &run).map_err(failed)?;
+                        track += 1;
+                        continue;
+                    }
+                    let channels = mix.channels();
+                    for channel in 0..channels {
+                        let one: Vec<f32> = run
+                            .iter()
+                            .skip(channel)
+                            .step_by(channels)
+                            .copied()
+                            .collect();
+                        file.audio_of(track, &one).map_err(failed)?;
+                        track += 1;
+                    }
+                }
                 samples = end;
             }
             self.tell("running");
@@ -1025,28 +1589,106 @@ impl Worker {
         }
         .map_err(|error| error.to_string())?;
         target.set_matrix(self.plan.output.matrix);
+        // What is burned in is drawn over the pictures of the file themselves, at their size.
+        let over = match &self.plan.burn {
+            Some(_) => {
+                let over = Target::export_over(&target).map_err(|error| error.to_string())?;
+                over.set_matrix(self.plan.output.matrix);
+                Some(over)
+            }
+            None => None,
+        };
         Ok(Drawing {
             grading: Grading::new(self.luts.clone()),
             gpu,
             compositor,
             target,
+            over,
         })
     }
 
-    /// Draw a frame, its scene graded as the clips of its layers and the timeline are at that
-    /// frame of the timeline, and read it back. Where the card is lost, before or while it
-    /// draws, a new card is made and the frame is drawn again with it (its grades made again on
-    /// it): nothing of the frame was written yet, so the export goes on from the last frame that
-    /// it wrote. The export fails, saying so, where no card can be made again within [`RESTORE`].
+    /// Frame `number` of the film (from 0) as it goes to its encoder, read back into `shot`:
+    /// the whole of what makes a frame of the film, and nothing of the encoder or of the file,
+    /// so that whatever looks at the frames of a film before they are written (a pass that
+    /// measures their light) is given the very frames that are written, by this one function.
+    ///
+    /// It is the scene of the frame of the timeline that the frame of the film shows, the
+    /// next of the range; of a film of another rate than the timeline's, the frame at its own
+    /// time, each layer of media shown between two pictures where the frames are blended or
+    /// moved along the motion ([`Plan::shown`], [`scene_shown`]). The scene is graded and
+    /// drawn, made the size of the picture of the file and put through its output transform,
+    /// what is burned in is drawn over it, and it is read back ([`Worker::draw`]).
+    ///
+    /// Gives whether the chroma of the frame is kept: it is then `shot.native`, as the encoder
+    /// takes it, and else `shot.picture`, of 4:2:0. `timeline` is the timeline of the export,
+    /// of the project of the plan. It depends on `number` alone, not on how many frames were
+    /// written: the same number gives the same frame, in whatever order frames are asked for.
+    fn frame_of(
+        &mut self,
+        drawing: &mut Drawing,
+        timeline: &columbina_model::Timeline,
+        sources: &Sources,
+        number: i64,
+        shot: &mut Shot,
+    ) -> Result<bool, String> {
+        let project = Arc::clone(&self.plan.project);
+        // The frame of the timeline that this frame of the film shows.
+        let shown = self.plan.shown(number);
+        let (mut scene, clips) = scene_shown(&project, timeline, shown, sources)?;
+        self.draw(
+            drawing,
+            timeline,
+            (&mut scene, &clips, shown.frame, number),
+            shot,
+        )?;
+        Ok(drawing.target.sampling() != Some(Sampling::Yuv420))
+    }
+
+    /// The scene of what is burned into frame `number` of the film (the subtitles, the
+    /// watermark, the line of data), coloured as titles are and through the output transform;
+    /// none of a film into which nothing is burned. `clips` are those of the layers of the
+    /// frame, and `frame` the frame of the timeline that it shows.
+    fn burned(
+        &self,
+        drawing: &Drawing,
+        timeline: &columbina_model::Timeline,
+        clips: &[String],
+        (frame, number): (i64, i64),
+    ) -> Option<Scene> {
+        let burn = self.plan.burn.as_ref()?;
+        let over = drawing.over.as_ref()?;
+        let video = self.plan.video.as_ref()?;
+        let mut scene = burn.scene(
+            over.size(),
+            &burn::Frame {
+                project: &self.plan.project,
+                timeline,
+                clips,
+                shown: frame,
+                number,
+                rate: video.rate,
+                start: self.plan.options.timecode,
+            },
+        );
+        drawing.grading.colour_over(&mut scene);
+        Some(scene)
+    }
+
+    /// Draw frame `number` of the film, its scene graded as the clips of its layers and the
+    /// timeline are at `frame` of the timeline, with what is burned in over it, and read it
+    /// back. Where the card is lost, before or while it draws, a new card is made and the frame
+    /// is drawn again with it (its grades made again on it): nothing of the frame was written
+    /// yet, so the export goes on from the last frame that it wrote. The export fails, saying
+    /// so, where no card can be made again within [`RESTORE`].
     fn draw(
         &mut self,
         drawing: &mut Drawing,
         timeline: &columbina_model::Timeline,
-        (scene, clips, frame): (&mut Scene, &[String], i64),
+        (scene, clips, frame, number): (&mut Scene, &[String], i64, i64),
         shot: &mut Shot,
     ) -> Result<(), String> {
         #[cfg(test)]
-        if self.lose_at == Some(self.frame) {
+        if self.lose_at == Some(number) {
             drawing.gpu.mark_lost("lost by a test of the export");
         }
         let mut restored = 0;
@@ -1054,8 +1696,8 @@ impl Worker {
             if drawing.gpu.is_lost() {
                 if restored == 3 {
                     return Err(format!(
-                        "the graphics device was lost again and again at frame {} of the export",
-                        self.frame
+                        "the graphics device was lost again and again at frame {number} of the \
+                         export"
                     ));
                 }
                 *drawing = self.restore(timeline)?;
@@ -1066,29 +1708,18 @@ impl Worker {
                 .grading
                 .update(&drawing.gpu, &self.plan.project, self.plan.timeline);
             drawing.grading.grade(scene, clips, frame);
+            let burned = self.burned(drawing, timeline, clips, (frame, number));
             let drawn = {
                 let _turn = self.graphics.draw_turn(false);
                 self.cancelled()?;
-                drawing
-                    .compositor
-                    .render(scene, &drawing.target)
-                    .map_err(|error| error.to_string())
-                    .and_then(|()| {
-                        if drawing.target.sampling() == Some(Sampling::Yuv420) {
-                            drawing.target.read_picture(&mut shot.picture)
-                        } else {
-                            drawing.target.read_native(&mut shot.native)
-                        }
-                        .map_err(|error| error.to_string())
-                    })
+                drawing.render(scene, burned.as_ref(), shot)
             };
             match drawn {
                 Ok(()) => return Ok(()),
                 Err(_) if drawing.gpu.is_lost() => {}
                 Err(error) => {
                     return Err(format!(
-                        "frame {} of the export could not be drawn: {error}",
-                        self.frame
+                        "frame {number} of the export could not be drawn: {error}"
                     ))
                 }
             }
@@ -1136,9 +1767,18 @@ struct Shot {
 
 /// How the chroma of the frames of an export of `video` is read back from the card: as its
 /// encoder takes it, so that no sample of chroma is made of others on the way. `ProRes` 422
-/// takes 4:2:2, and 4444 and 4444 XQ take 4:4:4, with alpha where the film has alpha; the
-/// encoders of H.264 and HEVC take 4:2:0, as they always were given it.
+/// takes 4:2:2, and 4444 and 4444 XQ take 4:4:4, with alpha where the film has alpha; `DNxHR`
+/// takes 4:2:2, and its 444 takes 4:4:4; the encoders of H.264, HEVC and AV1 take 4:2:0, as
+/// they always were given it.
 fn sampling_of(video: &VideoSettings, options: &VideoOptions) -> Sampling {
+    if video.codec == Codec::DnxHr {
+        let profile = options.dnx.unwrap_or_else(|| DnxProfile::of(video.quality));
+        return if profile.is_444() {
+            Sampling::Yuv444
+        } else {
+            Sampling::Yuv422
+        };
+    }
     if video.codec != Codec::ProRes {
         return Sampling::Yuv420;
     }
@@ -1172,6 +1812,9 @@ impl Request {
             || self.b_frames.is_some()
             || self.encoder.is_some()
             || self.start_timecode.is_some()
+            || self.rate.is_some()
+            || self.rate_conversion.is_some()
+            || self.burn_in.is_some()
     }
 }
 
@@ -1189,9 +1832,13 @@ fn options_of(request: &Request, video: Option<&VideoSettings>) -> Result<VideoO
         return Ok(VideoOptions::default());
     };
     let prores_codec = video.codec == Codec::ProRes;
-    // A profile of ProRes for ProRes, and one of H.264 or HEVC for those, that its bits have.
-    let (prores, profile) = match request.profile {
-        None => (None, None),
+    let dnx_codec = video.codec == Codec::DnxHr;
+    // ProRes and DNxHR are written at the rate of their profile, every frame a key frame.
+    let intra = prores_codec || dnx_codec;
+    // A profile of ProRes for ProRes, one of DNxHR for DNxHR, and one of H.264 or HEVC for
+    // those, that its bits have.
+    let (prores, dnx, profile) = match request.profile {
+        None => (None, None, None),
         Some(profile) if prores_codec => {
             let Some(prores) = profile.prores() else {
                 return refused(
@@ -1199,7 +1846,17 @@ fn options_of(request: &Request, video: Option<&VideoSettings>) -> Result<VideoO
                     "profile",
                 );
             };
-            (Some(prores), None)
+            (Some(prores), None, None)
+        }
+        Some(profile) if dnx_codec => {
+            let Some(dnx) = profile.dnx() else {
+                return refused(
+                    "profile: dnxhr is of the profile dnxhr_lb, dnxhr_sq, dnxhr_hq, dnxhr_hqx or \
+                     dnxhr_444",
+                    "profile",
+                );
+            };
+            (None, Some(dnx), None)
         }
         Some(profile) => {
             let fits = matches!(
@@ -1214,11 +1871,11 @@ fn options_of(request: &Request, video: Option<&VideoSettings>) -> Result<VideoO
             if !fits {
                 return refused(
                     "profile: h264 is of the profile baseline, main or high; hevc of main in 8 \
-                     bits and of main10 in 10",
+                     bits and of main10 in 10; av1 has the one profile, and takes none",
                     "profile",
                 );
             }
-            (None, profile.coded())
+            (None, None, profile.coded())
         }
     };
     if request.alpha && !prores.is_some_and(ProResProfile::is_4444) {
@@ -1234,14 +1891,15 @@ fn options_of(request: &Request, video: Option<&VideoSettings>) -> Result<VideoO
                 .max
                 .unwrap_or_else(|| asked.average.saturating_add(asked.average / 2));
             let (least, mean_most, peak_most) = BIT_RATES;
-            if prores_codec
+            if intra
                 || !(least..=mean_most).contains(&asked.average)
                 || most < asked.average
                 || most > peak_most
             {
                 return refused(
-                    "bitrate: h264 and hevc take an average from 100000 to 800000000 bits a \
-                     second and a max that is no less, to 1600000000; prores takes none",
+                    "bitrate: h264, hevc and av1 take an average from 100000 to 800000000 bits \
+                     a second and a max that is no less, to 1600000000; prores and dnxhr take \
+                     none",
                     "video_bitrate",
                 );
             }
@@ -1253,19 +1911,20 @@ fn options_of(request: &Request, video: Option<&VideoSettings>) -> Result<VideoO
     };
     if request
         .keyframe_interval
-        .is_some_and(|frames| prores_codec || frames == 0 || frames > MOST_KEY_INTERVAL)
+        .is_some_and(|frames| intra || frames == 0 || frames > MOST_KEY_INTERVAL)
     {
         return refused(
-            "keyframe_interval: h264 and hevc take 1 to 6000 frames; prores takes none",
+            "keyframe_interval: h264, hevc and av1 take 1 to 6000 frames; prores and dnxhr take \
+             none",
             "keyframe_interval",
         );
     }
     if request
         .b_frames
-        .is_some_and(|frames| prores_codec || frames > MOST_B_FRAMES)
+        .is_some_and(|frames| intra || frames > MOST_B_FRAMES)
     {
         return refused(
-            "b_frames: h264 and hevc take 0 to 7; prores takes none",
+            "b_frames: h264, hevc and av1 take 0 to 7; prores and dnxhr take none",
             "b_frames",
         );
     }
@@ -1276,7 +1935,8 @@ fn options_of(request: &Request, video: Option<&VideoSettings>) -> Result<VideoO
                 return refused(
                     "start_timecode: a timecode is HH:MM:SS:FF, hours to 23, the frame one of \
                      the second; HH:MM:SS;FF drops frames, at 29.97 and 59.94 frames a second \
-                     alone",
+                     alone, where the first two numbers (four at 59.94) of each minute but \
+                     every tenth do not exist",
                     "start_timecode",
                 );
             };
@@ -1285,6 +1945,7 @@ fn options_of(request: &Request, video: Option<&VideoSettings>) -> Result<VideoO
     };
     Ok(VideoOptions {
         prores,
+        dnx,
         alpha: request.alpha,
         bit_rate,
         key_interval: request.keyframe_interval,
@@ -1296,9 +1957,41 @@ fn options_of(request: &Request, video: Option<&VideoSettings>) -> Result<VideoO
     })
 }
 
+/// Refuse B-frames that are asked of an encoder that has none, before anything is written:
+/// the encoder `named`, where it has none at all, or where it opens on this machine without
+/// them and not with them; or, where none is named, every encoder of the codec that opens
+/// here. Nothing is opened where no B-frames are asked for.
+fn b_frames_can_be(
+    video: &VideoSettings,
+    options: &VideoOptions,
+    named: Option<EncoderPath>,
+) -> Result<(), Fault> {
+    if options.b_frames.is_none_or(|most| most == 0) {
+        return Ok(());
+    }
+    let codec = video.codec;
+    let lacking = match named {
+        Some(encoder) if !encoder.has_b_frames(codec) => Some(encoder),
+        Some(encoder) => columbina_media::lacks_b_frames(&[encoder], video, options),
+        None => columbina_media::lacks_b_frames(EncoderPath::of(codec), video, options),
+    };
+    match lacking {
+        None => Ok(()),
+        Some(encoder) => {
+            let name = encoder.encoder_name(codec).unwrap_or(encoder.name());
+            Err(Fault::params(format!(
+                "b_frames: {name} has no B-frames on this machine; leave b_frames out, or ask \
+                 for 0"
+            ))
+            .with_data(json!({"reason": "b_frames", "encoder": name})))
+        }
+    }
+}
+
 /// The timecode that `said` writes, `HH:MM:SS:FF` (or `HH:MM:SS;FF`, dropping frames), of a
 /// picture of `rate` frames a second: none where it is not written so, names no time of the day
-/// or no frame of the second, or drops frames at a rate that drops none.
+/// or no frame of the second, drops frames at a rate that drops none, or is one of the numbers
+/// that are dropped (the first two of a minute that is not a tenth, four at 59.94).
 fn timecode_of(said: &str, rate: columbina_model::Rate) -> Option<Timecode> {
     let bytes = said.as_bytes();
     if bytes.len() != 11 || bytes[2] != b':' || bytes[5] != b':' {
@@ -1317,23 +2010,14 @@ fn timecode_of(said: &str, rate: columbina_model::Rate) -> Option<Timecode> {
             .then(|| (digits[0] - b'0') * 10 + (digits[1] - b'0'))
     };
     let (hours, minutes, seconds, frames) = (two(0)?, two(3)?, two(6)?, two(9)?);
-    let a_second = u64::from(rate.num).div_ceil(u64::from(rate.den).max(1));
-    let drops = rate.den == 1001 && (rate.num == 30000 || rate.num == 60000);
-    if hours > 23
-        || minutes > 59
-        || seconds > 59
-        || u64::from(frames) >= a_second
-        || (drop_frame && !drops)
-    {
-        return None;
-    }
-    Some(Timecode {
+    let timecode = Timecode {
         hours,
         minutes,
         seconds,
         frames,
         drop_frame,
-    })
+    };
+    timecode.is_of(rate).then_some(timecode)
 }
 
 /// The file of an export: a film, or sound alone.
@@ -1343,10 +2027,11 @@ enum File {
 }
 
 impl File {
-    /// Encodes the next samples of the sound.
-    fn audio(&mut self, samples: &[f32]) -> Result<(), MediaError> {
+    /// Encodes the next samples of track `track` of the sound: a film may have several, the
+    /// sound alone has the one.
+    fn audio_of(&mut self, track: usize, samples: &[f32]) -> Result<(), MediaError> {
         match self {
-            File::Movie(writer) => writer.audio(samples),
+            File::Movie(writer) => writer.audio_of(track, samples),
             File::Sound(writer) => writer.audio(samples),
         }
     }
@@ -1398,6 +2083,40 @@ struct Drawing {
     gpu: Arc<columbina_compose::Gpu>,
     compositor: Compositor,
     target: Target,
+    /// What is burned in is composed into this, over the pictures of `target`, and the frame
+    /// is read back of it; none of a film into which nothing is burned.
+    over: Option<Target>,
+}
+
+impl Drawing {
+    /// Compose `scene` and read its picture back into `shot`; with `burned` composed over the
+    /// picture first, where something is burned into the film: at the size of the picture of
+    /// the file and after its output transform, the last thing done before it is read back.
+    fn render(
+        &mut self,
+        scene: &Scene,
+        burned: Option<&Scene>,
+        shot: &mut Shot,
+    ) -> Result<(), String> {
+        self.compositor
+            .render(scene, &self.target)
+            .map_err(|error| error.to_string())?;
+        let read = match (&self.over, burned) {
+            (Some(over), Some(burned)) => {
+                self.compositor
+                    .render(burned, over)
+                    .map_err(|error| error.to_string())?;
+                over
+            }
+            _ => &self.target,
+        };
+        if read.sampling() == Some(Sampling::Yuv420) {
+            read.read_picture(&mut shot.picture)
+        } else {
+            read.read_native(&mut shot.native)
+        }
+        .map_err(|error| error.to_string())
+    }
 }
 
 /// What an export shows at `frame` of the timeline, not yet graded, and the clip of each of its
@@ -1414,6 +2133,69 @@ pub(crate) fn scene(
         resolve::video_at(timeline, project, frame),
         sources,
     )
+}
+
+/// What a frame of a film shows ([`Shown`]): the scene of its frame of the timeline, as
+/// [`scene`] makes it; and, of a film of another rate whose frame lies between two of the
+/// timeline, each layer of media of it shown between the picture that its clip shows at that
+/// frame and the one that it shows at the next, as a clip that is retimed by Frame Blend or by
+/// Optical Flow shows two pictures of its media ([`towards`]): the one path that mixes two
+/// pictures, and that finds the motion between them.
+pub(crate) fn scene_shown(
+    project: &Project,
+    timeline: &columbina_model::Timeline,
+    shown: Shown,
+    sources: &Sources,
+) -> Result<(Scene, Vec<String>), String> {
+    let mut layers = resolve::video_at(timeline, project, shown.frame);
+    if let Some(next) = shown.next {
+        towards(
+            &mut layers,
+            &resolve::video_at(timeline, project, next.frame),
+            next,
+        );
+    }
+    scene_of(project, timeline, layers, sources)
+}
+
+/// Give each layer of media of `layers`, what a timeline shows at a frame, the picture that
+/// the same clip shows at the next frame (`after`) as its second picture, `next.weight` of it
+/// shown, the two moved along the motion between them where `next.flow` says so: what
+/// [`resolve::Blend`] is of a clip that is retimed. A layer keeps its one picture where its
+/// clip is not there at the next frame, shows the same picture there (a still, a freeze, media
+/// of fewer frames a second), or shows two pictures of its own already (a clip retimed by
+/// Frame Blend or Optical Flow, which is then shown as it is at the frame at or before the
+/// time); a title and a colour are as they are at the frame at or before the time, as the
+/// transform, the crop, the opacity, the composition and the grade of every layer are.
+pub(crate) fn towards(layers: &mut [resolve::Layer], after: &[resolve::Layer], next: Next) {
+    for layer in layers {
+        if layer.blend.is_some() {
+            continue;
+        }
+        let resolve::Content::Media { media, tick } = &layer.content else {
+            continue;
+        };
+        let second = after.iter().find_map(|other| match &other.content {
+            resolve::Content::Media {
+                media: its,
+                tick: then,
+            } if other.clip == layer.clip
+                && other.track == layer.track
+                && its == media
+                && then != tick =>
+            {
+                Some(*then)
+            }
+            _ => None,
+        });
+        if let Some(tick) = second {
+            layer.blend = Some(resolve::Blend {
+                tick,
+                weight: next.weight,
+                flow: next.flow,
+            });
+        }
+    }
 }
 
 /// The layers of clip `clip` at `frame` of a timeline of `project`, as its track shows them
@@ -1717,6 +2499,8 @@ mod tests {
             told: None,
             encoder: None,
             message: None,
+            fallback: false,
+            films: Films::default(),
             restored: 0,
             normalization: None,
             measuring: None,
@@ -2783,6 +3567,7 @@ mod tests {
             plan.options,
             VideoOptions {
                 prores: None,
+                dnx: None,
                 alpha: false,
                 bit_rate: Some(BitRate {
                     mean: 8_000_000,
@@ -2973,6 +3758,53 @@ mod tests {
         );
         assert!(timecode_of("00:00:00:29", ntsc).is_some());
         assert_eq!(timecode_of("00:00:00:30", ntsc), None);
+        // The numbers that are dropped are no timecodes: the first two of a minute, but of
+        // every tenth; counted without dropping, they are.
+        for (said, counted) in [
+            ("00:01:00;00", false),
+            ("00:01:00;01", false),
+            ("00:01:00;02", true),
+            ("00:09:00;00", false),
+            ("00:10:00;00", true),
+            ("00:01:01;00", true),
+            ("00:01:00:00", true),
+        ] {
+            assert_eq!(timecode_of(said, ntsc).is_some(), counted, "{said}");
+        }
+        let fast = columbina_model::Rate {
+            num: 60000,
+            den: 1001,
+        };
+        assert_eq!(timecode_of("00:01:00;03", fast), None);
+        assert!(timecode_of("00:01:00;04", fast).is_some());
+        // B-frames asked of an encoder that has none at all are refused by its name, on any
+        // machine, and none where none are asked for or none allowed.
+        let mut amf = hevc.clone();
+        amf["encoder"] = json!("hevc_amf");
+        assert_eq!(reason(&amf, "b_frames", json!(2)), "b_frames");
+        assert_eq!(reason(&amf, "b_frames", json!(0)), "taken");
+        let fault = b_frames_can_be(
+            &VideoSettings {
+                codec: Codec::Hevc,
+                width: 1280,
+                height: 720,
+                rate: ntsc,
+                bits: 8,
+                quality: Quality::High,
+            },
+            &VideoOptions {
+                b_frames: Some(1),
+                ..VideoOptions::default()
+            },
+            Some(EncoderPath::Amf),
+        )
+        .unwrap_err();
+        assert!(
+            fault.message.contains("hevc_amf has no B-frames"),
+            "{}",
+            fault.message
+        );
+        assert_eq!(fault.data.unwrap()["encoder"], "hevc_amf");
         // The sound alone takes nothing of a picture.
         let alone = json!({"timeline": "t1", "path": dir.path().join("sound.wav"), "video": null});
         for (field, value) in [
@@ -3113,6 +3945,914 @@ mod tests {
         }
     }
 
+    /// AV1 is exported into MP4, by an encoder of the card or by SVT-AV1 on the processor,
+    /// which every machine has; not into `QuickTime`, and with no profile to name.
+    #[test]
+    fn av1_is_exported_into_mp4_by_the_card_or_the_processor() {
+        if columbina_compose::gpu_for_tests().is_none() {
+            return;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let asked = |leaf: &str| {
+            json!({"timeline": "t1", "path": dir.path().join(leaf), "codec": "av1",
+                "quality": "medium"})
+        };
+        let request =
+            |asked: serde_json::Value| -> Request { serde_json::from_value(asked).unwrap() };
+        let refused = |asked: serde_json::Value| {
+            Plan::new(half_orange(), request(asked), dir.path())
+                .err()
+                .map(|fault| (fault.code, fault.data))
+        };
+        assert_eq!(
+            refused(asked("film.mov")),
+            Some((rpc::INVALID_PARAMS, None))
+        );
+        let mut profiled = asked("film.mp4");
+        profiled["profile"] = json!("main");
+        assert_eq!(
+            refused(profiled),
+            Some((rpc::INVALID_PARAMS, Some(json!({"reason": "profile"}))))
+        );
+        let plan = Plan::new(half_orange(), request(asked("film.mp4")), dir.path()).unwrap();
+        assert_eq!(plan.video.unwrap().codec, Codec::Av1);
+        assert_eq!(plan.video.unwrap().bits, 8);
+        // The film: of the size of a timeline of 320 × 180, its four frames, coded as AV1.
+        let path = exported_at(dir.path(), (320, 180), &asked("made.mp4"));
+        assert_eq!(path.extension().unwrap(), "mp4");
+        let facts = columbina_media::probe(&path).unwrap();
+        let video = facts.video.unwrap();
+        assert_eq!(
+            (video.codec.as_str(), video.width, video.height, video.bits),
+            ("av1", 320, 180, 8)
+        );
+        assert_eq!(columbina_media::frame_count(&path).unwrap(), Some(4));
+        // Its first frame is the orange over the left half, black beside it.
+        let mut decoder = columbina_media::VideoDecoder::open(&path, Hardware::Off).unwrap();
+        let raw = decoder.decoded_at(0).unwrap();
+        let rgba = columbina_media::Converter::new()
+            .rgba_scaled(&raw, 320, 180)
+            .unwrap();
+        let pixel = |x: usize, y: usize| rgba.data.as_chunks::<4>().0[320 * y + x];
+        let (left, right) = (pixel(60, 90), pixel(260, 90));
+        assert!(
+            left[0].abs_diff(200) <= 12
+                && left[1].abs_diff(110) <= 12
+                && left[2].abs_diff(40) <= 12,
+            "{left:?}"
+        );
+        assert!(right[..3].iter().all(|value| *value <= 12), "{right:?}");
+    }
+
+    /// `DNxHR` is exported into `QuickTime` and MXF, in the profile asked for or in that of its
+    /// quality, its frames read back from the card as 4:2:2 or 4:4:4 and written in the 8 or
+    /// 10 bits of the profile; and what it cannot be is refused before anything is written.
+    #[test]
+    #[allow(clippy::too_many_lines, reason = "each profile, then each refusal")]
+    fn dnxhr_is_exported_into_quicktime_and_mxf_in_the_profile_asked_for() {
+        use columbina_media::PictureFormat;
+        let dir = tempfile::tempdir().unwrap();
+        let asked = |leaf: &str, profile: Option<&str>| {
+            let mut asked = json!({"timeline": "t1", "path": dir.path().join(leaf),
+                "codec": "dnxhr", "quality": "high"});
+            if let Some(profile) = profile {
+                asked["profile"] = json!(profile);
+            }
+            asked
+        };
+        // What is refused, of a timeline of 320 × 180 at 25 frames a second.
+        let sized = |size: (u32, u32), rate: u32| {
+            let mut project = half_orange();
+            let timeline = &mut project.timelines[0];
+            (timeline.width, timeline.height) = size;
+            timeline.rate = columbina_model::Rate { num: rate, den: 1 };
+            project
+        };
+        let reason = |project: Project, asked: serde_json::Value| {
+            let request: Request = serde_json::from_value(asked).unwrap();
+            match Plan::new(project, request, dir.path()) {
+                Ok(_) => "taken".to_owned(),
+                Err(fault) => {
+                    assert_eq!(fault.code, rpc::INVALID_PARAMS);
+                    fault.data.map_or_else(
+                        || "refused".to_owned(),
+                        |data| data["reason"].as_str().unwrap().to_owned(),
+                    )
+                }
+            }
+        };
+        let film = || sized((320, 180), 25);
+        assert_eq!(reason(film(), asked("a.mov", None)), "taken");
+        assert_eq!(reason(film(), asked("a.mxf", None)), "taken");
+        assert_eq!(reason(film(), asked("a.mp4", None)), "refused");
+        // MXF holds no other picture.
+        let mut h264 = asked("a.mxf", None);
+        h264["codec"] = json!("h264");
+        assert_eq!(reason(film(), h264), "refused");
+        // Its profiles are its own, and no other codec's.
+        for (profile, said) in [
+            ("dnxhr_lb", "taken"),
+            ("dnxhr_444", "taken"),
+            ("hq", "profile"),
+            ("high", "profile"),
+        ] {
+            assert_eq!(
+                reason(film(), asked("a.mov", Some(profile))),
+                said,
+                "{profile}"
+            );
+        }
+        let mut prores = asked("a.mov", Some("dnxhr_hq"));
+        prores["codec"] = json!("prores");
+        assert_eq!(reason(film(), prores), "profile");
+        // It takes no rate of bits, key frames, B-frames or alpha.
+        for (field, value, said) in [
+            ("bitrate", json!({"average": 5_000_000}), "video_bitrate"),
+            ("keyframe_interval", json!(12), "keyframe_interval"),
+            ("b_frames", json!(0), "b_frames"),
+            ("alpha", json!(true), "alpha"),
+        ] {
+            let mut asked = asked("a.mov", None);
+            asked[field] = value;
+            assert_eq!(reason(film(), asked), said, "{field}");
+        }
+        // No smaller than 256 × 120, of the timeline or of the size asked for; in MXF at a
+        // rate that it has.
+        assert_eq!(reason(sized((64, 36), 25), asked("a.mov", None)), "size");
+        let mut small = asked("a.mov", None);
+        small["size"] = json!({"width": 254, "height": 120});
+        assert_eq!(reason(film(), small), "size");
+        let mut large = asked("a.mov", None);
+        large["size"] = json!({"width": 256, "height": 120});
+        assert_eq!(reason(sized((64, 36), 25), large), "taken");
+        assert_eq!(
+            reason(sized((320, 180), 15), asked("a.mxf", None)),
+            "frame_rate"
+        );
+        assert_eq!(reason(sized((320, 180), 15), asked("a.mov", None)), "taken");
+        // Its picture is planned in 10 bits, which the card is read back in, whatever the
+        // bits of its profile; its chroma as the profile has it.
+        let plan = |profile| {
+            let request: Request = serde_json::from_value(asked("a.mov", profile)).unwrap();
+            Plan::new(film(), request, dir.path()).unwrap()
+        };
+        for (profile, dnx, sampling) in [
+            (None, None, Sampling::Yuv422),
+            (Some("dnxhr_sq"), Some(DnxProfile::Sq), Sampling::Yuv422),
+            (Some("dnxhr_hqx"), Some(DnxProfile::Hqx), Sampling::Yuv422),
+            (Some("dnxhr_444"), Some(DnxProfile::P444), Sampling::Yuv444),
+        ] {
+            let plan = plan(profile);
+            let video = plan.video.unwrap();
+            assert_eq!((video.codec, video.bits), (Codec::DnxHr, 10), "{profile:?}");
+            assert_eq!(plan.options.dnx, dnx, "{profile:?}");
+            assert_eq!(sampling_of(&video, &plan.options), sampling, "{profile:?}");
+        }
+        // Nothing was written or taken away.
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
+
+        if columbina_compose::gpu_for_tests().is_none() {
+            return;
+        }
+        // The compression id that the first frame of a film of DNxHR names.
+        let cid = |path: &Path| {
+            let bytes = std::fs::read(path).unwrap();
+            let at = bytes
+                .windows(5)
+                .position(|window| window == [0, 0, 2, 0x80, 3])
+                .expect("a frame of DNxHR");
+            u32::from_be_bytes([
+                bytes[at + 40],
+                bytes[at + 41],
+                bytes[at + 42],
+                bytes[at + 43],
+            ])
+        };
+        for (profile, wanted, leaf) in [
+            (Some("dnxhr_lb"), DnxProfile::Lb, "lb.mov"),
+            (Some("dnxhr_sq"), DnxProfile::Sq, "sq.mxf"),
+            (Some("dnxhr_hq"), DnxProfile::Hq, "hq.mov"),
+            (Some("dnxhr_hqx"), DnxProfile::Hqx, "hqx.mxf"),
+            (Some("dnxhr_444"), DnxProfile::P444, "444.mov"),
+            (None, DnxProfile::Hq, "quality.mxf"),
+        ] {
+            let path = exported_at(dir.path(), (320, 180), &asked(leaf, profile));
+            assert_eq!(path, dir.path().join(leaf));
+            assert_eq!(cid(&path), wanted.cid(), "{leaf}");
+            let facts = columbina_media::probe(&path).unwrap();
+            let video = facts.video.unwrap();
+            assert_eq!(
+                (video.codec.as_str(), video.width, video.height, video.bits),
+                ("dnxhd", 320, 180, wanted.bits()),
+                "{leaf}"
+            );
+            assert_eq!(
+                columbina_media::gop(&path, 1000).unwrap().packets,
+                4,
+                "{leaf}"
+            );
+            // Its first frame: the orange over the left half, black beside it, its chroma
+            // kept as the profile has it.
+            let mut decoder = columbina_media::VideoDecoder::open(&path, Hardware::Off).unwrap();
+            let raw = decoder.decoded_at(0).unwrap();
+            let picture = columbina_media::Converter::new().native(&raw).unwrap();
+            let format = if wanted.is_444() {
+                PictureFormat::P416
+            } else {
+                PictureFormat::P216
+            };
+            assert_eq!(
+                (picture.format, picture.bits),
+                (format, wanted.bits()),
+                "{leaf}"
+            );
+            let ten = |code: u16| {
+                if picture.bits >= 10 {
+                    code >> (picture.bits - 10)
+                } else {
+                    code << (10 - picture.bits)
+                }
+            };
+            let most = if wanted == DnxProfile::Lb { 24 } else { 12 };
+            for ((x, y), colour) in [((60, 90), ORANGE), ((260, 90), BLACK)] {
+                let codes = picture.ycc(x, y).map(ten);
+                assert!(
+                    (0..3).all(|part| codes[part].abs_diff(colour[part]) <= most),
+                    "{leaf} at ({x}, {y}): {codes:?}, not {colour:?}"
+                );
+            }
+        }
+    }
+
+    /// [`half_orange`] with a track of subtitles S1 in English, of two cues, the second
+    /// running past the end of the clip.
+    fn subtitled() -> Project {
+        use columbina_model::{Cue, Track};
+        let mut project = half_orange();
+        let mut track = Track::new("S1", TrackKind::Subtitle);
+        track.language = "en".into();
+        track.cues = vec![
+            Cue {
+                id: "q1".into(),
+                start: 0,
+                length: 2,
+                text: "First & <foremost>".into(),
+            },
+            Cue {
+                id: "q2".into(),
+                start: 3,
+                length: 10,
+                text: "Second\nline".into(),
+            },
+        ];
+        project.timelines[0].tracks.push(track);
+        project
+    }
+
+    /// The subtitles of an export are written as they are asked for: as SRT beside the film
+    /// where nothing is asked, as `WebVTT` beside it, as tracks of the film itself, or as all
+    /// three; each way once, and as tracks of a film of MP4 or `QuickTime` alone.
+    #[test]
+    fn the_subtitles_of_an_export_are_written_in_the_formats_asked_for() {
+        let dir = tempfile::tempdir().unwrap();
+        let asked = |leaf: &str, formats: Option<serde_json::Value>| {
+            let mut asked = json!({"timeline": "t1", "path": dir.path().join(leaf),
+                "codec": "prores", "quality": "small", "subtitle_tracks": ["S1"],
+                "range": {"from": 0, "to": 4}});
+            if let Some(formats) = formats {
+                asked["subtitle_formats"] = formats;
+            }
+            asked
+        };
+        let plan = |asked: serde_json::Value| {
+            let request: Request = serde_json::from_value(asked).unwrap();
+            Plan::new(subtitled(), request, dir.path())
+        };
+        // Left out, SRT beside the film, as it always was.
+        let Ok(usual) = plan(asked("a.mov", None)) else {
+            panic!("an export with its subtitles");
+        };
+        assert_eq!(
+            (usual.sidecars.as_slice(), usual.embed),
+            (&[srt::Sidecar::Srt][..], false)
+        );
+        let Ok(all) = plan(asked("a.mov", Some(json!(["embedded", "vtt", "srt"])))) else {
+            panic!("an export with its subtitles in every way");
+        };
+        // Beside the film in the order asked for; in the film too.
+        assert_eq!(
+            (all.sidecars.as_slice(), all.embed),
+            (&[srt::Sidecar::Vtt, srt::Sidecar::Srt][..], true)
+        );
+        let Ok(inside) = plan(asked("a.mov", Some(json!(["embedded"])))) else {
+            panic!("an export with its subtitles in the film alone");
+        };
+        assert!(inside.sidecars.is_empty() && inside.embed);
+        // No way, a way twice, a way that there is not; a film of MXF and the sound alone hold
+        // no track of subtitles.
+        let reason = |asked: serde_json::Value| match plan(asked) {
+            Ok(_) => "taken".to_owned(),
+            Err(fault) => {
+                assert_eq!(fault.code, rpc::INVALID_PARAMS);
+                fault.data.unwrap()["reason"].as_str().unwrap().to_owned()
+            }
+        };
+        assert_eq!(reason(asked("a.mov", Some(json!([])))), "subtitle_format");
+        assert_eq!(
+            reason(asked("a.mov", Some(json!(["srt", "vtt", "srt"])))),
+            "subtitle_format"
+        );
+        let mut alone = json!({"timeline": "t1", "path": dir.path().join("a.wav"), "video": null,
+            "subtitle_tracks": ["S1"], "subtitle_formats": ["embedded"]});
+        assert_eq!(reason(alone.clone()), "subtitle_format");
+        // Beside the sound alone they are written as beside a film.
+        alone["subtitle_formats"] = json!(["vtt"]);
+        assert_eq!(reason(alone), "taken");
+        assert!(serde_json::from_value::<Request>(asked("a.mov", Some(json!(["ass"])))).is_err());
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
+
+        if columbina_compose::gpu_for_tests().is_none() {
+            return;
+        }
+        // The first four frames of the film, its clip from the first frame on.
+        let export = |asked: serde_json::Value| {
+            let mut project = subtitled();
+            project.timelines[0].tracks[0].clips[0].start = 0;
+            let request: Request = serde_json::from_value(asked).unwrap();
+            let mut worker = worker(dir.path());
+            worker.plan = Plan::new(project, request, dir.path()).unwrap();
+            worker.run().unwrap();
+            worker.plan.path.clone()
+        };
+        // With all three: the SRT and the WebVTT beside it, of the two cues, the second
+        // clipped to the end of the range; and the cues in the film itself.
+        let every = json!(["srt", "vtt", "embedded"]);
+        let film = export(asked("all.mov", Some(every)));
+        assert_eq!(film, dir.path().join("all.mov"));
+        let subrip = std::fs::read_to_string(dir.path().join("all.srt")).unwrap();
+        assert_eq!(
+            subrip,
+            "1\r\n00:00:00,000 --> 00:00:00,080\r\nFirst & <\u{2060}foremost>\r\n\r\n\
+             2\r\n00:00:00,120 --> 00:00:00,160\r\nSecond\r\nline\r\n\r\n"
+        );
+        let webvtt = std::fs::read_to_string(dir.path().join("all.vtt")).unwrap();
+        assert_eq!(
+            webvtt,
+            "WEBVTT\n\n1\n00:00:00.000 --> 00:00:00.080\nFirst &amp; &lt;foremost&gt;\n\n\
+             2\n00:00:00.120 --> 00:00:00.160\nSecond\nline\n\n"
+        );
+        let has = |path: &Path, text: &str| {
+            let bytes = std::fs::read(path).unwrap();
+            bytes
+                .windows(text.len())
+                .any(|window| window == text.as_bytes())
+        };
+        assert!(has(&film, "First & <foremost>") && has(&film, "Second\nline"));
+        // Its picture is the same film: four frames of 64 × 36.
+        let (picture, frames) = first_frame(&film);
+        assert_eq!((picture.width, picture.height, frames), (64, 36, 4));
+        // Left out, the SRT alone, as it always was, and no cue in the film; with WebVTT
+        // alone, no SRT.
+        let film = export(asked("plain.mov", None));
+        let beside = |leaf: &str| std::fs::read_to_string(dir.path().join(leaf)).unwrap();
+        assert_eq!(beside("plain.srt"), subrip);
+        assert!(!dir.path().join("plain.vtt").exists());
+        assert!(!has(&film, "Second\nline"));
+        export(asked("web.mov", Some(json!(["vtt"]))));
+        assert_eq!(beside("web.vtt"), webvtt);
+        assert!(!dir.path().join("web.srt").exists());
+    }
+
+    /// A film of another rate than its timeline's lasts as long: it has as many frames as
+    /// last as long as the range, each showing the timeline at its own time, the nearest frame
+    /// or the two about it; and its sound is that of the range, taken by the time of its frames.
+    #[test]
+    #[allow(clippy::too_many_lines, reason = "each rate, then each refusal")]
+    fn a_film_of_another_rate_shows_the_timeline_at_the_time_of_each_of_its_frames() {
+        let rate = |num, den| columbina_model::Rate { num, den };
+        let retimed = |from, to, conversion| Retimed {
+            from,
+            to,
+            conversion,
+        };
+        let alone = |frame| Shown { frame, next: None };
+        // 25 to 50: each frame of the timeline twice, or every other frame half way.
+        let doubled = retimed(rate(25, 1), rate(50, 1), RateConversion::Nearest);
+        assert_eq!(doubled.frames(100), 200);
+        let nearest: Vec<i64> = (0..6).map(|n| doubled.shown(n, 100).frame).collect();
+        assert_eq!(nearest, [0, 1, 1, 2, 2, 3]);
+        assert_eq!(doubled.shown(199, 100), alone(99));
+        let mixed = retimed(rate(25, 1), rate(50, 1), RateConversion::Blend);
+        assert_eq!(mixed.shown(0, 100), alone(0));
+        let between = |frame, weight, flow| Shown {
+            frame,
+            next: Some(Next {
+                frame: frame + 1,
+                weight,
+                flow,
+            }),
+        };
+        assert_eq!(mixed.shown(1, 100), between(0, 0.5, false));
+        assert_eq!(mixed.shown(2, 100), alone(1));
+        // Beyond the last frame there is none to mix with.
+        assert_eq!(mixed.shown(199, 100), alone(99));
+        let moved = retimed(rate(25, 1), rate(50, 1), RateConversion::Flow);
+        assert_eq!(moved.shown(3, 100), between(1, 0.5, true));
+        // 50 to 25: every other frame, whatever the way.
+        for conversion in [RateConversion::Nearest, RateConversion::Blend] {
+            let halved = retimed(rate(50, 1), rate(25, 1), conversion);
+            assert_eq!(halved.frames(100), 50);
+            assert_eq!(halved.shown(7, 100), alone(14), "{conversion:?}");
+        }
+        // 24 to 30000/1001: 5 seconds are 120 frames, and 150 of the film (149.85, to the
+        // nearest); frame 5 of the film is 4.004 frames in.
+        let ntsc = retimed(rate(24, 1), rate(30000, 1001), RateConversion::Blend);
+        assert_eq!(ntsc.frames(120), 150);
+        let fifth = ntsc.shown(5, 120);
+        assert_eq!(fifth.frame, 4);
+        let weight = fifth.next.unwrap().weight;
+        assert!((weight - 0.004).abs() < 1e-6, "{weight}");
+        // A film is a frame long at the least; cues and the like are counted to the nearest.
+        assert_eq!(
+            retimed(rate(60, 1), rate(1, 1), RateConversion::Nearest).frames(10),
+            1
+        );
+        assert_eq!(doubled.at_rate(3), 6);
+        assert_eq!(ntsc.at_rate(1), 1);
+
+        // The plan: the rate of the film is the one asked for, and the range is the timeline's.
+        let dir = tempfile::tempdir().unwrap();
+        let asked = |leaf: &str, more: serde_json::Value| {
+            let mut asked = json!({"timeline": "t1", "path": dir.path().join(leaf),
+                "codec": "prores", "quality": "small"});
+            for (field, value) in more.as_object().unwrap() {
+                asked[field] = value.clone();
+            }
+            asked
+        };
+        let plan = |asked: serde_json::Value| {
+            let request: Request = serde_json::from_value(asked).unwrap();
+            Plan::new(half_orange(), request, dir.path())
+        };
+        let reason = |asked: serde_json::Value| match plan(asked) {
+            Ok(_) => "taken".to_owned(),
+            Err(fault) => {
+                assert_eq!(fault.code, rpc::INVALID_PARAMS);
+                fault.data.map_or_else(
+                    || "refused".to_owned(),
+                    |data| data["reason"].as_str().unwrap().to_owned(),
+                )
+            }
+        };
+        // The timeline of half_orange lasts 6 frames at 25 a second.
+        let Ok(faster) = plan(asked(
+            "a.mov",
+            json!({"rate": {"num": 50, "den": 1}, "rate_conversion": "flow"}),
+        )) else {
+            panic!("a film at 50 frames a second");
+        };
+        assert_eq!(faster.video.unwrap().rate, rate(50, 1));
+        assert_eq!((faster.range.clone(), faster.frames()), (0..6, 12));
+        assert_eq!(
+            faster.retimed,
+            Some(retimed(rate(25, 1), rate(50, 1), RateConversion::Flow))
+        );
+        assert_eq!(faster.shown(3), between(1, 0.5, true));
+        // Its sound: 48000 samples a second, 960 to a frame of the film, and all of the range
+        // (6 frames of the timeline, 11520 samples) with its last.
+        let timeline = &faster.project.timelines[faster.timeline];
+        assert_eq!(faster.sample_after(timeline, 1, 48_000), Ok(960));
+        assert_eq!(faster.sample_after(timeline, 11, 48_000), Ok(10_560));
+        assert_eq!(faster.sample_after(timeline, 12, 48_000), Ok(11_520));
+        // Left out, the nearest; the rate of the timeline itself converts nothing, however it
+        // is written, and the film is planned as it always was.
+        let Ok(slower) = plan(asked("a.mov", json!({"rate": {"num": 24000, "den": 1001}}))) else {
+            panic!("a film at 23.976 frames a second");
+        };
+        assert_eq!(slower.retimed.unwrap().conversion, RateConversion::Nearest);
+        let Ok(same) = plan(asked(
+            "a.mov",
+            json!({"rate": {"num": 50, "den": 2}, "rate_conversion": "blend"}),
+        )) else {
+            panic!("a film at the rate of its timeline");
+        };
+        assert_eq!((same.retimed, same.frames()), (None, 6));
+        assert_eq!(same.video.unwrap().rate, rate(25, 1));
+        assert_eq!(same.shown(4), alone(4));
+        assert_eq!(same.sample_after(timeline, 3, 48_000), Ok(5760));
+        // What cannot be: a way without a rate, a rate beyond 1 to 240, one that MXF has not;
+        // and the sound alone has no frames to count.
+        for (leaf, more, said) in [
+            ("a.mov", json!({"rate_conversion": "blend"}), "frame_rate"),
+            ("a.mov", json!({"rate": {"num": 1, "den": 2}}), "frame_rate"),
+            (
+                "a.mov",
+                json!({"rate": {"num": 241, "den": 1}}),
+                "frame_rate",
+            ),
+            ("a.mov", json!({"rate": {"num": 240, "den": 1}}), "taken"),
+            (
+                "a.mxf",
+                json!({"codec": "dnxhr", "rate": {"num": 15, "den": 1},
+                "size": {"width": 256, "height": 144}}),
+                "frame_rate",
+            ),
+            (
+                "a.mxf",
+                json!({"codec": "dnxhr", "rate": {"num": 30, "den": 1},
+                "size": {"width": 256, "height": 144}}),
+                "taken",
+            ),
+        ] {
+            assert_eq!(reason(asked(leaf, more.clone())), said, "{leaf}: {more}");
+        }
+        let unread = serde_json::from_value::<Request>(asked("a.mov", json!({"rate": 50})));
+        assert!(unread.is_err());
+        let zero = asked("a.mov", json!({"rate": {"num": 0, "den": 1}}));
+        assert!(serde_json::from_value::<Request>(zero).is_err());
+        let sound = json!({"timeline": "t1", "path": dir.path().join("a.wav"), "video": null,
+            "rate": {"num": 50, "den": 1}});
+        assert_eq!(reason(sound), "refused");
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
+    }
+
+    /// A layer of media of a film of another rate is shown between the picture of its clip at
+    /// a frame and the one at the next, as a clip retimed by Frame Blend or Optical Flow is;
+    /// what is no media, or shows the same picture at both, keeps its one picture.
+    #[test]
+    fn a_layer_of_media_is_shown_towards_the_picture_of_its_clip_at_the_next_frame() {
+        let project = Project::sample();
+        let timeline = &project.timelines[0];
+        let media = |layers: &[resolve::Layer]| -> Vec<(String, i64)> {
+            layers
+                .iter()
+                .filter_map(|layer| match &layer.content {
+                    resolve::Content::Media { tick, .. } => Some((layer.clip.clone(), *tick)),
+                    _ => None,
+                })
+                .collect()
+        };
+        let frame = (0..resolve::duration(timeline))
+            .find(|frame| {
+                let here = media(&resolve::video_at(timeline, &project, *frame));
+                let there = media(&resolve::video_at(timeline, &project, frame + 1));
+                !here.is_empty()
+                    && here
+                        .iter()
+                        .zip(&there)
+                        .all(|(a, b)| a.0 == b.0 && a.1 != b.1)
+            })
+            .expect("a frame of media in the sample project");
+        let mut layers = resolve::video_at(timeline, &project, frame);
+        let after = resolve::video_at(timeline, &project, frame + 1);
+        let next = Next {
+            frame: frame + 1,
+            weight: 0.25,
+            flow: true,
+        };
+        towards(&mut layers, &after, next);
+        let ticks = media(&after);
+        let mut seen = 0;
+        for layer in &layers {
+            if let resolve::Content::Media { .. } = &layer.content {
+                let then = ticks
+                    .iter()
+                    .find(|(clip, _)| *clip == layer.clip)
+                    .unwrap()
+                    .1;
+                assert_eq!(
+                    layer.blend,
+                    Some(resolve::Blend {
+                        tick: then,
+                        weight: 0.25,
+                        flow: true
+                    })
+                );
+                seen += 1;
+            } else {
+                assert_eq!(layer.blend, None);
+            }
+        }
+        assert!(seen > 0);
+        // Towards the same frame, every layer shows the same picture there: none is mixed.
+        let mut still = resolve::video_at(timeline, &project, frame);
+        let same = still.clone();
+        towards(&mut still, &same, next);
+        assert!(still.iter().all(|layer| layer.blend.is_none()));
+    }
+
+    /// What is burned into the picture is drawn over it at the size that it is written at:
+    /// the subtitles of the tracks chosen at the frames that their cues cover, a watermark and
+    /// a line of data; of a film with a picture and without alpha.
+    #[test]
+    #[allow(
+        clippy::too_many_lines,
+        reason = "each refusal, then each thing burned in"
+    )]
+    fn what_is_burned_in_is_drawn_over_the_picture_at_the_size_of_the_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let asked = |leaf: &str, more: serde_json::Value| {
+            let mut asked = json!({"timeline": "t1", "path": dir.path().join(leaf),
+                "codec": "prores", "quality": "high", "range": {"from": 0, "to": 4},
+                "size": {"width": 640, "height": 360}});
+            for (field, value) in more.as_object().unwrap() {
+                asked[field] = value.clone();
+            }
+            asked
+        };
+        let plan = |asked: serde_json::Value| {
+            let request: Request = serde_json::from_value(asked).unwrap();
+            Plan::new(subtitled(), request, dir.path())
+        };
+        let reason = |asked: serde_json::Value| match plan(asked) {
+            Ok(made) if made.burn.is_some() => "burned".to_owned(),
+            Ok(_) => "taken".to_owned(),
+            Err(fault) => {
+                assert_eq!(fault.code, rpc::INVALID_PARAMS);
+                fault.data.map_or_else(
+                    || "refused".to_owned(),
+                    |data| data["reason"].as_str().unwrap().to_owned(),
+                )
+            }
+        };
+        let burned = json!({"subtitle_tracks": ["S1"], "subtitle_formats": ["burned"]});
+        let marked = json!({"burn_in": {"watermark": {"text": "DRAFT", "anchor": "center",
+            "size": 0.3}}});
+        for (leaf, more, said) in [
+            ("a.mov", json!({}), "taken"),
+            ("a.mov", burned.clone(), "burned"),
+            ("a.mov", marked.clone(), "burned"),
+            (
+                "a.mov",
+                json!({"burn_in": {"data": {"timecode": true}}}),
+                "burned",
+            ),
+            ("a.mov", json!({"burn_in": {}}), "taken"),
+            ("a.mov", json!({"burn_in": {"data": {}}}), "burn_in"),
+            // Nothing is burned into a picture with alpha, or into the sound alone.
+            (
+                "a.mov",
+                json!({"profile": "4444", "alpha": true,
+                "burn_in": {"data": {"frame": true}}}),
+                "burn_in",
+            ),
+            (
+                "a.mov",
+                json!({"subtitle_tracks": ["S1"],
+                "subtitle_formats": ["burned", "burned"]}),
+                "subtitle_format",
+            ),
+        ] {
+            assert_eq!(reason(asked(leaf, more.clone())), said, "{leaf}: {more}");
+        }
+        let sound = json!({"timeline": "t1", "path": dir.path().join("a.wav"), "video": null,
+            "subtitle_tracks": ["S1"], "subtitle_formats": ["burned"]});
+        assert_eq!(reason(sound), "subtitle_format");
+        // Burned in, the subtitles are written beside the film only where that is asked too.
+        let Ok(both) = plan(asked(
+            "a.mov",
+            json!({"subtitle_tracks": ["S1"], "subtitle_formats": ["burned", "srt"]}),
+        )) else {
+            panic!("subtitles burned in and beside the film");
+        };
+        assert_eq!(both.sidecars.as_slice(), &[srt::Sidecar::Srt][..]);
+        assert!(both.burn.is_some() && !both.embed);
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
+
+        if columbina_compose::gpu_for_tests().is_none() {
+            return;
+        }
+        // The pictures of a film of 640 × 360 of the timeline of 64 × 36, its clip from the
+        // first frame on: the orange over the left half, black beside it.
+        let export = |asked: serde_json::Value| {
+            let mut project = subtitled();
+            project.timelines[0].tracks[0].clips[0].start = 0;
+            let request: Request = serde_json::from_value(asked).unwrap();
+            let mut worker = worker(dir.path());
+            worker.plan = Plan::new(project, request, dir.path()).unwrap();
+            worker.run().unwrap();
+            let mut decoder =
+                columbina_media::VideoDecoder::open(&worker.plan.path, Hardware::Off).unwrap();
+            let mut pictures: Vec<NativePicture> = Vec::new();
+            for frame in 0..4 {
+                let raw = decoder.decoded_at(frame).unwrap();
+                pictures.push(columbina_media::Converter::new().native(&raw).unwrap());
+            }
+            pictures
+        };
+        // How many pixels of the rows `rows` are white (a luma above 800 of 1023): the orange
+        // and the black of the film are neither.
+        let white = |picture: &NativePicture, rows: std::ops::Range<u32>| {
+            let mut count = 0;
+            for y in rows {
+                for x in 0..640 {
+                    if picture.ycc(x, y)[0] > 800 {
+                        count += 1;
+                    }
+                }
+            }
+            count
+        };
+        let unmarked = export(asked("plain.mov", json!({})));
+        assert_eq!((unmarked[0].width, unmarked[0].height), (640, 360));
+        assert!(unmarked.iter().all(|picture| white(picture, 0..360) == 0));
+        // Subtitles: letters a twentieth of the height of the picture of the file (18 pixels,
+        // not 2 of a timeline 36 high made larger), in the middle at the bottom, at the frames
+        // that a cue covers (0 and 1; and 3), and at no other (2).
+        let subtitles = export(asked("subtitles.mov", burned));
+        for (number, picture) in subtitles.iter().enumerate() {
+            let low = white(picture, 300..350);
+            assert_eq!(low > 20, number != 2, "frame {number}: {low}");
+            assert_eq!(white(picture, 0..280), 0, "frame {number}");
+        }
+        // A watermark: letters 0.3 of the height high, in the middle, on every frame.
+        let watermark = export(asked("marked.mov", marked));
+        for (number, picture) in watermark.iter().enumerate() {
+            let middle = white(picture, 130..230);
+            assert!(middle > 200, "frame {number}: {middle}");
+            assert_eq!(white(picture, 300..360), 0, "frame {number}");
+        }
+        // The timecode from the start asked for, with its box, in the middle at the bottom;
+        // each frame has another number, so the frames differ there.
+        let timed = export(asked(
+            "timed.mov",
+            json!({"start_timecode": "01:00:00:00",
+                "burn_in": {"data": {"timecode": true, "size": 0.08}}}),
+        ));
+        for (number, picture) in timed.iter().enumerate() {
+            let low = white(picture, 300..355);
+            assert!(low > 50, "frame {number}: {low}");
+        }
+    }
+
+    /// [`subtitled`] with a clip of blue after the orange on its track (frames 6 to 8), and a
+    /// second track of picture, V9, with a clip of white over both.
+    fn two_clips_under_white() -> Project {
+        use columbina_model::{Clip, Rgba, Source, Track};
+        let mut project = subtitled();
+        let timeline = &mut project.timelines[0];
+        let blue = Source::Color {
+            color: Rgba([0, 0, 255, 255]),
+        };
+        timeline.tracks[0].clips.push(Clip::new("c2", blue, 6, 3));
+        let white = Source::Color {
+            color: Rgba([255, 255, 255, 255]),
+        };
+        let mut over = Track::new("V9", TrackKind::Video);
+        over.clips = vec![Clip::new("c9", white, 0, 9)];
+        timeline.tracks.push(over);
+        project
+    }
+
+    /// An export of each clip as a file of its own: a film for each clip of the lowest track
+    /// of picture that the range reaches, named after the file asked for and numbered, each
+    /// of its clip alone; `render.files` says the files before anything is written; and the
+    /// progress says which film it is at, how far all have come, and the files written.
+    #[test]
+    #[allow(clippy::too_many_lines, reason = "the plan, the files, then the films")]
+    fn each_clip_is_rendered_as_a_file_of_its_own_where_the_mode_is_clips() {
+        let dir = tempfile::tempdir().unwrap();
+        let asked = |leaf: &str, more: serde_json::Value| {
+            let mut asked = json!({"timeline": "t1", "path": dir.path().join(leaf),
+                "codec": "prores", "quality": "small"});
+            for (field, value) in more.as_object().unwrap() {
+                asked[field] = value.clone();
+            }
+            asked
+        };
+        let request =
+            |asked: serde_json::Value| -> Request { serde_json::from_value(asked).unwrap() };
+        let reason = |asked: serde_json::Value| match Plan::new(
+            two_clips_under_white(),
+            request(asked),
+            dir.path(),
+        ) {
+            Ok(_) => "taken".to_owned(),
+            Err(fault) => fault.data.map_or_else(
+                || "refused".to_owned(),
+                |data| data["reason"].as_str().unwrap().to_owned(),
+            ),
+        };
+        let named = |leaves: &[&str]| -> Vec<PathBuf> {
+            leaves.iter().map(|leaf| dir.path().join(leaf)).collect()
+        };
+        // One film, as it always was: the file itself, and the SRT beside it.
+        let single = asked("film.mov", json!({"subtitle_tracks": ["S1"]}));
+        let plan = Plan::new(two_clips_under_white(), request(single), dir.path()).unwrap();
+        assert!(plan.films.is_empty());
+        assert_eq!(plan.written, named(&["film.mov", "film.srt"]));
+        // Each clip of the lowest track: the orange (frames 2 to 5) and the blue (6 to 8).
+        let clips = asked("film.mov", json!({"mode": "clips"}));
+        let plan = Plan::new(two_clips_under_white(), request(clips.clone()), dir.path()).unwrap();
+        assert_eq!(plan.written, named(&["film_001.mov", "film_002.mov"]));
+        let films: Vec<(&str, Range<i64>, &Path)> = plan
+            .films
+            .iter()
+            .map(|film| (film.clip.as_str(), film.range.clone(), film.path.as_path()))
+            .collect();
+        assert_eq!(
+            films,
+            [
+                ("c1", 2..6, plan.written[0].as_path()),
+                ("c2", 6..9, plan.written[1].as_path())
+            ]
+        );
+        // What cannot be: which clips without the mode, the sound alone, subtitles.
+        for (more, said) in [
+            (json!({"clips": {"handles": 2}}), "clips"),
+            (json!({"mode": "single", "clips": {}}), "clips"),
+            (json!({"mode": "clips", "subtitle_tracks": ["S1"]}), "clips"),
+            (
+                json!({"mode": "clips", "clips": {"tracks": ["V8"]}}),
+                "clips",
+            ),
+            (
+                json!({"mode": "clips", "clips": {"tracks": ["V9"], "name": "{clip}{index}"}}),
+                "taken",
+            ),
+            (
+                json!({"mode": "clips", "range": {"from": 0, "to": 2}}),
+                "clips",
+            ),
+        ] {
+            assert_eq!(reason(asked("film.mov", more.clone())), said, "{more}");
+        }
+        let alone = json!({"timeline": "t1", "path": dir.path().join("film.wav"), "video": null,
+            "mode": "clips"});
+        assert_eq!(reason(alone), "clips");
+        assert!(
+            serde_json::from_value::<Request>(asked("a.mov", json!({"mode": "each"}))).is_err()
+        );
+        // A film that is there is in the way of the export, and not of saying its files.
+        std::fs::write(dir.path().join("film_002.mov"), b"kept").unwrap();
+        let Err(fault) = Plan::new(two_clips_under_white(), request(clips.clone()), dir.path())
+        else {
+            panic!("a film in the way");
+        };
+        assert_eq!(fault.data.unwrap()["reason"], "exists");
+        let said = Plan::made(
+            two_clips_under_white(),
+            request(clips.clone()),
+            dir.path(),
+            true,
+        )
+        .map(|plan| plan.written);
+        assert_eq!(said.ok(), Some(named(&["film_001.mov", "film_002.mov"])));
+        assert_eq!(
+            std::fs::read(dir.path().join("film_002.mov")).unwrap(),
+            b"kept"
+        );
+        std::fs::remove_file(dir.path().join("film_002.mov")).unwrap();
+
+        if columbina_compose::gpu_for_tests().is_none() {
+            return;
+        }
+        let told = Arc::new(Mutex::new(Vec::new()));
+        let seen = Arc::clone(&told);
+        let mut worker = worker(dir.path());
+        worker.notify = Arc::new(move |note| seen.lock().unwrap().push(note.clone()));
+        worker.plan = Plan::new(two_clips_under_white(), request(clips), dir.path()).unwrap();
+        worker.run_all().unwrap();
+        worker.tell("done");
+        // The orange alone, its four frames, not the white that lies over it on the timeline;
+        // and the blue alone, its three.
+        let (orange, frames) = first_frame(&dir.path().join("film_001.mov"));
+        assert_eq!(frames, 4);
+        assert_codes(&orange, (16, 18), ORANGE, 24);
+        assert_codes(&orange, (50, 18), BLACK, 24);
+        let (blue, frames) = first_frame(&dir.path().join("film_002.mov"));
+        assert_eq!(frames, 3);
+        assert_codes(&blue, (16, 18), [127, 960, 471], 24);
+        // The last telling: the second film of two, all seven frames, and both files.
+        let notes = told.lock().unwrap();
+        let last = notes.last().unwrap();
+        assert_eq!(
+            last["clips"],
+            json!({"index": 2, "count": 2, "clip": "c2", "frame": 7,
+            "frames": 7})
+        );
+        assert_eq!(
+            last["written"],
+            json!(named(&["film_001.mov", "film_002.mov"]))
+        );
+        assert_eq!(
+            (last["frame"].as_i64(), last["frames"].as_i64()),
+            (Some(3), Some(3))
+        );
+        // While the first was written, it was the first, and nothing was written yet.
+        let first = notes
+            .iter()
+            .find(|note| note["clips"]["index"] == 1)
+            .unwrap();
+        assert_eq!(
+            (
+                first["clips"]["clip"].as_str(),
+                first["written"].as_array().map(Vec::len)
+            ),
+            (Some("c1"), Some(0))
+        );
+    }
+
     #[test]
     fn an_export_says_the_timecode_of_its_first_frame_where_one_is_asked_for() {
         if columbina_compose::gpu_for_tests().is_none() {
@@ -3139,13 +4879,74 @@ mod tests {
     fn no_hardware(
         path: &Path,
         video: VideoSettings,
-        audio: Option<AudioSettings>,
+        tracks: &Tracks,
     ) -> Result<Writer, MediaError> {
         if video.codec == Codec::ProRes {
-            Writer::create(path, video, audio)
+            let (tags, plain) = (ColorTags::default(), VideoOptions::default());
+            Writer::create_with_tracks(path, video, tracks, &tags, &plain)
         } else {
             Err(MediaError::NoEncoder("no hardware in this test".into()))
         }
+    }
+
+    /// A film that Media Foundation writes, because no encoder of the card opened and none was
+    /// asked for by name, says which encoder made it and that it was a fallback; one that an
+    /// encoder of the card wrote says its name as libav has it, and no fallback.
+    #[test]
+    fn a_film_says_which_encoder_made_it_and_whether_it_was_a_fallback() {
+        let dir = tempfile::tempdir().unwrap();
+        let mf = columbina_media::EncoderPath::MediaFoundation;
+        let picture = VideoSettings {
+            codec: Codec::H264,
+            width: 1280,
+            height: 720,
+            rate: columbina_model::Rate { num: 25, den: 1 },
+            bits: 8,
+            quality: Quality::Medium,
+        };
+        if !columbina_media::opens(mf, &picture, &VideoOptions::default()) {
+            return;
+        }
+        let told = Arc::new(Mutex::new(Vec::new()));
+        let seen = Arc::clone(&told);
+        let mut worker = worker(dir.path());
+        worker.notify = Arc::new(move |note| seen.lock().unwrap().push(note.clone()));
+        worker.plan.video = Some(picture);
+        let by_the_foundation = |path: &Path, video: VideoSettings, tracks: &Tracks| {
+            let (tags, plain) = (ColorTags::default(), VideoOptions::default());
+            Writer::create_on_with_tracks(path, mf, video, tracks, &tags, &plain)
+        };
+        let mut outputs = output::Files::new(false);
+        let writer = worker
+            .writer_with(&mut outputs, &Tracks::default(), by_the_foundation)
+            .unwrap();
+        assert_eq!(worker.encoder.as_deref(), Some("h264_mf"));
+        assert!(worker.fallback);
+        let message = worker.message.clone().unwrap();
+        assert!(
+            message.contains("Media Foundation (h264_mf)") && message.contains("h264"),
+            "{message}"
+        );
+        // The file is the one asked for, not a .mov in its place.
+        assert_eq!(worker.plan.path, dir.path().join("film.mp4"));
+        drop(writer);
+        worker.tell("done");
+        let last = told.lock().unwrap().last().cloned().unwrap();
+        assert_eq!(last["encoder"], "h264_mf");
+        assert_eq!(last["fallback"], true);
+        // Asked for by its name, it is no fallback: it is what was asked for.
+        drop(outputs);
+        let mut worker = self::worker(dir.path());
+        worker.plan.video = Some(picture);
+        worker.plan.encoder = Some(mf);
+        worker.plan.path = dir.path().join("named.mp4");
+        let mut outputs = output::Files::new(false);
+        let writer = worker
+            .writer_with(&mut outputs, &Tracks::default(), by_the_foundation)
+            .unwrap();
+        assert_eq!(worker.encoder.as_deref(), Some("h264_mf"));
+        assert!(!worker.fallback && worker.message.is_none());
+        drop(writer);
     }
 
     #[test]
@@ -3153,9 +4954,12 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let mut worker = worker(dir.path());
         let mut outputs = output::Files::new(false);
-        let mut writer = worker.writer_with(&mut outputs, None, no_hardware).unwrap();
+        let mut writer = worker
+            .writer_with(&mut outputs, &Tracks::default(), no_hardware)
+            .unwrap();
         assert_eq!(worker.plan.path, dir.path().join("film.mov"));
         assert_eq!(worker.encoder.as_deref(), Some("prores_ks"));
+        assert!(worker.fallback);
         assert!(worker.message.as_ref().unwrap().contains("ProRes"));
         assert!(!dir.path().join("film.mp4.part").exists());
         writer
@@ -3190,7 +4994,9 @@ mod tests {
         std::fs::write(&path, b"keep existing movie").unwrap();
         let mut worker = worker(dir.path());
         let mut outputs = output::Files::new(false);
-        assert!(worker.writer_with(&mut outputs, None, no_hardware).is_err());
+        assert!(worker
+            .writer_with(&mut outputs, &Tracks::default(), no_hardware)
+            .is_err());
         drop(outputs);
         assert_eq!(std::fs::read(&path).unwrap(), b"keep existing movie");
         assert!(!dir.path().join("film.mp4.part").exists());

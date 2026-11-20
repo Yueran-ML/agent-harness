@@ -1,6 +1,6 @@
 import type {
   EngineAnswer, EngineEvent, EngineOpened, Imported, LutExported, Monitor, PageMethod, PhotoExportParams, PhotoImported, PresetsExported,
-  PresetsImported, RenderOptions, RenderStarted, StillsExported, StillsImported, ViewRect,
+  PresetsImported, RenderOptions, RenderStarted, StillsExported, StillsImported, ViewRect, WatermarkChosen,
 } from './studio/engine';
 import type { ThemeChoice, ThemeColors, ThemeId } from './themes';
 
@@ -360,8 +360,18 @@ export interface EngineBridge {
    * tells of (`kind` `photos`) and `render.cancel` cancels. The page names no folder. The result is null where none was chosen.
    */
   exportPhotos?(asked: PhotoExportAsked): Promise<EngineAnswer<{ job: string } | null>>;
-  /** Choose an export destination in Save As and start rendering. Existing outputs are not replaced. */
+  /**
+   * Choose an export destination in Save As and start rendering. Existing outputs are not replaced;
+   * of an export of each clip as a file of its own, the shell asks before the films that are there
+   * are replaced, and the export is cancelled without a yes.
+   */
   render(options: RenderOptions): Promise<EngineAnswer<RenderStarted>>;
+  /**
+   * Let the user choose the picture of a watermark in the dialog of the system, titled in the
+   * language named. The result names the picture for `burn_in.watermark.image` of `render`, which
+   * takes no path; null where nothing was chosen.
+   */
+  chooseWatermark?(asked: { language: string }): Promise<EngineAnswer<WatermarkChosen | null>>;
   /**
    * Show the file that an export of this window wrote in the folder that holds it, in the file
    * manager of the system. False where the shell knows of no such file.

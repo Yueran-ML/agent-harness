@@ -299,11 +299,42 @@ describe('the bridge of the main window', () => {
     const sound = handed('render', { timeline: 't1', codec: 'h264', quality: 'high', subtitle_tracks: [], audio: { rate: 44100 } })![1] as { audio: object };
     expect(Object.keys(sound)).not.toContain('video');
     expect(Object.keys(sound.audio)).toEqual(['rate']);
+    // The buses of a film and a track for each channel go over too, the list copied.
+    const buses = ['B1', 'B2'];
+    const tracks = handed('render', { timeline: 't1', codec: 'h264', quality: 'high', subtitle_tracks: [], audio: { buses, split_channels: true, path: 'secret' } })![1] as { audio: { buses: string[] } };
+    expect(tracks.audio).toEqual({ buses: ['B1', 'B2'], split_channels: true });
+    expect(tracks.audio.buses).not.toBe(buses);
     // What is no sound is left for the main process to refuse.
     for (const audio of [null, 'aac', ['aac']]) expect((handed('render', { timeline: 't1', audio })![1] as { audio: unknown }).audio).toEqual(audio);
     expect((handed('render', { timeline: 't1', audio: { normalize: 'ebu-r128' } })![1] as { audio: unknown }).audio).toEqual({ normalize: 'ebu-r128' });
     // The name of the timeline goes over, for Save As to suggest a file named after it.
     expect(handed('render', { timeline: 't1', codec: 'h264', quality: 'high', subtitle_tracks: [], name: 'Main', ...more })![1]).toMatchObject({ name: 'Main' });
+    // The settings of Deliver go over one by one, the lists copied, and nothing else that came with them or lies within them.
+    const formats = ['burned', 'vtt'];
+    const clipTracks = ['V1'];
+    const deliver = handed('render', { timeline: 't1', codec: 'hevc', quality: 'high', subtitle_tracks: [], profile: 'main10', alpha: false,
+      size: { width: 1920, height: 1080, scaling: 'fit', path: 'secret' }, bitrate: { average: 8000000, max: 12000000, path: 'secret' }, keyframe_interval: 48, b_frames: 2,
+      encoder: 'hevc_nvenc', start_timecode: '01:00:00:00', rate: { num: 30000, den: 1001, path: 'secret' }, rate_conversion: 'blend', subtitle_formats: formats,
+      burn_in: { watermark: { image: 'watermark-1', anchor: 'top', x: 0, y: 0.1, size: 0.2, opacity: 0.5, path: 'secret' },
+        data: { timecode: true, source_timecode: true, clip_name: true, frame: true, text: 'Reel', background: false, anchor: 'bottom', path: 'secret' }, path: 'secret' },
+      mode: 'clips', clips: { tracks: clipTracks, handles: 12, name: '{clip}', folder: 'secret' }, path: 'secret', replace: true })![1] as Record<string, any>;
+    expect(deliver).toEqual({ timeline: 't1', codec: 'hevc', quality: 'high', subtitle_tracks: [], profile: 'main10', alpha: false,
+      size: { width: 1920, height: 1080, scaling: 'fit' }, bitrate: { average: 8000000, max: 12000000 }, keyframe_interval: 48, b_frames: 2,
+      encoder: 'hevc_nvenc', start_timecode: '01:00:00:00', rate: { num: 30000, den: 1001 }, rate_conversion: 'blend', subtitle_formats: ['burned', 'vtt'],
+      burn_in: { watermark: { image: 'watermark-1', anchor: 'top', x: 0, y: 0.1, size: 0.2, opacity: 0.5 },
+        data: { timecode: true, source_timecode: true, clip_name: true, frame: true, text: 'Reel', background: false, anchor: 'bottom' } },
+      mode: 'clips', clips: { tracks: ['V1'], handles: 12, name: '{clip}' } });
+    expect(deliver.subtitle_formats).not.toBe(formats);
+    expect(deliver.clips.tracks).not.toBe(clipTracks);
+    // None of it asked: none of it goes over, not even as undefined.
+    const plainly = handed('render', { timeline: 't1', codec: 'h264', quality: 'high', subtitle_tracks: [] })![1] as object;
+    for (const field of ['profile', 'size', 'rate', 'subtitle_formats', 'burn_in', 'mode', 'clips']) expect(Object.keys(plainly)).not.toContain(field);
+    // What is no such thing is left for the main process to refuse.
+    for (const size of [null, 'hd', [1920, 1080]]) expect((handed('render', { timeline: 't1', size })![1] as { size: unknown }).size).toEqual(size);
+    expect((handed('render', { timeline: 't1', burn_in: { watermark: 'DRAFT', data: null } })![1] as { burn_in: unknown }).burn_in).toEqual({ watermark: 'DRAFT', data: null });
+    expect(handed('render', 'everything')![1]).toEqual({});
+    // The picture of a watermark is chosen in the dialog of the shell: the page names its language, and no path.
+    expect(handed('chooseWatermark', { language: 'ja', path: 'C:/secret.png' }, more)).toEqual(['columbina:engine-watermark', { language: 'ja' }]);
     // The page names the job of an export to have its file shown, and no path.
     expect(handed('reveal', 'render-1', more)).toEqual(['columbina:engine-reveal', { job: 'render-1' }]);
     // The page names a root of LUTs, and nothing else goes over.

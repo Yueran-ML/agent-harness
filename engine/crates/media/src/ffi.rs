@@ -1403,6 +1403,44 @@ pub(crate) fn add_stream_side_data(
     Ok(())
 }
 
+/// Add a stream of timed text (3GPP Timed Text, `mov_text` of libav) to a file whose header is
+/// not written yet: its samples are given as packets, not by an encoder. `entry` is what the
+/// description of its samples says after its first fields, kept as the extradata of the
+/// stream, as libav's `QuickTime` and MP4 write it. Its index; or why it cannot be added.
+pub(crate) fn add_text_stream(
+    output: &mut ff::format::context::Output,
+    entry: &[u8],
+) -> Result<usize, String> {
+    use ff::ffi::{
+        av_mallocz, avformat_new_stream, AVCodecID, AVMediaType, AV_INPUT_BUFFER_PADDING_SIZE,
+    };
+    let padding = usize::try_from(AV_INPUT_BUFFER_PADDING_SIZE).unwrap_or(64);
+    let Ok(size) = c_int::try_from(entry.len()) else {
+        return Err("a description of subtitles too long".into());
+    };
+    // SAFETY: the context is of a file being made, and a new stream is its own, with parameters
+    // of its own; the extradata is made by av_mallocz with the padding that libav asks for
+    // after it, and is freed with the parameters.
+    unsafe {
+        let buffer = av_mallocz(entry.len() + padding).cast::<u8>();
+        if buffer.is_null() {
+            return Err("no memory for a stream of subtitles".into());
+        }
+        let stream = avformat_new_stream(output.as_mut_ptr(), std::ptr::null());
+        if stream.is_null() {
+            ff::ffi::av_free(buffer.cast::<c_void>());
+            return Err("no memory for a stream of subtitles".into());
+        }
+        std::ptr::copy_nonoverlapping(entry.as_ptr(), buffer, entry.len());
+        let parameters = (*stream).codecpar;
+        (*parameters).codec_type = AVMediaType::AVMEDIA_TYPE_SUBTITLE;
+        (*parameters).codec_id = AVCodecID::AV_CODEC_ID_MOV_TEXT;
+        (*parameters).extradata = buffer;
+        (*parameters).extradata_size = size;
+        Ok(usize::try_from((*stream).index).unwrap_or(0))
+    }
+}
+
 /// Set the tag of the codec of a stream of a file whose header is not written yet, as `hvc1`
 /// for HEVC, which the players of Apple ask for.
 pub(crate) fn set_codec_tag(output: &mut ff::format::context::Output, stream: usize, tag: [u8; 4]) {
@@ -1682,4 +1720,33 @@ mod tests {
         assert_eq!(layout.name(128).as_deref(), Some(whole.as_str()));
         assert_eq!(layout.name(16).as_deref(), Some(whole.as_str()));
     }
+}
+
+#[cfg(windows)]
+extern "C" {
+    /// `_putenv_s` of the C library of Windows, by which the libraries of libav read the
+    /// environment (`getenv`).
+    fn _putenv_s(name: *const std::ffi::c_char, value: *const std::ffi::c_char) -> c_int;
+}
+
+/// Say `name` = `value` in the environment as a library in C reads it (`getenv`), where the
+/// environment does not say it yet. On Windows the C library keeps the environment that the
+/// program started with, which `std::env::set_var` does not change; `_putenv_s` changes both.
+pub(crate) fn set_environment_default(name: &CStr, value: &CStr) {
+    let (Ok(key), Ok(said)) = (name.to_str(), value.to_str()) else {
+        return;
+    };
+    if std::env::var_os(key).is_some() {
+        return;
+    }
+    #[cfg(windows)]
+    {
+        let _ = said;
+        // SAFETY: both are strings of C that live through the call, which copies them.
+        unsafe {
+            _putenv_s(name.as_ptr(), value.as_ptr());
+        }
+    }
+    #[cfg(not(windows))]
+    std::env::set_var(key, said);
 }

@@ -11,9 +11,10 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::Instant;
 
 use columbina_media::{
-    encoders_for, gop, probe, Alpha, AudioDecoder, AudioSettings, BitRate, Codec, ColorTags,
-    Converter, EncoderPath, Hardware, NativePicture, Picture, PictureFormat, ProResProfile,
-    Profile, Quality, Rate, Samples, Timecode, VideoDecoder, VideoOptions, VideoSettings, Writer,
+    encoders_for, gop, probe, Alpha, AudioCodec, AudioDecoder, AudioSettings, BitRate, Codec,
+    ColorTags, Converter, DnxProfile, EncoderPath, Hardware, NativePicture, Picture, PictureFormat,
+    ProResProfile, Profile, Quality, Rate, Samples, TextCue, TextTrack, Timecode, Tracks,
+    VideoDecoder, VideoOptions, VideoSettings, Writer,
 };
 use support::number_in;
 
@@ -95,7 +96,9 @@ fn one_at_a_time() -> MutexGuard<'static, ()> {
 /// The encoders of `codec` to be tried here; NVENC must be among them where the graphics card
 /// is required.
 fn encoders(codec: Codec) -> Vec<EncoderPath> {
-    let found = encoders_for(codec);
+    let mut found = encoders_for(codec);
+    // Media Foundation, which writes where no card does, has tests of its own.
+    found.retain(|encoder| !encoder.is_fallback());
     eprintln!("{codec:?} opens with {found:?}");
     if gpu_required() && codec != Codec::ProRes {
         assert!(
@@ -143,12 +146,7 @@ fn written_and_read(
     let video = facts.video.unwrap();
     assert_eq!((video.width, video.height), (1920, 1080));
     assert_eq!(video.rate, rate);
-    let name = match codec {
-        Codec::H264 => "h264",
-        Codec::Hevc => "hevc",
-        Codec::ProRes => "prores",
-    };
-    assert_eq!(video.codec, name);
+    assert_eq!(video.codec, codec.name());
     assert_eq!(
         video.bits,
         if codec == Codec::ProRes { 10 } else { bits_out }
@@ -552,6 +550,346 @@ fn prores_is_written_in_each_of_its_six_profiles_and_4444_with_alpha() {
     assert!(!file.exists());
 }
 
+/// The compression id that the first frame of `DNxHR` of a file names: a frame of `DNxHR` begins
+/// with five bytes of its own, and says its id at byte 40.
+fn dnx_cid(path: &Path) -> u32 {
+    let bytes = std::fs::read(path).unwrap();
+    let at = bytes
+        .windows(5)
+        .position(|window| window == [0, 0, 2, 0x80, 3])
+        .expect("a frame of DNxHR");
+    u32::from_be_bytes([
+        bytes[at + 40],
+        bytes[at + 41],
+        bytes[at + 42],
+        bytes[at + 43],
+    ])
+}
+
+/// `DNxHR` in each of its five profiles, in `QuickTime` and in MXF: the file names the profile
+/// asked for whatever its quality, its picture is of 4:2:2 in 8 bits (LB, SQ, HQ) or 10 (HQX)
+/// or of 4:4:4 in 10 (444), and each row keeps its own chroma, as it was given.
+#[test]
+#[allow(
+    clippy::too_many_lines,
+    reason = "each profile in each container, then the qualities, the sound and the refusals"
+)]
+fn dnxhr_is_written_in_each_of_its_five_profiles_into_quicktime_and_mxf() {
+    let directory = tempfile::tempdir().unwrap();
+    let (width, height) = (320, 180);
+    let settings = |quality| VideoSettings {
+        codec: Codec::DnxHr,
+        width,
+        height,
+        rate: Rate { num: 25, den: 1 },
+        bits: 10,
+        quality,
+    };
+    let of_dnx = |profile| VideoOptions {
+        dnx: Some(profile),
+        ..VideoOptions::default()
+    };
+    let tags = ColorTags::default();
+    for profile in DnxProfile::ALL {
+        for leaf in ["mov", "mxf"] {
+            let what = format!("{} in .{leaf}", profile.name());
+            let file = directory.path().join(format!("{}.{leaf}", profile.name()));
+            // Whatever the quality: the profile asked for is the one written.
+            let mut writer = Writer::create_on_with(
+                &file,
+                EncoderPath::Dnx,
+                settings(Quality::Small),
+                None,
+                &tags,
+                &of_dnx(profile),
+            )
+            .unwrap();
+            let (format, other) = if profile.is_444() {
+                (PictureFormat::P416, PictureFormat::P216)
+            } else {
+                (PictureFormat::P216, PictureFormat::P416)
+            };
+            let picture = striped(width, height, format);
+            for _ in 0..3 {
+                writer.video_native(&picture).unwrap();
+            }
+            // A picture of the other sampling is not what this profile takes.
+            let wrong = striped(width, height, other);
+            assert_eq!(
+                writer.video_native(&wrong).unwrap_err().reason(),
+                "encode",
+                "{what}"
+            );
+            // A picture of 4:2:0 is taken by every profile.
+            writer.video(&coloured(width, height, 10)).unwrap();
+            assert_eq!(writer.frames(), 4);
+            writer.finish().unwrap();
+
+            assert_eq!(dnx_cid(&file), profile.cid(), "{what}");
+            let facts = probe(&file).unwrap();
+            let video = facts.video.as_ref().unwrap();
+            assert_eq!(
+                (video.codec.as_str(), video.width, video.height, video.bits),
+                ("dnxhd", width, height, profile.bits()),
+                "{what}"
+            );
+            let mut decoder = VideoDecoder::open(&file, Hardware::Off).unwrap();
+            // LB keeps the least: its codes come back within 60 of 1023; the others within 12.
+            let most = if profile == DnxProfile::Lb { 60 } else { 12 };
+            for frame in 0..3 {
+                let raw = decoder.decoded_at(frame).unwrap();
+                let read = Converter::new().native(&raw).unwrap();
+                assert_eq!(
+                    (read.format, read.bits, read.alpha),
+                    (format, profile.bits(), Alpha::Opaque),
+                    "{what}"
+                );
+                // Its codes as those of 10 bits.
+                let ten = |code: u16| {
+                    if read.bits >= 10 {
+                        code >> (read.bits - 10)
+                    } else {
+                        code << (10 - read.bits)
+                    }
+                };
+                for y in [0, 1, 88, 89, 178, 179] {
+                    let (cb, cr) = if y % 2 == 0 { (CB, CR) } else { (CR, CB) };
+                    for x in [2, 100, 317] {
+                        let codes = read.ycc(x, y).map(ten);
+                        assert!(
+                            codes[0].abs_diff(512) <= most
+                                && codes[1].abs_diff(cb * 4) <= most
+                                && codes[2].abs_diff(cr * 4) <= most,
+                            "{what}, frame {frame} at ({x}, {y}): {codes:?}"
+                        );
+                    }
+                }
+            }
+        }
+    }
+    // Without a profile, the quality chooses it: HQ, SQ, LB.
+    for (quality, profile) in [
+        (Quality::High, DnxProfile::Hq),
+        (Quality::Medium, DnxProfile::Sq),
+        (Quality::Small, DnxProfile::Lb),
+    ] {
+        assert_eq!(DnxProfile::of(quality), profile);
+        let file = directory.path().join(format!("{quality:?}.mov"));
+        let mut writer = Writer::create(&file, settings(quality), None).unwrap();
+        assert_eq!(writer.encoder(), EncoderPath::Dnx);
+        writer.video(&coloured(width, height, 10)).unwrap();
+        writer.finish().unwrap();
+        assert_eq!(dnx_cid(&file), profile.cid(), "{quality:?}");
+    }
+    // MXF with its sound, PCM of 24 bits at 48 kHz: five frames, and a fifth of a second.
+    let file = directory.path().join("sound.mxf");
+    let sound = AudioSettings {
+        codec: AudioCodec::PcmS24,
+        ..AudioSettings::default()
+    };
+    let hqx = of_dnx(DnxProfile::Hqx);
+    let mut writer =
+        Writer::create_with(&file, settings(Quality::High), Some(sound), &tags, &hqx).unwrap();
+    let picture = striped(width, height, PictureFormat::P216);
+    for frame in 0..5 {
+        writer.video_native(&picture).unwrap();
+        writer.audio(&tone(frame * 1920, 1920)).unwrap();
+    }
+    writer.finish().unwrap();
+    let facts = probe(&file).unwrap();
+    assert_eq!(facts.video.as_ref().unwrap().codec, "dnxhd");
+    let audio = facts.audio.unwrap();
+    assert_eq!(
+        (audio.codec.as_str(), audio.rate, audio.channels),
+        ("pcm_s24le", 48000, 2)
+    );
+    let mut decoder = AudioDecoder::open(&file, None).unwrap();
+    let mut instants = 0;
+    while let Some(Samples { data, .. }) = decoder.next().unwrap() {
+        instants += data.len() / 2;
+    }
+    assert_eq!(instants, 9600);
+    // What they cannot be: DNxHR in MP4, below 256 × 120, or in MXF at a rate that it has not
+    // or with sound that it does not hold; another picture in MXF; a profile of DNxHR of
+    // another codec.
+    let refused = |leaf: &str, video: VideoSettings, audio: Option<AudioSettings>, options| {
+        Writer::create_with(&directory.path().join(leaf), video, audio, &tags, &options)
+            .err()
+            .unwrap_or_else(|| panic!("{leaf} is written"))
+            .reason()
+    };
+    let plain = VideoOptions::default();
+    let high = settings(Quality::High);
+    assert_eq!(refused("a.mp4", high, None, plain), "unsupported");
+    let small = VideoSettings {
+        width: 254,
+        height: 118,
+        ..high
+    };
+    assert_eq!(refused("b.mov", small, None, plain), "unsupported");
+    let slow = VideoSettings {
+        rate: Rate { num: 15, den: 1 },
+        ..high
+    };
+    assert_eq!(refused("c.mxf", slow, None, plain), "unsupported");
+    let aac = Some(AudioSettings::default());
+    assert_eq!(refused("d.mxf", high, aac, plain), "unsupported");
+    let prores = VideoSettings {
+        codec: Codec::ProRes,
+        ..high
+    };
+    assert_eq!(refused("e.mxf", prores, None, plain), "unsupported");
+    assert_eq!(refused("f.mov", prores, None, hqx), "unsupported");
+    for leaf in ["a.mp4", "b.mov", "c.mxf", "d.mxf", "e.mxf", "f.mov"] {
+        assert!(!directory.path().join(leaf).exists(), "{leaf}");
+    }
+}
+
+/// What `ffprobe` says of the tracks of subtitles of a file, flat, a line a field, and what
+/// `ffmpeg` reads of the first of them, as SRT. None without an ffmpeg.
+fn subtitles_said(path: &Path) -> Option<(String, String)> {
+    let streams = std::process::Command::new(ffprobe_program()?)
+        .args([
+            "-v",
+            "error",
+            "-select_streams",
+            "s",
+            "-show_entries",
+            "stream=codec_name:stream_tags=language,title,handler_name",
+            "-of",
+            "flat",
+        ])
+        .arg(path)
+        .output()
+        .ok()?;
+    assert!(streams.status.success(), "{streams:?}");
+    let read = std::process::Command::new(support::ffmpeg_program()?)
+        .args(["-v", "error", "-i"])
+        .arg(path)
+        .args(["-map", "0:s:0", "-f", "srt", "-"])
+        .output()
+        .ok()?;
+    assert!(read.status.success(), "{read:?}");
+    Some((
+        String::from_utf8_lossy(&streams.stdout).into_owned(),
+        String::from_utf8_lossy(&read.stdout).replace("\r\n", "\n"),
+    ))
+}
+
+/// A film holds tracks of subtitles, in MP4 and in `QuickTime`: each with its language and its
+/// name, its cues from their frames for their frames, their text as it was given; and its
+/// picture is read as it always was. MXF holds none.
+#[test]
+fn a_film_holds_tracks_of_subtitles_with_their_language() {
+    let directory = tempfile::tempdir().unwrap();
+    let cue = |start, length, text: &str| TextCue {
+        start,
+        length,
+        text: text.into(),
+    };
+    let tracks = Tracks {
+        subtitles: vec![
+            TextTrack {
+                language: Some("en-GB".into()),
+                title: Some("English lines".into()),
+                // Given out of order, and one of two lines.
+                cues: vec![
+                    cue(40, 5, "Tom & Jerry <3"),
+                    cue(10, 20, "First line\r\nsecond"),
+                ],
+            },
+            TextTrack {
+                language: Some("zh".into()),
+                title: None,
+                cues: vec![cue(0, 25, "第一句")],
+            },
+        ],
+        ..Tracks::default()
+    };
+    let (tags, plain) = (ColorTags::default(), VideoOptions::default());
+    // Chinese by the code that each file has for it.
+    for (leaf, codec, encoder, bits, chinese) in [
+        ("subs.mov", Codec::ProRes, EncoderPath::ProResKs, 10, "chi"),
+        ("subs.mp4", Codec::Av1, EncoderPath::SvtAv1, 8, "zho"),
+    ] {
+        let video = VideoSettings {
+            codec,
+            width: 320,
+            height: 180,
+            rate: Rate { num: 25, den: 1 },
+            bits,
+            quality: Quality::Small,
+        };
+        let file = directory.path().join(leaf);
+        let mut writer =
+            Writer::create_on_with_tracks(&file, encoder, video, &tracks, &tags, &plain).unwrap();
+        let picture = coloured(320, 180, 8);
+        for _ in 0..50 {
+            writer.video(&picture).unwrap();
+        }
+        assert_eq!(writer.frames(), 50);
+        writer.finish().unwrap();
+        // The picture is read as it always was: fifty frames of it.
+        let facts = probe(&file).unwrap();
+        let read = facts.video.as_ref().unwrap();
+        assert_eq!(
+            (read.codec.as_str(), read.width),
+            (codec.name(), 320),
+            "{leaf}"
+        );
+        assert_eq!(gop(&file, 1000).unwrap().packets, 50, "{leaf}");
+        // The text of each cue is in the file, its lines parted by a line feed.
+        let bytes = std::fs::read(&file).unwrap();
+        let has = |text: &str| {
+            bytes
+                .windows(text.len())
+                .any(|window| window == text.as_bytes())
+        };
+        assert!(
+            has("First line\nsecond") && has("Tom & Jerry <3") && has("第一句"),
+            "{leaf}"
+        );
+        assert!(has("English lines"), "{leaf}");
+        let Some((streams, read)) = subtitles_said(&file) else {
+            continue;
+        };
+        eprintln!("the subtitles of {leaf}:\n{streams}\n{read}");
+        let said = |line: &str| streams.contains(line);
+        assert!(
+            said("streams.stream.0.codec_name=\"mov_text\"")
+                && said("streams.stream.1.codec_name=\"mov_text\"")
+                && said("streams.stream.0.tags.language=\"eng\""),
+            "{leaf}: {streams}"
+        );
+        assert!(
+            said(&format!("streams.stream.1.tags.language=\"{chinese}\"")),
+            "{leaf}: {streams}"
+        );
+        // The first track, as its cues were given: from frame 10 for 20 frames at 25 a second,
+        // and from frame 40 for 5.
+        assert!(
+            read.contains("00:00:00,400 --> 00:00:01,200\nFirst line\nsecond\n")
+                && read.contains("00:00:01,600 --> 00:00:01,800\nTom & Jerry <3\n"),
+            "{leaf}: {read}"
+        );
+    }
+    // MXF holds no subtitles: refused, and nothing written.
+    let dnx = VideoSettings {
+        codec: Codec::DnxHr,
+        width: 320,
+        height: 180,
+        rate: Rate { num: 25, den: 1 },
+        bits: 10,
+        quality: Quality::Small,
+    };
+    let file = directory.path().join("subs.mxf");
+    let refused = Writer::create_with_tracks(&file, dnx, &tracks, &tags, &plain)
+        .err()
+        .unwrap();
+    assert_eq!(refused.reason(), "unsupported", "{refused}");
+    assert!(!file.exists());
+}
+
 /// A picture of 640 × 360 in 8 bits whose luma is noise, another at each frame: what no encoder
 /// can write in few bits.
 fn noisy(frame: i64) -> Picture {
@@ -803,6 +1141,152 @@ fn an_encoder_of_the_card_writes_the_rate_the_key_frames_and_the_profile_asked_f
     );
     assert_eq!(EncoderPath::named("hevc_nvenc", Codec::H264), None);
     assert_eq!(EncoderPath::named("libx264", Codec::H264), None);
+}
+
+/// AV1 in 8 and in 10 bits, by each of its encoders that opens here (SVT-AV1, of the
+/// processor, on every machine): every frame is there with its number, in MP4, its index
+/// before its data; `QuickTime` takes none of it.
+#[test]
+fn av1_of_8_and_10_bits_is_written_and_read_back_frame_by_frame() {
+    let _one = one_at_a_time();
+    let found = encoders_for(Codec::Av1);
+    eprintln!("AV1 opens with {found:?}");
+    assert!(found.contains(&EncoderPath::SvtAv1), "{found:?}");
+    let directory = tempfile::tempdir().unwrap();
+    let rate = Rate { num: 30, den: 1 };
+    for encoder in found {
+        for bits in [8, 10] {
+            let file = directory.path().join(format!("{encoder:?}-{bits}.mp4"));
+            written_and_read(&file, encoder, Codec::Av1, bits, bits, rate);
+        }
+    }
+    let settings = VideoSettings {
+        codec: Codec::Av1,
+        width: 640,
+        height: 360,
+        rate,
+        bits: 8,
+        quality: Quality::Medium,
+    };
+    let refused = Writer::create(&directory.path().join("av1.mov"), settings, None)
+        .err()
+        .unwrap();
+    assert_eq!(refused.reason(), "unsupported", "{refused}");
+    // A key frame as often as is asked, of each encoder; and a rate of bits that SVT-AV1 aims
+    // at, far below what noise takes at its quality.
+    let tags = ColorTags::default();
+    for encoder in encoders_for(Codec::Av1) {
+        let keyed = VideoOptions {
+            key_interval: Some(10),
+            ..VideoOptions::default()
+        };
+        let file = directory.path().join(format!("{encoder:?}-keys.mp4"));
+        let mut writer =
+            Writer::create_on_with(&file, encoder, settings, None, &tags, &keyed).unwrap();
+        let mut picture = coloured(640, 360, 8);
+        for frame in 0..30 {
+            stamp(&mut picture, frame);
+            writer.video(&picture).unwrap();
+        }
+        writer.finish().unwrap();
+        let found = gop(&file, 1000).unwrap();
+        assert_eq!((found.packets, found.keys), (30, 3), "{encoder}");
+    }
+    let rated = VideoOptions {
+        bit_rate: Some(BitRate {
+            mean: 1_000_000,
+            most: 1_500_000,
+        }),
+        ..VideoOptions::default()
+    };
+    let size = |options: &VideoOptions, leaf: &str| {
+        let file = directory.path().join(leaf);
+        let encoder = EncoderPath::SvtAv1;
+        let mut writer =
+            Writer::create_on_with(&file, encoder, settings, None, &tags, options).unwrap();
+        for frame in 0..50 {
+            writer.video(&noisy(frame)).unwrap();
+        }
+        writer.finish().unwrap();
+        std::fs::metadata(&file).unwrap().len()
+    };
+    let (by_quality, by_rate) = (
+        size(&VideoOptions::default(), "svt-quality.mp4"),
+        size(&rated, "svt-rate.mp4"),
+    );
+    eprintln!("svt_av1: {by_quality} bytes by quality, {by_rate} by a rate of 1 Mb/s");
+    assert!(by_rate * 2 < by_quality && by_rate < 2 * 2 * 1_500_000 / 8);
+}
+
+/// Media Foundation, where Windows has it (its H.264 on every Windows but the editions without
+/// media; its HEVC where the hardware has a transform for it): every frame is there with its
+/// number, in H.264 High or HEVC Main of 8 bits, a key frame as often as is asked; and it
+/// refuses 10 bits, which the export then writes otherwise.
+#[test]
+fn media_foundation_writes_h264_and_hevc_of_8_bits_where_windows_has_it() {
+    let _one = one_at_a_time();
+    let mf = EncoderPath::MediaFoundation;
+    let directory = tempfile::tempdir().unwrap();
+    let rate = Rate { num: 30, den: 1 };
+    let mut wrote = Vec::new();
+    for codec in [Codec::H264, Codec::Hevc] {
+        let found = encoders_for(codec);
+        // Tried last, after the encoders of the card.
+        assert!(
+            !found[..found.len().saturating_sub(1)].contains(&mf),
+            "{found:?}"
+        );
+        if !found.contains(&mf) {
+            eprintln!("Media Foundation does not open for {codec:?} here");
+            continue;
+        }
+        wrote.push(codec);
+        let file = directory.path().join(format!("mf-{}.mp4", codec.name()));
+        written_and_read(&file, mf, codec, 8, 8, rate);
+        if let Some(said) = probed(&file) {
+            let profile = if codec == Codec::H264 { "High" } else { "Main" };
+            assert!(said.contains(&format!("profile=\"{profile}\"")), "{said}");
+            assert!(said.contains("color_space=\"bt709\""), "{said}");
+        }
+        // 60 frames at 30 a second: a key frame every 2 s, or every 15 frames where asked.
+        assert_eq!(gop(&file, 1000).unwrap().keys, 1, "{codec:?}");
+        let settings = VideoSettings {
+            codec,
+            width: 1280,
+            height: 720,
+            rate,
+            bits: 8,
+            quality: Quality::Medium,
+        };
+        let keyed = VideoOptions {
+            key_interval: Some(15),
+            ..VideoOptions::default()
+        };
+        let file = directory
+            .path()
+            .join(format!("mf-keys-{}.mp4", codec.name()));
+        let tags = ColorTags::default();
+        let mut writer = Writer::create_on_with(&file, mf, settings, None, &tags, &keyed).unwrap();
+        let mut picture = coloured(1280, 720, 8);
+        for frame in 0..60 {
+            stamp(&mut picture, frame);
+            writer.video(&picture).unwrap();
+        }
+        writer.finish().unwrap();
+        let found = gop(&file, 1000).unwrap();
+        assert_eq!((found.packets, found.keys), (60, 4), "{codec:?}");
+        // 10 bits are not its own: it does not open for them.
+        let ten = VideoSettings {
+            bits: 10,
+            ..settings
+        };
+        if codec == Codec::Hevc {
+            assert!(!columbina_media::opens(mf, &ten, &VideoOptions::default()));
+        }
+    }
+    eprintln!("Media Foundation wrote {wrote:?}");
+    // Windows has its H.264 of its own.
+    assert!(wrote.contains(&Codec::H264) || !cfg!(windows));
 }
 
 #[test]
@@ -1061,17 +1545,18 @@ fn probed(path: &Path) -> Option<String> {
     Some(String::from_utf8_lossy(&output.stdout).into_owned())
 }
 
-/// What `ffprobe` says of the first frame of the stream of HEVC of a file, taken out of the
-/// file as it is coded (Annex B) so that nothing of the file (its `colr`, `mdcv` and `clli`) is
-/// read with it: the colours and the side data that the stream itself says, in its VUI and its
-/// SEI. None without an ffmpeg.
-fn stream_said(path: &Path) -> Option<String> {
+/// What `ffprobe` says of the first frame of the stream of the picture of a file, taken out of
+/// the file as it is coded (`format` `hevc`: Annex B; `ivf` for AV1) so that nothing of the file
+/// (its `colr`, `mdcv` and `clli`) is read with it: the colours and the side data that the
+/// stream itself says, in the VUI and SEI of HEVC or the sequence header and metadata of AV1.
+/// None without an ffmpeg.
+fn stream_said(path: &Path, format: &str) -> Option<String> {
     let ffmpeg = support::ffmpeg_program()?;
-    let raw = path.with_extension("hevc");
+    let raw = path.with_extension(format);
     let copied = std::process::Command::new(ffmpeg)
         .args(["-v", "error", "-y", "-i"])
         .arg(path)
-        .args(["-map", "0:v:0", "-c", "copy", "-f", "hevc"])
+        .args(["-map", "0:v:0", "-c", "copy", "-f", format])
         .arg(&raw)
         .output()
         .ok()?;
@@ -1115,10 +1600,22 @@ fn prores_header(path: &Path) -> ([u8; 4], [u8; 3]) {
     )
 }
 
+/// The number that `ffprobe` says of `key` as a fraction (`red_x="34000/50000"`).
+fn ratio(said: &str, key: &str) -> f64 {
+    let after = said
+        .split(&format!("{key}=\""))
+        .nth(1)
+        .unwrap_or_else(|| panic!("no {key} in {said}"));
+    let (above, rest) = after.split_once('/').unwrap();
+    let below = rest.split('"').next().unwrap();
+    above.parse::<f64>().unwrap() / below.parse::<f64>().unwrap()
+}
+
 /// The encoders of HEVC that open here; NVENC must be among them where the graphics card is
 /// required.
 fn hevc_encoders() -> Vec<EncoderPath> {
-    let found = encoders_for(Codec::Hevc);
+    let mut found = encoders_for(Codec::Hevc);
+    found.retain(|encoder| !encoder.is_fallback());
     assert!(
         found.contains(&EncoderPath::Nvenc) || !gpu_required(),
         "NVENC is required"
@@ -1170,6 +1667,11 @@ fn a_file_says_the_colours_and_the_light_of_hdr_that_it_is_written_with() {
     for encoder in hevc_encoders() {
         cases.push((format!("pq-{encoder}.mp4"), Codec::Hevc, pq, encoder));
         cases.push((format!("hlg-{encoder}.mp4"), Codec::Hevc, hlg, encoder));
+    }
+    // And every encoder of AV1 that opens here: those of the card, and SVT-AV1.
+    for encoder in encoders_for(Codec::Av1) {
+        cases.push((format!("pq-av1-{encoder}.mp4"), Codec::Av1, pq, encoder));
+        cases.push((format!("hlg-av1-{encoder}.mp4"), Codec::Av1, hlg, encoder));
     }
     for (name, codec, tags, encoder) in cases {
         let path = directory.path().join(&name);
@@ -1240,8 +1742,9 @@ fn a_file_says_the_colours_and_the_light_of_hdr_that_it_is_written_with() {
         // The stream of HEVC by itself, without the file about it: its VUI says the colours,
         // and of PQ its SEI the mastering display, whichever encoder wrote it; the light of
         // the content is known only once every frame is written, so the stream does not say it.
-        if codec == Codec::Hevc {
-            let said = stream_said(&path).unwrap();
+        if matches!(codec, Codec::Hevc | Codec::Av1) {
+            let format = if codec == Codec::Hevc { "hevc" } else { "ivf" };
+            let said = stream_said(&path, format).unwrap();
             eprintln!("the stream of {name} says:\n{said}");
             let has = |line: &str| said.contains(line);
             assert!(
@@ -1251,7 +1754,31 @@ fn a_file_says_the_colours_and_the_light_of_hdr_that_it_is_written_with() {
                     && has("color_range=\"tv\""),
                 "the stream of {name}: {said}"
             );
-            if tags.mastering.is_some() {
+            if tags.mastering.is_some() && codec == Codec::Av1 {
+                // AV1 keeps them as binary fractions: the same numbers, to its steps.
+                assert!(
+                    has("Mastering display metadata"),
+                    "the stream of {name}: {said}"
+                );
+                for (key, wanted, within) in [
+                    ("red_x", 0.68, 1e-4),
+                    ("red_y", 0.32, 1e-4),
+                    ("green_x", 0.265, 1e-4),
+                    ("green_y", 0.69, 1e-4),
+                    ("blue_x", 0.15, 1e-4),
+                    ("blue_y", 0.06, 1e-4),
+                    ("white_point_x", 0.3127, 1e-4),
+                    ("white_point_y", 0.329, 1e-4),
+                    ("max_luminance", 1000.0, 0.01),
+                    ("min_luminance", 0.0001, 1e-4),
+                ] {
+                    let got = ratio(&said, key);
+                    assert!(
+                        (got - wanted).abs() <= within,
+                        "the stream of {name}: {key} is {got}, not {wanted}"
+                    );
+                }
+            } else if tags.mastering.is_some() {
                 assert!(
                     has("Mastering display metadata")
                         && has("max_luminance=\"10000000/10000\"")
@@ -1284,6 +1811,10 @@ fn a_file_of_sdr_says_bt_709_and_nothing_of_hdr() {
     }
     for encoder in encoders(Codec::H264) {
         cases.push((Codec::H264, encoder, 8));
+    }
+    for encoder in encoders_for(Codec::Av1) {
+        cases.push((Codec::Av1, encoder, 8));
+        cases.push((Codec::Av1, encoder, 10));
     }
     for (codec, encoder, bits) in cases {
         let leaf = if codec == Codec::ProRes { "mov" } else { "mp4" };
@@ -1323,8 +1854,9 @@ fn a_file_of_sdr_says_bt_709_and_nothing_of_hdr() {
             !has("Mastering display") && !has("Content light level"),
             "{name}: {said}"
         );
-        if codec == Codec::Hevc {
-            let said = stream_said(&path).unwrap();
+        if matches!(codec, Codec::Hevc | Codec::Av1) {
+            let format = if codec == Codec::Hevc { "hevc" } else { "ivf" };
+            let said = stream_said(&path, format).unwrap();
             assert!(
                 !said.contains("Mastering display") && !said.contains("Content light level"),
                 "the stream of {name}: {said}"

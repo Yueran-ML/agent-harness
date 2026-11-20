@@ -2093,6 +2093,7 @@ export const en = {
         cancelled: 'The export was cancelled, and nothing was written.',
         stopped: 'The engine of the studio stopped during the export.',
         fallback: 'This computer has no hardware encoder for H.264 or HEVC, so the film was written as ProRes into a .mov file.',
+        fallbackSystem: 'The graphics card has no encoder for this film, so Windows encoded it (Media Foundation). That is slower, and the file is the one you asked for.',
         refused: {
           busy: 'Another export of this project is running, maybe one that the agent started. Try again when it has finished.',
           exists: 'Files that this export writes beside the film are there already, such as an SRT or a .mov file. Choose another name, or move them away.',

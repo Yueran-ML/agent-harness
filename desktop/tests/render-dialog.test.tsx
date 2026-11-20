@@ -15,7 +15,7 @@ import { zhCN } from '../src/messages/zh-CN';
 import { Studio } from '../src/studio/Studio';
 import { ProjectCopy, type EngineAnswer, type EngineEvent, type Project, type RenderOptions, type RenderProgress, type TransportState } from '../src/studio/engine';
 import { markedRange, shownSubtitleTracks, subtitleTracksOf } from '../src/studio/render/RenderDialog';
-import { fellBack, refusalOf } from '../src/studio/render/renders';
+import { encodedBySystem, fellBack, refusalOf } from '../src/studio/render/renders';
 import type { EngineBridge } from '../src/bridge';
 import { clip, media, timeline } from './timeline-fixture';
 import { likeABrowser } from './mounted';
@@ -369,7 +369,27 @@ describe('the progress of the export', () => {
     expect(one('render-fallback')!.textContent).toBe('This computer has no hardware encoder for H.264 or HEVC, so the film was written as ProRes into a .mov file.');
     expect(one('render-progress')!.textContent).toContain('Main.mov');
     expect(fellBack({ state: 'done', codec: 'prores', encoder: 'prores_ks' })).toBe(false);
+    // ProRes in its place is not a film that Windows encoded.
+    expect(one('render-fallback-system')).toBeNull();
+    expect(encodedBySystem({ state: 'done', encoder: 'h264_mf', fallback: true })).toBe(true);
+    expect(encodedBySystem({ state: 'done', encoder: 'hevc_mf', fallback: true })).toBe(true);
+    // Asked for by its name it is no fallback; nor is a film still running, or one of the card.
+    expect(encodedBySystem({ state: 'done', encoder: 'h264_mf', fallback: false })).toBe(false);
+    expect(encodedBySystem({ state: 'running', encoder: 'h264_mf', fallback: true })).toBe(false);
+    expect(encodedBySystem({ state: 'done', encoder: 'h264_nvenc', fallback: false })).toBe(false);
+    expect(encodedBySystem({ state: 'done', encoder: null, fallback: true })).toBe(false);
     expect(fellBack({ state: 'running', codec: 'h264', encoder: 'prores_ks' })).toBe(false);
+  });
+
+  it('says that Windows encoded the film where the graphics card has no encoder for it', async () => {
+    const { progress } = await started();
+    progress({ state: 'running', frame: 20, encoder: 'h264_mf', fallback: true });
+    expect(one('render-fallback-system')).toBeNull();
+    progress({ state: 'done', frame: 200, encoder: 'h264_mf', path: 'F:\\out\\Main.mp4' });
+    expect(one('render-fallback-system')!.textContent).toBe('The graphics card has no encoder for this film, so Windows encoded it (Media Foundation). That is slower, and the file is the one you asked for.');
+    // The file is the one asked for: nothing says ProRes.
+    expect(one('render-fallback')).toBeNull();
+    expect(one('render-progress')!.textContent).toContain('Main.mp4');
   });
 
   it('says why it failed, in the words of the engine', async () => {

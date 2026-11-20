@@ -1,7 +1,9 @@
 //! The sound of an export (plan T6): the graph of playback built for export from the snapshot of
 //! the project, its clips read by readers that wait for them, the bus asked for taken as it is in
 //! its own format (`columbina_audio::deliver`), Audio Normalization after it where it is asked
-//! for, at the rate asked for, laid on the speakers of the file and written as AAC or PCM.
+//! for, at the rate asked for, laid on the speakers of the file and written as AAC, PCM, FLAC,
+//! MP3 or Opus. A film may hold several tracks of sound: one for each bus asked for, or one
+//! for each channel of a bus.
 
 use std::sync::Arc;
 
@@ -10,7 +12,7 @@ use columbina_audio::deliver::{normalization, Aim, Finish, Mode, Normalization, 
 use columbina_audio::graph::{Graph, Options, Purpose};
 use columbina_audio::node::{Layout, Role};
 use columbina_audio::standards;
-use columbina_media::{AudioCodec, AudioSettings, AUDIO_BIT_RATE};
+use columbina_media::{AudioCodec, AudioSettings, SoundTrack, Tracks, AUDIO_BIT_RATE};
 use columbina_model::{Project, Timeline};
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -21,8 +23,12 @@ use crate::rpc::Fault;
 /// The most samples that the graph of an export processes at once.
 const MAX_BLOCK: usize = 4096;
 
-/// The rates of AAC that an export takes, bits a second (the Deliver page's menu).
+/// The rates of AAC, MP3 and Opus that an export takes, bits a second (the Deliver page's
+/// menu).
 const BIT_RATES: [u32; 4] = [128_000, 192_000, 256_000, 320_000];
+
+/// The most tracks of sound that a film holds.
+const MOST_TRACKS: usize = 16;
 
 /// The lowest and the highest rate of the sound of a file, samples a second.
 const RATES: (u32, u32) = (7_350, 192_000);
@@ -47,12 +53,20 @@ pub(super) struct AudioRequest {
     /// out.
     #[serde(default)]
     bus: Option<String>,
+    /// Several buses, each a main output or the bus that is monitored and each a track of the
+    /// film, in this order, named after its bus; in the place of `bus`.
+    #[serde(default)]
+    buses: Option<Vec<String>>,
+    /// Whether each channel of each bus is a track of its own, of one channel, named after its
+    /// bus and its speaker.
+    #[serde(default)]
+    split_channels: bool,
     /// Samples a second: the timeline's where it is left out.
     #[serde(default)]
     rate: Option<u32>,
     #[serde(default)]
     codec: Option<SoundCodec>,
-    /// Bits a second of AAC.
+    /// Bits a second of AAC, MP3 or Opus.
     #[serde(default)]
     bitrate: Option<u32>,
     #[serde(default)]
@@ -65,6 +79,9 @@ enum SoundCodec {
     Aac,
     PcmS24le,
     PcmF32le,
+    Flac,
+    Mp3,
+    Opus,
 }
 
 #[derive(Deserialize)]
@@ -90,8 +107,14 @@ enum NormalizeMode {
 pub(super) enum Container {
     Mp4,
     Mov,
+    /// MXF, of `DNxHR` and PCM of 24 bits at 48 kHz.
+    Mxf,
     Wav,
     M4a,
+    /// FLAC, MP3 and Opus (in Ogg), each of sound alone.
+    Flac,
+    Mp3,
+    Opus,
 }
 
 impl Container {
@@ -100,8 +123,12 @@ impl Container {
         [
             ("mp4", Self::Mp4),
             ("mov", Self::Mov),
+            ("mxf", Self::Mxf),
             ("wav", Self::Wav),
             ("m4a", Self::M4a),
+            ("flac", Self::Flac),
+            ("mp3", Self::Mp3),
+            ("opus", Self::Opus),
         ]
         .into_iter()
         .find(|(name, _)| extension.eq_ignore_ascii_case(name))
@@ -110,15 +137,49 @@ impl Container {
 
     /// Whether it holds a picture.
     pub(super) fn pictured(self) -> bool {
-        matches!(self, Self::Mp4 | Self::Mov)
+        matches!(self, Self::Mp4 | Self::Mov | Self::Mxf)
+    }
+
+    /// Whether it holds sound of `codec`: AAC in MP4, `QuickTime` and `.m4a`; PCM in
+    /// `QuickTime` and WAV, and of 24 bits in MXF; FLAC in MP4 and `.flac`; MP3 in MP4,
+    /// `QuickTime` and `.mp3`; Opus in MP4 and `.opus`.
+    fn holds(self, codec: SoundCodec) -> bool {
+        match codec {
+            SoundCodec::Aac => matches!(self, Self::Mp4 | Self::Mov | Self::M4a),
+            SoundCodec::PcmS24le => matches!(self, Self::Mov | Self::Mxf | Self::Wav),
+            SoundCodec::PcmF32le => matches!(self, Self::Mov | Self::Wav),
+            SoundCodec::Flac => matches!(self, Self::Mp4 | Self::Flac),
+            SoundCodec::Mp3 => matches!(self, Self::Mp4 | Self::Mov | Self::Mp3),
+            SoundCodec::Opus => matches!(self, Self::Mp4 | Self::Opus),
+        }
+    }
+
+    /// The codec of its sound where none is asked for: PCM of 24 bits in WAV and MXF, FLAC,
+    /// MP3 and Opus each in its own file, and AAC else.
+    fn codec(self) -> SoundCodec {
+        match self {
+            Self::Wav | Self::Mxf => SoundCodec::PcmS24le,
+            Self::Flac => SoundCodec::Flac,
+            Self::Mp3 => SoundCodec::Mp3,
+            Self::Opus => SoundCodec::Opus,
+            Self::Mp4 | Self::Mov | Self::M4a => SoundCodec::Aac,
+        }
     }
 }
 
 /// The sound of an export, checked.
 #[derive(Clone, Debug)]
 pub(super) struct SoundPlan {
-    /// The bus rendered.
+    /// The bus rendered: the first, where the film has a track for each of several.
     pub(super) bus: String,
+    /// The buses after the first, each a track of the film after its track.
+    pub(super) more: Vec<String>,
+    /// The name of each bus, the first and those after it, where the tracks of the film are
+    /// named after their buses: where its buses were asked for by `buses`, or each channel is
+    /// a track. Empty where one bus is one track without a name, as it always was.
+    pub(super) names: Vec<String>,
+    /// Whether each channel of each bus is a track of its own, of one channel.
+    pub(super) split: bool,
     /// Samples a second.
     pub(super) rate: u32,
     pub(super) codec: AudioCodec,
@@ -139,8 +200,16 @@ fn refused(message: impl Into<String>, data: Value) -> Fault {
 }
 
 /// The sound of an export of `timeline` into `container`, as `request` asks: its bus (a main
-/// output or the bus that is monitored), its rate, its codec (AAC for MP4, `QuickTime` and
-/// MPEG-4 audio, PCM of 24 bits for WAV, where none is asked for) and its Audio Normalization.
+/// output or the bus that is monitored) or its buses, its rate, its codec (that of its
+/// container where none is asked for, [`Container::codec`]) and its Audio Normalization. MXF
+/// holds PCM of 24 bits at 48 kHz and nothing else: its rate is that where none is asked for.
+/// Several buses, or a track for each channel, are of a film; Audio Normalization is of one
+/// bus; and a bus has no more channels than its codec is written with, but where each of its
+/// channels is a track.
+#[allow(
+    clippy::too_many_lines,
+    reason = "each thing asked of the sound in turn"
+)]
 pub(super) fn plan(
     request: Option<AudioRequest>,
     timeline: &Timeline,
@@ -158,25 +227,75 @@ pub(super) fn plan(
         .monitor
         .as_deref()
         .filter(|monitor| timeline.buses.iter().any(|bus| bus.id == *monitor));
-    let bus = match (&request.bus, monitor) {
-        (Some(bus), _) => {
-            if !mains.contains(&bus.as_str()) && monitor != Some(bus.as_str()) {
+    // A bus that is exported is a main output, or the bus that is monitored.
+    let output = |bus: &String| {
+        if mains.contains(&bus.as_str()) || monitor == Some(bus.as_str()) {
+            Ok(())
+        } else {
+            Err(refused(
+                format!("bus {bus} is neither a main output nor the bus monitored"),
+                json!({"reason": "bus", "bus": bus}),
+            ))
+        }
+    };
+    let chosen: Vec<String> = match (&request.bus, &request.buses, monitor) {
+        (Some(_), Some(_), _) => {
+            return Err(refused(
+                "the sound of an export is its bus, or its buses: not both",
+                json!({"reason": "bus"}),
+            ))
+        }
+        (None, Some(buses), _) => {
+            if buses.is_empty() || buses.len() > MOST_TRACKS {
                 return Err(refused(
-                    format!("bus {bus} is neither a main output nor the bus monitored"),
-                    json!({"reason": "bus", "bus": bus}),
+                    format!("buses: 1 to {MOST_TRACKS} buses, each a track of the film"),
+                    json!({"reason": "bus"}),
                 ));
             }
-            bus.clone()
+            for (at, bus) in buses.iter().enumerate() {
+                output(bus)?;
+                if buses[..at].contains(bus) {
+                    return Err(refused(
+                        format!("buses: bus {bus} is named twice"),
+                        json!({"reason": "bus", "bus": bus}),
+                    ));
+                }
+            }
+            buses.clone()
         }
-        (None, Some(monitor)) => monitor.to_owned(),
-        (None, None) => mains.first().map(|bus| (*bus).to_owned()).ok_or_else(|| {
-            refused(
-                "the timeline has no main output to export",
-                json!({"reason": "bus"}),
-            )
-        })?,
+        (Some(bus), None, _) => {
+            output(bus)?;
+            vec![bus.clone()]
+        }
+        (None, None, Some(monitor)) => vec![monitor.to_owned()],
+        (None, None, None) => {
+            vec![mains.first().map(|bus| (*bus).to_owned()).ok_or_else(|| {
+                refused(
+                    "the timeline has no main output to export",
+                    json!({"reason": "bus"}),
+                )
+            })?]
+        }
     };
-    let rate = request.rate.unwrap_or(timeline.sample_rate);
+    let split = request.split_channels;
+    // The sound alone is one track.
+    if !container.pictured() && (chosen.len() > 1 || split) {
+        return Err(refused(
+            "the sound alone is one track: several buses, or a track for each channel, are \
+             written into a film (.mp4, .mov or .mxf)",
+            json!({"reason": "tracks"}),
+        ));
+    }
+    if chosen.len() > 1 && request.normalize.is_some() {
+        return Err(refused(
+            "Audio Normalization is of one bus: name one bus, or leave normalize out",
+            json!({"reason": "normalize"}),
+        ));
+    }
+    let mxf = container == Container::Mxf;
+    let rate = request
+        .rate
+        .unwrap_or(if mxf { 48_000 } else { timeline.sample_rate });
     if !(RATES.0..=RATES.1).contains(&rate) {
         return Err(refused(
             format!(
@@ -186,55 +305,116 @@ pub(super) fn plan(
             json!({"reason": "rate", "rate": rate}),
         ));
     }
-    let wanted = request.codec.unwrap_or(if container == Container::Wav {
-        SoundCodec::PcmS24le
-    } else {
-        SoundCodec::Aac
-    });
-    let fits = match wanted {
-        SoundCodec::Aac => container != Container::Wav,
-        SoundCodec::PcmS24le | SoundCodec::PcmF32le => {
-            matches!(container, Container::Mov | Container::Wav)
-        }
-    };
-    if !fits {
+    if mxf && rate != 48_000 {
         return Err(refused(
-            "AAC is written in .mp4, .mov or .m4a, PCM in .mov or .wav",
+            "an .mxf holds sound at 48000 samples a second",
+            json!({"reason": "rate", "rate": rate}),
+        ));
+    }
+    let wanted = request.codec.unwrap_or(container.codec());
+    if !container.holds(wanted) {
+        return Err(refused(
+            "AAC is written in .mp4, .mov or .m4a; PCM in .mov or .wav, and of 24 bits in .mxf; \
+             FLAC in .mp4 or .flac; MP3 in .mp4, .mov or .mp3; Opus in .mp4 or .opus",
             json!({"reason": "audio_codec"}),
         ));
     }
     let codec = match wanted {
-        SoundCodec::Aac => {
+        SoundCodec::Aac | SoundCodec::Mp3 | SoundCodec::Opus => {
             let bitrate = request.bitrate.unwrap_or(AUDIO_BIT_RATE);
             if !BIT_RATES.contains(&bitrate) {
                 return Err(refused(
-                    "AAC is written at 128000, 192000, 256000 or 320000 bits a second",
+                    "AAC, MP3 and Opus are written at 128000, 192000, 256000 or 320000 bits a \
+                     second",
                     json!({"reason": "bitrate", "bitrate": bitrate}),
                 ));
             }
-            AudioCodec::Aac { bitrate }
+            match wanted {
+                SoundCodec::Mp3 => AudioCodec::Mp3 { bitrate },
+                SoundCodec::Opus => AudioCodec::Opus { bitrate },
+                _ => AudioCodec::Aac { bitrate },
+            }
         }
         _ if request.bitrate.is_some() => {
             return Err(refused(
-                "PCM takes no rate of bits",
+                "PCM and FLAC take no rate of bits",
                 json!({"reason": "bitrate"}),
             ))
         }
         SoundCodec::PcmS24le => AudioCodec::PcmS24,
         SoundCodec::PcmF32le => AudioCodec::PcmF32,
+        SoundCodec::Flac => AudioCodec::Flac,
     };
-    if !codec.is_pcm() && !AAC_RATES.contains(&rate) {
+    if matches!(codec, AudioCodec::Aac { .. }) && !AAC_RATES.contains(&rate) {
         return Err(refused(
             "AAC is written at a rate of the table of MPEG-4 audio, 7350 to 96000",
             json!({"reason": "rate", "rate": rate}),
         ));
     }
+    if let Some(rates) = codec.rates() {
+        if !rates.contains(&rate) {
+            let rates: Vec<String> = rates.iter().map(u32::to_string).collect();
+            return Err(refused(
+                format!(
+                    "{} is written at {} samples a second",
+                    codec.name(),
+                    rates.join(", ")
+                ),
+                json!({"reason": "rate", "rate": rate}),
+            ));
+        }
+    }
+    // A track has no more channels than its codec is written with; and a film no more tracks
+    // than it holds.
+    let channels = |id: &String| {
+        timeline
+            .buses
+            .iter()
+            .find(|bus| bus.id == *id)
+            .map_or(0, |bus| usize::from(bus.format.channels()))
+    };
+    let most = usize::from(codec.most_channels());
+    if let Some(bus) = chosen.iter().find(|bus| !split && channels(bus) > most) {
+        return Err(refused(
+            format!(
+                "{} is written with at most {most} channels, and bus {bus} has {}: ask for \
+                 another codec, or for a track for each channel (split_channels)",
+                codec.name(),
+                channels(bus)
+            ),
+            json!({"reason": "channels", "bus": bus}),
+        ));
+    }
+    if split && chosen.iter().map(channels).sum::<usize>() > MOST_TRACKS {
+        return Err(refused(
+            format!("a film holds {MOST_TRACKS} tracks of sound at the most"),
+            json!({"reason": "tracks"}),
+        ));
+    }
+    // The tracks are named after their buses where the buses were asked for by `buses`, or
+    // each channel is a track.
+    let names = if request.buses.is_some() || split {
+        chosen
+            .iter()
+            .map(|id| {
+                let bus = timeline.buses.iter().find(|bus| bus.id == *id);
+                bus.map_or_else(|| id.clone(), |bus| bus.name.clone())
+            })
+            .collect()
+    } else {
+        Vec::new()
+    };
     let normalize = request
         .normalize
         .map(|asked| normalizing(&asked, timeline))
         .transpose()?;
+    let mut chosen = chosen.into_iter();
+    let bus = chosen.next().unwrap_or_default();
     Ok(SoundPlan {
         bus,
+        more: chosen.collect(),
+        names,
+        split,
         rate,
         codec,
         normalize,
@@ -320,6 +500,68 @@ pub(super) fn speakers(layout: Layout) -> (u64, Vec<usize>) {
     }
 }
 
+/// The name of the speaker of a channel of a bus, as a track of one channel is named after
+/// it: `L`, `R`, `C`, `LFE`, `S`, `Ls`, `Rs`, `Lrs`, `Rrs`; or the number of the channel in the
+/// file, from 1, of a channel that has no speaker.
+fn speaker(role: Role, channel: usize) -> String {
+    let name = match role {
+        Role::Mono => "M",
+        Role::Left => "L",
+        Role::Right => "R",
+        Role::Centre => "C",
+        Role::Lfe => "LFE",
+        Role::Surround => "S",
+        Role::LeftSurround => "Ls",
+        Role::RightSurround => "Rs",
+        Role::LeftRear => "Lrs",
+        Role::RightRear => "Rrs",
+        Role::Discrete(_) => return (channel + 1).to_string(),
+    };
+    name.to_owned()
+}
+
+/// The tracks of sound of a film of `plan`, whose buses are `mixes` in the order of the plan:
+/// one for each bus, named after it where the buses were asked for by `buses`; or, where each
+/// channel is a track, one of one channel for each channel of each bus, in the order that the
+/// file has the channels, named after its bus and its speaker (after its bus alone, of a bus of
+/// one channel). One bus asked for as it always was is one track without a name.
+pub(super) fn tracks(plan: &SoundPlan, mixes: &[Mix]) -> Tracks {
+    let mut sounds = Vec::new();
+    for (at, mix) in mixes.iter().enumerate() {
+        let name = plan.names.get(at);
+        if !plan.split {
+            sounds.push(SoundTrack {
+                settings: settings(plan, mix.layout()),
+                title: name.cloned(),
+            });
+            continue;
+        }
+        let roles = mix.layout().roles();
+        for (channel, &of_bus) in mix.order.iter().enumerate() {
+            let title = name.map(|name| {
+                if roles.len() == 1 {
+                    name.clone()
+                } else {
+                    format!("{name} {}", speaker(roles[of_bus], channel))
+                }
+            });
+            sounds.push(SoundTrack {
+                settings: AudioSettings {
+                    rate: plan.rate,
+                    channels: 1,
+                    mask: 0,
+                    codec: plan.codec,
+                },
+                title,
+            });
+        }
+    }
+    Tracks {
+        sounds,
+        subtitles: Vec::new(),
+    }
+}
+
 /// The settings of the sound of a file of `plan` from a bus of `layout`.
 pub(super) fn settings(plan: &SoundPlan, layout: Layout) -> AudioSettings {
     AudioSettings {
@@ -343,12 +585,25 @@ pub(super) struct Mix {
 }
 
 impl Mix {
-    /// The bus of `plan` of timeline `timeline` with `finish` after it, from sample `at` of the
-    /// timeline.
+    /// The bus of `plan` of timeline `timeline` (its first, of several) with `finish` after
+    /// it, from sample `at` of the timeline.
     pub(super) fn start(
         project: &Arc<Project>,
         timeline: usize,
         plan: &SoundPlan,
+        finish: Finish,
+        at: i64,
+    ) -> Result<Self, String> {
+        Self::of_bus(project, timeline, plan, &plan.bus, finish, at)
+    }
+
+    /// As [`Mix::start`], of the bus `bus`: each bus of a film of several tracks is rendered
+    /// by a graph of its own.
+    pub(super) fn of_bus(
+        project: &Arc<Project>,
+        timeline: usize,
+        plan: &SoundPlan,
+        bus: &str,
         finish: Finish,
         at: i64,
     ) -> Result<Self, String> {
@@ -358,8 +613,8 @@ impl Mix {
             crate::log::log("sound_of_a_clip_unplayable", &json!({ "clip": clip }));
         }
         let output = graph
-            .output_of(&plan.bus)
-            .ok_or_else(|| format!("bus {} is not an output of the timeline", plan.bus))?;
+            .output_of(bus)
+            .ok_or_else(|| format!("bus {bus} is not an output of the timeline"))?;
         // An export fails where a clip that is heard cannot be read.
         let mut feed = Feed::new(Arc::clone(project), timeline, graph.clips(), false);
         let render = Render::start(&mut graph, &mut feed, (output, finish), at, plan.rate)
@@ -377,6 +632,11 @@ impl Mix {
     /// The channels of the bus.
     pub(super) fn layout(&self) -> Layout {
         self.render.layout()
+    }
+
+    /// How many channels an instant of the file has of the bus ([`Mix::take`]).
+    pub(super) fn channels(&self) -> usize {
+        self.order.len()
     }
 
     /// The next `frames` samples of the bus, a vector for each of its channels.

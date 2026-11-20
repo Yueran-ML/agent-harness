@@ -265,6 +265,9 @@ class Progress:
         fps: How many frames it writes a second, lately.
         path: The file that it wrote, once it is done.
         encoder: The encoder of FFmpeg that it wrote with (``h264_nvenc``, ``prores_ks``).
+        fallback: Whether the film was not written by an encoder of the graphics card as it
+            was asked: Windows wrote it (Media Foundation, ``h264_mf`` or ``hevc_mf``), or
+            ProRes was written in the place of the codec asked for.
         message: Why it failed, or what it could not do (Audio Normalization of a film
             without sound, a standard that it could not meet).
         measuring: While Audio Normalization measures the sound, before the first frame is
@@ -273,6 +276,12 @@ class Progress:
         normalization: Once Audio Normalization has measured: ``{"standard", "mode",
             "target", "true_peak_max", "gain_db", "ceiling_db", "before", "after", "met"}``
             (``PROTOCOL.md``, The sound of an export).
+        clips: Of an export of each clip as a file of its own: ``{"index", "count", "clip",
+            "frame", "frames"}``, the number of the film that is being written (from 1) of how
+            many, its clip, and the frames written of all the films, of how many. ``frame``,
+            ``frames`` and ``path`` are then of that film.
+        written: Of such an export, the films that are finished, in the order that they were
+            written; an export that is cancelled or fails keeps them.
     """
 
     job: str
@@ -285,6 +294,9 @@ class Progress:
     message: str | None = None
     measuring: dict[str, Any] | None = None
     normalization: dict[str, Any] | None = None
+    fallback: bool = False
+    clips: dict[str, Any] | None = None
+    written: tuple[str, ...] = ()
 
     @property
     def over(self) -> bool:
@@ -310,6 +322,12 @@ class Progress:
             said = params.get(key)
             return dict(cast("Mapping[str, Any]", said)) if isinstance(said, Mapping) else None
 
+        files = params.get("written")
+        written = (
+            tuple(one for one in cast("list[object]", files) if isinstance(one, str))
+            if isinstance(files, list)
+            else ()
+        )
         fps = params.get("fps")
         return cls(
             job=job,
@@ -322,12 +340,16 @@ class Progress:
             message=text("message"),
             measuring=told("measuring"),
             normalization=told("normalization"),
+            fallback=params.get("fallback") is True,
+            clips=told("clips"),
+            written=written,
         )
 
 
-AudioCodec = Literal["aac", "pcm_s24le", "pcm_f32le"]
-"""How the sound of an export is written: AAC (in ``.mp4``, ``.mov``, ``.m4a``), or PCM of 24
-bits or of floats (in ``.mov``, ``.wav``)."""
+AudioCodec = Literal["aac", "pcm_s24le", "pcm_f32le", "flac", "mp3", "opus"]
+"""How the sound of an export is written: AAC (in ``.mp4``, ``.mov``, ``.m4a``), PCM of 24 bits
+(in ``.mov``, ``.wav``, ``.mxf``) or of floats (in ``.mov``, ``.wav``), FLAC (in ``.mp4``,
+``.flac``), MP3 (in ``.mp4``, ``.mov``, ``.mp3``) or Opus (in ``.mp4``, ``.opus``)."""
 
 NormalizeMode = Literal["normalize", "optimize"]
 """Audio Normalization of the Deliver page: a gain to whichever of the target and the highest
@@ -368,9 +390,17 @@ class RenderAudio:
         bus: The bus rendered, a main output or the bus monitored; by default the bus monitored.
             The file has the channels of its format.
         rate: Samples a second, 7350 to 192000; by default the timeline's.
-        codec: By default PCM of 24 bits in a ``.wav``, and AAC else.
-        bitrate: Of AAC only: 128000, 192000 (the default), 256000 or 320000.
-        normalize: Audio Normalization of this export.
+        codec: By default the codec of the file: PCM of 24 bits in a ``.wav`` or an ``.mxf``,
+            FLAC, MP3 and Opus each in its own file, and AAC else.
+        bitrate: Of AAC, MP3 and Opus: 128000, 192000 (the default), 256000 or 320000.
+        normalize: Audio Normalization of this export, of one bus.
+        buses: In the place of ``bus``: 1 to 16 buses, each a track of sound of the film, in
+            this order, named after its bus. Of a film only.
+        split_channels: Whether each channel of each bus is a track of its own, of one channel,
+            named after its bus and its speaker. Of a film only.
+
+    Raises:
+        ValueError: Both a bus and buses.
     """
 
     bus: str | None = None
@@ -378,6 +408,12 @@ class RenderAudio:
     codec: AudioCodec | None = None
     bitrate: int | None = None
     normalize: Normalization | None = None
+    buses: Sequence[str] | None = None
+    split_channels: bool = False
+
+    def __post_init__(self) -> None:
+        if self.bus is not None and self.buses is not None:
+            raise ValueError("the sound of an export is its bus, or its buses: not both")
 
     def params(self) -> dict[str, Any]:
         """As ``render.start`` takes it: only what is given."""
@@ -386,16 +422,44 @@ class RenderAudio:
             value = getattr(self, key)
             if value is not None:
                 said[key] = value
+        if self.buses is not None:
+            said["buses"] = list(self.buses)
+        if self.split_channels:
+            said["split_channels"] = True
         if self.normalize is not None:
             said["normalize"] = self.normalize.params()
         return said
 
 
 RenderProfile = Literal[
-    "proxy", "lt", "422", "hq", "4444", "4444xq", "baseline", "main", "high", "main10"
+    "proxy",
+    "lt",
+    "422",
+    "hq",
+    "4444",
+    "4444xq",
+    "baseline",
+    "main",
+    "high",
+    "main10",
+    "dnxhr_lb",
+    "dnxhr_sq",
+    "dnxhr_hq",
+    "dnxhr_hqx",
+    "dnxhr_444",
 ]
 """A profile of the picture of an export: of ProRes, 422 Proxy, 422 LT, 422, 422 HQ, 4444 or
-4444 XQ; of H.264, Baseline, Main or High; of HEVC, Main (8 bits) or Main 10 (10 bits)."""
+4444 XQ; of H.264, Baseline, Main or High; of HEVC, Main (8 bits) or Main 10 (10 bits); of
+DNxHR, LB, SQ, HQ (8 bits), HQX (10 bits) or 444."""
+
+SubtitleFormat = Literal["srt", "vtt", "embedded", "burned"]
+"""How the subtitle tracks of an export are written: as SRT beside the film, as WebVTT beside
+it, as tracks of the film itself (``.mp4`` and ``.mov``), or burned into its picture."""
+
+RateConversion = Literal["nearest", "blend", "flow"]
+"""How a frame of a film of another rate than its timeline's is made: the frame of the timeline
+nearest its time, the two about it mixed (Frame Blend), or moved along the motion between them
+and mixed (Optical Flow)."""
 
 RenderScaling = Literal["fit", "fill", "stretch"]
 """How the picture of a timeline is made the size of the picture of a file: the whole of it as
@@ -426,9 +490,15 @@ class RenderPicture:
         encoder: The encoder, as libavcodec names it (``hevc_nvenc``); the first that opens by
             default.
         start_timecode: The timecode of the first frame (``01:00:00:00``); none by default.
+        rate: The frames a second of the film, as a numerator and a denominator (``(30000,
+            1001)``), from 1 to 240; that of the timeline by default. The film lasts as long as
+            the frames rendered do: it is no change of speed, and the sound is untouched.
+        rate_conversion: How a frame of a film of another rate is made; the nearest frame of
+            the timeline by default.
 
     Raises:
-        ValueError: A way to scale without a size, or a most without a mean of bits.
+        ValueError: A way to scale without a size, a most without a mean of bits, or a
+            conversion without a rate.
     """
 
     profile: RenderProfile | None = None
@@ -441,12 +511,16 @@ class RenderPicture:
     b_frames: int | None = None
     encoder: str | None = None
     start_timecode: str | None = None
+    rate: tuple[int, int] | None = None
+    rate_conversion: RateConversion | None = None
 
     def __post_init__(self) -> None:
         if self.scaling is not None and self.size is None:
             raise ValueError("a picture is scaled to a size: give the size too")
         if self.max_bitrate is not None and self.bitrate is None:
             raise ValueError("the most bits a second go with their mean: give the bitrate too")
+        if self.rate_conversion is not None and self.rate is None:
+            raise ValueError("a film is converted to a rate: give the rate too")
 
     def params(self) -> dict[str, Any]:
         """As ``render.start`` takes it: only what is given."""
@@ -469,7 +543,244 @@ class RenderPicture:
             value = getattr(self, key)
             if value is not None:
                 said[key] = value
+        if self.rate is not None:
+            said["rate"] = {"num": self.rate[0], "den": self.rate[1]}
+        if self.rate_conversion is not None:
+            said["rate_conversion"] = self.rate_conversion
         return said
+
+
+BurnAnchor = Literal[
+    "top_left",
+    "top",
+    "top_right",
+    "left",
+    "center",
+    "right",
+    "bottom_left",
+    "bottom",
+    "bottom_right",
+]
+"""One of the nine places of a picture that what is burned in is put by: that place of the
+thing lies at that place of the picture, a margin in from the edges that it lies on."""
+
+
+def _placed(thing: object) -> dict[str, Any]:
+    """Where a thing that is burned in is put, as ``render.start`` takes it: only what is given."""
+    said: dict[str, Any] = {}
+    for key in ("anchor", "x", "y", "size", "opacity"):
+        value = getattr(thing, key)
+        if value is not None:
+            said[key] = value
+    return said
+
+
+@dataclass(frozen=True)
+class Watermark:
+    """A watermark burned into the picture of an export: a picture of a file, or a line of text.
+
+    See ``PROTOCOL.md``, What is burned into the picture.
+
+    Attributes:
+        image: A still with its alpha (PNG, TIFF, OpenEXR), by an absolute path.
+        text: One line of 1 to 256 characters, white.
+        anchor: The place that it is put by; the bottom right by default.
+        x: How far it is moved to the right, as a share of the width, from -1 to 1.
+        y: How far it is moved down, as a share of the height, from -1 to 1.
+        size: The width of a picture as a share of the width of the picture of the file (0.01 to
+            1; 0.15 by default), or the height of the letters of a text as a share of its height
+            (0.01 to 0.5; 0.04 by default).
+        opacity: Above 0 and at most 1; opaque by default.
+
+    Raises:
+        ValueError: Neither a picture nor a text, or both.
+    """
+
+    image: Path | None = None
+    text: str | None = None
+    anchor: BurnAnchor | None = None
+    x: float | None = None
+    y: float | None = None
+    size: float | None = None
+    opacity: float | None = None
+
+    def __post_init__(self) -> None:
+        if (self.image is None) == (self.text is None):
+            raise ValueError("a watermark is a picture or a text: one of the two")
+
+    def params(self) -> dict[str, Any]:
+        """As ``render.start`` takes it: only what is given."""
+        said: dict[str, Any] = {}
+        if self.image is not None:
+            said["image"] = str(self.image)
+        if self.text is not None:
+            said["text"] = self.text
+        said.update(_placed(self))
+        return said
+
+
+@dataclass(frozen=True)
+class BurnData:
+    """A line of data burned into the picture of an export, its parts in this order.
+
+    See ``PROTOCOL.md``, What is burned into the picture.
+
+    Attributes:
+        timecode: The record timecode: the start timecode of the export counted on by the frames
+            of the film (from ``00:00:00:00`` where the export has none).
+        source_timecode: The timecode of the source of the clip on top, where its media says
+            one.
+        clip_name: The name of the clip seen on top of the others that has one.
+        frame: The number of the frame of the film, from 0.
+        text: One line of 1 to 256 characters.
+        background: Whether a box of half-opaque black lies behind the line; it does by default.
+        anchor: The place that the line is put by; the middle of the bottom by default.
+        x: How far it is moved to the right, as a share of the width, from -1 to 1.
+        y: How far it is moved down, as a share of the height, from -1 to 1.
+        size: The height of its letters as a share of the height of the picture (0.01 to 0.5;
+            0.035 by default).
+        opacity: Above 0 and at most 1; opaque by default.
+
+    Raises:
+        ValueError: No part at all.
+    """
+
+    timecode: bool = False
+    source_timecode: bool = False
+    clip_name: bool = False
+    frame: bool = False
+    text: str | None = None
+    background: bool | None = None
+    anchor: BurnAnchor | None = None
+    x: float | None = None
+    y: float | None = None
+    size: float | None = None
+    opacity: float | None = None
+
+    def __post_init__(self) -> None:
+        parts = (self.timecode, self.source_timecode, self.clip_name, self.frame)
+        if not any(parts) and self.text is None:
+            raise ValueError("the data burned in have a part: one at the least")
+
+    def params(self) -> dict[str, Any]:
+        """As ``render.start`` takes it: only what is given."""
+        said: dict[str, Any] = {}
+        for key in ("timecode", "source_timecode", "clip_name", "frame"):
+            if getattr(self, key):
+                said[key] = True
+        if self.text is not None:
+            said["text"] = self.text
+        if self.background is not None:
+            said["background"] = self.background
+        said.update(_placed(self))
+        return said
+
+
+@dataclass(frozen=True)
+class BurnIn:
+    """What is burned into the picture of an export beside its subtitles.
+
+    The subtitles of the subtitle tracks of an export are burned in by ``burned`` among its
+    ``subtitle_formats``. See ``PROTOCOL.md``, What is burned into the picture.
+
+    Attributes:
+        watermark: A picture or a line of text.
+        data: A line of the timecode, the name of the clip, the number of the frame or a text.
+    """
+
+    watermark: Watermark | None = None
+    data: BurnData | None = None
+
+    def params(self) -> dict[str, Any]:
+        """As ``render.start`` takes it: only what is given."""
+        said: dict[str, Any] = {}
+        if self.watermark is not None:
+            said["watermark"] = self.watermark.params()
+        if self.data is not None:
+            said["data"] = self.data.params()
+        return said
+
+
+@dataclass(frozen=True)
+class RenderClips:
+    """An export of each clip of the frames rendered as a file of its own (Individual Clips).
+
+    Each film is of its clip alone, with its own grade and effects and the sound of the clips
+    linked with it: nothing of the other tracks, no transition and no subtitle. The films lie
+    in the folder of the path of the export, with its extension; that path itself is not
+    written. See ``PROTOCOL.md``, Each clip as a file of its own.
+
+    Attributes:
+        tracks: The tracks of picture whose clips are rendered; the lowest by default.
+        handles: The frames that each film has before the first frame of its clip and after
+            its last, where the source has them, 0 to 1000; none by default.
+        name: The name of each file without its extension, in which ``{stem}`` is the name of
+            the file of the path, ``{index}`` the number of the clip, ``{clip}`` its name,
+            ``{reel}`` the name of its reel and ``{track}`` its track; ``{stem}_{index}`` by
+            default.
+    """
+
+    tracks: Sequence[str] | None = None
+    handles: int | None = None
+    name: str | None = None
+
+    def params(self) -> dict[str, Any]:
+        """As ``render.start`` takes it: only what is given."""
+        said: dict[str, Any] = {}
+        if self.tracks is not None:
+            said["tracks"] = list(self.tracks)
+        if self.handles is not None:
+            said["handles"] = self.handles
+        if self.name is not None:
+            said["name"] = self.name
+        return said
+
+
+def _render_params(
+    timeline: str,
+    path: Path,
+    *,
+    codec: str,
+    quality: str,
+    frames: tuple[int, int] | None,
+    subtitle_tracks: Sequence[str],
+    revision: int | None,
+    audio: RenderAudio | None,
+    video: bool,
+    picture: RenderPicture | None,
+    subtitle_formats: Sequence[SubtitleFormat] | None,
+    burn_in: BurnIn | None,
+    clips: RenderClips | None,
+) -> dict[str, Any]:
+    """What ``render.start`` and ``render.files`` are asked of an export: only what is given."""
+    params: dict[str, Any] = {
+        "timeline": timeline,
+        "path": str(path),
+        "subtitle_tracks": list(subtitle_tracks),
+    }
+    if video:
+        params["codec"] = codec
+        params["quality"] = quality
+    else:
+        params["video"] = None
+    if audio is not None:
+        params["audio"] = audio.params()
+    if picture is not None:
+        params.update(picture.params())
+    if subtitle_formats is not None:
+        params["subtitle_formats"] = list(subtitle_formats)
+    if burn_in is not None:
+        params["burn_in"] = burn_in.params()
+    if clips is not None:
+        params["mode"] = "clips"
+        said = clips.params()
+        if said:
+            params["clips"] = said
+    if frames is not None:
+        params["range"] = {"from": frames[0], "to": frames[1]}
+    if revision is not None:
+        params["revision"] = revision
+    return params
 
 
 View = Literal["timeline", "source"]
@@ -1790,7 +2101,7 @@ class Engine:
         timeline: str,
         path: Path,
         *,
-        codec: Literal["h264", "hevc", "prores"] = "h264",
+        codec: Literal["h264", "hevc", "prores", "av1", "dnxhr"] = "h264",
         quality: Literal["high", "medium", "small"] = "high",
         frames: tuple[int, int] | None = None,
         subtitle_tracks: Sequence[str] = (),
@@ -1799,6 +2110,9 @@ class Engine:
         audio: RenderAudio | None = None,
         video: bool = True,
         picture: RenderPicture | None = None,
+        subtitle_formats: Sequence[SubtitleFormat] | None = None,
+        burn_in: BurnIn | None = None,
+        clips: RenderClips | None = None,
     ) -> Rendering:
         """Have the engine render a timeline into a file, in the background.
 
@@ -1822,42 +2136,54 @@ class Engine:
             audio: The sound of the export: its bus, rate, codec, rate of bits and Audio
                 Normalization; the engine's defaults where it is not given.
             video: Whether the picture is rendered; without it the sound is rendered alone,
-                into a ``.wav`` or an ``.m4a``, and ``codec`` and ``quality`` are not sent.
+                into a ``.wav``, an ``.m4a``, a ``.flac``, an ``.mp3`` or an ``.opus``, and
+                ``codec`` and ``quality`` are not sent.
+            subtitle_formats: How the subtitle tracks are written: ``srt`` and ``vtt`` beside
+                the film, ``embedded`` as tracks of the film itself (``.mp4`` and ``.mov``),
+                ``burned`` into its picture, each once; as SRT beside the film if it is not
+                given.
             picture: What else the picture is encoded by: its profile, its alpha, its size and
                 how it is scaled to it, its rate of bits, its key frames and B-frames, its
-                encoder and the timecode of its first frame; nothing of it is sent where it is
-                not given.
+                encoder, the timecode of its first frame, and its rate of frames and how it is
+                converted to it; nothing of it is sent where it is not given.
+            burn_in: What is burned into the picture beside the subtitles: a watermark and a
+                line of data.
+            clips: Render each clip of the frames as a file of its own, in the folder of
+                ``path``, which is then not written itself: which clips, their handles and
+                the names of their files. :meth:`render_files` says the files beforehand, and
+                what is told of the render says each as it is finished (``Progress.written``).
 
         Raises:
             EngineError: The engine refused: no such timeline (``missing``), a relative path, a
                 file that is there already, nothing to render, a subtitle track that is not one of
-                the timeline's (``subtitle_track``), a revision that is not the project's, or a
+                the timeline's (``subtitle_track``), a way to write the subtitles that cannot
+                be (``subtitle_format``), a revision that is not the project's, or a
                 bus, rate, codec, rate of bits, standard or target of the sound that cannot be
-                (``bus``, ``rate``, ``audio_codec``, ``bitrate``, ``standard``, ``target``), or
+                (``bus``, ``rate``, ``audio_codec``, ``bitrate``, ``standard``, ``target``,
+                ``channels``, ``tracks``, ``normalize``), or
                 a profile or an alpha that the codec cannot have (``profile``, ``alpha``), or
                 a size, rate of bits, interval of key frames, B-frames, encoder or timecode that
                 cannot be (``size``, ``video_bitrate``, ``keyframe_interval``, ``b_frames``,
-                ``encoder``, ``start_timecode``).
+                ``encoder``, ``start_timecode``), a rate of frames or a conversion to it that
+                cannot be (``frame_rate``), something burned in that cannot be (``burn_in``),
+                or clips that cannot each be a file (``clips``).
         """
-        params: dict[str, Any] = {
-            "timeline": timeline,
-            "path": str(path),
-            "subtitle_tracks": list(subtitle_tracks),
-            "replace": replace,
-        }
-        if video:
-            params["codec"] = codec
-            params["quality"] = quality
-        else:
-            params["video"] = None
-        if audio is not None:
-            params["audio"] = audio.params()
-        if picture is not None:
-            params.update(picture.params())
-        if frames is not None:
-            params["range"] = {"from": frames[0], "to": frames[1]}
-        if revision is not None:
-            params["revision"] = revision
+        params = _render_params(
+            timeline,
+            path,
+            codec=codec,
+            quality=quality,
+            frames=frames,
+            subtitle_tracks=subtitle_tracks,
+            revision=revision,
+            audio=audio,
+            video=video,
+            picture=picture,
+            subtitle_formats=subtitle_formats,
+            burn_in=burn_in,
+            clips=clips,
+        )
+        params["replace"] = replace
         heard = self.changes()
         try:
             wire = await self._ensure()
@@ -1878,6 +2204,55 @@ class Engine:
             await heard.aclose()
             raise
         return Rendering(self, job, heard)
+
+    async def render_files(
+        self,
+        timeline: str,
+        path: Path,
+        *,
+        codec: Literal["h264", "hevc", "prores", "av1", "dnxhr"] = "h264",
+        quality: Literal["high", "medium", "small"] = "high",
+        frames: tuple[int, int] | None = None,
+        subtitle_tracks: Sequence[str] = (),
+        revision: int | None = None,
+        audio: RenderAudio | None = None,
+        video: bool = True,
+        picture: RenderPicture | None = None,
+        subtitle_formats: Sequence[SubtitleFormat] | None = None,
+        burn_in: BurnIn | None = None,
+        clips: RenderClips | None = None,
+    ) -> list[Path]:
+        """Ask the engine which files :meth:`render` with the same settings would write.
+
+        Nothing is written, started or replaced, and no file that is there is in the way: the
+        film, or the film of each clip in the order that they are written, and then the SRT
+        and WebVTT beside it. The settings are those of :meth:`render`.
+
+        Raises:
+            EngineError: The engine refused the settings, as :meth:`render` is refused.
+        """
+        params = _render_params(
+            timeline,
+            path,
+            codec=codec,
+            quality=quality,
+            frames=frames,
+            subtitle_tracks=subtitle_tracks,
+            revision=revision,
+            audio=audio,
+            video=video,
+            picture=picture,
+            subtitle_formats=subtitle_formats,
+            burn_in=burn_in,
+            clips=clips,
+        )
+        method = "render.files"
+        files = (await self._call(method, params)).get("files")
+        if not isinstance(files, list) or not all(
+            isinstance(one, str) for one in cast("list[object]", files)
+        ):
+            raise EngineError(f"the engine answered {method} with no files", code=UNEXPECTED)
+        return [Path(one) for one in cast("list[str]", files)]
 
     async def audio_standards(self) -> list[dict[str, Any]]:
         """Read the engine's loudness presets, including their sources and official status."""

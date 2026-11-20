@@ -482,6 +482,29 @@ impl Colour {
         scene.output.ops.extend(self.output.iter().cloned());
     }
 
+    /// Colour `scene`, what is burned into the pictures of an export once they went through
+    /// their output transform (`columbina_compose::Target::export_over`). Each of its layers
+    /// is coloured as a title is, white at the Graphics White Level, and then goes through the
+    /// Output LUT and the output transform itself, since the picture under it went through
+    /// them already: so what is burned in is where a title of the timeline would be, and not
+    /// at the peak of an output of HDR. Its subtitles go through the Output LUT and the output
+    /// transform alone, as those of a preview do with the canvas under them. The scene has no
+    /// grade and no output transform of its own.
+    pub fn apply_over(&self, scene: &mut Scene) {
+        let out = || self.luts.output.iter().chain(&self.output).cloned();
+        for layer in &mut scene.layers {
+            layer.color.unclamped = self.managed;
+            layer.color.input.ops.clone_from(&self.graphics);
+            layer.color.input.ops.extend(out());
+            layer.color.grade = Stage::default();
+        }
+        scene.subtitle_colour = Stage {
+            ops: out().collect(),
+        };
+        scene.grade = Stage::default();
+        scene.output = Stage::default();
+    }
+
     /// Give each layer of `scene`, a picture of a photo of `media` (`crate::photo`), its input
     /// transform `input` ([`photo_input`]: from the space that photos are decoded into), then
     /// the project's Input LUT and the LUTs of its media as a source clip; and the scene the

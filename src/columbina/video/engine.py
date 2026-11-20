@@ -2342,6 +2342,71 @@ class Engine:
             raise _unexpected(method)
         return _whole(said, "width"), _whole(said, "height"), data
 
+    async def hdr_preview(
+        self,
+        timeline: str,
+        frame: int,
+        *,
+        hdr: RenderHdr | None = None,
+        targets: Sequence[float] = (),
+        scene: bool = False,
+        height: int | None = None,
+        points: int | None = None,
+    ) -> dict[str, Any]:
+        """Return what an export of PQ would say of the light of a frame and of its HDR Vivid.
+
+        The frame is drawn off screen, small, through the output transform of the project, and
+        measured: its greatest and mean light in nits (``light``), its four statistics of HDR
+        Vivid (``statistics``), the scene that it is in (``scene``), the curve that a display of
+        each of ``targets`` makes of the statistics itself (``references``, each with its
+        ``base`` as the codes of a set and its ``points``), and of the sets of ``hdr`` given the
+        base curve that they say (``sets``) and everything that ``render.start`` would refuse
+        of them (``faults``, each ``{"field", "reason", "message"}``; ``valid`` where there is
+        none). Nothing is written. It is not a frame of an export: see ``PROTOCOL.md``, The
+        preview of HDR Vivid, for how it differs, and what a curve here is.
+
+        Args:
+            timeline: The timeline.
+            frame: The frame of it that is measured.
+            hdr: The ``hdr`` of an export, whose ``vivid`` is checked and drawn; nothing of it
+                is where it is not given.
+            targets: The most nits of up to four displays whose own curve is told; those of the
+                curve ``base`` of ``hdr`` where none is given.
+            scene: Whether the statistics of the scene of the frame are measured too, which
+                draws its frames (no more than 240 of them).
+            height: How many pixels high the frame is drawn, 16 to 2160; 270 by default.
+            points: How many points each curve is told as, 2 to 257; 65 by default.
+
+        Raises:
+            EngineError: The output of the project is not of PQ (``-32602``, ``hdr``), the
+                timeline is not there (``missing``) or has no such frame (``out_of_range``), the
+                height, the points or the displays are beyond what is taken (``height``,
+                ``points``, ``targets``), or the card could not draw the frame (``-32004``,
+                ``draw``).
+        """
+        method = "render.hdr.preview"
+        params: dict[str, Any] = {"timeline": timeline, "frame": frame}
+        if hdr is not None and hdr.params():
+            params["hdr"] = hdr.params()
+        if targets:
+            params["targets"] = list(targets)
+        if scene:
+            params["scene"] = True
+        if height is not None:
+            params["height"] = height
+        if points is not None:
+            params["points"] = points
+        said = await self._call(method, params)
+        told = (said.get("statistics"), said.get("light"), said.get("scene"))
+        lists = (said.get("references"), said.get("sets"), said.get("faults"))
+        if (
+            not all(isinstance(one, dict) for one in told)
+            or not all(isinstance(one, list) for one in lists)
+            or not isinstance(said.get("valid"), bool)
+        ):
+            raise _unexpected(method)
+        return said
+
     async def luts(self, folder: str | None = None) -> LutLibrary:
         """Return the folders that LUTs are looked for in, and the ``.cube`` files in them.
 

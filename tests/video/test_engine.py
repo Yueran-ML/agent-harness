@@ -1273,6 +1273,76 @@ async def test_the_hdr_of_a_render_is_asked_for_as_the_protocol_says_it(
             RenderVivid(sets=sets)
 
 
+async def test_the_preview_of_hdr_vivid_is_asked_for_and_read_as_the_protocol_says_it(
+    tmp_path: Path,
+) -> None:
+    async with served(tmp_path / "film") as fake:
+        connected = await attached(tmp_path / "film")
+        timeline = await timeline_with_a_clip(connected)
+
+        plain = await connected.hdr_preview(timeline, 3)
+        sets = ({"target": 2771, "base": {"m_p": 20000, "m_m": 24}},)
+        asked = RenderHdr(vivid=RenderVivid(statistics="scene", curve="given", sets=sets))
+        told = await connected.hdr_preview(
+            timeline, 7, hdr=asked, targets=(500, 300), scene=True, height=540, points=33
+        )
+        with pytest.raises(EngineError) as beyond:
+            await connected.hdr_preview(timeline, 100_000)
+        with pytest.raises(EngineError) as other:
+            await connected.hdr_preview("t9", 0)
+        with pytest.raises(EngineError) as tall:
+            await connected.hdr_preview(timeline, 0, height=4000)
+        fake.results["render.hdr.preview"] = {"statistics": {}, "valid": True}
+        with pytest.raises(EngineError) as odd:
+            await connected.hdr_preview(timeline, 0)
+        await connected.aclose()
+
+        looked = [params for method, params in fake.looked if method == "render.hdr.preview"]
+        # Nothing is sent where nothing is asked: the engine's own height, points and displays.
+        assert looked[0] == {"timeline": timeline, "frame": 3}
+        assert looked[1] == {
+            "timeline": timeline,
+            "frame": 7,
+            "hdr": {
+                "vivid": {
+                    "enabled": True,
+                    "statistics": "scene",
+                    "curve": "given",
+                    "sets": [{"target": 2771, "base": {"m_p": 20000, "m_m": 24}}],
+                }
+            },
+            "targets": [500, 300],
+            "scene": True,
+            "height": 540,
+            "points": 33,
+        }
+        assert (plain["valid"], plain["basis"], plain["references"], plain["sets"]) == (
+            True,
+            "frame",
+            [],
+            [],
+        )
+        assert plain["statistics"]["maximum"]["code"] == 3079
+        assert "statistics" not in plain["scene"]
+        # The statistics of the scene, a curve for each display, and what is wrong by its field.
+        assert (told["basis"], told["height"], told["valid"]) == ("scene", 540, False)
+        assert told["scene"]["drawn"] == 50
+        assert [one["target_nits"] for one in told["references"]] == [500, 300]
+        assert told["references"][0]["target"] == 2771
+        assert [fault["field"] for fault in told["faults"]] == ["sets[0].base.m_p"]
+        assert told["sets"][0]["faults"] == told["faults"]
+        assert (beyond.value.code, beyond.value.data) == (
+            -32602,
+            {"reason": "out_of_range", "frame": 100_000},
+        )
+        assert (other.value.code, other.value.data) == (
+            -32602,
+            {"reason": "missing", "timeline": "t9"},
+        )
+        assert (tall.value.code, tall.value.data) == (-32602, {"reason": "height"})
+        assert odd.value.code == UNEXPECTED
+
+
 def test_what_a_render_tells_is_read_as_the_protocol_says_it() -> None:
     said = {"job": "r1", "state": "running", "frame": 3, "frames": 9, "fps": 24}
 

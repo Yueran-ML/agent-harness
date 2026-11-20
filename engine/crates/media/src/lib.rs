@@ -107,7 +107,8 @@ pub use decode::{
 };
 pub use encode::{
     encoders_for, AudioCodec, AudioSettings, Codec, ColorTags, ContentLight, EncoderPath,
-    Mastering, Quality, SoundWriter, VideoSettings, Writer, AUDIO_BIT_RATE,
+    Mastering, ProResProfile, Quality, SoundWriter, VideoOptions, VideoSettings, Writer,
+    AUDIO_BIT_RATE,
 };
 pub use error::MediaError;
 pub use identity::identity;

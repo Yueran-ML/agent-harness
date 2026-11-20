@@ -11,9 +11,9 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::Instant;
 
 use columbina_media::{
-    encoders_for, probe, Alpha, AudioDecoder, AudioSettings, Codec, Converter, EncoderPath,
-    Hardware, NativePicture, Picture, PictureFormat, Quality, Rate, Samples, VideoDecoder,
-    VideoSettings, Writer,
+    encoders_for, probe, Alpha, AudioDecoder, AudioSettings, Codec, ColorTags, Converter,
+    EncoderPath, Hardware, NativePicture, Picture, PictureFormat, ProResProfile, Quality, Rate,
+    Samples, VideoDecoder, VideoOptions, VideoSettings, Writer,
 };
 use support::number_in;
 
@@ -358,6 +358,194 @@ fn prores_422_keeps_the_chroma_of_each_row_of_a_picture_of_4_2_2() {
             "{cb}, {cr}"
         );
     }
+}
+
+/// A picture of `ProRes` of `prores`, with alpha or without, and nothing else asked of it.
+fn of_prores(prores: Option<ProResProfile>, alpha: bool) -> VideoOptions {
+    VideoOptions { prores, alpha }
+}
+
+/// Whether a file names the profile of `ProRes` `profile` as the format of its picture.
+fn names_profile(file: &Path, profile: ProResProfile) -> bool {
+    let bytes = std::fs::read(file).unwrap();
+    let tag = profile.tag();
+    bytes.windows(4).any(|window| window == tag)
+}
+
+#[test]
+#[allow(
+    clippy::too_many_lines,
+    reason = "each profile in turn, then the qualities and the refusals"
+)]
+fn prores_is_written_in_each_of_its_six_profiles_and_4444_with_alpha() {
+    let directory = tempfile::tempdir().unwrap();
+    let (width, height) = (320, 180);
+    let settings = |quality| VideoSettings {
+        codec: Codec::ProRes,
+        width,
+        height,
+        rate: Rate { num: 25, den: 1 },
+        bits: 10,
+        quality,
+    };
+    let tags = ColorTags::default();
+    // An alpha that goes from nothing at the left to opaque at the right, the same on every row.
+    let ramp = |x: u32| u16::try_from(u64::from(x) * 65535 / u64::from(width - 1)).unwrap();
+    for profile in ProResProfile::ALL {
+        for alpha in [false, true] {
+            if alpha && !profile.is_4444() {
+                continue;
+            }
+            let file = directory.path().join(format!("{profile:?}-{alpha}.mov"));
+            let options = of_prores(Some(profile), alpha);
+            // Whatever the quality: the profile asked for is the one written.
+            let mut writer = Writer::create_on_with(
+                &file,
+                EncoderPath::ProResKs,
+                settings(Quality::Small),
+                None,
+                &tags,
+                &options,
+            )
+            .unwrap();
+            let format = if profile.is_4444() {
+                PictureFormat::P416
+            } else {
+                PictureFormat::P216
+            };
+            let mut picture = striped(width, height, format);
+            if alpha {
+                picture.alpha = Alpha::Straight;
+                picture.alpha_plane = vec![0; picture.luma.len()];
+                for y in 0..height as usize {
+                    for x in 0..width {
+                        let at = y * picture.luma_stride + 2 * x as usize;
+                        picture.alpha_plane[at..at + 2].copy_from_slice(&ramp(x).to_le_bytes());
+                    }
+                }
+            }
+            for _ in 0..3 {
+                writer.video_native(&picture).unwrap();
+            }
+            // A picture of the other sampling, or one whose alpha the file does not take or
+            // lacks, is not what this encoder takes.
+            let other = if profile.is_4444() {
+                striped(width, height, PictureFormat::P216)
+            } else {
+                striped(width, height, PictureFormat::P416)
+            };
+            assert_eq!(writer.video_native(&other).unwrap_err().reason(), "encode");
+            if profile.is_4444() {
+                let mut wrong = striped(width, height, PictureFormat::P416);
+                if !alpha {
+                    wrong.alpha = Alpha::Straight;
+                    wrong.alpha_plane = vec![255; wrong.luma.len()];
+                }
+                assert_eq!(writer.video_native(&wrong).unwrap_err().reason(), "encode");
+            }
+            // A picture of 4:2:0 is taken by every profile, and is opaque.
+            writer.video(&coloured(width, height, 10)).unwrap();
+            writer.finish().unwrap();
+
+            assert!(names_profile(&file, profile), "{profile:?}");
+            for other in ProResProfile::ALL {
+                assert!(
+                    other == profile || !names_profile(&file, other),
+                    "{other:?}"
+                );
+            }
+            let facts = probe(&file).unwrap();
+            assert_eq!(facts.video.as_ref().unwrap().codec, "prores");
+            let mut decoder = VideoDecoder::open(&file, Hardware::Off).unwrap();
+            for frame in 0..3 {
+                let raw = decoder.decoded_at(frame).unwrap();
+                let read = Converter::new().native(&raw).unwrap();
+                assert_eq!(read.format, format, "{profile:?}");
+                // The decoder gives 4444 in 12 bits; its codes are held to those of 10 given.
+                let shift = u32::from(read.bits) - 10;
+                assert_eq!(
+                    read.alpha,
+                    if alpha {
+                        Alpha::Straight
+                    } else {
+                        Alpha::Opaque
+                    },
+                    "{profile:?}"
+                );
+                // Each row keeps its own chroma, in every profile.
+                let most = if profile == ProResProfile::Proxy {
+                    80
+                } else {
+                    40
+                };
+                for y in [0, 1, 88, 89, 178, 179] {
+                    let (cb, cr) = if y % 2 == 0 { (CB, CR) } else { (CR, CB) };
+                    for x in [2, 100, 317] {
+                        let codes = read.ycc(x, y).map(|code| code >> shift);
+                        assert!(
+                            codes[0].abs_diff(512) <= 16
+                                && codes[1].abs_diff(cb * 4) <= most
+                                && codes[2].abs_diff(cr * 4) <= most,
+                            "{profile:?}, frame {frame} at ({x}, {y}): {codes:?}"
+                        );
+                    }
+                }
+                if alpha {
+                    // Alpha is kept without loss: what was given, to a step of 10 bits.
+                    for x in [0, 1, 50, 160, 318, 319] {
+                        let got = read.alpha_at(x, 90) * 65535.0;
+                        assert!(
+                            (got - f64::from(ramp(x))).abs() <= 80.0,
+                            "{profile:?} at {x}: {got}, not {}",
+                            ramp(x)
+                        );
+                    }
+                    assert!(read.alpha_at(0, 0) < 1e-9 && read.alpha_at(319, 179) > 1.0 - 1e-9);
+                }
+            }
+            // The frame given as 4:2:0 is opaque in a file with alpha.
+            if alpha {
+                let raw = decoder.decoded_at(3).unwrap();
+                let read = Converter::new().native(&raw).unwrap();
+                assert!(read.alpha_at(0, 0) > 1.0 - 1e-9 && read.alpha_at(200, 100) > 1.0 - 1e-9);
+            }
+        }
+    }
+    // Without a profile, the quality chooses it as it always did: 422, 422 LT, 422 Proxy.
+    for (quality, profile) in [
+        (Quality::High, ProResProfile::Standard),
+        (Quality::Medium, ProResProfile::Lt),
+        (Quality::Small, ProResProfile::Proxy),
+    ] {
+        assert_eq!(ProResProfile::of(quality), profile);
+        let file = directory.path().join(format!("{quality:?}.mov"));
+        let mut writer =
+            Writer::create_on(&file, EncoderPath::ProResKs, settings(quality), None).unwrap();
+        writer.video(&coloured(width, height, 10)).unwrap();
+        writer.finish().unwrap();
+        assert!(names_profile(&file, profile), "{quality:?}");
+    }
+    // Alpha is of 4444 and 4444 XQ alone, and a profile of ProRes of ProRes alone.
+    let file = directory.path().join("refused.mov");
+    for options in [
+        of_prores(Some(ProResProfile::Hq), true),
+        of_prores(None, true),
+    ] {
+        let refused = Writer::create_with(&file, settings(Quality::High), None, &tags, &options)
+            .err()
+            .unwrap();
+        assert_eq!(refused.reason(), "unsupported", "{refused}");
+    }
+    let hevc = VideoSettings {
+        codec: Codec::Hevc,
+        ..settings(Quality::High)
+    };
+    let options = of_prores(Some(ProResProfile::P4444), false);
+    let refused = Writer::create_with(&file, hevc, None, &tags, &options)
+        .err()
+        .unwrap();
+    assert_eq!(refused.reason(), "unsupported", "{refused}");
+    assert!(!file.exists());
 }
 
 #[test]

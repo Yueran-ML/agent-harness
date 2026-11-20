@@ -23,7 +23,7 @@ use columbina_compose::{
 };
 use columbina_media::{
     AudioSettings, Codec, ColorTags, ContentLight, Hardware, Mastering, MediaError, NativePicture,
-    Picture, Quality, SoundWriter, VideoSettings, Writer,
+    Picture, ProResProfile, Quality, SoundWriter, VideoOptions, VideoSettings, Writer,
 };
 use columbina_model::fusion::{self, Fused};
 use columbina_model::{resolve, Project, TrackKind};
@@ -40,7 +40,7 @@ use crate::play::{
 use crate::rpc::{self, Fault};
 use crate::srt;
 
-#[derive(Deserialize)]
+#[derive(Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Request {
     timeline: String,
@@ -50,6 +50,13 @@ pub struct Request {
     codec: Option<VideoCodec>,
     #[serde(default)]
     quality: Option<VideoQuality>,
+    /// The profile of the picture: of `ProRes`, one of its six. Left out, that of the quality.
+    #[serde(default)]
+    profile: Option<VideoProfile>,
+    /// Whether the picture has alpha, nothing where the timeline has nothing: of `ProRes` 4444
+    /// and 4444 XQ alone.
+    #[serde(default)]
+    alpha: bool,
     /// Given as `null`, the sound is exported alone (`Some(())`); left out, with its picture.
     #[serde(default, deserialize_with = "given_as_null")]
     video: Option<()>,
@@ -112,7 +119,37 @@ impl From<VideoQuality> for Quality {
     }
 }
 
-#[derive(Deserialize)]
+/// The `profile` of `render.start`: the six of `ProRes`, by the names that follow "`ProRes`".
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+enum VideoProfile {
+    #[serde(rename = "proxy")]
+    Proxy,
+    #[serde(rename = "lt")]
+    Lt,
+    #[serde(rename = "422")]
+    Standard,
+    #[serde(rename = "hq")]
+    Hq,
+    #[serde(rename = "4444")]
+    P4444,
+    #[serde(rename = "4444xq")]
+    P4444Xq,
+}
+
+impl From<VideoProfile> for ProResProfile {
+    fn from(value: VideoProfile) -> Self {
+        match value {
+            VideoProfile::Proxy => Self::Proxy,
+            VideoProfile::Lt => Self::Lt,
+            VideoProfile::Standard => Self::Standard,
+            VideoProfile::Hq => Self::Hq,
+            VideoProfile::P4444 => Self::P4444,
+            VideoProfile::P4444Xq => Self::P4444Xq,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct FrameRange {
     from: i64,
@@ -331,6 +368,8 @@ struct Plan {
     range: Range<i64>,
     /// The picture; none where the sound is exported alone.
     video: Option<VideoSettings>,
+    /// What else the picture is encoded by: nothing, of a request that asks for nothing more.
+    options: VideoOptions,
     /// The sound; none for a film of a timeline without sound whose sound was not asked for.
     sound: Option<sound::SoundPlan>,
     /// What the frames are put out as, by the project's colour management: the tags of the
@@ -346,7 +385,7 @@ impl Plan {
         clippy::too_many_lines,
         reason = "each check of the request in turn, then what it makes"
     )]
-    fn new(project: Project, request: Request, dir: &Path) -> Result<Self, Fault> {
+    fn new(project: Project, mut request: Request, dir: &Path) -> Result<Self, Fault> {
         let index = project
             .timelines
             .iter()
@@ -400,7 +439,7 @@ impl Plan {
         let sound = if request.audio.is_none() && codec.is_some() && !has_sound(timeline) {
             None
         } else {
-            Some(sound::plan(request.audio, timeline, container)?)
+            Some(sound::plan(request.audio.take(), timeline, container)?)
         };
         for (at, id) in request.subtitle_tracks.iter().enumerate() {
             let subtitles = timeline
@@ -463,6 +502,7 @@ impl Plan {
             quality: request.quality.map_or(Quality::High, Quality::from),
             bits,
         });
+        let options = options_of(&request, codec)?;
         output::remove_parts(&parts)?;
         Ok(Self {
             project: Arc::new(project),
@@ -470,6 +510,7 @@ impl Plan {
             path: request.path,
             range,
             video,
+            options,
             sound,
             output,
             subtitle_tracks: request.subtitle_tracks,
@@ -552,8 +593,16 @@ impl Worker {
         audio: Option<AudioSettings>,
     ) -> Result<Writer, String> {
         let tags = tags_of(&self.plan.output);
+        let (asked, codec) = (self.plan.options, self.plan.video.map(|video| video.codec));
         self.writer_with(outputs, audio, |path, video, audio| {
-            Writer::create_tagged(path, video, audio, &tags)
+            // The ProRes written where no encoder of the card opens is what it always was: what
+            // was asked of the codec that could not be written is not asked of it.
+            let options = if Some(video.codec) == codec {
+                asked
+            } else {
+                VideoOptions::default()
+            };
+            Writer::create_with(path, video, audio, &tags, &options)
         })
     }
 
@@ -589,6 +638,7 @@ impl Worker {
                 video.codec = Codec::ProRes;
                 video.bits = 10;
                 self.plan.video = Some(video);
+                self.plan.options = VideoOptions::default();
                 self.message = Some(format!(
                     "hardware encoding is unavailable ({why}); writing ProRes to {}",
                     self.plan.path.display()
@@ -816,11 +866,9 @@ impl Worker {
         let gpu = self.graphics.gpu().map_err(|error| error.to_string())?;
         let compositor = Compositor::new(Arc::clone(&gpu));
         let bits = self.plan.video.map_or(8, |video| video.bits);
-        let sampling = self
-            .plan
-            .video
-            .as_ref()
-            .map_or(Sampling::Yuv420, sampling_of);
+        let sampling = self.plan.video.as_ref().map_or(Sampling::Yuv420, |video| {
+            sampling_of(video, &self.plan.options)
+        });
         let target = Target::export_sampled(&gpu, timeline.width, timeline.height, bits, sampling)
             .map_err(|error| error.to_string())?;
         target.set_matrix(self.plan.output.matrix);
@@ -935,13 +983,46 @@ struct Shot {
 
 /// How the chroma of the frames of an export of `video` is read back from the card: as its
 /// encoder takes it, so that no sample of chroma is made of others on the way. `ProRes` 422
-/// takes 4:2:2; the encoders of H.264 and HEVC take 4:2:0, as they always were given it.
-fn sampling_of(video: &VideoSettings) -> Sampling {
-    if video.codec == Codec::ProRes {
-        Sampling::Yuv422
-    } else {
-        Sampling::Yuv420
+/// takes 4:2:2, and 4444 and 4444 XQ take 4:4:4, with alpha where the film has alpha; the
+/// encoders of H.264 and HEVC take 4:2:0, as they always were given it.
+#[allow(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "it grows with what more is asked of a picture"
+)]
+fn sampling_of(video: &VideoSettings, options: &VideoOptions) -> Sampling {
+    if video.codec != Codec::ProRes {
+        return Sampling::Yuv420;
     }
+    let profile = options
+        .prores
+        .unwrap_or_else(|| ProResProfile::of(video.quality));
+    match (profile.is_4444(), options.alpha) {
+        (false, _) => Sampling::Yuv422,
+        (true, false) => Sampling::Yuv444,
+        (true, true) => Sampling::Yuva444,
+    }
+}
+
+/// What else the picture of `request` is encoded by, checked against its `codec`: nothing
+/// where the request asks for nothing more than it always could.
+fn options_of(request: &Request, codec: Option<Codec>) -> Result<VideoOptions, Fault> {
+    let refused = |message: &str, reason: &str| {
+        Err(Fault::params(message).with_data(json!({"reason": reason})))
+    };
+    let prores = request.profile.map(ProResProfile::from);
+    if prores.is_some() && codec != Some(Codec::ProRes) {
+        return refused("a profile is of a picture of prores", "profile");
+    }
+    if request.alpha && !prores.is_some_and(ProResProfile::is_4444) {
+        return refused(
+            "alpha is exported as prores of the profile 4444 or 4444xq",
+            "alpha",
+        );
+    }
+    Ok(VideoOptions {
+        prores,
+        alpha: request.alpha,
+    })
 }
 
 /// The file of an export: a film, or sound alone.
@@ -1310,6 +1391,7 @@ mod tests {
             subtitle_tracks: vec![],
             replace: false,
             revision: None,
+            ..Request::default()
         };
         Worker {
             plan: Plan::new(project, request, dir).unwrap(),
@@ -1353,6 +1435,7 @@ mod tests {
             subtitle_tracks: vec![],
             replace: false,
             revision: None,
+            ..Request::default()
         };
         let Err(error) = renders.prepare(project, request) else {
             panic!("an export started while the engine stops");
@@ -1389,6 +1472,7 @@ mod tests {
             subtitle_tracks: vec![],
             replace: false,
             revision: None,
+            ..Request::default()
         };
         let mut worker = worker(dir.path());
         worker.plan = Plan::new(project, request, dir.path()).unwrap();
@@ -1480,6 +1564,7 @@ mod tests {
             subtitle_tracks: vec![],
             replace: false,
             revision: None,
+            ..Request::default()
         };
         let mut worker = worker(dir.path());
         worker.plan = Plan::new(project, request, dir.path()).unwrap();
@@ -1526,6 +1611,7 @@ mod tests {
             subtitle_tracks: vec![],
             replace: false,
             revision: None,
+            ..Request::default()
         };
         let mut worker = worker(dir.path());
         worker.plan = Plan::new(project.clone(), request, dir.path()).unwrap();
@@ -2076,6 +2162,243 @@ mod tests {
             assert!(near(digit(now, 1), 0.0) && near(digit(now, 2), 0.0));
         }
         assert_eq!((nearest.len(), flowed.len()), (12, 12));
+    }
+
+    /// The frames of an export of `project`, of timeline t1 from frame 0 to `frames`, as
+    /// `ProRes` of `profile` with alpha or without, each as the decoder of the processor reads
+    /// it; and whether the file names each profile of `ProRes`.
+    fn exported_prores(
+        project: &Project,
+        frames: i64,
+        profile: Option<VideoProfile>,
+        alpha: bool,
+    ) -> (Vec<NativePicture>, Vec<ProResProfile>) {
+        let dir = tempfile::tempdir().unwrap();
+        let request = Request {
+            timeline: "t1".into(),
+            path: dir.path().join("film.mov"),
+            codec: Some(VideoCodec::Prores),
+            quality: Some(VideoQuality::High),
+            profile,
+            alpha,
+            range: Some(FrameRange {
+                from: 0,
+                to: frames,
+            }),
+            ..Request::default()
+        };
+        let mut worker = worker(dir.path());
+        worker.plan = Plan::new(project.clone(), request, dir.path()).unwrap();
+        worker.run().unwrap();
+        assert_eq!(worker.encoder.as_deref(), Some("prores_ks"));
+        let bytes = std::fs::read(&worker.plan.path).unwrap();
+        let named = ProResProfile::ALL
+            .into_iter()
+            .filter(|profile| {
+                let tag = profile.tag();
+                bytes.windows(4).any(|window| window == tag)
+            })
+            .collect();
+        let mut decoder =
+            columbina_media::VideoDecoder::open(&worker.plan.path, Hardware::Off).unwrap();
+        let pictures = (0..frames)
+            .map(|frame| {
+                let raw = decoder.decoded_at(frame).unwrap();
+                columbina_media::Converter::new().native(&raw).unwrap()
+            })
+            .collect();
+        (pictures, named)
+    }
+
+    /// A timeline of 64 × 36 of picture alone: nothing for two frames, then four frames of an
+    /// orange that lies over its left half.
+    fn half_orange() -> Project {
+        use columbina_model::{Clip, Param};
+        let mut project = Project::sample();
+        let timeline = &mut project.timelines[0];
+        (timeline.width, timeline.height) = (64, 36);
+        timeline
+            .tracks
+            .retain(|track| track.kind == TrackKind::Video);
+        let orange = columbina_model::Source::Color {
+            color: columbina_model::Rgba([200, 110, 40, 255]),
+        };
+        let mut clip = Clip::new("c1", orange, 2, 4);
+        clip.crop.right = Param::Fixed(0.5);
+        timeline.tracks[0].clips = vec![clip];
+        project
+    }
+
+    /// The codes of 10 bits of the orange of [`half_orange`], by BT.709 of limited range, and
+    /// those of black.
+    const ORANGE: [u16; 3] = [490, 353, 681];
+    const BLACK: [u16; 3] = [64, 512, 512];
+
+    #[track_caller]
+    fn assert_codes(picture: &NativePicture, (x, y): (u32, u32), wanted: [u16; 3], most: u16) {
+        // The decoder gives 4444 in 12 bits.
+        let shift = u32::from(picture.bits) - 10;
+        let codes = picture.ycc(x, y).map(|code| code >> shift);
+        assert!(
+            (0..3).all(|part| codes[part].abs_diff(wanted[part]) <= most),
+            "at ({x}, {y}): {codes:?}, not {wanted:?}"
+        );
+    }
+
+    #[test]
+    fn an_export_of_prores_4444_with_alpha_is_nothing_where_the_timeline_has_nothing() {
+        use columbina_media::{Alpha, PictureFormat};
+        if columbina_compose::gpu_for_tests().is_none() {
+            return;
+        }
+        let project = half_orange();
+        for profile in [VideoProfile::P4444, VideoProfile::P4444Xq] {
+            let (frames, named) = exported_prores(&project, 6, Some(profile), true);
+            assert_eq!(named, [ProResProfile::from(profile)]);
+            for (number, frame) in frames.iter().enumerate() {
+                assert_eq!(
+                    (frame.format, frame.alpha),
+                    (PictureFormat::P416, Alpha::Straight)
+                );
+                for (x, y) in [(3, 3), (20, 18), (28, 33), (36, 3), (50, 18), (61, 33)] {
+                    // No clip at the first two frames, and none ever over the right half.
+                    let lies = number >= 2 && x < 32;
+                    let alpha = frame.alpha_at(x, y);
+                    let wanted = if lies { 1.0 } else { 0.0 };
+                    assert!(
+                        (alpha - wanted).abs() < 1e-9,
+                        "{profile:?}, frame {number} at ({x}, {y}): alpha {alpha}"
+                    );
+                    if lies {
+                        assert_codes(frame, (x, y), ORANGE, 12);
+                    }
+                }
+            }
+            // Without alpha the same film lies over black, as every export does.
+            let (frames, named) = exported_prores(&project, 6, Some(profile), false);
+            assert_eq!(named, [ProResProfile::from(profile)]);
+            for (number, frame) in frames.iter().enumerate() {
+                assert_eq!(
+                    (frame.format, frame.alpha),
+                    (PictureFormat::P416, Alpha::Opaque)
+                );
+                let left = if number >= 2 { ORANGE } else { BLACK };
+                assert_codes(frame, (20, 18), left, 12);
+                assert_codes(frame, (50, 18), BLACK, 12);
+            }
+        }
+    }
+
+    #[test]
+    fn an_export_of_prores_is_of_the_profile_asked_for_or_of_that_of_its_quality() {
+        use columbina_media::{Alpha, PictureFormat};
+        if columbina_compose::gpu_for_tests().is_none() {
+            return;
+        }
+        let project = half_orange();
+        for (profile, wanted) in [
+            (VideoProfile::Proxy, ProResProfile::Proxy),
+            (VideoProfile::Lt, ProResProfile::Lt),
+            (VideoProfile::Standard, ProResProfile::Standard),
+            (VideoProfile::Hq, ProResProfile::Hq),
+        ] {
+            let (frames, named) = exported_prores(&project, 4, Some(profile), false);
+            assert_eq!(named, [wanted]);
+            // 4:2:2, in 10 bits, opaque.
+            let frame = &frames[3];
+            assert_eq!(
+                (frame.format, frame.bits, frame.alpha),
+                (PictureFormat::P216, 10, Alpha::Opaque)
+            );
+            let most = if profile == VideoProfile::Proxy {
+                24
+            } else {
+                12
+            };
+            assert_codes(frame, (16, 18), ORANGE, most);
+        }
+        // Without a profile, as it always was: the quality high is ProRes 422.
+        let (_, named) = exported_prores(&project, 3, None, false);
+        assert_eq!(named, [ProResProfile::Standard]);
+    }
+
+    #[test]
+    fn a_profile_or_alpha_that_the_codec_cannot_have_is_refused_with_a_reason() {
+        let dir = tempfile::tempdir().unwrap();
+        let project = half_orange();
+        let refused = |codec, leaf: &str, profile, alpha| {
+            let request = Request {
+                timeline: "t1".into(),
+                path: dir.path().join(leaf),
+                codec: Some(codec),
+                quality: Some(VideoQuality::High),
+                profile,
+                alpha,
+                ..Request::default()
+            };
+            let fault = Plan::new(project.clone(), request, dir.path())
+                .err()
+                .expect("it is refused");
+            assert_eq!(fault.code, rpc::INVALID_PARAMS);
+            fault.data.unwrap()["reason"].as_str().unwrap().to_owned()
+        };
+        // A profile of ProRes is of ProRes alone.
+        for codec in [VideoCodec::H264, VideoCodec::Hevc] {
+            assert_eq!(
+                refused(codec, "film.mp4", Some(VideoProfile::Hq), false),
+                "profile"
+            );
+            assert_eq!(refused(codec, "film.mp4", None, true), "alpha");
+        }
+        // Alpha is of 4444 and 4444 XQ alone, asked for by name.
+        let prores = VideoCodec::Prores;
+        assert_eq!(refused(prores, "film.mov", None, true), "alpha");
+        for profile in [
+            VideoProfile::Proxy,
+            VideoProfile::Lt,
+            VideoProfile::Standard,
+            VideoProfile::Hq,
+        ] {
+            assert_eq!(refused(prores, "film.mov", Some(profile), true), "alpha");
+        }
+        // Nothing was written or taken away.
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
+    }
+
+    #[test]
+    fn a_request_without_the_fields_of_phase_5_is_read_as_it_always_was() {
+        let old = json!({"timeline": "t1", "path": "C:/Exports/film.mov", "codec": "prores",
+            "quality": "medium", "range": {"from": 0, "to": 5}, "subtitle_tracks": ["S1"],
+            "replace": true, "revision": 7});
+        let request: Request = serde_json::from_value(old.clone()).unwrap();
+        assert_eq!((request.profile, request.alpha), (None, false));
+        // Each profile by its name, and alpha.
+        for (name, profile) in [
+            ("proxy", VideoProfile::Proxy),
+            ("lt", VideoProfile::Lt),
+            ("422", VideoProfile::Standard),
+            ("hq", VideoProfile::Hq),
+            ("4444", VideoProfile::P4444),
+            ("4444xq", VideoProfile::P4444Xq),
+        ] {
+            let mut asked = old.clone();
+            asked["profile"] = json!(name);
+            asked["alpha"] = json!(true);
+            let request: Request = serde_json::from_value(asked).unwrap();
+            assert_eq!((request.profile, request.alpha), (Some(profile), true));
+        }
+        // A profile that is none of them, or an alpha that is no yes or no, is not read.
+        for (field, value) in [
+            ("profile", json!("444")),
+            ("profile", json!("HQ")),
+            ("profile", json!(422)),
+            ("alpha", json!("yes")),
+            ("alpha", json!(1)),
+        ] {
+            let mut asked = old.clone();
+            asked[field] = value;
+            assert!(serde_json::from_value::<Request>(asked).is_err(), "{field}");
+        }
     }
 
     fn no_hardware(

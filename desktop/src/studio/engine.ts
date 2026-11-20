@@ -1873,6 +1873,21 @@ export interface RenderAudio {
   normalize?: { standard: string; target?: number; mode: 'normalize' | 'optimize' };
 }
 
+// Phase 5 (Deliver): what `render.start` takes of the picture beside its codec and quality
+// (PROTOCOL.md, Rendering a timeline). No page asks for any of it yet, and the main process hands
+// none of it on: a request without it is rendered as it always was.
+
+/** A profile of ProRes: 422 Proxy, 422 LT, 422, 422 HQ, 4444 or 4444 XQ. */
+export type RenderProfile = 'proxy' | 'lt' | '422' | 'hq' | '4444' | '4444xq';
+
+/** What else the picture of an export is encoded by, each the engine's own where it is left out. */
+export interface RenderPicture {
+  /** The profile of ProRes; left out, that of the quality: 422 (high), 422 LT (medium), 422 Proxy (small). */
+  profile?: RenderProfile;
+  /** Whether the film has alpha, nothing where the timeline has nothing: of the profiles `4444` and `4444xq` alone. */
+  alpha?: boolean;
+}
+
 /** What Audio Normalization of an export did, as `render.progress` tells it. */
 export interface RenderNormalization {
   standard: string;

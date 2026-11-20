@@ -391,6 +391,36 @@ class RenderAudio:
         return said
 
 
+RenderProfile = Literal["proxy", "lt", "422", "hq", "4444", "4444xq"]
+"""A profile of the picture of an export: of ProRes, 422 Proxy, 422 LT, 422, 422 HQ, 4444 or
+4444 XQ."""
+
+
+@dataclass(frozen=True)
+class RenderPicture:
+    """What else the picture of an export is encoded by, the engine's own where it is not given.
+
+    See ``PROTOCOL.md``, Rendering a timeline.
+
+    Attributes:
+        profile: The profile of ProRes; that of the quality (422, 422 LT, 422 Proxy) by default.
+        alpha: Whether the film has alpha, nothing where the timeline has nothing: of the
+            profiles ``4444`` and ``4444xq`` alone.
+    """
+
+    profile: RenderProfile | None = None
+    alpha: bool = False
+
+    def params(self) -> dict[str, Any]:
+        """As ``render.start`` takes it: only what is given."""
+        said: dict[str, Any] = {}
+        if self.profile is not None:
+            said["profile"] = self.profile
+        if self.alpha:
+            said["alpha"] = True
+        return said
+
+
 View = Literal["timeline", "source"]
 """A monitor of the engine: the timeline monitor or the source monitor."""
 
@@ -1717,6 +1747,7 @@ class Engine:
         revision: int | None = None,
         audio: RenderAudio | None = None,
         video: bool = True,
+        picture: RenderPicture | None = None,
     ) -> Rendering:
         """Have the engine render a timeline into a file, in the background.
 
@@ -1741,13 +1772,16 @@ class Engine:
                 Normalization; the engine's defaults where it is not given.
             video: Whether the picture is rendered; without it the sound is rendered alone,
                 into a ``.wav`` or an ``.m4a``, and ``codec`` and ``quality`` are not sent.
+            picture: What else the picture is encoded by: the profile of ProRes and its alpha;
+                nothing of it is sent where it is not given.
 
         Raises:
             EngineError: The engine refused: no such timeline (``missing``), a relative path, a
                 file that is there already, nothing to render, a subtitle track that is not one of
                 the timeline's (``subtitle_track``), a revision that is not the project's, or a
                 bus, rate, codec, rate of bits, standard or target of the sound that cannot be
-                (``bus``, ``rate``, ``audio_codec``, ``bitrate``, ``standard``, ``target``).
+                (``bus``, ``rate``, ``audio_codec``, ``bitrate``, ``standard``, ``target``), or
+                a profile or an alpha that the codec cannot have (``profile``, ``alpha``).
         """
         params: dict[str, Any] = {
             "timeline": timeline,
@@ -1762,6 +1796,8 @@ class Engine:
             params["video"] = None
         if audio is not None:
             params["audio"] = audio.params()
+        if picture is not None:
+            params.update(picture.params())
         if frames is not None:
             params["range"] = {"from": frames[0], "to": frames[1]}
         if revision is not None:

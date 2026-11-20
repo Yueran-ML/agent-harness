@@ -303,6 +303,7 @@ fn exported(directory: &Path, project: Project, codec: VideoCodec, name: &str) -
         subtitle_tracks: vec![],
         replace: true,
         revision: None,
+        ..Request::default()
     };
     let mut worker = super::tests::worker(directory);
     worker.plan = Plan::new(project, request, directory).unwrap();
@@ -420,6 +421,7 @@ fn an_export_says_its_output_space_and_the_light_of_its_hdr() {
             subtitle_tracks: vec![],
             replace: true,
             revision: None,
+            ..Request::default()
         },
         directory.path(),
     )

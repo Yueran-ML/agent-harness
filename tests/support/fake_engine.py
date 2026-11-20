@@ -4,7 +4,8 @@ It speaks protocol 2 of ``engine/PROTOCOL.md`` over a named pipe of Windows or a
 Unix, one message a line: ``hello``, ``project.get``, ``transaction.apply`` (with names of the
 form ``$name``, and edits beside operations), ``history.undo``, ``history.redo``,
 ``media.import``, ``timeline.duration``, ``render.start`` (with the ``audio`` of the sound of an
-export, or the sound alone with ``video`` ``null``) and ``render.cancel``. Every change is
+export, the ``profile`` and ``alpha`` of its picture, or the sound alone with ``video`` ``null``)
+and ``render.cancel``. Every change is
 told to every connection that said hello before it is answered, as the engine does. A test makes
 it misbehave through the attributes of :class:`Fake`.
 
@@ -152,6 +153,9 @@ class RefusedError(Exception):
 
 _AUDIO_FIELDS = {"bus", "rate", "codec", "bitrate", "normalize"}
 """What the ``audio`` of ``render.start`` takes (``PROTOCOL.md``, The sound of an export)."""
+
+_PRORES_PROFILES = ("proxy", "lt", "422", "hq", "4444", "4444xq")
+"""The ``profile`` of ``render.start`` of ProRes (``PROTOCOL.md``, Rendering a timeline)."""
 
 _KINDS = {"add_media": "media", "add_timeline": "timeline", "add_track": "track", "add_bin": "bin"}
 _LETTERS = {"media": "m", "timeline": "t", "clip": "c", "bin": "b"}
@@ -611,6 +615,17 @@ class Fake:
         if not isinstance(audio, dict) or set(cast("dict[str, Any]", audio)) - _AUDIO_FIELDS:
             message = "render.start: audio is not as it is taken"
             raise RefusedError(-32602, message, {"reason": "params"})
+        profile: object = params.get("profile")
+        if profile is not None and profile not in _PRORES_PROFILES:
+            raise RefusedError(-32602, "render.start: profile is none it takes")
+        if profile is not None and params.get("codec") != "prores":
+            message = "a profile is of a picture of prores"
+            raise RefusedError(-32602, message, {"reason": "profile"})
+        if not isinstance(params.get("alpha", False), bool):
+            raise RefusedError(-32602, "render.start: alpha is true or false")
+        if params.get("alpha") and profile not in ("4444", "4444xq"):
+            message = "alpha is exported as prores of the profile 4444 or 4444xq"
+            raise RefusedError(-32602, message, {"reason": "alpha"})
         chosen = cast("list[str]", params.get("subtitle_tracks") or [])
         subtitles = {one["id"] for one in timeline["tracks"] if one["kind"] == "subtitle"}
         for at, track in enumerate(chosen):

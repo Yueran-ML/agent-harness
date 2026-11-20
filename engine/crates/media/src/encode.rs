@@ -21,7 +21,8 @@ pub enum Codec {
     H264,
     /// HEVC (H.265), of 8 or 10 bits.
     Hevc,
-    /// `ProRes` 422, of 10 bits, in `QuickTime` only.
+    /// `ProRes`, of 10 bits, in `QuickTime` only: 422 in one of its four profiles, or 4444 or
+    /// 4444 XQ ([`ProResProfile`]).
     ProRes,
 }
 
@@ -109,6 +110,101 @@ impl Quality {
             Self::Medium => 23,
             Self::Small => 28,
         }
+    }
+}
+
+/// A profile of `ProRes`: how much of the picture it keeps, and how its chroma is sampled.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum ProResProfile {
+    /// `ProRes` 422 Proxy (`apco`): 4:2:2.
+    Proxy,
+    /// `ProRes` 422 LT (`apcs`): 4:2:2.
+    Lt,
+    /// `ProRes` 422 (`apcn`): 4:2:2.
+    Standard,
+    /// `ProRes` 422 HQ (`apch`): 4:2:2.
+    Hq,
+    /// `ProRes` 4444 (`ap4h`): 4:4:4, with alpha where it is asked for.
+    P4444,
+    /// `ProRes` 4444 XQ (`ap4x`): 4:4:4, with alpha where it is asked for.
+    P4444Xq,
+}
+
+impl ProResProfile {
+    /// All six, from the least kept to the most.
+    pub const ALL: [ProResProfile; 6] = [
+        Self::Proxy,
+        Self::Lt,
+        Self::Standard,
+        Self::Hq,
+        Self::P4444,
+        Self::P4444Xq,
+    ];
+
+    /// The profile that a quality is written in where none is asked for: 422 for high, 422 LT
+    /// for medium, 422 Proxy for small, as every export of `ProRes` was written.
+    #[must_use]
+    pub fn of(quality: Quality) -> Self {
+        match quality {
+            Quality::High => Self::Standard,
+            Quality::Medium => Self::Lt,
+            Quality::Small => Self::Proxy,
+        }
+    }
+
+    /// Whether its chroma is 4:4:4 (4444 and 4444 XQ), which may have alpha; else 4:2:2.
+    #[must_use]
+    pub fn is_4444(self) -> bool {
+        matches!(self, Self::P4444 | Self::P4444Xq)
+    }
+
+    /// The four letters that a file names it by (the format of its sample description).
+    #[must_use]
+    pub fn tag(self) -> [u8; 4] {
+        *match self {
+            Self::Proxy => b"apco",
+            Self::Lt => b"apcs",
+            Self::Standard => b"apcn",
+            Self::Hq => b"apch",
+            Self::P4444 => b"ap4h",
+            Self::P4444Xq => b"ap4x",
+        }
+    }
+
+    /// Its name, as `prores_ks` of libav names it.
+    fn option(self) -> &'static str {
+        match self {
+            Self::Proxy => "proxy",
+            Self::Lt => "lt",
+            Self::Standard => "standard",
+            Self::Hq => "hq",
+            Self::P4444 => "4444",
+            Self::P4444Xq => "4444xq",
+        }
+    }
+}
+
+/// What else a picture is encoded by, beside its [`VideoSettings`]: nothing by default, and
+/// then it is encoded as it always was.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct VideoOptions {
+    /// The profile of `ProRes`; where there is none, that of the quality
+    /// ([`ProResProfile::of`]).
+    pub prores: Option<ProResProfile>,
+    /// Whether the picture has alpha: of `ProRes` 4444 and 4444 XQ alone, whose frames are then
+    /// given with a plane of alpha ([`Writer::video_native`]), written in 16 bits.
+    pub alpha: bool,
+}
+
+impl VideoOptions {
+    /// The profile of `ProRes` that a picture of `settings` is written in.
+    #[allow(
+        clippy::trivially_copy_pass_by_ref,
+        reason = "it grows with what more is asked of a picture"
+    )]
+    fn prores_of(&self, settings: &VideoSettings) -> ProResProfile {
+        self.prores
+            .unwrap_or_else(|| ProResProfile::of(settings.quality))
     }
 }
 
@@ -313,7 +409,15 @@ pub fn encoders_for(codec: Codec) -> Vec<EncoderPath> {
     let opened: Vec<EncoderPath> = candidates(codec)
         .iter()
         .copied()
-        .filter(|&encoder| open_video(encoder, &tried, &ColorTags::default()).is_ok())
+        .filter(|&encoder| {
+            open_video(
+                encoder,
+                &tried,
+                &ColorTags::default(),
+                &VideoOptions::default(),
+            )
+            .is_ok()
+        })
         .collect();
     if !opened.is_empty() {
         *found = Some(opened.clone());
@@ -427,8 +531,24 @@ fn check_audio(settings: &AudioSettings, container: Container) -> Result<(), Med
 }
 
 /// Refuse a picture that cannot be written so, before anything is opened.
-fn check(settings: &VideoSettings, container: Container) -> Result<(), MediaError> {
+#[allow(clippy::too_many_lines, reason = "each thing that cannot be, in turn")]
+#[allow(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "it grows with what more is asked of a picture"
+)]
+fn check(
+    settings: &VideoSettings,
+    container: Container,
+    options: &VideoOptions,
+) -> Result<(), MediaError> {
     let refuse = |why: &str| Err(MediaError::Unsupported(why.to_owned()));
+    if options.prores.is_some() && settings.codec != Codec::ProRes {
+        return refuse("a profile of ProRes is of a picture of ProRes");
+    }
+    if options.alpha && !(settings.codec == Codec::ProRes && options.prores_of(settings).is_4444())
+    {
+        return refuse("alpha is written in ProRes 4444 or 4444 XQ");
+    }
     if settings.width == 0
         || settings.height == 0
         || !settings.width.is_multiple_of(2)
@@ -457,10 +577,19 @@ fn check(settings: &VideoSettings, container: Container) -> Result<(), MediaErro
     Ok(())
 }
 
-/// The format that the encoder of a picture is given its frames in.
-fn input_format(settings: &VideoSettings) -> Pixel {
+/// The format that the encoder of a picture is given its frames in: of `ProRes`, 4:2:2 in 10
+/// bits, or 4:4:4 for 4444 and 4444 XQ, with a plane of alpha where the picture has alpha.
+#[allow(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "it grows with what more is asked of a picture"
+)]
+fn input_format(settings: &VideoSettings, options: &VideoOptions) -> Pixel {
     match (settings.codec, settings.bits) {
-        (Codec::ProRes, _) => Pixel::YUV422P10LE,
+        (Codec::ProRes, _) => match (options.prores_of(settings).is_4444(), options.alpha) {
+            (false, _) => Pixel::YUV422P10LE,
+            (true, false) => Pixel::YUV444P10LE,
+            (true, true) => Pixel::YUVA444P10LE,
+        },
         (_, 10) => Pixel::P010LE,
         _ => Pixel::NV12,
     }
@@ -468,10 +597,15 @@ fn input_format(settings: &VideoSettings) -> Pixel {
 
 /// Open the encoder of a picture, for a file whose header holds what the decoder needs (as MP4
 /// and `QuickTime` have it); the reason it cannot be opened, if it cannot.
+#[allow(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "it grows with what more is asked of a picture"
+)]
 fn open_video(
     encoder: EncoderPath,
     settings: &VideoSettings,
     tags: &ColorTags,
+    given: &VideoOptions,
 ) -> Result<ff::encoder::Video, String> {
     let codec = settings.codec;
     let name = encoder
@@ -490,7 +624,7 @@ fn open_video(
     );
     context.set_width(settings.width);
     context.set_height(settings.height);
-    context.set_format(input_format(settings));
+    context.set_format(input_format(settings, given));
     context.set_time_base((den, num));
     context.set_frame_rate(Some((num, den)));
     // A key frame every 2 s or so, so that the file is sought in quickly.
@@ -540,12 +674,11 @@ fn open_video(
             context.set_global_quality(quality * ff::ffi::FF_QP2LAMBDA);
         }
         EncoderPath::ProResKs => {
-            let profile = match settings.quality {
-                Quality::High => "standard",
-                Quality::Medium => "lt",
-                Quality::Small => "proxy",
-            };
-            options.set("profile", profile);
+            options.set("profile", given.prores_of(settings).option());
+            // Alpha in 16 bits, as the frames give it; a picture without alpha has none.
+            if given.alpha {
+                options.set("alpha_bits", "16");
+            }
             // Its frames say who made them as libav has it, `Lavc`: not as Apple's encoder.
             // ProRes is coded on the processor, a frame on each thread.
             ffi::set_threads(&mut context, 0, true);
@@ -881,24 +1014,21 @@ impl Writer {
         Self::create_tagged(path, video, audio, &ColorTags::default())
     }
 
-    /// As [`Writer::create`], the file saying that its picture's colours are `tags`: in the
-    /// parameters of its encoder and stream (and so in the `colr` of MP4 and `QuickTime`) and
-    /// on every frame given to the encoder (so in the header of each frame of `ProRes`); and of
-    /// HDR, its mastering display in the stream's side data (`mdcv`), and in the encoder's and
-    /// on every frame, of which an encoder that writes it into the stream reads it (the SEI of
-    /// HEVC: NVENC of its context or the frame, AMF and Quick Sync of the frame alone). Its
-    /// light ([`Writer::set_content_light`]) is said when it is finished.
+    /// As [`Writer::create_tagged`], the picture encoded by `options` too: nothing more by
+    /// default.
     ///
     /// # Errors
-    /// As [`Writer::create`].
-    pub fn create_tagged(
+    /// As [`Writer::create`]; or the options cannot be ([`MediaError::Unsupported`]: a profile
+    /// of `ProRes` for another codec, alpha for a picture that is not `ProRes` 4444).
+    pub fn create_with(
         path: &Path,
         video: VideoSettings,
         audio: Option<AudioSettings>,
         tags: &ColorTags,
+        options: &VideoOptions,
     ) -> Result<Self, MediaError> {
         let container = Container::of(path)?;
-        check(&video, container)?;
+        check(&video, container, options)?;
         // The sound first: an encoder of sound that does not open is not one of the picture
         // that fails, to be passed for the next.
         if let Some(settings) = audio {
@@ -907,7 +1037,7 @@ impl Writer {
         }
         let mut fallbacks = Vec::new();
         for encoder in encoders_for(video.codec) {
-            match Self::create_tagged_on(path, encoder, video, audio, tags) {
+            match Self::create_on_with(path, encoder, video, audio, tags, options) {
                 Ok(mut writer) => {
                     writer.fallbacks = fallbacks;
                     return Ok(writer);
@@ -928,6 +1058,25 @@ impl Writer {
             format!("{} opens: {}", video.codec.name(), tried.join("; "))
         };
         Err(MediaError::NoEncoder(why))
+    }
+
+    /// As [`Writer::create`], the file saying that its picture's colours are `tags`: in the
+    /// parameters of its encoder and stream (and so in the `colr` of MP4 and `QuickTime`) and
+    /// on every frame given to the encoder (so in the header of each frame of `ProRes`); and of
+    /// HDR, its mastering display in the stream's side data (`mdcv`), and in the encoder's and
+    /// on every frame, of which an encoder that writes it into the stream reads it (the SEI of
+    /// HEVC: NVENC of its context or the frame, AMF and Quick Sync of the frame alone). Its
+    /// light ([`Writer::set_content_light`]) is said when it is finished.
+    ///
+    /// # Errors
+    /// As [`Writer::create`].
+    pub fn create_tagged(
+        path: &Path,
+        video: VideoSettings,
+        audio: Option<AudioSettings>,
+        tags: &ColorTags,
+    ) -> Result<Self, MediaError> {
+        Self::create_with(path, video, audio, tags, &VideoOptions::default())
     }
 
     /// As [`Writer::create`], with `encoder` only.
@@ -954,9 +1103,24 @@ impl Writer {
         audio: Option<AudioSettings>,
         tags: &ColorTags,
     ) -> Result<Self, MediaError> {
+        Self::create_on_with(path, encoder, video, audio, tags, &VideoOptions::default())
+    }
+
+    /// As [`Writer::create_with`], with `encoder` only.
+    ///
+    /// # Errors
+    /// As [`Writer::create_with`]; where the encoder does not open, [`MediaError::Encode`].
+    pub fn create_on_with(
+        path: &Path,
+        encoder: EncoderPath,
+        video: VideoSettings,
+        audio: Option<AudioSettings>,
+        tags: &ColorTags,
+        options: &VideoOptions,
+    ) -> Result<Self, MediaError> {
         crate::init();
         let container = Container::of(path)?;
-        check(&video, container)?;
+        check(&video, container, options)?;
         if let Some(settings) = &audio {
             check_audio(settings, container)?;
         }
@@ -967,7 +1131,8 @@ impl Writer {
             )));
         }
         probe::checked(path)?;
-        let opened = open_video(encoder, &video, tags).map_err(MediaError::Encode)?;
+        let opened = open_video(encoder, &video, tags, options).map_err(MediaError::Encode)?;
+        let format = input_format(&video, options);
         let sound = audio.map(open_audio).transpose()?;
 
         // The path is given as a URL of the file protocol, as a file is read (`crate::probe`).
@@ -1023,7 +1188,7 @@ impl Writer {
             }
             _ => None,
         };
-        let mut frame = ff::frame::Video::new(input_format(&video), video.width, video.height);
+        let mut frame = ff::frame::Video::new(format, video.width, video.height);
         ffi::tag_frame(&mut frame, tags).map_err(MediaError::Encode)?;
         Ok(Self {
             output,

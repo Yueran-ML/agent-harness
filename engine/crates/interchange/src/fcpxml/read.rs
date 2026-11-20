@@ -1,0 +1,2404 @@
+//! A timeline read from FCPXML, versions 1.8 to 1.15: the text of an `.fcpxml` file, or of the
+//! `Info.fcpxml` of an `.fcpxmld`, which is a folder (choosing the file in it is not done here).
+//!
+//! # A file of the studio
+//!
+//! A file that the studio wrote carries the timeline as the studio keeps it, in a comment
+//! (see [`super`]). Where the file still says what the studio writes of that timeline, to
+//! the letter, the timeline is read from there, as it was written. Where it does not, the
+//! file was changed since: it is read by its elements, which is noted.
+//!
+//! # What is read of any file
+//!
+//! - **The timeline** is the `sequence` of the first `project`; the other projects are
+//!   noted. A file with no project, only the clips of an event, is read by the first compound
+//!   clip among its resources, which is noted. Its rate and the size of its picture are those
+//!   of its `format`, its start that of its `tcStart`, and it is drop-frame where its
+//!   `tcFormat` says `DF`.
+//! - **Storylines and lanes to tracks.** Every clip is put at its place on the timeline:
+//!   an item of a storyline where the storyline has it, and what is connected to an item so
+//!   far after the item's start as its `offset` is after the item's own `start`. Its lane is
+//!   its own and those of what it is connected to, added. The picture of each lane is a
+//!   track of picture, from the lowest lane up, the primary storyline being lane 0; the
+//!   sound of each lane a track of sound, that of lane 0 first, then the lanes below it from
+//!   the nearest down, then those above. Two clips of one lane that lie over one another, as
+//!   clips connected at one place may, are put on tracks of their own. Captions are tracks
+//!   of subtitles, one for each role, which says their language. Roles of sound are not
+//!   tracks, and are not read.
+//! - **Clips.** An `asset-clip` is a clip of the picture of its file and one of its sound,
+//!   linked, as its file has them and its `srcEnable` allows. A `clip` holds its picture and
+//!   its sound as `video` and `audio` elements inside it, each of which is a clip of what the
+//!   `clip` shows of it. A `gap` is nothing, a `title` a title by its text, and a `video`
+//!   that names no file, a generator, a black colour, which is noted.
+//! - **Speed.** A `timeMap` is read as the speeds between its points, each going on a
+//!   straight line: one speed forward or backward, a freeze frame where the source does not
+//!   move, and speed points where the speed changes. A `conform-rate` that scales, which
+//!   plays the frames of a file of another rate one for one, is a speed of the rate of the
+//!   timeline over that of the file. A `timeMap` of a `clip` is that of the `video` and
+//!   `audio` in it.
+//! - **Transitions** of a storyline, between two clips: so far before their cut and after it
+//!   as they lie. One at the head or the tail of a clip, which is a fade, is noted.
+//! - **`adjust-transform`, `adjust-crop` (a trim), `adjust-blend` and `adjust-volume`**, with
+//!   their keys, as [`super`] writes them.
+//! - **Markers.** A `marker` of a clip is a marker of it; a `chapter-marker`, and a marker
+//!   of a gap, is a marker of the timeline. A to-do marker is red, and green once done.
+//! - **What holds other clips is laid flat**, each with a note: a compound clip (`ref-clip`)
+//!   by the storyline of its `media`, a synchronized clip (`sync-clip`) by what is in it, a
+//!   multicam clip (`mc-clip`) by its active angles, and an audition by its pick. Each shows
+//!   what of its contents lies within it.
+//! - **The effects of a clip** (`filter-video`, `filter-audio`) are not read, which is noted
+//!   for each.
+//! - **Anything else** is passed over, with a note for each kind of element; never a failure.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use columbina_model::retime::{SignedSpeed, SpeedPoint};
+use columbina_model::Rate;
+
+use super::{frame_of, shared, value_at, Seconds, BLEND_MODES, NAMED_RATES, OWN, REEL_KEY};
+use crate::ir::{
+    Clip, Content, Crop, Gap, Item, KeyPoint, Keyed, Marker, Media, Note, NoteKind, Picture, Place,
+    Sound, SourceRange, Timeline, Timing, Track, TrackKind, Transform, Transition, TransitionKind,
+};
+use crate::otio;
+
+/// A node of the file.
+type Xml<'a> = roxmltree::Node<'a, 'a>;
+
+/// The elements that lie in a storyline, or are connected to an item of one.
+const STORY: [&str; 13] = [
+    "asset-clip",
+    "audio",
+    "audition",
+    "caption",
+    "clip",
+    "gap",
+    "mc-clip",
+    "ref-clip",
+    "spine",
+    "sync-clip",
+    "title",
+    "transition",
+    "video",
+];
+
+/// The elements of an item that are of itself, and are read where they are understood or
+/// passed over in silence.
+const OF_ITSELF: [&str; 22] = [
+    "adjust-blend",
+    "adjust-crop",
+    "adjust-transform",
+    "adjust-volume",
+    "audio-channel-source",
+    "audio-role-source",
+    "bookmark",
+    "chapter-marker",
+    "conform-rate",
+    "keyword",
+    "marker",
+    "mc-source",
+    "metadata",
+    "note",
+    "param",
+    "rating",
+    "sync-source",
+    "text",
+    "text-style-def",
+    "timeMap",
+    "analysis-marker",
+    "reserved",
+];
+
+/// The samples a second of the sound of a timeline that the project takes.
+const SOUND_RATES: [u32; 3] = [44100, 48000, 96000];
+
+/// How deep clips may hold clips before they are taken for a ring of them.
+const DEEPEST: u8 = 16;
+
+/// Why a file cannot be read as FCPXML.
+#[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
+pub enum FcpxmlError {
+    /// The text is not XML.
+    #[error("the file is not XML: {0}")]
+    Xml(String),
+    /// The XML is not FCPXML: its root is another element.
+    #[error("the file is not FCPXML: its root is <{0}>")]
+    NotFcpxml(String),
+    /// The file has no project, and no compound clip, with a storyline to read.
+    #[error("the file has no project and no compound clip with a storyline to read")]
+    NoSequence,
+}
+
+/// The name of an element.
+fn name_of(node: Xml<'_>) -> &str {
+    node.tag_name().name()
+}
+
+/// Whether `node` is the element named `name`.
+fn is_named(node: Xml<'_>, name: &str) -> bool {
+    node.is_element() && name_of(node) == name
+}
+
+/// The first child of `node` that is the element named `name`.
+fn child<'a>(node: Xml<'a>, name: &str) -> Option<Xml<'a>> {
+    node.children().find(|child| is_named(*child, name))
+}
+
+/// The children of `node` that are named `name`.
+fn children<'a>(node: Xml<'a>, name: &'a str) -> impl Iterator<Item = Xml<'a>> {
+    node.children().filter(move |child| is_named(*child, name))
+}
+
+/// Whether `node` lies in a storyline, or is connected to an item of one.
+fn is_story(node: Xml<'_>) -> bool {
+    node.is_element() && STORY.contains(&name_of(node))
+}
+
+/// The time that the attribute `attribute` of `node` writes: nothing where it has none.
+fn time_of(node: Xml<'_>, attribute: &str) -> Seconds {
+    node.attribute(attribute)
+        .and_then(Seconds::parse)
+        .unwrap_or(Seconds::ZERO)
+}
+
+/// The lane of `node`: 0 where it says none.
+fn lane_of(node: Xml<'_>) -> i64 {
+    node.attribute("lane")
+        .and_then(|lane| lane.trim().parse().ok())
+        .unwrap_or(0)
+}
+
+/// A number that is written.
+fn real(text: &str) -> Option<f64> {
+    text.trim().parse::<f64>().ok().filter(|n| n.is_finite())
+}
+
+/// Two numbers with a blank between them, as a place and a size are written.
+fn pair(text: &str) -> Option<(f64, f64)> {
+    let mut numbers = text.split_whitespace().map(real);
+    Some((numbers.next()??, numbers.next()??))
+}
+
+/// A level that is written in decibels: `-6dB`.
+fn decibels(text: &str) -> Option<f64> {
+    let text = text.trim();
+    real(text.strip_suffix("dB").unwrap_or(text))
+}
+
+/// The rate of frames that last `frame` each.
+fn rate_of(frame: Seconds) -> Option<Rate> {
+    let (num, den) = frame.parts();
+    let rate = Rate {
+        num: u32::try_from(den).ok()?,
+        den: u32::try_from(num).ok()?,
+    };
+    (rate.num > 0 && rate.den > 0).then_some(rate)
+}
+
+/// The part of the range `whole` that lies in `window`: none of it where its end is not
+/// after its start.
+fn within(whole: (Seconds, Seconds), window: Option<(Seconds, Seconds)>) -> (Seconds, Seconds) {
+    match window {
+        Some((from, to)) => (whole.0.max(from), whole.1.min(to)),
+        None => whole,
+    }
+}
+
+/// The points of the `timeMap` of `node`, each the time of the clip and the time of its
+/// source, in the order of the time of the clip; and whether any of them eases.
+fn time_map(node: Xml<'_>) -> Option<(Vec<(Seconds, Seconds)>, bool)> {
+    let map = child(node, "timeMap")?;
+    let mut eased = false;
+    let mut points: Vec<(Seconds, Seconds)> = children(map, "timept")
+        .filter_map(|point| {
+            eased |= point.attribute("interp").is_some_and(|i| i != "linear");
+            Some((
+                Seconds::parse(point.attribute("time")?)?,
+                Seconds::parse(point.attribute("value")?)?,
+            ))
+        })
+        .collect();
+    points.sort_by(|a, b| a.0.cmp(&b.0));
+    (!points.is_empty()).then_some((points, eased))
+}
+
+/// The time of the source at the time `at`, along `points`: on the straight line between
+/// the two points about it, and on the line of the nearest two beyond the first and the
+/// last.
+fn path_at(points: &[(Seconds, Seconds)], at: Seconds) -> Seconds {
+    match points {
+        [] => Seconds::ZERO,
+        [only] => only.1,
+        [first, second, ..] => {
+            let mut about = (*first, *second);
+            for pair in points.windows(2) {
+                about = (pair[0], pair[1]);
+                if at <= pair[1].0 {
+                    break;
+                }
+            }
+            let (from, to) = about;
+            match at.minus(from.0).over(to.0.minus(from.0)) {
+                Some(part) => from.1.plus(to.1.minus(from.1).times(part)),
+                None => from.1,
+            }
+        }
+    }
+}
+
+/// A speed as the project keeps one: exactly where its numbers are ones that it holds, and
+/// to the thousandth otherwise.
+fn signed(slope: Seconds) -> SignedSpeed {
+    let (num, den) = slope.parts();
+    match (i64::try_from(num), u32::try_from(den)) {
+        (Ok(num), Ok(den)) => SignedSpeed { num, den },
+        _ => match Timing::of_scalar(slope.number()) {
+            Timing::Constant(speed) => speed,
+            _ => SignedSpeed { num: 0, den: 1 },
+        },
+    }
+}
+
+/// The ticks to a second that two times are both counted in exactly, where there are few
+/// enough of them.
+fn scale_of(first: Seconds, second: Seconds) -> u32 {
+    let (a, b) = (first.parts().1, second.parts().1);
+    let both = (a / shared(a, b)).saturating_mul(b);
+    u32::try_from(both).unwrap_or(705_600_000)
+}
+
+/// How a clip plays its source, and what it shows of it, along `points` (the time of the
+/// timeline and the time of the source there) from the time `from` to the time `to` of a
+/// timeline of `rate`. The timecode of the file begins at `begins`, and the file is counted
+/// in ticks of `scale` to a second where that is known.
+fn timing_of(
+    points: &[(Seconds, Seconds)],
+    (from, to): (Seconds, Seconds),
+    begins: Seconds,
+    rate: Rate,
+    scale: Option<u32>,
+) -> (Timing, SourceRange) {
+    let mut samples = vec![(from, path_at(points, from))];
+    samples.extend(
+        points
+            .iter()
+            .copied()
+            .filter(|(time, _)| *time > from && *time < to),
+    );
+    samples.push((to, path_at(points, to)));
+    // The speeds that it goes at, each from the time that it begins at.
+    let mut steps: Vec<(Seconds, Seconds)> = vec![];
+    for pair in samples.windows(2) {
+        let (here, there) = (pair[0], pair[1]);
+        let Some(slope) = there.1.minus(here.1).over(there.0.minus(here.0)) else {
+            continue;
+        };
+        if steps.last().map(|last| last.1) != Some(slope) {
+            steps.push((here.0, slope));
+        }
+    }
+    let lowest = samples
+        .iter()
+        .map(|sample| sample.1)
+        .min()
+        .unwrap_or(Seconds::ZERO);
+    let highest = samples
+        .iter()
+        .map(|sample| sample.1)
+        .max()
+        .unwrap_or(lowest);
+    let mut made: Vec<SpeedPoint> = vec![];
+    for (time, slope) in &steps {
+        let point = SpeedPoint {
+            frame: time.minus(from).frames(rate).max(0),
+            speed: signed(*slope),
+        };
+        // Of two that come to one frame the later is kept.
+        match made.last_mut() {
+            Some(last) if last.frame >= point.frame => *last = point,
+            _ => made.push(point),
+        }
+    }
+    // The one speed that it goes at, where it goes at one.
+    let one = if made.len() == 1 {
+        made.first().map(|only| only.speed)
+    } else {
+        None
+    };
+    let (timing, first) = match one {
+        Some(speed) if speed.is_freeze() => (Timing::Freeze, lowest),
+        Some(speed) if speed.is_backward() => {
+            // Its last frame shows the lowest place that any does: a frame's worth of the
+            // source above where the line ends.
+            let step = steps
+                .first()
+                .map_or(Seconds::ZERO, |step| step.1.magnitude());
+            (
+                Timing::Constant(speed),
+                lowest.plus(step.times(frame_of(rate))),
+            )
+        }
+        Some(speed) => (Timing::Constant(speed), lowest),
+        None if made.is_empty() => (Timing::Freeze, lowest),
+        None => (Timing::Variable(made), lowest),
+    };
+    let start = first.minus(begins);
+    let lasts = if timing == Timing::Freeze {
+        Seconds::ZERO
+    } else {
+        highest.minus(lowest)
+    };
+    let scale = scale.unwrap_or_else(|| scale_of(start, lasts));
+    let range = SourceRange {
+        start: start.time(Some(scale)),
+        duration: lasts.time(Some(scale)),
+    };
+    (timing, range)
+}
+
+/// What a clip is put among, to be a track.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Class {
+    Video,
+    Audio,
+    Subtitle,
+}
+
+/// A clip that was read, with where it lies.
+#[derive(Debug)]
+struct Placed {
+    class: Class,
+    /// Its lane, from the primary storyline.
+    lane: i64,
+    /// The role of a caption, which says its language.
+    role: String,
+    /// The frame of the timeline that it begins at.
+    at: i64,
+    clip: Clip,
+}
+
+/// A transition that was read, with where it lies.
+#[derive(Debug)]
+struct Join {
+    lane: i64,
+    /// The frame of its cut.
+    cut: i64,
+    before: i64,
+    after: i64,
+    name: String,
+    used: bool,
+}
+
+/// The speed of what a clip holds: the points of its `timeMap`, which count from the time of
+/// its own that it begins at, at the time of the timeline that it begins at.
+#[derive(Clone, Debug)]
+struct Warp {
+    points: Vec<(Seconds, Seconds)>,
+    at: Seconds,
+    start: Seconds,
+}
+
+/// What an element is read within.
+#[derive(Clone, Debug)]
+struct Scope {
+    /// The lane that it lies on, from the primary storyline.
+    lane: i64,
+    /// The times of the timeline that what holds it shows: all of them, where nothing does.
+    window: Option<(Seconds, Seconds)>,
+    /// Whether its picture is taken.
+    video: bool,
+    /// Whether its sound is taken.
+    audio: bool,
+    /// The speed of what holds it, if that has one.
+    warp: Option<Warp>,
+    /// How many clips hold it.
+    depth: u8,
+}
+
+/// What a file is read by.
+struct Reader<'a> {
+    resources: BTreeMap<&'a str, Xml<'a>>,
+    rate: Rate,
+    /// The width of the picture of the timeline over its height.
+    wide: f64,
+    media: Vec<Media>,
+    /// Where the timecode of the file of each media begins.
+    begins: Vec<Seconds>,
+    /// The media of each asset that was read, by the id of the asset.
+    assets: BTreeMap<&'a str, usize>,
+    placed: Vec<Placed>,
+    joins: Vec<Join>,
+    markers: Vec<Marker>,
+    notes: Vec<Note>,
+    /// The elements that were passed over, each once.
+    unknown: BTreeSet<&'a str>,
+    /// How many clips, groups of linked clips and transitions were given ids.
+    named: [usize; 3],
+}
+
+impl<'a> Reader<'a> {
+    fn note(&mut self, kind: NoteKind, reason: String) {
+        self.notes.push(Note {
+            kind,
+            place: Place::Timeline,
+            reason,
+        });
+    }
+
+    /// An id of the letter `letter`, the next of its kind.
+    fn fresh(&mut self, kind: usize, letter: char) -> String {
+        self.named[kind] += 1;
+        format!("{letter}{}", self.named[kind])
+    }
+
+    /// Note an element that is not read, once for each name.
+    fn passed_over(&mut self, node: Xml<'a>) {
+        let name = name_of(node);
+        if self.unknown.insert(name) {
+            let reason = format!("the element <{name}> is not read: it is passed over");
+            self.note(NoteKind::Unknown, reason);
+        }
+    }
+
+    /// Note the children of an item that are neither read nor known to be of no account: an
+    /// effect by its name and that of the item, and anything else once for each element.
+    fn others(&mut self, node: Xml<'a>) {
+        let strange: Vec<Xml<'a>> = node
+            .children()
+            .filter(|child| {
+                child.is_element() && !is_story(*child) && !OF_ITSELF.contains(&name_of(*child))
+            })
+            .collect();
+        for child in strange {
+            if name_of(child).starts_with("filter-") {
+                let reason = format!(
+                    "the effect {} of {} is not read",
+                    child.attribute("name").unwrap_or(""),
+                    node.attribute("name").unwrap_or("a clip")
+                );
+                self.note(NoteKind::Effect, reason);
+            } else {
+                self.passed_over(child);
+            }
+        }
+    }
+
+    /// The media of the asset `id`, by its place among the media: none where `id` is no
+    /// asset, as the generator of a `video` is not.
+    fn media_of(&mut self, id: &'a str) -> Option<usize> {
+        if let Some(index) = self.assets.get(id) {
+            return Some(*index);
+        }
+        let asset = self.resources.get(id).copied()?;
+        if !is_named(asset, "asset") {
+            return None;
+        }
+        let format = asset
+            .attribute("format")
+            .and_then(|format| self.resources.get(format).copied());
+        let said = |node: Option<Xml<'a>>, name: &str| node.and_then(|node| node.attribute(name));
+        let whole = |text: Option<&str>| text.and_then(|text| text.trim().parse::<u32>().ok());
+        let moving = said(format, "frameDuration")
+            .and_then(Seconds::parse)
+            .and_then(rate_of);
+        let video = (asset.attribute("hasVideo") == Some("1")).then(|| Picture {
+            width: whole(said(format, "width")).unwrap_or(1920),
+            height: whole(said(format, "height")).unwrap_or(1080),
+            rate: moving.unwrap_or(self.rate),
+            still: moving.is_none(),
+        });
+        let audio = (asset.attribute("hasAudio") == Some("1")).then(|| Sound {
+            rate: whole(asset.attribute("audioRate")).unwrap_or(48000),
+            channels: asset
+                .attribute("audioChannels")
+                .and_then(|channels| channels.trim().parse().ok())
+                .unwrap_or(2),
+        });
+        // Its length in the parts of a second that the file writes it in, where the project
+        // holds such numbers.
+        let duration = asset
+            .attribute("duration")
+            .and_then(Seconds::written)
+            .filter(|(num, _)| *num > 0)
+            .map(
+                |(num, den)| match (i64::try_from(num), u32::try_from(den)) {
+                    (Ok(ticks), Ok(scale)) => columbina_model::Time { ticks, scale },
+                    _ => Seconds::new(num, den).time(None),
+                },
+            );
+        // Version 1.9 and later name the file in a `media-rep`, the earlier in `src`.
+        let named = children(asset, "media-rep")
+            .find(|rep| {
+                rep.attribute("kind")
+                    .is_none_or(|kind| kind == "original-media")
+            })
+            .or_else(|| child(asset, "media-rep"))
+            .and_then(|rep| rep.attribute("src"));
+        let path = named.or_else(|| asset.attribute("src")).unwrap_or("");
+        let begins = time_of(asset, "start");
+        let counted = video
+            .filter(|picture| !picture.still)
+            .map_or(self.rate, |picture| picture.rate);
+        let reel = asset
+            .descendants()
+            .filter(|md| is_named(*md, "md") && md.attribute("key") == Some(REEL_KEY))
+            .find_map(|md| md.attribute("value"))
+            .filter(|reel| !reel.is_empty());
+        let index = self.media.len();
+        self.media.push(Media {
+            duration,
+            video,
+            audio,
+            start: (!begins.is_zero()).then(|| begins.frames(counted)),
+            reel: reel.map(str::to_owned),
+            ..Media::named(
+                format!("m{}", index + 1),
+                asset.attribute("name").unwrap_or("Media"),
+                path,
+            )
+        });
+        self.begins.push(begins);
+        self.assets.insert(id, index);
+        Some(index)
+    }
+
+    /// A marker as it is exchanged, at frame `at`.
+    fn marker(&self, marker: Xml<'_>, at: i64) -> Marker {
+        let frames = time_of(marker, "duration").frames(self.rate);
+        let color = match marker.attribute("completed") {
+            Some("0") => "RED",
+            Some("1") => "GREEN",
+            _ => "",
+        };
+        Marker {
+            at,
+            // A marker of one frame is a place, as Final Cut writes every marker.
+            length: if frames <= 1 { 0 } else { frames },
+            color: color.to_owned(),
+            name: marker.attribute("value").unwrap_or("").to_owned(),
+            note: marker.attribute("note").unwrap_or("").to_owned(),
+        }
+    }
+
+    /// The markers of `node`, which begins at the time `at` of the timeline and at `start`
+    /// of its own: those of a clip that lasts `length` frames from frame `first`, which are
+    /// given back, and those of the timeline, which are kept. A marker of a clip that the
+    /// clip does not show is left out.
+    fn markers_of(
+        &mut self,
+        node: Xml<'_>,
+        (at, start): (Seconds, Seconds),
+        (first, length): (i64, i64),
+        of_clip: bool,
+    ) -> Vec<Marker> {
+        let mut own = vec![];
+        let marks = node
+            .children()
+            .filter(|child| is_named(*child, "marker") || is_named(*child, "chapter-marker"));
+        for marker in marks {
+            let lies = at.plus(time_of(marker, "start").minus(start));
+            let frame = lies.frames(self.rate);
+            if of_clip && is_named(marker, "marker") {
+                if (first..first.saturating_add(length)).contains(&frame) {
+                    own.push(self.marker(marker, frame - first));
+                }
+            } else if frame >= 0 {
+                let made = self.marker(marker, frame);
+                self.markers.push(made);
+            }
+        }
+        own
+    }
+
+    /// The keys of the `param` of `adjust` named `name`: each the time of the clip's own
+    /// that it is at, and what it says.
+    fn keys_of(adjust: Xml<'a>, name: &str) -> Vec<(Seconds, &'a str)> {
+        adjust
+            .children()
+            .filter(|param| is_named(*param, "param") && param.attribute("name") == Some(name))
+            .flat_map(|param| param.descendants().filter(|key| is_named(*key, "keyframe")))
+            .filter_map(|key| {
+                Some((
+                    Seconds::parse(key.attribute("time")?)?,
+                    key.attribute("value")?,
+                ))
+            })
+            .collect()
+    }
+
+    /// A setting of its keys, each at a place of the source, or of its one value where it has
+    /// none: its value is that at the place `first`, which the clip begins at.
+    fn keyed(
+        mut keys: Vec<(Seconds, f64)>,
+        fixed: f64,
+        first: Seconds,
+        scale: Option<u32>,
+    ) -> Keyed {
+        if keys.is_empty() {
+            return Keyed::fixed(fixed);
+        }
+        keys.sort_by(|a, b| a.0.cmp(&b.0));
+        let mut made = Keyed {
+            value: fixed,
+            keys: keys
+                .iter()
+                .map(|(place, value)| KeyPoint {
+                    at: place.time(scale),
+                    value: *value,
+                })
+                .collect(),
+        };
+        made.value = value_at(&made, first);
+        made
+    }
+
+    /// Where the picture of `node` is put, how it is cut and how it is laid over what is
+    /// below it. `place` tells the place of the source at a time of the clip's own, and
+    /// `first` is the place that the clip begins at.
+    #[allow(
+        clippy::too_many_lines,
+        reason = "the settings of a picture, one after another"
+    )]
+    fn picture_of(
+        &mut self,
+        node: Xml<'a>,
+        place: &dyn Fn(Seconds) -> Seconds,
+        first: Seconds,
+        scale: Option<u32>,
+    ) -> (Option<Transform>, Option<Crop>, Option<String>) {
+        let moved = child(node, "adjust-transform");
+        let blend = child(node, "adjust-blend");
+        // The keys of a setting of two numbers, of which `pick` takes one, and of one.
+        let two = |adjust: Option<Xml<'a>>, name: &str, pick: fn((f64, f64)) -> f64| {
+            let keys = adjust.map_or_else(Vec::new, |adjust| Self::keys_of(adjust, name));
+            keys.into_iter()
+                .filter_map(|(time, said)| Some((place(time), pick(pair(said)?))))
+                .collect::<Vec<_>>()
+        };
+        let one = |adjust: Option<Xml<'a>>, name: &str| {
+            let keys = adjust.map_or_else(Vec::new, |adjust| Self::keys_of(adjust, name));
+            keys.into_iter()
+                .filter_map(|(time, said)| Some((place(time), real(said)?)))
+                .collect::<Vec<_>>()
+        };
+        let fixed =
+            |adjust: Option<Xml<'a>>, name: &str| adjust.and_then(|adjust| adjust.attribute(name));
+        let wide = self.wide;
+        let (x, y) = fixed(moved, "position")
+            .and_then(pair)
+            .unwrap_or((0.0, 0.0));
+        let (size, tall) = fixed(moved, "scale").and_then(pair).unwrap_or((1.0, 1.0));
+        let turn = fixed(moved, "rotation").and_then(real).unwrap_or(0.0);
+        let amount = fixed(blend, "amount").and_then(real).unwrap_or(1.0);
+        // Final Cut counts a place in hundredths of the height of the picture, to the right
+        // and up, and a turn anticlockwise.
+        let right = |x: f64| x / (wide * 100.0);
+        let down = |y: f64| -y / 100.0;
+        let across: Vec<(Seconds, f64)> = two(moved, "position", |both| both.0)
+            .into_iter()
+            .map(|(at, x)| (at, right(x)))
+            .collect();
+        let along: Vec<(Seconds, f64)> = two(moved, "position", |both| both.1)
+            .into_iter()
+            .map(|(at, y)| (at, down(y)))
+            .collect();
+        let turned: Vec<(Seconds, f64)> = one(moved, "rotation")
+            .into_iter()
+            .map(|(at, turn)| (at, -turn))
+            .collect();
+        let transform = Transform {
+            x: Self::keyed(across, right(x), first, scale),
+            y: Self::keyed(along, down(y), first, scale),
+            scale: Self::keyed(two(moved, "scale", |both| both.0), size, first, scale),
+            rotation: Self::keyed(turned, -turn, first, scale),
+            opacity: Self::keyed(one(blend, "amount"), amount, first, scale),
+        };
+        if (size - tall).abs() > 1e-9 {
+            let reason = format!(
+                "the clip {} is made {size} as wide and {tall} as tall: it is read as {size} \
+                 both ways",
+                node.attribute("name").unwrap_or("")
+            );
+            self.note(NoteKind::Transform, reason);
+        }
+        let as_it_is = Transform {
+            x: Keyed::fixed(0.0),
+            y: Keyed::fixed(0.0),
+            scale: Keyed::fixed(1.0),
+            rotation: Keyed::fixed(0.0),
+            opacity: Keyed::fixed(1.0),
+        };
+        let transform = (transform != as_it_is).then_some(transform);
+        let crop = child(node, "adjust-crop").and_then(|adjust| {
+            let Some(trim) = child(adjust, "trim-rect") else {
+                let reason = format!(
+                    "the crop of the clip {} is not a trim: it is not read",
+                    node.attribute("name").unwrap_or("")
+                );
+                self.note(NoteKind::Crop, reason);
+                return None;
+            };
+            let edge = |name: &str| {
+                let hundredths = trim.attribute(name).and_then(real).unwrap_or(0.0);
+                Keyed::fixed(hundredths / 100.0)
+            };
+            Some(Crop {
+                left: edge("left"),
+                right: edge("right"),
+                top: edge("top"),
+                bottom: edge("bottom"),
+                softness: Keyed::fixed(0.0),
+            })
+        });
+        let mode = fixed(blend, "mode")
+            .and_then(|mode| mode.trim().parse::<u32>().ok())
+            .filter(|mode| *mode != 0);
+        let composite = mode.and_then(|mode| {
+            let found = BLEND_MODES.iter().find(|(_, number)| *number == mode);
+            if found.is_none() {
+                let reason = format!(
+                    "the blend mode {mode} of the clip {} is none that the project has: the \
+                     clip is laid over what is below it as it is",
+                    node.attribute("name").unwrap_or("")
+                );
+                self.note(NoteKind::Composite, reason);
+            }
+            found.map(|(name, _)| (*name).to_owned())
+        });
+        (transform, crop, composite)
+    }
+
+    /// The level of the sound of `node`, as [`Reader::picture_of`] reads its picture.
+    fn level_of(
+        node: Xml<'a>,
+        place: &dyn Fn(Seconds) -> Seconds,
+        first: Seconds,
+        scale: Option<u32>,
+    ) -> Option<Keyed> {
+        let adjust = child(node, "adjust-volume")?;
+        let keys: Vec<(Seconds, f64)> = Self::keys_of(adjust, "amount")
+            .into_iter()
+            .filter_map(|(time, said)| Some((place(time), decibels(said)?)))
+            .collect();
+        let fixed = adjust.attribute("amount").and_then(decibels).unwrap_or(0.0);
+        let level = Self::keyed(keys, fixed, first, scale);
+        (level != Keyed::fixed(0.0)).then_some(level)
+    }
+
+    /// The speed that a `conform-rate` of `node` plays its file at, if it scales: the rate
+    /// of the timeline over the rate of the file.
+    fn conformed(&self, node: Xml<'_>) -> Option<Seconds> {
+        let conform = child(node, "conform-rate")?;
+        if conform.attribute("scaleEnabled") == Some("0") {
+            return None;
+        }
+        let said = conform.attribute("srcFrameRate")?;
+        let (num, den, _) = NAMED_RATES.iter().find(|(_, _, name)| *name == said)?;
+        let speed = Seconds::new(
+            i128::from(self.rate.num) * i128::from(*den),
+            i128::from(self.rate.den) * i128::from(*num),
+        );
+        (speed != Seconds::new(1, 1)).then_some(speed)
+    }
+
+    /// Which of the picture and the sound of `node` are taken: what `scope` takes and its
+    /// `srcEnable` allows.
+    fn enabled(node: Xml<'_>, scope: &Scope) -> (bool, bool) {
+        let allowed = node.attribute("srcEnable").unwrap_or("all");
+        (
+            scope.video && allowed != "audio",
+            scope.audio && allowed != "video",
+        )
+    }
+
+    /// A clip of the file of an `asset-clip`, a `video` or an `audio`: of its picture, of its
+    /// sound, or of both, linked. It begins at the time `at` of the timeline and at `start`
+    /// of its own, and lasts `lasts`.
+    #[allow(
+        clippy::too_many_lines,
+        reason = "what a clip shows, how it plays it, and what is set on it"
+    )]
+    fn leaf(
+        &mut self,
+        node: Xml<'a>,
+        (at, start, lasts): (Seconds, Seconds, Seconds),
+        scope: &Scope,
+        (video, audio): (bool, bool),
+    ) {
+        let rate = self.rate;
+        let name = node.attribute("name").unwrap_or("");
+        let Some(index) = node.attribute("ref").and_then(|id| self.media_of(id)) else {
+            // A `video` that names no file is a generator.
+            if video {
+                let reason = format!("the generator {name} is not read: it is a black colour");
+                self.note(NoteKind::Generator, reason);
+                let content = Content::Color {
+                    rgba: [0, 0, 0, 255],
+                };
+                self.plain(node, (at, start, lasts), scope, Class::Video, content);
+            }
+            return;
+        };
+        let found = &self.media[index];
+        let (id, of_media) = (found.id.clone(), found.name.clone());
+        let (video, audio) = (
+            video && found.video.is_some(),
+            audio && found.audio.is_some(),
+        );
+        let scale = found.duration.map(|duration| duration.scale);
+        let begins = self.begins[index];
+        if !video && !audio {
+            return;
+        }
+        // What holds it and has a speed shows it all through; else it lies where it says.
+        let whole = match (&scope.warp, scope.window) {
+            (Some(_), Some(window)) => window,
+            _ => (at, at.plus(lasts)),
+        };
+        let (from, to) = within(whole, scope.window);
+        let from = from.max(Seconds::ZERO);
+        let first = from.frames(rate);
+        let length = to.frames(rate) - first;
+        if length <= 0 {
+            return;
+        }
+        let own = time_map(node);
+        let one = Seconds::new(1, 1);
+        let mut eased = false;
+        let mut points: Vec<(Seconds, Seconds)> = match (&scope.warp, own) {
+            (Some(warp), _) => {
+                // The time of what holds it, told in the time of the file.
+                let offset = time_of(node, "offset");
+                warp.points
+                    .iter()
+                    .map(|(time, value)| {
+                        (
+                            warp.at.plus(time.minus(warp.start)),
+                            start.plus(value.minus(offset)),
+                        )
+                    })
+                    .collect()
+            }
+            (None, Some((map, smooth))) => {
+                eased = smooth;
+                map.into_iter()
+                    .map(|(time, value)| (at.plus(time.minus(start)), value))
+                    .collect()
+            }
+            (None, None) => vec![(at, start), (at.plus(one), start.plus(one))],
+        };
+        if let Some(speed) = self.conformed(node) {
+            for point in &mut points {
+                point.1 = begins.plus(point.1.minus(begins).times(speed));
+            }
+        }
+        if eased {
+            let reason = format!(
+                "the speed of the clip {name} eases from one point to the next: it is read as \
+                 straight lines"
+            );
+            self.note(NoteKind::Effect, reason);
+        }
+        let (timing, range) = timing_of(&points, (from, to), begins, rate, scale);
+        let shown_by = if name.is_empty() {
+            of_media.as_str()
+        } else {
+            name
+        };
+        let mut made = Clip::new(
+            String::new(),
+            shown_by,
+            length,
+            Content::Media { media: id, range },
+        );
+        made.timing = timing;
+        made.enabled = node.attribute("enabled") != Some("0");
+        if shown_by != of_media {
+            made.own_name = Some(shown_by.to_owned());
+        }
+        let markers = self.markers_of(node, (at, start), (first, length), true);
+        // A key is at a time of the clip's own: the place of the source that is shown then.
+        let place = |time: Seconds| path_at(&points, at.plus(time.minus(start))).minus(begins);
+        let begun = path_at(&points, from).minus(begins);
+        let link = (video && audio).then(|| self.fresh(1, 'l'));
+        if video {
+            let (transform, crop, composite) = self.picture_of(node, &place, begun, scale);
+            let clip = Clip {
+                id: self.fresh(0, 'c'),
+                link: link.clone(),
+                markers: markers.clone(),
+                transform,
+                crop,
+                composite,
+                ..made.clone()
+            };
+            self.placed.push(Placed {
+                class: Class::Video,
+                lane: scope.lane,
+                role: String::new(),
+                at: first,
+                clip,
+            });
+        }
+        if audio {
+            let clip = Clip {
+                id: self.fresh(0, 'c'),
+                link,
+                markers: if video { vec![] } else { markers },
+                level: Self::level_of(node, &place, begun, scale),
+                ..made
+            };
+            self.placed.push(Placed {
+                class: Class::Audio,
+                lane: scope.lane,
+                role: String::new(),
+                at: first,
+                clip,
+            });
+        }
+        self.others(node);
+    }
+
+    /// A clip with no file: a title, a caption, or the colour of a generator. It begins at
+    /// the time `at` of the timeline and at `start` of its own, and lasts `lasts`.
+    fn plain(
+        &mut self,
+        node: Xml<'a>,
+        (at, start, lasts): (Seconds, Seconds, Seconds),
+        scope: &Scope,
+        class: Class,
+        content: Content,
+    ) {
+        if class == Class::Video && !scope.video {
+            return;
+        }
+        let rate = self.rate;
+        let (from, to) = within((at, at.plus(lasts)), scope.window);
+        let from = from.max(Seconds::ZERO);
+        let first = from.frames(rate);
+        let length = to.frames(rate) - first;
+        if length <= 0 {
+            return;
+        }
+        let said = match &content {
+            Content::Title { text } | Content::Subtitle { text } => text
+                .lines()
+                .map(str::trim)
+                .find(|line| !line.is_empty())
+                .unwrap_or(""),
+            _ => "",
+        };
+        let name = node
+            .attribute("name")
+            .filter(|name| !name.is_empty())
+            .unwrap_or(said)
+            .to_owned();
+        let mut clip = Clip::new(self.fresh(0, 'c'), name, length, content);
+        clip.enabled = node.attribute("enabled") != Some("0");
+        clip.markers = self.markers_of(node, (at, start), (first, length), true);
+        if class == Class::Video {
+            // A clip with no source counts its keys from its first frame.
+            let place = |time: Seconds| time.minus(start);
+            let begun = from.minus(at);
+            let (transform, crop, composite) = self.picture_of(node, &place, begun, None);
+            (clip.transform, clip.crop, clip.composite) = (transform, crop, composite);
+        }
+        self.placed.push(Placed {
+            class,
+            lane: scope.lane,
+            role: node.attribute("role").unwrap_or("").to_owned(),
+            at: first,
+            clip,
+        });
+        self.others(node);
+    }
+
+    /// What a title or a caption says: the texts of its `text-style`s, one after another.
+    fn text_of(node: Xml<'_>) -> String {
+        children(node, "text")
+            .flat_map(|text| text.descendants())
+            .filter(|style| is_named(*style, "text-style"))
+            .filter_map(|style| style.text())
+            .collect()
+    }
+
+    /// What is connected to `node`, which begins at the time `at` of the timeline and at
+    /// `start` of its own: each so far after `at` as its `offset` is after `start`, on its
+    /// lane from that of `node`.
+    fn anchored(&mut self, node: Xml<'a>, (at, start): (Seconds, Seconds), scope: &Scope) {
+        let connected: Vec<Xml<'a>> = node.children().filter(|child| is_story(*child)).collect();
+        for child in connected {
+            let lies = at.plus(time_of(child, "offset").minus(start));
+            // The sound that a picture holds, and the picture that a sound does, are of the
+            // clip that holds them both, and play at its speed.
+            let of_one = matches!(name_of(child), "audio" | "video");
+            let inner = Scope {
+                lane: scope.lane.saturating_add(lane_of(child)),
+                warp: scope.warp.clone().filter(|_| of_one),
+                ..scope.clone()
+            };
+            self.element(child, lies, &inner);
+        }
+    }
+
+    /// The markers and the settings of a clip that holds other clips, put on the clips that
+    /// were read of what it holds, `own`, by their places among those that were read: a
+    /// marker on the first that shows its frame, and left out where none does, as a marker
+    /// of a clip that the clip does not show is; a chapter marker on the timeline; and each
+    /// setting on every clip that has none of its own.
+    fn settle(&mut self, node: Xml<'a>, (at, start): (Seconds, Seconds), own: &[usize]) {
+        let rate = self.rate;
+        let marks: Vec<Xml<'a>> = node
+            .children()
+            .filter(|child| is_named(*child, "marker") || is_named(*child, "chapter-marker"))
+            .collect();
+        for marker in marks {
+            let frame = at.plus(time_of(marker, "start").minus(start)).frames(rate);
+            let made = self.marker(marker, frame);
+            if !is_named(marker, "marker") {
+                if frame >= 0 {
+                    self.markers.push(made);
+                }
+                continue;
+            }
+            let shows = own.iter().copied().find(|index| {
+                let placed = &self.placed[*index];
+                (placed.at..placed.at.saturating_add(placed.clip.length)).contains(&frame)
+            });
+            if let Some(index) = shows {
+                let placed = &mut self.placed[index];
+                placed.clip.markers.push(Marker {
+                    at: frame - placed.at,
+                    ..made
+                });
+            }
+        }
+        // Its settings are read as they are at its start, without their keys: what holds
+        // clips has no one source for the keys to lie on.
+        let still = |_: Seconds| Seconds::ZERO;
+        let (mut transform, crop, composite) = self.picture_of(node, &still, Seconds::ZERO, None);
+        if let Some(transform) = &mut transform {
+            let settings = [
+                &mut transform.x,
+                &mut transform.y,
+                &mut transform.scale,
+                &mut transform.rotation,
+                &mut transform.opacity,
+            ];
+            for setting in settings {
+                setting.keys.clear();
+            }
+        }
+        let mut level = Self::level_of(node, &still, Seconds::ZERO, None);
+        if let Some(level) = &mut level {
+            level.keys.clear();
+        }
+        for index in own {
+            let placed = &mut self.placed[*index];
+            let clip = &mut placed.clip;
+            match placed.class {
+                Class::Video => {
+                    if clip.transform.is_none() {
+                        clip.transform.clone_from(&transform);
+                    }
+                    if clip.crop.is_none() {
+                        clip.crop.clone_from(&crop);
+                    }
+                    if clip.composite.is_none() {
+                        clip.composite.clone_from(&composite);
+                    }
+                }
+                Class::Audio => {
+                    if clip.level.is_none() {
+                        clip.level.clone_from(&level);
+                    }
+                }
+                Class::Subtitle => {}
+            }
+        }
+        self.others(node);
+    }
+
+    /// A clip that holds its picture and its sound, or other clips, in it: a `clip` or a
+    /// `sync-clip`. What is in it is read where it lies in the time of the clip's own, as far
+    /// as the clip shows it; what is connected to it is read as of any item.
+    fn container(
+        &mut self,
+        node: Xml<'a>,
+        (at, start, lasts): (Seconds, Seconds, Seconds),
+        scope: &Scope,
+    ) {
+        let name = node.attribute("name").unwrap_or("");
+        if scope.depth >= DEEPEST {
+            let reason = format!("the clip {name} lies too deep in other clips: it is not read");
+            self.note(NoteKind::Nested, reason);
+            return;
+        }
+        let (video, audio) = Self::enabled(node, scope);
+        let warp = time_map(node).map(|(points, _)| Warp { points, at, start });
+        if warp.is_some() && scope.warp.is_some() {
+            let reason = format!(
+                "the clip {name} has a speed within a clip that has one: its own speed alone is \
+                 read"
+            );
+            self.note(NoteKind::Effect, reason);
+        }
+        let inside = Scope {
+            lane: scope.lane,
+            window: Some(within((at, at.plus(lasts)), scope.window)),
+            video,
+            audio,
+            warp,
+            depth: scope.depth + 1,
+        };
+        let synchronized = is_named(node, "sync-clip");
+        if synchronized {
+            let reason = format!("the synchronized clip {name} is laid flat");
+            self.note(NoteKind::Nested, reason);
+        }
+        let held: Vec<Xml<'a>> = node.children().filter(|child| is_story(*child)).collect();
+        // The clips that are read of what it holds, by their places among those read.
+        let mut own = vec![];
+        for child in held {
+            let lane = lane_of(child);
+            let lies = at.plus(time_of(child, "offset").minus(start));
+            // Its picture and its sound are of itself, whatever lane they are written on;
+            // anything else on a lane of its own is connected to it.
+            let of_itself =
+                lane == 0 || synchronized || matches!(name_of(child), "audio" | "video");
+            let of_child = if of_itself {
+                Scope {
+                    lane: scope.lane.saturating_add(lane),
+                    ..inside.clone()
+                }
+            } else {
+                Scope {
+                    lane: scope.lane.saturating_add(lane),
+                    warp: None,
+                    ..scope.clone()
+                }
+            };
+            let before = self.placed.len();
+            self.element(child, lies, &of_child);
+            if of_itself {
+                own.extend(before..self.placed.len());
+            }
+        }
+        self.settle(node, (at, start), &own);
+        // The name of the clip is the name of what it holds of a file, which has none.
+        for index in own {
+            let clip = &mut self.placed[index].clip;
+            let of_media = matches!(clip.content, Content::Media { .. });
+            if of_media && !name.is_empty() && clip.own_name.is_none() && clip.name != name {
+                clip.name = name.to_owned();
+                clip.own_name = Some(name.to_owned());
+            }
+        }
+    }
+
+    /// A compound clip: the storyline of the `media` that a `ref-clip` names, as far as the
+    /// clip shows it.
+    fn compound(
+        &mut self,
+        node: Xml<'a>,
+        (at, start, lasts): (Seconds, Seconds, Seconds),
+        scope: &Scope,
+    ) {
+        let name = node.attribute("name").unwrap_or("");
+        let spine = node
+            .attribute("ref")
+            .and_then(|id| self.resources.get(id).copied())
+            .and_then(|media| child(media, "sequence"))
+            .and_then(|sequence| child(sequence, "spine"));
+        let Some(spine) = spine else {
+            let reason = format!("the compound clip {name} names no storyline: it is not read");
+            self.note(NoteKind::Nested, reason);
+            return;
+        };
+        if scope.depth >= DEEPEST {
+            let reason = format!("the compound clip {name} lies too deep: it is not read");
+            self.note(NoteKind::Nested, reason);
+            return;
+        }
+        let mut reason = format!("the compound clip {name} is laid flat");
+        if time_map(node).is_some() {
+            reason.push_str(", and its speed is not read");
+        }
+        self.note(NoteKind::Nested, reason);
+        let from = self.placed.len();
+        let (video, audio) = Self::enabled(node, scope);
+        let inside = Scope {
+            lane: scope.lane,
+            window: Some(within((at, at.plus(lasts)), scope.window)),
+            video,
+            audio,
+            warp: None,
+            depth: scope.depth + 1,
+        };
+        // Its storyline counts as the clip's own time does.
+        let items: Vec<Xml<'a>> = spine.children().filter(|item| is_story(*item)).collect();
+        self.others(spine);
+        self.storyline(&items, at.minus(start), &inside);
+        let own: Vec<usize> = (from..self.placed.len()).collect();
+        self.anchored(node, (at, start), scope);
+        self.settle(node, (at, start), &own);
+    }
+
+    /// A multicam clip: the angle that it shows, and the angle that it plays where that is
+    /// another, as far as the clip shows them.
+    fn multicam(
+        &mut self,
+        node: Xml<'a>,
+        (at, start, lasts): (Seconds, Seconds, Seconds),
+        scope: &Scope,
+    ) {
+        let name = node.attribute("name").unwrap_or("");
+        let angles: Vec<Xml<'a>> = node
+            .attribute("ref")
+            .and_then(|id| self.resources.get(id).copied())
+            .and_then(|media| child(media, "multicam"))
+            .map(|multicam| children(multicam, "mc-angle").collect())
+            .unwrap_or_default();
+        if angles.is_empty() || scope.depth >= DEEPEST {
+            let reason = format!("the multicam clip {name} names no angles: it is not read");
+            self.note(NoteKind::Nested, reason);
+            return;
+        }
+        // The angle that a source of the clip names for what is `wanted`, or the first.
+        let active = |wanted: &str| {
+            let source = children(node, "mc-source").find(|source| {
+                let enabled = source.attribute("srcEnable").unwrap_or("all");
+                enabled == "all" || enabled == wanted
+            });
+            let named = source.and_then(|source| source.attribute("angleID"));
+            angles
+                .iter()
+                .copied()
+                .find(|angle| named.is_some() && angle.attribute("angleID") == named)
+                .unwrap_or(angles[0])
+        };
+        let (seen, heard) = (active("video"), active("audio"));
+        let reason = format!(
+            "the multicam clip {name} is laid flat: its active angle, {}, is read",
+            seen.attribute("name").unwrap_or("")
+        );
+        self.note(NoteKind::Nested, reason);
+        let from = self.placed.len();
+        let (video, audio) = Self::enabled(node, scope);
+        let window = Some(within((at, at.plus(lasts)), scope.window));
+        let read = |reader: &mut Self, angle: Xml<'a>, video: bool, audio: bool| {
+            let inside = Scope {
+                lane: scope.lane,
+                window,
+                video,
+                audio,
+                warp: None,
+                depth: scope.depth + 1,
+            };
+            let items: Vec<Xml<'a>> = angle.children().filter(|item| is_story(*item)).collect();
+            reader.storyline(&items, at.minus(start), &inside);
+        };
+        if seen == heard {
+            read(self, seen, video, audio);
+        } else {
+            read(self, seen, video, false);
+            read(self, heard, false, audio);
+        }
+        let own: Vec<usize> = (from..self.placed.len()).collect();
+        self.anchored(node, (at, start), scope);
+        self.settle(node, (at, start), &own);
+    }
+
+    /// The items of a storyline, whose time 0 is the time `zero` of the timeline: each where
+    /// its `offset` says, and each transition over the cut of the two clips about it.
+    fn storyline(&mut self, items: &[Xml<'a>], zero: Seconds, scope: &Scope) {
+        let rate = self.rate;
+        let lying: Vec<(Xml<'a>, Seconds, Seconds)> = items
+            .iter()
+            .map(|item| {
+                (
+                    *item,
+                    zero.plus(time_of(*item, "offset")),
+                    time_of(*item, "duration"),
+                )
+            })
+            .collect();
+        let is_item = |entry: &&(Xml<'a>, Seconds, Seconds)| !is_named(entry.0, "transition");
+        for (index, (item, at, lasts)) in lying.iter().enumerate() {
+            if !is_named(*item, "transition") {
+                self.element(*item, *at, scope);
+                continue;
+            }
+            let left = lying[..index].iter().rev().find(is_item);
+            let right = lying[index + 1..].iter().find(is_item);
+            let cut = match (left, right) {
+                (Some(left), Some(right))
+                    if !is_named(left.0, "gap") && !is_named(right.0, "gap") =>
+                {
+                    Some(right.1)
+                }
+                _ => None,
+            };
+            let shown = |cut: &Seconds| {
+                scope
+                    .window
+                    .is_none_or(|(from, to)| *cut > from && *cut < to)
+            };
+            match cut.filter(shown) {
+                Some(cut) => self.joins.push(Join {
+                    lane: scope.lane,
+                    cut: cut.frames(rate),
+                    before: cut.minus(*at).frames(rate).max(0),
+                    after: at.plus(*lasts).minus(cut).frames(rate).max(0),
+                    name: item.attribute("name").unwrap_or("").to_owned(),
+                    used: false,
+                }),
+                None if cut.is_none() => {
+                    let reason = format!(
+                        "the transition {} lies at the head or the tail of a clip, which is a \
+                         fade: it is not read",
+                        item.attribute("name").unwrap_or("")
+                    );
+                    self.note(NoteKind::Transition, reason);
+                }
+                None => {}
+            }
+        }
+    }
+
+    /// An element of a storyline, or one connected to an item of one, which begins at the
+    /// time `at` of the timeline.
+    fn element(&mut self, node: Xml<'a>, at: Seconds, scope: &Scope) {
+        let start = time_of(node, "start");
+        let lasts = time_of(node, "duration");
+        let lies = (at, start, lasts);
+        match name_of(node) {
+            "gap" => {
+                // The markers of a gap are of nothing but the timeline.
+                self.markers_of(node, (at, start), (0, 0), false);
+                self.anchored(node, (at, start), scope);
+                self.others(node);
+            }
+            "asset-clip" => {
+                self.leaf(node, lies, scope, Self::enabled(node, scope));
+                self.anchored(node, (at, start), scope);
+            }
+            "video" => {
+                self.leaf(node, lies, scope, (scope.video, false));
+                self.anchored(node, (at, start), scope);
+            }
+            "audio" => {
+                self.leaf(node, lies, scope, (false, scope.audio));
+                self.anchored(node, (at, start), scope);
+            }
+            "title" => {
+                let content = Content::Title {
+                    text: Self::text_of(node),
+                };
+                self.plain(node, lies, scope, Class::Video, content);
+                self.anchored(node, (at, start), scope);
+            }
+            "caption" => {
+                let content = Content::Subtitle {
+                    text: Self::text_of(node),
+                };
+                self.plain(node, lies, scope, Class::Subtitle, content);
+            }
+            "clip" | "sync-clip" => self.container(node, lies, scope),
+            "ref-clip" => self.compound(node, lies, scope),
+            "mc-clip" => self.multicam(node, lies, scope),
+            "audition" => {
+                // Its first clip is its pick, which lies where the audition does.
+                let name = node.attribute("name").unwrap_or("");
+                let reason = format!("the audition {name} is laid flat: its pick is read");
+                self.note(NoteKind::Nested, reason);
+                let pick = node.children().find(|child| is_story(*child));
+                if let Some(pick) = pick {
+                    self.element(pick, at, scope);
+                }
+            }
+            "spine" => {
+                // A storyline that is connected: its items count from where it lies.
+                let items: Vec<Xml<'a>> = node.children().filter(|i| is_story(*i)).collect();
+                self.others(node);
+                self.storyline(&items, at, scope);
+            }
+            // A transition lies in a storyline, which reads it with its two clips.
+            "transition" => {}
+            _ => self.passed_over(node),
+        }
+    }
+
+    /// The tracks of what was read: the picture of each lane from the lowest up, the sound
+    /// of lane 0, of the lanes below it and of those above, and the captions of each role;
+    /// clips of one lane that lie over one another on tracks of their own; and each
+    /// transition between the two clips of its lane that meet at its cut.
+    fn tracks(&mut self) -> Vec<Track> {
+        let order = |placed: &Placed| match placed.class {
+            Class::Video => (0, 0, placed.lane),
+            Class::Audio if placed.lane <= 0 => (1, 0, -placed.lane),
+            Class::Audio => (1, 1, placed.lane),
+            Class::Subtitle => (2, 0, 0),
+        };
+        let mut placed = std::mem::take(&mut self.placed);
+        placed.sort_by(|a, b| (order(a), &a.role, a.at).cmp(&(order(b), &b.role, b.at)));
+        // Those of one lane and one role, together.
+        let mut lanes: Vec<Vec<Placed>> = vec![];
+        for entry in placed {
+            match lanes.last_mut() {
+                Some(lane)
+                    if lane.first().is_some_and(|first| {
+                        order(first) == order(&entry) && first.role == entry.role
+                    }) =>
+                {
+                    lane.push(entry);
+                }
+                _ => lanes.push(vec![entry]),
+            }
+        }
+        let mut tracks = vec![];
+        let mut counts = [0_usize; 3];
+        for lane in lanes {
+            // Each on the first row whose last clip has ended where it begins.
+            let mut rows: Vec<Vec<Placed>> = vec![];
+            for entry in lane {
+                let free = rows.iter_mut().find(|row| {
+                    row.last()
+                        .is_none_or(|last| last.at.saturating_add(last.clip.length) <= entry.at)
+                });
+                match free {
+                    Some(row) => row.push(entry),
+                    None => rows.push(vec![entry]),
+                }
+            }
+            for (number, row) in rows.into_iter().enumerate() {
+                let Some(first) = row.first() else {
+                    continue;
+                };
+                let (class, lane) = (first.class, first.lane);
+                // The language of captions is what their role ends with: `iTT.en`.
+                let language = first
+                    .role
+                    .rsplit_once('.')
+                    .map_or("", |(_, language)| language)
+                    .to_owned();
+                let (letter, kind, count) = match class {
+                    Class::Video => ('V', TrackKind::Video, &mut counts[0]),
+                    Class::Audio => ('A', TrackKind::Audio, &mut counts[1]),
+                    Class::Subtitle => ('S', TrackKind::Subtitle, &mut counts[2]),
+                };
+                *count += 1;
+                let id = format!("{letter}{count}");
+                let mut items = vec![];
+                let mut end = 0_i64;
+                let mut row = row.into_iter().peekable();
+                while let Some(entry) = row.next() {
+                    if entry.at > end {
+                        items.push(Item::Gap(Gap {
+                            length: entry.at - end,
+                        }));
+                    }
+                    end = entry.at.saturating_add(entry.clip.length);
+                    items.push(Item::Clip(Box::new(entry.clip)));
+                    let meets = row.peek().is_some_and(|next| next.at == end);
+                    if number > 0 || !meets || class == Class::Subtitle {
+                        continue;
+                    }
+                    let join = self
+                        .joins
+                        .iter_mut()
+                        .find(|join| join.lane == lane && join.cut == end);
+                    if let Some(join) = join {
+                        join.used = true;
+                        let named = join.name.to_lowercase();
+                        let kind = if class == Class::Audio {
+                            TransitionKind::Crossfade
+                        } else if named.contains("white") {
+                            TransitionKind::DipToWhite
+                        } else if named.contains("black") || named.contains("fade to color") {
+                            TransitionKind::DipToBlack
+                        } else {
+                            TransitionKind::Dissolve
+                        };
+                        self.named[2] += 1;
+                        items.push(Item::Transition(Transition {
+                            id: format!("x{}", self.named[2]),
+                            kind,
+                            before: join.before,
+                            after: join.after,
+                            native: None,
+                        }));
+                    }
+                }
+                tracks.push(Track {
+                    id: id.clone(),
+                    kind,
+                    name: id,
+                    enabled: true,
+                    locked: false,
+                    language,
+                    items,
+                    native: None,
+                });
+            }
+        }
+        let unused: Vec<String> = self
+            .joins
+            .iter()
+            .filter(|join| !join.used)
+            .map(|join| join.name.clone())
+            .collect();
+        for name in unused {
+            let reason = format!(
+                "the transition {name} is between no two clips that were read: it is left out"
+            );
+            self.note(NoteKind::Transition, reason);
+        }
+        tracks
+    }
+}
+
+/// The timeline of a file, read by its elements alone.
+fn standard(root: Xml<'_>) -> Result<Timeline, FcpxmlError> {
+    let mut resources = BTreeMap::new();
+    let mut compounds = vec![];
+    for list in children(root, "resources") {
+        for resource in list.children() {
+            if !resource.is_element() {
+                continue;
+            }
+            if let Some(id) = resource.attribute("id") {
+                resources.insert(id, resource);
+            }
+            if is_named(resource, "media") && child(resource, "sequence").is_some() {
+                compounds.push(resource);
+            }
+        }
+    }
+    let mut notes = vec![];
+    let mut note = |kind: NoteKind, reason: String| {
+        notes.push(Note {
+            kind,
+            place: Place::Timeline,
+            reason,
+        });
+    };
+    let version = root.attribute("version").unwrap_or("");
+    let known = version
+        .strip_prefix("1.")
+        .and_then(|minor| minor.parse::<u32>().ok())
+        .is_some_and(|minor| (8..=15).contains(&minor));
+    if !known {
+        note(
+            NoteKind::Unknown,
+            format!(
+                "the file says that it is FCPXML {version}, which is none of 1.8 to 1.15: it is \
+                 read as far as it is understood"
+            ),
+        );
+    }
+    let projects: Vec<Xml<'_>> = root
+        .descendants()
+        .filter(|node| is_named(*node, "project"))
+        .collect();
+    let (holder, name) = match (projects.first(), compounds.first()) {
+        (Some(project), _) => {
+            if projects.len() > 1 {
+                note(
+                    NoteKind::Collection,
+                    format!(
+                        "the file has {} projects: the first, {}, is read",
+                        projects.len(),
+                        project.attribute("name").unwrap_or("")
+                    ),
+                );
+            }
+            (*project, project.attribute("name"))
+        }
+        (None, Some(compound)) => {
+            note(
+                NoteKind::Collection,
+                format!(
+                    "the file has no project: its first compound clip, {}, is read as the \
+                     timeline",
+                    compound.attribute("name").unwrap_or("")
+                ),
+            );
+            (*compound, compound.attribute("name"))
+        }
+        (None, None) => return Err(FcpxmlError::NoSequence),
+    };
+    let sequence = child(holder, "sequence").ok_or(FcpxmlError::NoSequence)?;
+    let spine = child(sequence, "spine").ok_or(FcpxmlError::NoSequence)?;
+    let format = sequence
+        .attribute("format")
+        .and_then(|id| resources.get(id).copied());
+    let said = |name: &str| format.and_then(|format| format.attribute(name));
+    let rate = said("frameDuration")
+        .and_then(Seconds::parse)
+        .and_then(rate_of);
+    if rate.is_none() {
+        note(
+            NoteKind::Rate,
+            "the timeline says no rate of frames: it is read at 24 frames a second".to_owned(),
+        );
+    }
+    let rate = rate.unwrap_or(Rate { num: 24, den: 1 });
+    let size = |name: &str, otherwise: u32| {
+        said(name)
+            .and_then(|size| size.trim().parse::<u32>().ok())
+            .filter(|size| *size > 0)
+            .unwrap_or(otherwise)
+    };
+    let (width, height) = (size("width", 1920), size("height", 1080));
+    // `48k`, `44.1k`: thousands of samples a second.
+    let heard = sequence
+        .attribute("audioRate")
+        .and_then(|rate| real(rate.trim_end_matches('k')))
+        .map_or(48000.0, |thousands| (thousands * 1000.0).round());
+    let sample_rate = SOUND_RATES
+        .iter()
+        .copied()
+        .find(|rate| (f64::from(*rate) - heard).abs() < 0.5);
+    if sample_rate.is_none() {
+        note(
+            NoteKind::Limit,
+            format!(
+                "the sound of the timeline is of {heard} samples a second, which the project \
+                 has not: it is read as of 48000"
+            ),
+        );
+    }
+    let mut reader = Reader {
+        resources,
+        rate,
+        wide: f64::from(width) / f64::from(height),
+        media: vec![],
+        begins: vec![],
+        assets: BTreeMap::new(),
+        placed: vec![],
+        joins: vec![],
+        markers: vec![],
+        notes,
+        unknown: BTreeSet::new(),
+        named: [0; 3],
+    };
+    // The primary storyline counts from the time of its first item, whatever the timecode
+    // that the timeline starts at.
+    let items: Vec<Xml<'_>> = spine.children().filter(|item| is_story(*item)).collect();
+    let first = items
+        .iter()
+        .map(|item| time_of(*item, "offset"))
+        .min()
+        .unwrap_or(Seconds::ZERO);
+    let scope = Scope {
+        lane: 0,
+        window: None,
+        video: true,
+        audio: true,
+        warp: None,
+        depth: 0,
+    };
+    reader.others(spine);
+    reader.storyline(&items, first.negated(), &scope);
+    let tracks = reader.tracks();
+    let mut markers = std::mem::take(&mut reader.markers);
+    markers.sort_by_key(|marker| marker.at);
+    // The media that a clip is cut from: a file whose clips all lie beyond what is shown of
+    // what holds them is not of the timeline.
+    let used: BTreeSet<&str> = tracks
+        .iter()
+        .flat_map(|track| &track.items)
+        .filter_map(|item| match item {
+            Item::Clip(clip) => match &clip.content {
+                Content::Media { media, .. } => Some(media.as_str()),
+                _ => None,
+            },
+            _ => None,
+        })
+        .collect();
+    let mut media = std::mem::take(&mut reader.media);
+    media.retain(|media| used.contains(media.id.as_str()));
+    Ok(Timeline {
+        id: "t1".to_owned(),
+        name: name
+            .filter(|name| !name.is_empty())
+            .unwrap_or("Timeline")
+            .to_owned(),
+        rate,
+        width,
+        height,
+        sample_rate: sample_rate.unwrap_or(48000),
+        start: time_of(sequence, "tcStart").frames(rate),
+        drop_frame: sequence.attribute("tcFormat") == Some("DF"),
+        media,
+        tracks,
+        markers,
+        notes: reader.notes,
+        native: None,
+    })
+}
+
+/// The timeline that `text` writes: the text of an `.fcpxml` file, or of the `Info.fcpxml`
+/// of an `.fcpxmld` (see the module).
+///
+/// # Errors
+/// The text is not XML, the XML is not FCPXML, or it has no storyline to read.
+pub fn import(text: &str) -> Result<Timeline, FcpxmlError> {
+    let text = text.strip_prefix('\u{feff}').unwrap_or(text);
+    let options = roxmltree::ParsingOptions {
+        allow_dtd: true,
+        ..roxmltree::ParsingOptions::default()
+    };
+    let document = roxmltree::Document::parse_with_options(text, options)
+        .map_err(|error| FcpxmlError::Xml(error.to_string()))?;
+    let root = document.root_element();
+    if name_of(root) != "fcpxml" {
+        return Err(FcpxmlError::NotFcpxml(name_of(root).to_owned()));
+    }
+    // What the studio kept of the timeline, where it wrote the file.
+    let kept = root
+        .children()
+        .filter_map(|node| if node.is_comment() { node.text() } else { None })
+        .find_map(|said| said.strip_prefix(OWN));
+    let mut changed = false;
+    if let Some(kept) = kept {
+        if let Ok(timeline) = otio::import(kept) {
+            // The same file but for how its lines end.
+            let plain = |text: &str| text.replace('\r', "");
+            if plain(&super::export(&timeline).text) == plain(text) {
+                return Ok(timeline);
+            }
+        }
+        changed = true;
+    }
+    let mut timeline = standard(root)?;
+    if changed {
+        timeline.notes.push(Note {
+            kind: NoteKind::Unknown,
+            place: Place::Timeline,
+            reason: "the file was changed after the studio wrote it: it is read by its \
+                     elements alone, without what the studio kept of the timeline beside them"
+                .to_owned(),
+        });
+    }
+    Ok(timeline)
+}
+
+#[cfg(test)]
+mod tests {
+    use columbina_model::Time;
+
+    use super::*;
+    use crate::fcpxml::export;
+    use crate::fcpxml::tests::cut;
+    use crate::otio::tests::demo;
+
+    /// The items of a track in short: `gap 10`, `clip 40`, `transition 5+5`.
+    fn row(track: &Track) -> Vec<String> {
+        track
+            .items
+            .iter()
+            .map(|item| match item {
+                Item::Gap(gap) => format!("gap {}", gap.length),
+                Item::Clip(clip) => format!("clip {}", clip.length),
+                Item::Transition(t) => format!("transition {}+{}", t.before, t.after),
+            })
+            .collect()
+    }
+
+    fn clips(track: &Track) -> Vec<&Clip> {
+        track
+            .items
+            .iter()
+            .filter_map(|item| match item {
+                Item::Clip(clip) => Some(&**clip),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// What a clip shows of its media: where it begins and how long it lasts, in ticks, and
+    /// the ticks to a second.
+    fn shown(clip: &Clip) -> (i64, i64, u32) {
+        match &clip.content {
+            Content::Media { range, .. } => {
+                assert_eq!(range.start.scale, range.duration.scale);
+                (range.start.ticks, range.duration.ticks, range.start.scale)
+            }
+            other => panic!("{} is not cut from media: {other:?}", clip.name),
+        }
+    }
+
+    fn kinds(timeline: &Timeline) -> Vec<&'static str> {
+        timeline.notes.iter().map(|note| note.kind.name()).collect()
+    }
+
+    fn ids(timeline: &Timeline) -> Vec<&str> {
+        timeline
+            .tracks
+            .iter()
+            .map(|track| track.id.as_str())
+            .collect()
+    }
+
+    /// The markers in short: the frame, the length, the colour and the name of each.
+    fn marked(markers: &[Marker]) -> Vec<(i64, i64, &str, &str)> {
+        markers
+            .iter()
+            .map(|m| (m.at, m.length, m.color.as_str(), m.name.as_str()))
+            .collect()
+    }
+
+    #[test]
+    fn a_file_of_the_studio_is_read_back_as_the_timeline_that_it_was_written_from() {
+        for mut timeline in [demo(), cut()] {
+            // All but the notes of what the project has beyond the timeline, which are not
+            // of the file.
+            timeline.notes.clear();
+            let text = export(&timeline).text;
+            assert_eq!(import(&text).unwrap(), timeline);
+            // However its lines end, and with a byte order mark before it.
+            let other = format!("\u{feff}{}", text.replace('\n', "\r\n"));
+            assert_eq!(import(&other).unwrap(), timeline);
+        }
+    }
+
+    #[test]
+    #[allow(clippy::too_many_lines)]
+    fn a_file_that_was_changed_is_read_by_its_elements_alone() {
+        // The file of the cut, with its gaps named otherwise: no longer what the studio wrote.
+        let text = export(&cut()).text.replace("name=\"Gap\"", "name=\"Room\"");
+        let timeline = import(&text).unwrap();
+        assert_eq!(kinds(&timeline), ["unknown"]);
+        assert!(timeline.notes[0].reason.contains("was changed"));
+        assert_eq!(
+            (timeline.id.as_str(), timeline.name.as_str()),
+            ("t1", "Timeline 1")
+        );
+        assert_eq!(timeline.rate, Rate { num: 25, den: 1 });
+        assert_eq!(
+            (timeline.width, timeline.height, timeline.sample_rate),
+            (1920, 1080, 48000)
+        );
+        assert_eq!((timeline.start, timeline.drop_frame), (90000, false));
+        assert_eq!(timeline.native, None);
+        // The primary storyline is the first track of picture, the storyline below it the
+        // track of sound, and the captions the track of subtitles.
+        assert_eq!(ids(&timeline), ["V1", "A1", "S1"]);
+        let [video, audio, subtitles] = timeline.tracks.as_slice() else {
+            panic!("three tracks");
+        };
+        assert_eq!(
+            row(video),
+            [
+                "gap 10",
+                "clip 40",
+                "transition 5+5",
+                "clip 25",
+                "gap 5",
+                "clip 20",
+                "clip 50",
+                "clip 30",
+                "clip 40",
+            ]
+        );
+        assert_eq!(row(audio), ["clip 60", "transition 0+10", "clip 40"]);
+        assert_eq!(row(subtitles), ["gap 12", "clip 30", "clip 20"]);
+        assert_eq!(subtitles.language, "en");
+        let transitions: Vec<_> = [video, audio]
+            .iter()
+            .flat_map(|track| &track.items)
+            .filter_map(|item| match item {
+                Item::Transition(transition) => Some(transition.kind),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            transitions,
+            [TransitionKind::Dissolve, TransitionKind::Crossfade]
+        );
+        // What each clip shows of the media, in the ticks that the media is counted in, and
+        // how it plays it.
+        let of_picture = clips(video);
+        assert_eq!(shown(of_picture[0]), (0, 24576, 15360));
+        assert_eq!(of_picture[0].timing, Timing::AS_SOURCE);
+        assert_eq!(
+            (of_picture[0].name.as_str(), &of_picture[0].own_name),
+            ("talk.mp4", &None)
+        );
+        assert_eq!(shown(of_picture[1]), (30720, 30720, 15360));
+        assert_eq!(
+            of_picture[1].timing,
+            Timing::Constant(SignedSpeed { num: 2, den: 1 })
+        );
+        assert_eq!(
+            of_picture[2].content,
+            Content::Title {
+                text: "\nThe Talk\nA film".into()
+            }
+        );
+        assert_eq!(of_picture[2].name, "The Talk");
+        // Backward, from the earliest place that it shows.
+        assert_eq!(shown(of_picture[3]), (61440, 30720, 15360));
+        assert_eq!(
+            of_picture[3].timing,
+            Timing::Constant(SignedSpeed { num: -1, den: 1 })
+        );
+        assert_eq!(shown(of_picture[4]), (92160, 0, 15360));
+        assert_eq!(of_picture[4].timing, Timing::Freeze);
+        assert_eq!(shown(of_picture[5]), (0, 49152, 15360));
+        let points = vec![
+            SpeedPoint {
+                frame: 0,
+                speed: SignedSpeed { num: 1, den: 1 },
+            },
+            SpeedPoint {
+                frame: 20,
+                speed: SignedSpeed { num: 3, den: 1 },
+            },
+        ];
+        assert_eq!(of_picture[5].timing, Timing::Variable(points));
+        let of_sound = clips(audio);
+        assert_eq!(shown(of_sound[0]), (0, 36864, 15360));
+        assert_eq!(shown(of_sound[1]), (61440, 24576, 15360));
+        // A clip of picture and a clip of sound were written apart: neither is linked.
+        assert_eq!((&of_picture[0].link, &of_sound[0].link), (&None, &None));
+        let said: Vec<_> = clips(subtitles)
+            .iter()
+            .map(|cue| (cue.name.as_str(), cue.content.clone()))
+            .collect();
+        assert_eq!(
+            said,
+            [
+                (
+                    "Good evening.",
+                    Content::Subtitle {
+                        text: "Good evening.".into()
+                    }
+                ),
+                (
+                    "Thank you",
+                    Content::Subtitle {
+                        text: "Thank you\nfor coming.".into()
+                    }
+                ),
+            ]
+        );
+        // The media is what its asset says.
+        let [media] = timeline.media.as_slice() else {
+            panic!("one media");
+        };
+        assert_eq!(
+            (media.id.as_str(), media.name.as_str(), media.path.as_str()),
+            ("m1", "talk.mp4", "file:///C:/media/talk.mp4")
+        );
+        assert_eq!(
+            media.duration,
+            Some(Time {
+                ticks: 153_600,
+                scale: 15360
+            })
+        );
+        assert_eq!(
+            media.video,
+            Some(Picture {
+                width: 1920,
+                height: 1080,
+                rate: Rate { num: 25, den: 1 },
+                still: false
+            })
+        );
+        assert_eq!(
+            media.audio,
+            Some(Sound {
+                rate: 48000,
+                channels: 2
+            })
+        );
+        assert_eq!(
+            (media.start, &media.reel, media.offline),
+            (None, &None, false)
+        );
+    }
+
+    #[test]
+    #[allow(clippy::too_many_lines)]
+    fn markers_and_what_is_set_on_a_clip_are_read_at_the_places_of_its_source() {
+        let mut timeline = cut();
+        let marker = |at: i64, length: i64, name: &str, note: &str| Marker {
+            at,
+            length,
+            color: "BLUE".into(),
+            name: name.into(),
+            note: note.into(),
+        };
+        timeline.markers = vec![
+            marker(12, 0, "Start", "of the talk"),
+            marker(230, 0, "After", ""),
+        ];
+        let at = |ticks: i64| Time { ticks, scale: 25 };
+        let key = |frame: i64, value: f64| KeyPoint {
+            at: at(frame),
+            value,
+        };
+        for track in &mut timeline.tracks {
+            for item in &mut track.items {
+                let Item::Clip(clip) = item else {
+                    continue;
+                };
+                match clip.id.as_str() {
+                    "c1" => {
+                        clip.markers = vec![marker(5, 10, "Look", "")];
+                        clip.transform = Some(Transform {
+                            x: Keyed::fixed(0.0),
+                            y: Keyed::fixed(-0.5),
+                            scale: Keyed::fixed(1.5),
+                            rotation: Keyed::fixed(30.0),
+                            opacity: Keyed {
+                                value: 1.0,
+                                keys: vec![key(10, 1.0), key(30, 0.5)],
+                            },
+                        });
+                        clip.crop = Some(Crop {
+                            left: Keyed::fixed(0.25),
+                            right: Keyed::fixed(0.0),
+                            top: Keyed::fixed(0.0),
+                            bottom: Keyed::fixed(0.5),
+                            softness: Keyed::fixed(0.0),
+                        });
+                        clip.composite = Some("screen".into());
+                        clip.enabled = false;
+                    }
+                    "c2" => {
+                        clip.transform = Some(Transform {
+                            x: Keyed::fixed(0.0),
+                            y: Keyed::fixed(0.0),
+                            scale: Keyed {
+                                value: 1.0,
+                                keys: vec![key(50, 1.0), key(75, 2.0)],
+                            },
+                            rotation: Keyed::fixed(0.0),
+                            opacity: Keyed::fixed(1.0),
+                        });
+                    }
+                    "c7" => clip.level = Some(Keyed::fixed(-6.0)),
+                    _ => {}
+                }
+            }
+        }
+        // Read by its elements: the comment is taken out of the file.
+        let text = export(&timeline).text;
+        let (before, after) = (
+            text.find("<!--").unwrap(),
+            text.find("-->").unwrap() + "-->".len(),
+        );
+        let read = import(&format!("{}{}", &text[..before], &text[after..])).unwrap();
+        assert_eq!(kinds(&read), Vec::<&str>::new());
+        // The chapter markers are the markers of the timeline, which have no colour there.
+        assert_eq!(
+            marked(&read.markers),
+            [(12, 0, "", "Start"), (230, 0, "", "After")]
+        );
+        assert_eq!(read.markers[0].note, "of the talk");
+        // The last gap of the storyline is not a clip: the track ends with its last clip.
+        let of_picture = clips(&read.tracks[0]);
+        assert_eq!(read.tracks[0].length(), 220);
+        let first = of_picture[0];
+        assert!(!first.enabled);
+        assert_eq!(marked(&first.markers), [(5, 10, "", "Look")]);
+        // The keys are at the places of the media, in its ticks: 0.4 and 1.2 seconds.
+        let in_ticks = |ticks: i64, value: f64| KeyPoint {
+            at: Time {
+                ticks,
+                scale: 15360,
+            },
+            value,
+        };
+        assert_eq!(
+            first.transform,
+            Some(Transform {
+                x: Keyed::fixed(0.0),
+                y: Keyed::fixed(-0.5),
+                scale: Keyed::fixed(1.5),
+                rotation: Keyed::fixed(30.0),
+                opacity: Keyed {
+                    value: 1.0,
+                    keys: vec![in_ticks(6144, 1.0), in_ticks(18432, 0.5)],
+                },
+            })
+        );
+        assert_eq!(
+            first.crop,
+            Some(Crop {
+                left: Keyed::fixed(0.25),
+                right: Keyed::fixed(0.0),
+                top: Keyed::fixed(0.0),
+                bottom: Keyed::fixed(0.5),
+                softness: Keyed::fixed(0.0),
+            })
+        );
+        assert_eq!(first.composite.as_deref(), Some("screen"));
+        // At twice its speed, the keys at one second and at one and a half of the clip are
+        // at two seconds and at three of the media.
+        let fast = of_picture[1];
+        let scale = &fast.transform.as_ref().unwrap().scale;
+        assert_eq!(
+            scale,
+            &Keyed {
+                value: 1.0,
+                keys: vec![in_ticks(30720, 1.0), in_ticks(46080, 2.0)],
+            }
+        );
+        assert_eq!((&fast.crop, &fast.composite), (&None, &None));
+        let of_sound = clips(&read.tracks[1]);
+        assert_eq!(of_sound[0].level, Some(Keyed::fixed(-6.0)));
+        assert_eq!(of_sound[1].level, None);
+    }
+
+    /// A file as Final Cut writes one, of 25 frames a second from `01:00:00:00`: a clip of
+    /// picture and sound with a title connected to it, a dissolve, a clip at half its speed
+    /// that holds its picture, a gap with a clip of sound below it, a compound clip, a
+    /// multicam clip, an audition, and an element that is no FCPXML.
+    const FOREIGN: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE fcpxml>
+<fcpxml version="1.9">
+    <resources>
+        <format id="r1" name="FFVideoFormat1080p25" frameDuration="100/2500s" width="1920" height="1080"/>
+        <asset id="r2" name="A001" start="3600s" duration="60s" hasVideo="1" format="r1" hasAudio="1" audioChannels="2" audioRate="48000">
+            <media-rep kind="proxy-media" src="file:///Volumes/Card/proxy/A001.mov"/>
+            <media-rep kind="original-media" src="file:///Volumes/Card/A001.mov"/>
+            <metadata>
+                <md key="com.apple.proapps.studio.reel" value="A001"/>
+            </metadata>
+        </asset>
+        <format id="r3" frameDuration="1/25s" width="1280" height="720"/>
+        <asset id="r4" name="B" src="file:///b.mov" start="0s" duration="2500/250s" hasVideo="1" format="r3"/>
+        <effect id="r5" name="Basic Title" uid=".../Titles.localized/Bumper:Opener.localized/Basic Title.localized/Basic Title.moti"/>
+        <media id="r6" name="Inner">
+            <sequence format="r1" duration="4s" tcStart="0s" tcFormat="NDF">
+                <spine>
+                    <asset-clip ref="r4" offset="0s" name="one" start="0s" duration="2s"/>
+                    <asset-clip ref="r4" offset="2s" name="two" start="4s" duration="2s"/>
+                </spine>
+            </sequence>
+        </media>
+        <media id="r7" name="Cams">
+            <multicam format="r1" tcStart="0s" tcFormat="NDF">
+                <mc-angle name="Wide" angleID="w">
+                    <asset-clip ref="r4" offset="0s" name="wide" start="0s" duration="5s"/>
+                </mc-angle>
+                <mc-angle name="Close" angleID="c">
+                    <asset-clip ref="r2" offset="0s" name="close" start="3600s" duration="5s"/>
+                </mc-angle>
+            </multicam>
+        </media>
+    </resources>
+    <library>
+        <event name="Event">
+            <project name="Foreign">
+                <sequence format="r1" duration="13s" tcStart="3600s" tcFormat="NDF" audioLayout="stereo" audioRate="48k">
+                    <spine>
+                        <asset-clip ref="r2" offset="3600s" name="Interview" start="3610s" duration="4s" audioRole="dialogue">
+                            <adjust-volume amount="-3dB"/>
+                            <title ref="r5" lane="1" offset="3611s" name="Lower third" start="3600s" duration="2s">
+                                <text>
+                                    <text-style ref="ts1">Jane Doe</text-style>
+                                </text>
+                                <text-style-def id="ts1">
+                                    <text-style font="Helvetica" fontSize="60"/>
+                                </text-style-def>
+                            </title>
+                            <marker start="3611s" duration="1/25s" value="Good" note="take 2"/>
+                            <chapter-marker start="3612s" duration="1/25s" value="Part 1"/>
+                        </asset-clip>
+                        <transition name="Cross Dissolve" offset="3603s" duration="2s"/>
+                        <clip name="B roll" offset="3604s" start="2s" duration="3s">
+                            <timeMap>
+                                <timept time="0s" value="0s" interp="linear"/>
+                                <timept time="20s" value="10s" interp="linear"/>
+                            </timeMap>
+                            <video ref="r4" offset="0s" duration="10s">
+                                <audio lane="-1" ref="r4" offset="0s" duration="10s"/>
+                            </video>
+                        </clip>
+                        <gap name="Gap" offset="3607s" start="3600s" duration="2s">
+                            <asset-clip ref="r2" lane="-1" offset="3600s" srcEnable="audio" name="Wild" start="3620s" duration="2s"/>
+                            <marker start="3601s" duration="1/25s" value="Check" completed="0"/>
+                        </gap>
+                        <ref-clip ref="r6" offset="3609s" name="Inner" start="1s" duration="2s"/>
+                        <mc-clip ref="r7" offset="3611s" name="Cams" start="0s" duration="1s">
+                            <mc-source angleID="c" srcEnable="all"/>
+                        </mc-clip>
+                        <audition offset="3612s">
+                            <asset-clip ref="r4" offset="3612s" name="pick" start="5s" duration="1s"/>
+                            <asset-clip ref="r4" offset="3612s" name="other" start="0s" duration="1s"/>
+                        </audition>
+                        <mystery offset="3613s" duration="1s"/>
+                    </spine>
+                </sequence>
+            </project>
+        </event>
+    </library>
+</fcpxml>
+"#;
+
+    #[test]
+    #[allow(clippy::too_many_lines)]
+    fn a_file_of_final_cut_is_read_by_its_storylines_and_its_lanes() {
+        let timeline = import(FOREIGN).unwrap();
+        assert_eq!(timeline.name, "Foreign");
+        assert_eq!(timeline.rate, Rate { num: 25, den: 1 });
+        assert_eq!((timeline.start, timeline.drop_frame), (90000, false));
+        // What was passed over and what was laid flat is told: the element that is no
+        // FCPXML, the compound clip, the multicam clip and the audition.
+        assert_eq!(kinds(&timeline), ["unknown", "nested", "nested", "nested"]);
+        assert!(timeline.notes[0].reason.contains("<mystery>"));
+        assert!(timeline.notes[2].reason.contains("its active angle, Close"));
+        // The picture of the primary storyline and of the lane above it, and the sound of
+        // the primary storyline and of the lane below it.
+        assert_eq!(ids(&timeline), ["V1", "V2", "A1", "A2"]);
+        let [primary, above, sound, below] = timeline.tracks.as_slice() else {
+            panic!("four tracks");
+        };
+        assert_eq!(
+            row(primary),
+            [
+                "clip 100",
+                "transition 25+25",
+                "clip 75",
+                "gap 50",
+                "clip 25",
+                "clip 25",
+                "clip 25",
+                "clip 25",
+            ]
+        );
+        assert_eq!(row(above), ["gap 25", "clip 50"]);
+        assert_eq!(row(sound), ["clip 100", "gap 175", "clip 25"]);
+        assert_eq!(row(below), ["gap 175", "clip 50"]);
+        // The media: the file of the card, whose timecode begins at 01:00:00:00, by its
+        // original and not its proxy, and the file that an older version names in `src`.
+        let media: Vec<_> = timeline
+            .media
+            .iter()
+            .map(|m| (m.id.as_str(), m.name.as_str(), m.path.as_str(), m.start))
+            .collect();
+        assert_eq!(
+            media,
+            [
+                ("m1", "A001", "file:///Volumes/Card/A001.mov", Some(90000)),
+                ("m2", "B", "file:///b.mov", None),
+            ]
+        );
+        assert_eq!(timeline.media[0].reel.as_deref(), Some("A001"));
+        assert_eq!(
+            timeline.media[1].video,
+            Some(Picture {
+                width: 1280,
+                height: 720,
+                rate: Rate { num: 25, den: 1 },
+                still: false
+            })
+        );
+        assert_eq!(timeline.media[1].audio, None);
+        // The clip of picture and sound: ten seconds into its file, counted from where its
+        // timecode begins; its picture and its sound are linked, its marker is on its
+        // picture and its level on its sound.
+        let of_primary = clips(primary);
+        let of_sound = clips(sound);
+        let interview = of_primary[0];
+        assert_eq!(shown(interview), (10, 4, 1));
+        assert_eq!(interview.timing, Timing::AS_SOURCE);
+        assert_eq!(interview.own_name.as_deref(), Some("Interview"));
+        assert_eq!(marked(&interview.markers), [(25, 0, "", "Good")]);
+        assert_eq!(interview.markers[0].note, "take 2");
+        assert_eq!(interview.link.as_deref(), Some("l1"));
+        assert_eq!(of_sound[0].link.as_deref(), Some("l1"));
+        assert_eq!((&interview.level, &of_sound[0].transform), (&None, &None));
+        assert_eq!(of_sound[0].level, Some(Keyed::fixed(-3.0)));
+        assert_eq!(of_sound[0].markers.len(), 0);
+        // The clip that holds its picture plays it at half its speed, by its `timeMap`, and
+        // gives it its name: three seconds of the clip from its second second are a second
+        // and a half of the file from its first.
+        let slow = of_primary[1];
+        assert_eq!(shown(slow), (250, 375, 250));
+        assert_eq!(
+            slow.timing,
+            Timing::Constant(SignedSpeed { num: 1, den: 2 })
+        );
+        assert_eq!(
+            (slow.name.as_str(), slow.own_name.as_deref()),
+            ("B roll", Some("B roll"))
+        );
+        // The compound clip shows its storyline from its second second for two: the second
+        // half of its first clip and the first half of its second.
+        assert_eq!(shown(of_primary[2]), (250, 250, 250));
+        assert_eq!(shown(of_primary[3]), (1000, 250, 250));
+        assert_eq!(
+            (of_primary[2].name.as_str(), of_primary[3].name.as_str()),
+            ("one", "two")
+        );
+        // The multicam clip shows and plays its active angle, linked; the audition its pick.
+        assert_eq!(of_primary[4].name, "close");
+        assert_eq!(shown(of_primary[4]), (0, 1, 1));
+        assert_eq!(of_primary[4].link.as_deref(), Some("l2"));
+        assert_eq!(of_sound[1].link.as_deref(), Some("l2"));
+        assert_eq!(of_primary[5].name, "pick");
+        assert_eq!(shown(of_primary[5]), (1250, 250, 250));
+        // The title that is connected, a second after the clip that it is connected to.
+        let title = clips(above)[0];
+        assert_eq!(
+            (title.name.as_str(), &title.content),
+            (
+                "Lower third",
+                &Content::Title {
+                    text: "Jane Doe".into()
+                }
+            )
+        );
+        // The clip of sound connected to the gap, twenty seconds into its file.
+        let wild = clips(below)[0];
+        assert_eq!((wild.name.as_str(), shown(wild)), ("Wild", (20, 2, 1)));
+        // The chapter marker and the marker of the gap are those of the timeline; a to-do
+        // marker is red.
+        assert_eq!(
+            marked(&timeline.markers),
+            [(50, 0, "", "Part 1"), (200, 0, "RED", "Check")]
+        );
+    }
+
+    #[test]
+    fn what_is_no_fcpxml_is_refused_and_a_timeline_that_drops_frames_says_so() {
+        assert!(matches!(import("not a file"), Err(FcpxmlError::Xml(_))));
+        assert_eq!(
+            import("<xmeml version=\"5\"/>"),
+            Err(FcpxmlError::NotFcpxml("xmeml".into()))
+        );
+        assert_eq!(
+            import("<fcpxml version=\"1.9\"><resources/></fcpxml>"),
+            Err(FcpxmlError::NoSequence)
+        );
+        // A timeline of 29.97 frames a second from 01:00:00;00, of a version that is not
+        // known, with nothing on it.
+        let empty = "<fcpxml version=\"2.0\"><resources>\
+            <format id=\"r1\" frameDuration=\"1001/30000s\" width=\"1280\" height=\"720\"/>\
+            </resources><project name=\"Empty\">\
+            <sequence format=\"r1\" tcStart=\"3600s\" tcFormat=\"DF\" audioRate=\"44.1k\">\
+            <spine><gap offset=\"3600s\" duration=\"10s\"/></spine></sequence></project></fcpxml>";
+        let timeline = import(empty).unwrap();
+        assert_eq!(
+            timeline.rate,
+            Rate {
+                num: 30000,
+                den: 1001
+            }
+        );
+        assert_eq!((timeline.start, timeline.drop_frame), (107_892, true));
+        assert_eq!((timeline.width, timeline.height), (1280, 720));
+        assert_eq!(timeline.sample_rate, 44100);
+        assert_eq!(timeline.tracks, Vec::<Track>::new());
+        assert_eq!(kinds(&timeline), ["unknown"]);
+        assert!(timeline.notes[0].reason.contains("FCPXML 2.0"));
+    }
+}

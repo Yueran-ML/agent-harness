@@ -1,0 +1,1677 @@
+//! What is exchanged made into what an import does to a project ([`crate::ir`] to the model).
+//!
+//! # The transaction
+//!
+//! An import is one transaction of the engine (`transaction.apply`, PROTOCOL "Names of a
+//! transaction"), so that it is one step to undo, as the migration of old projects is
+//! (`columbina.video.migrate`): the files of the timeline that the project does not have are
+//! inspected (`media.inspect`, which changes nothing), each is added (`add_media`) under a
+//! name of the transaction, `$media1`, and the timeline is added whole (`add_timeline`) with
+//! its clips naming their media by those names or by the ids of the media that the project
+//! has already. Nothing here calls the engine: [`wanted`] says which files to inspect,
+//! and [`import`], given what the inspection found, makes the operations as the model has
+//! them ([`Op`]), which are written as the engine reads them.
+//!
+//! The timeline is `$timeline`, and each of its clips, transitions and subtitles has a name
+//! too (`$clip1`, `$transition1`, `$cue1`), so that what follows the transaction can name
+//! them by the ids that the engine answers. A name is named only by a later operation, so the
+//! clips of a group of linked clips are put in their group after the timeline is added, each
+//! by an operation of its own (`set_clip` with `link`, `$link1`).
+//!
+//! # The media
+//!
+//! Media of the timeline is first looked for among the media of the project
+//! ([`match_media`]): by its reel and the timecode of what is shown of it; then by its name,
+//! which is the name of the clip in the file of another editor; then by the name of its file.
+//! What is not found so is inspected by its path; what is not there is offline, and its clips
+//! are left out of the timeline, as gaps, and given back beside it.
+//!
+//! A clip is put where its source timecode says: so many frames after the first frame of the
+//! file, whose own timecode is that of the media of the project where that is known, else what
+//! the file that is imported says of it, else `00:00:00:00`. A clip that so lies outside its
+//! file is left out and noted. The rate of the timeline is kept whatever the rates of its
+//! media: a clip shows the same times of its source, which is noted for media of another rate.
+//!
+//! # What the model takes
+//!
+//! Each clip and each transition is tried on a project of its own before it is put on the
+//! timeline, by the model's own operation: what the model refuses (a speed beyond what it
+//! plays, a title on a track of sound, a transition with no more of its sources to show) is
+//! left out with the model's reason. A thing that carries what the project keeps of it
+//! (`native`) is added as that, so that a file of the studio comes back whole.
+//!
+//! # Markers, names and the start timecode
+//!
+//! The timeline that is added starts at the timecode that the file says, counted within the
+//! day, and has its markers; each clip has its name of its own and its markers, which the
+//! model keeps at places of the source of the clip ([`columbina_model::marker`]): a marker at
+//! a frame of the clip is put at the place that the frame shows. One place has one marker
+//! there: of two at one place the later is put at the next that is free, which is noted.
+//! Every marker is added without an id, for the engine to give it one, also those of a clip
+//! that carries what its project kept of it, whose ids were of that project.
+//!
+//! # What the model cannot hold
+//!
+//! Media whose file is not there, and the clips that were left out, are given back beside
+//! the operations ([`Beside`]).
+
+use std::collections::BTreeMap;
+
+use columbina_model::grade::{Interp, Key, LONGEST_LABEL};
+use columbina_model::marker::{LONGEST_NAME, LONGEST_NOTE, MOST_MARKERS};
+use columbina_model::retime::Retime;
+use columbina_model::{
+    apply, span, AudioKey, AudioParam, Clip as ModelClip, Composite, Cue, KeyInterp,
+    Marker as ModelMarker, MarkerColor, Media as ModelMedia, Op, Param, Project, Rate, Rgba,
+    Source, Time, Timecode as ModelTimecode, Timeline as ModelTimeline, Track as ModelTrack,
+    TrackKind as ModelTrackKind, Transition as ModelTransition,
+};
+use serde_json::{json, Value};
+
+use crate::ir::{
+    Clip, Content, Item, Keyed, Marker, Media, Note, NoteKind, Place, SourceRange, Timeline,
+    Timing, Track, TrackKind, Transition, TransitionKind,
+};
+use crate::otio::path_of_url;
+
+/// The name of the timeline in the transaction.
+pub const TIMELINE: &str = "$timeline";
+
+/// Media that an import may cut from: media of the project, or a file that was inspected for
+/// it, with the timecode and the reel that it is matched by.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Candidate {
+    /// The media, as the project has it or as `media.inspect` answered it (with no id).
+    pub media: ModelMedia,
+    /// The number of its first frame as its own timecode counts it, where that is known: what
+    /// its facts say ([`Candidate::of`]), unless the caller knows better.
+    pub start: Option<i64>,
+    /// The name of its reel, where it has one: what its facts say, likewise.
+    pub reel: Option<String>,
+}
+
+impl Candidate {
+    /// Media as the model keeps it: its timecode and its reel are those that its facts say of
+    /// its file, where they say any.
+    #[must_use]
+    pub fn of(media: ModelMedia) -> Self {
+        Self {
+            start: media.facts.timecode.map(|timecode| timecode.frame),
+            reel: media.facts.reel.clone(),
+            media,
+        }
+    }
+}
+
+/// How media of a file was found among the media of a project.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum MatchedBy {
+    /// By its reel, the timecode of the candidate covering what the clips show of it.
+    ReelAndTimecode,
+    /// By its name, which is the name of the clip in the file of another editor.
+    ClipName,
+    /// By the name of its file, whatever folder it is in.
+    FileName,
+}
+
+/// The name of a file without its folders.
+fn file_name(path: &str) -> &str {
+    path.rsplit(['/', '\\']).next().unwrap_or(path)
+}
+
+/// The rate that the frames of `media` are counted at: that of its picture, where it has
+/// pictures that follow one another, else that of the timeline.
+fn frames_of(media: &Media, timeline: Rate) -> Rate {
+    media
+        .video
+        .filter(|picture| !picture.still)
+        .map_or(timeline, |picture| picture.rate)
+}
+
+/// The first frame of `media` that a clip of `timeline` shows and the frame after the last,
+/// as its timecode numbers them; none where no clip shows it.
+fn shown_of(timeline: &Timeline, media: &Media) -> Option<(i64, i64)> {
+    let rate = frames_of(media, timeline.rate);
+    let first = media.start.unwrap_or(0);
+    timeline
+        .tracks
+        .iter()
+        .flat_map(|track| &track.items)
+        .filter_map(|item| match item {
+            Item::Clip(clip) => match &clip.content {
+                Content::Media { media: id, range } if *id == media.id => Some(range),
+                _ => None,
+            },
+            _ => None,
+        })
+        .map(|range| {
+            (
+                first.saturating_add(range.first_frame(rate)),
+                first.saturating_add(range.end_frame(rate)),
+            )
+        })
+        .reduce(|(from, to), (first, end)| (from.min(first), to.max(end)))
+}
+
+/// The candidate that `media` of `timeline` is, and how it was found: the first whose reel is
+/// the media's and whose timecode covers what the clips show of it; else the first of the
+/// media's name; else the first whose file is named as the media's. Names are compared
+/// whatever their case. None where it is none of them.
+#[must_use]
+pub fn match_media(
+    timeline: &Timeline,
+    media: &Media,
+    candidates: &[Candidate],
+) -> Option<(usize, MatchedBy)> {
+    let same = |a: &str, b: &str| !a.is_empty() && a.eq_ignore_ascii_case(b);
+    let shown = shown_of(timeline, media);
+    let rate = frames_of(media, timeline.rate);
+    let by_reel = |candidate: &Candidate| {
+        let (Some(reel), Some(theirs), Some(start)) =
+            (&media.reel, &candidate.reel, candidate.start)
+        else {
+            return false;
+        };
+        if !same(reel, theirs) {
+            return false;
+        }
+        let Some((first, end)) = shown else {
+            return true;
+        };
+        let lasts = SourceRange {
+            start: Time {
+                ticks: 0,
+                scale: candidate.media.facts.duration.scale,
+            },
+            duration: candidate.media.facts.duration,
+        };
+        start <= first && end <= start.saturating_add(lasts.end_frame(rate))
+    };
+    let by_name = |candidate: &Candidate| same(&media.name, &candidate.media.name);
+    let path = path_of_url(&media.path);
+    let by_file = |candidate: &Candidate| same(file_name(&path), file_name(&candidate.media.path));
+    let found = |rule: &dyn Fn(&Candidate) -> bool, by: MatchedBy| {
+        candidates.iter().position(rule).map(|index| (index, by))
+    };
+    found(&by_reel, MatchedBy::ReelAndTimecode)
+        .or_else(|| found(&by_name, MatchedBy::ClipName))
+        .or_else(|| found(&by_file, MatchedBy::FileName))
+}
+
+/// Media of a timeline that is media of the project.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Matched {
+    /// The media of the timeline, by its id there.
+    pub media: String,
+    /// The media of the project, by its id.
+    pub with: String,
+    /// How it was found.
+    pub by: MatchedBy,
+}
+
+/// What an import needs before it is made.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Wanted {
+    /// The media of the timeline that the project has.
+    pub matched: Vec<Matched>,
+    /// The paths of the files to inspect (`media.inspect`), each once: those of the media
+    /// that the project has not.
+    pub inspect: Vec<String>,
+}
+
+/// Which media of `timeline` are media of `project`, and which files are to be inspected.
+#[must_use]
+pub fn wanted(timeline: &Timeline, project: &[Candidate]) -> Wanted {
+    let mut wanted = Wanted::default();
+    for media in &timeline.media {
+        if let Some((index, by)) = match_media(timeline, media, project) {
+            wanted.matched.push(Matched {
+                media: media.id.clone(),
+                with: project[index].media.id.clone(),
+                by,
+            });
+            continue;
+        }
+        let path = path_of_url(&media.path);
+        if !path.is_empty() && !wanted.inspect.contains(&path) {
+            wanted.inspect.push(path);
+        }
+    }
+    wanted
+}
+
+/// A file that was inspected for an import.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Inspected {
+    /// Its path, as [`Wanted::inspect`] gave it.
+    pub path: String,
+    /// What was found there, or none where the file is not there or cannot be read.
+    pub found: Option<Candidate>,
+}
+
+/// A clip that an import left out of its timeline.
+#[derive(Clone, Debug, PartialEq)]
+pub struct LeftOut {
+    /// The track that it was on, by its id in what was imported.
+    pub track: String,
+    /// The frame of the timeline that it began at.
+    pub at: i64,
+    /// The clip.
+    pub clip: Clip,
+}
+
+/// What an import has that the model cannot hold.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Beside {
+    /// The media whose files are not there.
+    pub offline: Vec<Media>,
+    /// The clips that were left out: those of offline media, and those that the model
+    /// refused.
+    pub left_out: Vec<LeftOut>,
+}
+
+/// An import, ready for the engine.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Import {
+    /// The operations of the transaction, in order: the media, the timeline, the groups of
+    /// linked clips.
+    pub ops: Vec<Op>,
+    /// What the model cannot hold.
+    pub beside: Beside,
+    /// What was not carried: by the file into what was imported, and by the import into the
+    /// project.
+    pub notes: Vec<Note>,
+}
+
+/// Why an import cannot be made.
+#[derive(Debug, thiserror::Error)]
+pub enum ToModelError {
+    /// A thing could not be written as the model reads it, or what the project keeps of a
+    /// thing is not what the model reads.
+    #[error("the import cannot be written as the project reads it: {0}")]
+    Json(#[from] serde_json::Error),
+    /// The model refuses the timeline as a whole.
+    #[error("the project does not take the timeline: {0}")]
+    Refused(String),
+}
+
+/// Media of the import as the timeline names it: by a name of the transaction or the id of
+/// media of the project, with what is known of it.
+struct Resolved<'a> {
+    /// What the clips name it by.
+    id: String,
+    /// What is known of it.
+    candidate: &'a Candidate,
+    /// The media of the timeline that it is.
+    media: &'a Media,
+}
+
+/// What an import builds as it goes.
+struct Builder<'a> {
+    timeline: &'a Timeline,
+    resolved: BTreeMap<&'a str, Resolved<'a>>,
+    /// A project of the media alone, to try clips and transitions on.
+    scratch: Project,
+    notes: Vec<Note>,
+    beside: Beside,
+    /// The groups of linked clips: the clips of each, by their names.
+    links: BTreeMap<&'a str, Vec<String>>,
+    /// How many clips, transitions and subtitles were named.
+    named: [usize; 3],
+}
+
+/// The import of `timeline` into a project whose media is `project`, given what was
+/// `inspected` of the files that [`wanted`] asked for (see the module).
+///
+/// # Errors
+/// What the project keeps of a thing (`native`) is not what the model reads, or the model
+/// refuses the timeline as a whole (its rate, the size of its picture, the rate of its sound).
+#[allow(
+    clippy::too_many_lines,
+    reason = "the media, the tracks and the links of an import, one after another"
+)]
+pub fn import(
+    timeline: &Timeline,
+    project: &[Candidate],
+    inspected: &[Inspected],
+) -> Result<Import, ToModelError> {
+    let mut ops = vec![];
+    let mut notes = timeline.notes.clone();
+    let mut beside = Beside::default();
+    let mut resolved = BTreeMap::new();
+    let mut scratch = Project::new();
+    // The files that were added, each once, by their paths.
+    let mut added: BTreeMap<String, String> = BTreeMap::new();
+    for media in &timeline.media {
+        let path = path_of_url(&media.path);
+        let (id, candidate) = if let Some((index, _)) = match_media(timeline, media, project) {
+            (project[index].media.id.clone(), &project[index])
+        } else if let Some(candidate) = inspected
+            .iter()
+            .find(|file| file.path == path)
+            .and_then(|file| file.found.as_ref())
+        {
+            let fresh = format!("$media{}", added.len() + 1);
+            let id = added.entry(path).or_insert(fresh).clone();
+            (id, candidate)
+        } else {
+            notes.push(Note {
+                kind: NoteKind::Offline,
+                place: Place::Media(media.id.clone()),
+                reason: format!(
+                    "the file of {} is not there ({}): its clips are left out, as gaps",
+                    media.name, media.path
+                ),
+            });
+            beside.offline.push(Media {
+                offline: true,
+                ..media.clone()
+            });
+            continue;
+        };
+        let of_scratch = scratch_id(&id);
+        if !scratch.media.iter().any(|m| m.id == of_scratch) {
+            if id.starts_with('$') {
+                ops.push(Op::AddMedia {
+                    media: ModelMedia {
+                        id: id.clone(),
+                        ..candidate.media.clone()
+                    },
+                    index: None,
+                });
+            }
+            scratch.media.push(ModelMedia {
+                id: of_scratch,
+                bin: None,
+                ..candidate.media.clone()
+            });
+        }
+        let pictures = candidate.media.facts.video.as_ref();
+        let rate = pictures
+            .filter(|video| !video.still)
+            .map(|video| video.rate);
+        if let Some(rate) = rate.filter(|rate| *rate != timeline.rate) {
+            notes.push(Note {
+                kind: NoteKind::Rate,
+                place: Place::Media(media.id.clone()),
+                reason: format!(
+                    "{} is of {}/{} frames a second and the timeline of {}/{}: the rate of \
+                     the timeline is kept, and each clip shows the same times of its source",
+                    media.name, rate.num, rate.den, timeline.rate.num, timeline.rate.den
+                ),
+            });
+        }
+        resolved.insert(
+            media.id.as_str(),
+            Resolved {
+                id,
+                candidate,
+                media,
+            },
+        );
+    }
+    let mut builder = Builder {
+        timeline,
+        resolved,
+        scratch,
+        notes,
+        beside,
+        links: BTreeMap::new(),
+        named: [0; 3],
+    };
+    let mut made = builder.settings()?;
+    let mut counts = [0_usize; 3];
+    for track in &timeline.tracks {
+        let (letter, count, kind) = match track.kind {
+            TrackKind::Video => ('V', &mut counts[0], ModelTrackKind::Video),
+            TrackKind::Audio => ('A', &mut counts[1], ModelTrackKind::Audio),
+            TrackKind::Subtitle => ('S', &mut counts[2], ModelTrackKind::Subtitle),
+        };
+        *count += 1;
+        let id = format!("{letter}{count}");
+        made.tracks.push(builder.track(track, id, kind)?);
+    }
+    // The model has the last word on the timeline as a whole.
+    let mut tried = builder.scratch.clone();
+    let whole = Op::AddTimeline {
+        timeline: for_scratch(&made)?,
+        index: None,
+    };
+    apply(&mut tried, whole).map_err(|error| ToModelError::Refused(error.to_string()))?;
+    ops.push(Op::AddTimeline {
+        timeline: made,
+        index: None,
+    });
+    for (number, clips) in builder.links.values().enumerate() {
+        // A clip alone in its group is in none.
+        if clips.len() < 2 {
+            continue;
+        }
+        for clip in clips {
+            ops.push(serde_json::from_value(json!({
+                "op": "set_clip",
+                "timeline": TIMELINE,
+                "id": clip,
+                "link": format!("$link{}", number + 1),
+            }))?);
+        }
+    }
+    Ok(Import {
+        ops,
+        beside: builder.beside,
+        notes: builder.notes,
+    })
+}
+
+/// The id of a thing on the project that clips are tried on: a name of the transaction is no
+/// id, so it is written without its `$`, after a word that no id of the engine begins with.
+fn scratch_id(id: &str) -> String {
+    match id.strip_prefix('$') {
+        Some(name) => format!("named_{name}"),
+        None => id.to_owned(),
+    }
+}
+
+/// A timeline as the project that clips are tried on takes it: every name of the transaction
+/// in it written as [`scratch_id`] writes it.
+fn for_scratch(timeline: &ModelTimeline) -> Result<ModelTimeline, ToModelError> {
+    fn renamed(value: &mut Value) {
+        match value {
+            Value::String(text) if text.starts_with('$') => *text = scratch_id(text),
+            Value::Array(items) => {
+                for item in items {
+                    renamed(item);
+                }
+            }
+            Value::Object(fields) => {
+                for field in fields.values_mut() {
+                    renamed(field);
+                }
+            }
+            _ => {}
+        }
+    }
+    let mut value = serde_json::to_value(timeline)?;
+    renamed(&mut value);
+    Ok(serde_json::from_value(value)?)
+}
+
+/// The first `most` characters of `text`.
+fn cut_to(text: &str, most: usize) -> String {
+    text.chars().take(most).collect()
+}
+
+/// The colour of a marker as the model has it: the one of `DaVinci`'s sixteen that is named
+/// so, whatever the case; for the colours that OTIO alone names, the nearest of them; and
+/// blue, the colour of a new marker, for anything else.
+fn marker_color(name: &str) -> MarkerColor {
+    let named = |color: &&MarkerColor| color.name().eq_ignore_ascii_case(name);
+    if let Some(color) = MarkerColor::ALL.iter().find(named) {
+        return *color;
+    }
+    match name.to_ascii_uppercase().as_str() {
+        "ORANGE" => MarkerColor::Yellow,
+        "MAGENTA" => MarkerColor::Fuchsia,
+        "BLACK" => MarkerColor::Cocoa,
+        "WHITE" => MarkerColor::Cream,
+        _ => MarkerColor::Blue,
+    }
+}
+
+/// Markers as the model keeps them, of what is exchanged of each and where the model counts
+/// it (`placed`: its place and how long it lasts, in the unit of the model): in the order of
+/// their places, no two at one, no more than a timeline or a clip may have, each without an
+/// id, with a name and a note no longer than they may be. With them, how many were put at
+/// another place than their own, and how many were left out.
+fn model_markers(mut placed: Vec<(i64, i64, &Marker)>) -> (Vec<ModelMarker>, usize, usize) {
+    placed.sort_by_key(|(at, ..)| *at);
+    let left_out = placed.len().saturating_sub(MOST_MARKERS);
+    let mut markers: Vec<ModelMarker> = Vec::with_capacity(placed.len().min(MOST_MARKERS));
+    let mut moved = 0;
+    for (at, length, marker) in placed.into_iter().take(MOST_MARKERS) {
+        // They are in the order of their places: one at a place that is taken goes to the
+        // place after the last.
+        let free = markers
+            .last()
+            .map_or(at, |last| at.max(last.at.saturating_add(1)));
+        if free != at {
+            moved += 1;
+        }
+        markers.push(ModelMarker {
+            length: length.max(0),
+            color: marker_color(&marker.color),
+            name: cut_to(&marker.name, LONGEST_NAME),
+            note: cut_to(&marker.note, LONGEST_NOTE),
+            ..ModelMarker::at("", free)
+        });
+    }
+    (markers, moved, left_out)
+}
+
+/// A setting of the picture of a clip as the model keeps it: a number, or keys at the frames
+/// of `rate` nearest their places, each going on a straight line to the next.
+fn param(setting: &Keyed, rate: Rate) -> Param {
+    if setting.keys.is_empty() {
+        return Param::Fixed(setting.value);
+    }
+    let mut keys: Vec<Key> = vec![];
+    for point in &setting.keys {
+        let over = i128::from(point.at.ticks) * i128::from(rate.num) * 2
+            + i128::from(point.at.scale) * i128::from(rate.den);
+        let under = i128::from(point.at.scale.max(1)) * i128::from(rate.den) * 2;
+        let frame = i64::try_from(over.div_euclid(under)).unwrap_or(i64::MAX);
+        let key = Key {
+            frame,
+            value: point.value,
+            interp: Interp::Linear,
+        };
+        // Of two keys that come to one frame the later is kept.
+        match keys.last_mut() {
+            Some(last) if last.frame >= frame => *last = key,
+            _ => keys.push(key),
+        }
+    }
+    Param::Keys(keys)
+}
+
+/// A setting of the sound of a clip as the model keeps it.
+fn sound_param(setting: &Keyed) -> AudioParam {
+    if setting.keys.is_empty() {
+        return AudioParam::Fixed(setting.value);
+    }
+    let keys = setting.keys.iter().map(|point| AudioKey {
+        at: point.at,
+        value: point.value,
+        interp: KeyInterp::Linear,
+    });
+    AudioParam::Keys(keys.collect())
+}
+
+impl<'a> Builder<'a> {
+    fn note(&mut self, kind: NoteKind, track: &Track, item: &str, reason: String) {
+        self.notes.push(Note {
+            kind,
+            place: Place::Item {
+                track: track.id.clone(),
+                item: item.to_owned(),
+            },
+            reason,
+        });
+    }
+
+    /// What is noted where markers were put elsewhere or left out.
+    fn note_markers(&mut self, place: &Place, moved: usize, left_out: usize) {
+        if moved > 0 {
+            self.notes.push(Note {
+                kind: NoteKind::Marker,
+                place: place.clone(),
+                reason: format!(
+                    "{moved} of its markers shared a place with another, and one place has one                      marker: each is put at the next place that is free"
+                ),
+            });
+        }
+        if left_out > 0 {
+            self.notes.push(Note {
+                kind: NoteKind::Marker,
+                place: place.clone(),
+                reason: format!(
+                    "it has more than {MOST_MARKERS} markers: the last {left_out} are left out"
+                ),
+            });
+        }
+    }
+
+    /// The markers of the timeline as the model keeps them, each at its frame.
+    fn timeline_markers(&mut self) -> Vec<ModelMarker> {
+        let timeline = self.timeline;
+        let placed = timeline
+            .markers
+            .iter()
+            .map(|marker| (marker.at.max(0), marker.length.max(0), marker))
+            .collect();
+        let (markers, moved, left_out) = model_markers(placed);
+        self.note_markers(&Place::Timeline, moved, left_out);
+        markers
+    }
+
+    /// The markers of a clip as the model keeps them, `model` being the clip as it is put:
+    /// each at the place of its source that its frame shows, or at its frame where the clip
+    /// has no source, and lasting to the place that the frame at its end shows.
+    fn clip_markers(&mut self, track: &Track, clip: &Clip, model: &ModelClip) -> Vec<ModelMarker> {
+        let rate = self.timeline.rate;
+        let last = clip.length.saturating_sub(1).max(0);
+        let place = |frame: i64| {
+            let frame = frame.clamp(0, last);
+            match model.source_in() {
+                Some(begins) => span::source_tick(model, frame, rate, begins.scale),
+                None => frame,
+            }
+        };
+        let placed = clip
+            .markers
+            .iter()
+            .map(|marker| {
+                let at = place(marker.at);
+                let end = place(marker.at.saturating_add(marker.length.max(0)));
+                // One that lasts, lasts a tick at the least, whichever way the clip plays.
+                let lasts = if marker.length > 0 {
+                    end.saturating_sub(at).abs().max(1)
+                } else {
+                    0
+                };
+                (at, lasts, marker)
+            })
+            .collect();
+        let (markers, moved, left_out) = model_markers(placed);
+        let of = Place::Item {
+            track: track.id.clone(),
+            item: clip.id.clone(),
+        };
+        self.note_markers(&of, moved, left_out);
+        markers
+    }
+
+    /// The timecode that the timeline starts at, as the model takes one: within the day, and
+    /// drop-frame only at a rate that has it.
+    fn start_timecode(&mut self) -> ModelTimecode {
+        let timeline = self.timeline;
+        let drop_frame = timeline.drop_frame && ModelTimecode::drops_at(timeline.rate);
+        if timeline.drop_frame && !drop_frame {
+            self.notes.push(Note {
+                kind: NoteKind::Limit,
+                place: Place::Timeline,
+                reason: format!(
+                    "the timeline is said to count drop-frame timecode, which {}/{} frames a                      second has not: its timecode is counted without",
+                    timeline.rate.num, timeline.rate.den
+                ),
+            });
+        }
+        ModelTimecode {
+            frame: 0,
+            drop_frame,
+        }
+        .after(timeline.start, timeline.rate)
+    }
+
+    /// The timeline without its tracks: as the project keeps it, where that is carried, else
+    /// with its rate, the size of its picture and the rate of its sound; starting at the
+    /// timecode that is exchanged, with the markers that are.
+    fn settings(&mut self) -> Result<ModelTimeline, ToModelError> {
+        let timeline = self.timeline;
+        let kept = timeline
+            .native
+            .as_ref()
+            .and_then(|native| native.get("timeline"));
+        let mut made = if let Some(kept) = kept {
+            let mut kept = kept.clone();
+            if let Some(fields) = kept.as_object_mut() {
+                fields.insert("tracks".to_owned(), json!([]));
+            }
+            serde_json::from_value(kept)?
+        } else {
+            let mut made = ModelTimeline::new(TIMELINE, timeline.name.clone(), timeline.rate);
+            made.width = timeline.width;
+            made.height = timeline.height;
+            made.sample_rate = timeline.sample_rate;
+            made
+        };
+        TIMELINE.clone_into(&mut made.id);
+        made.name.clone_from(&timeline.name);
+        made.start_timecode = self.start_timecode();
+        made.markers = self.timeline_markers();
+        Ok(made)
+    }
+
+    /// A timeline of the settings of this one with nothing on it, to try a thing on.
+    fn trial(&self) -> ModelTimeline {
+        let mut alone = ModelTimeline::new("", "trial", self.timeline.rate);
+        (alone.width, alone.height) = (self.timeline.width, self.timeline.height);
+        alone.sample_rate = self.timeline.sample_rate;
+        alone
+    }
+
+    /// A track of the timeline, named `id`, with what of its items the model takes.
+    fn track(
+        &mut self,
+        track: &'a Track,
+        id: String,
+        kind: ModelTrackKind,
+    ) -> Result<ModelTrack, ToModelError> {
+        let mut made = match &track.native {
+            Some(native) => {
+                let mut kept = native.clone();
+                let on_it: &[&str] = if kind == ModelTrackKind::Subtitle {
+                    &["cues"]
+                } else {
+                    &["clips", "transitions"]
+                };
+                if let Some(fields) = kept.as_object_mut() {
+                    for list in on_it {
+                        fields.insert((*list).to_owned(), json!([]));
+                    }
+                }
+                serde_json::from_value(kept)?
+            }
+            None => ModelTrack::new(id.clone(), kind),
+        };
+        made.id = id;
+        made.name.clone_from(&track.name);
+        made.enabled = track.enabled;
+        made.locked = track.locked;
+        if kind == ModelTrackKind::Subtitle {
+            made.language.clone_from(&track.language);
+        }
+        // The name that each item was put on the track by, if it was.
+        let mut placed: Vec<Option<String>> = Vec::with_capacity(track.items.len());
+        for (start, item) in track.placed() {
+            let name = match item {
+                Item::Clip(clip) if kind == ModelTrackKind::Subtitle => {
+                    self.cue(track, clip, start, &mut made)?
+                }
+                Item::Clip(clip) => self.clip(track, clip, start, kind, &mut made)?,
+                Item::Gap(_) | Item::Transition(_) => None,
+            };
+            placed.push(name);
+        }
+        for (index, item) in track.items.iter().enumerate() {
+            let Item::Transition(transition) = item else {
+                continue;
+            };
+            let side = |at: Option<usize>| at.and_then(|at| placed.get(at)?.clone());
+            let sides = (side(index.checked_sub(1)), side(index.checked_add(1)));
+            self.transition(track, transition, sides, &mut made)?;
+        }
+        Ok(made)
+    }
+
+    /// A subtitle, put on `made`: the name that it was given.
+    fn cue(
+        &mut self,
+        track: &Track,
+        clip: &Clip,
+        start: i64,
+        made: &mut ModelTrack,
+    ) -> Result<Option<String>, ToModelError> {
+        let text = match &clip.content {
+            Content::Subtitle { text } | Content::Title { text } => text.clone(),
+            _ => clip.name.clone(),
+        };
+        if text.trim().is_empty() {
+            let reason = "a subtitle that says nothing is left out".to_owned();
+            self.note(NoteKind::Subtitle, track, &clip.id, reason);
+            return Ok(None);
+        }
+        self.named[2] += 1;
+        let name = format!("$cue{}", self.named[2]);
+        let mut cue = match &clip.native {
+            Some(native) => serde_json::from_value(native.clone())?,
+            None => Cue {
+                id: String::new(),
+                start,
+                length: clip.length,
+                text,
+            },
+        };
+        cue.id.clone_from(&name);
+        (cue.start, cue.length) = (start, clip.length);
+        made.cues.push(cue);
+        Ok(Some(name))
+    }
+
+    /// A clip left out of its track, with why.
+    fn leave_out(&mut self, kind: NoteKind, track: &Track, clip: &Clip, start: i64, why: String) {
+        self.note(kind, track, &clip.id, why);
+        self.beside.left_out.push(LeftOut {
+            track: track.id.clone(),
+            at: start,
+            clip: clip.clone(),
+        });
+    }
+
+    /// A clip, put on `made` where the model takes it: the name that it was given.
+    #[allow(
+        clippy::too_many_lines,
+        reason = "what a clip shows, how it is kept, and whether the model takes it"
+    )]
+    fn clip(
+        &mut self,
+        track: &'a Track,
+        clip: &'a Clip,
+        start: i64,
+        kind: ModelTrackKind,
+        made: &mut ModelTrack,
+    ) -> Result<Option<String>, ToModelError> {
+        let rate = self.timeline.rate;
+        // What it shows: its media as the timeline names it and where it begins in it, or
+        // what the engine makes.
+        let mut clock = rate;
+        let source = match &clip.content {
+            Content::Media { media, range } => {
+                let Some(resolved) = self.resolved.get(media.as_str()) else {
+                    let why = "its media is offline: the clip is left out".to_owned();
+                    self.leave_out(NoteKind::Offline, track, clip, start, why);
+                    return Ok(None);
+                };
+                let facts = &resolved.candidate.media.facts;
+                let pictures = facts.video.as_ref().filter(|video| !video.still);
+                if let Some(video) = pictures {
+                    clock = video.rate;
+                }
+                // The frames from the first of the file to the first of what the file that
+                // is imported counts the source from.
+                let theirs = resolved.media.start;
+                let ours = resolved.candidate.start.or(theirs);
+                let apart = theirs.unwrap_or(0).saturating_sub(ours.unwrap_or(0));
+                let scale = facts.duration.scale;
+                let within = i128::from(range.start.ticks) * i128::from(scale);
+                let within = within.div_euclid(i128::from(range.start.scale.max(1)));
+                let ticks = i64::try_from(within)
+                    .unwrap_or(i64::MAX)
+                    .saturating_add(clock.ticks_of(apart, scale));
+                Source::Media {
+                    media: resolved.id.clone(),
+                    source_in: Time { ticks, scale },
+                }
+            }
+            Content::Title { text } | Content::Subtitle { text } => Source::Title {
+                text: text.clone(),
+                style: serde_json::from_value(json!({
+                    "font": "", "size": 96, "color": "#ffffffff",
+                    "x": 0.5, "y": 0.5, "align": "center",
+                }))?,
+            },
+            Content::Color { rgba } => Source::Color { color: Rgba(*rgba) },
+        };
+        self.named[0] += 1;
+        let name = format!("$clip{}", self.named[0]);
+        let mut model = match &clip.native {
+            // As the project keeps it, on the media of this project.
+            Some(native) => {
+                let mut kept: ModelClip = serde_json::from_value(native.clone())?;
+                if let (Source::Media { media, .. }, Source::Media { media: here, .. }) =
+                    (&mut kept.source, &source)
+                {
+                    media.clone_from(here);
+                }
+                if kept.group.take().is_some() {
+                    let why = "the group that it is graded in is of the project that it was \
+                               written from: the clip is in no group"
+                        .to_owned();
+                    self.note(NoteKind::GroupGrade, track, &clip.id, why);
+                }
+                kept
+            }
+            None => self.plain(track, clip, source, clock),
+        };
+        model.id.clone_from(&name);
+        (model.start, model.length, model.link) = (start, clip.length, None);
+        if clip.native.is_some() {
+            // Its name and its markers are as its project kept them, but for the ids of the
+            // markers, which were of that project: the engine gives them new ones.
+            for marker in &mut model.markers {
+                marker.id.clear();
+            }
+        } else {
+            model.name = clip
+                .own_name
+                .as_deref()
+                .map(|own| cut_to(own, LONGEST_LABEL))
+                .filter(|own| !own.is_empty());
+            model.markers = self.clip_markers(track, clip, &model);
+        }
+        // The model says whether it takes the clip, on a track of its own.
+        let mut alone = self.trial();
+        alone.tracks = vec![ModelTrack::new("", kind).with_clips(vec![model.clone()])];
+        let tried = Op::AddTimeline {
+            timeline: for_scratch(&alone)?,
+            index: None,
+        };
+        if let Err(refused) = apply(&mut self.scratch.clone(), tried) {
+            let outside = matches!(refused, columbina_model::OpError::OutOfSource { .. });
+            let (kind, why) = if outside {
+                (
+                    NoteKind::SourceTimecode,
+                    format!(
+                        "its source timecode lies outside its file ({refused}): the clip is \
+                         left out"
+                    ),
+                )
+            } else {
+                (
+                    NoteKind::Limit,
+                    format!("the project does not take the clip ({refused}): it is left out"),
+                )
+            };
+            self.leave_out(kind, track, clip, start, why);
+            return Ok(None);
+        }
+        if let Some(link) = &clip.link {
+            self.links
+                .entry(link.as_str())
+                .or_default()
+                .push(name.clone());
+        }
+        made.clips.push(model);
+        Ok(Some(name))
+    }
+
+    /// A clip of `source` made of what is exchanged of it, its keys at frames of `clock`.
+    fn plain(&mut self, track: &Track, clip: &Clip, source: Source, clock: Rate) -> ModelClip {
+        let mut model = ModelClip::new("", source, 0, clip.length);
+        model.enabled = clip.enabled;
+        match &clip.timing {
+            Timing::Constant(speed) => {
+                if let Some(magnitude) = speed.magnitude() {
+                    (model.speed, model.reverse) = (magnitude, speed.is_backward());
+                }
+            }
+            Timing::Freeze => model.set_mapping(Some(Retime::still())),
+            Timing::Variable(points) => model.set_mapping(Some(Retime {
+                points: points.clone(),
+            })),
+        }
+        if let Some(transform) = &clip.transform {
+            let of = |setting: &Keyed| param(setting, clock);
+            model.transform.x = of(&transform.x);
+            model.transform.y = of(&transform.y);
+            model.transform.scale = of(&transform.scale);
+            model.transform.rotation = of(&transform.rotation);
+            model.transform.opacity = of(&transform.opacity);
+        }
+        if let Some(crop) = &clip.crop {
+            let of = |setting: &Keyed| param(setting, clock);
+            model.crop.left = of(&crop.left);
+            model.crop.right = of(&crop.right);
+            model.crop.top = of(&crop.top);
+            model.crop.bottom = of(&crop.bottom);
+            model.crop.softness = of(&crop.softness);
+        }
+        if let Some(mode) = &clip.composite {
+            let read = serde_json::from_value::<Composite>(Value::String(mode.clone()));
+            if let Ok(read) = read {
+                model.composite = read;
+            } else {
+                let why = format!("the composite mode {mode} is none of the project's");
+                self.note(NoteKind::Composite, track, &clip.id, why);
+            }
+        }
+        if let Some(level) = &clip.level {
+            model.gain_db = sound_param(level);
+        }
+        if let Some(pan) = &clip.pan {
+            model.pan = sound_param(pan);
+        }
+        model
+    }
+
+    /// A transition, put on `made` where its two clips are there and the model takes it.
+    fn transition(
+        &mut self,
+        track: &Track,
+        transition: &Transition,
+        sides: (Option<String>, Option<String>),
+        made: &mut ModelTrack,
+    ) -> Result<(), ToModelError> {
+        let (Some(left), Some(right)) = sides else {
+            let why = "a clip that the transition is at is left out, and the transition with \
+                       it"
+            .to_owned();
+            self.note(NoteKind::Transition, track, &transition.id, why);
+            return Ok(());
+        };
+        let length = transition.length();
+        // Where it lies about the cut, as the model has it: at the cut, to it, or about it.
+        let (align, moved) = match (transition.before, transition.after) {
+            (0, _) => ("start", false),
+            (_, 0) => ("end", false),
+            (before, after) => (
+                "center",
+                before != length / 2 || after != length - length / 2,
+            ),
+        };
+        if moved {
+            let why = format!(
+                "the transition lies {} frames before its cut and {} after: it is put with \
+                 its middle at the cut",
+                transition.before, transition.after
+            );
+            self.note(NoteKind::Transition, track, &transition.id, why);
+        }
+        let kind = match (transition.kind, made.kind) {
+            (_, ModelTrackKind::Audio) => "crossfade",
+            (TransitionKind::DipToBlack, _) => "dip_black",
+            (TransitionKind::DipToWhite, _) => "dip_white",
+            _ => "dissolve",
+        };
+        self.named[1] += 1;
+        let name = format!("$transition{}", self.named[1]);
+        let mut model: ModelTransition = match &transition.native {
+            Some(native) => serde_json::from_value(native.clone())?,
+            None => serde_json::from_value(json!({
+                "id": "", "kind": kind, "left": "", "right": "", "length": length,
+                "align": align,
+            }))?,
+        };
+        model.id.clone_from(&name);
+        (model.left, model.right) = (left.clone(), right.clone());
+        // The model says whether it takes it, between its two clips alone.
+        let of = |id: &str| made.clips.iter().find(|clip| clip.id == id).cloned();
+        let (Some(first), Some(second)) = (of(&left), of(&right)) else {
+            return Ok(());
+        };
+        let mut alone = self.trial();
+        let mut between = ModelTrack::new("", made.kind).with_clips(vec![first, second]);
+        between.transitions = vec![model.clone()];
+        alone.tracks = vec![between];
+        let tried = Op::AddTimeline {
+            timeline: for_scratch(&alone)?,
+            index: None,
+        };
+        match apply(&mut self.scratch.clone(), tried) {
+            Ok(_) => made.transitions.push(model),
+            Err(refused) => {
+                let why = format!(
+                    "the project does not take the transition ({refused}): it is left out, \
+                     and its clips meet in a cut"
+                );
+                self.note(NoteKind::Transition, track, &transition.id, why);
+            }
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use columbina_model::retime::SignedSpeed;
+
+    use super::*;
+    use crate::from_model;
+    use crate::ir::{Gap, KeyPoint, Picture, Sound, Transform};
+
+    const PAL: Rate = Rate { num: 25, den: 1 };
+
+    /// The sample project of the model: ten seconds of a talk, `m1`, at 25 frames a second,
+    /// its places in ticks of 15360.
+    fn project() -> Project {
+        let mut project = Project::sample();
+        project.next_id = 5000;
+        project
+    }
+
+    fn candidates(project: &Project) -> Vec<Candidate> {
+        project.media.iter().cloned().map(Candidate::of).collect()
+    }
+
+    /// A file as `media.inspect` answers it: with no id, `seconds` long.
+    fn file(path: &str, seconds: i64) -> Candidate {
+        let mut media = Project::sample().media.remove(0);
+        media.id = String::new();
+        media.path = path.to_owned();
+        media.name = file_name(path).to_owned();
+        media.facts.duration.ticks = seconds * 15360;
+        Candidate::of(media)
+    }
+
+    /// Media of a file of another editor: of 25 frames a second, with sound.
+    fn media(id: &str, name: &str, path: &str) -> Media {
+        Media {
+            video: Some(Picture {
+                width: 1920,
+                height: 1080,
+                rate: PAL,
+                still: false,
+            }),
+            audio: Some(Sound {
+                rate: 48000,
+                channels: 2,
+            }),
+            ..Media::named(id, name, path)
+        }
+    }
+
+    /// A clip of `length` frames of `media` from its frame `from`, as it is.
+    fn clip(id: &str, media: &str, from: i64, length: i64) -> Clip {
+        let at = |ticks: i64| Time { ticks, scale: 25 };
+        let content = Content::Media {
+            media: media.to_owned(),
+            range: SourceRange {
+                start: at(from),
+                duration: at(length),
+            },
+        };
+        Clip::new(id, media, length, content)
+    }
+
+    fn track(id: &str, kind: TrackKind, clips: Vec<Item>) -> Track {
+        Track {
+            id: id.into(),
+            kind,
+            name: id.into(),
+            enabled: true,
+            locked: false,
+            language: String::new(),
+            items: clips,
+            native: None,
+        }
+    }
+
+    fn timeline(media: Vec<Media>, tracks: Vec<Track>) -> Timeline {
+        Timeline {
+            id: "x".into(),
+            name: "Imported".into(),
+            rate: PAL,
+            width: 1920,
+            height: 1080,
+            sample_rate: 48000,
+            start: 90000,
+            drop_frame: false,
+            tracks,
+            media,
+            markers: vec![],
+            notes: vec![],
+            native: None,
+        }
+    }
+
+    fn boxed(clip: Clip) -> Item {
+        Item::Clip(Box::new(clip))
+    }
+
+    /// The project after the import: its operations applied in their order, each name of the
+    /// transaction written as an id, `$clip1` as `id_clip1`, as the engine would give it one.
+    fn imported(project: &Project, import: &Import) -> Project {
+        fn named(value: &mut Value) {
+            match value {
+                Value::String(text) if text.starts_with('$') => *text = text.replace('$', "id_"),
+                Value::Array(items) => {
+                    for item in items {
+                        named(item);
+                    }
+                }
+                Value::Object(fields) => {
+                    for field in fields.values_mut() {
+                        named(field);
+                    }
+                }
+                _ => {}
+            }
+        }
+        let mut ops = serde_json::to_value(&import.ops).unwrap();
+        named(&mut ops);
+        let ops: Vec<Op> = serde_json::from_value(ops).unwrap();
+        let mut project = project.clone();
+        for op in ops {
+            apply(&mut project, op).unwrap();
+        }
+        project
+    }
+
+    fn noted(import: &Import) -> Vec<(&'static str, String)> {
+        import
+            .notes
+            .iter()
+            .map(|note| {
+                let place = match &note.place {
+                    Place::Timeline => "timeline".to_owned(),
+                    Place::Track(track) => track.clone(),
+                    Place::Item { track, item } => format!("{track}/{item}"),
+                    Place::Media(media) => media.clone(),
+                };
+                (note.kind.name(), place)
+            })
+            .collect()
+    }
+
+    #[test]
+    fn media_is_found_by_reel_and_timecode_then_by_name_then_by_file() {
+        // Media of a card, whose timecode begins at 10:00:00:00, shown from two seconds in.
+        let mut card = media("x1", "A001C003", "file:///D:/cards/A001C003.mov");
+        card.reel = Some("A001".into());
+        card.start = Some(900_000);
+        let cut = timeline(
+            vec![card.clone()],
+            vec![track(
+                "V1",
+                TrackKind::Video,
+                vec![boxed(clip("p", "x1", 50, 100))],
+            )],
+        );
+        let by_file = file("E:/copies/a001c003.MOV", 10);
+        let mut by_name = file("E:/copies/renamed.mov", 10);
+        by_name.media.name = "a001c003".into();
+        let mut by_reel = file("E:/copies/other.mov", 10);
+        by_reel.reel = Some("a001".into());
+        by_reel.start = Some(900_000);
+        let found = |candidates: &[Candidate]| match_media(&cut, &card, candidates);
+        let all = [by_file.clone(), by_name.clone(), by_reel.clone()];
+        assert_eq!(found(&all), Some((2, MatchedBy::ReelAndTimecode)));
+        // A reel whose timecode does not cover what is shown is another tape of that name.
+        let mut elsewhere = by_reel.clone();
+        elsewhere.start = Some(0);
+        let all = [by_file.clone(), by_name.clone(), elsewhere.clone()];
+        assert_eq!(found(&all), Some((1, MatchedBy::ClipName)));
+        // And one whose timecode is not known is not taken by its reel alone.
+        elsewhere.start = None;
+        assert_eq!(
+            found(&[by_file.clone(), elsewhere.clone()]),
+            Some((0, MatchedBy::FileName))
+        );
+        assert_eq!(found(&[elsewhere]), None);
+        assert_eq!(found(&[]), None);
+        // Media that names nothing is found by nothing.
+        let nameless = Media::named("x2", "", "");
+        assert_eq!(
+            match_media(&cut, &nameless, &[by_file, by_name, by_reel]),
+            None
+        );
+    }
+
+    #[test]
+    fn what_the_project_has_is_matched_and_the_rest_is_to_be_inspected_once() {
+        let project = project();
+        let cut = timeline(
+            vec![
+                media("x1", "interview", "file:///Z:/elsewhere/TALK.MP4"),
+                media("x2", "b roll", "file:///D:/new/b%20roll.mov"),
+                media("x3", "b roll again", "D:\\new\\b roll.mov"),
+                media("x4", "nowhere", ""),
+            ],
+            vec![],
+        );
+        let wanted = wanted(&cut, &candidates(&project));
+        assert_eq!(
+            wanted.matched,
+            [Matched {
+                media: "x1".into(),
+                with: "m1".into(),
+                by: MatchedBy::FileName
+            }]
+        );
+        assert_eq!(wanted.inspect, ["D:/new/b roll.mov"]);
+    }
+
+    #[test]
+    fn a_timeline_of_the_studio_is_added_as_it_was() {
+        let project = from_model::tests::cut();
+        let exchanged = from_model::timeline(&project, "t1").unwrap();
+        let import = import(&exchanged, &candidates(&project), &[]).unwrap();
+        // Its media is the project's: the timeline alone is added.
+        let [Op::AddTimeline {
+            timeline: added,
+            index: None,
+        }] = import.ops.as_slice()
+        else {
+            panic!("one operation: {:?}", import.ops);
+        };
+        assert_eq!(
+            (added.id.as_str(), added.name.as_str()),
+            (TIMELINE, "Timeline 1")
+        );
+        let was = &project.timelines[0];
+        let now = imported(&project, &import);
+        let [_, again] = now.timelines.as_slice() else {
+            panic!("two timelines");
+        };
+        assert_eq!(again.tracks.len(), was.tracks.len());
+        for (track, of_old) in again.tracks.iter().zip(&was.tracks) {
+            assert_eq!((&track.id, track.kind), (&of_old.id, of_old.kind));
+            assert_eq!(track.clips.len(), of_old.clips.len());
+            for (clip, old) in track.clips.iter().zip(&of_old.clips) {
+                let mut same = clip.clone();
+                same.id.clone_from(&old.id);
+                assert_eq!(&same, old);
+            }
+            let cut = |x: &ModelTransition| (x.kind, x.length, x.align);
+            let transitions: Vec<_> = track.transitions.iter().map(cut).collect();
+            assert_eq!(
+                transitions,
+                of_old.transitions.iter().map(cut).collect::<Vec<_>>()
+            );
+            let said = |q: &Cue| (q.start, q.length, q.text.clone());
+            let cues: Vec<_> = track.cues.iter().map(said).collect();
+            assert_eq!(cues, of_old.cues.iter().map(said).collect::<Vec<_>>());
+            assert_eq!(track.language, of_old.language);
+        }
+        // Nothing is beside it, and nothing is noted but what the timeline was exchanged
+        // without.
+        assert_eq!(import.beside, Beside::default());
+        assert_eq!(noted(&import), [("title_style", "V1/c3".to_owned())]);
+    }
+
+    /// A cut of another editor: a clip of a new file with a name, a marker and its sound, a
+    /// dissolve into a clip of the talk, a clip of a file that is gone, a clip from beyond
+    /// the end of its file, and a title.
+    fn foreign() -> Timeline {
+        let mut new = media("a", "b roll", "file:///D:/new/b%20roll.mov");
+        // The file that is imported says that its source begins at 01:00:00:00.
+        new.start = Some(90000);
+        let gone = media("b", "lost", "file:///D:/gone/lost.mov");
+        let talk = media("c", "TALK.mp4", "");
+        let mut first = clip("p1", "a", 25, 50);
+        first.own_name = Some("Opening".into());
+        first.name = "Opening".into();
+        first.link = Some("L".into());
+        first.markers = vec![Marker {
+            at: 10,
+            length: 0,
+            color: "BLUE".into(),
+            name: "Look".into(),
+            note: String::new(),
+        }];
+        first.transform = Some(Transform {
+            x: Keyed {
+                value: 0.0,
+                keys: vec![
+                    KeyPoint {
+                        at: Time { ticks: 1, scale: 1 },
+                        value: 0.0,
+                    },
+                    KeyPoint {
+                        at: Time { ticks: 3, scale: 1 },
+                        value: 0.5,
+                    },
+                ],
+            },
+            y: Keyed::fixed(0.0),
+            scale: Keyed::fixed(1.25),
+            rotation: Keyed::fixed(0.0),
+            opacity: Keyed::fixed(1.0),
+        });
+        first.composite = Some("screen".into());
+        let dissolve = Item::Transition(Transition {
+            id: "x".into(),
+            kind: TransitionKind::Dissolve,
+            before: 5,
+            after: 5,
+            native: None,
+        });
+        let mut fast = clip("p2", "c", 100, 40);
+        fast.timing = Timing::Constant(SignedSpeed { num: 2, den: 1 });
+        let title = Clip::new("t1", "Fin", 20, Content::Title { text: "Fin".into() });
+        let picture = vec![
+            boxed(first),
+            dissolve,
+            boxed(fast),
+            boxed(clip("p3", "b", 0, 30)),
+            boxed(clip("p4", "a", 600, 30)),
+            boxed(title),
+        ];
+        let mut sound = clip("s1", "a", 25, 50);
+        sound.link = Some("L".into());
+        sound.level = Some(Keyed::fixed(-6.0));
+        let mut cut = timeline(
+            vec![new, gone, talk],
+            vec![
+                track("V1", TrackKind::Video, picture),
+                track(
+                    "A7",
+                    TrackKind::Audio,
+                    vec![Item::Gap(Gap { length: 0 }), boxed(sound)],
+                ),
+            ],
+        );
+        cut.markers = vec![Marker {
+            at: 60,
+            length: 0,
+            color: "RED".into(),
+            name: "Check".into(),
+            note: String::new(),
+        }];
+        cut
+    }
+
+    #[test]
+    #[allow(clippy::too_many_lines)]
+    fn a_cut_of_another_editor_is_added_with_its_new_media_in_one_transaction() {
+        let project = project();
+        let cut = foreign();
+        let asked = wanted(&cut, &candidates(&project));
+        assert_eq!(asked.matched.len(), 1);
+        assert_eq!(asked.inspect, ["D:/new/b roll.mov", "D:/gone/lost.mov"]);
+        let inspected = [
+            Inspected {
+                path: "D:/new/b roll.mov".into(),
+                found: Some(file("D:/new/b roll.mov", 20)),
+            },
+            Inspected {
+                path: "D:/gone/lost.mov".into(),
+                found: None,
+            },
+        ];
+        let import = import(&cut, &candidates(&project), &inspected).unwrap();
+        // The new file, the timeline, and the two clips of one source in their group.
+        let written = serde_json::to_value(&import.ops).unwrap();
+        let ops: Vec<_> = written
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|op| &op["op"])
+            .collect();
+        assert_eq!(ops, ["add_media", "add_timeline", "set_clip", "set_clip"]);
+        assert_eq!(written[0]["media"]["id"], "$media1");
+        assert_eq!(written[0]["media"]["path"], "D:/new/b roll.mov");
+        assert_eq!(
+            written[2],
+            json!({ "op": "set_clip", "timeline": "$timeline", "id": "$clip1", "link": "$link1" })
+        );
+        assert_eq!(written[3]["id"], "$clip5");
+        assert_eq!(written[3]["link"], "$link1");
+        let added = &written[1]["timeline"];
+        assert_eq!(added["id"], "$timeline");
+        assert_eq!(added["name"], "Imported");
+        let tracks: Vec<_> = added["tracks"].as_array().unwrap().iter().collect();
+        assert_eq!(
+            (&tracks[0]["id"], &tracks[1]["id"]),
+            (&json!("V1"), &json!("A1"))
+        );
+        // The clip of the new file: a second into it, since its source and the file both
+        // begin at the timecode that the imported file names.
+        let clips = tracks[0]["clips"].as_array().unwrap();
+        let places: Vec<_> = clips
+            .iter()
+            .map(|clip| {
+                (
+                    clip["id"].as_str().unwrap(),
+                    clip["start"].as_i64().unwrap(),
+                )
+            })
+            .collect();
+        assert_eq!(places, [("$clip1", 0), ("$clip2", 50), ("$clip4", 150)]);
+        assert_eq!(
+            clips[0]["source"],
+            json!({ "kind": "media", "media": "$media1", "in": { "ticks": 15360, "scale": 15360 } })
+        );
+        assert_eq!(clips[0]["composite"], "screen");
+        assert_eq!(clips[0]["transform"]["scale"], 1.25);
+        // Its keys, at one second and three of its source, are at frames 25 and 75.
+        assert_eq!(
+            clips[0]["transform"]["x"],
+            json!({ "keys": [
+                { "frame": 25, "value": 0.0, "interp": "linear" },
+                { "frame": 75, "value": 0.5, "interp": "linear" },
+            ] })
+        );
+        // The clip of the talk is of the media that the project has, found by its name.
+        assert_eq!(clips[1]["source"]["media"], "m1");
+        assert_eq!(clips[1]["source"]["in"]["ticks"], 61440);
+        assert_eq!(clips[1]["speed"], json!({ "num": 2, "den": 1 }));
+        assert_eq!(clips[2]["source"]["kind"], "title");
+        assert_eq!(
+            tracks[0]["transitions"],
+            json!([{
+                "id": "$transition1", "kind": "dissolve", "left": "$clip1", "right": "$clip2",
+                "length": 10, "align": "center",
+                "fade_in_level_db": added["tracks"][0]["transitions"][0]["fade_in_level_db"],
+                "fade_out_level_db": added["tracks"][0]["transitions"][0]["fade_out_level_db"],
+            }])
+        );
+        assert_eq!(tracks[1]["clips"][0]["gain_db"], -6.0);
+        // The timeline starts at the timecode of the file and has its marker; the first clip
+        // has its name and its marker, at the place of its source that its frame 10 shows: a
+        // second into the file, where the clip begins, and ten frames.
+        assert_eq!(
+            added["start_timecode"],
+            json!({ "frame": 90000, "drop_frame": false })
+        );
+        assert_eq!(
+            added["markers"],
+            json!([{
+                "id": "", "at": 60, "length": 0, "color": "red", "name": "Check", "note": "",
+            }])
+        );
+        assert_eq!(clips[0]["name"], "Opening");
+        assert_eq!(
+            clips[0]["markers"],
+            json!([{
+                "id": "", "at": 21504, "length": 0, "color": "blue", "name": "Look", "note": "",
+            }])
+        );
+        assert_eq!(clips[1].get("name"), None);
+        // What the model cannot hold is beside it.
+        let beside = &import.beside;
+        let offline: Vec<_> = beside
+            .offline
+            .iter()
+            .map(|m| (m.id.as_str(), m.offline))
+            .collect();
+        assert_eq!(offline, [("b", true)]);
+        let left_out: Vec<_> = beside
+            .left_out
+            .iter()
+            .map(|left| (left.track.as_str(), left.at, left.clip.id.as_str()))
+            .collect();
+        assert_eq!(left_out, [("V1", 90, "p3"), ("V1", 120, "p4")]);
+        assert_eq!(
+            noted(&import),
+            [
+                ("offline", "b".to_owned()),
+                ("offline", "V1/p3".to_owned()),
+                ("source_timecode", "V1/p4".to_owned()),
+            ]
+        );
+        // And the engine takes it: the project then has the file and the timeline.
+        let now = imported(&project, &import);
+        assert_eq!(now.media.len(), 2);
+        assert_eq!(now.media[1].id, "id_media1");
+        let added = &now.timelines[1];
+        assert_eq!(added.tracks[0].clips.len(), 3);
+        // Its markers were given ids, and that of the clip is shown at its frame.
+        assert_eq!(
+            (added.start_timecode.frame, added.markers.len()),
+            (90000, 1)
+        );
+        assert!(added.markers[0].id.starts_with('r'));
+        let shown = added.tracks[0].clips[0].markers_shown(PAL);
+        assert_eq!(shown.len(), 1);
+        assert_eq!(shown[0].0, 10);
+        let linked = |clip: &ModelClip| clip.link.clone();
+        assert_eq!(
+            linked(&added.tracks[0].clips[0]),
+            Some("id_link1".to_owned())
+        );
+        assert_eq!(
+            linked(&added.tracks[1].clips[0]),
+            Some("id_link1".to_owned())
+        );
+        assert_eq!(linked(&added.tracks[0].clips[1]), None);
+    }
+
+    #[test]
+    fn the_timecode_of_the_file_says_where_a_clip_begins_where_it_is_known() {
+        let project = project();
+        let cut = foreign();
+        // The file itself begins at 00:59:59:00: a second before what the imported file said.
+        let mut found = file("D:/new/b roll.mov", 20);
+        found.start = Some(90000 - 25);
+        let inspected = [Inspected {
+            path: "D:/new/b roll.mov".into(),
+            found: Some(found),
+        }];
+        let import = import(&cut, &candidates(&project), &inspected).unwrap();
+        let written = serde_json::to_value(&import.ops).unwrap();
+        let first = &written[1]["timeline"]["tracks"][0]["clips"][0];
+        assert_eq!(first["source"]["in"]["ticks"], 2 * 15360);
+    }
+
+    #[test]
+    fn media_of_another_rate_is_noted_and_the_rate_of_the_timeline_is_kept() {
+        let project = project();
+        let mut cut = foreign();
+        cut.rate = Rate { num: 30, den: 1 };
+        cut.tracks.truncate(1);
+        cut.tracks[0].items.truncate(1);
+        let inspected = [Inspected {
+            path: "D:/new/b roll.mov".into(),
+            found: Some(file("D:/new/b roll.mov", 20)),
+        }];
+        let import = import(&cut, &candidates(&project), &inspected).unwrap();
+        let rates: Vec<_> = import
+            .notes
+            .iter()
+            .filter(|note| note.kind == NoteKind::Rate)
+            .map(|note| note.place.clone())
+            .collect();
+        assert_eq!(rates, [Place::Media("a".into()), Place::Media("c".into())]);
+        assert!(import.notes[0]
+            .reason
+            .contains("the rate of the timeline is kept"));
+        let now = imported(&project, &import);
+        assert_eq!(now.timelines[1].rate, Rate { num: 30, den: 1 });
+        // 50 frames of 30 a second, from one second into the file.
+        let clip = &now.timelines[1].tracks[0].clips[0];
+        assert_eq!((clip.length, clip.source_in().unwrap().ticks), (50, 15360));
+    }
+
+    #[test]
+    fn what_the_model_refuses_is_left_out_with_its_reason() {
+        let project = project();
+        // A dissolve at the very end of the talk, which has no more to show beyond the cut;
+        // a clip a thousand times as fast; and a title on a track of sound.
+        let mut racing = clip("p3", "c", 0, 1);
+        racing.timing = Timing::Constant(SignedSpeed { num: 1000, den: 1 });
+        let dissolve = Item::Transition(Transition {
+            id: "x".into(),
+            kind: TransitionKind::Dissolve,
+            before: 5,
+            after: 5,
+            native: None,
+        });
+        let picture = vec![
+            boxed(clip("p1", "c", 200, 50)),
+            dissolve,
+            boxed(clip("p2", "c", 0, 50)),
+            boxed(racing),
+        ];
+        let title = Clip::new("t1", "Fin", 20, Content::Title { text: "Fin".into() });
+        let cut = timeline(
+            vec![media("c", "talk.mp4", "")],
+            vec![
+                track("V1", TrackKind::Video, picture),
+                track("A1", TrackKind::Audio, vec![boxed(title)]),
+            ],
+        );
+        let import = import(&cut, &candidates(&project), &[]).unwrap();
+        assert_eq!(
+            noted(&import),
+            [
+                ("limit", "V1/p3".to_owned()),
+                ("transition", "V1/x".to_owned()),
+                ("limit", "A1/t1".to_owned()),
+            ]
+        );
+        assert!(import.notes[1].reason.contains("its clips meet in a cut"));
+        let now = imported(&project, &import);
+        let added = &now.timelines[1];
+        assert_eq!(added.tracks[0].clips.len(), 2);
+        assert_eq!(added.tracks[0].transitions, Vec::<ModelTransition>::new());
+        assert_eq!(added.tracks[1].clips, Vec::<ModelClip>::new());
+        // A timeline that the model does not take at all is refused whole.
+        let mut odd = cut;
+        odd.width = 1921;
+        assert!(matches!(
+            super::import(&odd, &candidates(&project), &[]),
+            Err(ToModelError::Refused(_))
+        ));
+    }
+}

@@ -48,6 +48,7 @@ use crate::view::{Monitor, Viewer};
 
 mod clipboard;
 mod facts;
+mod interchange;
 mod metadata;
 mod refresh;
 mod sound;
@@ -1535,6 +1536,9 @@ async fn dispatch(
     match method {
         "project.get" => project_get(engine, connection, id, params).await,
         "timeline.duration" => timeline_duration(engine, connection, id, params).await,
+        "timeline.export" | "timeline.import" => {
+            interchange::call(engine, connection, kind, id, method, params).await
+        }
         "transaction.apply" => transaction_apply(engine, connection, kind, id, params).await,
         "history.undo" | "history.redo" => {
             history_step(engine, connection, kind, id, method, params).await

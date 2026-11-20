@@ -24,6 +24,8 @@ kamadak-exif.workspace = true
 # and the export is built on.
 columbina-audio = { path = "../audio" }
 columbina-compose = { path = "../compose" }
+# The files that other editors exchange a timeline by (`timeline.export`, `timeline.import`).
+columbina-interchange = { path = "../interchange" }
 # The reader of .cube files, which luts.list parses each file with for its kind.
 columbina-lut = { path = "../lut" }
 columbina-media = { path = "../media" }

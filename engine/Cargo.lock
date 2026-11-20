@@ -317,6 +317,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "columbina-interchange"
+version = "0.1.0"
+dependencies = [
+ "columbina-model",
+ "roxmltree",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "columbina-lut"
 version = "0.1.0"
 dependencies = [
@@ -378,6 +388,7 @@ dependencies = [
  "base64",
  "columbina-audio",
  "columbina-compose",
+ "columbina-interchange",
  "columbina-lut",
  "columbina-media",
  "columbina-model",

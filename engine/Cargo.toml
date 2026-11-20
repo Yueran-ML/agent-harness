@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/model", "crates/store", "crates/server", "crates/media", "crates/view", "crates/compose", "crates/lut", "crates/ocio", "crates/track", "crates/audio", "crates/stretch"]
+members = ["crates/model", "crates/store", "crates/server", "crates/media", "crates/view", "crates/compose", "crates/lut", "crates/ocio", "crates/track", "crates/audio", "crates/stretch", "crates/interchange"]
 
 [workspace.package]
 edition = "2021"
@@ -63,6 +63,10 @@ windows = { version = "=0.62.2", features = [
     "Win32_UI_Input_KeyboardAndMouse",
     "Win32_UI_WindowsAndMessaging",
 ] }
+# The XML of the files that are exchanged with other editors, read (crates/interchange): a tree
+# of the whole text, with no dependency of its own. The version that the lock already has, for
+# the fonts of Linux.
+roxmltree = "=0.20.0"
 
 [workspace.lints.rust]
 unsafe_code = "deny"

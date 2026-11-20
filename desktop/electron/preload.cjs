@@ -5,8 +5,11 @@ const idsOf = (ids) => (Array.isArray(ids) ? ids.filter((id) => typeof id === 's
 const fieldsOf = (value, fields) => (value === null || typeof value !== 'object' || Array.isArray(value) ? value
   : Object.fromEntries(fields.filter((field) => value[field] !== undefined).map((field) => [field, value[field]])));
 const soundOf = (audio) => {
-  const sound = fieldsOf(audio, ['bus', 'rate', 'codec', 'bitrate', 'normalize']);
-  return sound === audio || sound.normalize === undefined ? sound : { ...sound, normalize: fieldsOf(sound.normalize, ['standard', 'target', 'mode']) };
+  const sound = fieldsOf(audio, ['bus', 'buses', 'split_channels', 'rate', 'codec', 'bitrate', 'normalize']);
+  if (sound === audio) return sound;
+  // The list of buses is copied, as the list of subtitle tracks is.
+  const copied = Array.isArray(sound.buses) ? { ...sound, buses: [...sound.buses] } : sound;
+  return copied.normalize === undefined ? copied : { ...copied, normalize: fieldsOf(copied.normalize, ['standard', 'target', 'mode']) };
 };
 const subscribe = (channel, callback) => {
   const listener = (_event, value) => callback(value);

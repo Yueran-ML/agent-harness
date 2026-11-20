@@ -108,8 +108,8 @@ pub use decode::{
 pub use encode::{
     encoders_for, encoders_for_picture, lacks_b_frames, mxf_takes, opens, AudioCodec,
     AudioSettings, BitRate, Codec, ColorTags, ContentLight, DnxProfile, EncoderPath, Mastering,
-    ProResProfile, Profile, Quality, SoundWriter, Timecode, VideoOptions, VideoSettings, Writer,
-    AUDIO_BIT_RATE, DNXHR_LEAST,
+    ProResProfile, Profile, Quality, SoundTrack, SoundWriter, Timecode, Tracks, VideoOptions,
+    VideoSettings, Writer, AUDIO_BIT_RATE, DNXHR_LEAST,
 };
 pub use error::MediaError;
 pub use identity::identity;

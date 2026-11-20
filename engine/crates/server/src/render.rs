@@ -22,9 +22,9 @@ use columbina_compose::{
     Transform, YuvCoding,
 };
 use columbina_media::{
-    AudioSettings, BitRate, Codec, ColorTags, ContentLight, DnxProfile, EncoderPath, Hardware,
-    Mastering, MediaError, NativePicture, Picture, ProResProfile, Profile, Quality, SoundWriter,
-    Timecode, VideoOptions, VideoSettings, Writer,
+    BitRate, Codec, ColorTags, ContentLight, DnxProfile, EncoderPath, Hardware, Mastering,
+    MediaError, NativePicture, Picture, ProResProfile, Profile, Quality, SoundWriter, Timecode,
+    Tracks, VideoOptions, VideoSettings, Writer,
 };
 use columbina_model::fusion::{self, Fused};
 use columbina_model::{resolve, Project, TrackKind};
@@ -569,7 +569,11 @@ impl Plan {
                     "export to .mp4 (h264, hevc, av1), .mov (h264, hevc, prores, dnxhr) or .mxf \
                      (dnxhr)",
                 )),
-                (_, None) => return Err(Fault::params("export the sound alone to .wav or .m4a")),
+                (_, None) => {
+                    return Err(Fault::params(
+                        "export the sound alone to .wav, .m4a, .flac, .mp3 or .opus",
+                    ))
+                }
             };
         // A film of a timeline without sound, its sound not asked for, needs no bus.
         let sound = if request.audio.is_none() && codec.is_some() && !has_sound(timeline) {
@@ -796,26 +800,24 @@ impl Worker {
         self.told = Some(Instant::now());
     }
 
-    fn writer(
-        &mut self,
-        outputs: &mut output::Files,
-        audio: Option<AudioSettings>,
-    ) -> Result<Writer, String> {
+    fn writer(&mut self, outputs: &mut output::Files, tracks: &Tracks) -> Result<Writer, String> {
         let tags = tags_of(&self.plan.output);
         let (asked, codec) = (self.plan.options, self.plan.video.map(|video| video.codec));
         let named = self.plan.encoder;
-        self.writer_with(outputs, audio, |path, video, audio| {
+        self.writer_with(outputs, tracks, |path, video, tracks| {
             // The ProRes written where no encoder of the card opens is what it always was: what
             // was asked of the codec that could not be written is not asked of it, but the
             // timecode of the file.
             if Some(video.codec) != codec {
                 let options = fallen_back(&asked);
-                return Writer::create_with(path, video, audio, &tags, &options);
+                return Writer::create_with_tracks(path, video, tracks, &tags, &options);
             }
             match named {
                 // The encoder asked for by its name, and no other.
-                Some(encoder) => Writer::create_on_with(path, encoder, video, audio, &tags, &asked),
-                None => Writer::create_with(path, video, audio, &tags, &asked),
+                Some(encoder) => {
+                    Writer::create_on_with_tracks(path, encoder, video, tracks, &tags, &asked)
+                }
+                None => Writer::create_with_tracks(path, video, tracks, &tags, &asked),
             }
         })
     }
@@ -823,8 +825,8 @@ impl Worker {
     fn writer_with(
         &mut self,
         outputs: &mut output::Files,
-        audio: Option<AudioSettings>,
-        mut open: impl FnMut(&Path, VideoSettings, Option<AudioSettings>) -> Result<Writer, MediaError>,
+        tracks: &Tracks,
+        mut open: impl FnMut(&Path, VideoSettings, &Tracks) -> Result<Writer, MediaError>,
     ) -> Result<Writer, String> {
         let mut movie = outputs
             .add(&self.plan.path)
@@ -833,7 +835,7 @@ impl Worker {
             .plan
             .video
             .ok_or("an export of sound alone has no picture")?;
-        let writer = match open(&movie, video, audio) {
+        let writer = match open(&movie, video, tracks) {
             Ok(writer) => writer,
             // Only a codec of the graphics card has ProRes written in its place.
             Err(MediaError::NoEncoder(why))
@@ -862,7 +864,7 @@ impl Worker {
                     "hardware encoding is unavailable ({why}); writing ProRes to {}",
                     self.plan.path.display()
                 ));
-                open(&movie, video, audio).map_err(|error| error.to_string())?
+                open(&movie, video, tracks).map_err(|error| error.to_string())?
             }
             Err(error) => return Err(error.to_string()),
         };
@@ -943,6 +945,29 @@ impl Worker {
         sound::Mix::start(project, self.plan.timeline, &plan, finish, at).map(Some)
     }
 
+    /// The sound of each bus of the export, in the order of its plan: the first as
+    /// [`Worker::mix`] makes it, with its Audio Normalization, and each bus after it started at
+    /// the same sample, by a graph of its own. None for a film without sound.
+    fn mixes(
+        &mut self,
+        project: &Arc<Project>,
+        timeline: &columbina_model::Timeline,
+    ) -> Result<Vec<sound::Mix>, String> {
+        let Some(first) = self.mix(project, timeline)? else {
+            return Ok(Vec::new());
+        };
+        let mut mixes = vec![first];
+        if let Some(plan) = &self.plan.sound {
+            let at = sample_at(timeline, self.plan.range.start, timeline.sample_rate)?;
+            let index = self.plan.timeline;
+            for bus in &plan.more {
+                let finish = columbina_audio::deliver::Finish::default();
+                mixes.push(sound::Mix::of_bus(project, index, plan, bus, finish, at)?);
+            }
+        }
+        Ok(mixes)
+    }
+
     /// Adds `why` to the message of the export.
     fn tell_too(&mut self, why: &str) {
         self.message = Some(match self.message.take() {
@@ -960,22 +985,29 @@ impl Worker {
         let project = Arc::clone(&self.plan.project);
         let timeline = &project.timelines[self.plan.timeline];
         self.tell("running");
-        let mut mix = self.mix(&project, timeline)?;
+        let mut mixes = self.mixes(&project, timeline)?;
         self.cancelled()?;
         // The frames a second are of the frames written, not of the measuring before them.
         self.since = Instant::now();
-        let audio = match (&mix, &self.plan.sound) {
-            (Some(mix), Some(plan)) => Some(sound::settings(plan, mix.layout())),
-            _ => None,
+        // A track for each bus, or for each channel of each: one without a name, of a bus
+        // asked for as it always was.
+        let tracks = match &self.plan.sound {
+            Some(plan) => sound::tracks(plan, &mixes),
+            None => Tracks::default(),
         };
+        let split = self.plan.sound.as_ref().is_some_and(|plan| plan.split);
         let mut outputs = output::Files::new(self.plan.replace);
         let mut file = if self.plan.video.is_some() {
-            File::Movie(self.writer(&mut outputs, audio)?)
+            File::Movie(self.writer(&mut outputs, &tracks)?)
         } else {
             let part = outputs
                 .add(&self.plan.path)
                 .map_err(|error| error.to_string())?;
-            let settings = audio.ok_or("an export of sound alone has sound")?;
+            let settings = tracks
+                .sounds
+                .first()
+                .map(|track| track.settings)
+                .ok_or("an export of sound alone has sound")?;
             let writer = SoundWriter::create(&part, settings).map_err(|error| error.to_string())?;
             self.encoder = Some(writer.encoder().into());
             File::Sound(writer)
@@ -1040,13 +1072,33 @@ impl Worker {
                 })?;
             }
             self.frame += 1;
-            if let Some(mix) = &mut mix {
+            if !mixes.is_empty() {
                 let rate = self.plan.sound.as_ref().map_or(48_000, |plan| plan.rate);
                 let end = sample_at(timeline, self.frame, rate)?;
                 let needed = usize::try_from(end - samples).map_err(|_| "invalid audio block")?;
-                let run = mix.take(needed)?;
-                file.audio(&run)
-                    .map_err(|error| format!("the sound encoder failed: {error}"))?;
+                let failed = |error: MediaError| format!("the sound encoder failed: {error}");
+                // The tracks in the order of the buses; of a bus whose channels are each a
+                // track, in the order that the file has its channels.
+                let mut track = 0;
+                for mix in &mut mixes {
+                    let run = mix.take(needed)?;
+                    if !split {
+                        file.audio_of(track, &run).map_err(failed)?;
+                        track += 1;
+                        continue;
+                    }
+                    let channels = mix.channels();
+                    for channel in 0..channels {
+                        let one: Vec<f32> = run
+                            .iter()
+                            .skip(channel)
+                            .step_by(channels)
+                            .copied()
+                            .collect();
+                        file.audio_of(track, &one).map_err(failed)?;
+                        track += 1;
+                    }
+                }
                 samples = end;
             }
             self.tell("running");
@@ -1486,10 +1538,11 @@ enum File {
 }
 
 impl File {
-    /// Encodes the next samples of the sound.
-    fn audio(&mut self, samples: &[f32]) -> Result<(), MediaError> {
+    /// Encodes the next samples of track `track` of the sound: a film may have several, the
+    /// sound alone has the one.
+    fn audio_of(&mut self, track: usize, samples: &[f32]) -> Result<(), MediaError> {
         match self {
-            File::Movie(writer) => writer.audio(samples),
+            File::Movie(writer) => writer.audio_of(track, samples),
             File::Sound(writer) => writer.audio(samples),
         }
     }
@@ -3570,10 +3623,11 @@ mod tests {
     fn no_hardware(
         path: &Path,
         video: VideoSettings,
-        audio: Option<AudioSettings>,
+        tracks: &Tracks,
     ) -> Result<Writer, MediaError> {
         if video.codec == Codec::ProRes {
-            Writer::create(path, video, audio)
+            let (tags, plain) = (ColorTags::default(), VideoOptions::default());
+            Writer::create_with_tracks(path, video, tracks, &tags, &plain)
         } else {
             Err(MediaError::NoEncoder("no hardware in this test".into()))
         }
@@ -3602,14 +3656,13 @@ mod tests {
         let mut worker = worker(dir.path());
         worker.notify = Arc::new(move |note| seen.lock().unwrap().push(note.clone()));
         worker.plan.video = Some(picture);
-        let by_the_foundation =
-            |path: &Path, video: VideoSettings, audio: Option<AudioSettings>| {
-                let (tags, plain) = (ColorTags::default(), VideoOptions::default());
-                Writer::create_on_with(path, mf, video, audio, &tags, &plain)
-            };
+        let by_the_foundation = |path: &Path, video: VideoSettings, tracks: &Tracks| {
+            let (tags, plain) = (ColorTags::default(), VideoOptions::default());
+            Writer::create_on_with_tracks(path, mf, video, tracks, &tags, &plain)
+        };
         let mut outputs = output::Files::new(false);
         let writer = worker
-            .writer_with(&mut outputs, None, by_the_foundation)
+            .writer_with(&mut outputs, &Tracks::default(), by_the_foundation)
             .unwrap();
         assert_eq!(worker.encoder.as_deref(), Some("h264_mf"));
         assert!(worker.fallback);
@@ -3633,7 +3686,7 @@ mod tests {
         worker.plan.path = dir.path().join("named.mp4");
         let mut outputs = output::Files::new(false);
         let writer = worker
-            .writer_with(&mut outputs, None, by_the_foundation)
+            .writer_with(&mut outputs, &Tracks::default(), by_the_foundation)
             .unwrap();
         assert_eq!(worker.encoder.as_deref(), Some("h264_mf"));
         assert!(!worker.fallback && worker.message.is_none());
@@ -3645,7 +3698,9 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let mut worker = worker(dir.path());
         let mut outputs = output::Files::new(false);
-        let mut writer = worker.writer_with(&mut outputs, None, no_hardware).unwrap();
+        let mut writer = worker
+            .writer_with(&mut outputs, &Tracks::default(), no_hardware)
+            .unwrap();
         assert_eq!(worker.plan.path, dir.path().join("film.mov"));
         assert_eq!(worker.encoder.as_deref(), Some("prores_ks"));
         assert!(worker.fallback);
@@ -3683,7 +3738,9 @@ mod tests {
         std::fs::write(&path, b"keep existing movie").unwrap();
         let mut worker = worker(dir.path());
         let mut outputs = output::Files::new(false);
-        assert!(worker.writer_with(&mut outputs, None, no_hardware).is_err());
+        assert!(worker
+            .writer_with(&mut outputs, &Tracks::default(), no_hardware)
+            .is_err());
         drop(outputs);
         assert_eq!(std::fs::read(&path).unwrap(), b"keep existing movie");
         assert!(!dir.path().join("film.mp4.part").exists());

@@ -243,7 +243,7 @@ Before `hello`, every other request is refused with `-32600`.
 | `track.stop` | `{job}` | `{}`; the track ends between frames, keeping what it tracked (a measure of `track.stabilize` keeps nothing) |
 | `track.edit` | `{grade,node,window,revision?,edit:{kind,...}}` | `{revision}`; one step to undo (see Window tracking) |
 | `track.stabilize` | `{timeline,clip,revision,method?}` | `{job,first,last,frame_size,method}` at once, then `track.progress` and `track.state`; the motion of the whole picture of the clip measured over every frame that it shows, and written as the analysis of its stabilizer at the end, one step to undo (see The stabilizer) |
-| `render.start` | `{"timeline":"t1", "path":"<file>", "codec":"h264", "quality":"high", "range"?:{"from":0,"to":250}, "subtitle_tracks"?:["S1"], "replace"?:false, "revision"?:n, "audio"?:{"bus"?, "rate"?, "codec"?, "bitrate"?, "normalize"?}, "profile"?:"hq", "alpha"?:false, "size"?:{"width", "height", "scaling"?}, "bitrate"?:{"average", "max"?}, "keyframe_interval"?:n, "b_frames"?:n, "encoder"?:"hevc_nvenc", "start_timecode"?:"01:00:00:00"}`, or with `"video":null` and no `codec` or `quality` (and nothing else of a picture) for the sound alone | `{"job": "render-1"}` (see Rendering a timeline, and The sound of an export) |
+| `render.start` | `{"timeline":"t1", "path":"<file>", "codec":"h264", "quality":"high", "range"?:{"from":0,"to":250}, "subtitle_tracks"?:["S1"], "replace"?:false, "revision"?:n, "audio"?:{"bus"?, "buses"?, "split_channels"?, "rate"?, "codec"?, "bitrate"?, "normalize"?}, "profile"?:"hq", "alpha"?:false, "size"?:{"width", "height", "scaling"?}, "bitrate"?:{"average", "max"?}, "keyframe_interval"?:n, "b_frames"?:n, "encoder"?:"hevc_nvenc", "start_timecode"?:"01:00:00:00"}`, or with `"video":null` and no `codec` or `quality` (and nothing else of a picture) for the sound alone | `{"job": "render-1"}` (see Rendering a timeline, and The sound of an export) |
 | `render.cancel` | `{"job": "render-1"}` | `{}` |
 | `audio.meters` | `{"timeline": "t1", "reset"?: false}` | what the meters of the timeline show now: `{"timeline", "playing", "rate": 30, "scale", "strips": [...], "control_room", "loudness": {...}, "lost"}` (see Meters, loudness and the analysis of sound) |
 | `audio.loudness` | `{"timeline": "t1", "action"?: "start" \| "pause" \| "reset" \| "reset_peak"}` | the loudness meter after the action: `{"running", "standard", "target", "momentary", ...}` |
@@ -6987,7 +6987,7 @@ commits to it; and any client may send transactions. So:
 | `-32700` | the line is not JSON (id `null`) | |
 | `-32600` | not a request object, `jsonrpc` is not `"2.0"`, no `method`, a bad `id` (answered with id `null`), a request before `hello`, a second `hello`, a `hello` of another protocol, a line over 16 MiB, `view.*` or `engine.yield` from a client that is not the desktop | `{"reason": "protocol", "supported": [2]}` for a `hello` of another protocol |
 | `-32601` | no such method; `view.*` (but `view.sample` of a frame drawn off screen), `transport.*` and `scopes.*` (but `scopes.statistics` of a frame drawn off screen) in a `--headless` engine; `media.make_proxy` in an engine that makes no proxies; `engine.yield` in an engine that is not headless | |
-| `-32602` | params are not what the method takes (or not an object); an operation that cannot be read; a bad `$name`; a speed of `transport.play` out of −8…8 or 0; `transport.scrub_audio`, `transport.loop` or `transport.play_range` of the source monitor (`{"reason": "monitor"}`); a range of `transport.play_range` that begins before 0 or does not end after it begins (`{"reason": "range"}`); a `level` of `audio.monitor` over 0 dB (`{"reason": "level"}`); `transport.load` of media or a timeline not in the project; `timeline.duration` of a timeline not there; `media.import` or `media.inspect` with no paths or a relative path; `media.thumbnail`, `media.waveform` or `media.make_proxy` of media not there; `media.metadata` of media not there or whose picture is not a still (`{"reason": "not_still", "media": "..."}`); `media.waveform` of a `stream` that is not a stream of sound of the media, or of a `mix` naming a source channel that the media does not have; `media.thumbnail` of a frame outside the media, a height outside 1…270 or a width over 16384; a bad parent or rectangle of `view.*`; `render.start` with a bad path, codec, quality, `profile`, `alpha`, `size`, `bitrate`, `keyframe_interval`, `b_frames`, `encoder`, `start_timecode`, timeline, range (an empty timeline has none, so it cannot be exported), `subtitle_tracks` or `audio` (see The sound of an export), and `render.cancel` of a job that is not there; `scopes.*` with bad settings, a scope that is not the connection's, too many scopes or bins out of range; `luts.list` with a `folder` outside the roots; `grade.export_lut` of a size, path, grade or node that it does not take; `transaction.apply` with a `gesture` id that is empty or longer than 64 characters; `view.sample` off the frame or of an even size, and `view.sample` or `scopes.statistics` naming a node that cannot be drawn; `viewer.fusion`, or a `fusion` of `view.sample` or `scopes.statistics`, naming a clip or a node of a composition that the timeline has not | `{"index": i, "reason": "invalid_op"}` for an operation that cannot be read; see names above; `{"reason": "speed"}`; `{"index": i, "path": "...", "reason": "relative"}`; `{"reason": "parent"}` or `{"reason": "rect"}` (`view.*`); `{"reason": "missing", "media": "..."}` or `{"reason": "missing", "timeline": "..."}` (`render.start` too); `{"reason": "stream", "stream": n}` (`media.waveform`, also of a `mix`); `{"reason": "channel", "stream": n, "channel": c}` (a `mix` of `media.waveform`); `{"reason": "out_of_range", "frame": n}`; `{"reason": "subtitle_track", "track": "..."}` for a `subtitle_tracks` entry that is not a subtitle track of the timeline, or is named twice; `{"reason": "profile" \| "alpha" \| "size" \| "video_bitrate" \| "keyframe_interval" \| "b_frames" \| "encoder" \| "start_timecode" \| "frame_rate" \| "hdr_codec"}` (the picture of `render.start`, see The picture of an export); `{"reason": "bus" \| "rate" \| "audio_codec" \| "bitrate" \| "standard" \| "target", ...}` (the `audio` of `render.start`); `{"reason": "settings" \| "missing" \| "too_many" \| "bins", ...}` (`scopes.*`, see Scopes); `{"reason": "outside_roots", "folder": "..."}` (`luts.list`); `{"reason": "size" \| "path" \| "missing" \| "not_a_corrector" \| "cannot_bake", ...}` (`grade.export_lut`, see Generate LUT); `{"reason": "gesture"}`; `{"reason": "outside" \| "size" \| "monitor" \| "node" \| "grade" \| "timeline" \| "clip"}` (see Samples and the pointer); `{"reason": "clip" \| "wrong_track" \| "node" \| "monitor" \| "fusion", ...}` (see The Fusion view) |
+| `-32602` | params are not what the method takes (or not an object); an operation that cannot be read; a bad `$name`; a speed of `transport.play` out of −8…8 or 0; `transport.scrub_audio`, `transport.loop` or `transport.play_range` of the source monitor (`{"reason": "monitor"}`); a range of `transport.play_range` that begins before 0 or does not end after it begins (`{"reason": "range"}`); a `level` of `audio.monitor` over 0 dB (`{"reason": "level"}`); `transport.load` of media or a timeline not in the project; `timeline.duration` of a timeline not there; `media.import` or `media.inspect` with no paths or a relative path; `media.thumbnail`, `media.waveform` or `media.make_proxy` of media not there; `media.metadata` of media not there or whose picture is not a still (`{"reason": "not_still", "media": "..."}`); `media.waveform` of a `stream` that is not a stream of sound of the media, or of a `mix` naming a source channel that the media does not have; `media.thumbnail` of a frame outside the media, a height outside 1…270 or a width over 16384; a bad parent or rectangle of `view.*`; `render.start` with a bad path, codec, quality, `profile`, `alpha`, `size`, `bitrate`, `keyframe_interval`, `b_frames`, `encoder`, `start_timecode`, timeline, range (an empty timeline has none, so it cannot be exported), `subtitle_tracks` or `audio` (see The sound of an export), and `render.cancel` of a job that is not there; `scopes.*` with bad settings, a scope that is not the connection's, too many scopes or bins out of range; `luts.list` with a `folder` outside the roots; `grade.export_lut` of a size, path, grade or node that it does not take; `transaction.apply` with a `gesture` id that is empty or longer than 64 characters; `view.sample` off the frame or of an even size, and `view.sample` or `scopes.statistics` naming a node that cannot be drawn; `viewer.fusion`, or a `fusion` of `view.sample` or `scopes.statistics`, naming a clip or a node of a composition that the timeline has not | `{"index": i, "reason": "invalid_op"}` for an operation that cannot be read; see names above; `{"reason": "speed"}`; `{"index": i, "path": "...", "reason": "relative"}`; `{"reason": "parent"}` or `{"reason": "rect"}` (`view.*`); `{"reason": "missing", "media": "..."}` or `{"reason": "missing", "timeline": "..."}` (`render.start` too); `{"reason": "stream", "stream": n}` (`media.waveform`, also of a `mix`); `{"reason": "channel", "stream": n, "channel": c}` (a `mix` of `media.waveform`); `{"reason": "out_of_range", "frame": n}`; `{"reason": "subtitle_track", "track": "..."}` for a `subtitle_tracks` entry that is not a subtitle track of the timeline, or is named twice; `{"reason": "profile" \| "alpha" \| "size" \| "video_bitrate" \| "keyframe_interval" \| "b_frames" \| "encoder" \| "start_timecode" \| "frame_rate" \| "hdr_codec"}` (the picture of `render.start`, see The picture of an export); `{"reason": "bus" \| "rate" \| "audio_codec" \| "bitrate" \| "standard" \| "target" \| "channels" \| "tracks" \| "normalize", ...}` (the `audio` of `render.start`); `{"reason": "settings" \| "missing" \| "too_many" \| "bins", ...}` (`scopes.*`, see Scopes); `{"reason": "outside_roots", "folder": "..."}` (`luts.list`); `{"reason": "size" \| "path" \| "missing" \| "not_a_corrector" \| "cannot_bake", ...}` (`grade.export_lut`, see Generate LUT); `{"reason": "gesture"}`; `{"reason": "outside" \| "size" \| "monitor" \| "node" \| "grade" \| "timeline" \| "clip"}` (see Samples and the pointer); `{"reason": "clip" \| "wrong_track" \| "node" \| "monitor" \| "fusion", ...}` (see The Fusion view) |
 | `-32001` | a transaction, undo or redo was refused; the project is exactly as it was; or `render.start` or `photo.export` was refused before anything was written or taken away (with `{"reason":"stopping"}` while the engine is stopping; with no `data` when the export could not be started) | the refusal, below |
 | `-32002` | `media.import` or `media.inspect`: a file cannot be read; nothing was added. `transport.load`, `media.thumbnail`, `media.waveform`: the file of the media cannot be opened or decoded. `media.metadata`: the file of the still cannot be opened or read. The analysis of the engine stopped (no `data`) | `{"path": "<as sent>", "reason": "...", "message": "..."}`, below |
 | `-32003` | `view.*`: the view cannot be made, there is none, or its window is gone | `{"reason": "..."}`, see The view |
@@ -7324,11 +7324,40 @@ preroll where the graph settles within 10 s.
   (`sample_rate`), and 48000 in `.mxf`, which holds no other. Another rate is made by the windowed sinc that makes the device's rate. AAC
   takes only the rates of the table of MPEG-4 audio: 7350, 8000, 11025, 12000, 16000, 22050,
   24000, 32000, 44100, 48000, 64000, 88200 and 96000.
-- `codec`: `aac` (in `.mp4`, `.mov`, `.m4a`), `pcm_s24le` (in `.mov`, `.wav`, `.mxf`) or
-  `pcm_f32le` (in `.mov`, `.wav`); by default `pcm_s24le` in `.wav` and `.mxf`, and `aac` else. AAC and PCM of 24 bits are clipped to −1…1, the
-  one place where the sound of an export is clipped; PCM of floats is written as the graph gives
-  it, over 1 too.
-- `bitrate`: of AAC only, 128000, 192000 (the default), 256000 or 320000.
+- `codec`: which file holds which is this table, and what a file does not hold is refused
+  (`{"reason": "audio_codec"}`); by default the codec of the file, the first of its row that
+  the table marks so.
+
+  | `codec` | written by | `.mp4` | `.mov` | `.mxf` | `.wav` | `.m4a` | `.flac` | `.mp3` | `.opus` |
+  |---|---|---|---|---|---|---|---|---|---|
+  | `aac` | libavcodec's `aac` | default | default | | | default | | | |
+  | `pcm_s24le` | | | yes | default | default | | | | |
+  | `pcm_f32le` | | | yes | | yes | | | | |
+  | `flac` | libavcodec's `flac`, in 24 bits | yes | | | | | default | | |
+  | `mp3` | LAME (`libmp3lame`) | yes | yes | | | | | default | |
+  | `opus` | `libopus`, in Ogg where it is alone | yes | | | | | | | default |
+
+  All but PCM of floats are clipped to −1…1, the one place where the sound of an export is
+  clipped; PCM of floats is written as the graph gives it, over 1 too. FLAC keeps every
+  sample to the step of its 24 bits. MP3 and Opus are written with one or two channels (a bus
+  of more is refused with `{"reason": "channels", "bus"}`, unless each of its channels is a
+  track, `split_channels`), MP3 at 32000, 44100 or 48000 samples a second and Opus at 8000,
+  12000, 16000, 24000 or 48000 (`{"reason": "rate"}` at another).
+- `bitrate`: of AAC, MP3 and Opus, 128000, 192000 (the default), 256000 or 320000; PCM and
+  FLAC take none.
+- `buses`: in the place of `bus`, several buses (1 to 16), each a main output or the bus
+  monitored and each named once: the film has a track of sound for each, in this order, named
+  after its bus (the name of the track and of its handler, in MP4 and QuickTime). Each bus is
+  rendered by a graph of its own, started at the same sample. Of a film only (`.mp4`, `.mov`,
+  `.mxf`): the sound alone is one track (`{"reason": "tracks"}`). `bus` and `buses` together
+  are refused (`{"reason": "bus"}`), and Audio Normalization is of one bus
+  (`{"reason": "normalize"}` with several).
+- `split_channels`: `true` writes each channel of each bus as a track of its own, of one
+  channel, in the order that the file has the channels of the bus, named after its bus and its
+  speaker (`Bus 1 L`, `Bus 1 R`; `C`, `LFE`, `S`, `Ls`, `Rs`, `Lrs`, `Rrs`; after its bus alone
+  where it has one channel). Of a film only, and of 16 tracks at the most
+  (`{"reason": "tracks"}`). Audio Normalization, of one bus, is done before its channels are
+  taken apart.
 - `normalize`: Audio Normalization of the Deliver page (p. 4055), of this export only, never of
   the project: `{"standard", "target"?, "mode": "normalize" | "optimize"}`. `standard` is an id
   of the table of loudness standards (`ebu-r128`, `spotify`, `apple-podcasts`, …); `target`, in
@@ -7350,11 +7379,14 @@ While Audio Normalization measures, before the first frame is written, `render.p
 `frames` samples of it measured); each pass is told as it starts. `fps` counts from the end of
 the measuring.
 
-With `"video": null` the sound is exported alone, without `codec` or `quality`, into a `.wav` or
-an `.m4a`; the range is still in frames of the timeline, and the progress counts them. A bus,
-rate, codec, rate of bits, standard or target that cannot be is refused with `-32602` and
-`{"reason": "bus" | "rate" | "audio_codec" | "bitrate" | "standard" | "target"}` (`bus`,
-`rate`, `bitrate` or `standard` beside it) before anything is written.
+With `"video": null` the sound is exported alone, without `codec` or `quality`, into a `.wav`,
+an `.m4a`, a `.flac`, an `.mp3` or an `.opus`, in the codec of that file where none is asked
+for; the range is still in frames of the timeline, and the progress counts them. `encoder` of
+`render.progress` is then the encoder of the sound (`pcm_s24le`, `aac`, `flac`, `libmp3lame`,
+`libopus`). A bus, rate, codec, rate of bits, standard or target that cannot be is refused with
+`-32602` and `{"reason": "bus" | "rate" | "audio_codec" | "bitrate" | "standard" | "target" |
+"channels" | "tracks" | "normalize"}` (`bus`, `rate`, `bitrate` or `standard` beside it) before
+anything is written.
 
 `render.progress` carries, once Audio Normalization has measured, `normalization`:
 `{"standard", "mode", "target", "true_peak_max", "gain_db", "ceiling_db" | null,

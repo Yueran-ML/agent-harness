@@ -1,6 +1,7 @@
 //! The sound of an export, written and read back: the graph's bus to the bit as floats, PCM of
 //! 24 bits, the rate of the timeline and the channels of the bus, a range with its preroll,
-//! Audio Normalization, and what is refused.
+//! Audio Normalization, FLAC, MP3 and Opus, a film with a track for each bus or for each
+//! channel, and what is refused.
 
 use std::path::Path;
 use std::sync::Arc;
@@ -366,6 +367,122 @@ fn what_the_sound_of_an_export_cannot_be_is_refused_with_its_reason() {
         ),
         "target"
     );
+    // FLAC, MP3 and Opus: each in the files that hold it, MP3 and Opus at their own rates,
+    // FLAC at no rate of bits, and each the sound of its own file where none is asked for.
+    let alone = |audio: serde_json::Value| json!({"video": null, "audio": audio});
+    for (leaf, asked, said) in [
+        ("a.mov", film(json!({"codec": "flac"})), "audio_codec"),
+        ("a.mov", film(json!({"codec": "opus"})), "audio_codec"),
+        ("a.flac", alone(json!({"codec": "mp3"})), "audio_codec"),
+        ("a.mp3", alone(json!({"codec": "aac"})), "audio_codec"),
+        ("a.wav", alone(json!({"codec": "flac"})), "audio_codec"),
+        (
+            "a.mp4",
+            film(json!({"codec": "opus", "rate": 44_100})),
+            "rate",
+        ),
+        (
+            "a.mp4",
+            film(json!({"codec": "mp3", "rate": 22_050})),
+            "rate",
+        ),
+        (
+            "a.mp4",
+            film(json!({"codec": "flac", "bitrate": 192_000})),
+            "bitrate",
+        ),
+        (
+            "a.mp4",
+            film(json!({"codec": "mp3", "bitrate": 100_000})),
+            "bitrate",
+        ),
+        // Several buses, or a track for each channel: of a film alone, a bus once and one of
+        // the timeline's outputs, and not beside `bus`; Audio Normalization is of one bus.
+        ("a.wav", alone(json!({"split_channels": true})), "tracks"),
+        (
+            "a.wav",
+            alone(json!({"buses": ["B1"], "split_channels": true})),
+            "tracks",
+        ),
+        ("a.mov", film(json!({"bus": "B1", "buses": ["B1"]})), "bus"),
+        ("a.mov", film(json!({"buses": []})), "bus"),
+        ("a.mov", film(json!({"buses": ["B1", "B1"]})), "bus"),
+        ("a.mov", film(json!({"buses": ["B9"]})), "bus"),
+    ] {
+        assert_eq!(refused(leaf, asked.clone()), said, "{leaf}: {asked}");
+    }
+    let rated = 192_000;
+    for (leaf, codec) in [
+        ("b.flac", columbina_media::AudioCodec::Flac),
+        ("b.mp3", columbina_media::AudioCodec::Mp3 { bitrate: rated }),
+        (
+            "b.opus",
+            columbina_media::AudioCodec::Opus { bitrate: rated },
+        ),
+    ] {
+        let plan = Plan::new(
+            project.clone(),
+            request(dir.path(), leaf, json!({"video": null})),
+            dir.path(),
+        )
+        .unwrap();
+        let sound = plan.sound.unwrap();
+        assert_eq!(sound.codec, codec, "{leaf}");
+        // One bus, one track, and no name: as the sound alone always was.
+        assert!(sound.more.is_empty() && sound.names.is_empty() && !sound.split);
+    }
+    // A bus of six channels is not written as MP3 or Opus, which have two, but as a track
+    // for each of its channels; AAC and FLAC have its six.
+    let mut six = project.clone();
+    six.timelines[0].buses[0].format = BusFormat::FiveOne;
+    let plan_of = |asked: serde_json::Value| {
+        Plan::new(six.clone(), request(dir.path(), "s.mp4", asked), dir.path())
+    };
+    for codec in ["mp3", "opus"] {
+        let Err(fault) = plan_of(film(json!({"codec": codec}))) else {
+            panic!("six channels of {codec}");
+        };
+        assert_eq!(fault.data.unwrap()["reason"], "channels", "{codec}");
+        let Ok(split) = plan_of(film(json!({"codec": codec, "split_channels": true}))) else {
+            panic!("a track for each channel of {codec}");
+        };
+        let sound = split.sound.unwrap();
+        assert!(sound.split && sound.names.len() == 1, "{codec}");
+    }
+    assert!(plan_of(film(json!({"codec": "flac"}))).is_ok());
+    assert!(plan_of(film(json!({"codec": "aac"}))).is_ok());
+    // The buses of `buses` are the first and those after it, named after themselves.
+    let mut two = project.clone();
+    let mut second = two.timelines[0].buses[0].clone();
+    second.id = "B2".into();
+    second.name = "Second".into();
+    two.timelines[0].buses.push(second);
+    let first = two.timelines[0].buses[0].name.clone();
+    let plan = Plan::new(
+        two.clone(),
+        request(dir.path(), "t.mov", film(json!({"buses": ["B2", "B1"]}))),
+        dir.path(),
+    )
+    .unwrap();
+    let sound = plan.sound.unwrap();
+    assert_eq!(
+        (sound.bus.as_str(), &sound.more[..]),
+        ("B2", &["B1".to_owned()][..])
+    );
+    assert_eq!(sound.names, ["Second".to_owned(), first]);
+    let Err(fault) = Plan::new(
+        two,
+        request(
+            dir.path(),
+            "t.mov",
+            film(json!({"buses": ["B1", "B2"],
+                "normalize": {"standard": "spotify", "mode": "normalize"}})),
+        ),
+        dir.path(),
+    ) else {
+        panic!("Audio Normalization of two buses");
+    };
+    assert_eq!(fault.data.unwrap()["reason"], "normalize");
     // MXF holds PCM of 24 bits at 48 kHz, which is its sound where none is asked for,
     // whatever the rate of the timeline; and no other.
     let mxf =
@@ -575,4 +692,153 @@ fn render_progress_tells_each_pass_that_measures_the_sound() {
     let last = notes.last().unwrap();
     assert!(last.get("measuring").is_none(), "{last}");
     assert!(last.get("normalization").is_some(), "{last}");
+}
+
+/// A film holds a track of sound for each bus that is asked for by `buses`, named after its
+/// bus, or one of one channel for each channel of a bus, named after the bus and its speaker:
+/// each as the graph gives that bus. One bus asked for as it always was is the film that was
+/// always written, byte for byte.
+#[test]
+#[allow(clippy::too_many_lines, reason = "each way to ask for tracks in turn")]
+fn a_film_holds_a_track_for_each_bus_or_for_each_channel_as_it_is_asked() {
+    let Some(mut project) = project_of(Sample::LeftRight) else {
+        return;
+    };
+    if columbina_compose::gpu_for_tests().is_none() {
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let timeline = &mut project.timelines[0];
+    (timeline.width, timeline.height) = (64, 36);
+    // A second main output, which nothing feeds: its track is silence.
+    let mut second = timeline.buses[0].clone();
+    second.id = "B2".into();
+    second.name = "Second".into();
+    timeline.buses.push(second);
+    let first = timeline.buses[0].name.clone();
+    // Five frames at 25 a second: 9600 instants of two channels.
+    let film = |audio: serde_json::Value| {
+        json!({"codec": "prores", "quality": "small", "range": {"from": 0, "to": 5},
+            "audio": audio})
+    };
+    let want = graph_of(&project, "B1", 0, 9600);
+    assert!(want.iter().any(|sample| sample.abs() > 0.05));
+    let streams = |path: &Path| columbina_media::sounds(path).unwrap().streams;
+    let read = |path: &Path, stream: usize| {
+        let mut decoder = AudioDecoder::open_unmixed(path, stream, None).unwrap();
+        let mut data: Vec<f32> = vec![];
+        while let Some(Samples { data: run, .. }) = decoder.next().unwrap() {
+            data.extend(run);
+        }
+        data
+    };
+    let names = |path: &Path, name: &str| {
+        let bytes = std::fs::read(path).unwrap();
+        bytes
+            .windows(name.len())
+            .any(|window| window == name.as_bytes())
+    };
+    // Two buses: two tracks of two channels, the first the bus as the graph gives it.
+    export(
+        dir.path(),
+        &project,
+        "buses.mov",
+        film(json!({"buses": ["B1", "B2"], "codec": "pcm_s24le"})),
+    );
+    let path = dir.path().join("buses.mov");
+    let found = streams(&path);
+    let said: Vec<(u16, &str)> = found
+        .iter()
+        .map(|stream| (stream.channels, stream.codec.as_str()))
+        .collect();
+    assert_eq!(said, [(2, "pcm_s24le"), (2, "pcm_s24le")]);
+    let got = read(&path, found[0].index);
+    assert_eq!(got.len(), want.len());
+    for (got, want) in got.iter().zip(&want) {
+        assert!((got - want.clamp(-1.0, 1.0)).abs() <= STEP, "{got} {want}");
+    }
+    let silent = read(&path, found[1].index);
+    assert_eq!(silent.len(), want.len());
+    assert!(silent.iter().all(|sample| sample.abs() <= STEP));
+    assert!(names(&path, &first) && names(&path, "Second"));
+    // A track for each channel: two of one channel, the left and then the right.
+    export(
+        dir.path(),
+        &project,
+        "split.mov",
+        film(json!({"split_channels": true, "codec": "pcm_s24le"})),
+    );
+    let path = dir.path().join("split.mov");
+    let found = streams(&path);
+    let said: Vec<(u16, &str)> = found
+        .iter()
+        .map(|stream| (stream.channels, stream.codec.as_str()))
+        .collect();
+    assert_eq!(said, [(1, "pcm_s24le"), (1, "pcm_s24le")]);
+    for (channel, stream) in found.iter().enumerate() {
+        let got = read(&path, stream.index);
+        assert_eq!(got.len(), want.len() / 2, "channel {channel}");
+        for (got, want) in got.iter().zip(want.iter().skip(channel).step_by(2)) {
+            assert!((got - want.clamp(-1.0, 1.0)).abs() <= STEP, "{got} {want}");
+        }
+    }
+    assert!(names(&path, &format!("{first} L")) && names(&path, &format!("{first} R")));
+    // One bus, asked for by `bus` or not at all, is one track without a name: the same film.
+    export(
+        dir.path(),
+        &project,
+        "plain.mov",
+        film(json!({"codec": "pcm_s24le"})),
+    );
+    export(
+        dir.path(),
+        &project,
+        "named.mov",
+        film(json!({"bus": "B1", "codec": "pcm_s24le"})),
+    );
+    let plain = std::fs::read(dir.path().join("plain.mov")).unwrap();
+    assert_eq!(plain, std::fs::read(dir.path().join("named.mov")).unwrap());
+    assert_eq!(streams(&dir.path().join("plain.mov")).len(), 1);
+    assert!(!names(&dir.path().join("plain.mov"), &first));
+}
+
+/// The sound alone is written as FLAC, MP3 or Opus into the file of each, by the encoder of
+/// each, as long as the range is.
+#[test]
+fn the_sound_alone_is_exported_as_flac_mp3_and_opus() {
+    let Some(project) = project_of(Sample::LeftRight) else {
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let want = graph_of(&project, "B1", 0, 96_000);
+    for (leaf, encoder, codec) in [
+        ("mix.flac", "flac", "flac"),
+        ("mix.mp3", "libmp3lame", "mp3"),
+        ("mix.opus", "libopus", "opus"),
+    ] {
+        let worker = export(dir.path(), &project, leaf, json!({"video": null}));
+        assert_eq!(worker.encoder.as_deref(), Some(encoder), "{leaf}");
+        let path = dir.path().join(leaf);
+        let audio = probe(&path).unwrap().audio.unwrap();
+        assert_eq!(
+            (audio.codec.as_str(), audio.rate, audio.channels),
+            (codec, 48_000, 2),
+            "{leaf}"
+        );
+        let got = read_back(&path);
+        if codec == "flac" {
+            // Without loss: the bus as the graph gives it, to a step of 24 bits.
+            assert_eq!(got.len(), want.len());
+            for (got, want) in got.iter().zip(&want) {
+                assert!((got - want.clamp(-1.0, 1.0)).abs() <= STEP, "{got} {want}");
+            }
+        } else {
+            // To the frames of the codec: their delay and their padding.
+            let instants = got.len() / 2;
+            assert!(
+                (96_000 - 2_400..=96_000 + 4_800).contains(&instants),
+                "{leaf}: {instants}"
+            );
+        }
+    }
 }

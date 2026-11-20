@@ -903,6 +903,9 @@ async def test_the_sound_of_a_render_is_asked_for_as_the_protocol_says_it(tmp_pa
             timeline, tmp_path / "sound.wav", audio=RenderAudio(codec="pcm_f32le"), video=False
         )
         await asyncio.wait_for(alone.finished(), 5)
+        tracks = RenderAudio(buses=("B1", "B2"), split_channels=True, codec="flac")
+        several = await connected.render(timeline, tmp_path / "tracks.mp4", audio=tracks)
+        await asyncio.wait_for(several.finished(), 5)
         await connected.aclose()
 
         assert fake.rendered[0]["audio"] == {
@@ -916,6 +919,14 @@ async def test_the_sound_of_a_render_is_asked_for_as_the_protocol_says_it(tmp_pa
         assert fake.rendered[1]["video"] is None
         assert fake.rendered[1]["audio"] == {"codec": "pcm_f32le"}
         assert {"codec", "quality"} & set(fake.rendered[1]) == set()
+        # Several buses, each a track, and a track for each channel: as lists and in so many words.
+        assert fake.rendered[2]["audio"] == {
+            "buses": ["B1", "B2"],
+            "split_channels": True,
+            "codec": "flac",
+        }
+        with pytest.raises(ValueError, match="not both"):
+            RenderAudio(bus="B1", buses=("B2",))
         # Nothing of the sound is sent where nothing is asked of it.
         assert RenderAudio().params() == {}
         assert Normalization("ebu-r128").params() == {"standard": "ebu-r128", "mode": "normalize"}

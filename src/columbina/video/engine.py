@@ -330,9 +330,10 @@ class Progress:
         )
 
 
-AudioCodec = Literal["aac", "pcm_s24le", "pcm_f32le"]
-"""How the sound of an export is written: AAC (in ``.mp4``, ``.mov``, ``.m4a``), or PCM of 24
-bits or of floats (in ``.mov``, ``.wav``)."""
+AudioCodec = Literal["aac", "pcm_s24le", "pcm_f32le", "flac", "mp3", "opus"]
+"""How the sound of an export is written: AAC (in ``.mp4``, ``.mov``, ``.m4a``), PCM of 24 bits
+(in ``.mov``, ``.wav``, ``.mxf``) or of floats (in ``.mov``, ``.wav``), FLAC (in ``.mp4``,
+``.flac``), MP3 (in ``.mp4``, ``.mov``, ``.mp3``) or Opus (in ``.mp4``, ``.opus``)."""
 
 NormalizeMode = Literal["normalize", "optimize"]
 """Audio Normalization of the Deliver page: a gain to whichever of the target and the highest
@@ -373,9 +374,17 @@ class RenderAudio:
         bus: The bus rendered, a main output or the bus monitored; by default the bus monitored.
             The file has the channels of its format.
         rate: Samples a second, 7350 to 192000; by default the timeline's.
-        codec: By default PCM of 24 bits in a ``.wav``, and AAC else.
-        bitrate: Of AAC only: 128000, 192000 (the default), 256000 or 320000.
-        normalize: Audio Normalization of this export.
+        codec: By default the codec of the file: PCM of 24 bits in a ``.wav`` or an ``.mxf``,
+            FLAC, MP3 and Opus each in its own file, and AAC else.
+        bitrate: Of AAC, MP3 and Opus: 128000, 192000 (the default), 256000 or 320000.
+        normalize: Audio Normalization of this export, of one bus.
+        buses: In the place of ``bus``: 1 to 16 buses, each a track of sound of the film, in
+            this order, named after its bus. Of a film only.
+        split_channels: Whether each channel of each bus is a track of its own, of one channel,
+            named after its bus and its speaker. Of a film only.
+
+    Raises:
+        ValueError: Both a bus and buses.
     """
 
     bus: str | None = None
@@ -383,6 +392,12 @@ class RenderAudio:
     codec: AudioCodec | None = None
     bitrate: int | None = None
     normalize: Normalization | None = None
+    buses: Sequence[str] | None = None
+    split_channels: bool = False
+
+    def __post_init__(self) -> None:
+        if self.bus is not None and self.buses is not None:
+            raise ValueError("the sound of an export is its bus, or its buses: not both")
 
     def params(self) -> dict[str, Any]:
         """As ``render.start`` takes it: only what is given."""
@@ -391,6 +406,10 @@ class RenderAudio:
             value = getattr(self, key)
             if value is not None:
                 said[key] = value
+        if self.buses is not None:
+            said["buses"] = list(self.buses)
+        if self.split_channels:
+            said["split_channels"] = True
         if self.normalize is not None:
             said["normalize"] = self.normalize.params()
         return said
@@ -1842,7 +1861,8 @@ class Engine:
             audio: The sound of the export: its bus, rate, codec, rate of bits and Audio
                 Normalization; the engine's defaults where it is not given.
             video: Whether the picture is rendered; without it the sound is rendered alone,
-                into a ``.wav`` or an ``.m4a``, and ``codec`` and ``quality`` are not sent.
+                into a ``.wav``, an ``.m4a``, a ``.flac``, an ``.mp3`` or an ``.opus``, and
+                ``codec`` and ``quality`` are not sent.
             picture: What else the picture is encoded by: its profile, its alpha, its size and
                 how it is scaled to it, its rate of bits, its key frames and B-frames, its
                 encoder and the timecode of its first frame; nothing of it is sent where it is
@@ -1853,7 +1873,8 @@ class Engine:
                 file that is there already, nothing to render, a subtitle track that is not one of
                 the timeline's (``subtitle_track``), a revision that is not the project's, or a
                 bus, rate, codec, rate of bits, standard or target of the sound that cannot be
-                (``bus``, ``rate``, ``audio_codec``, ``bitrate``, ``standard``, ``target``), or
+                (``bus``, ``rate``, ``audio_codec``, ``bitrate``, ``standard``, ``target``,
+                ``channels``, ``tracks``, ``normalize``), or
                 a profile or an alpha that the codec cannot have (``profile``, ``alpha``), or
                 a size, rate of bits, interval of key frames, B-frames, encoder or timecode that
                 cannot be (``size``, ``video_bitrate``, ``keyframe_interval``, ``b_frames``,

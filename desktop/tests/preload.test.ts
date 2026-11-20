@@ -253,6 +253,11 @@ describe('the bridge of the main window', () => {
     const sound = handed('render', { timeline: 't1', codec: 'h264', quality: 'high', subtitle_tracks: [], audio: { rate: 44100 } })![1] as { audio: object };
     expect(Object.keys(sound)).not.toContain('video');
     expect(Object.keys(sound.audio)).toEqual(['rate']);
+    // The buses of a film and a track for each channel go over too, the list copied.
+    const buses = ['B1', 'B2'];
+    const tracks = handed('render', { timeline: 't1', codec: 'h264', quality: 'high', subtitle_tracks: [], audio: { buses, split_channels: true, path: 'secret' } })![1] as { audio: { buses: string[] } };
+    expect(tracks.audio).toEqual({ buses: ['B1', 'B2'], split_channels: true });
+    expect(tracks.audio.buses).not.toBe(buses);
     // What is no sound is left for the main process to refuse.
     for (const audio of [null, 'aac', ['aac']]) expect((handed('render', { timeline: 't1', audio })![1] as { audio: unknown }).audio).toEqual(audio);
     expect((handed('render', { timeline: 't1', audio: { normalize: 'ebu-r128' } })![1] as { audio: unknown }).audio).toEqual({ normalize: 'ebu-r128' });

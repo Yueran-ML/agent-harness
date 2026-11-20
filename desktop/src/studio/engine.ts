@@ -1863,11 +1863,15 @@ export interface RenderOptions {
 export interface RenderAudio {
   /** A main output or the bus monitored; the bus monitored where left out. */
   bus?: string;
-  /** Samples a second of the file; the timeline's where left out. */
+  /** In the place of `bus`: 1 to 16 buses, each a track of sound of the film, named after its bus. Of a film only. */
+  buses?: string[];
+  /** Each channel of each bus as a track of its own, of one channel, named after its bus and its speaker. Of a film only. */
+  split_channels?: boolean;
+  /** Samples a second of the file; the timeline's where left out (48000 in `.mxf`). */
   rate?: number;
-  /** `pcm_s24le` in `.wav`, `aac` else, where left out. */
-  codec?: 'aac' | 'pcm_s24le' | 'pcm_f32le';
-  /** Bits a second of AAC. */
+  /** The codec of the file where left out: `pcm_s24le` in `.wav` and `.mxf`, `flac`, `mp3` and `opus` each in its own file, `aac` else. */
+  codec?: 'aac' | 'pcm_s24le' | 'pcm_f32le' | 'flac' | 'mp3' | 'opus';
+  /** Bits a second of AAC, MP3 or Opus. */
   bitrate?: 128000 | 192000 | 256000 | 320000;
   /** Audio Normalization of this export to a standard of loudness (Deliver, p. 4055). */
   normalize?: { standard: string; target?: number; mode: 'normalize' | 'optimize' };

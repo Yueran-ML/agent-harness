@@ -1,12 +1,14 @@
 //! Sound written alone, into WAV and MPEG-4 audio, and as PCM beside a picture in `QuickTime`
 //! (plan of phase 3, T6), and read back: PCM of floats to the bit, of 24 bits to its step, the
-//! speakers of the channels as the mask says, and AAC at its pitch and its rate of bits.
+//! speakers of the channels as the mask says, and AAC at its pitch and its rate of bits; FLAC,
+//! MP3 and Opus, each alone in its own file and beside a picture in MP4; and several tracks of
+//! sound in one film, each with its name.
 
 use std::path::Path;
 
 use columbina_media::{
-    probe, AudioCodec, AudioDecoder, AudioSettings, Codec, Picture, Quality, Rate, Samples,
-    SoundWriter, VideoSettings, Writer,
+    probe, sounds, AudioCodec, AudioDecoder, AudioSettings, Codec, ColorTags, EncoderPath, Picture,
+    Quality, Rate, Samples, SoundTrack, SoundWriter, Tracks, VideoOptions, VideoSettings, Writer,
 };
 
 /// Every sample of the first stream of sound of `path`, in its own channels and order.
@@ -291,4 +293,324 @@ fn eight_channels_of_aac_and_twenty_four_of_pcm_are_written() {
     writer.finish().unwrap();
     assert_eq!(probe(&file).unwrap().audio.unwrap().channels, 24);
     assert_eq!(read_back(&file), given);
+}
+
+/// Every sample of stream `stream` of `path`, in its own channels and order.
+fn read_stream(path: &Path, stream: usize) -> Vec<f32> {
+    let mut decoder = AudioDecoder::open_unmixed(path, stream, None).unwrap();
+    let mut data = Vec::new();
+    while let Some(Samples { data: run, .. }) = decoder.next().unwrap() {
+        data.extend(run);
+    }
+    data
+}
+
+/// A black picture of `width` x `height` in 8 bits.
+fn black(width: u32, height: u32) -> Picture {
+    let (across, down) = (width as usize, height as usize);
+    Picture {
+        width,
+        height,
+        bits: 8,
+        luma: vec![16; across * down],
+        chroma: vec![128; across * (down / 2)],
+        luma_stride: across,
+        chroma_stride: across,
+        ..Picture::default()
+    }
+}
+
+/// Whether the bytes of a file hold `name` somewhere, as the name of a track.
+fn names(path: &Path, name: &str) -> bool {
+    let bytes = std::fs::read(path).unwrap();
+    bytes
+        .windows(name.len())
+        .any(|window| window == name.as_bytes())
+}
+
+#[test]
+#[allow(clippy::too_many_lines, reason = "each codec, then each refusal")]
+fn flac_mp3_and_opus_are_written_alone_each_into_its_own_file() {
+    let directory = tempfile::tempdir().unwrap();
+    let of = |codec| AudioSettings {
+        codec,
+        ..AudioSettings::default()
+    };
+    // FLAC keeps every sample, to the step of its 24 bits.
+    let file = directory.path().join("mix.flac");
+    let mut writer = SoundWriter::create(&file, of(AudioCodec::Flac)).unwrap();
+    assert_eq!(writer.encoder(), "flac");
+    let given = tones(10_007, 2, false);
+    for run in given.chunks(2 * 777) {
+        writer.audio(run).unwrap();
+    }
+    writer.finish().unwrap();
+    let audio = probe(&file).unwrap().audio.unwrap();
+    assert_eq!(
+        (audio.codec.as_str(), audio.rate, audio.channels),
+        ("flac", 48000, 2)
+    );
+    let read = read_back(&file);
+    assert_eq!(read.len(), given.len());
+    let step = 1.0 / 8_388_608.0;
+    assert!(read
+        .iter()
+        .zip(&given)
+        .all(|(a, b)| (f64::from(*a) - f64::from(*b)).abs() <= step));
+    // MP3 and Opus keep the pitch: 2 s of 200 Hz on the left.
+    let mp3 = AudioCodec::Mp3 { bitrate: 192_000 };
+    let opus = AudioCodec::Opus { bitrate: 192_000 };
+    for (leaf, codec, encoder, name) in [
+        ("mix.mp3", mp3, "libmp3lame", "mp3"),
+        ("mix.opus", opus, "libopus", "opus"),
+    ] {
+        let file = directory.path().join(leaf);
+        let mut writer = SoundWriter::create(&file, of(codec)).unwrap();
+        assert_eq!(writer.encoder(), encoder);
+        let given = tones(96_000, 2, false);
+        for run in given.chunks(2 * 777) {
+            writer.audio(run).unwrap();
+        }
+        writer.finish().unwrap();
+        let audio = probe(&file).unwrap().audio.unwrap();
+        assert_eq!(
+            (audio.codec.as_str(), audio.rate, audio.channels),
+            (name, 48000, 2),
+            "{leaf}"
+        );
+        // As long as it was given, to the frames of the codec: their delay and their padding.
+        let read = read_back(&file);
+        let instants = read.len() / 2;
+        assert!(
+            (96_000 - 2_400..=96_000 + 4_800).contains(&instants),
+            "{leaf}: {instants}"
+        );
+        // Rising crossings of zero in the second in the middle: two hundred.
+        let left: Vec<f32> = read.iter().step_by(2).copied().collect();
+        let crossings = left[24_000..72_000]
+            .windows(2)
+            .filter(|pair| pair[0] < 0.0 && pair[1] >= 0.0)
+            .count();
+        assert!(crossings.abs_diff(200) <= 2, "{leaf}: {crossings}");
+    }
+    // What they are not: MP3 and Opus of more than two channels, or at a rate that they have
+    // not; and each in the file of another.
+    let refused = |name: &str, settings: AudioSettings| {
+        SoundWriter::create(&directory.path().join(name), settings)
+            .err()
+            .unwrap_or_else(|| panic!("{name} is written"))
+            .reason()
+    };
+    let (flac, mp3, opus) = (of(AudioCodec::Flac), of(mp3), of(opus));
+    let six = AudioSettings {
+        channels: 6,
+        mask: 0x3F,
+        ..mp3
+    };
+    assert_eq!(refused("a.mp3", six), "unsupported");
+    let fast = AudioSettings {
+        rate: 96_000,
+        ..mp3
+    };
+    assert_eq!(refused("b.mp3", fast), "unsupported");
+    let cd = AudioSettings {
+        rate: 44_100,
+        ..opus
+    };
+    assert_eq!(refused("c.opus", cd), "unsupported");
+    assert_eq!(refused("d.opus", mp3), "unsupported");
+    assert_eq!(refused("e.mp3", flac), "unsupported");
+    assert_eq!(refused("f.flac", opus), "unsupported");
+    assert_eq!(refused("g.wav", flac), "unsupported");
+    assert_eq!(refused("h.m4a", mp3), "unsupported");
+    // Only the three that were written are there.
+    assert_eq!(std::fs::read_dir(directory.path()).unwrap().count(), 3);
+}
+
+/// A film holds several tracks of sound, each of its own channels and codec and with its own
+/// name, each given its samples by its place and read back as it was given.
+#[test]
+fn a_film_holds_several_tracks_of_sound_each_with_its_name() {
+    let directory = tempfile::tempdir().unwrap();
+    let video = VideoSettings {
+        codec: Codec::ProRes,
+        width: 64,
+        height: 36,
+        rate: Rate { num: 25, den: 1 },
+        bits: 10,
+        quality: Quality::Small,
+    };
+    let pcm = |channels| AudioSettings {
+        channels,
+        codec: AudioCodec::PcmS24,
+        ..AudioSettings::default()
+    };
+    let tracks = Tracks {
+        sounds: vec![
+            SoundTrack {
+                settings: pcm(2),
+                title: Some("Main mix".into()),
+            },
+            SoundTrack {
+                settings: pcm(1),
+                title: Some("Dialogue only".into()),
+            },
+            SoundTrack {
+                settings: AudioSettings::default(),
+                title: None,
+            },
+        ],
+    };
+    let file = directory.path().join("tracks.mov");
+    let (tags, plain) = (ColorTags::default(), VideoOptions::default());
+    let mut writer = Writer::create_with_tracks(&file, video, &tracks, &tags, &plain).unwrap();
+    assert_eq!(writer.sound_tracks(), 3);
+    let picture = black(64, 36);
+    let stereo = tones(1920 * 5, 2, false);
+    let mono = tones(1920 * 5, 1, false);
+    for frame in 0..5 {
+        writer.video(&picture).unwrap();
+        let both = &stereo[frame * 3840..(frame + 1) * 3840];
+        writer.audio_of(0, both).unwrap();
+        writer
+            .audio_of(1, &mono[frame * 1920..(frame + 1) * 1920])
+            .unwrap();
+        writer.audio_of(2, both).unwrap();
+    }
+    // A track that the file has not.
+    assert_eq!(writer.audio_of(3, &mono).unwrap_err().reason(), "encode");
+    writer.finish().unwrap();
+
+    let found = sounds(&file).unwrap();
+    let said: Vec<(u16, &str)> = found
+        .streams
+        .iter()
+        .map(|stream| (stream.channels, stream.codec.as_str()))
+        .collect();
+    assert_eq!(said, [(2, "pcm_s24le"), (1, "pcm_s24le"), (2, "aac")]);
+    let step = 1.0 / 8_388_608.0;
+    for (at, given) in [(0, &stereo), (1, &mono)] {
+        let read = read_stream(&file, found.streams[at].index);
+        assert_eq!(read.len(), given.len(), "track {at}");
+        assert!(
+            read.iter()
+                .zip(given)
+                .all(|(a, b)| (f64::from(*a) - f64::from(*b)).abs() <= step),
+            "track {at}"
+        );
+    }
+    assert!(names(&file, "Main mix") && names(&file, "Dialogue only"));
+    // One track without a name is the film that was always written, byte for byte.
+    let one = directory.path().join("one.mov");
+    let same = directory.path().join("same.mov");
+    for (path, tracks) in [(&one, None), (&same, Some(Tracks::of(Some(pcm(2)))))] {
+        let mut writer = match tracks {
+            None => Writer::create(path, video, Some(pcm(2))).unwrap(),
+            Some(tracks) => {
+                Writer::create_with_tracks(path, video, &tracks, &tags, &plain).unwrap()
+            }
+        };
+        for frame in 0..5 {
+            writer.video(&picture).unwrap();
+            writer
+                .audio(&stereo[frame * 3840..(frame + 1) * 3840])
+                .unwrap();
+        }
+        writer.finish().unwrap();
+    }
+    assert_eq!(std::fs::read(&one).unwrap(), std::fs::read(&same).unwrap());
+}
+
+/// MP4 holds FLAC, MP3 and Opus beside AAC, each a track of its own beside a picture of AV1
+/// (which the processor encodes on any machine); `QuickTime` holds neither FLAC nor Opus.
+#[test]
+fn mp4_holds_flac_mp3_and_opus_beside_aac() {
+    let directory = tempfile::tempdir().unwrap();
+    let video = VideoSettings {
+        codec: Codec::Av1,
+        width: 320,
+        height: 180,
+        rate: Rate { num: 25, den: 1 },
+        bits: 8,
+        quality: Quality::Small,
+    };
+    let of = |codec, title: &str| SoundTrack {
+        settings: AudioSettings {
+            codec,
+            ..AudioSettings::default()
+        },
+        title: Some(title.into()),
+    };
+    let rated = 192_000;
+    let titles = ["In AAC", "In FLAC", "In MP3", "In Opus"];
+    let tracks = Tracks {
+        sounds: vec![
+            of(AudioCodec::Aac { bitrate: rated }, titles[0]),
+            of(AudioCodec::Flac, titles[1]),
+            of(AudioCodec::Mp3 { bitrate: rated }, titles[2]),
+            of(AudioCodec::Opus { bitrate: rated }, titles[3]),
+        ],
+    };
+    let file = directory.path().join("tracks.mp4");
+    let (tags, plain) = (ColorTags::default(), VideoOptions::default());
+    let svt = EncoderPath::SvtAv1;
+    let mut writer =
+        Writer::create_on_with_tracks(&file, svt, video, &tracks, &tags, &plain).unwrap();
+    let picture = black(320, 180);
+    // 2 s: fifty frames, each with its 1920 instants of every track.
+    let given = tones(96_000, 2, false);
+    for frame in 0..50 {
+        writer.video(&picture).unwrap();
+        for track in 0..4 {
+            writer
+                .audio_of(track, &given[frame * 3840..(frame + 1) * 3840])
+                .unwrap();
+        }
+    }
+    writer.finish().unwrap();
+    let found = sounds(&file).unwrap();
+    let said: Vec<&str> = found
+        .streams
+        .iter()
+        .map(|stream| stream.codec.as_str())
+        .collect();
+    assert_eq!(said, ["aac", "flac", "mp3", "opus"]);
+    for (stream, title) in found.streams.iter().zip(titles) {
+        assert_eq!((stream.channels, stream.rate), (2, 48000), "{title}");
+        assert!(names(&file, title), "{title}");
+        // Each at its pitch: two hundred rising crossings in the second in the middle.
+        let read = read_stream(&file, stream.index);
+        let left: Vec<f32> = read.iter().step_by(2).copied().collect();
+        assert!(left.len() >= 72_000, "{title}: {}", left.len());
+        let crossings = left[24_000..72_000]
+            .windows(2)
+            .filter(|pair| pair[0] < 0.0 && pair[1] >= 0.0)
+            .count();
+        assert!(crossings.abs_diff(200) <= 2, "{title}: {crossings}");
+    }
+    // FLAC to the step of its 24 bits.
+    let read = read_stream(&file, found.streams[1].index);
+    assert_eq!(read.len(), given.len());
+    let step = 1.0 / 8_388_608.0;
+    assert!(read
+        .iter()
+        .zip(&given)
+        .all(|(a, b)| (f64::from(*a) - f64::from(*b)).abs() <= step));
+    // QuickTime holds neither FLAC nor Opus, and nothing is written of them.
+    let prores = VideoSettings {
+        codec: Codec::ProRes,
+        bits: 10,
+        ..video
+    };
+    for codec in [AudioCodec::Flac, AudioCodec::Opus { bitrate: rated }] {
+        let tracks = Tracks {
+            sounds: vec![of(codec, "refused")],
+        };
+        let path = directory.path().join("refused.mov");
+        let error = Writer::create_with_tracks(&path, prores, &tracks, &tags, &plain)
+            .err()
+            .unwrap();
+        assert_eq!(error.reason(), "unsupported", "{error}");
+        assert!(!path.exists());
+    }
 }

@@ -1,7 +1,7 @@
 //! Pictures and sound encoded and written into a file: the picture by an encoder of the graphics
 //! card, or as `ProRes` where it has none, the sound as AAC or PCM, in MP4 or `QuickTime`
-//! ([`Writer`]); or sound alone, as PCM in WAV or AAC in MPEG-4 audio (`.m4a`), with
-//! [`SoundWriter`].
+//! ([`Writer`]); or sound alone, as PCM in WAV, AAC in MPEG-4 audio (`.m4a`), FLAC, MP3 or
+//! Opus, with [`SoundWriter`].
 
 use std::collections::HashSet;
 use std::fmt;
@@ -606,33 +606,85 @@ pub enum AudioCodec {
     /// PCM of 32-bit floats, little-endian, as they are given (nothing clipped); in `QuickTime`
     /// or WAV.
     PcmF32,
+    /// FLAC, without loss, of 24 bits: each sample clipped and rounded as [`AudioCodec::PcmS24`]
+    /// is; in MP4 or a `.flac`.
+    Flac,
+    /// MP3, by LAME (`libmp3lame` of libav), at `bitrate` bits a second, of one or two channels
+    /// at 32, 44.1 or 48 kHz; in MP4, `QuickTime` or an `.mp3`.
+    Mp3 {
+        /// Bits a second, of all the channels.
+        bitrate: u32,
+    },
+    /// Opus, by `libopus` of libav, at `bitrate` bits a second, of one or two channels at 8,
+    /// 12, 16, 24 or 48 kHz; in MP4 or an `.opus` (Ogg).
+    Opus {
+        /// Bits a second, of all the channels.
+        bitrate: u32,
+    },
 }
 
 impl AudioCodec {
-    /// Its name, as libav names its encoder (`aac`, `pcm_s24le`, `pcm_f32le`), and as
-    /// [`crate::probe`] gives it.
+    /// Its name, as libav names the codec (`aac`, `pcm_s24le`, `pcm_f32le`, `flac`, `mp3`,
+    /// `opus`), and as [`crate::probe`] gives it.
     #[must_use]
     pub fn name(self) -> &'static str {
         match self {
             Self::Aac { .. } => "aac",
             Self::PcmS24 => "pcm_s24le",
             Self::PcmF32 => "pcm_f32le",
+            Self::Flac => "flac",
+            Self::Mp3 { .. } => "mp3",
+            Self::Opus { .. } => "opus",
+        }
+    }
+
+    /// The name of its encoder in libav: that of the codec, but `libmp3lame` of MP3 and
+    /// `libopus` of Opus.
+    #[must_use]
+    pub fn encoder_name(self) -> &'static str {
+        match self {
+            Self::Mp3 { .. } => "libmp3lame",
+            Self::Opus { .. } => "libopus",
+            other => other.name(),
         }
     }
 
     /// Whether it is PCM.
     #[must_use]
     pub fn is_pcm(self) -> bool {
-        !matches!(self, Self::Aac { .. })
+        matches!(self, Self::PcmS24 | Self::PcmF32)
     }
 
-    /// The most channels that it is written with: 8 of AAC, 24 of PCM.
+    /// The bits a second that it is written at, where it is written at a rate of bits: AAC,
+    /// MP3 and Opus.
+    #[must_use]
+    pub fn bit_rate(self) -> Option<u32> {
+        match self {
+            Self::Aac { bitrate } | Self::Mp3 { bitrate } | Self::Opus { bitrate } => Some(bitrate),
+            Self::PcmS24 | Self::PcmF32 | Self::Flac => None,
+        }
+    }
+
+    /// The most channels that it is written with: 8 of AAC and FLAC, 24 of PCM, 2 of MP3 and
+    /// of Opus (whose encoder takes more only in the layouts of Vorbis).
     #[must_use]
     pub fn most_channels(self) -> u16 {
-        if self.is_pcm() {
-            24
-        } else {
-            8
+        match self {
+            Self::PcmS24 | Self::PcmF32 => 24,
+            Self::Aac { .. } | Self::Flac => 8,
+            Self::Mp3 { .. } | Self::Opus { .. } => 2,
+        }
+    }
+
+    /// The rates that it is written at, samples a second, where it takes only some: MP3 (those
+    /// of MPEG-1, which take every rate of bits that it is asked) and Opus. None where it
+    /// takes any that its encoder opens for.
+    #[must_use]
+    pub fn rates(self) -> Option<&'static [u32]> {
+        match self {
+            Self::Mp3 { .. } => Some(&[32_000, 44_100, 48_000]),
+            Self::Opus { .. } => Some(&[8_000, 12_000, 16_000, 24_000, 48_000]),
+            _ => None,
         }
     }
 }
@@ -668,6 +720,40 @@ impl Default for AudioSettings {
 
 /// The bits a second of the sound of AAC, where none are asked for.
 pub const AUDIO_BIT_RATE: u32 = 192_000;
+
+/// A track of sound of a film: how it is written, and the name that the file says of it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SoundTrack {
+    /// How it is written.
+    pub settings: AudioSettings,
+    /// Its name, which MP4 and `QuickTime` say as the name of the track and of its handler;
+    /// none, and the file says none, as it always did.
+    pub title: Option<String>,
+}
+
+/// The tracks that a film holds beside its picture: its tracks of sound, in their order in
+/// the file. None by default.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Tracks {
+    /// The tracks of sound, each given its samples by [`Writer::audio_of`] by its place here.
+    pub sounds: Vec<SoundTrack>,
+}
+
+impl Tracks {
+    /// One track of sound without a name, or none: what a film always held.
+    #[must_use]
+    pub fn of(audio: Option<AudioSettings>) -> Self {
+        Self {
+            sounds: audio
+                .map(|settings| SoundTrack {
+                    settings,
+                    title: None,
+                })
+                .into_iter()
+                .collect(),
+        }
+    }
+}
 
 /// The encoders of H.264 and HEVC that are tried, in order: those of the graphics card, and on
 /// Windows, after them, Media Foundation.
@@ -899,11 +985,18 @@ enum Container {
     Wav,
     /// MPEG-4 audio, of sound alone.
     M4a,
+    /// FLAC, of sound alone.
+    Flac,
+    /// MP3, of sound alone.
+    Mp3,
+    /// Ogg with Opus in it (`.opus`), of sound alone.
+    Opus,
 }
 
 impl Container {
-    /// The container that a path names by its extension, `.mp4`, `.mov`, `.mxf`, `.wav` or
-    /// `.m4a`, passing over a last `.part`: `cut.mp4.part` is written as MP4.
+    /// The container that a path names by its extension, `.mp4`, `.mov`, `.mxf`, `.wav`,
+    /// `.m4a`, `.flac`, `.mp3` or `.opus`, passing over a last `.part`: `cut.mp4.part` is
+    /// written as MP4.
     fn of(path: &Path) -> Result<Self, MediaError> {
         let mut named = path.extension();
         if named.is_some_and(|extension| extension.eq_ignore_ascii_case("part")) {
@@ -915,8 +1008,11 @@ impl Container {
             Some(extension) if extension.eq_ignore_ascii_case("mxf") => Ok(Self::Mxf),
             Some(extension) if extension.eq_ignore_ascii_case("wav") => Ok(Self::Wav),
             Some(extension) if extension.eq_ignore_ascii_case("m4a") => Ok(Self::M4a),
+            Some(extension) if extension.eq_ignore_ascii_case("flac") => Ok(Self::Flac),
+            Some(extension) if extension.eq_ignore_ascii_case("mp3") => Ok(Self::Mp3),
+            Some(extension) if extension.eq_ignore_ascii_case("opus") => Ok(Self::Opus),
             _ => Err(MediaError::Unsupported(
-                "a file is written as .mp4, .mov, .mxf, .wav or .m4a".into(),
+                "a file is written as .mp4, .mov, .mxf, .wav, .m4a, .flac, .mp3 or .opus".into(),
             )),
         }
     }
@@ -929,6 +1025,23 @@ impl Container {
             Self::Mxf => "mxf",
             Self::Wav => "wav",
             Self::M4a => "ipod",
+            Self::Flac => "flac",
+            Self::Mp3 => "mp3",
+            Self::Opus => "opus",
+        }
+    }
+
+    /// Whether it holds sound of `codec`: AAC in MP4, `QuickTime` and `.m4a`; PCM in
+    /// `QuickTime` and WAV, and of 24 bits in MXF; FLAC in MP4 and `.flac`; MP3 in MP4,
+    /// `QuickTime` and `.mp3`; Opus in MP4 and `.opus`.
+    fn holds(self, codec: AudioCodec) -> bool {
+        match codec {
+            AudioCodec::Aac { .. } => matches!(self, Self::Mp4 | Self::Mov | Self::M4a),
+            AudioCodec::PcmS24 => matches!(self, Self::Mov | Self::Mxf | Self::Wav),
+            AudioCodec::PcmF32 => matches!(self, Self::Mov | Self::Wav),
+            AudioCodec::Flac => matches!(self, Self::Mp4 | Self::Flac),
+            AudioCodec::Mp3 { .. } => matches!(self, Self::Mp4 | Self::Mov | Self::Mp3),
+            AudioCodec::Opus { .. } => matches!(self, Self::Mp4 | Self::Opus),
         }
     }
 
@@ -938,25 +1051,40 @@ impl Container {
     }
 }
 
-/// Refuse sound that cannot be written so into `container`, before anything is opened: AAC in
-/// WAV, PCM in MP4 or `.m4a`, anything in MXF but PCM of 24 bits at 48 kHz, a rate of 0, too
-/// many channels for the codec, or a mask that does not name as many speakers as there are
-/// channels.
+/// Refuse sound that cannot be written so into `container`, before anything is opened: a
+/// codec that the container does not hold ([`Container::holds`]), anything in MXF but PCM of
+/// 24 bits at 48 kHz, a rate of 0 or one that the codec has not, too many channels for the
+/// codec, or a mask that does not name as many speakers as there are channels.
 fn check_audio(settings: &AudioSettings, container: Container) -> Result<(), MediaError> {
     let refuse = |why: String| Err(MediaError::Unsupported(why));
     let codec = settings.codec;
     if container == Container::Mxf && (codec != AudioCodec::PcmS24 || settings.rate != 48_000) {
         return refuse("an .mxf holds PCM of 24 bits at 48000 samples a second".into());
     }
-    match (codec.is_pcm(), container) {
-        (true, Container::Mp4 | Container::M4a) => {
-            return refuse("PCM is written in .mov or .wav".into())
-        }
-        (false, Container::Wav) => return refuse("AAC is written in .mp4, .mov or .m4a".into()),
-        _ => {}
+    if !container.holds(codec) {
+        let held = match codec {
+            AudioCodec::Aac { .. } => "AAC is written in .mp4, .mov or .m4a",
+            AudioCodec::PcmS24 | AudioCodec::PcmF32 => {
+                "PCM is written in .mov or .wav, and of 24 bits in .mxf"
+            }
+            AudioCodec::Flac => "FLAC is written in .mp4 or .flac",
+            AudioCodec::Mp3 { .. } => "MP3 is written in .mp4, .mov or .mp3",
+            AudioCodec::Opus { .. } => "Opus is written in .mp4 or .opus",
+        };
+        return refuse(held.into());
     }
     if settings.rate == 0 || i32::try_from(settings.rate).is_err() {
         return refuse("a rate of sound too high or 0".into());
+    }
+    if let Some(rates) = codec.rates() {
+        if !rates.contains(&settings.rate) {
+            let rates: Vec<String> = rates.iter().map(u32::to_string).collect();
+            return refuse(format!(
+                "{} is written at {} samples a second",
+                codec.name(),
+                rates.join(", ")
+            ));
+        }
     }
     if settings.channels == 0 || settings.channels > codec.most_channels() {
         return refuse(format!(
@@ -1403,11 +1531,12 @@ fn channel_layout(settings: &AudioSettings) -> ff::ChannelLayout {
     })
 }
 
-/// Open the encoder of the sound: libav's AAC, of 32-bit floats a channel at a time; or its PCM,
-/// of 32-bit integers (of which 24 bits are written) or floats, the channels interleaved.
+/// Open the encoder of the sound: libav's AAC or LAME's MP3, of 32-bit floats a channel at a
+/// time; libav's PCM or FLAC, of 32-bit integers (of which 24 bits are written), or its PCM or
+/// libopus, of 32-bit floats, the channels interleaved.
 fn open_audio(settings: AudioSettings) -> Result<ff::encoder::Audio, MediaError> {
     use ff::format::sample::Type;
-    let name = settings.codec.name();
+    let name = settings.codec.encoder_name();
     let failed = |error: ff::Error| MediaError::Encode(format!("{name} cannot be opened: {error}"));
     let found = ff::encoder::find_by_name(name)
         .ok_or_else(|| MediaError::Encode(format!("this build of libav has no {name}")))?;
@@ -1427,12 +1556,12 @@ fn open_audio(settings: AudioSettings) -> Result<ff::encoder::Audio, MediaError>
         .map_err(failed)?;
     context.set_rate(rate);
     context.set_format(match settings.codec {
-        AudioCodec::Aac { .. } => ff::format::Sample::F32(Type::Planar),
-        AudioCodec::PcmS24 => ff::format::Sample::I32(Type::Packed),
-        AudioCodec::PcmF32 => ff::format::Sample::F32(Type::Packed),
+        AudioCodec::Aac { .. } | AudioCodec::Mp3 { .. } => ff::format::Sample::F32(Type::Planar),
+        AudioCodec::PcmS24 | AudioCodec::Flac => ff::format::Sample::I32(Type::Packed),
+        AudioCodec::PcmF32 | AudioCodec::Opus { .. } => ff::format::Sample::F32(Type::Packed),
     });
     context.set_channel_layout(channel_layout(&settings));
-    if let AudioCodec::Aac { bitrate } = settings.codec {
+    if let Some(bitrate) = settings.codec.bit_rate() {
         context.set_bit_rate(usize::try_from(bitrate).unwrap_or(usize::MAX));
     }
     context.set_time_base((1, rate));
@@ -1455,7 +1584,7 @@ struct Sound {
     frame: ff::frame::Audio,
     codec: AudioCodec,
     channels: usize,
-    /// Samples in each frame of AAC, of each channel.
+    /// Samples in each frame of the encoder (1024 of AAC), of each channel.
     frame_size: usize,
     /// The samples given and not yet encoded, interleaved, from `taken` on.
     pending: Vec<f32>,
@@ -1477,7 +1606,7 @@ impl Sound {
         self.frame.set_samples(count);
         let from = &self.pending[self.taken..self.taken + count * self.channels];
         match self.codec {
-            AudioCodec::Aac { .. } => {
+            AudioCodec::Aac { .. } | AudioCodec::Mp3 { .. } => {
                 for channel in 0..self.channels {
                     let plane = self.frame.plane_mut::<f32>(channel);
                     for (into, sample) in plane
@@ -1488,13 +1617,13 @@ impl Sound {
                     }
                 }
             }
-            AudioCodec::PcmF32 => {
+            AudioCodec::PcmF32 | AudioCodec::Opus { .. } => {
                 let bytes = self.frame.data_mut(0);
                 for (into, sample) in bytes.as_chunks_mut::<4>().0.iter_mut().zip(from) {
                     *into = sample.to_ne_bytes();
                 }
             }
-            AudioCodec::PcmS24 => {
+            AudioCodec::PcmS24 | AudioCodec::Flac => {
                 let bytes = self.frame.data_mut(0);
                 for (into, sample) in bytes.as_chunks_mut::<4>().0.iter_mut().zip(from) {
                     *into = s24(*sample).to_ne_bytes();
@@ -1540,9 +1669,10 @@ impl Sound {
     }
 }
 
-/// A file of sound alone being written: PCM in WAV (RF64 once it outgrows the 4 GiB of WAV), or
-/// AAC in MPEG-4 audio (`.m4a`, its index moved before its data), as its path names (`.wav`,
-/// `.m4a`, either with `.part` after it). Sound is given in runs of any length by
+/// A file of sound alone being written: PCM in WAV (RF64 once it outgrows the 4 GiB of WAV),
+/// AAC in MPEG-4 audio (`.m4a`, its index moved before its data), FLAC in a `.flac`, MP3 in an
+/// `.mp3` or Opus in an `.opus` (Ogg), as its path names (any of them with `.part` after it).
+/// Sound is given in runs of any length by
 /// [`SoundWriter::audio`], each after the last, from time 0. A writer that is dropped without
 /// [`SoundWriter::finish`] leaves a file that cannot be played.
 pub struct SoundWriter {
@@ -1554,16 +1684,17 @@ impl SoundWriter {
     /// Make a file of sound at `path` and write its header.
     ///
     /// # Errors
-    /// The path is not UTF-8 ([`MediaError::NotUtf8`]); it names no container of `.wav` or
-    /// `.m4a`, or the sound cannot be written into it ([`MediaError::Unsupported`]: PCM in
-    /// `.m4a`, AAC in WAV, too many channels); the encoder does not open
+    /// The path is not UTF-8 ([`MediaError::NotUtf8`]); it names no container of sound alone
+    /// (`.wav`, `.m4a`, `.flac`, `.mp3`, `.opus`), or the sound cannot be written into it
+    /// ([`MediaError::Unsupported`]: PCM in `.m4a`, AAC in WAV, too many channels, a rate
+    /// that the codec has not); the encoder does not open
     /// ([`MediaError::Encode`]); or the file cannot be made ([`MediaError::Write`]).
     pub fn create(path: &Path, settings: AudioSettings) -> Result<Self, MediaError> {
         crate::init();
         let container = Container::of(path)?;
         if container.pictured() {
             return Err(MediaError::Unsupported(
-                "sound alone is written as .wav or .m4a".into(),
+                "sound alone is written as .wav, .m4a, .flac, .mp3 or .opus".into(),
             ));
         }
         check_audio(&settings, container)?;
@@ -1583,17 +1714,19 @@ impl SoundWriter {
         let mut options = ff::Dictionary::new();
         match container {
             Container::Wav => options.set("rf64", "auto"),
-            _ => options.set("movflags", "+faststart"),
+            Container::M4a => options.set("movflags", "+faststart"),
+            _ => {}
         }
         output.write_header_with(options).map_err(write)?;
         let sound = sound_of(encoder, settings, index, &output);
         Ok(Self { output, sound })
     }
 
-    /// The name of its encoder in libav: `pcm_s24le`, `pcm_f32le` or `aac`.
+    /// The name of its encoder in libav: `pcm_s24le`, `pcm_f32le`, `aac`, `flac`,
+    /// `libmp3lame` or `libopus`.
     #[must_use]
     pub fn encoder(&self) -> &'static str {
-        self.sound.codec.name()
+        self.sound.codec.encoder_name()
     }
 
     /// Encode the next samples: 32-bit floats, interleaved, as many channels an instant as the
@@ -1669,7 +1802,8 @@ fn sound_of(
 /// A file being written: one picture, encoded on the graphics card or as `ProRes`, and sound in
 /// AAC or PCM if it was asked for, in MP4 or `QuickTime` as its path names (`.mp4`, `.mov`, either with
 /// `.part` after it). Its index is moved before its data when it is finished, so that it plays
-/// while it is downloaded (`faststart`).
+/// while it is downloaded (`faststart`). A film may hold several tracks of sound
+/// ([`Writer::create_with_tracks`]), each of a codec that its container holds.
 ///
 /// Frames are given one after another by [`Writer::video`], each the frame after the last, so
 /// that the first is at time 0 and frame `n` at `n` frames of the rate. Sound is given in runs
@@ -1689,7 +1823,8 @@ pub struct Writer {
     scaler: Option<Scaler>,
     /// How many frames were given.
     frames: i64,
-    sound: Option<Sound>,
+    /// Its tracks of sound, in their order in the file.
+    sounds: Vec<Sound>,
 }
 
 impl Writer {
@@ -1724,17 +1859,33 @@ impl Writer {
         tags: &ColorTags,
         options: &VideoOptions,
     ) -> Result<Self, MediaError> {
+        Self::create_with_tracks(path, video, &Tracks::of(audio), tags, options)
+    }
+
+    /// As [`Writer::create_with`], the film holding the tracks of sound of `tracks`: none, one
+    /// or several, each after the last in the file and named as it says, and each given its
+    /// samples by [`Writer::audio_of`].
+    ///
+    /// # Errors
+    /// As [`Writer::create_with`], for each track of sound.
+    pub fn create_with_tracks(
+        path: &Path,
+        video: VideoSettings,
+        tracks: &Tracks,
+        tags: &ColorTags,
+        options: &VideoOptions,
+    ) -> Result<Self, MediaError> {
         let container = Container::of(path)?;
         check(&video, container, options)?;
         // The sound first: an encoder of sound that does not open is not one of the picture
         // that fails, to be passed for the next.
-        if let Some(settings) = audio {
-            check_audio(&settings, container)?;
-            drop(open_audio(settings)?);
+        for track in &tracks.sounds {
+            check_audio(&track.settings, container)?;
+            drop(open_audio(track.settings)?);
         }
         let mut fallbacks = Vec::new();
         for encoder in encoders_for_picture(&video, options) {
-            match Self::create_on_with(path, encoder, video, audio, tags, options) {
+            match Self::create_on_with_tracks(path, encoder, video, tracks, tags, options) {
                 Ok(mut writer) => {
                     writer.fallbacks = fallbacks;
                     return Ok(writer);
@@ -1815,11 +1966,27 @@ impl Writer {
         tags: &ColorTags,
         options: &VideoOptions,
     ) -> Result<Self, MediaError> {
+        Self::create_on_with_tracks(path, encoder, video, &Tracks::of(audio), tags, options)
+    }
+
+    /// As [`Writer::create_with_tracks`], with `encoder` only.
+    ///
+    /// # Errors
+    /// As [`Writer::create_with_tracks`]; where the encoder does not open,
+    /// [`MediaError::Encode`].
+    pub fn create_on_with_tracks(
+        path: &Path,
+        encoder: EncoderPath,
+        video: VideoSettings,
+        tracks: &Tracks,
+        tags: &ColorTags,
+        options: &VideoOptions,
+    ) -> Result<Self, MediaError> {
         crate::init();
         let container = Container::of(path)?;
         check(&video, container, options)?;
-        if let Some(settings) = &audio {
-            check_audio(settings, container)?;
+        for track in &tracks.sounds {
+            check_audio(&track.settings, container)?;
         }
         if encoder.encoder_name(video.codec).is_none() {
             return Err(MediaError::Unsupported(format!(
@@ -1830,7 +1997,11 @@ impl Writer {
         probe::checked(path)?;
         let opened = open_video(encoder, &video, tags, options).map_err(MediaError::Encode)?;
         let format = input_format(encoder, &video, options);
-        let sound = audio.map(open_audio).transpose()?;
+        let sound_encoders = tracks
+            .sounds
+            .iter()
+            .map(|named| open_audio(named.settings))
+            .collect::<Result<Vec<_>, _>>()?;
 
         // The path is given as a URL of the file protocol, as a file is read (`crate::probe`).
         let full = std::path::absolute(path)?;
@@ -1867,18 +2038,34 @@ impl Writer {
             )
             .map_err(write_error(path))?;
         }
-        let audio_index = match &sound {
-            Some(encoder) => {
-                let mut stream = output.add_stream_with(encoder).map_err(write)?;
-                stream.set_time_base(encoder.time_base());
-                Some(stream.index())
+        let mut sound_indices = Vec::with_capacity(sound_encoders.len());
+        for (sound, named) in sound_encoders.iter().zip(&tracks.sounds) {
+            let mut stream = output.add_stream_with(sound).map_err(write)?;
+            stream.set_time_base(sound.time_base());
+            // The name of the track, which MP4 and QuickTime say as the name of the track and
+            // of its handler.
+            if let Some(title) = &named.title {
+                let mut said = ff::Dictionary::new();
+                said.set("title", title);
+                said.set("handler_name", title);
+                stream.set_metadata(said);
             }
-            None => None,
-        };
+            sound_indices.push(stream.index());
+        }
         let mut options = ff::Dictionary::new();
         // The index of MP4 and QuickTime is moved before their data; MXF has none to move.
         if container != Container::Mxf {
             options.set("movflags", "+faststart");
+        }
+        // FLAC and Opus in MP4, which libav long held to be experimental: said to be meant.
+        let newer = |named: &SoundTrack| {
+            matches!(
+                named.settings.codec,
+                AudioCodec::Flac | AudioCodec::Opus { .. }
+            )
+        };
+        if container == Container::Mp4 && tracks.sounds.iter().any(newer) {
+            options.set("strict", "experimental");
         }
         output.write_header_with(options).map_err(write)?;
         let track = |index: usize, encoder: ff::Rational| Track {
@@ -1889,12 +2076,12 @@ impl Writer {
                 .map_or(encoder, |stream| stream.time_base()),
         };
         let video_track = track(video_index, opened.time_base());
-        let sound = match (sound, audio_index, audio) {
-            (Some(encoder), Some(index), Some(settings)) => {
-                Some(sound_of(encoder, settings, index, &output))
-            }
-            _ => None,
-        };
+        let sounds = sound_encoders
+            .into_iter()
+            .zip(sound_indices)
+            .zip(&tracks.sounds)
+            .map(|((sound, index), named)| sound_of(sound, named.settings, index, &output))
+            .collect();
         let mut frame = ff::frame::Video::new(format, video.width, video.height);
         ffi::tag_frame(&mut frame, tags).map_err(MediaError::Encode)?;
         Ok(Self {
@@ -1908,7 +2095,7 @@ impl Writer {
             frame,
             scaler: None,
             frames: 0,
-            sound,
+            sounds,
         })
     }
 
@@ -2055,18 +2242,38 @@ impl Writer {
 
     /// Encode the next samples of the sound: 32-bit floats from -1 to 1, interleaved, as many
     /// channels an instant as the file has. Those that do not fill a frame of AAC are kept for
-    /// the next run, or for [`Writer::finish`].
+    /// the next run, or for [`Writer::finish`]. Of a film of several tracks of sound, they are
+    /// those of the first.
     ///
     /// # Errors
     /// The file has no sound, or the samples are not whole instants ([`MediaError::Encode`]);
     /// or they cannot be encoded, or the file cannot be written.
     pub fn audio(&mut self, samples: &[f32]) -> Result<(), MediaError> {
-        let Some(sound) = &mut self.sound else {
-            return Err(MediaError::Encode(
-                "sound is given to a file without sound".into(),
-            ));
+        self.audio_of(0, samples)
+    }
+
+    /// As [`Writer::audio`], for the track of sound `track` of the file, counted from 0 in the
+    /// order of its [`Tracks`]: as many channels an instant as that track has. Each track is
+    /// given the samples of the same time, in whatever order.
+    ///
+    /// # Errors
+    /// As [`Writer::audio`]; or the file has no such track ([`MediaError::Encode`]).
+    pub fn audio_of(&mut self, track: usize, samples: &[f32]) -> Result<(), MediaError> {
+        let count = self.sounds.len();
+        let Some(sound) = self.sounds.get_mut(track) else {
+            return Err(MediaError::Encode(if count == 0 {
+                "sound is given to a file without sound".into()
+            } else {
+                format!("sound is given to track {track} of a file of {count} tracks of sound")
+            }));
         };
         sound.give(samples, &mut self.output)
+    }
+
+    /// How many tracks of sound the file has.
+    #[must_use]
+    pub fn sound_tracks(&self) -> usize {
+        self.sounds.len()
     }
 
     /// Say the light of the content of the picture (`MaxCLL` and `MaxFALL`), measured of its
@@ -2094,7 +2301,7 @@ impl Writer {
     /// # Errors
     /// What is left cannot be encoded, or the file cannot be written.
     pub fn finish(mut self) -> Result<(), MediaError> {
-        if let Some(sound) = &mut self.sound {
+        for sound in &mut self.sounds {
             sound.end(&mut self.output)?;
         }
         send(&mut self.encoder, None, &mut self.output, self.track)
@@ -3014,6 +3221,133 @@ mod tests {
                 "{codec:?} at {rate}"
             );
         }
+    }
+
+    /// Each codec of sound is held by its own containers and by no other, by the names that
+    /// libav has for the codec and for its encoder, with its most channels and its rates.
+    #[test]
+    fn the_sound_of_a_file_is_held_by_the_containers_that_take_its_codec() {
+        use Container::{Flac, M4a, Mov, Mp3, Mp4, Mxf, Opus, Wav};
+        let every = [Mp4, Mov, Mxf, Wav, M4a, Flac, Mp3, Opus];
+        let rated = 192_000;
+        for (codec, name, encoder, most, held) in [
+            (
+                AudioCodec::Aac { bitrate: rated },
+                "aac",
+                "aac",
+                8,
+                &[Mp4, Mov, M4a][..],
+            ),
+            (
+                AudioCodec::PcmS24,
+                "pcm_s24le",
+                "pcm_s24le",
+                24,
+                &[Mov, Mxf, Wav][..],
+            ),
+            (
+                AudioCodec::PcmF32,
+                "pcm_f32le",
+                "pcm_f32le",
+                24,
+                &[Mov, Wav][..],
+            ),
+            (AudioCodec::Flac, "flac", "flac", 8, &[Mp4, Flac][..]),
+            (
+                AudioCodec::Mp3 { bitrate: rated },
+                "mp3",
+                "libmp3lame",
+                2,
+                &[Mp4, Mov, Mp3][..],
+            ),
+            (
+                AudioCodec::Opus { bitrate: rated },
+                "opus",
+                "libopus",
+                2,
+                &[Mp4, Opus][..],
+            ),
+        ] {
+            assert_eq!(
+                (codec.name(), codec.encoder_name(), codec.most_channels()),
+                (name, encoder, most)
+            );
+            let lossy = !matches!(
+                codec,
+                AudioCodec::PcmS24 | AudioCodec::PcmF32 | AudioCodec::Flac
+            );
+            assert_eq!(codec.bit_rate(), lossy.then_some(rated), "{name}");
+            let settings = AudioSettings {
+                codec,
+                ..AudioSettings::default()
+            };
+            for container in every {
+                assert_eq!(
+                    check_audio(&settings, container).is_ok(),
+                    held.contains(&container),
+                    "{name} in {container:?}"
+                );
+                assert_eq!(container.holds(codec), held.contains(&container));
+            }
+            // Its most channels, and no more.
+            let full = AudioSettings {
+                channels: most,
+                ..settings
+            };
+            let over = AudioSettings {
+                channels: most + 1,
+                ..settings
+            };
+            assert!(check_audio(&full, held[0]).is_ok(), "{name}");
+            assert!(check_audio(&over, held[0]).is_err(), "{name}");
+        }
+        // MP3 and Opus at their own rates alone; the others at any.
+        let at = |codec, rate| AudioSettings {
+            rate,
+            codec,
+            ..AudioSettings::default()
+        };
+        let mp3 = AudioCodec::Mp3 { bitrate: rated };
+        let opus = AudioCodec::Opus { bitrate: rated };
+        for (codec, rate, taken) in [
+            (mp3, 44_100, true),
+            (mp3, 32_000, true),
+            (mp3, 22_050, false),
+            (mp3, 96_000, false),
+            (opus, 48_000, true),
+            (opus, 24_000, true),
+            (opus, 44_100, false),
+            (AudioCodec::Flac, 88_200, true),
+            (AudioCodec::Flac, 37_800, true),
+        ] {
+            assert_eq!(
+                check_audio(&at(codec, rate), Mp4).is_ok(),
+                taken,
+                "{codec:?} at {rate}"
+            );
+        }
+        // The containers by their extensions, and those of sound alone hold no picture.
+        for (leaf, container, pictured) in [
+            ("a.flac", Flac, false),
+            ("a.MP3", Mp3, false),
+            ("a.opus.part", Opus, false),
+            ("a.m4a", M4a, false),
+            ("a.mxf", Mxf, true),
+        ] {
+            assert_eq!(Container::of(Path::new(leaf)).unwrap(), container);
+            assert_eq!(container.pictured(), pictured, "{leaf}");
+        }
+        assert!(Container::of(Path::new("a.ogg")).is_err());
+        // A film holds one track of sound without a name, or none, where no tracks are named.
+        assert_eq!(Tracks::of(None), Tracks::default());
+        let one = Tracks::of(Some(AudioSettings::default()));
+        assert_eq!(
+            one.sounds,
+            [SoundTrack {
+                settings: AudioSettings::default(),
+                title: None
+            }]
+        );
     }
 
     /// Media Foundation is what writes H.264 and HEVC after the encoders of the card, on

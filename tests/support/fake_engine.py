@@ -151,7 +151,7 @@ class RefusedError(Exception):
             self.error["data"] = data
 
 
-_AUDIO_FIELDS = {"bus", "rate", "codec", "bitrate", "normalize"}
+_AUDIO_FIELDS = {"bus", "buses", "split_channels", "rate", "codec", "bitrate", "normalize"}
 """What the ``audio`` of ``render.start`` takes (``PROTOCOL.md``, The sound of an export)."""
 
 _PRORES_PROFILES = ("proxy", "lt", "422", "hq", "4444", "4444xq")

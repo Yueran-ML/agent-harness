@@ -3941,11 +3941,18 @@ describe('the engine of the studio', () => {
       // The sound: an object of the fields that render.start takes, each of its kind and within its bounds.
       { audio: null }, { audio: 'aac' }, { audio: [] }, { audio: { path: 'C:/secret.wav' } }, { audio: { bus: '' } }, { audio: { bus: 7 } },
       { audio: { bus: 'b'.repeat(257) } }, { audio: { rate: 7349 } }, { audio: { rate: 192001 } }, { audio: { rate: 44100.5 } }, { audio: { rate: '48000' } },
-      { audio: { codec: 'mp3' } }, { audio: { bitrate: 64000 } }, { audio: { bitrate: '192000' } }, { audio: { normalize: null } },
+      { audio: { codec: 'vorbis' } }, { audio: { bitrate: 64000 } }, { audio: { bitrate: '192000' } }, { audio: { normalize: null } },
       { audio: { normalize: 'ebu-r128' } }, { audio: { normalize: { standard: 'ebu-r128' } } }, { audio: { normalize: { standard: '', mode: 'normalize' } } },
       { audio: { normalize: { standard: 'ebu-r128', mode: 'loud' } } }, { audio: { normalize: { standard: 'ebu-r128', mode: 'normalize', target: 1 } } },
       { audio: { normalize: { standard: 'ebu-r128', mode: 'normalize', target: -61 } } }, { audio: { normalize: { standard: 'ebu-r128', mode: 'normalize', target: NaN } } },
-      { audio: { normalize: { standard: 'ebu-r128', mode: 'normalize', gain: 3 } } }]) {
+      { audio: { normalize: { standard: 'ebu-r128', mode: 'normalize', gain: 3 } } },
+      // Its buses: 1 to 16 ids, each once, and not beside its bus; a track for each channel is true or false.
+      { audio: { buses: [] } }, { audio: { buses: 'B1' } }, { audio: { buses: ['B1', 'B1'] } }, { audio: { buses: ['B1', 7] } }, { audio: { buses: [''] } },
+      { audio: { bus: 'B1', buses: ['B2'] } }, { audio: { buses: Array.from({ length: 17 }, (_, at) => `B${at}`) } }, { audio: { split_channels: 'yes' } },
+      // The sound alone is one track; and a picture with a sound that no file holds both of.
+      { video: null, codec: undefined, quality: undefined, audio: { split_channels: true } },
+      { video: null, codec: undefined, quality: undefined, audio: { buses: ['B1', 'B2'] } },
+      { audio: { codec: 'flac' } }, { audio: { codec: 'opus' } }, { codec: 'av1', audio: { codec: 'pcm_s24le' } }, { codec: 'dnxhr', audio: { codec: 'flac' } }]) {
       await expect(shell.invoke('engine-render', { ...options, ...patch })).rejects.toThrow();
     }
     expect(shell.dialog.showSaveDialog).not.toHaveBeenCalled();
@@ -4020,13 +4027,31 @@ describe('the engine of the studio', () => {
     const wav = await render(alone, 'cut.wav');
     expect(wav.params).toEqual({ timeline: 't1', video: null, subtitle_tracks: [], range: { from: 5, to: 30 }, path: path.join(exports, 'cut.wav'), replace: false });
     expect('video' in wav.params && !('codec' in wav.params) && !('quality' in wav.params)).toBe(true);
-    expect([wav.named, wav.filters]).toEqual(['Cut.wav', [{ name: 'WAV / M4A', extensions: ['wav', 'm4a'] }]]);
+    expect([wav.named, wav.filters]).toEqual(['Cut.wav', [{ name: 'WAV / M4A / FLAC / MP3 / OPUS', extensions: ['wav', 'm4a', 'flac', 'mp3', 'opus'] }]]);
     const m4a = await render({ ...alone, audio: { codec: 'aac', bitrate: 320000 } }, 'cut.m4a');
     expect(m4a.params).toMatchObject({ video: null, audio: { codec: 'aac', bitrate: 320000 } });
     expect([m4a.named, m4a.filters]).toEqual(['Cut.m4a', [{ name: 'M4A', extensions: ['m4a'] }]]);
     const s24 = await render({ ...alone, audio: { codec: 'pcm_s24le', normalize: { standard: 'apple-podcasts', mode: 'normalize' } } }, 'cut.wav');
     expect(s24.params.audio).toEqual({ codec: 'pcm_s24le', normalize: { standard: 'apple-podcasts', mode: 'normalize' } });
     expect([s24.named, s24.filters]).toEqual(['Cut.wav', [{ name: 'WAV', extensions: ['wav'] }]]);
+    // FLAC, MP3 and Opus: each alone in its own file, and beside a picture in the films that hold it.
+    for (const codec of ['flac', 'mp3', 'opus']) {
+      const one = await render({ ...alone, audio: { codec } }, `cut.${codec}`);
+      expect(one.params.audio).toEqual({ codec });
+      expect([one.named, one.filters]).toEqual([`Cut.${codec}`, [{ name: codec.toUpperCase(), extensions: [codec] }]]);
+    }
+    const flac = await render({ ...film, audio: { codec: 'flac' } }, 'cut.mp4');
+    expect([flac.named, flac.filters]).toEqual(['Cut.mp4', [{ name: 'MP4', extensions: ['mp4'] }]]);
+    const mp3 = await render({ ...film, audio: { codec: 'mp3', bitrate: 320000 } }, 'cut.mp4');
+    expect(mp3.params.audio).toEqual({ codec: 'mp3', bitrate: 320000 });
+    expect(mp3.filters).toEqual([{ name: 'MP4 / MOV', extensions: ['mp4', 'mov'] }]);
+    expect((await render({ ...film, audio: { codec: 'opus' } }, 'cut.mp4')).filters).toEqual([{ name: 'MP4', extensions: ['mp4'] }]);
+    // Several buses, each a track of the film, and a track for each channel: handed on as they are asked, the list its own.
+    const buses = ['B1', 'B2'];
+    const tracks = await render({ ...film, audio: { buses, split_channels: true, codec: 'pcm_s24le' } }, 'cut.mov');
+    expect(tracks.params.audio).toEqual({ buses: ['B1', 'B2'], split_channels: true, codec: 'pcm_s24le' });
+    expect(tracks.params.audio.buses).not.toBe(buses);
+    expect((await render({ ...alone, audio: { buses: ['B1'], split_channels: false } }, 'cut.wav')).params.audio).toEqual({ buses: ['B1'], split_channels: false });
     // A file of the sound alone that is there is replaced as Save As confirmed it, and a partial one beside it is in the way.
     shell.listed.set(exports, ['cut.wav']);
     expect((await render(alone, 'cut.wav', true)).params.replace).toBe(true);

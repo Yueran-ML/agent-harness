@@ -1347,7 +1347,8 @@ const RENDER_CODECS = ['h264', 'hevc', 'prores', 'av1', 'dnxhr'];
  * against its snapshot. `subtitle_tracks` names the subtitle tracks saved beside the film as SRT
  * (none where it is left out): ids, each once. `video` given as `null` asks for the sound alone,
  * which takes no codec or quality of picture; `audio` is the sound of the export (see
- * `renderAudioOf`), the engine's own where it is left out.
+ * `renderAudioOf`), the engine's own where it is left out. The sound alone is one track, and a
+ * picture with a sound that no file holds both of is refused here, before Save As opens.
  */
 function renderOptionsOf(given) {
   if (!given || typeof given.timeline !== 'string' || given.timeline.length === 0) throw new Error('Name a timeline, codec and quality for export.');
@@ -1371,11 +1372,20 @@ function renderOptionsOf(given) {
     options.range = { from, to };
   }
   if (given.audio !== undefined) options.audio = renderAudioOf(given.audio);
+  if (soundAlone && ((options.audio?.buses?.length ?? 0) > 1 || options.audio?.split_channels === true)) {
+    throw new Error('The sound alone is one track: several buses, or a track for each channel, are of a film.');
+  }
+  if (renderExtensionsOf(options).length === 0) throw new Error('No file holds that picture with that sound.');
   return options;
 }
-/** The codecs and the rates of bits of AAC that the sound of an export takes (PROTOCOL.md, The sound of an export). */
-const RENDER_AUDIO_CODECS = ['aac', 'pcm_s24le', 'pcm_f32le'];
+/** The codecs of the sound of an export, and the rates of bits of AAC, MP3 and Opus (PROTOCOL.md, The sound of an export). */
+const RENDER_AUDIO_CODECS = ['aac', 'pcm_s24le', 'pcm_f32le', 'flac', 'mp3', 'opus'];
 const RENDER_AUDIO_BITRATES = [128000, 192000, 256000, 320000];
+/** The most buses that an export writes, each as a track of sound of the film. */
+const MOST_RENDER_BUSES = 16;
+/** The extensions of the films that hold each codec of sound, and of the file that holds it alone. */
+const RENDER_SOUND_FILMS = { aac: ['mp4', 'mov'], pcm_s24le: ['mov', 'mxf'], pcm_f32le: ['mov'], flac: ['mp4'], mp3: ['mp4', 'mov'], opus: ['mp4'] };
+const RENDER_SOUND_ALONE = { aac: ['m4a'], pcm_s24le: ['wav'], pcm_f32le: ['wav'], flac: ['flac'], mp3: ['mp3'], opus: ['opus'] };
 /**
  * The `audio` of an export, as the page asks for it: only the fields that `render.start` takes,
  * each of the kind and within the bounds that the engine takes it (which buses and standards
@@ -1385,22 +1395,36 @@ const RENDER_AUDIO_BITRATES = [128000, 192000, 256000, 320000];
 function renderAudioOf(given) {
   const plain = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
   const only = (value, fields) => Object.keys(value).every((field) => fields.includes(field) || value[field] === undefined);
-  if (!plain(given) || !only(given, ['bus', 'rate', 'codec', 'bitrate', 'normalize'])) throw new Error('The sound of an export is its bus, rate, codec, bitrate and normalization.');
+  if (!plain(given) || !only(given, ['bus', 'buses', 'split_channels', 'rate', 'codec', 'bitrate', 'normalize'])) {
+    throw new Error('The sound of an export is its bus or buses, whether each channel is a track, its rate, codec, bitrate and normalization.');
+  }
   const audio = {};
   if (given.bus !== undefined) {
     if (typeof given.bus !== 'string' || given.bus.length === 0 || given.bus.length > 256) throw new Error('The bus of an export is the id of a bus.');
     audio.bus = given.bus;
+  }
+  if (given.buses !== undefined) {
+    const buses = given.buses;
+    if (!Array.isArray(buses) || buses.length === 0 || buses.length > MOST_RENDER_BUSES || given.bus !== undefined
+      || !buses.every((bus) => typeof bus === 'string' && bus.length > 0 && bus.length <= 256) || new Set(buses).size !== buses.length) {
+      throw new Error('The buses of an export are 1 to 16 ids of buses, each once, in the place of its bus.');
+    }
+    audio.buses = [...buses];
+  }
+  if (given.split_channels !== undefined) {
+    if (typeof given.split_channels !== 'boolean') throw new Error('Whether each channel of an export is a track of its own is true or false.');
+    audio.split_channels = given.split_channels;
   }
   if (given.rate !== undefined) {
     if (!Number.isSafeInteger(given.rate) || given.rate < 7350 || given.rate > 192000) throw new Error('The sound of an export has 7350 to 192000 samples a second.');
     audio.rate = given.rate;
   }
   if (given.codec !== undefined) {
-    if (!RENDER_AUDIO_CODECS.includes(given.codec)) throw new Error('The sound of an export is aac, pcm_s24le or pcm_f32le.');
+    if (!RENDER_AUDIO_CODECS.includes(given.codec)) throw new Error('The sound of an export is aac, pcm_s24le, pcm_f32le, flac, mp3 or opus.');
     audio.codec = given.codec;
   }
   if (given.bitrate !== undefined) {
-    if (!RENDER_AUDIO_BITRATES.includes(given.bitrate)) throw new Error('AAC is exported at 128000, 192000, 256000 or 320000 bits a second.');
+    if (!RENDER_AUDIO_BITRATES.includes(given.bitrate)) throw new Error('AAC, MP3 and Opus are exported at 128000, 192000, 256000 or 320000 bits a second.');
     audio.bitrate = given.bitrate;
   }
   if (given.normalize !== undefined) {
@@ -1416,18 +1440,18 @@ function renderAudioOf(given) {
 }
 /**
  * The extensions that Save As offers for an export, the first the one that the file is named with
- * at first: the sound alone is a `.wav` (PCM) or an `.m4a` (AAC), as its codec says where one is
- * asked for; a film is a `.mov` where its picture is ProRes or its sound PCM, which MP4 holds
- * neither of, an `.mp4` where its picture is AV1, which QuickTime does not hold, a `.mov` or an
- * `.mxf` where it is DNxHR (an `.mxf` alone holds no sound but PCM of 24 bits), else an `.mp4`
- * or a `.mov`.
+ * at first: those of the files that hold both its picture and its sound. The sound alone is in the
+ * file of its codec (`.wav` of PCM, `.m4a` of AAC, `.flac`, `.mp3`, `.opus`), any of them where no
+ * codec is asked for. A film is a `.mov` where its picture is ProRes, an `.mp4` where it is AV1, a
+ * `.mov` or an `.mxf` where it is DNxHR, else an `.mp4` or a `.mov`; and of those, the ones that
+ * hold its sound where a codec is asked for: PCM is not held by MP4, nor FLAC and Opus by
+ * QuickTime, and MXF holds PCM of 24 bits alone. None where no file holds both.
  */
 function renderExtensionsOf(options) {
   const codec = options.audio?.codec;
-  if (options.video === null) return codec === 'aac' ? ['m4a'] : codec === undefined ? ['wav', 'm4a'] : ['wav'];
-  if (options.codec === 'av1') return ['mp4'];
-  if (options.codec === 'dnxhr') return codec === undefined || codec === 'pcm_s24le' ? ['mov', 'mxf'] : ['mov'];
-  return options.codec === 'prores' || (codec !== undefined && codec !== 'aac') ? ['mov'] : ['mp4', 'mov'];
+  if (options.video === null) return codec === undefined ? ['wav', 'm4a', 'flac', 'mp3', 'opus'] : RENDER_SOUND_ALONE[codec];
+  const held = options.codec === 'prores' ? ['mov'] : options.codec === 'av1' ? ['mp4'] : options.codec === 'dnxhr' ? ['mov', 'mxf'] : ['mp4', 'mov'];
+  return codec === undefined ? held : held.filter((extension) => RENDER_SOUND_FILMS[codec].includes(extension));
 }
 /** A name of a file made from the name of a timeline: without what Windows refuses in a name. */
 function fileNameOf(name) {

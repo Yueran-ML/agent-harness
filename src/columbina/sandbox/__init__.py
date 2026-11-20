@@ -233,6 +233,7 @@ def _studio_file(access: Access) -> bool:
         "video_fusion_track",
         "video_text_animate",
         "video_look",
+        "video_exchange",
     }:
         return True
     return (

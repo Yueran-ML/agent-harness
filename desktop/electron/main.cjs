@@ -3282,6 +3282,134 @@ function installHandlers() {
       ...(node === undefined ? {} : { node }), ...(frame === undefined ? {} : { frame }),
     }));
   });
+  // The exchange of a timeline with other editors (PROTOCOL.md, "Exchanging a timeline with other
+  // editors"): a timeline is written where Save As says, and one is read from a file that the user
+  // chose in the dialog of the system. The page names no path either way: of an import it is given
+  // a name for the file that was chosen, which is worth nothing but here, until another is chosen.
+  const EXCHANGE_WORDS = {
+    en: { importTimeline: 'Import Timeline', exportTimeline: 'Export Timeline', exportMarkers: 'Export Markers', timelines: 'Timelines',
+      markerList: 'Marker list', chooseLuts: 'Choose a folder for the LUTs of the clips' },
+    ja: { importTimeline: 'タイムラインを読み込む', exportTimeline: 'タイムラインを書き出す', exportMarkers: 'マーカーを書き出す', timelines: 'タイムライン',
+      markerList: 'マーカーリスト', chooseLuts: 'クリップの LUT を書き出すフォルダーを選択' },
+    'zh-CN': { importTimeline: '导入时间线', exportTimeline: '导出时间线', exportMarkers: '导出标记', timelines: '时间线',
+      markerList: '标记列表', chooseLuts: '选择存放片段 LUT 的文件夹' },
+  };
+  // What a timeline is read from, by what the name of its file ends with: an `.xml` is taken as the
+  // FCPXML that Final Cut Pro once named so, and an `.fcpxmld` is a folder with one in it.
+  const TIMELINE_ENDINGS = { otio: 'otio', otioz: 'otioz', edl: 'edl', fcpxml: 'fcpxml', fcpxmld: 'fcpxml', xml: 'fcpxml' };
+  // What a timeline is written as, each with what the name of its file ends with and what Save As calls it.
+  const EXCHANGE_FORMATS = {
+    otio: { ending: 'otio', name: 'OpenTimelineIO' }, fcpxml: { ending: 'fcpxml', name: 'FCPXML 1.10' }, edl: { ending: 'edl', name: 'CMX 3600 EDL' },
+    marker_edl: { ending: 'edl', name: 'CMX 3600 EDL' }, marker_csv: { ending: 'csv', name: 'CSV' },
+    cdl: { ending: 'cdl', name: 'ASC CDL' }, ccc: { ending: 'ccc', name: 'ASC CDL' },
+  };
+  const LONGEST_TIMELINE_NAME = 200;
+  // The file that was chosen last to import a timeline from: the name that the page has for it, where it is, and the
+  // project that it was chosen for.
+  let timelineChosen = null;
+  let timelinesChosen = 0;
+  ipcMain.handle('columbina:engine-choose-timeline', async (event, asked) => {
+    checkSender(event);
+    refuseStudioElsewhere();
+    const open = studio;
+    if (!open) return { ok: false, error: { code: null, message: 'No project is open in the studio.', data: null } };
+    // Import Timeline (Reference Manual 20, p. 1191, "File > Import AAF, EDL, XML" and "Timelines > Import"): the engine is given only a file that the
+    // user chose in the dialog of the system. On macOS an `.fcpxmld` is chosen as a file is.
+    const words = EXCHANGE_WORDS[spoken(asked?.language)];
+    const result = await dialog.showOpenDialog(window, {
+      title: words.importTimeline, properties: ['openFile'],
+      filters: [{ name: words.timelines, extensions: Object.keys(TIMELINE_ENDINGS) }, { name: WORDS[spoken(asked?.language)].allFiles, extensions: ['*'] }],
+    });
+    const chosen = result.canceled ? undefined : result.filePaths.find((one) => typeof one === 'string' && path.isAbsolute(one));
+    if (chosen === undefined) return { ok: true, result: null };
+    if (studio !== open) return { ok: false, error: { code: null, message: 'The project of the studio was closed meanwhile.', data: null } };
+    const ending = path.extname(chosen).slice(1).toLowerCase();
+    timelinesChosen += 1;
+    timelineChosen = { file: `timeline-file-${timelinesChosen}`, path: chosen, open, format: Object.hasOwn(TIMELINE_ENDINGS, ending) ? TIMELINE_ENDINGS[ending] : null };
+    // The page is told the name of the file, to suggest it as the name of the timeline, and what the file is, to ask
+    // what an EDL does not say; never where it is.
+    return { ok: true, result: { file: timelineChosen.file, name: path.basename(chosen, path.extname(chosen)), format: timelineChosen.format } };
+  });
+  ipcMain.handle('columbina:engine-import-timeline', async (event, asked) => {
+    checkSender(event);
+    refuseStudioElsewhere();
+    const open = studio;
+    if (!open) return { ok: false, error: { code: null, message: 'No project is open in the studio.', data: null } };
+    const chosen = timelineChosen;
+    if (!chosen || chosen.open !== open || typeof asked?.file !== 'string' || asked.file !== chosen.file) throw new Error('Choose the file of a timeline to import first.');
+    const name = asked.name;
+    if (name !== undefined && (typeof name !== 'string' || !name.trim() || name.length > LONGEST_TIMELINE_NAME)) {
+      throw new Error(`The name of a timeline is a text of up to ${LONGEST_TIMELINE_NAME} characters.`);
+    }
+    const rate = asked.rate;
+    if (rate !== undefined && (typeof rate !== 'object' || rate === null || ![rate.num, rate.den].every(each => Number.isSafeInteger(each) && each > 0))) {
+      throw new Error('A frame rate is two whole numbers above 0.');
+    }
+    const start = asked.start;
+    if (start !== undefined && (!Number.isSafeInteger(start) || start < 0)) throw new Error('A timeline starts at a whole number of frames.');
+    const cdl = asked.cdl;
+    if (cdl !== undefined && typeof cdl !== 'boolean') throw new Error('Whether the CDLs are put as nodes is yes or no.');
+    // The file is that which was chosen; what it is is said where the engine does not read it from its name (an `.xml`).
+    const named = path.extname(chosen.path).slice(1).toLowerCase();
+    return answered(open.session.call('timeline.import', {
+      path: chosen.path,
+      ...(chosen.format !== null && chosen.format !== named ? { format: chosen.format } : {}),
+      ...(name === undefined ? {} : { name: name.trim() }),
+      ...(rate === undefined ? {} : { rate: { num: rate.num, den: rate.den } }),
+      ...(start === undefined ? {} : { start }),
+      ...(cdl === true ? { cdl: 'apply' } : {}),
+    }));
+  });
+  ipcMain.handle('columbina:engine-export-timeline', async (event, asked) => {
+    checkSender(event);
+    refuseStudioElsewhere();
+    const open = studio;
+    if (!open) return { ok: false, error: { code: null, message: 'No project is open in the studio.', data: null } };
+    // Export Timeline (Reference Manual 20, p. 4091, "File > Export > Timeline"; the lists of markers, p. 878): the timeline that the page names
+    // by its id, as the format that it names, written where Save As says and nowhere else.
+    const timeline = asked?.timeline;
+    if (typeof timeline !== 'string' || !timeline) throw new Error('Name the timeline to export by its id.');
+    const format = typeof asked.format === 'string' && Object.hasOwn(EXCHANGE_FORMATS, asked.format) ? EXCHANGE_FORMATS[asked.format] : undefined;
+    if (!format) throw new Error('A timeline is exported as OTIO, FCPXML, an EDL, a list of its markers, or CDLs.');
+    const track = asked.track;
+    if (track !== undefined && (typeof track !== 'string' || !track)) throw new Error('Name a track by its id.');
+    const cdl = asked.cdl;
+    if (cdl !== undefined && (asked.format !== 'edl' || (cdl !== 'comments' && cdl !== 'reference'))) {
+      throw new Error('The CDLs of an EDL are written as comments or by reference.');
+    }
+    const luts = asked.luts;
+    if (luts !== undefined && typeof luts !== 'boolean') throw new Error('Whether a LUT is written for each clip is yes or no.');
+    const words = EXCHANGE_WORDS[spoken(asked.language)];
+    const marked = asked.format === 'marker_edl' || asked.format === 'marker_csv';
+    const folder = path.resolve(open.project, ...STUDIO_FOLDER.map(() => '..'));
+    const chosen = await dialog.showSaveDialog(window, {
+      title: marked ? words.exportMarkers : words.exportTimeline,
+      defaultPath: path.join(folder, `${fileNameOf(asked.name)}.${format.ending}`),
+      filters: [{ name: asked.format === 'marker_edl' ? `${words.markerList} (EDL)` : format.name, extensions: [format.ending] }],
+      // Windows and macOS ask before a file is replaced; Linux only where it is told to.
+      properties: ['showOverwriteConfirmation'],
+    });
+    if (chosen.canceled) return { ok: true, result: null };
+    if (typeof chosen.filePath !== 'string' || !path.isAbsolute(chosen.filePath)) throw new Error('Choose a whole path in Save As.');
+    if (studio !== open) return { ok: false, error: { code: null, message: 'The project of the studio was closed meanwhile.', data: null } };
+    // A LUT for each graded clip goes into a folder that is chosen after the file, beside which it opens: where
+    // none is chosen, nothing is exported at all.
+    let lutFolder;
+    if (luts === true) {
+      const into = await dialog.showOpenDialog(window, {
+        title: words.chooseLuts, defaultPath: path.dirname(chosen.filePath), properties: ['openDirectory', 'createDirectory'],
+      });
+      lutFolder = into.canceled ? undefined : into.filePaths.find((one) => typeof one === 'string' && path.isAbsolute(one));
+      if (lutFolder === undefined) return { ok: true, result: null };
+      if (studio !== open) return { ok: false, error: { code: null, message: 'The project of the studio was closed meanwhile.', data: null } };
+    }
+    // Save As asked before a file there is replaced; the engine replaces only a file.
+    return answered(open.session.call('timeline.export', {
+      timeline, format: asked.format, path: chosen.filePath, replace: true,
+      ...(track === undefined ? {} : { track }), ...(cdl === undefined ? {} : { cdl }),
+      ...(lutFolder === undefined ? {} : { luts: { folder: lutFolder } }),
+    }));
+  });
   ipcMain.handle('columbina:engine-render', async (event, asked) => {
     checkSender(event);
     refuseStudioElsewhere();

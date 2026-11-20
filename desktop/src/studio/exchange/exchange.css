@@ -1,0 +1,26 @@
+/* The dialogs of the exchange of a timeline with other editors: what is asked of an import and of an export, and the list of
+   what was not carried. Every colour is of the theme. */
+.exchange-dialog { display: flex; flex-direction: column; gap: var(--s2); }
+.exchange-choice { display: flex; flex-direction: column; gap: var(--s1); margin: 0; padding: 0; border: 0; }
+.exchange-choice label, .exchange-check { display: flex; align-items: center; gap: var(--s2); }
+.exchange-file { margin: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--s2); color: var(--moon-0); overflow-wrap: anywhere; }
+.exchange-problem { margin: 0; color: var(--bad); }
+.exchange-problem .caption { display: block; overflow-wrap: anywhere; }
+
+.exchange-result { display: flex; flex-direction: column; gap: var(--s3); min-height: 0; }
+.exchange-head { margin: 0; font-size: var(--text-ui); font-weight: 600; color: var(--moon-0); overflow-wrap: anywhere; }
+.exchange-line { margin: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--s2); color: var(--moon-1); }
+.exchange-line .mono { color: var(--moon-0); overflow-wrap: anywhere; }
+.exchange-count { margin-left: var(--s2); color: var(--moon-2); font-variant-numeric: tabular-nums; }
+
+.exchange-notes { display: flex; flex-direction: column; gap: var(--s1); }
+.exchange-notes h3 { margin: 0; }
+.exchange-notes ul { margin: 0; padding: 0; list-style: none; max-height: 40vh; overflow: auto; border: 1px solid var(--line); border-radius: var(--r1); background: var(--ink-0); }
+.exchange-notes li { display: grid; grid-template-columns: minmax(96px, 30%) 1fr; gap: var(--s2); padding: var(--s1) var(--s2); font-size: var(--text-caption); color: var(--moon-1); border-bottom: 1px solid var(--line); }
+.exchange-notes li:last-child { border-bottom: 0; }
+.exchange-group { border: 0; }
+.exchange-group > summary { cursor: pointer; padding: var(--s1) 0; color: var(--moon-0); font-size: var(--text-ui); }
+.exchange-group > summary:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; border-radius: var(--r1); }
+.exchange-place { color: var(--moon-0); overflow-wrap: anywhere; }
+.exchange-name { display: block; font-family: var(--font-ui); color: var(--moon-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.exchange-reason { overflow-wrap: anywhere; }

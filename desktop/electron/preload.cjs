@@ -205,6 +205,17 @@ contextBridge.exposeInMainWorld('columbina', {
     exportLut: (asked) => ipcRenderer.invoke('columbina:engine-export-lut', {
       language: asked?.language, grade: asked?.grade, size: asked?.size, node: asked?.node, frame: asked?.frame, name: asked?.name,
     }),
+    // The exchange of a timeline with other editors: the file of an import is chosen in the dialog of the system and named to the
+    // page by a word that is worth nothing but in the shell, and an export is written where Save As says. No path either way.
+    chooseTimeline: (asked) => ipcRenderer.invoke('columbina:engine-choose-timeline', { language: asked?.language }),
+    importTimeline: (asked) => ipcRenderer.invoke('columbina:engine-import-timeline', {
+      file: asked?.file, name: asked?.name, rate: asked?.rate === undefined ? undefined : { num: asked.rate?.num, den: asked.rate?.den },
+      start: asked?.start, cdl: asked?.cdl,
+    }),
+    exportTimeline: (asked) => ipcRenderer.invoke('columbina:engine-export-timeline', {
+      language: asked?.language, timeline: asked?.timeline, format: asked?.format, track: asked?.track, cdl: asked?.cdl, luts: asked?.luts,
+      name: asked?.name,
+    }),
     // Photos: written into a folder that the shell asks for in the dialog of the system, as `photo.export` takes them; the page names
     // no folder.
     exportPhotos: (asked) => ipcRenderer.invoke('columbina:engine-photo-export', {

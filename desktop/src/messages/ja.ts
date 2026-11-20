@@ -16,6 +16,7 @@
 import { fairlightJa } from './fairlight';
 import { deliverJa } from './deliver';
 import { markersJa } from './markers';
+import { exchangeJa } from './exchange';
 import { splitDuration } from './duration';
 import type { Messages, Weekday } from './en';
 import { afterWord, beforeWord, between } from './spacing';
@@ -761,6 +762,7 @@ export const ja: Messages = {
       // Markers, the timecode that a timeline starts at and the name of a clip.
       markers: markersJa,
       deliver: deliverJa,
+      exchange: exchangeJa,
       timeline: {
         select: '選択モード', trim: 'トリム編集モード', blade: 'ブレード編集モード', snap: 'スナップ', linked: 'リンク選択', target: 'ターゲットトラック',
         title: 'タイムライン', position: 'タイムラインの再生ヘッド',

@@ -28,6 +28,7 @@ from columbina.video import (
     clip_keys,
     delivery,
     duck,
+    exchange,
     fusion,
     grading,
     look,
@@ -35,7 +36,7 @@ from columbina.video import (
     titles,
 )
 from columbina.video.editing import Editor, chosen_subtitles, receipt, safe_name, sidecars
-from columbina.video.edits import FusionKind
+from columbina.video.edits import FusionKind, Rate
 from columbina.video.engine import (
     Engine,
     EngineError,
@@ -81,6 +82,7 @@ _FAILURES = (
     delivery.DeliveryError,
     look.LookError,
     stabilize.StabilizeError,
+    exchange.ExchangeError,
     titles.TitleError,
     ProjectError,
     StoryError,
@@ -949,6 +951,143 @@ _GRADING = (
 )
 
 
+class _Exchange(_Timeline):
+    model_config = ConfigDict(json_schema_extra=_compact)
+
+    action: Literal["export", "import"] = Field(
+        description="export: write the timeline to a file. import: add the timeline of a file."
+    )
+    path: str | None = Field(
+        default=None,
+        description=(
+            "The file. export writes it (default out/<timeline name>.<ending>); import reads "
+            "it, and needs it."
+        ),
+    )
+    format: exchange.Format | None = Field(
+        default=None,
+        description=(
+            "What the file is; by default what its ending says (export: otio where no path "
+            "is given; a .csv is marker_csv, an .edl the EDL of a track). marker_edl is "
+            "always named. otioz is only imported."
+        ),
+    )
+    track: str | None = Field(
+        default=None,
+        description=(
+            "export: the video track of an edl, cdl or ccc (default: the first); with luts "
+            "on otio or fcpxml, only this track's clips."
+        ),
+    )
+    cdl: Literal["comments", "reference", "apply"] | None = Field(
+        default=None,
+        description=(
+            "export of an edl: write each clip's ASC CDL as comments, or by reference to the "
+            "collection that ccc writes. import of an edl: apply puts each clip's CDL as the "
+            "first node of its grade."
+        ),
+    )
+    luts: str | None = Field(
+        default=None,
+        description=(
+            "export: a folder that gets one 33-point .cube of the whole grade of each graded "
+            "clip, named <timeline>.<clip id>.cube."
+        ),
+    )
+    name: str | None = Field(
+        default=None, min_length=1, description="import: the name of the new timeline."
+    )
+    rate: Rate | None = Field(
+        default=None,
+        description=(
+            "import of an edl, which says no frame rate: {num, den}. Default: the rate of "
+            "the project's first timeline, else 24."
+        ),
+    )
+    start: int | None = Field(
+        default=None,
+        ge=0,
+        description=(
+            "import of an edl: the frame number that its timeline starts at (90000 is "
+            "01:00:00:00 at 25). Default: its first record."
+        ),
+    )
+    replace: bool = False
+
+
+def _exchange_paths(
+    args: _Exchange, videos: Videos, run: ToolRun, tool: str
+) -> tuple[Path | None, Path | None]:
+    """The file and the folder of LUTs that ``video_exchange`` names, each where it may be.
+
+    The file of an import is one that the session may read; that of an export, and the folder
+    of its LUTs, ones that it may write.
+
+    Raises:
+        ExchangeError: Something is asked that is of the other action.
+        ToolFailure: The session may not read or write there.
+    """
+    of_export, of_import = ("track", "luts"), ("name", "rate", "start")
+    wrong = [
+        key
+        for key in (of_export if args.action == "import" else of_import)
+        if getattr(args, key) is not None
+    ]
+    if args.action == "import" and args.replace:
+        wrong.append("replace")
+    if wrong:
+        other = "export" if args.action == "import" else "import"
+        raise exchange.ExchangeError(f"{', '.join(wrong)}: of an {other}, not of an {args.action}")
+    if args.action == "import" and args.path is None:
+        raise exchange.ExchangeError("an import takes path: the file of the timeline to add")
+    kind: Literal["read", "write"] = "read" if args.action == "import" else "write"
+    path = None if args.path is None else videos.checked(run, tool, args.path, kind)
+    luts = None if args.luts is None else videos.checked(run, tool, args.luts, "write")
+    return path, luts
+
+
+async def _exchanged(
+    args: _Exchange,
+    editor: Editor,
+    paths: tuple[Path | None, Path | None],
+    checked: Callable[[str, Literal["read", "write"]], Path],
+) -> dict[str, Any]:
+    """Write a timeline to a file, or add the timeline of one, as ``video_exchange`` asks.
+
+    ``paths`` are the file and the folder of LUTs, as :func:`_exchange_paths` found them;
+    ``checked`` is asked of the file that an export writes where none is named, and of every
+    file that an import reads as media.
+    """
+    path, luts = paths
+    if args.action == "import":
+        assert path is not None
+        return await exchange.imported(
+            editor.engine,
+            path,
+            lambda file: checked(file, "read"),
+            format=args.format,
+            name=args.name,
+            rate=None if args.rate is None else args.rate.model_dump(),
+            start=args.start,
+            cdl=args.cdl,
+        )
+    target = await editor.timeline(args.timeline)
+    form = exchange.written_as(args.format, path)
+    if path is None:
+        named = f"{safe_name(target['name'])}.{exchange.ending_of(form)}"
+        path = checked(str(Path("out") / named), "write")
+    return await exchange.exported(
+        editor.engine,
+        target,
+        path,
+        form,
+        track=args.track,
+        cdl=args.cdl,
+        luts=luts,
+        replace=args.replace,
+    )
+
+
 def _target(given: "str | _Target | _Still") -> str | dict[str, Any]:
     return given if isinstance(given, str) else given.model_dump(exclude_none=True)
 
@@ -1282,11 +1421,23 @@ def tools_of(videos: Videos) -> list[Tool[Any, str | look.Looked]]:
                 else None
             )
             batch = _media_checked(args.edits, videos, run, tool) if isinstance(args, _Edit) else []
+            exchanging = (
+                _exchange_paths(args, videos, run, tool) if isinstance(args, _Exchange) else None
+            )
             editor = await videos.editor(run, tool, args.project)
             if isinstance(args, _RenderQueue):
                 # It holds the editor itself, and lets it go while a run is followed.
                 return receipt(await _queued(args, editor, videos, run, tool, folder))
             async with editor.lock:
+                if isinstance(args, _Exchange) and exchanging is not None:
+                    return receipt(
+                        await _exchanged(
+                            args,
+                            editor,
+                            exchanging,
+                            lambda path, kind: videos.checked(run, tool, path, kind),
+                        )
+                    )
                 if isinstance(args, _Duck):
                     return receipt(
                         await duck.Duck(
@@ -1693,6 +1844,7 @@ def tools_of(videos: Videos) -> list[Tool[Any, str | look.Looked]]:
         tool("video_fusion_track", _FusionTrack, _FUSION_TRACK, long=True),
         tool("video_text_animate", _TextAnimate, _TEXT_ANIMATE),
         tool("video_look", _Look, _LOOK, effect="read"),
+        tool("video_exchange", _Exchange, _EXCHANGE),
     ]
 
 
@@ -1882,6 +2034,20 @@ _CLIP_KEYS = (
     "degrees clockwise; opacity, crop: shares 0-1; size, stroke, shadow, background: px. frame: "
     "a timeline frame within the clip. The key is kept on the picture shown there, at its frame "
     "of the clip's media (of the clip, for a title or a still); the result gives both."
+)
+
+_EXCHANGE = (
+    "Exchange a timeline with other editors (DaVinci Resolve, Final Cut Pro, Premiere). "
+    "export writes it to path as format: otio (OpenTimelineIO, the whole timeline), fcpxml "
+    "(FCPXML 1.10), edl (CMX 3600, one video track; cdl adds each clip's ASC CDL), marker_edl "
+    "or marker_csv (its markers as a list), cdl or ccc (the CDLs of a track's clips alone); "
+    "luts adds a .cube of each graded clip. An existing file needs replace=true. Nothing of "
+    "the project changes. import adds the timeline of an .otio, .otioz, .edl, .fcpxml, "
+    ".fcpxmld or .xml (FCPXML), and the media files it names that the project lacks, as one "
+    "undo step; media whose files are missing stays offline and its clips are left out. No "
+    "file carries everything: the receipt counts what was not carried by kind, with the first "
+    "few of each (at: where, why: the reason), and project_only, what no format exchanges "
+    "(grades, compositions, the mixer). Tell the user what was lost."
 )
 
 _STABILIZE = (

@@ -57,14 +57,15 @@ const OF_THE_MAIN_PROCESS = [
   // The Deliver page (plan of phase 5, T11): a job of the render queue is added or changed with the folder chosen in the dialog of
   // the system, and a file of render presets is read or written where that dialog says: the page never names a folder or a file.
   'render.queue.add', 'render.queue.change', 'render.presets.import', 'render.presets.export',
+  // The exchange of a timeline with other editors: written where Save As says, and read from a file chosen in the dialog of the
+  // system, which the page knows only by a word of the shell's.
+  'timeline.export', 'timeline.import',
 ];
 
 /** Methods that the desktop does not call, and why. */
 const NOT_CALLED: Record<string, string> = {
   'media.inspect': 'the migration of older projects by the agent (Python) reads media so',
   // Until the dialogs that exchange a timeline with other editors are built (plan of phase 5, T20): these name files too.
-  'timeline.export': 'the dialog that exports a timeline is not built yet: the main process will write the file chosen in its dialog',
-  'timeline.import': 'the dialog that imports a timeline is not built yet: the main process will read the file chosen in its dialog',
   'transport.frame_digest': 'a hook of the tests of the engine (`--test-hooks`)',
   'view.detach': 'the view goes with its window',
 };

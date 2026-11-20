@@ -18,6 +18,7 @@
 import { fairlightEn } from './fairlight';
 import { deliverEn } from './deliver';
 import { markersEn } from './markers';
+import { exchangeEn } from './exchange';
 import { splitDuration } from './duration';
 
 function duration(seconds: number): string {
@@ -827,6 +828,8 @@ export const en = {
       // Markers, the timecode that a timeline starts at and the name of a clip.
       markers: markersEn,
       deliver: deliverEn,
+      // The exchange of a timeline with other editors: its dialogs, and the kinds of what is not carried.
+      exchange: exchangeEn,
       timeline: {
         select: 'Selection mode', trim: 'Trim edit mode', blade: 'Blade edit mode', snap: 'Snapping', linked: 'Linked selection', target: 'Target track',
         title: 'Timeline', position: 'Timeline position',

@@ -199,7 +199,7 @@ describe('the bridge of the main window', () => {
     const { exposed } = bridgeOf('electron/preload.cjs');
     const engine = exposed.columbina.engine as unknown as Record<string, Call>;
     expect(Object.keys(engine).sort()).toEqual(declared('src/bridge.d.ts', 'EngineBridge').sort());
-    expect(Object.keys(engine)).toHaveLength(28);
+    expect(Object.keys(engine)).toHaveLength(31);
   });
 
   it('offers the calls of the themes that the page is told of, and no other', () => {
@@ -307,6 +307,15 @@ describe('the bridge of the main window', () => {
     // Generate LUT: the grade, the size, the node and the frame, and the name Save As suggests; no path.
     expect(handed('exportLut', { language: 'zh-CN', grade: { level: 'clip', timeline: 't1', clip: 'c2' }, size: 33, name: 'Day', path: 'C:/secret.cube' }, more))
       .toEqual(['columbina:engine-export-lut', { language: 'zh-CN', grade: { level: 'clip', timeline: 't1', clip: 'c2' }, size: 33, node: undefined, frame: undefined, name: 'Day' }]);
+    // The exchange of a timeline: the language of the dialog; the word of the file that was chosen and what is asked of it; and
+    // of an export the timeline, the format and what goes with it. No path, no folder and no leave to replace.
+    expect(handed('chooseTimeline', { ...more, path: 'C:/secret.edl' })).toEqual(['columbina:engine-choose-timeline', { language: 'ja' }]);
+    expect(handed('importTimeline', { file: 'timeline-file-1', name: 'Reel 2', rate: { num: 25, den: 1, path: 'x' }, start: 90000, cdl: true, path: 'C:/secret.edl', format: 'otio', ...more }))
+      .toEqual(['columbina:engine-import-timeline', { file: 'timeline-file-1', name: 'Reel 2', rate: { num: 25, den: 1 }, start: 90000, cdl: true }]);
+    expect(handed('importTimeline', { file: 'timeline-file-1' }))
+      .toEqual(['columbina:engine-import-timeline', { file: 'timeline-file-1', name: undefined, rate: undefined, start: undefined, cdl: undefined }]);
+    expect(handed('exportTimeline', { language: 'zh-CN', timeline: 't1', format: 'edl', track: 'V1', cdl: 'comments', luts: true, name: 'Cut', path: 'C:/secret.edl', folder: 'C:/secret', replace: true }))
+      .toEqual(['columbina:engine-export-timeline', { language: 'zh-CN', timeline: 't1', format: 'edl', track: 'V1', cdl: 'comments', luts: true, name: 'Cut' }]);
     expect(handed('viewRect', { x: 1, y: 2, width: 3, height: 4, ...more }, 'timeline'))
       .toEqual(['columbina:engine-view-rect', { monitor: 'timeline', x: 1, y: 2, width: 3, height: 4 }]);
     // Shown only where the page says so in so many words.

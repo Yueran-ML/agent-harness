@@ -19,6 +19,7 @@ import { FusionPage } from './pages/FusionPage';
 import { MediaPage } from './pages/MediaPage';
 import { PhotoPage } from './pages/PhotoPage';
 import { RenderDialog } from './render/RenderDialog';
+import { ExchangeDialogs, ExchangeProvider } from './exchange/Exchange';
 import { ExportProgress } from './render/RenderProgress';
 import { rendersOf } from './render/renders';
 import { ProjectSettings } from './settings/ProjectSettings';
@@ -302,7 +303,9 @@ export function Studio({ cwd, engine, language, conversationHidden = false, onTo
   />;
   const onExport = useCallback((marks: Marks | null) => setExporting({ marks }), []);
   const conversationWords = conversationHidden ? words.label.studio.showConversation : words.label.studio.hideConversation;
-  return <section ref={root} className="studio" tabIndex={-1} aria-label={words.label.studio.open} data-page={page} data-test="studio">
+  return <ExchangeProvider bridge={bridge} language={language} session={snapshot.session ?? 0} timelines={timelines} selected={selected}
+    media={project?.media ?? NO_MEDIA} onSelect={setChosenTimeline} onProblem={(said, failure) => fail(said)(failure)}>
+  <section ref={root} className="studio" tabIndex={-1} aria-label={words.label.studio.open} data-page={page} data-test="studio">
     <header className="studio-head">
       <h1 className="studio-title">{words.label.studio.open}</h1>
       <span className="studio-media" title={loaded?.path} data-test="loaded">
@@ -456,6 +459,7 @@ export function Studio({ cwd, engine, language, conversationHidden = false, onTo
       onStart={options => renders.start({ ...options, language }, snapshot.session ?? 0)}
       onClose={() => setExporting(null)}
     />}
+    <ExchangeDialogs />
     <nav ref={tabs} className="studio-pages" role="tablist" aria-label={words.label.studio.pages} onKeyDown={tabKey}>
       {pages.map((each) => {
         const Icon = PAGE_ICONS[each];
@@ -476,5 +480,6 @@ export function Studio({ cwd, engine, language, conversationHidden = false, onTo
     {studioSupported() && <button type="button" className="icon-btn studio-settings-button" aria-label={words.label.studio.settings.title}
       title={words.label.studio.settings.title} onClick={() => setSettingsOpen(true)} data-test="project-settings-open"><Settings size={15} /></button>}
     {settingsOpen && <ProjectSettings bridge={bridge} project={project} onClose={() => setSettingsOpen(false)} />}
-  </section>;
+  </section>
+  </ExchangeProvider>;
 }

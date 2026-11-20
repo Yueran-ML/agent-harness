@@ -19,6 +19,8 @@ import { audioSources, standardLayout } from './media/audioLayout';
 import type { TrackFormat } from './engine';
 import { EMPTY_SELECTION, type Selection } from './media/selection';
 import { Thumbnails } from './media/Thumbnails';
+import { exchangeItems, useExchange } from './exchange/Exchange';
+import { useExchangeText } from './exchange/words';
 export { factsOf, proxyStanding } from './media/facts';
 
 const NO_PHOTOS: readonly Photo[] = [];
@@ -123,9 +125,19 @@ export const MediaPool = memo(function MediaPool({ media, bins, timelines, proxi
   const listedLuts = useListedLuts(bridge);
   const favoriteLuts = useFavoriteLuts();
   // The right-click menu of media: its colour, for those chosen where it is one of them, else for it alone, which is then chosen.
+  // Timelines ▸ Import and Export, as the menu of DaVinci Resolve's Media Pool has them (Reference Manual 20, p. 1191): on media,
+  // and on the background of the pool, where the menu has nothing else.
+  const exchange = useExchange();
+  const exchangeText = useExchangeText();
   const colorMenu = (event: MouseEvent) => {
     const id = (event.target as Element).closest<HTMLElement>('[data-media]')?.dataset.media;
-    if (!id || !studioSupported()) return;
+    if (!studioSupported()) return;
+    if (!id) {
+      if (exchange === null) return;
+      event.preventDefault();
+      setMenu({ x: event.clientX, y: event.clientY, of: [] });
+      return;
+    }
     event.preventDefault();
     const of = selection.ids.includes(id) ? visible.filter(each => selection.ids.includes(each.id)) : visible.filter(each => each.id === id);
     if (!selection.ids.includes(id)) setSelection({ ids: [id], focus: id, anchor: id });
@@ -142,11 +154,12 @@ export const MediaPool = memo(function MediaPool({ media, bins, timelines, proxi
   const selectedAudio = audioTargets(chosen);
   const fileFormat = details?.audio_config?.length === 1 ? details.audio_config[0].format
     : details?.audio_config ? 'custom' : details?.facts.audio?.channels === 1 ? 'mono' : details?.facts.audio?.channels === 2 ? 'stereo' : details?.facts.audio?.channels === 6 ? '5.1' : 'adaptive';
+  const timelinesMenu = exchange === null ? [] : [{ id: 'timelines', label: exchangeText('Timelines'), items: exchangeItems(exchange, exchangeText) }];
   const menu: Menu | null = menuOf === null ? null : {
-    x: menuOf.x, y: menuOf.y, label: labels.menu, items: [...mediaColorItems(menuOf.of, keptColor({ color }), labels, ops => void edit(ops),
+    x: menuOf.x, y: menuOf.y, label: labels.menu, items: menuOf.of.length === 0 ? timelinesMenu : [...mediaColorItems(menuOf.of, keptColor({ color }), labels, ops => void edit(ops),
       { library: listedLuts.library, favorites: favoriteLuts, words: words.label.studio.colorPage.lutPanel }),
       { id: 'clip-attributes', label: t('Clip Attributes'), disabled: !audioTargets(menuOf.of).length, run: () => openAudio(menuOf.of) },
-      { id: 'refresh-media', label: labels.refresh, run: () => void refresh(menuOf.of) }],
+      { id: 'refresh-media', label: labels.refresh, run: () => void refresh(menuOf.of) }, ...timelinesMenu],
   };
   return <section className="pool" aria-label={words.label.studio.pool} data-test="pool">
     <header className="pool-head">

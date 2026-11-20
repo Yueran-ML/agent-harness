@@ -15,6 +15,7 @@
 import { fairlightZh } from './fairlight';
 import { deliverZh } from './deliver';
 import { markersZh } from './markers';
+import { exchangeZh } from './exchange';
 import { splitDuration } from './duration';
 import type { Messages, Weekday } from './en';
 import { afterWord, beforeWord, between } from './spacing';
@@ -712,6 +713,7 @@ export const zhCN: Messages = {
       // Markers, the timecode that a timeline starts at and the name of a clip.
       markers: markersZh,
       deliver: deliverZh,
+      exchange: exchangeZh,
       timeline: {
         select: '选择模式', trim: '修剪编辑模式', blade: '刀片编辑模式', snap: '吸附', linked: '链接选择', target: '目标轨道',
         title: '时间线', position: '时间线播放头',

@@ -313,6 +313,8 @@ def _even_side(side: object) -> bool:
 _KINDS = {"add_media": "media", "add_timeline": "timeline", "add_track": "track", "add_bin": "bin"}
 _LETTERS = {"media": "m", "timeline": "t", "clip": "c", "bin": "b"}
 _TRACK_LETTERS = {"video": "V", "audio": "A", "subtitle": "S"}
+_EXCHANGE_FORMATS = ("otio", "fcpxml", "edl", "marker_edl", "marker_csv", "cdl", "ccc")
+"""What ``timeline.export`` writes a timeline as."""
 _MARKER_OPS = {"add_marker", "remove_marker", "set_marker", "set_markers"}
 _GRADE_OPS = {
     "add_node",
@@ -485,6 +487,10 @@ class Fake:
             after those of the studio (read from the file that the engine's tests keep).
         looked: What each ``scopes.statistics``, ``timeline.thumbnail`` and ``luts.list`` was
             asked, in order.
+        exchanged: What each ``timeline.export`` and ``timeline.import`` was asked, in order,
+            each with the name of its method.
+        exchange_notes: The notes that an export and an import answer of what was not carried.
+        exchange_beyond: The notes that an export answers of what no format exchanges.
         transactions: The operations and edits of every ``transaction.apply``, as they were sent.
         gestures: The ``gesture`` of every ``transaction.apply``, or ``None``, in order.
         measure: What ``scopes.statistics`` of a frame drawn off screen answers, from its
@@ -551,6 +557,9 @@ class Fake:
         self.studio_presets: list[dict[str, Any]] | None = None
         self.user_presets: list[dict[str, Any]] = []
         self.looked: list[tuple[str, dict[str, Any]]] = []
+        self.exchanged: list[tuple[str, dict[str, Any]]] = []
+        self.exchange_notes: list[dict[str, Any]] = []
+        self.exchange_beyond: list[dict[str, Any]] = []
         self.transactions: list[list[dict[str, Any]]] = []
         self.gestures: list[dict[str, Any] | None] = []
         self.gesture: tuple[str, int] | None = None
@@ -1057,6 +1066,171 @@ class Fake:
         wide = max(round(timeline["width"] * high / timeline["height"]), 1)
         png = base64.b64encode(png_of_grey(wide, high, frame % 256)).decode()
         return {"width": wide, "height": high, "png": png, "frame": frame}
+
+    def timeline_export(self, _asking: "Connection", params: dict[str, Any]) -> dict[str, Any]:
+        """A timeline written as a file of a few lines, which :meth:`timeline_import` reads.
+
+        Whatever the format, the file is the title of the timeline and the files of the media
+        that its clips show, as an EDL names them; with ``luts``, a cube of one line for each
+        clip of picture whose grade has a node.
+        """
+        self.exchanged.append(("timeline.export", copy.deepcopy(params)))
+        wanted = str(params.get("timeline"))
+        found = next((one for one in self.project["timelines"] if one["id"] == wanted), None)
+        if found is None:
+            message = f"there is no timeline {wanted}"
+            raise RefusedError(-32602, message, {"reason": "timeline", "timeline": wanted})
+        written = str(params.get("format"))
+        if written not in _EXCHANGE_FORMATS:
+            raise RefusedError(-32602, f"timeline.export takes no format {written}")
+        pictures = [track for track in found["tracks"] if track.get("kind") == "video"]
+        chosen = params.get("track")
+        if written in ("edl", "cdl", "ccc") and chosen is None and not pictures:
+            message = "the timeline has no track of picture"
+            raise RefusedError(-32602, message, {"reason": "track", "timeline": wanted})
+        if chosen is not None:
+            pictures = [track for track in pictures if track["id"] == chosen]
+            if not pictures:
+                message = f"the track {chosen} is not a track of picture"
+                raise RefusedError(-32602, message, {"reason": "edl", "timeline": wanted})
+        elif written in ("edl", "cdl", "ccc"):
+            pictures = pictures[:1]
+        shown = {
+            clip["source"]["media"]
+            for track in found["tracks"]
+            for clip in track.get("clips", [])
+            if clip.get("source", {}).get("kind") == "media"
+        }
+        files = [item["path"] for item in self.project["media"] if item["id"] in shown]
+        text = f"TITLE: {found['name']}\n" + "".join(f"* SOURCE FILE: {file}\n" for file in files)
+        result: dict[str, Any] = {
+            "notes": copy.deepcopy(self.exchange_notes),
+            "beyond": copy.deepcopy(self.exchange_beyond),
+        }
+        luts = cast("dict[str, Any] | None", params.get("luts"))
+        if luts is not None:
+            folder = Path(str(luts.get("folder")))
+            if not folder.is_dir():
+                told = {"reason": "not_a_folder", "path": str(folder)}
+                raise RefusedError(-32602, f"{folder} is not a folder", told)
+            cubes: list[dict[str, Any]] = []
+            plain = re.sub("[^A-Za-z0-9-]", "_", found["name"])
+            for track in pictures:
+                for clip in track.get("clips", []):
+                    if not (clip.get("grade") or {}).get("nodes"):
+                        continue
+                    cube = folder / f"{plain}.{clip['id']}.cube"
+                    cube.write_text("LUT_3D_SIZE 33\n", encoding="utf-8")
+                    cubes.append({"track": track["id"], "clip": clip["id"], "path": str(cube)})
+            result["luts"] = cubes
+        if params.get("path") is None:
+            result["text"] = text
+            return result
+        file = Path(str(params["path"]))
+        if not file.is_absolute():
+            told = {"reason": "relative", "path": str(file)}
+            raise RefusedError(-32602, f"the path {file} is not absolute", told)
+        if file.exists() and not params.get("replace"):
+            raise RefusedError(-32001, f"{file} is there", {"reason": "exists", "path": str(file)})
+        file.write_text(text, encoding="utf-8")
+        result["path"] = str(file)
+        return result
+
+    def timeline_import(self, asking: "Connection", params: dict[str, Any]) -> dict[str, Any]:
+        """A timeline of a file added to the project, with the media that the file names.
+
+        The file is read as :meth:`timeline_export` writes one, whatever its format: its
+        ``TITLE`` is the name of the timeline, each ``SOURCE FILE`` a file of media, and each
+        ``*ASC_SOP`` the CDL of a clip. A file of media that the project has not is added
+        where it is there, and is offline, with a clip left out, where it is not. The timeline
+        that is added is empty: the fake puts no clips, and names the clips of the CDLs
+        ``c1``, ``c2``, in the order of the file.
+        """
+        self.exchanged.append(("timeline.import", copy.deepcopy(params)))
+        file = Path(str(params.get("path")))
+        if not file.is_absolute():
+            told = {"reason": "relative", "path": str(file)}
+            raise RefusedError(-32602, f"the path {file} is not absolute", told)
+        ending = file.suffix[1:].lower()
+        source = str(params.get("format") or {"fcpxmld": "fcpxml"}.get(ending, ending))
+        if source not in ("otio", "otioz", "edl", "fcpxml"):
+            message = f"{file} is not named as a timeline is: say its format"
+            raise RefusedError(-32602, message, {"reason": "format", "path": str(file)})
+        if "name" in params and not str(params["name"]).strip():
+            raise RefusedError(-32602, "the name of the timeline is empty", {"reason": "name"})
+        try:
+            lines = file.read_text(encoding="utf-8").splitlines()
+        except (OSError, ValueError) as error:
+            told = {"reason": "read", "path": str(file), "message": str(error)}
+            raise RefusedError(-32002, f"{file} cannot be read: {error}", told) from None
+        titles = [
+            line.removeprefix("TITLE:").strip() for line in lines if line.startswith("TITLE:")
+        ]
+        if not titles:
+            message = f"{file} cannot be read as a timeline: it has no title"
+            told = {"reason": "not_a_timeline", "path": str(file), "message": "it has no title"}
+            raise RefusedError(-32002, message, told)
+        title = str(params["name"]).strip() if "name" in params else titles[0]
+        named = [
+            line.removeprefix("* SOURCE FILE:").strip()
+            for line in lines
+            if line.startswith("* SOURCE FILE:")
+        ]
+        had = {item["path"] for item in self.project["media"]}
+        fresh = [one for one in dict.fromkeys(named) if one not in had]
+        notes = copy.deepcopy(self.exchange_notes)
+        if params.get("dry"):
+            return {"name": title, "media": fresh, "notes": notes}
+        ops: list[dict[str, Any]] = []
+        offline: list[dict[str, Any]] = []
+        left_out: list[dict[str, Any]] = []
+        for index, one in enumerate(fresh):
+            if Path(one).is_file():
+                item = self.media_inspect(asking, {"paths": [one]})["media"][0]
+                ops.append({"op": "add_media", "media": {**item, "bin": None}})
+                continue
+            label = Path(one).name
+            offline.append({"id": f"m{index + 1}", "name": label, "path": one, "reel": None})
+            left_out.append(
+                {"track": "V1", "at": 0, "length": 25, "clip": f"c{index + 1}", "name": label}
+            )
+        firsts = [one["rate"] for one in self.project["timelines"][:1]]
+        rate = params.get("rate") or (firsts[0] if firsts else {"num": 24, "den": 1})
+        timeline: dict[str, Any] = {
+            "id": "$timeline",
+            "name": title,
+            "rate": copy.deepcopy(rate),
+            "width": 1920,
+            "height": 1080,
+            "sample_rate": 48000,
+            "tracks": [],
+        }
+        if params.get("start") is not None:
+            timeline["start_timecode"] = {"frame": int(params["start"]), "drop_frame": False}
+        ops.append({"op": "add_timeline", "timeline": timeline})
+        if params.get("revision", self.revision) != self.revision:
+            raise RefusedError(-32001, "the project changed", {"reason": "stale_revision"})
+        before = copy.deepcopy(self.project)
+        done, names, clamped = self._applied(ops)
+        self.changed(str(asking.client), done, before)
+        applied = params.get("cdl") == "apply"
+        graded = [line for line in lines if line.startswith("*ASC_SOP")]
+        unit = {"slope": [1, 1, 1], "offset": [0, 0, 0], "power": [1, 1, 1], "saturation": 1}
+        return {
+            "revision": self.revision,
+            "done": done,
+            "next_id": self.project["next_id"],
+            "names": names,
+            "clamped": clamped,
+            "timeline": names.get("$timeline"),
+            "notes": notes,
+            "beside": {"offline": offline, "left_out": left_out},
+            "cdls": [
+                {"clip": f"c{index + 1}", "cdl": dict(unit), "applied": applied}
+                for index in range(len(graded))
+            ],
+            "cdl_references": [],
+        }
 
     def luts_list(self, _asking: "Connection", params: dict[str, Any]) -> dict[str, Any]:
         """One LUT in the folder of the project, and a library that is not there."""

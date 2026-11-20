@@ -500,6 +500,137 @@ pub fn primaries(primaries: &Primaries, frame: f64, working: &Working, rgb: [f64
     Settings::of(primaries, frame, working).apply(working, rgb)
 }
 
+/// Why the Primaries made of a CDL ([`to_primaries`]) are not that CDL exactly.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Unsaid {
+    /// A channel has a power other than 1 with a slope and an offset that do not add up to
+    /// more than nothing: the Primaries add an offset after their Gamma, not before it.
+    OffsetAfterPower,
+    /// A setting would lie beyond what the Primaries take, and is held at the nearest that
+    /// they do: a Gain above 16, a power below a quarter or above 4, a saturation above 2.
+    Range,
+}
+
+impl Unsaid {
+    /// Its name as a program is told it: lowercase, with underscores.
+    #[must_use]
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::OffsetAfterPower => "offset_after_power",
+            Self::Range => "range",
+        }
+    }
+
+    /// What it is, for a reader.
+    #[must_use]
+    pub fn reason(self) -> &'static str {
+        match self {
+            Self::OffsetAfterPower => {
+                "a channel has a power other than 1 and a slope and an offset that add up to \
+                 nothing or less: its offset is added after its Gamma"
+            }
+            Self::Range => "a setting lies beyond what the Primaries take, and is held there",
+        }
+    }
+}
+
+/// Primaries made of a CDL, and why they are not it exactly, if they are not.
+#[derive(Clone, Debug, PartialEq)]
+pub struct FromCdl {
+    /// The Primaries.
+    pub primaries: Primaries,
+    /// Why they are not the CDL exactly: nothing, where they are.
+    pub because: Vec<Unsaid>,
+}
+
+/// The Primaries that do what `cdl` does: the inverse of [`from_primaries`], so that the two
+/// in turn give the CDL back wherever it is said exactly.
+///
+/// Lum Mix is 0, as `DaVinci` asks of a grade that is a CDL, and Saturation is the CDL's, 50
+/// for 1. On each channel, where the power is 1, the slope is the Gain and the offset the
+/// Offset (25 and a hundred times it). Where it is not, `(s x + o) ^ p` is
+/// `(s + o) ^ p · (x + l (1 − x)) ^ p` with `l = o / (s + o)`: a Gain of `(s + o) ^ p`, a Lift
+/// of `l` and the Gamma whose exponent is `p`, which needs `s + o` above 0. The saturation of
+/// a CDL is about the luma of BT.709: it is that of the engine where the project works there.
+#[must_use]
+pub fn to_primaries(cdl: &Cdl) -> FromCdl {
+    use columbina_model::grade::bounds;
+    let mut because = vec![];
+    // A setting held within what it may be.
+    let mut held = |value: f64, low: f64, high: f64| {
+        let within = if value.is_finite() {
+            value.clamp(low, high)
+        } else {
+            high
+        };
+        if !value.is_finite() || (within - value).abs() > NEAR {
+            because.push(Unsaid::Range);
+        }
+        Param::Fixed(within)
+    };
+    // Lift, Gamma, Gain and Offset of each channel.
+    let mut wheels = [[0.0, 0.0, 1.0, bounds::OFFSET.default]; 3];
+    let mut after = false;
+    for (channel, wheel) in wheels.iter_mut().enumerate() {
+        let (slope, offset, power) = (cdl.slope[channel], cdl.offset[channel], cdl.power[channel]);
+        // The Gamma whose exponent is the power: beyond every Gamma, for a power of nothing.
+        let gamma = if power > 0.0 {
+            -power.log2() / GAMMA_POWER
+        } else {
+            f64::INFINITY
+        };
+        *wheel = if (power - 1.0).abs() < NEAR {
+            [0.0, 0.0, slope, bounds::OFFSET.default + 100.0 * offset]
+        } else if slope + offset > 0.0 {
+            let whole = slope + offset;
+            [
+                offset / whole,
+                gamma,
+                whole.powf(power),
+                bounds::OFFSET.default,
+            ]
+        } else {
+            after = true;
+            [
+                0.0,
+                gamma,
+                slope.max(0.0).powf(power.max(0.0)),
+                bounds::OFFSET.default + 100.0 * offset,
+            ]
+        };
+    }
+    let mut primaries = Primaries::default();
+    primaries.lum_mix = Param::Fixed(0.0);
+    let [red, green, blue] = wheels;
+    let lift = bounds::LIFT;
+    primaries.lift.r = held(red[0], lift.low, lift.high);
+    primaries.lift.g = held(green[0], lift.low, lift.high);
+    primaries.lift.b = held(blue[0], lift.low, lift.high);
+    let gamma = bounds::GAMMA;
+    primaries.gamma.r = held(red[1], gamma.low, gamma.high);
+    primaries.gamma.g = held(green[1], gamma.low, gamma.high);
+    primaries.gamma.b = held(blue[1], gamma.low, gamma.high);
+    let gain = bounds::GAIN;
+    primaries.gain.r = held(red[2], gain.low, gain.high);
+    primaries.gain.g = held(green[2], gain.low, gain.high);
+    primaries.gain.b = held(blue[2], gain.low, gain.high);
+    let offset = bounds::OFFSET;
+    primaries.offset.r = held(red[3], offset.low, offset.high);
+    primaries.offset.g = held(green[3], offset.low, offset.high);
+    primaries.offset.b = held(blue[3], offset.low, offset.high);
+    let saturation = bounds::SATURATION;
+    primaries.saturation = held(
+        cdl.saturation * saturation.default,
+        saturation.low,
+        saturation.high,
+    );
+    if after {
+        because.push(Unsaid::OffsetAfterPower);
+    }
+    because.dedup();
+    FromCdl { primaries, because }
+}
+
 /// The Primaries `primaries` at `frame` as a CDL: exactly where they are one, and fitted
 /// where they are not (see the module). The settings that have keys are taken as they are at
 /// `frame`, a frame of their keys: `DaVinci` writes those of the first frame of a clip.
@@ -2018,5 +2149,51 @@ mod tests {
                 ..
             })
         ));
+    }
+
+    #[test]
+    fn the_primaries_made_of_a_cdl_give_the_cdl_back() {
+        let said = [
+            Cdl::IDENTITY,
+            // A power of 1: the slope is the Gain and the offset the Offset.
+            Cdl {
+                slope: [1.2, 1.0, 0.8],
+                offset: [0.05, 0.0, -0.05],
+                power: [1.0; 3],
+                saturation: 0.8,
+            },
+            // Another power: a Lift, a Gamma and a Gain, on the channels that have one.
+            Cdl {
+                slope: [1.1, 0.9, 1.0],
+                offset: [0.02, 0.01, 0.0],
+                power: [0.8, 1.25, 1.0],
+                saturation: 1.0,
+            },
+        ];
+        for cdl in said {
+            let made = to_primaries(&cdl);
+            assert_eq!(made.because, Vec::<Unsaid>::new(), "{cdl:?}");
+            let back = from_primaries(&made.primaries, 0.0, &BT709);
+            assert_eq!(back.fit, Fit::Exact, "{cdl:?}");
+            assert!(near(back.cdl.slope, cdl.slope, 1e-9), "{:?}", back.cdl);
+            assert!(near(back.cdl.offset, cdl.offset, 1e-9), "{:?}", back.cdl);
+            assert!(near(back.cdl.power, cdl.power, 1e-9), "{:?}", back.cdl);
+            assert!((back.cdl.saturation - cdl.saturation).abs() < 1e-9);
+        }
+        // What the Primaries cannot say is told: a Gain above 16, and an offset that a power
+        // other than 1 leaves at nothing or less.
+        let strong = Cdl {
+            slope: [20.0, 1.0, 1.0],
+            ..Cdl::IDENTITY
+        };
+        assert_eq!(to_primaries(&strong).because, [Unsaid::Range]);
+        let below = Cdl {
+            slope: [0.5, 1.0, 1.0],
+            offset: [-0.6, 0.0, 0.0],
+            power: [2.0, 1.0, 1.0],
+            saturation: 1.0,
+        };
+        assert_eq!(to_primaries(&below).because, [Unsaid::OffsetAfterPower]);
+        assert!(!Unsaid::Range.reason().is_empty() && Unsaid::Range.name() == "range");
     }
 }

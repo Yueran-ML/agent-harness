@@ -217,8 +217,8 @@ Before `hello`, every other request is refused with `-32600`.
 | `engine.yield` | none | `{}` (desktop only, to a `--headless` engine; see below) |
 | `project.get` | none | `{"revision": n, "next_id": k, "project": {...}}` |
 | `timeline.duration` | `{"timeline": "t1"}` | `{"frames": n}` |
-| `timeline.export` | `{"timeline": "t1", "format": "otio" \| "edl" \| "fcpxml" \| "marker_edl" \| "cdl" \| "ccc", "track"?: "V1", "cdl"?: "comments" \| "reference", "path"?: "<file>", "replace"?: false}` | `{"text": "...", "notes": [note, ...], "beyond": [note, ...]}`, or with `path` `{"path": "<file>", "notes": [...], "beyond": [...]}`; nothing of the project changes (see Exchanging a timeline with other editors) |
-| `timeline.import` | `{"path": "<file>", "format"?: "otio" \| "edl" \| "fcpxml", "rate"?: {"num": 25, "den": 1}, "start"?: 90000, "revision"?: n}` | as `transaction.apply`, and `"timeline": "t3", "notes": [note, ...], "beside": {"offline": [...], "left_out": [...]}`; one step to undo (see Exchanging a timeline with other editors) |
+| `timeline.export` | `{"timeline": "t1", "format": "otio" \| "edl" \| "fcpxml" \| "marker_edl" \| "marker_csv" \| "cdl" \| "ccc", "track"?: "V1", "cdl"?: "comments" \| "reference", "path"?: "<file>", "replace"?: false, "luts"?: {"folder": "<folder>"}}` | `{"text": "...", "notes": [note, ...], "beyond": [note, ...]}`, or with `path` `{"path": "<file>", "notes": [...], "beyond": [...]}`; with `luts`, also `"luts": [{"track", "clip", "path"}, ...]`; nothing of the project changes (see Exchanging a timeline with other editors) |
+| `timeline.import` | `{"path": "<file>", "format"?: "otio" \| "otioz" \| "edl" \| "fcpxml", "rate"?: {"num": 25, "den": 1}, "start"?: 90000, "name"?: "Reel 2", "revision"?: n, "cdl"?: "apply", "dry"?: false}` | as `transaction.apply`, and `"timeline": "t3", "notes": [note, ...], "beside": {"offline": [...], "left_out": [...]}, "cdls": [{"clip", "cdl", "applied"}, ...], "cdl_references": [{"clip", "id"}, ...]`; one step to undo (see Exchanging a timeline with other editors) |
 | `transaction.apply` | `{"ops": [op_or_edit, ...], "revision": n, "gesture": {"id": "g1", "end": false}}` (`revision`, `gesture` and `end` optional) | `{"revision": n, "done": [op, ...], "next_id": k, "names": {"$a": "c7", ...}, "clamped": [i, ...]}` |
 | `history.undo` | none | `{"revision": n, "done": [op, ...], "next_id": k}`, or `{"revision": n, "done": null}` if there is nothing to undo |
 | `history.redo` | none | as `history.undo` |
@@ -1235,8 +1235,9 @@ again by itself, and no project is rewritten for them.
 ## Exchanging a timeline with other editors
 
 A timeline is written as the files that `DaVinci Resolve`, Final Cut Pro and Premiere exchange,
-and read from them: OpenTimelineIO (`.otio`), FCPXML (`.fcpxml`, and the `Info.fcpxml` of an
-`.fcpxmld`), and a CMX 3600 EDL (`.edl`); with the grades of its clips as ASC CDLs.
+and read from them: OpenTimelineIO (`.otio`, and the `.otioz` that packs one with its media,
+which is read only), FCPXML (`.fcpxml`, and the `Info.fcpxml` of an `.fcpxmld`), and a CMX 3600
+EDL (`.edl`); with the grades of its clips as ASC CDLs, and as a LUT for each clip.
 
 ### `timeline.export`
 
@@ -1252,6 +1253,10 @@ Nothing of the project changes. `format` says what the timeline is written as:
   `*ASC_SAT`, `reference` as `*ASC_CC_XML` and the id that the CDL has in the collection that
   `ccc` writes.
 - `marker_edl`: the markers of the timeline, as the EDL of markers of `DaVinci`.
+- `marker_csv`: the markers of the timeline and of its clips as a list of CSV (RFC 4180, its
+  lines ended by CR and LF), in the order of their frames: `Timecode`, `Frames` (1 for a marker
+  of one place), `Color` (as `DaVinci` names it), `Name`, `Notes`, and, of a marker of a clip,
+  `Track` and `Clip`, the name of the clip.
 - `cdl` and `ccc`: the CDLs of the clips of `track` alone, as a `ColorDecisionList` or a
   `ColorCorrectionCollection`, each by the id that the EDL of the track names it by (the name
   of the timeline, a point, and the number of the event).
@@ -1260,6 +1265,18 @@ The CDL of a clip is that of the Primaries of its first corrector, at the first 
 clip, in the working space that the engine grades in (the luma of the timeline space, and "Use
 S-curve for contrast"). Where the Primaries are not a CDL exactly, the nearest is written, and
 a note says how near it is.
+
+A CDL says the Primaries of one node, and no more of a grade. With `luts`, the whole grade of
+each graded clip that is written goes with the file as a LUT: a `.cube` of 33 points, baked as
+`grade.export_lut` bakes the grade of a clip (at the first frame of the clip, with what that
+method leaves out of a LUT left out), in `folder`, which is absolute and is there. Each is named
+by the timeline and the clip, `<name of the timeline>.<id of the clip>.cube`, with every
+character of the name that is neither a letter nor a digit of ASCII nor `-` written as `_`. The
+clips are those of the track of an EDL or of CDLs, and else those of `track`, or of every
+track of picture where none is named. `luts` in the answer lists what was written,
+`{"track": "V1", "clip": "c7", "path": "<file>"}` each, and a note of the kind `grade` says the
+name of the LUT of each clip; a clip whose grade cannot be baked, or whose LUT is there and is
+not to be replaced, has a note with why, and the others are written.
 
 With `path`, which is absolute, the text is written there and the path is answered; a file
 that is there is written over only with `replace`. Without it, the text is answered. `notes`
@@ -1270,8 +1287,9 @@ not exchanged by any of them (the grades, the compositions, the mixer). A note i
 
 It is refused, as `invalid_params`, for a timeline that is not there or whose rate has no
 timecode (`timeline`), a timeline with no track of picture (`track`), a track that is not one of
-picture (`edl`) and a path that is not absolute (`relative`); as `refused` for a file that is
-there (`exists`); and as `cannot_read` for a file that cannot be written (`write`).
+picture (`edl`), a path that is not absolute (`relative`) and a folder of `luts` that is not
+there (`not_a_folder`); as `refused` for a file that is there (`exists`); and as `cannot_read`
+for a file that cannot be written (`write`).
 
 ### `timeline.import`
 
@@ -1279,13 +1297,27 @@ A timeline of a file is added to the project, with the files that it is cut from
 project has not, in one transaction: one step to undo, told to every client as any other.
 
 - `path` is absolute. `format` is what the file is, where its name does not end with `.otio`,
-  `.edl`, `.fcpxml` or `.fcpxmld` (else `format` is refused). A folder is read by the
+  `.otioz`, `.edl`, `.fcpxml` or `.fcpxmld` (else `format` is refused). A folder is read by the
   `Info.fcpxml` in it.
+- An `.otioz` is a zip archive of a `content.otio` and the media that it is cut from. Its
+  timeline is read, stored or deflated, and held to its checksum; nothing is unpacked, so the
+  media that lies in the archive is offline, and a note says where in the archive each is. An
+  archive that is encrypted, of zip64, or packed otherwise is `not_a_timeline`, with why.
 - An EDL says neither the rate of its frames nor where its timeline begins: `rate` is the rate
   that it is counted at (that of the first timeline of the project, or 24 frames a second,
   where it is left out), and `start` the number of the first frame of its timeline (its first
   record, where it is left out). The other formats say both.
+- `name` is the name that the timeline is given, without the spaces about it: that which the
+  file says, where it is left out.
+- `cdl`: an EDL may say a CDL of each of its clips, as `timeline.export` writes them. They are
+  answered, and with `"cdl": "apply"` each is also put as a corrector, the first node of the
+  grade of its clip (`cdl1`, labelled `CDL`), in the same transaction.
 - `revision` binds the request as it binds `transaction.apply`.
+- With `"dry": true` only the file is read, and nothing changes: the answer is `{"name": "Reel
+  2", "media": ["<file>", ...], "notes": [note, ...]}`, the name that its timeline would
+  have, the files that an import would read as media (those that the file names and the
+  project has not, as the file writes them), and what the file itself does not carry. A client
+  that may not read every file asks so first.
 
 The media of the file is found among the media of the project: by its reel and the timecode
 of what is shown of it, then by its name, then by the name of its file. A file that the
@@ -1294,17 +1326,39 @@ cannot be read, is offline: its clips are left out, as gaps, and nothing else of
 fails for it. A clip that the project refuses (a speed beyond what it plays, a place outside
 its file) is left out with the reason.
 
+A file that the engine wrote, an OTIO or an FCPXML with what the project kept of each clip,
+is taken by any project: the ids of the nodes of a grade and of a composition that are of the
+shape of those that an engine gives (`n12`) are given anew (`in12`), with the links and the
+followed tracker that name them, so that the counter of the project that takes them never
+refuses one.
+
+The Primaries that a CDL is put as say it exactly on each channel whose power is 1 (the Gain is
+its slope, and the Offset its offset), and on each whose slope and offset add up to more than
+nothing (a Gain, a Lift and the Gamma of its power); Lum Mix is 0. They are not the CDL exactly
+where a channel has a power other than 1 with a slope and an offset that add up to nothing or
+less, whose offset is then added after its Gamma, and where a setting lies beyond what the
+Primaries take (a Gain above 16, a power below a quarter or above 4, a saturation above 2),
+which is held at the nearest: a note of the kind `grade` says so of the clip. A CDL saturates
+about the luma of BT.709: where the project works in another space, a note says that the
+saturation is about the luma of that space.
+
 The answer is that of `transaction.apply` (`revision`, `done`, `next_id`, `names`, `clamped`),
 with `timeline`, the id of the timeline that was added (the name `$timeline` of the
 transaction; its clips, transitions and subtitles are `$clip1`, `$transition1`, `$cue1`, …),
 `notes`, what was not carried, by the file and by the import, as `timeline.export` writes
 notes, and `beside`, what the project cannot hold: `offline`, the media whose files are not
 there (`{"id", "name", "path", "reel"}`, as the file names them), and `left_out`, the clips
-that were left out (`{"track", "at", "length", "clip", "name"}`).
+that were left out (`{"track", "at", "length", "clip", "name"}`). `cdls` is the CDL that the
+file says of each clip that was put, `{"clip": "c12", "cdl": {"slope": [r, g, b], "offset":
+[r, g, b], "power": [r, g, b], "saturation": 1.0}, "applied": false}` by the id that the clip
+has in the project, and `cdl_references` the id that the file names the CDL of a clip by in a
+collection beside it (`{"clip": "c12", "id": "Cut.001"}`), which the engine does not read.
+Both are empty for a file that is no EDL.
 
-It is refused as `cannot_read` for a file that cannot be read (`read`) or that is no timeline
-of its format (`not_a_timeline`), and as `refused` for a timeline that the project does not
-take as a whole (`import`: a rate or a size of picture that it has not).
+It is refused as `invalid_params` for a name of nothing (`name`); as `cannot_read` for a file
+that cannot be read (`read`) or that is no timeline of its format (`not_a_timeline`); and as
+`refused` for a timeline that the project does not take as a whole (`import`: a rate or a size
+of picture that it has not).
 
 ## The view
 

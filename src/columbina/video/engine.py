@@ -77,6 +77,8 @@ __all__ = [
     "Chroma",
     "Engine",
     "EngineError",
+    "ExchangeFormat",
+    "ExchangeSource",
     "KeyAlign",
     "Lut",
     "LutKind",
@@ -1343,6 +1345,14 @@ LutStatus = Literal["ok", "error", "unchecked"]
 LutSize = Literal[17, 33, 65]
 """The points on an edge of a cube that ``grade.export_lut`` bakes, as Generate LUT offers."""
 
+ExchangeFormat = Literal["otio", "fcpxml", "edl", "marker_edl", "marker_csv", "cdl", "ccc"]
+"""What ``timeline.export`` writes a timeline as: OpenTimelineIO, FCPXML 1.10, the CMX 3600 EDL
+of one track of picture, the EDL or the CSV of its markers, or the ASC CDLs of the clips of a
+track alone, as a ``ColorDecisionList`` or a ``ColorCorrectionCollection``."""
+
+ExchangeSource = Literal["otio", "otioz", "edl", "fcpxml"]
+"""What ``timeline.import`` reads a file as, where its name does not say."""
+
 
 @dataclass(frozen=True)
 class Lut:
@@ -2401,6 +2411,102 @@ class Engine:
             params["frame"] = frame
         if replace:
             params["replace"] = True
+        return _object(await self._call(method, params), method)
+
+    async def export_timeline(
+        self,
+        timeline: str,
+        format: ExchangeFormat,
+        *,
+        path: str | Path | None = None,
+        track: str | None = None,
+        cdl: Literal["comments", "reference"] | None = None,
+        luts: str | Path | None = None,
+        replace: bool = False,
+    ) -> dict[str, Any]:
+        """Write a timeline as a file that other editors read; nothing of the project changes.
+
+        ``format`` is what it is written as (:data:`ExchangeFormat`). An EDL and CDLs are of
+        one track of picture, ``track`` (the first, where none is named); in an EDL ``cdl``
+        writes the CDL of each clip with its event, as comments or by reference to the
+        collection that ``ccc`` writes. ``luts`` is a folder, which is there, where the whole
+        grade of each graded clip that is written is baked into a ``.cube`` of 33 points.
+        ``path`` is absolute, as ``luts`` is; without it the text is answered.
+
+        The answer is ``{"path" | "text", "notes", "beyond", "luts"?}``: ``notes`` is what the
+        file does not carry of the timeline and ``beyond`` what the project has that no format
+        exchanges, each ``{"kind", "place", "reason"}`` (``PROTOCOL.md``, Exchanging a timeline
+        with other editors).
+
+        Raises:
+            EngineError: The timeline, its track or a path is refused (``-32602``), the file is
+                there without ``replace`` (``-32001``), or it cannot be written (``-32002``).
+        """
+        method = "timeline.export"
+        params: dict[str, Any] = {"timeline": timeline, "format": format}
+        if path is not None:
+            params["path"] = str(path)
+        if track is not None:
+            params["track"] = track
+        if cdl is not None:
+            params["cdl"] = cdl
+        if luts is not None:
+            params["luts"] = {"folder": str(luts)}
+        if replace:
+            params["replace"] = True
+        return _object(await self._call(method, params), method)
+
+    async def import_timeline(
+        self,
+        path: str | Path,
+        *,
+        format: ExchangeSource | None = None,
+        name: str | None = None,
+        rate: Mapping[str, int] | None = None,
+        start: int | None = None,
+        cdl: bool = False,
+        dry: bool = False,
+        revision: int | None = None,
+    ) -> dict[str, Any]:
+        """Add the timeline of a file to the project, with the media that it is cut from.
+
+        One step of the history. ``path`` is absolute; ``format`` says what the file is where
+        its name does not (:data:`ExchangeSource`). ``name`` is the name that the timeline is
+        given, in place of the one that the file says. An EDL says neither its rate nor where
+        its timeline begins: ``rate`` (``{"num", "den"}``; that of the first timeline of the
+        project, or 24, where it is left out) and ``start``, the number of its first frame (its
+        first record, where it is left out). With ``cdl``, the CDL that an EDL says of each
+        clip is put as the first node of the grade of the clip.
+
+        With ``dry`` only the file is read and nothing changes: the answer is ``{"name",
+        "media", "notes"}``, the name that the timeline would have, the files that the import
+        would read as media, and what the file does not carry. Otherwise it is that of a
+        transaction (``revision``, ``done``, ``next_id``, ``names``, ``clamped``) with
+        ``timeline``, the id of the timeline that was added, ``notes``, ``beside`` (the media
+        that is ``offline`` and the clips that were ``left_out``), ``cdls`` and
+        ``cdl_references`` (``PROTOCOL.md``, Exchanging a timeline with other editors).
+
+        Raises:
+            EngineError: The path, the format or the name is refused (``-32602``), the file
+                cannot be read or is no timeline (``-32002``), or the project does not take the
+                timeline, or is not at ``revision`` any more (``-32001``).
+        """
+        method = "timeline.import"
+        params: dict[str, Any] = {"path": str(path)}
+        if format is not None:
+            params["format"] = format
+        if name is not None:
+            params["name"] = name
+        if rate is not None:
+            params["rate"] = {"num": rate["num"], "den": rate["den"]}
+        if start is not None:
+            params["start"] = start
+        if cdl:
+            params["cdl"] = "apply"
+        if dry:
+            params["dry"] = True
+        if revision is not None:
+            params["revision"] = revision
         return _object(await self._call(method, params), method)
 
     async def grab_still(

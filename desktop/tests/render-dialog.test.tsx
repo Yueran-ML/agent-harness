@@ -124,6 +124,18 @@ describe('the dialog of the export', () => {
     expect(bridge.viewShow).toHaveBeenLastCalledWith(true, expect.anything());
   });
 
+  it('names ProRes with the encoder that writes it, FFmpeg\'s and not Apple\'s, in each language', async () => {
+    const named = (id: string) => one(`codec-${id}`)!.parentElement!.textContent;
+    await mount();
+    openExport(); await settle();
+    expect(['h264', 'hevc', 'prores'].map(named)).toEqual(['H.264', 'HEVC (H.265)', 'ProRes (FFmpeg encoder)']);
+    cleanup();
+    await mount('Edit', zhCN);
+    openExport(); await settle();
+    expect(['h264', 'hevc', 'prores'].map(named)).toEqual(['H.264', 'HEVC (H.265)', 'ProRes（FFmpeg 编码器）']);
+    expect(ja.label.studio.render.prores).toBe('ProRes（FFmpeg エンコーダー）');
+  });
+
   it('leaves Ctrl+M to the markers of DaVinci Resolve: it opens no export, wherever the keyboard is', async () => {
     // Reference Manual 20, p. 869: Command-M adds a marker and opens its edit dialog; the studio has no markers yet.
     await mount();

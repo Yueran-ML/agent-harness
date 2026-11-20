@@ -13,7 +13,7 @@
 use std::path::Path;
 use std::sync::Arc;
 
-use columbina_compose::{ColorRange, Compositor, Source, Target, YuvCoding, YuvMatrix};
+use columbina_compose::{ColorRange, Compositor, Sampling, Source, Target, YuvCoding, YuvMatrix};
 use columbina_media::{Hardware, NativePicture, Picture, PictureFormat};
 use columbina_model::project::{Clip, Timeline, Track, TrackKind};
 use columbina_model::{Identity, Media, Project, Rate, Time};
@@ -169,6 +169,19 @@ fn exported(read: &Picture, x: u32, y: u32) -> [f64; 3] {
     )
 }
 
+/// The R'G'B' from 0 to 1 of a pixel of an export read back with its chroma kept (P216 or P416
+/// of 10 bits; BT.709, limited range): by the sample of chroma that the pixel lies in.
+fn exported_kept(read: &NativePicture, x: u32, y: u32) -> [f64; 3] {
+    rgb_of(
+        read.ycc(x, y).map(f64::from),
+        YuvCoding {
+            matrix: YuvMatrix::Bt709,
+            range: ColorRange::Limited,
+        },
+        10,
+    )
+}
+
 #[track_caller]
 fn assert_near(pixel: &[u8], wanted: [f64; 3], most: f64, what: &str) {
     for channel in 0..3 {
@@ -192,6 +205,10 @@ struct Known {
 /// processor alike, and hold it to what it is known to be: its picture of its own sampling and
 /// coding, a preview of the colours of its codes by that coding, and an export that agrees with
 /// the preview. The R'G'B'A of the preview is given.
+#[allow(
+    clippy::too_many_lines,
+    reason = "the preview, then the export in each sampling"
+)]
 fn drawn_as_known(path: &Path, known: &Known) -> Vec<u8> {
     let gpu = columbina_compose::gpu_for_tests().expect("a card");
     let project = project_of(media_of(path));
@@ -220,6 +237,18 @@ fn drawn_as_known(path: &Path, known: &Known) -> Vec<u8> {
         compositor.render(&scene, &export).unwrap();
         let mut read = Picture::default();
         export.read_picture(&mut read).unwrap();
+        // The same frame read back with its chroma kept: 4:2:2, 4:4:4, and 4:4:4 with alpha.
+        let kept: Vec<(Sampling, NativePicture)> =
+            [Sampling::Yuv422, Sampling::Yuv444, Sampling::Yuva444]
+                .into_iter()
+                .map(|sampling| {
+                    let export = Target::export_sampled(&gpu, width, height, 10, sampling).unwrap();
+                    compositor.render(&scene, &export).unwrap();
+                    let mut read = NativePicture::default();
+                    export.read_native(&mut read).unwrap();
+                    (sampling, read)
+                })
+                .collect();
         // R'G'B'A is drawn as it is, at every pixel; Y'CbCr where its chroma does not matter.
         let flat = if picture.format.is_rgb() {
             (0..height)
@@ -248,6 +277,45 @@ fn drawn_as_known(path: &Path, known: &Known) -> Vec<u8> {
             // The export's codes of 10 bits within a step and a half of the preview.
             let from_export = exported(&read, x, y);
             assert_near(pixel, from_export, 1.5, &format!("{at}, the export"));
+            // And so in each sampling that keeps the chroma.
+            for (sampling, read) in &kept {
+                let from_export = exported_kept(read, x, y);
+                assert_near(pixel, from_export, 1.5, &format!("{at}, as {sampling:?}"));
+            }
+        }
+        for (sampling, kept) in &kept {
+            // Its luma is that of the export of 4:2:0, to the bit; but with alpha, whose colours
+            // are apart from it where 4:2:0 has them laid over black.
+            assert!(
+                sampling.has_alpha() || kept.luma == read.luma,
+                "{what}: the luma of {sampling:?}"
+            );
+            if sampling.chroma_shift() != (0, 0) {
+                continue;
+            }
+            // 4:4:4 has the colour of each pixel by itself: the export agrees with the preview
+            // at every pixel, whatever lies about it; with alpha, where the picture lies whole
+            // (all of it but the pixels of its edge, which the canvas shows through).
+            for y in (0..height).step_by(3) {
+                for x in (0..width).step_by(3) {
+                    let whole = !sampling.has_alpha() || {
+                        let at = y as usize * kept.luma_stride + 2 * x as usize;
+                        let alpha = [kept.alpha_plane[at], kept.alpha_plane[at + 1]];
+                        let inside = x > 0 && y > 0 && x + 1 < width && y + 1 < height;
+                        assert!(
+                            !inside || alpha == [255, 255],
+                            "{what}: alpha {alpha:?} at ({x}, {y})"
+                        );
+                        alpha == [255, 255]
+                    };
+                    if whole {
+                        let pixel = &shown[(y * width + x) as usize * 4..][..4];
+                        let from_export = exported_kept(kept, x, y);
+                        let at = format!("{what}, at ({x}, {y}), as {sampling:?}");
+                        assert_near(pixel, from_export, 1.5, &at);
+                    }
+                }
+            }
         }
         previews.push(shown);
     }

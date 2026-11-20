@@ -7,7 +7,11 @@ import { duration } from '../timeline/geometry';
 import type { Marks } from '../timeline/snap';
 import type { RenderRefusal, RenderStart } from './renders';
 
-/** The codecs, by the names that every editor knows them by in every language. */
+/**
+ * The codecs, by the names that every editor knows them by in every language. ProRes is named
+ * with its encoder in the words of the language (`label.studio.render.prores`): it is written by
+ * FFmpeg's encoder, not by Apple's.
+ */
 export const CODECS: readonly { id: RenderCodec; name: string }[] = [
   { id: 'h264', name: 'H.264' },
   { id: 'hevc', name: 'HEVC (H.265)' },
@@ -121,7 +125,7 @@ export function RenderDialog({ timelines, chosen, marks, running, onStart, onClo
       <fieldset className="render-choice">
         <legend className="setting-name">{labels.codec}</legend>
         {CODECS.map(each => <label key={each.id}>
-          <input type="radio" name="render-codec" checked={codec === each.id} onChange={() => setCodec(each.id)} data-test={`codec-${each.id}`} />{each.name}
+          <input type="radio" name="render-codec" checked={codec === each.id} onChange={() => setCodec(each.id)} data-test={`codec-${each.id}`} />{each.id === 'prores' ? labels.prores : each.name}
         </label>)}
         <p className="caption">{hints.codec}</p>
       </fieldset>

@@ -4221,7 +4221,17 @@ describe('the engine of the studio', () => {
     const options = { timeline: 't1', codec: 'prores', quality: 'medium', subtitle_tracks: [] };
     for (const patch of [{ timeline: '' }, { codec: 'gif' }, { quality: 'lossless' }, { subtitle_tracks: true }, { subtitle_tracks: 'S1' },
       { subtitle_tracks: ['S1', 2] }, { subtitle_tracks: [''] }, { subtitle_tracks: Array.from({ length: 65 }, (_, at) => `S${at}`) },
-      { range: null }, { range: { from: -1, to: 10 } }, { range: { from: 1, to: 1 } }, { range: { from: 0.5, to: 10 } }]) {
+      { range: null }, { range: { from: -1, to: 10 } }, { range: { from: 1, to: 1 } }, { range: { from: 0.5, to: 10 } },
+      // The picture is left out or null, and the sound alone has no codec or quality of picture.
+      { video: false }, { video: {} }, { video: 'none' }, { video: null }, { video: null, codec: undefined }, { video: null, quality: undefined },
+      // The sound: an object of the fields that render.start takes, each of its kind and within its bounds.
+      { audio: null }, { audio: 'aac' }, { audio: [] }, { audio: { path: 'C:/secret.wav' } }, { audio: { bus: '' } }, { audio: { bus: 7 } },
+      { audio: { bus: 'b'.repeat(257) } }, { audio: { rate: 7349 } }, { audio: { rate: 192001 } }, { audio: { rate: 44100.5 } }, { audio: { rate: '48000' } },
+      { audio: { codec: 'mp3' } }, { audio: { bitrate: 64000 } }, { audio: { bitrate: '192000' } }, { audio: { normalize: null } },
+      { audio: { normalize: 'ebu-r128' } }, { audio: { normalize: { standard: 'ebu-r128' } } }, { audio: { normalize: { standard: '', mode: 'normalize' } } },
+      { audio: { normalize: { standard: 'ebu-r128', mode: 'loud' } } }, { audio: { normalize: { standard: 'ebu-r128', mode: 'normalize', target: 1 } } },
+      { audio: { normalize: { standard: 'ebu-r128', mode: 'normalize', target: -61 } } }, { audio: { normalize: { standard: 'ebu-r128', mode: 'normalize', target: NaN } } },
+      { audio: { normalize: { standard: 'ebu-r128', mode: 'normalize', gain: 3 } } }]) {
       await expect(shell.invoke('engine-render', { ...options, ...patch })).rejects.toThrow();
     }
     expect(shell.dialog.showSaveDialog).not.toHaveBeenCalled();
@@ -4246,6 +4256,58 @@ describe('the engine of the studio', () => {
     shell.dialog.showSaveDialog.mockResolvedValueOnce({ canceled: false, filePath: chosen });
     expect(await shell.invoke('engine-render', options)).toEqual({ ok: false, error });
     expect(main.written.at(-1)!.params).toEqual({ timeline: 't1', codec: 'prores', quality: 'medium', subtitle_tracks: [], path: chosen, replace: false });
+  });
+
+  it('hands the engine the sound of an export and the sound alone as the page asks for them, into a file that holds them', async () => {
+    const shell = await shellHarness();
+    const { cwd } = await openIn(shell);
+    const [main] = connections(shell);
+    shell.engines.servers.get(main.address)!.answers.set('render.start', () => ({ result: { job: 'render-1' } }));
+    const exports = path.resolve('/exports');
+    // What render.start is asked, and what Save As offered, of an export chosen as `leaf`, a file that is not there yet (or is).
+    const render = async (asked: Record<string, unknown>, leaf: string, there = false) => {
+      const chosen = path.join(exports, leaf);
+      if (there) shell.absent.delete(chosen); else shell.absent.add(chosen);
+      shell.dialog.showSaveDialog.mockResolvedValueOnce({ canceled: false, filePath: chosen });
+      expect(await shell.invoke('engine-render', asked)).toEqual({ ok: true, result: { job: 'render-1' } });
+      const { defaultPath, filters } = shell.dialog.showSaveDialog.mock.calls.at(-1)![1];
+      return { params: main.written.at(-1)!.params, named: path.relative(cwd, defaultPath), filters };
+    };
+    const film = { timeline: 't1', codec: 'h264', quality: 'high', subtitle_tracks: [], name: 'Cut' };
+    // A film without `audio` is asked for as it always was: no `audio` and no `video`.
+    expect((await render(film, 'cut.mp4')).params).toEqual({ timeline: 't1', codec: 'h264', quality: 'high', subtitle_tracks: [], path: path.join(exports, 'cut.mp4'), replace: false });
+    // The sound of a film: every field handed on, and what is undefined left out.
+    const normalize = { standard: 'ebu-r128', mode: 'optimize', target: -23 };
+    const full = await render({ ...film, audio: { bus: 'B2', rate: 44100, codec: 'aac', bitrate: 256000, normalize } }, 'cut.mp4');
+    expect(full.params).toEqual({ timeline: 't1', codec: 'h264', quality: 'high', subtitle_tracks: [], path: path.join(exports, 'cut.mp4'), replace: false,
+      audio: { bus: 'B2', rate: 44100, codec: 'aac', bitrate: 256000, normalize } });
+    expect([full.named, full.filters]).toEqual(['Cut.mp4', [{ name: 'MP4 / MOV', extensions: ['mp4', 'mov'] }]]);
+    const some = await render({ ...film, audio: { bus: undefined, rate: 48000, normalize: { standard: 'spotify', mode: 'normalize', target: undefined } } }, 'cut.mp4');
+    expect(some.params.audio).toEqual({ rate: 48000, normalize: { standard: 'spotify', mode: 'normalize' } });
+    expect(Object.keys(some.params.audio)).toEqual(['rate', 'normalize']);
+    expect(Object.keys(some.params.audio.normalize)).toEqual(['standard', 'mode']);
+    expect((await render({ ...film, audio: {} }, 'cut.mp4')).params.audio).toEqual({});
+    // PCM is not held by MP4: the film is a .mov.
+    const pcm = await render({ ...film, audio: { codec: 'pcm_f32le' } }, 'cut.mov');
+    expect([pcm.named, pcm.filters]).toEqual(['Cut.mov', [{ name: 'MOV', extensions: ['mov'] }]]);
+    // The sound alone: `video: null`, no codec or quality of picture, into a .wav or an .m4a as its codec says.
+    const alone = { timeline: 't1', video: null, subtitle_tracks: [], name: 'Cut', range: { from: 5, to: 30 } };
+    const wav = await render(alone, 'cut.wav');
+    expect(wav.params).toEqual({ timeline: 't1', video: null, subtitle_tracks: [], range: { from: 5, to: 30 }, path: path.join(exports, 'cut.wav'), replace: false });
+    expect('video' in wav.params && !('codec' in wav.params) && !('quality' in wav.params)).toBe(true);
+    expect([wav.named, wav.filters]).toEqual(['Cut.wav', [{ name: 'WAV / M4A', extensions: ['wav', 'm4a'] }]]);
+    const m4a = await render({ ...alone, audio: { codec: 'aac', bitrate: 320000 } }, 'cut.m4a');
+    expect(m4a.params).toMatchObject({ video: null, audio: { codec: 'aac', bitrate: 320000 } });
+    expect([m4a.named, m4a.filters]).toEqual(['Cut.m4a', [{ name: 'M4A', extensions: ['m4a'] }]]);
+    const s24 = await render({ ...alone, audio: { codec: 'pcm_s24le', normalize: { standard: 'apple-podcasts', mode: 'normalize' } } }, 'cut.wav');
+    expect(s24.params.audio).toEqual({ codec: 'pcm_s24le', normalize: { standard: 'apple-podcasts', mode: 'normalize' } });
+    expect([s24.named, s24.filters]).toEqual(['Cut.wav', [{ name: 'WAV', extensions: ['wav'] }]]);
+    // A file of the sound alone that is there is replaced as Save As confirmed it, and a partial one beside it is in the way.
+    shell.listed.set(exports, ['cut.wav']);
+    expect((await render(alone, 'cut.wav', true)).params.replace).toBe(true);
+    shell.listed.set(exports, ['cut.wav', 'cut.wav.part']);
+    shell.dialog.showSaveDialog.mockResolvedValueOnce({ canceled: false, filePath: path.join(exports, 'cut.wav') });
+    expect(await shell.invoke('engine-render', alone)).toMatchObject({ ok: false, error: { data: { reason: 'part_exists', path: path.join(exports, 'cut.wav.part') } } });
   });
 
   it('opens Save As in the project folder named after the timeline, and replaces only what Save As confirmed', async () => {

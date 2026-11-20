@@ -11,8 +11,9 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::Instant;
 
 use columbina_media::{
-    encoders_for, probe, AudioDecoder, AudioSettings, Codec, EncoderPath, Hardware, Picture,
-    Quality, Rate, Samples, VideoDecoder, VideoSettings, Writer,
+    encoders_for, gop, probe, Alpha, AudioDecoder, AudioSettings, BitRate, Codec, ColorTags,
+    Converter, EncoderPath, Hardware, NativePicture, Picture, PictureFormat, ProResProfile,
+    Profile, Quality, Rate, Samples, Timecode, VideoDecoder, VideoOptions, VideoSettings, Writer,
 };
 use support::number_in;
 
@@ -249,6 +250,561 @@ fn prores_is_written_from_pictures_of_10_and_8_bits_and_read_back_frame_by_frame
     }
 }
 
+/// A picture of `format` (P216 or P416) in 10 bits, of luma 128 of 8 bits, whose rows of chroma
+/// are by turns of Cb [`CB`] and Cr [`CR`] and of the two the other way about: what a picture of
+/// 4:2:0, one sample of chroma to two rows, cannot hold.
+fn striped(width: u32, height: u32, format: PictureFormat) -> NativePicture {
+    let (across, _) = format.chroma_shift();
+    let (width_px, height_px) = (width as usize, height as usize);
+    let samples = width_px >> across;
+    let luma_stride = (2 * width_px).next_multiple_of(64);
+    let chroma_stride = (4 * samples).next_multiple_of(64);
+    let code = |value: u16| ((value * 4) << 6).to_le_bytes();
+    let mut luma = vec![0; luma_stride * height_px];
+    let mut chroma = vec![0; chroma_stride * height_px];
+    for y in 0..height_px {
+        for x in 0..width_px {
+            luma[y * luma_stride + 2 * x..][..2].copy_from_slice(&code(128));
+        }
+        let (cb, cr) = if y % 2 == 0 { (CB, CR) } else { (CR, CB) };
+        for x in 0..samples {
+            chroma[y * chroma_stride + 4 * x..][..2].copy_from_slice(&code(cb));
+            chroma[y * chroma_stride + 4 * x + 2..][..2].copy_from_slice(&code(cr));
+        }
+    }
+    NativePicture {
+        width,
+        height,
+        format,
+        bits: 10,
+        luma,
+        chroma,
+        luma_stride,
+        chroma_stride,
+        chroma_location: 1,
+        range: columbina_media::ColorRange::Limited,
+        ..NativePicture::default()
+    }
+}
+
+#[test]
+fn prores_422_keeps_the_chroma_of_each_row_of_a_picture_of_4_2_2() {
+    let directory = tempfile::tempdir().unwrap();
+    let file = directory.path().join("rows.mov");
+    let settings = VideoSettings {
+        codec: Codec::ProRes,
+        width: 320,
+        height: 180,
+        rate: Rate { num: 25, den: 1 },
+        bits: 10,
+        quality: Quality::High,
+    };
+    let mut writer = Writer::create_on(&file, EncoderPath::ProResKs, settings, None).unwrap();
+    let picture = striped(320, 180, PictureFormat::P216);
+    for _ in 0..3 {
+        writer.video_native(&picture).unwrap();
+    }
+    // What the encoder does not take as it is is refused, and nothing is written of it: 4:4:4,
+    // alpha, other bits, another size.
+    let mut wrong = vec![striped(320, 180, PictureFormat::P416)];
+    wrong.push(NativePicture {
+        bits: 12,
+        ..picture.clone()
+    });
+    wrong.push(NativePicture {
+        alpha: Alpha::Straight,
+        alpha_plane: picture.luma.clone(),
+        ..picture.clone()
+    });
+    wrong.push(striped(318, 180, PictureFormat::P216));
+    wrong.push(NativePicture {
+        chroma: picture.chroma[..picture.chroma.len() - 64].to_vec(),
+        ..picture.clone()
+    });
+    for wrong in &wrong {
+        let error = writer.video_native(wrong).err().unwrap();
+        assert_eq!(error.reason(), "encode", "{error}");
+    }
+    // A picture of 4:2:0 is still taken, its chroma spread over its two rows.
+    writer.video(&coloured(320, 180, 10)).unwrap();
+    assert_eq!(writer.frames(), 4);
+    writer.finish().unwrap();
+
+    let mut decoder = VideoDecoder::open(&file, Hardware::Off).unwrap();
+    for frame in 0..3 {
+        let raw = decoder.decoded_at(frame).unwrap();
+        let read = Converter::new().native(&raw).unwrap();
+        assert_eq!((read.format, read.bits), (PictureFormat::P216, 10));
+        for y in 0..180 {
+            let (cb, cr) = if y % 2 == 0 { (CB, CR) } else { (CR, CB) };
+            for x in [2, 100, 317] {
+                let codes = read.ycc(x, y);
+                assert!(
+                    codes[0].abs_diff(512) <= 8
+                        && codes[1].abs_diff(cb * 4) <= 40
+                        && codes[2].abs_diff(cr * 4) <= 40,
+                    "frame {frame} at ({x}, {y}): {codes:?}"
+                );
+            }
+        }
+    }
+    // The frame given as 4:2:0 has the one chroma on both rows.
+    let raw = decoder.decoded_at(3).unwrap();
+    let read = Converter::new().native(&raw).unwrap();
+    for y in [40, 41] {
+        let [_, cb, cr] = read.ycc(100, y);
+        assert!(
+            cb.abs_diff(CB * 4) <= 40 && cr.abs_diff(CR * 4) <= 40,
+            "{cb}, {cr}"
+        );
+    }
+}
+
+/// A picture of `ProRes` of `prores`, with alpha or without, and nothing else asked of it.
+fn of_prores(prores: Option<ProResProfile>, alpha: bool) -> VideoOptions {
+    VideoOptions {
+        prores,
+        alpha,
+        ..VideoOptions::default()
+    }
+}
+
+/// Whether a file names the profile of `ProRes` `profile` as the format of its picture.
+fn names_profile(file: &Path, profile: ProResProfile) -> bool {
+    let bytes = std::fs::read(file).unwrap();
+    let tag = profile.tag();
+    bytes.windows(4).any(|window| window == tag)
+}
+
+#[test]
+#[allow(
+    clippy::too_many_lines,
+    reason = "each profile in turn, then the qualities and the refusals"
+)]
+fn prores_is_written_in_each_of_its_six_profiles_and_4444_with_alpha() {
+    let directory = tempfile::tempdir().unwrap();
+    let (width, height) = (320, 180);
+    let settings = |quality| VideoSettings {
+        codec: Codec::ProRes,
+        width,
+        height,
+        rate: Rate { num: 25, den: 1 },
+        bits: 10,
+        quality,
+    };
+    let tags = ColorTags::default();
+    // An alpha that goes from nothing at the left to opaque at the right, the same on every row.
+    let ramp = |x: u32| u16::try_from(u64::from(x) * 65535 / u64::from(width - 1)).unwrap();
+    for profile in ProResProfile::ALL {
+        for alpha in [false, true] {
+            if alpha && !profile.is_4444() {
+                continue;
+            }
+            let file = directory.path().join(format!("{profile:?}-{alpha}.mov"));
+            let options = of_prores(Some(profile), alpha);
+            // Whatever the quality: the profile asked for is the one written.
+            let mut writer = Writer::create_on_with(
+                &file,
+                EncoderPath::ProResKs,
+                settings(Quality::Small),
+                None,
+                &tags,
+                &options,
+            )
+            .unwrap();
+            let format = if profile.is_4444() {
+                PictureFormat::P416
+            } else {
+                PictureFormat::P216
+            };
+            let mut picture = striped(width, height, format);
+            if alpha {
+                picture.alpha = Alpha::Straight;
+                picture.alpha_plane = vec![0; picture.luma.len()];
+                for y in 0..height as usize {
+                    for x in 0..width {
+                        let at = y * picture.luma_stride + 2 * x as usize;
+                        picture.alpha_plane[at..at + 2].copy_from_slice(&ramp(x).to_le_bytes());
+                    }
+                }
+            }
+            for _ in 0..3 {
+                writer.video_native(&picture).unwrap();
+            }
+            // A picture of the other sampling, or one whose alpha the file does not take or
+            // lacks, is not what this encoder takes.
+            let other = if profile.is_4444() {
+                striped(width, height, PictureFormat::P216)
+            } else {
+                striped(width, height, PictureFormat::P416)
+            };
+            assert_eq!(writer.video_native(&other).unwrap_err().reason(), "encode");
+            if profile.is_4444() {
+                let mut wrong = striped(width, height, PictureFormat::P416);
+                if !alpha {
+                    wrong.alpha = Alpha::Straight;
+                    wrong.alpha_plane = vec![255; wrong.luma.len()];
+                }
+                assert_eq!(writer.video_native(&wrong).unwrap_err().reason(), "encode");
+            }
+            // A picture of 4:2:0 is taken by every profile, and is opaque.
+            writer.video(&coloured(width, height, 10)).unwrap();
+            writer.finish().unwrap();
+
+            assert!(names_profile(&file, profile), "{profile:?}");
+            for other in ProResProfile::ALL {
+                assert!(
+                    other == profile || !names_profile(&file, other),
+                    "{other:?}"
+                );
+            }
+            let facts = probe(&file).unwrap();
+            assert_eq!(facts.video.as_ref().unwrap().codec, "prores");
+            let mut decoder = VideoDecoder::open(&file, Hardware::Off).unwrap();
+            for frame in 0..3 {
+                let raw = decoder.decoded_at(frame).unwrap();
+                let read = Converter::new().native(&raw).unwrap();
+                assert_eq!(read.format, format, "{profile:?}");
+                // The decoder gives 4444 in 12 bits; its codes are held to those of 10 given.
+                let shift = u32::from(read.bits) - 10;
+                assert_eq!(
+                    read.alpha,
+                    if alpha {
+                        Alpha::Straight
+                    } else {
+                        Alpha::Opaque
+                    },
+                    "{profile:?}"
+                );
+                // Each row keeps its own chroma, in every profile.
+                let most = if profile == ProResProfile::Proxy {
+                    80
+                } else {
+                    40
+                };
+                for y in [0, 1, 88, 89, 178, 179] {
+                    let (cb, cr) = if y % 2 == 0 { (CB, CR) } else { (CR, CB) };
+                    for x in [2, 100, 317] {
+                        let codes = read.ycc(x, y).map(|code| code >> shift);
+                        assert!(
+                            codes[0].abs_diff(512) <= 16
+                                && codes[1].abs_diff(cb * 4) <= most
+                                && codes[2].abs_diff(cr * 4) <= most,
+                            "{profile:?}, frame {frame} at ({x}, {y}): {codes:?}"
+                        );
+                    }
+                }
+                if alpha {
+                    // Alpha is kept without loss: what was given, to a step of 10 bits.
+                    for x in [0, 1, 50, 160, 318, 319] {
+                        let got = read.alpha_at(x, 90) * 65535.0;
+                        assert!(
+                            (got - f64::from(ramp(x))).abs() <= 80.0,
+                            "{profile:?} at {x}: {got}, not {}",
+                            ramp(x)
+                        );
+                    }
+                    assert!(read.alpha_at(0, 0) < 1e-9 && read.alpha_at(319, 179) > 1.0 - 1e-9);
+                }
+            }
+            // The frame given as 4:2:0 is opaque in a file with alpha.
+            if alpha {
+                let raw = decoder.decoded_at(3).unwrap();
+                let read = Converter::new().native(&raw).unwrap();
+                assert!(read.alpha_at(0, 0) > 1.0 - 1e-9 && read.alpha_at(200, 100) > 1.0 - 1e-9);
+            }
+        }
+    }
+    // Without a profile, the quality chooses it as it always did: 422, 422 LT, 422 Proxy.
+    for (quality, profile) in [
+        (Quality::High, ProResProfile::Standard),
+        (Quality::Medium, ProResProfile::Lt),
+        (Quality::Small, ProResProfile::Proxy),
+    ] {
+        assert_eq!(ProResProfile::of(quality), profile);
+        let file = directory.path().join(format!("{quality:?}.mov"));
+        let mut writer =
+            Writer::create_on(&file, EncoderPath::ProResKs, settings(quality), None).unwrap();
+        writer.video(&coloured(width, height, 10)).unwrap();
+        writer.finish().unwrap();
+        assert!(names_profile(&file, profile), "{quality:?}");
+    }
+    // Alpha is of 4444 and 4444 XQ alone, and a profile of ProRes of ProRes alone.
+    let file = directory.path().join("refused.mov");
+    for options in [
+        of_prores(Some(ProResProfile::Hq), true),
+        of_prores(None, true),
+    ] {
+        let refused = Writer::create_with(&file, settings(Quality::High), None, &tags, &options)
+            .err()
+            .unwrap();
+        assert_eq!(refused.reason(), "unsupported", "{refused}");
+    }
+    let hevc = VideoSettings {
+        codec: Codec::Hevc,
+        ..settings(Quality::High)
+    };
+    let options = of_prores(Some(ProResProfile::P4444), false);
+    let refused = Writer::create_with(&file, hevc, None, &tags, &options)
+        .err()
+        .unwrap();
+    assert_eq!(refused.reason(), "unsupported", "{refused}");
+    assert!(!file.exists());
+}
+
+/// A picture of 640 × 360 in 8 bits whose luma is noise, another at each frame: what no encoder
+/// can write in few bits.
+fn noisy(frame: i64) -> Picture {
+    let mut picture = coloured(640, 360, 8);
+    let mut state = 0x9e37_79b9_7f4a_7c15_u64 ^ u64::try_from(frame + 1).unwrap();
+    for byte in &mut picture.luma {
+        state ^= state << 13;
+        state ^= state >> 7;
+        state ^= state << 17;
+        *byte = 16 + u8::try_from(state % 220).unwrap();
+    }
+    picture
+}
+
+/// The timecode that a file says of its picture, as `ffprobe` reads it. None without an ffmpeg.
+fn timecode_said(path: &Path) -> Option<String> {
+    let output = std::process::Command::new(ffprobe_program()?)
+        .args([
+            "-v",
+            "error",
+            "-show_entries",
+            "stream_tags=timecode:format_tags=timecode",
+            "-of",
+            "flat",
+        ])
+        .arg(path)
+        .output()
+        .ok()?;
+    assert!(output.status.success(), "{output:?}");
+    Some(String::from_utf8_lossy(&output.stdout).into_owned())
+}
+
+/// Whether a file has a track of timecode.
+fn has_timecode_track(path: &Path) -> bool {
+    let bytes = std::fs::read(path).unwrap();
+    bytes.windows(4).any(|window| window == b"tmcd")
+}
+
+#[test]
+#[allow(
+    clippy::too_many_lines,
+    reason = "each thing asked of each encoder in turn"
+)]
+fn an_encoder_of_the_card_writes_the_rate_the_key_frames_and_the_profile_asked_for() {
+    let _one = one_at_a_time();
+    let directory = tempfile::tempdir().unwrap();
+    let tags = ColorTags::default();
+    let settings = |codec, bits| VideoSettings {
+        codec,
+        width: 640,
+        height: 360,
+        rate: Rate { num: 25, den: 1 },
+        bits,
+        quality: Quality::Medium,
+    };
+    let plain = VideoOptions::default();
+    // 50 frames, 2 s, of noise or of numbered pictures, written as `options` ask.
+    let written = |name: &str, encoder, video: VideoSettings, options: &VideoOptions, noise| {
+        let path = directory.path().join(name);
+        let made = Writer::create_on_with(&path, encoder, video, None, &tags, options);
+        let mut writer = match made {
+            Ok(writer) => writer,
+            // An encoder may lack what is asked (B-frames, of some cards): it says so.
+            Err(error) => {
+                assert_eq!(error.reason(), "encode", "{name}: {error}");
+                eprintln!("{name}: {error}");
+                return None;
+            }
+        };
+        let mut picture = coloured(640, 360, video.bits);
+        for frame in 0..50 {
+            if noise {
+                writer.video(&noisy(frame)).unwrap();
+            } else {
+                stamp(&mut picture, frame);
+                writer.video(&picture).unwrap();
+            }
+        }
+        writer.finish().unwrap();
+        Some(path)
+    };
+    for encoder in encoders(Codec::H264) {
+        let h264 = settings(Codec::H264, 8);
+        let name = |what: &str| format!("{encoder}-{what}.mp4");
+        // By quality, noise takes what bits it takes; by a mean of 1 Mb/s and at most
+        // 1.5 Mb/s, about 2 s of that: far less, and no more than its most allows.
+        let by_quality = written(&name("quality"), encoder, h264, &plain, true).unwrap();
+        let rated = VideoOptions {
+            bit_rate: Some(BitRate {
+                mean: 1_000_000,
+                most: 1_500_000,
+            }),
+            ..plain
+        };
+        let by_rate = written(&name("rate"), encoder, h264, &rated, true).unwrap();
+        let size = |path: &Path| std::fs::metadata(path).unwrap().len();
+        eprintln!(
+            "{encoder}: {} bytes by quality, {} by a rate of 1 Mb/s",
+            size(&by_quality),
+            size(&by_rate)
+        );
+        assert!(size(&by_rate) * 2 < size(&by_quality), "{encoder}");
+        // 2 s at the most, and as much again for what an encoder overshoots at its start.
+        assert!(size(&by_rate) < 2 * 2 * 1_500_000 / 8, "{encoder}");
+        assert!(size(&by_rate) > 2 * 1_000_000 / 8 / 4, "{encoder}");
+        assert_eq!(probe(&by_rate).unwrap().video.unwrap().codec, "h264");
+        // A key frame every 2 s where nothing is asked: 50 frames have one; every 10 frames,
+        // five.
+        let numbered = written(&name("plain"), encoder, h264, &plain, false).unwrap();
+        assert_eq!(gop(&numbered, 1000).unwrap().keys, 1, "{encoder}");
+        assert!(!has_timecode_track(&numbered), "{encoder}");
+        let keyed = VideoOptions {
+            key_interval: Some(10),
+            ..plain
+        };
+        let often = written(&name("keys"), encoder, h264, &keyed, false).unwrap();
+        let found = gop(&often, 1000).unwrap();
+        assert_eq!((found.packets, found.keys), (50, 5), "{encoder}");
+        // Every frame is still there, in its order.
+        let mut decoder = VideoDecoder::open(&often, Hardware::Off).unwrap();
+        for frame in 0..50 {
+            let picture = decoder.next().unwrap().unwrap();
+            assert_eq!(
+                number_in(&picture.luma, picture.luma_stride, picture.bits),
+                Some(frame),
+                "{encoder}"
+            );
+        }
+        // No B-frames where none are allowed; some where two are, of an encoder that has them.
+        let none = VideoOptions {
+            b_frames: Some(0),
+            ..plain
+        };
+        let straight = written(&name("b0"), encoder, h264, &none, true).unwrap();
+        assert!(!gop(&straight, 1000).unwrap().b_frames, "{encoder}");
+        let two = VideoOptions {
+            b_frames: Some(2),
+            ..plain
+        };
+        if let Some(between) = written(&name("b2"), encoder, h264, &two, true) {
+            assert!(gop(&between, 1000).unwrap().b_frames, "{encoder}");
+        }
+        // The profile asked for, where ffprobe is there to read it.
+        for (profile, said) in [
+            (Profile::Baseline, "Baseline"),
+            (Profile::Main, "Main"),
+            (Profile::High, "High"),
+        ] {
+            let options = VideoOptions {
+                profile: Some(profile),
+                ..plain
+            };
+            let leaf = name(&format!("{profile:?}"));
+            let Some(path) = written(&leaf, encoder, h264, &options, false) else {
+                continue;
+            };
+            if let Some(probed) = probed(&path) {
+                assert!(
+                    probed.contains(&format!("profile=\"{said}\""))
+                        || probed.contains(&format!("profile=\"Constrained {said}\"")),
+                    "{encoder} {profile:?}: {probed}"
+                );
+            }
+        }
+        // The timecode of the first frame, in a track of the file.
+        let timed = VideoOptions {
+            timecode: Some(Timecode {
+                hours: 1,
+                minutes: 2,
+                seconds: 3,
+                frames: 4,
+                drop_frame: false,
+            }),
+            ..plain
+        };
+        let path = written(&name("timecode"), encoder, h264, &timed, false).unwrap();
+        assert!(has_timecode_track(&path), "{encoder}");
+        if let Some(said) = timecode_said(&path) {
+            assert!(
+                said.contains("timecode=\"01:02:03:04\""),
+                "{encoder}: {said}"
+            );
+        }
+    }
+    for encoder in hevc_encoders() {
+        for (bits, profile, said) in [(8, Profile::Main, "Main"), (10, Profile::Main10, "Main 10")]
+        {
+            let options = VideoOptions {
+                profile: Some(profile),
+                key_interval: Some(25),
+                ..plain
+            };
+            let leaf = format!("{encoder}-{profile:?}.mp4");
+            let hevc = settings(Codec::Hevc, bits);
+            let path = written(&leaf, encoder, hevc, &options, false).unwrap();
+            assert_eq!(gop(&path, 1000).unwrap().keys, 2, "{encoder}");
+            if let Some(probed) = probed(&path) {
+                assert!(
+                    probed.contains(&format!("profile=\"{said}\"")),
+                    "{encoder} {profile:?}: {probed}"
+                );
+            }
+        }
+    }
+    // ProRes says its timecode in QuickTime, dropping frames at 29.97 frames a second.
+    let prores = VideoSettings {
+        rate: Rate {
+            num: 30000,
+            den: 1001,
+        },
+        ..settings(Codec::ProRes, 10)
+    };
+    let timed = VideoOptions {
+        timecode: Some(Timecode {
+            hours: 0,
+            minutes: 59,
+            seconds: 59,
+            frames: 28,
+            drop_frame: true,
+        }),
+        ..plain
+    };
+    let path = written("timecode.mov", EncoderPath::ProResKs, prores, &timed, false).unwrap();
+    assert!(has_timecode_track(&path));
+    if let Some(said) = timecode_said(&path) {
+        assert!(said.contains("timecode=\"00:59:59;28\""), "{said}");
+    }
+    let path = written("plain.mov", EncoderPath::ProResKs, prores, &plain, false).unwrap();
+    assert!(!has_timecode_track(&path));
+    // What a codec cannot have is refused before a file is made.
+    let refused = directory.path().join("refused.mov");
+    let keyed = VideoOptions {
+        key_interval: Some(10),
+        ..plain
+    };
+    let error = Writer::create_with(&refused, prores, None, &tags, &keyed)
+        .err()
+        .unwrap();
+    assert_eq!(error.reason(), "unsupported", "{error}");
+    assert!(!refused.exists());
+    // An encoder is found by the name that libav has for it, of its codec alone.
+    assert_eq!(
+        EncoderPath::named("hevc_nvenc", Codec::Hevc),
+        Some(EncoderPath::Nvenc)
+    );
+    assert_eq!(
+        EncoderPath::named("prores_ks", Codec::ProRes),
+        Some(EncoderPath::ProResKs)
+    );
+    assert_eq!(EncoderPath::named("hevc_nvenc", Codec::H264), None);
+    assert_eq!(EncoderPath::named("libx264", Codec::H264), None);
+}
+
 #[test]
 fn the_first_encoder_that_opens_writes_the_file() {
     let _one = one_at_a_time();
@@ -473,12 +1029,20 @@ fn measure_the_encoders() {
     }
 }
 
+/// The `ffprobe` beside the ffmpeg of the tests. None without an ffmpeg.
+fn ffprobe_program() -> Option<String> {
+    let ffmpeg = support::ffmpeg_program()?;
+    let (folder, leaf) = match ffmpeg.rfind(['/', '\\']) {
+        Some(at) => ffmpeg.split_at(at + 1),
+        None => ("", ffmpeg),
+    };
+    Some(format!("{folder}{}", leaf.replace("ffmpeg", "ffprobe")))
+}
+
 /// What `ffprobe` says of the picture of a file: its colours and its side data, flat, a line a
 /// field (`streams.stream.0.color_transfer="smpte2084"`). None without an ffmpeg.
 fn probed(path: &Path) -> Option<String> {
-    let ffmpeg = support::ffmpeg_program()?;
-    let ffprobe = ffmpeg.replace("ffmpeg", "ffprobe");
-    let output = std::process::Command::new(ffprobe)
+    let output = std::process::Command::new(ffprobe_program()?)
         .args([
             "-v",
             "error",
@@ -497,7 +1061,76 @@ fn probed(path: &Path) -> Option<String> {
     Some(String::from_utf8_lossy(&output.stdout).into_owned())
 }
 
+/// What `ffprobe` says of the first frame of the stream of HEVC of a file, taken out of the
+/// file as it is coded (Annex B) so that nothing of the file (its `colr`, `mdcv` and `clli`) is
+/// read with it: the colours and the side data that the stream itself says, in its VUI and its
+/// SEI. None without an ffmpeg.
+fn stream_said(path: &Path) -> Option<String> {
+    let ffmpeg = support::ffmpeg_program()?;
+    let raw = path.with_extension("hevc");
+    let copied = std::process::Command::new(ffmpeg)
+        .args(["-v", "error", "-y", "-i"])
+        .arg(path)
+        .args(["-map", "0:v:0", "-c", "copy", "-f", "hevc"])
+        .arg(&raw)
+        .output()
+        .ok()?;
+    assert!(copied.status.success(), "{copied:?}");
+    let output = std::process::Command::new(ffprobe_program()?)
+        .args([
+            "-v",
+            "error",
+            "-select_streams",
+            "v:0",
+            "-read_intervals",
+            "%+#1",
+            "-show_frames",
+            "-show_entries",
+            "frame=color_range,color_space,color_transfer,color_primaries:frame_side_data",
+            "-of",
+            "flat",
+        ])
+        .arg(&raw)
+        .output()
+        .ok()?;
+    assert!(output.status.success(), "{output:?}");
+    Some(String::from_utf8_lossy(&output.stdout).into_owned())
+}
+
+/// What the header of the first frame of a file of `ProRes` says: who made it (its creator,
+/// four letters), and the primaries, the transfer and the matrix of its colours, as H.273
+/// numbers them. A frame is its size, `icpf`, and then its header: its size (2 bytes), its
+/// version (2), its creator (4), its width and height (2 each), its flags (1), a byte kept, and
+/// the three of its colours.
+fn prores_header(path: &Path) -> ([u8; 4], [u8; 3]) {
+    let bytes = std::fs::read(path).unwrap();
+    let at = bytes
+        .windows(4)
+        .position(|window| window == b"icpf")
+        .expect("a frame of ProRes");
+    let header = &bytes[at + 4..at + 21];
+    (
+        [header[4], header[5], header[6], header[7]],
+        [header[14], header[15], header[16]],
+    )
+}
+
+/// The encoders of HEVC that open here; NVENC must be among them where the graphics card is
+/// required.
+fn hevc_encoders() -> Vec<EncoderPath> {
+    let found = encoders_for(Codec::Hevc);
+    assert!(
+        found.contains(&EncoderPath::Nvenc) || !gpu_required(),
+        "NVENC is required"
+    );
+    found
+}
+
 #[test]
+#[allow(
+    clippy::too_many_lines,
+    reason = "each encoder in turn: its file, then its stream"
+)]
 fn a_file_says_the_colours_and_the_light_of_hdr_that_it_is_written_with() {
     use columbina_media::{ColorTags, ContentLight, Mastering};
     let _one = one_at_a_time();
@@ -520,17 +1153,26 @@ fn a_file_says_the_colours_and_the_light_of_hdr_that_it_is_written_with() {
         ..pq
     };
     let mut cases = vec![
-        ("pq.mov", Codec::ProRes, pq, EncoderPath::ProResKs),
-        ("hlg.mov", Codec::ProRes, hlg, EncoderPath::ProResKs),
+        (
+            "pq.mov".to_owned(),
+            Codec::ProRes,
+            pq,
+            EncoderPath::ProResKs,
+        ),
+        (
+            "hlg.mov".to_owned(),
+            Codec::ProRes,
+            hlg,
+            EncoderPath::ProResKs,
+        ),
     ];
-    if encoders_for(Codec::Hevc).contains(&EncoderPath::Nvenc) {
-        cases.push(("pq.mp4", Codec::Hevc, pq, EncoderPath::Nvenc));
-        cases.push(("hlg.mp4", Codec::Hevc, hlg, EncoderPath::Nvenc));
-    } else {
-        assert!(!gpu_required(), "NVENC is required");
+    // Every encoder of HEVC that opens here: each writes the mastering display into its stream.
+    for encoder in hevc_encoders() {
+        cases.push((format!("pq-{encoder}.mp4"), Codec::Hevc, pq, encoder));
+        cases.push((format!("hlg-{encoder}.mp4"), Codec::Hevc, hlg, encoder));
     }
     for (name, codec, tags, encoder) in cases {
-        let path = directory.path().join(name);
+        let path = directory.path().join(&name);
         let settings = VideoSettings {
             codec,
             width: 320,
@@ -552,8 +1194,15 @@ fn a_file_says_the_colours_and_the_light_of_hdr_that_it_is_written_with() {
                 .unwrap();
         }
         writer.finish().unwrap();
+        // The header of each frame of ProRes says the colours of the file, read with no ffmpeg;
+        // and that libav made it.
+        if codec == Codec::ProRes {
+            let (creator, colours) = prores_header(&path);
+            assert_eq!(colours, [9, tags.transfer, 9], "{name}");
+            assert_eq!(&creator, b"Lavc", "{name}");
+        }
         let Some(said) = probed(&path) else {
-            return;
+            continue;
         };
         let has = |line: &str| said.contains(line);
         let transfer = if tags.transfer == 16 {
@@ -587,6 +1236,99 @@ fn a_file_says_the_colours_and_the_light_of_hdr_that_it_is_written_with() {
             );
         } else {
             assert!(!has("Mastering display"), "{name}: {said}");
+        }
+        // The stream of HEVC by itself, without the file about it: its VUI says the colours,
+        // and of PQ its SEI the mastering display, whichever encoder wrote it; the light of
+        // the content is known only once every frame is written, so the stream does not say it.
+        if codec == Codec::Hevc {
+            let said = stream_said(&path).unwrap();
+            eprintln!("the stream of {name} says:\n{said}");
+            let has = |line: &str| said.contains(line);
+            assert!(
+                has("color_primaries=\"bt2020\"")
+                    && has(&format!("color_transfer=\"{transfer}\""))
+                    && has("color_space=\"bt2020nc\"")
+                    && has("color_range=\"tv\""),
+                "the stream of {name}: {said}"
+            );
+            if tags.mastering.is_some() {
+                assert!(
+                    has("Mastering display metadata")
+                        && has("max_luminance=\"10000000/10000\"")
+                        && has("min_luminance=\"1/10000\"")
+                        && has("red_x=\"34000/50000\"")
+                        && has("green_y=\"34500/50000\"")
+                        && has("blue_x=\"7500/50000\"")
+                        && has("white_point_y=\"16450/50000\""),
+                    "the stream of {name}: {said}"
+                );
+            } else {
+                assert!(!has("Mastering display"), "the stream of {name}: {said}");
+            }
+            assert!(!has("Content light level"), "the stream of {name}: {said}");
+        }
+    }
+}
+
+/// A file of SDR says BT.709 of limited range, as it always did, and now on each frame of
+/// `ProRes` too, whose header said nothing of its colours; and no side data of HDR, in the file
+/// or in the stream.
+#[test]
+fn a_file_of_sdr_says_bt_709_and_nothing_of_hdr() {
+    let _one = one_at_a_time();
+    let directory = tempfile::tempdir().unwrap();
+    let mut cases = vec![(Codec::ProRes, EncoderPath::ProResKs, 10)];
+    for encoder in hevc_encoders() {
+        cases.push((Codec::Hevc, encoder, 8));
+        cases.push((Codec::Hevc, encoder, 10));
+    }
+    for encoder in encoders(Codec::H264) {
+        cases.push((Codec::H264, encoder, 8));
+    }
+    for (codec, encoder, bits) in cases {
+        let leaf = if codec == Codec::ProRes { "mov" } else { "mp4" };
+        let name = format!("sdr-{}-{encoder}-{bits}.{leaf}", codec.name());
+        let path = directory.path().join(&name);
+        let settings = VideoSettings {
+            codec,
+            width: 320,
+            height: 180,
+            rate: Rate { num: 25, den: 1 },
+            bits,
+            quality: Quality::Medium,
+        };
+        let mut writer = Writer::create_on(&path, encoder, settings, None).unwrap();
+        for _ in 0..5 {
+            writer.video(&coloured(320, 180, bits)).unwrap();
+        }
+        writer.finish().unwrap();
+        if codec == Codec::ProRes {
+            // FFmpeg's encoder says that it made the frame: not Apple's (`apl0`).
+            assert_eq!(prores_header(&path), (*b"Lavc", [1, 1, 1]), "{name}");
+            let bytes = std::fs::read(&path).unwrap();
+            assert!(!bytes.windows(4).any(|window| window == b"apl0"), "{name}");
+        }
+        let Some(said) = probed(&path) else {
+            continue;
+        };
+        let has = |line: &str| said.contains(line);
+        assert!(
+            has("color_primaries=\"bt709\"")
+                && has("color_transfer=\"bt709\"")
+                && has("color_space=\"bt709\"")
+                && has("color_range=\"tv\""),
+            "{name}: {said}"
+        );
+        assert!(
+            !has("Mastering display") && !has("Content light level"),
+            "{name}: {said}"
+        );
+        if codec == Codec::Hevc {
+            let said = stream_said(&path).unwrap();
+            assert!(
+                !said.contains("Mastering display") && !said.contains("Content light level"),
+                "the stream of {name}: {said}"
+            );
         }
     }
 }

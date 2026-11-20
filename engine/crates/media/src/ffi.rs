@@ -1231,14 +1231,17 @@ pub(crate) fn writable(frame: &mut ff::Frame) -> Result<(), String> {
     Ok(())
 }
 
-/// Have an encoder that is not open yet say that its frames are BT.709 of limited range, as
-/// the pictures of the crate are taken to be.
-pub(crate) fn tag(context: &mut ff::codec::Context, tags: &crate::encode::ColorTags) {
-    use ff::ffi::{
-        av_frame_side_data_new, AVColorPrimaries as P, AVColorSpace as M,
-        AVColorTransferCharacteristic as T, AVFrameSideDataType,
-    };
-    // H.273's numbers, as libav numbers them too; one it has no name for is unspecified.
+/// The primaries, transfer, matrix and range of `tags` as libav names them: H.273's numbers,
+/// as libav numbers them too; one it has no name for is unspecified.
+fn colours_of(
+    tags: &crate::encode::ColorTags,
+) -> (
+    ff::ffi::AVColorPrimaries,
+    ff::ffi::AVColorTransferCharacteristic,
+    ff::ffi::AVColorSpace,
+    AVColorRange,
+) {
+    use ff::ffi::{AVColorPrimaries as P, AVColorSpace as M, AVColorTransferCharacteristic as T};
     let primaries = match tags.primaries {
         1 => P::AVCOL_PRI_BT709,
         4 => P::AVCOL_PRI_BT470M,
@@ -1269,6 +1272,20 @@ pub(crate) fn tag(context: &mut ff::codec::Context, tags: &crate::encode::ColorT
         9 => M::AVCOL_SPC_BT2020_NCL,
         _ => M::AVCOL_SPC_UNSPECIFIED,
     };
+    let range = if tags.full_range {
+        AVColorRange::AVCOL_RANGE_JPEG
+    } else {
+        AVColorRange::AVCOL_RANGE_MPEG
+    };
+    (primaries, transfer, matrix, range)
+}
+
+/// Have an encoder that is not open yet say the colours of its frames, `tags`: BT.709 of
+/// limited range by default, as the pictures of the crate are taken to be; and of HDR, the
+/// display that they were mastered on, for an encoder that reads it of its context.
+pub(crate) fn tag(context: &mut ff::codec::Context, tags: &crate::encode::ColorTags) {
+    use ff::ffi::{av_frame_side_data_new, AVFrameSideDataType};
+    let (primaries, transfer, matrix, range) = colours_of(tags);
     // SAFETY: the context is not open, so these may be set; the side data is made by libav in
     // the context's own list, which it frees with the context.
     unsafe {
@@ -1276,11 +1293,7 @@ pub(crate) fn tag(context: &mut ff::codec::Context, tags: &crate::encode::ColorT
         (*context).color_primaries = primaries;
         (*context).color_trc = transfer;
         (*context).colorspace = matrix;
-        (*context).color_range = if tags.full_range {
-            AVColorRange::AVCOL_RANGE_JPEG
-        } else {
-            AVColorRange::AVCOL_RANGE_MPEG
-        };
+        (*context).color_range = range;
         if let Some(mastering) = &tags.mastering {
             let bytes = crate::encode::mastering_bytes_of(mastering);
             let made = av_frame_side_data_new(
@@ -1295,6 +1308,44 @@ pub(crate) fn tag(context: &mut ff::codec::Context, tags: &crate::encode::ColorT
             }
         }
     }
+}
+
+/// Have a frame that is given to an encoder say the colours `tags` itself, as its encoder's
+/// context does ([`tag`]): its primaries, transfer, matrix and range; and of HDR, the display
+/// that it was mastered on, as side data of the frame. Some encoders read these of each frame
+/// and not of their context: `prores_ks` the colours that the header of each frame says, and
+/// the encoders of AMD (AMF), of Intel (Quick Sync) and of Vulkan the mastering display that
+/// they write into the stream. The frame keeps them when it is given new memory
+/// ([`writable`]), so it is tagged once, when it is made.
+pub(crate) fn tag_frame(
+    frame: &mut ff::frame::Video,
+    tags: &crate::encode::ColorTags,
+) -> Result<(), String> {
+    use ff::ffi::{av_frame_new_side_data, AVFrameSideDataType};
+    let (primaries, transfer, matrix, range) = colours_of(tags);
+    // SAFETY: the frame is a frame of libav; its fields of colour are plain values, and the
+    // side data is made by libav in the frame's own list, as long as the bytes copied into it,
+    // and freed with the frame.
+    unsafe {
+        let frame = frame.as_mut_ptr();
+        (*frame).color_primaries = primaries;
+        (*frame).color_trc = transfer;
+        (*frame).colorspace = matrix;
+        (*frame).color_range = range;
+        if let Some(mastering) = &tags.mastering {
+            let bytes = crate::encode::mastering_bytes_of(mastering);
+            let made = av_frame_new_side_data(
+                frame,
+                AVFrameSideDataType::AV_FRAME_DATA_MASTERING_DISPLAY_METADATA,
+                bytes.len(),
+            );
+            if made.is_null() || (*made).size < bytes.len() {
+                return Err("no memory for the mastering display of a frame".to_owned());
+            }
+            std::ptr::copy_nonoverlapping(bytes.as_ptr(), (*made).data, bytes.len());
+        }
+    }
+    Ok(())
 }
 
 /// Side data of a stream, as its bytes.

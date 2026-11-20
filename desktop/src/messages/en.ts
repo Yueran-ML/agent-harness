@@ -886,6 +886,8 @@ export const en = {
       render: {
         quickExport: 'Quick export', title: 'Export timeline', timeline: 'Timeline', range: 'Range', whole: 'Entire timeline', marked: 'In to out',
         codec: 'Codec', quality: 'Quality', high: 'High', medium: 'Medium', low: 'Low', subtitles: 'Subtitle tracks to save as SRT',
+        /** ProRes as the studio writes it: by FFmpeg's encoder, not by Apple's, and named so. */
+        prores: 'ProRes (FFmpeg encoder)',
         exportTo: 'Export to…', exporting: 'Exporting', cancelling: 'Cancelling', encoder: 'Encoder', reveal: 'Show in folder',
         frames: (done: number, total: number) => `${done} of ${total} frames`,
       },

@@ -4,7 +4,8 @@ It speaks protocol 2 of ``engine/PROTOCOL.md`` over a named pipe of Windows or a
 Unix, one message a line: ``hello``, ``project.get``, ``transaction.apply`` (with names of the
 form ``$name``, and edits beside operations), ``history.undo``, ``history.redo``,
 ``media.import``, ``timeline.duration``, ``render.start`` (with the ``audio`` of the sound of an
-export, or the sound alone with ``video`` ``null``) and ``render.cancel``. Every change is
+export, the ``profile``, ``alpha`` and ``size`` of its picture, or the sound alone with ``video``
+``null``) and ``render.cancel``. Every change is
 told to every connection that said hello before it is answered, as the engine does. A test makes
 it misbehave through the attributes of :class:`Fake`.
 
@@ -152,6 +153,33 @@ class RefusedError(Exception):
 
 _AUDIO_FIELDS = {"bus", "rate", "codec", "bitrate", "normalize"}
 """What the ``audio`` of ``render.start`` takes (``PROTOCOL.md``, The sound of an export)."""
+
+_PRORES_PROFILES = ("proxy", "lt", "422", "hq", "4444", "4444xq")
+"""The ``profile`` of ``render.start`` of ProRes (``PROTOCOL.md``, Rendering a timeline)."""
+
+_CODED_PROFILES = {"h264": ("baseline", "main", "high"), "hevc": ("main", "main10")}
+"""The ``profile`` of ``render.start`` of H.264 and of HEVC."""
+
+_PICTURE_FIELDS = {
+    "profile",
+    "alpha",
+    "size",
+    "bitrate",
+    "keyframe_interval",
+    "b_frames",
+    "encoder",
+    "start_timecode",
+}
+"""What ``render.start`` takes of a picture beside its codec and quality (``PROTOCOL.md``, The
+picture of an export)."""
+
+
+def _even_side(side: object) -> bool:
+    """Whether ``side`` is a side of the picture of a file: even, from 2 to 16384."""
+    if not isinstance(side, int) or isinstance(side, bool):
+        return False
+    return 2 <= side <= 16384 and side % 2 == 0
+
 
 _KINDS = {"add_media": "media", "add_timeline": "timeline", "add_track": "track", "add_bin": "bin"}
 _LETTERS = {"media": "m", "timeline": "t", "clip": "c", "bin": "b"}
@@ -611,6 +639,34 @@ class Fake:
         if not isinstance(audio, dict) or set(cast("dict[str, Any]", audio)) - _AUDIO_FIELDS:
             message = "render.start: audio is not as it is taken"
             raise RefusedError(-32602, message, {"reason": "params"})
+        if alone and _PICTURE_FIELDS & set(params):
+            message = "the sound alone takes nothing of a picture"
+            raise RefusedError(-32602, message, {"reason": "params"})
+        profile: object = params.get("profile")
+        codec = str(params.get("codec"))
+        of_codec = _PRORES_PROFILES if codec == "prores" else _CODED_PROFILES.get(codec, ())
+        if profile is not None and profile not in of_codec:
+            message = f"profile: {profile} is no profile of {codec}"
+            raise RefusedError(-32602, message, {"reason": "profile"})
+        size: object = params.get("size")
+        if size is not None:
+            sides = cast("dict[str, Any]", size) if isinstance(size, dict) else {}
+            if (
+                set(sides) - {"width", "height", "scaling"}
+                or not _even_side(sides.get("width"))
+                or not _even_side(sides.get("height"))
+                or sides.get("scaling", "fit") not in ("fit", "fill", "stretch")
+            ):
+                message = "size: a picture is written with an even width and height"
+                raise RefusedError(-32602, message, {"reason": "size"})
+        if params.get("bitrate") is not None and codec == "prores":
+            message = "bitrate: prores takes none"
+            raise RefusedError(-32602, message, {"reason": "video_bitrate"})
+        if not isinstance(params.get("alpha", False), bool):
+            raise RefusedError(-32602, "render.start: alpha is true or false")
+        if params.get("alpha") and profile not in ("4444", "4444xq"):
+            message = "alpha is exported as prores of the profile 4444 or 4444xq"
+            raise RefusedError(-32602, message, {"reason": "alpha"})
         chosen = cast("list[str]", params.get("subtitle_tracks") or [])
         subtitles = {one["id"] for one in timeline["tracks"] if one["kind"] == "subtitle"}
         for at, track in enumerate(chosen):

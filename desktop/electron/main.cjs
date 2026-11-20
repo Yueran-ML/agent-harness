@@ -1409,25 +1409,32 @@ const MOST_SUBTITLE_TRACKS = 64;
 /**
  * Export settings contain no paths. The engine validates timeline, range and subtitle tracks
  * against its snapshot. `subtitle_tracks` names the subtitle tracks saved beside the film as SRT
- * (none where it is left out): ids, each once.
+ * (none where it is left out): ids, each once. `video` given as `null` asks for the sound alone,
+ * which takes no codec or quality of picture; `audio` is the sound of the export (see
+ * `renderAudioOf`), the engine's own where it is left out.
  */
 function renderOptionsOf(given) {
-  if (!given || typeof given.timeline !== 'string' || given.timeline.length === 0
-    || !['h264', 'hevc', 'prores'].includes(given.codec) || !['high', 'medium', 'small'].includes(given.quality)) {
-    throw new Error('Name a timeline, codec and quality for export.');
+  if (!given || typeof given.timeline !== 'string' || given.timeline.length === 0) throw new Error('Name a timeline, codec and quality for export.');
+  if (given.video !== undefined && given.video !== null) throw new Error('The picture of an export is left out, or null for the sound alone.');
+  const soundAlone = given.video === null;
+  if (soundAlone ? given.codec !== undefined || given.quality !== undefined
+    : !['h264', 'hevc', 'prores'].includes(given.codec) || !['high', 'medium', 'small'].includes(given.quality)) {
+    throw new Error(soundAlone ? 'The sound alone takes no codec or quality of picture.' : 'Name a timeline, codec and quality for export.');
   }
   const tracks = given.subtitle_tracks ?? [];
   if (!Array.isArray(tracks) || tracks.length > MOST_SUBTITLE_TRACKS
     || !tracks.every((id) => typeof id === 'string' && id.length > 0 && id.length <= 256)) {
     throw new Error('Subtitle tracks for export are a list of track ids.');
   }
-  const options = { timeline: given.timeline, codec: given.codec, quality: given.quality, subtitle_tracks: [...new Set(tracks)] };
+  const options = soundAlone ? { timeline: given.timeline, video: null, subtitle_tracks: [...new Set(tracks)] }
+    : { timeline: given.timeline, codec: given.codec, quality: given.quality, subtitle_tracks: [...new Set(tracks)] };
   // The name of the timeline is only what the dialog suggests to name the file after.
   if (given.range !== undefined) {
     const { from, to } = given.range ?? {};
     if (!Number.isSafeInteger(from) || from < 0 || !Number.isSafeInteger(to) || to <= from) throw new Error('An export range is a nonempty interval of whole frames.');
     options.range = { from, to };
   }
+  if (given.audio !== undefined) options.audio = renderAudioOf(given.audio);
   return options;
 }
 /** The most photos that the page exports at once: more than any album holds, and few enough to be named in one request. */
@@ -1466,6 +1473,58 @@ function photoExportOf(given) {
     }
   }
   return params;
+}
+/** The codecs and the rates of bits of AAC that the sound of an export takes (PROTOCOL.md, The sound of an export). */
+const RENDER_AUDIO_CODECS = ['aac', 'pcm_s24le', 'pcm_f32le'];
+const RENDER_AUDIO_BITRATES = [128000, 192000, 256000, 320000];
+/**
+ * The `audio` of an export, as the page asks for it: only the fields that `render.start` takes,
+ * each of the kind and within the bounds that the engine takes it (which buses and standards
+ * there are, and which rates AAC takes, the engine decides against its snapshot). What is left
+ * out is left to the engine.
+ */
+function renderAudioOf(given) {
+  const plain = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
+  const only = (value, fields) => Object.keys(value).every((field) => fields.includes(field) || value[field] === undefined);
+  if (!plain(given) || !only(given, ['bus', 'rate', 'codec', 'bitrate', 'normalize'])) throw new Error('The sound of an export is its bus, rate, codec, bitrate and normalization.');
+  const audio = {};
+  if (given.bus !== undefined) {
+    if (typeof given.bus !== 'string' || given.bus.length === 0 || given.bus.length > 256) throw new Error('The bus of an export is the id of a bus.');
+    audio.bus = given.bus;
+  }
+  if (given.rate !== undefined) {
+    if (!Number.isSafeInteger(given.rate) || given.rate < 7350 || given.rate > 192000) throw new Error('The sound of an export has 7350 to 192000 samples a second.');
+    audio.rate = given.rate;
+  }
+  if (given.codec !== undefined) {
+    if (!RENDER_AUDIO_CODECS.includes(given.codec)) throw new Error('The sound of an export is aac, pcm_s24le or pcm_f32le.');
+    audio.codec = given.codec;
+  }
+  if (given.bitrate !== undefined) {
+    if (!RENDER_AUDIO_BITRATES.includes(given.bitrate)) throw new Error('AAC is exported at 128000, 192000, 256000 or 320000 bits a second.');
+    audio.bitrate = given.bitrate;
+  }
+  if (given.normalize !== undefined) {
+    const { standard, target, mode } = plain(given.normalize) ? given.normalize : {};
+    if (!plain(given.normalize) || !only(given.normalize, ['standard', 'target', 'mode'])
+      || typeof standard !== 'string' || standard.length === 0 || standard.length > 64 || !['normalize', 'optimize'].includes(mode)
+      || (target !== undefined && (typeof target !== 'number' || !Number.isFinite(target) || target < -60 || target > 0))) {
+      throw new Error('Audio Normalization of an export names a standard, a mode and maybe a target from -60 to 0 LUFS.');
+    }
+    audio.normalize = target === undefined ? { standard, mode } : { standard, target, mode };
+  }
+  return audio;
+}
+/**
+ * The extensions that Save As offers for an export, the first the one that the file is named with
+ * at first: the sound alone is a `.wav` (PCM) or an `.m4a` (AAC), as its codec says where one is
+ * asked for; a film is a `.mov` where its picture is ProRes or its sound PCM, which MP4 holds
+ * neither of, else an `.mp4` or a `.mov`.
+ */
+function renderExtensionsOf(options) {
+  const codec = options.audio?.codec;
+  if (options.video === null) return codec === 'aac' ? ['m4a'] : codec === undefined ? ['wav', 'm4a'] : ['wav'];
+  return options.codec === 'prores' || (codec !== undefined && codec !== 'aac') ? ['mov'] : ['mp4', 'mov'];
 }
 /** A name of a file made from the name of a timeline: without what Windows refuses in a name. */
 function fileNameOf(name) {
@@ -2791,13 +2850,13 @@ function installHandlers() {
     const open = studio;
     if (!open) return { ok: false, error: { code: null, message: 'No project is open in the studio.', data: null } };
     const options = renderOptionsOf(asked);
-    const mov = options.codec === 'prores';
+    const extensions = renderExtensionsOf(options);
     const words = WORDS[spoken(asked?.language)];
     // The dialog opens in the folder of the project, with the file named after the timeline.
     const folder = path.resolve(open.project, ...STUDIO_FOLDER.map(() => '..'));
     const chosen = await dialog.showSaveDialog(window, {
-      title: words.chooseExport, defaultPath: path.join(folder, `${fileNameOf(asked?.name)}${mov ? '.mov' : '.mp4'}`),
-      filters: [{ name: mov ? 'MOV' : 'MP4 / MOV', extensions: mov ? ['mov'] : ['mp4', 'mov'] }],
+      title: words.chooseExport, defaultPath: path.join(folder, `${fileNameOf(asked?.name)}.${extensions[0]}`),
+      filters: [{ name: extensions.map((extension) => extension.toUpperCase()).join(' / '), extensions }],
     });
     if (chosen.canceled) return { ok: true, result: { cancelled: true } };
     if (studio !== open) return { ok: false, error: { code: null, message: 'The project of the studio was closed meanwhile.', data: null } };

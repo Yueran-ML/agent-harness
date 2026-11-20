@@ -812,6 +812,7 @@ export const ja: Messages = {
       render: {
         quickExport: 'クイックエクスポート', title: 'タイムラインを書き出す', timeline: 'タイムライン', range: '範囲', whole: 'タイムライン全体', marked: 'イン点からアウト点まで',
         codec: 'コーデック', quality: '品質', high: '高', medium: '中', low: '低', subtitles: 'SRT として保存する字幕トラック',
+        prores: 'ProRes（FFmpeg エンコーダー）',
         exportTo: '書き出し先…', exporting: '書き出し中', cancelling: 'キャンセル中', encoder: 'エンコーダー', reveal: 'フォルダーに表示',
         frames: (done: number, total: number) => `${done} / ${total} フレーム`,
       },

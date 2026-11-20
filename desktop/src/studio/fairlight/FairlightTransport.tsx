@@ -5,7 +5,7 @@ import { keyOf } from '../../app/keys';
 import { callEngine, type MonitorOutput } from '../engine';
 import { editingAllowed, FASTEST, inStudio } from '../keys';
 import type { MonitorControls } from '../useMonitor';
-import { enteredFrame, nominalFps, outFrame, timecode } from '../timecode';
+import { durationCode, enteredFrame, nominalFps, outFrame, timecode } from '../timecode';
 import type { Marks } from '../timeline/snap';
 import { useFairlightText } from './words';
 
@@ -183,7 +183,7 @@ export function FairlightTransport({ bridge, session, monitor, marks, onMark, on
       <button type="button" disabled={!loaded} onClick={() => onMark('out')}>{t('Range Out')}</button>
       <output aria-label={t('Range Out')} className="mono">{marks.out === null ? '--:--:--:--' : timecode(outFrame(marks.out), rate)}</output>
       <output aria-label={t('Range Duration')} className="mono" title={t('Range Duration')}>
-        {marks.in !== null && marks.out !== null && marks.out > marks.in ? timecode(marks.out - marks.in, rate) : '--:--:--:--'}</output>
+        {marks.in !== null && marks.out !== null && marks.out > marks.in ? durationCode(marks.out - marks.in, rate) : '--:--:--:--'}</output>
     </div>
     <div className="fairlight-transport-buttons">
       <button type="button" className="icon-btn" disabled={!loaded} aria-label={t('Fast Reverse')} title={`${t('Fast Reverse')} (Shift+J: −8×)`}

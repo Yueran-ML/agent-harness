@@ -5,12 +5,13 @@ import type { Timeline } from '../engine';
  * Out frame (the range is half open, and the Out frame is in it, as in DaVinci Resolve).
  */
 export interface Marks { in: number | null; out: number | null }
-/** Moving clips cannot snap to their own old edges. Marks use an exclusive out frame. */
+/** Moving clips cannot snap to their own old edges. Marks use an exclusive out frame. The markers of the timeline are points to snap to, as in DaVinci Resolve. */
 export function snapCandidates(timeline: Timeline, excluded: readonly string[], playhead: number, marks: Marks): number[] {
   const skip = new Set(excluded);
   const points = new Set([0, playhead]);
   if (marks.in !== null) points.add(marks.in);
   if (marks.out !== null) points.add(marks.out);
+  for (const marker of timeline.markers ?? []) points.add(marker.at);
   for (const track of timeline.tracks) for (const item of track.kind === 'subtitle' ? track.cues : track.clips) if (!skip.has(item.id)) {
     points.add(item.start); points.add(item.start + item.length);
   }

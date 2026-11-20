@@ -1,8 +1,9 @@
 import { useState, type FormEvent } from 'react';
 import { useWords } from '../../app/locale';
 import { Sheet } from '../../app/Sheet';
-import { emptyGrade, type Media, type Rate, type Timeline, type Track } from '../engine';
-import { hourTimecode, rateText } from '../timecode';
+import { emptyGrade, type Media, type Rate, type Timecode, type Timeline, type Track } from '../engine';
+import { dropsFrames, enteredStart, hourTimecode, rateText } from '../timecode';
+import { useMarkerText } from '../timeline/markerWords';
 import { RATES, rateKey } from '../inspector/TimelineSettings';
 
 /** The settings of a timeline that has nothing to go by. */
@@ -30,10 +31,10 @@ export function timelineDefaults(media: readonly Media[]): Pick<Timeline, 'width
 }
 
 /** A new timeline with one video track and one audio track, its id and theirs given by the engine. */
-export function newTimeline(name: string, settings: Pick<Timeline, 'width' | 'height' | 'rate' | 'sample_rate'>): Timeline {
+export function newTimeline(name: string, settings: Pick<Timeline, 'width' | 'height' | 'rate' | 'sample_rate'>, start: Timecode = hourTimecode(settings.rate)): Timeline {
   const track = (kind: 'video' | 'audio', label: string): Track => ({ id: '', kind, name: label, enabled: true, locked: false, clips: [], transitions: [] });
   // It starts at 01:00:00:00 at its rate, as one of DaVinci Resolve does: the engine starts a timeline where it is told to.
-  return { id: '$timeline', name, ...settings, tracks: [track('video', 'V1'), track('audio', 'A1')], grade: emptyGrade(), start_timecode: hourTimecode(settings.rate) };
+  return { id: '$timeline', name, ...settings, tracks: [track('video', 'V1'), track('audio', 'A1')], grade: emptyGrade(), start_timecode: start };
 }
 
 const settingsText = (settings: { width: number; height: number; rate: Rate; sample_rate: number }, fps: (rate: string) => string) =>
@@ -51,8 +52,9 @@ export function freshName(title: string, names: readonly string[]): string {
  * The dialog of a new timeline, as DaVinci Resolve asks for one: its name and its frame rate, which
  * a timeline can have of its own when it is made (Reference Manual 20, p. 698), with the other
  * settings that it will have. The rate is that of the first video in the pool until another is
- * chosen; once the timeline has content it is locked. It lies over the page, so the views of both
- * monitors are hidden while it is open.
+ * chosen; once the timeline has content it is locked. It starts at `01:00:00:00` until another
+ * timecode is typed, and may drop frames where its rate can (29.97 and its whole multiples). It
+ * lies over the page, so the views of both monitors are hidden while it is open.
  */
 export function NewTimeline({ media, names, onCreate, onClose }: {
   media: readonly Media[];
@@ -72,13 +74,19 @@ export function NewTimeline({ media, names, onCreate, onClose }: {
   const [rate, setRate] = useState(() => rateKey(defaults.rate));
   const chosenRate = rates.find(each => rateKey(each) === rate) ?? defaults.rate;
   const settings = { ...defaults, rate: { num: chosenRate.num, den: chosenRate.den } };
+  const mt = useMarkerText();
+  // The timecode that it starts at, as it is typed, and whether it drops frames, which only some rates can.
+  const [start, setStart] = useState('01:00:00:00');
+  const [drop, setDrop] = useState(false);
+  const canDrop = dropsFrames(settings.rate);
+  const startCode = enteredStart(start, settings.rate, drop && canDrop);
   const submit = async (event?: FormEvent) => {
     event?.preventDefault();
     const named = name.trim();
-    if (!named || pending) return;
+    if (!named || pending || startCode === null) return;
     setPending(true);
     setProblem(null);
-    const failed = await onCreate(newTimeline(named, settings));
+    const failed = await onCreate(newTimeline(named, settings, startCode));
     setPending(false);
     if (failed !== null) setProblem(failed);
   };
@@ -87,7 +95,7 @@ export function NewTimeline({ media, names, onCreate, onClose }: {
     onClose={onClose}
     foot={<>
       <button type="button" className="btn" onClick={onClose}>{words.label.cancel}</button>
-      <button type="button" className="btn btn-main" disabled={!name.trim() || pending} onClick={() => void submit()} data-test="create-timeline">{labels.editPage.create}</button>
+      <button type="button" className="btn btn-main" disabled={!name.trim() || pending || startCode === null} onClick={() => void submit()} data-test="create-timeline">{labels.editPage.create}</button>
     </>}
   >
     <form className="new-timeline" onSubmit={event => void submit(event)}>
@@ -98,6 +106,11 @@ export function NewTimeline({ media, names, onCreate, onClose }: {
       <select id="new-timeline-rate" className="field" value={rate} onChange={event => setRate(event.target.value)} data-test="new-timeline-rate">
         {rates.map(each => <option key={rateKey(each)} value={rateKey(each)}>{labels.fps(rateText(each))}</option>)}
       </select>
+      <label className="setting-name" htmlFor="new-timeline-start">{mt('Start timecode')}</label>
+      <input id="new-timeline-start" className="field mono" value={start} autoComplete="off" spellCheck={false} aria-invalid={startCode === null || undefined}
+        onChange={event => setStart(event.target.value)} data-test="new-timeline-start" />
+      {canDrop && <label className="new-timeline-drop"><input type="checkbox" checked={drop} onChange={event => setDrop(event.target.checked)} data-test="new-timeline-drop" />{mt('Drop frame timecode')}</label>}
+      {startCode === null && <p className="caption" role="alert">{mt('This is not a timecode of this timeline')}</p>}
       <p className="mono new-timeline-settings" data-test="timeline-settings">{settingsText(settings, labels.fps)}</p>
       <p className="caption">{words.hint.studio.newTimeline}</p>
       {problem && <p className="new-timeline-problem" role="alert">{words.hint.studio.newTimelineFailed}<span className="caption" lang="en">{problem}</span></p>}

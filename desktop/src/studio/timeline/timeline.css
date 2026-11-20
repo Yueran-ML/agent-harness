@@ -92,3 +92,28 @@
 .timeline-window { position: absolute; top: 0; bottom: 0; border: 1px solid var(--accent); background: var(--accent-soft); opacity: 0.5; pointer-events: none; z-index: 1; box-sizing: border-box; }
 .timeline[data-overview] .timeline-scroll { overflow-x: hidden; }
 .timeline[data-overview] .timeline-clip span { font-size: 10px; }
+/* The markers. Their sixteen colours are not of the theme (MARKER_HEX): a marker is known by its colour in every theme. Each is drawn
+   with an edge and a rim around it that are of the theme, so that it is told from the ruler on a light surface and on a dark one; on a
+   clip, whose colours are not of the theme either, the edge is white and the rim dark. */
+.timeline-marker { position: absolute; top: 1px; width: 0; height: 0; z-index: 1; --marker-edge: var(--moon-0); --marker-rim: var(--ink-0); }
+.timeline-marker[data-owner='clip'] { z-index: 2; --marker-edge: #fff; --marker-rim: #000c; }
+.timeline-marker-pin { all: unset; position: absolute; left: -4px; top: 0; width: 9px; height: 11px; box-sizing: border-box; border: 1px solid var(--marker-edge); border-radius: 2px 2px 5px 5px; background: var(--marker); box-shadow: 0 0 0 1px var(--marker-rim); cursor: pointer; touch-action: none; }
+.timeline-marker-pin:hover { filter: brightness(1.15); }
+.timeline-marker-pin:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.timeline-marker[data-chosen] .timeline-marker-pin { outline: 2px solid var(--accent); outline-offset: 1px; }
+.timeline-marker-pin:disabled { cursor: default; pointer-events: none; }
+.timeline-marker[data-dragged] { opacity: 0.8; }
+/* How long a marker lasts: a bar from its pin, and its end, which is dragged to make it longer or shorter. */
+.timeline-marker-span { position: absolute; left: 0; top: 3px; height: 5px; box-sizing: border-box; border: 1px solid var(--marker-edge); border-left: 0; background: var(--marker); box-shadow: 0 0 0 1px var(--marker-rim); pointer-events: none; }
+.timeline-marker-end { position: absolute; top: 0; width: 7px; height: 11px; margin-left: -3px; cursor: ew-resize; touch-action: none; }
+/* The dialog of a marker, and the colours to choose from, here and in the list of markers. */
+.marker-dialog { display: flex; flex-direction: column; gap: var(--s2); }
+.marker-dialog .setting-name { width: auto; }
+.marker-dialog textarea { resize: vertical; min-height: 60px; }
+.marker-dialog-owner, .marker-dialog-problem { margin: 0; overflow-wrap: anywhere; }
+.marker-dialog-problem { color: var(--bad); }
+.marker-dialog-remove { margin-right: auto; }
+.marker-colors { display: grid; grid-template-columns: repeat(8, 20px); gap: 8px; padding: 3px; }
+.marker-swatch { all: unset; width: 20px; height: 20px; box-sizing: border-box; border-radius: 50%; background: var(--marker); border: 1px solid var(--moon-0); box-shadow: 0 0 0 1px var(--ink-0); cursor: pointer; }
+.marker-swatch[aria-checked='true'] { outline: 2px solid var(--accent); outline-offset: 2px; }
+.marker-swatch:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }

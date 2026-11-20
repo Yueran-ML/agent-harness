@@ -16,6 +16,7 @@
  * - A sentence that takes a number is a function.
  */
 import { fairlightEn } from './fairlight';
+import { markersEn } from './markers';
 import { splitDuration } from './duration';
 
 function duration(seconds: number): string {
@@ -822,6 +823,8 @@ export const en = {
     /** The studio: a workspace for editing the media of the project. */
     studio: {
       fairlightPage: fairlightEn,
+      // Markers, the timecode that a timeline starts at and the name of a clip.
+      markers: markersEn,
       timeline: {
         select: 'Selection mode', trim: 'Trim edit mode', blade: 'Blade edit mode', snap: 'Snapping', linked: 'Linked selection', target: 'Target track',
         title: 'Timeline', position: 'Timeline position',

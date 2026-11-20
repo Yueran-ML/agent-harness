@@ -520,6 +520,20 @@
   pointer-events: none;
 }
 
+/* A marker of the timeline or of a clip: its colour is not of the theme, its edge is. */
+.color-mini-marker {
+  position: absolute;
+  top: 1px;
+  width: 5px;
+  height: 7px;
+  margin-left: -2px;
+  box-sizing: border-box;
+  border: 1px solid var(--moon-0);
+  border-radius: 1px 1px 3px 3px;
+  background: var(--marker);
+  pointer-events: none;
+}
+
 .color-mini-tick::after {
   content: attr(data-label);
   position: absolute;

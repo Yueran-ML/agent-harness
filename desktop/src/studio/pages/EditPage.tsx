@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { PanelLeft, Plus, SlidersHorizontal, Sparkles, Upload } from 'lucide-react';
+import { Bookmark, PanelLeft, Plus, SlidersHorizontal, Sparkles, Upload } from 'lucide-react';
 import { keyOf } from '../../app/keys';
 import { useWords } from '../../app/locale';
 import type { EngineBridge } from '../../bridge';
@@ -28,6 +28,8 @@ import { Library } from '../effects/Library';
 import type { Marks } from '../timeline/snap';
 import { EditMixer } from '../audio/EditMixer';
 import { useFairlightText } from '../fairlight/words';
+import { MarkerList } from '../markers/MarkerList';
+import { useMarkerText } from '../timeline/markerWords';
 
 /**
  * How wide the Edit page has to be for the two monitors side by side. Narrower (a small window, or
@@ -70,8 +72,14 @@ export const TWO_MONITORS_PX = 1280;
  * dragged there (`useMotionPath`). Off at first, and the page's to remember, not the project's.
  *
  * Quick Export, at the right of the bar beside the inspector, opens the export of the timeline
- * shown, with its In and Out points. Ctrl+M is left unbound: in DaVinci Resolve it adds a marker and
- * opens its dialog (Reference Manual 20, p. 869), which the studio has not yet.
+ * shown, with its In and Out points.
+ *
+ * The timeline has markers, of its own and of its clips (`useMarkers`; Reference Manual 20, pp. 866–871): M puts
+ * one at the playhead, on the clips chosen that the playhead is on or else on the timeline, and opens the one that
+ * is there; Shift+M opens the marker at the playhead, Alt+M takes it away, and Shift+Up and Shift+Down go to the
+ * marker before and after. Ctrl+M, which in DaVinci Resolve adds a marker and opens its dialog at once (p. 869),
+ * is left unbound, for the Deliver page: M pressed twice does the same. The list of markers, opened by its button
+ * in the bar, is beside the pool and the effects, as they are.
  */
 export function EditPage({
   bridge, native, session, revision, pool, media, timelines, selected, onSelect, source, sourceMedia, timelineMonitor,
@@ -112,6 +120,9 @@ export function EditPage({
   const timeline = useRef<TimelineHandle>(null);
   const [poolOpen, setPoolOpen] = useState(true);
   const [effectsOpen, setEffectsOpen] = useState(false);
+  // The list of markers, beside the pool and the effects.
+  const [markersOpen, setMarkersOpen] = useState(false);
+  const markerText = useMarkerText();
   const [chosenTransition, setChosenTransition] = useState<string | null>(null);
   const [speedClips, setSpeedClips] = useState<string[] | null>(null);
   const [inspectorOpen, setInspectorOpen] = useState(false);
@@ -235,6 +246,8 @@ export function EditPage({
         data-test="toggle-pool"><PanelLeft size={15} /></button>
       <button type="button" className="icon-btn" aria-label={words.label.studio.effects.title} title={words.label.studio.effects.title} aria-pressed={effectsOpen}
         onClick={() => setEffectsOpen(open => !open)} data-test="toggle-effects"><Sparkles size={15} /></button>
+      <button type="button" className="icon-btn" aria-label={markerText('Marker list')} title={markerText('Marker list')} aria-pressed={markersOpen}
+        onClick={() => setMarkersOpen(open => !open)} data-test="toggle-markers"><Bookmark size={15} /></button>
       <select className="field edit-timelines" aria-label={labels.timeline.title} value={selected?.id ?? ''} disabled={timelines.length === 0}
         onChange={event => {
           if (!event.target.value) return;
@@ -257,9 +270,10 @@ export function EditPage({
       <button type="button" className="icon-btn" aria-label={labels.editPage.inspector} title={labels.editPage.inspector} aria-pressed={inspectorOpen}
         onClick={() => setInspectorOpen(open => !open)} data-test="toggle-inspector"><SlidersHorizontal size={15} /></button>
     </div>
-    {(poolOpen || effectsOpen) && <div className="edit-left">
+    {(poolOpen || effectsOpen || markersOpen) && <div className="edit-left">
       {poolOpen && pool}
       {effectsOpen && <Library session={session} />}
+      {markersOpen && <MarkerList bridge={bridge} session={session} revision={revision} timeline={selected} media={media} onSeek={timelineMonitor.seek} />}
     </div>}
     <div ref={monitors} className="edit-monitors" data-motion-path={motionPath.shown || undefined}>
       {pane(source, sourceMedia?.name, words.hint.studio.loadSource)}

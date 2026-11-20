@@ -1,0 +1,26 @@
+/* The list of markers of the Edit page, beside the pool and the effects. Its colours are of the theme, but for the marks of the markers
+   themselves (MARKER_HEX), which have an edge of the theme around them. */
+.marker-list { min-height: 0; display: flex; flex-direction: column; background: var(--ink-1); }
+.edit-left > .marker-list { flex: 1 1 40%; }
+.marker-list-bar { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); padding: 0 var(--s2) var(--s2); }
+.marker-list-bar .field { flex: 1 1 110px; width: auto; min-width: 0; }
+.marker-list-clips { display: flex; align-items: center; gap: var(--s1); font-size: var(--text-caption); color: var(--moon-1); white-space: nowrap; }
+.marker-list > .inspector-problem { flex: none; margin: 0 var(--s2) var(--s2); }
+.marker-list-rows { flex: 1; min-height: 0; overflow: auto; }
+.marker-list-none { padding: var(--s2) var(--s3); margin: 0; }
+.marker-list-table { width: 100%; min-width: 560px; border-collapse: collapse; font-size: var(--text-caption); }
+.marker-list-table th { position: sticky; top: 0; z-index: 1; padding: 2px 4px; text-align: left; font-weight: 500; color: var(--moon-2); background: var(--ink-2); border-bottom: 1px solid var(--line); white-space: nowrap; }
+.marker-list-table td { padding: 2px 4px; border-bottom: 1px solid var(--line); color: var(--moon-1); vertical-align: middle; white-space: nowrap; }
+.marker-list-table tr[data-ticked] td { background: var(--accent-soft); }
+.marker-list-sort { all: unset; cursor: pointer; }
+.marker-list-sort:hover { color: var(--moon-0); }
+.marker-list-sort:focus-visible, .marker-list-go:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; border-radius: 2px; }
+.marker-list-table th[aria-sort='ascending'] .marker-list-sort::after { content: ' \25B4'; color: var(--accent); }
+.marker-list-table th[aria-sort='descending'] .marker-list-sort::after { content: ' \25BE'; color: var(--accent); }
+.marker-list-swatch { display: inline-block; width: 11px; height: 11px; box-sizing: border-box; border-radius: 50%; background: var(--marker); border: 1px solid var(--moon-0); vertical-align: middle; }
+.marker-list-go { all: unset; cursor: pointer; color: var(--moon-0); }
+.marker-list-go:hover { color: var(--accent); }
+.marker-list-cell { width: 100%; min-width: 80px; min-height: 22px; padding: 1px 4px; box-sizing: border-box; font-size: inherit; background: transparent; border-color: transparent; }
+.marker-list-cell:hover, .marker-list-cell:focus { background: var(--ink-0); border-color: var(--line-strong); }
+.marker-list-owner { max-width: 120px; overflow: hidden; text-overflow: ellipsis; }
+.marker-list-table .icon-btn { width: 22px; min-height: 22px; }

@@ -218,7 +218,7 @@ Before `hello`, every other request is refused with `-32600`.
 | `project.get` | none | `{"revision": n, "next_id": k, "project": {...}}` |
 | `timeline.duration` | `{"timeline": "t1"}` | `{"frames": n}` |
 | `timeline.export` | `{"timeline": "t1", "format": "otio" \| "edl" \| "fcpxml" \| "marker_edl" \| "marker_csv" \| "cdl" \| "ccc", "track"?: "V1", "cdl"?: "comments" \| "reference", "path"?: "<file>", "replace"?: false, "luts"?: {"folder": "<folder>"}}` | `{"text": "...", "notes": [note, ...], "beyond": [note, ...]}`, or with `path` `{"path": "<file>", "notes": [...], "beyond": [...]}`; with `luts`, also `"luts": [{"track", "clip", "path"}, ...]`; nothing of the project changes (see Exchanging a timeline with other editors) |
-| `timeline.import` | `{"path": "<file>", "format"?: "otio" \| "otioz" \| "edl" \| "fcpxml", "rate"?: {"num": 25, "den": 1}, "start"?: 90000, "name"?: "Reel 2", "revision"?: n, "cdl"?: "apply"}` | as `transaction.apply`, and `"timeline": "t3", "notes": [note, ...], "beside": {"offline": [...], "left_out": [...]}, "cdls": [{"clip", "cdl", "applied"}, ...], "cdl_references": [{"clip", "id"}, ...]`; one step to undo (see Exchanging a timeline with other editors) |
+| `timeline.import` | `{"path": "<file>", "format"?: "otio" \| "otioz" \| "edl" \| "fcpxml", "rate"?: {"num": 25, "den": 1}, "start"?: 90000, "name"?: "Reel 2", "revision"?: n, "cdl"?: "apply", "dry"?: false}` | as `transaction.apply`, and `"timeline": "t3", "notes": [note, ...], "beside": {"offline": [...], "left_out": [...]}, "cdls": [{"clip", "cdl", "applied"}, ...], "cdl_references": [{"clip", "id"}, ...]`; one step to undo (see Exchanging a timeline with other editors) |
 | `transaction.apply` | `{"ops": [op_or_edit, ...], "revision": n, "gesture": {"id": "g1", "end": false}}` (`revision`, `gesture` and `end` optional) | `{"revision": n, "done": [op, ...], "next_id": k, "names": {"$a": "c7", ...}, "clamped": [i, ...]}` |
 | `history.undo` | none | `{"revision": n, "done": [op, ...], "next_id": k}`, or `{"revision": n, "done": null}` if there is nothing to undo |
 | `history.redo` | none | as `history.undo` |
@@ -1312,6 +1312,11 @@ project has not, in one transaction: one step to undo, told to every client as a
   answered, and with `"cdl": "apply"` each is also put as a corrector, the first node of the
   grade of its clip (`cdl1`, labelled `CDL`), in the same transaction.
 - `revision` binds the request as it binds `transaction.apply`.
+- With `"dry": true` only the file is read, and nothing changes: the answer is `{"name": "Reel
+  2", "media": ["<file>", ...], "notes": [note, ...]}`, the name that its timeline would
+  have, the files that an import would read as media (those that the file names and the
+  project has not, as the file writes them), and what the file itself does not carry. A client
+  that may not read every file asks so first.
 
 The media of the file is found among the media of the project: by its reel and the timecode
 of what is shown of it, then by its name, then by the name of its file. A file that the

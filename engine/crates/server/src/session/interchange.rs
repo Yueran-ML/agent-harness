@@ -18,7 +18,10 @@
 //! (`to_model::import`), while it is locked. It answers as `transaction.apply` does, with
 //! what was not carried and what the project cannot hold beside it; and, of an EDL, with the
 //! CDL that it says of each clip, which `"cdl": "apply"` puts as the first node of the grade
-//! of the clip in the same transaction.
+//! of the clip in the same transaction. With `"dry": true` it reads the file alone and changes
+//! nothing: it answers the name of the timeline, the files that an import would read as media,
+//! and what the file does not carry, so that a client that may not read every file can ask
+//! before the engine does.
 //!
 //! With `luts`, `timeline.export` also bakes the grade of each graded clip that it writes
 //! into a cube of 33 points, as `grade.export_lut` does (`crate::lut_export`), in the folder
@@ -51,7 +54,7 @@ use crate::rpc::{self, Fault};
 const EXPORT_TAKES: &str = r#"{"timeline":"t1","format":"otio"|"edl"|"fcpxml"|"marker_edl"|"marker_csv"|"cdl"|"ccc","track"?:"V1","cdl"?:"comments"|"reference","path"?:"<file>","replace"?:false,"luts"?:{"folder":"<folder>"}}"#;
 
 /// What `timeline.import` takes.
-const IMPORT_TAKES: &str = r#"{"path":"<file>","format"?:"otio"|"otioz"|"edl"|"fcpxml","rate"?:{"num":25,"den":1},"start"?:90000,"name"?:"Reel 2","revision"?:12,"cdl"?:"apply"}"#;
+const IMPORT_TAKES: &str = r#"{"path":"<file>","format"?:"otio"|"otioz"|"edl"|"fcpxml","rate"?:{"num":25,"den":1},"start"?:90000,"name"?:"Reel 2","revision"?:12,"cdl"?:"apply","dry"?:false}"#;
 
 /// What a timeline is written as.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
@@ -152,6 +155,10 @@ struct Import {
     /// left out.
     #[serde(default)]
     cdl: Option<CdlUse>,
+    /// Whether only the file is read, and what it would bring answered: nothing of the
+    /// project changes, and no media is read.
+    #[serde(default)]
+    dry: bool,
 }
 
 /// The answer to `timeline.import`: that of `transaction.apply`, and what the import tells.
@@ -700,6 +707,18 @@ async fn import(
     let (said, wanted) = read_file
         .await
         .map_err(|error| Fault::new(rpc::CANNOT_READ, format!("the engine failed: {error}")))??;
+    // Asked only what the file would bring: nothing but the file was read, and nothing changes.
+    if asked.dry {
+        let told = json!({
+            "name": said.timeline.name,
+            "media": wanted.inspect,
+            "notes": notes_json(&said.timeline.notes),
+        });
+        return Ok(match connection.queue(rpc::result_line(id, &told)) {
+            Ok(()) => Reply::Queued,
+            Err(refused) => Reply::Refused(refused),
+        });
+    }
     let files = inspected(engine, wanted.inspect).await;
     // The CDLs that are put as nodes: those of the file, where that is asked for.
     let apply = asked.cdl == Some(CdlUse::Apply);
@@ -1072,6 +1091,9 @@ mod tests {
         let asked: Import = serde_json::from_str(params).unwrap();
         assert_eq!(asked.cdl, Some(CdlUse::Apply));
         assert_eq!(asked.name.as_deref(), Some("Reel 2"));
+        assert!(!asked.dry);
+        let params = r#"{"path":"C:/cut.edl","dry":true}"#;
+        assert!(serde_json::from_str::<Import>(params).unwrap().dry);
         let params = r#"{"timeline":"t1","format":"marker_csv"}"#;
         let asked: Export = serde_json::from_str(params).unwrap();
         assert_eq!(asked.format, Format::MarkerCsv);

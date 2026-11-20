@@ -247,6 +247,32 @@ async fn the_cdls_of_an_edl_are_answered_and_put_as_nodes_where_that_is_asked_fo
          *ASC_SAT 1.000000\n",
     )
     .unwrap();
+    // Asked dry, the file alone is read: the name of its timeline, and no file to read as
+    // media, since the project has the one that it is cut from; nothing changes.
+    let before = project(&mut agent).await["revision"].clone();
+    let dry = json!({ "path": list, "rate": { "num": 25, "den": 1 }, "dry": true });
+    let would = agent.result("timeline.import", Some(dry)).await;
+    assert_eq!(would["name"], "Graded", "{would}");
+    assert_eq!(would["media"], json!([]), "{would}");
+    assert!(would["notes"].is_array(), "{would}");
+    assert_eq!(project(&mut agent).await["revision"], before);
+    // A file that the project has not is one that an import would read.
+    let other = dir.path().join("other.edl");
+    std::fs::write(
+        &other,
+        "TITLE: Other\nFCM: NON-DROP FRAME\n\n\
+         001  AX       V     C        00:00:00:00 00:00:02:00 01:00:00:00 01:00:02:00\n\
+         * FROM CLIP NAME: b.mp4\n\
+         * SOURCE FILE: C:/nowhere/b.mp4\n",
+    )
+    .unwrap();
+    let dry = json!({ "path": other, "rate": { "num": 25, "den": 1 }, "dry": true });
+    let would = agent.result("timeline.import", Some(dry)).await;
+    assert_eq!(would["name"], "Other", "{would}");
+    let media = would["media"].as_array().unwrap();
+    assert_eq!(media.len(), 1, "{would}");
+    assert!(media[0].as_str().unwrap().ends_with("b.mp4"), "{would}");
+    assert_eq!(project(&mut agent).await["revision"], before);
     // Answered with the clip that each is of, and nothing is done with them.
     let params = json!({ "path": list, "rate": { "num": 25, "den": 1 } });
     let imported = agent.result("timeline.import", Some(params.clone())).await;

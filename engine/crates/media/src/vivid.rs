@@ -871,6 +871,10 @@ mod tests {
     /// Every field at the least and at the most that it holds, in every shape of the syntax,
     /// is read back as it was written, and is as long as the widths of Table 10 add up to.
     #[test]
+    #[allow(
+        clippy::too_many_lines,
+        reason = "each shape of the syntax in turn, with its bits"
+    )]
     fn metadata_is_read_back_as_it_was_written_over_the_range_of_every_field() {
         let widest = BaseCurve {
             m_p: 0x3FFF,

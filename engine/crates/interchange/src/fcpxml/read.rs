@@ -46,6 +46,8 @@
 //!   by the storyline of its `media`, a synchronized clip (`sync-clip`) by what is in it, a
 //!   multicam clip (`mc-clip`) by its active angles, and an audition by its pick. Each shows
 //!   what of its contents lies within it.
+//! - **The effects of a clip** (`filter-video`, `filter-audio`) are not read, which is noted
+//!   for each.
 //! - **Anything else** is passed over, with a note for each kind of element; never a failure.
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -82,7 +84,7 @@ const STORY: [&str; 13] = [
 
 /// The elements of an item that are of itself, and are read where they are understood or
 /// passed over in silence.
-const OF_ITSELF: [&str; 24] = [
+const OF_ITSELF: [&str; 22] = [
     "adjust-blend",
     "adjust-crop",
     "adjust-transform",
@@ -92,8 +94,6 @@ const OF_ITSELF: [&str; 24] = [
     "bookmark",
     "chapter-marker",
     "conform-rate",
-    "filter-audio",
-    "filter-video",
     "keyword",
     "marker",
     "mc-source",
@@ -460,13 +460,26 @@ impl<'a> Reader<'a> {
         }
     }
 
-    /// Note the children of an item that are neither read nor known to be of no account.
+    /// Note the children of an item that are neither read nor known to be of no account: an
+    /// effect by its name and that of the item, and anything else once for each element.
     fn others(&mut self, node: Xml<'a>) {
-        let strange = node.children().filter(|child| {
-            child.is_element() && !is_story(*child) && !OF_ITSELF.contains(&name_of(*child))
-        });
+        let strange: Vec<Xml<'a>> = node
+            .children()
+            .filter(|child| {
+                child.is_element() && !is_story(*child) && !OF_ITSELF.contains(&name_of(*child))
+            })
+            .collect();
         for child in strange {
-            self.passed_over(child);
+            if name_of(child).starts_with("filter-") {
+                let reason = format!(
+                    "the effect {} of {} is not read",
+                    child.attribute("name").unwrap_or(""),
+                    node.attribute("name").unwrap_or("a clip")
+                );
+                self.note(NoteKind::Effect, reason);
+            } else {
+                self.passed_over(child);
+            }
         }
     }
 

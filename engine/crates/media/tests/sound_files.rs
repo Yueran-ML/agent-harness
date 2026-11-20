@@ -460,6 +460,7 @@ fn a_film_holds_several_tracks_of_sound_each_with_its_name() {
                 title: None,
             },
         ],
+        ..Tracks::default()
     };
     let file = directory.path().join("tracks.mov");
     let (tags, plain) = (ColorTags::default(), VideoOptions::default());
@@ -550,6 +551,7 @@ fn mp4_holds_flac_mp3_and_opus_beside_aac() {
             of(AudioCodec::Mp3 { bitrate: rated }, titles[2]),
             of(AudioCodec::Opus { bitrate: rated }, titles[3]),
         ],
+        ..Tracks::default()
     };
     let file = directory.path().join("tracks.mp4");
     let (tags, plain) = (ColorTags::default(), VideoOptions::default());
@@ -605,6 +607,7 @@ fn mp4_holds_flac_mp3_and_opus_beside_aac() {
     for codec in [AudioCodec::Flac, AudioCodec::Opus { bitrate: rated }] {
         let tracks = Tracks {
             sounds: vec![of(codec, "refused")],
+            ..Tracks::default()
         };
         let path = directory.path().join("refused.mov");
         let error = Writer::create_with_tracks(&path, prores, &tracks, &tags, &plain)

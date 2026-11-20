@@ -436,6 +436,10 @@ RenderProfile = Literal[
 4444 XQ; of H.264, Baseline, Main or High; of HEVC, Main (8 bits) or Main 10 (10 bits); of
 DNxHR, LB, SQ, HQ (8 bits), HQX (10 bits) or 444."""
 
+SubtitleFormat = Literal["srt", "vtt", "embedded"]
+"""How the subtitle tracks of an export are written: as SRT beside the film, as WebVTT beside
+it, or as tracks of the film itself (``.mp4`` and ``.mov``)."""
+
 RenderScaling = Literal["fit", "fill", "stretch"]
 """How the picture of a timeline is made the size of the picture of a file: the whole of it as
 large as fits, with bars; the picture filled, what lies beyond it cut away; or the whole
@@ -1838,6 +1842,7 @@ class Engine:
         audio: RenderAudio | None = None,
         video: bool = True,
         picture: RenderPicture | None = None,
+        subtitle_formats: Sequence[SubtitleFormat] | None = None,
     ) -> Rendering:
         """Have the engine render a timeline into a file, in the background.
 
@@ -1863,6 +1868,9 @@ class Engine:
             video: Whether the picture is rendered; without it the sound is rendered alone,
                 into a ``.wav``, an ``.m4a``, a ``.flac``, an ``.mp3`` or an ``.opus``, and
                 ``codec`` and ``quality`` are not sent.
+            subtitle_formats: How the subtitle tracks are written: ``srt`` and ``vtt`` beside
+                the film, ``embedded`` as tracks of the film itself (``.mp4`` and ``.mov``),
+                each once; as SRT beside the film if it is not given.
             picture: What else the picture is encoded by: its profile, its alpha, its size and
                 how it is scaled to it, its rate of bits, its key frames and B-frames, its
                 encoder and the timecode of its first frame; nothing of it is sent where it is
@@ -1871,7 +1879,8 @@ class Engine:
         Raises:
             EngineError: The engine refused: no such timeline (``missing``), a relative path, a
                 file that is there already, nothing to render, a subtitle track that is not one of
-                the timeline's (``subtitle_track``), a revision that is not the project's, or a
+                the timeline's (``subtitle_track``), a way to write the subtitles that cannot
+                be (``subtitle_format``), a revision that is not the project's, or a
                 bus, rate, codec, rate of bits, standard or target of the sound that cannot be
                 (``bus``, ``rate``, ``audio_codec``, ``bitrate``, ``standard``, ``target``,
                 ``channels``, ``tracks``, ``normalize``), or
@@ -1895,6 +1904,8 @@ class Engine:
             params["audio"] = audio.params()
         if picture is not None:
             params.update(picture.params())
+        if subtitle_formats is not None:
+            params["subtitle_formats"] = list(subtitle_formats)
         if frames is not None:
             params["range"] = {"from": frames[0], "to": frames[1]}
         if revision is not None:

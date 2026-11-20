@@ -1914,6 +1914,14 @@ export interface RenderPicture {
   start_timecode?: string;
 }
 
+/**
+ * How the subtitle tracks of an export (`subtitle_tracks`) are written, as `render.start` takes it
+ * in `subtitle_formats`: as SRT beside the film (where it is left out), as WebVTT beside it, or as
+ * tracks of the film itself (`.mp4` and `.mov`). No page asks for it yet, and the main process
+ * hands none of it on: an export of the page writes SRT, as it always did.
+ */
+export type RenderSubtitleFormat = 'srt' | 'vtt' | 'embedded';
+
 /** What Audio Normalization of an export did, as `render.progress` tells it. */
 export interface RenderNormalization {
   standard: string;

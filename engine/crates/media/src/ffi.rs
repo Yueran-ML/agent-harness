@@ -1403,6 +1403,44 @@ pub(crate) fn add_stream_side_data(
     Ok(())
 }
 
+/// Add a stream of timed text (3GPP Timed Text, `mov_text` of libav) to a file whose header is
+/// not written yet: its samples are given as packets, not by an encoder. `entry` is what the
+/// description of its samples says after its first fields, kept as the extradata of the
+/// stream, as libav's `QuickTime` and MP4 write it. Its index; or why it cannot be added.
+pub(crate) fn add_text_stream(
+    output: &mut ff::format::context::Output,
+    entry: &[u8],
+) -> Result<usize, String> {
+    use ff::ffi::{
+        av_mallocz, avformat_new_stream, AVCodecID, AVMediaType, AV_INPUT_BUFFER_PADDING_SIZE,
+    };
+    let padding = usize::try_from(AV_INPUT_BUFFER_PADDING_SIZE).unwrap_or(64);
+    let Ok(size) = c_int::try_from(entry.len()) else {
+        return Err("a description of subtitles too long".into());
+    };
+    // SAFETY: the context is of a file being made, and a new stream is its own, with parameters
+    // of its own; the extradata is made by av_mallocz with the padding that libav asks for
+    // after it, and is freed with the parameters.
+    unsafe {
+        let buffer = av_mallocz(entry.len() + padding).cast::<u8>();
+        if buffer.is_null() {
+            return Err("no memory for a stream of subtitles".into());
+        }
+        let stream = avformat_new_stream(output.as_mut_ptr(), std::ptr::null());
+        if stream.is_null() {
+            ff::ffi::av_free(buffer.cast::<c_void>());
+            return Err("no memory for a stream of subtitles".into());
+        }
+        std::ptr::copy_nonoverlapping(entry.as_ptr(), buffer, entry.len());
+        let parameters = (*stream).codecpar;
+        (*parameters).codec_type = AVMediaType::AVMEDIA_TYPE_SUBTITLE;
+        (*parameters).codec_id = AVCodecID::AV_CODEC_ID_MOV_TEXT;
+        (*parameters).extradata = buffer;
+        (*parameters).extradata_size = size;
+        Ok(usize::try_from((*stream).index).unwrap_or(0))
+    }
+}
+
 /// Set the tag of the codec of a stream of a file whose header is not written yet, as `hvc1`
 /// for HEVC, which the players of Apple ask for.
 pub(crate) fn set_codec_tag(output: &mut ff::format::context::Output, stream: usize, tag: [u8; 4]) {

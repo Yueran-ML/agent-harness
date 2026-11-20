@@ -94,6 +94,7 @@ mod identity;
 mod native;
 pub mod photo;
 mod probe;
+mod subtitle;
 mod timing;
 
 pub use audio::{sound_start, AudioDecoder, AudioFormat, AudioStreams, Samples};
@@ -117,6 +118,7 @@ pub use native::{Alpha, NativePicture, PictureFormat};
 pub use probe::{
     frame_count, frame_numbers, gop, probe, sounds, Gop, SoundStream, Sounds, DEMUXERS,
 };
+pub use subtitle::{TextCue, TextTrack};
 
 /// Make libav ready to be used, once: its log is turned off.
 fn init() {

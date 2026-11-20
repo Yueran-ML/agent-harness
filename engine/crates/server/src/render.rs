@@ -91,12 +91,28 @@ pub struct Request {
     /// shown or hidden, as the Deliver page of `DaVinci` has a box to tick for each.
     #[serde(default)]
     subtitle_tracks: Vec<String>,
+    /// How the tracks of `subtitle_tracks` are written: as SRT beside the film, as `WebVTT`
+    /// beside it, as tracks of the film itself. Left out, as SRT beside the film.
+    #[serde(default)]
+    subtitle_formats: Option<Vec<SubtitleFormat>>,
     #[serde(default)]
     replace: bool,
     /// The revision of the project that the client prepared the export by, as the names of its
     /// SRT files; refused as `stale_revision` where the project is not at it any more.
     #[serde(default)]
     pub revision: Option<u64>,
+}
+
+/// A way to write the subtitles of an export (`subtitle_formats`).
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+enum SubtitleFormat {
+    /// `SubRip`, beside the film.
+    Srt,
+    /// `WebVTT`, beside the film.
+    Vtt,
+    /// A track of the film, of MP4 or `QuickTime`.
+    Embedded,
 }
 
 /// A field given as `null`: `Some(())`; anything else is refused.
@@ -500,6 +516,11 @@ struct Plan {
     /// file, the matrix of its Y'CbCr, and of HDR its mastering.
     output: Output,
     subtitle_tracks: Vec<String>,
+    /// What is written beside the film for each of those tracks: SRT, where nothing else is
+    /// asked for.
+    sidecars: Vec<srt::Sidecar>,
+    /// Whether those tracks are tracks of the film too.
+    embed: bool,
     replace: bool,
     project_dir: PathBuf,
 }
@@ -596,15 +617,41 @@ impl Plan {
             return Err(Fault::params(format!("subtitle_tracks: track {id} {why}"))
                 .with_data(json!({"reason": "subtitle_track", "track": id})));
         }
+        // How they are written: each way once, and as tracks of a film of MP4 or QuickTime
+        // alone.
+        let formats = request
+            .subtitle_formats
+            .take()
+            .unwrap_or_else(|| vec![SubtitleFormat::Srt]);
+        let twice = (1..formats.len()).any(|at| formats[..at].contains(&formats[at]));
+        let embed = formats.contains(&SubtitleFormat::Embedded);
+        let held =
+            codec.is_some() && matches!(container, sound::Container::Mp4 | sound::Container::Mov);
+        if formats.is_empty() || twice || (embed && !held) {
+            return Err(Fault::params(
+                "subtitle_formats: srt, vtt or embedded, each once; subtitles are embedded in a \
+                 film of .mp4 or .mov",
+            )
+            .with_data(json!({"reason": "subtitle_format"})));
+        }
+        let sidecars: Vec<srt::Sidecar> = formats
+            .iter()
+            .filter_map(|format| match format {
+                SubtitleFormat::Srt => Some(srt::Sidecar::Srt),
+                SubtitleFormat::Vtt => Some(srt::Sidecar::Vtt),
+                SubtitleFormat::Embedded => None,
+            })
+            .collect();
         // Every check first: a refused export takes no partial file away.
         let mut parts: Vec<PathBuf> = vec![];
         parts.extend(output::check(&request.path, dir, request.replace)?);
         output::not_a_source(&request.path, &project)?;
-        for (path, _) in srt::files(
+        for (path, _) in srt::sidecars(
             timeline,
             &request.subtitle_tracks,
             &request.path,
             range.clone(),
+            &sidecars,
         ) {
             parts.extend(output::check(&path, dir, request.replace)?);
             output::not_a_source(&path, &project)?;
@@ -721,6 +768,8 @@ impl Plan {
             sound,
             output,
             subtitle_tracks: request.subtitle_tracks,
+            sidecars,
+            embed,
             replace: request.replace,
             project_dir: dir.to_owned(),
         })
@@ -991,10 +1040,15 @@ impl Worker {
         self.since = Instant::now();
         // A track for each bus, or for each channel of each: one without a name, of a bus
         // asked for as it always was.
-        let tracks = match &self.plan.sound {
+        let mut tracks = match &self.plan.sound {
             Some(plan) => sound::tracks(plan, &mixes),
             None => Tracks::default(),
         };
+        // The tracks of subtitles that the film holds itself, where it is asked for.
+        if self.plan.embed {
+            tracks.subtitles =
+                srt::embedded(timeline, &self.plan.subtitle_tracks, &self.plan.range);
+        }
         let split = self.plan.sound.as_ref().is_some_and(|plan| plan.split);
         let mut outputs = output::Files::new(self.plan.replace);
         let mut file = if self.plan.video.is_some() {
@@ -1012,11 +1066,12 @@ impl Worker {
             self.encoder = Some(writer.encoder().into());
             File::Sound(writer)
         };
-        let sidecars = srt::files(
+        let sidecars = srt::sidecars(
             timeline,
             &self.plan.subtitle_tracks,
             &self.plan.path,
             self.plan.range.clone(),
+            &self.plan.sidecars,
         );
         for (path, text) in sidecars {
             let stale = output::check(&path, &self.plan.project_dir, self.plan.replace)
@@ -3595,6 +3650,145 @@ mod tests {
                 );
             }
         }
+    }
+
+    /// [`half_orange`] with a track of subtitles S1 in English, of two cues, the second
+    /// running past the end of the clip.
+    fn subtitled() -> Project {
+        use columbina_model::{Cue, Track};
+        let mut project = half_orange();
+        let mut track = Track::new("S1", TrackKind::Subtitle);
+        track.language = "en".into();
+        track.cues = vec![
+            Cue {
+                id: "q1".into(),
+                start: 0,
+                length: 2,
+                text: "First & <foremost>".into(),
+            },
+            Cue {
+                id: "q2".into(),
+                start: 3,
+                length: 10,
+                text: "Second\nline".into(),
+            },
+        ];
+        project.timelines[0].tracks.push(track);
+        project
+    }
+
+    /// The subtitles of an export are written as they are asked for: as SRT beside the film
+    /// where nothing is asked, as `WebVTT` beside it, as tracks of the film itself, or as all
+    /// three; each way once, and as tracks of a film of MP4 or `QuickTime` alone.
+    #[test]
+    fn the_subtitles_of_an_export_are_written_in_the_formats_asked_for() {
+        let dir = tempfile::tempdir().unwrap();
+        let asked = |leaf: &str, formats: Option<serde_json::Value>| {
+            let mut asked = json!({"timeline": "t1", "path": dir.path().join(leaf),
+                "codec": "prores", "quality": "small", "subtitle_tracks": ["S1"],
+                "range": {"from": 0, "to": 4}});
+            if let Some(formats) = formats {
+                asked["subtitle_formats"] = formats;
+            }
+            asked
+        };
+        let plan = |asked: serde_json::Value| {
+            let request: Request = serde_json::from_value(asked).unwrap();
+            Plan::new(subtitled(), request, dir.path())
+        };
+        // Left out, SRT beside the film, as it always was.
+        let Ok(usual) = plan(asked("a.mov", None)) else {
+            panic!("an export with its subtitles");
+        };
+        assert_eq!(
+            (usual.sidecars.as_slice(), usual.embed),
+            (&[srt::Sidecar::Srt][..], false)
+        );
+        let Ok(all) = plan(asked("a.mov", Some(json!(["embedded", "vtt", "srt"])))) else {
+            panic!("an export with its subtitles in every way");
+        };
+        // Beside the film in the order asked for; in the film too.
+        assert_eq!(
+            (all.sidecars.as_slice(), all.embed),
+            (&[srt::Sidecar::Vtt, srt::Sidecar::Srt][..], true)
+        );
+        let Ok(inside) = plan(asked("a.mov", Some(json!(["embedded"])))) else {
+            panic!("an export with its subtitles in the film alone");
+        };
+        assert!(inside.sidecars.is_empty() && inside.embed);
+        // No way, a way twice, a way that there is not; a film of MXF and the sound alone hold
+        // no track of subtitles.
+        let reason = |asked: serde_json::Value| match plan(asked) {
+            Ok(_) => "taken".to_owned(),
+            Err(fault) => {
+                assert_eq!(fault.code, rpc::INVALID_PARAMS);
+                fault.data.unwrap()["reason"].as_str().unwrap().to_owned()
+            }
+        };
+        assert_eq!(reason(asked("a.mov", Some(json!([])))), "subtitle_format");
+        assert_eq!(
+            reason(asked("a.mov", Some(json!(["srt", "vtt", "srt"])))),
+            "subtitle_format"
+        );
+        let mut alone = json!({"timeline": "t1", "path": dir.path().join("a.wav"), "video": null,
+            "subtitle_tracks": ["S1"], "subtitle_formats": ["embedded"]});
+        assert_eq!(reason(alone.clone()), "subtitle_format");
+        // Beside the sound alone they are written as beside a film.
+        alone["subtitle_formats"] = json!(["vtt"]);
+        assert_eq!(reason(alone), "taken");
+        assert!(serde_json::from_value::<Request>(asked("a.mov", Some(json!(["ass"])))).is_err());
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
+
+        if columbina_compose::gpu_for_tests().is_none() {
+            return;
+        }
+        // The first four frames of the film, its clip from the first frame on.
+        let export = |asked: serde_json::Value| {
+            let mut project = subtitled();
+            project.timelines[0].tracks[0].clips[0].start = 0;
+            let request: Request = serde_json::from_value(asked).unwrap();
+            let mut worker = worker(dir.path());
+            worker.plan = Plan::new(project, request, dir.path()).unwrap();
+            worker.run().unwrap();
+            worker.plan.path.clone()
+        };
+        // With all three: the SRT and the WebVTT beside it, of the two cues, the second
+        // clipped to the end of the range; and the cues in the film itself.
+        let every = json!(["srt", "vtt", "embedded"]);
+        let film = export(asked("all.mov", Some(every)));
+        assert_eq!(film, dir.path().join("all.mov"));
+        let subrip = std::fs::read_to_string(dir.path().join("all.srt")).unwrap();
+        assert_eq!(
+            subrip,
+            "1\r\n00:00:00,000 --> 00:00:00,080\r\nFirst & <\u{2060}foremost>\r\n\r\n\
+             2\r\n00:00:00,120 --> 00:00:00,160\r\nSecond\r\nline\r\n\r\n"
+        );
+        let webvtt = std::fs::read_to_string(dir.path().join("all.vtt")).unwrap();
+        assert_eq!(
+            webvtt,
+            "WEBVTT\n\n1\n00:00:00.000 --> 00:00:00.080\nFirst &amp; &lt;foremost&gt;\n\n\
+             2\n00:00:00.120 --> 00:00:00.160\nSecond\nline\n\n"
+        );
+        let has = |path: &Path, text: &str| {
+            let bytes = std::fs::read(path).unwrap();
+            bytes
+                .windows(text.len())
+                .any(|window| window == text.as_bytes())
+        };
+        assert!(has(&film, "First & <foremost>") && has(&film, "Second\nline"));
+        // Its picture is the same film: four frames of 64 × 36.
+        let (picture, frames) = first_frame(&film);
+        assert_eq!((picture.width, picture.height, frames), (64, 36, 4));
+        // Left out, the SRT alone, as it always was, and no cue in the film; with WebVTT
+        // alone, no SRT.
+        let film = export(asked("plain.mov", None));
+        let beside = |leaf: &str| std::fs::read_to_string(dir.path().join(leaf)).unwrap();
+        assert_eq!(beside("plain.srt"), subrip);
+        assert!(!dir.path().join("plain.vtt").exists());
+        assert!(!has(&film, "Second\nline"));
+        export(asked("web.mov", Some(json!(["vtt"]))));
+        assert_eq!(beside("web.vtt"), webvtt);
+        assert!(!dir.path().join("web.srt").exists());
     }
 
     #[test]

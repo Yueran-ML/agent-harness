@@ -556,7 +556,10 @@ pub(super) fn tracks(plan: &SoundPlan, mixes: &[Mix]) -> Tracks {
             });
         }
     }
-    Tracks { sounds }
+    Tracks {
+        sounds,
+        subtitles: Vec::new(),
+    }
 }
 
 /// The settings of the sound of a file of `plan` from a bus of `layout`.

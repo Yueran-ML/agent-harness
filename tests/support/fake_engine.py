@@ -671,6 +671,16 @@ class Fake:
         if params.get("alpha") and profile not in ("4444", "4444xq"):
             message = "alpha is exported as prores of the profile 4444 or 4444xq"
             raise RefusedError(-32602, message, {"reason": "alpha"})
+        formats: object = params.get("subtitle_formats", ["srt"])
+        ways = cast("list[object]", formats) if isinstance(formats, list) else []
+        if (
+            not ways
+            or len(set(map(str, ways))) != len(ways)
+            or any(way not in ("srt", "vtt", "embedded") for way in ways)
+            or ("embedded" in ways and (alone or path.suffix.lower() not in (".mp4", ".mov")))
+        ):
+            message = "subtitle_formats: srt, vtt or embedded, each once"
+            raise RefusedError(-32602, message, {"reason": "subtitle_format"})
         chosen = cast("list[str]", params.get("subtitle_tracks") or [])
         subtitles = {one["id"] for one in timeline["tracks"] if one["kind"] == "subtitle"}
         for at, track in enumerate(chosen):

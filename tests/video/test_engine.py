@@ -906,6 +906,15 @@ async def test_the_sound_of_a_render_is_asked_for_as_the_protocol_says_it(tmp_pa
         tracks = RenderAudio(buses=("B1", "B2"), split_channels=True, codec="flac")
         several = await connected.render(timeline, tmp_path / "tracks.mp4", audio=tracks)
         await asyncio.wait_for(several.finished(), 5)
+        # The ways to write the subtitles are sent where they are given, and not else.
+        titled = await connected.render(
+            timeline, tmp_path / "titled.mp4", subtitle_formats=("vtt", "embedded")
+        )
+        await asyncio.wait_for(titled.finished(), 5)
+        with pytest.raises(EngineError) as inside:
+            await connected.render(
+                timeline, tmp_path / "inside.wav", video=False, subtitle_formats=("embedded",)
+            )
         await connected.aclose()
 
         assert fake.rendered[0]["audio"] == {
@@ -927,6 +936,9 @@ async def test_the_sound_of_a_render_is_asked_for_as_the_protocol_says_it(tmp_pa
         }
         with pytest.raises(ValueError, match="not both"):
             RenderAudio(bus="B1", buses=("B2",))
+        assert fake.rendered[3]["subtitle_formats"] == ["vtt", "embedded"]
+        assert "subtitle_formats" not in fake.rendered[0]
+        assert (inside.value.code, inside.value.data) == (-32602, {"reason": "subtitle_format"})
         # Nothing of the sound is sent where nothing is asked of it.
         assert RenderAudio().params() == {}
         assert Normalization("ebu-r128").params() == {"standard": "ebu-r128", "mode": "normalize"}

@@ -13,8 +13,8 @@ use std::time::Instant;
 use columbina_media::{
     encoders_for, gop, probe, Alpha, AudioCodec, AudioDecoder, AudioSettings, BitRate, Codec,
     ColorTags, Converter, DnxProfile, EncoderPath, Hardware, NativePicture, Picture, PictureFormat,
-    ProResProfile, Profile, Quality, Rate, Samples, Timecode, VideoDecoder, VideoOptions,
-    VideoSettings, Writer,
+    ProResProfile, Profile, Quality, Rate, Samples, TextCue, TextTrack, Timecode, Tracks,
+    VideoDecoder, VideoOptions, VideoSettings, Writer,
 };
 use support::number_in;
 
@@ -743,6 +743,151 @@ fn dnxhr_is_written_in_each_of_its_five_profiles_into_quicktime_and_mxf() {
     for leaf in ["a.mp4", "b.mov", "c.mxf", "d.mxf", "e.mxf", "f.mov"] {
         assert!(!directory.path().join(leaf).exists(), "{leaf}");
     }
+}
+
+/// What `ffprobe` says of the tracks of subtitles of a file, flat, a line a field, and what
+/// `ffmpeg` reads of the first of them, as SRT. None without an ffmpeg.
+fn subtitles_said(path: &Path) -> Option<(String, String)> {
+    let streams = std::process::Command::new(ffprobe_program()?)
+        .args([
+            "-v",
+            "error",
+            "-select_streams",
+            "s",
+            "-show_entries",
+            "stream=codec_name:stream_tags=language,title,handler_name",
+            "-of",
+            "flat",
+        ])
+        .arg(path)
+        .output()
+        .ok()?;
+    assert!(streams.status.success(), "{streams:?}");
+    let read = std::process::Command::new(support::ffmpeg_program()?)
+        .args(["-v", "error", "-i"])
+        .arg(path)
+        .args(["-map", "0:s:0", "-f", "srt", "-"])
+        .output()
+        .ok()?;
+    assert!(read.status.success(), "{read:?}");
+    Some((
+        String::from_utf8_lossy(&streams.stdout).into_owned(),
+        String::from_utf8_lossy(&read.stdout).replace("\r\n", "\n"),
+    ))
+}
+
+/// A film holds tracks of subtitles, in MP4 and in `QuickTime`: each with its language and its
+/// name, its cues from their frames for their frames, their text as it was given; and its
+/// picture is read as it always was. MXF holds none.
+#[test]
+fn a_film_holds_tracks_of_subtitles_with_their_language() {
+    let directory = tempfile::tempdir().unwrap();
+    let cue = |start, length, text: &str| TextCue {
+        start,
+        length,
+        text: text.into(),
+    };
+    let tracks = Tracks {
+        subtitles: vec![
+            TextTrack {
+                language: Some("en-GB".into()),
+                title: Some("English lines".into()),
+                // Given out of order, and one of two lines.
+                cues: vec![
+                    cue(40, 5, "Tom & Jerry <3"),
+                    cue(10, 20, "First line\r\nsecond"),
+                ],
+            },
+            TextTrack {
+                language: Some("zh".into()),
+                title: None,
+                cues: vec![cue(0, 25, "第一句")],
+            },
+        ],
+        ..Tracks::default()
+    };
+    let (tags, plain) = (ColorTags::default(), VideoOptions::default());
+    // Chinese by the code that each file has for it.
+    for (leaf, codec, encoder, bits, chinese) in [
+        ("subs.mov", Codec::ProRes, EncoderPath::ProResKs, 10, "chi"),
+        ("subs.mp4", Codec::Av1, EncoderPath::SvtAv1, 8, "zho"),
+    ] {
+        let video = VideoSettings {
+            codec,
+            width: 320,
+            height: 180,
+            rate: Rate { num: 25, den: 1 },
+            bits,
+            quality: Quality::Small,
+        };
+        let file = directory.path().join(leaf);
+        let mut writer =
+            Writer::create_on_with_tracks(&file, encoder, video, &tracks, &tags, &plain).unwrap();
+        let picture = coloured(320, 180, 8);
+        for _ in 0..50 {
+            writer.video(&picture).unwrap();
+        }
+        assert_eq!(writer.frames(), 50);
+        writer.finish().unwrap();
+        // The picture is read as it always was: fifty frames of it.
+        let facts = probe(&file).unwrap();
+        let read = facts.video.as_ref().unwrap();
+        assert_eq!(
+            (read.codec.as_str(), read.width),
+            (codec.name(), 320),
+            "{leaf}"
+        );
+        assert_eq!(gop(&file, 1000).unwrap().packets, 50, "{leaf}");
+        // The text of each cue is in the file, its lines parted by a line feed.
+        let bytes = std::fs::read(&file).unwrap();
+        let has = |text: &str| {
+            bytes
+                .windows(text.len())
+                .any(|window| window == text.as_bytes())
+        };
+        assert!(
+            has("First line\nsecond") && has("Tom & Jerry <3") && has("第一句"),
+            "{leaf}"
+        );
+        assert!(has("English lines"), "{leaf}");
+        let Some((streams, read)) = subtitles_said(&file) else {
+            continue;
+        };
+        eprintln!("the subtitles of {leaf}:\n{streams}\n{read}");
+        let said = |line: &str| streams.contains(line);
+        assert!(
+            said("streams.stream.0.codec_name=\"mov_text\"")
+                && said("streams.stream.1.codec_name=\"mov_text\"")
+                && said("streams.stream.0.tags.language=\"eng\""),
+            "{leaf}: {streams}"
+        );
+        assert!(
+            said(&format!("streams.stream.1.tags.language=\"{chinese}\"")),
+            "{leaf}: {streams}"
+        );
+        // The first track, as its cues were given: from frame 10 for 20 frames at 25 a second,
+        // and from frame 40 for 5.
+        assert!(
+            read.contains("00:00:00,400 --> 00:00:01,200\nFirst line\nsecond\n")
+                && read.contains("00:00:01,600 --> 00:00:01,800\nTom & Jerry <3\n"),
+            "{leaf}: {read}"
+        );
+    }
+    // MXF holds no subtitles: refused, and nothing written.
+    let dnx = VideoSettings {
+        codec: Codec::DnxHr,
+        width: 320,
+        height: 180,
+        rate: Rate { num: 25, den: 1 },
+        bits: 10,
+        quality: Quality::Small,
+    };
+    let file = directory.path().join("subs.mxf");
+    let refused = Writer::create_with_tracks(&file, dnx, &tracks, &tags, &plain)
+        .err()
+        .unwrap();
+    assert_eq!(refused.reason(), "unsupported", "{refused}");
+    assert!(!file.exists());
 }
 
 /// A picture of 640 × 360 in 8 bits whose luma is noise, another at each frame: what no encoder

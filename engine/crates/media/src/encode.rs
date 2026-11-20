@@ -3,7 +3,7 @@
 //! ([`Writer`]); or sound alone, as PCM in WAV, AAC in MPEG-4 audio (`.m4a`), FLAC, MP3 or
 //! Opus, with [`SoundWriter`].
 
-use std::collections::HashSet;
+use std::collections::{HashSet, VecDeque};
 use std::fmt;
 use std::path::Path;
 use std::sync::{Mutex, PoisonError};
@@ -13,6 +13,7 @@ use ff::format::Pixel;
 use ffmpeg_next as ff;
 
 use crate::ffi::{self, Scaler};
+use crate::subtitle::{self, TextCue, TextTrack};
 use crate::{probe, Alpha, MediaError, NativePicture, Picture, PictureFormat};
 
 /// What the picture is coded as.
@@ -732,12 +733,15 @@ pub struct SoundTrack {
     pub title: Option<String>,
 }
 
-/// The tracks that a film holds beside its picture: its tracks of sound, in their order in
-/// the file. None by default.
+/// The tracks that a film holds beside its picture: its tracks of sound, and after them its
+/// tracks of subtitles, each in their order in the file. None by default.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Tracks {
     /// The tracks of sound, each given its samples by [`Writer::audio_of`] by its place here.
     pub sounds: Vec<SoundTrack>,
+    /// The tracks of subtitles, which MP4 and `QuickTime` hold (as 3GPP Timed Text): each cue
+    /// is written as the film comes to the frame that it starts at.
+    pub subtitles: Vec<TextTrack>,
 }
 
 impl Tracks {
@@ -752,8 +756,16 @@ impl Tracks {
                 })
                 .into_iter()
                 .collect(),
+            subtitles: Vec::new(),
         }
     }
+}
+
+/// A track of subtitles of a film being written: its stream, whose times are frames of the
+/// picture, and its cues that are not written yet, in the order of their start.
+struct Text {
+    track: Track,
+    cues: VecDeque<TextCue>,
 }
 
 /// The encoders of H.264 and HEVC that are tried, in order: those of the graphics card, and on
@@ -1826,6 +1838,8 @@ pub struct Writer {
     frames: i64,
     /// Its tracks of sound, in their order in the file.
     sounds: Vec<Sound>,
+    /// Its tracks of subtitles, in their order in the file.
+    texts: Vec<Text>,
 }
 
 impl Writer {
@@ -1993,6 +2007,11 @@ impl Writer {
         for track in &tracks.sounds {
             check_audio(&track.settings, container)?;
         }
+        if !tracks.subtitles.is_empty() && !matches!(container, Container::Mp4 | Container::Mov) {
+            return Err(MediaError::Unsupported(
+                "tracks of subtitles are held by .mp4 and .mov".into(),
+            ));
+        }
         if encoder.encoder_name(video.codec).is_none() {
             return Err(MediaError::Unsupported(format!(
                 "{encoder} does not encode {}",
@@ -2057,6 +2076,31 @@ impl Writer {
             }
             sound_indices.push(stream.index());
         }
+        // The tracks of subtitles, their times the frames of the picture; each says its
+        // language by the code that the file has for it, and its name.
+        let mut text_indices = Vec::with_capacity(tracks.subtitles.len());
+        for text in &tracks.subtitles {
+            let index =
+                ffi::add_text_stream(&mut output, &subtitle::ENTRY).map_err(write_error(path))?;
+            if let Some(mut stream) = output.stream_mut(index) {
+                stream.set_time_base(opened.time_base());
+                let mut said = ff::Dictionary::new();
+                let mp4 = container == Container::Mp4;
+                let code = text
+                    .language
+                    .as_deref()
+                    .and_then(|tag| subtitle::language_code(tag, mp4));
+                if let Some(code) = code {
+                    said.set("language", code);
+                }
+                if let Some(title) = &text.title {
+                    said.set("title", title);
+                    said.set("handler_name", title);
+                }
+                stream.set_metadata(said);
+            }
+            text_indices.push(index);
+        }
         let mut options = ff::Dictionary::new();
         // The index of MP4 and QuickTime is moved before their data; MXF has none to move.
         if container != Container::Mxf {
@@ -2087,6 +2131,14 @@ impl Writer {
             .zip(&tracks.sounds)
             .map(|((sound, index), named)| sound_of(sound, named.settings, index, &output))
             .collect();
+        let texts = text_indices
+            .into_iter()
+            .zip(&tracks.subtitles)
+            .map(|(index, text)| Text {
+                track: track(index, opened.time_base()),
+                cues: subtitle::laid(&text.cues),
+            })
+            .collect();
         let mut frame = ff::frame::Video::new(format, video.width, video.height);
         ffi::tag_frame(&mut frame, tags).map_err(MediaError::Encode)?;
         Ok(Self {
@@ -2101,6 +2153,7 @@ impl Writer {
             scaler: None,
             frames: 0,
             sounds,
+            texts,
         })
     }
 
@@ -2130,6 +2183,31 @@ impl Writer {
         self.frames
     }
 
+    /// Write the cues of the tracks of subtitles that start at frame `until` or before it and
+    /// are not written yet, each as a sample of its track, from its frame for its frames. The
+    /// file itself shows nothing between two cues that do not meet.
+    fn texts_until(&mut self, until: i64) -> Result<(), MediaError> {
+        for text in &mut self.texts {
+            while text.cues.front().is_some_and(|cue| cue.start <= until) {
+                let Some(cue) = text.cues.pop_front() else {
+                    break;
+                };
+                let mut packet = ff::Packet::copy(&subtitle::sample(&cue.text));
+                packet.set_stream(text.track.index);
+                packet.set_pts(Some(cue.start));
+                packet.set_dts(Some(cue.start));
+                packet.set_duration(cue.length);
+                packet.rescale_ts(text.track.encoder, text.track.file);
+                packet
+                    .write_interleaved(&mut self.output)
+                    .map_err(|error| {
+                        MediaError::Write(format!("the file cannot be written: {error}"))
+                    })?;
+            }
+        }
+        Ok(())
+    }
+
     /// Encode the next frame: a picture of the size of the file, in NV12 or P010, whatever the
     /// bits of the file (a picture of other bits is converted). Its number is not looked at:
     /// it is the frame after the last one given.
@@ -2151,6 +2229,7 @@ impl Writer {
                 picture.bits
             )));
         }
+        self.texts_until(self.frames)?;
         ffi::writable(&mut self.frame).map_err(MediaError::Encode)?;
         let format = ffi::format_of(picture);
         if format == self.frame.format() {
@@ -2228,6 +2307,7 @@ impl Writer {
                 self.frame.format()
             )));
         }
+        self.texts_until(self.frames)?;
         ffi::writable(&mut self.frame).map_err(MediaError::Encode)?;
         if narrowed {
             planes_into_8(picture, &mut self.frame)?;
@@ -2307,6 +2387,8 @@ impl Writer {
     /// # Errors
     /// What is left cannot be encoded, or the file cannot be written.
     pub fn finish(mut self) -> Result<(), MediaError> {
+        // The cues that start after the last frame given, if any, are written all the same.
+        self.texts_until(i64::MAX)?;
         for sound in &mut self.sounds {
             sound.end(&mut self.output)?;
         }
@@ -3152,7 +3234,7 @@ mod tests {
         };
         assert!(refused(&slow, Container::Mxf, plain));
         assert!(!refused(&slow, Container::Mov, plain));
-        for (num, den, takes) in [
+        for (num, den, held) in [
             (24, 1, true),
             (24000, 1001, true),
             (25, 1, true),
@@ -3168,7 +3250,7 @@ mod tests {
             (0, 1, false),
             (25, 0, false),
         ] {
-            assert_eq!(mxf_takes(Rate { num, den }), takes, "{num}/{den}");
+            assert_eq!(mxf_takes(Rate { num, den }), held, "{num}/{den}");
         }
         // It takes no rate of bits, key frames, B-frames, profile of another codec or alpha;
         // and its profile is of no other codec.
@@ -3358,6 +3440,7 @@ mod tests {
                 title: None
             }]
         );
+        assert!(one.subtitles.is_empty());
     }
 
     /// Media Foundation is what writes H.264 and HEVC after the encoders of the card, on

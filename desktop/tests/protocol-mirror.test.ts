@@ -65,6 +65,9 @@ const NOT_CALLED: Record<string, string> = {
   'render.queue.change': 'the Deliver page is not built yet: the main process will change jobs, whose settings name a file',
   'render.presets.import': 'the Deliver page is not built yet: the main process will read the file chosen in its dialog',
   'render.presets.export': 'the Deliver page is not built yet: the main process will write the file chosen in its dialog',
+  // Until the dialogs that exchange a timeline with other editors are built (plan of phase 5, T20): these name files too.
+  'timeline.export': 'the dialog that exports a timeline is not built yet: the main process will write the file chosen in its dialog',
+  'timeline.import': 'the dialog that imports a timeline is not built yet: the main process will read the file chosen in its dialog',
   'transport.frame_digest': 'a hook of the tests of the engine (`--test-hooks`)',
   'view.detach': 'the view goes with its window',
 };

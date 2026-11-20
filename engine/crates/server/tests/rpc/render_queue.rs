@@ -214,7 +214,7 @@ async fn jobs_are_made_of_presets_kept_beside_the_project_and_found_by_the_next_
     let twice = client
         .error(
             "render.queue.add",
-            Some(json!({"jobs": [{"settings": first}]})),
+            Some(json!({"jobs": [{"settings": first, "preset": "Mine"}]})),
         )
         .await;
     assert_eq!(twice["code"], -32001);

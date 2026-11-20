@@ -586,8 +586,8 @@ class RenderVivid:
 
     Of a film whose output is of PQ, written as HEVC of 10 bits into ``.mp4`` or ``.mov``; the
     engine refuses it of anything else. See ``PROTOCOL.md``, The HDR of an export. Whoever
-    offers it to a person names it "HDR Vivid metadata (uncertified)", in Chinese
-    "HDR Vivid 元数据（未经认证）", and shows no logo.
+    offers it to a person names it "HDR Vivid metadata (uncertified)", in the words of each
+    language that ``PROTOCOL.md`` gives, and shows no logo.
 
     Attributes:
         enabled: Whether the metadata is written.

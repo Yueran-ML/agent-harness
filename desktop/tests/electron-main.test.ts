@@ -5528,6 +5528,249 @@ describe('the engine of the studio', () => {
     }
   });
 
+  // --- The Deliver page (plan of phase 5, T11). ---
+  it('adds jobs to the render queue only into a folder chosen in the dialog, each what an export may ask and no more', async () => {
+    const shell = await shellHarness();
+    const job = { options: { timeline: 't1', codec: 'h264', quality: 'high', subtitle_tracks: [] }, file: '{timeline}_{resolution}', extension: 'mp4' };
+    expect(await shell.invoke('engine-queue-add', { language: 'en', jobs: [job] })).toMatchObject({ ok: false });
+    expect(await shell.invoke('engine-deliver-folder', { language: 'en' })).toMatchObject({ ok: false });
+    expect(shell.dialog.showOpenDialog).not.toHaveBeenCalled();
+    await openIn(shell);
+    const [main] = connections(shell);
+    const server = shell.engines.servers.get(main.address)!;
+    server.answers.set('render.queue.add', params => ({ result: { jobs: params.jobs.map((each: { settings: object }, at: number) => ({ id: `job-${at + 1}`, settings: each.settings })) } }));
+    const folder = path.resolve('/exports');
+    shell.dialog.showOpenDialog.mockResolvedValueOnce({ canceled: false, filePaths: ['relative', folder] });
+    // Whatever path the page names is no part of it: the folder is the one chosen, and each file is named in it.
+    const added = await shell.invoke('engine-queue-add', { language: 'zh-CN', utc_offset: 480, path: 'C:\\secret', jobs: [
+      { ...job, replace: true, name: 'Cut', preset: 'YouTube 1080p' },
+      { options: { timeline: 't1', video: null, subtitle_tracks: [], path: 'C:\\secret.wav', replace: true, revision: 4 }, file: 'mix', extension: 'wav' },
+    ] });
+    expect(added).toMatchObject({ ok: true, result: { jobs: [{ id: 'job-1' }, { id: 'job-2' }], folder: { folder: expect.stringMatching(/^folder-\d+$/), path: folder } } });
+    expect(main.written.at(-1)).toMatchObject({ method: 'render.queue.add', params: { utc_offset: 480, jobs: [
+      { settings: { timeline: 't1', codec: 'h264', quality: 'high', subtitle_tracks: [], path: path.join(folder, '{timeline}_{resolution}.mp4'), replace: true }, name: 'Cut', preset: 'YouTube 1080p' },
+      { settings: { timeline: 't1', video: null, subtitle_tracks: [], path: path.join(folder, 'mix.wav') } },
+    ] } });
+    // A job replaces a file only where it says so itself, and takes no revision.
+    expect(Object.keys(main.written.at(-1)!.params.jobs[1].settings).sort()).toEqual(['path', 'subtitle_tracks', 'timeline', 'video']);
+    expect(Object.keys(main.written.at(-1)!.params.jobs[1]).sort()).toEqual(['settings']);
+    const [over, options] = shell.dialog.showOpenDialog.mock.calls.at(-1)!;
+    expect(over).toBe(shell.window);
+    expect(options).toMatchObject({ title: '选择渲染到的文件夹', properties: ['openDirectory', 'createDirectory'] });
+    // The folder named as the shell named it is asked for no more.
+    const dialogs = shell.dialog.showOpenDialog.mock.calls.length;
+    expect(await shell.invoke('engine-queue-add', { language: 'en', folder: added.result.folder.folder, jobs: [job] })).toMatchObject({ ok: true, result: { folder: added.result.folder } });
+    expect(shell.dialog.showOpenDialog.mock.calls.length).toBe(dialogs);
+    expect(main.written.at(-1)!.params).toEqual({ jobs: [{ settings: { ...job.options, path: path.join(folder, '{timeline}_{resolution}.mp4') } }] });
+    // A dialog that is cancelled adds nothing; a name that the shell did not give names nothing, and the dialog asks.
+    const before = main.written.length;
+    expect(await shell.invoke('engine-queue-add', { language: 'en', jobs: [job] })).toEqual({ ok: true, result: null });
+    expect(await shell.invoke('engine-queue-add', { language: 'en', folder: 'C:\\secret', jobs: [job] })).toEqual({ ok: true, result: null });
+    expect(shell.dialog.showOpenDialog.mock.calls.length).toBe(dialogs + 2);
+    expect(main.written.length).toBe(before);
+    // What is no job is refused before the dialog opens, and before the engine is asked.
+    const long = Array.from({ length: 65 }, () => job);
+    for (const wrong of [
+      { jobs: [] }, { jobs: 'all' }, { jobs: long }, { jobs: [null] },
+      { jobs: [{ ...job, file: 'a/b' }] }, { jobs: [{ ...job, file: '..\\x' }] }, { jobs: [{ ...job, file: '..' }] }, { jobs: [{ ...job, file: ' ' }] },
+      { jobs: [{ ...job, file: 'x'.repeat(201) }] }, { jobs: [{ ...job, file: 3 }] },
+      { jobs: [{ ...job, extension: 'wav' }] }, { jobs: [{ ...job, extension: 'exe' }] }, { jobs: [{ ...job, extension: undefined }] },
+      { jobs: [{ ...job, replace: 'yes' }] }, { jobs: [{ ...job, name: '' }] }, { jobs: [{ ...job, preset: 'p'.repeat(201) }] },
+      { jobs: [{ ...job, path: 'C:\\x.mp4' }] }, { jobs: [{ ...job, settings: { path: 'C:\\x.mp4' } }] },
+      { jobs: [{ ...job, options: { ...job.options, codec: 'vp9' } }] },
+      { jobs: [{ ...job, options: { ...job.options, burn_in: { watermark: { image: 'C:\\secret.png' } } } }] },
+      { jobs: [{ ...job, options: { ...job.options, hdr: { light: { max_cll: 0, max_fall: 1 } } } }] },
+      { jobs: [job], utc_offset: 900 }, { jobs: [job], utc_offset: 1.5 },
+    ]) {
+      await expect(shell.invoke('engine-queue-add', { language: 'en', ...wrong }), JSON.stringify(wrong).slice(0, 120)).rejects.toThrow();
+    }
+    expect(shell.dialog.showOpenDialog.mock.calls.length).toBe(dialogs + 2);
+    expect(main.written.length).toBe(before);
+    // What the engine refuses is told as it says it.
+    const error = { code: -32001, message: 'exists', data: { reason: 'exists', index: 0, path: path.join(folder, 'x.mp4') } };
+    server.answers.set('render.queue.add', () => ({ error }));
+    expect(await shell.invoke('engine-queue-add', { language: 'en', folder: added.result.folder.folder, jobs: [job] })).toEqual({ ok: false, error });
+    // The page asks the engine for none of it by itself.
+    for (const method of ['render.queue.add', 'render.queue.change', 'render.presets.import', 'render.presets.export', 'render.files']) {
+      await expect(shell.invoke('engine-call', { method, params: {} }), method).rejects.toThrow('no method');
+    }
+  });
+
+  it('names the folder of the Deliver page to the page, and changes a job of the queue in its own folder or in one so named', async () => {
+    const shell = await shellHarness();
+    await openIn(shell);
+    const [main] = connections(shell);
+    const server = shell.engines.servers.get(main.address)!;
+    const folder = path.resolve('/exports');
+    const other = path.resolve('/masters');
+    server.answers.set('render.queue.list', () => ({ result: { running: false, serial: 4, jobs: [
+      { id: 'job-3', kind: 'timeline', name: 'Cut', status: 'queued', settings: { timeline: 't1', codec: 'h264', quality: 'high', path: path.join(folder, 'old.mp4') } },
+    ] } }));
+    server.answers.set('render.queue.change', params => ({ result: { id: params.job, status: 'queued', ...params } }));
+    const change = { options: { timeline: 't1', codec: 'prores', quality: 'high', subtitle_tracks: [], profile: 'hq' }, file: 'master', extension: 'mov', replace: true, preset: 'ProRes Master' };
+    // Its name alone: the queue is not read for it.
+    expect(await shell.invoke('engine-queue-change', { job: 'job-3', name: 'Final', settings: { path: 'C:\\secret.mp4' }, path: 'C:\\secret.mp4' })).toMatchObject({ ok: true, result: { id: 'job-3', name: 'Final' } });
+    expect(main.written.at(-1)).toMatchObject({ method: 'render.queue.change' });
+    expect(main.written.at(-1)!.params).toEqual({ job: 'job-3', name: 'Final' });
+    // Its settings whole, in the folder that the job has in the queue of the engine.
+    const asked = main.written.length;
+    expect(await shell.invoke('engine-queue-change', { job: 'job-3', change })).toMatchObject({ ok: true });
+    expect(main.written.slice(asked).map(each => each.method)).toEqual(['render.queue.list', 'render.queue.change']);
+    expect(main.written.at(-1)!.params).toEqual({ job: 'job-3', preset: 'ProRes Master', settings: {
+      timeline: 't1', codec: 'prores', quality: 'high', subtitle_tracks: [], profile: 'hq', replace: true, path: path.join(folder, 'master.mov'),
+    } });
+    // In a folder chosen in the dialog, named as the shell named it.
+    shell.dialog.showOpenDialog.mockResolvedValueOnce({ canceled: false, filePaths: [other] });
+    const chosen = await shell.invoke('engine-deliver-folder', { language: 'ja', path: 'C:\\secret' });
+    expect(chosen).toEqual({ ok: true, result: { folder: expect.stringMatching(/^folder-\d+$/), path: other } });
+    expect(shell.dialog.showOpenDialog.mock.calls.at(-1)![1]).toMatchObject({ title: 'レンダリング先のフォルダーを選択', properties: ['openDirectory', 'createDirectory'] });
+    // The same folder chosen again has the same name; a dialog that is cancelled names none.
+    shell.dialog.showOpenDialog.mockResolvedValueOnce({ canceled: false, filePaths: [other] });
+    expect(await shell.invoke('engine-deliver-folder', { language: 'en' })).toEqual(chosen);
+    expect(await shell.invoke('engine-deliver-folder', { language: 'en' })).toEqual({ ok: true, result: null });
+    const listed = main.written.filter(each => each.method === 'render.queue.list').length;
+    await shell.invoke('engine-queue-change', { job: 'job-3', folder: chosen.result.folder, change });
+    expect(main.written.filter(each => each.method === 'render.queue.list').length).toBe(listed);
+    expect(main.written.at(-1)!.params.settings.path).toBe(path.join(other, 'master.mov'));
+    // A folder that the shell did not name is not taken: the job stays where it is.
+    await shell.invoke('engine-queue-change', { job: 'job-3', folder: 'C:\\secret', change });
+    expect(main.written.at(-1)!.params.settings.path).toBe(path.join(folder, 'master.mov'));
+    // A job that the queue does not hold, and what names none.
+    expect(await shell.invoke('engine-queue-change', { job: 'job-9', change })).toMatchObject({ ok: false, error: { code: -32602, data: { reason: 'missing', job: 'job-9' } } });
+    for (const job of ['', 'job-', 'render-1', 3, undefined]) await expect(shell.invoke('engine-queue-change', { job, name: 'x' }), String(job)).rejects.toThrow('Name the job');
+    await expect(shell.invoke('engine-queue-change', { job: 'job-3', name: '' })).rejects.toThrow();
+    await expect(shell.invoke('engine-queue-change', { job: 'job-3', change: { ...change, file: 'a\\b' } })).rejects.toThrow();
+  });
+
+  it('shows the file of a job of the queue in its folder, by the id of the job alone', async () => {
+    const shell = await shellHarness();
+    expect(await shell.invoke('engine-queue-reveal', { job: 'job-1' })).toBe(false);
+    await openIn(shell);
+    const [main] = connections(shell);
+    const film = path.resolve('/exports/Cut_1920x1080.mp4');
+    const waits = path.resolve('/exports/{timeline}.mp4');
+    const photos = path.resolve('/exports/photos');
+    shell.absent.add(waits);
+    shell.engines.servers.get(main.address)!.answers.set('render.queue.list', () => ({ result: { running: false, serial: 2, jobs: [
+      { id: 'job-1', kind: 'timeline', status: 'done', output: film, result: { path: film } },
+      { id: 'job-2', kind: 'timeline', status: 'queued', output: waits },
+      { id: 'job-3', kind: 'photos', status: 'done', output: photos },
+      { id: 'job-4', kind: 'timeline', status: 'failed', output: 'relative.mp4' },
+    ] } }));
+    expect(await shell.invoke('engine-queue-reveal', { job: 'job-1', path: 'C:\\secret' })).toBe(true);
+    expect(shell.system.showItemInFolder).toHaveBeenLastCalledWith(film);
+    // The folder of an export of photos is opened.
+    expect(await shell.invoke('engine-queue-reveal', { job: 'job-3' })).toBe(true);
+    expect(shell.system.openPath).toHaveBeenLastCalledWith(photos);
+    // A file that is not there, a path that is not whole, a job that the queue does not hold, and what names none.
+    const shown = shell.system.showItemInFolder.mock.calls.length;
+    for (const asked of [{ job: 'job-2' }, { job: 'job-4' }, { job: 'job-9' }, { job: film }, { path: film }, {}, null]) expect(await shell.invoke('engine-queue-reveal', asked)).toBe(false);
+    expect(shell.system.showItemInFolder.mock.calls.length).toBe(shown);
+  });
+
+  it('imports render presets only from a file chosen in the dialog, and exports them where Save As says', async () => {
+    const shell = await shellHarness();
+    expect(await shell.invoke('engine-render-presets-import', { language: 'en' })).toMatchObject({ ok: false });
+    expect(await shell.invoke('engine-render-presets-export', { language: 'en', presets: ['Mine'] })).toMatchObject({ ok: false });
+    expect(shell.dialog.showOpenDialog).not.toHaveBeenCalled();
+    await openIn(shell);
+    const [main] = connections(shell);
+    const server = shell.engines.servers.get(main.address)!;
+    server.answers.set('render.presets.import', () => ({ result: { imported: [{ id: 'Mine (2)', name: 'Mine (2)' }] } }));
+    server.answers.set('render.presets.export', params => ({ result: { path: params.path, presets: params.presets.length } }));
+    const chosen = path.resolve('/presets/mine.json');
+    shell.dialog.showOpenDialog.mockResolvedValueOnce({ canceled: false, filePaths: ['relative.json', chosen] });
+    expect(await shell.invoke('engine-render-presets-import', { language: 'zh-CN', path: 'C:\\secret.json' })).toMatchObject({ ok: true, result: { imported: [{ id: 'Mine (2)' }] } });
+    expect(main.written.at(-1)).toMatchObject({ method: 'render.presets.import', params: { path: chosen } });
+    expect(shell.dialog.showOpenDialog.mock.calls.at(-1)![1]).toMatchObject({ title: '导入预设', properties: ['openFile'] });
+    const asked = main.written.length;
+    expect(await shell.invoke('engine-render-presets-import', { language: 'en' })).toEqual({ ok: true, result: null });
+    expect(main.written.length).toBe(asked);
+    const file = path.resolve('/out/Mine.json');
+    shell.dialog.showSaveDialog.mockResolvedValueOnce({ canceled: false, filePath: file });
+    expect(await shell.invoke('engine-render-presets-export', { language: 'ja', presets: ['builtin:youtube_1080p', 'Mine'], name: 'My/Presets', path: 'C:\\x.json' }))
+      .toEqual({ ok: true, result: { path: file, presets: 2 } });
+    expect(main.written.at(-1)).toMatchObject({ method: 'render.presets.export', params: { presets: ['builtin:youtube_1080p', 'Mine'], path: file, overwrite: true } });
+    const [, saving] = shell.dialog.showSaveDialog.mock.calls.at(-1)!;
+    expect(saving.title).toBe('プリセットを書き出す');
+    expect(path.basename(saving.defaultPath)).toBe('My_Presets.json');
+    expect(saving.properties).toEqual(['showOverwriteConfirmation']);
+    const before = main.written.length;
+    expect(await shell.invoke('engine-render-presets-export', { language: 'en', presets: ['Mine'] })).toEqual({ ok: true, result: null });
+    expect(main.written.length).toBe(before);
+    for (const presets of [undefined, [], [''], [3], 'Mine', ['Mine', 'Mine'], Array.from({ length: 201 }, (_, k) => `p${k}`)]) {
+      await expect(shell.invoke('engine-render-presets-export', { presets })).rejects.toThrow('Name the presets to export by their ids');
+    }
+  });
+
+  it('lets the page ask the queue and the presets what names no file, and save no preset that names one', async () => {
+    const shell = await shellHarness();
+    await openIn(shell);
+    const [main] = connections(shell);
+    for (const method of ['render.queue.list', 'render.queue.remove', 'render.queue.reorder', 'render.queue.clear', 'render.queue.start', 'render.queue.stop', 'render.queue.retry',
+      'render.presets.list', 'render.presets.get', 'render.presets.save', 'render.presets.rename', 'render.presets.remove', 'render.presets.apply']) {
+      expect(await shell.invoke('engine-call', { method, params: {} }), method).toMatchObject({ ok: true });
+      expect(main.written.at(-1)!.method).toBe(method);
+    }
+    const asked = main.written.length;
+    const settings = { codec: 'h264', quality: 'high' };
+    for (const wrong of [{ ...settings, burn_in: { watermark: { image: 'C:\\secret.png' } } }, { ...settings, path: 'C:\\secret.mp4' }, 'all', null]) {
+      await expect(shell.invoke('engine-call', { method: 'render.presets.save', params: { name: 'x', extension: 'mp4', settings: wrong } })).rejects.toThrow('holds no path');
+    }
+    expect(main.written.length).toBe(asked);
+  });
+
+  it('hands on the HDR of an export field by field, and refuses what the engine would not read', async () => {
+    const shell = await shellHarness();
+    await openIn(shell);
+    const [main] = connections(shell);
+    shell.engines.servers.get(main.address)!.answers.set('render.start', () => ({ result: { job: 'render-1' } }));
+    const film = { timeline: 't1', codec: 'hevc', quality: 'high', subtitle_tracks: [] };
+    const out = path.resolve('/exports/hdr.mp4');
+    shell.absent.add(out);
+    const started = async (hdr: unknown) => {
+      shell.dialog.showSaveDialog.mockResolvedValueOnce({ canceled: false, filePath: out });
+      expect(await shell.invoke('engine-render', { ...film, hdr })).toEqual({ ok: true, result: { job: 'render-1' } });
+      return main.written.at(-1)!.params.hdr;
+    };
+    expect(await started({ light: 'measure' })).toEqual({ light: 'measure' });
+    expect(await started({ light: { max_cll: 1000, max_fall: 400 } })).toEqual({ light: { max_cll: 1000, max_fall: 400 } });
+    expect(await started({ vivid: { enabled: false } })).toEqual({ vivid: { enabled: false } });
+    expect(await started({ light: 'measure', vivid: { enabled: true, statistics: 'scene', curve: 'base', targets: [600, 1000], saturation: [128, 140] } }))
+      .toEqual({ light: 'measure', vivid: { enabled: true, statistics: 'scene', curve: 'base', targets: [600, 1000], saturation: [128, 140] } });
+    const set = { target: 2081, base: { m_p: 8000, m_m: 24, m_a: 512, m_b: 0, m_n: 10, k1: 1, k2: 1, k3: 1, delta_mode: 0, delta: 0 },
+      splines: [{ mode: 0, mb: 12, th: 1024, delta1: 100, delta2: 200, strength: 128 }, { mode: 1, th: 3000, delta1: 0, delta2: 0, strength: 0 }] };
+    expect(await started({ vivid: { enabled: true, curve: 'given', sets: [set, { target: 3000 }] } })).toEqual({ vivid: { enabled: true, curve: 'given', sets: [set, { target: 3000 }] } });
+    expect(await started({})).toEqual({});
+    const dialogs = shell.dialog.showSaveDialog.mock.calls.length;
+    const asked = main.written.length;
+    for (const hdr of [
+      'on', null, { more: 1 }, { light: 'guess' }, { light: { max_cll: 1000 } }, { light: { max_cll: 1000, max_fall: 2000 } }, { light: { max_cll: 10001, max_fall: 1 } },
+      { light: { max_cll: 1000, max_fall: 400, more: 1 } },
+      { vivid: {} }, { vivid: { enabled: 'yes' } }, { vivid: { enabled: true, statistics: 'shot' } }, { vivid: { enabled: true, curve: 'auto' } }, { vivid: { enabled: true, more: 1 } },
+      // The displays go with a base curve, and the sets with one that is given.
+      { vivid: { enabled: true, curve: 'base' } }, { vivid: { enabled: true, targets: [1000] } }, { vivid: { enabled: true, curve: 'given', targets: [1000] } },
+      { vivid: { enabled: true, curve: 'base', targets: [] } }, { vivid: { enabled: true, curve: 'base', targets: [100] } }, { vivid: { enabled: true, curve: 'base', targets: [10001] } },
+      { vivid: { enabled: true, curve: 'base', targets: [500, 500] } }, { vivid: { enabled: true, curve: 'base', targets: [500, 600, 700] } },
+      { vivid: { enabled: true, curve: 'given' } }, { vivid: { enabled: true, curve: 'given', sets: [] } }, { vivid: { enabled: true, curve: 'given', sets: [{ target: 4096 }] } },
+      { vivid: { enabled: true, curve: 'given', sets: [{ target: 2080 }, { target: 2081 }, { target: 2082 }] } },
+      { vivid: { enabled: true, curve: 'given', sets: [{ target: 2080, base: { ...set.base, m_p: 16384 } }] } },
+      { vivid: { enabled: true, curve: 'given', sets: [{ target: 2080, base: { ...set.base, k3: 0 } }] } },
+      { vivid: { enabled: true, curve: 'given', sets: [{ target: 2080, base: { m_p: 1 } }] } },
+      // `mb` is of the modes 0 and 2, and of no other.
+      { vivid: { enabled: true, curve: 'given', sets: [{ target: 2080, splines: [{ mode: 1, mb: 3, th: 0, delta1: 0, delta2: 0, strength: 0 }] }] } },
+      { vivid: { enabled: true, curve: 'given', sets: [{ target: 2080, splines: [set.splines[0], set.splines[1], set.splines[1]] }] } },
+      { vivid: { enabled: true, saturation: [256] } }, { vivid: { enabled: true, saturation: [1, 2, 3, 4, 5, 6, 7, 8] } },
+    ]) {
+      await expect(shell.invoke('engine-render', { ...film, hdr }), JSON.stringify(hdr)).rejects.toThrow();
+    }
+    // The sound alone has no picture, and so no light.
+    await expect(shell.invoke('engine-render', { timeline: 't1', video: null, subtitle_tracks: [], hdr: { light: 'measure' } })).rejects.toThrow('The sound alone takes nothing of a picture.');
+    expect(shell.dialog.showSaveDialog.mock.calls.length).toBe(dialogs);
+    expect(main.written.length).toBe(asked);
+  });
+  // --- The end of the Deliver page. ---
+
   it('exports photos into a folder chosen in the dialog, which the page names not, and lets the page cancel and show that export', async () => {
     const shell = await shellHarness();
     expect(await shell.invoke('engine-photo-export', { language: 'en', photos: ['p1'], format: 'jpeg' })).toMatchObject({ ok: false });

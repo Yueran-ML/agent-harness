@@ -1986,6 +1986,8 @@ export interface RenderOptions extends RenderPicture {
   mode?: 'single' | 'clips';
   /** Of `mode: 'clips'`: which clips, their handles and the names of their files. */
   clips?: RenderClips;
+  /** Of a film whose output is of PQ: how the light of its content is come by, and the metadata of HDR Vivid. */
+  hdr?: RenderHdr;
 }
 
 /** The `audio` of `render.start` (PROTOCOL.md, The sound of an export). */
@@ -2050,9 +2052,10 @@ export interface RenderPicture {
   rate_conversion?: RenderRateConversion;
 }
 
-// Phase 5 (Deliver), T5: the `hdr` of `render.start` (PROTOCOL.md, The HDR of an export). No page
-// asks for any of it yet, and the main process hands none of it on. A page that offers HDR Vivid
-// names it "HDR Vivid 元数据（未经认证）" / "HDR Vivid metadata (uncertified)" and shows no logo.
+// Phase 5 (Deliver), T5: the `hdr` of `render.start` (PROTOCOL.md, The HDR of an export). The
+// Deliver page asks for it, and the main process checks each field of it and hands it on
+// (`renderHdrOf` of `electron/main.cjs`). A page that offers HDR Vivid names it
+// "HDR Vivid 元数据（未经认证）" / "HDR Vivid metadata (uncertified)" and shows no logo.
 
 /** The base curve of a set of HDR Vivid tone mapping parameters, by the codes of the syntax (T/UWA 005.1, 7.4.10 to 7.4.19). */
 export interface RenderVividBase {

@@ -21,13 +21,14 @@ const PLACE = ['anchor', 'x', 'y', 'size', 'opacity'];
 const deliverOf = (options) => {
   if (options === null || typeof options !== 'object' || Array.isArray(options)) return {};
   const deliver = fieldsOf(options, ['profile', 'alpha', 'size', 'bitrate', 'keyframe_interval', 'b_frames', 'encoder', 'start_timecode', 'rate', 'rate_conversion',
-    'subtitle_formats', 'burn_in', 'mode', 'clips']);
+    'subtitle_formats', 'burn_in', 'mode', 'clips', 'hdr']);
   const inner = (field, fields) => { if (deliver[field] !== undefined) deliver[field] = fieldsOf(deliver[field], fields); };
   inner('size', ['width', 'height', 'scaling']);
   inner('bitrate', ['average', 'max']);
   inner('rate', ['num', 'den']);
   inner('clips', ['tracks', 'handles', 'name']);
   inner('burn_in', ['watermark', 'data']);
+  inner('hdr', ['light', 'vivid']);
   if (Array.isArray(deliver.subtitle_formats)) deliver.subtitle_formats = [...deliver.subtitle_formats];
   if (Array.isArray(deliver.clips?.tracks)) deliver.clips.tracks = [...deliver.clips.tracks];
   const burn = deliver.burn_in;
@@ -37,6 +38,25 @@ const deliverOf = (options) => {
   }
   return deliver;
 };
+/** What an export is asked for by, as `render` of the bridge hands it on: its fields one by one, and nothing else that came with them. */
+const exportOf = (options) => ({
+  timeline: options?.timeline, codec: options?.codec, quality: options?.quality,
+  subtitle_tracks: Array.isArray(options?.subtitle_tracks) ? [...options.subtitle_tracks] : options?.subtitle_tracks,
+  range: options?.range === undefined ? undefined : { from: options.range?.from, to: options.range?.to },
+  // The sound alone (`video: null`), and the sound of the export, its fields one by one: the
+  // main process checks both, and lets nothing else through.
+  ...(options?.video === undefined ? {} : { video: options.video }),
+  ...(options?.audio === undefined ? {} : { audio: soundOf(options.audio) }),
+  // Phase 5 (Deliver): the picture, the subtitles, what is burned in, each clip as a file, and the HDR.
+  ...deliverOf(options),
+});
+/** A job of the render queue as the Deliver page asks for it: its export, the name of its file and its extension, and what else is said of it. */
+const queueJobOf = (job) => (job === null || typeof job !== 'object' || Array.isArray(job) ? job : {
+  options: exportOf(job.options), file: job.file, extension: job.extension,
+  ...(job.replace === undefined ? {} : { replace: job.replace }),
+  ...(job.name === undefined ? {} : { name: job.name }),
+  ...(job.preset === undefined ? {} : { preset: job.preset }),
+});
 const subscribe = (channel, callback) => {
   const listener = (_event, value) => callback(value);
   ipcRenderer.on(channel, listener);
@@ -194,18 +214,25 @@ contextBridge.exposeInMainWorld('columbina', {
         : { mode: asked.size.mode, pixels: asked.size.pixels, width: asked.size.width, height: asked.size.height, percent: asked.size.percent },
       enlarge: asked?.enlarge, strip_gps: asked?.strip_gps, name: asked?.name, suffix: asked?.suffix, overwrite: asked?.overwrite,
     }),
-    render: (options) => ipcRenderer.invoke('columbina:engine-render', {
-      timeline: options?.timeline, codec: options?.codec, quality: options?.quality,
-      subtitle_tracks: Array.isArray(options?.subtitle_tracks) ? [...options.subtitle_tracks] : options?.subtitle_tracks,
-      range: options?.range === undefined ? undefined : { from: options.range?.from, to: options.range?.to },
-      language: options?.language, name: options?.name,
-      // The sound alone (`video: null`), and the sound of the export, its fields one by one: the
-      // main process checks both, and lets nothing else through.
-      ...(options?.video === undefined ? {} : { video: options.video }),
-      ...(options?.audio === undefined ? {} : { audio: soundOf(options.audio) }),
-      // Phase 5 (Deliver): the picture, the subtitles, what is burned in and each clip as a file.
-      ...deliverOf(options),
+    render: (options) => ipcRenderer.invoke('columbina:engine-render', { ...exportOf(options), language: options?.language, name: options?.name }),
+    // --- The Deliver page (plan of phase 5, T11): the folder of its films is chosen in the dialog of the system, and named by the shell. ---
+    chooseDeliverFolder: (asked) => ipcRenderer.invoke('columbina:engine-deliver-folder', { language: asked?.language }),
+    addToQueue: (asked) => ipcRenderer.invoke('columbina:engine-queue-add', {
+      language: asked?.language, folder: asked?.folder, utc_offset: asked?.utc_offset,
+      jobs: Array.isArray(asked?.jobs) ? asked.jobs.map(queueJobOf) : asked?.jobs,
     }),
+    changeQueueJob: (asked) => ipcRenderer.invoke('columbina:engine-queue-change', {
+      job: asked?.job, folder: asked?.folder,
+      ...(asked?.name === undefined ? {} : { name: asked.name }),
+      ...(asked?.preset === undefined ? {} : { preset: asked.preset }),
+      ...(asked?.change === undefined ? {} : { change: queueJobOf(asked.change) }),
+    }),
+    revealQueueJob: (job) => ipcRenderer.invoke('columbina:engine-queue-reveal', { job }),
+    importRenderPresets: (asked) => ipcRenderer.invoke('columbina:engine-render-presets-import', { language: asked?.language }),
+    exportRenderPresets: (asked) => ipcRenderer.invoke('columbina:engine-render-presets-export', {
+      language: asked?.language, presets: Array.isArray(asked?.presets) ? [...asked.presets] : asked?.presets, name: asked?.name,
+    }),
+    // --- The end of the Deliver page. ---
     // The picture of a watermark: chosen in the dialog of the system, and named by the shell.
     chooseWatermark: (asked) => ipcRenderer.invoke('columbina:engine-watermark', { language: asked?.language }),
     reveal: (job) => ipcRenderer.invoke('columbina:engine-reveal', { job }),

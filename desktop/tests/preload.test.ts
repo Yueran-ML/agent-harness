@@ -199,7 +199,7 @@ describe('the bridge of the main window', () => {
     const { exposed } = bridgeOf('electron/preload.cjs');
     const engine = exposed.columbina.engine as unknown as Record<string, Call>;
     expect(Object.keys(engine).sort()).toEqual(declared('src/bridge.d.ts', 'EngineBridge').sort());
-    expect(Object.keys(engine)).toHaveLength(22);
+    expect(Object.keys(engine)).toHaveLength(28);
   });
 
   it('offers the calls of the themes that the page is told of, and no other', () => {
@@ -272,6 +272,29 @@ describe('the bridge of the main window', () => {
       .toEqual(['columbina:engine-photo-presets-import', { language: 'en' }]);
     expect(handed('exportPhotoPresets', { language: 'ja', presets: ['pp1', 'builtin:film_warm'], name: 'Mine', path: 'C:/secret.json' }, more))
       .toEqual(['columbina:engine-photo-presets-export', { language: 'ja', presets: ['pp1', 'builtin:film_warm'], name: 'Mine' }]);
+    // The Deliver page: a folder is named as the shell named it, and a job is what an export may ask, the name of its file and its extension.
+    expect(handed('chooseDeliverFolder', { language: 'zh-CN', path: 'C:/secret' }, more)).toEqual(['columbina:engine-deliver-folder', { language: 'zh-CN' }]);
+    expect(handed('addToQueue', { language: 'en', folder: 'folder-2', utc_offset: 480, path: 'C:/secret', jobs: [{
+      options: { timeline: 't1', codec: 'hevc', quality: 'high', subtitle_tracks: ['S1'], path: 'C:/secret.mp4', replace: true, revision: 3,
+        hdr: { light: 'measure', vivid: { enabled: true }, more: 1 }, size: { width: 1920, height: 1080, path: 'x' } },
+      file: '{timeline}_{resolution}', extension: 'mp4', replace: true, name: 'Cut', preset: 'YouTube 1080p', path: 'C:/secret.mp4', settings: { path: 'C:/x' },
+    }] }, more)).toEqual(['columbina:engine-queue-add', { language: 'en', folder: 'folder-2', utc_offset: 480, jobs: [{
+      options: { timeline: 't1', codec: 'hevc', quality: 'high', subtitle_tracks: ['S1'], range: undefined,
+        hdr: { light: 'measure', vivid: { enabled: true } }, size: { width: 1920, height: 1080 } },
+      file: '{timeline}_{resolution}', extension: 'mp4', replace: true, name: 'Cut', preset: 'YouTube 1080p',
+    }] }]);
+    // What is no list of jobs, and no job, goes over as it is, for the shell to refuse.
+    expect(handed('addToQueue', { language: 'en', jobs: 'all' })).toEqual(['columbina:engine-queue-add', { language: 'en', folder: undefined, utc_offset: undefined, jobs: 'all' }]);
+    expect(handed('addToQueue', { language: 'en', jobs: [null] })).toEqual(['columbina:engine-queue-add', { language: 'en', folder: undefined, utc_offset: undefined, jobs: [null] }]);
+    expect(handed('changeQueueJob', { job: 'job-3', name: 'Final', path: 'C:/secret', settings: { path: 'C:/x' } }, more))
+      .toEqual(['columbina:engine-queue-change', { job: 'job-3', folder: undefined, name: 'Final' }]);
+    expect(handed('changeQueueJob', { job: 'job-3', folder: 'folder-1', change: { options: { timeline: 't1', video: null, subtitle_tracks: [] }, file: 'mix', extension: 'wav', path: 'C:/x.wav' } }))
+      .toEqual(['columbina:engine-queue-change', { job: 'job-3', folder: 'folder-1', change: {
+        options: { timeline: 't1', codec: undefined, quality: undefined, subtitle_tracks: [], range: undefined, video: null }, file: 'mix', extension: 'wav' } }]);
+    expect(handed('revealQueueJob', 'job-3', more)).toEqual(['columbina:engine-queue-reveal', { job: 'job-3' }]);
+    expect(handed('importRenderPresets', { language: 'en', path: 'C:/secret.json' }, more)).toEqual(['columbina:engine-render-presets-import', { language: 'en' }]);
+    expect(handed('exportRenderPresets', { language: 'ja', presets: ['builtin:youtube_1080p', 'Mine'], name: 'Mine', path: 'C:/secret.json' }, more))
+      .toEqual(['columbina:engine-render-presets-export', { language: 'ja', presets: ['builtin:youtube_1080p', 'Mine'], name: 'Mine' }]);
     // An export of photos: what photo.export takes but the folder, which the shell asks for; no folder, no path.
     expect(handed('exportPhotos', {
       language: 'en', photos: ['p1', 'p2'], format: 'jpeg', quality: 80, bits: 8, space: 'srgb', size: { mode: 'fit', width: 10, height: 20, more: 1 },

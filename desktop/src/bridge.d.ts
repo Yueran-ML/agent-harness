@@ -2,6 +2,7 @@ import type {
   EngineAnswer, EngineEvent, EngineOpened, Imported, LutExported, Monitor, PageMethod, PhotoExportParams, PhotoImported, PresetsExported,
   PresetsImported, RenderOptions, RenderStarted, StillsExported, StillsImported, ViewRect, WatermarkChosen,
 } from './studio/engine';
+import type { DeliverFolder, QueueAdded, QueueJobAsked, RenderJob, RenderPreset } from './studio/render/queue';
 import type { ThemeChoice, ThemeColors, ThemeId } from './themes';
 
 export interface ColumbinaBridge {
@@ -372,6 +373,34 @@ export interface EngineBridge {
    * takes no path; null where nothing was chosen.
    */
   chooseWatermark?(asked: { language: string }): Promise<EngineAnswer<WatermarkChosen | null>>;
+  // --- The Deliver page (plan of phase 5, T11). ---
+  /**
+   * Let the user choose the folder that the jobs of the Deliver page render into, in the dialog of the system, titled in the
+   * language named. The result names the folder for `addToQueue` and `changeQueueJob`, which take no path, and says its path to
+   * read; null where none was chosen.
+   */
+  chooseDeliverFolder?(asked: { language: string }): Promise<EngineAnswer<DeliverFolder | null>>;
+  /**
+   * Add 1 to 64 jobs to the render queue (`render.queue.add`), into the folder named as `chooseDeliverFolder` named it, or one
+   * that the shell asks for now. Each job is what `render` may ask and no more, with the name of its file and its extension. The
+   * engine refuses a file that is there unless the job says `replace`. Null where the dialog was cancelled.
+   */
+  addToQueue?(asked: { language: string; folder?: string | null; utc_offset?: number; jobs: QueueJobAsked[] }): Promise<EngineAnswer<QueueAdded | null>>;
+  /**
+   * Change a job of the queue that waits (`render.queue.change`): its name, the name of its preset, and with `change` its settings
+   * whole. Its folder is the one named as `chooseDeliverFolder` named it, else the one that it has.
+   */
+  changeQueueJob?(asked: { job: string; folder?: string | null; name?: string; preset?: string; change?: QueueJobAsked }): Promise<EngineAnswer<RenderJob>>;
+  /**
+   * Show the file of a job of the render queue in its folder (of photos, open their folder), by the id of the job: the file that
+   * the queue of the engine says it wrote, or writes. False where there is no such file.
+   */
+  revealQueueJob?(job: string): Promise<boolean>;
+  /** Let the user choose a file of render presets in the dialog of the system, and read it (`render.presets.import`). Null where none was chosen. */
+  importRenderPresets?(asked: { language: string }): Promise<EngineAnswer<{ imported: RenderPreset[] } | null>>;
+  /** Let the user choose a file in Save As, `name` suggested, and write the render presets named there (`render.presets.export`). Null where none was chosen. */
+  exportRenderPresets?(asked: { language: string; presets: string[]; name?: string }): Promise<EngineAnswer<{ path: string; presets: number } | null>>;
+  // --- The end of the Deliver page. ---
   /**
    * Show the file that an export of this window wrote in the folder that holds it, in the file
    * manager of the system. False where the shell knows of no such file.

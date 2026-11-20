@@ -2121,6 +2121,82 @@ export interface RenderHdr {
   vivid?: RenderVivid;
 }
 
+/** A level of light as `render.hdr.preview` tells it: the code of 12 bits that the stream carries, the value of PQ from 0 to 1, and the nits. */
+export interface HdrLevel { code: number; pq: number; nits: number }
+
+/** The four statistics of HDR Vivid as `render.hdr.preview` tells them; the variance is a width of PQ, and has no nits. */
+export interface HdrStatistics {
+  minimum: HdrLevel;
+  average: HdrLevel;
+  variance: { code: number; pq: number };
+  maximum: HdrLevel;
+}
+
+/** A point of a curve: the light that goes in and the light that comes out, each in PQ (0 to 1) and in nits. */
+export interface HdrCurvePoint { in: number; out: number; in_nits: number; out_nits: number }
+
+/** The parameters of a base curve as numbers (T/UWA 005.1, formula 16). */
+export interface HdrCurveValues { m_p: number; m_m: number; m_a: number; m_b: number; m_n: number; k1: number; k2: number; k3: number }
+
+/** What a display makes of the statistics itself (9.2.2), which is the set that the curve `base` writes for it; a display that no curve is made for has its nits and a `fault` alone. */
+export interface HdrReference {
+  /** The code of the display: its most luminance in PQ × 4095. */
+  target?: number;
+  target_nits: number | null;
+  /** The light that the curve shows at the most of the display. */
+  max_lum?: { pq: number; nits: number };
+  /** The base curve as the codes of `hdr.vivid.sets`, for a set to be filled with. */
+  base?: RenderVividBase;
+  values?: HdrCurveValues;
+  /** The curve from black to `max_lum`, evenly apart in PQ; `null` where it has no value at some light. */
+  points?: HdrCurvePoint[] | null;
+  fault?: string;
+}
+
+/** What is wrong with what a request says of HDR Vivid, as `render.start` would refuse it: the path of the field, why for a program, and the sentence. */
+export interface HdrFault {
+  field: string;
+  reason: 'range' | 'reserved' | 'mb' | 'count' | 'curve' | 'syntax';
+  message: string;
+}
+
+/** A set of `hdr.vivid.sets` as `render.hdr.preview` tells it: what is wrong with it, and of a set with nothing wrong the base curve that it says and that of its display. */
+export interface HdrSetPreview {
+  target: number;
+  /** Whether it is a set for SDR (the target 2080), which is checked and not drawn. */
+  sdr: boolean;
+  target_nits?: number;
+  values?: HdrCurveValues;
+  /** The factor of adjustment of its base curve, negative of the modes 2 and 6. */
+  delta?: number;
+  points?: HdrCurvePoint[] | null;
+  reference?: HdrReference;
+  faults: HdrFault[];
+}
+
+/** What `render.hdr.preview` answers (PROTOCOL.md, The preview of HDR Vivid). */
+export interface HdrPreview {
+  timeline: string;
+  frame: number;
+  /** The size that the frame was drawn at. */
+  width: number;
+  height: number;
+  mastering_nits: number;
+  /** The greatest and the mean light of the frame, in nits. */
+  light: { max: number; average: number };
+  statistics: HdrStatistics;
+  /** The scene of the frame: its number from 0, its first frame and the frame after its last; its statistics, and of how many of its frames they are, where they were asked for. */
+  scene: { index: number; from: number; to: number; statistics?: HdrStatistics; drawn?: number };
+  /** Of which statistics the curves are made. */
+  basis: 'frame' | 'scene';
+  /** The decades of nits of an axis of light, each with its place in PQ. */
+  axis: { nits: number; pq: number }[];
+  references: HdrReference[];
+  sets: HdrSetPreview[];
+  faults: HdrFault[];
+  valid: boolean;
+}
+
 /** The light of the content of a film of PQ, as the end of its export tells it: measured of the frames written, what the file says, and whether the encoder was told it before the first frame. */
 export interface RenderLight {
   max_cll: number;
@@ -2462,6 +2538,9 @@ export interface PageMethods {
   'view.display': ViewDisplay;
   'view.viewport': ViewViewport & Partial<{ instance: number; geometry: ViewGeometry; buttons: ViewPointer['buttons'] }>;
   'render.cancel': Record<string, never>;
+  // What an export of PQ would say of the light of one frame and of its HDR Vivid metadata, drawn off screen (PROTOCOL.md, "The preview
+  // of HDR Vivid"): it names a timeline and a frame, and no file.
+  'render.hdr.preview': HdrPreview;
   // The render queue of the project, and the render presets (PROTOCOL.md, "The render queue" and "Render presets"). Jobs are added
   // and changed, and files of presets read and written, by the main process, which names the files (see the mirror's test).
   'render.queue.list': import('./render/queue').RenderQueue;

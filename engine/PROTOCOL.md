@@ -7796,7 +7796,7 @@ Dynamic Metadata CUVA 005.1 2021 (Vivid)"). A page that offers it names it
 "HDR Vivid 元数据（未经认证）" / "HDR Vivid metadata (uncertified)", and shows no logo of HDR
 Vivid: the name and the mark are the UHD World Association's.
 
-#### The preview of HDR Vivid
+### The preview of HDR Vivid
 
 `render.hdr.preview` says what an export of PQ would say of the light of one frame of a
 timeline and of its HDR Vivid metadata, for the panel that sets `hdr.vivid`: nothing is

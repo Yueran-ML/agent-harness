@@ -16,6 +16,7 @@
  * - A sentence that takes a number is a function.
  */
 import { fairlightEn } from './fairlight';
+import { deliverEn } from './deliver';
 import { markersEn } from './markers';
 import { splitDuration } from './duration';
 
@@ -825,6 +826,7 @@ export const en = {
       fairlightPage: fairlightEn,
       // Markers, the timecode that a timeline starts at and the name of a clip.
       markers: markersEn,
+      deliver: deliverEn,
       timeline: {
         select: 'Selection mode', trim: 'Trim edit mode', blade: 'Blade edit mode', snap: 'Snapping', linked: 'Linked selection', target: 'Target track',
         title: 'Timeline', position: 'Timeline position',
@@ -854,7 +856,7 @@ export const en = {
       open: 'Studio',
       close: 'Close the studio',
       pages: 'Pages of the studio',
-      page: { media: 'Media', cut: 'Cut', edit: 'Edit', fusion: 'Fusion', color: 'Color', photo: 'Photo', fairlight: 'Fairlight' },
+      page: { media: 'Media', cut: 'Cut', edit: 'Edit', fusion: 'Fusion', color: 'Color', photo: 'Photo', fairlight: 'Fairlight', deliver: 'Deliver' },
       /** The two viewers of the Edit page, as DaVinci Resolve names them. */
       monitor: {
         source: 'Source', timeline: 'Timeline', sourceTitle: 'Source viewer', timelineTitle: 'Timeline viewer', choose: 'Viewer shown',

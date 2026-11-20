@@ -848,14 +848,14 @@ describe('the studio as a keyboard and a reader know it', () => {
     const engine = engineWith(projectOf(mediaOf('m1')));
     await studio(engine);
     const tabs = () => [...document.querySelectorAll<HTMLElement>('[role="tab"]')].map(tab => [tab.textContent, tab.tabIndex]);
-    expect(tabs()).toEqual([['Media', 0], ['Cut', -1], ['Edit', -1], ['Fusion', -1], ['Color', -1], ['Photo', -1], ['Fairlight', -1]]);
+    expect(tabs()).toEqual([['Media', 0], ['Cut', -1], ['Edit', -1], ['Fusion', -1], ['Color', -1], ['Photo', -1], ['Fairlight', -1], ['Deliver', -1]]);
     one('page-media').focus();
     fireEvent.keyDown(one('page-media'), { key: 'ArrowRight' });
-    expect(tabs()).toEqual([['Media', -1], ['Cut', 0], ['Edit', -1], ['Fusion', -1], ['Color', -1], ['Photo', -1], ['Fairlight', -1]]);
+    expect(tabs()).toEqual([['Media', -1], ['Cut', 0], ['Edit', -1], ['Fusion', -1], ['Color', -1], ['Photo', -1], ['Fairlight', -1], ['Deliver', -1]]);
     expect(document.activeElement).toBe(one('page-cut'));
     expect(marked('cut-page')).toHaveLength(1);
     fireEvent.keyDown(one('page-cut'), { key: 'ArrowRight' });
-    expect(tabs()).toEqual([['Media', -1], ['Cut', -1], ['Edit', 0], ['Fusion', -1], ['Color', -1], ['Photo', -1], ['Fairlight', -1]]);
+    expect(tabs()).toEqual([['Media', -1], ['Cut', -1], ['Edit', 0], ['Fusion', -1], ['Color', -1], ['Photo', -1], ['Fairlight', -1], ['Deliver', -1]]);
     expect(document.activeElement).toBe(one('page-edit'));
     fireEvent.keyDown(one('page-edit'), { key: 'ArrowRight' });
     // The Fusion page lies between Edit and Color, as in DaVinci Resolve.
@@ -872,14 +872,20 @@ describe('the studio as a keyboard and a reader know it', () => {
     expect(document.activeElement).toBe(one('page-fairlight'));
     expect(marked('fairlight-page')).toHaveLength(1);
     fireEvent.keyDown(one('page-fairlight'), { key: 'ArrowRight' });
+    // The Deliver page is the last, as in DaVinci Resolve.
+    expect(document.activeElement).toBe(one('page-deliver'));
+    expect(marked('deliver-page')).toHaveLength(1);
+    fireEvent.keyDown(one('page-deliver'), { key: 'ArrowRight' });
     expect(document.activeElement).toBe(one('page-media'));
     fireEvent.keyDown(one('page-media'), { key: 'ArrowLeft' });
-    expect(document.activeElement).toBe(one('page-fairlight'));
+    expect(document.activeElement).toBe(one('page-deliver'));
     await settle();
     // The arrows of the tabs are not steps of the transport. (The pool of the Cut page, in its
     // thumbnail view, asks for pictures of its media, and the Color page for the LUTs of the library, the albums of the Gallery
     // and how the viewer is zoomed, which only reads it.)
-    expect(engine.asked().filter(([method]) => !['media.thumbnail', 'luts.list', 'gallery.list', 'view.viewport'].includes(method as string))).toEqual([]);
+    // The Deliver page reads the render queue, the render presets and the loudness standards, which only reads them.
+    expect(engine.asked().filter(([method]) => !['media.thumbnail', 'luts.list', 'gallery.list', 'view.viewport', 'render.queue.list', 'render.presets.list', 'audio.standards']
+      .includes(method as string))).toEqual([]);
   });
 
   it('says where the playhead is in timecode, on a bar that the keyboard reaches', async () => {

@@ -6,7 +6,7 @@
  * (T12) is built on it.
  */
 import type {
-  PhotoExported, RenderAudio, RenderNormalization, RenderOptions, RenderPicture, RenderProfile, RenderProgress, RenderQuality, RenderScaling,
+  PhotoExported, RenderAudio, RenderCodec, RenderNormalization, RenderOptions, RenderPicture, RenderProfile, RenderProgress, RenderQuality, RenderScaling,
 } from '../engine';
 
 /**
@@ -40,8 +40,8 @@ export const RENDER_JOB_STATUSES: readonly RenderJobStatus[] = ['queued', 'rende
 /** What a job renders: a timeline (its settings are the params of `render.start`) or photos (those of `photo.export`). */
 export type RenderJobKind = 'timeline' | 'photos';
 
-/** The codec of the picture of an export. The engine's own list decides: `av1` is taken once it writes it. */
-export type RenderJobCodec = 'h264' | 'hevc' | 'prores' | 'av1';
+/** The codec of the picture of an export, as `render.start` takes it. */
+export type RenderJobCodec = RenderCodec;
 
 /** The settings of a job of a timeline: the params of `render.start` without `revision`. The name of the file of `path` may hold variables (`{timeline}`). */
 export interface RenderJobSettings extends RenderPicture {
@@ -141,7 +141,7 @@ export interface RenderPresetSettings extends Omit<RenderPicture, 'start_timecod
 const PRESET_SETTINGS: readonly (keyof RenderPresetSettings)[] = [
   'codec', 'quality', 'video', 'audio', 'profile', 'alpha', 'size', 'bitrate', 'keyframe_interval', 'b_frames', 'encoder',
 ];
-const CODECS: readonly RenderJobCodec[] = ['h264', 'hevc', 'prores', 'av1'];
+const CODECS: readonly RenderJobCodec[] = ['h264', 'hevc', 'prores', 'av1', 'dnxhr'];
 const QUALITIES: readonly RenderQuality[] = ['high', 'medium', 'small'];
 const PROFILES: readonly RenderProfile[] = ['proxy', 'lt', '422', 'hq', '4444', '4444xq', 'baseline', 'main', 'high', 'main10'];
 const SCALINGS: readonly RenderScaling[] = ['fit', 'fill', 'stretch'];

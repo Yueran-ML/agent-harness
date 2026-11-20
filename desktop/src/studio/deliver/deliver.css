@@ -1,0 +1,87 @@
+/* The Deliver page (plan of phase 5, T11): the Render Settings at the left, the viewer in the middle, the Render Queue at the right,
+   and beneath the viewer and the queue the timeline with its render range. Its colours are those of the theme. */
+.deliver-page {
+  display: grid;
+  grid-template-columns: clamp(300px, 27cqi, 420px) minmax(0, 1fr) clamp(280px, 24cqi, 380px);
+  grid-template-rows: auto minmax(200px, 1.1fr) minmax(190px, 0.9fr);
+  grid-template-areas:
+    "bar bar bar"
+    "settings viewer queue"
+    "settings timeline timeline";
+}
+.deliver-bar { grid-area: bar; min-height: 36px; display: flex; align-items: center; gap: var(--s2); padding: 0 var(--s2); background: var(--ink-1); }
+.deliver-viewer { grid-area: viewer; min-width: 0; min-height: 0; display: flex; }
+.deliver-timeline { grid-area: timeline; min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: 1px; }
+.deliver-timeline > .timeline { flex: 1; min-height: 0; }
+
+/* The Render Settings. */
+.deliver-settings { grid-area: settings; min-width: 0; min-height: 0; display: flex; flex-direction: column; background: var(--ink-1); }
+.deliver-scroll { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: var(--s2); padding: 0 var(--s2) var(--s2); }
+.deliver-block, .deliver-panel { display: flex; flex-direction: column; gap: var(--s1); }
+.deliver-panel { padding-top: var(--s1); }
+.deliver-row { display: grid; grid-template-columns: minmax(84px, 38%) minmax(0, 1fr); align-items: center; column-gap: var(--s2); min-height: 26px; font-size: var(--text-caption); }
+.deliver-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--moon-2); font-size: var(--text-caption); }
+.deliver-value { min-width: 0; display: flex; align-items: center; gap: var(--s1); }
+.deliver-value .field { flex: 1; width: auto; min-width: 0; }
+.deliver-value .field.deliver-number { flex: 0 1 96px; }
+.deliver-value .field.deliver-variable { flex: 0 1 110px; }
+.deliver-unit { flex: none; color: var(--moon-3); }
+.deliver-tick { display: flex; align-items: center; gap: var(--s1); min-height: 24px; font-size: var(--text-caption); color: var(--moon-1); }
+.deliver-tick[data-disabled] { opacity: 0.5; }
+.deliver-group { display: flex; flex-direction: column; gap: 2px; margin: 0; padding: var(--s1) 0 0; border: 0; border-top: 1px solid var(--line); min-width: 0; }
+.deliver-group > legend { padding: 0 var(--s1) 0 0; }
+.deliver-group:disabled { opacity: 0.5; }
+.deliver-several { max-height: 180px; overflow-y: auto; }
+.deliver-actions { display: flex; flex-wrap: wrap; gap: var(--s1); }
+.deliver-naming { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s1); }
+.deliver-naming .field { flex: 1 1 140px; width: auto; }
+.deliver-note, .deliver-preview { margin: 0; overflow-wrap: anywhere; }
+.deliver-folder, .deliver-file-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--moon-1); }
+.deliver-warning { margin: 0; padding: var(--s1) var(--s2); border-radius: var(--r1); background: var(--warn-wash); color: var(--moon-0); font-size: var(--text-caption); }
+.deliver-problem, .deliver-problems { margin: 0; color: var(--bad); font-size: var(--text-caption); overflow-wrap: anywhere; }
+.deliver-problems { padding: 0 0 0 var(--s4); }
+.deliver-danger { color: var(--bad); }
+.deliver-unusable ul { margin: var(--s1) 0 0; padding: 0 0 0 var(--s4); }
+.deliver-tabs { flex-wrap: wrap; }
+.deliver-vivid-slot:empty { display: none; }
+.deliver-foot { flex: none; display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: var(--s2); padding: var(--s2); border-top: 1px solid var(--line); }
+.deliver-editing { flex: 1 1 100%; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* The Render Queue. */
+.deliver-queue { grid-area: queue; min-width: 0; min-height: 0; display: flex; flex-direction: column; background: var(--ink-1); }
+.deliver-queue-bar { flex: none; display: flex; flex-wrap: wrap; gap: var(--s1); padding: 0 var(--s2) var(--s2); }
+.deliver-queue-bar .btn { display: inline-flex; align-items: center; gap: var(--s1); }
+.deliver-queue > .inspector-problem, .deliver-queue > .deliver-note { flex: none; margin: 0 var(--s2) var(--s2); }
+.deliver-queue-none { margin: 0; padding: var(--s2) var(--s3); }
+.deliver-jobs { flex: 1; min-height: 0; overflow-y: auto; margin: 0; padding: 0 var(--s2) var(--s2); list-style: none; display: flex; flex-direction: column; gap: var(--s1); }
+.deliver-job { display: flex; flex-direction: column; gap: 2px; padding: var(--s2); border: 1px solid var(--line); border-radius: var(--r1); background: var(--ink-2); font-size: var(--text-caption); }
+.deliver-job[data-status="rendering"] { border-color: var(--accent); }
+.deliver-job[data-status="failed"], .deliver-job[data-status="interrupted"] { border-color: var(--bad); }
+.deliver-job[data-editing] { box-shadow: inset 0 0 0 1px var(--focus); }
+.deliver-job[data-dragged] { opacity: 0.5; }
+.deliver-job p { margin: 0; overflow-wrap: anywhere; }
+.deliver-job-head { display: flex; align-items: center; gap: var(--s1); }
+.deliver-job-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--moon-0); font-weight: 500; }
+.deliver-job-status { flex: none; color: var(--moon-2); }
+.deliver-job[data-status="done"] .deliver-job-status { color: var(--ok); }
+.deliver-job[data-status="failed"] .deliver-job-status, .deliver-job[data-status="interrupted"] .deliver-job-status, .deliver-job-error { color: var(--bad); }
+.deliver-job-file { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.deliver-job-progress { display: flex; flex-direction: column; gap: 2px; }
+.deliver-job-progress progress { width: 100%; height: 6px; accent-color: var(--accent); }
+.deliver-job-actions { display: flex; justify-content: flex-end; gap: 2px; }
+.deliver-job-actions .icon-btn { width: 24px; min-height: 24px; }
+
+/* The render range above the timeline: its fields, and the strip that is the whole timeline. */
+.deliver-range { flex: none; display: flex; flex-direction: column; gap: var(--s1); padding: var(--s1) var(--s2); background: var(--ink-1); }
+.deliver-range-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s3); }
+.deliver-code { display: flex; align-items: center; gap: var(--s1); }
+.deliver-code .field { width: 112px; }
+.deliver-range-strip { position: relative; height: 14px; border-radius: var(--r1); background: var(--ink-3); cursor: pointer; touch-action: none; }
+.deliver-range-span { position: absolute; top: 0; bottom: 0; background: var(--accent-soft); box-shadow: inset 0 0 0 1px var(--accent); pointer-events: none; }
+.deliver-range-strip[data-whole] .deliver-range-span { box-shadow: none; }
+.deliver-range-playhead { position: absolute; top: -2px; bottom: -2px; width: 1px; background: var(--moon-0); pointer-events: none; }
+.deliver-range-thumb { position: absolute; top: -3px; bottom: -3px; width: 9px; margin-left: -4px; border-radius: 2px; background: var(--accent); cursor: ew-resize; touch-action: none; }
+.deliver-range-thumb[aria-disabled] { display: none; }
+.deliver-range-thumb:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+/* The switch in the header of a subtitle track: whether the track goes out. */
+.deliver-track-out { display: inline-flex; align-items: center; margin-right: var(--s1); }

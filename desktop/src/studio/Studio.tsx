@@ -1,17 +1,18 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent } from 'react';
-import { Film, FolderOpen, Image as PhotoIcon, Palette, PanelRightClose, PanelRightOpen, Scissors, Settings, WandSparkles, X } from 'lucide-react';
+import { Film, FolderOpen, Image as PhotoIcon, Palette, PanelRightClose, PanelRightOpen, Rocket, Scissors, Settings, WandSparkles, X } from 'lucide-react';
 import { useWords } from '../app/locale';
 import { shortcut, studioSupported } from '../app/system';
 import { sentenceOf } from '../key/form';
 import type { StudioEngine } from './connection';
 import { callEngine, type Monitor, type PageMethod, type SourceTransportState, type TimelineTransportState } from './engine';
-import { useStudioKeys } from './keys';
+import { inStudio, useStudioKeys } from './keys';
 import { MediaPool } from './MediaPool';
 import { MigrationBanner } from './MigrationBanner';
 import { migrationsOf } from './migration';
 import { MonitorPane } from './MonitorPane';
 import { ColorPage } from './pages/ColorPage';
 import { CutPage } from './pages/CutPage';
+import { DeliverPage } from './pages/DeliverPage';
 import { EditPage } from './pages/EditPage';
 import { FairlightPage } from './pages/FairlightPage';
 import { FusionPage } from './pages/FusionPage';
@@ -31,16 +32,16 @@ import type { ViewerNotice } from './Viewer';
 import type { PhotoSubject } from './color/photoSubject';
 
 /** The pages of the studio, at its foot as in DaVinci Resolve. Those of the later phases come with them. */
-export type StudioPage = 'media' | 'cut' | 'edit' | 'fusion' | 'color' | 'photo' | 'fairlight';
-const PAGE_ICONS = { media: FolderOpen, cut: Scissors, edit: Film, fusion: WandSparkles, color: Palette, photo: PhotoIcon, fairlight: Film } as const;
+export type StudioPage = 'media' | 'cut' | 'edit' | 'fusion' | 'color' | 'photo' | 'fairlight' | 'deliver';
+const PAGE_ICONS = { media: FolderOpen, cut: Scissors, edit: Film, fusion: WandSparkles, color: Palette, photo: PhotoIcon, fairlight: Film, deliver: Rocket } as const;
 /**
- * The pages, in DaVinci Resolve's order, the Fusion page between Edit and Color, and the Photo page
- * of Resolve 21 after Color. The studio opens only on Windows (the author's decision); the Fusion,
- * the Color and the Photo page are held to that besides, so that they never show elsewhere before
- * their time.
+ * The pages, in DaVinci Resolve's order, the Fusion page between Edit and Color, the Photo page
+ * of Resolve 21 after Color, and the Deliver page last (plan of phase 5, T11; Ctrl+M shows it). The
+ * studio opens only on Windows (the author's decision); the Fusion, the Color, the Photo and the
+ * Deliver page are held to that besides, so that they never show elsewhere before their time.
  */
 export function studioPages(): readonly StudioPage[] {
-  return studioSupported() ? ['media', 'cut', 'edit', 'fusion', 'color', 'photo', 'fairlight'] : ['media', 'cut', 'edit'];
+  return studioSupported() ? ['media', 'cut', 'edit', 'fusion', 'color', 'photo', 'fairlight', 'deliver'] : ['media', 'cut', 'edit'];
 }
 
 /** The timelines of a project that is not there yet: the same list each time, so that the pool is not drawn again for it. */
@@ -143,6 +144,20 @@ export function Studio({ cwd, engine, language, conversationHidden = false, onTo
 
   // The keyboard comes to the studio as it opens, for its keys.
   useEffect(() => { root.current?.focus({ preventScroll: true }); }, []);
+  // Ctrl+M shows the Deliver page, from every page of the studio (the author's choice of key, Q24 of phase 5), where the
+  // studio has it and nothing lies over the page.
+  const hasDeliver = pages.includes('deliver');
+  useEffect(() => {
+    if (!hasDeliver) return undefined;
+    const down = (event: globalThis.KeyboardEvent) => {
+      if (event.defaultPrevented || event.repeat || event.altKey || event.shiftKey || !(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== 'm') return;
+      if (!inStudio(event.target) || document.querySelector('dialog[open]')) return;
+      event.preventDefault();
+      setPage('deliver');
+    };
+    window.addEventListener('keydown', down);
+    return () => window.removeEventListener('keydown', down);
+  }, [hasDeliver]);
 
   useEffect(() => {
     let gone = false;
@@ -429,6 +444,9 @@ export function Studio({ cwd, engine, language, conversationHidden = false, onTo
       onProblem={(said, failure) => fail(said)(failure)}
       onOpenInColor={pages.includes('color') ? openInColor : undefined}
     />}
+    {page === 'deliver' && pages.includes('deliver') && <DeliverPage bridge={bridge} native={native} session={snapshot.session ?? 0} revision={snapshot.revision ?? 0}
+      language={language} media={project?.media ?? NO_MEDIA} timelines={timelines} selected={selected} onSelect={setChosenTimeline} timelineMonitor={timelineMonitor}
+      color={project?.color} noticeOf={noticeOf} onRetry={again} onProblem={(said, failure) => fail(said)(failure)} />}
     {exporting !== null && <RenderDialog
       timelines={timelines}
       chosen={selected?.id ?? null}

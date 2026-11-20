@@ -3,6 +3,7 @@ import { createReplayService } from './replay.shared.js';
 import { colorsOf, isThemeId } from './themes';
 import type { RpcMessage } from './protocol';
 import type { EngineAnswer, EngineEvent, Media, Project, ProxyEvent, SourceTransportState as TransportState, ViewerPhoto } from './studio/engine';
+import { mockDeliver } from './studio/deliver/mockDeliver';
 import type { Transport } from './transport';
 import { applyOp, newLook, newPhoto, type MediaMetadata, type Op, type Photo, type PhotoAlbum, type PhotoPreset } from './studio/engine';
 
@@ -175,6 +176,8 @@ export function createMockEngine(): EngineBridge {
   // The replay draws nothing: the timeline monitor shows no photo, and none has a thumbnail. One that the project has is not drawn,
   // as a headless engine draws none (the Photo page then shows the still of its file, or its icon where the replay has none).
   const shownPhoto: ViewerPhoto = { monitor: 'timeline', photo: null };
+  // The render queue and the render presets of the Deliver page: jobs that go on by a timer, and write nothing (`mockDeliver`).
+  const deliver = mockDeliver(notify, () => ({ project, revision }));
   const noPhoto = (photo: string) => ((project.photos ?? []).some(each => each.id === photo)
     ? { code: -32601, message: 'the replay draws no photo', data: null }
     : { code: -32602, message: `there is no photo ${photo} in the project`, data: { reason: 'missing', photo } });
@@ -288,9 +291,10 @@ export function createMockEngine(): EngineBridge {
           return ok({ thumbnails: presets.map(preset => ({ preset, error: noPhoto(String(params.photo)) })) });
         }
         default:
-          return { ok: false, error: { code: -32601, message: `the replay has no ${method}`, data: null } };
+          return deliver.call(method, params) ?? { ok: false, error: { code: -32601, message: `the replay has no ${method}`, data: null } };
       }
     },
+    ...deliver.bridge,
     async importFiles() { return ok(null) as EngineAnswer<null>; },
     async importStills() { return ok(null) as EngineAnswer<null>; },
     async exportStills() { return ok(null) as EngineAnswer<null>; },

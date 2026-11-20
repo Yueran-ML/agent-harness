@@ -941,8 +941,12 @@ class RenderJob:
         added: When it was added, in RFC 3339, UTC.
         utc_offset: The minutes that the clock of whoever added it is ahead of UTC.
         preset: The name of the preset that it was made from, to read.
-        output: The file that it writes (of photos, the folder): as its name is made now, as
-            it was made when the job started, then the file that was written.
+        output: The file that it writes (of photos, and of a job that renders each clip as a
+            file of its own, the folder): as its name is made now, as it was made when the job
+            started, then the file that was written.
+        files: Every file that it writes, as the engine says them of its settings
+            (``render.files``): the film, or the film of each clip, and what is written beside
+            it; then the films that were written. None, of photos.
         progress: ``{"frame", "frames", "fps"}``, once it has rendered.
         started: When it started, and
         ended: when it ended.
@@ -970,6 +974,7 @@ class RenderJob:
     render: str | None = None
     result: dict[str, Any] | None = None
     error: str | None = None
+    files: tuple[str, ...] = ()
 
     @property
     def over(self) -> bool:
@@ -988,6 +993,12 @@ class RenderJob:
         if not isinstance(settings, Mapping):
             return None
         offset, revision = said.get("utc_offset"), said.get("revision")
+        listed = said.get("files")
+        files = (
+            tuple(one for one in cast("list[object]", listed) if isinstance(one, str))
+            if isinstance(listed, list)
+            else ()
+        )
         return cls(
             id=id,
             name=name,
@@ -1005,6 +1016,7 @@ class RenderJob:
             render=_text(said, "render"),
             result=_told(said, "result"),
             error=_text(said, "error"),
+            files=files,
         )
 
 
@@ -1477,6 +1489,10 @@ class QueueRun:
         self._serial = serial
         self._heard = heard
         self._over: RenderQueue | None = None
+
+    def ended(self, queue: RenderQueue) -> None:
+        """Say that the run was over already, with the queue as it was then."""
+        self._over = queue
 
     @property
     def over(self) -> RenderQueue | None:
@@ -2700,6 +2716,43 @@ class Engine:
             hdr=hdr,
         )
         params["replace"] = replace
+        return await self._render_started(params)
+
+    async def render_settings(
+        self, settings: Mapping[str, Any], path: Path, *, replace: bool = False
+    ) -> Rendering:
+        """Have the engine render with settings as they are, in the background.
+
+        The settings are params of ``render.start`` as the engine itself gave them: those that a
+        render preset makes of a timeline (:meth:`apply_render_preset`), with what was added of
+        the one export (``range``, ``subtitle_tracks``). They are sent as they are, with the
+        file and whether it is replaced; the engine checks them.
+
+        Args:
+            settings: The params of ``render.start``, without ``path`` and ``replace``.
+            path: The file to write, an absolute path.
+            replace: Whether a file that is there already is written over.
+
+        Raises:
+            EngineError: The engine refused, as it refuses :meth:`render`.
+        """
+        params = {**settings, "path": str(path), "replace": replace}
+        return await self._render_started(params)
+
+    async def settings_files(self, settings: Mapping[str, Any], path: Path) -> list[Path]:
+        """The files that :meth:`render_settings` with the same settings would write.
+
+        The film, or the film of each clip, and the SRT and WebVTT beside it, as the engine
+        names them (``render.files``); nothing is written or looked for.
+
+        Raises:
+            EngineError: The engine refused the settings.
+        """
+        said = await self._call("render.files", {**settings, "path": str(path)})
+        return [Path(file) for file in _strings(said.get("files"), "render.files")]
+
+    async def _render_started(self, params: Mapping[str, Any]) -> Rendering:
+        """Ask for a render with ``params``, followed from before it is asked for."""
         heard = self.changes()
         try:
             wire = await self._ensure()
@@ -2926,8 +2979,7 @@ class Engine:
                 ``index`` of the job is in the data of the error.
         """
         if utc_offset is None:
-            ahead = datetime.now(UTC).astimezone().utcoffset()
-            utc_offset = round(ahead.total_seconds() / 60) if ahead is not None else 0
+            utc_offset = _utc_offset()
         params = {"jobs": [dict(job) for job in jobs], "utc_offset": utc_offset}
         said = await self._call("render.queue.add", params)
         return _jobs(said.get("jobs"), "render.queue.add")
@@ -2993,6 +3045,64 @@ class Engine:
             await heard.aclose()
             raise
         return QueueRun(self, started, serial, heard)
+
+    async def render_job_name(
+        self,
+        settings: Mapping[str, Any],
+        *,
+        preset: str | None = None,
+        utc_offset: int | None = None,
+        job: str | None = None,
+    ) -> dict[str, Any]:
+        """Work out what a job of a timeline with these settings would write, were it added now.
+
+        By the rules that add a job (``render.queue.name``): the variables of the name of its
+        file filled, and of a job of clips the names of its films.
+
+        Args:
+            settings: The settings of the job: the params of ``render.start`` without
+                ``revision``.
+            preset: The name of the preset that the job would be made from (``{preset}``).
+            utc_offset: The minutes that the clock here is ahead of UTC; that of this computer
+                if it is not given.
+            job: The job that would be changed to these settings, which is not in its own way.
+
+        Returns:
+            ``{"name", "path", "output", "files", "variables", "exists", "duplicate"}``, and
+            ``clips_name`` of a job of clips. ``exists`` (files that are there) and
+            ``duplicate`` (a job that writes one of the files) would refuse the job.
+
+        Raises:
+            EngineError: The settings or the name cannot be (``settings``, ``missing``,
+                ``name``, ``variable``), as they refuse the job.
+        """
+        params: dict[str, Any] = {
+            "settings": dict(settings),
+            "utc_offset": _utc_offset() if utc_offset is None else utc_offset,
+        }
+        if preset is not None:
+            params["preset"] = preset
+        if job is not None:
+            params["job"] = job
+        return await self._call("render.queue.name", params)
+
+    async def follow_render_queue(self) -> QueueRun:
+        """Follow the run of the render queue that goes on, whoever started it.
+
+        The :class:`QueueRun` returned is of every job of the queue; where no run goes on it is
+        over already, with the queue as it is.
+        """
+        heard = self.changes()
+        try:
+            queue = await self.render_queue()
+        except BaseException:
+            await heard.aclose()
+            raise
+        run = QueueRun(self, [job.id for job in queue.jobs], queue.serial, heard)
+        if not queue.running:
+            run.ended(queue)
+            await heard.aclose()
+        return run
 
     async def stop_render_queue(self) -> str | None:
         """End the run of the render queue: the job that renders is cancelled, the others wait.
@@ -3666,6 +3776,12 @@ class Engine:
     def _tell(self, told: Changed | EngineError) -> None:
         for reader in list(self._readers):
             reader.tell(told)
+
+
+def _utc_offset() -> int:
+    """The minutes that the clock of this computer is ahead of UTC."""
+    ahead = datetime.now(UTC).astimezone().utcoffset()
+    return round(ahead.total_seconds() / 60) if ahead is not None else 0
 
 
 def _whole(said: dict[str, Any], key: str) -> int:

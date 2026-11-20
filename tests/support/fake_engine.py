@@ -197,6 +197,13 @@ _CLIP_NAME_PARTS = ("stem", "index", "clip", "reel", "track")
 file of its own)."""
 
 
+def _counted(settings: dict[str, Any]) -> bool:
+    """Whether a job of a timeline with ``settings`` is kept apart from the others: it writes
+    one film, and the name of its file has a ``{counter}``."""
+    one_film = settings.get("mode", "single") != "clips"
+    return one_film and "{counter}" in Path(str(settings.get("path"))).name
+
+
 _VIVID_FIELDS = {"enabled", "statistics", "curve", "targets", "sets", "saturation"}
 """What the ``hdr.vivid`` of ``render.start`` takes (``PROTOCOL.md``, The HDR of an export)."""
 
@@ -763,6 +770,10 @@ class Fake:
 
     def render_files(self, asking: "Connection", params: dict[str, Any]) -> dict[str, Any]:
         """The files that ``render.start`` would write: none is written, and none looked for."""
+        return {"files": self._files(params), "revision": self.revision}
+
+    def _files(self, params: dict[str, Any]) -> list[str]:
+        """The files of an export with ``params``, as ``render.files`` answers them."""
         path, timeline, films = self._render_plan(params, dry=True)
         files = [film for film, _ in films] or [path]
         chosen = cast("list[str]", params.get("subtitle_tracks") or [])
@@ -773,7 +784,7 @@ class Fake:
                 label = track.get("language") or track.get("name") or track["id"]
                 leaf = f"{path.stem}.{way}" if len(named) == 1 else f"{path.stem}.{label}.{way}"
                 files.append(path.with_name(leaf))
-        return {"files": [str(file) for file in files], "revision": self.revision}
+        return [str(file) for file in files]
 
     def render_start(self, asking: "Connection", params: dict[str, Any]) -> dict[str, Any]:
         self.rendered.append(copy.deepcopy(params))
@@ -1116,9 +1127,14 @@ class Fake:
             raise RefusedError(-32602, "name one job or more, each once", {"reason": "jobs"})
         return ids
 
-    def _output(self, settings: dict[str, Any], preset: str | None, offset: int) -> str:
-        """The file that a job of a timeline would write: its path, the variables of its name
-        filled (``{counter}`` as ``001``)."""
+    def _resolved(
+        self, settings: dict[str, Any], preset: str | None, offset: int
+    ) -> dict[str, Any]:
+        """What a job of a timeline with ``settings`` would write, as the queue checks it when
+        the job is added: the variables of the name of its file filled (``{counter}`` as
+        ``001``), what is of each clip handed on to ``clips.name``, and its files as
+        ``render.files`` says them. Answered as ``render.queue.name`` answers, with the
+        ``settings`` that are rendered."""
         if "revision" in settings:
             message = "a job of the queue takes no revision"
             raise RefusedError(-32602, message, {"reason": "settings"})
@@ -1126,9 +1142,11 @@ class Fake:
         path = Path(str(settings.get("path")))
         if not path.is_absolute():
             raise RefusedError(-32602, "the export path must name an absolute file")
+        if not path.parent.is_dir():
+            raise RefusedError(-32602, "the export directory must already exist")
         size = cast("dict[str, Any]", settings.get("size") or {})
         width, height = size.get("width", timeline["width"]), size.get("height", timeline["height"])
-        rate = timeline["rate"]
+        rate = cast("dict[str, int]", settings.get("rate") or timeline["rate"])
         local = datetime.now(UTC) + timedelta(minutes=offset)
         audio = cast("dict[str, Any]", settings.get("audio") or {})
         filled = {
@@ -1146,13 +1164,107 @@ class Fake:
             "time": local.strftime("%H%M%S"),
             "counter": "001",
         }
+
+        def refused(variable: str, why: str) -> RefusedError:
+            told = {"reason": "variable", "variable": variable}
+            return RefusedError(-32602, f"{{{variable}}} {why}", told)
+
+        def parts(pattern: str) -> list[str]:
+            found = cast("list[str]", re.findall(r"\{([^{}]*)\}", pattern))
+            for variable in found:
+                if variable not in filled and variable not in _CLIP_NAME_PARTS:
+                    raise refused(variable, "is no variable of the name of a file")
+            return found
+
+        clips = settings.get("mode") == "clips"
+        asked = cast("dict[str, Any]", settings.get("clips") or {})
+        named: object = asked.get("name")
         stem = path.stem
-        for variable in re.findall(r"\{([^{}]*)\}", stem):
-            if variable not in filled:
-                message = f"{{{variable}}} is no variable of the name of a file"
-                raise RefusedError(-32602, message, {"reason": "variable", "variable": variable})
-            stem = stem.replace(f"{{{variable}}}", str(filled[variable]))
-        return str(path.with_name(stem + path.suffix))
+        written = parts(stem)
+        of_a_clip = [variable for variable in written if variable in _CLIP_NAME_PARTS]
+        if "stem" in written:
+            raise refused("stem", "is the name of the file itself")
+        if of_a_clip and not clips:
+            raise refused(of_a_clip[0], "is of a job that renders each clip as a file of its own")
+        if of_a_clip and isinstance(named, str):
+            raise refused(of_a_clip[0], "is written in the name of the file or in clips.name")
+        names = named if isinstance(named, str) else stem if of_a_clip else None
+        variables = list(dict.fromkeys(written))
+        if names is not None:
+            variables.extend(one for one in dict.fromkeys(parts(names)) if one not in variables)
+        if clips and "counter" in variables:
+            raise refused("counter", "is of a job of one film")
+        for variable in written:
+            fill = "" if variable in _CLIP_NAME_PARTS else str(filled[variable])
+            stem = stem.replace(f"{{{variable}}}", fill)
+        made = path.with_name((stem or "export") + path.suffix)
+        rendered = {**copy.deepcopy(settings), "path": str(made)}
+        said: dict[str, Any] = {"name": made.name, "path": str(made)}
+        if names is not None:
+            for variable in (one for one in parts(names) if one not in _CLIP_NAME_PARTS):
+                plain = re.sub(r"[{}/\\]", "_", str(filled[variable]))
+                names = names.replace(f"{{{variable}}}", plain)
+            rendered["clips"] = {**asked, "name": names}
+            said["clips_name"] = names
+        said.update(
+            output=str(made.parent) if clips else str(made),
+            files=self._files(rendered),
+            variables=variables,
+            settings=rendered,
+        )
+        return said
+
+    def _in_the_way(
+        self, found: dict[str, Any], waiting: list[dict[str, Any]], but: object = None
+    ) -> tuple[list[str], dict[str, Any] | None, str | None]:
+        """What is in the way of a job that would write what ``found`` says: its files that are
+        there, and the job of ``waiting`` that waits or renders and writes one of them, with
+        that file. A job with a ``{counter}`` in the name of its file is in the way of none."""
+        files = cast("list[str]", found["files"])
+        exists = [file for file in files if Path(file).exists()]
+        for job in waiting:
+            rival = (
+                job["id"] != but
+                and job["kind"] == "timeline"
+                and job["status"] in ("queued", "rendering")
+                and not _counted(job["settings"])
+            )
+            theirs = cast("list[str]", job.get("files") or [job["output"]])
+            shared = next((file for file in files if file in theirs), None) if rival else None
+            if shared is not None:
+                return exists, job, shared
+        return exists, None, None
+
+    def _free_of_the_way(
+        self,
+        settings: dict[str, Any],
+        found: dict[str, Any],
+        waiting: list[dict[str, Any]],
+        but: object = None,
+    ) -> None:
+        """Refuse a job that would write what ``found`` says where a file of it is there and is
+        not replaced, or a job of ``waiting`` writes one of its files; a job with a
+        ``{counter}`` in the name of its file is never refused so."""
+        if _counted(settings):
+            return
+        exists, twin, shared = self._in_the_way(found, waiting, but)
+        if exists and not settings.get("replace"):
+            told = {"reason": "exists", "path": exists[0]}
+            raise RefusedError(-32001, "the export file already exists", told)
+        if twin is not None:
+            told = {"reason": "duplicate", "path": shared, "job": twin["id"]}
+            raise RefusedError(-32001, f"job {twin['id']} writes {shared} already", told)
+
+    def render_queue_name(self, _asking: "Connection", params: dict[str, Any]) -> dict[str, Any]:
+        """What a job would write if it were added now, and what is in its way."""
+        settings = cast("dict[str, Any]", params.get("settings") or {})
+        found = self._resolved(settings, params.get("preset"), int(params.get("utc_offset", 0)))
+        exists, twin, _ = self._in_the_way(found, self.queue_jobs, params.get("job"))
+        said = {key: found[key] for key in ("name", "path", "output", "files", "variables")}
+        said.update(exists=exists, duplicate=twin["id"] if twin is not None else None)
+        if "clips_name" in found:
+            said["clips_name"] = found["clips_name"]
+        return said
 
     def render_queue_list(self, _asking: "Connection", params: dict[str, Any]) -> dict[str, Any]:
         return self._queue()
@@ -1168,36 +1280,18 @@ class Fake:
         for index, one in enumerate(asked):
             settings = cast("dict[str, Any]", one.get("settings") or {})
             kind = one.get("kind", "timeline")
+            files: list[str] = []
             if kind == "photos":
                 output, default = str(settings.get("folder")), "Photos"
             else:
                 try:
-                    output = self._output(settings, one.get("preset"), offset)
+                    found = self._resolved(settings, one.get("preset"), offset)
+                    self._free_of_the_way(settings, found, [*self.queue_jobs, *added])
                 except RefusedError as refused:
                     cast("dict[str, Any]", refused.error.setdefault("data", {}))["index"] = index
                     raise
+                output, files = found["output"], found["files"]
                 default = self._timeline(str(settings.get("timeline")), 0)["name"]
-                counted = "{counter}" in str(settings.get("path"))
-                waiting = [*self.queue_jobs, *added]
-                twin = next(
-                    (
-                        job
-                        for job in waiting
-                        if job["output"] == output and job["status"] in ("queued", "rendering")
-                    ),
-                    None,
-                )
-                if twin is not None and not counted:
-                    told = {
-                        "reason": "duplicate",
-                        "path": output,
-                        "job": twin["id"],
-                        "index": index,
-                    }
-                    raise RefusedError(-32001, f"job {twin['id']} writes {output} already", told)
-                if Path(output).exists() and not settings.get("replace") and not counted:
-                    told = {"reason": "exists", "path": output, "index": index}
-                    raise RefusedError(-32001, "the export file already exists", told)
             job: dict[str, Any] = {
                 "id": f"job-{self.queue_next + len(added)}",
                 "name": one.get("name") or default,
@@ -1208,6 +1302,8 @@ class Fake:
                 "output": output,
                 "added": datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
             }
+            if files:
+                job["files"] = files
             if one.get("preset") is not None:
                 job["preset"] = one["preset"]
             added.append(job)
@@ -1224,7 +1320,9 @@ class Fake:
         if "settings" in params:
             settings = cast("dict[str, Any]", params["settings"])
             preset = params.get("preset", job.get("preset"))
-            job["output"] = self._output(settings, preset, job["utc_offset"])
+            found = self._resolved(settings, preset, job["utc_offset"])
+            self._free_of_the_way(settings, found, self.queue_jobs, job["id"])
+            job["output"], job["files"] = found["output"], found["files"]
             job["settings"] = copy.deepcopy(settings)
         for key in ("name", "preset"):
             if key in params:
@@ -1331,7 +1429,8 @@ class Fake:
         )
         if job["kind"] == "timeline":
             # The name of its file is made anew as the job starts: the timeline may be renamed.
-            job["output"] = self._output(job["settings"], job.get("preset"), job["utc_offset"])
+            found = self._resolved(job["settings"], job.get("preset"), job["utc_offset"])
+            job["output"], job["files"] = found["output"], found["files"]
         self._queue_changed()
         frames = self.render_frames if self.render_frames is not None else 10
         told = {"job": job["id"], "render": job["render"], "state": "running", "fps": 50.0}
@@ -1360,17 +1459,25 @@ class Fake:
         job["progress"] = {"frame": told["frame"], "frames": frames, "fps": 50.0}
         if state == "done":
             written = b"a film of the fake engine"
+            # Of a job of clips every film is written, and the last is told of.
+            clipped = job["kind"] == "timeline" and job["settings"].get("mode") == "clips"
+            films = cast("list[str]", job.get("files") or []) if clipped else []
             if job["kind"] == "timeline":
-                Path(job["output"]).write_bytes(written)
-            told.update(path=job["output"], encoder="h264_fake")
+                for film in films or [job["output"]]:
+                    Path(film).write_bytes(written)
+            path = films[-1] if films else job["output"]
+            told.update(path=path, encoder="h264_fake")
             job["result"] = {
-                "path": job["output"],
-                "bytes": len(written),
+                "path": path,
+                "bytes": len(written) * max(len(films), 1),
                 "frame": frames,
                 "frames": frames,
                 "fps": 50.0,
                 "encoder": "h264_fake",
             }
+            if films:
+                told["written"] = list(films)
+                job["result"]["written"] = list(films)
         else:
             job["error"] = "the encoder failed" if state == "failed" else "the job was stopped"
             told["message"] = job["error"]
@@ -1500,7 +1607,9 @@ class Fake:
         preset = self._preset(params.get("preset"))
         timeline = self._timeline(str(params.get("timeline")), 0, code=-32602)
         settings = {**copy.deepcopy(preset["settings"]), "timeline": timeline["id"]}
-        fps = timeline["rate"]["num"] / timeline["rate"]["den"]
+        # The frames a second of the film: those of the preset, or the timeline's.
+        rate = settings.get("rate") or timeline["rate"]
+        fps = rate["num"] / rate["den"]
         if fps > 30.5 and "high_rate_bitrate" in preset:
             settings["bitrate"] = copy.deepcopy(preset["high_rate_bitrate"])
         if "keyframe_seconds" in preset:

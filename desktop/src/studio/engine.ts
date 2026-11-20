@@ -1972,6 +1972,8 @@ export interface RenderOptions extends RenderPicture {
   language?: string;
   /** The name of the timeline, which Save As suggests to name the file after. */
   name?: string;
+  /** The extension that Save As offers first, of those that hold the export: that of a preset of Quick Export (`mov` of a master of H.264). */
+  extension?: string;
   /** The sound of the export (phase 3, T6): its bus, rate, codec and Audio Normalization. */
   audio?: RenderAudio;
   /** How the subtitle tracks are written, each way once; as SRT beside the film where left out. */

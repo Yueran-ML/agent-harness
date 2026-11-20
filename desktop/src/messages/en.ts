@@ -891,6 +891,10 @@ export const en = {
         codec: 'Codec', quality: 'Quality', high: 'High', medium: 'Medium', low: 'Low', subtitles: 'Subtitle tracks to save as SRT',
         /** ProRes as the studio writes it: by FFmpeg's encoder, not by Apple's, and named so. */
         prores: 'ProRes (FFmpeg encoder)',
+        /** The row of presets of Quick Export, and what is said of the one chosen. The platforms are named by their own names. */
+        presets: 'Presets', custom: 'Custom', listView: 'List view', presetMaster: 'Master', presetAudio: 'Audio', presetMine: 'My presets',
+        presetSize: 'Size', timelineSize: 'Same as the timeline', presetRate: 'Bitrate', presetSound: 'Sound', soundOnly: 'Sound only',
+        defaultSound: 'Chosen by the file', pcm24: 'PCM, 24 bits', pcmFloat: 'PCM, 32-bit float',
         exportTo: 'Export to…', exporting: 'Exporting', cancelling: 'Cancelling', encoder: 'Encoder', reveal: 'Show in folder',
         frames: (done: number, total: number) => `${done} of ${total} frames`,
       },
@@ -2088,6 +2092,11 @@ export const en = {
         subtitles: 'Each subtitle track checked, shown in the viewer or not, is saved beside the film as an SRT file.',
         running: 'An export is running. Wait for it to finish, or cancel it.',
         noTimeline: 'There is no timeline to export yet.',
+        presetApplying: 'The preset is being worked out for this timeline.',
+        presetCrop: 'This preset fills a picture of another shape than the timeline: the middle of the picture is kept, and the rest is cut away.',
+        presetEnlarged: 'This preset makes the picture larger than the timeline is.',
+        presetUnofficial: 'This platform publishes no upload specification. These are recommended values.',
+        presetRefused: 'This preset cannot be used with this timeline.',
         done: 'The export is finished.',
         failed: 'The export failed.',
         cancelled: 'The export was cancelled, and nothing was written.',

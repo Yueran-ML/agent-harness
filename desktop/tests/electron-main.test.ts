@@ -4347,6 +4347,34 @@ describe('the engine of the studio', () => {
     expect(await shell.invoke('engine-render', alone)).toMatchObject({ ok: false, error: { data: { reason: 'part_exists', path: path.join(exports, 'cut.wav.part') } } });
   });
 
+  it('offers first the extension that the page prefers, where a file of it holds the export, and hands the engine nothing of it', async () => {
+    const shell = await shellHarness();
+    const { cwd } = await openIn(shell);
+    const [main] = connections(shell);
+    shell.engines.servers.get(main.address)!.answers.set('render.start', () => ({ result: { job: 'render-1' } }));
+    const exports = path.resolve('/exports');
+    // What Save As offered and what render.start is asked, of an export chosen as `leaf`, a file that is not there yet.
+    const offered = async (asked: Record<string, unknown>, leaf: string) => {
+      const chosen = path.join(exports, leaf);
+      shell.absent.add(chosen);
+      shell.dialog.showSaveDialog.mockResolvedValueOnce({ canceled: false, filePath: chosen });
+      expect(await shell.invoke('engine-render', asked)).toEqual({ ok: true, result: { job: 'render-1' } });
+      const { defaultPath, filters } = shell.dialog.showSaveDialog.mock.calls.at(-1)![1];
+      return { params: main.written.at(-1)!.params, named: path.relative(cwd, defaultPath), filters };
+    };
+    const film = { timeline: 't1', codec: 'h264', quality: 'high', subtitle_tracks: [], name: 'Cut' };
+    // A preset of Quick Export that is a master of H.264 writes a QuickTime file: .mov is offered first, and names the file.
+    const master = await offered({ ...film, extension: 'mov' }, 'cut.mov');
+    expect([master.named, master.filters]).toEqual(['Cut.mov', [{ name: 'MOV / MP4', extensions: ['mov', 'mp4'] }]]);
+    expect(master.params).toEqual({ timeline: 't1', codec: 'h264', quality: 'high', subtitle_tracks: [], path: path.join(exports, 'cut.mov'), replace: false });
+    // An extension that holds no such export, or that is none, changes nothing of what is offered.
+    for (const extension of ['wav', 'MOV', 7, null]) {
+      const plain = await offered({ ...film, extension }, 'cut.mp4');
+      expect([plain.named, plain.filters]).toEqual(['Cut.mp4', [{ name: 'MP4 / MOV', extensions: ['mp4', 'mov'] }]]);
+      expect(plain.params).not.toHaveProperty('extension');
+    }
+  });
+
   it('opens Save As in the project folder named after the timeline, and replaces only what Save As confirmed', async () => {
     const shell = await shellHarness();
     const { cwd } = await openIn(shell);

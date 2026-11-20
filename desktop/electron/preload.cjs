@@ -199,6 +199,8 @@ contextBridge.exposeInMainWorld('columbina', {
       subtitle_tracks: Array.isArray(options?.subtitle_tracks) ? [...options.subtitle_tracks] : options?.subtitle_tracks,
       range: options?.range === undefined ? undefined : { from: options.range?.from, to: options.range?.to },
       language: options?.language, name: options?.name,
+      // The extension that Save As offers first: that of a preset of Quick Export.
+      ...(typeof options?.extension === 'string' ? { extension: options.extension } : {}),
       // The sound alone (`video: null`), and the sound of the export, its fields one by one: the
       // main process checks both, and lets nothing else through.
       ...(options?.video === undefined ? {} : { video: options.video }),

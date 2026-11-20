@@ -287,6 +287,12 @@ export function createMockEngine(): EngineBridge {
           const presets = Array.isArray(params.presets) ? params.presets.map(String) : [];
           return ok({ thumbnails: presets.map(preset => ({ preset, error: noPhoto(String(params.photo)) })) });
         }
+        // The render presets: the replay lists none (the table of the studio's is the engine's, and the replay has no copy of it),
+        // so that Quick Export is its Custom alone; it applies none, and has no queue to name a job of.
+        case 'render.presets.list':
+          return ok({ presets: [], unusable: [] });
+        case 'render.presets.apply':
+          return { ok: false, error: { code: -32602, message: `there is no render preset ${String(params.preset)}`, data: { reason: 'missing', what: 'preset', id: String(params.preset) } } };
         default:
           return { ok: false, error: { code: -32601, message: `the replay has no ${method}`, data: null } };
       }

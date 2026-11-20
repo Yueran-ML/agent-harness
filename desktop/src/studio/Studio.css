@@ -2116,6 +2116,105 @@ span.inspector-label,
   color: var(--bad);
 }
 
+/* The presets of Quick Export: a row of icons, or a list, and what is said of the one chosen. */
+.render-presets {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s1);
+}
+
+.render-presets-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.render-preset-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s1);
+}
+
+.render-preset-row[data-view='list'] {
+  flex-direction: column;
+  flex-wrap: nowrap;
+  max-height: 14rem;
+  overflow-y: auto;
+}
+
+.render-preset {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--s1);
+  width: 6.5rem;
+  padding: var(--s2) var(--s1);
+  border: 1px solid var(--line);
+  border-radius: var(--r1);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.render-preset-row[data-view='list'] .render-preset {
+  flex-direction: row;
+  width: auto;
+  padding: var(--s1) var(--s2);
+  text-align: left;
+}
+
+.render-preset-row[data-view='list'] .render-preset .caption {
+  margin-left: auto;
+}
+
+.render-preset:hover {
+  background: var(--hover);
+}
+
+.render-preset[aria-checked='true'] {
+  border-color: var(--accent);
+  background: var(--hover);
+}
+
+.render-preset-name {
+  overflow-wrap: anywhere;
+  text-align: center;
+  line-height: 1.2;
+}
+
+.render-preset-summary {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s1);
+}
+
+.render-preset-summary dl {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: var(--s1) var(--s3);
+  margin: 0;
+}
+
+.render-preset-summary dt {
+  color: var(--moon-2);
+}
+
+.render-preset-summary dd {
+  margin: 0;
+}
+
+.render-preset-summary p {
+  margin: 0;
+}
+
+.render-preset-warning {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--s2);
+  color: var(--warn);
+}
+
 .render-problem .caption {
   display: block;
   overflow-wrap: anywhere;

@@ -1731,6 +1731,10 @@ function renderExtensionsOf(options) {
   const held = options.codec === 'prores' ? ['mov'] : options.codec === 'av1' ? ['mp4'] : options.codec === 'dnxhr' ? ['mov', 'mxf'] : ['mp4', 'mov'];
   return codec === undefined ? held : held.filter((extension) => RENDER_SOUND_FILMS[codec].includes(extension));
 }
+/** `extensions` with `preferred` first, where it is one of them: what Save As offers, and the one that it names the file by. */
+function preferredFirst(extensions, preferred) {
+  return typeof preferred === 'string' && extensions.includes(preferred) ? [preferred, ...extensions.filter((extension) => extension !== preferred)] : extensions;
+}
 /** A name of a file made from the name of a timeline: without what Windows refuses in a name. */
 function fileNameOf(name) {
   const cleaned = (typeof name === 'string' ? name : '').replace(/[<>:"/\\|?*\u0000-\u001f]/g, '_').replace(/[. ]+$/, '').trim().slice(0, 120);
@@ -3127,7 +3131,8 @@ function installHandlers() {
     if (!open) return { ok: false, error: { code: null, message: 'No project is open in the studio.', data: null } };
     // The picture of a watermark is the file that the user chose in the dialog, under the name that the page gives.
     const options = withWatermark(open, renderOptionsOf(asked));
-    const extensions = renderExtensionsOf(options);
+    // The extension that the page prefers (that of a preset of Quick Export) is offered first, where a file of it holds the export.
+    const extensions = preferredFirst(renderExtensionsOf(options), asked?.extension);
     const words = WORDS[spoken(asked?.language)];
     // The dialog opens in the folder of the project, with the file named after the timeline.
     const folder = path.resolve(open.project, ...STUDIO_FOLDER.map(() => '..'));

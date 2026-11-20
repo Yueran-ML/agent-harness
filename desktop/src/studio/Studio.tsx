@@ -434,6 +434,7 @@ export function Studio({ cwd, engine, language, conversationHidden = false, onTo
       chosen={selected?.id ?? null}
       marks={exporting.marks}
       running={exportRunning}
+      bridge={bridge}
       onStart={options => renders.start({ ...options, language }, snapshot.session ?? 0)}
       onClose={() => setExporting(null)}
     />}

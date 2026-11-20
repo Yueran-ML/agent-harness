@@ -12,7 +12,9 @@
 //!   it of a timeline of a project and tells what the project has beyond it.
 //! - [`otio`]: a timeline written as `OpenTimelineIO` JSON, with everything that the project
 //!   keeps of it in its metadata.
+//! - [`edl`]: a track of picture written as a CMX 3600 EDL.
 
+pub mod edl;
 pub mod from_model;
 pub mod ir;
 pub mod otio;

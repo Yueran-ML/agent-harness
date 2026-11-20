@@ -92,6 +92,21 @@ pub fn vtt_files(
         .collect()
 }
 
+/// The texts of the cues of the tracks of subtitles of `timeline` that `chosen` names, shown
+/// or hidden, that cover `frame`: what is burned into the picture of that frame, a track at a
+/// time in their order, as [`columbina_model::resolve::cues_at`] gives those of the tracks that
+/// are on for a preview.
+pub fn burned(timeline: &Timeline, chosen: &[String], frame: i64) -> Vec<String> {
+    timeline
+        .tracks
+        .iter()
+        .filter(|track| track.kind == TrackKind::Subtitle && chosen.contains(&track.id))
+        .flat_map(|track| &track.cues)
+        .filter(|cue| cue.start <= frame && frame < cue.start.saturating_add(cue.length))
+        .map(|cue| cue.text.clone())
+        .collect()
+}
+
 /// The tracks of subtitles of `timeline` that `chosen` names, as a film holds them, in the
 /// order of the tracks of the timeline: each with its language and its name, its cues clipped
 /// to the range and counted in frames from its start, their text as it is.

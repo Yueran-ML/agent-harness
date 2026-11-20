@@ -3,6 +3,7 @@
 //! The sound may be exported alone (`"video": null`), as WAV or MPEG-4 audio.
 
 #[cfg(test)]
+mod burn;
 mod colour;
 pub(crate) mod output;
 #[cfg(test)]
@@ -105,6 +106,9 @@ pub struct Request {
     /// beside it, as tracks of the film itself. Left out, as SRT beside the film.
     #[serde(default)]
     subtitle_formats: Option<Vec<SubtitleFormat>>,
+    /// What is burned into the picture beside the subtitles: a watermark and a line of data.
+    #[serde(default)]
+    burn_in: Option<burn::BurnRequest>,
     #[serde(default)]
     replace: bool,
     /// The revision of the project that the client prepared the export by, as the names of its
@@ -123,6 +127,8 @@ enum SubtitleFormat {
     Vtt,
     /// A track of the film, of MP4 or `QuickTime`.
     Embedded,
+    /// Burned into the picture.
+    Burned,
 }
 
 /// How the frames of a film of another rate than its timeline's are made (`rate_conversion`):
@@ -629,6 +635,9 @@ struct Plan {
     sidecars: Vec<srt::Sidecar>,
     /// Whether those tracks are tracks of the film too.
     embed: bool,
+    /// What is burned into the picture: the subtitles of those tracks, a watermark, a line of
+    /// data. None of a film into which nothing is.
+    burn: Option<burn::Burn>,
     replace: bool,
     project_dir: PathBuf,
 }
@@ -709,8 +718,8 @@ impl Plan {
         if !pictured && request.asks_of_picture() {
             return Err(Fault::params(
                 "the sound alone (video null) takes nothing of a picture: no profile, alpha, \
-                 size, bitrate, keyframe_interval, b_frames, encoder, start_timecode, rate or \
-                 rate_conversion",
+                 size, bitrate, keyframe_interval, b_frames, encoder, start_timecode, rate, \
+                 rate_conversion or burn_in",
             ));
         }
         // QuickTime takes any codec but AV1, MP4 any but ProRes and DNxHR, and MXF DNxHR alone.
@@ -765,10 +774,11 @@ impl Plan {
         let embed = formats.contains(&SubtitleFormat::Embedded);
         let held =
             codec.is_some() && matches!(container, sound::Container::Mp4 | sound::Container::Mov);
-        if formats.is_empty() || twice || (embed && !held) {
+        let burned = formats.contains(&SubtitleFormat::Burned);
+        if formats.is_empty() || twice || (embed && !held) || (burned && codec.is_none()) {
             return Err(Fault::params(
-                "subtitle_formats: srt, vtt or embedded, each once; subtitles are embedded in a \
-                 film of .mp4 or .mov",
+                "subtitle_formats: srt, vtt, embedded or burned, each once; subtitles are \
+                 embedded in a film of .mp4 or .mov, and burned into a picture",
             )
             .with_data(json!({"reason": "subtitle_format"})));
         }
@@ -777,9 +787,22 @@ impl Plan {
             .filter_map(|format| match format {
                 SubtitleFormat::Srt => Some(srt::Sidecar::Srt),
                 SubtitleFormat::Vtt => Some(srt::Sidecar::Vtt),
-                SubtitleFormat::Embedded => None,
+                SubtitleFormat::Embedded | SubtitleFormat::Burned => None,
             })
             .collect();
+        // What is burned into the picture: of a film without alpha, whose picture is whole.
+        let chosen = if burned {
+            request.subtitle_tracks.clone()
+        } else {
+            Vec::new()
+        };
+        let burn = burn::Burn::new(request.burn_in.take(), chosen)?;
+        if burn.is_some() && request.alpha {
+            return Err(
+                Fault::params("burn_in: nothing is burned into a picture with alpha")
+                    .with_data(json!({"reason": "burn_in"})),
+            );
+        }
         // Every check first: a refused export takes no partial file away.
         let mut parts: Vec<PathBuf> = vec![];
         parts.extend(output::check(&request.path, dir, request.replace)?);
@@ -909,6 +932,7 @@ impl Plan {
             subtitle_tracks: request.subtitle_tracks,
             sidecars,
             embed,
+            burn,
             replace: request.replace,
             project_dir: dir.to_owned(),
         })
@@ -1431,12 +1455,52 @@ impl Worker {
         }
         .map_err(|error| error.to_string())?;
         target.set_matrix(self.plan.output.matrix);
+        // What is burned in is drawn over the pictures of the file themselves, at their size.
+        let over = match &self.plan.burn {
+            Some(_) => {
+                let over = Target::export_over(&target).map_err(|error| error.to_string())?;
+                over.set_matrix(self.plan.output.matrix);
+                Some(over)
+            }
+            None => None,
+        };
         Ok(Drawing {
             grading: Grading::new(self.luts.clone()),
             gpu,
             compositor,
             target,
+            over,
         })
+    }
+
+    /// The scene of what is burned into the frame of the film that is being drawn (the
+    /// subtitles, the watermark, the line of data), coloured as titles are and through the
+    /// output transform; none of a film into which nothing is burned. `clips` are those of the
+    /// layers of the frame, and `frame` the frame of the timeline that it shows.
+    fn burned(
+        &self,
+        drawing: &Drawing,
+        timeline: &columbina_model::Timeline,
+        clips: &[String],
+        frame: i64,
+    ) -> Option<Scene> {
+        let burn = self.plan.burn.as_ref()?;
+        let over = drawing.over.as_ref()?;
+        let video = self.plan.video.as_ref()?;
+        let mut scene = burn.scene(
+            over.size(),
+            &burn::Frame {
+                project: &self.plan.project,
+                timeline,
+                clips,
+                shown: frame,
+                number: self.frame,
+                rate: video.rate,
+                start: self.plan.options.timecode,
+            },
+        );
+        drawing.grading.colour_over(&mut scene);
+        Some(scene)
     }
 
     /// Draw a frame, its scene graded as the clips of its layers and the timeline are at that
@@ -1472,21 +1536,11 @@ impl Worker {
                 .grading
                 .update(&drawing.gpu, &self.plan.project, self.plan.timeline);
             drawing.grading.grade(scene, clips, frame);
+            let burned = self.burned(drawing, timeline, clips, frame);
             let drawn = {
                 let _turn = self.graphics.draw_turn(false);
                 self.cancelled()?;
-                drawing
-                    .compositor
-                    .render(scene, &drawing.target)
-                    .map_err(|error| error.to_string())
-                    .and_then(|()| {
-                        if drawing.target.sampling() == Some(Sampling::Yuv420) {
-                            drawing.target.read_picture(&mut shot.picture)
-                        } else {
-                            drawing.target.read_native(&mut shot.native)
-                        }
-                        .map_err(|error| error.to_string())
-                    })
+                drawing.render(scene, burned.as_ref(), shot)
             };
             match drawn {
                 Ok(()) => return Ok(()),
@@ -1589,6 +1643,7 @@ impl Request {
             || self.start_timecode.is_some()
             || self.rate.is_some()
             || self.rate_conversion.is_some()
+            || self.burn_in.is_some()
     }
 }
 
@@ -1857,6 +1912,40 @@ struct Drawing {
     gpu: Arc<columbina_compose::Gpu>,
     compositor: Compositor,
     target: Target,
+    /// What is burned in is composed into this, over the pictures of `target`, and the frame
+    /// is read back of it; none of a film into which nothing is burned.
+    over: Option<Target>,
+}
+
+impl Drawing {
+    /// Compose `scene` and read its picture back into `shot`; with `burned` composed over the
+    /// picture first, where something is burned into the film: at the size of the picture of
+    /// the file and after its output transform, the last thing done before it is read back.
+    fn render(
+        &mut self,
+        scene: &Scene,
+        burned: Option<&Scene>,
+        shot: &mut Shot,
+    ) -> Result<(), String> {
+        self.compositor
+            .render(scene, &self.target)
+            .map_err(|error| error.to_string())?;
+        let read = match (&self.over, burned) {
+            (Some(over), Some(burned)) => {
+                self.compositor
+                    .render(burned, over)
+                    .map_err(|error| error.to_string())?;
+                over
+            }
+            _ => &self.target,
+        };
+        if read.sampling() == Some(Sampling::Yuv420) {
+            read.read_picture(&mut shot.picture)
+        } else {
+            read.read_native(&mut shot.native)
+        }
+        .map_err(|error| error.to_string())
+    }
 }
 
 /// What an export shows at `frame` of the timeline, not yet graded, and the clip of each of its
@@ -4278,6 +4367,150 @@ mod tests {
         let same = still.clone();
         towards(&mut still, &same, next);
         assert!(still.iter().all(|layer| layer.blend.is_none()));
+    }
+
+    /// What is burned into the picture is drawn over it at the size that it is written at:
+    /// the subtitles of the tracks chosen at the frames that their cues cover, a watermark and
+    /// a line of data; of a film with a picture and without alpha.
+    #[test]
+    #[allow(
+        clippy::too_many_lines,
+        reason = "each refusal, then each thing burned in"
+    )]
+    fn what_is_burned_in_is_drawn_over_the_picture_at_the_size_of_the_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let asked = |leaf: &str, more: serde_json::Value| {
+            let mut asked = json!({"timeline": "t1", "path": dir.path().join(leaf),
+                "codec": "prores", "quality": "high", "range": {"from": 0, "to": 4},
+                "size": {"width": 640, "height": 360}});
+            for (field, value) in more.as_object().unwrap() {
+                asked[field] = value.clone();
+            }
+            asked
+        };
+        let plan = |asked: serde_json::Value| {
+            let request: Request = serde_json::from_value(asked).unwrap();
+            Plan::new(subtitled(), request, dir.path())
+        };
+        let reason = |asked: serde_json::Value| match plan(asked) {
+            Ok(made) if made.burn.is_some() => "burned".to_owned(),
+            Ok(_) => "taken".to_owned(),
+            Err(fault) => {
+                assert_eq!(fault.code, rpc::INVALID_PARAMS);
+                fault.data.map_or_else(
+                    || "refused".to_owned(),
+                    |data| data["reason"].as_str().unwrap().to_owned(),
+                )
+            }
+        };
+        let burned = json!({"subtitle_tracks": ["S1"], "subtitle_formats": ["burned"]});
+        let marked = json!({"burn_in": {"watermark": {"text": "DRAFT", "anchor": "center",
+            "size": 0.3}}});
+        for (leaf, more, said) in [
+            ("a.mov", json!({}), "taken"),
+            ("a.mov", burned.clone(), "burned"),
+            ("a.mov", marked.clone(), "burned"),
+            (
+                "a.mov",
+                json!({"burn_in": {"data": {"timecode": true}}}),
+                "burned",
+            ),
+            ("a.mov", json!({"burn_in": {}}), "taken"),
+            ("a.mov", json!({"burn_in": {"data": {}}}), "burn_in"),
+            // Nothing is burned into a picture with alpha, or into the sound alone.
+            (
+                "a.mov",
+                json!({"profile": "4444", "alpha": true,
+                "burn_in": {"data": {"frame": true}}}),
+                "burn_in",
+            ),
+            (
+                "a.mov",
+                json!({"subtitle_tracks": ["S1"],
+                "subtitle_formats": ["burned", "burned"]}),
+                "subtitle_format",
+            ),
+        ] {
+            assert_eq!(reason(asked(leaf, more.clone())), said, "{leaf}: {more}");
+        }
+        let sound = json!({"timeline": "t1", "path": dir.path().join("a.wav"), "video": null,
+            "subtitle_tracks": ["S1"], "subtitle_formats": ["burned"]});
+        assert_eq!(reason(sound), "subtitle_format");
+        // Burned in, the subtitles are written beside the film only where that is asked too.
+        let Ok(both) = plan(asked(
+            "a.mov",
+            json!({"subtitle_tracks": ["S1"], "subtitle_formats": ["burned", "srt"]}),
+        )) else {
+            panic!("subtitles burned in and beside the film");
+        };
+        assert_eq!(both.sidecars.as_slice(), &[srt::Sidecar::Srt][..]);
+        assert!(both.burn.is_some() && !both.embed);
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
+
+        if columbina_compose::gpu_for_tests().is_none() {
+            return;
+        }
+        // The pictures of a film of 640 × 360 of the timeline of 64 × 36, its clip from the
+        // first frame on: the orange over the left half, black beside it.
+        let export = |asked: serde_json::Value| {
+            let mut project = subtitled();
+            project.timelines[0].tracks[0].clips[0].start = 0;
+            let request: Request = serde_json::from_value(asked).unwrap();
+            let mut worker = worker(dir.path());
+            worker.plan = Plan::new(project, request, dir.path()).unwrap();
+            worker.run().unwrap();
+            let mut decoder =
+                columbina_media::VideoDecoder::open(&worker.plan.path, Hardware::Off).unwrap();
+            let mut pictures: Vec<NativePicture> = Vec::new();
+            for frame in 0..4 {
+                let raw = decoder.decoded_at(frame).unwrap();
+                pictures.push(columbina_media::Converter::new().native(&raw).unwrap());
+            }
+            pictures
+        };
+        // How many pixels of the rows `rows` are white (a luma above 800 of 1023): the orange
+        // and the black of the film are neither.
+        let white = |picture: &NativePicture, rows: std::ops::Range<u32>| {
+            let mut count = 0;
+            for y in rows {
+                for x in 0..640 {
+                    if picture.ycc(x, y)[0] > 800 {
+                        count += 1;
+                    }
+                }
+            }
+            count
+        };
+        let unmarked = export(asked("plain.mov", json!({})));
+        assert_eq!((unmarked[0].width, unmarked[0].height), (640, 360));
+        assert!(unmarked.iter().all(|picture| white(picture, 0..360) == 0));
+        // Subtitles: letters a twentieth of the height of the picture of the file (18 pixels,
+        // not 2 of a timeline 36 high made larger), in the middle at the bottom, at the frames
+        // that a cue covers (0 and 1; and 3), and at no other (2).
+        let subtitles = export(asked("subtitles.mov", burned));
+        for (number, picture) in subtitles.iter().enumerate() {
+            let low = white(picture, 300..350);
+            assert_eq!(low > 20, number != 2, "frame {number}: {low}");
+            assert_eq!(white(picture, 0..280), 0, "frame {number}");
+        }
+        // A watermark: letters 0.3 of the height high, in the middle, on every frame.
+        let watermark = export(asked("marked.mov", marked));
+        for (number, picture) in watermark.iter().enumerate() {
+            let middle = white(picture, 130..230);
+            assert!(middle > 200, "frame {number}: {middle}");
+            assert_eq!(white(picture, 300..360), 0, "frame {number}");
+        }
+        // The timecode from the start asked for, with its box, in the middle at the bottom;
+        // each frame has another number, so the frames differ there.
+        let timed = export(asked(
+            "timed.mov",
+            json!({"start_timecode": "01:00:00:00",
+                "burn_in": {"data": {"timecode": true, "size": 0.08}}}),
+        ));
+        for (number, picture) in timed.iter().enumerate() {
+            let low = white(picture, 300..355);
+            assert!(low > 50, "frame {number}: {low}");
+        }
     }
 
     #[test]

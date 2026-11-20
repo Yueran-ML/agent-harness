@@ -445,6 +445,52 @@ impl Timecode {
     }
 }
 
+impl Timecode {
+    /// The timecode `frames` frames after this one, of a picture of `rate` frames a second:
+    /// counted on as a clock of timecode counts, a second of as many frames as the rate has
+    /// to the whole number above, and past midnight from 00:00:00:00 again. Where frames are
+    /// dropped (at 29.97 and 59.94 frames a second), the numbers that are dropped are passed
+    /// over: the first two of each minute (four at 59.94) but of every tenth.
+    #[must_use]
+    pub fn after(self, frames: u64, rate: Rate) -> Timecode {
+        let a_second = u64::from(rate.num)
+            .div_ceil(u64::from(rate.den).max(1))
+            .max(1);
+        let dropped = match (self.drop_frame, a_second) {
+            (true, 30) => 2,
+            (true, 60) => 4,
+            _ => 0,
+        };
+        // The frame that it is, counted from 00:00:00:00 without the numbers dropped.
+        let minutes = 60 * u64::from(self.hours) + u64::from(self.minutes);
+        let numbered = (60 * minutes + u64::from(self.seconds)) * a_second + u64::from(self.frames);
+        let count = numbered.saturating_sub(dropped * (minutes - minutes / 10));
+        let a_day = 24 * 60 * 60 * a_second - dropped * (24 * 60 - 24 * 6);
+        let count = (count % a_day + frames % a_day) % a_day;
+        // And its number again: ten minutes have nine that drop, each after the first.
+        let numbered = if dropped == 0 {
+            count
+        } else {
+            let ten = 10 * 60 * a_second - 9 * dropped;
+            let (tens, within) = (count / ten, count % ten);
+            let passed = if within < 60 * a_second {
+                0
+            } else {
+                1 + (within - 60 * a_second) / (60 * a_second - dropped)
+            };
+            count + dropped * (9 * tens + passed)
+        };
+        let part = |value: u64| u8::try_from(value).unwrap_or(0);
+        Timecode {
+            hours: part(numbered / (60 * 60 * a_second) % 24),
+            minutes: part(numbered / (60 * a_second) % 60),
+            seconds: part(numbered / a_second % 60),
+            frames: part(numbered % a_second),
+            drop_frame: self.drop_frame,
+        }
+    }
+}
+
 impl fmt::Display for Timecode {
     /// `01:00:00:00`, or `01:00:00;00` where frames are dropped.
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -2981,6 +3027,69 @@ mod tests {
         assert!(!refused(&fast, timed(0, 1, 0, 4, true)));
         assert!(!refused(&fast, timed(0, 30, 0, 3, true)));
         assert!(!refused(&fast, timed(0, 1, 0, 59, true)));
+    }
+
+    /// A timecode is counted on frame by frame as a clock of timecode counts: a second of the
+    /// frames of the rate, past midnight to nothing again, and, where frames are dropped,
+    /// past the numbers that are.
+    #[test]
+    fn a_timecode_is_counted_on_by_frames_past_the_numbers_that_are_dropped() {
+        let at = |hours, minutes, seconds, frames, drop_frame| Timecode {
+            hours,
+            minutes,
+            seconds,
+            frames,
+            drop_frame,
+        };
+        let pal = Rate { num: 25, den: 1 };
+        assert_eq!(at(0, 0, 0, 24, false).after(1, pal), at(0, 0, 1, 0, false));
+        assert_eq!(at(1, 0, 0, 0, false).after(0, pal), at(1, 0, 0, 0, false));
+        assert_eq!(
+            at(0, 59, 59, 24, false).after(1, pal),
+            at(1, 0, 0, 0, false)
+        );
+        assert_eq!(
+            at(23, 59, 59, 24, false).after(1, pal),
+            at(0, 0, 0, 0, false)
+        );
+        assert_eq!(
+            at(1, 0, 0, 0, false).after(90_000, pal),
+            at(2, 0, 0, 0, false)
+        );
+        let ntsc = Rate {
+            num: 30000,
+            den: 1001,
+        };
+        // Counted without dropping at 29.97, a second has 30 numbers, and none is passed over.
+        assert_eq!(
+            at(0, 0, 59, 29, false).after(1, ntsc),
+            at(0, 1, 0, 0, false)
+        );
+        // Dropping: 00:00:59;29 is followed by 00:01:00;02, and 00:09:59;29 by 00:10:00;00.
+        assert_eq!(at(0, 0, 59, 29, true).after(1, ntsc), at(0, 1, 0, 2, true));
+        assert_eq!(at(0, 9, 59, 29, true).after(1, ntsc), at(0, 10, 0, 0, true));
+        assert_eq!(at(0, 1, 0, 2, true).after(1, ntsc), at(0, 1, 0, 3, true));
+        // An hour of 29.97 is 107892 frames, and a day ends where it began.
+        assert_eq!(
+            at(0, 0, 0, 0, true).after(107_892, ntsc),
+            at(1, 0, 0, 0, true)
+        );
+        assert_eq!(
+            at(1, 0, 0, 0, true).after(24 * 107_892, ntsc),
+            at(1, 0, 0, 0, true)
+        );
+        // Every timecode that it comes to is one of the rate.
+        let mut timecode = at(0, 58, 59, 0, true);
+        for _ in 0..4000 {
+            timecode = timecode.after(1, ntsc);
+            assert!(timecode.is_of(ntsc), "{timecode}");
+        }
+        // At 59.94 four numbers are dropped.
+        let fast = Rate {
+            num: 60000,
+            den: 1001,
+        };
+        assert_eq!(at(0, 0, 59, 59, true).after(1, fast), at(0, 1, 0, 4, true));
     }
 
     /// An encoder is known to open by the picture that it opened for and what was asked of it,

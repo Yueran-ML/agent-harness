@@ -1,0 +1,821 @@
+//! What is burned into the pictures of an export: the subtitles of the tracks chosen, a
+//! watermark (a picture or a line of text) and a line of data (the record timecode, the name of
+//! the clip, the number of the frame, a text).
+//!
+//! All of it is one scene of its own for each frame, of the size of the pictures of the file,
+//! composed over the picture once it is of that size and went through its output transform
+//! (`Target::export_over`): so the letters are drawn at the size that they are written at,
+//! whatever the size of the timeline, and are as sharp as that size has them. The watermark and
+//! the data are layers of that scene, a picture and titles, drawn as those of a timeline are;
+//! the subtitles are its subtitles, drawn as a preview draws them. Their colours are those of
+//! titles: white is the Graphics White Level of the project, not the peak of an output of HDR
+//! (`Colour::apply_over`).
+
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use columbina_compose::geometry::fit;
+use columbina_compose::{Composite, Crop, Scene, SceneLayer, Source, Text, Transform};
+use columbina_media::{Converter, Hardware, NativePicture, Timecode, VideoDecoder};
+use columbina_model::project::{Rgba, Styled, TextAlign, TitleBackground};
+use columbina_model::{Project, Rate, Timeline};
+use serde::Deserialize;
+use serde_json::json;
+
+use crate::rpc::Fault;
+
+/// The `burn_in` of `render.start`.
+#[derive(Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct BurnRequest {
+    #[serde(default)]
+    watermark: Option<WatermarkRequest>,
+    #[serde(default)]
+    data: Option<DataRequest>,
+}
+
+/// The `watermark` of `burn_in`: a picture of a file, or a line of text, and where it is put.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct WatermarkRequest {
+    #[serde(default)]
+    image: Option<PathBuf>,
+    #[serde(default)]
+    text: Option<String>,
+    #[serde(default)]
+    anchor: Option<Anchor>,
+    #[serde(default)]
+    x: Option<f64>,
+    #[serde(default)]
+    y: Option<f64>,
+    #[serde(default)]
+    size: Option<f64>,
+    #[serde(default)]
+    opacity: Option<f64>,
+}
+
+/// The `data` of `burn_in`: which of its parts the line holds, and where it is put.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "each part of the line is there or is not"
+)]
+struct DataRequest {
+    #[serde(default)]
+    timecode: bool,
+    #[serde(default)]
+    source_timecode: bool,
+    #[serde(default)]
+    clip_name: bool,
+    #[serde(default)]
+    frame: bool,
+    #[serde(default)]
+    text: Option<String>,
+    #[serde(default)]
+    background: Option<bool>,
+    #[serde(default)]
+    anchor: Option<Anchor>,
+    #[serde(default)]
+    x: Option<f64>,
+    #[serde(default)]
+    y: Option<f64>,
+    #[serde(default)]
+    size: Option<f64>,
+    #[serde(default)]
+    opacity: Option<f64>,
+}
+
+/// One of the nine places of a picture that what is burned in is put by: a corner, the middle
+/// of a side, or the middle.
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub(super) enum Anchor {
+    TopLeft,
+    Top,
+    TopRight,
+    Left,
+    Center,
+    Right,
+    BottomLeft,
+    Bottom,
+    BottomRight,
+}
+
+/// Where a place lies down the picture.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Down {
+    Top,
+    Middle,
+    Bottom,
+}
+
+impl Anchor {
+    /// Where it lies across the picture: at the left, in the middle or at the right.
+    fn across(self) -> TextAlign {
+        match self {
+            Self::TopLeft | Self::Left | Self::BottomLeft => TextAlign::Left,
+            Self::Top | Self::Center | Self::Bottom => TextAlign::Center,
+            Self::TopRight | Self::Right | Self::BottomRight => TextAlign::Right,
+        }
+    }
+
+    /// Where it lies down the picture.
+    fn down(self) -> Down {
+        match self {
+            Self::TopLeft | Self::Top | Self::TopRight => Down::Top,
+            Self::Left | Self::Center | Self::Right => Down::Middle,
+            Self::BottomLeft | Self::Bottom | Self::BottomRight => Down::Bottom,
+        }
+    }
+}
+
+/// How far what is put at an edge of the picture stays from that edge, as a share of the
+/// height of the picture.
+pub(super) const MARGIN: f64 = 0.025;
+
+/// The longest text that is burned in, in characters.
+const MOST_TEXT: usize = 256;
+
+/// Where a thing that is burned in is put, how large it is and how opaque: the same place of
+/// the thing as of the picture (its bottom right corner at the bottom right corner), a margin
+/// in from the edges that the place lies on, moved `x` of the width right and `y` of the
+/// height down; `size` is the height of the letters of a text as a share of the height of the
+/// picture, and the width of a picture as a share of its width.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct Place {
+    pub(super) anchor: Anchor,
+    pub(super) x: f64,
+    pub(super) y: f64,
+    pub(super) size: f64,
+    pub(super) opacity: f64,
+}
+
+impl Place {
+    /// The place that a request names, what it leaves out being `anchor` and `size`, not moved
+    /// and opaque; none where a number of it is beyond what it may be: `x` and `y` from -1 to
+    /// 1, `size` within `sizes`, `opacity` above 0 and at most 1.
+    fn of(
+        asked: (
+            Option<Anchor>,
+            Option<f64>,
+            Option<f64>,
+            Option<f64>,
+            Option<f64>,
+        ),
+        anchor: Anchor,
+        size: f64,
+        sizes: (f64, f64),
+    ) -> Option<Place> {
+        let place = Place {
+            anchor: asked.0.unwrap_or(anchor),
+            x: asked.1.unwrap_or(0.0),
+            y: asked.2.unwrap_or(0.0),
+            size: asked.3.unwrap_or(size),
+            opacity: asked.4.unwrap_or(1.0),
+        };
+        let moved = |by: f64| (-1.0..=1.0).contains(&by);
+        let fits = moved(place.x)
+            && moved(place.y)
+            && (sizes.0..=sizes.1).contains(&place.size)
+            && place.opacity > 0.0
+            && place.opacity <= 1.0;
+        fits.then_some(place)
+    }
+
+    /// Where the middle of a thing `across` pixels wide and `down` high lies on a picture of
+    /// `size`, in its pixels.
+    fn middle(&self, size: (f64, f64), (across, down): (f64, f64)) -> (f64, f64) {
+        let margin = MARGIN * size.1;
+        let x = match self.anchor.across() {
+            TextAlign::Left => margin + across / 2.0,
+            TextAlign::Center => size.0 / 2.0,
+            TextAlign::Right => size.0 - margin - across / 2.0,
+        };
+        let y = match self.anchor.down() {
+            Down::Top => margin + down / 2.0,
+            Down::Middle => size.1 / 2.0,
+            Down::Bottom => size.1 - margin - down / 2.0,
+        };
+        (x + self.x * size.0, y + self.y * size.1)
+    }
+}
+
+/// What a watermark shows.
+#[derive(Clone, Debug)]
+enum Mark {
+    /// A picture, with its alpha where its file has one.
+    Image(Arc<NativePicture>),
+    /// A line of text.
+    Text(String),
+}
+
+/// The line of data that is burned in: which parts it holds, in this order, two spaces between
+/// them, and whether a box lies behind it.
+#[derive(Clone, Debug, PartialEq)]
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "each part of the line is there or is not"
+)]
+struct Data {
+    timecode: bool,
+    source_timecode: bool,
+    clip_name: bool,
+    frame: bool,
+    text: Option<String>,
+    background: bool,
+    place: Place,
+}
+
+/// What is burned into the pictures of an export, checked.
+#[derive(Clone, Debug)]
+pub(super) struct Burn {
+    watermark: Option<(Mark, Place)>,
+    data: Option<Data>,
+    /// The tracks of subtitles whose cues are burned in, shown or hidden.
+    subtitles: Vec<String>,
+}
+
+/// A frame of a film, for what is burned into it.
+pub(super) struct Frame<'a> {
+    pub(super) project: &'a Project,
+    pub(super) timeline: &'a Timeline,
+    /// The clips of the layers of the frame, from the bottom up.
+    pub(super) clips: &'a [String],
+    /// The frame of the timeline that it shows.
+    pub(super) shown: i64,
+    /// Its number in the film, from 0.
+    pub(super) number: i64,
+    /// The frames a second of the film.
+    pub(super) rate: Rate,
+    /// The timecode of the first frame of the film, where it has one.
+    pub(super) start: Option<Timecode>,
+}
+
+/// A refusal of the `burn_in` of `render.start`.
+fn refused(message: impl Into<String>) -> Fault {
+    Fault::params(message).with_data(json!({"reason": "burn_in"}))
+}
+
+/// A text that is burned in: one line, of 1 to [`MOST_TEXT`] characters.
+fn line_of(text: &str, what: &str) -> Result<String, Fault> {
+    let count = text.chars().count();
+    if count == 0 || count > MOST_TEXT || text.chars().any(char::is_control) {
+        return Err(refused(format!(
+            "burn_in: {what} is one line of 1 to {MOST_TEXT} characters"
+        )));
+    }
+    Ok(text.to_owned())
+}
+
+/// The picture of the file at `path`, as a still is read: its first frame, with its alpha.
+fn picture_of(path: &Path) -> Result<Arc<NativePicture>, Fault> {
+    let unread = |error: columbina_media::MediaError| {
+        refused(format!(
+            "burn_in: the picture {} of the watermark cannot be read: {error}",
+            path.display()
+        ))
+    };
+    if !path.is_absolute() {
+        return Err(refused(
+            "burn_in: the picture of the watermark is named by an absolute path",
+        ));
+    }
+    let mut reader = VideoDecoder::open(path, Hardware::Off).map_err(unread)?;
+    let first = reader.decoded_at(0).map_err(unread)?;
+    Converter::new()
+        .native(&first)
+        .map(Arc::new)
+        .map_err(unread)
+}
+
+impl Burn {
+    /// What `request` asks to be burned in, with the subtitles of the tracks `subtitles`
+    /// (those chosen, where `subtitle_formats` has `burned`); none where nothing is.
+    ///
+    /// # Errors
+    /// A watermark that is neither a picture nor a text, or both; a picture that cannot be
+    /// read; a text that is no one line; a line of data without a part; a place, a size or an
+    /// opacity beyond what it may be (`-32602`, `{"reason": "burn_in"}`).
+    pub(super) fn new(
+        request: Option<BurnRequest>,
+        subtitles: Vec<String>,
+    ) -> Result<Option<Burn>, Fault> {
+        let request = request.unwrap_or_default();
+        let wrong = || {
+            refused(
+                "burn_in: x and y are from -1 to 1, opacity above 0 to 1, the size of a text \
+                 0.01 to 0.5 of the height and of a picture 0.01 to 1 of the width",
+            )
+        };
+        let watermark = match request.watermark {
+            None => None,
+            Some(asked) => {
+                let place = (asked.anchor, asked.x, asked.y, asked.size, asked.opacity);
+                Some(match (&asked.image, &asked.text) {
+                    (Some(path), None) => (
+                        Mark::Image(picture_of(path)?),
+                        Place::of(place, Anchor::BottomRight, 0.15, (0.01, 1.0))
+                            .ok_or_else(wrong)?,
+                    ),
+                    (None, Some(text)) => (
+                        Mark::Text(line_of(text, "the text of the watermark")?),
+                        Place::of(place, Anchor::BottomRight, 0.04, (0.01, 0.5))
+                            .ok_or_else(wrong)?,
+                    ),
+                    _ => {
+                        return Err(refused(
+                            "burn_in: a watermark is an image or a text, one of the two",
+                        ))
+                    }
+                })
+            }
+        };
+        let data = match request.data {
+            None => None,
+            Some(asked) => {
+                let text = match &asked.text {
+                    Some(text) => Some(line_of(text, "the text of the data")?),
+                    None => None,
+                };
+                let any = asked.timecode
+                    || asked.source_timecode
+                    || asked.clip_name
+                    || asked.frame
+                    || text.is_some();
+                if !any {
+                    return Err(refused(
+                        "burn_in: the data are the timecode, the source timecode, the name of \
+                         the clip, the frame or a text, one at the least",
+                    ));
+                }
+                let place = (asked.anchor, asked.x, asked.y, asked.size, asked.opacity);
+                Some(Data {
+                    timecode: asked.timecode,
+                    source_timecode: asked.source_timecode,
+                    clip_name: asked.clip_name,
+                    frame: asked.frame,
+                    text,
+                    background: asked.background.unwrap_or(true),
+                    place: Place::of(place, Anchor::Bottom, 0.035, (0.01, 0.5))
+                        .ok_or_else(wrong)?,
+                })
+            }
+        };
+        if watermark.is_none() && data.is_none() && subtitles.is_empty() {
+            return Ok(None);
+        }
+        Ok(Some(Burn {
+            watermark,
+            data,
+            subtitles,
+        }))
+    }
+
+    /// The scene of what is burned into a frame of a film whose pictures are of `size`: the
+    /// watermark, the line of data over it, and the subtitles over both, not yet coloured.
+    pub(super) fn scene(&self, size: (u32, u32), frame: &Frame<'_>) -> Scene {
+        let mut scene = Scene {
+            width: size.0,
+            height: size.1,
+            ..Scene::default()
+        };
+        match &self.watermark {
+            Some((Mark::Image(picture), place)) => {
+                scene.layers.push(pictured(picture, place, size))
+            }
+            Some((Mark::Text(text), place)) => {
+                scene.layers.push(lettered(text, place, size, false));
+            }
+            None => {}
+        }
+        if let Some(data) = &self.data {
+            let line = data.line(frame);
+            if !line.is_empty() {
+                scene
+                    .layers
+                    .push(lettered(&line, &data.place, size, data.background));
+            }
+        }
+        if !self.subtitles.is_empty() {
+            scene.subtitles = crate::srt::burned(frame.timeline, &self.subtitles, frame.shown);
+        }
+        scene
+    }
+}
+
+impl Data {
+    /// The line at a frame of the film: its parts that are there, two spaces between them.
+    fn line(&self, frame: &Frame<'_>) -> String {
+        let mut parts = Vec::new();
+        if self.timecode {
+            let start = frame.start.unwrap_or(Timecode {
+                hours: 0,
+                minutes: 0,
+                seconds: 0,
+                frames: 0,
+                drop_frame: false,
+            });
+            let after = u64::try_from(frame.number).unwrap_or(0);
+            parts.push(start.after(after, frame.rate).to_string());
+        }
+        // The clip that is seen on top of the others, of those that have a name.
+        let top = |of: fn(&Project, &Timeline, &str, i64) -> Option<String>| {
+            frame
+                .clips
+                .iter()
+                .rev()
+                .find_map(|clip| of(frame.project, frame.timeline, clip, frame.shown))
+        };
+        if self.source_timecode {
+            parts.extend(top(source_timecode));
+        }
+        if self.clip_name {
+            parts.extend(top(clip_name));
+        }
+        if self.frame {
+            parts.push(frame.number.to_string());
+        }
+        parts.extend(self.text.clone());
+        parts.join("  ")
+    }
+}
+
+/// The name of clip `clip` of `timeline`, as it is burned in: the name of its media; none of a
+/// title, of a colour and of what is no clip. Clips have no names of their own in this model:
+/// where they have one (`Clip::name` of the model of markers and names), that name is what is
+/// read here, before the name of the media.
+fn clip_name(project: &Project, timeline: &Timeline, clip: &str, _frame: i64) -> Option<String> {
+    let found = timeline
+        .tracks
+        .iter()
+        .flat_map(|track| &track.clips)
+        .find(|each| each.id == clip)?;
+    let columbina_model::Source::Media { media, .. } = &found.source else {
+        return None;
+    };
+    project
+        .media
+        .iter()
+        .find(|item| item.id == *media)
+        .map(|item| item.name.clone())
+        .filter(|name| !name.is_empty())
+}
+
+/// The timecode of the source of clip `clip` at frame `frame` of the timeline, as it is burned
+/// in: absent. The media of this model says no timecode of its own; where it says one
+/// (`facts.timecode` of the model of markers and names), it is read here, counted on by the
+/// frames of the source that the clip has come to at the frame.
+fn source_timecode(
+    _project: &Project,
+    _timeline: &Timeline,
+    _clip: &str,
+    _frame: i64,
+) -> Option<String> {
+    None
+}
+
+/// A layer of a line of text burned in at `place` of a picture of `size`: white letters, as
+/// high as `place.size` of the height of the picture, with a box of half-opaque black behind
+/// them where `boxed`, a third of their height about them.
+fn lettered(text: &str, place: &Place, size: (u32, u32), boxed: bool) -> SceneLayer {
+    let whole = (f64::from(size.0), f64::from(size.1));
+    let letters = (place.size * whole.1).max(1.0);
+    let pad = if boxed { (letters / 3.0).round() } else { 0.0 };
+    // A line is a quarter higher than its letters, as the text is laid out; its width is not
+    // known before it is, so it is put by the side of it that its place lies on.
+    let high = (letters * 1.25).ceil() + 2.0 * pad;
+    let (_, y) = place.middle(whole, (0.0, high));
+    let margin = MARGIN * whole.1 + pad;
+    let align = place.anchor.across();
+    let x = match align {
+        TextAlign::Left => margin,
+        TextAlign::Center => whole.0 / 2.0,
+        TextAlign::Right => whole.0 - margin,
+    } + place.x * whole.0;
+    let style = Styled {
+        font: String::new(),
+        size: letters,
+        color: Rgba([255, 255, 255, 255]),
+        x: x / whole.0,
+        y: y / whole.1,
+        align,
+        stroke: None,
+        shadow: None,
+        background: boxed.then(|| TitleBackground {
+            color: Rgba([0, 0, 0, 128]),
+            padding: pad,
+            radius: 0.0,
+        }),
+        spans: Vec::new(),
+    };
+    #[allow(clippy::cast_possible_truncation, reason = "an opacity of 0 to 1")]
+    let opacity = place.opacity as f32;
+    SceneLayer {
+        source: Source::Title(Text {
+            text: text.to_owned(),
+            style,
+        }),
+        transform: Transform::NONE,
+        opacity,
+        color: columbina_compose::LayerColor::default(),
+        crop: Crop::NONE,
+        composite: Composite::Normal,
+    }
+}
+
+/// A layer of the picture of a watermark at `place` of a picture of `size`: as wide as
+/// `place.size` of the width, its shape kept.
+fn pictured(picture: &Arc<NativePicture>, place: &Place, size: (u32, u32)) -> SceneLayer {
+    let whole = (f64::from(size.0), f64::from(size.1));
+    let own = (f64::from(picture.width), f64::from(picture.height));
+    // A picture is fitted to the canvas first, and made larger or smaller about its middle.
+    let fitted = fit(whole, own);
+    let wide = place.size * whole.0;
+    let scale = if fitted.0 > 0.0 { wide / fitted.0 } else { 1.0 };
+    let (x, y) = place.middle(whole, (wide, fitted.1 * scale));
+    #[allow(clippy::cast_possible_truncation, reason = "an opacity of 0 to 1")]
+    let opacity = place.opacity as f32;
+    SceneLayer {
+        color: super::layer_color(picture),
+        source: Source::Picture(Arc::clone(picture), 0),
+        transform: Transform {
+            x: x / whole.0 - 0.5,
+            y: y / whole.1 - 0.5,
+            scale,
+            rotation: 0.0,
+        },
+        opacity,
+        crop: Crop::NONE,
+        composite: Composite::Normal,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use columbina_model::{Cue, Track, TrackKind};
+
+    use super::*;
+
+    fn request(asked: serde_json::Value) -> Option<BurnRequest> {
+        Some(serde_json::from_value(asked).unwrap())
+    }
+
+    fn reason(asked: serde_json::Value) -> String {
+        match Burn::new(request(asked), Vec::new()) {
+            Ok(_) => "taken".into(),
+            Err(fault) => fault.data.unwrap()["reason"].as_str().unwrap().to_owned(),
+        }
+    }
+
+    fn near(a: f64, b: f64) -> bool {
+        (a - b).abs() < 1e-9
+    }
+
+    #[test]
+    fn what_is_burned_in_is_checked_and_nothing_asked_is_nothing() {
+        assert!(Burn::new(None, Vec::new()).unwrap().is_none());
+        assert!(Burn::new(request(json!({})), Vec::new()).unwrap().is_none());
+        assert!(Burn::new(None, vec!["S1".into()]).unwrap().is_some());
+        for (asked, said) in [
+            (json!({"watermark": {"text": "Draft"}}), "taken"),
+            (json!({"watermark": {}}), "burn_in"),
+            (
+                json!({"watermark": {"text": "a", "image": "C:/logo.png"}}),
+                "burn_in",
+            ),
+            (json!({"watermark": {"text": ""}}), "burn_in"),
+            (json!({"watermark": {"text": "two\nlines"}}), "burn_in"),
+            (json!({"watermark": {"image": "logo.png"}}), "burn_in"),
+            (
+                json!({"watermark": {"text": "a", "opacity": 0.0}}),
+                "burn_in",
+            ),
+            (
+                json!({"watermark": {"text": "a", "opacity": 1.5}}),
+                "burn_in",
+            ),
+            (json!({"watermark": {"text": "a", "size": 0.6}}), "burn_in"),
+            (json!({"watermark": {"text": "a", "x": -1.5}}), "burn_in"),
+            (json!({"data": {}}), "burn_in"),
+            (json!({"data": {"background": false}}), "burn_in"),
+            (json!({"data": {"timecode": true}}), "taken"),
+            (
+                json!({"data": {"text": "Reel 1", "anchor": "top_left", "y": 0.1}}),
+                "taken",
+            ),
+        ] {
+            assert_eq!(reason(asked.clone()), said, "{asked}");
+        }
+        // A field that it has not, and a place that is none of the nine, are not read.
+        for asked in [
+            json!({"logo": {}}),
+            json!({"watermark": {"text": "a", "anchor": "middle"}}),
+            json!({"data": {"timecode": 1}}),
+        ] {
+            assert!(serde_json::from_value::<BurnRequest>(asked).is_err());
+        }
+        // What is left out: a text at the bottom right, letters 0.04 of the height, opaque;
+        // the data in the middle at the bottom, with their box.
+        let burn = Burn::new(
+            request(json!({"watermark": {"text": "Draft"}, "data": {"frame": true}})),
+            Vec::new(),
+        )
+        .unwrap()
+        .unwrap();
+        let (_, place) = burn.watermark.unwrap();
+        let unmoved = |anchor, size| Place {
+            anchor,
+            x: 0.0,
+            y: 0.0,
+            size,
+            opacity: 1.0,
+        };
+        assert_eq!(place, unmoved(Anchor::BottomRight, 0.04));
+        let data = burn.data.unwrap();
+        assert_eq!(data.place, unmoved(Anchor::Bottom, 0.035));
+        assert!(data.background && data.frame && !data.timecode);
+    }
+
+    #[test]
+    fn a_thing_is_put_by_the_same_place_of_itself_as_of_the_picture() {
+        let whole = (1920.0, 1080.0);
+        let at = |anchor, x, y| Place {
+            anchor,
+            x,
+            y,
+            size: 0.1,
+            opacity: 1.0,
+        };
+        // A margin of 27 pixels (0.025 of 1080) in from the edges that the place lies on.
+        for (anchor, middle) in [
+            (Anchor::TopLeft, (27.0 + 100.0, 27.0 + 50.0)),
+            (Anchor::Top, (960.0, 77.0)),
+            (Anchor::TopRight, (1920.0 - 127.0, 77.0)),
+            (Anchor::Left, (127.0, 540.0)),
+            (Anchor::Center, (960.0, 540.0)),
+            (Anchor::Right, (1793.0, 540.0)),
+            (Anchor::BottomLeft, (127.0, 1080.0 - 77.0)),
+            (Anchor::Bottom, (960.0, 1003.0)),
+            (Anchor::BottomRight, (1793.0, 1003.0)),
+        ] {
+            let got = at(anchor, 0.0, 0.0).middle(whole, (200.0, 100.0));
+            assert!(
+                near(got.0, middle.0) && near(got.1, middle.1),
+                "{anchor:?}: {got:?}"
+            );
+        }
+        // Moved by shares of the picture: a tenth of its width left, a fifth of its height up.
+        let got = at(Anchor::BottomRight, -0.1, -0.2).middle(whole, (200.0, 100.0));
+        assert!(
+            near(got.0, 1793.0 - 192.0) && near(got.1, 1003.0 - 216.0),
+            "{got:?}"
+        );
+    }
+
+    #[test]
+    fn a_picture_is_as_wide_as_its_share_of_the_frame_and_a_text_as_high() {
+        let picture = Arc::new(NativePicture {
+            width: 400,
+            height: 100,
+            ..NativePicture::default()
+        });
+        let place = Place {
+            anchor: Anchor::BottomRight,
+            x: 0.0,
+            y: 0.0,
+            size: 0.25,
+            opacity: 0.5,
+        };
+        // Fitted to 1920 × 1080 it is 1920 × 480; a quarter of the width is 480 × 120.
+        let layer = pictured(&picture, &place, (1920, 1080));
+        assert!(near(layer.transform.scale, 0.25), "{:?}", layer.transform);
+        let middle = (1920.0 - 27.0 - 240.0, 1080.0 - 27.0 - 60.0);
+        assert!(near(layer.transform.x, middle.0 / 1920.0 - 0.5));
+        assert!(near(layer.transform.y, middle.1 / 1080.0 - 0.5));
+        assert!((layer.opacity - 0.5).abs() < 1e-6);
+        assert!(matches!(layer.source, Source::Picture(_, 0)));
+        // A text: letters 0.05 of 1080 high, 54 pixels, a line of 68 with a box of 18 about
+        // it, its right side a margin and the box in from the right edge.
+        let place = Place {
+            size: 0.05,
+            ..place
+        };
+        let layer = lettered("01:00:00:00", &place, (1920, 1080), true);
+        let Source::Title(text) = &layer.source else {
+            panic!("a title");
+        };
+        let style = &text.style;
+        assert_eq!(text.text, "01:00:00:00");
+        assert!(near(style.size, 54.0));
+        assert_eq!(style.align, TextAlign::Right);
+        assert!(near(style.x * 1920.0, 1920.0 - 27.0 - 18.0), "{}", style.x);
+        assert!(
+            near(style.y * 1080.0, 1080.0 - 27.0 - (68.0 + 36.0) / 2.0),
+            "{}",
+            style.y
+        );
+        let behind = style.background.as_ref().unwrap();
+        assert_eq!(behind.color, Rgba([0, 0, 0, 128]));
+        assert!(near(behind.padding, 18.0));
+        // Without a box it has none, and lies a margin in.
+        let bare = lettered("Draft", &place, (1920, 1080), false);
+        let Source::Title(text) = &bare.source else {
+            panic!("a title");
+        };
+        assert!(text.style.background.is_none());
+        assert!(near(text.style.x * 1920.0, 1920.0 - 27.0));
+    }
+
+    #[test]
+    fn the_data_are_the_parts_asked_for_in_their_order_and_the_subtitles_those_chosen() {
+        let mut project = Project::sample();
+        let mut track = Track::new("S1", TrackKind::Subtitle);
+        track.enabled = false;
+        track.cues = vec![Cue {
+            id: "q1".into(),
+            start: 10,
+            length: 5,
+            text: "Hidden, and burned in".into(),
+        }];
+        project.timelines[0].tracks.push(track);
+        let timeline = &project.timelines[0];
+        let rate = Rate {
+            num: 30000,
+            den: 1001,
+        };
+        let clips: Vec<String> = timeline
+            .tracks
+            .iter()
+            .flat_map(|track| &track.clips)
+            .map(|clip| clip.id.clone())
+            .collect();
+        let frame = |number, start| Frame {
+            project: &project,
+            timeline,
+            clips: &clips,
+            shown: 12,
+            number,
+            rate,
+            start,
+        };
+        let burn = Burn::new(
+            request(
+                json!({"data": {"timecode": true, "source_timecode": true, "frame": true,
+                "text": "Reel 1"}}),
+            ),
+            vec!["S1".into()],
+        )
+        .unwrap()
+        .unwrap();
+        let data = burn.data.clone().unwrap();
+        // Without a start timecode, from 00:00:00:00, counted without dropping; the source
+        // says no timecode, and that part is not there.
+        assert_eq!(data.line(&frame(31, None)), "00:00:01:01  31  Reel 1");
+        // From a start that drops frames: a minute on, two numbers are dropped.
+        let start = Timecode {
+            hours: 1,
+            minutes: 0,
+            seconds: 59,
+            frames: 28,
+            drop_frame: true,
+        };
+        assert_eq!(data.line(&frame(2, Some(start))), "01:01:00;02  2  Reel 1");
+        // The name of the clip is that of its media, of the clip on top that has one.
+        let named = Data {
+            timecode: false,
+            source_timecode: false,
+            frame: false,
+            text: None,
+            clip_name: true,
+            ..data
+        };
+        let name = clips
+            .iter()
+            .rev()
+            .find_map(|clip| clip_name(&project, timeline, clip, 12));
+        assert_eq!(
+            named.line(&frame(0, None)),
+            name.clone().unwrap_or_default()
+        );
+        assert_eq!(source_timecode(&project, timeline, &clips[0], 12), None);
+        // The scene: of the size of the pictures, the line of data its one layer, and the
+        // subtitles of the track chosen, though it is hidden, at the frame shown.
+        let scene = burn.scene((1280, 720), &frame(31, None));
+        assert_eq!(
+            (scene.width, scene.height, scene.layers.len()),
+            (1280, 720, 1)
+        );
+        assert_eq!(scene.subtitles, ["Hidden, and burned in"]);
+        let Source::Title(text) = &scene.layers[0].source else {
+            panic!("a title");
+        };
+        assert_eq!(text.text, "00:00:01:01  31  Reel 1");
+        // A frame that no cue covers has no subtitles.
+        let later = Frame {
+            shown: 20,
+            ..frame(40, None)
+        };
+        assert!(burn.scene((1280, 720), &later).subtitles.is_empty());
+    }
+}

@@ -243,7 +243,7 @@ Before `hello`, every other request is refused with `-32600`.
 | `track.stop` | `{job}` | `{}`; the track ends between frames, keeping what it tracked (a measure of `track.stabilize` keeps nothing) |
 | `track.edit` | `{grade,node,window,revision?,edit:{kind,...}}` | `{revision}`; one step to undo (see Window tracking) |
 | `track.stabilize` | `{timeline,clip,revision,method?}` | `{job,first,last,frame_size,method}` at once, then `track.progress` and `track.state`; the motion of the whole picture of the clip measured over every frame that it shows, and written as the analysis of its stabilizer at the end, one step to undo (see The stabilizer) |
-| `render.start` | `{"timeline":"t1", "path":"<file>", "codec":"h264", "quality":"high", "range"?:{"from":0,"to":250}, "subtitle_tracks"?:["S1"], "subtitle_formats"?:["srt"], "replace"?:false, "revision"?:n, "audio"?:{"bus"?, "buses"?, "split_channels"?, "rate"?, "codec"?, "bitrate"?, "normalize"?}, "profile"?:"hq", "alpha"?:false, "size"?:{"width", "height", "scaling"?}, "bitrate"?:{"average", "max"?}, "keyframe_interval"?:n, "b_frames"?:n, "encoder"?:"hevc_nvenc", "start_timecode"?:"01:00:00:00", "rate"?:{"num":30000,"den":1001}, "rate_conversion"?:"nearest"}`, or with `"video":null` and no `codec` or `quality` (and nothing else of a picture) for the sound alone | `{"job": "render-1"}` (see Rendering a timeline, and The sound of an export) |
+| `render.start` | `{"timeline":"t1", "path":"<file>", "codec":"h264", "quality":"high", "range"?:{"from":0,"to":250}, "subtitle_tracks"?:["S1"], "subtitle_formats"?:["srt"], "burn_in"?:{"watermark"?, "data"?}, "replace"?:false, "revision"?:n, "audio"?:{"bus"?, "buses"?, "split_channels"?, "rate"?, "codec"?, "bitrate"?, "normalize"?}, "profile"?:"hq", "alpha"?:false, "size"?:{"width", "height", "scaling"?}, "bitrate"?:{"average", "max"?}, "keyframe_interval"?:n, "b_frames"?:n, "encoder"?:"hevc_nvenc", "start_timecode"?:"01:00:00:00", "rate"?:{"num":30000,"den":1001}, "rate_conversion"?:"nearest"}`, or with `"video":null` and no `codec` or `quality` (and nothing else of a picture) for the sound alone | `{"job": "render-1"}` (see Rendering a timeline, and The sound of an export) |
 | `render.cancel` | `{"job": "render-1"}` | `{}` |
 | `audio.meters` | `{"timeline": "t1", "reset"?: false}` | what the meters of the timeline show now: `{"timeline", "playing", "rate": 30, "scale", "strips": [...], "control_room", "loudness": {...}, "lost"}` (see Meters, loudness and the analysis of sound) |
 | `audio.loudness` | `{"timeline": "t1", "action"?: "start" \| "pause" \| "reset" \| "reset_peak"}` | the loudness meter after the action: `{"running", "standard", "target", "momentary", ...}` |
@@ -6987,7 +6987,7 @@ commits to it; and any client may send transactions. So:
 | `-32700` | the line is not JSON (id `null`) | |
 | `-32600` | not a request object, `jsonrpc` is not `"2.0"`, no `method`, a bad `id` (answered with id `null`), a request before `hello`, a second `hello`, a `hello` of another protocol, a line over 16 MiB, `view.*` or `engine.yield` from a client that is not the desktop | `{"reason": "protocol", "supported": [2]}` for a `hello` of another protocol |
 | `-32601` | no such method; `view.*` (but `view.sample` of a frame drawn off screen), `transport.*` and `scopes.*` (but `scopes.statistics` of a frame drawn off screen) in a `--headless` engine; `media.make_proxy` in an engine that makes no proxies; `engine.yield` in an engine that is not headless | |
-| `-32602` | params are not what the method takes (or not an object); an operation that cannot be read; a bad `$name`; a speed of `transport.play` out of −8…8 or 0; `transport.scrub_audio`, `transport.loop` or `transport.play_range` of the source monitor (`{"reason": "monitor"}`); a range of `transport.play_range` that begins before 0 or does not end after it begins (`{"reason": "range"}`); a `level` of `audio.monitor` over 0 dB (`{"reason": "level"}`); `transport.load` of media or a timeline not in the project; `timeline.duration` of a timeline not there; `media.import` or `media.inspect` with no paths or a relative path; `media.thumbnail`, `media.waveform` or `media.make_proxy` of media not there; `media.metadata` of media not there or whose picture is not a still (`{"reason": "not_still", "media": "..."}`); `media.waveform` of a `stream` that is not a stream of sound of the media, or of a `mix` naming a source channel that the media does not have; `media.thumbnail` of a frame outside the media, a height outside 1…270 or a width over 16384; a bad parent or rectangle of `view.*`; `render.start` with a bad path, codec, quality, `profile`, `alpha`, `size`, `bitrate`, `keyframe_interval`, `b_frames`, `encoder`, `start_timecode`, timeline, range (an empty timeline has none, so it cannot be exported), `subtitle_tracks` or `audio` (see The sound of an export), and `render.cancel` of a job that is not there; `scopes.*` with bad settings, a scope that is not the connection's, too many scopes or bins out of range; `luts.list` with a `folder` outside the roots; `grade.export_lut` of a size, path, grade or node that it does not take; `transaction.apply` with a `gesture` id that is empty or longer than 64 characters; `view.sample` off the frame or of an even size, and `view.sample` or `scopes.statistics` naming a node that cannot be drawn; `viewer.fusion`, or a `fusion` of `view.sample` or `scopes.statistics`, naming a clip or a node of a composition that the timeline has not | `{"index": i, "reason": "invalid_op"}` for an operation that cannot be read; see names above; `{"reason": "speed"}`; `{"index": i, "path": "...", "reason": "relative"}`; `{"reason": "parent"}` or `{"reason": "rect"}` (`view.*`); `{"reason": "missing", "media": "..."}` or `{"reason": "missing", "timeline": "..."}` (`render.start` too); `{"reason": "stream", "stream": n}` (`media.waveform`, also of a `mix`); `{"reason": "channel", "stream": n, "channel": c}` (a `mix` of `media.waveform`); `{"reason": "out_of_range", "frame": n}`; `{"reason": "subtitle_track", "track": "..."}` for a `subtitle_tracks` entry that is not a subtitle track of the timeline, or is named twice; `{"reason": "subtitle_format"}` for `subtitle_formats` that cannot be; `{"reason": "profile" \| "alpha" \| "size" \| "video_bitrate" \| "keyframe_interval" \| "b_frames" \| "encoder" \| "start_timecode" \| "frame_rate" \| "hdr_codec"}` (the picture of `render.start`, see The picture of an export); `{"reason": "bus" \| "rate" \| "audio_codec" \| "bitrate" \| "standard" \| "target" \| "channels" \| "tracks" \| "normalize", ...}` (the `audio` of `render.start`); `{"reason": "settings" \| "missing" \| "too_many" \| "bins", ...}` (`scopes.*`, see Scopes); `{"reason": "outside_roots", "folder": "..."}` (`luts.list`); `{"reason": "size" \| "path" \| "missing" \| "not_a_corrector" \| "cannot_bake", ...}` (`grade.export_lut`, see Generate LUT); `{"reason": "gesture"}`; `{"reason": "outside" \| "size" \| "monitor" \| "node" \| "grade" \| "timeline" \| "clip"}` (see Samples and the pointer); `{"reason": "clip" \| "wrong_track" \| "node" \| "monitor" \| "fusion", ...}` (see The Fusion view) |
+| `-32602` | params are not what the method takes (or not an object); an operation that cannot be read; a bad `$name`; a speed of `transport.play` out of −8…8 or 0; `transport.scrub_audio`, `transport.loop` or `transport.play_range` of the source monitor (`{"reason": "monitor"}`); a range of `transport.play_range` that begins before 0 or does not end after it begins (`{"reason": "range"}`); a `level` of `audio.monitor` over 0 dB (`{"reason": "level"}`); `transport.load` of media or a timeline not in the project; `timeline.duration` of a timeline not there; `media.import` or `media.inspect` with no paths or a relative path; `media.thumbnail`, `media.waveform` or `media.make_proxy` of media not there; `media.metadata` of media not there or whose picture is not a still (`{"reason": "not_still", "media": "..."}`); `media.waveform` of a `stream` that is not a stream of sound of the media, or of a `mix` naming a source channel that the media does not have; `media.thumbnail` of a frame outside the media, a height outside 1…270 or a width over 16384; a bad parent or rectangle of `view.*`; `render.start` with a bad path, codec, quality, `profile`, `alpha`, `size`, `bitrate`, `keyframe_interval`, `b_frames`, `encoder`, `start_timecode`, timeline, range (an empty timeline has none, so it cannot be exported), `subtitle_tracks` or `audio` (see The sound of an export), and `render.cancel` of a job that is not there; `scopes.*` with bad settings, a scope that is not the connection's, too many scopes or bins out of range; `luts.list` with a `folder` outside the roots; `grade.export_lut` of a size, path, grade or node that it does not take; `transaction.apply` with a `gesture` id that is empty or longer than 64 characters; `view.sample` off the frame or of an even size, and `view.sample` or `scopes.statistics` naming a node that cannot be drawn; `viewer.fusion`, or a `fusion` of `view.sample` or `scopes.statistics`, naming a clip or a node of a composition that the timeline has not | `{"index": i, "reason": "invalid_op"}` for an operation that cannot be read; see names above; `{"reason": "speed"}`; `{"index": i, "path": "...", "reason": "relative"}`; `{"reason": "parent"}` or `{"reason": "rect"}` (`view.*`); `{"reason": "missing", "media": "..."}` or `{"reason": "missing", "timeline": "..."}` (`render.start` too); `{"reason": "stream", "stream": n}` (`media.waveform`, also of a `mix`); `{"reason": "channel", "stream": n, "channel": c}` (a `mix` of `media.waveform`); `{"reason": "out_of_range", "frame": n}`; `{"reason": "subtitle_track", "track": "..."}` for a `subtitle_tracks` entry that is not a subtitle track of the timeline, or is named twice; `{"reason": "subtitle_format"}` for `subtitle_formats` that cannot be; `{"reason": "burn_in"}` for a `burn_in` that cannot be; `{"reason": "profile" \| "alpha" \| "size" \| "video_bitrate" \| "keyframe_interval" \| "b_frames" \| "encoder" \| "start_timecode" \| "frame_rate" \| "hdr_codec"}` (the picture of `render.start`, see The picture of an export); `{"reason": "bus" \| "rate" \| "audio_codec" \| "bitrate" \| "standard" \| "target" \| "channels" \| "tracks" \| "normalize", ...}` (the `audio` of `render.start`); `{"reason": "settings" \| "missing" \| "too_many" \| "bins", ...}` (`scopes.*`, see Scopes); `{"reason": "outside_roots", "folder": "..."}` (`luts.list`); `{"reason": "size" \| "path" \| "missing" \| "not_a_corrector" \| "cannot_bake", ...}` (`grade.export_lut`, see Generate LUT); `{"reason": "gesture"}`; `{"reason": "outside" \| "size" \| "monitor" \| "node" \| "grade" \| "timeline" \| "clip"}` (see Samples and the pointer); `{"reason": "clip" \| "wrong_track" \| "node" \| "monitor" \| "fusion", ...}` (see The Fusion view) |
 | `-32001` | a transaction, undo or redo was refused; the project is exactly as it was; or `render.start` or `photo.export` was refused before anything was written or taken away (with `{"reason":"stopping"}` while the engine is stopping; with no `data` when the export could not be started) | the refusal, below |
 | `-32002` | `media.import` or `media.inspect`: a file cannot be read; nothing was added. `transport.load`, `media.thumbnail`, `media.waveform`: the file of the media cannot be opened or decoded. `media.metadata`: the file of the still cannot be opened or read. The analysis of the engine stopped (no `data`) | `{"path": "<as sent>", "reason": "...", "message": "..."}`, below |
 | `-32003` | `view.*`: the view cannot be made, there is none, or its window is gone | `{"reason": "..."}`, see The view |
@@ -7238,10 +7238,12 @@ Tracks not listed are omitted, shown or not; a listed track with no cue in the r
 an empty SRT.
 
 `subtitle_formats` says how the tracks of `subtitle_tracks` are written: a list of `srt`,
-`vtt` and `embedded`, each once and in any order; left out, `["srt"]`, as it always was. An
-empty list, a way named twice, or `embedded` for a file that holds no track of subtitles (an
-`.mxf`, or the sound alone) is refused with `-32602` and `{"reason":"subtitle_format"}` before
-anything is written.
+`vtt`, `embedded` and `burned`, each once and in any order; left out, `["srt"]`, as it always
+was. An empty list, a way named twice, `embedded` for a file that holds no track of subtitles
+(an `.mxf`, or the sound alone), or `burned` for the sound alone is refused with `-32602` and
+`{"reason":"subtitle_format"}` before anything is written. `burned` draws the cues into the
+picture (see What is burned into the picture); it writes nothing beside the film unless `srt`
+or `vtt` is asked for with it.
 
 - `srt`: the SRT beside the film, as above.
 - `vtt`: WebVTT beside the film, a file for each track named as its SRT is but `.vtt`
@@ -7313,6 +7315,53 @@ alone (`{"reason": "hdr_codec"}`). An `.mxf` holds DNxHR and no other picture, a
 48, 50, 60, 72, 75, 90, 96, 100 or 120 frames a second, or at 1000/1001 of one of those but 25,
 50, 75 and 100 (a timeline of another rate is refused with `{"reason": "frame_rate"}`), and its
 sound is PCM of 24 bits at 48 kHz and no other (see The sound of an export).
+
+### What is burned into the picture
+
+Subtitles (`"burned"` in `subtitle_formats`), a watermark and a line of data (`burn_in`) are
+drawn into the picture itself. They are one scene of their own for each frame, of the size of
+the pictures of the file, composed on the card over the picture **once it is scaled to the
+size of the file (`size`) and went through its output transform**, the last thing before it is
+made Y'CbCr and read back: so letters are drawn at the size that they are written at, whatever
+the size of the timeline, and are as sharp as that size has them. Their colours are those of
+titles: Rec.709, white at the Graphics White Level of the project's colour management, and
+then through the Output LUT and the output transform; so in an output of HDR what is burned in
+is where a title of the timeline is, not at the peak. A film with `alpha` takes none of it
+(`{"reason": "burn_in"}`), nor does the sound alone. A film into which nothing is burned is
+rendered as it always was.
+
+- **Subtitles.** The cues of the tracks of `subtitle_tracks`, shown or hidden, that cover the
+  frame of the timeline that the frame of the film shows, a track at a time in their order:
+  drawn as the viewer draws the subtitles of a timeline, white with a black outline, in the
+  middle, their bottom a twentieth of the height above the bottom, letters a twentieth of the
+  height of the picture of the file high. (The model has no style of a track or of a cue;
+  where it has one, it is read where these are drawn.)
+- **`burn_in.watermark`**: `{"image": "<absolute path>"}` (a still, as media of stills is read:
+  PNG, TIFF, OpenEXR, with its alpha) or `{"text": "…"}` (one line of 1 to 256 characters,
+  white), one of the two, with where it is put (below).
+- **`burn_in.data`**: one line of the parts asked for, in this order, two spaces between them:
+  `"timecode": true` (the record timecode: `start_timecode` counted on by the frames of the
+  film, at the rate of the film, passing over the numbers that a drop-frame timecode drops;
+  from `00:00:00:00` where no `start_timecode` is given), `"source_timecode": true` (the
+  timecode of the source of the clip on top; this model's media says none, and the part is
+  left out until it does), `"clip_name": true` (the name of the clip seen on top of the others
+  that has one: the name of its media, in this model), `"frame": true` (the number of the
+  frame of the film, from 0), `"text": "…"` (one line). One part at the least. `"background"`
+  (true where left out) lays a box of half-opaque black behind the line, a third of the height
+  of its letters about it.
+- **Where each is put**: `"anchor"` is one of `top_left`, `top`, `top_right`, `left`,
+  `center`, `right`, `bottom_left`, `bottom`, `bottom_right` (`bottom_right` of a watermark and
+  `bottom` of the data where left out): that place of the thing lies at that place of the
+  picture, 0.025 of the height of the picture in from the edges that the place lies on; `"x"`
+  and `"y"` (−1 to 1, 0 where left out) move it by that share of the width to the right and of
+  the height down. `"size"` is the height of the letters of a text as a share of the height of
+  the picture (0.01 to 0.5; 0.04 of a watermark and 0.035 of the data where left out), and the
+  width of an image as a share of the width of the picture (0.01 to 1; 0.15), its shape kept.
+  `"opacity"` is above 0 and at most 1 (1 where left out).
+
+The watermark lies under the line of data, and the subtitles over both. What cannot be is
+refused with `-32602` and `{"reason": "burn_in"}` before anything is written; unknown fields
+are refused.
 
 ### The sound of an export
 

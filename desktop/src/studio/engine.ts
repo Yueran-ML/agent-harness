@@ -2186,6 +2186,21 @@ export interface PageMethods {
   'view.display': ViewDisplay;
   'view.viewport': ViewViewport & Partial<{ instance: number; geometry: ViewGeometry; buttons: ViewPointer['buttons'] }>;
   'render.cancel': Record<string, never>;
+  // The render queue of the project, and the render presets (PROTOCOL.md, "The render queue" and "Render presets"). Jobs are added
+  // and changed, and files of presets read and written, by the main process, which names the files (see the mirror's test).
+  'render.queue.list': import('./render/queue').RenderQueue;
+  'render.queue.remove': { removed: string[] };
+  'render.queue.reorder': Record<string, never>;
+  'render.queue.clear': { removed: string[] };
+  'render.queue.start': { started: string[] };
+  'render.queue.stop': { stopped: string | null };
+  'render.queue.retry': { jobs: import('./render/queue').RenderJob[] };
+  'render.presets.list': { presets: import('./render/queue').RenderPreset[]; unusable: import('./render/queue').UnusableRenderPreset[] };
+  'render.presets.get': import('./render/queue').RenderPreset;
+  'render.presets.save': import('./render/queue').RenderPreset;
+  'render.presets.rename': import('./render/queue').RenderPreset;
+  'render.presets.remove': { removed: string };
+  'render.presets.apply': import('./render/queue').RenderPresetApplied;
   'transport.load': TransportState;
   'transport.play': Record<string, never>;
   'transport.pause': Record<string, never>;
@@ -2302,6 +2317,12 @@ export interface EngineNotifications {
   /** The waveform of media, or of one of its streams, is made: ask for it again. */
   'media.waveform': { media: string; stream?: number; mix?: ChannelSource[]; remix?: number };
   'render.progress': RenderProgress;
+  /** The render queue, each time its table or whether it runs changes: the one of the greatest serial is kept. */
+  'render.queue.changed': import('./render/queue').RenderQueue;
+  /** What the export of a job of the queue tells: never told as `render.progress` too. */
+  'render.queue.progress': import('./render/queue').RenderQueueProgress;
+  /** The render presets of this user were changed: list them again. */
+  'render.presets.changed': Record<string, never>;
   'scopes.frame': ScopeFrame;
   'gallery.changed': Record<string, never>;
   'window_presets.changed': Record<string, never>;

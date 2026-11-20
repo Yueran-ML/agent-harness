@@ -1914,6 +1914,93 @@ export interface RenderPicture {
   start_timecode?: string;
 }
 
+// Phase 5 (Deliver), T5: the `hdr` of `render.start` (PROTOCOL.md, The HDR of an export). No page
+// asks for any of it yet, and the main process hands none of it on. A page that offers HDR Vivid
+// names it "HDR Vivid 元数据（未经认证）" / "HDR Vivid metadata (uncertified)" and shows no logo.
+
+/** The base curve of a set of HDR Vivid tone mapping parameters, by the codes of the syntax (T/UWA 005.1, 7.4.10 to 7.4.19). */
+export interface RenderVividBase {
+  /** 14 bits: `m_p` × 16383 / 10. */
+  m_p: number;
+  /** 6 bits: `m_m` × 10. */
+  m_m: number;
+  /** 10 bits: `m_a` × 1023. */
+  m_a: number;
+  /** 10 bits: `m_b` × 1023 / 0.25. */
+  m_b: number;
+  /** 6 bits: `m_n` × 10. */
+  m_n: number;
+  k1: 0 | 1;
+  k2: 0 | 1;
+  /** 1, or 2 for the maximum of the frame. */
+  k3: 1 | 2;
+  /** 3 bits: how a display of another luminance than the target adjusts the curve; 0 where left out. */
+  delta_mode?: number;
+  /** 7 bits: the factor of that adjustment × 127; 0 where left out. */
+  delta?: number;
+}
+
+/** An interval of cubic spline of a set of HDR Vivid tone mapping parameters, by the codes of the syntax (7.4.22 to 7.4.27). */
+export interface RenderVividSpline {
+  mode: 0 | 1 | 2 | 3;
+  /** 8 bits: of the modes 0 and 2, and of no other. */
+  mb?: number;
+  /** 12 bits: the threshold × 4095. */
+  th: number;
+  /** 10 bits each: the offsets above the threshold × 1023 / 0.25. */
+  delta1: number;
+  delta2: number;
+  /** 8 bits: (the strength + 1) × 255 / 2. */
+  strength: number;
+}
+
+/** A set of HDR Vivid tone mapping parameters, for one display. */
+export interface RenderVividSet {
+  /** 12 bits: the most luminance of the display in PQ × 4095; 2080 says SDR. */
+  target: number;
+  base?: RenderVividBase;
+  /** None, one or two. */
+  splines?: RenderVividSpline[];
+}
+
+/** The `hdr.vivid` of `render.start`: HDR Vivid metadata, of a film of PQ written as HEVC of 10 bits into `.mp4` or `.mov`. */
+export interface RenderVivid {
+  enabled: boolean;
+  /** Whether a frame carries the statistics of its own picture (the default) or of its whole scene, measured in a pass before the film is written. */
+  statistics?: 'frame' | 'scene';
+  /** `display` (the default): no curve, a display makes its own. `base`: the base curve of each display of `targets`. `given`: the sets of `sets`. */
+  curve?: 'display' | 'base' | 'given';
+  /** Of `base`: the most nits of one or two displays, each more than 100 and no more than 10000. */
+  targets?: number[];
+  /** Of `given`: one or two sets of parameters. */
+  sets?: RenderVividSet[];
+  /** The gains of colour saturation, no more than seven, each the gain × 128 (8 bits). */
+  saturation?: number[];
+}
+
+/** The `hdr` of `render.start`: of a film whose output is of PQ. */
+export interface RenderHdr {
+  /** The light of the content known before the first frame: measured in a pass of its own, or given in nits; left out, measured as the film is written and said by the file alone. */
+  light?: 'measure' | { max_cll: number; max_fall: number };
+  vivid?: RenderVivid;
+}
+
+/** The light of the content of a film of PQ, as the end of its export tells it: measured of the frames written, what the file says, and whether the encoder was told it before the first frame. */
+export interface RenderLight {
+  max_cll: number;
+  max_fall: number;
+  written: { max_cll: number; max_fall: number };
+  stream: boolean;
+}
+
+/** That HDR Vivid metadata was written, as the end of an export tells it: of how many frames, and that the file was read back. */
+export interface RenderVividWritten {
+  frames: number;
+  statistics: 'frame' | 'scene';
+  curve: 'display' | 'base' | 'given';
+  verified: true;
+}
+
 /**
  * How the subtitle tracks of an export (`subtitle_tracks`) are written, as `render.start` takes it
  * in `subtitle_formats`: as SRT beside the film (where it is left out), as WebVTT beside it, or as
@@ -1961,6 +2048,12 @@ export interface RenderProgress {
   message?: string;
   /** What Audio Normalization did, once it has measured. */
   normalization?: RenderNormalization;
+  /** While the film is drawn once before it is written, to measure its light or the statistics of its scenes: how far that pass is; `frame` stays 0 meanwhile. */
+  light_pass?: { frame: number; frames: number };
+  /** At the end of a film of PQ: the light of its content. */
+  light?: RenderLight;
+  /** At the end of a film with HDR Vivid metadata: that it was written and read back. */
+  vivid?: RenderVividWritten;
 }
 
 /** A channel of a meter, as `audio.meters` gives it (PROTOCOL.md, "Meters, loudness and the analysis of sound"): dB (`null` for silence), and where on the scale, 0 to 1. */

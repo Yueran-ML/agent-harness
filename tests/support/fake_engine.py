@@ -178,6 +178,81 @@ _PICTURE_FIELDS = {
 picture of an export)."""
 
 
+_VIVID_FIELDS = {"enabled", "statistics", "curve", "targets", "sets", "saturation"}
+"""What the ``hdr.vivid`` of ``render.start`` takes (``PROTOCOL.md``, The HDR of an export)."""
+
+
+def _whole(value: object, least: int, most: object) -> bool:
+    """Whether ``value`` is a whole number from ``least`` to ``most``, itself a whole number."""
+    if type(value) is not int or type(most) is not int:
+        return False
+    return least <= value <= most
+
+
+def _hdr_refusal(hdr: object, codec: str, path: Path, alone: bool) -> tuple[str, str] | None:
+    """Why the ``hdr`` of a ``render.start`` is refused, its reason and its field; else ``None``.
+
+    As the engine checks it, but for the output of the project, which the fake takes to be of
+    PQ wherever ``hdr`` is asked of a film.
+    """
+    if not isinstance(hdr, dict):
+        return ("params", "hdr")
+    asked = cast("dict[str, Any]", hdr)
+    if set(asked) - {"light", "vivid"}:
+        return ("params", "hdr")
+    light: object = asked.get("light")
+    vivid: object = asked.get("vivid", {})
+    if not isinstance(vivid, dict):
+        return ("params", "vivid")
+    said = cast("dict[str, Any]", vivid)
+    if said and (set(said) - _VIVID_FIELDS or not isinstance(said.get("enabled"), bool)):
+        return ("params", "vivid")
+    enabled = said.get("enabled") is True
+    if alone and (light is not None or enabled):
+        return ("hdr", "hdr")
+    if isinstance(light, dict):
+        given = cast("dict[str, Any]", light)
+        if set(given) != {"max_cll", "max_fall"}:
+            return ("params", "light")
+        cll, fall = given["max_cll"], given["max_fall"]
+        if not _whole(cll, 1, 10000) or not _whole(fall, 1, cll):
+            return ("hdr_light", "light")
+    elif light is not None and light != "measure":
+        return ("params", "light")
+    return _vivid_refusal(said, codec, path) if enabled else None
+
+
+def _vivid_refusal(said: dict[str, Any], codec: str, path: Path) -> tuple[str, str] | None:
+    """Why an enabled ``hdr.vivid`` is refused, its reason and its field; else ``None``."""
+    if codec != "hevc":
+        return ("hdr_vivid", "codec")
+    if path.suffix.lower() not in (".mp4", ".mov"):
+        return ("hdr_vivid", "path")
+    curve = said.get("curve", "display")
+    if said.get("statistics", "frame") not in ("frame", "scene"):
+        return ("params", "vivid")
+    if curve not in ("display", "base", "given"):
+        return ("params", "vivid")
+    targets: object = said.get("targets")
+    if targets is not None or curve == "base":
+        nits = cast("list[object]", targets) if isinstance(targets, list) else []
+        fit = all(type(one) in (int, float) and 100 < cast("float", one) <= 10000 for one in nits)
+        twice = len(set(map(str, nits))) != len(nits)
+        if curve != "base" or len(nits) not in (1, 2) or not fit or twice:
+            return ("hdr_vivid", "targets")
+    sets: object = said.get("sets")
+    if sets is not None or curve == "given":
+        count = len(cast("list[object]", sets)) if isinstance(sets, list) else 0
+        if curve != "given" or count not in (1, 2):
+            return ("hdr_vivid", "sets")
+    gains: object = said.get("saturation")
+    if gains is not None:
+        codes = cast("list[object]", gains) if isinstance(gains, list) else [None]
+        if len(codes) > 7 or not all(_whole(gain, 0, 255) for gain in codes):
+            return ("hdr_vivid", "saturation")
+    return None
+
+
 def _even_side(side: object) -> bool:
     """Whether ``side`` is a side of the picture of a file: even, from 2 to 16384."""
     if not isinstance(side, int) or isinstance(side, bool):
@@ -671,6 +746,14 @@ class Fake:
         if params.get("alpha") and profile not in ("4444", "4444xq"):
             message = "alpha is exported as prores of the profile 4444 or 4444xq"
             raise RefusedError(-32602, message, {"reason": "alpha"})
+        if "hdr" in params:
+            refused = _hdr_refusal(params["hdr"], codec, path, alone)
+            if refused is not None:
+                reason, field = refused
+                why = {"reason": reason}
+                if reason != "params":
+                    why["field"] = field
+                raise RefusedError(-32602, f"hdr: {field} is not as it is taken", why)
         formats: object = params.get("subtitle_formats", ["srt"])
         ways = cast("list[object]", formats) if isinstance(formats, list) else []
         if (
@@ -1370,6 +1453,33 @@ class Fake:
         if asking in self.connections:
             asking.send({"jsonrpc": "2.0", "method": method, "params": params})
 
+    def _hdr_told(self, job: str, frames: int) -> dict[str, Any]:
+        """What the end of a render tells of its ``hdr``: ``light`` and ``vivid``, where asked.
+
+        The fake measures nothing: a film asked to measure its light, or given none, has 1000
+        and 400 nits; one given its light has what it was given.
+        """
+        asked: object = self.rendered[int(job[1:]) - 1].get("hdr")
+        if not isinstance(asked, dict):
+            return {}
+        hdr = cast("dict[str, Any]", asked)
+        measured = {"max_cll": 1000, "max_fall": 400}
+        light: object = hdr.get("light")
+        written = cast("dict[str, Any]", light) if isinstance(light, dict) else measured
+        told: dict[str, Any] = {
+            "light": {**measured, "written": dict(written), "stream": light is not None}
+        }
+        vivid: object = hdr.get("vivid")
+        if isinstance(vivid, dict) and cast("dict[str, Any]", vivid).get("enabled") is True:
+            said = cast("dict[str, Any]", vivid)
+            told["vivid"] = {
+                "frames": frames,
+                "statistics": said.get("statistics", "frame"),
+                "curve": said.get("curve", "display"),
+                "verified": True,
+            }
+        return told
+
     def _progress(self, job: str, path: Path, frames: int, frame: int) -> None:
         """Tell how far a render has come, and go on with it a moment later."""
         if self.jobs.get(job) != "running":
@@ -1388,6 +1498,7 @@ class Fake:
         if self.render_end == "done":
             path.write_bytes(b"a film of the fake engine")
             told.update(path=str(path), encoder="h264_fake")
+            told.update(self._hdr_told(job, frames))
         else:
             told["message"] = "the encoder failed"
         self.tell("render.progress", {**told, "state": self.render_end})

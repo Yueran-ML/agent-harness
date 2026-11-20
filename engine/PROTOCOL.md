@@ -245,6 +245,15 @@ Before `hello`, every other request is refused with `-32600`.
 | `track.stabilize` | `{timeline,clip,revision,method?}` | `{job,first,last,frame_size,method}` at once, then `track.progress` and `track.state`; the motion of the whole picture of the clip measured over every frame that it shows, and written as the analysis of its stabilizer at the end, one step to undo (see The stabilizer) |
 | `render.start` | `{"timeline":"t1", "path":"<file>", "codec":"h264", "quality":"high", "range"?:{"from":0,"to":250}, "subtitle_tracks"?:["S1"], "replace"?:false, "revision"?:n, "audio"?:{"bus"?, "rate"?, "codec"?, "bitrate"?, "normalize"?}, "profile"?:"hq", "alpha"?:false, "size"?:{"width", "height", "scaling"?}, "bitrate"?:{"average", "max"?}, "keyframe_interval"?:n, "b_frames"?:n, "encoder"?:"hevc_nvenc", "start_timecode"?:"01:00:00:00"}`, or with `"video":null` and no `codec` or `quality` (and nothing else of a picture) for the sound alone | `{"job": "render-1"}` (see Rendering a timeline, and The sound of an export) |
 | `render.cancel` | `{"job": "render-1"}` | `{}` |
+| `render.queue.list` | none, or `{}` | `{"jobs": [job, ...], "running": true \| false, "serial": n, "set_aside"?: "<file>"}` (see The render queue) |
+| `render.queue.add` | `{"jobs": [{"settings": {...}, "kind"?: "timeline" \| "photos", "name"?: "...", "preset"?: "..."}, ...], "utc_offset"?: 480}` | `{"jobs": [job, ...]}`: the jobs added, each waiting |
+| `render.queue.change` | `{"job": "job-1", "name"?: "...", "settings"?: {...}, "preset"?: "..."}` | the job, changed |
+| `render.queue.remove` | `{"jobs": ["job-1", ...]}` | `{"removed": ["job-1", ...]}` |
+| `render.queue.reorder` | `{"jobs": ["job-2", "job-1", ...]}`: every job of the queue, in its new order | `{}` |
+| `render.queue.clear` | `{"which": "finished" \| "all"}` | `{"removed": ["job-1", ...]}` |
+| `render.queue.start` | none, `{}`, or `{"jobs": ["job-1", ...]}` | `{"started": ["job-1", ...]}` |
+| `render.queue.stop` | none, or `{}` | `{"stopped": "job-1" \| null}` |
+| `render.queue.retry` | `{"jobs": ["job-1", ...]}` | `{"jobs": [job, ...]}`: the jobs, each waiting again |
 | `audio.meters` | `{"timeline": "t1", "reset"?: false}` | what the meters of the timeline show now: `{"timeline", "playing", "rate": 30, "scale", "strips": [...], "control_room", "loudness": {...}, "lost"}` (see Meters, loudness and the analysis of sound) |
 | `audio.loudness` | `{"timeline": "t1", "action"?: "start" \| "pause" \| "reset" \| "reset_peak"}` | the loudness meter after the action: `{"running", "standard", "target", "momentary", ...}` |
 | `audio.monitor` | `{"mute"?: bool, "level"?: dB \| null, "dim"?: bool}` (phase 3, T20b) | the monitor after the change: `{"mute", "level", "dim"}` (see Meters, loudness and the analysis of sound) |
@@ -6941,6 +6950,8 @@ real ids. For example:
 | `media.proxy` | `{"media": "m1", "state": "queued" \| "running" \| "done" \| "failed", "progress": 0.5, "message"?: "..."}` (see Proxies) |
 | `media.waveform` | `{"media": "m1"}`, with the requested `stream`, exact `mix` array or `remix` count when present (background analysis finished; query again for data or error) |
 | `render.progress` | `{"job", "state": "running" \| "done" \| "failed" \| "cancelled", "frame", "frames", "fps", "path", "encoder"?, "message"?, "missing_luts"?, "measuring"?, "normalization"?}`; of an export of photos `{"job", "kind": "photos", "state", "frame", "frames", "fps", "path", "failed", "photo"?, "part"?, "files"?, "message"?}` (see Rendering a timeline, Grades in the picture, The sound of an export, and Exporting photos) |
+| `render.queue.changed` | `{"jobs": [job, ...], "running": true \| false, "serial": n, "set_aside"?: "<file>"}`: the render queue as `render.queue.list` answers it, each time its table or whether it runs changes; a client keeps the one of the greatest `serial` (see The render queue) |
+| `render.queue.progress` | as `render.progress`, of a job of the render queue: `job` is the job of the queue (`job-1`) and `render` its export (`render-7`) |
 | `scopes.frame` | `{"scope_id": "scope-1", "view": "timeline", "frame": n, "width": w, "height": h, "rgba": "<base64>"}`: a picture of a scope, to the connection that subscribed it only (see Scopes) |
 | `gallery.changed` | `{}`: the Gallery was changed; call `gallery.list` again (see The Gallery) |
 | `window_presets.changed` | `{}`: the window presets were changed; call `window_presets.list` again (see Window presets) |
@@ -7371,6 +7382,135 @@ removed. At publication, sidecars are renamed first and the movie last; previous
 are retained in temporary backups until all renames succeed, then removed. A publication
 failure rolls back previously renamed files. If the filesystem prevents restoring a backup,
 the old file is retained and its recovery path is logged as `render_restore_failed`.
+
+## The render queue
+
+Plan T9 of phase 5 (the Render Queue of the Deliver page, p. 4031–4032, p. 4061–4063). A project
+has a table of **jobs**: exports that wait, are rendered one at a time in the order of the table,
+and stay in the table once they have ended, until they are taken away.
+
+| method | params | result |
+|---|---|---|
+| `render.queue.list` | none, or `{}` | `{"jobs": [job, ...], "running": true \| false, "serial": n, "set_aside"?: "<file>"}`: the jobs in the order they are rendered, whether a run goes on, and how many times the queue changed since the engine started |
+| `render.queue.add` | `{"jobs": [{"settings": {...}, "kind"?: "timeline" \| "photos", "name"?: "...", "preset"?: "..."}, ...], "utc_offset"?: 480}` | `{"jobs": [job, ...]}`: 1 to 64 jobs added after those of the table, all of them or none, each `queued` |
+| `render.queue.change` | `{"job": "job-1", "name"?: "...", "settings"?: {...}, "preset"?: "..."}` | the job: what is given of a job that waits is changed (its `settings` whole), what is not is left |
+| `render.queue.remove` | `{"jobs": ["job-1", ...]}` | `{"removed": ["job-1", ...]}`: all of them or none; never the one that renders |
+| `render.queue.reorder` | `{"jobs": ["job-2", "job-1", ...]}` | `{}`: the table in that order, which names every job once |
+| `render.queue.clear` | `{"which": "finished" \| "all"}` | `{"removed": ["job-1", ...]}`: the jobs that ended (`finished`), or all but the one that renders (`all`) |
+| `render.queue.start` | none, `{}`, or `{"jobs": ["job-1", ...]}` | `{"started": ["job-1", ...]}`: a run of every job that waits, or of the jobs named alone (Render Selected) |
+| `render.queue.stop` | none, or `{}` | `{"stopped": "job-1" \| null}`: the run ended; the job that renders is cancelled, the others go on waiting |
+| `render.queue.retry` | `{"jobs": ["job-1", ...]}` | `{"jobs": [job, ...]}`: jobs that ended wait again, with nothing kept of their last rendering |
+
+**A job.**
+
+```json
+{"id":"job-3","name":"Timeline 1","kind":"timeline","settings":{"timeline":"t1","path":"C:/Exports/{timeline}_{resolution}.mp4","codec":"h264","quality":"high"},"preset":"YouTube 1080p","utc_offset":480,"status":"done","output":"C:/Exports/Timeline 1_1920x1080.mp4","progress":{"frame":250,"frames":250,"fps":48.2},"added":"2026-11-20T07:30:45Z","started":"2026-11-20T07:31:00Z","ended":"2026-11-20T07:31:06Z","revision":42,"result":{"path":"C:/Exports/Timeline 1_1920x1080.mp4","bytes":10485760,"frame":250,"frames":250,"fps":48.2,"encoder":"h264_nvenc"}}
+```
+
+- `id`: `job-<n>`, never given twice in a project.
+- `kind` and `settings`: what it renders. A job of a `timeline` (the default) has the params of
+  `render.start` as its `settings` (the picture, the sound, the range, the subtitle tracks,
+  `replace`), and a job of `photos` those of `photo.export`: an export of photos is a job of the
+  same queue. Neither takes a `revision`.
+- `name`: for a person to read; the name of the timeline (`Photos (n)` for photos) where none is
+  given. `preset`: the name of the preset that the job was made from, for a person to read; it
+  binds nothing. Each is of 1 to 200 characters (`out_of_range` with `what`).
+- `utc_offset`: the minutes that the clock of the client is ahead of UTC (−720 to 840, else
+  `utc_offset`), by which `{date}` and `{time}` of the name of its file are filled; UTC where it
+  is left out. The engine reads no time zone.
+- `status`: `queued`, `rendering`, `done`, `failed`, `cancelled` (it was stopped) or
+  `interrupted` (its engine ended while it rendered).
+- `output`: the file that it writes (of photos, the folder): as its name is made when the job is
+  added or changed, then as it is made when the job starts, then the file that was written.
+- `progress`, `started`, `ended` (RFC 3339, UTC), and while it renders `render`, the job of its
+  export.
+- `revision`: the revision of the project that it rendered.
+- `result`, once it is `done`: what the last `render.progress` of its export told (`path`,
+  `frame`, `frames`, `fps`, `encoder`, `message`, `missing_luts`, `normalization`; of photos
+  `files` and `failed`), and the `bytes` of its file. `error`, once it is `failed`, `cancelled` or
+  `interrupted`: why.
+
+**When the project is read.** A job that waits is no snapshot: **the snapshot of the project is
+taken when the job starts**, and the job keeps the revision that it rendered. Edits made after a
+job was added and before it starts are rendered; edits made while it renders are not.
+
+**What is checked, and when.** As it is added or changed, a job is refused with its `index` among
+the jobs given, before anything is kept, where its settings are not of the shape that its export
+takes or hold a `revision` (`-32602`, `settings`); where its timeline or a photo is not there
+(`missing`); where its path is not an absolute file in a folder that is there; where the name of
+its file is no pattern (`name`, `variable`, see below); where the file that it would write is
+there and it does not say `replace` (`-32001`, `exists`, `path`); or where another job that
+waits or renders writes that file (`-32001`, `duplicate`, with `path` and the other `job`), in
+the same request or in the table, compared as the system resolves paths. No more than 64 jobs are
+added at once, each named once where jobs are named (`-32602`, `jobs`), and the table holds 500
+(`-32001`, `too_many`). Everything else that `render.start` refuses (a codec that its container
+does not hold, a size that cannot be, a bus that is not there) is found when the job starts, by
+the project as it is then: the job is then `failed`, its `error` the message of the refusal, and
+the next job goes on.
+
+**A run.** `render.queue.start` makes a run of the jobs that wait (or of those it names, each of
+which must wait: `-32001`, `not_queued`; with none waiting, `-32001` and `empty`): they are
+rendered in the order of the table, one at a time, each as an export of the engine. Jobs added
+while a run goes on wait for the next; `start` called again adds jobs to the run that goes on.
+`render.queue.stop` ends the run. A job that waits may be changed, taken away and moved while
+another renders; the one that renders is not changed (`not_queued`) or taken away (`-32001`,
+`rendering`), and a job that has not ended is not tried again (`-32001`, `not_ended`).
+`render.queue.reorder` takes every job of the table once, else `-32602` and `order`. A job that
+is not there is `-32602` and `missing`.
+
+**The queue and `render.start`.** The engine runs one export at a time, of the queue or not.
+While a run goes on (`running`), `render.start` and `photo.export` are refused with `-32001` and
+`{"reason":"busy","queue":true}`, as they are while any export runs. A run that is started while
+an export asked for apart from it runs is accepted: its first job waits for that export to end
+(it is told as `rendering` and then `queued` again once, as it finds the engine busy).
+
+**What is told.** Each change of the table, and of whether a run goes on, is told to every client
+as `render.queue.changed`, with the queue as `render.queue.list` answers it, before the request
+that made it is answered. `serial` only grows: changes are told by several threads, so a client
+keeps the one of the greatest serial, whatever order they come in. What the export of a job
+tells is told as `render.queue.progress` and **not** as `render.progress`: the same params, with
+`job` the job of the queue and `render` the job of the export (which `render.cancel` takes; a job
+cancelled so ends as `cancelled`). The progress of a job that renders is in the table too, but
+the table is not told for each step of it.
+
+**The file.** The table is kept in `<project folder>/renders.json`, beside the project and no
+part of it: `{"format": 1, "next": 4, "jobs": [job, ...]}`. No change of the queue is a step of
+the history of the project, and none changes its revision. The file is written whole (beside
+itself, then put in its place) each time a job is added, changed, moved, taken away, starts or
+ends; a change that cannot be written is refused with `-32002` and `{"reason":"renders","path"}`.
+The table survives the engine: a job that the file says was rendering when the engine starts is
+`interrupted`, never `rendering`, and so is the job that renders when the engine is asked to end.
+A file that is no table of this format is set aside as `renders.json.unreadable`, not written
+over, and the queue starts empty; `set_aside` names it until the engine ends.
+
+**The name of the file.** The name of the file of a job of a timeline (not its folder, nor its
+extension, which is what follows the last dot) may hold variables, written in braces as those of
+the names of exported photos are. They are filled when the job **starts**:
+
+| variable | filled with |
+|---|---|
+| `{timeline}` | the name of the timeline |
+| `{project}` | the name of the folder of the project |
+| `{preset}` | the `preset` of the job; nothing where it has none |
+| `{codec}` | the codec of the picture (`h264`); of the sound alone, that of the sound, else `audio` |
+| `{resolution}` | the size of the picture of the file: `1920x1080` |
+| `{width}`, `{height}` | each side of it |
+| `{fps}` | the frames a second of the timeline: `25`, `29.97`, `23.976` |
+| `{date}` | the day the job starts, `2026-11-20`, by the clock of `utc_offset` |
+| `{time}` | the time of that day, `153045` |
+| `{counter}` | the first number from `001` whose file is not there when the job starts |
+| `{clip}`, `{reel}` | the name of a clip and its reel: of Individual Clips, which the queue does not render yet, and refused until it does |
+
+A variable is named in any case of its letters, and by the name that DaVinci Resolve has for it
+too (`{Timeline Name}`, `{Project Name}`, `{Render Codec}`, `{Render Resolution}`,
+`{Frame Rate}`, `{Current Date}`, `{Current Time}`, `{Clip Name}`, `{Reel Name}`). One that is
+none is refused as the job is added with `-32602` and `{"reason":"variable","variable":"shot"}`,
+and a brace that is not of a variable with `{"reason":"name"}`. The name made is made safe as
+the names of exported photos are: what Windows refuses in a name (`<>:"/\|?*` and controls) is
+`_`, blanks at its ends and dots at its end are taken away, a name of a device (`CON`, `COM1`)
+is given a `_`, it is cut to 180 characters, and a name of nothing is `export`. Two jobs whose
+names are the same as they are added are refused as `duplicate` unless the name has a
+`{counter}`, which keeps them apart as they start.
 
 ## Static processor curves
 

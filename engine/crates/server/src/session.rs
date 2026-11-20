@@ -133,6 +133,8 @@ pub struct Engine {
     analysis: Analysis,
     /// One background export, independent of playback and project edits.
     renders: Arc<Renders>,
+    /// The render queue of the project, whose jobs that export renders one at a time.
+    queue: Arc<crate::render_queue::Queue>,
     /// The scopes of the monitors.
     scopes: Scopes,
     /// The connection that turned the Live Preview on last (`viewer.preview`), held while one
@@ -324,13 +326,35 @@ impl Engine {
             Arc::new(move |media: &str, _: Option<&Path>| make_again(&state, media, true))
         };
         let luts = LutPlaces::new(Path::new(&project));
+        let queue = crate::render_queue::Queue::open(
+            Path::new(&project),
+            {
+                let state = Arc::clone(&state);
+                Arc::new(move |method: &str, params: &serde_json::Value| {
+                    tell_named(&state, method, params, limits);
+                })
+            },
+            {
+                let state = Arc::clone(&state);
+                Arc::new(move || {
+                    let state = state.blocking_lock();
+                    (state.history.project().clone(), state.history.revision())
+                })
+            },
+        );
         let renders = Arc::new(Renders::new(
             Path::new(&project),
             Arc::clone(&graphics),
             luts.clone(),
             {
                 let state = Arc::clone(&state);
-                Arc::new(move |note| tell_render(&state, note, limits))
+                // What an export of a job of the queue tells, the queue tells itself.
+                let queue = Arc::downgrade(&queue);
+                Arc::new(move |note: &serde_json::Value| {
+                    if !queue.upgrade().is_some_and(|queue| queue.observe(note)) {
+                        tell_render(&state, note, limits);
+                    }
+                })
             },
         ));
         let scopes = Scopes::new(headless, Arc::clone(&graphics));
@@ -342,6 +366,10 @@ impl Engine {
             library.clone(),
             luts.clone(),
         ));
+        queue.attach(Arc::new(crate::render_queue::Exports::new(
+            Arc::clone(&renders),
+            library.clone(),
+        )));
         let transport = Transport::new(
             headless,
             setup,
@@ -398,6 +426,7 @@ impl Engine {
             streams,
             analysis,
             renders,
+            queue,
             scopes,
             preview_owner: Mutex::new(None),
             luts,
@@ -418,10 +447,17 @@ impl Engine {
         &self.photos
     }
 
+    /// The render queue of the project.
+    pub(crate) fn render_queue(&self) -> &Arc<crate::render_queue::Queue> {
+        &self.queue
+    }
+
     /// Cancel analysis and stop the proxy being made, deleting its partial output. This
     /// blocks for a few seconds at most; the state must not be locked meanwhile.
     pub fn stop_background(&self) {
         self.scopes.stop();
+        // Before the exports: the job of the queue that they cancel is kept as interrupted.
+        self.queue.stop();
         self.renders.stop();
         self.transport.stop();
         self.analysis.stop();
@@ -1070,6 +1106,18 @@ fn tell_render(state: &Mutex<State>, note: &serde_json::Value, limits: Limits) {
     }
 }
 
+/// Tell every connection that said hello `method` with `params`, from a thread that is no task
+/// of the runtime: the render queue's (`render.queue.changed`, `render.queue.progress`).
+fn tell_named(state: &Mutex<State>, method: &str, params: &serde_json::Value, limits: Limits) {
+    let mut state = state.blocking_lock();
+    state.broadcast(&rpc::notification_line(method, params));
+    let kicked = std::mem::take(&mut state.kicked);
+    drop(state);
+    for (id, kind) in kicked {
+        log_kicked(id, Some(kind), limits);
+    }
+}
+
 impl State {
     /// Queue a line on every connection that said hello. A connection whose queue is full is
     /// closed, so that it never misses a single message and then goes on.
@@ -1631,6 +1679,9 @@ async fn dispatch(
         }
         _ if crate::audio_presets::is_method(method) => {
             crate::audio_presets::call(engine, connection, id, method, params).await
+        }
+        _ if crate::render_queue::is_method(method) => {
+            crate::render_queue::call(engine, connection, id, method, params).await
         }
         "viewer.wipe" | "viewer.split" | "viewer.highlight" | "viewer.fusion" | "viewer.bypass"
         | "viewer.preview" | "viewer.lut" => {
@@ -2838,6 +2889,7 @@ async fn render_start(
         r#"{"timeline":"t1","path":"...","codec":"h264","quality":"high"}"#,
         params,
     )?;
+    engine.queue.refuse_while_running()?;
     let project = {
         let state = engine.state.lock().await;
         let actual = state.history.revision();
@@ -2873,6 +2925,7 @@ async fn photo_export(
         r#"{"photos":["p1"],"folder":"...","format":"jpeg"}"#,
         params,
     )?;
+    engine.queue.refuse_while_running()?;
     let project = {
         let state = engine.state.lock().await;
         let actual = state.history.revision();

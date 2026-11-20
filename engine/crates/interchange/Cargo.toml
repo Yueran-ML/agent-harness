@@ -10,4 +10,10 @@ workspace = true
 [dependencies]
 # The project that is carried to other editors and back.
 columbina-model = { path = "../model" }
+# What the project keeps of each thing, carried as the project writes it; and OTIO, which is JSON.
+serde_json.workspace = true
 thiserror.workspace = true
+
+[dev-dependencies]
+# Project::sample, a small project to make timelines of in the tests.
+columbina-model = { path = "../model", features = ["sample"] }

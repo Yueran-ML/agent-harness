@@ -8,5 +8,9 @@
 //!
 //! - [`timecode`]: the frames of a rate numbered as hours, minutes, seconds and frames, non-drop
 //!   and drop-frame.
+//! - [`ir`]: what is exchanged, between the model and the files, and [`from_model`], which makes
+//!   it of a timeline of a project and tells what the project has beyond it.
 
+pub mod from_model;
+pub mod ir;
 pub mod timecode;

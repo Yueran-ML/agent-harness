@@ -49,8 +49,9 @@ export const MarkerMarks = memo(function MarkerMarks({ where, markers, timeline,
   // Where the marker dragged would be, until it is let go.
   const [preview, setPreview] = useState<{ key: string; from: number; span: number } | null>(null);
   const down = (event: PointerEvent<HTMLElement>, shown: ShownMarker, part: 'move' | 'length') => {
-    if (event.button !== 0 || disabled || drag.current) return;
+    if (event.button !== 0 || disabled) return;
     // A press on a marker is the marker's: the timeline neither moves its playhead nor chooses a clip.
+    // It begins a drag anew: one whose pointer was lost on the way is given up.
     event.stopPropagation();
     const clip = shown.clip === null ? null : clipOf(timeline, shown.clip)?.clip ?? null;
     drag.current = {
@@ -111,9 +112,12 @@ export const MarkerMarks = memo(function MarkerMarks({ where, markers, timeline,
       {drawn.span > 0 && <span className="timeline-marker-span" style={{ width: drawn.span * scale }} aria-hidden="true" />}
       <button type="button" className="timeline-marker-pin" aria-label={label} title={title} aria-pressed={each.key === chosen} disabled={disabled}
         onPointerDown={event => down(event, each, 'move')} onPointerMove={moveTo} onPointerUp={end} onPointerCancel={event => end(event, true)}
+        onLostPointerCapture={event => end(event, true)}
         onDoubleClick={event => { event.stopPropagation(); if (!disabled) onOpen(each.key); }} onKeyDown={event => key(event, each)} />
-      {drawn.span > 0 && !disabled && <span className="timeline-marker-end" style={{ left: drawn.span * scale }} title={t('Change marker duration')} aria-hidden="true"
-        onPointerDown={event => down(event, each, 'length')} onPointerMove={moveTo} onPointerUp={end} onPointerCancel={event => end(event, true)} />}
+      {/* The end stays while it is dragged, down to no length, so that the drag is not lost with it. */}
+      {(drawn.span > 0 || preview?.key === each.key) && !disabled && <span className="timeline-marker-end" style={{ left: drawn.span * scale }} title={t('Change marker duration')} aria-hidden="true"
+        onPointerDown={event => down(event, each, 'length')} onPointerMove={moveTo} onPointerUp={end} onPointerCancel={event => end(event, true)}
+        onLostPointerCapture={event => end(event, true)} />}
     </div>;
   })}</>;
 });

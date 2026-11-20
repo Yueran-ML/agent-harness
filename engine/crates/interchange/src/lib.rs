@@ -5,3 +5,8 @@
 //!
 //! Nothing here changes a project, draws a picture or reads media: a timeline of the model goes
 //! in and the text of a file comes out, with a list of what the file could not carry.
+//!
+//! - [`timecode`]: the frames of a rate numbered as hours, minutes, seconds and frames, non-drop
+//!   and drop-frame.
+
+pub mod timecode;

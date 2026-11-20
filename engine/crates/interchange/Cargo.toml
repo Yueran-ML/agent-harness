@@ -10,3 +10,4 @@ workspace = true
 [dependencies]
 # The project that is carried to other editors and back.
 columbina-model = { path = "../model" }
+thiserror.workspace = true

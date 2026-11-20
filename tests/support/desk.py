@@ -37,14 +37,14 @@ class Desk:
         self.work = work
         self._calls = 0
 
-    def begin(self, name: str, **arguments: Any) -> PendingCall:
+    def begin(self, name: str, /, **arguments: Any) -> PendingCall:
         """Take up a call of a tool the way the loop does."""
         self._calls += 1
         call_id = f"call-{self._calls}"
         asked = ToolCallBlock(call_id=call_id, name=name, arguments=json.dumps(arguments))
         return self.tools.begin(self.ctx, asked, ToolRun(call_id, self.work, self.session))
 
-    async def call(self, name: str, **arguments: Any) -> ToolOutcome:
+    async def call(self, name: str, /, **arguments: Any) -> ToolOutcome:
         """Call a tool the way a model does, and return how the call ended."""
         return await self.begin(name, **arguments).execute()
 

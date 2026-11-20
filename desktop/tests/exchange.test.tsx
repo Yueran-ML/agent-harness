@@ -17,7 +17,7 @@ import { exchangeEn, exchangeJa, exchangeZh, NOTE_KINDS } from '../src/messages/
 import { zhCN } from '../src/messages/zh-CN';
 import { createMockEngine } from '../src/mock';
 import type { EngineAnswer, Timeline } from '../src/studio/engine';
-import { ExchangeButton, ExchangeDialogs, ExchangeProvider } from '../src/studio/exchange/Exchange';
+import { ExchangeButton, ExchangeDialogs, ExchangeProvider } from '../src/studio/exchange/ExchangeDialogs';
 import {
   carriesClips, edlRate, EXPORT_FORMATS, groupedNotes, isExported, isImported, ofOneTrack, pictureTracks, placeOf,
   type ExchangeNote, type TimelineChosen, type TimelineExported, type TimelineImported,
@@ -193,7 +193,7 @@ describe('the sheet of an import', () => {
     expect([...there('import-offline').querySelectorAll('li')].map(each => each.textContent)).toEqual(['A001C003A001', 'talk.movD:/lost/talk.mov']);
     // Where it was left out is written by the clock of the timeline.
     expect([...there('import-left-out').querySelectorAll('li')].map(each => each.textContent)).toEqual(['V1 · 00:00:03:21A001C003']);
-    const groups = [...there('import-notes').querySelectorAll<HTMLElement>('details')];
+    const groups = [...there('import-notes').querySelectorAll<HTMLDetailsElement>('details')];
     expect(groups.map(group => [group.dataset.kind, group.querySelector('summary')!.textContent, group.open])).toEqual([
       ['transition', 'Transitions2', true], ['reel', 'Reel names1', true], ['rate', 'Frame rates1', true], ['track', 'Tracks1', true], ['hologram', 'Other1', true],
     ]);

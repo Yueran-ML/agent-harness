@@ -30,7 +30,7 @@ import { EditMixer } from '../audio/EditMixer';
 import { useFairlightText } from '../fairlight/words';
 import { MarkerList } from '../markers/MarkerList';
 import { useMarkerText } from '../timeline/markerWords';
-import { ExchangeButton } from '../exchange/Exchange';
+import { ExchangeButton } from '../exchange/ExchangeDialogs';
 
 /**
  * How wide the Edit page has to be for the two monitors side by side. Narrower (a small window, or

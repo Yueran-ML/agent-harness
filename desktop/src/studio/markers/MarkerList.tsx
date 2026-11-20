@@ -9,7 +9,7 @@ import { clipName, clockOf, durationCode, timecode } from '../timecode';
 import { clipOf, colorName, MARKER_HEX, markerOps, shownMarkers, type ShownMarker } from '../timeline/markers';
 import { useMarkerText } from '../timeline/markerWords';
 import { listed, sortedBy, WHOLE_LIST, type ListView, type MarkerSort } from './list';
-import { useExchange } from '../exchange/Exchange';
+import { useExchange } from '../exchange/ExchangeDialogs';
 import { useExchangeText } from '../exchange/words';
 import './markerList.css';
 

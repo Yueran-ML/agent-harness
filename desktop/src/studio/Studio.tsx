@@ -19,7 +19,7 @@ import { FusionPage } from './pages/FusionPage';
 import { MediaPage } from './pages/MediaPage';
 import { PhotoPage } from './pages/PhotoPage';
 import { RenderDialog } from './render/RenderDialog';
-import { ExchangeDialogs, ExchangeProvider } from './exchange/Exchange';
+import { ExchangeDialogs, ExchangeProvider } from './exchange/ExchangeDialogs';
 import { ExportProgress } from './render/RenderProgress';
 import { rendersOf } from './render/renders';
 import { ProjectSettings } from './settings/ProjectSettings';

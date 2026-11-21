@@ -478,7 +478,11 @@ Before `hello`, every other request is refused with `-32600`.
     Normal video, including a one-frame movie, keeps its source-range limits.
 - `history.undo` takes back the latest step **whoever made it** (desktop and agent share one
   line of undo); `history.redo` does again the step undone last, with the same ids. A new
-  transaction clears what could be redone. 1000 steps are kept.
+  transaction clears what could be redone. 1000 steps are kept, and no more of them than hold
+  1 GiB by the engine's estimate (what the operations of a step and their inverses are written
+  at), whichever is reached first: the oldest are let go, and the latest step is always kept. A
+  client is not told that a step was let go: `history.undo` with nothing left to undo answers
+  `"done": null`, as it always did.
 - `view.*`: the viewer, below; `transport.*`: playing a source, below; `scopes.*`: the scopes
   of the monitors, below (Scopes); `luts.list`: below (The library of LUTs); `viewer.*`: below
   (Comparisons in the viewer); `still.*`, `gallery.*` and `grade.append_node`: below (The

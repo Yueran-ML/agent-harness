@@ -66,6 +66,7 @@ pub(crate) fn project(
         color: columbina_model::ColorSettings::default(),
         photos: vec![],
         albums: vec![],
+        raw: std::collections::BTreeMap::new(),
     })
 }
 

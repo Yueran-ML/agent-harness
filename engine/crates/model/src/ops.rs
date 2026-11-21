@@ -197,6 +197,7 @@ use crate::time::{Rate, Speed, Time};
 use crate::timecode::Timecode;
 
 mod automation;
+mod camera_raw;
 mod clip_keys;
 mod color;
 mod fusion;
@@ -1094,6 +1095,36 @@ pub enum Op {
         clip: Id,
         /// The group, or `null` for none.
         group: Option<Id>,
+    },
+    /// Set what a clip of a timeline sets of the developing of the camera raw that it shows
+    /// (see [`crate::raw`]): its settings, whole, over those of its media and of the project.
+    SetClipRaw {
+        /// The timeline of the clip.
+        timeline: Id,
+        /// The clip.
+        clip: Id,
+        /// The settings, by the ids that their source gives them, or `null` for none of its
+        /// own; settings of nothing are none.
+        #[serde(deserialize_with = "crate::project::present")]
+        raw: Option<crate::raw::CameraRaw>,
+    },
+    /// Set what media sets of the developing of its camera raw, for every clip of it that
+    /// does not set the same itself: its settings, whole.
+    SetMediaRaw {
+        /// The media.
+        id: Id,
+        /// The settings, or `null` for none.
+        #[serde(deserialize_with = "crate::project::present")]
+        raw: Option<crate::raw::CameraRaw>,
+    },
+    /// Set what the project sets of the developing of every file that a source of camera raw
+    /// reads, where neither a clip nor its media sets the same: its settings, whole.
+    SetRawDefault {
+        /// The id of the source (`blackmagic-raw`).
+        source: String,
+        /// The settings, or `null` for none.
+        #[serde(deserialize_with = "crate::project::present")]
+        raw: Option<crate::raw::CameraRaw>,
     },
     /// Set the colour management of the project (see [`crate::color_management`]) by a patch:
     /// each object within it is put into the object of that name, and any other value takes the
@@ -2585,6 +2616,18 @@ fn range_message(what: &str) -> String {
              most {} minutes off UTC",
             crate::photo::MOST_OFFSET
         ),
+        "raw" => format!(
+            "the settings of camera raw are more than {}, or one is named by what is not 1 to \
+             {} of a to z, 0 to 9, _ and -, or is a number that is not finite or a choice that \
+             is not of 1 to {} characters",
+            crate::raw::MOST_SETTINGS,
+            crate::raw::LONGEST_ID,
+            crate::raw::LONGEST_CHOICE
+        ),
+        "raw_source" => format!(
+            "the id of a source of camera raw is not 1 to {} of a to z, 0 to 9, _ and -",
+            crate::raw::LONGEST_ID
+        ),
         "photo_place" => format!(
             "the place is not of a latitude from -90 to 90, a longitude from -180 to 180 and an \
              altitude of at most {} metres either way, finite numbers",
@@ -3064,6 +3107,13 @@ pub fn apply(project: &mut Project, op: Op) -> Result<Op, OpError> {
             clip,
             group,
         } => grade::set_clip_group(project, &timeline, &clip, group),
+        Op::SetClipRaw {
+            timeline,
+            clip,
+            raw,
+        } => camera_raw::set_clip(project, &timeline, &clip, raw),
+        Op::SetMediaRaw { id, raw } => camera_raw::set_media(project, &id, raw),
+        Op::SetRawDefault { source, raw } => camera_raw::set_default(project, source, raw),
         Op::SetColorSettings { settings } => color::set_color_settings(project, &settings),
         Op::SetMediaAudio { id, config } => crate::media_audio::set(project, &id, config),
         Op::SetMediaColor {

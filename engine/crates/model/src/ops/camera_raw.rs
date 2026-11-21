@@ -1,0 +1,73 @@
+//! The operations that set the developing of camera raw (see [`crate::raw`]): of a clip of a
+//! timeline, of media, and of the project for the files that a source reads. Each sets the
+//! settings of its place whole, and its inverse puts back those that were there.
+
+use super::{clip_at, missing, timeline_at, Op, OpError};
+use crate::project::Project;
+use crate::raw::{valid_id, CameraRaw};
+
+/// The settings as they are kept: refused where they may not be ([`CameraRaw::valid`]), and none
+/// where they set nothing.
+fn kept(raw: Option<CameraRaw>) -> Result<Option<CameraRaw>, OpError> {
+    let Some(raw) = raw else {
+        return Ok(None);
+    };
+    if !raw.valid() {
+        return Err(OpError::OutOfRange { what: "raw" });
+    }
+    Ok(Some(raw).filter(|raw| !raw.is_empty()))
+}
+
+/// Set what a clip of a timeline sets of the developing of the camera raw that it shows.
+pub(super) fn set_clip(
+    project: &mut Project,
+    timeline_id: &str,
+    clip_id: &str,
+    raw: Option<CameraRaw>,
+) -> Result<Op, OpError> {
+    let raw = kept(raw)?;
+    let t = timeline_at(project, timeline_id)?;
+    let (r, at) = clip_at(&project.timelines[t], clip_id)?;
+    let clip = &mut project.timelines[t].tracks[r].clips[at];
+    let old = std::mem::replace(&mut clip.raw, raw);
+    Ok(Op::SetClipRaw {
+        timeline: timeline_id.into(),
+        clip: clip_id.into(),
+        raw: old,
+    })
+}
+
+/// Set what media sets of the developing of its camera raw.
+pub(super) fn set_media(
+    project: &mut Project,
+    id: &str,
+    raw: Option<CameraRaw>,
+) -> Result<Op, OpError> {
+    let raw = kept(raw)?;
+    let media = project
+        .media
+        .iter_mut()
+        .find(|media| media.id == id)
+        .ok_or_else(|| missing("media", id))?;
+    let old = std::mem::replace(&mut media.raw, raw);
+    Ok(Op::SetMediaRaw {
+        id: id.into(),
+        raw: old,
+    })
+}
+
+/// Set what the project sets of the developing of the files that a source reads.
+pub(super) fn set_default(
+    project: &mut Project,
+    source: String,
+    raw: Option<CameraRaw>,
+) -> Result<Op, OpError> {
+    if !valid_id(&source) {
+        return Err(OpError::OutOfRange { what: "raw_source" });
+    }
+    let old = match kept(raw)? {
+        Some(raw) => project.raw.insert(source.clone(), raw),
+        None => project.raw.remove(&source),
+    };
+    Ok(Op::SetRawDefault { source, raw: old })
+}

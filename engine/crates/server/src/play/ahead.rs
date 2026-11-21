@@ -506,6 +506,7 @@ mod tests {
             color: columbina_model::ColorSettings::default(),
             photos: Vec::new(),
             albums: Vec::new(),
+            raw: std::collections::BTreeMap::new(),
         }))
     }
 

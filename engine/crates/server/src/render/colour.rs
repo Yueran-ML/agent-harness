@@ -50,6 +50,7 @@ fn media_of(path: &Path) -> Media {
         mark_out: None,
         color_override: ColorOverride::default(),
         audio_config: None,
+        raw: None,
     }
 }
 
@@ -94,6 +95,7 @@ fn project_of(media: Media, color: ColorSettings) -> Project {
         color,
         photos: Vec::new(),
         albums: Vec::new(),
+        raw: std::collections::BTreeMap::new(),
     }
 }
 

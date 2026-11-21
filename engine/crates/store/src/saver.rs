@@ -1,40 +1,95 @@
-//! Saving a project after it changes: on a thread of its own, no more often than once in a
-//! while, and always the latest project.
+//! Keeping a project after it changes: on a thread of its own, no more often than once in a
+//! while, a change by its record in the journal, and the whole project only now and then.
 
 use std::any::Any;
 use std::io;
 use std::panic::{self, AssertUnwindSafe};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
-use columbina_model::Project;
+use columbina_model::{Op, Project};
 
+use crate::journal::{self, Appender};
 use crate::store::{Store, StoreError};
 
-/// How often, at most, a [`Saver`] saves the project.
+/// How often, at most, a [`Saver`] writes to the disk.
 pub const SAVE_PERIOD: Duration = Duration::from_millis(500);
+
+/// How long after the last change the project is written whole, where the journal holds
+/// records.
+pub const SNAPSHOT_IDLE: Duration = Duration::from_mins(5);
+
+/// How many bytes the journal may hold before the project is written whole: 64 MiB.
+pub const JOURNAL_MOST_BYTES: u64 = 64 << 20;
+
+/// How many records the journal may hold before the project is written whole. They are done
+/// again each time the project is opened.
+pub const JOURNAL_MOST_RECORDS: u64 = 50_000;
 
 /// How many times the period is doubled, at most, while saving keeps failing: so a project that
 /// cannot be saved is tried again no less often than every 64 periods (32 seconds).
 const MOST_DOUBLINGS: u32 = 6;
 
-/// What saves the project of a [`Store`] after it changes.
+/// When a [`Saver`] writes the project whole though its journal holds every change.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Limits {
+    /// How long after the last change, where the journal holds records.
+    pub idle: Duration,
+    /// How many bytes the journal may hold.
+    pub bytes: u64,
+    /// How many records the journal may hold.
+    pub records: u64,
+}
+
+impl Default for Limits {
+    /// [`SNAPSHOT_IDLE`], [`JOURNAL_MOST_BYTES`] and [`JOURNAL_MOST_RECORDS`].
+    fn default() -> Self {
+        Limits {
+            idle: SNAPSHOT_IDLE,
+            bytes: JOURNAL_MOST_BYTES,
+            records: JOURNAL_MOST_RECORDS,
+        }
+    }
+}
+
+/// What keeps the project of a [`Store`] on the disk after it changes.
 ///
-/// The engine tells it of each change with [`Saver::changed`], giving it the project as it now
-/// is: the pointer that the engine shares the project by, so that telling it copies nothing,
-/// and what is written is that project whatever the engine does to its own meanwhile. It saves
-/// on a thread of its own, at most once a period ([`SAVE_PERIOD`] unless another is
-/// given): a change after a quiet while is saved at once, and the changes that come within a
-/// period of a save are saved together a period after it, as the latest of them. So it never
-/// saves a project that is older than one it has already saved.
+/// The engine tells it of each change, giving it the project as it now is: the pointer that
+/// the engine shares the project by, so that telling it copies nothing, and what is written is
+/// that project whatever the engine does to its own meanwhile.
+///
+/// - [`Saver::committed`] tells it of a revision with the operations that made it. They are
+///   kept as a record at the end of the journal of the project (see `journal`), which costs
+///   what the change holds and not what the project does.
+/// - [`Saver::changed`] tells it of a change with nothing that tells what it did. The project
+///   is then written whole, as [`Store::save`] writes it.
+///
+/// It writes on a thread of its own, at most once a period ([`SAVE_PERIOD`] unless another is
+/// given): a change after a quiet while is kept at once, and the changes that come within a
+/// period of a write are kept together a period after it, the records of all of them in one
+/// write that is flushed, or the latest project whole. So it never keeps a project that is
+/// older than one it has already kept.
+///
+/// The project is written whole, and the journal begun again with no records:
+///
+/// - by [`Saver::flush`], which is what the engine does when it is asked to save and as it
+///   ends, and when the saver is dropped;
+/// - when the journal has come to hold more than [`Limits::bytes`] or [`Limits::records`];
+/// - when [`Limits::idle`] has gone by since the last change and the journal holds records;
+/// - at the first change of a project that has no file yet, was of an earlier schema, or has
+///   no journal beside it, as one that an earlier engine wrote;
+/// - whenever a record could not be written, in its place.
 ///
 /// An error of a save on its thread is given to the function that it was made with, on that
-/// thread, and the project is kept to be saved again: at the next period, or later where saving
-/// keeps failing, or at once by [`Saver::flush`]. [`Saver::flush`] saves at once and waits, and
-/// gives its error to the caller. When the saver is dropped, it saves the project that it has
-/// not yet saved and waits for it, and gives an error to the function as well. A panic of the
-/// function, or of a save, is caught on the thread, so that the saver goes on.
+/// thread, and the project is kept to be saved again, whole: at the next period, or later
+/// where saving keeps failing, or at once by [`Saver::flush`]. [`Saver::flush`] saves at once
+/// and waits, and gives its error to the caller. When the saver is dropped, it saves the
+/// project that it has not yet saved whole and waits for it, and gives an error to the
+/// function as well. A panic of the function, or of a save, is caught on the thread, so that
+/// the saver goes on. A record that cannot be written is no error of its own: the project is
+/// written whole in its place, and what comes of that is.
 ///
 /// While a saver of a store exists, the project of the store is saved only through it.
 pub struct Saver {
@@ -45,19 +100,40 @@ pub struct Saver {
 /// What a saver and its thread share.
 struct Shared {
     store: Store,
-    /// What saves a project: [`Store::save`], or what a test puts in its place.
+    /// What saves a project whole: [`Store::save`], or what a test puts in its place.
     write: Box<Writer>,
+    limits: Limits,
     state: Mutex<State>,
     /// Told whenever the state changes.
     changed: Condvar,
+    /// The journal as it is added to, once it has been; none again after the project is
+    /// written whole or a record could not be written. Only whoever has set `saving` takes it,
+    /// so it is never waited for.
+    journal: Mutex<Option<Appender>>,
+    /// How many times records were added to the journal.
+    appends: AtomicU64,
+    /// How many bytes were added to the journal.
+    appended: AtomicU64,
 }
 
-/// What saves a project of a store.
+/// What saves a project of a store whole.
 type Writer = dyn Fn(&Store, &Project) -> Result<(), StoreError> + Send + Sync;
 
 struct State {
-    /// The latest project that has not yet been saved, shared with whoever gave it.
+    /// The latest project that has not yet been kept, shared with whoever gave it.
     pending: Option<Arc<Project>>,
+    /// What the records of the changes hold that made `pending` of the project that the disk
+    /// holds, in order: they wait to be added to the journal. None of them counts where
+    /// `whole` is set.
+    entries: Vec<Vec<u8>>,
+    /// Whether `pending` is to be written whole: it was changed by what no record tells, or a
+    /// write failed, so that the records that wait no longer lead to it from what the disk
+    /// holds.
+    whole: bool,
+    /// The latest project that the disk holds by its journal only, until it is written whole.
+    journaled: Option<Arc<Project>>,
+    /// When the saver was last told of a change.
+    told: Option<Instant>,
     /// Whether a project is being saved now, by the thread or by [`Saver::flush`]. Only one is
     /// saved at a time.
     saving: bool,
@@ -65,10 +141,64 @@ struct State {
     last: Option<Instant>,
     /// How many saves in a row have failed.
     failures: u32,
-    /// How many saves have succeeded.
+    /// How many times the project was written whole.
     saves: u64,
     /// Whether the saver is being dropped.
     stop: bool,
+}
+
+/// What is to be kept in one save.
+struct Work {
+    /// The project.
+    project: Arc<Project>,
+    /// What the records hold that lead to it from what the disk holds.
+    entries: Vec<Vec<u8>>,
+    /// Whether it is to be written whole.
+    whole: bool,
+}
+
+/// What came of a save, as far as it went.
+#[derive(Clone, Copy, Debug, Default)]
+struct Outcome {
+    /// The records were added to the journal, so that the disk holds the project by it.
+    journaled: bool,
+    /// The project was written whole, and the journal begun again.
+    whole: bool,
+}
+
+/// What came of adding records to the journal.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Appended {
+    /// They were not added: the project is to be written whole in their place.
+    Not,
+    /// They were added, and keep the project.
+    Kept,
+    /// They were added, and the journal now holds more than it may: the project is to be
+    /// written whole.
+    Full,
+}
+
+impl State {
+    /// Take what is to be kept now: the project that has not been kept, with the records that
+    /// lead to it; or, where there is none, the project that only the journal holds, to be
+    /// written whole.
+    fn take(&mut self) -> Option<Work> {
+        let entries = std::mem::take(&mut self.entries);
+        let whole = std::mem::take(&mut self.whole);
+        if let Some(project) = self.pending.take() {
+            let whole = whole || entries.is_empty();
+            return Some(Work {
+                project,
+                entries,
+                whole,
+            });
+        }
+        Some(Work {
+            project: self.journaled.take()?,
+            entries: Vec::new(),
+            whole: true,
+        })
+    }
 }
 
 impl Shared {
@@ -82,17 +212,24 @@ impl Shared {
             .unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// Save `project`, which was taken from `pending` with `saving` set, and set the state by
+    /// Keep `work`, which was taken from the state with `saving` set, and set the state by
     /// what came of it (see [`Saving`]). A panic of the save is caught and made an error, so
     /// that it is reported as any other.
-    fn save(&self, project: Arc<Project>) -> Result<(), StoreError> {
+    fn save(&self, work: Work) -> Result<(), StoreError> {
+        let Work {
+            project,
+            entries,
+            whole,
+        } = work;
         let mut saving = Saving {
             shared: self,
             project,
-            saved: false,
+            outcome: Outcome::default(),
+            failed: true,
         };
+        let mut outcome = Outcome::default();
         let result = panic::catch_unwind(AssertUnwindSafe(|| {
-            (self.write)(&self.store, &saving.project)
+            self.keep(&saving.project, &entries, whole, &mut outcome)
         }))
         .unwrap_or_else(|payload| {
             Err(StoreError::Panicked {
@@ -100,35 +237,105 @@ impl Shared {
                 message: panic_message(payload.as_ref()),
             })
         });
-        saving.saved = result.is_ok();
+        saving.outcome = outcome;
+        saving.failed = result.is_err();
         drop(saving);
         result
+    }
+
+    /// Keep a project: by the records that lead to it, where they can be added to the journal
+    /// and it is not to be written whole; else whole, which begins the journal again. What was
+    /// done of it is written down in `outcome` as it is done, so that it is known where the
+    /// rest fails.
+    fn keep(
+        &self,
+        project: &Project,
+        entries: &[Vec<u8>],
+        whole: bool,
+        outcome: &mut Outcome,
+    ) -> Result<(), StoreError> {
+        if !whole {
+            let appended = self.append(entries);
+            outcome.journaled = appended != Appended::Not;
+            if appended == Appended::Kept {
+                return Ok(());
+            }
+        }
+        // Whatever comes of it, the journal is looked at again before it is next added to.
+        *self.journal() = None;
+        (self.write)(&self.store, project)?;
+        outcome.whole = true;
+        Ok(())
+    }
+
+    /// Add the records to the journal, and flush them. They are not added where there is no
+    /// snapshot that records may be added for, or where the journal cannot be written.
+    fn append(&self, entries: &[Vec<u8>]) -> Appended {
+        let Some(base) = self.store.base() else {
+            return Appended::Not;
+        };
+        let mut journal = self.journal();
+        if journal.as_ref().is_none_or(|open| open.base() != base) {
+            *journal = Appender::open(self.store.dir(), base).ok();
+        }
+        let Some(open) = journal.as_mut() else {
+            return Appended::Not;
+        };
+        let Ok(written) = open.append(entries) else {
+            // Some of the records may be in it and some not: what it holds is of no use.
+            *journal = None;
+            return Appended::Not;
+        };
+        self.appends.fetch_add(1, Ordering::Relaxed);
+        self.appended.fetch_add(written, Ordering::Relaxed);
+        if open.bytes() <= self.limits.bytes && open.records() <= self.limits.records {
+            Appended::Kept
+        } else {
+            Appended::Full
+        }
+    }
+
+    fn journal(&self) -> MutexGuard<'_, Option<Appender>> {
+        self.journal.lock().unwrap_or_else(PoisonError::into_inner)
     }
 }
 
 /// A save that is being made, with `saving` set.
 ///
 /// When it ends, however it ends, even by a panic, `saving` is cleared and whoever waits for it
-/// is told, so that no flush waits for ever. A project that was not saved is kept to be saved
-/// again, unless a later one has come since or the saver is being dropped.
+/// is told, so that no flush waits for ever. A project that was not kept is held to be saved
+/// again, whole, unless a later one has come since or the saver is being dropped; a later one
+/// is then written whole too, as the records that lead to it begin at one that the disk does
+/// not hold.
 struct Saving<'a> {
     shared: &'a Shared,
     project: Arc<Project>,
-    saved: bool,
+    /// How far the save went.
+    outcome: Outcome,
+    /// Whether the save failed: so until it is known that it did not.
+    failed: bool,
 }
 
 impl Drop for Saving<'_> {
     fn drop(&mut self) {
         let mut state = self.shared.lock();
         state.saving = false;
-        if self.saved {
+        if self.outcome.journaled {
+            state.journaled = Some(Arc::clone(&self.project));
+        }
+        if self.outcome.whole {
             state.saves += 1;
-            state.failures = 0;
-        } else {
+            state.journaled = None;
+        }
+        if self.failed {
             state.failures = state.failures.saturating_add(1);
+            state.whole = true;
+            state.entries.clear();
             if state.pending.is_none() && !state.stop {
                 state.pending = Some(Arc::clone(&self.project));
             }
+        } else {
+            state.failures = 0;
         }
         drop(state);
         self.shared.changed.notify_all();
@@ -155,22 +362,53 @@ impl Saver {
         period: Duration,
         report: impl FnMut(StoreError) + Send + 'static,
     ) -> io::Result<Saver> {
-        Saver::with_write(store, period, report, Box::new(Store::save))
+        Saver::with_limits(store, period, Limits::default(), report)
     }
 
-    /// [`Saver::with_period`], with what saves a project given, so that the tests can make it
-    /// fail.
+    /// A saver of the project of `store`, which saves at most once every `period`, writes the
+    /// project whole by `limits`, and gives each error of a save on its thread to `report`.
+    ///
+    /// # Errors
+    /// Its thread cannot be started.
+    pub fn with_limits(
+        store: Store,
+        period: Duration,
+        limits: Limits,
+        report: impl FnMut(StoreError) + Send + 'static,
+    ) -> io::Result<Saver> {
+        Saver::with_all(store, period, limits, report, Box::new(Store::save))
+    }
+
+    /// [`Saver::with_period`], with what saves a project whole given, so that the tests can
+    /// make it fail.
+    #[cfg(test)]
     fn with_write(
         store: Store,
         period: Duration,
         report: impl FnMut(StoreError) + Send + 'static,
         write: Box<Writer>,
     ) -> io::Result<Saver> {
+        Saver::with_all(store, period, Limits::default(), report, write)
+    }
+
+    /// [`Saver::with_limits`], with what saves a project whole given.
+    fn with_all(
+        store: Store,
+        period: Duration,
+        limits: Limits,
+        report: impl FnMut(StoreError) + Send + 'static,
+        write: Box<Writer>,
+    ) -> io::Result<Saver> {
         let shared = Arc::new(Shared {
             store,
             write,
+            limits,
             state: Mutex::new(State {
                 pending: None,
+                entries: Vec::new(),
+                whole: false,
+                journaled: None,
+                told: None,
                 saving: false,
                 last: None,
                 failures: 0,
@@ -178,6 +416,9 @@ impl Saver {
                 stop: false,
             }),
             changed: Condvar::new(),
+            journal: Mutex::new(None),
+            appends: AtomicU64::new(0),
+            appended: AtomicU64::new(0),
         });
         let thread = thread::Builder::new()
             .name("columbina-saver".into())
@@ -191,18 +432,53 @@ impl Saver {
         })
     }
 
-    /// Tell the saver that the project has changed, and is now `project`: a project, or the
-    /// pointer that one is shared by, which is kept as it is given and never copied. It is
-    /// saved on the thread of the saver, in place of any earlier one that has not yet been
-    /// saved, which is let go once the state of the saver is.
+    /// Tell the saver that the project has changed, and is now `project`, by nothing that
+    /// tells what was done to it: a project, or the pointer that one is shared by, which is
+    /// kept as it is given and never copied. It is written whole on the thread of the saver,
+    /// in place of any earlier one that has not yet been kept, which is let go once the state
+    /// of the saver is.
     pub fn changed(&self, project: impl Into<Arc<Project>>) {
-        let before = self.shared.lock().pending.replace(project.into());
+        let mut state = self.shared.lock();
+        let before = state.pending.replace(project.into());
+        state.whole = true;
+        state.entries.clear();
+        state.told = Some(Instant::now());
+        drop(state);
         self.shared.changed.notify_all();
         drop(before);
     }
 
-    /// Save the latest project now, if there is one that has not been saved, and wait for it. A
-    /// save that is being made on the thread of the saver is waited for first.
+    /// Tell the saver of a revision of the project: `project` is the project after it, shared
+    /// as for [`Saver::changed`], `done` the operations that made it of the project that the
+    /// saver was told of last (or that the store was opened with), each as it was done, and
+    /// `next_id` the `next_id` of the project after them: what `Applied` holds of a
+    /// transaction, of a step back or forth, and of a change of the engine that is no step.
+    ///
+    /// The operations are kept as a record of the journal, on the thread of the saver, with
+    /// those of the other revisions that it is told of meanwhile. Every revision must be told
+    /// so, in order, or by [`Saver::changed`]: a revision that the saver is not told of is in
+    /// no record, and the records after it would be done to another project than they were.
+    pub fn committed(&self, project: impl Into<Arc<Project>>, next_id: u64, done: &[Op]) {
+        let entry = journal::entry(next_id, done);
+        let mut state = self.shared.lock();
+        let before = state.pending.replace(project.into());
+        match entry {
+            Ok(entry) if !state.whole => state.entries.push(entry),
+            // What cannot be written as a record is kept by the whole project.
+            _ => {
+                state.whole = true;
+                state.entries.clear();
+            }
+        }
+        state.told = Some(Instant::now());
+        drop(state);
+        self.shared.changed.notify_all();
+        drop(before);
+    }
+
+    /// Write the latest project whole now, if there is one that the file of the project does
+    /// not hold, and wait for it: one that has not been kept, or one that only the journal
+    /// holds. A save that is being made on the thread of the saver is waited for first.
     ///
     /// # Errors
     /// The project cannot be saved. It is kept to be saved again.
@@ -211,24 +487,51 @@ impl Saver {
         while state.saving {
             state = self.shared.wait(state);
         }
-        let Some(project) = state.pending.take() else {
+        let Some(mut work) = state.take() else {
             return Ok(());
         };
+        work.whole = true;
         state.saving = true;
         state.last = Some(Instant::now());
         drop(state);
-        self.shared.save(project)
+        self.shared.save(work)
     }
 
-    /// How many times the saver has saved the project.
+    /// Wait until all that the saver was told of is on the disk, by the journal or whole, and
+    /// give whether it is: not where a save failed, which is tried again later. Nothing is
+    /// written sooner for it; a saver of a long period is waited for as long.
+    #[must_use]
+    pub fn settle(&self) -> bool {
+        let mut state = self.shared.lock();
+        while state.saving || (state.pending.is_some() && state.failures == 0) {
+            state = self.shared.wait(state);
+        }
+        state.pending.is_none()
+    }
+
+    /// How many times the saver has written the project whole.
     #[must_use]
     pub fn saves(&self) -> u64 {
         self.shared.lock().saves
     }
+
+    /// How many times the saver has added records to the journal: once for all the revisions
+    /// that it kept together.
+    #[must_use]
+    pub fn appends(&self) -> u64 {
+        self.shared.appends.load(Ordering::Relaxed)
+    }
+
+    /// How many bytes the saver has added to the journal.
+    #[must_use]
+    pub fn appended(&self) -> u64 {
+        self.shared.appended.load(Ordering::Relaxed)
+    }
 }
 
 impl Drop for Saver {
-    /// Save the project that has not yet been saved, and wait for it and for the thread to end.
+    /// Write whole the project that the file of the project does not hold, and wait for it and
+    /// for the thread to end.
     fn drop(&mut self) {
         self.shared.lock().stop = true;
         self.shared.changed.notify_all();
@@ -239,41 +542,52 @@ impl Drop for Saver {
 }
 
 /// The thread of a saver: wait for a change, and for the period since the last save to pass,
-/// then save the latest project; until the saver is dropped and there is nothing left to save.
+/// then keep the latest project; write whole the project that only the journal holds once
+/// nothing has changed for a while; until the saver is dropped and there is nothing left to
+/// save.
 fn run(shared: &Shared, period: Duration, mut report: impl FnMut(StoreError)) {
     let mut state = shared.lock();
     loop {
-        if state.saving || state.pending.is_none() {
-            if state.stop && !state.saving {
-                return;
-            }
+        if state.saving {
             state = shared.wait(state);
             continue;
         }
         if !state.stop {
-            let wait = period.saturating_mul(1 << state.failures.min(MOST_DOUBLINGS));
-            if let Some(due) = state.last.map(|last| last + wait) {
-                let now = Instant::now();
-                if now < due {
-                    state = shared
-                        .changed
-                        .wait_timeout(state, due - now)
-                        .unwrap_or_else(PoisonError::into_inner)
-                        .0;
-                    continue;
-                }
+            // When what there is to keep is due: a project that has not been kept, a period
+            // after the last save, or later where saving keeps failing; the one that only the
+            // journal holds, a while after the last change.
+            let due = if state.pending.is_some() {
+                let wait = period.saturating_mul(1 << state.failures.min(MOST_DOUBLINGS));
+                state.last.map(|last| last + wait)
+            } else if state.journaled.is_some() {
+                state.told.map(|told| told + shared.limits.idle)
+            } else {
+                state = shared.wait(state);
+                continue;
+            };
+            let now = Instant::now();
+            if let Some(due) = due.filter(|due| now < *due) {
+                state = shared
+                    .changed
+                    .wait_timeout(state, due - now)
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .0;
+                continue;
             }
         }
-        let Some(project) = state.pending.take() else {
-            continue;
+        let Some(mut work) = state.take() else {
+            // The saver is being dropped, and there is nothing left to save.
+            return;
         };
+        // As the saver ends, what is left is written whole.
+        work.whole |= state.stop;
         state.saving = true;
         state.last = Some(Instant::now());
         drop(state);
         // A panic of `report` must not end the thread, or what is left would not be saved when
         // the saver is dropped; the hook of panics has already written it out. A panic of the
         // save is made an error by `save`.
-        if let Err(error) = shared.save(project) {
+        if let Err(error) = shared.save(work) {
             let _ = panic::catch_unwind(AssertUnwindSafe(|| report(error)));
         }
         state = shared.lock();

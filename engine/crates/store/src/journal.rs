@@ -1,0 +1,451 @@
+//! The journal of a project: what was done to it since its file was last written whole.
+//!
+//! The file of a project, `project.json`, is its **snapshot**: the whole project, as pretty
+//! JSON. Writing it costs what the project holds, whatever changed. So a change is not kept by
+//! writing it again: a **record** of the change is put at the end of `project.journal`, which
+//! costs what the change holds. The project of a directory is then its snapshot with the
+//! records of its journal done to it, in order ([`recover`], as
+//! [`Store::open`](crate::Store::open) opens it), and the snapshot is written again only now
+//! and then (see [`Saver`](crate::Saver)), after which the journal
+//! begins again with no records ([`start`]).
+//!
+//! # What the file holds
+//!
+//! A head of 52 bytes, then the records, one after another. Numbers are little-endian.
+//!
+//! ```text
+//! head     8  "COLJRNL1"
+//!          4  the schema of the operations in the records (that of the project)
+//!         32  the SHA-256 of the snapshot that the records were done to, as its file holds it
+//!          8  the first 8 bytes of the SHA-256 of the 44 bytes before
+//! record   4  the length of what it holds, in bytes
+//!          8  its number: 1 for the first record of the file, and one more for each after
+//!          8  the first 8 bytes of the SHA-256 of: the 32 bytes of the snapshot in the head,
+//!             the number, the length, and what it holds
+//!          …  what it holds: {"next_id": …, "done": […]} as compact JSON ([`Entry`])
+//! ```
+//!
+//! A record holds the operations of one revision as they were done, with every id that the
+//! engine gave, and the `next_id` of the project after them: what every client is told of a
+//! change, a step back or forth, or a change of the engine that is no step. Doing them again to
+//! the project before makes the project after, with the same ids (`columbina_model::history`).
+//!
+//! # What is read of it
+//!
+//! Only the records at the beginning that are whole: each with the number that follows the one
+//! before, all its bytes there, and its check right. Reading stops at the first that is not,
+//! which is what a record that was being written when the power failed looks like, and what is
+//! after it is dropped: that is never an error. A journal whose head names another snapshot than
+//! the one beside it, another schema, or is no head at all, holds nothing for this project and
+//! is left alone until the journal is next begun.
+//!
+//! # Why the order of the files is safe
+//!
+//! A snapshot is written by [`Store::save`](crate::Store::save) in this order, and the engine may end between any
+//! two steps. `S0` is the snapshot before, `J0` its journal, `S1` the project that is saved,
+//! which holds all that the records of `J0` did (whoever saves takes the project and all the
+//! records that are not yet written together, and writes none of those records).
+//!
+//! 1. `project.json.tmp` is written and flushed. Ended here: `S0`, `J0`, and a temporary file
+//!    that the next open takes away. Opening gives `S0` with `J0` done to it, the project as it
+//!    was last kept.
+//! 2. `project.json.tmp` takes the place of `project.json`, in one step. Ended here: `S1` and
+//!    `J0`. The head of `J0` names `S0`, not `S1`, so `J0` is not read: opening gives `S1`,
+//!    and nothing is done twice.
+//! 3. `project.journal.tmp` is written with a head that names `S1` and no records, and flushed.
+//!    Ended here: as after 2, and a temporary file that the next open takes away.
+//! 4. `project.journal.tmp` takes the place of `project.journal`, in one step. Now `S1` and a
+//!    journal of `S1` with no records.
+//!
+//! Records are put at the end of the journal and flushed, by one thread at a time. Ended in
+//! the middle of that: the journal ends in a record that is not whole, which is dropped when
+//! it is read, and cut off before the journal is added to again ([`Appender::open`]).
+
+use std::fs::{self, File, OpenOptions};
+use std::io::{self, Write};
+use std::path::{Path, PathBuf};
+
+use columbina_model::{apply_done, Op, OpError, Project, SCHEMA};
+use serde::{Deserialize, Serialize};
+use sha2::{Digest as _, Sha256};
+
+use crate::store::{replace, retrying, StoreError};
+
+/// The name of the file that holds the journal of the project.
+pub const JOURNAL_FILE: &str = "project.journal";
+
+/// The name of the file that a journal is written to before it takes the place of the last one.
+pub const JOURNAL_TMP: &str = "project.journal.tmp";
+
+/// The name of the file that a journal is copied to, as it was, where one of its whole records
+/// could not be done to the project again, before it is cut off there as the project is opened.
+pub const JOURNAL_REFUSED: &str = "project.journal.refused";
+
+/// The SHA-256 of the file of a project: what tells a snapshot from every other.
+pub type Digest = [u8; 32];
+
+/// What a journal begins with.
+const MAGIC: [u8; 8] = *b"COLJRNL1";
+
+/// The bytes of the head of a journal.
+const HEAD: usize = 52;
+
+/// The bytes of a record before what it holds.
+const FRAME: usize = 20;
+
+/// The digest of the file of a project, given all that the file holds.
+#[must_use]
+pub fn digest(bytes: &[u8]) -> Digest {
+    let mut digest = [0; 32];
+    digest.copy_from_slice(Sha256::digest(bytes).as_slice());
+    digest
+}
+
+/// The first 8 bytes of the SHA-256 of `parts`, one after another.
+fn check(parts: &[&[u8]]) -> [u8; 8] {
+    let mut hasher = Sha256::new();
+    for part in parts {
+        hasher.update(part);
+    }
+    let mut check = [0; 8];
+    check.copy_from_slice(&hasher.finalize()[..8]);
+    check
+}
+
+/// The head of a journal of the snapshot `base`.
+fn head(base: &Digest) -> [u8; HEAD] {
+    let mut head = [0; HEAD];
+    head[..8].copy_from_slice(&MAGIC);
+    head[8..12].copy_from_slice(&SCHEMA.to_le_bytes());
+    head[12..44].copy_from_slice(base);
+    let check = check(&[&head[..44]]);
+    head[44..].copy_from_slice(&check);
+    head
+}
+
+/// The check of the record `number` of a journal of `base`, which holds `payload`.
+fn record_check(base: &Digest, number: u64, length: u32, payload: &[u8]) -> [u8; 8] {
+    check(&[
+        &base[..],
+        &number.to_le_bytes()[..],
+        &length.to_le_bytes()[..],
+        payload,
+    ])
+}
+
+/// The record `number` of a journal of `base`, which holds `payload`, as it is written.
+fn frame(base: &Digest, number: u64, payload: &[u8]) -> io::Result<Vec<u8>> {
+    let length = u32::try_from(payload.len()).map_err(|_| {
+        io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "a record of the journal cannot hold 4 GiB",
+        )
+    })?;
+    let mut frame = Vec::with_capacity(FRAME + payload.len());
+    frame.extend_from_slice(&length.to_le_bytes());
+    frame.extend_from_slice(&number.to_le_bytes());
+    frame.extend_from_slice(&record_check(base, number, length, payload));
+    frame.extend_from_slice(payload);
+    Ok(frame)
+}
+
+/// A number of bytes or of records, as the journal counts them.
+fn wide(count: usize) -> u64 {
+    u64::try_from(count).unwrap_or(u64::MAX)
+}
+
+/// A whole record of a journal, as it is read.
+#[derive(Clone, Copy, Debug)]
+struct Record<'a> {
+    /// What it holds.
+    payload: &'a [u8],
+    /// Where it ends in the file.
+    end: usize,
+}
+
+/// The whole records at the beginning of a journal, where it is a journal of the snapshot
+/// `base` and of the schema of this engine; none where it is not (see the module's docs).
+fn records<'a>(bytes: &'a [u8], base: &Digest) -> Option<Vec<Record<'a>>> {
+    if bytes.get(..HEAD)? != head(base).as_slice() {
+        return None;
+    }
+    let mut records = Vec::new();
+    let mut at = HEAD;
+    let mut number = 1_u64;
+    while let Some(record) = record_at(bytes, at, base, number) {
+        at = record.end;
+        number += 1;
+        records.push(record);
+    }
+    Some(records)
+}
+
+/// The record that begins at `at`, where it is whole and is the record `number`.
+fn record_at<'a>(bytes: &'a [u8], at: usize, base: &Digest, number: u64) -> Option<Record<'a>> {
+    let start = at.checked_add(FRAME)?;
+    let frame = bytes.get(at..start)?;
+    let length = u32::from_le_bytes(frame[..4].try_into().ok()?);
+    let stored = u64::from_le_bytes(frame[4..12].try_into().ok()?);
+    let end = start.checked_add(usize::try_from(length).ok()?)?;
+    let payload = bytes.get(start..end)?;
+    let whole = stored == number && frame[12..] == record_check(base, number, length, payload);
+    whole.then_some(Record { payload, end })
+}
+
+/// What a record of the journal holds: one revision of the project, as every client is told
+/// of it.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Entry {
+    /// The `next_id` of the project after the operations.
+    pub next_id: u64,
+    /// The operations as they were done, in order, each with every id that the engine gave.
+    pub done: Vec<Op>,
+}
+
+/// An [`Entry`] that is written without its operations being copied.
+#[derive(Serialize)]
+struct Written<'a> {
+    next_id: u64,
+    done: &'a [Op],
+}
+
+/// What the record of a revision holds, as it is written: the operations that were done and
+/// the `next_id` of the project after them.
+///
+/// # Errors
+/// An operation cannot be written as JSON, as none that the engine did can.
+pub fn entry(next_id: u64, done: &[Op]) -> Result<Vec<u8>, serde_json::Error> {
+    serde_json::to_vec(&Written { next_id, done })
+}
+
+impl Entry {
+    /// Do to `project` what the record tells, all of it or none: the project is given the
+    /// `next_id` of the record first, so that the ids in the operations are taken as ids that
+    /// the engine made, and the operations are done as a step is done again.
+    ///
+    /// # Errors
+    /// An operation is refused, which those that the engine did to the same project are not.
+    /// The project is then as it was.
+    pub fn replay(self, project: &mut Project) -> Result<(), OpError> {
+        let before = project.next_id;
+        project.next_id = self.next_id;
+        let mut inverses = Vec::with_capacity(self.done.len());
+        for op in self.done {
+            match apply_done(project, op) {
+                Ok((_, inverse)) => inverses.push(inverse),
+                Err(error) => {
+                    // Taken back last first, as an undo takes a step back. Each was just done
+                    // to this project, so none of them is refused.
+                    for inverse in inverses.into_iter().rev() {
+                        let _ = apply_done(project, inverse);
+                    }
+                    project.next_id = before;
+                    return Err(error);
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Do the records to `project`, in order, and give how many of them were done: all of them,
+/// or those before the first that is not an entry or that the project refuses.
+fn replay(project: &mut Project, records: &[Record<'_>]) -> usize {
+    for (at, record) in records.iter().enumerate() {
+        let Ok(entry) = serde_json::from_slice::<Entry>(record.payload) else {
+            return at;
+        };
+        if entry.replay(project).is_err() {
+            return at;
+        }
+    }
+    records.len()
+}
+
+/// Bring `project`, which was read from the snapshot of `dir`, up to what its journal tells,
+/// and leave the journal holding just what was done; `snapshot` is the digest of the file of
+/// the snapshot, or none where there is no such file.
+///
+/// Gives the snapshot that records may be added for: `snapshot` itself, or none where the
+/// project is to be written whole before any record is kept of it, as it is where there is no
+/// snapshot, and where the journal holds more than was done and could not be cut.
+///
+/// - A journal that is not there, or is of another snapshot, does nothing.
+/// - What follows the whole records, a record that was being written when the engine ended, is
+///   cut off.
+/// - A whole record that is not an entry, or that the project refuses, could only be made by a
+///   fault of the engine or by another program: the records before it are done, the journal is
+///   copied as it was to `project.journal.refused`, and it is cut off before that record.
+/// - A `project.journal.tmp` that a save left is taken away.
+///
+/// # Errors
+/// The journal is there and cannot be read.
+pub(crate) fn recover(
+    dir: &Path,
+    snapshot: Option<Digest>,
+    project: &mut Project,
+) -> Result<Option<Digest>, StoreError> {
+    let tmp = dir.join(JOURNAL_TMP);
+    if fs::symlink_metadata(&tmp).is_ok_and(|meta| meta.is_file()) {
+        // The next save writes over it anyway, so it does not matter if this fails.
+        let _ = fs::remove_file(&tmp);
+    }
+    let Some(base) = snapshot else {
+        return Ok(None);
+    };
+    let path = dir.join(JOURNAL_FILE);
+    let bytes = match fs::read(&path) {
+        Ok(bytes) => bytes,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Some(base)),
+        Err(source) => return Err(StoreError::Read { path, source }),
+    };
+    let Some(records) = records(&bytes, &base) else {
+        return Ok(Some(base));
+    };
+    let done = replay(project, &records);
+    let whole = done.checked_sub(1).map_or(HEAD, |last| records[last].end);
+    if whole == bytes.len() {
+        return Ok(Some(base));
+    }
+    if done < records.len() {
+        let _ = fs::copy(&path, dir.join(JOURNAL_REFUSED));
+    }
+    // Where it cannot be cut, no record is added to it: the project is written whole at its
+    // first change, and this journal is then of another snapshot. Until then, opening the
+    // directory again does what was done here.
+    Ok(cut(&path, whole).is_ok().then_some(base))
+}
+
+/// Cut the journal at `path` off after its first `length` bytes, and flush it.
+fn cut(path: &Path, length: usize) -> io::Result<()> {
+    let file = retrying(|| OpenOptions::new().write(true).open(path))?;
+    file.set_len(wide(length))?;
+    file.sync_all()
+}
+
+/// Begin the journal of `dir` again, for the snapshot `base`, with no records: written to
+/// `project.journal.tmp`, flushed, and put in the place of `project.journal` in one step, so
+/// that the journal is always either the one before or this one (see the module's docs for
+/// why either is right).
+///
+/// # Errors
+/// The journal cannot be written or put in place. The one before is left as it was, and is of
+/// another snapshot than `base`, so that it is not read.
+pub(crate) fn start(dir: &Path, base: &Digest) -> io::Result<()> {
+    let tmp = dir.join(JOURNAL_TMP);
+    let begun = File::create(&tmp)
+        .and_then(|mut file| {
+            file.write_all(&head(base))?;
+            file.sync_all()
+        })
+        .and_then(|()| replace(&tmp, &dir.join(JOURNAL_FILE)));
+    if begun.is_err() {
+        let _ = fs::remove_file(&tmp);
+    }
+    #[cfg(unix)]
+    {
+        // So that the new name of the file is on the disk too, where the system allows it.
+        if let Ok(dir) = File::open(dir) {
+            let _ = dir.sync_all();
+        }
+    }
+    begun
+}
+
+/// The journal of a directory as records are added to it.
+///
+/// It holds no file open between two additions, so that the journal can be put in place
+/// again ([`start`]) on every system: it keeps where the journal is, which snapshot it is of,
+/// and how much it holds.
+#[derive(Debug)]
+pub(crate) struct Appender {
+    path: PathBuf,
+    base: Digest,
+    /// The number of the next record.
+    next: u64,
+    /// The bytes that the journal holds, its head too.
+    bytes: u64,
+    /// The records that the journal holds.
+    records: u64,
+}
+
+impl Appender {
+    /// The journal of `dir` for the snapshot `base`, to add records to: the one that is there,
+    /// where it is of that snapshot, with what follows its whole records cut off; else one
+    /// that is begun in its place ([`start`]).
+    ///
+    /// The whole records that are there must be in the project of whoever adds to it: they
+    /// are, where the directory was opened by [`recover`], which leaves no others.
+    ///
+    /// # Errors
+    /// The journal cannot be read, cut or begun.
+    pub(crate) fn open(dir: &Path, base: Digest) -> io::Result<Appender> {
+        let path = dir.join(JOURNAL_FILE);
+        let held = match fs::read(&path) {
+            Ok(bytes) => records(&bytes, &base).map(|records| {
+                let whole = records.last().map_or(HEAD, |last| last.end);
+                (records.len(), whole, bytes.len())
+            }),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => None,
+            Err(error) => return Err(error),
+        };
+        let (count, whole) = if let Some((count, whole, length)) = held {
+            if whole < length {
+                cut(&path, whole)?;
+            }
+            (count, whole)
+        } else {
+            start(dir, &base)?;
+            (0, HEAD)
+        };
+        Ok(Appender {
+            path,
+            base,
+            next: wide(count) + 1,
+            bytes: wide(whole),
+            records: wide(count),
+        })
+    }
+
+    /// Add a record for each of `payloads`, in order, and flush them: all are written at once,
+    /// and are in the journal when this gives back. Gives the bytes that were written.
+    ///
+    /// # Errors
+    /// The journal cannot be written. Some of the records may then be in it and some not, so
+    /// it must not be added to again before the project is written whole.
+    pub(crate) fn append(&mut self, payloads: &[Vec<u8>]) -> io::Result<u64> {
+        let mut batch = Vec::new();
+        let mut number = self.next;
+        for payload in payloads {
+            batch.extend_from_slice(&frame(&self.base, number, payload)?);
+            number += 1;
+        }
+        let mut file = retrying(|| OpenOptions::new().append(true).open(&self.path))?;
+        file.write_all(&batch)?;
+        file.sync_data()?;
+        let written = wide(batch.len());
+        self.next = number;
+        self.bytes = self.bytes.saturating_add(written);
+        self.records = self.records.saturating_add(wide(payloads.len()));
+        Ok(written)
+    }
+
+    /// The snapshot that the journal is of.
+    pub(crate) fn base(&self) -> Digest {
+        self.base
+    }
+
+    /// The bytes that the journal holds, its head too.
+    pub(crate) fn bytes(&self) -> u64 {
+        self.bytes
+    }
+
+    /// The records that the journal holds.
+    pub(crate) fn records(&self) -> u64 {
+        self.records
+    }
+}
+
+#[cfg(test)]
+mod tests;

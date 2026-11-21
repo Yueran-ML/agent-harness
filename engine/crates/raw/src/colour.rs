@@ -229,7 +229,9 @@ pub struct Illuminant {
     /// file has them (`AnalogBalance · CameraCalibration · ColorMatrix`).
     pub from_xyz: Matrix,
     /// From the balanced colours of the camera to XYZ under D50 (the `ForwardMatrix` of DNG),
-    /// where the file has one.
+    /// where the file has one. It is applied to the balanced colours as they are, which is
+    /// the model of DNG where the calibration of the one camera (its `CameraCalibration`) is
+    /// a diagonal, as it nearly always is: a reader that finds it otherwise gives none.
     pub forward: Option<Matrix>,
 }
 

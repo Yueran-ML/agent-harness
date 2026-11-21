@@ -44,7 +44,7 @@
 //!
 //! The codes of these two formats cannot be decoded at less than their size, so that a tier
 //! of a clip is a way of developing it: `Half` is [`Demosaic::Superpixel`], `Quarter` and
-//! `Eighth` are that, averaged again by whoever asks; `Full` is [`Demosaic::Directional`]
+//! `Eighth` are that, halved again ([`Developed::halved`]); `Full` is [`Demosaic::Directional`]
 //! while a timeline plays and [`Demosaic::Menon`] for a render and for a photograph.
 
 #![allow(

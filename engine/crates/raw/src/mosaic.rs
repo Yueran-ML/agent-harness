@@ -349,6 +349,34 @@ impl Developed {
         }
     }
 
+    /// The picture at half its width and half its height (the halves rounded down): each
+    /// pixel the mean of four. The superpixels halved once are a quarter of a mosaic, and
+    /// halved twice an eighth, as the smaller tiers of a clip are developed.
+    #[must_use]
+    pub fn halved(&self) -> Developed {
+        let (width, height) = (self.width / 2, self.height / 2);
+        let mut pixels = Vec::with_capacity(width * height);
+        for y in 0..height {
+            for x in 0..width {
+                let first = self.pixels[y * 2 * self.width + x * 2];
+                let beside = self.pixels[y * 2 * self.width + x * 2 + 1];
+                let below = self.pixels[(y * 2 + 1) * self.width + x * 2];
+                let across = self.pixels[(y * 2 + 1) * self.width + x * 2 + 1];
+                let mut pixel = [0.0_f32; 3];
+                for (channel, value) in pixel.iter_mut().enumerate() {
+                    *value =
+                        (first[channel] + beside[channel] + below[channel] + across[channel]) / 4.0;
+                }
+                pixels.push(pixel);
+            }
+        }
+        Developed {
+            width,
+            height,
+            pixels,
+        }
+    }
+
     /// Its pixels as a picture of the engine holds them before they are made half floats (as
     /// `columbina_media::photo::colour::working` gives those of a photograph): red, green,
     /// blue and alpha a pixel, alpha 1.
@@ -470,6 +498,30 @@ mod tests {
                 height: 2
             })
         );
+    }
+
+    #[test]
+    fn a_picture_halved_is_the_means_of_its_pixels_four_at_a_time() {
+        let picture = Developed {
+            width: 5,
+            height: 2,
+            pixels: vec![
+                [1.0, 0.0, 8.0],
+                [2.0, 0.0, 8.0],
+                [10.0, 4.0, 0.0],
+                [20.0, 4.0, 0.0],
+                [99.0, 99.0, 99.0],
+                [3.0, 0.0, 8.0],
+                [6.0, 4.0, 8.0],
+                [30.0, 4.0, 0.0],
+                [40.0, 8.0, 4.0],
+                [99.0, 99.0, 99.0],
+            ],
+        };
+        let half = picture.halved();
+        assert_eq!((half.width, half.height), (2, 1));
+        assert_eq!(half.pixels, [[3.0, 1.0, 8.0], [25.0, 5.0, 1.0]]);
+        assert_eq!(half.halved().pixels, [] as [[f32; 3]; 0]);
     }
 
     #[test]

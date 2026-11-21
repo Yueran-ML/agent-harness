@@ -518,7 +518,7 @@ impl Store {
     fn take_in(&mut self, path: &Path, used: &HashMap<String, u64>) {
         let name = path
             .file_name()
-            .and_then(|name| name.to_str())
+            .and_then(std::ffi::OsStr::to_str)
             .unwrap_or_default();
         if name.ends_with(PART) {
             let _ = fs::remove_file(path);
@@ -529,11 +529,11 @@ impl Store {
             self.skip(path, Why::Foreign);
             return;
         };
-        let read = File::open(path).and_then(|mut file| {
+        let opened = File::open(path).and_then(|mut file| {
             let head = read_header(&mut file)?;
             Ok((head, file.metadata()?.len()))
         });
-        let (header, bytes) = match read {
+        let (header, bytes) = match opened {
             Ok((Head::Ours(header), bytes)) => (header, bytes),
             Ok((Head::Foreign, _)) | Err(_) => {
                 self.skip(path, Why::Foreign);
@@ -811,8 +811,8 @@ impl Store {
                 )
             })
             .collect();
-        candidates.sort_unstable_by_key(|&(user, asked, last_used, key, format, _)| {
-            (user, asked, last_used, key, format.code())
+        candidates.sort_unstable_by_key(|&(marked, asked, last_used, key, format, _)| {
+            (marked, asked, last_used, key, format.code())
         });
         let mut planned = vec![];
         for (_, _, _, key, format, bytes) in candidates {

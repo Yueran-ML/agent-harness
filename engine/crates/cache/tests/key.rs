@@ -255,7 +255,7 @@ fn what_the_file_of_media_is_changes_the_keys_and_what_it_is_called_does_not() {
             p.media[0].facts.video.as_mut().unwrap().mirror = true
         }),
     ];
-    let not: [(&str, Edit); 5] = [
+    let leaving: [(&str, Edit); 5] = [
         ("name", |p| p.media[0].name = "b-roll.mp4".into()),
         ("path", |p| p.media[0].path = "D:/elsewhere/talk.mp4".into()),
         ("bin", |p| p.media[0].bin = Some("b1".into())),
@@ -270,7 +270,7 @@ fn what_the_file_of_media_is_changes_the_keys_and_what_it_is_called_does_not() {
         assert_ne!(now.0, before.0, "{what}");
         assert_ne!(now.1, before.1, "{what}");
     }
-    for (what, edit) in not {
+    for (what, edit) in leaving {
         let mut project = Project::sample();
         edit(&mut project);
         assert_eq!(pair(&project), before, "{what}");
@@ -288,7 +288,7 @@ fn the_size_the_rate_and_the_colours_of_a_timeline_change_every_key_and_what_is_
         ("rate, below", |p| p.timelines[0].rate.den = 2),
         ("colour science", |p| p.color.science = Science::YrgbManaged),
     ];
-    let not: [(&str, Edit); 5] = [
+    let leaving: [(&str, Edit); 5] = [
         ("name", |p| p.timelines[0].name = "Cut 2".into()),
         ("grade of the timeline", |p| {
             p.timelines[0].grade.links.clear()
@@ -309,7 +309,7 @@ fn the_size_the_rate_and_the_colours_of_a_timeline_change_every_key_and_what_is_
         assert_ne!(now.0, before.0, "{what}");
         assert_ne!(now.1, before.1, "{what}");
     }
-    for (what, edit) in not {
+    for (what, edit) in leaving {
         let mut project = Project::sample();
         edit(&mut project);
         assert_eq!(pair(&project), before, "{what}");

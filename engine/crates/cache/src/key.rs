@@ -154,8 +154,8 @@ impl Key {
             return None;
         }
         let mut bytes = [0u8; 16];
-        for (byte, pair) in bytes.iter_mut().zip(digits.chunks(2)) {
-            *byte = (digit(pair[0])? << 4) | digit(pair[1])?;
+        for (at, byte) in bytes.iter_mut().enumerate() {
+            *byte = (digit(digits[2 * at])? << 4) | digit(digits[2 * at + 1])?;
         }
         Some(Self(bytes))
     }
@@ -401,6 +401,10 @@ impl ClipDigest {
 
     /// The key of the picture of the source side at the frame `k` of the clip, counted from its
     /// first, 0: the key of the Smart and of the User cache of a clip.
+    ///
+    /// `k` may be below 0, or the length of the clip and above: at a transition a clip is seen
+    /// beyond its ends, and those frames have keys as the others have
+    /// ([`Keys::frames_of_clip`] tells where its first frame is).
     #[must_use]
     pub fn frame(self, k: i64) -> Key {
         let mut hashed = Hashed::new("columbina.cache.clip-frame");

@@ -302,6 +302,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "columbina-cache"
+version = "0.1.0"
+dependencies = [
+ "columbina-model",
+ "crc32fast",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tempfile",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "columbina-compose"
 version = "0.1.0"
 dependencies = [

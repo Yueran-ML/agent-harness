@@ -1,0 +1,17 @@
+//! The render cache, below the pictures: what an entry is known by ([`key`]), where the entries
+//! are kept and how much room they may take ([`store`]), and whether there is one for a frame
+//! ([`gate`]). Nothing here encodes or decodes a picture, draws, or works on its own: these are
+//! functions that the writer of the cache, the player and the exporter call.
+//!
+//! A key is a digest of what decides the pixels, and of nothing else: an edit that leaves the
+//! pixels of a frame as they were leaves its key as it was, wherever the frame has gone on the
+//! timeline, and an edit that changes them gives the frame another key. So nothing is ever
+//! invalidated: the entry of the old key is no longer asked for, and is deleted when its room is
+//! wanted; an undo asks for it again, and it is there.
+
+pub mod key;
+
+pub use key::{
+    key_of_value, Beside, ClipDigest, Engine, Key, Keys, Outside, CACHE_VERSION, CLIP_AFTER_SOURCE,
+    CLIP_NEVER, GROUP_NEVER, MEDIA_NEVER, TRANSITION_NEVER,
+};

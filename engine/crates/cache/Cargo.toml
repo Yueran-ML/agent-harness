@@ -1,0 +1,26 @@
+[package]
+name = "columbina-cache"
+edition.workspace = true
+license.workspace = true
+version.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+# What a key is made of: the clips, the media and the settings of a project, as they are written.
+columbina-model = { path = "../model" }
+# The check of what an entry holds, read back before it is trusted: the version that the lock
+# already has.
+crc32fast = "1"
+# The times of use of the entries, kept beside them.
+serde.workspace = true
+serde_json.workspace = true
+# The digest that a key is.
+sha2.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+# Project::sample, a small project whose keys the tests take.
+columbina-model = { path = "../model", features = ["sample"] }
+tempfile.workspace = true

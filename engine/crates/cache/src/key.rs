@@ -1,0 +1,736 @@
+//! What an entry of the render cache is known by: a digest of everything that decides its pixels.
+//!
+//! There are two kinds of key, each of one frame:
+//!
+//! - the key of a frame of a **clip** ([`ClipDigest::frame`]): the picture that the source side of
+//!   the clip makes (its source, its retime, its composition, its stabilizer), before its grade
+//!   and before it is put on the picture of the timeline. The Smart and the User cache of a clip
+//!   keep these;
+//! - the key of a frame of a **span** of a timeline ([`Keys::span_frame`]): the picture after
+//!   every layer is drawn, before the grade of the timeline, the subtitles and the output.
+//!
+//! A key is made from the project **as it is written**: a clip, its media, its group and a
+//! transition are serialized as the project file has them, the fields that do not decide the
+//! pixels are taken away by name ([`CLIP_NEVER`], [`CLIP_AFTER_SOURCE`], [`MEDIA_NEVER`],
+//! [`GROUP_NEVER`], [`TRANSITION_NEVER`]), and what is left is hashed in one canonical form. So a
+//! field that the model gains is in the keys from the day it is written, and has to be taken
+//! out by name, with a reason, if it does not decide pixels: the mistake that is left to make
+//! is a cache that is asked for less often than it could be, never a stale picture. The
+//! timeline, its tracks and the project, which are too large to be written for a key, are
+//! taken apart field by field with no `..`, so that a new field of theirs does not compile
+//! here until it is given its place.
+//!
+//! Where a clip lies on its timeline is not in a key, nor is any id but that of media, any
+//! name, any marker, or anything of the sound: a clip that is moved keeps its entries, and so
+//! does the frame of a span whose layers moved together (a ripple).
+//!
+//! What decides pixels and is not in the project comes in through [`Outside`], the one place
+//! for it: the contents of the LUT files, the tier that a source is decoded at, the RAW
+//! settings that a clip is developed with, the size that a composition is drawn at.
+//!
+//! What a key cannot see: the fonts of the system (a title is drawn with the font of that name
+//! that is installed), a file changed in its middle with its length, its time and its ends
+//! kept (as for proxies), and code that changes pixels without [`CACHE_VERSION`] raised.
+
+use std::collections::{BTreeMap, HashMap};
+use std::fmt;
+
+use columbina_model::grade::Group;
+use columbina_model::project::{
+    Clip, Id, Media, Project, Source, Timeline, Track, TrackKind, Transition,
+};
+use serde::Serialize;
+use serde_json::{Map, Value};
+use sha2::{Digest as _, Sha256};
+
+/// The version of what the engine draws, as the cache knows it. **Raise it in every batch that
+/// changes a pixel** of what is cached (the compositor, the resolver, text, colour, decoding):
+/// every key changes with it, and the entries of the old ones are deleted as room is wanted.
+pub const CACHE_VERSION: u32 = 1;
+
+/// The fields of a clip, as it is written, that decide no pixel: what it is known by and
+/// called, where it lies on its timeline, what it is linked to, whether it is on (a clip that
+/// is off is not drawn at all: [`Keys::span_frame`] leaves it out), its markers, and its sound.
+pub const CLIP_NEVER: &[&str] = &[
+    "id",
+    "start",
+    "name",
+    "markers",
+    "link",
+    "enabled",
+    "gain_db",
+    "pan",
+    "audio_fade_in",
+    "audio_fade_out",
+    "eq",
+    "effects",
+    "pitch_correction",
+    "pitch",
+    "channels",
+];
+
+/// The fields of a clip that decide pixels only after the picture that its own cache keeps:
+/// they are in the keys of a span, and not in those of the clip, so that a change of the grade
+/// or of the place of a clip keeps the entries of the clip. The size that a composition is
+/// drawn at follows the scale of the transform by steps; it comes in through
+/// [`Beside::drawn`].
+pub const CLIP_AFTER_SOURCE: &[&str] = &[
+    "grade",
+    "group",
+    "transform",
+    "crop",
+    "composite",
+    "fade_in",
+    "fade_out",
+];
+
+/// The fields of media, as it is written, that decide no pixel of a clip of it: what it is
+/// known by and called, where its file is (a file that is moved, or found again, is the same
+/// pictures: its identity is its length, its time and the digest of its ends), its bin, its
+/// marks, its proxy (the cache is made of originals only; another tier comes in through
+/// [`Beside::tier`]), and its sound, its timecode and its reel.
+pub const MEDIA_NEVER: &[&str] = &[
+    "id",
+    "path",
+    "name",
+    "bin",
+    "mark_in",
+    "mark_out",
+    "proxy",
+    "audio_config",
+    "facts.audio",
+    "facts.timecode",
+    "facts.reel",
+    "facts.time_reference",
+];
+
+/// The fields of a group that decide no pixel: its id and its name. Its two grades do.
+pub const GROUP_NEVER: &[&str] = &["id", "name"];
+
+/// The fields of a transition that decide no pixel: its id, the ids of its two clips (their
+/// keys stand for them), and the levels of its crossfade, which are of the sound.
+pub const TRANSITION_NEVER: &[&str] = &[
+    "id",
+    "left",
+    "right",
+    "fade_in_level_db",
+    "fade_out_level_db",
+];
+
+/// What an entry is known by: the first 128 bits of a SHA-256.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct Key([u8; 16]);
+
+impl Key {
+    /// The key of these bytes.
+    #[must_use]
+    pub const fn from_bytes(bytes: [u8; 16]) -> Self {
+        Self(bytes)
+    }
+
+    /// Its bytes.
+    #[must_use]
+    pub const fn bytes(self) -> [u8; 16] {
+        self.0
+    }
+
+    /// It in 32 digits of hexadecimal, in small letters: the name of its file.
+    #[must_use]
+    pub fn hex(self) -> String {
+        const DIGITS: &[u8; 16] = b"0123456789abcdef";
+        let mut text = String::with_capacity(32);
+        for byte in self.0 {
+            text.push(char::from(DIGITS[usize::from(byte >> 4)]));
+            text.push(char::from(DIGITS[usize::from(byte & 15)]));
+        }
+        text
+    }
+
+    /// The key that 32 digits of hexadecimal in small letters are, or none of any other text.
+    #[must_use]
+    pub fn from_hex(text: &str) -> Option<Self> {
+        let digits = text.as_bytes();
+        if digits.len() != 32 {
+            return None;
+        }
+        let mut bytes = [0u8; 16];
+        for (byte, pair) in bytes.iter_mut().zip(digits.chunks(2)) {
+            *byte = (digit(pair[0])? << 4) | digit(pair[1])?;
+        }
+        Some(Self(bytes))
+    }
+}
+
+/// What a digit of hexadecimal in small letters counts.
+fn digit(letter: u8) -> Option<u8> {
+    match letter {
+        b'0'..=b'9' => Some(letter - b'0'),
+        b'a'..=b'f' => Some(letter - b'a' + 10),
+        _ => None,
+    }
+}
+
+impl fmt::Display for Key {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.hex())
+    }
+}
+
+impl fmt::Debug for Key {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "Key({})", self.hex())
+    }
+}
+
+/// What is hashed into a key, each part in a form that no other part can be read as: a number
+/// in a fixed width, a text after its length, a value after a letter for its kind.
+struct Hashed(Sha256);
+
+impl Hashed {
+    /// The beginning of a key of the kind that `domain` names: two keys of two kinds are never
+    /// the same for the same parts.
+    fn new(domain: &str) -> Self {
+        let mut hashed = Self(Sha256::new());
+        hashed.text(domain);
+        hashed
+    }
+
+    fn byte(&mut self, byte: u8) {
+        self.0.update([byte]);
+    }
+
+    fn whole(&mut self, number: u64) {
+        self.0.update(number.to_le_bytes());
+    }
+
+    fn signed(&mut self, number: i64) {
+        self.0.update(number.to_le_bytes());
+    }
+
+    fn text(&mut self, text: &str) {
+        self.whole(text.len() as u64);
+        self.0.update(text.as_bytes());
+    }
+
+    fn key(&mut self, key: Key) {
+        self.0.update(key.0);
+    }
+
+    /// A value as it is written, in the one form that it has whatever order its names were
+    /// written in: the names of an object in the order of their bytes; a whole number as its 64
+    /// bits, any other number as the bits of its double.
+    fn value(&mut self, value: &Value) {
+        match value {
+            Value::Null => self.byte(b'n'),
+            Value::Bool(true) => self.byte(b't'),
+            Value::Bool(false) => self.byte(b'f'),
+            Value::Number(number) => {
+                if let Some(whole) = number.as_i64() {
+                    self.byte(b'i');
+                    self.signed(whole);
+                } else if let Some(whole) = number.as_u64() {
+                    self.byte(b'u');
+                    self.whole(whole);
+                } else if let Some(double) = number.as_f64() {
+                    self.byte(b'd');
+                    self.whole(double.to_bits());
+                } else {
+                    self.byte(b'x');
+                    self.text(&number.to_string());
+                }
+            }
+            Value::String(text) => {
+                self.byte(b's');
+                self.text(text);
+            }
+            Value::Array(items) => {
+                self.byte(b'a');
+                self.whole(items.len() as u64);
+                for item in items {
+                    self.value(item);
+                }
+            }
+            Value::Object(fields) => {
+                self.byte(b'o');
+                self.whole(fields.len() as u64);
+                let mut names: Vec<&String> = fields.keys().collect();
+                names.sort_unstable();
+                for name in names {
+                    self.text(name);
+                    if let Some(field) = fields.get(name.as_str()) {
+                        self.value(field);
+                    }
+                }
+            }
+        }
+    }
+
+    fn finish(self) -> Key {
+        let digest = self.0.finalize();
+        let mut bytes = [0u8; 16];
+        bytes.copy_from_slice(&digest[..16]);
+        Key(bytes)
+    }
+}
+
+/// The key of a value as it is written, of the kind that `domain` names: the canonical form of
+/// every key here, by itself, so that it can be held to fixed keys (what a key is must not
+/// change from one build to the next, or every cache is lost without a word).
+#[must_use]
+pub fn key_of_value(domain: &str, value: &Value) -> Key {
+    let mut hashed = Hashed::new(domain);
+    hashed.value(value);
+    hashed.finish()
+}
+
+/// A thing of the model as the project file has it. Nothing of the model fails to be written
+/// (its maps are named by texts); were one to fail, it is hashed as what the failure says, with
+/// a mark that no text of a project begins with.
+fn written<T: Serialize>(thing: &T) -> Value {
+    serde_json::to_value(thing).unwrap_or_else(|error| Value::String(format!("\u{0}{error}")))
+}
+
+/// `value` without the field at `path`, whose parts are parted by full stops: `facts.audio` is
+/// the field `audio` of the field `facts`. A path that leads nowhere takes nothing away.
+fn take(value: &mut Value, path: &str) {
+    let Value::Object(fields) = value else {
+        return;
+    };
+    if let Some((first, rest)) = path.split_once('.') {
+        if let Some(inner) = fields.get_mut(first) {
+            take(inner, rest);
+        }
+    } else {
+        fields.remove(path);
+    }
+}
+
+/// `value` without the fields at `paths`.
+fn without(mut value: Value, paths: &[&str]) -> Value {
+    for path in paths {
+        take(&mut value, path);
+    }
+    value
+}
+
+/// What draws: the version of the engine's pictures, and the kind of the graphics card. A
+/// software adapter and a card do not round alike, so what one drew is not shown as the
+/// other's.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Engine {
+    /// [`CACHE_VERSION`], of this build.
+    pub version: u32,
+    /// Whether the pictures are drawn by a software adapter.
+    pub software: bool,
+}
+
+impl Engine {
+    /// This build, drawing on a card, or on a software adapter.
+    #[must_use]
+    pub const fn of_this_build(software: bool) -> Self {
+        Self {
+            version: CACHE_VERSION,
+            software,
+        }
+    }
+}
+
+/// What decides the pixels of one clip and is not written in it.
+///
+/// **This is the place where the RAW settings and the tier of a RAW source enter the key**, and
+/// where whatever a source that is not media needs beside what is written of it enters: the
+/// caller gives what the clip is in fact developed and decoded with (the settings of the clip
+/// over the defaults of the project and of the file), as it would be written.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Beside {
+    /// The tier that the source is decoded at: 0 is the whole of the original, which is what
+    /// the cache is made of; a caller that ever caches another tier gives it another number.
+    pub tier: u32,
+    /// The RAW settings that the clip is developed with, as they are written, where its source
+    /// is RAW; none of any other.
+    pub raw: Option<Value>,
+    /// The size that the picture of the source side is drawn at, where it is drawn by itself (a
+    /// composition, a stabilizer, a retime that is cached): it follows the size of the timeline
+    /// and the scale of the clip by steps, and the largest side of a texture of the card.
+    pub drawn: Option<(u32, u32)>,
+}
+
+/// What decides pixels and is not in the project: what the caller knows of the files and of
+/// the card.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Outside {
+    /// The digest of the contents of each LUT file that the project names, by its path as the
+    /// project has it; a file that cannot be read is left out, or given a text that says so.
+    /// All of them are in every key of the project: a LUT changed on the disk is rare, and
+    /// which grade reads which file is not asked here.
+    pub luts: BTreeMap<String, String>,
+    /// What is beside each clip that has something beside it, by the id of the clip.
+    pub clips: BTreeMap<Id, Beside>,
+}
+
+impl Outside {
+    /// What is beside the clip `id`: what was given, or nothing (the whole original, no RAW
+    /// settings, no size).
+    fn beside(&self, id: &str) -> Beside {
+        self.clips.get(id).cloned().unwrap_or_default()
+    }
+}
+
+/// The two digests of a clip: of what decides the picture of its source side, and of what
+/// decides its layer on the picture of the timeline. The key of a frame is made of one of them
+/// and of how many frames the frame is after the first of the clip.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ClipDigest {
+    source: Key,
+    whole: Key,
+}
+
+impl ClipDigest {
+    /// The digest of what decides the picture of the source side of the clip, at every frame.
+    #[must_use]
+    pub const fn source(self) -> Key {
+        self.source
+    }
+
+    /// The digest of what decides the layer of the clip, at every frame: the source side, and
+    /// the grade, the group, the transform, the crop, the composite mode and the fades.
+    #[must_use]
+    pub const fn whole(self) -> Key {
+        self.whole
+    }
+
+    /// The key of the picture of the source side at the frame `k` of the clip, counted from its
+    /// first, 0: the key of the Smart and of the User cache of a clip.
+    #[must_use]
+    pub fn frame(self, k: i64) -> Key {
+        let mut hashed = Hashed::new("columbina.cache.clip-frame");
+        hashed.key(self.source);
+        hashed.signed(k);
+        hashed.finish()
+    }
+}
+
+/// A clip that is on, on a track of picture that is on.
+#[derive(Clone, Debug)]
+struct Placed {
+    id: Id,
+    start: i64,
+    length: i64,
+    digest: ClipDigest,
+}
+
+/// A transition, as the keys of a span have it.
+#[derive(Clone, Copy, Debug)]
+struct Meeting {
+    /// The frame of the cut: where the clip at its right starts.
+    cut: i64,
+    /// How many frames it lasts: it shows nothing further than that from its cut, at either
+    /// side, however it is aligned.
+    length: i64,
+    /// What is written of it.
+    written: Key,
+    /// The digest of the layer of each of its two clips, and whether each is on.
+    sides: [(Key, bool); 2],
+}
+
+/// The clips and the transitions of a track of picture that is on.
+#[derive(Clone, Debug, Default)]
+struct Row {
+    /// The clips that are on, in the order of their start.
+    clips: Vec<Placed>,
+    transitions: Vec<Meeting>,
+}
+
+/// The keys of a timeline: of every frame of each of its clips of picture, and of every frame
+/// of its spans. Made once for a state of the project ([`Keys::of`]), then asked frame by frame
+/// at the cost of one small hash.
+#[derive(Clone, Debug)]
+pub struct Keys {
+    settings: Key,
+    /// The tracks of picture that are on, from the bottom up.
+    rows: Vec<Row>,
+    /// Where each clip is: its row and its place in the row.
+    places: HashMap<Id, (usize, usize)>,
+}
+
+impl Keys {
+    /// The keys of `timeline` of `project`, as `engine` draws it with what is `outside`.
+    #[must_use]
+    pub fn of(project: &Project, timeline: &Timeline, engine: Engine, outside: &Outside) -> Self {
+        // Every field of a project, by name: one that is added has to be given its place.
+        let Project {
+            schema: _,
+            next_id: _,
+            bins: _,
+            media,
+            timelines: _,
+            groups,
+            color: _,
+            photos: _,
+            albums: _,
+        } = project;
+        let settings = settings_of(project, timeline, engine, outside);
+        let media: HashMap<&str, &Media> = media.iter().map(|m| (m.id.as_str(), m)).collect();
+        let groups: HashMap<&str, &Group> = groups.iter().map(|g| (g.id.as_str(), g)).collect();
+        let mut rows = vec![];
+        let mut places = HashMap::new();
+        for track in &timeline.tracks {
+            // Every field of a track, by name.
+            let Track {
+                id: _,
+                kind,
+                name: _,
+                color: _,
+                enabled,
+                locked: _,
+                clips,
+                transitions,
+                language: _,
+                cues: _,
+                audio: _,
+            } = track;
+            if *kind != TrackKind::Video || !*enabled {
+                continue;
+            }
+            let digests: HashMap<&str, (ClipDigest, i64, bool)> = clips
+                .iter()
+                .map(|clip| {
+                    let digest = digest_of(settings, clip, &media, &groups, outside);
+                    (clip.id.as_str(), (digest, clip.start, clip.enabled))
+                })
+                .collect();
+            let mut row = Row::default();
+            for clip in clips.iter().filter(|clip| clip.enabled) {
+                let Some((digest, _, _)) = digests.get(clip.id.as_str()) else {
+                    continue;
+                };
+                places.insert(clip.id.clone(), (rows.len(), row.clips.len()));
+                row.clips.push(Placed {
+                    id: clip.id.clone(),
+                    start: clip.start,
+                    length: clip.length,
+                    digest: *digest,
+                });
+            }
+            for transition in transitions {
+                if let Some(meeting) = meeting_of(transition, &digests) {
+                    row.transitions.push(meeting);
+                }
+            }
+            rows.push(row);
+        }
+        Self {
+            settings,
+            rows,
+            places,
+        }
+    }
+
+    /// The digest of everything that every key of the timeline has in it: the engine, the size
+    /// and the rate of the timeline, the colour settings of the project, the LUT files.
+    #[must_use]
+    pub const fn settings(&self) -> Key {
+        self.settings
+    }
+
+    /// The clip `id`, where it is on, on a track of picture that is on.
+    fn placed(&self, id: &str) -> Option<&Placed> {
+        let (row, at) = *self.places.get(id)?;
+        self.rows.get(row)?.clips.get(at)
+    }
+
+    /// The two digests of the clip `id`; none of a clip that is not drawn (it is off, or its
+    /// track is, or it is not of picture, or not of this timeline).
+    #[must_use]
+    pub fn clip(&self, id: &str) -> Option<ClipDigest> {
+        self.placed(id).map(|placed| placed.digest)
+    }
+
+    /// The frames of the timeline that the clip `id` lies over, from the first to the one after
+    /// the last; none of a clip that is not drawn.
+    #[must_use]
+    pub fn frames_of_clip(&self, id: &str) -> Option<(i64, i64)> {
+        self.placed(id)
+            .map(|placed| (placed.start, placed.start + placed.length))
+    }
+
+    /// The key of the picture of the source side of the clip `id` at the frame `frame` of the
+    /// timeline; none where the clip is not drawn or does not lie over the frame.
+    #[must_use]
+    pub fn clip_frame(&self, id: &str, frame: i64) -> Option<Key> {
+        let placed = self.placed(id)?;
+        let k = frame - placed.start;
+        (0..placed.length)
+            .contains(&k)
+            .then(|| placed.digest.frame(k))
+    }
+
+    /// The ids of the clips that are drawn, track by track from the bottom up, each track in
+    /// the order of the starts.
+    pub fn clips(&self) -> impl Iterator<Item = &str> {
+        self.rows
+            .iter()
+            .flat_map(|row| row.clips.iter().map(|placed| placed.id.as_str()))
+    }
+
+    /// The key of the picture of the timeline at `frame` after every layer is drawn, before the
+    /// grade of the timeline, the subtitles and the output: the key of the cache of a span.
+    ///
+    /// It is made of the layers that there are at the frame, from the bottom up: of each clip
+    /// that lies over the frame, the digest of its layer and how far the frame is into it; of
+    /// each transition that the frame is no further from than it is long, what is written of
+    /// it, the digests of its two clips, and how far the frame is from its cut. A track that
+    /// shows nothing at the frame adds nothing: layers that keep their order keep their key on
+    /// whatever tracks they are.
+    #[must_use]
+    pub fn span_frame(&self, frame: i64) -> Key {
+        let mut hashed = Hashed::new("columbina.cache.span-frame");
+        hashed.key(self.settings);
+        for row in &self.rows {
+            let after = row.clips.partition_point(|placed| placed.start <= frame);
+            if let Some(placed) = after.checked_sub(1).and_then(|at| row.clips.get(at)) {
+                let k = frame - placed.start;
+                if k < placed.length {
+                    hashed.byte(b'c');
+                    hashed.key(placed.digest.whole);
+                    hashed.signed(k);
+                }
+            }
+            for meeting in &row.transitions {
+                let from_cut = frame - meeting.cut;
+                if from_cut.abs() <= meeting.length {
+                    hashed.byte(b'x');
+                    hashed.key(meeting.written);
+                    for (side, on) in meeting.sides {
+                        hashed.key(side);
+                        hashed.byte(u8::from(on));
+                    }
+                    hashed.signed(from_cut);
+                }
+            }
+        }
+        hashed.finish()
+    }
+}
+
+/// The digest of what every key of a timeline has in it.
+fn settings_of(project: &Project, timeline: &Timeline, engine: Engine, outside: &Outside) -> Key {
+    // Every field of a timeline, by name: one that is added has to be given its place. Its
+    // grade is drawn after the picture that the cache of a span keeps, and its subtitles and
+    // its markers lie on its tracks and beside them; the rest is of its sound and its names.
+    let Timeline {
+        id: _,
+        name: _,
+        rate,
+        width,
+        height,
+        sample_rate: _,
+        tracks: _,
+        grade: _,
+        buses: _,
+        vcas: _,
+        track_groups: _,
+        audio: _,
+        start_timecode: _,
+        markers: _,
+    } = timeline;
+    let mut hashed = Hashed::new("columbina.cache.settings");
+    hashed.whole(u64::from(engine.version));
+    hashed.byte(u8::from(engine.software));
+    hashed.whole(u64::from(*width));
+    hashed.whole(u64::from(*height));
+    hashed.whole(u64::from(rate.num));
+    hashed.whole(u64::from(rate.den));
+    // The whole of the colour settings, the output among them: which of them the input of a
+    // source reads is not asked here, so a change of the output makes the keys anew too.
+    hashed.value(&written(&project.color));
+    hashed.whole(outside.luts.len() as u64);
+    for (path, digest) in &outside.luts {
+        hashed.text(path);
+        hashed.text(digest);
+    }
+    hashed.finish()
+}
+
+/// The two digests of a clip.
+fn digest_of(
+    settings: Key,
+    clip: &Clip,
+    media: &HashMap<&str, &Media>,
+    groups: &HashMap<&str, &Group>,
+    outside: &Outside,
+) -> ClipDigest {
+    let mut source = without(written(clip), CLIP_NEVER);
+    let mut after = Map::new();
+    if let Value::Object(fields) = &mut source {
+        for name in CLIP_AFTER_SOURCE {
+            if let Some(field) = fields.remove(*name) {
+                after.insert((*name).to_owned(), field);
+            }
+        }
+    }
+
+    let mut hashed = Hashed::new("columbina.cache.clip-source");
+    hashed.key(settings);
+    hashed.value(&source);
+    // What the clip shows, beyond what is written of it. A kind of source that is added does
+    // not compile here until it says what else decides its pixels: the clips of a multicam
+    // clip, the files of a sequence.
+    match &clip.source {
+        Source::Media { media: id, .. } => {
+            hashed.byte(b'm');
+            if let Some(found) = media.get(id.as_str()) {
+                hashed.value(&without(written(*found), MEDIA_NEVER));
+            } else {
+                hashed.byte(b'0');
+            }
+        }
+        Source::Title { .. } | Source::Color { .. } => hashed.byte(b'g'),
+    }
+    // The tier of the source, its RAW settings, the size that it is drawn at.
+    let Beside { tier, raw, drawn } = outside.beside(&clip.id);
+    hashed.whole(u64::from(tier));
+    hashed.value(&raw.unwrap_or(Value::Null));
+    if let Some((width, height)) = drawn {
+        hashed.byte(b'd');
+        hashed.whole(u64::from(width));
+        hashed.whole(u64::from(height));
+    } else {
+        hashed.byte(b'0');
+    }
+    let source = hashed.finish();
+
+    let mut hashed = Hashed::new("columbina.cache.clip-whole");
+    hashed.key(source);
+    hashed.value(&Value::Object(after));
+    // The two grades of its group, which are drawn with its own.
+    if let Some(group) = clip.group.as_deref().and_then(|id| groups.get(id)) {
+        hashed.byte(b'k');
+        hashed.value(&without(written(*group), GROUP_NEVER));
+    } else {
+        hashed.byte(b'0');
+    }
+    ClipDigest {
+        source,
+        whole: hashed.finish(),
+    }
+}
+
+/// A transition as the keys of a span have it; none of one whose clips are not both on its
+/// track, which shows nothing.
+fn meeting_of(
+    transition: &Transition,
+    digests: &HashMap<&str, (ClipDigest, i64, bool)>,
+) -> Option<Meeting> {
+    let (left, _, left_on) = *digests.get(transition.left.as_str())?;
+    let (right, cut, right_on) = *digests.get(transition.right.as_str())?;
+    Some(Meeting {
+        cut,
+        length: transition.length,
+        written: key_of_value(
+            "columbina.cache.transition",
+            &without(written(transition), TRANSITION_NEVER),
+        ),
+        sides: [(left.whole, left_on), (right.whole, right_on)],
+    })
+}

@@ -494,6 +494,10 @@ impl Renders {
         request: Request,
     ) -> Result<Launch, Fault> {
         let project: Arc<Project> = project.into();
+        // A clip of camera raw whose plugin cannot be used is never exported as nothing: the
+        // export is refused by the clip and by the plugin, before anything is written.
+        let frames = request.range.as_ref().map(|range| (range.from, range.to));
+        crate::raw_state::exportable(&project, &request.timeline, frames)?;
         self.launch("timeline-export", |job, cancel| {
             let plan = Plan::new(project, request, &self.project_dir)?;
             let mut worker = Worker {
@@ -2281,7 +2285,7 @@ pub(crate) fn scene_of(
                 let busy = "the export decoder pool is busy";
                 let read = sources
                     .picture_of(Some(project), media, &layer.clip, tick, false, false, None)
-                    .map_err(|error| error.to_string())?
+                    .map_err(|error| crate::raw_state::named(&layer.clip, media, &error))?
                     .ok_or(busy)?;
                 // The second picture of a clip that shows two (Frame Blend, Optical Flow),
                 // read after the first by the same decoder, which goes on from it. One that

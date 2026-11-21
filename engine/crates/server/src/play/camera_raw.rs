@@ -180,7 +180,7 @@ impl Unavailable {
 }
 
 /// The refusal of a file whose plugin cannot be used.
-fn needed(known: raw::KnownRaw, problem: Option<String>) -> MediaError {
+pub fn needed(known: raw::KnownRaw, problem: Option<String>) -> MediaError {
     MediaError::NeedsPlugin {
         plugin: known.plugin.to_owned(),
         name: known.plugin_name.to_owned(),

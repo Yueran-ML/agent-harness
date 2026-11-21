@@ -1,0 +1,439 @@
+//! Camera raw read through the pool of readers, by a source that is written here: it develops
+//! pictures that tell their frame, their tier and their exposure, remembers what it was asked,
+//! and fails when it is told to, as a plugin whose process has ended does.
+
+use std::collections::BTreeMap;
+use std::sync::atomic::{AtomicBool, Ordering};
+
+use columbina_media::raw::{picture_of, Cancel, RawAudio, RawFacts, RawFrame};
+use columbina_media::Hardware;
+use columbina_model::{apply, Facts, Op};
+use serde_json::json;
+
+use super::super::sources::Sources;
+use super::*;
+
+/// What the source was asked a frame with: its number, its tier and its settings.
+type Asked = (i64, Tier, String);
+
+#[derive(Default)]
+struct Shared {
+    asked: Mutex<Vec<Asked>>,
+    failing: AtomicBool,
+}
+
+impl Shared {
+    fn failure(&self) -> Option<MediaError> {
+        self.failing
+            .load(Ordering::Acquire)
+            .then(|| MediaError::Plugin {
+                plugin: "fake-raw".to_owned(),
+                message: "its process ended".to_owned(),
+            })
+    }
+
+    fn asked(&self) -> Vec<Asked> {
+        self.asked
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+    }
+}
+
+/// A source of camera raw that reads the files of one extension.
+struct FakeSource {
+    extension: &'static str,
+    shared: Arc<Shared>,
+}
+
+/// What it says of every clip: 48 frames of 64 by 36, developed at three tiers in words, with
+/// an exposure and a tint that may be set.
+fn facts() -> RawFacts {
+    let spec = |value: serde_json::Value| serde_json::from_value::<SettingSpec>(value).unwrap();
+    RawFacts {
+        facts: Facts {
+            duration: Time {
+                ticks: 48,
+                scale: 24,
+            },
+            video: None,
+            audio: None,
+            timecode: None,
+            reel: None,
+            time_reference: None,
+        },
+        source: "fake-raw".to_owned(),
+        format: "fraw".to_owned(),
+        frames: 48,
+        sizes: vec![
+            (Tier::Full, 64, 36),
+            (Tier::Half, 32, 18),
+            (Tier::Quarter, 16, 9),
+        ],
+        pixels: vec![RawPixels::Rgba16],
+        sound: None,
+        metadata: BTreeMap::new(),
+        settings: vec![
+            spec(json!({"id": "exposure", "type": "number", "min": -5, "max": 5})),
+            spec(json!({"id": "tint", "type": "choice",
+                        "options": [{"value": "none"}, {"value": "red"}]})),
+        ],
+        camera: RawSettings::default(),
+        sidecar: None,
+        targets: Vec::new(),
+    }
+}
+
+impl RawSource for FakeSource {
+    fn id(&self) -> &'static str {
+        "fake-raw"
+    }
+
+    fn name(&self) -> &'static str {
+        "Fake RAW"
+    }
+
+    fn extensions(&self) -> Vec<String> {
+        vec![self.extension.to_owned()]
+    }
+
+    fn probe(&self, _: &Path) -> Result<RawFacts, MediaError> {
+        Ok(facts())
+    }
+
+    fn open(&self, _: &Path) -> Result<Box<dyn RawClip>, MediaError> {
+        if let Some(failure) = self.shared.failure() {
+            return Err(failure);
+        }
+        Ok(Box::new(FakeClip {
+            facts: facts(),
+            shared: Arc::clone(&self.shared),
+        }))
+    }
+}
+
+struct FakeClip {
+    facts: RawFacts,
+    shared: Arc<Shared>,
+}
+
+impl RawClip for FakeClip {
+    fn facts(&self) -> &RawFacts {
+        &self.facts
+    }
+
+    /// Every pixel is red of 1000 at no exposure, and twice that a stop; green of the number of
+    /// the frame; and blue of what the tier divides the size by.
+    #[allow(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "small numbers, made for the test"
+    )]
+    fn frame(&self, request: &RawRequest<'_>) -> Result<RawFrame, MediaError> {
+        if let Some(failure) = self.shared.failure() {
+            return Err(failure);
+        }
+        self.shared
+            .asked
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push((request.frame, request.tier, request.settings.key()));
+        let (width, height) = self
+            .facts
+            .size(request.tier)
+            .ok_or_else(|| MediaError::Unsupported("no such tier".into()))?;
+        let exposure = match request.settings.0.get("exposure") {
+            Some(SettingValue::Number(stops)) => *stops,
+            _ => 0.0,
+        };
+        let red = (1000.0 * exposure.exp2()).round() as u16;
+        let pixel = [
+            red,
+            request.frame as u16,
+            request.tier.divisor() as u16,
+            u16::MAX,
+        ];
+        let data: Vec<u8> = (0..width * height)
+            .flat_map(|_| pixel.into_iter().flat_map(u16::to_le_bytes))
+            .collect();
+        Ok(RawFrame {
+            picture: picture_of(request.frame, width, height, request.pixels, data)?,
+            tier: request.tier,
+            color: raw::RawColor::default(),
+        })
+    }
+
+    fn audio(&self, _: i64, _: u32, _: Option<&Cancel>) -> Result<RawAudio, MediaError> {
+        Err(MediaError::Unsupported("it has no sound".into()))
+    }
+}
+
+/// What the tests read: a pool whose camera raw is read by a source of `extension`, that
+/// source's memory, the sample project with its media at `path` under the id `id`, and the
+/// clip of the project that shows that media.
+struct Bench {
+    sources: Sources,
+    raws: Raws,
+    registry: Arc<Registry>,
+    shared: Arc<Shared>,
+    project: Project,
+    clip: String,
+}
+
+fn source(extension: &'static str, shared: &Arc<Shared>) -> Arc<dyn RawSource> {
+    Arc::new(FakeSource {
+        extension,
+        shared: Arc::clone(shared),
+    })
+}
+
+fn bench(id: &str, path: &str, installed: bool) -> Bench {
+    let shared = Arc::new(Shared::default());
+    let registry = Arc::new(Registry::new());
+    if installed {
+        registry.set(vec![source("fraw", &shared)], Vec::new());
+    }
+    let raws = Raws::of(Arc::clone(&registry));
+    let sources = Sources::new(Hardware::Off, Arc::new(|_, _| {})).with_raws(raws.clone());
+    let mut project = Project::sample();
+    let (clip, old) = project.timelines[0]
+        .tracks
+        .iter()
+        .flat_map(|track| &track.clips)
+        .find_map(|clip| Some((clip.id.clone(), clip.media()?.clone())))
+        .expect("the sample has a clip of media");
+    // The media of the sample under another id and at another path: its clips follow it.
+    let text = serde_json::to_string(&project)
+        .unwrap()
+        .replace(&format!("\"{old}\""), &format!("\"{id}\""));
+    project = serde_json::from_str(&text).unwrap();
+    let media = project
+        .media
+        .iter_mut()
+        .find(|media| media.id == id)
+        .expect("the media was named anew");
+    path.clone_into(&mut media.path);
+    assert!(
+        media.facts.video.is_some(),
+        "the sample's media has a picture"
+    );
+    Bench {
+        sources,
+        raws,
+        registry,
+        shared,
+        project,
+        clip,
+    }
+}
+
+impl Bench {
+    fn media(&self) -> &Media {
+        &self.project.media[0]
+    }
+
+    /// The tick of its media that the frame `frame` of it begins at.
+    fn tick(&self, frame: i64) -> i64 {
+        let media = self.media();
+        let rate = media.facts.video.as_ref().unwrap().rate;
+        rate.ticks_of(frame, media.facts.duration.scale)
+    }
+
+    /// Read the frame `frame` of the media as the clip shows it, shown at `shown`.
+    fn read(&self, frame: i64, shown: Option<(u32, u32)>) -> Result<Read, MediaError> {
+        self.sources
+            .picture_of(
+                Some(&self.project),
+                self.media(),
+                &self.clip,
+                self.tick(frame),
+                false,
+                false,
+                shown,
+            )
+            .map(|read| read.expect("camera raw is never busy"))
+    }
+
+    /// Set what the clip sets of its camera raw.
+    fn set_clip(&mut self, raw: serde_json::Value) {
+        let op: Op = serde_json::from_value(json!({
+            "op": "set_clip_raw", "timeline": self.project.timelines[0].id,
+            "clip": self.clip, "raw": raw,
+        }))
+        .unwrap();
+        apply(&mut self.project, op).unwrap();
+    }
+
+    /// Why its media is noted as not to be shown, if it is.
+    fn noted(&self) -> Option<Unavailable> {
+        unavailable()
+            .into_iter()
+            .find(|noted| noted.media == self.media().id)
+    }
+}
+
+#[test]
+fn a_clip_of_camera_raw_is_read_through_its_source_by_the_pool_that_reads_every_file() {
+    let bench = bench("raw-plays", "A001_C003.fraw", true);
+    let read = bench.read(3, None).unwrap();
+    assert_eq!(read.picture.frame, 3);
+    assert_eq!((read.picture.width, read.picture.height), (64, 36));
+    assert_eq!(read.picture.rgba(0, 0), [1000, 3, 1, u16::MAX]);
+    assert!(read.exact);
+    assert_eq!(read.provenance.requested_frame, 3);
+    assert_eq!(read.provenance.decoded_frame, 3);
+    assert_eq!(read.raw.as_ref().map(|raw| raw.tier), Some(Tier::Full));
+    // The frames that follow are asked of the same clip, each once.
+    for frame in 4..8 {
+        assert_eq!(bench.read(frame, None).unwrap().picture.frame, frame);
+    }
+    let frames: Vec<i64> = bench.shared.asked().iter().map(|asked| asked.0).collect();
+    assert_eq!(frames, [3, 4, 5, 6, 7]);
+    assert_eq!(bench.noted(), None);
+}
+
+#[test]
+fn media_that_no_source_of_camera_raw_claims_is_left_to_libav() {
+    let bench = bench("raw-not", "talk.mp4", true);
+    let read = bench
+        .raws
+        .picture(Some(&bench.project), bench.media(), &bench.clip, 0, None);
+    assert!(read.is_none());
+    assert_eq!(bench.shared.asked(), [] as [Asked; 0]);
+}
+
+#[test]
+fn a_frame_is_kept_by_its_settings_so_that_a_change_of_them_develops_it_anew() {
+    let mut bench = bench("raw-settings", "A001_C004.fraw", true);
+    let first = bench.read(5, None).unwrap();
+    let again = bench.read(5, None).unwrap();
+    assert!(Arc::ptr_eq(&first.picture, &again.picture), "it was kept");
+    assert_eq!(bench.raws.developed(), 1);
+    // A stop more on the clip: another key, and another picture.
+    bench.set_clip(json!({"exposure": 1.0}));
+    let brighter = bench.read(5, None).unwrap();
+    assert_eq!(brighter.picture.rgba(0, 0), [2000, 5, 1, u16::MAX]);
+    assert_eq!(first.picture.rgba(0, 0), [1000, 5, 1, u16::MAX]);
+    assert_eq!(bench.raws.developed(), 2);
+    // What the source does not describe, or would not take, is not sent: the same key.
+    bench.set_clip(json!({"exposure": 1.0, "sharpness": 3, "tint": "blue"}));
+    let same = bench.read(5, None).unwrap();
+    assert!(Arc::ptr_eq(&brighter.picture, &same.picture));
+    assert_eq!(bench.raws.developed(), 2);
+    // Taken away again, the first frame is still kept by its own key.
+    bench.set_clip(json!(null));
+    let back = bench.read(5, None).unwrap();
+    assert!(Arc::ptr_eq(&first.picture, &back.picture));
+    let settings: Vec<String> = bench
+        .shared
+        .asked()
+        .into_iter()
+        .map(|asked| asked.2)
+        .collect();
+    assert_eq!(settings, ["{}", r#"{"exposure":1.0}"#]);
+}
+
+#[test]
+fn the_settings_of_the_media_and_of_the_project_are_in_force_under_those_of_the_clip() {
+    let mut bench = bench("raw-levels", "A001_C005.fraw", true);
+    let media = bench.media().id.clone();
+    for op in [
+        json!({"op": "set_raw_default", "source": "fake-raw", "raw": {"exposure": 2.0}}),
+        json!({"op": "set_media_raw", "id": media, "raw": {"tint": "red"}}),
+    ] {
+        apply(&mut bench.project, serde_json::from_value(op).unwrap()).unwrap();
+    }
+    assert_eq!(bench.read(0, None).unwrap().picture.rgba(0, 0)[0], 4000);
+    bench.set_clip(json!({"exposure": -1.0}));
+    assert_eq!(bench.read(0, None).unwrap().picture.rgba(0, 0)[0], 500);
+    let settings: Vec<String> = bench
+        .shared
+        .asked()
+        .into_iter()
+        .map(|asked| asked.2)
+        .collect();
+    assert_eq!(
+        settings,
+        [
+            r#"{"exposure":2.0,"tint":"red"}"#,
+            r#"{"exposure":-1.0,"tint":"red"}"#
+        ]
+    );
+}
+
+#[test]
+fn a_picture_shown_at_half_the_size_is_developed_at_the_half_tier_and_kept_apart() {
+    let bench = bench("raw-tiers", "A001_C006.fraw", true);
+    let half = bench.read(2, Some((32, 18))).unwrap();
+    assert_eq!((half.picture.width, half.picture.height), (32, 18));
+    assert_eq!(half.picture.rgba(0, 0), [1000, 2, 2, u16::MAX]);
+    let raw = half.raw.as_ref().unwrap();
+    assert_eq!(raw.tier, Tier::Half);
+    assert!(raw.fits(Some((32, 18))) && raw.fits(Some((20, 10))));
+    assert!(!raw.fits(Some((33, 18))) && !raw.fits(Some((16, 9))) && !raw.fits(None));
+    // The same frame at the whole size is another key: neither is given for the other.
+    let whole = bench.read(2, None).unwrap();
+    assert_eq!(whole.picture.width, 64);
+    let quarter = bench.read(2, Some((16, 9))).unwrap();
+    assert_eq!(quarter.picture.width, 16);
+    // Larger than the clip is, it is developed whole.
+    assert_eq!(bench.read(2, Some((1920, 1080))).unwrap().picture.width, 64);
+    let tiers: Vec<Tier> = bench.shared.asked().iter().map(|asked| asked.1).collect();
+    assert_eq!(tiers, [Tier::Half, Tier::Full, Tier::Quarter]);
+    assert_eq!(tier_of(&facts().sizes, Some((17, 9))), Tier::Half);
+}
+
+#[test]
+fn a_file_whose_plugin_is_not_installed_is_refused_by_its_name_until_the_plugin_is_there() {
+    let bench = bench("raw-missing", "A001_C007.braw", false);
+    let error = bench.read(0, None).err().unwrap();
+    assert_eq!(error.reason(), "needs_plugin");
+    assert_eq!(
+        error.to_string(),
+        "it is Blackmagic RAW, which the plugin Blackmagic RAW (blackmagic-raw) reads, and that \
+         plugin is not installed"
+    );
+    let noted = bench.noted().unwrap();
+    assert_eq!(
+        (
+            noted.reason,
+            noted.plugin.as_str(),
+            noted.plugin_name.as_str()
+        ),
+        ("needs_plugin", "blackmagic-raw", "Blackmagic RAW")
+    );
+    // The plugin is installed and found: the same project, never opened again, reads the file.
+    bench
+        .registry
+        .set(vec![source("braw", &bench.shared)], Vec::new());
+    assert_eq!(bench.read(0, None).unwrap().picture.frame, 0);
+    assert_eq!(bench.noted(), None);
+    // And it is taken away again: what was open is not read behind its back.
+    bench.registry.set(Vec::new(), Vec::new());
+    assert_eq!(bench.read(1, None).err().unwrap().reason(), "needs_plugin");
+    assert_eq!(bench.shared.asked().len(), 1);
+}
+
+#[test]
+fn a_plugin_that_ends_is_reported_by_what_it_failed_with_and_read_again_once_it_runs() {
+    let bench = bench("raw-fails", "A001_C008.fraw", true);
+    assert_eq!(bench.read(0, None).unwrap().picture.frame, 0);
+    bench.shared.failing.store(true, Ordering::Release);
+    // A frame that was developed is still there; one that was not is an error, not a picture.
+    assert_eq!(bench.read(0, None).unwrap().picture.frame, 0);
+    let error = bench.read(1, None).err().unwrap();
+    assert_eq!(error.reason(), "plugin");
+    assert_eq!(
+        error.to_string(),
+        "the plugin fake-raw failed: its process ended"
+    );
+    let noted = bench.noted().unwrap();
+    assert_eq!(
+        (noted.reason, noted.plugin.as_str()),
+        ("plugin", "fake-raw")
+    );
+    assert_eq!(noted.message, error.to_string());
+    bench.shared.failing.store(false, Ordering::Release);
+    assert_eq!(bench.read(1, None).unwrap().picture.frame, 1);
+    assert_eq!(bench.noted(), None);
+}

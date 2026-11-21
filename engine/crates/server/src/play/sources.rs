@@ -4,8 +4,9 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use columbina_media::{Converter, Hardware, MediaError, NativePicture, VideoDecoder};
-use columbina_model::{Identity, Media, Rate, Time};
+use columbina_model::{Identity, Media, Project, Rate, Time};
 
+use super::camera_raw::{RawRead, Raws};
 use crate::transport::{Again, Source};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -172,6 +173,8 @@ pub struct Sources {
     hardware: Hardware,
     again: Again,
     sessions: Arc<Sessions>,
+    /// The clips of camera raw that it reads, which libav never opens.
+    raw: Raws,
 }
 
 #[derive(Clone)]
@@ -181,6 +184,8 @@ pub struct Read {
     pub source: Source,
     pub rotation: i16,
     pub provenance: Provenance,
+    /// The tier that it was developed at, of a picture of camera raw; none of any other.
+    pub raw: Option<RawRead>,
 }
 
 /// The input and actual decoded frame of this picture, independent of any later request.
@@ -308,6 +313,7 @@ impl Lease {
                     scale: input.duration.scale,
                 },
             },
+            raw: None,
         })
     }
 }
@@ -326,7 +332,15 @@ impl Sources {
             hardware,
             again,
             sessions,
+            raw: Raws::default(),
         }
+    }
+
+    /// This pool, reading camera raw by the sources of `raw` in place of those of the process.
+    #[cfg(test)]
+    pub(super) fn with_raws(mut self, raw: Raws) -> Self {
+        self.raw = raw;
+        self
     }
 
     /// Tell how many tracks read each media now, so that each may keep a decoder.
@@ -408,8 +422,8 @@ impl Sources {
         })
     }
 
-    /// Read the source tick resolved by the model. `None` means all suitable readers are
-    /// temporarily borrowed: a track reader may retry, without blocking other tracks.
+    /// As [`Sources::picture_of`], of media alone: with no project, and at its whole size.
+    #[cfg(test)]
     pub fn picture(
         &self,
         media: &Media,
@@ -417,6 +431,29 @@ impl Sources {
         tick: i64,
         proxies: bool,
         scrubbing: bool,
+    ) -> Result<Option<Read>, MediaError> {
+        self.picture_of(None, media, clip, tick, proxies, scrubbing, None)
+    }
+
+    /// Read the source tick resolved by the model. `None` means all suitable readers are
+    /// temporarily borrowed: a track reader may retry, without blocking other tracks.
+    ///
+    /// Camera raw is developed as the clip `clip` of `project` has it set (as its media alone
+    /// has, with no project), for a picture shown at `shown` pixels, or at its whole size
+    /// where none is given (see [`super::camera_raw`]); neither says anything of other media.
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "what is read, and how camera raw is developed"
+    )]
+    pub fn picture_of(
+        &self,
+        project: Option<&Project>,
+        media: &Media,
+        clip: &str,
+        tick: i64,
+        proxies: bool,
+        scrubbing: bool,
+        shown: Option<(u32, u32)>,
     ) -> Result<Option<Read>, MediaError> {
         let mut short_proxy = None;
         if let Some(mut input) = proxies.then(|| Input::of(media, true)).flatten() {
@@ -438,6 +475,10 @@ impl Sources {
                     }
                 }
             }
+        }
+        // Camera raw is read by its source and never by libav; nothing else is touched by it.
+        if let Some(read) = self.raw.picture(project, media, clip, tick, shown) {
+            return read.map(Some);
         }
         let input = Input::of(media, false).ok_or(MediaError::NoVideo)?;
         let Some(mut lease) = self.borrow(&input, clip) else {

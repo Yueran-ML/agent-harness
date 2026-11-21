@@ -31,6 +31,10 @@ pub struct Request {
     pub scrubbing: bool,
     /// Changes on a project edit, load or proxy replacement, not on each playhead movement.
     pub generation: u64,
+    /// The size in pixels that the pictures are shown at, where it is known: camera raw is
+    /// developed at the smallest tier that covers it, and at its whole size where none is
+    /// given. It says nothing of other media.
+    pub shown: Option<(u32, u32)>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -215,15 +219,19 @@ fn cached(
     want: &Want,
     exact: bool,
 ) -> Option<Result<Read, String>> {
-    if state.request.as_ref()?.generation != generation {
+    let request = state.request.as_ref()?;
+    if request.generation != generation {
         return None;
     }
+    // A picture of camera raw is of the tier that it is shown at now, or is read again.
+    let fits = |read: &Read| read.raw.as_ref().is_none_or(|raw| raw.fits(request.shown));
     state
         .ready
         .iter()
         .find(|cached| {
             cached.want.same_source(want)
                 && (!exact || cached.result.as_ref().map_or(true, |read| read.exact))
+                && cached.result.as_ref().map_or(true, fits)
         })
         .map(|cached| cached.result.clone())
 }
@@ -347,12 +355,14 @@ fn run(shared: &Shared, sources: &Sources, budget: usize) {
                 .ok_or_else(|| format!("media {} is no longer in the project", want.media))
                 .and_then(|media| {
                     sources
-                        .picture(
+                        .picture_of(
+                            Some(&request.project),
                             media,
                             &want.clip,
                             want.tick,
                             request.proxies,
                             request.scrubbing,
+                            request.shown,
                         )
                         .map_err(|error| error.to_string())
                 });
@@ -521,6 +531,7 @@ mod tests {
             proxies: false,
             scrubbing: false,
             generation: 1,
+            shown: None,
         }
     }
 

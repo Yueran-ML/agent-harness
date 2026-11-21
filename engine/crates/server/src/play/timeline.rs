@@ -1989,6 +1989,12 @@ impl Worker {
             return;
         };
         let index = self.snapshot();
+        // The monitor draws the timeline at its own size, and never larger: camera raw is
+        // developed at the smallest tier that covers it.
+        let shown = Some((
+            project.timelines[timeline].width,
+            project.timelines[timeline].height,
+        ));
         for (track, row) in project.timelines[timeline].tracks.iter().enumerate() {
             if let Some(reader) = self.readers.get(&row.id) {
                 reader.request(Request {
@@ -2001,6 +2007,7 @@ impl Worker {
                     proxies: self.status.proxies,
                     scrubbing,
                     generation: self.generation,
+                    shown,
                 });
             }
         }

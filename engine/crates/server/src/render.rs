@@ -2280,7 +2280,7 @@ pub(crate) fn scene_of(
                     .ok_or("export media is missing")?;
                 let busy = "the export decoder pool is busy";
                 let read = sources
-                    .picture(media, &layer.clip, tick, false, false)
+                    .picture_of(Some(project), media, &layer.clip, tick, false, false, None)
                     .map_err(|error| error.to_string())?
                     .ok_or(busy)?;
                 // The second picture of a clip that shows two (Frame Blend, Optical Flow),
@@ -2289,7 +2289,15 @@ pub(crate) fn scene_of(
                 // does, is not mixed in: the first is shown alone, as Nearest shows it.
                 let second = match layer.blend {
                     Some(blend) => {
-                        match sources.picture(media, &layer.clip, blend.tick, false, false) {
+                        match sources.picture_of(
+                            Some(project),
+                            media,
+                            &layer.clip,
+                            blend.tick,
+                            false,
+                            false,
+                            None,
+                        ) {
                             Ok(Some(second)) => Some(Second::of(&read, second, blend)),
                             Ok(None) => return Err(busy.into()),
                             Err(_) => None,

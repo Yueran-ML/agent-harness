@@ -47,6 +47,8 @@ use crate::transport;
 use crate::view::{Monitor, Viewer};
 
 mod clipboard;
+#[cfg(test)]
+mod counts;
 mod facts;
 mod hdr_preview;
 mod interchange;

@@ -1,7 +1,5 @@
 //! A clip that is cut from a track of another timeline (`Source::Nested`): how it is written
 //! and read, what it may name, and what is refused of it.
-//!
-//! Never run when it was written: see the report of the branch `s6-source`.
 
 use columbina_model::footage::footage;
 use columbina_model::resolve::video_at;
@@ -62,10 +60,11 @@ fn with_nested() -> Project {
     project
 }
 
-/// What is wrong with the project once `change` was made in it, as it is read.
-fn invalid(mut project: Project, change: impl FnOnce(&mut Project)) -> Invalid {
-    change(&mut project);
-    project.validate().unwrap_err()
+/// What is wrong with `project` once `change` was made in a copy of it, as it is read.
+fn invalid(project: &Project, change: impl FnOnce(&mut Project)) -> Invalid {
+    let mut changed = project.clone();
+    change(&mut changed);
+    changed.validate().unwrap_err()
 }
 
 #[test]
@@ -150,7 +149,7 @@ fn a_clip_of_a_timeline_or_of_a_track_that_is_not_there_is_refused() {
 
 #[test]
 fn a_project_whose_clip_names_a_timeline_that_is_gone_is_not_read_and_the_clip_is_named() {
-    let gone = invalid(with_nested(), |project| {
+    let gone = invalid(&with_nested(), |project| {
         project.timelines[0].tracks[0].clips[1].source = Source::Nested {
             timeline: "t9".into(),
             track: "V2".into(),
@@ -251,7 +250,7 @@ fn a_timeline_is_not_shown_inside_itself_through_another() {
 
 #[test]
 fn a_project_whose_timelines_show_each_other_is_not_read_and_a_clip_of_the_ring_is_named() {
-    let ring = invalid(with_nested(), |project| {
+    let ring = invalid(&with_nested(), |project| {
         project.timelines[1].tracks[0]
             .clips
             .push(nested("c5", "t1", "V1"));

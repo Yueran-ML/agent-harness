@@ -218,6 +218,59 @@ async def test_the_library_of_luts_is_read_into_its_roots_and_files(tmp_path: Pa
         assert odd.value.code == UNEXPECTED
 
 
+async def test_the_plugins_that_read_camera_raw_are_listed_as_the_engine_found_them(
+    tmp_path: Path,
+) -> None:
+    async with served(tmp_path / "film") as fake, await attached(tmp_path / "film") as connected:
+        none = await connected.plugins()
+        assert fake.looked[-1] == ("plugins.list", {})
+        assert (none["protocol"], none["plugins"]) == (1, [])
+        known = {
+            "extension": "braw",
+            "format": "Blackmagic RAW",
+            "plugin": "blackmagic-raw",
+            "name": "Blackmagic RAW",
+        }
+        assert none["known"] == [{**known, "installed": False}]
+        fake.plugins = [
+            {
+                "id": "blackmagic-raw",
+                "name": "Blackmagic RAW",
+                "version": "1.0.0",
+                "directory": str(tmp_path / "plugins" / "blackmagic-raw"),
+                "formats": [{"id": "braw", "name": "Blackmagic RAW", "extensions": ["braw"]}],
+                "state": "installed",
+                "pids": [],
+            },
+            {
+                "id": "broken",
+                "name": "broken",
+                "version": "",
+                "directory": str(tmp_path / "plugins" / "broken"),
+                "formats": [],
+                "state": "unusable",
+                "problem": "it has no plugin.json",
+                "pids": [],
+            },
+        ]
+        listed = await connected.plugins(start=True, rescan=True)
+        assert fake.looked[-1] == ("plugins.list", {"start": True, "rescan": True})
+        assert [(one["id"], one["state"], one.get("problem")) for one in listed["plugins"]] == [
+            ("blackmagic-raw", "installed", None),
+            ("broken", "unusable", "it has no plugin.json"),
+        ]
+        assert listed["known"] == [{**known, "installed": True}]
+        for odd in (
+            {"folder": None, "protocol": 1, "plugins": "none", "known": []},
+            {"folder": None, "protocol": 1, "plugins": []},
+            {"folder": None, "plugins": [], "known": []},
+        ):
+            fake.results["plugins.list"] = odd
+            with pytest.raises(EngineError) as unexpected:
+                await connected.plugins()
+            assert unexpected.value.code == UNEXPECTED, odd
+
+
 async def test_each_lut_says_its_kind_and_whether_it_parses(tmp_path: Path) -> None:
     root = {"place": "project", "path": str(tmp_path), "exists": True}
     lut = {"name": "a.cube", "root": 0, "size": 9, "modified_us": None, "shadowed": False}

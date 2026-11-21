@@ -485,8 +485,10 @@ class Fake:
         queue_added: What each ``render.queue.add`` was asked, in order.
         user_presets: The render presets of the user's, as ``render.presets.list`` gives them
             after those of the studio (read from the file that the engine's tests keep).
-        looked: What each ``scopes.statistics``, ``timeline.thumbnail`` and ``luts.list`` was
-            asked, in order.
+        looked: What each ``scopes.statistics``, ``timeline.thumbnail``, ``luts.list`` and
+            ``plugins.list`` was asked, in order.
+        plugins: The plugins that read camera raw, as ``plugins.list`` lists them; none unless a
+            test says.
         exchanged: What each ``timeline.export`` and ``timeline.import`` was asked, in order,
             each with the name of its method.
         exchange_notes: The notes that an export and an import answer of what was not carried.
@@ -557,6 +559,7 @@ class Fake:
         self.studio_presets: list[dict[str, Any]] | None = None
         self.user_presets: list[dict[str, Any]] = []
         self.looked: list[tuple[str, dict[str, Any]]] = []
+        self.plugins: list[dict[str, Any]] = []
         self.exchanged: list[tuple[str, dict[str, Any]]] = []
         self.exchange_notes: list[dict[str, Any]] = []
         self.exchange_beyond: list[dict[str, Any]] = []
@@ -1367,6 +1370,31 @@ class Fake:
                 }
             ],
             "truncated": False,
+        }
+
+    def plugins_list(self, _asking: "Connection", params: dict[str, Any]) -> dict[str, Any]:
+        """The plugins that a test put in ``plugins``, in a folder beside the project."""
+        self.looked.append(("plugins.list", copy.deepcopy(params)))
+        claimed = {
+            extension
+            for plugin in self.plugins
+            if plugin.get("state") != "unusable"
+            for one in cast("list[dict[str, Any]]", plugin.get("formats", []))
+            for extension in cast("list[str]", one.get("extensions", []))
+        }
+        return {
+            "folder": str(self.directory / "plugins"),
+            "protocol": 1,
+            "plugins": copy.deepcopy(self.plugins),
+            "known": [
+                {
+                    "extension": "braw",
+                    "format": "Blackmagic RAW",
+                    "plugin": "blackmagic-raw",
+                    "name": "Blackmagic RAW",
+                    "installed": "braw" in claimed,
+                }
+            ],
         }
 
     def render_cancel(self, asking: "Connection", params: dict[str, Any]) -> dict[str, Any]:

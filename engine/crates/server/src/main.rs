@@ -60,6 +60,7 @@ mod notice;
 mod photo;
 mod photo_presets;
 mod play;
+mod plugins;
 mod presentation;
 mod probe;
 mod proxy;
@@ -368,6 +369,8 @@ fn start(options: &Options, dir: &Path, address: &Address) -> Ending {
             }),
         );
     }
+    // The plugins that read camera raw, found before any file is read (see `plugins`).
+    plugins::install();
     // A proxy that is not where the engine keeps them is not taken: the engine reads, and
     // deletes, only its own. It is taken away before the project is read, so that one at a path
     // that is not absolute does not keep the project from being read.

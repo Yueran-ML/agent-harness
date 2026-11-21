@@ -2444,6 +2444,38 @@ class Engine:
         said = await self._call("luts.list", {} if folder is None else {"folder": folder})
         return _library(said)
 
+    async def plugins(self, *, start: bool = False, rescan: bool = False) -> dict[str, Any]:
+        """Return the plugins that read camera raw, each as it can be used or why not.
+
+        Args:
+            start: Start each plugin that can be used and does not run, so that what it says of
+                itself (``said``, with the settings of its clips) is in the answer. This waits
+                for each to greet.
+            rescan: Read the folder of plugins again first, so that a plugin that was installed
+                while the engine runs is found.
+
+        Returns:
+            The answer of ``plugins.list`` (``PROTOCOL.md``, Plugins): ``folder``, ``protocol``,
+            ``plugins`` (each with its ``id``, ``name``, ``version``, ``formats``, ``state``,
+            and ``problem`` where it failed or cannot be used) and ``known`` (the formats that
+            the engine knows a plugin to read, and whether one is installed for each).
+
+        Raises:
+            EngineError: The engine answered what the protocol does not say.
+        """
+        method = "plugins.list"
+        params: dict[str, Any] = {}
+        if start:
+            params["start"] = True
+        if rescan:
+            params["rescan"] = True
+        said = await self._call(method, params)
+        if not isinstance(said.get("protocol"), int):
+            raise _unexpected(method)
+        for part in ("plugins", "known"):
+            _ = _objects(said.get(part), method)
+        return said
+
     async def export_lut(
         self,
         grade: Mapping[str, Any],

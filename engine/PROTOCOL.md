@@ -299,6 +299,7 @@ Before `hello`, every other request is refused with `-32600`.
 | `scopes.statistics` | `{"view": "timeline" \| "source", "bins"?: 256}`, or `{"timeline": "t1", "frame": n, "bins"?}`, or `{"photo": "p1", "bins"?}`; each with `"grade": target, "node": "n1", "at"?: "input" \| "output"`, the first two with `"clip"?: "c1"`; the second with `"fusion": {"clip": "c1", "node"?: "n4"}` | the figures of the frame shown, of a frame drawn off screen, of a photo, of the picture at a node, or of the picture of a node of a composition (see Scopes, Drawing photos) |
 | `luts.list` | none, or `{"folder"?: "Film"}` | `{"roots": [...], "luts": [...], "truncated": false}` (see The library of LUTs) |
 | `luts.preview` | `{"luts": ["Film/Look.cube", ...], "height"?: 72, "frame"?: {"timeline": "t1", "frame": 0, "clip"?: "c1", "grade": target, "node": "n1"}, "photo"?: {"photo": "p1", "node": "n1"}}` | `{"previews": [{"lut", "width", "height", "png": "<base64>"} \| {"lut", "error"}, ...]}` (see Previews of LUTs) |
+| `plugins.list` | none, or `{"start"?: false, "rescan"?: false}` | `{"folder": "<dir>" \| null, "protocol": 1, "plugins": [{"id", "name", "version", "vendor"?, "directory", "formats": [{"id", "name", "extensions"}], "state": "installed" \| "starting" \| "running" \| "failed" \| "unusable" \| "stopped", "problem"?, "pids": [n, ...], "said"?: {...}}, ...], "known": [{"extension", "format", "plugin", "name", "installed"}, ...]}`: the plugins that read camera raw, each as it can be used or why not (see Plugins) |
 | `grade.export_lut` | `{"grade": target, "node"?: "n1", "size": 17 \| 33 \| 65, "path": "<name or file>.cube", "frame"?: n, "replace"?: false}` | `{"path", "name", "size", "nodes": [...], "ignored": [{"node", "why"}]}` (see Generate LUT) |
 | `viewer.wipe` | `{"on"?: true, "style"?: "horizontal", "position"?: 0.5, ..., "reference": {"kind": "still", "path": "..."}}`, or `{"on": false}` | what the timeline monitor compares with (see Comparisons in the viewer) |
 | `viewer.split` | `{"on"?: true, "items": [{"kind": "current"}, ...], "selected"?: 0, "outline"?: true}`, or `{"on": false}` | as `viewer.wipe` |
@@ -7371,7 +7372,11 @@ cannot decode, no duration, a picture with no size or rate), `read` (it cannot b
 opened), or `failed` (the engine failed to read it). `transport.load` gives these too, and
 `decode` (its first frame cannot be decoded) and `seek`; `media.thumbnail` and `media.waveform`
 may also give `no_video`, `no_audio`, `too_large` or `encode`, and the reading of media may give
-`device`, `out_of_range`, `no_encoder` or `write`.
+`device`, `out_of_range`, `no_encoder` or `write`. Of camera raw (see Plugins): `needs_plugin`
+(it is of a format that a plugin reads, and that plugin is not installed or cannot be used;
+`message` names the plugin), `plugin` (the plugin that reads it failed: it could not be
+started, ended, did not answer in time, or answered what it was not asked) and, where what was
+asked was given up by who asked, `cancelled`.
 
 **Refusals (`-32001`).** `data` is `{"reason": "...", "message": "...", ...fields}` for a refused
 transaction, undo or redo, with
@@ -8673,3 +8678,380 @@ play with `-32601`; state and stop remain harmless.
 Decoding/mixing and device operations run off the RPC/UI threads, with a bounded command
 mailbox and bounded PCM feeder/cache. With `--sound capture=<path>`, audition captures use
 `<path>.audition`, then `<path>.audition.2`, `.3`, etc. independently of monitor capture files.
+
+## Plugins
+
+Camera raw of some makers is read by **plugins**: programs apart from the engine, each holding
+the library of a maker, which the engine itself never holds or loads (plan of phase 6, R1). A
+plugin runs as a process of its own that the engine starts and speaks with over its pipes (see
+The protocol of plugins); when one crashes or hangs, the engine says so of the clips that it
+reads, and goes on. This phase knows one format that a plugin reads: Blackmagic RAW (`.braw`),
+by the plugin `blackmagic-raw`.
+
+**Where they are.** A plugin is a folder of this user's, shared by every project:
+`%COLUMBINA_HOME%\plugins\<id>`, else `%USERPROFILE%\.columbina\plugins\<id>`, or a folder of
+the folder that `COLUMBINA_PLUGINS` names (an absolute path; for the tests). It comes in a
+package of its own, never with the studio. The folder holds the program of the plugin, what
+that program needs, and its manifest, `plugin.json`:
+
+```json
+{"manifest": 1, "id": "blackmagic-raw", "name": "Blackmagic RAW", "version": "1.0.0",
+ "executable": "columbina-braw.exe", "args": [], "protocol": 1, "vendor": "Blackmagic Design",
+ "formats": [{"id": "braw", "name": "Blackmagic RAW", "extensions": ["braw"]}]}
+```
+
+The manifest is all that the engine reads of a plugin before it is first needed: nothing is
+started to list it. It is held to strictly, since it names a program that the engine runs.
+`manifest` is 1. `id` is 1 to 64 of `a`–`z`, `0`–`9`, `_` and `-`, a letter first, and is the
+name of its folder. `name` (1 to 100 characters), `version` (1 to 40, no space) and `vendor`
+(optional) are shown. `executable` is the name of a file of that folder, and nothing else: no
+folder, no drive, no `..`, no link that leads out of it; nothing is ever looked for on `PATH`.
+`args` (optional, at most 32) are what the program is started with. `protocol` is the major
+version of the protocol of plugins that it speaks, which must be one that the engine speaks (1).
+`formats` are 1 to 16, each with an `id`, a `name` and 1 to 8 `extensions` of 1 to 16 of `a`–`z`
+and `0`–`9`, without their dots; none may be one that the engine reads itself (`mp4`, `mov`,
+`mxf`, `wav`, `png`, `dng` and the like), nor one that a plugin before it, by their ids, claims.
+A member that the engine does not know is not looked at, so that a plugin made for a later
+engine is read by this one. The file is at most 64 KiB.
+
+A plugin whose manifest is not so is listed as one that cannot be used, with why, and is never
+started.
+
+**`plugins.list`** (no params, or `{"start"?: false, "rescan"?: false}`; any client, in a
+headless engine too) answers the plugins that are installed, in the order of their ids:
+
+```json
+{"folder": "C:\\Users\\me\\.columbina\\plugins", "protocol": 1,
+ "plugins": [{"id": "blackmagic-raw", "name": "Blackmagic RAW", "version": "1.0.0",
+              "vendor": "Blackmagic Design", "directory": "C:\\Users\\me\\.columbina\\plugins\\blackmagic-raw",
+              "formats": [{"id": "braw", "name": "Blackmagic RAW", "extensions": ["braw"]}],
+              "state": "running", "pids": [4312], "said": {...}}],
+ "known": [{"extension": "braw", "format": "Blackmagic RAW", "plugin": "blackmagic-raw",
+            "name": "Blackmagic RAW", "installed": true}]}
+```
+
+- `folder` is where plugins are looked for (`null` where this user has no home), and `protocol`
+  the major version of the protocol of plugins that the engine speaks.
+- `state` is `installed` (it can be used, and was not needed yet: no process of it runs),
+  `starting` (a process of it is being started), `running`, `failed` (its process could not be
+  started, ended, did not answer in time, or answered what it was not asked: it is started
+  again when it is next needed, after a wait that doubles with each failure in a row, from half
+  a second to 30 s), `unusable` (its manifest is not right, or it greeted as another plugin than
+  its manifest says or in another version of the protocol: it is not started again until the
+  folder is read again), or `stopped` (the engine is ending). `problem` says why, in English, of
+  `failed` and `unusable`. A folder whose manifest cannot be read is listed with the name of the
+  folder as its `id` and its `name`, an empty `version` and no `formats`.
+- `pids` are the processes of it that run: one, or a few of a plugin that says that it answers
+  one request at a time.
+- `said` is what it answered when it was last greeted by this engine (the reply to `hello`, see
+  The protocol of plugins): what it is, the tiers and the pixels that it develops in, whether it
+  develops on the graphics card, and `settings`, the settings of the developing of its clips,
+  which a client makes its controls of. It is there only once the plugin was started.
+- `known` are the formats that the engine knows a plugin to read, each with the `plugin` (its
+  id) and the `name` of that plugin, and whether a plugin that can be used claims it.
+- With `start`, each plugin that can be used and does not run is started before the answer,
+  which then waits for each to greet (20 s at most each), so that `said` is there. Without it
+  nothing is started: a plugin is started when a file of it is first read.
+- With `rescan`, the folder is read again first: a plugin whose manifest is as it was goes on
+  as it is, with its process; one whose manifest changed or is gone is stopped, and what is
+  there now is taken in its place. So a plugin that is installed while the engine runs is found.
+- Plugins develop on the graphics card where they can, unless the engine was started with
+  `COLUMBINA_PLUGIN_GPU=0`.
+
+**Files of plugins.** Before any file is given to libav, by `media.import` and by whatever else
+reads a file, the engine asks which plugin that can be used claims its extension. A file that
+one claims is read by it: `media.import` and `media.inspect` answer its facts as the plugin
+says them (its picture at its whole size, its `codec` the name that the plugin gives the
+format, `braw`; its `bits` those of the sensor; its sound as one stream; its `timecode` and
+`reel`; no `color`), and the plugin is started for it. A file of a format in `known` that no
+plugin that can be used claims is refused with `-32002` and the `reason` `needs_plugin`, its
+`message` naming the plugin (`it is Blackmagic RAW, which the plugin Blackmagic RAW
+(blackmagic-raw) reads, and that plugin is not installed`, or `… cannot be used: <why>`);
+nothing is added. A plugin that fails as a file is read gives the `reason` `plugin`. Neither
+kind of file ever reaches libav. Drawing the frames of such media, its settings, its sound and
+what is shown of media whose plugin is gone are of later tasks of the plan (R2, R5, R6, R8).
+
+**The log.** `{"event": "plugins", "folder", "plugins": [{"id", "version", "state",
+"problem"}]}` as the engine starts; `plugin_started` (`plugin`, `pid`, `version`, `gpu`),
+`plugin_failed` (`plugin`, `message`, `failures`, `again_in_ms`), `plugin_unusable`,
+`plugin_stopped`; and what a plugin writes on stderr, a line at a time, as `plugin_said`
+(`plugin`, `pid`, `line`), up to 256 KiB of each process (then `plugin_said_no_more`, once).
+
+## The protocol of plugins
+
+What the engine and a plugin say to each other. This is **version 1.0**. A plugin is written
+against this section alone: it needs to know nothing else of the engine.
+
+### The pipes
+
+The engine starts the program of the plugin with the `args` of its manifest, in the folder of
+the plugin, with no window, and with three pipes:
+
+- **stdin**: the engine writes requests. When it closes, the engine is gone or lets the plugin
+  go: the plugin ends, at once, whatever it was doing.
+- **stdout**: the plugin writes answers and events, and **nothing else**. A library that
+  writes text to stdout breaks the protocol: a plugin keeps the pipe for itself as it starts
+  (on Windows, it duplicates the handle of stdout, points stdout at stderr or `NUL`, and writes
+  messages to the duplicate), and writes bytes as they are (no translation of line ends).
+- **stderr**: text, a line at a time, for the log of the engine. The engine always reads it;
+  it logs 256 KiB of it at most.
+
+A plugin is one process that serves every clip that is open in it. On Windows the engine puts
+it into a job of the system that ends with the engine.
+
+### Messages
+
+Each direction is a sequence of messages. A message is a header of 28 bytes, a **body** of JSON
+(UTF-8, an object) and a **payload** of bytes that are no JSON (pixels, samples), one after
+another with nothing between. Every number of the header is little-endian.
+
+| offset | bytes | what |
+|---|---|---|
+| 0 | 4 | `CLBP` (`43 4C 42 50`) |
+| 4 | 1 | the kind: 1 a request, 2 a reply, 3 an error, 4 an event |
+| 5 | 1 | flags: 0 |
+| 6 | 2 | the length of the header: 28 |
+| 8 | 8 | the id of the request that is made or answered; 0 of an event |
+| 16 | 4 | the length of the body |
+| 20 | 8 | the length of the payload |
+
+- A **request** (engine to plugin) has the body `{"method": "<name>", "params": {...}}`. Its id
+  is above 0, and given once in the life of the process.
+- Every request is answered **exactly once**, by a **reply** (the body is the result, an object)
+  or an **error** (`{"code": "...", "message": "..."}`, no payload) of the same id. Answers may
+  come in any order: several requests are with a plugin at once, up to what it said it takes
+  (`concurrency.requests`), and a request beyond that is answered `busy`.
+- An **event** (plugin to engine) is told and not answered: `{"event": "log", "level": "warn",
+  "message": "..."}` goes into the log of the engine. An event that the engine does not know
+  is ignored.
+- The engine makes no request of a kind other than those below, and a plugin makes none of the
+  engine (one is answered `unsupported`).
+
+### Versions, and what stays compatible
+
+The version is `major.minor`. The **minor** grows when something is added that the other side
+can ignore: a request, a member of a body, a name among names (a tier, a format of pixels, a
+kind of setting, a code of an error, an event). The **major** changes when a plugin written for
+the version before would no longer be understood or would no longer understand: the bytes of a
+message are laid out otherwise, something is taken away, or what something means changes. The
+manifest says the major version of the plugin, so that one that the engine does not speak is
+refused without being started; in `hello` the engine offers every major version that it
+speaks, and the plugin answers in one of them.
+
+Both sides keep these rules, which are what makes a minor version compatible, and which are a
+promise once a plugin is released: an engine of 1.x speaks with every plugin of 1.y.
+
+- A member of a body that is not known is not looked at. A member that may be left out is.
+- A request that is not known is answered with the error `unsupported`, and the plugin goes
+  on.
+- A name that is not known among names is left aside: the engine does not offer a tier that it
+  does not know, nor show a setting of a kind that it does not know.
+- A header may be longer than 28 bytes (its length says so): what is beyond 28 is read and let
+  go. A message of a kind that is not known is read whole (its header says its lengths) and
+  let go. Flags that are not known are not looked at, and none is set that the other side did
+  not say it knows.
+- The engine asks only for what a plugin said it can do: a request of its `requests`, a tier
+  of its `tiers`, pixels of its `pixel_formats`.
+- The engine keeps speaking a major version for as long as plugins of it are in use.
+
+### The requests
+
+| request | params | reply |
+|---|---|---|
+| `hello` | `{"protocol": {"major": 1, "minor": 0}, "majors": [1], "engine": "0.1.0", "gpu": true}` | what the plugin is and can do, below |
+| `probe` | `{"path": "<file>"}` | what the file holds, below; nothing stays open |
+| `open` | `{"path": "<file>"}` | as `probe`, and `"clip": n`, by which the clip is asked for until it is closed |
+| `close` | `{"clip": n}` | `{}` |
+| `frame` | `{"clip": n, "frame": 12, "tier": "half", "pixel_format": "rgba16", "settings": {...}, "target"?: "<id>"}` | `{"frame": 12, "width": 3072, "height": 1728, "pixel_format": "rgba16", "color": {...}}`, and the pixels as the payload |
+| `audio` | `{"clip": n, "start": 48000, "frames": 4800, "format": "f32"}` | `{"start": 48000, "frames": 4800, "rate": 48000, "channels": 2}`, and the samples as the payload |
+| `sidecar.read` | `{"path": "<file>"}` | `{"exists": true, "settings": {...}}`, or `{"exists": false}` |
+| `sidecar.write` | `{"path": "<file>", "settings": {...}}` | `{}` |
+| `cancel` | `{"id": 42}` | `{}` |
+| `bye` | `{}` | `{}`; then the plugin ends |
+
+`hello` is the first request, and is made once. `probe`, `open`, `frame`, `cancel` and `bye`
+are answered by every plugin; the others by those that name them in `requests`. A path is
+absolute, as the system writes it, in UTF-8.
+
+**`hello`.** The engine says the version that it speaks, every major version that it speaks
+(`majors`), its own version, and whether the plugin may develop on the graphics card (`gpu`;
+where it is `false` the plugin develops on the processor, whatever it could do). The plugin
+answers within 20 s:
+
+```json
+{"protocol": {"major": 1, "minor": 0},
+ "plugin": {"id": "blackmagic-raw", "name": "Blackmagic RAW", "version": "1.0.0",
+            "vendor": "Blackmagic Design", "sdk": "Blackmagic RAW SDK 6.0"},
+ "formats": [{"id": "braw", "name": "Blackmagic RAW", "extensions": ["braw"], "codec": "braw"}],
+ "requests": ["hello", "probe", "open", "close", "frame", "audio", "sidecar.read", "sidecar.write", "cancel", "bye"],
+ "tiers": ["full", "half", "quarter", "eighth"],
+ "pixel_formats": ["rgba16", "rgbaf16"],
+ "gpu": {"decodes": true, "active": "cuda", "pipelines": ["cuda", "opencl"]},
+ "concurrency": {"requests": 4, "processes": 1},
+ "settings": [...],
+ "targets": [{"id": "linear_rec2020", "color": {"gamut": "rec2020", "gamma": "linear"},
+              "pixel_format": "rgbaf16", "overrides": ["gamut", "gamma"]}]}
+```
+
+- `protocol.major` is one of `majors`; `plugin.id` is the id of the manifest; `formats` name at
+  least every extension that the manifest claims; `tiers` has `full`; `pixel_formats` has
+  `rgba16` or `rgbaf16`. A plugin that answers otherwise, or with an error, cannot be used.
+- `formats[].codec` is the name that the codec of the pictures of the format is kept by in the
+  facts of media (its `id` where it is left out).
+- `requests` are the requests that it answers (the five that every plugin answers where it is
+  left out).
+- `gpu`: whether it can develop on a graphics card at all (`decodes`), what it develops on now
+  (`active`, by a name of its own; `null` on the processor), and what it could (`pipelines`).
+  Frames are given in memory either way.
+- `concurrency.requests` is how many requests one process answers at once (1 where it is left
+  out; at most 64), and `concurrency.processes` how many processes of the plugin may run at
+  once (1). The engine runs more than one process only of a plugin whose `requests` is 1, and
+  at most three: each clip is then open in one of them.
+- `targets` are colours that it develops to when a frame asks for one by its `id`, whatever
+  the settings of the clip say of its colours: what colour management asks for, which decides
+  the space of camera raw itself. `overrides` are the ids of the settings that mean nothing
+  while a target is asked for; `pixel_format` the pixels that it is to be asked in.
+
+**Settings.** `settings` describes each setting of the developing of clips that can be set, in
+the order that they are shown in. The engine knows no setting by its name: a client makes its
+controls of these descriptions.
+
+| member | of | what |
+|---|---|---|
+| `id` | every setting | what it is set by: 1 to 64 of `a`–`z`, `0`–`9`, `_` and `-` |
+| `type` | every setting | `number`, `integer`, `toggle` or `choice` |
+| `label` | every setting | its name, in English |
+| `default` | every setting | its value where neither the file nor anyone says one |
+| `min`, `max`, `step` | `number`, `integer` | its range, and the step of its control |
+| `unit` | `number`, `integer` | what it counts (`K`, `stops`) |
+| `options` | `choice` | `[{"value": "film", "label": "Blackmagic Design Film"}, ...]` |
+| `group` | every setting | the name of the group that it is shown in |
+| `formats` | every setting | the formats, by their ids, that it is a setting of; all where left out |
+| `when` | every setting | `{"gamma": ["film", "extended_video", "custom"]}`: for each setting named, the values of it with which this one can be set; always where left out |
+
+A value is a number (`number`, `integer`), `true` or `false` (`toggle`), or the `value` of an
+option (`choice`). `settings` of a request is an object of values by ids,
+`{"exposure": 0.5, "gamma": "film"}`: a setting that is not in it is developed as the file, and
+its sidecar where it has one, say. A plugin holds a value that it cannot take to the nearest
+that it can, and ignores an id that it does not know.
+
+**`probe` and `open`.** What a file holds:
+
+```json
+{"format": "braw",
+ "video": {"width": 6144, "height": 3456, "rate": {"num": 24, "den": 1}, "frames": 1200, "bits": 12},
+ "sizes": [{"tier": "full", "width": 6144, "height": 3456}, {"tier": "half", "width": 3072, "height": 1728},
+           {"tier": "quarter", "width": 1536, "height": 864}, {"tier": "eighth", "width": 768, "height": 432}],
+ "timecode": {"frame": 86400, "drop_frame": false},
+ "reel": "A001",
+ "audio": {"rate": 48000, "channels": 2, "frames": 2400000, "codec": "pcm_s24le"},
+ "metadata": {"camera_type": "Blackmagic Pocket Cinema Camera 6K", "iso": 800},
+ "settings": [...],
+ "camera": {"exposure": 0, "iso": "800"},
+ "sidecar": {"exposure": 0.5}}
+```
+
+- `format` is the id of one of the formats of the plugin. `video` is the picture at its whole
+  size (1 to 32768 each way), its rate as a fraction of frames a second (at most 1000), how
+  many frames it has (numbered from 0), and the bits of a sample of the sensor.
+- `sizes` are the tiers that this clip is developed at, each with the size of its frames,
+  which is the whole size divided by 2, 4 or 8 and rounded either way. A tier that is not
+  listed is not asked for; `full` is the size of `video`.
+- `timecode` is the number of the first frame from `00:00:00:00` at the rate of the clip, and
+  whether it is written dropping frames; `reel` the name of its reel; both may be left out.
+- `audio` is its sound, where it has any: its rate, its channels, and how many samples of each
+  channel there are. Left out, the clip has no sound that the plugin reads.
+- `metadata` is what the camera wrote of the clip, by names of the plugin's own: texts, numbers,
+  `true` or `false` (256 of them at most are kept).
+- `settings` describes again, whole, each setting that this clip narrows (the ISOs of its
+  camera), and any that it alone has: each takes the place of the setting of `hello` of its id.
+- `camera` is the value of each setting as the file says it; `sidecar` the values that its
+  sidecar says, where it has one (left out where it has none).
+
+`open` answers the same and `"clip": n`, a number of the plugin's choosing, above 0, by which
+`frame`, `audio` and `close` name the clip. A file may be open several times at once, as
+clips of their own. Clips are of the process: after a plugin was started again, the engine
+opens again those that it still needs.
+
+**`frame`.** Develop one frame: `frame` is its number, `tier` and `pixel_format` are among
+those of the clip and of the plugin, `settings` are the values that it is developed with, and
+`target`, where it is there, the id of a target. The reply says the frame again, with its
+`width` and `height`, which are those of the tier in `sizes`, and its `color`; its payload is
+the pixels: `height` rows of `width` pixels from the top, each R, G, B and A in that order,
+with nothing between rows or after them, so `width · height · 8` bytes exactly.
+
+- `rgba16`: four little-endian words of 16 bits, each a code at full scale (65535 is the
+  most). For a picture encoded as log, or for a display.
+- `rgbaf16`: four little-endian half floats (IEEE 754 binary16). For linear light, whose
+  values go beyond 1 and below 0.
+- Alpha is opaque (65535, or 1.0). The codes are of full range.
+- `color` says the colours of the pixels: `{"gamut": "rec2020", "gamma": "linear"}` by the
+  names of the engine's spaces where they are among them (`gamut`: `rec709`, `rec2020`,
+  `dci-p3`, `p3-d65`, `rec601-pal`, `rec601-ntsc`; `gamma`: `rec709`, `gamma22`, `gamma26`,
+  `gamma28`, `srgb`, `linear`, `st2084`, `hlg`), and else, or besides, `"ocio": "<name>"`, the
+  name of a colour space of the configuration of OCIO (`BMDFilm WideGamut Gen5`).
+- Every frame of camera raw is a key frame: frames are asked for in any order.
+
+**`audio`.** Read `frames` samples of each channel from the sample `start` (from 0, at the rate
+of the clip's sound). The payload is little-endian floats of 32 bits, a value of each channel
+after another, a sample after another: `frames · channels · 4` bytes, where `frames` of the
+reply is how many were read, at least 1 and no more than were asked; fewer only at the end of
+the clip. The engine asks for no more than 1 048 576 samples at once.
+
+**`sidecar.read` and `sidecar.write`.** The settings that the sidecar of a file says, and
+settings written into it, where other programs read them. A plugin writes a sidecar only when
+it is asked to.
+
+**`cancel`.** Give up the request `id`, which is not answered yet. `cancel` is answered `{}` at
+once. The request that it names is still answered, once: with the error `cancelled` where it
+was given up, or with its reply where it was done already. The engine does not wait for either.
+
+**`bye`.** The plugin answers `{}`, closes every clip, and ends within 2 s; the engine closes
+its stdin, and ends a plugin that has not ended by then.
+
+### Errors
+
+| code | when |
+|---|---|
+| `unsupported` | the request, or what it asks for (a tier, pixels, a target), is not known to the plugin |
+| `invalid` | the params are not what the request takes |
+| `not_found` | there is no such file |
+| `unreadable` | the file cannot be read |
+| `not_media` | the file is not of a format of the plugin, or is broken |
+| `no_clip` | there is no such clip: it was never opened, or was closed |
+| `out_of_range` | there is no such frame or sample; `"last": n` may say the last that there is |
+| `decode` | the frame cannot be developed |
+| `cancelled` | the request was cancelled |
+| `busy` | more was asked at once than the plugin said it takes |
+| `device` | the graphics card that the plugin develops on failed |
+| `write` | the file cannot be written (a sidecar) |
+| `internal` | anything else |
+
+`message` says what went wrong, in English, and is shown and logged. A code that the engine does
+not know is taken as `internal`. An error ends nothing: the plugin goes on. The engine gives
+these to its own clients as the reasons of files that cannot be read (see Errors): `not_found`,
+`unreadable`, `not_media`, `unsupported` (of `unsupported` and `invalid`), `out_of_range`,
+`decode`, `write`, and `plugin` of the others.
+
+### What the engine holds a plugin to
+
+Nothing that a plugin writes is trusted.
+
+- **Lengths.** A body is 4 MiB at most. The payload of a reply is at most what the request can
+  give: `width · height · 8` of the tier that was asked of a `frame`, `frames · channels · 4` of
+  an `audio`, nothing of the others. An error and an event carry no payload. A header that says
+  more is not followed by a read of it: the plugin is ended.
+- **Answers.** A reply to `frame` that says another frame, another size or other pixels than
+  were asked, or whose payload is not of that size exactly, and a reply to `audio` whose
+  samples are not those that were asked, end the plugin. So do bytes that are no message, an
+  answer to a request that was never made, and what a plugin says of a file that cannot be (a
+  picture with no size, no rate or no frames, a tier that is not the whole size divided).
+- **Time.** `hello` may take 20 s from the start of the process; `probe`, `open`, `close` and
+  the sidecars 15 s; `frame` 30 s; `audio` 15 s; `bye` 2 s. A plugin that does not answer a
+  request in its time is ended at once, with every clip that was open in it.
+- **Afterwards.** A plugin that was ended, or ended by itself, is started again when it is next
+  needed, after a wait: half a second after its first failure, doubled with each failure in a
+  row, 30 s at most, and forgotten once a request is answered. Until then every request of its
+  clips fails at once, saying why. A plugin whose greeting is not right is not started again.
+- **Ending.** The engine ends every plugin as it ends (`bye`, then its stdin closed, then the
+  process ended); on Windows a plugin whose engine was killed is ended by the system.

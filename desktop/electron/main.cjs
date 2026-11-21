@@ -218,6 +218,9 @@ const PAGE_METHODS = new Set([
   // The LUTs of the folders that a node's LUT is looked for in (names only, nothing outside them),
   // and Display HDR On Viewers If Available, which the page sends again at each connect.
   'luts.list', 'view.display', 'view.viewport',
+  // The plugins that read camera raw, as the engine found them in this user's folder of plugins: the page names no folder and no
+  // program, and may ask the engine to read that folder again or to start what is installed there.
+  'plugins.list',
   'transport.load', 'transport.play', 'transport.pause', 'transport.seek', 'transport.step', 'transport.state', 'transport.proxies',
   'view.place', 'view.show', 'timeline.duration', 'media.thumbnail', 'media.waveform', 'render.cancel',
   // The render queue and the render presets of the Deliver page (plan of phase 5, T11), where they name jobs and presets by

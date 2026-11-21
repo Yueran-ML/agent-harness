@@ -7,12 +7,26 @@ version.workspace = true
 [lints]
 workspace = true
 
+# The fake plugin of the tests (`plugin`, `raw`): a program that speaks the protocol of plugins
+# and serves clips that it makes up, and misbehaves where it is told to. Cargo builds it with the
+# tests of this crate, which find it by `CARGO_BIN_EXE_columbina-media-fake-plugin`; it is no
+# part of the engine, and nothing packages it (the engine is built by its own name).
+[[bin]]
+name = "columbina-media-fake-plugin"
+path = "fake-plugin/main.rs"
+test = false
+doc = false
+bench = false
+
 [dependencies]
 columbina-model = { path = "../model" }
 ffmpeg-next.workspace = true
 image.workspace = true
 kamadak-exif.workspace = true
 moxcms.workspace = true
+# What a plugin says of itself and of its clips, and what it is asked, written as JSON (`plugin`).
+serde.workspace = true
+serde_json.workspace = true
 sha2.workspace = true
 thiserror.workspace = true
 

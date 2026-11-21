@@ -11,10 +11,19 @@ use ff::format::stream::{Disposition, Stream};
 use ff::media::Type;
 use ffmpeg_next as ff;
 
+use crate::raw::{self, Registry, Route};
 use crate::{color, ffi, timing, Hardware, MediaError, VideoDecoder};
 
-/// What a file holds, as libav finds it. This blocks.
+/// What a file holds, as libav finds it, or, of camera raw, as the source that reads it says
+/// ([`crate::raw`]). This blocks.
 ///
+/// - A file whose extension a source of camera raw claims (a plugin that is installed) is read
+///   by that source, and one of a format of camera raw that is known to be read by a plugin that
+///   cannot be used ([`raw::KNOWN_RAW`]: `.braw`) is refused by the name of that plugin
+///   ([`MediaError::NeedsPlugin`]); libav is given neither, here or wherever else a file is
+///   opened. The facts of camera raw are those of [`raw::RawFacts::facts`]: its picture at its
+///   whole size, the codec that its source names (`braw`), and no colours, which are those that
+///   it is developed to.
 /// - The picture is the best stream of pictures that is not the cover of an album, and the
 ///   sound the best stream of sound that libav can decode, as libav ranks them. The facts of the
 ///   sound name the layout of its channels where the file gives one, and list every stream of
@@ -63,8 +72,36 @@ use crate::{color, ffi, timing, Hardware, MediaError, VideoDecoder};
 /// The path is not UTF-8; the file is not there, cannot be read, or is not media of the formats
 /// of [`DEMUXERS`]; it holds neither picture nor sound; or what it holds cannot be used: a
 /// picture that this build of libav cannot decode, no duration, a picture without a size or a
-/// rate.
+/// rate. Of camera raw: the plugin that reads it cannot be used, or failed
+/// ([`MediaError::Plugin`]), or says of the file what cannot be.
 pub fn probe(path: &Path) -> Result<Facts, MediaError> {
+    probe_in(raw::shared(), path)
+}
+
+/// As [`probe`], with the sources of camera raw of `registry` in place of those of the process
+/// ([`raw::shared`]).
+///
+/// # Errors
+/// As [`probe`].
+pub fn probe_in(registry: &Registry, path: &Path) -> Result<Facts, MediaError> {
+    let route = registry.route(path);
+    if matches!(route, Route::Libav) {
+        return probe_libav(path);
+    }
+    // What is not there is not there, whatever would read it.
+    checked(path)?;
+    if !std::fs::metadata(path)?.is_file() {
+        return Err(crate::identity::not_a_file());
+    }
+    match route {
+        Route::Raw(source) => Ok(source.probe(path)?.facts),
+        Route::Needs(known, problem) => Err(raw::needed(known, problem)),
+        Route::Libav => probe_libav(path),
+    }
+}
+
+/// What a file holds, as libav finds it.
+fn probe_libav(path: &Path) -> Result<Facts, MediaError> {
     let mut input = open(path)?;
     let video = video_stream(&input)?;
     let audio = input
@@ -492,6 +529,18 @@ pub(crate) fn open(path: &Path) -> Result<Input, MediaError> {
     checked(path)?;
     if !std::fs::metadata(path)?.is_file() {
         return Err(crate::identity::not_a_file());
+    }
+    // Camera raw is not libav's to open, whoever asks: the container of some of it is one that
+    // libav reads, and what is in it is not.
+    match raw::shared().route(path) {
+        Route::Libav => {}
+        Route::Raw(source) => {
+            return Err(MediaError::Unsupported(format!(
+                "it is camera raw, which {} reads, and not libav",
+                source.name()
+            )));
+        }
+        Route::Needs(known, problem) => return Err(raw::needed(known, problem)),
     }
     // A path is given to libav as a URL of the file protocol, and no other protocol may be
     // used: so that no name is taken for another protocol (`concat:`, `http:`), and no

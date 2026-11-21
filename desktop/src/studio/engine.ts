@@ -1860,6 +1860,48 @@ export interface LutFile {
 export type LutKind = '1d' | '3d' | 'shaper+3d';
 /** The answer of `luts.list`. */
 export interface LutLibrary { roots: LutRoot[]; luts: LutFile[]; truncated: boolean }
+/** The value of a setting of the developing of camera raw: a number, on or off, or a choice by its value. */
+export type PluginSettingValue = number | boolean | string;
+/**
+ * A setting of the developing of the clips of a plugin, as the plugin describes it (PROTOCOL.md, "The protocol of plugins"): the
+ * engine knows no setting by its name, and a control is made of this. A `type` that is none of the four is of a later version.
+ */
+export interface PluginSetting {
+  id: string; type: 'number' | 'integer' | 'toggle' | 'choice' | (string & {});
+  label?: string; default?: PluginSettingValue; min?: number; max?: number; step?: number; unit?: string; group?: string;
+  options?: { value: string; label?: string }[];
+  /** The formats of the plugin, by their ids, that it is a setting of; all where left out. */
+  formats?: string[];
+  /** For each setting named, the values of it with which this one can be set; always where left out. */
+  when?: Record<string, PluginSettingValue[]>;
+}
+/** The colours of developed frames, as a plugin says them: by the names of the engine's spaces, or of a space of OCIO. */
+export interface PluginColor { gamut?: string; gamma?: string; ocio?: string }
+/** What a plugin answered when the engine greeted it: what it is and what it can do. */
+export interface PluginSaid {
+  protocol: { major: number; minor: number };
+  plugin: { id: string; name: string; version: string; vendor?: string; sdk?: string };
+  formats: { id: string; name: string; extensions: string[]; codec?: string }[];
+  requests: string[]; tiers: string[]; pixel_formats: string[];
+  gpu: { decodes: boolean; active?: string; pipelines?: string[] };
+  concurrency: { requests: number; processes: number };
+  settings: PluginSetting[];
+  targets: { id: string; color: PluginColor; pixel_format?: string; overrides?: string[] }[];
+}
+/** A plugin that reads camera raw, as `plugins.list` lists it (PROTOCOL.md, "Plugins"). `problem` says why it failed or cannot be used. */
+export interface PluginListed {
+  id: string; name: string; version: string; vendor?: string; directory: string;
+  formats: { id: string; name: string; extensions: string[] }[];
+  state: 'installed' | 'starting' | 'running' | 'failed' | 'unusable' | 'stopped';
+  problem?: string; pids: number[];
+  /** There once the plugin was started by this engine. */
+  said?: PluginSaid;
+}
+/** The answer of `plugins.list`: the plugins that are installed, and the formats that the engine knows a plugin to read. */
+export interface PluginsListed {
+  folder: string | null; protocol: number; plugins: PluginListed[];
+  known: { extension: string; format: string; plugin: string; name: string; installed: boolean }[];
+}
 /** What a view shows, as `view.display` tells it: whether Windows has HDR on for its monitor, and whether it shows HDR. */
 export interface ViewShows { hdr_on: boolean; hdr_shown: boolean; peak_nits: number | null; sdr_white_nits: number | null }
 /** The answer of `view.display` (Display HDR On Viewers If Available, p. 244), for each monitor that has a view. */
@@ -2546,6 +2588,8 @@ export interface PageMethods {
   'media.metadata': MediaMetadata;
   'media.waveform': { rate: number; channels: number; peaks: string } | { pending: true };
   'luts.list': LutLibrary;
+  // The plugins that read camera raw, each as it can be used or why not (PROTOCOL.md, "Plugins"): it names no file of a project.
+  'plugins.list': PluginsListed;
   'view.display': ViewDisplay;
   'view.viewport': ViewViewport & Partial<{ instance: number; geometry: ViewGeometry; buttons: ViewPointer['buttons'] }>;
   'render.cancel': Record<string, never>;

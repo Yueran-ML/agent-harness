@@ -349,6 +349,7 @@ dependencies = [
  "kamadak-exif",
  "lcms2",
  "moxcms",
+ "serde",
  "serde_json",
  "sha2",
  "tempfile",

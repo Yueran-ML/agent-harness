@@ -20,6 +20,10 @@
 //! - [`photo`] reads a photograph whole, at the depth of its file, with its orientation, its
 //!   colours and its EXIF: JPEG, PNG, TIFF and WebP with the crate `image`, HEIF and AVIF with
 //!   libav.
+//! - [`raw`] is camera raw: what reads the files of a format of it (a [`raw::RawSource`]), and
+//!   which source reads a file, asked before libav is given any; [`plugin`] is the first kind
+//!   of source, a program apart from the engine that holds the library of the maker of a
+//!   camera, spoken with over its pipes.
 //!
 //! # Times
 //!
@@ -100,7 +104,9 @@ mod identity;
 pub mod light;
 mod native;
 pub mod photo;
+pub mod plugin;
 mod probe;
+pub mod raw;
 mod subtitle;
 mod timing;
 pub mod vivid;
@@ -125,8 +131,8 @@ pub use error::MediaError;
 pub use identity::identity;
 pub use native::{Alpha, NativePicture, PictureFormat};
 pub use probe::{
-    frame_count, frame_numbers, gop, origination, probe, sounds, Gop, Origination, SoundStream,
-    Sounds, DEMUXERS,
+    frame_count, frame_numbers, gop, origination, probe, probe_in, sounds, Gop, Origination,
+    SoundStream, Sounds, DEMUXERS,
 };
 pub use subtitle::{TextCue, TextTrack};
 

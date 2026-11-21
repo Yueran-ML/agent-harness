@@ -56,6 +56,8 @@ export async function timelineStage(model: TimelineModel, frame = 0) {
     scale,
     /** The clips in the DOM: `[data-clip]`, one element for each clip drawn (`ClipView`). */
     clips: () => document.querySelectorAll('[data-clip]').length,
+    /** The lanes drawn coarsely: `canvas.timeline-coarse`, one canvas for a lane whose clips are too narrow to be elements (`CoarseLane`). */
+    coarse: () => document.querySelectorAll('canvas.timeline-coarse').length,
     /** The track rows in the DOM: `[data-track]`, one element for each track drawn (`TrackRow`). */
     rows: () => document.querySelectorAll('[data-track]').length,
     /** Every element of the timeline. */

@@ -127,7 +127,7 @@ describe('the timeline of a film of 8000 clips', () => {
     const arriving: number[] = [];
     stage.draws.length = 0;
     timed(arriving, () => stage.fit());
-    const arrived = { arrive_ms: ms(arriving[0]), arrive_draw: ms(Math.max(...stage.draws)), clips: stage.clips(), nodes: stage.nodes(), scale: stage.scale() };
+    const arrived = { arrive_ms: ms(arriving[0]), arrive_draw: ms(Math.max(...stage.draws)), clips: stage.clips(), coarse: stage.coarse(), nodes: stage.nodes(), scale: stage.scale() };
     // A zoom in and back that is not timed; then three of them, six zooms in all. They are few, because the DOM of the tests
     // takes seconds over each: all the clips of sound are drawn again, and the film stays whole in the window.
     stage.zoomKey(1); stage.zoomKey(-1);
@@ -145,7 +145,7 @@ describe('the timeline of a film of 8000 clips', () => {
     const { p95 } = spread(zoomDraws);
     console.log(JSON.stringify({ name: 'L timeline: the whole film in view', ...arrived, ...spreadOf('zoom_', zoomDraws), ...spreadOf('zoom_step_', zooms),
       ...spreadOf('scroll_', scrollDraws), ...spreadOf('scroll_step_', scrolls), target_p95: TARGET_MS.draw }));
-    expect(arrived.clips).toBeGreaterThan(0);
+    expect(arrived.clips + arrived.coarse).toBeGreaterThan(0);
     expect(arriving[0], `the whole film was drawn ${arrived.arrive_ms} ms after Shift+Z`).toBeLessThan(TODAY_MS.arriveAtWholeFilm * SLACK);
     expect(p95, `the 95th percentile of ${zoomDraws.length} draws of a zoom is ${ms(p95)} ms`).toBeLessThan(TODAY_MS.drawOfWholeFilm * SLACK);
   }, LONG);

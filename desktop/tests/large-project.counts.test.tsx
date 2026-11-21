@@ -53,13 +53,13 @@ const TODAY = {
    * (22% of 8000 and one more of each of the 32 tracks).
    * P6 (timeline: coarse drawing at low zoom, windowing of tracks); target ≤ 600 clip nodes at any zoom.
    */
-  clipsAtHalfAnHour: 2000, // from reading, to be set by the first run
+  clipsAtHalfAnHour: 600, // 597 at the first run (2026-11-21), of the 1806 that the window holds
   /**
    * Clips in the DOM with the whole film in view (Shift+Z, 916 px for 216000 frames): the window is wider than the film,
    * so every clip of every track is drawn (`geometry.ts:68-72`, `TrackRow.tsx:59`): all 8000.
    * P6 (timeline: coarse drawing at low zoom, windowing of tracks); target ≤ 600 clip nodes at any zoom.
    */
-  clipsOfWholeFilm: 8000, // from reading, to be set by the first run
+  clipsOfWholeFilm: 600, // 0 at the first run (2026-11-21): every lane is drawn coarsely
   /**
    * Track rows in the DOM: every track has one, whatever the view shows (`Timeline.tsx:557`): 8 of picture and 24 of sound.
    * P6 (timeline: coarse drawing at low zoom, windowing of tracks); target: the tracks that a view shows, and a few more.
@@ -160,8 +160,8 @@ describe('the timeline of a film of 8000 clips', () => {
   it('holds in the DOM no more clips than were counted of it at each zoom, from two views at its usual zoom to the whole film in view', async () => {
     const film = bigTimeline(L_TIMELINE);
     const stage = await timelineStage(film, MIDDLE);
-    const seen = (zoom: string) => ({ zoom, scale: stage.scale(), clips: stage.clips(), held: stage.held(), tracks: stage.rows() });
-    const said = (level: ReturnType<typeof seen>) => `${level.clips} clips in the DOM at ${level.zoom} (${level.scale} px a frame), where the window holds ${level.held} clips of the film`;
+    const seen = (zoom: string) => ({ zoom, scale: stage.scale(), clips: stage.clips(), coarse: stage.coarse(), held: stage.held(), tracks: stage.rows() });
+    const said = (level: ReturnType<typeof seen>) => `${level.clips} clips in the DOM and ${level.coarse} lanes drawn coarsely at ${level.zoom} (${level.scale} px a frame), where the window holds ${level.held} clips of the film`;
     // The playhead, in the middle of the film, is brought to the middle of the view: a zoom keeps it there, so that the window is in the film on both sides.
     stage.scrollTo(MIDDLE * 4 - VIEW / 2);
     const usual = seen('the usual zoom');
@@ -172,12 +172,14 @@ describe('the timeline of a film of 8000 clips', () => {
     stage.fit();
     const whole = seen('the whole film in view');
     console.log(JSON.stringify({ name: 'L timeline: clips in the DOM', levels: [usual, minutes, halfHour, whole], nodes: stage.nodes() }));
-    // The zooms are those meant, and something was drawn at each: a count of nothing would be below any bound.
+    // The zooms are those meant, and something was drawn at each, as elements or as a lane drawn coarsely: a count of nothing would be below any bound.
     expect(usual.scale).toBe(4);
     expect(minutes.scale).toBeCloseTo(0.4, 6);
     expect(halfHour.scale).toBeCloseTo(0.04, 6);
     expect(whole.scale).toBeCloseTo(fitZoom(L_TIMELINE.frames, VIEW), 9);
-    for (const level of [usual, minutes, halfHour, whole]) expect(level.clips, said(level)).toBeGreaterThan(0);
+    for (const level of [usual, minutes, halfHour, whole]) expect(level.clips + level.coarse, said(level)).toBeGreaterThan(0);
+    // The whole film in view has clips too narrow to be elements: its lanes are drawn coarsely.
+    expect(whole.coarse, said(whole)).toBeGreaterThan(0);
     expect(usual.clips, said(usual)).toBeLessThanOrEqual(TODAY.clipsAtUsualZoom);
     expect(minutes.clips, said(minutes)).toBeLessThanOrEqual(TODAY.clipsAtThreeMinutes);
     expect(halfHour.clips, said(halfHour)).toBeLessThanOrEqual(TODAY.clipsAtHalfAnHour);

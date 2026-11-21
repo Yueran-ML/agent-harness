@@ -53,8 +53,8 @@ struct Today {
 
 /// The middle size.
 const M: Today = Today {
-    copies_a_change: 2,       // from reading, to be set by the first run
-    copies_a_step_back: 2,    // from reading, to be set by the first run
+    copies_a_change: 1,       // 1 at the first run (2026-11-21)
+    copies_a_step_back: 1,    // 1 at the first run (2026-11-21)
     told_a_trim: 2_500,       // from reading, to be set by the first run
     told_a_ripple: 600_000,   // from reading, to be set by the first run
     told_a_move: 6_000,       // 4680 at the first run (2026-11-21)

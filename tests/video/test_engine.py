@@ -260,11 +260,12 @@ async def test_the_plugins_that_read_camera_raw_are_listed_as_the_engine_found_t
             ("broken", "unusable", "it has no plugin.json"),
         ]
         assert listed["known"] == [{**known, "installed": True}]
-        for odd in (
+        odds: list[dict[str, Any]] = [
             {"folder": None, "protocol": 1, "plugins": "none", "known": []},
             {"folder": None, "protocol": 1, "plugins": []},
             {"folder": None, "plugins": [], "known": []},
-        ):
+        ]
+        for odd in odds:
             fake.results["plugins.list"] = odd
             with pytest.raises(EngineError) as unexpected:
                 await connected.plugins()

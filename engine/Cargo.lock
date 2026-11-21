@@ -417,6 +417,7 @@ name = "columbina-store"
 version = "0.1.0"
 dependencies = [
  "columbina-model",
+ "columbina-store",
  "humantime",
  "serde",
  "serde_json",

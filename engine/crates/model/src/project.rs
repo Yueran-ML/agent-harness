@@ -91,7 +91,11 @@ pub type Id = String;
 /// is refused if it is of another schema or if [`Project::validate`] refuses it, and is put
 /// right as `validate` puts it right. So no project is read that the operations could not have
 /// made.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+///
+/// It is copied by the derived `Clone`; with the feature `count`, which only tests turn on, by
+/// one written out that does the same and counts the copy (see [`crate::count`]).
+#[derive(Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(not(feature = "count"), derive(Clone))]
 #[serde(try_from = "RawProject")]
 pub struct Project {
     /// The schema that the project is written in.
@@ -124,6 +128,24 @@ pub struct Project {
     /// is one, and may be left out, as none.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub albums: Vec<Album>,
+}
+
+#[cfg(feature = "count")]
+impl Clone for Project {
+    fn clone(&self) -> Self {
+        crate::count::copied();
+        Self {
+            schema: self.schema,
+            next_id: self.next_id,
+            bins: self.bins.clone(),
+            media: self.media.clone(),
+            timelines: self.timelines.clone(),
+            groups: self.groups.clone(),
+            color: self.color.clone(),
+            photos: self.photos.clone(),
+            albums: self.albums.clone(),
+        }
+    }
 }
 
 /// A project as it is written, before it is checked.

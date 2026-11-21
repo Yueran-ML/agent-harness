@@ -9,10 +9,18 @@
 //! way; on timelines of several rates of frames and of sound. The same seed always gives the same
 //! project. They are for the tests of this crate and of the crates that play and render a
 //! project, which compare its sound before and after the upgrade.
+//!
+//! [`large`] gives the large projects of the benchmarks, of the schema that this engine writes,
+//! [`session`] the editing that the benchmarks do on one, and [`bounds`] what their counting
+//! tests hold their numbers to.
 
 use serde_json::{json, Value};
 
 use crate::project::Project;
+
+pub mod bounds;
+pub mod large;
+pub mod session;
 
 /// A small generator of numbers, `SplitMix64`, so that a seed gives the same project on every
 /// machine without a crate for it.

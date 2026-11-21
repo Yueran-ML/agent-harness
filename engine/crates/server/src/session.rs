@@ -63,6 +63,7 @@ mod facts;
 mod hdr_preview;
 mod interchange;
 mod metadata;
+mod overview;
 mod refresh;
 #[cfg(test)]
 mod snapshot_tests;
@@ -1725,6 +1726,9 @@ async fn dispatch(
         }
         _ if crate::raw_state::is_method(method) => {
             crate::raw_state::call(engine, connection, id, method, params).await
+        }
+        _ if overview::is_method(method) => {
+            overview::call(engine, connection, id, method, params).await
         }
         "viewer.wipe" | "viewer.split" | "viewer.highlight" | "viewer.fusion" | "viewer.bypass"
         | "viewer.preview" | "viewer.lut" => {

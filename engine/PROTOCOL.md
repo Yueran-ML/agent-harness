@@ -217,6 +217,9 @@ Before `hello`, every other request is refused with `-32600`.
 | `engine.yield` | none | `{}` (desktop only, to a `--headless` engine; see below) |
 | `project.get` | none | `{"revision": n, "next_id": k, "project": {...}}` |
 | `timeline.duration` | `{"timeline": "t1"}` | `{"frames": n}` |
+| `project.summary` | none | `{"revision": n, "counts": {"timelines", "tracks": {"video", "audio", "subtitle"}, "clips", "cues", "media", "bins", "markers", "groups"}, "timelines": [{"id", "name", "rate", "width", "height", "frames", "start_timecode"?, "markers", "tracks": [{"id", "kind", "name", "clips" \| "cues", "from"?, "to"?, "enabled"?: false, "locked"?: true}, ...]}, ...], "bins": [{"id", "name", "parent", "media", "bins"}, ...], "media_outside_bins": n}` (see below) |
+| `timeline.clips` | `{"timeline": "t1", "track"?: "V1", "range"?: {"from": 0, "to": 250}, "search"?: "text", "offset"?: 0, "limit"?: 200}` | `{"revision": n, "total": k, "clips": [clip_or_cue, ...]}`: a page of the clips and the cues of one timeline, each as the project writes it, with its `"track"` (see below) |
+| `media.list` | none, or `{"bin"?: "b1" \| "root", "search"?: "text", "offset"?: 0, "limit"?: 200}` | `{"revision": n, "total": k, "media": [media, ...]}`: a page of the media of the project, each as the project writes it (see below) |
 | `timeline.export` | `{"timeline": "t1", "format": "otio" \| "edl" \| "fcpxml" \| "marker_edl" \| "marker_csv" \| "cdl" \| "ccc", "track"?: "V1", "cdl"?: "comments" \| "reference", "path"?: "<file>", "replace"?: false, "luts"?: {"folder": "<folder>"}}` | `{"text": "...", "notes": [note, ...], "beyond": [note, ...]}`, or with `path` `{"path": "<file>", "notes": [...], "beyond": [...]}`; with `luts`, also `"luts": [{"track", "clip", "path"}, ...]`; nothing of the project changes (see Exchanging a timeline with other editors) |
 | `timeline.import` | `{"path": "<file>", "format"?: "otio" \| "otioz" \| "edl" \| "fcpxml", "rate"?: {"num": 25, "den": 1}, "start"?: 90000, "name"?: "Reel 2", "revision"?: n, "cdl"?: "apply", "dry"?: false}` | as `transaction.apply`, and `"timeline": "t3", "notes": [note, ...], "beside": {"offline": [...], "left_out": [...]}, "cdls": [{"clip", "cdl", "applied"}, ...], "cdl_references": [{"clip", "id"}, ...]`; one step to undo (see Exchanging a timeline with other editors) |
 | `transaction.apply` | `{"ops": [op_or_edit, ...], "revision": n, "gesture": {"id": "g1", "end": false}}` (`revision`, `gesture` and `end` optional) | `{"revision": n, "done": [op, ...], "next_id": k, "names": {"$a": "c7", ...}, "clamped": [i, ...]}` |
@@ -371,6 +374,41 @@ Before `hello`, every other request is refused with `-32600`.
 - `timeline.duration` reads the greatest end frame of any clip or subtitle, including disabled
   and locked tracks (0 when empty). It changes no revision or history. A missing timeline is
   `-32602`, `data: {"reason": "missing", "timeline": "..."}`. Unknown params are refused.
+- `project.summary`, `timeline.clips` and `media.list` are for a client that does not keep the
+  project whole (the agent): of a project of tens of thousands of clips, whose `project.get` is
+  hundreds of megabytes, they answer with an amount that does not grow with its clips and its
+  media. Any client may call them; they change no revision or history, and each answers the
+  `revision` that what it tells is of, so a client that pages sees a change between two pages
+  by it and starts again.
+  - `project.summary` (no params) counts the whole project: `counts.tracks` by kind (a kind
+    that the project has no track of is left out), `counts.clips` the clips of the tracks of
+    picture and of sound, `counts.cues` the subtitles, `counts.markers` the markers of the
+    timelines and of their clips together, `counts.groups` the groups of grades. Every
+    timeline is told in short: `frames` as `timeline.duration`, `start_timecode` only where
+    the project writes it, `markers` how many markers it has of its own, and each of its tracks
+    with how many `clips` it has (`cues`, of a track of subtitles) and, where it has any, the
+    first frame `from` and the frame after the last `to` that they lie within; `enabled` is
+    there only where the track is not, `locked` only where it is. Every bin is told as the
+    project writes it, with how many `media` and how many `bins` are directly in it;
+    `media_outside_bins` is how many media are in no bin. The answer grows with the timelines,
+    the tracks and the bins of the project only.
+  - `timeline.clips` answers the clips and the cues of one timeline in the order of its tracks,
+    and within a track as the project holds them, so each is on one page only. `track` leaves
+    one track; `range` those that touch the frames `from` up to `to`, which is not one of them
+    (`from` 0 or more, `to` greater); `search` those whose own name, whose media's name, or
+    whose text (a cue's) holds it, whatever its case (the text is trimmed and compared in lower
+    case; one of spaces alone is refused). The filters narrow together. `total` counts what
+    the filters left; `clips` are those from `offset` (0 where left out), `limit` of them at
+    most: 200 where left out, and 200 where more is asked for; 0 answers `total` alone. An
+    offset beyond the last gives no clips. Each is the clip or the cue as `project.json` writes
+    it, and `"track"`, the id of its track.
+  - `media.list` answers the media of the project in its order: `bin` leaves the media
+    directly in that bin, `"root"` the media in no bin; `search` those whose name or path holds
+    it, as above; `offset`, `limit` and `total` as above.
+  - A timeline, a track or a bin that is not there is `-32602`, with `data`
+    `{"reason": "missing", "timeline": "..."}`, `{"reason": "missing", "timeline": "...",
+    "track": "..."}` or `{"reason": "missing", "bin": "..."}`; a `range` that cannot be, a
+    `search` of nothing, an `offset` or a `limit` below 0 and unknown params are `-32602` too.
 - `transaction.apply` applies basic operations and edits in order, all or none; an empty list or
   a batch that does nothing is refused. Edits are expanded against the project left by earlier
   entries. The whole batch makes one undo step. `done` contains only basic operations, as they

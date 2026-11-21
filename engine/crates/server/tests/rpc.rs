@@ -144,6 +144,9 @@ mod plugins;
 #[path = "rpc/camera_raw.rs"]
 mod camera_raw;
 
+#[path = "rpc/overview.rs"]
+mod overview;
+
 /// How long anything that should happen soon is waited for before the test fails.
 const WAIT: Duration = Duration::from_secs(30);
 

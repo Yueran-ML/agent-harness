@@ -1,6 +1,7 @@
 import type { Key } from '../../app/keys';
 import type { Media, Monitor, Op, Rate, Time, Timeline, Transition } from '../engine';
-import { duration, snapPoints } from './geometry';
+import { duration } from './geometry';
+import { editPointAfter, editPointBefore, nearestClipEdge, type ClipStep } from './clipIndex';
 import type { Change, Edit, Material, Targets, Transaction } from './commands';
 import { clearing, type Tool } from './interact';
 import { clipLocations, movableClips, primaryTrack } from './selection';
@@ -31,11 +32,16 @@ export type EditAction =
   | { kind: 'quick'; transition: QuickTransition }
   | { kind: 'delete'; ripple: boolean }
   | { kind: 'cut'; direction: -1 | 1 }
+  /**
+   * Move the choice of a clip with the keyboard, as Command (Ctrl) with the arrow keys does in DaVinci Resolve: to the clip before or after
+   * on its track, or to the clip of the track above or below (Reference Manual 20, "Selecting clips using the keyboard or menu commands").
+   */
+  | { kind: 'select'; to: ClipStep }
   | { kind: 'zoom'; direction: -1 | 1 };
 
 /** Classify first so modified shortcuts cannot fall through to their unmodified tool or fit key. */
 export function editKey(key: Key): EditAction | null {
-  if (key.composing || key.repeat && !['ArrowUp', 'ArrowDown'].includes(key.key)) return null;
+  if (key.composing || key.repeat && !key.key.startsWith('Arrow')) return null;
   const value = key.key.length === 1 ? key.key.toLowerCase() : key.key;
   const control = key.ctrl || key.meta;
   if (!key.meta && key.alt && (key.code === 'Equal' || key.code === 'Minus')) {
@@ -47,6 +53,8 @@ export function editKey(key: Key): EditAction | null {
     // Ctrl+Alt+L links the clips chosen, or unlinks them (Linked Clips, Reference Manual 20, pp. 771, 1097).
     if (value === 'l' && key.alt && !key.shift) return { kind: 'link' };
     if (key.alt) return null;
+    // Ctrl with an arrow key moves the choice from clip to clip, whatever the playhead does; a key held down goes on.
+    if (!key.shift && value.startsWith('Arrow')) return { kind: 'select', to: ({ ArrowLeft: 'previous', ArrowRight: 'next', ArrowUp: 'above', ArrowDown: 'below' } as const)[value as 'ArrowLeft' | 'ArrowRight' | 'ArrowUp' | 'ArrowDown'] };
     // Ctrl with plus or minus zooms the timeline, as in DaVinci Resolve; plus is often typed with Shift.
     if (value === '=' || value === '+') return { kind: 'zoom', direction: 1 };
     if (value === '-' && !key.shift) return { kind: 'zoom', direction: -1 };
@@ -195,16 +203,8 @@ const compare = (a: Time, b: Time) => BigInt(a.ticks) * BigInt(b.scale) - BigInt
  * the timeline; of two as near, the earlier.
  */
 export function nearestCut(timeline: Timeline, frame: number): number {
-  let best = 0;
-  for (const track of timeline.tracks) {
-    if (track.kind === 'subtitle' || track.locked) continue;
-    for (const clip of track.clips) for (const cut of [clip.start, clip.start + clip.length]) {
-      const distance = Math.abs(cut - frame);
-      const old = Math.abs(best - frame);
-      if (distance < old || (distance === old && cut < best)) best = cut;
-    }
-  }
-  return best;
+  // Asked at every frame of the playhead by the Cut page: found among the edges kept for each track, not by passing over every clip.
+  return nearestClipEdge(timeline, frame);
 }
 
 /** Two clips that meet at an edit point on a track of picture, and the transition already there. */
@@ -384,8 +384,8 @@ export function editCommand(action: EditAction | null, context: EditContext): Ed
     return tracks.length ? transaction([{ edit: 'blade', timeline: timeline.id, at: frame, tracks, linked, ...(timeline.track_groups?.length ? { grouped: true } : {}) }]) : null;
   }
   if (action.kind === 'cut') {
-    const points = snapPoints(timeline);
-    const next = action.direction < 0 ? points.reverse().find(point => point < frame) ?? 0 : points.find(point => point > frame) ?? duration(timeline);
+    // The edit points are kept for the timeline: a key held down does not gather and order them at each repeat.
+    const next = action.direction < 0 ? editPointBefore(timeline, frame) ?? 0 : editPointAfter(timeline, frame) ?? duration(timeline);
     return { kind: 'seek', monitor: 'timeline', frame: Math.max(0, Math.min(duration(timeline) - 1, next)) };
   }
   if (action.kind === 'speed') return selected.length ? { kind: 'speed', clips: selected } : null;

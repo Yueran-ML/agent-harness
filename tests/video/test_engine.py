@@ -272,6 +272,73 @@ async def test_the_plugins_that_read_camera_raw_are_listed_as_the_engine_found_t
             assert unexpected.value.code == UNEXPECTED, odd
 
 
+async def test_the_media_of_camera_raw_is_told_as_its_plugin_is_now(tmp_path: Path) -> None:
+    async with served(tmp_path / "film") as fake, await attached(tmp_path / "film") as connected:
+        assert await connected.raw_status() == []
+        assert fake.looked[-1] == ("raw.status", {})
+        plugin = {"id": "blackmagic-raw", "name": "Blackmagic RAW"}
+        needs = {
+            "id": "m4",
+            "state": "needs_plugin",
+            "plugin": plugin,
+            "format": "Blackmagic RAW",
+            "message": "the plugin Blackmagic RAW (blackmagic-raw) is not installed",
+        }
+        fake.raw_media = [{"id": "m3", "state": "available", "plugin": plugin}, needs]
+        told = await connected.raw_status(probe=True)
+        assert fake.looked[-1] == ("raw.status", {"probe": True})
+        assert [(one["id"], one["state"]) for one in told] == [
+            ("m3", "available"),
+            ("m4", "needs_plugin"),
+        ]
+        assert told[1] == needs
+        fake.results["raw.status"] = {"media": "none"}
+        with pytest.raises(EngineError) as odd:
+            await connected.raw_status()
+        assert odd.value.code == UNEXPECTED
+
+
+async def test_the_settings_of_camera_raw_of_a_clip_say_where_each_was_set(tmp_path: Path) -> None:
+    async with served(tmp_path / "film") as fake, await attached(tmp_path / "film") as connected:
+        plugin = {"id": "blackmagic-raw", "name": "Blackmagic RAW"}
+        clip = {
+            "id": "c7",
+            "source": {"kind": "media", "media": "m3", "in": {"ticks": 0, "scale": 25}},
+            "raw": {"exposure": 0.5},
+        }
+        fake.project["media"] = [{"id": "m3", "raw": {"exposure": 1.0, "tint": 2.0}}, {"id": "m5"}]
+        fake.project["timelines"] = [{"id": "t1", "tracks": [{"id": "v1", "clips": [clip]}]}]
+        fake.project["raw"] = {"blackmagic-raw": {"iso": 400.0}}
+        fake.raw_media = [{"id": "m3", "state": "available", "plugin": plugin}]
+
+        of_clip = await connected.raw_get(clip="c7")
+        assert fake.looked[-1] == ("raw.get", {"clip": "c7"})
+        assert (of_clip["media"], of_clip["clip"], of_clip["raw"]) == ("m3", "c7", True)
+        assert of_clip["source"] == "blackmagic-raw"
+        # Setting by setting, the first of the clip, the media and the project that says one.
+        assert of_clip["settings"]["in_force"] == {"exposure": 0.5, "tint": 2.0, "iso": 400.0}
+        assert of_clip["settings"]["levels"] == {
+            "exposure": "clip",
+            "tint": "media",
+            "iso": "project",
+        }
+
+        of_media = await connected.raw_get(media="m5")
+        assert fake.looked[-1] == ("raw.get", {"media": "m5"})
+        assert (of_media["clip"], of_media["raw"], of_media["state"]) == (None, False, None)
+
+        with pytest.raises(EngineError) as gone:
+            await connected.raw_get(media="m9")
+        assert gone.value.data == {"reason": "missing", "what": "media", "id": "m9"}
+        for both in ({}, {"clip": "c7", "media": "m3"}):
+            with pytest.raises(ValueError, match="one of the two"):
+                await connected.raw_get(**both)
+        fake.results["raw.get"] = {"media": "m3", "raw": "yes", "settings": {}}
+        with pytest.raises(EngineError) as odd:
+            await connected.raw_get(media="m3")
+        assert odd.value.code == UNEXPECTED
+
+
 async def test_each_lut_says_its_kind_and_whether_it_parses(tmp_path: Path) -> None:
     root = {"place": "project", "path": str(tmp_path), "exists": True}
     lut = {"name": "a.cube", "root": 0, "size": 9, "modified_us": None, "shadowed": False}

@@ -63,6 +63,7 @@ __all__ = [
     "LaneThen",
     "MarkerColor",
     "MediaSource",
+    "NestedSource",
     "PhotoFlag",
     "PhotoLabel",
     "Rate",
@@ -132,6 +133,7 @@ __all__ = [
     "nudge_clip_gain",
     "of_color",
     "of_media",
+    "of_nested",
     "of_title",
     "overwrite",
     "paste_attributes",
@@ -201,6 +203,7 @@ __all__ = [
     "smart_insert",
     "splice_clip_keys",
     "splice_fusion_keys",
+    "switch_angle",
     "take_photos",
     "taken",
     "track",
@@ -721,6 +724,27 @@ Source = MediaSource | TitleSource | ColorSource
 """What an edit puts on a timeline."""
 
 
+class NestedSource(Data):
+    """A track of another timeline of the project, which a clip is cut from.
+
+    It is the ``source`` of a clip as the project keeps it (``PROTOCOL.md``, a stored
+    ``source`` of the kind ``nested``), and no source of an edit command: a clip is given it
+    by ``insert_clip``, or by :func:`set_clip` where it is cut from that timeline already. The
+    track is of the kind of the track of the clip, and that timeline does not show the timeline
+    of the clip, itself or through others.
+
+    Attributes:
+        timeline: The other timeline.
+        track: The track of it: one angle, where the tracks of that timeline are the angles.
+        in_: Where in that timeline the clip begins, from its first frame.
+    """
+
+    kind: Literal["nested"] = "nested"
+    timeline: str
+    track: str
+    in_: Time = Field(alias="in")
+
+
 class CueItem(Data):
     """A subtitle of :func:`cues_from`.
 
@@ -750,6 +774,11 @@ def of_title(text: str, length: int, style: TitleStyle | None = None) -> TitleSo
 def of_color(color: str, length: int) -> ColorSource:
     """A colour, ``#rrggbbaa``, to put on a track of picture, for ``length`` frames."""
     return ColorSource(color=color, length=length)
+
+
+def of_nested(timeline: str, track: str, start: Time) -> NestedSource:
+    """A track of another timeline for a clip to be cut from, from ``start`` in that timeline."""
+    return NestedSource.model_validate({"timeline": timeline, "track": track, "in": start})
 
 
 def _json(value: Data) -> dict[str, Any]:
@@ -1501,7 +1530,7 @@ def set_clip(
     pan: float | None = None,
     fade_in: int | None = None,
     fade_out: int | None = None,
-    source: TitleSource | ColorSource | None = None,
+    source: TitleSource | ColorSource | NestedSource | None = None,
     audio_fade_in: Mapping[str, Any] | _Kept | None = LEFT_OUT,
     audio_fade_out: Mapping[str, Any] | _Kept | None = LEFT_OUT,
     eq: Mapping[str, Any] | None = None,
@@ -1515,7 +1544,9 @@ def set_clip(
 
     ``link`` is the group of linked clips that it is in: ``None`` takes it out of its group, and
     an empty id puts it in a new one. A clip of a title or a colour may be given another
-    ``source`` of its kind; its length is the clip's, and that of the source is not used. Its
+    ``source`` of its kind; its length is the clip's, and that of the source is not used. A
+    clip that is cut from a track of another timeline may be given another track of that
+    timeline, or another place in it (:func:`of_nested`, :func:`switch_angle`). Its
     speed is set with :func:`set_speed`, which keeps the stretch of its source. Its
     ``transform`` and its ``crop`` are each given whole; ``composite`` is its composite mode.
     ``retime_process`` is what it shows between two pictures of its media, as where it plays
@@ -1558,6 +1589,23 @@ def set_clip(
         elif value is None:
             written[key] = None
     return _given(written, link=link, name=name)
+
+
+def switch_angle(timeline: str, id: str, source: Mapping[str, Any], track: str) -> dict[str, Any]:
+    """Cut a clip from another track of the timeline that it is cut from: another angle.
+
+    ``source`` is the ``source`` of the clip as the project has it, of the kind ``nested``; the
+    clip keeps that timeline and the place in it that it begins at, so that it shows the same
+    moment from the other track. The engine refuses a track that is not there (``missing``) or
+    is not of the kind of the track of the clip (``wrong_track``).
+
+    Raises:
+        ValueError: The clip is not cut from a track of another timeline.
+    """
+    if source.get("kind") != "nested":
+        raise ValueError("only a clip that is cut from a track of another timeline has angles")
+    begins = Time.model_validate(source["in"])
+    return set_clip(timeline, id, source=of_nested(str(source["timeline"]), track, begins))
 
 
 # Markers

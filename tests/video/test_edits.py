@@ -1214,3 +1214,26 @@ async def test_the_edits_of_speed_points_change_the_speed_points_of_a_clip(tmp_p
             "freeze_frame", "reverse_segment", "set_segment_speed", "add_speed_point",
             "add_speed_point", "clear_speed_point", "reset_speed",
         ]  # fmt: skip
+
+
+def test_a_clip_is_cut_from_a_track_of_another_timeline_and_switched_to_another_angle() -> None:
+    stored = {"kind": "nested", "timeline": "t2", "track": "v1", "in": {"ticks": 50, "scale": 25}}
+    source = edits.of_nested("t2", "v1", Time(ticks=50, scale=25))
+
+    # The source is written as the project keeps it: the place is ``in``, and it has no length.
+    assert edits.set_clip("t1", "c9", source=source) == {
+        "op": "set_clip",
+        "timeline": "t1",
+        "id": "c9",
+        "source": stored,
+    }
+    # Another angle is another track of the same timeline, from the same place.
+    assert edits.switch_angle("t1", "c9", stored, "v2") == {
+        "op": "set_clip",
+        "timeline": "t1",
+        "id": "c9",
+        "source": {**stored, "track": "v2"},
+    }
+    of_media = {"kind": "media", "media": "m1", "in": {"ticks": 0, "scale": 25}}
+    with pytest.raises(ValueError, match="angles"):
+        edits.switch_angle("t1", "c1", of_media, "v2")

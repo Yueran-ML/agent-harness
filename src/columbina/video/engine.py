@@ -2476,6 +2476,55 @@ class Engine:
             _ = _objects(said.get(part), method)
         return said
 
+    async def raw_status(self, *, probe: bool = False) -> list[dict[str, Any]]:
+        """Return each media of the project that is camera raw, as its plugin is now.
+
+        Args:
+            probe: Ask the plugin of each file now, which may take as long as the engine lets a
+                probe take: a plugin that fails is then ``plugin_failed`` and a file that cannot
+                be read ``unreadable``, each with the ``reason`` and the ``message`` of the error.
+
+        Returns:
+            ``media`` of the answer of ``raw.status`` (``PROTOCOL.md``, Camera raw), in the order
+            of the media of the project: each with its ``id``, its ``state`` (``available``,
+            ``needs_plugin``, ``plugin_failed`` or ``unreadable``), its ``plugin`` (``id`` and
+            ``name``) and, where it cannot be read, a ``message`` that says why. The state is
+            not of the project: it is what the plugins are now.
+
+        Raises:
+            EngineError: The engine answered what the protocol does not say.
+        """
+        method = "raw.status"
+        said = await self._call(method, {"probe": True} if probe else {})
+        return _objects(said.get("media"), method)
+
+    async def raw_get(self, *, clip: str | None = None, media: str | None = None) -> dict[str, Any]:
+        """Return what is set of the developing of a clip, or of media, and what its source says.
+
+        Args:
+            clip: The clip, or
+            media: the media itself: one of the two.
+
+        Returns:
+            The answer of ``raw.get`` (``PROTOCOL.md``, Camera raw): ``media``, ``clip``, ``raw``
+            (whether the media is camera raw), ``source``, ``state``, ``settings`` (``clip``,
+            ``media``, ``project``, ``in_force`` and ``levels``, which says where each setting in
+            force was set) and ``said`` (what the plugin says of the file now, with the ``specs``
+            of the settings that it takes; ``None`` where the plugin cannot be used).
+
+        Raises:
+            ValueError: Neither a clip nor media is given, or both are.
+            EngineError: There is no such clip or media (``-32602``, ``missing``), or the engine
+                answered what the protocol does not say.
+        """
+        if (clip is None) == (media is None):
+            raise ValueError("raw_get takes a clip or media: one of the two")
+        method = "raw.get"
+        said = await self._call(method, {"media": media} if clip is None else {"clip": clip})
+        if not isinstance(said.get("raw"), bool) or not isinstance(said.get("settings"), dict):
+            raise _unexpected(method)
+        return said
+
     async def export_lut(
         self,
         grade: Mapping[str, Any],

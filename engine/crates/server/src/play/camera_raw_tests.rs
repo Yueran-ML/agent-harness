@@ -4,12 +4,16 @@
 
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
 
 use columbina_media::raw::{picture_of, Cancel, RawAudio, RawFacts, RawFrame};
 use columbina_media::Hardware;
+use columbina_model::project::TrackKind;
+use columbina_model::resolve::{self, Content};
 use columbina_model::{apply, Facts, Op};
 use serde_json::json;
 
+use super::super::ahead::{Request, TrackReader, Want};
 use super::super::sources::Sources;
 use super::*;
 
@@ -432,4 +436,66 @@ fn a_plugin_that_ends_is_reported_by_what_it_failed_with_and_read_again_once_it_
     bench.shared.failing.store(false, Ordering::Release);
     assert_eq!(bench.read(1, None).unwrap().picture.frame, 1);
     assert_eq!(bench.noted(), None);
+}
+
+#[test]
+fn a_track_that_reads_ahead_never_gives_a_frame_of_another_tier_than_what_is_shown_now() {
+    let bench = bench("raw-ahead", "A001_C009.fraw", true);
+    let project = Arc::new(bench.project.clone());
+    let track = project.timelines[0]
+        .tracks
+        .iter()
+        .position(|track| track.kind == TrackKind::Video)
+        .expect("the sample has a track of picture");
+    // What the track shows at its first frame, as the reader plans it.
+    let snapshot = resolve::Snapshot::of(Arc::clone(&project), 0).unwrap();
+    let mut want = None;
+    for layer in snapshot.video_of_track_at(track, 0) {
+        if let Content::Media { media, tick } = layer.content {
+            want = Some(Want {
+                clip: layer.clip,
+                media,
+                tick,
+                frame: 0,
+            });
+        }
+    }
+    let want = want.expect("the track shows media at its first frame");
+    let reader = TrackReader::new(bench.sources.clone(), 64 * 1024 * 1024).unwrap();
+    let asked = |shown: Option<(u32, u32)>| Request {
+        project: Arc::clone(&project),
+        timeline: 0,
+        index: None,
+        track,
+        frame: 0,
+        speed: 1,
+        proxies: false,
+        scrubbing: false,
+        generation: 1,
+        shown,
+    };
+    // Shown at half the size of the clip, it is read ahead at the half tier.
+    reader.request(asked(Some((32, 18))));
+    let half = reader
+        .wait(1, &want, true, Duration::from_secs(5))
+        .expect("read ahead")
+        .unwrap();
+    assert_eq!(half.raw.as_ref().map(|raw| raw.tier), Some(Tier::Half));
+    assert_eq!(half.picture.width, 32);
+    // Shown larger, with nothing of the project changed: the half frame that is kept is not
+    // given, and the frame is developed whole.
+    reader.request(asked(Some((64, 36))));
+    let whole = reader
+        .wait(1, &want, true, Duration::from_secs(5))
+        .expect("read ahead")
+        .unwrap();
+    assert_eq!(whole.raw.as_ref().map(|raw| raw.tier), Some(Tier::Full));
+    assert_eq!(whole.picture.width, 64);
+    // And small again, the half frame is given again, from what the pool kept.
+    reader.request(asked(Some((32, 18))));
+    let again = reader
+        .wait(1, &want, true, Duration::from_secs(5))
+        .expect("read ahead")
+        .unwrap();
+    assert!(Arc::ptr_eq(&again.picture, &half.picture));
 }

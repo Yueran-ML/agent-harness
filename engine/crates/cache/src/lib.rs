@@ -9,9 +9,11 @@
 //! invalidated: the entry of the old key is no longer asked for, and is deleted when its room is
 //! wanted; an undo asks for it again, and it is there.
 
+pub mod gate;
 pub mod key;
 pub mod store;
 
+pub use gate::{cached, found, presence_of_clip, presence_of_span, Found, Presence, Reader, Run};
 pub use key::{
     key_of_value, Beside, ClipDigest, Engine, Key, Keys, Outside, CACHE_VERSION, CLIP_AFTER_SOURCE,
     CLIP_NEVER, GROUP_NEVER, MEDIA_NEVER, TRANSITION_NEVER,

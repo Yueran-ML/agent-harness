@@ -73,8 +73,9 @@ export interface AudioStream { index: number; channels: number; layout: string |
 
 /**
  * What a file holds. A file without a picture has no `video`, one without sound no `audio`.
- * `timecode` and `reel` are written only where the file says them, and only once it was read for
- * them: media probed before they were read gains them by `media.refresh` (`set_media_timecode`).
+ * `timecode`, `reel` and `time_reference` are written only where the file says them, and only once
+ * it was read for them: media probed before they were read gains them by `media.refresh`
+ * (`set_media_timecode`).
  */
 export interface Facts {
   duration: Time;
@@ -84,6 +85,11 @@ export interface Facts {
   timecode?: Timecode;
   /** The name of its reel, or of its tape. */
   reel?: string;
+  /**
+   * Of sound alone: how long after midnight its first sample was taken, a count of samples at the
+   * rate of its sound, as the time reference of a Broadcast Wave file says.
+   */
+  time_reference?: Time;
 }
 
 /** A copy of the picture of media whose every frame is a key frame, made by the engine. */
@@ -1523,8 +1529,8 @@ export type Op =
   | ({ op: 'set_marker'; timeline: string; clip?: string | null; id: string } & Settings<Marker, 'at' | 'length' | 'color' | 'name' | 'note'>)
   /** All the markers of the timeline or of the clip, whole; none takes them all away. In `done`: with their ids, in order. */
   | { op: 'set_markers'; timeline: string; clip?: string | null; markers: NewMarker[] }
-  /** The timecode of the first frame of media and the name of its reel, as its file says them: both, null or left out for none. */
-  | { op: 'set_media_timecode'; id: string; timecode?: Timecode | null; reel?: string | null }
+  /** The timecode of the first frame of media, the name of its reel and the time reference of its sound, as its file says them: all, null or left out for none. */
+  | { op: 'set_media_timecode'; id: string; timecode?: Timecode | null; reel?: string | null; time_reference?: Time | null }
   | { op: 'add_transition'; timeline: string; track: string; transition: Transition }
   | { op: 'remove_transition'; timeline: string; id: string }
   | ({ op: 'set_transition'; timeline: string; id: string } & Settings<Transition, 'kind' | 'length' | 'align' | 'fade_in_level_db' | 'fade_out_level_db'>)
@@ -3760,14 +3766,15 @@ export function applyOp(project: Project, op: Op): Project {
       return { ...project, media: replaced(project.media, at, { ...media, facts: { ...media.facts, audio: read } }) };
     }
     case 'set_media_timecode': {
-      // Both are set, whole: one that is null or left out is taken away, and written no more.
+      // All are set, whole: one that is null or left out is taken away, and written no more.
       const at = placeOf(project.media, op.id, 'media');
       const media = project.media[at];
-      const { timecode: _timecode, reel: _reel, ...facts } = media.facts;
+      const { timecode: _timecode, reel: _reel, time_reference: _reference, ...facts } = media.facts;
       const read: Facts = {
         ...facts,
         ...(op.timecode == null ? {} : { timecode: keptTimecode(op.timecode) }),
         ...(op.reel == null ? {} : { reel: op.reel }),
+        ...(op.time_reference == null ? {} : { time_reference: op.time_reference }),
       };
       return { ...project, media: replaced(project.media, at, { ...media, facts: read }) };
     }

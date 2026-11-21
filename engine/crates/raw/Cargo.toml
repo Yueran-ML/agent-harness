@@ -1,0 +1,14 @@
+[package]
+name = "columbina-raw"
+edition.workspace = true
+license.workspace = true
+version.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+# The space that a developed picture is in, named as the model names the spaces of media
+# (src/colour.rs: `WORKING`).
+columbina-model = { path = "../model" }
+thiserror.workspace = true

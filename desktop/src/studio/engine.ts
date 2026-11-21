@@ -102,6 +102,18 @@ export interface Proxy {
 }
 
 /** A file that the project is cut from. `proxy` is left out where it has none. */
+/**
+ * The fields of media that a person writes (PROTOCOL.md, "Media's `slate`"): each a text of 1 to
+ * 255 characters, and left out where it is not set.
+ */
+export interface Slate {
+  camera?: string;
+  angle?: string;
+  scene?: string;
+  shot?: string;
+  take?: string;
+}
+
 export interface Media {
   id: string;
   name: string;
@@ -125,6 +137,8 @@ export interface Media {
   color_override?: ColorOverride;
   /** Source audio tracks copied into new timeline instances; absent uses the original layout. */
   audio_config?: MediaAudioTrack[];
+  /** What a person wrote of it: its camera, angle, scene, shot and take. Absent where none is set. */
+  slate?: Slate;
 }
 
 export type TrackKind = 'video' | 'audio' | 'subtitle';
@@ -1584,6 +1598,8 @@ export type Op =
   /** `input` left out keeps it; null sets it back to the project's default. */
   | { op: 'set_media_color'; id: string; input?: string | null; levels?: DataLevels | null; lut?: LutPair; inverse_drt?: boolean }
   | { op: 'set_media_audio'; id: string; config: MediaAudioTrack[] | null }
+  /** A field left out keeps it; null takes it away. */
+  | { op: 'set_media_slate'; id: string; camera?: string | null; angle?: string | null; scene?: string | null; shot?: string | null; take?: string | null }
   // The sound of schema 4 (PROTOCOL.md, "Operations of sound"). A `patch` is merged as `set_node`
   // merges `params`; `done` and the inverse carry the values as the engine writes them.
   /** A patch of `format`, `channels`, `order`, `mute`, `solo`, `solo_safe`, `adc`, `automation_arm`, `strip` of a track of sound. */
@@ -4002,6 +4018,18 @@ export function applyOp(project: Project, op: Op): Project {
       if (op.config === null) delete media.audio_config;
       else media.audio_config = structuredClone(op.config);
       return { ...project, media: replaced(project.media, at, media) };
+    }
+    case 'set_media_slate': {
+      const at = placeOf(project.media, op.id, 'media');
+      const { slate: old, ...media } = project.media[at];
+      const slate: Slate = { ...old };
+      for (const field of ['camera', 'angle', 'scene', 'shot', 'take'] as const) {
+        const value = op[field];
+        if (value === null) delete slate[field];
+        else if (value !== undefined) slate[field] = value;
+      }
+      // Media with no field set has no slate at all, as the engine writes it.
+      return { ...project, media: replaced(project.media, at, Object.keys(slate).length === 0 ? media : { ...media, slate }) };
     }
     case 'set_media_color': {
       const at = placeOf(project.media, op.id, 'media');

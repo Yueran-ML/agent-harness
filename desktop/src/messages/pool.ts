@@ -43,6 +43,13 @@ const entries = {
   'Codec': ['编码', 'コーデック'],
   'Audio Channels': ['音频声道', 'オーディオチャンネル'],
   'File Name': ['文件名', 'ファイル名'],
+  // What a person writes of media: the group of the fields, and each of them, which is a column as well.
+  'Shot & Scene': ['场记信息', 'ショットとシーン'],
+  'Camera #': ['摄影机', 'カメラ番号'],
+  'Angle': ['机位', 'アングル'],
+  'Scene': ['场次', 'シーン'],
+  'Shot': ['镜次', 'ショット'],
+  'Take': ['条次', 'テイク'],
 } as const;
 
 export type PoolText = keyof typeof entries;

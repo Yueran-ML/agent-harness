@@ -79,13 +79,13 @@ describe('the index of the search', () => {
   it('holds of a medium its name, how long it lasts, its size, its rate, its codecs, its kind, its depth, its channels, its reel, its timecode and the name of its file', () => {
     const index = new MediaIndex(english);
     expect(index.text(harbour, 'all').split('\n')).toEqual([
-      'harbour', '00:00:10:00', '3840x2160', '25', 'prores / pcm_s24le', 'video + audio', '10', '2', 'a001', '01:00:00:00', 'a001_c003.mov',
+      'harbour', '00:00:10:00', '3840x2160', '25', 'prores / pcm_s24le', 'video + audio', '10', '2', 'a001', '', '', '', '', '', '01:00:00:00', 'a001_c003.mov',
     ]);
   });
 
   it('holds nothing where media has no such fact, the size of a picture as it is held upright, and no rate of a still', () => {
     const index = new MediaIndex(english);
-    expect(index.text(theme, 'all').split('\n')).toEqual(['theme', '00:01:03:00', '', '', 'pcm_s16le', 'audio', '', '2', '', '', 'theme.wav']);
+    expect(index.text(theme, 'all').split('\n')).toEqual(['theme', '00:01:03:00', '', '', 'pcm_s16le', 'audio', '', '2', '', '', '', '', '', '', '', 'theme.wav']);
     expect(index.text(phone, 'resolution')).toBe('1080x1920');
     expect(index.text(phone, 'fps')).toBe('59.94');
     expect(index.text(poster, 'fps')).toBe('');

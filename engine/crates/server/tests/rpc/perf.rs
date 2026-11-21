@@ -349,6 +349,13 @@ fn written_at(file: &Path) -> Option<(SystemTime, u64)> {
     Some((meta.modified().ok()?, meta.len()))
 }
 
+/// How many bytes the journal of the project holds, beside its file: none where there is no
+/// journal.
+fn journal_bytes(file: &Path) -> u64 {
+    std::fs::metadata(file.with_file_name(columbina_store::JOURNAL_FILE))
+        .map_or(0, |meta| meta.len())
+}
+
 /// Open the project: start the engine, say hello and take the whole project, as the desktop
 /// does before its timeline can be used.
 async fn open(dir: &Path, numbers: &mut Numbers) -> (Started, Client) {
@@ -399,6 +406,7 @@ async fn drag(client: &mut Client, steps: &[Step], file: &Path, numbers: &mut Nu
     let mut times = vec![];
     let (mut saves, mut written) = (0_u64, 0_u64);
     let mut last = written_at(file);
+    let mut journaled = journal_bytes(file);
     let started = Instant::now();
     let mut turns = 0_u32;
     while turns < TURNS || started.elapsed() < DRAG {
@@ -413,6 +421,11 @@ async fn drag(client: &mut Client, steps: &[Step], file: &Path, numbers: &mut Nu
             written += now.map_or(0, |(_, bytes)| bytes);
             last = now;
         }
+        // What the journal grew by is written too: the records of the turns. It begins again
+        // where the file of the project is written, which is counted above.
+        let held = journal_bytes(file);
+        written += held.saturating_sub(journaled);
+        journaled = held;
     }
     let mut end = turn.clone();
     end["params"]["primaries"]["gain"]["y"] = json!(1.5);

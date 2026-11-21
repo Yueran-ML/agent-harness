@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use columbina_model::{Project, ReadError};
 
-use crate::journal::{self, Digest, JOURNAL_FILE};
+use crate::journal::{self, Digest, Held, JOURNAL_FILE};
 
 /// The name of the file that holds the project.
 pub const PROJECT_FILE: &str = "project.json";
@@ -22,7 +22,7 @@ pub const PROJECT_TMP: &str = "project.json.tmp";
 pub const SCHEMA_1_FILE: &str = "project.schema1.json";
 
 /// A project as it is read; where it was of an earlier schema, that schema and its file; and
-/// the digest of its file, where there is a journal beside it to tell the file of.
+/// the digest of its file, where it was asked for.
 type Opened = (Project, Option<(u32, Vec<u8>)>, Option<Digest>);
 
 /// The name of the directory that holds what the engine has found out about the media.
@@ -45,11 +45,25 @@ const REPLACE_FIRST_WAIT: Duration = Duration::from_millis(10);
 #[derive(Clone, Debug)]
 pub struct Store {
     dir: PathBuf,
-    /// The digest of `project.json` as it is on the disk, where records may be added to the
-    /// journal for it: where the project that was opened, or saved last, is that file with the
-    /// whole records of `project.journal`. None where the project has to be written whole
-    /// before a record is kept of it. Shared by the clones of the store.
-    base: Arc<Mutex<Option<Digest>>>,
+    /// The snapshot that records may be added to the journal for (see [`Base`]). Shared by
+    /// the clones of the store.
+    base: Arc<Mutex<Base>>,
+}
+
+/// What a store knows of the snapshot that records may be added to the journal for:
+/// `project.json` as it is on the disk, where the project that was opened, or saved last, is
+/// that file with the whole records of `project.journal`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum Base {
+    /// There is none: the project has to be written whole before a record is kept of it.
+    #[default]
+    Whole,
+    /// It is `project.json`, whose digest has not been taken yet. Taking it costs a pass over
+    /// the file, so where the journal held no record when the project was opened, it is put
+    /// off until the first record is added, and done then by whoever adds it.
+    Unread,
+    /// It is `project.json`, which has this digest.
+    Known(Digest),
 }
 
 /// Why a project cannot be opened or saved. Each names the file or directory that it is about.
@@ -206,15 +220,22 @@ impl Store {
         for path in [store.dir.clone(), store.cache_dir()] {
             fs::create_dir_all(&path).map_err(|source| StoreError::CreateDir { path, source })?;
         }
-        let (mut project, old, snapshot) = store.read(prepare)?;
+        // The file is told from every other by its digest, which costs a pass over it: it is
+        // taken now only where the journal may hold records to do to the project.
+        let held = journal::held(&store.dir);
+        let (mut project, old, snapshot) = store.read(prepare, held == Held::Records)?;
         let upgraded = old.is_some();
         if let Some((schema, bytes)) = old {
             store.keep_old(schema, &bytes)?;
         }
-        let base = journal::recover(&store.dir, snapshot, &mut project)?;
+        let base = match (held, journal::recover(&store.dir, snapshot, &mut project)?) {
+            (Held::Bare, _) => Base::Unread,
+            (_, Some(digest)) => Base::Known(digest),
+            (_, None) => Base::Whole,
+        };
         // A project of an earlier schema is written whole, in the schema of this engine, before
         // a record is kept of it: its file is not what this engine reads the records against.
-        store.set_base(if upgraded { None } else { base });
+        store.set_base(if upgraded { Base::Whole } else { base });
         let tmp = store.dir.join(PROJECT_TMP);
         if fs::symlink_metadata(&tmp).is_ok_and(|meta| meta.is_file()) {
             // The next save writes over it anyway, so it does not matter if this fails.
@@ -224,8 +245,13 @@ impl Store {
     }
 
     /// Read the project from its file, or make a new one where there is no file. Gives back the
-    /// schema and the file too where the project was of an earlier schema.
-    fn read(&self, prepare: impl FnOnce(&mut serde_json::Value)) -> Result<Opened, StoreError> {
+    /// schema and the file too where the project was of an earlier schema, and the digest of
+    /// the file where `digest` asks for it.
+    fn read(
+        &self,
+        prepare: impl FnOnce(&mut serde_json::Value),
+        digest: bool,
+    ) -> Result<Opened, StoreError> {
         let path = self.project_path();
         let bytes = match fs::read(&path) {
             Ok(bytes) => bytes,
@@ -234,12 +260,7 @@ impl Store {
             }
             Err(source) => return Err(StoreError::Read { path, source }),
         };
-        // The file is told from every other by its digest, which costs a pass over it: it is
-        // taken only where there is a journal to tell it of.
-        let snapshot = self
-            .journal_path()
-            .exists()
-            .then(|| journal::digest(&bytes));
+        let snapshot = digest.then(|| journal::digest(&bytes));
         if bytes.iter().all(u8::is_ascii_whitespace) {
             let tmp = self.dir.join(PROJECT_TMP);
             let tmp = tmp.is_file().then_some(tmp);
@@ -322,13 +343,23 @@ impl Store {
     }
 
     /// The digest of `project.json` as it is on the disk, where records may be added to the
-    /// journal for it; none where the project has to be written whole first.
+    /// journal for it; none where the project has to be written whole first. Where the digest
+    /// was put off as the project was opened, the file is read for it here, once: by the
+    /// thread that adds the first record, and never by whoever opens the project.
     pub(crate) fn base(&self) -> Option<Digest> {
-        *self.base.lock().unwrap_or_else(PoisonError::into_inner)
+        let mut base = self.base.lock().unwrap_or_else(PoisonError::into_inner);
+        if *base == Base::Unread {
+            *base = fs::read(self.project_path())
+                .map_or(Base::Whole, |bytes| Base::Known(journal::digest(&bytes)));
+        }
+        match *base {
+            Base::Known(digest) => Some(digest),
+            Base::Whole | Base::Unread => None,
+        }
     }
 
     /// Set what [`Store::base`] gives, for every clone of the store.
-    fn set_base(&self, base: Option<Digest>) {
+    fn set_base(&self, base: Base) {
         *self.base.lock().unwrap_or_else(PoisonError::into_inner) = base;
     }
 
@@ -399,7 +430,7 @@ impl Store {
         // not read, by its head, until it is begun again here. Records are added only once it
         // is; where it cannot be, the project is written whole again at its next change.
         let begun = digest.filter(|digest| journal::start(&self.dir, digest).is_ok());
-        self.set_base(begun);
+        self.set_base(begun.map_or(Base::Whole, Base::Known));
         #[cfg(unix)]
         {
             // So that the new name of the file is on the disk too. Not every file system allows

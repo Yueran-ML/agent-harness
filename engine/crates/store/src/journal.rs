@@ -249,6 +249,26 @@ impl Entry {
     }
 }
 
+/// How much the journal of a directory holds, by its length alone.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Held {
+    /// There is no journal.
+    Absent,
+    /// No more than a head: no record to do to the project, whatever snapshot it is of.
+    Bare,
+    /// More than a head: records, or what is left of one, or what is no journal at all.
+    Records,
+}
+
+/// How much the journal of `dir` holds.
+pub(crate) fn held(dir: &Path) -> Held {
+    match fs::metadata(dir.join(JOURNAL_FILE)) {
+        Ok(meta) if meta.is_file() && meta.len() <= wide(HEAD) => Held::Bare,
+        Ok(_) => Held::Records,
+        Err(_) => Held::Absent,
+    }
+}
+
 /// Do the records to `project`, in order, and give how many of them were done: all of them,
 /// or those before the first that is not an entry or that the project refuses.
 fn replay(project: &mut Project, records: &[Record<'_>]) -> usize {
@@ -265,7 +285,8 @@ fn replay(project: &mut Project, records: &[Record<'_>]) -> usize {
 
 /// Bring `project`, which was read from the snapshot of `dir`, up to what its journal tells,
 /// and leave the journal holding just what was done; `snapshot` is the digest of the file of
-/// the snapshot, or none where there is no such file.
+/// the snapshot, or none where there is no such file, or where the journal holds no record
+/// ([`held`]) and the digest was not taken for it.
 ///
 /// Gives the snapshot that records may be added for: `snapshot` itself, or none where the
 /// project is to be written whole before any record is kept of it, as it is where there is no

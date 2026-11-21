@@ -258,7 +258,8 @@ fn what_the_file_of_media_is_changes_the_keys_and_what_it_is_called_does_not() {
             p.media[0].facts.video.as_mut().unwrap().mirror = true
         }),
     ];
-    let leaving: [(&str, Edit); 5] = [
+    let leaving: [(&str, Edit); 6] = [
+        ("slate", |p| p.media[0].slate.camera = Some("A".into())),
         ("name", |p| p.media[0].name = "b-roll.mp4".into()),
         ("path", |p| p.media[0].path = "D:/elsewhere/talk.mp4".into()),
         ("bin", |p| p.media[0].bin = Some("b1".into())),
@@ -528,6 +529,7 @@ fn every_field_that_is_named_as_deciding_no_pixel_is_a_field_that_is_written() {
 
     let media = serde_json::to_value(&Project::sample().media[0]).unwrap();
     let left_out = [
+        "slate",
         "proxy",
         "audio_config",
         "facts.timecode",

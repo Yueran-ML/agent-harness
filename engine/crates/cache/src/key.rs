@@ -88,12 +88,14 @@ pub const CLIP_AFTER_SOURCE: &[&str] = &[
 /// known by and called, where its file is (a file that is moved, or found again, is the same
 /// pictures: its identity is its length, its time and the digest of its ends), its bin, its
 /// marks, its proxy (the cache is made of originals only; another tier comes in through
-/// [`Beside::tier`]), and its sound, its timecode and its reel.
+/// [`Beside::tier`]), what the slate says of it (camera, angle, scene, shot and take), and its
+/// sound, its timecode and its reel.
 pub const MEDIA_NEVER: &[&str] = &[
     "id",
     "path",
     "name",
     "bin",
+    "slate",
     "mark_in",
     "mark_out",
     "proxy",
@@ -703,6 +705,13 @@ fn digest_of(
             }
         }
         Source::Title { .. } | Source::Color { .. } => hashed.byte(b'g'),
+        // A track of another timeline. Nothing is shown of such a clip yet (`resolve` gives
+        // it no layer), so there is no picture of it to keep: only which track it is, and
+        // from where, is in its key, with the clip as it is written. The change that makes
+        // `resolve` show it must bring in here what that track shows (the digests of its
+        // clips over the frames taken), or a change inside the other timeline would be
+        // answered with the pictures of before.
+        Source::Nested { .. } => hashed.byte(b'n'),
     }
     // The tier of the source, its RAW settings, the size that it is drawn at.
     let Beside { tier, raw, drawn } = outside.beside(&clip.id);

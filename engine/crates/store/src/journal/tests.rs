@@ -1,0 +1,703 @@
+//! The journal: that a project is opened as its file with its records done to it, whatever the
+//! engine was doing when it ended, and that a change is kept for what it holds.
+//!
+//! The numbers of the last tests are upper bounds, in the tables [`M`] and [`L`]: guesses,
+//! each to be set by its first run. The test of the middle size runs with the others; that of
+//! a film writes its file of more than a gigabyte once, and is run by name, in a release
+//! build:
+//!
+//! ```text
+//! cargo test --release -p columbina-store --lib journal -- --include-ignored --nocapture
+//! ```
+
+use std::thread;
+use std::time::{Duration, Instant};
+
+use columbina_model::samples::bounds::Bounds;
+use columbina_model::samples::large::{Size, Spec};
+use columbina_model::samples::session::{session, Step};
+use columbina_model::{Applied, Change, Clip, History, Time};
+
+use super::*;
+use crate::samples::write_large;
+use crate::{Limits, Saver, Store, PROJECT_TMP};
+
+/// The most that the journal may come to hold of the session on one size.
+struct Most {
+    /// Bytes of the records of one step of the session: a trim, a ripple, a move, the whole
+    /// drag of the wheel (60 revisions), a step back or forth. The largest is the ripple,
+    /// which holds each clip that it cuts in two.
+    a_step: u64,
+    /// Bytes of the records of the whole session: beside it, the file of the project was
+    /// written whole for each of the 65 revisions before the journal (`tests/large.rs`).
+    the_session: u64,
+}
+
+/// The middle size. Guesses, from what the clients are told of the same steps
+/// (`server/src/session/counts.rs`).
+const M: Most = Most {
+    a_step: 1_000_000,      // a guess, to be set by the first run
+    the_session: 3_000_000, // a guess, to be set by the first run
+};
+
+/// A film. The session is what the plan of phase 6 holds the journal to (4 MB); a step is a
+/// guess.
+const L: Most = Most {
+    a_step: 2_000_000,      // a guess, to be set by the first run
+    the_session: 4_000_000, // the plan's number, never measured
+};
+
+/// The seed of the projects of the benchmarks.
+const SEED: u64 = 6;
+
+/// Limits by which a saver never writes the project whole of itself.
+const NEVER: Limits = Limits {
+    idle: Duration::from_secs(3600),
+    bytes: u64::MAX,
+    records: u64::MAX,
+};
+
+/// The files of a directory as the engine left them when it ended in the middle of a save.
+struct Left<'a> {
+    /// What the engine was doing.
+    step: &'a str,
+    /// `project.json`.
+    project: &'a [u8],
+    /// `project.json.tmp`, where there is one.
+    project_tmp: Option<&'a [u8]>,
+    /// `project.journal`.
+    journal: &'a [u8],
+    /// `project.journal.tmp`, where there is one.
+    journal_tmp: Option<&'a [u8]>,
+}
+
+// The sample: timeline t1 at 25/1, with c1 on V1 and c2 on A1, each on frames [0, 100) and cut
+// from m1, which lasts 250 frames; next_id is 3.
+
+/// Put a clip with no id, cut from m1 from its start, on `track` of t1.
+fn insert(track: &str, start: i64, length: i64) -> Op {
+    let source_in = Time {
+        ticks: 0,
+        scale: 15360,
+    };
+    Op::InsertClip {
+        timeline: "t1".into(),
+        track: track.into(),
+        clip: Clip::of_media("", "m1", source_in, start, length),
+    }
+}
+
+/// How many steps [`step`] has.
+const STEPS: usize = 6;
+
+/// Do step `at` of an editing of the sample project: transactions of the agent and of the
+/// desktop, a step back, a change of the engine that is no step, and the step forth again.
+fn step(history: &mut History, at: usize) -> Applied {
+    match at {
+        // Makes c3.
+        0 => history.apply(vec![insert("V1", 100, 50)], "agent").unwrap(),
+        // Makes c4.
+        1 => {
+            let moved = Op::MoveClip {
+                timeline: "t1".into(),
+                id: "c1".into(),
+                track: "V1".into(),
+                start: 300,
+            };
+            let ops = vec![moved, insert("A1", 100, 10)];
+            history.apply(ops, "desktop").unwrap()
+        }
+        2 => history.undo("desktop").unwrap().unwrap(),
+        3 => {
+            let read = Op::SetMediaStreams {
+                id: "m1".into(),
+                layout: Some("stereo".into()),
+                streams: Some(vec![]),
+            };
+            history.apply_unrecorded(vec![read], "engine").unwrap()
+        }
+        4 => history.redo("agent").unwrap().unwrap(),
+        // Makes c5.
+        _ => history.apply(vec![insert("V1", 500, 20)], "agent").unwrap(),
+    }
+}
+
+/// Do every step of the editing, and give what each did.
+fn edit(history: &mut History) -> Vec<Applied> {
+    (0..STEPS).map(|at| step(history, at)).collect()
+}
+
+/// What the records of `revisions` hold.
+fn payloads(revisions: &[Applied]) -> Vec<Vec<u8>> {
+    revisions
+        .iter()
+        .map(|applied| entry(applied.next_id, &applied.done).unwrap())
+        .collect()
+}
+
+/// A project as its file holds it.
+fn pretty(project: &Project) -> Vec<u8> {
+    (serde_json::to_string_pretty(project).unwrap() + "\n").into_bytes()
+}
+
+/// A directory that holds the sample project, saved, and its store.
+fn saved() -> (tempfile::TempDir, Store) {
+    let dir = tempfile::tempdir().unwrap();
+    let (store, _) = Store::open(dir.path()).unwrap();
+    store.save(&Project::sample()).unwrap();
+    (dir, store)
+}
+
+/// The journal of `store`, to add records to.
+fn journal_of(store: &Store) -> Appender {
+    Appender::open(store.dir(), store.base().unwrap()).unwrap()
+}
+
+/// A saver of `store` that writes as soon as it is told, and whole by `limits`.
+fn saver(store: &Store, limits: Limits) -> Saver {
+    Saver::with_limits(store.clone(), Duration::from_millis(1), limits, |_| {}).unwrap()
+}
+
+/// Tell `saver` of the revision of `history` that did `applied`, and wait for it to be kept.
+fn tell(saver: &Saver, history: &History, applied: &Applied) {
+    saver.committed(history.snapshot(), applied.next_id, &applied.done);
+    assert!(saver.settle(), "the revision was not kept");
+}
+
+#[test]
+fn a_project_is_opened_as_its_file_with_the_records_of_its_journal_done_to_it() {
+    let (dir, store) = saved();
+    let file = fs::read(store.project_path()).unwrap();
+    let mut history = History::new(Project::sample());
+    let revisions = edit(&mut history);
+    let mut journal = journal_of(&store);
+    // Two of them written together, and the others each on its own.
+    journal.append(&payloads(&revisions[..2])).unwrap();
+    for revision in &revisions[2..] {
+        journal
+            .append(&payloads(std::slice::from_ref(revision)))
+            .unwrap();
+    }
+    assert_eq!(journal.records(), wide(STEPS));
+    let held = fs::metadata(store.journal_path()).unwrap().len();
+    assert_eq!(journal.bytes(), held);
+
+    let (opened, project) = Store::open(dir.path()).unwrap();
+
+    // The same project, with the same ids, and the same `next_id`.
+    assert_eq!(&project, history.project());
+    // Neither file was written to open it, and records may be added where the journal ends.
+    assert_eq!(fs::read(store.project_path()).unwrap(), file);
+    assert_eq!(fs::metadata(store.journal_path()).unwrap().len(), held);
+    assert_eq!(opened.base(), store.base());
+    assert_eq!(journal_of(&opened).records(), wide(STEPS));
+}
+
+#[test]
+fn a_record_at_the_end_that_is_not_whole_is_dropped_and_cut_off_and_is_no_error() {
+    let (dir, store) = saved();
+    let mut history = History::new(Project::sample());
+    let first = history.apply(vec![insert("V1", 100, 50)], "agent").unwrap();
+    let after_first = history.snapshot();
+    let second = history.apply(vec![insert("V1", 200, 50)], "agent").unwrap();
+    let mut journal = journal_of(&store);
+    journal.append(&payloads(&[first])).unwrap();
+    let whole = fs::read(store.journal_path()).unwrap();
+    journal
+        .append(&payloads(std::slice::from_ref(&second)))
+        .unwrap();
+    let both = fs::read(store.journal_path()).unwrap();
+
+    // The second record as far as it was written when the power failed: a byte of it, its
+    // length alone, all that comes before what it holds, and all but its last byte.
+    for torn in [
+        whole.len() + 1,
+        whole.len() + 4,
+        whole.len() + FRAME,
+        both.len() - 1,
+    ] {
+        fs::write(store.journal_path(), &both[..torn]).unwrap();
+        let (opened, project) = Store::open(dir.path()).unwrap();
+        assert_eq!(project, *after_first, "cut at {torn}");
+        assert_eq!(
+            fs::read(store.journal_path()).unwrap(),
+            whole,
+            "cut at {torn}"
+        );
+        assert_eq!(opened.base(), store.base(), "cut at {torn}");
+    }
+    // All of it there, with a byte that is not what was written.
+    let mut spoiled = both.clone();
+    let last = spoiled.len() - 1;
+    spoiled[last] ^= 1;
+    fs::write(store.journal_path(), &spoiled).unwrap();
+    let (opened, project) = Store::open(dir.path()).unwrap();
+    assert_eq!(project, *after_first);
+    assert_eq!(fs::read(store.journal_path()).unwrap(), whole);
+
+    // The journal is added to where it was cut, and holds what it would have held.
+    let mut journal = journal_of(&opened);
+    assert_eq!(journal.records(), 1);
+    journal.append(&payloads(&[second])).unwrap();
+    assert_eq!(fs::read(store.journal_path()).unwrap(), both);
+    let (_, project) = Store::open(dir.path()).unwrap();
+    assert_eq!(&project, history.project());
+}
+
+#[test]
+fn a_journal_whose_end_was_not_cut_is_cut_before_it_is_added_to() {
+    let (dir, store) = saved();
+    let mut history = History::new(Project::sample());
+    let revisions = edit(&mut history);
+    journal_of(&store)
+        .append(&payloads(&revisions[..1]))
+        .unwrap();
+    let whole = fs::read(store.journal_path()).unwrap();
+    let mut torn = whole.clone();
+    torn.extend_from_slice(&[7; 9]);
+    fs::write(store.journal_path(), &torn).unwrap();
+
+    let mut journal = journal_of(&store);
+
+    assert_eq!(fs::read(store.journal_path()).unwrap(), whole);
+    journal.append(&payloads(&revisions[1..])).unwrap();
+    let (_, project) = Store::open(dir.path()).unwrap();
+    assert_eq!(&project, history.project());
+}
+
+#[test]
+fn a_journal_of_another_snapshot_or_of_another_schema_is_not_read() {
+    let (dir, store) = saved();
+    let mut history = History::new(Project::sample());
+    let revisions = edit(&mut history);
+    journal_of(&store).append(&payloads(&revisions)).unwrap();
+    let records = fs::read(store.journal_path()).unwrap();
+
+    // Another project is put in the place of the file, as a copy from elsewhere is.
+    let mut other = Project::sample();
+    other.timelines[0].name = "Another".into();
+    let file = pretty(&other);
+    let base = digest(&file);
+    fs::write(store.project_path(), &file).unwrap();
+    let (opened, project) = Store::open(dir.path()).unwrap();
+    assert_eq!(project, other);
+    // The journal is left as it is, and begun again when records are added for this project.
+    assert_eq!(fs::read(store.journal_path()).unwrap(), records);
+    assert_eq!(opened.base(), Some(base));
+    let journal = journal_of(&opened);
+    assert_eq!((journal.records(), journal.bytes()), (0, wide(HEAD)));
+    assert_eq!(fs::read(store.journal_path()).unwrap(), head(&base));
+
+    // A journal of this project whose operations are of another schema.
+    let mut foreign = head(&base).to_vec();
+    foreign[8..12].copy_from_slice(&(SCHEMA + 1).to_le_bytes());
+    let sum = check(&[&foreign[..44]]);
+    foreign[44..].copy_from_slice(&sum);
+    foreign.extend_from_slice(&frame(&base, 1, &payloads(&revisions[..1])[0]).unwrap());
+    fs::write(store.journal_path(), &foreign).unwrap();
+    let (_, project) = Store::open(dir.path()).unwrap();
+    assert_eq!(project, other);
+    assert_eq!(fs::read(store.journal_path()).unwrap(), foreign);
+}
+
+#[test]
+fn the_engine_may_end_at_any_step_of_a_save_and_the_project_that_was_kept_last_is_opened() {
+    let (dir, store) = saved();
+    let mut history = History::new(Project::sample());
+    let revisions = edit(&mut history);
+    journal_of(&store).append(&payloads(&revisions)).unwrap();
+    let kept = history.snapshot();
+    // The file before the save and its journal, and the file after it and its journal.
+    let before = fs::read(store.project_path()).unwrap();
+    let records = fs::read(store.journal_path()).unwrap();
+    let after = pretty(&kept);
+    let begun = head(&digest(&after)).to_vec();
+    let lefts = [
+        Left {
+            step: "as project.json.tmp is written",
+            project: &before,
+            project_tmp: Some(&after[..after.len() / 2]),
+            journal: &records,
+            journal_tmp: None,
+        },
+        Left {
+            step: "before project.json.tmp is put in place",
+            project: &before,
+            project_tmp: Some(&after),
+            journal: &records,
+            journal_tmp: None,
+        },
+        Left {
+            step: "once project.json.tmp is in place",
+            project: &after,
+            project_tmp: None,
+            journal: &records,
+            journal_tmp: None,
+        },
+        Left {
+            step: "as project.journal.tmp is written",
+            project: &after,
+            project_tmp: None,
+            journal: &records,
+            journal_tmp: Some(&begun[..20]),
+        },
+        Left {
+            step: "before project.journal.tmp is put in place",
+            project: &after,
+            project_tmp: None,
+            journal: &records,
+            journal_tmp: Some(&begun),
+        },
+        Left {
+            step: "once project.journal.tmp is in place",
+            project: &after,
+            project_tmp: None,
+            journal: &begun,
+            journal_tmp: None,
+        },
+    ];
+    for left in &lefts {
+        let step = left.step;
+        fs::write(store.project_path(), left.project).unwrap();
+        fs::write(store.journal_path(), left.journal).unwrap();
+        for (name, bytes) in [
+            (PROJECT_TMP, left.project_tmp),
+            (JOURNAL_TMP, left.journal_tmp),
+        ] {
+            if let Some(bytes) = bytes {
+                fs::write(dir.path().join(name), bytes).unwrap();
+            }
+        }
+
+        let (opened, project) = Store::open(dir.path()).unwrap();
+
+        // The project that was kept last: no record is lost, and none is done twice.
+        assert_eq!(project, *kept, "{step}");
+        assert_eq!(
+            fs::read(store.journal_path()).unwrap(),
+            left.journal,
+            "{step}"
+        );
+        for name in [PROJECT_TMP, JOURNAL_TMP, JOURNAL_REFUSED] {
+            assert!(!dir.path().join(name).exists(), "{step}: {name}");
+        }
+        // And the next change is kept by a record, whichever journal was left.
+        let mut more = History::new(project);
+        let next = more.apply(vec![insert("V1", 700, 10)], "agent").unwrap();
+        journal_of(&opened).append(&payloads(&[next])).unwrap();
+        let (_, again) = Store::open(dir.path()).unwrap();
+        assert_eq!(&again, more.project(), "{step}");
+    }
+}
+
+#[test]
+fn a_whole_record_that_the_project_refuses_ends_what_is_done_and_the_journal_is_kept_beside() {
+    let (dir, store) = saved();
+    let mut history = History::new(Project::sample());
+    let first = history.apply(vec![insert("V1", 100, 50)], "agent").unwrap();
+    let after_first = history.snapshot();
+    let second = history.apply(vec![insert("V1", 200, 50)], "agent").unwrap();
+    // Between the two, a record of a clip that is not there.
+    let gone = Op::RemoveClip {
+        timeline: "t1".into(),
+        id: "c9".into(),
+    };
+    let mut all = payloads(&[first]);
+    all.push(entry(second.next_id, &[gone]).unwrap());
+    all.extend(payloads(&[second]));
+    journal_of(&store).append(&all).unwrap();
+    let written = fs::read(store.journal_path()).unwrap();
+
+    let (opened, project) = Store::open(dir.path()).unwrap();
+
+    assert_eq!(project, *after_first);
+    assert_eq!(fs::read(dir.path().join(JOURNAL_REFUSED)).unwrap(), written);
+    // What is left of the journal is what was done, and records are added after it.
+    assert_eq!(journal_of(&opened).records(), 1);
+    let (_, again) = Store::open(dir.path()).unwrap();
+    assert_eq!(again, *after_first);
+}
+
+#[test]
+fn a_record_is_done_whole_or_not_at_all() {
+    let mut history = History::new(Project::sample());
+    let ops = vec![insert("V1", 100, 50), insert("A1", 100, 10)];
+    let applied = history.apply(ops, "agent").unwrap();
+    let gone = Op::RemoveClip {
+        timeline: "t1".into(),
+        id: "c9".into(),
+    };
+    let refused = Entry {
+        next_id: applied.next_id,
+        done: vec![applied.done[0].clone(), applied.done[1].clone(), gone],
+    };
+    let mut project = Project::sample();
+
+    assert!(refused.replay(&mut project).is_err());
+    assert_eq!(project, Project::sample());
+
+    let whole: Entry =
+        serde_json::from_slice(&entry(applied.next_id, &applied.done).unwrap()).unwrap();
+    whole.replay(&mut project).unwrap();
+    assert_eq!(&project, history.project());
+}
+
+#[test]
+fn a_revision_is_kept_by_its_record_and_the_project_is_written_whole_as_the_saver_ends() {
+    let (dir, store) = saved();
+    let file = fs::read(store.project_path()).unwrap();
+    let saver = saver(&store, NEVER);
+    let mut history = History::new(Project::sample());
+
+    for at in 0..STEPS {
+        let applied = step(&mut history, at);
+        tell(&saver, &history, &applied);
+    }
+
+    // The file of the project was not written, and the journal holds what the saver added.
+    assert_eq!(saver.saves(), 0);
+    assert_eq!(fs::read(store.project_path()).unwrap(), file);
+    let held = fs::metadata(store.journal_path()).unwrap().len();
+    assert_eq!(held, wide(HEAD) + saver.appended());
+    assert!((1..=wide(STEPS)).contains(&saver.appends()));
+    let (_, kept) = Store::open(dir.path()).unwrap();
+    assert_eq!(&kept, history.project());
+
+    // As it ends, the project is written whole, as it always was, and the journal begins again.
+    drop(saver);
+    let whole = pretty(history.project());
+    assert_eq!(fs::read(store.project_path()).unwrap(), whole);
+    assert_eq!(
+        fs::read(store.journal_path()).unwrap(),
+        head(&digest(&whole))
+    );
+    let (_, kept) = Store::open(dir.path()).unwrap();
+    assert_eq!(&kept, history.project());
+}
+
+#[test]
+fn a_flush_writes_whole_the_project_that_only_the_journal_holds() {
+    let (_dir, store) = saved();
+    let saver = saver(&store, NEVER);
+    let mut history = History::new(Project::sample());
+    let applied = step(&mut history, 0);
+    tell(&saver, &history, &applied);
+    assert_eq!(saver.saves(), 0);
+
+    saver.flush().unwrap();
+
+    assert_eq!(saver.saves(), 1);
+    assert_eq!(
+        fs::read(store.project_path()).unwrap(),
+        pretty(history.project())
+    );
+    // And nothing more where nothing has changed since.
+    saver.flush().unwrap();
+    assert_eq!(saver.saves(), 1);
+}
+
+#[test]
+fn the_project_is_written_whole_once_the_journal_holds_more_than_it_may() {
+    let (_dir, store) = saved();
+    let limits = Limits {
+        records: 2,
+        ..NEVER
+    };
+    let saver = saver(&store, limits);
+    let mut history = History::new(Project::sample());
+
+    for at in 0..2 {
+        let applied = step(&mut history, at);
+        tell(&saver, &history, &applied);
+    }
+    assert_eq!(saver.saves(), 0);
+    // The third record is one more than the journal may hold.
+    let applied = step(&mut history, 2);
+    tell(&saver, &history, &applied);
+    assert_eq!(saver.saves(), 1);
+    let whole = pretty(history.project());
+    assert_eq!(fs::read(store.project_path()).unwrap(), whole);
+    assert_eq!(
+        fs::read(store.journal_path()).unwrap(),
+        head(&digest(&whole))
+    );
+    // The next is a record of the journal that was begun.
+    let applied = step(&mut history, 3);
+    tell(&saver, &history, &applied);
+    assert_eq!(saver.saves(), 1);
+    assert_eq!(journal_of(&store).records(), 1);
+
+    // By its bytes as by its records.
+    drop(saver);
+    let limits = Limits {
+        bytes: wide(HEAD),
+        ..NEVER
+    };
+    let saver = self::saver(&store, limits);
+    let applied = step(&mut history, 4);
+    tell(&saver, &history, &applied);
+    assert_eq!(saver.saves(), 1);
+}
+
+#[test]
+fn the_project_is_written_whole_once_nothing_has_changed_for_a_while() {
+    let (_dir, store) = saved();
+    let limits = Limits {
+        idle: Duration::from_millis(50),
+        ..NEVER
+    };
+    let saver = saver(&store, limits);
+    let mut history = History::new(Project::sample());
+    let applied = step(&mut history, 0);
+    tell(&saver, &history, &applied);
+
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while saver.saves() == 0 {
+        assert!(Instant::now() < deadline, "the project was not written");
+        thread::sleep(Duration::from_millis(5));
+    }
+
+    assert_eq!(
+        fs::read(store.project_path()).unwrap(),
+        pretty(history.project())
+    );
+    // And not again while nothing changes.
+    thread::sleep(Duration::from_millis(200));
+    assert_eq!(saver.saves(), 1);
+}
+
+#[test]
+fn a_project_with_no_journal_beside_it_is_written_whole_at_its_first_change_and_by_records_after() {
+    // A project as an engine before the journal left it.
+    let (dir, store) = saved();
+    fs::remove_file(store.journal_path()).unwrap();
+    let (store, project) = Store::open(dir.path()).unwrap();
+    assert_eq!(store.base(), None);
+    let saver = saver(&store, NEVER);
+    let mut history = History::new(project);
+
+    let applied = step(&mut history, 0);
+    tell(&saver, &history, &applied);
+    assert_eq!((saver.saves(), saver.appends()), (1, 0));
+    let whole = pretty(history.project());
+    assert_eq!(fs::read(store.project_path()).unwrap(), whole);
+
+    let applied = step(&mut history, 1);
+    tell(&saver, &history, &applied);
+    assert_eq!((saver.saves(), saver.appends()), (1, 1));
+    assert_eq!(fs::read(store.project_path()).unwrap(), whole);
+    let (_, kept) = Store::open(dir.path()).unwrap();
+    assert_eq!(&kept, history.project());
+}
+
+#[test]
+fn a_change_that_no_record_tells_is_written_whole_and_so_is_what_follows_it_until_then() {
+    let (_dir, store) = saved();
+    // A saver that waits an hour after its first save, so that what is told after it waits.
+    let saver =
+        Saver::with_limits(store.clone(), Duration::from_secs(3600), NEVER, |_| {}).unwrap();
+    let mut history = History::new(Project::sample());
+    let applied = step(&mut history, 0);
+    tell(&saver, &history, &applied);
+    assert_eq!((saver.saves(), saver.appends()), (0, 1));
+
+    // A change by nothing that tells what it did, and a revision after it, before either is
+    // kept: the record of the revision would be done to a project that the disk does not hold.
+    let mut renamed = Project::clone(history.project());
+    renamed.timelines[0].name = "Renamed".into();
+    saver.changed(renamed.clone());
+    let mut history = History::new(renamed);
+    let applied = step(&mut history, 1);
+    saver.committed(history.snapshot(), applied.next_id, &applied.done);
+    saver.flush().unwrap();
+
+    assert_eq!((saver.saves(), saver.appends()), (1, 1));
+    assert_eq!(
+        fs::read(store.project_path()).unwrap(),
+        pretty(history.project())
+    );
+    assert_eq!(journal_of(&store).records(), 0);
+}
+
+/// A change of the session, read as the engine reads it.
+fn read(change: &serde_json::Value) -> Change {
+    serde_json::from_value(change.clone()).unwrap()
+}
+
+/// Write a project of `size`, do the session on it through a saver, and hold what the journal
+/// comes to hold to `most`.
+fn keep(size: Size, most: &Most) {
+    let dir = tempfile::tempdir().unwrap();
+    let (store, project) = write_large(dir.path(), &Spec::of(size), SEED).unwrap();
+    let file = fs::metadata(store.project_path()).unwrap().len();
+    let steps = session(&project);
+    let mut history = History::new(project);
+    let saver = saver(&store, NEVER);
+    let mut bounds = Bounds::of(format!(
+        "store: the journal of the session on {}",
+        size.name()
+    ));
+    let mut same = |change: Change, _: &[Op]| change;
+
+    for (at, step) in steps.iter().enumerate() {
+        let before = saver.appended();
+        match step {
+            Step::Change { change, .. } => {
+                let changed = history
+                    .change(vec![read(change)], "desktop", |change, _| change)
+                    .unwrap();
+                tell(&saver, &history, &changed.applied);
+            }
+            Step::Gesture { name, changes } => {
+                for (index, change) in changes.iter().enumerate() {
+                    let end = index + 1 == changes.len();
+                    let changed = history
+                        .change_in_gesture(vec![read(change)], "desktop", &mut same, name, end)
+                        .unwrap();
+                    tell(&saver, &history, &changed.applied);
+                }
+            }
+            Step::Undo => {
+                let applied = history.undo("desktop").unwrap().unwrap();
+                tell(&saver, &history, &applied);
+            }
+            Step::Redo => {
+                let applied = history.redo("desktop").unwrap().unwrap();
+                tell(&saver, &history, &applied);
+            }
+            // The save of the session writes the file: what is counted here is the journal.
+            Step::Save => continue,
+        }
+        bounds.hold(
+            format!("bytes of the records of step {at}, {}", step.name()),
+            saver.appended() - before,
+            most.a_step,
+        );
+    }
+
+    assert_eq!(saver.saves(), 0, "the file of the project was written");
+    assert_eq!(fs::metadata(store.project_path()).unwrap().len(), file);
+    bounds.hold(
+        "bytes of the records of the session",
+        saver.appended(),
+        most.the_session,
+    );
+    // The records lead from the file to the project as it was edited.
+    let (_, kept) = Store::open(dir.path()).unwrap();
+    assert_eq!(&kept, history.project(), "the records were done again");
+    drop(saver);
+    let (_, again) = Store::open(dir.path()).unwrap();
+    assert_eq!(&again, history.project(), "what was saved is read back");
+    bounds.finish();
+}
+
+#[test]
+fn the_session_on_the_middle_size_is_kept_by_records_of_what_it_changed() {
+    keep(Size::M, &M);
+}
+
+#[test]
+#[ignore = "a film is more than a gigabyte on disk: run by name, in a release build"]
+fn the_session_on_a_film_is_kept_by_records_of_what_it_changed() {
+    keep(Size::L, &L);
+}

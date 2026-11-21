@@ -126,3 +126,37 @@ fn the_saver_is_given_the_project_that_was_published_and_saves_it_whatever_is_do
     assert_eq!(name_of(&fourth), "second");
     assert_eq!(Arc::strong_count(&fourth), 2);
 }
+
+#[test]
+fn a_change_of_the_state_is_kept_by_a_record_of_the_journal_and_the_project_is_opened_with_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let (store, _) = columbina_store::Store::open(dir.path()).unwrap();
+    store.save(&Project::sample()).unwrap();
+    let file = std::fs::read(dir.path().join(columbina_store::PROJECT_FILE)).unwrap();
+    let saver = Saver::with_period(store, Duration::from_millis(1), |_| {}).unwrap();
+    let mut state = state();
+    state.saver = Some(saver);
+
+    // A transaction, a step back, a step forth and another transaction: four revisions.
+    apply(&mut state, "edited");
+    step(&mut state, true);
+    step(&mut state, false);
+    apply(&mut state, "again");
+    let saver = state.saver.as_ref().unwrap();
+    assert!(saver.settle());
+
+    // The file of the project was written for none of them: each is a record of the journal.
+    assert_eq!(saver.saves(), 0);
+    assert_ne!(saver.appends(), 0);
+    assert_eq!(
+        std::fs::read(dir.path().join(columbina_store::PROJECT_FILE)).unwrap(),
+        file
+    );
+    let (_, opened) = columbina_store::Store::open(dir.path()).unwrap();
+    assert_eq!(opened, *state.history.snapshot());
+    assert_eq!(name_of(&opened), "again");
+
+    // As the engine ends, the project is written whole, as it always was.
+    drop(state.saver.take());
+    assert_eq!(saved(dir.path()), *state.history.snapshot());
+}

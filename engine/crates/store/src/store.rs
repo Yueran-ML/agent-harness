@@ -3,10 +3,13 @@
 use std::fs::{self, File};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::thread;
 use std::time::Duration;
 
 use columbina_model::{Project, ReadError};
+
+use crate::journal::{self, Digest, Held, JOURNAL_FILE};
 
 /// The name of the file that holds the project.
 pub const PROJECT_FILE: &str = "project.json";
@@ -18,8 +21,9 @@ pub const PROJECT_TMP: &str = "project.json.tmp";
 /// opened by an engine that writes a later schema (see [`old_schema_file`]).
 pub const SCHEMA_1_FILE: &str = "project.schema1.json";
 
-/// A project as it is read, and where it was of an earlier schema, that schema and its file.
-type Opened = (Project, Option<(u32, Vec<u8>)>);
+/// A project as it is read; where it was of an earlier schema, that schema and its file; and
+/// the digest of its file, where it was asked for.
+type Opened = (Project, Option<(u32, Vec<u8>)>, Option<Digest>);
 
 /// The name of the directory that holds what the engine has found out about the media.
 pub const CACHE_DIR: &str = "cache";
@@ -35,11 +39,31 @@ const REPLACE_FIRST_WAIT: Duration = Duration::from_millis(10);
 /// The directory of a project.
 ///
 /// It is opened with [`Store::open`], which reads the project in it, and the project is written
-/// back with [`Store::save`]. It holds nothing but where the directory is, so it is cheap to
-/// clone.
+/// back with [`Store::save`]. It holds nothing but where the directory is and which snapshot
+/// its journal is of, so it is cheap to clone, and its clones are one store: what one of them
+/// saves, all of them know.
 #[derive(Clone, Debug)]
 pub struct Store {
     dir: PathBuf,
+    /// The snapshot that records may be added to the journal for (see [`Base`]). Shared by
+    /// the clones of the store.
+    base: Arc<Mutex<Base>>,
+}
+
+/// What a store knows of the snapshot that records may be added to the journal for:
+/// `project.json` as it is on the disk, where the project that was opened, or saved last, is
+/// that file with the whole records of `project.journal`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum Base {
+    /// There is none: the project has to be written whole before a record is kept of it.
+    #[default]
+    Whole,
+    /// It is `project.json`, whose digest has not been taken yet. Taking it costs a pass over
+    /// the file, so where the journal held no record when the project was opened, it is put
+    /// off until the first record is added, and done then by whoever adds it.
+    Unread,
+    /// It is `project.json`, which has this digest.
+    Known(Digest),
 }
 
 /// Why a project cannot be opened or saved. Each names the file or directory that it is about.
@@ -164,10 +188,16 @@ impl Store {
     /// last project that was saved may be in it. A directory of that name is left alone, and
     /// saves fail until it is taken away.
     ///
+    /// The file is the snapshot of the project, and what was done to it since is in
+    /// `project.journal` beside it (see `journal`): the whole records of the journal are done
+    /// to the project that was read, in order, and the project that is given is the one that
+    /// was kept last. A record at the end that is not whole is dropped and cut off, and a
+    /// journal of another snapshot is not read; neither is an error.
+    ///
     /// # Errors
     /// A directory cannot be made, the file cannot be read, or what it holds is not JSON or not
-    /// a project that this engine can open, or a project of an earlier schema cannot be kept.
-    /// Each error names the file.
+    /// a project that this engine can open, or a project of an earlier schema cannot be kept,
+    /// or the journal is there and cannot be read. Each error names the file.
     pub fn open(dir: impl Into<PathBuf>) -> Result<(Store, Project), StoreError> {
         Self::open_with(dir, |_| {})
     }
@@ -183,14 +213,29 @@ impl Store {
         dir: impl Into<PathBuf>,
         prepare: impl FnOnce(&mut serde_json::Value),
     ) -> Result<(Store, Project), StoreError> {
-        let store = Store { dir: dir.into() };
+        let store = Store {
+            dir: dir.into(),
+            base: Arc::default(),
+        };
         for path in [store.dir.clone(), store.cache_dir()] {
             fs::create_dir_all(&path).map_err(|source| StoreError::CreateDir { path, source })?;
         }
-        let (project, old) = store.read(prepare)?;
+        // The file is told from every other by its digest, which costs a pass over it: it is
+        // taken now only where the journal may hold records to do to the project.
+        let held = journal::held(&store.dir);
+        let (mut project, old, snapshot) = store.read(prepare, held == Held::Records)?;
+        let upgraded = old.is_some();
         if let Some((schema, bytes)) = old {
             store.keep_old(schema, &bytes)?;
         }
+        let base = match (held, journal::recover(&store.dir, snapshot, &mut project)?) {
+            (Held::Bare, _) => Base::Unread,
+            (_, Some(digest)) => Base::Known(digest),
+            (_, None) => Base::Whole,
+        };
+        // A project of an earlier schema is written whole, in the schema of this engine, before
+        // a record is kept of it: its file is not what this engine reads the records against.
+        store.set_base(if upgraded { Base::Whole } else { base });
         let tmp = store.dir.join(PROJECT_TMP);
         if fs::symlink_metadata(&tmp).is_ok_and(|meta| meta.is_file()) {
             // The next save writes over it anyway, so it does not matter if this fails.
@@ -200,16 +245,22 @@ impl Store {
     }
 
     /// Read the project from its file, or make a new one where there is no file. Gives back the
-    /// schema and the file too where the project was of an earlier schema.
-    fn read(&self, prepare: impl FnOnce(&mut serde_json::Value)) -> Result<Opened, StoreError> {
+    /// schema and the file too where the project was of an earlier schema, and the digest of
+    /// the file where `digest` asks for it.
+    fn read(
+        &self,
+        prepare: impl FnOnce(&mut serde_json::Value),
+        digest: bool,
+    ) -> Result<Opened, StoreError> {
         let path = self.project_path();
         let bytes = match fs::read(&path) {
             Ok(bytes) => bytes,
             Err(error) if error.kind() == io::ErrorKind::NotFound => {
-                return Ok((Project::new(), None))
+                return Ok((Project::new(), None, None))
             }
             Err(source) => return Err(StoreError::Read { path, source }),
         };
+        let snapshot = digest.then(|| journal::digest(&bytes));
         if bytes.iter().all(u8::is_ascii_whitespace) {
             let tmp = self.dir.join(PROJECT_TMP);
             let tmp = tmp.is_file().then_some(tmp);
@@ -221,7 +272,9 @@ impl Store {
         };
         prepare(&mut value);
         match Project::from_value_upgrading(value) {
-            Ok((project, upgraded)) => Ok((project, upgraded.map(|schema| (schema, bytes)))),
+            Ok((project, upgraded)) => {
+                Ok((project, upgraded.map(|schema| (schema, bytes)), snapshot))
+            }
             Err(source) => Err(StoreError::NotAProject {
                 path,
                 source: Box::new(source),
@@ -282,6 +335,34 @@ impl Store {
         self.dir.join(CACHE_DIR)
     }
 
+    /// The file that holds the journal of the project: what was done to it since
+    /// `project.json` was last written.
+    #[must_use]
+    pub fn journal_path(&self) -> PathBuf {
+        self.dir.join(JOURNAL_FILE)
+    }
+
+    /// The digest of `project.json` as it is on the disk, where records may be added to the
+    /// journal for it; none where the project has to be written whole first. Where the digest
+    /// was put off as the project was opened, the file is read for it here, once: by the
+    /// thread that adds the first record, and never by whoever opens the project.
+    pub(crate) fn base(&self) -> Option<Digest> {
+        let mut base = self.base.lock().unwrap_or_else(PoisonError::into_inner);
+        if *base == Base::Unread {
+            *base = fs::read(self.project_path())
+                .map_or(Base::Whole, |bytes| Base::Known(journal::digest(&bytes)));
+        }
+        match *base {
+            Base::Known(digest) => Some(digest),
+            Base::Whole | Base::Unread => None,
+        }
+    }
+
+    /// Set what [`Store::base`] gives, for every clone of the store.
+    fn set_base(&self, base: Base) {
+        *self.base.lock().unwrap_or_else(PoisonError::into_inner) = base;
+    }
+
     /// Write the project, whole or not at all.
     ///
     /// It is written as pretty JSON with a newline at the end to `project.json.tmp`, which is
@@ -295,13 +376,21 @@ impl Store {
     /// replaced. Where the system refuses so, the engine tries again a few times, waiting a little
     /// longer each time, for a little more than a second in all.
     ///
+    /// Once the project is in place, its journal is begun again with no records, written and
+    /// put in place in the same way: the records that were in it are of the project before,
+    /// and all that they did is in the project that was written. The engine may end between
+    /// any two of these steps, and what is then opened is the project that was kept last (see
+    /// `journal` for each step). Where the journal cannot be begun, the project is saved all
+    /// the same; the journal that is left is of the project before and is not read, and the
+    /// project is written whole again at its next change.
+    ///
     /// Two saves of the same directory must not be made at once, as both write
     /// `project.json.tmp`: while a [`Saver`](crate::Saver) of the directory exists, the project
     /// is saved only through it.
     ///
     /// # Errors
     /// The project cannot be written, or cannot be put in place. The project that was saved last
-    /// is still there as it was.
+    /// is still there as it was, and so is its journal.
     pub fn save(&self, project: &Project) -> Result<(), StoreError> {
         self.save_with(project, replace)
     }
@@ -314,10 +403,12 @@ impl Store {
         replace: impl FnOnce(&Path, &Path) -> io::Result<()>,
     ) -> Result<(), StoreError> {
         let tmp = self.dir.join(PROJECT_TMP);
+        let mut digest = None;
         let written = serde_json::to_vec_pretty(project)
             .map_err(io::Error::from)
             .and_then(|mut bytes| {
                 bytes.push(b'\n');
+                digest = Some(journal::digest(&bytes));
                 let mut file = File::create(&tmp)?;
                 file.write_all(&bytes)?;
                 file.sync_all()
@@ -335,6 +426,11 @@ impl Store {
             let _ = fs::remove_file(&tmp);
             return Err(StoreError::Replace { path, source });
         }
+        // The file is now this project, and the journal beside it is of the one before: it is
+        // not read, by its head, until it is begun again here. Records are added only once it
+        // is; where it cannot be, the project is written whole again at its next change.
+        let begun = digest.filter(|digest| journal::start(&self.dir, digest).is_ok());
+        self.set_base(begun.map_or(Base::Whole, Base::Known));
         #[cfg(unix)]
         {
             // So that the new name of the file is on the disk too. Not every file system allows

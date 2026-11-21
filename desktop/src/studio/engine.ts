@@ -3236,12 +3236,15 @@ export class CopyMismatch extends Error {
   }
 }
 
-/** A clip or media with what it sets of its camera raw: nothing kept where the settings are none, or of nothing, as the engine keeps none. */
-function withRaw<T extends { raw?: CameraRaw }>(thing: T, raw: CameraRaw | null): T {
-  const next = { ...thing };
-  if (raw === null || Object.keys(raw).length === 0) delete next.raw;
-  else next.raw = structuredClone(raw);
-  return next;
+/** A clip with what it sets of its camera raw: nothing kept where the settings are none, or of nothing, as the engine keeps none. */
+function clipWithRaw(clip: Clip, raw: CameraRaw | null): Clip {
+  const { raw: _before, ...rest } = clip;
+  return raw === null || Object.keys(raw).length === 0 ? rest : { ...rest, raw: structuredClone(raw) };
+}
+/** Media with what it sets of its camera raw, kept as a clip's is. */
+function mediaWithRaw(media: Media, raw: CameraRaw | null): Media {
+  const { raw: _before, ...rest } = media;
+  return raw === null || Object.keys(raw).length === 0 ? rest : { ...rest, raw: structuredClone(raw) };
 }
 function placeOf<T extends { id: string }>(list: readonly T[], id: string, what: string): number {
   const at = list.findIndex(thing => thing.id === id);
@@ -4035,10 +4038,10 @@ export function applyOp(project: Project, op: Op): Project {
     case 'remove_group': return { ...project, groups: without(project.groups, placeOf(project.groups, op.id, 'group')) };
     case 'set_group': return inGroup(project, op.id, group => patched(group, op, ['name']));
     case 'set_clip_group': return inTimeline(project, op.timeline, timeline => inClip(timeline, op.clip, clip => ({ ...clip, group: op.group ?? null })));
-    case 'set_clip_raw': return inTimeline(project, op.timeline, timeline => inClip(timeline, op.clip, clip => withRaw(clip, op.raw)));
+    case 'set_clip_raw': return inTimeline(project, op.timeline, timeline => inClip(timeline, op.clip, clip => clipWithRaw(clip, op.raw)));
     case 'set_media_raw': {
       const at = placeOf(project.media, op.id, 'media');
-      return { ...project, media: replaced(project.media, at, withRaw(project.media[at], op.raw)) };
+      return { ...project, media: replaced(project.media, at, mediaWithRaw(project.media[at], op.raw)) };
     }
     case 'set_raw_default': {
       // The default of a source is set whole, and one of nothing is none; a project that sets none keeps no `raw`.

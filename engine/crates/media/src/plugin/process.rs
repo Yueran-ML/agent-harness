@@ -327,6 +327,10 @@ fn command(launch: &Launch) -> Command {
 
 impl Process {
     /// Start the program of a plugin, and greet it.
+    #[allow(
+        clippy::too_many_lines,
+        reason = "a process started, and each way that its start fails"
+    )]
     pub(crate) fn start(launch: &Launch) -> Result<Process, NotStarted> {
         let mut child = command(launch).spawn().map_err(|error| {
             NotStarted::Failed(format!(

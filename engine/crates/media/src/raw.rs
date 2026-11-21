@@ -675,7 +675,7 @@ pub enum Route {
 #[must_use]
 pub fn extension_of(path: &Path) -> Option<String> {
     path.extension()
-        .and_then(|extension| extension.to_str())
+        .and_then(std::ffi::OsStr::to_str)
         .map(str::to_ascii_lowercase)
 }
 

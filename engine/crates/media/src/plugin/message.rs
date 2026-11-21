@@ -932,6 +932,10 @@ mod tests {
     }
 
     #[test]
+    #[allow(
+        clippy::too_many_lines,
+        reason = "each thing that is said of a clip, read in its turn"
+    )]
     fn what_a_plugin_says_of_a_clip_becomes_the_facts_of_media() {
         let read = facts(&clip()).unwrap();
         let video = read.facts.video.as_ref().unwrap();
@@ -1050,7 +1054,7 @@ mod tests {
         assert_eq!(read.facts.audio, None);
         assert_eq!(read.facts.timecode, None);
         assert_eq!(read.sidecar, None);
-        assert!(read.camera.is_empty());
+        assert_eq!(read.camera, RawSettings::default());
         assert_eq!(read.settings.len(), 4, "those of the plugin");
     }
 

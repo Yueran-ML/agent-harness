@@ -414,7 +414,7 @@ impl Plugins {
         let entries = lock(&self.entries);
         let mut usable: Vec<Arc<dyn RawSource>> = Vec::new();
         let mut unusable = Vec::new();
-        for entry in entries.iter() {
+        for entry in &*entries {
             match &entry.found {
                 Ok((_, plugin)) => usable.push(Arc::new(PluginSource::new(Arc::clone(plugin)))),
                 Err(why) => unusable.push((entry.folder.clone(), why.clone())),
@@ -466,7 +466,8 @@ impl Plugins {
 
     /// End every plugin, as the engine ends. This blocks for a few seconds at most.
     pub fn stop(&self) {
-        for entry in lock(&self.entries).iter() {
+        let entries = lock(&self.entries);
+        for entry in &*entries {
             if let Ok((_, plugin)) = &entry.found {
                 plugin.stop();
             }

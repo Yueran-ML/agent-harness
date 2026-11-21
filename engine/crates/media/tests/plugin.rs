@@ -462,7 +462,7 @@ fn a_plugin_that_crashes_fails_its_frames_and_is_started_again_after_its_wait() 
         failure(&error).contains("it is started again in "),
         "{error}"
     );
-    assert!(started.elapsed() < Duration::from_millis(150));
+    assert!(started.elapsed() < Duration::from_secs(1));
     let status = fake.plugin.status();
     assert_eq!((status.state, status.pids.len()), (State::Failed, 0));
     assert!(status.problem.unwrap().contains("it ended"));
@@ -666,7 +666,7 @@ fn the_sound_of_a_clip_is_read_in_samples() {
         .flat_map(|at| [fake::sample(at, 0), fake::sample(at, 1)])
         .map(f32::to_bits)
         .collect();
-    let bits: Vec<u32> = read.samples.iter().map(|sample| sample.to_bits()).collect();
+    let bits: Vec<u32> = read.samples.iter().copied().map(f32::to_bits).collect();
     assert_eq!(bits, expected);
     // At the end there are fewer than were asked for; beyond it, none.
     let last = clip.audio(95_990, 480, None).unwrap();

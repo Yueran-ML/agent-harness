@@ -4,11 +4,12 @@
  * transaction that sets them, the copy of the project that follows it, the columns that show,
  * sort and search them, and the fields of the pool that write them on every medium chosen.
  */
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { poolEn, poolJa, poolZh, type PoolText } from '../src/messages/pool';
 import { applyOp, type Media, type Op, type Project } from '../src/studio/engine';
 import { COLUMN_IDS, columnOf, type Said } from '../src/studio/media/columns';
+import { MediaPool } from '../src/studio/MediaPool';
 import { found, MediaIndex, sortedBy, termsOf } from '../src/studio/media/search';
 import { SlatePanel } from '../src/studio/media/SlatePanel';
 import { LONGEST_SLATE_FIELD, SLATE_FIELDS, SLATE_WORDS, slateOf, slateOps, slateValue } from '../src/studio/media/slateFields';
@@ -144,5 +145,23 @@ describe('the fields of the pool', () => {
     fireEvent.change(field('Scene'), { target: { value: '' } });
     fireEvent.blur(field('Scene'));
     expect(apply).toHaveBeenCalledExactlyOnceWith([{ op: 'set_media_slate', id: 'm1', scene: null }, { op: 'set_media_slate', id: 'm2', scene: null }]);
+  });
+
+  it('are in the pane of the pool, and write on the media chosen there through one transaction of the engine', async () => {
+    const call = vi.fn().mockResolvedValue({ ok: true, result: {} });
+    render(<MediaPool media={three} bins={[]} timelines={[]} proxies={{}} loaded={null} bridge={{ call, onEvent: () => () => {} }} session={7}
+      onImport={vi.fn()} onLoad={vi.fn()} onMakeAgain={vi.fn()} />);
+    expect(document.querySelector('[data-test="pool-slate"]')).toBeNull();
+    fireEvent.click(document.querySelector('[data-media="m1"]')!);
+    fireEvent.click(document.querySelector('[data-media="m3"]')!, { ctrlKey: true });
+    const fields = within(document.querySelector<HTMLElement>('[data-test="pool-pane"]')!).getByRole('region', { name: 'Shot & Scene' });
+    const angle = within(fields).getByLabelText('Angle') as HTMLInputElement;
+    expect(angle.placeholder).toBe('—');
+    fireEvent.change(angle, { target: { value: 'Top' } });
+    fireEvent.keyDown(angle, { key: 'Enter' });
+    await act(async () => { for (let i = 0; i < 20; i += 1) await Promise.resolve(); });
+    expect(call).toHaveBeenLastCalledWith('transaction.apply', { ops: [
+      { op: 'set_media_slate', id: 'm1', angle: 'Top' }, { op: 'set_media_slate', id: 'm3', angle: 'Top' },
+    ] }, { expectedSession: 7 });
   });
 });

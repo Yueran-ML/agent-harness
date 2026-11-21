@@ -1,11 +1,11 @@
 //! What a project is exchanged with other editors by, as the operations keep it: the markers
 //! of a timeline and of a clip, the timecode that a timeline starts at, a name of a clip's
-//! own, and the timecode and the reel of media; and that a project without them is written as
-//! it was.
+//! own, and the timecode and the reel of media, and the time reference of media of sound
+//! alone; and that a project without them is written as it was.
 
 use columbina_model::{
     apply, apply_done, expand, Change, Clip, Edit, History, Marker, MarkerColor, Op, OpError,
-    Project, Rate, Rgba, Source, Timecode, TransactionError, LARGEST,
+    Project, Rate, Rgba, Source, Time, Timecode, TransactionError, LARGEST,
 };
 use serde_json::json;
 
@@ -1187,6 +1187,126 @@ fn the_facts_of_media_say_the_timecode_of_its_first_frame_and_its_reel() {
     );
 }
 
+#[test]
+#[allow(clippy::too_many_lines, reason = "one story, told in order")]
+fn the_facts_of_media_of_sound_alone_say_the_time_reference_of_its_sound() {
+    let mut project = Project::sample();
+    assert!(!serde_json::to_string(&project)
+        .unwrap()
+        .contains("time_reference"));
+    // Sound alone, as a recorder writes it: m3, of 48000 samples a second.
+    let mut sound = project.media[0].clone();
+    sound.id = String::new();
+    sound.facts.video = None;
+    done(
+        &mut project,
+        Op::AddMedia {
+            media: sound,
+            index: None,
+        },
+    );
+    let without = project.clone();
+    // Its first sample was taken an hour after midnight.
+    let hour = Time {
+        ticks: 172_800_000,
+        scale: 48000,
+    };
+    let set = done(
+        &mut project,
+        op(json!({
+            "op": "set_media_timecode", "id": "m3", "reel": "SOUND 12",
+            "time_reference": {"ticks": 172_800_000, "scale": 48000},
+        })),
+    );
+    let facts = &project.media[1].facts;
+    assert_eq!(
+        (facts.time_reference, facts.reel.as_deref(), facts.timecode),
+        (Some(hour), Some("SOUND 12"), None)
+    );
+    let written = serde_json::to_value(&project).unwrap();
+    assert_eq!(
+        written["media"][1]["facts"]["time_reference"],
+        json!({"ticks": 172_800_000, "scale": 48000})
+    );
+    assert_eq!(Project::from_value(written).unwrap(), project);
+    // The operation is written with it; one of media that says none is written as it was
+    // before there was any.
+    assert_eq!(
+        serde_json::to_value(&set).unwrap(),
+        json!({
+            "op": "set_media_timecode", "id": "m3", "timecode": null, "reel": "SOUND 12",
+            "time_reference": {"ticks": 172_800_000, "scale": 48000},
+        })
+    );
+    let none = Op::SetMediaTimecode {
+        id: "m3".into(),
+        timecode: None,
+        reel: None,
+        time_reference: None,
+    };
+    assert_eq!(
+        serde_json::to_value(&none).unwrap(),
+        json!({"op": "set_media_timecode", "id": "m3", "timecode": null, "reel": null})
+    );
+    // All are set, whole: one that is left out is taken away, and written no more.
+    done(
+        &mut project,
+        op(json!({"op": "set_media_timecode", "id": "m3", "reel": "SOUND 12"})),
+    );
+    assert_eq!(project.media[1].facts.time_reference, None);
+    let written = serde_json::to_value(&project).unwrap();
+    assert!(written["media"][1]["facts"].get("time_reference").is_none());
+    // Midnight is a time, and is written, unlike a file that says none; and so is the last
+    // sample of the day.
+    for ticks in [0_i64, 86400 * 48000 - 1] {
+        done(
+            &mut project,
+            op(json!({
+                "op": "set_media_timecode", "id": "m3",
+                "time_reference": {"ticks": ticks, "scale": 48000},
+            })),
+        );
+        let written = serde_json::to_value(&project).unwrap();
+        assert_eq!(
+            written["media"][1]["facts"]["time_reference"],
+            json!({"ticks": ticks, "scale": 48000})
+        );
+    }
+    // Before midnight, a day or more after it, or counted at another rate than that of the
+    // sound, it is no time reference.
+    for wrong in [
+        json!({"ticks": -1, "scale": 48000}),
+        json!({"ticks": 86400_i64 * 48000, "scale": 48000}),
+        json!({"ticks": 0, "scale": 44100}),
+    ] {
+        refused(
+            &project,
+            json!({"op": "set_media_timecode", "id": "m3", "time_reference": wrong}),
+            &out("time_reference"),
+        );
+    }
+    // Media with a picture has a timecode, and no time reference.
+    refused(
+        &project,
+        json!({
+            "op": "set_media_timecode", "id": "m1",
+            "time_reference": {"ticks": 0, "scale": 48000},
+        }),
+        &out("time_reference"),
+    );
+    // Nor is a project read whose media says one that it cannot have.
+    let mut value = serde_json::to_value(&without).unwrap();
+    value["media"][0]["facts"]["time_reference"] = json!({"ticks": 0, "scale": 48000});
+    let error = Project::from_value(value).unwrap_err().to_string();
+    assert!(error.contains("time reference"), "{error}");
+    // Taken away, the project is as it was before it was set.
+    done(
+        &mut project,
+        op(json!({"op": "set_media_timecode", "id": "m3"})),
+    );
+    assert_eq!(project, without);
+}
+
 /// A project with all of it: markers on a timeline and on its clips, a start timecode, a name
 /// of a clip's own, and the timecode and the reel of its media.
 fn full() -> Project {
@@ -1335,6 +1455,7 @@ fn a_project_that_an_engine_without_them_wrote_is_read_and_written_back_byte_for
     }
     for media in &project.media {
         assert!(media.facts.timecode.is_none() && media.facts.reel.is_none());
+        assert!(media.facts.time_reference.is_none());
     }
 }
 

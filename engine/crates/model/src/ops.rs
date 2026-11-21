@@ -138,7 +138,9 @@
 //! is before the mark out. The timecode of its first frame, where its facts have one, is of
 //! media with a picture that moves, within the day at the rate of that picture, and drops
 //! frames only at a rate that does; the name of its reel has from 1 to
-//! [`crate::project::LONGEST_REEL`] characters. The path of a proxy is absolute, on Windows or on Unix, and the media
+//! [`crate::project::LONGEST_REEL`] characters; the time reference of its sound, where its
+//! facts have one, is of media of sound alone, counts samples at the rate of that sound, and
+//! is a time of the day. The path of a proxy is absolute, on Windows or on Unix, and the media
 //! it is set on is there. A thing is not put past the end of its list.
 //!
 //! The ticks that the frames of a clip last are rounded down, as [`Rate::ticks_of`] counts
@@ -1148,10 +1150,10 @@ pub enum Op {
         streams: Option<Vec<AudioStream>>,
     },
     /// Set what the facts of media say of where it lies on the clock or on its tape: the
-    /// timecode of its first frame and the name of its reel, each `None` where its file says
-    /// none. The engine sets them as it reads the file of media again (`media.refresh`), of
-    /// media that was probed before they were read; a client may too. Both are set, whole:
-    /// one that is left out is taken away.
+    /// timecode of its first frame, the name of its reel and the time reference of its sound,
+    /// each `None` where its file says none. The engine sets them as it reads the file of
+    /// media again (`media.refresh`), of media that was probed before they were read; a
+    /// client may too. All are set, whole: one that is left out is taken away.
     SetMediaTimecode {
         /// The media.
         id: Id,
@@ -1161,6 +1163,11 @@ pub enum Op {
         /// The name of its reel.
         #[serde(default)]
         reel: Option<String>,
+        /// The time reference of its sound, of media of sound alone: samples after midnight
+        /// at the rate of that sound (see [`Facts::time_reference`]). Written only where
+        /// there is one, so that the operation of media without one is written as it was.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        time_reference: Option<Time>,
     },
     /// Set what a track of sound has of sound by a patch (see [`audio`]): its `format`,
     /// `channels`, `order`, `mute`, `solo`, `solo_safe`, `adc`, `automation_arm` and `strip`, of
@@ -2395,6 +2402,10 @@ fn range_message(what: &str) -> String {
             "the name of the reel of the media is not of 1 to {} characters",
             crate::project::LONGEST_REEL
         ),
+        "time_reference" => "the time reference of the media is not of sound alone, does not \
+                             count samples at the rate of that sound, or is not a time of the \
+                             day, from 0 to less than 24 hours"
+            .into(),
         "clip_name" => format!(
             "the name of a clip's own is not of 1 to {LONGEST_LABEL} characters: null takes it \
              away"
@@ -2697,9 +2708,12 @@ pub fn apply(project: &mut Project, op: Op) -> Result<Op, OpError> {
             layout,
             streams,
         } => set_media_streams(project, &id, layout, streams),
-        Op::SetMediaTimecode { id, timecode, reel } => {
-            set_media_timecode(project, &id, timecode, reel)
-        }
+        Op::SetMediaTimecode {
+            id,
+            timecode,
+            reel,
+            time_reference,
+        } => set_media_timecode(project, &id, timecode, reel, time_reference),
         Op::AddMarker {
             timeline,
             clip,
@@ -3454,13 +3468,14 @@ fn set_media_streams(
     })
 }
 
-/// Set the timecode of the first frame of media and the name of its reel, as its file says
-/// them, each none where it says none.
+/// Set the timecode of the first frame of media, the name of its reel and the time reference
+/// of its sound, as its file says them, each none where it says none.
 fn set_media_timecode(
     project: &mut Project,
     id: &str,
     timecode: Option<Timecode>,
     reel: Option<String>,
+    time_reference: Option<Time>,
 ) -> Result<Op, OpError> {
     let media = project
         .media
@@ -3471,6 +3486,7 @@ fn set_media_timecode(
     let before = (
         std::mem::replace(&mut facts.timecode, timecode),
         std::mem::replace(&mut facts.reel, reel),
+        std::mem::replace(&mut facts.time_reference, time_reference),
     );
     check_source_timecode(&facts)?;
     media.facts = facts;
@@ -3478,6 +3494,7 @@ fn set_media_timecode(
         id: id.into(),
         timecode: before.0,
         reel: before.1,
+        time_reference: before.2,
     })
 }
 
@@ -5294,8 +5311,16 @@ fn check_media(project: &Project, media: &Media) -> Result<(), OpError> {
 
 /// Check what the facts of media say of where it lies on the clock or on its tape: a timecode
 /// is of a picture that is not a still, within the day at its rate, and drops frames only at a
-/// rate that does; the name of a reel has from 1 to [`LONGEST_REEL`] characters.
+/// rate that does; the name of a reel has from 1 to [`LONGEST_REEL`] characters; a time
+/// reference is of sound alone, counts samples at the rate of that sound, and is a time of the
+/// day ([`Facts::time_reference_fits`]).
 fn check_source_timecode(facts: &Facts) -> Result<(), OpError> {
+    if facts
+        .time_reference
+        .is_some_and(|reference| !facts.time_reference_fits(reference))
+    {
+        return Err(range("time_reference"));
+    }
     if let Some(timecode) = &facts.timecode {
         let Some(video) = facts.video.as_ref().filter(|video| !video.still) else {
             return Err(range("timecode"));

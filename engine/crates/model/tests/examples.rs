@@ -890,6 +890,21 @@ fn interchange_examples() -> Vec<(&'static str, Vec<Op>, Op)> {
         "op": "set_media_timecode", "id": "m1",
         "timecode": {"frame": 90000, "drop_frame": false}, "reel": "A001",
     }));
+    // Sound alone, as a recorder writes it: m9 once it is added to the base, whose first
+    // sample was taken an hour after midnight.
+    let mut take = Project::sample().media[0].clone();
+    take.id = String::new();
+    take.name = "take.wav".into();
+    take.path = "C:/media/take.wav".into();
+    take.facts.video = None;
+    let recorded = Op::AddMedia {
+        media: take,
+        index: None,
+    };
+    let referenced = written_op(json!({
+        "op": "set_media_timecode", "id": "m9",
+        "time_reference": {"ticks": 172_800_000, "scale": 48000},
+    }));
     vec![
         (
             "add_marker to a timeline",
@@ -1019,6 +1034,16 @@ fn interchange_examples() -> Vec<(&'static str, Vec<Op>, Op)> {
             "set_media_timecode of a file that says none",
             vec![timed],
             written_op(json!({"op": "set_media_timecode", "id": "m1"})),
+        ),
+        (
+            "set_media_timecode of the time reference of sound alone",
+            vec![recorded.clone()],
+            referenced.clone(),
+        ),
+        (
+            "set_media_timecode of sound alone whose file says no time reference",
+            vec![recorded, referenced],
+            written_op(json!({"op": "set_media_timecode", "id": "m9"})),
         ),
         (
             "add_timeline that starts at one hour, with markers",

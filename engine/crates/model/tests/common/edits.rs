@@ -73,6 +73,7 @@ fn media() -> Vec<Media> {
             }),
             timecode: None,
             reel: None,
+            time_reference: None,
         },
         proxy: None,
         name: format!("{id}.mp4"),

@@ -1,14 +1,16 @@
 //! `media.refresh`: the files of media of the project read again, for what an older engine did
 //! not read of them (the turn and the mirror of a photo that its EXIF turns, the whole of an
-//! image of HEIF whose grid was read as one tile, the timecode of the first frame of a file and
-//! the name of its reel), set as one step that the user asked for.
+//! image of HEIF whose grid was read as one tile, the timecode of the first frame of a file,
+//! the name of its reel and the time reference of its sound), set as one step that the user
+//! asked for.
 //!
 //! The files are read with the state let go, as `media.import` reads them; what differs is then
 //! found against the project as it is once the state is held, so that a change made meanwhile
 //! is neither lost nor made again. Each `set_media` is tried on a copy of the project first, in
 //! the order given: one that is refused (a still with photos whose frames would not fit) is told
-//! as failed, and the others are applied together, as one transaction. The timecode and the
-//! reel are set by a `set_media_timecode` beside it, of media of sound alone too.
+//! as failed, and the others are applied together, as one transaction. The timecode, the reel
+//! and the time reference are set by a `set_media_timecode` beside it, of media of sound alone
+//! too.
 
 use std::collections::HashSet;
 use std::sync::Arc;
@@ -234,10 +236,10 @@ fn refresh_one(checked: &mut Project, id: &str, found: Read) -> Result<Option<Ch
     Ok(Some((ops, changed)))
 }
 
-/// The `set_media_timecode` that makes the timecode of the first frame of media `id` and the
-/// name of its reel, which are those of `now`, as its file was `read` again, and the new value
-/// of each that it changes (`null` for one that the file does not say); none where neither
-/// differs.
+/// The `set_media_timecode` that makes the timecode of the first frame of media `id`, the
+/// name of its reel and the time reference of its sound, which are those of `now`, as its
+/// file was `read` again, and the new value of each that it changes (`null` for one that the
+/// file does not say); none where none of them differs.
 fn set_timecode(id: &str, now: &Facts, read: &Facts) -> Option<Set> {
     let mut changed = Map::new();
     if now.timecode != read.timecode {
@@ -245,6 +247,9 @@ fn set_timecode(id: &str, now: &Facts, read: &Facts) -> Option<Set> {
     }
     if now.reel != read.reel {
         changed.insert("reel".to_owned(), json!(read.reel));
+    }
+    if now.time_reference != read.time_reference {
+        changed.insert("time_reference".to_owned(), json!(read.time_reference));
     }
     if changed.is_empty() {
         return None;
@@ -254,6 +259,7 @@ fn set_timecode(id: &str, now: &Facts, read: &Facts) -> Option<Set> {
             id: id.to_owned(),
             timecode: read.timecode,
             reel: read.reel.clone(),
+            time_reference: read.time_reference,
         },
         changed,
     ))
@@ -383,6 +389,7 @@ mod tests {
                 id: "m1".into(),
                 timecode: read.timecode,
                 reel: Some("A001".into()),
+                time_reference: None,
             }
         );
         assert_eq!(
@@ -398,6 +405,7 @@ mod tests {
                 id: "m1".into(),
                 timecode: None,
                 reel: None,
+                time_reference: None,
             }
         );
         assert_eq!(
@@ -413,9 +421,70 @@ mod tests {
                 id: "m1".into(),
                 timecode: read.timecode,
                 reel: Some("A002".into()),
+                time_reference: None,
             }
         );
         assert_eq!(Value::Object(changed), json!({"reel": "A002"}));
+    }
+
+    #[test]
+    fn sound_alone_read_again_gains_the_time_reference_that_its_file_says() {
+        use columbina_model::Time;
+        // Sound alone, of a recorder: probed before its time reference was read.
+        let mut project = Project::sample();
+        project.timelines.clear();
+        project.media[0].facts.video = None;
+        let now = project.media[0].facts.clone();
+        let hour = Time {
+            ticks: 172_800_000,
+            scale: 48000,
+        };
+        let mut fresh = project.media[0].clone();
+        fresh.facts.time_reference = Some(hour);
+        let (op, changed) = set_timecode("m1", &now, &fresh.facts).unwrap();
+        assert_eq!(
+            op,
+            Op::SetMediaTimecode {
+                id: "m1".into(),
+                timecode: None,
+                reel: None,
+                time_reference: Some(hour),
+            }
+        );
+        assert_eq!(
+            Value::Object(changed),
+            json!({"time_reference": {"ticks": 172_800_000, "scale": 48000}})
+        );
+        let (ops, changed) = refresh_one(&mut project, "m1", Read::Media(Box::new(fresh.clone())))
+            .ok()
+            .flatten()
+            .unwrap();
+        assert!(matches!(ops.as_slice(), [Op::SetMediaTimecode { .. }]));
+        assert_eq!(
+            Value::Object(changed),
+            json!({"time_reference": {"ticks": 172_800_000, "scale": 48000}})
+        );
+        // The copy has it, and read again nothing differs.
+        assert_eq!(project.media[0].facts.time_reference, Some(hour));
+        assert!(
+            refresh_one(&mut project, "m1", Read::Media(Box::new(fresh.clone())))
+                .ok()
+                .flatten()
+                .is_none()
+        );
+        // A file that says it no more: it is taken away, and told as null; the reel that it
+        // says now is set with it.
+        fresh.facts.time_reference = None;
+        fresh.facts.reel = Some("SOUND 12".into());
+        let (_, changed) = refresh_one(&mut project, "m1", Read::Media(Box::new(fresh)))
+            .ok()
+            .flatten()
+            .unwrap();
+        assert_eq!(
+            Value::Object(changed),
+            json!({"time_reference": null, "reel": "SOUND 12"})
+        );
+        assert_eq!(project.media[0].facts.time_reference, None);
     }
 
     #[test]

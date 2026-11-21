@@ -374,14 +374,15 @@ pub(crate) const TIMELINE_6: [&str; 2] = ["start_timecode", "markers"];
 /// The fields that schema 6 adds to a clip: a name of its own, and its markers.
 pub(crate) const CLIP_6: [&str; 2] = ["name", "markers"];
 
-/// The fields that schema 6 adds to the facts of media: the timecode of its first frame, and
-/// the name of its reel.
-pub(crate) const FACTS_6: [&str; 2] = ["timecode", "reel"];
+/// The fields that schema 6 adds to the facts of media: the timecode of its first frame, the
+/// name of its reel, and the time reference of its sound.
+pub(crate) const FACTS_6: [&str; 3] = ["timecode", "reel", "time_reference"];
 
 /// Read a project of schema 5 into this schema, and check it as a project that is read is
 /// checked. Schema 6 adds the photos of a project and its albums, the markers of a timeline
 /// and of a clip, the timecode that a timeline starts at, a name of a clip's own, and the
-/// timecode and the reel of media: a project of schema 5 has none of them, and they are left
+/// timecode, the reel and the time reference of media: a project of schema 5 has none of them,
+/// and they are left
 /// out, and so read as none. The project is as it was, and its timelines start at
 /// `00:00:00:00`, as they were shown.
 ///
@@ -921,6 +922,11 @@ mod tests {
             ),
             (&["media", "0", "facts"][..], "timecode", timecode),
             (&["media", "0", "facts"][..], "reel", "A001".into()),
+            (
+                &["media", "0", "facts"][..],
+                "time_reference",
+                serde_json::json!({ "ticks": 172_800_000, "scale": 48000 }),
+            ),
         ] {
             let mut value = written_5();
             let mut at = &mut value;

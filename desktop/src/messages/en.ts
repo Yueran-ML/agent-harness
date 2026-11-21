@@ -19,6 +19,7 @@ import { fairlightEn } from './fairlight';
 import { deliverEn } from './deliver';
 import { markersEn } from './markers';
 import { exchangeEn } from './exchange';
+import { poolEn } from './pool';
 import { vividHintsEn, vividLabelsEn } from './vivid';
 import { splitDuration } from './duration';
 
@@ -833,6 +834,8 @@ export const en = {
       vivid: vividLabelsEn,
       // The exchange of a timeline with other editors: its dialogs, and the kinds of what is not carried.
       exchange: exchangeEn,
+      // The search, the filters and the columns of the media pool.
+      mediaPool: poolEn,
       timeline: {
         select: 'Selection mode', trim: 'Trim edit mode', blade: 'Blade edit mode', snap: 'Snapping', linked: 'Linked selection', target: 'Target track',
         title: 'Timeline', position: 'Timeline position',

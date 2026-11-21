@@ -146,13 +146,14 @@ describe('the media pool', () => {
     await studio(engine);
     expect(engine.bridge.open).toHaveBeenCalledWith('F:\\film');
     expect(names()).toEqual(['harbour.mp4', 'phone.mov', 'theme.wav']);
-    expect(marked('pool-facts').map(facts => facts.textContent)).toEqual([
-      '3840×2160 · 29.97 fps · 00:00:12:00 · 10-bit',
-      // Held upright: it is turned a quarter, and 59.94 is counted 60 frames to the second.
-      '1080×1920 · 59.94 fps · 00:00:03:00 · 8-bit',
-      // Sound alone is counted at 25 frames a second where the project has no timeline.
-      'Audio only · 00:01:03:00',
-    ]);
+    // The List view says what each holds in its columns.
+    const cells = (id: string) => ['resolution', 'fps', 'duration', 'bits'].map(column => item(id).querySelector(`[data-column="${column}"]`)!.textContent);
+    expect(cells('m1')).toEqual(['3840×2160', '29.97', '00:00:12:00', '10']);
+    // Held upright: it is turned a quarter, and 59.94 is counted 60 frames to the second.
+    expect(cells('m2')).toEqual(['1080×1920', '59.94', '00:00:03:00', '8']);
+    // Sound alone is counted at 25 frames a second where the project has no timeline.
+    expect(cells('m3')).toEqual(['', '', '00:01:03:00', '']);
+    expect(['m1', 'm2', 'm3'].map(id => item(id).querySelector('[data-column="type"]')!.textContent)).toEqual(['Video + Audio', 'Video + Audio', 'Audio']);
   });
 
   it('follows the project as the engine tells of it, whoever changed it', async () => {

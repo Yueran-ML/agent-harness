@@ -33,7 +33,7 @@ const row = (id: string) => document.querySelector<HTMLElement>(`[data-media="${
 const selected = () => [...document.querySelectorAll('[data-media][aria-selected="true"]')].map(el => el.getAttribute('data-media'));
 const bin = (id: string) => document.querySelector<HTMLElement>(`[data-bin="${id}"]`)!;
 const settle = () => act(async () => { await Promise.resolve(); });
-afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
+afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
 describe('the media pool used for editing', () => {
   it('selects without loading, extends and toggles a selection, and loads only at double click', () => {
@@ -137,9 +137,14 @@ describe('the media pool used for editing', () => {
 
   it('moves by visual rows in the thumbnail grid and extends the selection with Shift', () => {
     vi.stubGlobal('IntersectionObserver', class { observe() {} disconnect() {} });
+    // The cards are placed by the width of the list, which is worked out and not measured: 270 pixels hold two of at least 129.
+    vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(270);
     pool([media('m1'), media('m2'), media('m3'), media('m4'), media('m5')]);
     fireEvent.click(screen.getByRole('button', { name: 'Thumbnail view' }));
-    for (let i = 0; i < 5; i++) Object.defineProperty(row(`m${i + 1}`), 'offsetTop', { value: Math.floor(i / 2) * 100 });
+    expect(['m1', 'm2', 'm3'].map(id => [row(id).style.left, row(id).style.width])).toEqual([['0%', '50%'], ['50%', '50%'], ['0%', '50%']]);
+    expect(row('m3').style.top).toBe(row('m1').style.height);
+    // A card says what its medium holds in a line under its name.
+    expect(row('m1').querySelector('[data-test="pool-facts"]')!.textContent).toBe('1920×1080 · 25 fps · 00:00:04:00 · 10-bit');
     fireEvent.click(row('m2'));
     fireEvent.keyDown(row('m2'), { key: 'ArrowDown', shiftKey: true });
     expect(selected()).toEqual(['m2', 'm3', 'm4']);

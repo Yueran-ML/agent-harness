@@ -17,6 +17,7 @@ import { fairlightJa } from './fairlight';
 import { deliverJa } from './deliver';
 import { markersJa } from './markers';
 import { exchangeJa } from './exchange';
+import { poolJa } from './pool';
 import { vividHintsJa, vividLabelsJa } from './vivid';
 import { splitDuration } from './duration';
 import type { Messages, Weekday } from './en';
@@ -766,6 +767,8 @@ export const ja: Messages = {
       // The panel of HDR Vivid of the Deliver page: its labels here, and its sentences among the hints.
       vivid: vividLabelsJa,
       exchange: exchangeJa,
+      // The search, the filters and the columns of the media pool.
+      mediaPool: poolJa,
       timeline: {
         select: '選択モード', trim: 'トリム編集モード', blade: 'ブレード編集モード', snap: 'スナップ', linked: 'リンク選択', target: 'ターゲットトラック',
         title: 'タイムライン', position: 'タイムラインの再生ヘッド',

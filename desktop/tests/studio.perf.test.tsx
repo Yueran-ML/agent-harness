@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
 /**
  * The media pool is not drawn again as the playhead moves: the transport tells where it is up to
- * 30 times a second, and a project may hold a thousand media. A row is drawn again only when what
- * it shows changes. How often each row is drawn is counted (each draws the standing of its proxy
- * once), and what changes in the DOM of the pool is observed as well.
+ * 30 times a second, and a project may hold a thousand media, of which the pool draws only the
+ * rows in and near its view. A row is drawn again only when what it shows changes. How often each
+ * row is drawn is counted (each draws the standing of its proxy once), and what changes in the DOM
+ * of the pool is observed as well.
  */
 import { act, cleanup, render } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -64,9 +65,12 @@ describe('the media pool of a large project', () => {
     const pool = document.querySelector('[data-test=pool]')!;
     const changes = new MutationObserver(() => {});
     changes.observe(pool, { childList: true, subtree: true, attributes: true, characterData: true });
-    expect(document.querySelectorAll('[data-test="pool-item"]')).toHaveLength(COUNT);
-    // Each row was drawn as the pool was.
-    expect(new Set(drawn).size).toBe(COUNT);
+    // Of the thousand, only the rows in and near the view are in the DOM, and only those were drawn.
+    const rows = document.querySelectorAll('[data-test="pool-item"]').length;
+    expect(rows).toBeGreaterThan(0);
+    expect(rows).toBeLessThanOrEqual(50);
+    expect(new Set(drawn).size).toBe(rows);
+    expect(pool.querySelector('[data-media=m7]')).not.toBeNull();
     drawn.length = 0;
     const began = performance.now();
     for (let frame = 1; frame <= 30; frame += 1) tell({ kind: 'notification', session: 1, method: 'transport.state', params: state(frame) });

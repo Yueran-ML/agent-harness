@@ -165,7 +165,8 @@ export function Clips({ media, order, said, proxies, loaded, chosen, onChoose, o
       {COLUMNS.map((column) => {
         const descending = sort !== null && sort.by === column.id ? sort.descending : null;
         const head = text(column.head);
-        return <button key={column.id} type="button" className="pool-column" data-column={column.id} aria-pressed={descending !== null}
+        // The heads are for the pointer: the keyboard sorts in the search, and goes from the tools of the pool straight to its rows.
+        return <button key={column.id} type="button" className="pool-column" tabIndex={-1} data-column={column.id} aria-pressed={descending !== null}
           title={descending === null ? head : `${head} · ${text(descending ? 'Descending' : 'Ascending')}`} onClick={() => onSort(column.id)}>
           <span>{head}</span>
           {descending !== null && (descending ? <ArrowDown size={11} aria-hidden="true" /> : <ArrowUp size={11} aria-hidden="true" />)}

@@ -49,7 +49,9 @@ pub use grade::{
     Composite, Corrector, Grade, Group, Interp, Key, Kind, Link, Node, NodeKind, Param, Port, Pos,
     Qualifier, QualifierMode, ShotMatch, Target,
 };
-pub use history::{Applied, Changed, History, Step, TransactionError, HISTORY_MOST};
+pub use history::{
+    step_bytes, Applied, Changed, History, Step, TransactionError, HISTORY_MOST, HISTORY_MOST_BYTES,
+};
 pub use marker::{Marker, MarkerColor};
 pub use media_audio::MediaAudioTrack;
 pub use ops::{

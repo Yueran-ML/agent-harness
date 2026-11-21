@@ -24,9 +24,30 @@
 //!
 //! A change of the engine that is no step ([`History::apply_unrecorded`]) does not end a
 //! gesture: it adds or takes away nothing that the gesture's step names.
+//!
+//! # Snapshots
+//!
+//! The project of a history is held behind a pointer that is shared ([`History::snapshot`]):
+//! whoever saves it, draws it or reads it takes the pointer, never a copy of the project, and
+//! goes on seeing the project of that revision whatever is done after. A transaction, an undo
+//! or a redo is applied to one copy of the project, its **candidate**, made once, however many
+//! are given the outcome after: where it is applied whole, the candidate is published as the
+//! project of the next revision; where it is refused, the candidate is let go, and the project
+//! is the very one that it was, at the same pointer. A gesture keeps the project before it by
+//! its pointer too. The steps themselves keep operations and their inverses, not projects: an
+//! undo does not take `next_id` back, and keeps what the engine changed meanwhile by changes
+//! that are no step, so the project that it makes is one that never was before.
+//!
+//! # How much is kept
+//!
+//! At most [`HISTORY_MOST`] steps are kept to be undone, and no more of them than hold
+//! [`HISTORY_MOST_BYTES`] by an estimate ([`step_bytes`]), whichever is reached first: the
+//! oldest are let go, but never the latest.
 
 use std::collections::VecDeque;
+use std::io;
 use std::ops::Range;
+use std::sync::Arc;
 
 use serde::{Serialize, Serializer};
 
@@ -37,17 +58,26 @@ use crate::project::Project;
 /// How many steps are kept to be undone. When one more is done, the oldest is let go.
 pub const HISTORY_MOST: usize = 1000;
 
+/// How many bytes the steps that are kept to be undone may hold, by the estimate of
+/// [`step_bytes`]: 1 GiB. When they hold more, the oldest are let go, down to the latest, which
+/// is kept however much it holds.
+pub const HISTORY_MOST_BYTES: usize = 1 << 30;
+
 /// A project, its revision, and the steps that can be undone and redone.
 #[derive(Clone, Debug)]
 pub struct History {
-    project: Project,
+    /// The project as it is now, shared with whoever took it ([`History::snapshot`]). It is
+    /// never changed where it is: each revision is another project, behind another pointer.
+    project: Arc<Project>,
     revision: u64,
     /// The steps that can be undone, the latest last.
-    undo: VecDeque<Step>,
+    undo: VecDeque<Kept>,
     /// The steps that can be redone, the one that was undone last at the end.
-    redo: Vec<Step>,
+    redo: Vec<Kept>,
     /// How many steps are kept to be undone.
     most: usize,
+    /// How many bytes the steps that are kept to be undone may hold ([`step_bytes`]).
+    most_bytes: usize,
     /// The gesture that is going on, whose step is the latest of `undo`.
     gesture: Option<Gesture>,
     /// The revision that the last change that was not the engine's own (a step, an undo, a
@@ -56,12 +86,21 @@ pub struct History {
 }
 
 /// A gesture that is going on: its key, the revision before its first transaction, and the
-/// project then, to tell whether it ends where it began.
+/// project then, to tell whether it ends where it began: the very project that was published
+/// then, by its pointer, unless the engine changed it since by a change that is no step.
 #[derive(Clone, Debug)]
 struct Gesture {
     key: String,
     base: u64,
-    before: Project,
+    before: Arc<Project>,
+}
+
+/// A step as the history keeps it, with the estimate of what it holds.
+#[derive(Clone, Debug)]
+struct Kept {
+    step: Step,
+    /// [`step_bytes`] of its operations and of their inverses.
+    bytes: usize,
 }
 
 /// A transaction that was done: what was done, with the ids that the engine gave, and what
@@ -216,12 +255,22 @@ impl History {
     #[doc(hidden)]
     #[must_use]
     pub fn with_most(project: Project, most: usize) -> Self {
+        Self::with_limits(project, most, HISTORY_MOST_BYTES)
+    }
+
+    /// A history of `project` at revision 0, with nothing to undo or redo, that keeps `most`
+    /// steps to undo, and no more of them than hold `most_bytes` by the estimate of
+    /// [`step_bytes`]. For tests, which let steps go without making a gigabyte of them.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn with_limits(project: Project, most: usize, most_bytes: usize) -> Self {
         Self {
-            project,
+            project: Arc::new(project),
             revision: 0,
             undo: VecDeque::new(),
             redo: Vec::new(),
             most,
+            most_bytes,
             gesture: None,
             recorded: 0,
         }
@@ -231,6 +280,32 @@ impl History {
     #[must_use]
     pub fn project(&self) -> &Project {
         &self.project
+    }
+
+    /// The project as it is now, shared: a pointer to it, not a copy of it. Whoever holds it
+    /// goes on seeing the project of this revision, whatever is done to the history after; the
+    /// project is let go once the history and everyone who took it have let it go.
+    #[must_use]
+    pub fn snapshot(&self) -> Arc<Project> {
+        Arc::clone(&self.project)
+    }
+
+    /// How many bytes the steps that are kept to be undone hold, by the estimate of
+    /// [`step_bytes`].
+    #[must_use]
+    pub fn undo_bytes(&self) -> usize {
+        self.undo
+            .iter()
+            .map(|kept| kept.bytes)
+            .fold(0, usize::saturating_add)
+    }
+
+    /// The one copy of the project that a transaction, an undo or a redo is applied to: it is
+    /// published where the whole of it is applied, and let go where it is refused. This is the
+    /// only copy that a change makes; where the parts of a project come to be shared between
+    /// its copies, it is here that a change comes to cost what it changes.
+    fn candidate(&self) -> Project {
+        Project::clone(&self.project)
     }
 
     /// The revision of the project: 0 at first, and one more after each transaction, undo and
@@ -285,17 +360,19 @@ impl History {
         if ops.is_empty() {
             return Err(TransactionError::Empty);
         }
-        let mut ending = self.gesture.take();
+        let ending = self.gesture.take();
         let nothing = ending
-            .as_mut()
+            .as_ref()
             .is_some_and(|gesture| left_nothing(gesture, &self.project));
-        let (done, inverse) = match run(&mut self.project, ops, map) {
+        let mut candidate = self.candidate();
+        let (done, inverse) = match run(&mut candidate, ops, map) {
             Ok(ran) => ran,
             Err(error) => {
                 self.gesture = ending;
                 return Err(error);
             }
         };
+        self.project = Arc::new(candidate);
         if nothing {
             self.undo.pop_back();
         }
@@ -407,21 +484,36 @@ impl History {
     /// End the gesture that is going on, if one is. Gives none where none was, and else whether
     /// it left a step: none where it ended with the project as it was before it.
     pub fn end_gesture(&mut self) -> Option<bool> {
-        let mut gesture = self.gesture.take()?;
-        let nothing = left_nothing(&mut gesture, &self.project);
+        let gesture = self.gesture.take()?;
+        let nothing = left_nothing(&gesture, &self.project);
         if nothing {
             self.undo.pop_back();
         }
         Some(!nothing)
     }
 
-    /// Keep a step to undo, letting go of what could be redone and of the oldest step beyond
-    /// the most that are kept.
+    /// Keep a step to undo, letting go of what could be redone and of the oldest steps beyond
+    /// what is kept.
     fn push(&mut self, step: Step) {
         self.redo.clear();
-        self.undo.push_back(step);
+        let bytes = step_bytes(&step.done, &step.inverse);
+        self.undo.push_back(Kept { step, bytes });
+        self.let_go();
+    }
+
+    /// Let go of the oldest steps beyond the most that are kept, and then of the oldest while
+    /// those kept hold more bytes than they may: but never of the latest, which is the step
+    /// that was just made or the one that a gesture is adding to, and is kept however much it
+    /// holds.
+    fn let_go(&mut self) {
         while self.undo.len() > self.most {
             self.undo.pop_front();
+        }
+        let mut held = self.undo_bytes();
+        while held > self.most_bytes && self.undo.len() > 1 {
+            if let Some(gone) = self.undo.pop_front() {
+                held = held.saturating_sub(gone.bytes);
+            }
         }
     }
 
@@ -442,17 +534,17 @@ impl History {
                 .gesture
                 .as_ref()
                 .is_some_and(|gesture| Some(gesture.key.as_str()) == key);
-        let before = self.project.clone();
+        // What is refused below lets the candidate go, and with it all that was done to it.
+        let mut candidate = self.candidate();
         let mut done: Vec<Op> = vec![];
         let mut inverse = vec![];
         let mut clamped = vec![];
         let mut parts = vec![];
         for (index, change) in changes.into_iter().enumerate() {
             let change = mapper.map(change, &done);
-            match run_change(&mut self.project, change) {
+            match run_change(&mut candidate, change) {
                 Ok(expansion) => {
                     if let Err(error) = mapper.applied(&expansion) {
-                        self.project = before;
                         return Err(TransactionError::Refused { index, error });
                     }
                     parts.push(done.len()..done.len() + expansion.done.len());
@@ -463,7 +555,6 @@ impl History {
                     inverse.extend(expansion.inverse);
                 }
                 Err(error) => {
-                    self.project = before;
                     return Err(match error {
                         ChangeError::Op(error) => TransactionError::Refused { index, error },
                         ChangeError::Edit(error) => TransactionError::Edit { index, error },
@@ -472,21 +563,26 @@ impl History {
             }
         }
         if done.is_empty() {
-            self.project = before;
             return Err(TransactionError::Empty);
         }
+        // Published: the project before it is kept by whoever took it, and by the gesture
+        // that this begins.
+        let before = std::mem::replace(&mut self.project, Arc::new(candidate));
         self.revision += 1;
         self.recorded = self.revision;
         if goes_on {
-            let step = self
+            let more = step_bytes(&done, &inverse);
+            let kept = self
                 .undo
                 .back_mut()
                 .expect("a gesture that goes on has its step");
-            step.done.extend(done.iter().cloned());
-            step.inverse.extend(inverse);
+            kept.bytes = kept.bytes.saturating_add(more);
+            kept.step.done.extend(done.iter().cloned());
+            kept.step.inverse.extend(inverse);
+            self.let_go();
         } else {
-            if let Some(mut ending) = self.gesture.take() {
-                if left_nothing(&mut ending, &before) {
+            if let Some(ending) = self.gesture.take() {
+                if left_nothing(&ending, &before) {
                     self.undo.pop_back();
                 }
             }
@@ -535,14 +631,19 @@ impl History {
         if ops.is_empty() {
             return Err(TransactionError::Empty);
         }
-        let (done, _) = run(&mut self.project, ops, |op, _| op)?;
+        let mut candidate = self.candidate();
+        let (done, _) = run(&mut candidate, ops, |op, _| op)?;
+        self.project = Arc::new(candidate);
         self.revision += 1;
         // A gesture that ends where it began leaves no step: the project before it is taken to
         // have had this change too, which no step of the gesture names.
         // Where it cannot be (it names what the gesture added), the project before is left as
         // it was, and the gesture leaves a step however it ends.
         if let Some(gesture) = &mut self.gesture {
-            let _ = run(&mut gesture.before, done.clone(), |op, _| op);
+            let mut before = Project::clone(&gesture.before);
+            if run(&mut before, done.clone(), |op, _| op).is_ok() {
+                gesture.before = Arc::new(before);
+            }
         }
         Ok(self.applied(done, by, by))
     }
@@ -558,18 +659,20 @@ impl History {
     /// still be undone.
     pub fn undo(&mut self, by: &str) -> Option<Result<Applied, TransactionError>> {
         self.end_gesture();
-        let step = self.undo.pop_back()?;
-        let ops = step.inverse.iter().rev().cloned().collect();
-        match run(&mut self.project, ops, |op, _| op) {
+        let kept = self.undo.pop_back()?;
+        let ops = kept.step.inverse.iter().rev().cloned().collect();
+        let mut candidate = self.candidate();
+        match run(&mut candidate, ops, |op, _| op) {
             Ok((done, _)) => {
+                self.project = Arc::new(candidate);
                 self.revision += 1;
                 self.recorded = self.revision;
-                let applied = self.applied(done, by, &step.by);
-                self.redo.push(step);
+                let applied = self.applied(done, by, &kept.step.by);
+                self.redo.push(kept);
                 Some(Ok(applied))
             }
             Err(error) => {
-                self.undo.push_back(step);
+                self.undo.push_back(kept);
                 Some(Err(error))
             }
         }
@@ -584,17 +687,19 @@ impl History {
     /// are as they were, and the step can still be redone.
     pub fn redo(&mut self, by: &str) -> Option<Result<Applied, TransactionError>> {
         self.end_gesture();
-        let step = self.redo.pop()?;
-        match run(&mut self.project, step.done.clone(), |op, _| op) {
+        let kept = self.redo.pop()?;
+        let mut candidate = self.candidate();
+        match run(&mut candidate, kept.step.done.clone(), |op, _| op) {
             Ok((done, _)) => {
+                self.project = Arc::new(candidate);
                 self.revision += 1;
                 self.recorded = self.revision;
-                let applied = self.applied(done, by, &step.by);
-                self.undo.push_back(step);
+                let applied = self.applied(done, by, &kept.step.by);
+                self.undo.push_back(kept);
                 Some(Ok(applied))
             }
             Err(error) => {
-                self.redo.push(step);
+                self.redo.push(kept);
                 Some(Err(error))
             }
         }
@@ -614,14 +719,81 @@ impl History {
 
 /// Whether a gesture ends with the project as it was before it, `now` being the project as the
 /// gesture ends: but for `next_id`, which does not go back.
-fn left_nothing(gesture: &mut Gesture, now: &Project) -> bool {
-    gesture.before.next_id = now.next_id;
-    gesture.before == *now
+fn left_nothing(gesture: &Gesture, now: &Arc<Project>) -> bool {
+    Arc::ptr_eq(&gesture.before, now) || same_but_next_id(&gesture.before, now)
+}
+
+/// Whether two projects are the same but for `next_id`. Every field of a project is named
+/// here, so that one that is added to it is not left out of what is compared.
+fn same_but_next_id(one: &Project, other: &Project) -> bool {
+    let Project {
+        schema,
+        next_id: _,
+        bins,
+        media,
+        timelines,
+        groups,
+        color,
+        photos,
+        albums,
+    } = one;
+    // What a gesture changes is looked at first: its timelines.
+    *timelines == other.timelines
+        && *schema == other.schema
+        && *color == other.color
+        && *groups == other.groups
+        && *photos == other.photos
+        && *albums == other.albums
+        && *bins == other.bins
+        && *media == other.media
+}
+
+/// An estimate of the bytes that a step holds that nothing else holds: for each of its
+/// operations and of their inverses, the size of an operation itself, and the length that it
+/// is written at in JSON, which stands for what it holds beside itself (the clip that it puts
+/// back, a timeline, a grade).
+///
+/// A step keeps operations, not projects, so this is all that it keeps. It is counted as a
+/// change is told to clients, by writing it, and so costs what the change does, never what the
+/// project does; and it is the sum of what each operation costs, so a step that a gesture adds
+/// to costs what it did and what was added.
+#[must_use]
+pub fn step_bytes(done: &[Op], inverse: &[Op]) -> usize {
+    ops_bytes(done).saturating_add(ops_bytes(inverse))
+}
+
+/// [`step_bytes`] of operations alone.
+fn ops_bytes(ops: &[Op]) -> usize {
+    ops.iter().map(op_bytes).fold(0, usize::saturating_add)
+}
+
+/// [`step_bytes`] of one operation.
+fn op_bytes(op: &Op) -> usize {
+    let mut written = Written(0);
+    // An operation is written whole, as it is to tell clients of it. Were one not, what was
+    // written of it before it failed is what is counted.
+    let _ = serde_json::to_writer(&mut written, op);
+    std::mem::size_of::<Op>().saturating_add(written.0)
+}
+
+/// What counts the bytes that are written to it, and keeps none of them.
+struct Written(usize);
+
+impl io::Write for Written {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        self.0 = self.0.saturating_add(bytes.len());
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
 }
 
 /// Apply `ops` to a project in order, each as `map` makes it from itself and those done before
 /// it, and give back each as it was done and the inverse of each, in the same order. If one is
-/// refused, the project is put back as it was before the first, from a copy that was kept.
+/// refused, the project is left as those before it made it: it is the candidate of whoever
+/// calls ([`History::candidate`]), who lets it go, and the project that was published stays.
 ///
 /// So `next_id` goes back too, which is the one place where it does, and it is safe: the ids
 /// that the operations before the refused one made were in no revision of the project, so no
@@ -633,7 +805,6 @@ fn run(
     ops: Vec<Op>,
     mut map: impl FnMut(Op, &[Op]) -> Op,
 ) -> Result<(Vec<Op>, Vec<Op>), TransactionError> {
-    let before = project.clone();
     let mut done = Vec::with_capacity(ops.len());
     let mut inverse = Vec::with_capacity(ops.len());
     for (index, op) in ops.into_iter().enumerate() {
@@ -643,10 +814,7 @@ fn run(
                 done.push(did);
                 inverse.push(undoes);
             }
-            Err(error) => {
-                *project = before;
-                return Err(TransactionError::Refused { index, error });
-            }
+            Err(error) => return Err(TransactionError::Refused { index, error }),
         }
     }
     Ok((done, inverse))
@@ -1400,6 +1568,308 @@ mod tests {
             assert!(drag(&mut history, "1:g1", 210, false).unwrap().merged);
             history.undo("desktop").unwrap().unwrap();
             assert_eq!(start_of_c1(&history), 0);
+        }
+    }
+
+    mod snapshots {
+        use super::super::*;
+        use super::{insert, move_to, with_next_id_of};
+
+        /// Move c1 on V1 to `start`, as part of the gesture `1:g1`.
+        fn drag(history: &mut History, start: i64) -> Result<Changed, TransactionError> {
+            history.change_in_gesture(
+                vec![Change::Op(move_to("c1", "V1", start))],
+                "desktop",
+                &mut |change, _: &[Op]| change,
+                "1:g1",
+                false,
+            )
+        }
+
+        #[test]
+        fn a_snapshot_goes_on_seeing_its_revision_through_an_edit_an_undo_and_a_redo() {
+            let mut history = History::new(Project::sample());
+            let first = history.snapshot();
+            history
+                .apply(vec![insert("V1", 100, 50)], "desktop")
+                .unwrap();
+            let second = history.snapshot();
+            history.undo("desktop").unwrap().unwrap();
+            let third = history.snapshot();
+            history.redo("desktop").unwrap().unwrap();
+            let fourth = history.snapshot();
+            // Each revision is a project of its own, behind a pointer of its own.
+            assert!(!Arc::ptr_eq(&first, &second));
+            assert!(!Arc::ptr_eq(&second, &third));
+            assert!(!Arc::ptr_eq(&third, &fourth));
+            assert!(!Arc::ptr_eq(&first, &third));
+            assert!(!Arc::ptr_eq(&second, &fourth));
+            // And none was changed where it was: whoever took one still sees its revision.
+            assert_eq!(*first, Project::sample());
+            assert_eq!(second.timelines[0].tracks[0].clips.len(), 2);
+            assert_eq!(*third, with_next_id_of(&first, &second));
+            assert_eq!(fourth, second);
+            // What is taken now is what the history holds, and it holds nothing else of it.
+            assert!(Arc::ptr_eq(&fourth, &history.snapshot()));
+            assert_eq!(history.project(), &*fourth);
+            assert_eq!(Arc::strong_count(&fourth), 2);
+            // The revisions before are held by this test alone: no step keeps a project.
+            assert_eq!(Arc::strong_count(&first), 1);
+            assert_eq!(Arc::strong_count(&second), 1);
+            assert_eq!(Arc::strong_count(&third), 1);
+        }
+
+        #[test]
+        fn what_is_refused_leaves_the_very_project_that_was_published() {
+            let mut history = History::new(Project::sample());
+            let held = history.snapshot();
+            // The second operation overlaps c1, after the first was applied to the candidate.
+            let ops = vec![insert("V1", 100, 50), insert("V1", 20, 10)];
+            assert!(history.apply(ops.clone(), "agent").is_err());
+            assert!(Arc::ptr_eq(&held, &history.snapshot()));
+            // The same as changes, and as changes of a gesture.
+            let changes: Vec<Change> = ops.into_iter().map(Change::Op).collect();
+            assert!(history
+                .change(changes.clone(), "agent", |change, _| change)
+                .is_err());
+            assert!(Arc::ptr_eq(&held, &history.snapshot()));
+            assert!(history
+                .change_in_gesture(changes, "agent", &mut |c, _: &[Op]| c, "2:g", true)
+                .is_err());
+            assert!(Arc::ptr_eq(&held, &history.snapshot()));
+            // One that is empty, and a change of the engine that names a clip that is not there.
+            assert_eq!(history.apply(vec![], "agent"), Err(TransactionError::Empty));
+            assert!(history
+                .apply_unrecorded(vec![move_to("c9", "V1", 300)], "engine")
+                .is_err());
+            assert!(Arc::ptr_eq(&held, &history.snapshot()));
+            // Nothing to undo or to redo makes no project either.
+            assert_eq!(history.undo("agent"), None);
+            assert_eq!(history.redo("agent"), None);
+            assert!(Arc::ptr_eq(&held, &history.snapshot()));
+            assert_eq!(*held, Project::sample());
+            assert_eq!(history.revision(), 0);
+            // The history and this test hold it: every candidate was let go.
+            assert_eq!(Arc::strong_count(&held), 2);
+        }
+
+        #[test]
+        fn a_gesture_keeps_the_project_before_it_by_its_pointer_and_lets_it_go_as_it_ends() {
+            let mut history = History::new(Project::sample());
+            let before = history.snapshot();
+            assert_eq!(Arc::strong_count(&before), 2);
+            drag(&mut history, 200).unwrap();
+            // The very project that was published before the gesture, not a copy of it; the
+            // history itself has gone on to the next.
+            let kept = &history.gesture.as_ref().unwrap().before;
+            assert!(Arc::ptr_eq(kept, &before));
+            assert_eq!(Arc::strong_count(&before), 2);
+            drag(&mut history, 210).unwrap();
+            let kept = &history.gesture.as_ref().unwrap().before;
+            assert!(Arc::ptr_eq(kept, &before));
+            assert_eq!(Arc::strong_count(&before), 2);
+            // As the gesture ends, only this test holds it: the step keeps operations.
+            assert_eq!(history.end_gesture(), Some(true));
+            assert_eq!(Arc::strong_count(&before), 1);
+            assert_eq!(Arc::strong_count(&history.snapshot()), 2);
+        }
+
+        #[test]
+        fn a_gesture_let_go_where_it_began_leaves_no_step_though_it_made_ids_meanwhile() {
+            // The project before the gesture is compared but for `next_id`, and is not changed
+            // to be compared: whoever holds it sees it as it was.
+            let mut history = History::new(Project::sample());
+            let before = history.snapshot();
+            let add = Change::Op(insert("V1", 100, 50));
+            let changed = history
+                .change_in_gesture(vec![add], "desktop", &mut |c, _: &[Op]| c, "1:g1", false)
+                .unwrap();
+            let Op::InsertClip { clip, .. } = &changed.applied.done[0] else {
+                panic!("{changed:?}");
+            };
+            let remove = Change::Op(Op::RemoveClip {
+                timeline: "t1".into(),
+                id: clip.id.clone(),
+            });
+            history
+                .change_in_gesture(vec![remove], "desktop", &mut |c, _: &[Op]| c, "1:g1", true)
+                .unwrap();
+            assert!(!history.can_undo());
+            assert_eq!(history.project().next_id, 4);
+            assert_eq!(before.next_id, 3);
+            assert_eq!(*before, Project::sample());
+        }
+    }
+
+    mod bytes {
+        use super::super::*;
+        use super::{insert, move_to, timeline};
+
+        /// Move c1 on V1 to `start`, as part of the gesture `1:g1`.
+        fn drag(history: &mut History, start: i64) -> Result<Changed, TransactionError> {
+            history.change_in_gesture(
+                vec![Change::Op(move_to("c1", "V1", start))],
+                "desktop",
+                &mut |change, _: &[Op]| change,
+                "1:g1",
+                false,
+            )
+        }
+
+        /// How many steps can be undone, undoing them all.
+        fn undone(history: &mut History) -> usize {
+            let mut undone = 0;
+            while let Some(result) = history.undo("agent") {
+                result.unwrap();
+                undone += 1;
+            }
+            undone
+        }
+
+        #[test]
+        fn a_step_is_counted_by_what_its_operations_and_their_inverses_are_written_at() {
+            let small = insert("A1", 100, 1);
+            let large = timeline();
+            let remove = Op::RemoveClip {
+                timeline: "t1".into(),
+                id: "c3".into(),
+            };
+            // An operation: itself, and what it is written at.
+            let itself = std::mem::size_of::<Op>();
+            let written = serde_json::to_vec(&small).unwrap().len();
+            assert_eq!(
+                step_bytes(std::slice::from_ref(&small), &[]),
+                itself + written
+            );
+            // An inverse is counted as an operation is, and no operation is nothing.
+            assert_eq!(
+                step_bytes(&[], std::slice::from_ref(&small)),
+                itself + written
+            );
+            assert_eq!(step_bytes(&[], &[]), 0);
+            // What holds more is counted for more.
+            let of_small = step_bytes(std::slice::from_ref(&small), &[]);
+            let of_large = step_bytes(std::slice::from_ref(&large), &[]);
+            assert!(of_large > of_small, "{of_large} {of_small}");
+            // A step is the sum of its operations and of its inverses: what a gesture adds to
+            // its step is counted as it would be were the step counted whole.
+            let of_remove = step_bytes(&[], std::slice::from_ref(&remove));
+            let whole = step_bytes(&[small.clone(), large.clone()], &[remove.clone(), small]);
+            assert_eq!(whole, 2 * of_small + of_large + of_remove);
+            // And it is counted the same each time.
+            assert_eq!(
+                step_bytes(std::slice::from_ref(&large), std::slice::from_ref(&remove)),
+                of_large + of_remove
+            );
+        }
+
+        #[test]
+        fn the_history_counts_each_step_that_it_keeps_to_undo() {
+            let mut history = History::new(Project::sample());
+            assert_eq!(history.undo_bytes(), 0);
+            history.apply(vec![insert("A1", 100, 1)], "agent").unwrap();
+            let one = history.undo_bytes();
+            let kept = &history.undo.back().unwrap().step;
+            assert_eq!(one, step_bytes(&kept.done, &kept.inverse));
+            history.apply(vec![insert("A1", 101, 1)], "agent").unwrap();
+            assert_eq!(history.undo_bytes(), 2 * one);
+            // A step that was undone is kept to be redone, not to be undone.
+            history.undo("agent").unwrap().unwrap();
+            assert_eq!(history.undo_bytes(), one);
+            history.redo("agent").unwrap().unwrap();
+            assert_eq!(history.undo_bytes(), 2 * one);
+            // What a gesture adds to its step is counted with it.
+            drag(&mut history, 200).unwrap();
+            let with_one = history.undo_bytes();
+            drag(&mut history, 210).unwrap();
+            let kept = &history.undo.back().unwrap().step;
+            assert_eq!(kept.done.len(), 2);
+            assert_eq!(
+                history.undo_bytes(),
+                2 * one + step_bytes(&kept.done, &kept.inverse)
+            );
+            assert!(history.undo_bytes() > with_one);
+        }
+
+        #[test]
+        fn the_oldest_steps_are_let_go_beyond_the_bytes_that_are_kept() {
+            // What one step of this kind holds.
+            let mut one = History::new(Project::sample());
+            one.apply(vec![insert("A1", 100, 1)], "agent").unwrap();
+            let each = one.undo_bytes();
+            assert!(each > 0);
+            // Room for three such steps and half of one more, with any number of steps.
+            let room = 3 * each + each / 2;
+            let mut history = History::with_limits(Project::sample(), HISTORY_MOST, room);
+            for at in 0..5 {
+                history
+                    .apply(vec![insert("A1", 100 + at, 1)], "agent")
+                    .unwrap();
+                assert!(history.undo_bytes() <= room);
+            }
+            assert_eq!(undone(&mut history), 3);
+            // The two oldest steps were let go, so their clips are still there.
+            assert_eq!(history.project().timelines[0].tracks[1].clips.len(), 3);
+        }
+
+        #[test]
+        fn whichever_of_the_steps_and_the_bytes_is_reached_first_lets_steps_go() {
+            let mut one = History::new(Project::sample());
+            one.apply(vec![insert("A1", 100, 1)], "agent").unwrap();
+            let each = one.undo_bytes();
+            // Room for ten steps by their bytes, and for two by their number; and the other
+            // way about.
+            for (most, room, kept) in [(2, 10 * each, 2), (10, 2 * each + each / 2, 2)] {
+                let mut history = History::with_limits(Project::sample(), most, room);
+                for at in 0..5 {
+                    history
+                        .apply(vec![insert("A1", 100 + at, 1)], "agent")
+                        .unwrap();
+                }
+                assert_eq!(undone(&mut history), kept, "{most} {room}");
+            }
+            // And the history that an engine makes keeps a thousand steps and a gibibyte.
+            let history = History::new(Project::sample());
+            assert_eq!((history.most, history.most_bytes), (1000, 1 << 30));
+        }
+
+        #[test]
+        fn the_latest_step_is_kept_though_it_alone_holds_more_than_is_kept() {
+            let mut history = History::with_limits(Project::sample(), HISTORY_MOST, 1);
+            history.apply(vec![insert("A1", 100, 1)], "agent").unwrap();
+            assert!(history.can_undo());
+            assert!(history.undo_bytes() > 1);
+            history.apply(vec![insert("A1", 101, 1)], "agent").unwrap();
+            // The step before it was let go: one undo, and the first clip is still there.
+            history.undo("agent").unwrap().unwrap();
+            assert!(!history.can_undo());
+            assert_eq!(history.project().timelines[0].tracks[1].clips.len(), 2);
+            assert!(history.can_redo());
+        }
+
+        #[test]
+        fn a_gesture_that_grows_lets_go_of_the_steps_before_it_and_never_of_its_own() {
+            // Room for a step and the first change of a gesture after it, and no more.
+            let mut measured = History::new(Project::sample());
+            measured.apply(vec![insert("A1", 100, 1)], "agent").unwrap();
+            drag(&mut measured, 200).unwrap();
+            let room = measured.undo_bytes();
+            let mut history = History::with_limits(Project::sample(), HISTORY_MOST, room);
+            history.apply(vec![insert("A1", 100, 1)], "agent").unwrap();
+            drag(&mut history, 200).unwrap();
+            assert_eq!(history.undo.len(), 2);
+            // The gesture goes on, and its step grows: the step before it is let go.
+            assert!(drag(&mut history, 210).unwrap().merged);
+            assert_eq!(history.undo.len(), 1);
+            assert!(drag(&mut history, 220).unwrap().merged);
+            assert_eq!(history.end_gesture(), Some(true));
+            // The whole gesture is undone, and then there is nothing more to undo: the clip of
+            // the step that was let go is still there.
+            history.undo("agent").unwrap().unwrap();
+            assert!(!history.can_undo());
+            let tracks = &history.project().timelines[0].tracks;
+            assert_eq!(tracks[0].clips[0].start, 0);
+            assert_eq!(tracks[1].clips.len(), 2);
         }
     }
 

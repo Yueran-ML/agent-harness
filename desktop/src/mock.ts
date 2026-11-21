@@ -8,6 +8,7 @@ import { mockDeliver } from './studio/deliver/mockDeliver';
 import type { Transport } from './transport';
 import { applyOp, newLook, newPhoto, type MediaMetadata, type Op, type Photo, type PhotoAlbum, type PhotoPreset } from './studio/engine';
 import { carriesClips, EXPORT_FORMATS, type TimelineChosen, type TimelineExported, type TimelineImported } from './studio/exchange/exchange';
+import { largeBin } from './studio/media/largeBin';
 
 export function createMockTransport(options: { cwd?: string; delayMs?: number } = {}): Transport {
   const listeners = new Set<(message: RpcMessage) => void>();
@@ -193,7 +194,15 @@ function named(op: Op, next: () => number): Op {
  */
 export function createMockEngine(): EngineBridge {
   const listeners = new Set<(event: EngineEvent) => void>();
-  let project: Project = { schema: 6, bins: [], next_id: 15, media: replayMedia, timelines: [], groups: [], photos: replayPhotos, albums: replayAlbums };
+  // The pool of a large project, to be seen in a browser: `?pool=5000` in the address gives the replay a bin of that many media
+  // beside its own (`largeBin`), numbered from 1001 on, after everything that the replay has.
+  const asked = typeof location === 'undefined' ? 0 : Math.floor(Number(new URLSearchParams(location.search).get('pool')));
+  const many = asked > 0 ? Math.min(asked, 50_000) : 0;
+  const large = many === 0 ? null : { bin: { id: 'b1000', name: `Shoot (${many})`, parent: null }, media: largeBin({ count: many, bin: 'b1000', first: 1001 }) };
+  let project: Project = {
+    schema: 6, bins: large === null ? [] : [large.bin], next_id: large === null ? 15 : 1001 + many, media: large === null ? replayMedia : [...replayMedia, ...large.media],
+    timelines: [], groups: [], photos: replayPhotos, albums: replayAlbums,
+  };
   let revision = 0;
   // The projects before each transaction, and those undone: the replay takes a step back by the project as it was.
   const past: Project[] = [];
@@ -211,7 +220,7 @@ export function createMockEngine(): EngineBridge {
   const tell = (event: EngineEvent) => queueMicrotask(() => { for (const listener of [...listeners]) listener(event); });
   const notify = (method: string, params: unknown) => tell({ kind: 'notification', session, method, params });
   const proxy = (told: ProxyEvent) => notify('media.proxy', told);
-  const loaded = () => replayMedia.find(media => media.id === state.media) ?? null;
+  const loaded = () => project.media.find(media => media.id === state.media) ?? null;
   const change = (next: Partial<TransportState>) => {
     state = { ...state, ...next };
     const media = loaded();
@@ -295,7 +304,7 @@ export function createMockEngine(): EngineBridge {
         case 'transport.state':
           return ok(state);
         case 'transport.load': {
-          const media = replayMedia.find(each => each.id === params.media);
+          const media = project.media.find(each => each.id === params.media);
           if (!media) return { ok: false, error: { code: -32602, message: 'there is no such media', data: { reason: 'missing' } } };
           change({ media: media.id, frame: 0, playing: false, speed: 1, exact: true, last: lastOf(media), source: 'original' });
           return ok(state);

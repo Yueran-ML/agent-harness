@@ -3664,7 +3664,7 @@ fn insert_clip(
     } else {
         counter.check(&clip.id)?;
     }
-    link(&mut counter, &mut clip.link, &links_of(project))?;
+    link(&mut counter, &mut clip.link, |id| linked(project, id))?;
     marking::name(&mut counter, &mut clip.markers)?;
     clip.grade.sort_links();
     grade::check_ids(&counter, &clip.grade)?;
@@ -4088,7 +4088,7 @@ fn set_clip(
     let mut counter = Counter::of(project);
     if let Some(link) = &set.link {
         new.link.clone_from(link);
-        self::link(&mut counter, &mut new.link, &links_of(project))?;
+        self::link(&mut counter, &mut new.link, |id| linked(project, id))?;
     }
     check_clip(project, timeline.rate, track.kind, &new)?;
     audio::check_channels(track, &new)?;
@@ -4631,12 +4631,17 @@ impl Counter {
     }
 }
 
-/// Check the group that a clip is put in, or make a new one for it where it is empty. `groups`
-/// are the groups that there are.
-fn link(counter: &mut Counter, link: &mut Option<Id>, groups: &HashSet<Id>) -> Result<(), OpError> {
+/// Check the group that a clip is put in, or make a new one for it where it is empty. `held`
+/// tells whether there is a group of an id: it is asked only where a group is made, so that a
+/// clip that is put in no group, or in one that is named, looks at no other clip for it.
+fn link(
+    counter: &mut Counter,
+    link: &mut Option<Id>,
+    held: impl Fn(&str) -> bool,
+) -> Result<(), OpError> {
     match link {
         Some(group) if group.is_empty() => {
-            *group = counter.make('g', |id| groups.contains(id))?;
+            *group = counter.make('g', held)?;
             Ok(())
         }
         Some(group) => counter.check(group),
@@ -5603,6 +5608,12 @@ fn clips_of(project: &Project) -> impl Iterator<Item = &Clip> {
 /// Every group of linked clips of a project.
 fn links_of(project: &Project) -> HashSet<Id> {
     clips_of(project).filter_map(|c| c.link.clone()).collect()
+}
+
+/// Whether a clip of a project is in the group of linked clips `id`: whether the group is one
+/// of [`links_of`] the project, told without putting them all together.
+fn linked(project: &Project, id: &str) -> bool {
+    clips_of(project).any(|c| c.link.as_deref() == Some(id))
 }
 
 impl Project {
@@ -9799,5 +9810,44 @@ mod tests {
         v1.clips.push(c5);
         v1.transitions = vec![dissolve("x6", "c1", "c5", 10, Alignment::Center)];
         assert_eq!(project.validate(), Ok(()));
+    }
+
+    #[test]
+    fn a_group_of_linked_clips_is_there_where_a_clip_is_in_it_as_among_all_the_groups() {
+        // c1 and c2 in a group that the engine could have made, a third clip in one named
+        // otherwise, and a fourth in none.
+        let mut project = Project::sample();
+        let tracks = &mut project.timelines[0].tracks;
+        tracks[0].clips[0].link = Some("g1".into());
+        tracks[1].clips[0].link = Some("g1".into());
+        let mut third = clip("c7", "m1", 100, 10);
+        third.link = Some("pair".into());
+        tracks[0].clips.extend([third, clip("c8", "m1", 110, 10)]);
+        let all = links_of(&project);
+        assert_eq!(all.len(), 2);
+        for id in ["g1", "pair", "g2", "c1", ""] {
+            assert_eq!(linked(&project, id), all.contains(id), "{id}");
+        }
+        // A clip that asks for a group of its own is given one that no clip is in, the next
+        // that the project counts: g1 is held, and is passed over.
+        project.next_id = 1;
+        let mut alone = clip("solo", "m1", 120, 10);
+        alone.link = Some(String::new());
+        apply(&mut project, insert("V1", alone)).unwrap();
+        let made = &project.timelines[0].tracks[0].clips[3];
+        assert_eq!(
+            (made.id.as_str(), made.link.as_deref()),
+            ("solo", Some("g2"))
+        );
+        assert_eq!(project.next_id, 3);
+        // One that is put in a group that is named, or in none, is put there as it says.
+        let mut joined = clip("duo", "m1", 130, 10);
+        joined.link = Some("pair".into());
+        apply(&mut project, insert("V1", joined)).unwrap();
+        apply(&mut project, insert("V1", clip("trio", "m1", 140, 10))).unwrap();
+        let clips = &project.timelines[0].tracks[0].clips;
+        assert_eq!(clips[4].link.as_deref(), Some("pair"));
+        assert_eq!(clips[5].link, None);
+        assert_eq!(project.next_id, 3);
     }
 }

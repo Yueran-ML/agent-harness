@@ -238,7 +238,7 @@ async def test_the_pages_of_the_clips_of_a_timeline_give_each_clip_exactly_once(
     assert first["remaining"] == 300 - overview.PAGE
     assert first["next"] == {"offset": overview.PAGE}
 
-    items = await _every(desk, 70, items="clips")
+    items = await _every(desk, 35, items="clips")
     # In the order of the tracks, and on a track as the project holds them.
     assert [one["id"] for one in items] == [f"c{n}" for n in range(1, 301)]
     assert [one["track"] for one in items[::50]] == ["V1", "A1", "V2", "A2", "V3", "A3"]
@@ -333,7 +333,7 @@ async def test_media_are_paged_and_found_by_their_bin_and_by_names(
     fake.project["media"] = _media(250, 2)
     fake.project["media"][4]["name"] = "Drone over the bay"
 
-    items = await _every(desk, 60, items="media")
+    items = await _every(desk, 45, items="media")
     assert [one["id"] for one in items] == [f"m{n}" for n in range(1, 251)]
     # Each is as the whole listing tells it.
     assert items[0] == {**fake.project["media"][0], "transcribed": False}

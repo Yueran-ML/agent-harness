@@ -46,10 +46,10 @@ SMALL_CLIPS = 60
 """The clips and cues, of the timelines asked for, up to which a project is told whole."""
 SMALL_MEDIA = 30
 """The media up to which a project is told whole."""
-PAGE = 40
+PAGE = 25
 """The items of a page where the call says no limit."""
-PAGE_MOST = 100
-"""The items of a page at most."""
+PAGE_MOST = 50
+"""The items of a page at most: as many clips or media, each told whole, as a result holds."""
 TIMELINES_TOLD = 8
 """The timelines that an overview tells with their tracks; the others come by pages."""
 TRACKS_TOLD = 32

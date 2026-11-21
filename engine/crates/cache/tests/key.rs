@@ -530,6 +530,7 @@ fn every_field_that_is_named_as_deciding_no_pixel_is_a_field_that_is_written() {
     let media = serde_json::to_value(&Project::sample().media[0]).unwrap();
     let left_out = [
         "slate",
+        "read_by",
         "proxy",
         "audio_config",
         "facts.timecode",

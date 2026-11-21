@@ -5646,6 +5646,11 @@ fn check_media(project: &Project, media: &Media) -> Result<(), OpError> {
     check_marks(media)?;
     crate::media_audio::check(media)?;
     crate::slate::check(media)?;
+    // The source that read it is named as every source of camera raw is.
+    let read_by = media.read_by.as_deref();
+    if read_by.is_some_and(|source| !crate::raw::valid_id(source)) {
+        return Err(range("read_by"));
+    }
     crate::color_management::check_override(media)
 }
 

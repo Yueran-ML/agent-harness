@@ -73,6 +73,7 @@ fn media(id: &str, frames: i64, video: bool) -> Media {
         audio_config: None,
         slate: crate::Slate::default(),
         raw: None,
+        read_by: None,
     }
 }
 

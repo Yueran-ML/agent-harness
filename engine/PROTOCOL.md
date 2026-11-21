@@ -8896,8 +8896,20 @@ its options), are sent to it; any other is kept in the project and not sent.
 - At most 256 settings at a place; an id is 1 to 64 of `a`-`z`, `0`-`9`, `_` and `-`. Else the
   operation is refused with `out_of_range` and `what` `raw` (or `raw_source`, of the id of a
   source).
-- Nothing is written beside the file of the media by these: writing its sidecar is of a later
-  task of the plan (R14).
+- **The sidecar of a file** (a file beside it that its plugin reads and writes, as the
+  `.sidecar` of Blackmagic RAW) holds what its **media** sets, and nothing else: it lies beside
+  the file and speaks for the file, while what a clip sets is of that clip alone (two clips of
+  one file may set two things) and what the project sets is of every file of a source; both
+  stay in the project. It is to be written by the engine when `set_media_raw` changes the
+  settings of media (as a transaction, or as an undo or a redo takes it back or does it again):
+  once, after the changes have stopped for half a second, by the plugin of the file (`sidecar.write`
+  of the protocol of plugins), with the settings that the plugin describes for the file; never
+  where a switch of the settings turns it off; of a change of the agent, only where the folder
+  of the file is one that the agent may write to. A sidecar that cannot be written fails no
+  operation: it is told once of its media and not tried again until its settings next change.
+  **This version of the engine does not write it yet**: what writes is there
+  (`server/src/sidecars.rs`) and no transaction calls it, there is no method for the switch,
+  and no notification of a failure.
 
 **How frames are read.** The timeline monitor and an export read camera raw through the same
 readers as every other media. A developed frame is kept by its media, the number of the frame,
@@ -8919,7 +8931,17 @@ project that is camera raw, in the order of the media:
 
 - `available`: a plugin that can be used claims the file.
 - `needs_plugin`: its format is one that the engine knows a plugin to read, and that plugin is
-  not installed, or is installed and cannot be used (`message` says which, and why).
+  not installed, or is installed and cannot be used (`message` says which, and why). The engine
+  knows the plugins of a few formats by itself (`.braw`). Of every other, media says which
+  plugin read it: `read_by` of media is the id of the source that read its file when it was
+  taken in (written by the engine, and only of media that a plugin read; `out_of_range` with
+  `what` `read_by` where it is not an id of a source). Where no plugin claims the file of such
+  media now, it is `needs_plugin` by that id: `{"id": "m5", "state": "needs_plugin", "plugin":
+  {"id": "acme-raw", "name": "acme-raw"}, "format": "acme", "message": "it was read by the
+  plugin acme-raw when it was taken in, and that plugin is not installed"}`, the plugin named
+  by its id and the format by the extension of the file, since what named them is gone. Media
+  taken in by a version of the engine that did not write `read_by` is known only by a format
+  that the engine knows.
 - `plugin_failed`: a plugin claims the file, and failed when a frame of it was last read (it
   could not be started, it ended, or it did not answer in the time that the engine lets a
   request take): `message` says what happened. The plugin is started again when the file is

@@ -84,6 +84,7 @@ fn media() -> Vec<Media> {
         audio_config: None,
         slate: columbina_model::Slate::default(),
         raw: None,
+        read_by: None,
     };
     vec![
         make("m1", 20 * 15360, 15360, true, true),

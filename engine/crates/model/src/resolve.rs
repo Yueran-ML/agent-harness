@@ -78,6 +78,7 @@
 //!
 //! The strips, buses and automation of the timeline are not here: they are the mixer's.
 
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use crate::audio::{gain_of_db, AudioFade, AudioParam, CrossfadeLevel};
@@ -92,6 +93,11 @@ use crate::retime::{RetimeProcess, Sounding};
 use crate::span::{self, Reading, Share};
 use crate::stabilize::{self, Matrix};
 use crate::time::Rate;
+
+mod index;
+
+use index::TrackLookup;
+pub use index::{Indexed, Snapshot};
 
 /// What a layer shows.
 #[derive(Clone, Debug, PartialEq)]
@@ -238,7 +244,10 @@ pub fn fused_for(
     }
 }
 
-/// The layers of a track at a frame.
+/// The layers of a track at a frame, found by looking through its transitions and its clips: the
+/// first of its transitions, in their order, that has both its clips and lies over the frame,
+/// or else the first of its clips that covers the frame. An index of the timeline
+/// ([`Indexed`], [`Snapshot`]) gives the same without looking through them.
 fn track_at(t: &Timeline, project: &Project, track: &Track, frame: i64, layers: &mut Vec<Layer>) {
     for transition in &track.transitions {
         let Some((left, right)) = clips_of(track, transition) else {
@@ -248,34 +257,14 @@ fn track_at(t: &Timeline, project: &Project, track: &Track, frame: i64, layers: 
         if !(start..end).contains(&frame) {
             continue;
         }
-        let through = ratio(apart(frame, start) + 1, i128::from(transition.length) + 1);
-        let colour = match transition.kind {
-            TransitionKind::DipBlack => Rgba([0, 0, 0, 255]),
-            TransitionKind::DipWhite => Rgba([255, 255, 255, 255]),
-            TransitionKind::Dissolve | TransitionKind::Crossfade => {
-                layers.extend(layer(t, project, track, left, frame, 1.0));
-                layers.extend(layer(t, project, track, right, frame, through));
-                return;
-            }
-        };
-        let (shown, dipped) = if through < 0.5 {
-            (left, through * 2.0)
-        } else {
-            (right, (1.0 - through) * 2.0)
-        };
-        layers.extend(layer(t, project, track, shown, frame, 1.0));
-        layers.push(Layer {
-            clip: transition.id.clone(),
-            track: track.id.clone(),
-            content: Content::Color { rgba: colour },
-            transform: Placed::NONE,
-            crop: Cropped::NONE,
-            composite: Composite::Normal,
-            opacity: unit(dipped),
-            blend: None,
-            fusion: None,
-            stabilize: None,
-        });
+        across(
+            t,
+            project,
+            track,
+            (transition, left, right),
+            (frame, start),
+            layers,
+        );
         return;
     }
     if let Some(clip) = track
@@ -285,6 +274,46 @@ fn track_at(t: &Timeline, project: &Project, track: &Track, frame: i64, layers: 
     {
         layers.extend(layer(t, project, track, clip, frame, 1.0));
     }
+}
+
+/// The layers of a track at `frame`, which a transition of it lies over from frame `start`:
+/// the transition, the clip that ends at its cut and the clip that starts there.
+fn across(
+    t: &Timeline,
+    project: &Project,
+    track: &Track,
+    (transition, left, right): (&Transition, &Clip, &Clip),
+    (frame, start): (i64, i64),
+    layers: &mut Vec<Layer>,
+) {
+    let through = ratio(apart(frame, start) + 1, i128::from(transition.length) + 1);
+    let colour = match transition.kind {
+        TransitionKind::DipBlack => Rgba([0, 0, 0, 255]),
+        TransitionKind::DipWhite => Rgba([255, 255, 255, 255]),
+        TransitionKind::Dissolve | TransitionKind::Crossfade => {
+            layers.extend(layer(t, project, track, left, frame, 1.0));
+            layers.extend(layer(t, project, track, right, frame, through));
+            return;
+        }
+    };
+    let (shown, dipped) = if through < 0.5 {
+        (left, through * 2.0)
+    } else {
+        (right, (1.0 - through) * 2.0)
+    };
+    layers.extend(layer(t, project, track, shown, frame, 1.0));
+    layers.push(Layer {
+        clip: transition.id.clone(),
+        track: track.id.clone(),
+        content: Content::Color { rgba: colour },
+        transform: Placed::NONE,
+        crop: Cropped::NONE,
+        composite: Composite::Normal,
+        opacity: unit(dipped),
+        blend: None,
+        fusion: None,
+        stabilize: None,
+    });
 }
 
 /// A clip as it is seen at a frame, which may be beyond its ends at a transition, at `share` of
@@ -764,33 +793,45 @@ fn pieces_between(
     taken: impl Fn(&Track) -> bool,
 ) -> Vec<AudioPiece> {
     let mut pieces = vec![];
+    // The media of the project by its id, made once, when the first clip that sounds then asks
+    // for its media: a clip that does not sound then asks for none.
+    let mut media_by_id: Option<HashMap<&str, &Media>> = None;
     for track in &t.tracks {
         if !taken(track) {
             continue;
         }
-        for clip in track.clips.iter().filter(|c| c.enabled) {
+        // Where the transitions of the track lie, worked out once for all its clips. A track
+        // with no transition has nothing to work out, and one on which two clips share an id
+        // is looked through for each clip, as it always was.
+        let lookup = (!track.transitions.is_empty()).then(|| TrackLookup::of(track));
+        let lookup = lookup.as_ref().filter(|lookup| lookup.by_place());
+        for (at, clip) in track.clips.iter().enumerate() {
+            if !clip.enabled {
+                continue;
+            }
             let Some(media) = clip.media() else {
                 continue;
             };
-            let Some(sound) = project
-                .media
-                .iter()
-                .find(|m| m.id == *media)
-                .and_then(|m| m.facts.audio.as_ref())
-            else {
-                continue;
-            };
-            let (before, after) = beyond(track, clip);
+            let known: Known<'_> = lookup.map(|lookup| (lookup, at));
+            let (before, after) = beyond(track, clip, known);
             let samples = |frame: i64| samples_at(frame, t.rate, t.sample_rate);
             let start = samples(clip.start.saturating_sub(before)).max(from);
             let end = samples(clip.end().saturating_add(after)).min(to);
             if start >= end {
                 continue;
             }
+            let Some(sound) = media_by_id
+                .get_or_insert_with(|| first_by_id(&project.media))
+                .get(media.as_str())
+                .copied()
+                .and_then(|m| m.facts.audio.as_ref())
+            else {
+                continue;
+            };
             if clip.retime.is_some() {
                 // A piece plays at one speed: a clip with speed points gives one for each of
                 // its segments.
-                pieces_along(t, track, clip, sound.rate, (start, end), &mut pieces);
+                pieces_along(t, track, clip, known, sound.rate, (start, end), &mut pieces);
                 continue;
             }
             let pans = match &clip.pan {
@@ -815,12 +856,53 @@ fn pieces_between(
                 speed: (clip.speed.num, clip.speed.den),
                 reverse: clip.reverse,
                 pan,
-                gain: envelope(t, track, clip, start, end),
+                gain: envelope(t, track, clip, known, start, end),
                 pans,
             });
         }
     }
     pieces
+}
+
+/// The media of a list by its id: of two of one id the first, which is the one that a search
+/// from the first finds.
+fn first_by_id(media: &[Media]) -> HashMap<&str, &Media> {
+    let mut found = HashMap::with_capacity(media.len());
+    for each in media {
+        found.entry(each.id.as_str()).or_insert(each);
+    }
+    found
+}
+
+/// The place of a clip on its track with where the transitions of the track lie
+/// ([`TrackLookup`]), where that was worked out and the clips of the track are known apart by
+/// their ids. With none, the transitions at a clip and the clips of a transition are looked for
+/// among all those of the track; both give the same.
+type Known<'a> = Option<(&'a TrackLookup, usize)>;
+
+/// The transitions of a track that are at a clip of it, by their places, in their order.
+fn at_clip(track: &Track, clip: &Clip, known: Known<'_>) -> Vec<usize> {
+    if let Some((lookup, at)) = known {
+        lookup.touching(at).collect()
+    } else {
+        track
+            .transitions
+            .iter()
+            .enumerate()
+            .filter(|(_, x)| x.left == clip.id || x.right == clip.id)
+            .map(|(at, _)| at)
+            .collect()
+    }
+}
+
+/// The two clips of the transition at place `at` among those of a track.
+fn pair<'a>(track: &'a Track, at: usize, known: Known<'_>) -> Option<(&'a Clip, &'a Clip)> {
+    if let Some((lookup, _)) = known {
+        let (left, right) = lookup.ends(at)?;
+        Some((&track.clips[left], &track.clips[right]))
+    } else {
+        clips_of(track, &track.transitions[at])
+    }
 }
 
 /// The pieces of a clip with speed points, which sounds from sample `start` of its timeline to
@@ -833,6 +915,7 @@ fn pieces_along(
     t: &Timeline,
     track: &Track,
     clip: &Clip,
+    known: Known<'_>,
     media_rate: u32,
     (start, end): (i64, i64),
     pieces: &mut Vec<AudioPiece>,
@@ -849,7 +932,7 @@ fn pieces_along(
     };
     let sounding = Arc::new(course.sounding(clip.start, t.rate, t.sample_rate));
     let clock = SourceClock::along(clip, t.rate, t.sample_rate, &sounding);
-    let gain = gain_of(t, track, clip, || clock.clone());
+    let gain = gain_of(t, track, clip, known, || clock.clone());
     let pans = match &clip.pan {
         AudioParam::Fixed(_) => None,
         keys @ AudioParam::Keys(_) => Some((clock, keys.clone())),
@@ -882,10 +965,11 @@ fn pieces_along(
 }
 
 /// The frames that the crossfades at a clip show of it before its start and after its end.
-fn beyond(track: &Track, clip: &Clip) -> (i64, i64) {
+fn beyond(track: &Track, clip: &Clip, known: Known<'_>) -> (i64, i64) {
     let mut before = 0;
     let mut after = 0;
-    for transition in &track.transitions {
+    for at in at_clip(track, clip, known) {
+        let transition = &track.transitions[at];
         let (after_left, before_right) = transition.handles();
         if transition.left == clip.id {
             after = after_left;
@@ -907,9 +991,16 @@ pub fn samples_at(frame: i64, rate: Rate, sample_rate: u32) -> i64 {
 }
 
 /// The gain of a clip from sample `from` of its timeline to `to`.
-fn envelope(t: &Timeline, track: &Track, clip: &Clip, from: i64, to: i64) -> Envelope {
+fn envelope(
+    t: &Timeline,
+    track: &Track,
+    clip: &Clip,
+    known: Known<'_>,
+    from: i64,
+    to: i64,
+) -> Envelope {
     let clock = || SourceClock::of(clip, t.rate, t.sample_rate);
-    gain_of(t, track, clip, clock).drawn(from, to, None)
+    gain_of(t, track, clip, known, clock).drawn(from, to, None)
 }
 
 /// The gain of a clip over the whole of it, before it is drawn over some of its samples: its
@@ -947,7 +1038,13 @@ impl Gain {
 
 /// The gain of a clip over the whole of it; `clock` gives how the time of its source is found,
 /// if its loudness has keyframes.
-fn gain_of(t: &Timeline, track: &Track, clip: &Clip, clock: impl FnOnce() -> SourceClock) -> Gain {
+fn gain_of(
+    t: &Timeline,
+    track: &Track,
+    clip: &Clip,
+    known: Known<'_>,
+    clock: impl FnOnce() -> SourceClock,
+) -> Gain {
     let samples = |frame: i64| samples_at(frame, t.rate, t.sample_rate);
     let loudness = match &clip.gain_db {
         AudioParam::Fixed(gain_db) => Loudness::Fixed(10f64.powf(gain_db / 20.0)),
@@ -983,12 +1080,11 @@ fn gain_of(t: &Timeline, track: &Track, clip: &Clip, clock: impl FnOnce() -> Sou
     };
     // The crossfades at its ends: the samples that each lies over, whether the clip is the left
     // one, which falls, or the right one, which rises, and the level of its side.
-    let crossfades: Vec<(i64, i64, bool, CrossfadeLevel)> = track
-        .transitions
-        .iter()
-        .filter(|x| x.left == clip.id || x.right == clip.id)
-        .filter_map(|x| {
-            let (_, right) = clips_of(track, x)?;
+    let crossfades: Vec<(i64, i64, bool, CrossfadeLevel)> = at_clip(track, clip, known)
+        .into_iter()
+        .filter_map(|at| {
+            let x = &track.transitions[at];
+            let (_, right) = pair(track, at, known)?;
             let (start, end) = lies_over(x, right.start);
             let falling = x.left == clip.id;
             let level = if falling {
@@ -2023,5 +2119,245 @@ mod tests {
                 assert_eq!(now, was, "frame {frame}");
             }
         }
+    }
+
+    /// The pieces of sound of the tracks that `taken` takes, found as they were before the
+    /// places of a track were worked out once for all its clips: each clip looks through the
+    /// media of the project for its own, and through the transitions of its track for those at
+    /// it.
+    fn pieces_looked_through(
+        t: &Timeline,
+        project: &Project,
+        from: i64,
+        to: i64,
+        taken: impl Fn(&Track) -> bool,
+    ) -> Vec<AudioPiece> {
+        let mut pieces = vec![];
+        for track in &t.tracks {
+            if !taken(track) {
+                continue;
+            }
+            for clip in track.clips.iter().filter(|c| c.enabled) {
+                let Some(media) = clip.media() else {
+                    continue;
+                };
+                let Some(sound) = project
+                    .media
+                    .iter()
+                    .find(|m| m.id == *media)
+                    .and_then(|m| m.facts.audio.as_ref())
+                else {
+                    continue;
+                };
+                let (before, after) = beyond(track, clip, None);
+                let samples = |frame: i64| samples_at(frame, t.rate, t.sample_rate);
+                let start = samples(clip.start.saturating_sub(before)).max(from);
+                let end = samples(clip.end().saturating_add(after)).min(to);
+                if start >= end {
+                    continue;
+                }
+                if clip.retime.is_some() {
+                    pieces_along(t, track, clip, None, sound.rate, (start, end), &mut pieces);
+                    continue;
+                }
+                let pans = match &clip.pan {
+                    AudioParam::Fixed(_) => None,
+                    keys @ AudioParam::Keys(_) => {
+                        Some((SourceClock::of(clip, t.rate, t.sample_rate), keys.clone()))
+                    }
+                };
+                let pan = match (&clip.pan, &pans) {
+                    (AudioParam::Fixed(pan), _) => single(*pan),
+                    (_, Some((clock, keys))) => single(keys.value_at(clock.seconds(start))),
+                    (_, None) => 0.0,
+                };
+                pieces.push(AudioPiece {
+                    clip: clip.id.clone(),
+                    track: track.id.clone(),
+                    media: media.clone(),
+                    from: start,
+                    to: end,
+                    sounds: (start, end),
+                    source_start: span::source_sample(
+                        clip,
+                        t.rate,
+                        start,
+                        t.sample_rate,
+                        sound.rate,
+                    ),
+                    speed: (clip.speed.num, clip.speed.den),
+                    reverse: clip.reverse,
+                    pan,
+                    gain: envelope(t, track, clip, None, start, end),
+                    pans,
+                });
+            }
+        }
+        pieces
+    }
+
+    /// Numbers that follow from a seed, the same each time.
+    struct Numbers(u64);
+
+    impl Numbers {
+        /// The next of them, from 0 to below `most`.
+        fn below(&mut self, most: i64) -> i64 {
+            self.0 ^= self.0 << 13;
+            self.0 ^= self.0 >> 7;
+            self.0 ^= self.0 << 17;
+            i64::try_from(self.0 >> 33).unwrap_or(0) % most
+        }
+
+        /// One of `these`, by the next of them.
+        fn one<T: Copy>(&mut self, these: &[T]) -> T {
+            let most = i64::try_from(these.len()).unwrap_or(1);
+            these[usize::try_from(self.below(most)).unwrap_or(0)]
+        }
+    }
+
+    /// The sample with tracks of sound made from `seed`: A1 and A2, and A3, which is off. Each
+    /// has clips that meet or lie apart, of m1, of media without sound, of media that the
+    /// project has not, and of a colour; some off, faded, louder, backward, at half the speed
+    /// or with speed points; and crossfades at some of its cuts, some naming a clip that is not
+    /// there. The project has a second media of the id of m1, without sound. Where it is not
+    /// `tidy`, each track is besides left as no operation leaves one: its clips out of order,
+    /// two of them of one id, its transitions out of order, or two of them at one cut.
+    fn sounding(seed: u64, tidy: bool) -> Project {
+        use crate::time::Speed;
+        let mut numbers = Numbers(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1);
+        let mut project = Project::sample();
+        let mut silent = project.media[0].clone();
+        silent.id = "m2".into();
+        silent.facts.audio = None;
+        let mut twin = silent.clone();
+        twin.id = "m1".into();
+        project.media.extend([silent, twin]);
+        let mut tracks = vec![];
+        for id in ["A1", "A2", "A3"] {
+            let mut track = Track::new(id, TrackKind::Audio);
+            track.enabled = id != "A3";
+            let mut start = 0;
+            for k in 0..=numbers.below(12) {
+                start += numbers.one(&[0, 0, 0, 3]);
+                let length = 5 + numbers.below(30);
+                let name = format!("{id}c{k}");
+                let mut clip = if numbers.below(10) == 0 {
+                    let color = Rgba([0, 0, 0, 255]);
+                    Clip::new(name, Source::Color { color }, start, length)
+                } else {
+                    let media = numbers.one(&["m1", "m1", "m1", "m2", "gone"]);
+                    let begins = at(15360 * numbers.below(3));
+                    Clip::of_media(name, media, begins, start, length)
+                };
+                clip.enabled = numbers.below(8) != 0;
+                clip.fade_in = numbers.below(3) * 2;
+                clip.fade_out = numbers.below(3) * 2;
+                clip.gain_db = numbers.one(&[0.0, -6.0, 6.0]).into();
+                clip.reverse = numbers.below(5) == 0;
+                if numbers.below(6) == 0 {
+                    clip.speed = Speed { num: 1, den: 2 };
+                }
+                if numbers.below(9) == 0 {
+                    let points = speed_points(&[(0, 1, 1), (length / 2, -1, 2)]);
+                    clip.set_mapping(Some(points));
+                }
+                if k > 0 && numbers.below(2) == 0 {
+                    let left = if numbers.below(9) == 0 {
+                        "gone".to_owned()
+                    } else {
+                        format!("{id}c{}", k - 1)
+                    };
+                    track.transitions.push(Transition {
+                        id: format!("{id}x{k}"),
+                        kind: TransitionKind::Crossfade,
+                        left,
+                        right: clip.id.clone(),
+                        length: 2 + numbers.below(6),
+                        align: numbers.one(&[Alignment::Center, Alignment::Start, Alignment::End]),
+                        fade_in_level_db: numbers
+                            .one(&[CrossfadeLevel::Zero, CrossfadeLevel::Plus3]),
+                        fade_out_level_db: numbers
+                            .one(&[CrossfadeLevel::Zero, CrossfadeLevel::Plus3]),
+                    });
+                }
+                start += length;
+                track.clips.push(clip);
+            }
+            if !tidy {
+                let last = track.clips.len() - 1;
+                match numbers.below(4) {
+                    0 => track.clips.swap(0, last),
+                    1 => track.clips[last].id = track.clips[0].id.clone(),
+                    2 => track.transitions.reverse(),
+                    _ => {
+                        let again = track.transitions.first().cloned();
+                        track.transitions.extend(again);
+                    }
+                }
+            }
+            tracks.push(track);
+        }
+        project.timelines[0].tracks = tracks;
+        project
+    }
+
+    #[test]
+    fn the_sound_of_generated_tracks_is_what_looking_through_them_for_each_clip_gives() {
+        let on = |track: &Track| track.kind == TrackKind::Audio && track.enabled;
+        for seed in 1..=300 {
+            for tidy in [true, false] {
+                let project = sounding(seed, tidy);
+                let timeline = &project.timelines[0];
+                let asked = [
+                    (i64::MIN, i64::MAX),
+                    (0, 96_000),
+                    (50_000, 51_000),
+                    (300_000, 100_000),
+                ];
+                for (from, to) in asked {
+                    let said = format!("seed {seed}, tidy {tidy}, from {from} to {to}");
+                    assert_eq!(
+                        sources_between(timeline, &project, from, to),
+                        pieces_looked_through(timeline, &project, from, to, on),
+                        "{said}"
+                    );
+                    assert_eq!(
+                        audio_between(timeline, &project, from, to),
+                        pieces_looked_through(timeline, &project, from, to, |track| {
+                            heard(timeline, track)
+                        }),
+                        "{said}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn of_two_media_of_one_id_a_clip_of_sound_reads_the_first_as_a_search_finds_it() {
+        // A second media of the id of m1, without sound, after it: the clips read the first.
+        let mut project = project();
+        let mut silent = project.media[0].clone();
+        silent.facts.audio = None;
+        project.media.push(silent);
+        let by_id = first_by_id(&project.media);
+        assert_eq!(by_id.len(), 1);
+        assert!(by_id["m1"].facts.audio.is_some());
+        let clips = |project: &Project| -> Vec<String> {
+            sources_between(&project.timelines[0], project, i64::MIN, i64::MAX)
+                .into_iter()
+                .map(|piece| piece.clip)
+                .collect()
+        };
+        assert_eq!(clips(&project), ["c6", "c7"]);
+        // The one without sound before the other: no clip of it sounds.
+        project.media.swap(0, 1);
+        assert_eq!(clips(&project), [] as [&str; 0]);
+        // Past the end of the last clip, nothing sounds, whatever its media.
+        project.media.swap(0, 1);
+        assert_eq!(
+            sources_between(&project.timelines[0], &project, 192_000, 400_000),
+            [] as [AudioPiece; 0]
+        );
     }
 }

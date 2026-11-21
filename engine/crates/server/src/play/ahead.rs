@@ -19,6 +19,11 @@ use super::sources::{Read, Sources};
 pub struct Request {
     pub project: Arc<Project>,
     pub timeline: usize,
+    /// The index of that timeline, where whoever asks holds one: the monitor makes one of each
+    /// project that it is given, and the readers of all its tracks ask that one. It is asked
+    /// only where it is of this very project and timeline; with none, or with another's, the
+    /// plan makes its own.
+    pub index: Option<Arc<resolve::Snapshot>>,
     pub track: usize,
     pub frame: i64,
     pub speed: i32,
@@ -37,9 +42,22 @@ pub struct Want {
 }
 
 fn plan(request: &Request) -> Vec<Want> {
-    let Some(timeline) = request.project.timelines.get(request.timeline) else {
-        return Vec::new();
+    let made;
+    let held = request
+        .index
+        .as_deref()
+        .filter(|held| held.is_of(&request.project, request.timeline));
+    let snapshot = if let Some(held) = held {
+        held
+    } else {
+        let project = Arc::clone(&request.project);
+        let Some(new) = resolve::Snapshot::of(project, request.timeline) else {
+            return Vec::new();
+        };
+        made = new;
+        &made
     };
+    let timeline = snapshot.timeline();
     let Some(track) = timeline.tracks.get(request.track) else {
         return Vec::new();
     };
@@ -64,7 +82,17 @@ fn plan(request: &Request) -> Vec<Want> {
         for step in 1..4 {
             frames.push(request.frame.saturating_add(speed * step));
         }
-        for clip in track.clips.iter().filter(|clip| clip.enabled) {
+        // The clips whose first frame, as they are played, may be within reach: those that
+        // begin there, or, played backward, those that end there, found among the clips of the
+        // track where they are in order. Each is then looked at as every clip was.
+        let near = if direction > 0 {
+            let to = request.frame.saturating_add(reach);
+            snapshot.clips_starting(request.track, request.frame, to)
+        } else {
+            let from = request.frame.saturating_sub(reach);
+            snapshot.clips_ending(request.track, from, request.frame.saturating_add(1))
+        };
+        for clip in near.iter().filter(|clip| clip.enabled) {
             let first = if direction > 0 {
                 clip.start
             } else {
@@ -74,8 +102,8 @@ fn plan(request: &Request) -> Vec<Want> {
                 frames.extend([first, first.saturating_add(direction)]);
             }
         }
-        for transition in &track.transitions {
-            if let Some(right) = track.clips.iter().find(|clip| clip.id == transition.right) {
+        for (at, transition) in track.transitions.iter().enumerate() {
+            if let Some(right) = snapshot.right_of(request.track, at) {
                 let (after, before) = transition.handles();
                 let first = if direction > 0 {
                     right.start - before
@@ -93,7 +121,7 @@ fn plan(request: &Request) -> Vec<Want> {
     frames.dedup();
     let mut wanted: Vec<Want> = Vec::new();
     for frame in frames {
-        for layer in resolve::video_of_track_at(timeline, &request.project, track, frame) {
+        for layer in snapshot.video_of_track_at(request.track, frame) {
             if let Content::Media { media, tick } = layer.content {
                 let want = Want {
                     clip: layer.clip,
@@ -485,6 +513,7 @@ mod tests {
         Request {
             project,
             timeline: 0,
+            index: None,
             track: 0,
             frame,
             speed: 1,
@@ -814,5 +843,189 @@ mod tests {
             );
             std::thread::sleep(Duration::from_millis(5));
         }
+    }
+
+    /// The plan of a request as it was made before the timeline had an index: every clip of
+    /// the track is looked at for one that begins within reach, the right clip of every
+    /// transition is looked for among them all, and each frame is asked of the timeline.
+    fn plan_looked_through(request: &Request) -> Vec<Want> {
+        let Some(timeline) = request.project.timelines.get(request.timeline) else {
+            return Vec::new();
+        };
+        let Some(track) = timeline.tracks.get(request.track) else {
+            return Vec::new();
+        };
+        if !track.enabled || track.kind != TrackKind::Video {
+            return Vec::new();
+        }
+        let speed = i64::from(request.speed);
+        let direction = if speed < 0 { -1 } else { 1 };
+        let reach = i64::from(timeline.rate.num.div_ceil(timeline.rate.den)) * speed.abs().max(1);
+        let ahead = |frame: i64| {
+            frame >= 0
+                && if direction > 0 {
+                    frame >= request.frame && frame <= request.frame.saturating_add(reach)
+                } else {
+                    frame <= request.frame && frame >= request.frame.saturating_sub(reach)
+                }
+        };
+        let mut frames = vec![request.frame];
+        if !request.scrubbing {
+            for step in 1..4 {
+                frames.push(request.frame.saturating_add(speed * step));
+            }
+            for clip in track.clips.iter().filter(|clip| clip.enabled) {
+                let first = if direction > 0 {
+                    clip.start
+                } else {
+                    clip.end() - 1
+                };
+                if ahead(first) {
+                    frames.extend([first, first.saturating_add(direction)]);
+                }
+            }
+            for transition in &track.transitions {
+                if let Some(right) = track.clips.iter().find(|clip| clip.id == transition.right) {
+                    let (after, before) = transition.handles();
+                    let first = if direction > 0 {
+                        right.start - before
+                    } else {
+                        right.start + after - 1
+                    };
+                    if ahead(first) {
+                        frames.extend([first, first.saturating_add(direction)]);
+                    }
+                }
+            }
+        }
+        frames.retain(|&frame| ahead(frame));
+        frames.sort_unstable_by_key(|frame| frame.abs_diff(request.frame));
+        frames.dedup();
+        let mut wanted: Vec<Want> = Vec::new();
+        for frame in frames {
+            for layer in resolve::video_of_track_at(timeline, &request.project, track, frame) {
+                if let Content::Media { media, tick } = layer.content {
+                    let want = Want {
+                        clip: layer.clip,
+                        media,
+                        tick,
+                        frame,
+                    };
+                    let second = layer
+                        .blend
+                        .filter(|_| !request.scrubbing)
+                        .map(|blend| want.second(blend.tick));
+                    for want in std::iter::once(want).chain(second) {
+                        if !wanted.iter().any(|old| old.same_source(&want)) {
+                            wanted.push(want);
+                        }
+                    }
+                }
+            }
+        }
+        wanted
+    }
+
+    /// The project with 40 clips more on its track, of 3, 5, 8 and 13 frames in turn, the first
+    /// at frame 200 and each beginning where the one before it ends but every seventh, which
+    /// begins 4 frames on; every third of them is off, and every fourth mixes two pictures at
+    /// half its speed. There is a transition of 2 or 3 frames about every second cut, of each
+    /// kind and alignment in turn, and one that names a clip that the track has not.
+    fn crowded() -> Option<Arc<Project>> {
+        let mut project = project()?;
+        let track = &mut Arc::make_mut(&mut project).timelines[0].tracks[0];
+        let pattern = track.clips[0].clone();
+        let mut start = 200;
+        for (k, length) in [3_i64, 5, 8, 13].into_iter().cycle().take(40).enumerate() {
+            if k % 7 == 6 {
+                start += 4;
+            }
+            let mut clip = pattern.clone();
+            clip.id = format!("k{k}");
+            (clip.start, clip.length) = (start, length);
+            clip.enabled = k % 3 != 2;
+            if k % 4 == 1 {
+                clip.speed = columbina_model::Speed { num: 1, den: 2 };
+                clip.retime_process = columbina_model::retime::RetimeProcess::FrameBlend;
+            }
+            let meets = track.clips.last().is_some_and(|last| last.end() == start);
+            if k % 2 == 1 && meets {
+                track.transitions.push(Transition {
+                    id: format!("y{k}"),
+                    left: format!("k{}", k - 1),
+                    right: clip.id.clone(),
+                    length: 2 + i64::from(k % 4 == 3),
+                    kind: [TransitionKind::Dissolve, TransitionKind::DipBlack][k / 2 % 2],
+                    align: [Alignment::Center, Alignment::Start, Alignment::End][k / 2 % 3],
+                    fade_in_level_db: columbina_model::CrossfadeLevel::Zero,
+                    fade_out_level_db: columbina_model::CrossfadeLevel::Zero,
+                });
+            }
+            start += length;
+            track.clips.push(clip);
+        }
+        let mut loose = track.transitions[0].clone();
+        loose.id = "loose".into();
+        loose.right = "gone".into();
+        track.transitions.push(loose);
+        Some(project)
+    }
+
+    /// Check that the plans of `project` at each of some frames, played forward and backward
+    /// at two speeds and scrubbed, are those made by looking through its track: without an
+    /// index in the request, and with the one of the project.
+    fn plans_agree(project: &Arc<Project>) {
+        let index = Arc::new(resolve::Snapshot::of(Arc::clone(project), 0).unwrap());
+        let ways = [(1, false), (-1, false), (2, false), (-4, false), (1, true)];
+        for frame in (-2..130).chain(190..520).step_by(3) {
+            for (speed, scrubbing) in ways {
+                let mut request = request(Arc::clone(project), frame);
+                (request.speed, request.scrubbing) = (speed, scrubbing);
+                let looked = plan_looked_through(&request);
+                assert_eq!(plan(&request), looked, "frame {frame} at {speed}");
+                request.index = Some(Arc::clone(&index));
+                assert_eq!(plan(&request), looked, "frame {frame} at {speed}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_plan_made_with_the_index_of_the_timeline_is_the_plan_made_by_looking_through_its_track() {
+        let Some(project) = crowded() else { return };
+        plans_agree(&project);
+        // And of a track as no operation leaves it: its clips out of order, two of one id.
+        let mut swapped = Arc::clone(&project);
+        Arc::make_mut(&mut swapped).timelines[0].tracks[0]
+            .clips
+            .swap(4, 30);
+        plans_agree(&swapped);
+        let mut twice = Arc::clone(&project);
+        let clips = &mut Arc::make_mut(&mut twice).timelines[0].tracks[0].clips;
+        clips[20].id = clips[9].id.clone();
+        plans_agree(&twice);
+    }
+
+    #[test]
+    fn an_index_of_another_project_than_the_one_of_the_request_is_not_asked() {
+        let Some(project) = project() else { return };
+        // The index is of the project as it was; the request is of one whose first clip is
+        // read from another place, the same but for that.
+        let index = Arc::new(resolve::Snapshot::of(Arc::clone(&project), 0).unwrap());
+        let mut changed = Arc::clone(&project);
+        let timeline = &mut Arc::make_mut(&mut changed).timelines[0];
+        if let columbina_model::project::Source::Media { source_in, .. } =
+            &mut timeline.tracks[0].clips[0].source
+        {
+            source_in.ticks = timeline.rate.ticks_of(20, source_in.scale);
+        }
+        let was = plan(&request(Arc::clone(&project), 10));
+        let mut asked = request(Arc::clone(&changed), 10);
+        let alone = plan(&asked);
+        assert_ne!(alone, was);
+        asked.index = Some(Arc::clone(&index));
+        assert_eq!(plan(&asked), alone);
+        // Nor is it asked of a timeline that the project has not.
+        asked.timeline = 3;
+        assert_eq!(plan(&asked), []);
     }
 }

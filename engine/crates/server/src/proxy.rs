@@ -42,7 +42,7 @@
 //! not tried again until a client asks for it (`media.make_proxy`). As the engine starts, the files
 //! of `cache/proxies` that no media of the project names are deleted.
 
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::{BTreeMap, HashSet, VecDeque};
 use std::io::{BufRead, BufReader, Read};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
@@ -549,6 +549,42 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
+/// The files that the media of a project name as their proxies. A path is among them where it
+/// is the path of one of them, as paths are compared: part by part, so that it is the same
+/// path however its parts are divided.
+fn named_proxies(project: &Project) -> HashSet<&Path> {
+    project
+        .media
+        .iter()
+        .filter_map(|media| media.proxy.as_ref())
+        .map(|proxy| Path::new(&proxy.path))
+        .collect()
+}
+
+/// How many proxies may wait to be made before the ids of the media of a project are put
+/// together to find theirs among. Fewer are each looked for among the media, which is then
+/// less work than putting the ids together: a project is changed far more often than many
+/// proxies wait.
+const LOOKED_FOR_APART: usize = 8;
+
+/// What tells whether `project` has media of an id, to be asked of each of `waiting` proxies
+/// that wait to be made, and of the one being made.
+fn has_media(project: &Project, waiting: usize) -> impl Fn(&str) -> bool + '_ {
+    let ids: Option<HashSet<&str>> = (waiting > LOOKED_FOR_APART).then(|| {
+        project
+            .media
+            .iter()
+            .map(|media| media.id.as_str())
+            .collect()
+    });
+    move |id: &str| {
+        ids.as_ref().map_or_else(
+            || project.media.iter().any(|media| media.id == id),
+            |ids| ids.contains(id),
+        )
+    }
+}
+
 impl Proxies {
     /// The maker of proxies of the project in `project_dir`; it makes none until it is
     /// [`started`](Proxies::start), and never if `setup` says so.
@@ -591,19 +627,14 @@ impl Proxies {
             return;
         };
         if let Ok(entries) = std::fs::read_dir(&inner.dir) {
-            let named = |path: &Path| {
-                project.media.iter().any(|media| {
-                    media
-                        .proxy
-                        .as_ref()
-                        .is_some_and(|proxy| Path::new(&proxy.path) == path)
-                })
-            };
+            // The proxies that the media name, put together once for all the files of the
+            // folder: a file is found among them at once.
+            let named = named_proxies(project);
             for entry in entries.flatten() {
                 let path = entry.path();
                 let kept = path.file_name().is_some_and(|name| name == FAILED)
                     || !path.is_file()
-                    || named(&path);
+                    || named.contains(path.as_path());
                 if !kept && delete(&inner.dir, &path) {
                     log("proxy_deleted", &json!({ "path": path.to_string_lossy() }));
                 }
@@ -705,8 +736,8 @@ impl Proxies {
         let Some(inner) = &self.inner else {
             return Vec::new();
         };
-        let there = |job: &str| project.media.iter().any(|media| media.id == job);
         let mut jobs = lock(&inner.jobs);
+        let there = has_media(project, jobs.queue.len());
         let mut notes = Vec::new();
         jobs.queue.retain(|job| {
             let keep = there(&job.media);
@@ -1981,6 +2012,77 @@ mod tests {
             "ffmpeg ended with exit code: 1: [hevc_nvenc] OpenEncodeSessionEx failed",
         ] {
             assert!(!transient(said), "{said}");
+        }
+    }
+
+    #[test]
+    fn a_file_is_among_the_proxies_that_the_media_name_where_one_of_them_names_its_path() {
+        let proxy = |path: &str| Proxy {
+            path: path.into(),
+            width: 960,
+            height: 540,
+            codec: "prores".into(),
+            digest_of_source: "0".repeat(64),
+        };
+        // m1 names a proxy; m2 names one by a path whose parts are divided otherwise; m3
+        // names none.
+        let mut project = Project::sample();
+        project.media[0].proxy = Some(proxy("C:/project/cache/proxies/m1-000000000000.mov"));
+        let mut second = project.media[0].clone();
+        second.id = "m2".into();
+        second.proxy = Some(proxy("C:/project/cache//proxies/./m2-111111111111.mov"));
+        let mut third = second.clone();
+        third.id = "m3".into();
+        third.proxy = None;
+        project.media.extend([second, third]);
+        let named = named_proxies(&project);
+        assert_eq!(named.len(), 2);
+        // Whether a file is named, told by looking through the media for it, as it was.
+        let looked = |path: &Path| {
+            project.media.iter().any(|media| {
+                media
+                    .proxy
+                    .as_ref()
+                    .is_some_and(|proxy| Path::new(&proxy.path) == path)
+            })
+        };
+        let files = [
+            ("C:/project/cache/proxies/m1-000000000000.mov", true),
+            ("C:/project/cache/proxies/./m1-000000000000.mov", true),
+            ("C:/project/cache/proxies/m2-111111111111.mov", true),
+            ("C:/project/cache/proxies/m3-222222222222.mov", false),
+            ("C:/project/cache/proxies/m1-000000000000.mov.part", false),
+            ("C:/project/cache/proxies", false),
+            ("m1-000000000000.mov", false),
+            ("", false),
+        ];
+        for (file, is_named) in files {
+            let path = Path::new(file);
+            assert_eq!(named.contains(path), is_named, "{file}");
+            assert_eq!(looked(path), is_named, "{file}");
+        }
+    }
+
+    #[test]
+    fn a_project_tells_whether_it_has_media_of_an_id_alike_for_few_proxies_that_wait_and_many() {
+        let mut project = Project::sample();
+        for k in 0..20 {
+            let mut more = project.media[0].clone();
+            more.id = format!("p{k}");
+            project.media.push(more);
+        }
+        for waiting in [0, 1, LOOKED_FOR_APART, LOOKED_FOR_APART + 1, 500] {
+            let there = has_media(&project, waiting);
+            for (id, has) in [
+                ("m1", true),
+                ("p0", true),
+                ("p19", true),
+                ("p20", false),
+                ("M1", false),
+                ("", false),
+            ] {
+                assert_eq!(there(id), has, "{id}, of {waiting} that wait");
+            }
         }
     }
 }

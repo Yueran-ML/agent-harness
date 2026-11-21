@@ -695,6 +695,8 @@ impl Worker {
         let sources = Sources::new(Hardware::Auto, Arc::new(|_, _| {}));
         let mut shot = Shot::default();
         let mut found = Found::default();
+        // The index of the timeline, made once for all the frames of the pass.
+        let indexed = columbina_model::resolve::Indexed::of(timeline);
         // The count of the scene that is being drawn, and which scene it is.
         let mut scene_count = (Histogram::empty(), 0usize);
         let passed = 'pass: {
@@ -705,7 +707,7 @@ impl Worker {
                 self.plan.hdr.passing = Some((done, frames));
                 self.tell("running");
                 // The very frame that the film is given, by the function that gives it.
-                let kept = match self.frame_of(&mut drawing, timeline, &sources, done, &mut shot) {
+                let kept = match self.frame_of(&mut drawing, &indexed, &sources, done, &mut shot) {
                     Ok(kept) => kept,
                     Err(error) => break 'pass Err(error),
                 };

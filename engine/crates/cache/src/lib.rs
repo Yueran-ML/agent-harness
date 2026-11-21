@@ -10,8 +10,13 @@
 //! wanted; an undo asks for it again, and it is there.
 
 pub mod key;
+pub mod store;
 
 pub use key::{
     key_of_value, Beside, ClipDigest, Engine, Key, Keys, Outside, CACHE_VERSION, CLIP_AFTER_SOURCE,
     CLIP_NEVER, GROUP_NEVER, MEDIA_NEVER, TRANSITION_NEVER,
+};
+pub use store::{
+    Budget, CacheError, Entry, Evicted, Format, Index, Kind, Record, Room, Skipped, Store, Volume,
+    Why, FREE_BYTES, PROJECT_BYTES, RENDER_DIR,
 };

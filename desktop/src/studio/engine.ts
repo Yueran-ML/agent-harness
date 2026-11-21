@@ -141,6 +141,8 @@ export interface Media {
   slate?: Slate;
   /** What it sets of the developing of its camera raw, for every clip of it (PROTOCOL.md, "Camera raw"). The engine writes it only where something is set. */
   raw?: CameraRaw;
+  /** The id of the plugin that read it when it was taken in (PROTOCOL.md, "Camera raw"). Absent for media that the engine reads itself. */
+  read_by?: string;
 }
 
 export type TrackKind = 'video' | 'audio' | 'subtitle';

@@ -997,6 +997,7 @@ fn visit<E>(op: &mut Op, f: &mut impl FnMut(&mut Id, Role) -> Result<(), E>) -> 
         Op::RemoveMedia { id }
         | Op::SetMediaAudio { id, .. }
         | Op::SetMediaColor { id, .. }
+        | Op::SetMediaSlate { id, .. }
         | Op::SetMediaStreams { id, .. }
         | Op::SetMediaTimecode { id, .. }
         | Op::RemoveTimeline { id }

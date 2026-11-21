@@ -619,6 +619,7 @@ fn media(id: Id, path: String, name: String, bin: Option<Id>, parts: (Identity, 
         mark_out: None,
         color_override: ColorOverride::default(),
         audio_config: None,
+        slate: crate::Slate::default(),
     }
 }
 

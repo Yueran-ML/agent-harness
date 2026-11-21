@@ -7072,6 +7072,27 @@ existing instance settings and track layout, including channel maps.
 Changing the pool configuration leaves existing clips unchanged. Placement,
 including any created tracks, is one ordinary undo step.
 
+### Media's `slate`
+
+What a person writes of media in the Media Pool, as the Shot & Scene group of Resolve's Metadata
+Editor has it: an optional object `{camera?, angle?, scene?, shot?, take?}`, each a text of 1 to
+255 characters. A field that is not set is not written, and media with none has no `slate`
+at all, so a project that does not use them is written as before. The fields are the user's:
+the engine fills none of them from the file. They are in every place that media are told
+(`project.get`, `project.changed`), and a multicam clip will name its angles by `angle` or
+`camera` and tell the clips of one camera by `camera`.
+
+| op | fields | inverse |
+|---|---|---|
+| `set_media_slate` | `id`, `camera?`, `angle?`, `scene?`, `shot?`, `take?` (each a text, or `null` for none) | `set_media_slate` with the given fields as they were |
+
+- A field left out stays as it is; `null` takes it away. An empty text or one of more than 255
+  characters is refused as `out_of_range` with `what` the name of the field.
+- Several media are set by one transaction of one `set_media_slate` each, which is one undo
+  step. One that sets every given field to the value it has already changes nothing: alone in
+  a transaction it is refused as `empty` and makes no step.
+- It may name media by a `$name` given in the same transaction.
+
 ### Media's `color_override`
 
 `{"input": null, "levels": "auto", "lut": {"1d": null, "3d": null}, "inverse_drt": true}`:

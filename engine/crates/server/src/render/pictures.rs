@@ -39,6 +39,7 @@ fn media_of(path: &Path) -> Media {
         mark_out: None,
         color_override: columbina_model::ColorOverride::default(),
         audio_config: None,
+        slate: columbina_model::Slate::default(),
     }
 }
 

@@ -24,6 +24,7 @@ pub mod resolve;
 pub mod retime;
 #[cfg(any(test, feature = "sample"))]
 pub mod samples;
+pub mod slate;
 pub mod span;
 pub mod stabilize;
 pub mod time;
@@ -67,6 +68,7 @@ pub use project::{
     TitleShadow, TitleSpan, TitleStroke, TitleStyle, Track, TrackKind, Transform, Transition,
     TransitionKind, VideoFacts, SCHEMA,
 };
+pub use slate::Slate;
 pub use stabilize::Stabilize;
 pub use time::{Rate, Speed, Time};
 pub use timecode::Timecode;

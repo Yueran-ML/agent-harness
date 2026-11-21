@@ -257,6 +257,11 @@ pub struct Media {
     /// the original automatic layout; an empty list leaves all sound out of an edit.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub audio_config: Option<Vec<crate::media_audio::MediaAudioTrack>>,
+    /// What a person wrote of it: its camera, angle, scene, shot and take (see
+    /// [`crate::slate`]). It is not written where none is set, and may be left out
+    /// where it is read.
+    #[serde(default, skip_serializing_if = "crate::slate::Slate::is_empty")]
+    pub slate: crate::slate::Slate,
 }
 
 /// A copy of the picture of media whose every frame is a key frame, smaller where the picture is
@@ -2013,6 +2018,7 @@ impl Project {
                 mark_out: None,
                 color_override: ColorOverride::default(),
                 audio_config: None,
+                slate: crate::Slate::default(),
             }],
             timelines: vec![timeline],
             groups: vec![],

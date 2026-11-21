@@ -610,6 +610,24 @@ fn examples() -> Vec<(&'static str, Vec<Op>, Op)> {
             })).unwrap(),
         ),
         (
+            "set_media_slate",
+            vec![],
+            written_op(serde_json::json!({
+                "op": "set_media_slate", "id": "m1",
+                "camera": "A", "angle": "Wide", "scene": "12", "shot": "4b", "take": "3",
+            })),
+        ),
+        (
+            "set_media_slate that takes a field away and leaves the others",
+            vec![written_op(serde_json::json!({
+                "op": "set_media_slate", "id": "m1",
+                "camera": "A", "angle": "Wide", "scene": "12", "shot": "4b", "take": "3",
+            }))],
+            written_op(serde_json::json!({
+                "op": "set_media_slate", "id": "m1", "camera": null, "take": "4",
+            })),
+        ),
+        (
             "set_media_color",
             vec![],
             Op::SetMediaColor {
@@ -3571,6 +3589,7 @@ fn the_examples_of_the_operations_are_as_the_engine_applies_them() {
         "set_marker",
         "set_markers",
         "set_media_timecode",
+        "set_media_slate",
     ] {
         assert!(names.iter().any(|name| name == op), "no example of {op}");
     }

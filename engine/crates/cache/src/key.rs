@@ -694,11 +694,10 @@ struct With<'a> {
 }
 
 /// How many timelines deep a clip that is cut from a track of another timeline is followed
-/// into what that track shows. A project that is read has no timeline inside itself, and so
-/// ends somewhere; this ends the following of one that was not checked, and of one that goes
-/// deeper. Below it nothing is in a key: so nothing may be drawn from below it either, and
-/// the bound of whoever shows such a clip must be no larger than this one.
-const DEEPEST: u8 = 8;
+/// into what that track shows: as deep as whoever shows such a clip follows it, and no less
+/// ([`columbina_model::footage::DEEPEST`]). Below it nothing is in a key, as nothing is drawn
+/// from below it.
+const DEEPEST: u8 = columbina_model::footage::DEEPEST;
 
 /// The digests of the tracks of other timelines that clips are cut from, each made once for
 /// the keys of a timeline: by the id of the timeline, the id of the track, and how deep it was

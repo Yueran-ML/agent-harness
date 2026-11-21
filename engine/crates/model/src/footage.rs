@@ -18,6 +18,19 @@
 use crate::project::{Clip, Media, Project, Source, Timeline, Track, TrackKind};
 use crate::time::{Rate, Time};
 
+/// How many timelines deep a clip that is cut from a track of another timeline
+/// ([`crate::project::Source::Nested`]) is followed into what that track shows, where the clip
+/// that the track holds there is cut from a track of a timeline in its turn. A project that
+/// is read has no timeline inside itself (`not_inside_itself` in [`crate::ops`]), so the
+/// following ends; this ends it in a project that was not checked, and in one that goes
+/// deeper, below which a clip shows nothing and sounds of nothing.
+///
+/// It is one bound for all who follow: whoever finds what such a clip shows, and the keys
+/// that its pictures are kept by, which have nothing in them of what is below it. One who
+/// showed something from deeper than the keys follow would be answered with pictures of
+/// before.
+pub const DEEPEST: u8 = 8;
+
 /// What a clip is cut from, as far as its length, its picture and its sound go.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Footage {

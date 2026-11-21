@@ -71,19 +71,22 @@ export function drawings(before: ReadonlySet<string>, lanes: readonly LaneLoad[]
     } else if (lane.count < COARSE.leaveCount || lane.each > COARSE.leavePx) back.push(lane);
     else coarse.add(lane.id);
   }
-  // The smallest come back first, each only while what is drawn as elements stays well under the budget.
-  back.sort((a, b) => a.count - b.count);
-  for (const lane of back) {
-    if (elements + lane.count <= COARSE.relief) elements += lane.count;
-    else coarse.add(lane.id);
-  }
+  // Over the budget: the lanes with the most go coarse until what is left is within it.
   if (elements > COARSE.budget) {
-    const fine = lanes.filter(lane => !coarse.has(lane.id) && !held.has(lane.id)).sort((a, b) => b.count - a.count);
+    const waiting = new Set(back);
+    const fine = lanes.filter(lane => !coarse.has(lane.id) && !held.has(lane.id) && !waiting.has(lane)).sort((a, b) => b.count - a.count);
     for (const lane of fine) {
       if (elements <= COARSE.budget) break;
       coarse.add(lane.id);
       elements -= lane.count;
     }
+  }
+  // Then the lanes that would come back, the smallest first, each only while what is drawn as elements stays well under the
+  // budget. In this order what is decided is settled: looked at again with nothing changed, no lane changes.
+  back.sort((a, b) => a.count - b.count);
+  for (const lane of back) {
+    if (elements + lane.count <= COARSE.relief) elements += lane.count;
+    else coarse.add(lane.id);
   }
   if (coarse.size === before.size && [...coarse].every(id => before.has(id))) return before;
   return coarse;

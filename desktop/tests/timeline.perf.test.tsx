@@ -13,7 +13,8 @@ import { act, cleanup, fireEvent, render } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Timeline } from '../src/studio/timeline/Timeline';
 import { media } from './timeline-fixture';
-import { bigTimeline, readyBridge, spread } from './timeline-perf-fixture';
+import { COARSE } from '../src/studio/timeline/coarse';
+import { bigTimeline, filmTimeline, readyBridge, spread } from './timeline-perf-fixture';
 import { likeABrowser } from './mounted';
 
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
@@ -48,5 +49,59 @@ describe('a thousand-clip timeline', () => {
     const { p50, p95, max } = spread(times);
     if (process.env.COLUMBINA_PERF) console.info(`timeline perf: ${times.length} draws, p50 ${p50.toFixed(2)} ms, p95 ${p95.toFixed(2)} ms, max ${max.toFixed(2)} ms`);
     expect(p95).toBeLessThan(16);
+  });
+});
+
+/**
+ * A feature film: 8000 clips on 32 tracks, two and a half hours (`filmTimeline`). It is scrolled
+ * across and down and zoomed in and out around the zoom at which the whole film is in view, where
+ * every lane that holds the film is one canvas (the canvases of the tests paint nothing: what is
+ * timed is what React does, as above).
+ *
+ * The aim is the same frame of 60 Hz at the 95th percentile. What is held here is three times
+ * that, as a time is held only loosely where the machine may be busy with something else: a draw
+ * that takes several frames is caught, and the number itself is read with COLUMBINA_PERF on a
+ * machine at rest. What does not depend on the machine is held exactly: never more than six
+ * hundred clips as elements (and counted at more zooms in timeline-large.test.tsx).
+ */
+describe('a timeline as long as a film', () => {
+  it('draws a scroll or a zoom with the whole film in view within three frames of 60 Hz at the 95th percentile, and never more than six hundred clips as elements', async () => {
+    likeABrowser();
+    vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(1200 + 156);
+    vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(700);
+    const brush = { fillStyle: '', globalAlpha: 1, clearRect() {}, fillRect() {} };
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(brush as unknown as CanvasRenderingContext2D);
+    let pending: FrameRequestCallback | null = null;
+    vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => { pending = callback; return 1; });
+    vi.stubGlobal('cancelAnimationFrame', () => { pending = null; });
+    const times: number[] = [];
+    let timing = false;
+    render(<Profiler id="timeline" onRender={(_id, phase, actual) => { if (timing && phase !== 'mount') times.push(actual); }}>
+      <Timeline timeline={filmTimeline()} media={[media]} bridge={readyBridge()} session={1} revision={0} frame={0} playing={false} onSeek={vi.fn()} />
+    </Profiler>);
+    await act(async () => { for (let at = 0; at < 5; at++) await new Promise(resolve => setTimeout(resolve, 0)); });
+    const scroll = document.querySelector<HTMLElement>('.timeline-scroll')!;
+    const root = document.querySelector<HTMLElement>('.timeline')!;
+    // Shift+Z: the whole film in view.
+    fireEvent.keyDown(root, { key: 'z', shiftKey: true });
+    expect(document.querySelectorAll('canvas').length).toBeGreaterThan(5);
+    for (let round = 0; round < 4; round++) {
+      timing = round > 0;
+      for (let step = 1; step <= 60; step++) {
+        // Down the tracks and back, a row and a half at a time; across as far as the zoom leaves room.
+        scroll.scrollTop = (step % 20) * 108;
+        scroll.scrollLeft = (step % 7) * 250;
+        fireEvent.scroll(scroll);
+        act(() => { const frame = pending; pending = null; frame?.(0); });
+        // In by a step, out by two and in again, around the zoom that shows the whole film.
+        if (step % 5 === 0) fireEvent.keyDown(root, { key: step % 20 < 10 ? '=' : '-', ctrlKey: true });
+        expect(document.querySelectorAll('[data-clip], [data-cue]').length).toBeLessThanOrEqual(COARSE.budget);
+        expect(document.querySelectorAll('[data-track]').length).toBeLessThanOrEqual(17);
+      }
+    }
+    expect(times.length).toBeGreaterThanOrEqual(180);
+    const { p50, p95, max } = spread(times);
+    if (process.env.COLUMBINA_PERF) console.info(`film timeline perf: ${times.length} draws, p50 ${p50.toFixed(2)} ms, p95 ${p95.toFixed(2)} ms, max ${max.toFixed(2)} ms`);
+    expect(p95).toBeLessThan(48);
   });
 });

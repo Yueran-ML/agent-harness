@@ -5150,6 +5150,10 @@ fn check_clip(project: &Project, rate: Rate, kind: TrackKind, clip: &Clip) -> Re
 
 /// Check a clip as [`check_clip`] does, as a clip of the project of `found`, its media found as
 /// `found` finds it.
+#[allow(
+    clippy::too_many_lines,
+    reason = "a check for each thing of a clip, and for each kind of what it is cut from"
+)]
 fn check_clip_in(
     found: MediaById<'_>,
     rate: Rate,
@@ -9791,7 +9795,7 @@ mod tests {
     #[test]
     #[allow(clippy::too_many_lines, reason = "an example of each operation")]
     fn every_new_operation_is_written_with_the_names_that_other_languages_read() {
-        let ops = [
+        let ops = vec![
             (
                 Op::SetTimeline {
                     id: "t1".into(),

@@ -249,13 +249,13 @@ fn what_the_file_of_media_is_changes_the_keys_and_what_it_is_called_does_not() {
         ("modified", |p| p.media[0].identity.modified_us += 1),
         ("digest", |p| p.media[0].identity.digest = "1".repeat(64)),
         ("width", |p| {
-            p.media[0].facts.video.as_mut().unwrap().width = 1280
+            p.media[0].facts.video.as_mut().unwrap().width = 1280;
         }),
         ("rotation", |p| {
-            p.media[0].facts.video.as_mut().unwrap().rotation = 90
+            p.media[0].facts.video.as_mut().unwrap().rotation = 90;
         }),
         ("mirror", |p| {
-            p.media[0].facts.video.as_mut().unwrap().mirror = true
+            p.media[0].facts.video.as_mut().unwrap().mirror = true;
         }),
     ];
     let leaving: [(&str, Edit); 6] = [
@@ -295,14 +295,14 @@ fn the_size_the_rate_and_the_colours_of_a_timeline_change_every_key_and_what_is_
     let leaving: [(&str, Edit); 5] = [
         ("name", |p| p.timelines[0].name = "Cut 2".into()),
         ("grade of the timeline", |p| {
-            p.timelines[0].grade.links.clear()
+            p.timelines[0].grade.links.clear();
         }),
         ("sample rate", |p| p.timelines[0].sample_rate = 44100),
         ("name of a track", |p| {
-            p.timelines[0].tracks[0].name = "Main".into()
+            p.timelines[0].tracks[0].name = "Main".into();
         }),
         ("lock of a track", |p| {
-            p.timelines[0].tracks[0].locked = true
+            p.timelines[0].tracks[0].locked = true;
         }),
     ];
     let before = pair(&Project::sample());
@@ -623,10 +623,11 @@ fn nested_after(edit: fn(&mut Project)) -> (Key, Key, Key, Key) {
 
 #[test]
 fn an_edit_inside_the_other_timeline_changes_the_keys_of_the_clip_that_is_cut_from_it() {
+    type Edit = fn(&mut Project);
     let before = nested_after(|_| {});
     assert_eq!(nested_after(|_| {}), before);
     // What is done to the track that the clip is cut from, each by what it is.
-    let table: [(&str, fn(&mut Project)); 9] = [
+    let table: [(&str, Edit); 9] = [
         ("a clip of it is graded", |project| {
             project.timelines[1].tracks[0].clips[0].grade.links.clear();
         }),

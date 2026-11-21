@@ -27,7 +27,7 @@ struct Planes {
 /// The mean of what `of` gives at the two sites beside a site along a direction.
 fn beside(x: isize, y: isize, across: bool, of: impl Fn(isize, isize) -> f32) -> f32 {
     let (right, below) = if across { (1, 0) } else { (0, 1) };
-    (of(x - right, y - below) + of(x + right, y + below)) / 2.0
+    f32::midpoint(of(x - right, y - below), of(x + right, y + below))
 }
 
 /// The mean of what `of` gives at a site and the two beside it along a direction.
@@ -62,11 +62,11 @@ fn greens(plane: &Plane) -> (Vec<f32>, Vec<f32>) {
                 continue;
             }
             across.push(
-                (plane.at(x - 1, y) + plane.at(x + 1, y)) / 2.0
+                f32::midpoint(plane.at(x - 1, y), plane.at(x + 1, y))
                     + (2.0 * own - plane.at(x - 2, y) - plane.at(x + 2, y)) / 4.0,
             );
             down.push(
-                (plane.at(x, y - 1) + plane.at(x, y + 1)) / 2.0
+                f32::midpoint(plane.at(x, y - 1), plane.at(x, y + 1))
                     + (2.0 * own - plane.at(x, y - 2) - plane.at(x, y + 2)) / 4.0,
             );
         }

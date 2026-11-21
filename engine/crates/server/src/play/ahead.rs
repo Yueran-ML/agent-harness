@@ -299,6 +299,10 @@ impl TrackReader {
     }
 }
 
+#[allow(
+    clippy::too_many_lines,
+    reason = "one loop: what is asked, what is kept of it, and what is read next"
+)]
 fn run(shared: &Shared, sources: &Sources, budget: usize) {
     let mut done = 0;
     loop {

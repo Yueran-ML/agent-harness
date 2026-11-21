@@ -261,7 +261,7 @@ impl Bench {
     }
 
     /// Set what the clip sets of its camera raw.
-    fn set_clip(&mut self, raw: serde_json::Value) {
+    fn set_clip(&mut self, raw: &serde_json::Value) {
         let op: Op = serde_json::from_value(json!({
             "op": "set_clip_raw", "timeline": self.project.timelines[0].id,
             "clip": self.clip, "raw": raw,
@@ -316,18 +316,18 @@ fn a_frame_is_kept_by_its_settings_so_that_a_change_of_them_develops_it_anew() {
     assert!(Arc::ptr_eq(&first.picture, &again.picture), "it was kept");
     assert_eq!(bench.raws.developed(), 1);
     // A stop more on the clip: another key, and another picture.
-    bench.set_clip(json!({"exposure": 1.0}));
+    bench.set_clip(&json!({"exposure": 1.0}));
     let brighter = bench.read(5, None).unwrap();
     assert_eq!(brighter.picture.rgba(0, 0), [2000, 5, 1, u16::MAX]);
     assert_eq!(first.picture.rgba(0, 0), [1000, 5, 1, u16::MAX]);
     assert_eq!(bench.raws.developed(), 2);
     // What the source does not describe, or would not take, is not sent: the same key.
-    bench.set_clip(json!({"exposure": 1.0, "sharpness": 3, "tint": "blue"}));
+    bench.set_clip(&json!({"exposure": 1.0, "sharpness": 3, "tint": "blue"}));
     let same = bench.read(5, None).unwrap();
     assert!(Arc::ptr_eq(&brighter.picture, &same.picture));
     assert_eq!(bench.raws.developed(), 2);
     // Taken away again, the first frame is still kept by its own key.
-    bench.set_clip(json!(null));
+    bench.set_clip(&json!(null));
     let back = bench.read(5, None).unwrap();
     assert!(Arc::ptr_eq(&first.picture, &back.picture));
     let settings: Vec<String> = bench
@@ -350,7 +350,7 @@ fn the_settings_of_the_media_and_of_the_project_are_in_force_under_those_of_the_
         apply(&mut bench.project, serde_json::from_value(op).unwrap()).unwrap();
     }
     assert_eq!(bench.read(0, None).unwrap().picture.rgba(0, 0)[0], 4000);
-    bench.set_clip(json!({"exposure": -1.0}));
+    bench.set_clip(&json!({"exposure": -1.0}));
     assert_eq!(bench.read(0, None).unwrap().picture.rgba(0, 0)[0], 500);
     let settings: Vec<String> = bench
         .shared

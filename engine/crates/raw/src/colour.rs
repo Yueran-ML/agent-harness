@@ -332,6 +332,10 @@ fn mixed(first: &Matrix, second: &Matrix, weight: f64) -> Matrix {
 
 /// What a file says of the colours of its camera.
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[allow(
+    clippy::large_enum_variant,
+    reason = "one of them is made for a file and kept by value: a box would take `Copy` from it"
+)]
 pub enum CameraColour {
     /// One matrix from the balanced colours of the camera to XYZ under D65: `ProRes` RAW.
     ToXyzD65(Matrix),

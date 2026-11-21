@@ -64,7 +64,7 @@ fn shot() -> (Project, String) {
 
 /// Set what the media `media` of `project` sets, as `set_media_raw` does, and give the
 /// operation that did it.
-fn set(project: &mut Project, media: &str, raw: Value) -> Op {
+fn set(project: &mut Project, media: &str, raw: &Value) -> Op {
     let found = project
         .media
         .iter_mut()
@@ -84,7 +84,7 @@ fn a_burst_of_changes_of_the_settings_of_media_writes_its_sidecar_once_with_the_
         let done = set(
             &mut project,
             &media,
-            json!({"exposure": f64::from(step) / 10.0}),
+            &json!({"exposure": f64::from(step) / 10.0}),
         );
         let kept = sidecars.changed(&project, &[done], &Writer::User);
         assert_eq!(kept, [] as [String; 0]);
@@ -102,7 +102,7 @@ fn a_burst_of_changes_of_the_settings_of_media_writes_its_sidecar_once_with_the_
 
     // A change after it was written is written by itself; taking the settings away writes a
     // sidecar that says none.
-    let done = set(&mut project, &media, Value::Null);
+    let done = set(&mut project, &media, &Value::Null);
     sidecars.changed(&project, &[done], &Writer::User);
     sidecars.settle();
     let written = written.lock().unwrap();
@@ -117,12 +117,12 @@ fn nothing_is_written_while_the_switch_is_off_nor_what_was_due_when_it_was_switc
     assert!(sidecars.on());
 
     // Due, and switched off before the quiet time has passed: it is let go.
-    let done = set(&mut project, &media, json!({"exposure": 0.5}));
+    let done = set(&mut project, &media, &json!({"exposure": 0.5}));
     sidecars.changed(&project, &[done], &Writer::User);
     sidecars.configure(false);
     assert!(!sidecars.on());
     // Changed while it is off: nothing is noted.
-    let done = set(&mut project, &media, json!({"exposure": 1.0}));
+    let done = set(&mut project, &media, &json!({"exposure": 1.0}));
     sidecars.changed(&project, &[done], &Writer::User);
     sidecars.settle();
     std::thread::sleep(SHORT * 3);
@@ -131,7 +131,7 @@ fn nothing_is_written_while_the_switch_is_off_nor_what_was_due_when_it_was_switc
     // Switched on again, the next change is written; what was changed meanwhile is not, until
     // then.
     sidecars.configure(true);
-    let done = set(&mut project, &media, json!({"exposure": 1.5}));
+    let done = set(&mut project, &media, &json!({"exposure": 1.5}));
     sidecars.changed(&project, &[done], &Writer::User);
     sidecars.settle();
     let written = written.lock().unwrap();
@@ -150,7 +150,7 @@ fn a_sidecar_that_cannot_be_written_fails_no_change_and_is_told_once_of_its_medi
         let done = set(
             &mut project,
             &media,
-            json!({"iso": f64::from(step) * 100.0}),
+            &json!({"iso": f64::from(step) * 100.0}),
         );
         let kept = sidecars.changed(&project, &[done], &Writer::User);
         assert_eq!(kept, [] as [String; 0]);
@@ -237,14 +237,14 @@ fn a_change_of_the_agent_is_written_only_beside_files_in_folders_that_it_may_wri
     assert!(Writer::User.may_write(Path::new("D:/shots/A001_C003.braw")));
 
     // Outside: the change is kept in the project alone, and the media is answered.
-    let done = set(&mut project, &media, json!({"exposure": 0.5}));
+    let done = set(&mut project, &media, &json!({"exposure": 0.5}));
     let kept = sidecars.changed(&project, &[done], &outside);
-    assert_eq!(kept, [media.clone()]);
+    assert_eq!(kept, std::slice::from_ref(&media));
     sidecars.settle();
     assert_eq!(written.lock().unwrap().len(), 0);
 
     // Within: it is written.
-    let done = set(&mut project, &media, json!({"exposure": 1.0}));
+    let done = set(&mut project, &media, &json!({"exposure": 1.0}));
     let kept = sidecars.changed(&project, &[done], &within);
     assert_eq!(kept, [] as [String; 0]);
     sidecars.settle();
@@ -255,7 +255,7 @@ fn a_change_of_the_agent_is_written_only_beside_files_in_folders_that_it_may_wri
 fn what_is_due_when_the_sidecars_are_let_go_is_written_before_they_are() {
     let (sidecars, written, _) = sidecars(false);
     let (mut project, media) = shot();
-    let done = set(&mut project, &media, json!({"exposure": 0.5}));
+    let done = set(&mut project, &media, &json!({"exposure": 0.5}));
     sidecars.changed(&project, &[done], &Writer::User);
 
     drop(sidecars);

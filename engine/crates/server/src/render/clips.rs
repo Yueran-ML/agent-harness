@@ -17,7 +17,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use columbina_model::footage::footage;
-use columbina_model::{Clip, Project, Rate, Source, Time, TrackKind};
+use columbina_model::{Clip, Project, Rate, Time, TrackKind};
 use serde::Deserialize;
 use serde_json::json;
 
@@ -319,7 +319,7 @@ fn solo(
 
 #[cfg(test)]
 mod tests {
-    use columbina_model::Track;
+    use columbina_model::{Source, Track};
 
     use super::*;
 

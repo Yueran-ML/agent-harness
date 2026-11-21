@@ -27,14 +27,14 @@ fn green(plane: &Plane) -> Vec<f32> {
             let curve_down = 2.0 * own - plane.at(x, y - 2) - plane.at(x, y + 2);
             let change_across = (west - east).abs() + curve_across.abs();
             let change_down = (north - south).abs() + curve_down.abs();
-            let across = (west + east) / 2.0 + curve_across / 4.0;
-            let down = (north + south) / 2.0 + curve_down / 4.0;
+            let across = f32::midpoint(west, east) + curve_across / 4.0;
+            let down = f32::midpoint(north, south) + curve_down / 4.0;
             green.push(if change_across < change_down {
                 across
             } else if change_down < change_across {
                 down
             } else {
-                (across + down) / 2.0
+                f32::midpoint(across, down)
             });
         }
     }
@@ -73,8 +73,8 @@ pub fn directional(plane: &Plane) -> Developed {
                 Channel::Red => [own, green[at], green[at] + corners()],
                 Channel::Blue => [green[at] + corners(), green[at], own],
                 Channel::Green => {
-                    let across = (above(x - 1, y) + above(x + 1, y)) / 2.0;
-                    let down = (above(x, y - 1) + above(x, y + 1)) / 2.0;
+                    let across = f32::midpoint(above(x - 1, y), above(x + 1, y));
+                    let down = f32::midpoint(above(x, y - 1), above(x, y + 1));
                     // The colour of the two sites beside this one in its row.
                     if plane.channel(column ^ 1, row) == Channel::Red {
                         [own + across, own, own + down]

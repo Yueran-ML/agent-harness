@@ -2097,6 +2097,17 @@ the media's name again). set_timeline start_timecode:{frame:90000,drop_frame:fal
 timecode of frame 0, counted at the timeline rate rounded (25 fps: 90000 is 01:00:00:00);
 drop_frame only at 29.97/59.94 (01:00:00;00 is frame 107892 at 29.97). A timeline you add
 starts at 01:00:00:00 unless add_timeline says start_timecode. Timeline frames stay 0-based.
+A clip may be cut from a track of another timeline (the base of multicam): its source is
+{kind:"nested",timeline:"t2",track:"v1",in:{ticks:0,scale:25}} (in: a place in that timeline
+from its first frame; the track is of the kind of the clip's track; a timeline never shows
+itself); such a clip is kept and checked, and not yet drawn or played. To switch its angle,
+{op:"set_clip",timeline:"t1",id:"c1",source:{...its source, track:"v2"}} cuts it from another
+track of the same timeline at the same place.
+Camera raw settings are values by the ids that the plugin of the file gives them:
+{op:"set_media_raw",id:"m1",raw:{exposure:0.5}} for every clip of a media and
+{op:"set_raw_default",source:"blackmagic-raw",raw:{iso:400}} for every file of a plugin (raw:
+null takes them away; each sets its place whole); media whose plugin is not installed keeps
+its clips and shows no picture.
 To create a timeline, use {op:"add_timeline",timeline:{id:"$film",name:"Cut",
 rate:{num:25,den:1},width:1920,height:1080,sample_rate:48000,tracks:[]}}, followed in the same
 batch by {edit:"add_track",timeline:"$film",kind:"video"} and an audio track as needed.

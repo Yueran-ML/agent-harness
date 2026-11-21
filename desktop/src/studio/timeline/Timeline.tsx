@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent, type Ref, type ReactNode, type Dispatch, type SetStateAction } from 'react';
+import { useCallback, useContext, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent, type Ref, type ReactNode, type Dispatch, type SetStateAction } from 'react';
 import { X } from 'lucide-react';
 import { useWords } from '../../app/locale';
 import { keyOf, type Key } from '../../app/keys';
@@ -34,6 +34,7 @@ import { OpenRetimeControls, type RetimeControlsState } from './useRetimeControl
 import { clipLocations } from './selection';
 import { clipName, clockOf, timecode } from '../timecode';
 import { TimelineClock } from './clock';
+import { NestedTimelines, nestedName } from './nested';
 import { clipOf, type ShownMarker } from './markers';
 import { MarkerDialog } from './MarkerDialog';
 import { MarkerMarks } from './MarkerMarks';
@@ -369,9 +370,12 @@ export function Timeline({ timeline, media, bridge, session, revision, frame, pl
   const [renaming, setRenaming] = useState<string | null>(null);
   useEffect(() => { setRenaming(null); }, [session, timeline?.id]);
   const renamed = renaming === null || !timeline ? null : clipOf(timeline, renaming)?.clip ?? null;
-  /** What a clip is shown by without a name of its own: the name of its media, or what it is. */
+  // The names of the other timelines, which a clip cut from one is called by.
+  const nested = useContext(NestedTimelines);
+  /** What a clip is shown by without a name of its own: the name of its media or of the timeline that it is cut from, or what it is. */
   const mediaName = (clip: NonNullable<typeof renamed>) => clipName({ source: clip.source }, media)
-    ?? (clip.source.kind === 'media' ? clip.source.media : clip.source.kind === 'title' ? clip.source.text : labels.color);
+    ?? (clip.source.kind === 'media' ? clip.source.media : clip.source.kind === 'nested' ? nestedName(clip.source, nested)
+      : clip.source.kind === 'title' ? clip.source.text : labels.color);
   // The commands of a clip's right-click menu: those of the clipboard, Rename Clip and, on a page that has them, the Retime Controls of a clip of media.
   const clipItems = (clip?: string): TrackMenu['items'] => {
     const items = editing.clipboard.items(clip);
@@ -541,9 +545,9 @@ export function Timeline({ timeline, media, bridge, session, revision, frame, pl
     const found = editing.spoken !== null && timeline ? clipLocations(timeline).get(editing.spoken.clip) : undefined;
     if (!timeline || !found) return '';
     const by = clock ?? timeline.rate;
-    const name = shownName(found.clip, found.clip.source.kind === 'media' ? byId.get(found.clip.source.media) : undefined, labels.color);
+    const name = shownName(found.clip, found.clip.source.kind === 'media' ? byId.get(found.clip.source.media) : undefined, labels.color, nested);
     return `${found.track.name}: ${name} · ${timecode(found.clip.start, by)} – ${timecode(found.clip.start + found.clip.length, by)}`;
-  }, [editing.spoken, timeline, clock, byId, labels.color]);
+  }, [editing.spoken, timeline, clock, byId, labels.color, nested]);
   // Decorations are made once per geometry, not per frame: a new element would draw every
   // memoized row again as the playhead moves. What follows the playhead reads AudioPlayhead.
   const decorations = useMemo(() => new Map(tracks.map(track => [track.id, trackDecoration?.(track, {

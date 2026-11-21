@@ -1423,6 +1423,8 @@ export const en = {
         ready: 'Proxy ready',
         failed: 'Proxy failed',
       },
+      // Media of camera raw that cannot be read now, by its state (`raw.status`).
+      raw: { needs_plugin: 'Plugin needed', plugin_failed: 'Plugin failed', unreadable: 'Unreadable' },
       makeAgain: 'Make again',
       makeProxyAgain: 'Make the proxy again',
       nothingLoaded: 'Nothing loaded',

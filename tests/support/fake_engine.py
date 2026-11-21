@@ -489,6 +489,9 @@ class Fake:
             ``plugins.list`` was asked, in order.
         plugins: The plugins that read camera raw, as ``plugins.list`` lists them; none unless a
             test says.
+        raw_media: The media that is camera raw, as ``raw.status`` tells each (``id``, ``state``,
+            ``plugin``, and a ``message`` where it cannot be read); none unless a test says.
+            ``raw.get`` answers ``raw`` of media that is among them, and what the project sets.
         exchanged: What each ``timeline.export`` and ``timeline.import`` was asked, in order,
             each with the name of its method.
         exchange_notes: The notes that an export and an import answer of what was not carried.
@@ -560,6 +563,7 @@ class Fake:
         self.user_presets: list[dict[str, Any]] = []
         self.looked: list[tuple[str, dict[str, Any]]] = []
         self.plugins: list[dict[str, Any]] = []
+        self.raw_media: list[dict[str, Any]] = []
         self.exchanged: list[tuple[str, dict[str, Any]]] = []
         self.exchange_notes: list[dict[str, Any]] = []
         self.exchange_beyond: list[dict[str, Any]] = []
@@ -1395,6 +1399,68 @@ class Fake:
                     "installed": "braw" in claimed,
                 }
             ],
+        }
+
+    def raw_status(self, _asking: "Connection", params: dict[str, Any]) -> dict[str, Any]:
+        """The media that a test said is camera raw (``raw_media``), each as its plugin is."""
+        self.looked.append(("raw.status", copy.deepcopy(params)))
+        return {"media": copy.deepcopy(self.raw_media)}
+
+    def raw_get(self, _asking: "Connection", params: dict[str, Any]) -> dict[str, Any]:
+        """What the project sets of the developing of a clip or of media. No plugin is asked:
+        ``said`` is ``None``, as of media whose plugin cannot be used."""
+        self.looked.append(("raw.get", copy.deepcopy(params)))
+        project = self.project
+        clip: dict[str, Any] | None = None
+        if "clip" in params:
+            clips: list[dict[str, Any]] = [
+                one
+                for timeline in project["timelines"]
+                for track in timeline["tracks"]
+                for one in track.get("clips", [])
+            ]
+            clip = next((one for one in clips if one["id"] == params["clip"]), None)
+            if clip is None or clip["source"].get("kind") != "media":
+                message = f"there is no clip {params['clip']} of media"
+                missing = {"reason": "missing", "what": "clip", "id": params["clip"]}
+                raise RefusedError(-32602, message, missing)
+            wanted = clip["source"]["media"]
+        else:
+            wanted = params.get("media")
+        media = next((one for one in project["media"] if one["id"] == wanted), None)
+        if media is None:
+            message = f"there is no media {wanted}"
+            raise RefusedError(
+                -32602, message, {"reason": "missing", "what": "media", "id": wanted}
+            )
+        state = next((one for one in self.raw_media if one["id"] == media["id"]), None)
+        source = None if state is None else state["plugin"]["id"]
+        defaults: dict[str, Any] = project.get("raw", {})
+        levels: list[tuple[str, dict[str, Any] | None]] = [
+            ("clip", None if clip is None else clip.get("raw")),
+            ("media", media.get("raw")),
+            ("project", None if source is None else defaults.get(source)),
+        ]
+        in_force: dict[str, Any] = {}
+        set_at: dict[str, str] = {}
+        # Setting by setting, the first of the three places that says one.
+        for level, settings in levels:
+            for name, value in (settings or {}).items():
+                if name not in in_force:
+                    in_force[name] = value
+                    set_at[name] = level
+        return {
+            "media": media["id"],
+            "clip": None if clip is None else clip["id"],
+            "raw": state is not None,
+            "source": source,
+            "state": copy.deepcopy(state),
+            "settings": {
+                **{level: copy.deepcopy(settings) for level, settings in levels},
+                "in_force": copy.deepcopy(in_force),
+                "levels": set_at,
+            },
+            "said": None,
         }
 
     def render_cancel(self, asking: "Connection", params: dict[str, Any]) -> dict[str, Any]:

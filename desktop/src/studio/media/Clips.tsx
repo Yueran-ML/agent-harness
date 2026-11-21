@@ -11,6 +11,7 @@ import { MEDIA_DRAG } from './drag';
 import { layoutOf, placeIn, rowsSeen, tableOf } from './layout';
 import { NameField } from './NameField';
 import { usePoolText } from './poolWords';
+import { RawMark } from './rawStatus';
 import type { Sort } from './search';
 import { Thumbnail, type Thumbnails } from './Thumbnails';
 
@@ -29,7 +30,8 @@ const Row = memo(function Row({ media, place, count, told, said, chosen, loaded,
   const style: CSSProperties = { top, height, left: `${left}%`, width: `${width}%` };
   const name = rename ? <NameField name={media.name} onCommit={name => onRename(media.id, name)} onCancel={onCancel} />
     : <span className="pool-name" data-test="pool-name">{media.name}</span>;
-  const proxy = <ProxyLine standing={proxyStanding(media, told)} onMakeAgain={() => onMakeAgain(media.id)} />;
+  // Its proxy as it stands, and, of camera raw that cannot be read now, why not.
+  const proxy = <><ProxyLine standing={proxyStanding(media, told)} onMakeAgain={() => onMakeAgain(media.id)} /><RawMark media={media.id} /></>;
   return <li role="option" className="pool-item" aria-selected={chosen} aria-current={loaded || undefined} aria-posinset={place + 1} aria-setsize={count}
     tabIndex={tabbable ? 0 : -1} title={media.path} style={style} onClick={event => onChoose(media.id, event)} onDoubleClick={() => onLoad(media.id)}
     draggable={!rename} onDragStart={event => onDrag(media.id, event.dataTransfer)} data-test="pool-item" data-media={media.id}>

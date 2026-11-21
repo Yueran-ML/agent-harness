@@ -5,6 +5,7 @@ import { timecode } from '../timecode';
 import { ClipView, shownKind, shownName } from './ClipView';
 import type { Item } from './clipIndex';
 import { TimelineClock } from './clock';
+import { NestedTimelines } from './nested';
 import { CoarseLane, type LaneTick } from './CoarseLane';
 import { spanStyle, transitionSpan, visible } from './geometry';
 import { MARKER_HEX, type ShownMarker } from './markers';
@@ -80,6 +81,8 @@ export const TrackRow = memo(function TrackRow({ timeline, track, media, rate, s
   const words = all.label.studio.timeline;
   // Where a thing lies is said by the clock of the timeline, as a clip drawn as an element says it.
   const clock = useContext(TimelineClock) ?? rate;
+  // The names of the other timelines, which a clip cut from one is called by.
+  const nested = useContext(NestedTimelines);
   const lane = useRef<HTMLDivElement>(null);
   const transitions = useMemo(() => {
     if (track.kind === 'subtitle') return [];
@@ -103,9 +106,9 @@ export const TrackRow = memo(function TrackRow({ timeline, track, media, rate, s
   // What a coarse lane is told of each thing: the kind that names its colours, what it is called, and whether it is off.
   const kindOf = useCallback((item: Item) => (kind !== 'subtitle' && isClip(item) ? shownKind(item, kind) : 'cue'), [kind]);
   const titleOf = useCallback((item: Item) => {
-    const name = !isClip(item) ? (item as Item & { text?: string }).text ?? '' : shownName(item, item.source.kind === 'media' ? media.get(item.source.media) : undefined, words.color);
+    const name = !isClip(item) ? (item as Item & { text?: string }).text ?? '' : shownName(item, item.source.kind === 'media' ? media.get(item.source.media) : undefined, words.color, nested);
     return `${name} · ${timecode(item.start, clock)} – ${timecode(item.start + item.length, clock)}`;
-  }, [media, words.color, clock]);
+  }, [media, words.color, clock, nested]);
   const offOf = useCallback((item: Item) => isClip(item) && !item.enabled, []);
   return <div className="timeline-track" data-track={track.id} data-kind={track.kind} data-mixer-selected={mixerSelected || undefined} data-enabled={track.enabled} data-locked={track.locked} data-keys={keysHeight > 0 || undefined}
     style={{ height: height + keysHeight, boxShadow: track.color ? `inset 3px 0 ${track.color}` : undefined, ...(keysHeight > 0 ? { '--keys': `${keysHeight}px` } : null) } as CSSProperties}>

@@ -1,7 +1,8 @@
-import { memo, useCallback, useEffect, useRef, useState, type MouseEvent, type PointerEvent } from 'react';
+import { memo, useCallback, useContext, useEffect, useRef, useState, type MouseEvent, type PointerEvent } from 'react';
 import { Film, Link2 } from 'lucide-react';
 import { useWords } from '../../app/locale';
 import type { Media, Rate } from '../engine';
+import { NestedTimelines, nestedName } from '../timeline/nested';
 import type { Thumbnails } from '../media/Thumbnails';
 import { rateOf, timecode } from '../timecode';
 import { badgesOf, sourceFrameAt, type ColorClip } from './clips';
@@ -95,8 +96,12 @@ const Thumbnail = memo(function Thumbnail({ entry, media, rate, cache, current, 
   const first = sourceFrameAt(clip, 0, rate, media);
   const press = useRef<{ x: number; scrubbing: boolean } | null>(null);
   const [scrubbed, setScrubbed] = useState<number | null>(null);
-  const name = clip.source.kind === 'media' ? media?.name ?? '' : clip.source.kind === 'title' ? clip.source.text : labels.solidColor;
-  const codec = clip.source.kind === 'media' ? media?.facts.video?.codec ?? '' : clip.source.kind === 'title' ? labels.title : labels.solidColor;
+  const nested = useContext(NestedTimelines);
+  // A clip that is cut from another timeline is called by that timeline, and has no codec to say.
+  const name = clip.source.kind === 'media' ? media?.name ?? '' : clip.source.kind === 'nested' ? nestedName(clip.source, nested)
+    : clip.source.kind === 'title' ? clip.source.text : labels.solidColor;
+  const codec = clip.source.kind === 'media' ? media?.facts.video?.codec ?? '' : clip.source.kind === 'nested' ? ''
+    : clip.source.kind === 'title' ? labels.title : labels.solidColor;
   const offsetAt = (event: PointerEvent) => {
     const bounds = event.currentTarget.getBoundingClientRect();
     const along = bounds.width > 0 ? (event.clientX - bounds.left) / bounds.width : 0;

@@ -67,6 +67,10 @@ const OF_THE_MAIN_PROCESS = [
 /** Methods that the desktop does not call, and why. */
 const NOT_CALLED: Record<string, string> = {
   'media.inspect': 'the migration of older projects by the agent (Python) reads media so',
+  // A project in short and by pages, for a client that does not keep it whole: the page keeps the project (`project.get`).
+  'project.summary': 'the overview of a large project that the agent (Python) tells',
+  'timeline.clips': 'the pages of clips that the agent (Python) tells of a large project',
+  'media.list': 'the pages of media that the agent (Python) tells of a large project',
   // Until the dialogs that exchange a timeline with other editors are built (plan of phase 5, T20): these name files too.
   'transport.frame_digest': 'a hook of the tests of the engine (`--test-hooks`)',
   'view.detach': 'the view goes with its window',

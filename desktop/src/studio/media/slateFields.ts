@@ -20,6 +20,23 @@ export const LONGEST_SLATE_FIELD = 255;
 /** What `field` of `media` says, or nothing where it is not set. */
 export const slateOf = (media: Media, field: SlateField): string => media.slate?.[field] ?? '';
 
+/**
+ * What each field says in all of `media`: the text that every one of them has (nothing where none
+ * has any), or null where they differ or there are none. Each field is looked at until two media
+ * differ in it, so that a bin of twenty thousand chosen whole costs a look at each and no more.
+ */
+export function slatesOf(media: readonly Media[]): Record<SlateField, string | null> {
+  const said: Record<SlateField, string | null> = { camera: null, angle: null, scene: null, shot: null, take: null };
+  if (media.length === 0) return said;
+  for (const field of SLATE_FIELDS) {
+    const first = slateOf(media[0], field);
+    let same = true;
+    for (let at = 1; at < media.length && same; at += 1) same = slateOf(media[at], field) === first;
+    said[field] = same ? first : null;
+  }
+  return said;
+}
+
 /** What is typed as it is kept: without the blanks at its ends, no longer than a field may be, and null where nothing is left. */
 export function slateValue(typed: string): string | null {
   const text = [...typed.trim()].slice(0, LONGEST_SLATE_FIELD).join('').trim();

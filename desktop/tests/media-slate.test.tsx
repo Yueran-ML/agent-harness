@@ -12,7 +12,7 @@ import { COLUMN_IDS, columnOf, type Said } from '../src/studio/media/columns';
 import { MediaPool } from '../src/studio/MediaPool';
 import { found, MediaIndex, sortedBy, termsOf } from '../src/studio/media/search';
 import { SlatePanel } from '../src/studio/media/SlatePanel';
-import { LONGEST_SLATE_FIELD, SLATE_FIELDS, SLATE_WORDS, slateOf, slateOps, slateValue } from '../src/studio/media/slateFields';
+import { LONGEST_SLATE_FIELD, SLATE_FIELDS, SLATE_WORDS, slateOf, slateOps, slatesOf, slateValue } from '../src/studio/media/slateFields';
 import { likeABrowser } from './mounted';
 
 beforeEach(() => { likeABrowser(); });
@@ -49,6 +49,15 @@ describe('the transaction that sets a field of the media chosen', () => {
     expect(slateValue('  Wide left ')).toBe('Wide left');
     expect(slateValue('')).toBeNull();
     expect([...slateValue('场'.repeat(LONGEST_SLATE_FIELD + 20))!]).toHaveLength(LONGEST_SLATE_FIELD);
+  });
+});
+
+describe('what the fields say of the media chosen', () => {
+  it('is what every one of them has, nothing where none has any, and null where they differ or none is chosen', () => {
+    expect(slatesOf([wide])).toEqual({ camera: 'A', angle: 'Wide', scene: '12', shot: '4b', take: '3' });
+    expect(slatesOf([wide, close])).toEqual({ camera: null, angle: null, scene: '12', shot: null, take: null });
+    expect(slatesOf([plain, plain])).toEqual({ camera: '', angle: '', scene: '', shot: '', take: '' });
+    expect(slatesOf([])).toEqual({ camera: null, angle: null, scene: null, shot: null, take: null });
   });
 });
 

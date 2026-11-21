@@ -5296,8 +5296,19 @@ fn check_cue(cue: &Cue) -> Result<(), OpError> {
 }
 
 /// Check that a clip covers no frame that one of `clips`, other than itself, covers.
+///
+/// The clips are those of a track: in the order of their start, each lasting a frame at least
+/// and none covering a frame of another, as [`put`] and the checks of a track keep them
+/// ([`Project::validate`]). So those that cover a frame of the clip lie together: the first of
+/// them is the first that ends after the clip starts, found by halving the clips, and the
+/// others follow it for as long as they start before the clip ends.
 fn check_room(clips: &[Clip], clip: &Clip) -> Result<(), OpError> {
-    match clips.iter().find(|c| c.id != clip.id && overlap(c, clip)) {
+    let first = clips.partition_point(|c| end_of(c) <= i128::from(clip.start));
+    let other = clips[first..]
+        .iter()
+        .take_while(|c| i128::from(c.start) < end_of(clip))
+        .find(|c| c.id != clip.id);
+    match other {
         Some(other) => Err(OpError::Overlap {
             with: other.id.clone(),
         }),
@@ -9849,5 +9860,51 @@ mod tests {
         assert_eq!(clips[4].link.as_deref(), Some("pair"));
         assert_eq!(clips[5].link, None);
         assert_eq!(project.next_id, 3);
+    }
+
+    #[test]
+    fn the_room_of_a_clip_among_those_of_a_track_is_found_as_by_looking_at_each_of_them() {
+        // The room of a clip, found as it was: by looking at every clip of the track.
+        fn looked(clips: &[Clip], clip: &Clip) -> Result<(), OpError> {
+            match clips.iter().find(|c| c.id != clip.id && overlap(c, clip)) {
+                Some(other) => Err(OpError::Overlap {
+                    with: other.id.clone(),
+                }),
+                None => Ok(()),
+            }
+        }
+        // 40 clips of 1 to 7 frames, each after the one before it, with or without a gap.
+        let mut clips = vec![];
+        let mut start = 3;
+        for k in 0..40_i64 {
+            let length = 1 + (k * 5) % 7;
+            clips.push(clip(&format!("k{k}"), "m1", start, length));
+            start += length + [0, 0, 2, 9][usize::try_from(k % 4).unwrap()];
+        }
+        let end = start + 5;
+        // A new clip anywhere among them, of any length; and each of them moved or trimmed to
+        // anywhere, which is not in its own way.
+        for begins in -2..end {
+            for length in [1, 2, 3, 8, 30, 400] {
+                let new = clip("new", "m1", begins, length);
+                assert_eq!(check_room(&clips, &new), looked(&clips, &new));
+                for which in [0, 1, 17, 38, 39] {
+                    let own = clip(&clips[which].id, "m1", begins, length);
+                    assert_eq!(
+                        check_room(&clips, &own),
+                        looked(&clips, &own),
+                        "{} at {begins} for {length}",
+                        own.id
+                    );
+                }
+            }
+        }
+        // A track with no clip has room for any, and one clip is in the way of another.
+        let new = clip("new", "m1", 0, 10);
+        assert_eq!(check_room(&[], &new), Ok(()));
+        assert_eq!(
+            check_room(&clips[..1], &new),
+            Err(OpError::Overlap { with: "k0".into() })
+        );
     }
 }

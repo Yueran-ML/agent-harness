@@ -504,4 +504,34 @@ mod tests {
             6
         );
     }
+
+    #[test]
+    fn a_clip_made_longer_begins_as_much_earlier_in_whatever_it_is_cut_from() {
+        let rate = Rate { num: 25, den: 1 };
+        let begins = Time {
+            ticks: 15360,
+            scale: 15360,
+        };
+        // 4 frames of 25 a second, in ticks of 1/15360 of a second, rounded down.
+        let earlier = 15360 - 4 * 15360 / 25;
+        let mut of_media = Clip::of_media("c1", "m1", begins, 20, 10);
+        let mut of_track = Clip::of_nested("c2", "t2", "V1", begins, 20, 10);
+        for clip in [&mut of_media, &mut of_track] {
+            lengthen(clip, rate, 4, 2);
+            assert_eq!((clip.start, clip.length), (16, 16));
+            assert_eq!(clip.source_in().map(|time| time.ticks), Some(earlier));
+        }
+        // A colour begins nowhere, and is made longer on the timeline alone.
+        let colour = Source::Color {
+            color: columbina_model::Rgba([0, 0, 0, 255]),
+        };
+        let mut drawn = Clip::new("c3", colour, 20, 10);
+        lengthen(&mut drawn, rate, 4, 2);
+        assert_eq!((drawn.start, drawn.length), (16, 16));
+        assert_eq!(drawn.source_in(), None);
+        // What a clip of a track of another timeline is cut from is not found yet: it has
+        // no handles, so it is not made longer.
+        let project = Project::sample();
+        assert_eq!(handles_of(&of_track, &project, rate, 8), (0, 0));
+    }
 }

@@ -1167,9 +1167,9 @@ impl State {
             .iter()
             .all(|op| matches!(op, Op::SetMediaStreams { .. }))
         {
-            self.save_and_draw_unseen();
+            self.save_and_draw_unseen(applied);
         } else {
-            self.save_and_draw();
+            self.save_and_draw(applied);
         }
         let done = serde_json::value::to_raw_value(&applied.done)
             .expect("an operation is written as JSON");
@@ -1202,7 +1202,7 @@ impl State {
         if begins {
             self.flush();
         }
-        self.save_and_draw();
+        self.save_and_draw(applied);
         let done = serde_json::value::to_raw_value(&applied.done)
             .expect("an operation is written as JSON");
         let held = self.held.get_or_insert_with(|| Held {
@@ -1248,10 +1248,11 @@ impl State {
         self.took_media(&held.done);
     }
 
-    /// Save the project as it is now, and have the transport draw it.
-    fn save_and_draw(&mut self) {
+    /// Keep the project as it is now, which `applied` made of the one before, and have the
+    /// transport draw it.
+    fn save_and_draw(&mut self, applied: &Applied) {
         self.window_project_changed();
-        self.save_and_draw_unseen();
+        self.save_and_draw_unseen(applied);
     }
 
     /// As [`State::save_and_draw`], for a change that nothing shown depends on: what the Window
@@ -1261,10 +1262,14 @@ impl State {
     /// (`History::snapshot`), and none a copy of it: telling them costs the same for a large
     /// project as for a small one. The saver writes on its own thread and the monitors draw on
     /// theirs, each the project that it was given, whatever is done to the history after.
-    fn save_and_draw_unseen(&mut self) {
+    ///
+    /// The saver is told what was done as well, and keeps the revision by a record of it in
+    /// the journal of the project, not by writing the project again (`Saver::committed`): so
+    /// every revision of the history comes through here, in order, with what made it.
+    fn save_and_draw_unseen(&mut self, applied: &Applied) {
         let project = self.history.snapshot();
         if let Some(saver) = &self.saver {
-            saver.changed(Arc::clone(&project));
+            saver.committed(Arc::clone(&project), applied.next_id, &applied.done);
         }
         if let Some(transport) = &self.transport {
             transport.project_changed(&project, self.history.revision());

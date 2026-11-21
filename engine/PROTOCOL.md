@@ -755,6 +755,15 @@ original bytes are kept once in `project.schema1.json`, `project.schema2.json`,
 `project.schema3.json`, `project.schema4.json` or `project.schema5.json`.
 Unknown fields are refused. `project.get` and `project.changed` are the source of truth for
 clients; a client must not write `project.json` itself.
+`project.json` is the project as it was last written whole. The engine keeps each revision
+after it as a record at the end of `project.journal` beside it (the `done` and `next_id` of
+`project.changed`, flushed at most every 500 ms), and writes `project.json` again only as it
+ends, once the journal holds more than 64 MiB or 50 000 records, and once nothing has changed
+for 5 minutes; the journal then begins again. Opening a project reads `project.json` and does
+the whole records of the journal to it: a record at the end that was not written whole is
+dropped, and a journal of another `project.json` is not read. So a program that reads
+`project.json` alone, without the engine, may read a project that is older than the one that
+the engine opens; a copy of a project is both files.
 Within schema 6 a timeline may have `start_timecode` and `markers`, a clip `name` and `markers`,
 and the facts of media `timecode` and `reel` (see Markers, timecode and names below): each is
 written only where it is there, so a project without them is written as it was, and a project

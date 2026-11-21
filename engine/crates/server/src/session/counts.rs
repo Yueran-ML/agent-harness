@@ -57,7 +57,7 @@ const M: Today = Today {
     copies_a_step_back: 2,    // from reading, to be set by the first run
     told_a_trim: 2_500,       // from reading, to be set by the first run
     told_a_ripple: 600_000,   // from reading, to be set by the first run
-    told_a_move: 2_500,       // from reading, to be set by the first run
+    told_a_move: 6_000,       // 4680 at the first run (2026-11-21)
     told_the_wheel: 80_000,   // from reading, to be set by the first run
     told_a_step_back: 70_000, // from reading, to be set by the first run
 };

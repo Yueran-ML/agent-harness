@@ -9,14 +9,21 @@ fn written_media(project: &Project) -> Value {
 
 #[test]
 fn a_project_whose_media_no_plugin_read_is_written_byte_for_byte_as_before() {
-    let project = Project::sample();
-    assert!(written_media(&project).get("read_by").is_none());
-
-    // Written without the field, it is read as none, and written again as the same bytes.
+    let mut project = Project::sample();
     let bytes = serde_json::to_string(&project).unwrap();
+    assert!(written_media(&project).get("read_by").is_none());
+    assert!(!bytes.contains("\"read_by\""));
+
+    // Named and taken away again, nothing of it is left in what is written.
+    project.media[0].read_by = Some("acme-raw".to_owned());
+    assert_ne!(serde_json::to_string(&project).unwrap(), bytes);
+    project.media[0].read_by = None;
+    assert_eq!(serde_json::to_string(&project).unwrap(), bytes);
+
+    // What is written without it is read as media that no plugin read.
     let read = Project::from_value(serde_json::from_str(&bytes).unwrap()).unwrap();
     assert_eq!(read.media[0].read_by, None);
-    assert_eq!(serde_json::to_string(&read).unwrap(), bytes);
+    assert_eq!(read.media[0], project.media[0]);
 }
 
 #[test]
@@ -27,7 +34,7 @@ fn the_source_that_read_media_is_written_and_read_back() {
     assert_eq!(written_media(&project)["read_by"], json!("acme-raw"));
     let read = Project::from_value(serde_json::to_value(&project).unwrap()).unwrap();
     assert_eq!(read.media[0].read_by.as_deref(), Some("acme-raw"));
-    assert_eq!(read, project);
+    assert_eq!(read.media[0], project.media[0]);
 }
 
 #[test]

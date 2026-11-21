@@ -152,4 +152,25 @@ fn a_recording_of_something_else_and_a_silent_one_are_listed_and_not_laid() {
     assert_eq!(four.placed.len(), 3);
     assert_eq!(four.unplaced.len(), 1);
     assert_eq!(four.unplaced[0].index, 3);
+    // And three: the recorder, the distant camera, and as the third the one that is of
+    // something else, which is not laid.
+    let kept = [0, 1, 3];
+    let three: Vec<Pair> = pairs
+        .iter()
+        .filter(|pair| kept.contains(&pair.first) && kept.contains(&pair.second))
+        .map(|pair| Pair {
+            first: pair.first.min(2),
+            second: pair.second.min(2),
+            outcome: pair.outcome,
+        })
+        .collect();
+    assert_eq!(three.len(), 3);
+    let placement = place(3, &three, &PlaceOptions::default());
+    let starts = self::starts(&placement);
+    assert_eq!(starts.len(), 2);
+    assert_eq!(starts[0], (0, 0));
+    assert!((starts[1].1 - 160_137).abs() <= 1, "{starts:?}");
+    assert_eq!(placement.unplaced.len(), 1);
+    assert_eq!(placement.unplaced[0].index, 2);
+    assert_ne!(placement.unplaced[0].reason, Reason::Silent);
 }

@@ -13,9 +13,10 @@
 //!
 //! The sums of products of all lags are had at once by a transform of Fourier (the inverse of
 //! the spectrum of the one times the conjugate of that of the other, both padded with nothing
-//! to the power of two that holds them end to end), and the sums of squares from running sums:
-//! an hour against an hour is three transforms of 2^20 numbers and one pass over the lags, tens
-//! of milliseconds, in about 25 MB.
+//! to the power of two that holds them end to end), and the sums of squares from running sums.
+//! The spectrum of the first recording is made once; each block of the second (see Long
+//! recordings) then costs two transforms and one pass over the lags. An hour against an hour
+//! is twelve blocks against transforms of 2^19 numbers: tenths of a second, in about 15 MB.
 //!
 //! # The confidence
 //!

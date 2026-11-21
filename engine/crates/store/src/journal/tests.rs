@@ -1,8 +1,14 @@
 //! The journal: that a project is opened as its file with its records done to it, whatever the
 //! engine was doing when it ended, and that a change is kept for what it holds.
 //!
-//! The numbers of the last test are upper bounds, in the table [`MOST`]: guesses, each to be
-//! set by its first run.
+//! The numbers of the last tests are upper bounds, in the tables [`M`] and [`L`]: guesses,
+//! each to be set by its first run. The test of the middle size runs with the others; that of
+//! a film writes its file of more than a gigabyte once, and is run by name, in a release
+//! build:
+//!
+//! ```text
+//! cargo test --release -p columbina-store --lib journal -- --include-ignored --nocapture
+//! ```
 
 use std::thread;
 use std::time::{Duration, Instant};
@@ -16,22 +22,29 @@ use super::*;
 use crate::samples::write_large;
 use crate::{Limits, Saver, Store, PROJECT_TMP};
 
-/// The most that the journal may come to hold of the session on the middle size.
+/// The most that the journal may come to hold of the session on one size.
 struct Most {
     /// Bytes of the records of one step of the session: a trim, a ripple, a move, the whole
     /// drag of the wheel (60 revisions), a step back or forth. The largest is the ripple,
     /// which holds each clip that it cuts in two.
     a_step: u64,
-    /// Bytes of the records of the whole session: beside it, the file of the project is some
-    /// 40 MB, and was written whole for each of the 65 revisions before the journal.
+    /// Bytes of the records of the whole session: beside it, the file of the project was
+    /// written whole for each of the 65 revisions before the journal (`tests/large.rs`).
     the_session: u64,
 }
 
 /// The middle size. Guesses, from what the clients are told of the same steps
 /// (`server/src/session/counts.rs`).
-const MOST: Most = Most {
+const M: Most = Most {
     a_step: 1_000_000,      // a guess, to be set by the first run
     the_session: 3_000_000, // a guess, to be set by the first run
+};
+
+/// A film. The session is what the plan of phase 6 holds the journal to (4 MB); a step is a
+/// guess.
+const L: Most = Most {
+    a_step: 2_000_000,      // a guess, to be set by the first run
+    the_session: 4_000_000, // the plan's number, never measured
 };
 
 /// The seed of the projects of the benchmarks.
@@ -611,15 +624,19 @@ fn read(change: &serde_json::Value) -> Change {
     serde_json::from_value(change.clone()).unwrap()
 }
 
-#[test]
-fn the_session_on_the_middle_size_is_kept_by_records_of_what_it_changed() {
+/// Write a project of `size`, do the session on it through a saver, and hold what the journal
+/// comes to hold to `most`.
+fn keep(size: Size, most: &Most) {
     let dir = tempfile::tempdir().unwrap();
-    let (store, project) = write_large(dir.path(), &Spec::of(Size::M), SEED).unwrap();
+    let (store, project) = write_large(dir.path(), &Spec::of(size), SEED).unwrap();
     let file = fs::metadata(store.project_path()).unwrap().len();
     let steps = session(&project);
     let mut history = History::new(project);
     let saver = saver(&store, NEVER);
-    let mut bounds = Bounds::of("store: the journal of the session on M");
+    let mut bounds = Bounds::of(format!(
+        "store: the journal of the session on {}",
+        size.name()
+    ));
     let mut same = |change: Change, _: &[Op]| change;
 
     for (at, step) in steps.iter().enumerate() {
@@ -654,7 +671,7 @@ fn the_session_on_the_middle_size_is_kept_by_records_of_what_it_changed() {
         bounds.hold(
             format!("bytes of the records of step {at}, {}", step.name()),
             saver.appended() - before,
-            MOST.a_step,
+            most.a_step,
         );
     }
 
@@ -663,7 +680,7 @@ fn the_session_on_the_middle_size_is_kept_by_records_of_what_it_changed() {
     bounds.hold(
         "bytes of the records of the session",
         saver.appended(),
-        MOST.the_session,
+        most.the_session,
     );
     // The records lead from the file to the project as it was edited.
     let (_, kept) = Store::open(dir.path()).unwrap();
@@ -672,4 +689,15 @@ fn the_session_on_the_middle_size_is_kept_by_records_of_what_it_changed() {
     let (_, again) = Store::open(dir.path()).unwrap();
     assert_eq!(&again, history.project(), "what was saved is read back");
     bounds.finish();
+}
+
+#[test]
+fn the_session_on_the_middle_size_is_kept_by_records_of_what_it_changed() {
+    keep(Size::M, &M);
+}
+
+#[test]
+#[ignore = "a film is more than a gigabyte on disk: run by name, in a release build"]
+fn the_session_on_a_film_is_kept_by_records_of_what_it_changed() {
+    keep(Size::L, &L);
 }

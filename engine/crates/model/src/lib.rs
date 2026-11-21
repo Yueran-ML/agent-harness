@@ -7,6 +7,7 @@ pub mod audio;
 pub mod catalog;
 pub mod color;
 pub mod color_management;
+pub mod count;
 pub mod edit;
 pub mod fusion;
 pub mod grade;

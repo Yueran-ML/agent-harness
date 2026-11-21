@@ -278,11 +278,10 @@ fn track_at(t: &Timeline, project: &Project, track: &Track, frame: i64, layers: 
         });
         return;
     }
-    if let Some(clip) = track
-        .clips
-        .iter()
-        .find(|c| c.start <= frame && frame < c.end())
-    {
+    if let Some(clip) = track.clips.iter().find(|c| {
+        crate::count::looked();
+        c.start <= frame && frame < c.end()
+    }) {
         layers.extend(layer(t, project, track, clip, frame, 1.0));
     }
 }
@@ -320,7 +319,10 @@ fn layer(
     let at = at as f64;
     let content = match &clip.source {
         Source::Media { media, source_in } => {
-            let found = project.media.iter().find(|m| m.id == *media)?;
+            let found = project.media.iter().find(|m| {
+                crate::count::looked();
+                m.id == *media
+            })?;
             // The place that the frame shows, as `span::source_tick` counts it.
             let reading = Reading::of(clip);
             let mut tick = reading.tick(k, t.rate, source_in.scale);
@@ -443,7 +445,12 @@ fn single(value: f64) -> f32 {
 
 /// The two clips of a transition, on its track.
 fn clips_of<'a>(track: &'a Track, transition: &Transition) -> Option<(&'a Clip, &'a Clip)> {
-    let find = |id: &str| track.clips.iter().find(|c| c.id == id);
+    let find = |id: &str| {
+        track.clips.iter().find(|c| {
+            crate::count::looked();
+            c.id == id
+        })
+    };
     Some((find(&transition.left)?, find(&transition.right)?))
 }
 
@@ -1049,7 +1056,10 @@ pub fn cues_at(t: &Timeline, frame: i64) -> Vec<&Cue> {
         .iter()
         .filter(|r| r.kind == TrackKind::Subtitle && r.enabled)
         .flat_map(|r| &r.cues)
-        .filter(|q| q.start <= frame && frame < q.start.saturating_add(q.length))
+        .filter(|q| {
+            crate::count::looked();
+            q.start <= frame && frame < q.start.saturating_add(q.length)
+        })
         .collect()
 }
 

@@ -10,6 +10,10 @@ workspace = true
 [features]
 # Project::sample, a small project for the tests of this crate and of the crates that use it.
 sample = []
+# What the benchmarks count (see `count`): each copy of a whole project, and what the searches
+# of `resolve` look at. Only tests turn it on; without it nothing is counted and a project is
+# copied by the derived Clone.
+count = []
 
 [dependencies]
 # The track data of a window (T24), kept with its window.
@@ -21,5 +25,5 @@ thiserror.workspace = true
 
 [dev-dependencies]
 # The crate itself with Project::sample, for the tests in tests/.
-columbina-model = { path = ".", features = ["sample"] }
+columbina-model = { path = ".", features = ["sample", "count"] }
 proptest.workspace = true

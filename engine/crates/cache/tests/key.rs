@@ -4,9 +4,12 @@
 //! Selecting is not here: what is selected is not in the project at all, so it cannot be in a
 //! key that is made of the project.
 
-use columbina_cache::{key_of_value, Beside, Engine, Key, Keys, Outside, CACHE_VERSION};
+use columbina_cache::{
+    key_of_value, Beside, Engine, Key, Keys, Outside, CACHE_VERSION, CLIP_AFTER_SOURCE, CLIP_NEVER,
+    GROUP_NEVER, MEDIA_NEVER, TRANSITION_NEVER,
+};
 use columbina_model::grade::Group;
-use columbina_model::project::{Clip, Project, Track, TrackKind};
+use columbina_model::project::{Clip, Project, Track, TrackKind, Transition};
 use columbina_model::{Science, Time};
 use serde_json::{json, Map, Value};
 
@@ -444,4 +447,123 @@ fn two_clips_of_the_same_source_and_settings_share_the_keys_of_their_frames() {
 
     assert_eq!(keys.clip_frame("c3", 207), keys.clip_frame("c1", 7));
     assert_eq!(keys.span_frame(207), keys.span_frame(7));
+}
+
+/// The sample with a second clip, `c3`, after `c1` on its track (the frames 100 to 199), and a
+/// transition of `kind` that lasts `length` frames about their cut.
+fn with_transition(kind: &str, length: i64) -> Project {
+    let mut project = Project::sample();
+    let source_in = Time {
+        ticks: 0,
+        scale: 15360,
+    };
+    let transition: Transition = serde_json::from_value(json!({
+        "id": "x1",
+        "kind": kind,
+        "left": "c1",
+        "right": "c3",
+        "length": length,
+        "align": "center",
+    }))
+    .unwrap();
+    let track = &mut project.timelines[0].tracks[0];
+    track
+        .clips
+        .push(Clip::of_media("c3", "m1", source_in, 100, 100));
+    track.transitions.push(transition);
+    project
+}
+
+#[test]
+fn a_transition_changes_the_span_about_its_cut_and_nowhere_else_and_what_it_is_known_by_changes_nothing(
+) {
+    let mut cut = with_transition("dissolve", 10);
+    cut.timelines[0].tracks[0].transitions.clear();
+    let cut = keys(&cut);
+    let dissolve = keys(&with_transition("dissolve", 10));
+
+    for frame in [95, 100, 104] {
+        assert_ne!(
+            dissolve.span_frame(frame),
+            cut.span_frame(frame),
+            "at {frame}"
+        );
+    }
+    for frame in [50, 150] {
+        assert_eq!(
+            dissolve.span_frame(frame),
+            cut.span_frame(frame),
+            "at {frame}"
+        );
+    }
+    // The picture of the source side of each clip is what it was.
+    assert_eq!(dissolve.clip_frame("c1", 95), cut.clip_frame("c1", 95));
+    assert_eq!(dissolve.clip_frame("c3", 104), cut.clip_frame("c3", 104));
+
+    let dip = keys(&with_transition("dip_black", 10));
+    assert_ne!(dip.span_frame(100), dissolve.span_frame(100));
+    let longer = keys(&with_transition("dissolve", 12));
+    assert_ne!(longer.span_frame(100), dissolve.span_frame(100));
+
+    let mut renamed = with_transition("dissolve", 10);
+    renamed.timelines[0].tracks[0].transitions[0].id = "x9".into();
+    assert_eq!(keys(&renamed).span_frame(100), dissolve.span_frame(100));
+}
+
+#[test]
+fn every_field_that_is_named_as_deciding_no_pixel_is_a_field_that_is_written() {
+    // A name in these lists that no field has any more takes nothing out of a key: the field
+    // that was renamed is then in the keys again, which is safe and is not what was meant.
+    let mut clip = Project::sample().timelines[0].tracks[0].clips[0].clone();
+    clip.name = Some("Interview".into());
+    let written = serde_json::to_value(&clip).unwrap();
+    // Written only where it has something to say.
+    let left_out = ["markers"];
+    for name in CLIP_NEVER.iter().chain(CLIP_AFTER_SOURCE) {
+        assert!(
+            written.get(*name).is_some() || left_out.contains(name),
+            "{name} of a clip"
+        );
+    }
+
+    let media = serde_json::to_value(&Project::sample().media[0]).unwrap();
+    let left_out = [
+        "proxy",
+        "audio_config",
+        "facts.timecode",
+        "facts.reel",
+        "facts.time_reference",
+    ];
+    for path in MEDIA_NEVER {
+        let pointer = format!("/{}", path.replace('.', "/"));
+        assert!(
+            media.pointer(&pointer).is_some() || left_out.contains(path),
+            "{path} of media"
+        );
+    }
+
+    let group = serde_json::to_value(Group::new("k1", "Day")).unwrap();
+    for name in GROUP_NEVER {
+        assert!(group.get(*name).is_some(), "{name} of a group");
+    }
+
+    let project = with_transition("dissolve", 10);
+    let transition = serde_json::to_value(&project.timelines[0].tracks[0].transitions[0]).unwrap();
+    for name in TRANSITION_NEVER {
+        assert!(transition.get(*name).is_some(), "{name} of a transition");
+    }
+}
+
+#[test]
+fn a_field_of_a_clip_that_no_list_names_is_in_its_keys() {
+    // What a field that the model gains tomorrow will do: nothing names it, so it is hashed.
+    // The stabilizer and the speed points are such fields today.
+    let before = pair(&Project::sample());
+    let mut project = Project::sample();
+    set(c1(&mut project), "/retime_process", json!("optical_flow"));
+
+    let now = pair(&project);
+
+    assert_ne!(now.0, before.0);
+    assert_ne!(now.1, before.1);
 }

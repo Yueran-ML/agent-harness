@@ -264,6 +264,13 @@ pub enum CacheError {
         /// How long the entry is.
         bytes: u64,
     },
+    /// The folder of the entries is a link or a junction that leads elsewhere: it is not
+    /// followed.
+    #[error("the folder of the cache {path:?} leads elsewhere and is not followed")]
+    Redirected {
+        /// The folder.
+        path: PathBuf,
+    },
     /// An entry that cannot be: of no frame, of too many, or a proxy.
     #[error("an entry of the cache covers at least one frame and is not a proxy")]
     Entry,
@@ -482,10 +489,21 @@ impl Store {
     /// read.
     ///
     /// # Errors
-    /// The folder cannot be made or listed.
+    /// The folder cannot be made or listed, or is a link that leads elsewhere.
     pub fn open(cache_dir: &Path, budget: Budget) -> Result<Self, CacheError> {
-        let dir = cache_dir.join(RENDER_DIR);
-        fs::create_dir_all(&dir).map_err(failed(&dir))?;
+        // As the thumbnails and the waveforms have it: a folder that a link or a junction
+        // leads out of the project is never followed, the more so as files are deleted here.
+        fs::create_dir_all(cache_dir).map_err(failed(cache_dir))?;
+        let root = cache_dir.canonicalize().map_err(failed(cache_dir))?;
+        let dir = root.join(RENDER_DIR);
+        match fs::create_dir(&dir) {
+            Ok(()) => {}
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
+            Err(source) => return Err(CacheError::Io { path: dir, source }),
+        }
+        if dir.canonicalize().map_err(failed(&dir))? != dir {
+            return Err(CacheError::Redirected { path: dir });
+        }
         let (clock, used) = times_of_use(&dir);
         let mut store = Self {
             index: Index {
@@ -520,9 +538,15 @@ impl Store {
             .file_name()
             .and_then(std::ffi::OsStr::to_str)
             .unwrap_or_default();
-        if name.ends_with(PART) {
-            let _ = fs::remove_file(path);
-            self.skip(path, Why::Leftover);
+        if let Some(whole) = name.strip_suffix(PART) {
+            // Only what the store itself was writing: a file in the making of anything else
+            // is not the store's to delete.
+            if named(whole).is_some() || whole == INDEX_FILE {
+                let _ = fs::remove_file(path);
+                self.skip(path, Why::Leftover);
+            } else {
+                self.skip(path, Why::Foreign);
+            }
             return;
         }
         let Some((key, format)) = named(name) else {
@@ -773,6 +797,22 @@ impl Store {
         }
         self.index.remove(key, format);
         Ok(true)
+    }
+
+    /// Every entry that no timeline asks for deleted, but those that are being read: what
+    /// "delete the render cache: unused" does. `live` says whether a timeline of the project
+    /// still asks for the frame of a key. The entries that were deleted, in no order.
+    pub fn delete_unused(&mut self, live: &dyn Fn(Key) -> bool) -> Vec<Evicted> {
+        let unused = self
+            .index
+            .records()
+            .filter(|record| !self.held.contains_key(&(record.key, record.format)))
+            .filter(|record| !record.frames.iter().any(|frame| live(*frame)))
+            .map(|record| (record.key, record.format))
+            .collect();
+        let mut evicted = vec![];
+        self.evict(unused, &mut evicted);
+        evicted
     }
 
     /// The entries that would be deleted, in their order, for `more` bytes to be written with

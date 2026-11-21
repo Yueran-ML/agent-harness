@@ -96,8 +96,9 @@ fn an_entry_is_read_back_as_it_was_written_and_is_there_when_the_store_is_opened
     assert_eq!(store.read(key(1), Format::Lossy).unwrap(), None);
     assert_eq!(store.used(), FILE);
     let path = store.index().path_of(key(1), Format::Lossless);
+    let root = dir.path().canonicalize().unwrap();
     assert!(
-        path.starts_with(dir.path().join(RENDER_DIR).join("01")),
+        path.starts_with(root.join(RENDER_DIR).join("01")),
         "{path:?}"
     );
     assert_eq!(fs::metadata(&path).unwrap().len(), FILE);
@@ -240,15 +241,19 @@ fn a_file_that_is_not_the_store_s_is_left_where_it_is_and_told_of() {
         b"not a frame of the cache at all, whatever its name says",
     )
     .unwrap();
+    // In the making, and not of the store's making.
+    let download = folder.join("film.mov.part");
+    fs::write(&download, b"half of a download").unwrap();
 
     let store = Store::open(dir.path(), Budget::default()).unwrap();
 
     assert_eq!(store.index().records().count(), 0);
-    assert_eq!(store.skipped().len(), 2);
+    assert_eq!(store.skipped().len(), 3);
     assert!(store
         .skipped()
         .iter()
         .all(|skipped| skipped.why == Why::Foreign));
+    assert!(download.exists());
     assert!(notes.exists());
     assert!(named.exists());
 }
@@ -478,4 +483,22 @@ fn an_entry_that_is_deleted_by_hand_is_gone_and_its_room_is_given_back() {
 
     assert_eq!(store.used(), 0);
     assert!(!path.exists());
+}
+
+#[test]
+fn the_entries_that_no_timeline_asks_for_are_deleted_when_that_is_asked_and_the_others_are_kept() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut store = Store::open(dir.path(), Budget::default()).unwrap();
+    for n in [1, 2, 3] {
+        write(&mut store, Kind::User, n, &roomy()).unwrap();
+    }
+    // The third is asked for by no timeline, and is being read.
+    store.hold(key(3), Format::Lossless);
+
+    let deleted = store.delete_unused(&|asked: Key| asked == key(1));
+
+    assert_eq!(deleted.len(), 1);
+    assert_eq!(deleted[0].key, key(2));
+    assert_eq!(there(&store), [1, 3]);
+    assert_eq!(store.used(), 2 * FILE);
 }

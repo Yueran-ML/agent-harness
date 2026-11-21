@@ -569,6 +569,19 @@ impl Keys {
             .then(|| placed.digest.frame(k))
     }
 
+    /// The frame after the last that a clip that is drawn lies over; 0 of a timeline that
+    /// draws none.
+    #[must_use]
+    pub fn end(&self) -> i64 {
+        self.rows
+            .iter()
+            .flat_map(|row| row.clips.iter())
+            .map(|placed| placed.start + placed.length)
+            .max()
+            .unwrap_or(0)
+            .max(0)
+    }
+
     /// The ids of the clips that are drawn, track by track from the bottom up, each track in
     /// the order of the starts.
     pub fn clips(&self) -> impl Iterator<Item = &str> {

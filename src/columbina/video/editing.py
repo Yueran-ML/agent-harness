@@ -263,14 +263,15 @@ def _starts_at(item: Mapping[str, Any]) -> dict[str, str]:
     """The timecode of the first frame of media as text, where its file says one.
 
     It counts frames at the rate of the picture of the media, as the engine reads it
-    (``facts.timecode`` of ``engine/PROTOCOL.md``); media without one is told nothing more.
+    (``facts.timecode`` of ``engine/PROTOCOL.md``); media without one is told nothing more,
+    unless it is sound alone whose file says when its first sample was taken (:func:`_taken_at`).
     """
     facts: Any = item.get("facts") or {}
     code: Any = facts.get("timecode")
     video = cast("Mapping[str, Any]", facts.get("video") or {})
     rate: Any = video.get("rate")
     if not isinstance(code, Mapping) or not isinstance(rate, Mapping):
-        return {}
+        return _taken_at(facts.get("time_reference"))
     try:
         text = markers.timecode_text(
             edits.Timecode.model_validate(code), edits.Rate.model_validate(rate)
@@ -278,6 +279,25 @@ def _starts_at(item: Mapping[str, Any]) -> dict[str, str]:
     except ValueError:
         return {}
     return {"starts_at": text}
+
+
+def _taken_at(reference: Any) -> dict[str, str]:
+    """When the first sample of media of sound alone was taken, as text, where its file says so.
+
+    A Broadcast Wave file says how many samples after midnight that was, at the rate of its
+    sound (``facts.time_reference`` of ``engine/PROTOCOL.md``): it is told as the time of the
+    day to the millisecond, ``HH:MM:SS.mmm``, the rest of a millisecond left off.
+    """
+    if not isinstance(reference, Mapping):
+        return {}
+    said = cast("Mapping[str, Any]", reference)
+    ticks: Any = said.get("ticks")
+    scale: Any = said.get("scale")
+    if not isinstance(ticks, int) or not isinstance(scale, int) or ticks < 0 or scale <= 0:
+        return {}
+    seconds, milliseconds = divmod(ticks * 1000 // scale, 1000)
+    clock = f"{seconds // 3600:02}:{seconds // 60 % 60:02}:{seconds % 60:02}"
+    return {"starts_at": f"{clock}.{milliseconds:03}"}
 
 
 def _applied(change: Applied) -> dict[str, Any]:
@@ -667,7 +687,9 @@ class Editor:
         that it is shown at and its ``timecode`` (:func:`columbina.video.markers.told_markers`;
         a marker of a clip whose place the clip does not show has ``frame`` ``None``), and
         ``starts_at``, the timecode that a timeline starts at and that of the first frame of
-        media, written as text, where the project says one.
+        media, written as text, where the project says one; of media of sound alone whose file
+        says a time reference (``facts.time_reference``), the time of the day that its first
+        sample was taken at, ``HH:MM:SS.mmm``.
 
         With ``scope`` ``render_presets`` the render presets of the engine are listed in short
         instead (:func:`columbina.video.delivery.presets_told`), which are of no one timeline.

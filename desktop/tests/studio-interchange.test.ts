@@ -161,6 +161,28 @@ describe('what a project is exchanged with other editors by, in the copy, is wha
     expect('reel' in timed.media[0].facts).toBe(false);
   });
 
+  it('writes the time reference of media of sound alone only where its file says it', () => {
+    const set = at('set_media_timecode of the time reference of sound alone');
+    expect(set.before.media[1].facts.video).toBeNull();
+    expect('time_reference' in set.before.media[1].facts).toBe(false);
+    expect(set.done).toMatchObject({ op: 'set_media_timecode', id: 'm9', time_reference: { ticks: 172800000, scale: 48000 } });
+    const read = applyOp(set.before, set.done);
+    expect(read).toEqual(set.after);
+    expect(read.media[1].facts.time_reference).toEqual({ ticks: 172800000, scale: 48000 });
+    // The inverse says none, and is written without it: applied, the media is as it was.
+    expect('time_reference' in set.inverse).toBe(false);
+    expect(applyOp(read, set.inverse)).toEqual(set.before);
+    const none = at('set_media_timecode of sound alone whose file says no time reference');
+    const taken = applyOp(none.before, none.done);
+    expect(taken).toEqual(none.after);
+    expect('time_reference' in taken.media[1].facts).toBe(false);
+    // All are set, whole: an operation that says a reel alone takes the time reference away.
+    const reel = applyOp(set.after, { op: 'set_media_timecode', id: 'm9', reel: 'SOUND 12' });
+    expect(Object.keys(reel.media[1].facts).sort()).toEqual(['audio', 'duration', 'reel', 'video']);
+    const both = applyOp(set.after, { op: 'set_media_timecode', id: 'm9', reel: 'SOUND 12', time_reference: { ticks: 0, scale: 48000 } });
+    expect(both.media[1].facts).toMatchObject({ reel: 'SOUND 12', time_reference: { ticks: 0, scale: 48000 } });
+  });
+
   it('refuses what names a timeline, a clip or a marker that the copy does not hold', () => {
     const project = at('set_marker').before;
     for (const op of [

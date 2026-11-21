@@ -51,6 +51,10 @@
 //! in the facts of media, the timecode of its first frame and the name of its reel
 //! (`timecode`, `reel`). Each is written only where it is there, and may be left out: so a
 //! project without them is written as it was, to the byte, and read as it was.
+//!
+//! And so came what media of sound alone says of where it lies on the clock, the time reference
+//! of a Broadcast Wave file (`time_reference` in its facts), by which the sound of a recorder is
+//! laid against the picture of a camera: written only where the file says one.
 
 use serde::ser::SerializeStruct;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
@@ -316,7 +320,33 @@ pub struct Facts {
     /// out of the JSON, and read so where it is.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reel: Option<String>,
+    /// Where its first sample lies on the clock, where the file says so: how long after
+    /// midnight it was taken, a count of samples at the rate of its sound, as the time
+    /// reference of a Broadcast Wave file says (`time_reference`, in its `bext` chunk). Only a
+    /// file of sound alone has one, since a picture has a timecode: its scale is the rate of
+    /// its sound, and it is from 0 to less than a day ([`Facts::time_reference_fits`]). None
+    /// where the file says none, or where it was not read: left out of the JSON, and read so
+    /// where it is.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub time_reference: Option<Time>,
 }
+
+impl Facts {
+    /// Whether `reference` may be the time reference of media of these facts: they have sound
+    /// and no picture, it counts samples at the rate of that sound, and it is a time of the
+    /// day, from 0 to less than 24 hours.
+    #[must_use]
+    pub fn time_reference_fits(&self, reference: Time) -> bool {
+        let Some(audio) = self.audio.as_ref().filter(|_| self.video.is_none()) else {
+            return false;
+        };
+        reference.scale == audio.rate
+            && (0..SECONDS_A_DAY * i64::from(audio.rate)).contains(&reference.ticks)
+    }
+}
+
+/// The seconds of a day.
+const SECONDS_A_DAY: i64 = 86400;
 
 /// The most characters of the name of the reel of media.
 pub const LONGEST_REEL: usize = 255;
@@ -1974,6 +2004,7 @@ impl Project {
                     }),
                     timecode: None,
                     reel: None,
+                    time_reference: None,
                 },
                 proxy: None,
                 name: "talk.mp4".into(),

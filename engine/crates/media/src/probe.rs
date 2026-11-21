@@ -52,6 +52,12 @@ use crate::{color, ffi, timing, Hardware, MediaError, VideoDecoder};
 ///   it in the `tmcd` track, and MXF in its source package (the name of the tape). It is
 ///   trimmed, and cut to the characters that the model keeps; a file that says none, or an
 ///   empty one, has none.
+/// - The time reference of a file of sound alone is what the `bext` chunk of a Broadcast Wave
+///   file says ([`Facts::time_reference`]): how many samples after midnight its first sample
+///   was taken, which libav gives as the tag `time_reference`, counted at the rate of its
+///   sound. One that is no time of the day (a day of samples or more) is read as none; one of
+///   nought is midnight, which is what a program that knows no time writes too. A file with a
+///   picture has none: it has a timecode.
 ///
 /// # Errors
 /// The path is not UTF-8; the file is not there, cannot be read, or is not media of the formats
@@ -110,42 +116,70 @@ pub fn probe(path: &Path) -> Result<Facts, MediaError> {
         .filter(|video| !video.still)
         .and_then(|video| Timecode::parse(&tag(&input, picture_at, "timecode")?, video.rate));
     let reel = tag(&input, picture_at, "reel_name").and_then(|name| reel_of(&name));
-    Ok(Facts {
+    let mut facts = Facts {
         duration,
         video,
         audio,
         timecode,
         reel,
+        time_reference: None,
+    };
+    facts.time_reference =
+        tag(&input, picture_at, "time_reference").and_then(|said| time_reference_of(&said, &facts));
+    Ok(facts)
+}
+
+/// The time reference that a Broadcast Wave file says as `said`, a count of samples after
+/// midnight in decimal, of media of `facts`: at the rate of its sound. None where it is no
+/// number, or no time reference that such media may have ([`Facts::time_reference_fits`]):
+/// media with a picture, or a count of a day or more.
+fn time_reference_of(said: &str, facts: &Facts) -> Option<Time> {
+    let reference = Time {
+        ticks: said.trim().parse().ok()?,
+        scale: facts.audio.as_ref()?.rate,
+    };
+    facts.time_reference_fits(reference).then_some(reference)
+}
+
+/// When a Broadcast Wave file says that it was made: what its `bext` chunk holds besides the
+/// description of the recording.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Origination {
+    /// The day, as the file writes it: `yyyy-mm-dd` by the standard (EBU Tech 3285), though
+    /// recorders write other separators.
+    pub date: Option<String>,
+    /// The time of the day, as the file writes it: `hh:mm:ss` by the standard.
+    pub time: Option<String>,
+    /// How many samples after midnight its first sample was taken, whatever the number: the
+    /// facts of the file keep it only where it is a time of the day ([`probe`]).
+    pub time_reference: Option<u64>,
+}
+
+/// When a file says that it was made, where it is a Broadcast Wave file: by the day, two
+/// recordings whose time references are alike are told apart. They are the tags of libav
+/// `time_reference`, `origination_date` and `origination_time`, the last two of which its
+/// demuxer of WAV gives as `date` and `creation_time`. Each is none where the file does not
+/// say it, and all are of a file that says no time reference, which is not a Broadcast Wave
+/// file: the day that a file of another kind was made is not told here. This blocks, and
+/// reads only the head of the file.
+///
+/// # Errors
+/// The file cannot be opened (as [`probe`]).
+pub fn origination(path: &Path) -> Result<Origination, MediaError> {
+    let input = open(path)?;
+    let said = |name: &str| {
+        tag(&input, None, name)
+            .map(|said| said.trim().to_owned())
+            .filter(|said| !said.is_empty())
+    };
+    let Some(reference) = said("time_reference") else {
+        return Ok(Origination::default());
+    };
+    Ok(Origination {
+        date: said("origination_date").or_else(|| said("date")),
+        time: said("origination_time").or_else(|| said("creation_time")),
+        time_reference: reference.parse().ok(),
     })
-}
-
-/// What a file says in the tag `name`: its picture (the stream `picture`), else the first of
-/// its other streams that has the tag, else the container.
-fn tag(input: &Input, picture: Option<usize>, name: &str) -> Option<String> {
-    let of_stream = |stream: Stream| stream.metadata().get(name).map(str::to_owned);
-    picture
-        .and_then(|index| input.stream(index))
-        .and_then(of_stream)
-        .or_else(|| {
-            input
-                .streams()
-                .filter(|stream| Some(stream.index()) != picture)
-                .find_map(of_stream)
-        })
-        .or_else(|| input.metadata().get(name).map(str::to_owned))
-}
-
-/// The name of a reel as the model keeps it: trimmed, without the characters that are not
-/// shown, and no longer than [`LONGEST_REEL`] characters; none where nothing is left.
-fn reel_of(name: &str) -> Option<String> {
-    let kept: String = name
-        .trim()
-        .chars()
-        .filter(|c| !c.is_control())
-        .take(LONGEST_REEL)
-        .collect();
-    let kept = kept.trim();
-    (!kept.is_empty()).then(|| kept.to_owned())
 }
 
 /// A stream of sound of a file.
@@ -753,6 +787,69 @@ mod tests {
         assert_eq!(reel_of(" \u{7} "), None);
         let long = "r".repeat(LONGEST_REEL + 40);
         assert_eq!(reel_of(&long).as_deref().map(str::len), Some(LONGEST_REEL));
+    }
+
+    /// The facts of ten seconds of sound alone at 48000 samples a second, or of a picture
+    /// with that sound.
+    fn facts(picture: bool) -> Facts {
+        Facts {
+            duration: Time {
+                ticks: 480_000,
+                scale: 48000,
+            },
+            video: picture.then(|| VideoFacts {
+                still: false,
+                width: 1920,
+                height: 1080,
+                rate: Rate { num: 25, den: 1 },
+                codec: "h264".into(),
+                bits: 8,
+                rotation: 0,
+                mirror: false,
+                color: None,
+            }),
+            audio: Some(AudioFacts {
+                rate: 48000,
+                channels: 2,
+                codec: "pcm_s16le".into(),
+                layout: None,
+                streams: None,
+            }),
+            timecode: None,
+            reel: None,
+            time_reference: None,
+        }
+    }
+
+    #[test]
+    fn the_time_reference_of_sound_alone_counts_samples_of_the_day_at_its_rate() {
+        let sound = facts(false);
+        let at = |ticks: i64| Time {
+            ticks,
+            scale: 48000,
+        };
+        assert_eq!(
+            time_reference_of("172800000", &sound),
+            Some(at(172_800_000))
+        );
+        assert_eq!(time_reference_of(" 0 ", &sound), Some(at(0)));
+        assert_eq!(
+            time_reference_of("4147199999", &sound),
+            Some(at(4_147_199_999))
+        );
+        // A day of samples or more, what no count is, and what is no number at all.
+        for wrong in [
+            "4147200000",
+            "18446744073709551615",
+            "-1",
+            "",
+            "12:00:00",
+            "1.5",
+        ] {
+            assert_eq!(time_reference_of(wrong, &sound), None, "{wrong:?}");
+        }
+        // A picture has a timecode, and no time reference.
+        assert_eq!(time_reference_of("172800000", &facts(true)), None);
     }
 
     #[test]

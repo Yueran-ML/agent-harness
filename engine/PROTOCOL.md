@@ -388,13 +388,14 @@ Before `hello`, every other request is refused with `-32600`.
 - `media.refresh` reads the files of media of the project again, as `media.import` reads them,
   for what an older engine did not read of them: of the picture, whether it is a still, its
   `width` and `height` as stored and its `rotation` and `mirror` (a photo that its EXIF turns, an
-  image of HEIF whose grid was read as one tile); and the timecode of its first frame and the
-  name of its reel (see The timecode and the reel of media). The user asks for it; nothing is
+  image of HEIF whose grid was read as one tile); and the timecode of its first frame, the
+  name of its reel and the time reference of its sound (see The timecode and the reel of
+  media). The user asks for it; nothing is
   read again by itself. Each media whose file says otherwise is set by one `set_media` of the
-  settings of its picture that differ, and by a `set_media_timecode` where its timecode or its
-  reel does, all of them in **one transaction**, one step to undo; `refreshed` lists each, in the
+  settings of its picture that differ, and by a `set_media_timecode` where its timecode, its
+  reel or its time reference does, all of them in **one transaction**, one step to undo; `refreshed` lists each, in the
   order given, with the new value of each setting that changed (`still`, `width`, `height`,
-  `rotation`, `mirror`, `timecode`, `reel`, the last two `null` where the file says none now),
+  `rotation`, `mirror`, `timecode`, `reel`, `time_reference`, the last three `null` where the file says none now),
   and media whose facts are as its file says is in neither list and makes
   no step (nor a revision, where none changed). `failed` lists each that was not refreshed, in
   the order given, with a `reason`: `missing` (no such media), a reason of a file that cannot be
@@ -1227,15 +1228,34 @@ the file says it:
   order (QuickTime keeps it in the `tmcd` track, MXF in its source package; the MP4 that FFmpeg
   writes keeps none). It is trimmed and has from 1 to 255 characters.
 
-`media.import` and `media.inspect` read both. Media that was probed before they were read has
-neither until its file is read again: `media.refresh` sets them with `set_media_timecode`, in
-the same transaction as its `set_media` and told in `changed` as `timecode` and `reel` (`null`
-for one that the file does not say), of media of sound alone too (a reel). Nothing is read
-again by itself, and no project is rewritten for them.
+Media of sound alone has no frames to count a timecode in. Where its file is a Broadcast Wave
+file, as recorders write, its facts say instead where its first sample lies on the clock:
+
+```json
+"facts": {"duration": {...}, "video": null, "audio": {"rate": 48000, ...},
+          "time_reference": {"ticks": 172800000, "scale": 48000}}
+```
+
+- `time_reference` is how long after midnight the first sample of the file was taken: a count
+  of samples (`ticks`) at the rate of its sound (`scale`, which is `facts.audio.rate`), as the
+  `bext` chunk of the file says (EBU Tech 3285; libav gives it as the tag `time_reference`).
+  It is from 0 to less than a day of samples; a file that says a count beyond that has none,
+  and so has a file with a picture, and a file without the chunk. A count of 0 is midnight:
+  it is also what a program that knows no time writes. It is read-only, and written only where
+  the file says it. By it the sound of a recorder is laid against the picture of a camera
+  that was set from the same clock: `ticks / scale` seconds after midnight, against
+  `timecode.frame · den / num` seconds of a picture of `num / den` frames a second.
+
+`media.import` and `media.inspect` read all three. Media that was probed before they were read
+has none of them until its file is read again: `media.refresh` sets them with
+`set_media_timecode`, in the same transaction as its `set_media` and told in `changed` as
+`timecode`, `reel` and `time_reference` (`null` for one that the file does not say), of media
+of sound alone too (a reel, a time reference). Nothing is read again by itself, and no project
+is rewritten for them.
 
 | op | fields | inverse |
 |---|---|---|
-| `set_media_timecode` | `id`, `timecode` (`{"frame", "drop_frame"}`, or `null` or left out for none), `reel` (the name, or `null` or left out for none): **both** are set, whole, as the file says them. A timecode of media without a picture that moves, out of the day at the rate of its picture, or dropping frames at a rate that does not, is `out_of_range` (`what: "timecode"`); a reel of no character or of more than 255 is `out_of_range` (`reel`) | `set_media_timecode` of what the facts said before |
+| `set_media_timecode` | `id`, `timecode` (`{"frame", "drop_frame"}`, or `null` or left out for none), `reel` (the name, or `null` or left out for none), `time_reference` (`{"ticks", "scale"}`, or `null` or left out for none): **all** are set, whole, as the file says them. A timecode of media without a picture that moves, out of the day at the rate of its picture, or dropping frames at a rate that does not, is `out_of_range` (`what: "timecode"`); a reel of no character or of more than 255 is `out_of_range` (`reel`); a time reference of media with a picture or without sound, of a scale that is not the rate of its sound, below 0 or of a day or more is `out_of_range` (`time_reference`). In `done` and in the inverse, `time_reference` is written only where there is one | `set_media_timecode` of what the facts said before |
 
 ## Exchanging a timeline with other editors
 

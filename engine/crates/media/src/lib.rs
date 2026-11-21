@@ -125,7 +125,8 @@ pub use error::MediaError;
 pub use identity::identity;
 pub use native::{Alpha, NativePicture, PictureFormat};
 pub use probe::{
-    frame_count, frame_numbers, gop, probe, sounds, Gop, SoundStream, Sounds, DEMUXERS,
+    frame_count, frame_numbers, gop, origination, probe, sounds, Gop, Origination, SoundStream,
+    Sounds, DEMUXERS,
 };
 pub use subtitle::{TextCue, TextTrack};
 

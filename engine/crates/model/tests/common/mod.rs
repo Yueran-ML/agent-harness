@@ -409,6 +409,12 @@ fn marker_op_of(
                     drop_frame: bit(spec, 5),
                 }),
                 reel: bit(spec, 6).then(|| ["A001", "", "卷一"][spec.c % 3].into()),
+                // Of media with a picture it is refused, and so is one of a scale that is not
+                // the rate of the sound, or of a time before midnight.
+                time_reference: bit(spec, 9).then(|| Time {
+                    ticks: [0, 172_800_000, -1][spec.a % 3],
+                    scale: [48000, 44100][spec.c % 2],
+                }),
             }
         }
     }

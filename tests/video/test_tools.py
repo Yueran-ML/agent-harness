@@ -1052,6 +1052,19 @@ async def test_info_tells_markers_names_and_timecodes(studio: tuple[Desk, Fake])
             },
         },
         {"id": "m2", "name": "music", "bin": None, "path": "music.wav", "facts": {}},
+        # A Broadcast Wave file of a recorder, started at 10:20:30 and 12345 samples.
+        {
+            "id": "m3",
+            "name": "take 4",
+            "bin": None,
+            "path": "T004.wav",
+            "facts": {
+                "duration": {"ticks": 96000, "scale": 48000},
+                "video": None,
+                "audio": {"rate": 48000, "channels": 2, "codec": "pcm_s24le"},
+                "time_reference": {"ticks": 1_787_052_345, "scale": 48000},
+            },
+        },
     ]
     # The clip begins 10 frames into its media (512 ticks a frame), at frame 20 of the timeline.
     marked = {
@@ -1087,10 +1100,13 @@ async def test_info_tells_markers_names_and_timecodes(studio: tuple[Desk, Fake])
     ]
     assert "name" not in second
     assert "markers" not in second
-    with_code, without = told["media"]
+    with_code, without, recorded = told["media"]
     assert with_code["starts_at"] == "01:00:00:12"
     assert with_code["facts"]["reel"] == "A001"
     assert "starts_at" not in without
+    # Sound alone says when its first sample was taken: the time of the day, to the millisecond.
+    assert recorded["facts"]["time_reference"] == {"ticks": 1_787_052_345, "scale": 48000}
+    assert recorded["starts_at"] == "10:20:30.257"
     # A timeline that says no start, and has no markers, is told as it was.
     fake.project["timelines"] = [timeline_of(track_of("V1", [clip_of("c2", 60, 10)], kind="video"))]
     plain = result(await desk.call("video_info"))["timelines"][0]

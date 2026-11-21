@@ -62,6 +62,7 @@ fn media(id: &str, frames: i64, video: bool) -> Media {
             }),
             timecode: None,
             reel: None,
+            time_reference: None,
         },
         proxy: None,
         name: format!("{id}.mp4"),

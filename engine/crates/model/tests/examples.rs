@@ -849,7 +849,44 @@ fn examples() -> Vec<(&'static str, Vec<Op>, Op)> {
     all.extend(stabilize_examples());
     all.extend(photo_examples());
     all.extend(interchange_examples());
+    all.extend(raw_examples());
     all
+}
+
+/// The settings of the developing of camera raw (see `columbina_model::raw`), set on a clip, on
+/// media and in the project for a source, and taken away from a clip again.
+fn raw_examples() -> Vec<(&'static str, Vec<Op>, Op)> {
+    let of_clip = |raw: serde_json::Value| {
+        written_op(serde_json::json!({
+            "op": "set_clip_raw", "timeline": "t1", "clip": "c1", "raw": raw,
+        }))
+    };
+    let developed = serde_json::json!({
+        "exposure": 0.5, "gamma": "film", "highlight_recovery": true,
+    });
+    vec![
+        ("set_clip_raw", vec![], of_clip(developed.clone())),
+        (
+            "set_clip_raw back to none of its own",
+            vec![of_clip(developed)],
+            of_clip(serde_json::Value::Null),
+        ),
+        (
+            "set_media_raw",
+            vec![],
+            written_op(serde_json::json!({
+                "op": "set_media_raw", "id": "m1", "raw": {"exposure": -1.5, "tint": "red"},
+            })),
+        ),
+        (
+            "set_raw_default",
+            vec![],
+            written_op(serde_json::json!({
+                "op": "set_raw_default", "source": "blackmagic-raw",
+                "raw": {"gamma": "film", "highlight_recovery": true},
+            })),
+        ),
+    ]
 }
 
 /// A marker of a timeline or of a clip, as a client that knows its id writes it.
@@ -3571,6 +3608,9 @@ fn the_examples_of_the_operations_are_as_the_engine_applies_them() {
         "set_marker",
         "set_markers",
         "set_media_timecode",
+        "set_clip_raw",
+        "set_media_raw",
+        "set_raw_default",
     ] {
         assert!(names.iter().any(|name| name == op), "no example of {op}");
     }

@@ -4,7 +4,8 @@
 use columbina_model::footage::footage;
 use columbina_model::resolve::video_at;
 use columbina_model::{
-    apply, Clip, Invalid, Op, OpError, Project, Rate, Source, Time, Timeline, Track, TrackKind,
+    apply, expand, Clip, Edge, Edit, EditError, Expansion, Invalid, Op, OpError, Project, Rate,
+    Source, Time, Timeline, Track, TrackKind,
 };
 use serde_json::json;
 
@@ -323,6 +324,41 @@ fn what_such_a_clip_shows_is_not_found_yet_so_it_gives_no_layer_and_it_has_foota
     // places of its media, and it is shown by the name of that timeline.
     assert!(!clip.marks_own_frames());
     assert_eq!(clip.name_in(&project), Some("Angles"));
+}
+
+/// Move the end of clip `c4` of `t1` by `delta` frames, and nothing else.
+fn trim_end(project: &mut Project, delta: i64) -> Result<Expansion, EditError> {
+    let trim = Edit::Trim {
+        timeline: "t1".into(),
+        clip: "c4".into(),
+        edge: Edge::Out,
+        delta,
+        ripple: false,
+        linked: false,
+    };
+    expand(project, trim)
+}
+
+#[test]
+fn such_a_clip_is_trimmed_as_far_as_the_other_timeline_lasts_now_and_no_further() {
+    let mut project = with_nested();
+    let length = |project: &Project| project.timelines[0].tracks[0].clips[1].length;
+    // It shows the frames 0 to 49 of the 100 that the other timeline lasts.
+    trim_end(&mut project, 30).unwrap();
+    assert_eq!(length(&project), 80);
+    // Asked for more than there is, its end goes as far as there is, as that of a clip of
+    // media does.
+    trim_end(&mut project, 30).unwrap();
+    assert_eq!(length(&project), 100);
+    assert!(matches!(
+        trim_end(&mut project, 1),
+        Err(EditError::NoHandles { .. })
+    ));
+    assert_eq!(length(&project), 100);
+    // The other timeline made longer, there is more of it to show.
+    project.timelines[1].tracks[0].clips[0].length = 110;
+    trim_end(&mut project, 30).unwrap();
+    assert_eq!(length(&project), 110);
 }
 
 #[test]

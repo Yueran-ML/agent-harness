@@ -1,0 +1,25 @@
+[package]
+name = "columbina-sync"
+edition.workspace = true
+license.workspace = true
+version.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+# The rate of frames, the timecode and the times that recordings are laid on one clock by
+# (src/clock.rs, src/place.rs).
+columbina-model = { path = "../model" }
+# The transforms of Fourier of real signals (src/fft.rs), and the complex numbers of their spectra.
+realfft.workspace = true
+rustfft.workspace = true
+# The features of a recording are kept by the engine from one run to the next, and what an
+# alignment found is told to its clients.
+serde.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+# Project::sample, for the facts of media that a clock is read from.
+columbina-model = { path = "../model", features = ["sample"] }
+serde_json.workspace = true

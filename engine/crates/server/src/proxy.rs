@@ -1558,6 +1558,21 @@ fn checked_proxy(part: &Path, job: &Job) -> Result<(u32, u32, String, Option<u64
 /// the engine is killed. Only on Windows; elsewhere it ends when it is done, and the next
 /// engine deletes what it left.
 fn contain(child: &Child) {
+    end_with_engine(child);
+    #[cfg(unix)]
+    {
+        // A low priority (nice 10).
+        let pid = rustix::process::Pid::from_child(child);
+        let _ = rustix::process::setpriority_process(Some(pid), 10);
+    }
+}
+
+/// Put a process that the engine started in the job of the system that ends with the engine,
+/// however the engine ends: the `ffmpeg` of a proxy, and the processes of plugins
+/// (`crate::plugins`). Only on Windows; elsewhere nothing is done.
+pub fn end_with_engine(child: &Child) {
+    #[cfg(not(windows))]
+    let _ = child;
     #[cfg(windows)]
     {
         use std::os::windows::io::AsRawHandle;
@@ -1603,12 +1618,6 @@ fn contain(child: &Child) {
                 log("proxy_job_object", &json!({ "message": error.to_string() }));
             }
         }
-    }
-    #[cfg(unix)]
-    {
-        // A low priority (nice 10).
-        let pid = rustix::process::Pid::from_child(child);
-        let _ = rustix::process::setpriority_process(Some(pid), 10);
     }
 }
 

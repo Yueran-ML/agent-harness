@@ -11,6 +11,16 @@ workspace = true
 name = "columbina-engine"
 path = "src/main.rs"
 
+# The fake plugin of the tests (see `crates/media/fake-plugin`), built here too so that the tests
+# of this crate have it beside the engine (`CARGO_BIN_EXE_columbina-fake-plugin`). It is no part
+# of the engine: the engine is built and packaged by its own name.
+[[bin]]
+name = "columbina-fake-plugin"
+path = "fake-plugin/main.rs"
+test = false
+doc = false
+bench = false
+
 [dependencies]
 # Thumbnails and waveform samples carried by the JSON protocol.
 base64 = "=0.22.1"

@@ -11,7 +11,7 @@ use columbina_compose::{
     Compositor, LayerColor, Scene, SceneLayer, Source as LayerSource, Target, Text,
 };
 use columbina_media::Hardware;
-use columbina_model::project::TrackKind;
+use columbina_model::project::{Clip, Track, TrackKind};
 use columbina_model::{resolve, Facts, Grade, Identity, Media, Project, Proxy, Time, VideoFacts};
 use serde::Serialize;
 use serde_json::{json, Value};
@@ -1684,7 +1684,7 @@ impl Worker {
                         same_picture(before, was, &project, timeline),
                         same_sound(before, was, &project, timeline, from),
                         same_grades(before, was, &project, timeline)
-                            && crate::managed::Key::of(before) == crate::managed::Key::of(&project),
+                            && same_colour(before, &project),
                     )
                 });
         let last = (resolve::duration(timeline) - 1).max(0);
@@ -2611,27 +2611,114 @@ fn same_picture(
     after: &Project,
     now: &columbina_model::Timeline,
 ) -> bool {
-    let video = |timeline: &columbina_model::Timeline| {
+    // SNAPSHOT (studio 6, P2 and P5): where the project of `before` and that of `after`, or a
+    // track of `was` and the track of `now` that it is compared with, are one allocation that
+    // is shared (`Arc::ptr_eq`), they are the same and need not be compared. This is the place
+    // to say so of the projects, and `same_tracks_of_picture` the place to say so of a track.
+    (was.width, was.height, was.rate) == (now.width, now.height, now.rate)
+        && same_tracks_of_picture(was, now)
+        && demand(after, now)
+            .keys()
+            .all(|id| media_of(before, id).map(seen) == media_of(after, id).map(seen))
+}
+
+/// Whether the tracks of picture of `was` are those of `now`, but for the grades, the groups
+/// and the compositions of their clips. They are compared where they lie, a track at a time and
+/// on it a clip at a time, to the first that differs: nothing is copied but a clip that has
+/// changed ([`same_clip_of_picture`]).
+fn same_tracks_of_picture(
+    was: &columbina_model::Timeline,
+    now: &columbina_model::Timeline,
+) -> bool {
+    fn of_picture(timeline: &columbina_model::Timeline) -> Vec<&Track> {
         timeline
             .tracks
             .iter()
             .filter(|track| track.kind == TrackKind::Video)
-            .map(|track| {
-                let mut track = track.clone();
-                for clip in &mut track.clips {
-                    clip.grade = Grade::default();
-                    clip.group = None;
-                    clip.fusion = None;
-                }
-                track
-            })
-            .collect::<Vec<_>>()
+            .collect()
+    }
+    let (were, are) = (of_picture(was), of_picture(now));
+    were.len() == are.len()
+        && were
+            .iter()
+            .zip(&are)
+            .all(|(was, now)| same_track_of_picture(was, now))
+}
+
+/// Whether two tracks are the same but for the grades, the groups and the compositions of their
+/// clips.
+fn same_track_of_picture(was: &Track, now: &Track) -> bool {
+    // Every field of a track is named here, so that one added to the model is not left out
+    // unseen: it is compared with the others, or it is said why not.
+    let Track {
+        id,
+        kind,
+        name,
+        color,
+        enabled,
+        locked,
+        clips,
+        transitions,
+        language,
+        cues,
+        audio,
+    } = was;
+    let rest = (
+        id,
+        kind,
+        name,
+        color,
+        enabled,
+        locked,
+        transitions,
+        language,
+        cues,
+        audio,
+    );
+    let other = (
+        &now.id,
+        &now.kind,
+        &now.name,
+        &now.color,
+        &now.enabled,
+        &now.locked,
+        &now.transitions,
+        &now.language,
+        &now.cues,
+        &now.audio,
+    );
+    rest == other
+        && clips.len() == now.clips.len()
+        && clips
+            .iter()
+            .zip(&now.clips)
+            .all(|(was, now)| same_clip_of_picture(was, now))
+}
+
+/// Whether two clips are the same but for their grade, their group and their composition.
+fn same_clip_of_picture(was: &Clip, now: &Clip) -> bool {
+    // A clip that has not changed at all, as nearly every clip of a track has not, is seen to
+    // be the same where it lies.
+    if was == now {
+        return true;
+    }
+    // One that has changed is compared as every clip was: a copy of each without the three.
+    let bare = |clip: &Clip| {
+        let mut clip = clip.clone();
+        clip.grade = Grade::default();
+        clip.group = None;
+        clip.fusion = None;
+        clip
     };
-    (was.width, was.height, was.rate) == (now.width, now.height, now.rate)
-        && video(was) == video(now)
-        && demand(after, now)
-            .keys()
-            .all(|id| media_of(before, id).map(seen) == media_of(after, id).map(seen))
+    bare(was) == bare(now)
+}
+
+/// Whether colour management makes of `after` what it made of `before`
+/// ([`crate::managed::Key`]). It is made of the settings of colour and of the media of a
+/// project alone: where those are the same it is the same, and nothing is made to tell so.
+fn same_colour(before: &Project, after: &Project) -> bool {
+    (before.color == after.color && before.media == after.media)
+        || crate::managed::Key::of(before) == crate::managed::Key::of(after)
 }
 
 /// Whether a timeline is graded the same in `after` as in `before`: its grade, and the grades
@@ -2709,19 +2796,48 @@ pub(super) fn same_clips(
     let end = resolve::samples_at(resolve::duration(now), now.rate, now.sample_rate);
     // Every track that is on: a muted one is not heard, but it may drive a sidechain.
     let pieces = resolve::sources_between(now, after, from, end);
-    let channels = |timeline: &columbina_model::Timeline, clip: &str| {
-        timeline
-            .tracks
-            .iter()
-            .flat_map(|track| &track.clips)
-            .find(|each| each.id == clip)
-            .map(|each| each.channels.clone())
-    };
-    pieces == resolve::sources_between(was, before, from, end)
-        && pieces.iter().all(|piece| {
-            media_of(before, &piece.media).map(heard) == media_of(after, &piece.media).map(heard)
-                && channels(was, &piece.clip) == channels(now, &piece.clip)
-        })
+    if pieces != resolve::sources_between(was, before, from, end) {
+        return false;
+    }
+    // The clips and the media of the pieces, found in one pass over those of each timeline and
+    // of each project, and not in one pass for each piece.
+    let clips: BTreeSet<&str> = pieces.iter().map(|piece| piece.clip.as_str()).collect();
+    let media: BTreeSet<&str> = pieces.iter().map(|piece| piece.media.as_str()).collect();
+    let (clips_were, clips_are) = (clips_among(was, &clips), clips_among(now, &clips));
+    let (media_was, media_is) = (media_among(before, &media), media_among(after, &media));
+    pieces.iter().all(|piece| {
+        let (clip, media) = (piece.clip.as_str(), piece.media.as_str());
+        media_was.get(media).copied().map(heard) == media_is.get(media).copied().map(heard)
+            && clips_were.get(clip).map(|each| &each.channels)
+                == clips_are.get(clip).map(|each| &each.channels)
+    })
+}
+
+/// The clip of each id of `wanted` on a timeline: the first clip of that id in the order of the
+/// tracks, as a search of the timeline for the id finds it.
+fn clips_among<'t>(
+    timeline: &'t columbina_model::Timeline,
+    wanted: &BTreeSet<&str>,
+) -> BTreeMap<&'t str, &'t Clip> {
+    let mut found = BTreeMap::new();
+    for clip in timeline.tracks.iter().flat_map(|track| &track.clips) {
+        if wanted.contains(clip.id.as_str()) {
+            found.entry(clip.id.as_str()).or_insert(clip);
+        }
+    }
+    found
+}
+
+/// The media of each id of `wanted` in a project: the first of that id, as [`media_of`] finds
+/// it.
+fn media_among<'p>(project: &'p Project, wanted: &BTreeSet<&str>) -> BTreeMap<&'p str, &'p Media> {
+    let mut found = BTreeMap::new();
+    for media in &project.media {
+        if wanted.contains(media.id.as_str()) {
+            found.entry(media.id.as_str()).or_insert(media);
+        }
+    }
+    found
 }
 
 /// Whether the graph of the sound (T4b) mixes the clips of `was` as those of `now`: the same
@@ -3698,6 +3814,161 @@ mod tests {
             worker.tick();
             assert!(!worker.playback.playing(), "{stop:?}");
         }
+    }
+
+    /// Whether the tracks of picture of two timelines are the same but for the grades, the
+    /// groups and the compositions of their clips, told as it was before they were compared
+    /// where they lie: by a copy of every such track of each, without those three.
+    fn same_tracks_by_copies(
+        was: &columbina_model::Timeline,
+        now: &columbina_model::Timeline,
+    ) -> bool {
+        let video = |timeline: &columbina_model::Timeline| {
+            timeline
+                .tracks
+                .iter()
+                .filter(|track| track.kind == TrackKind::Video)
+                .map(|track| {
+                    let mut track = track.clone();
+                    for clip in &mut track.clips {
+                        clip.grade = Grade::default();
+                        clip.group = None;
+                        clip.fusion = None;
+                    }
+                    track
+                })
+                .collect::<Vec<_>>()
+        };
+        video(was) == video(now)
+    }
+
+    #[test]
+    fn tracks_of_picture_compared_where_they_lie_are_the_same_or_not_as_copies_of_them_are() {
+        use columbina_model::fusion::Composition;
+        // The sample with a second clip, c8, after c1 on V1, and above its tracks a second
+        // track of picture, V2, with two clips as those: V1, A1, V2.
+        let mut before = Project::sample();
+        let tracks = &mut before.timelines[0].tracks;
+        let mut second = tracks[0].clips[0].clone();
+        (second.id, second.start) = ("c8".into(), 100);
+        tracks[0].clips.push(second);
+        let mut above = tracks[0].clone();
+        above.id = "V2".into();
+        for (k, clip) in above.clips.iter_mut().enumerate() {
+            clip.id = format!("d{k}");
+        }
+        tracks.push(above);
+        // What is done to the timeline, and whether it shows the same pictures after it.
+        let changes: [(fn(&mut columbina_model::Timeline), bool); 16] = [
+            (|_| {}, true),
+            // A composition and a group are not pictures that are read, nor is the sound.
+            (
+                |t| t.tracks[0].clips[1].fusion = Some(Composition::default()),
+                true,
+            ),
+            (|t| t.tracks[2].clips[0].group = Some("g9".into()), true),
+            (|t| t.tracks[1].clips[0].gain_db = (-3.0).into(), true),
+            (|t| t.tracks[1].name = "Sound".into(), true),
+            // A clip of picture that is another, the last of its track or the first.
+            (|t| t.tracks[0].clips[1].start = 101, false),
+            (|t| t.tracks[0].clips[0].enabled = false, false),
+            (|t| t.tracks[2].clips[1].transform.scale = 0.5.into(), false),
+            (
+                |t| {
+                    let clip = &mut t.tracks[2].clips[0];
+                    clip.fusion = Some(Composition::default());
+                    clip.length = 90;
+                },
+                false,
+            ),
+            // A clip more or fewer, a track that is another, and tracks more, fewer or in
+            // another order.
+            (
+                |t| {
+                    t.tracks[0].clips.pop();
+                },
+                false,
+            ),
+            (|t| t.tracks[0].name = "Other".into(), false),
+            (|t| t.tracks[2].enabled = false, false),
+            (|t| t.tracks[0].locked = true, false),
+            (
+                |t| {
+                    t.tracks.remove(2);
+                },
+                false,
+            ),
+            (|t| t.tracks.swap(0, 2), false),
+            (
+                |t| {
+                    let again = t.tracks[2].clone();
+                    t.tracks.push(again);
+                },
+                false,
+            ),
+        ];
+        let was = &before.timelines[0];
+        for (which, (change, same)) in changes.into_iter().enumerate() {
+            let mut after = before.clone();
+            change(&mut after.timelines[0]);
+            let now = &after.timelines[0];
+            assert_eq!(same_tracks_of_picture(was, now), same, "change {which}");
+            assert_eq!(same_tracks_by_copies(was, now), same, "change {which}");
+            // And the other way about.
+            assert_eq!(same_tracks_of_picture(now, was), same, "change {which}");
+            assert_eq!(
+                same_picture(&before, was, &after, now),
+                same,
+                "change {which}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_clips_and_the_media_of_the_pieces_are_the_first_of_their_ids_as_a_search_finds_them() {
+        // A second clip of the id of c2, on a track after its own, and a second media of the
+        // id of m1.
+        let mut project = Project::sample();
+        let mut below = project.timelines[0].tracks[1].clone();
+        below.id = "A2".into();
+        below.clips[0].start = 7;
+        project.timelines[0].tracks.push(below);
+        let mut twin = project.media[0].clone();
+        twin.path = "C:/media/other.mp4".into();
+        project.media.push(twin);
+        let wanted = BTreeSet::from(["c2", "m1", "gone"]);
+        let clips = clips_among(&project.timelines[0], &wanted);
+        assert_eq!(clips.keys().copied().collect::<Vec<_>>(), ["c2"]);
+        assert_eq!(clips["c2"].start, 0);
+        let media = media_among(&project, &wanted);
+        assert_eq!(media.keys().copied().collect::<Vec<_>>(), ["m1"]);
+        assert_eq!(media["m1"].path, project.media[0].path);
+        assert_eq!(
+            media_of(&project, "m1").map(|found| &found.path),
+            Some(&media["m1"].path)
+        );
+    }
+
+    #[test]
+    fn colour_management_is_seen_to_be_the_same_where_the_settings_and_the_media_are() {
+        let before = Project::sample();
+        assert!(same_colour(&before, &before.clone()));
+        // A change of the timeline alone is none of colour management.
+        let mut cut = before.clone();
+        cut.timelines[0].tracks[0].clips[0].length = 40;
+        assert!(same_colour(&before, &cut));
+        // Media that is another and makes the same of it: its name.
+        let mut named = before.clone();
+        named.media[0].name = "Other".into();
+        assert_eq!(
+            same_colour(&before, &named),
+            crate::managed::Key::of(&before) == crate::managed::Key::of(&named)
+        );
+        assert!(same_colour(&before, &named));
+        // Its levels, of which colour management makes another.
+        let mut levelled = before.clone();
+        levelled.media[0].color_override.inverse_drt = !before.media[0].color_override.inverse_drt;
+        assert!(!same_colour(&before, &levelled));
     }
 
     #[test]

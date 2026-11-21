@@ -13,7 +13,9 @@ import { AddSubtitleTrack, pageLanguage, TimelineMenu, type TrackMenu } from './
 import { Toolbar } from './Toolbar';
 import { TrackRow, type TrackClipDrawing } from './TrackRow';
 import type { HeightScope } from './TrackHeader';
-import { ClipView } from './ClipView';
+import { ClipView, shownName } from './ClipView';
+import { drawings, laneLoad, type LaneLoad, type TimelineLayout } from './coarse';
+import { trackWindow, useTrackWindow } from './useTrackWindow';
 import { Waveforms } from './waveforms';
 import { useEditing } from './useEditing';
 import { editKey, type EditAction, type EditContext } from './editKeys';
@@ -30,9 +32,9 @@ import { keyTrackHeights, type KeyTrackClipboard } from './keyTrack';
 import { RetimeBars } from './RetimeBars';
 import { OpenRetimeControls, type RetimeControlsState } from './useRetimeControls';
 import { clipLocations } from './selection';
-import { clipName, clockOf } from '../timecode';
+import { clipName, clockOf, timecode } from '../timecode';
 import { TimelineClock } from './clock';
-import { clipOf } from './markers';
+import { clipOf, type ShownMarker } from './markers';
 import { MarkerDialog } from './MarkerDialog';
 import { MarkerMarks } from './MarkerMarks';
 import { useMarkerText } from './markerWords';
@@ -60,6 +62,8 @@ export interface TimelineViewport { scale: number; left: number; top: number; he
 export type TimelineScrolling = 'fixed' | 'page' | 'none';
 /** What a timeline that only shows answers an edit with: nothing is sent. The same call each time, so that no row is drawn again for it. */
 const noEdit = async () => false;
+/** No lane drawn coarsely: what every timeline begins with. */
+const NO_LANES: ReadonlySet<string> = new Set();
 export function Timeline({ timeline, media, bridge, session, revision, frame, playing, onSeek, source = null, focus = 'timeline', onSpeed, onSelection, onTransition, onCue, ref,
   cut = false, overview = false, center = false, trackHeight = 72, indicator = null, detail = null, onView, label, hiddenTracks, drawClip, onClipContext, onCopyClips, onTrackSelect, selectedTracks, audioOnlyDrop, gainLine = true, trackDecoration, afterTracks, gainLineDisabled, automationRange, viewport, scrolling, trackMenuItems,
   headerDetail, renameOnClick = false, lockedHeights, groupResize = false, onMarks, curvesOpen = false, onCurves, keyTracks, retimeControls, readOnly = false }: {
@@ -160,6 +164,18 @@ export function Timeline({ timeline, media, bridge, session, revision, frame, pl
   const position = viewport?.value ?? localViewport;
   const setPosition = viewport?.update ?? setLocalViewport;
   const controlled = viewport !== undefined;
+  // Which tracks are drawn: those scrolled into view and a little beyond (see `useTrackWindow`).
+  const rowsWindow = useTrackWindow(scroll, controlled ? position.top : undefined);
+  const readRows = rowsWindow.read;
+  // Where the tracks lie as they are drawn, for what is worked out from where the pointer is and not from an element under it.
+  const layout = useRef<TimelineLayout>({ tracks: [], rows: new Map() });
+  // The track that the keyboard is in, and the one that a pointer is pressed on: they stay drawn, and the one pressed stays drawn as it is.
+  const kept = useRef<{ focus: string | null; press: string | null }>({ focus: null, press: null });
+  // Whether the drawing of a lane was put off because it was pressed, and a count that has it looked at again when it is let go.
+  const deferred = useRef(false);
+  const [settled, setSettled] = useState(0);
+  const lanesBefore = useRef<ReadonlySet<string>>(NO_LANES);
+  const scrolledNow = useRef<() => void>(() => {});
   const [width, setWidth] = useState(800);
   const measuredWidth = useRef(width); measuredWidth.current = width;
   const view = useMemo(() => ({ scale: position.scale, left: position.left, width }), [position.scale, position.left, width]);
@@ -217,13 +233,14 @@ export function Timeline({ timeline, media, bridge, session, revision, frame, pl
     const measure = () => {
       const width = Math.max(1, element.clientWidth - HEADER_WIDTH);
       setWidth(width);
+      readRows();
       if (!controlled) setView(old => old.left === element.scrollLeft ? old : { ...old, left: element.scrollLeft });
     };
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(element);
     return () => { observer.disconnect(); if (draw.current !== null) cancelAnimationFrame(draw.current); draw.current = null; };
-  }, [timeline?.id, controlled, setView]);
+  }, [timeline?.id, controlled, setView, readRows]);
   useLayoutEffect(() => {
     if (!scroll.current) return;
     if (scroll.current.scrollLeft !== view.left) scroll.current.scrollLeft = view.left;
@@ -304,7 +321,29 @@ export function Timeline({ timeline, media, bridge, session, revision, frame, pl
   const toggleRetime = retimeControls?.onToggle;
   // What the clips with speed points read: the same until controls are opened or closed, and null while none are open.
   const retimeOpen = useMemo(() => (openRetime && openRetime.length > 0 ? new Set(openRetime) : null), [openRetime]);
-  const editing = useEditing({ timeline, media, bridge, session, revision, frame: shown, focus, source, root, scroll, view, onSeek, fit, zoom, onSpeed, onRetime: toggleRetime, onSelection, onTransition, onCue, onCopyClips, cut, audioOnlyDrop });
+  /**
+   * Bring a span of a track into view: scrolled to where it is not seen, across and down; with
+   * `near`, zoomed in as well, until it takes a third of the view (at least twice the zoom there
+   * was), which is what a double click on a lane drawn coarsely asks for. An overview stays fitted.
+   */
+  const reveal = useCallback((span: { track: string; start: number; length: number }, near: boolean) => {
+    if (!now.current.overview) setView(old => {
+      const scale = near ? Math.min(64, Math.max(old.scale * 2, old.width / 3 / Math.max(1, span.length))) : old.scale;
+      const begins = span.start * scale;
+      const ends = (span.start + span.length) * scale;
+      if (scale === old.scale && begins >= old.left && ends <= old.left + old.width) return old;
+      return { ...old, scale, left: Math.max(0, Math.round((begins + ends) / 2 - old.width / 2)) };
+    });
+    const element = scroll.current;
+    const row = layout.current.rows.get(span.track);
+    if (!element || !row || !(element.clientHeight > 0)) return;
+    const top = element.scrollTop;
+    const to = row.top - RULER_HEIGHT < top ? row.top - RULER_HEIGHT : row.top + row.height > top + element.clientHeight ? row.top + row.height - element.clientHeight : top;
+    if (to !== top) { element.scrollTop = Math.max(0, to); scrolledNow.current(); }
+  }, [setView]);
+  const scrolled = useCallback(() => scrolledNow.current(), []);
+  const editing = useEditing({ timeline, media, bridge, session, revision, frame: shown, focus, source, root, scroll, view, onSeek, fit, zoom, onSpeed, onRetime: toggleRetime, onSelection, onTransition, onCue, onCopyClips, cut, audioOnlyDrop,
+    layout, onReveal: reveal, onScrolled: scrolled });
   const mt = useMarkerText();
   // The markers of the timeline and of its clips, and their keys; an overview draws them, and no more.
   const markers = useMarkers({ timeline, frame: shown, focus, selected: editing.selected, edit: editing.edit, onSeek, setProblem: editing.setProblem, enabled: !overview && !readOnly });
@@ -376,9 +415,10 @@ export function Timeline({ timeline, media, bridge, session, revision, frame, pl
         const { heights: old, trackHeight: base, lockedHeights: locked } = now.current;
         const step = by < 0 ? 8 : -8;
         const changed: Record<string, number> = {};
-        for (const each of element.querySelectorAll<HTMLElement>('[data-track]')) {
-          if ((each.dataset.kind === 'audio') !== sound) continue;
-          const id = each.dataset.track!;
+        // Every track of that part, drawn or not: those out of view are sized with the rest.
+        for (const each of tracksNow.current) {
+          if ((each.kind === 'audio') !== sound) continue;
+          const id = each.id;
           if (locked?.includes(id)) continue;
           changed[id] = Math.max(40, Math.min(240, (old[id] ?? base) + step));
         }
@@ -389,6 +429,7 @@ export function Timeline({ timeline, media, bridge, session, revision, frame, pl
     return () => element.removeEventListener('wheel', wheel);
   }, [timeline?.id, zoom, setHeights, setView]);
   const onScroll = () => {
+    readRows();
     if (controlled && scroll.current) {
       const { scrollLeft: left, scrollTop: top } = scroll.current;
       setPosition(old => old.left === left && old.top === top ? old : { ...old, left, top });
@@ -400,6 +441,7 @@ export function Timeline({ timeline, media, bridge, session, revision, frame, pl
       if (scroll.current) { const left = scroll.current.scrollLeft; setView(old => old.left === left ? old : { ...old, left }); }
     });
   };
+  scrolledNow.current = onScroll;
   const onHeight = useCallback((id: string, height: number, scope: HeightScope = 'one') => {
     const { lockedHeights: locked, selectedTracks: chosen } = now.current;
     if (locked?.includes(id)) return;
@@ -448,6 +490,60 @@ export function Timeline({ timeline, media, bridge, session, revision, frame, pl
       return [track.id, row];
     }));
   }, [tracks, heights, trackHeight, keyHeights]);
+  layout.current = { tracks, rows };
+  // Where each track lies, from its top to the top of the next, and which of them the window of tracks holds.
+  const extents = useMemo(() => tracks.map(track => {
+    const row = rows.get(track.id)!;
+    return { top: row.top, bottom: row.top + row.height + (keyHeights.get(track.id) ?? 0) };
+  }), [tracks, rows, keyHeights]);
+  const inWindow = trackWindow(extents, rowsWindow.top, rowsWindow.height);
+  const isDrawn = (id: string, index: number) => (index >= inWindow.first && index < inWindow.end) || id === kept.current.focus || id === kept.current.press;
+  // The lanes that are drawn coarsely, of the tracks that are drawn (see `drawings`): looked at again where the window of
+  // frames or of tracks moves, the zoom changes or the timeline does. A lane that a pointer is pressed on stays as it is
+  // until the pointer is let go, so that what is dragged in it is not taken away under the drag.
+  const coarse = useMemo(() => {
+    const loads: LaneLoad[] = [];
+    const pressed = kept.current.press;
+    tracks.forEach((track, index) => {
+      if ((index >= inWindow.first && index < inWindow.end) || track.id === kept.current.focus || track.id === pressed) {
+        loads.push(laneLoad(track.id, track.kind === 'subtitle' ? track.cues : track.clips, from, to, view.scale));
+      }
+    });
+    if (pressed !== null) deferred.current = true;
+    const next = drawings(lanesBefore.current, loads, pressed === null ? undefined : new Set([pressed]));
+    lanesBefore.current = next;
+    return next;
+  }, [tracks, inWindow.first, inWindow.end, from, to, view.scale, settled]);
+  // The pointer is let go wherever it is, on the timeline or off it: the window is told, so that no track stays held by a press that ended elsewhere.
+  useEffect(() => {
+    const letGo = () => {
+      kept.current.press = null;
+      if (deferred.current) { deferred.current = false; setSettled(count => count + 1); }
+    };
+    window.addEventListener('pointerup', letGo, true);
+    window.addEventListener('pointercancel', letGo, true);
+    return () => { window.removeEventListener('pointerup', letGo, true); window.removeEventListener('pointercancel', letGo, true); };
+  }, []);
+  // The markers of clips by the track of their clip: a lane drawn coarsely draws its own as ticks.
+  const clipMarks = useMemo(() => {
+    const byTrack = new Map<string, ShownMarker[]>();
+    for (const each of markers.shown) {
+      if (each.track === null) continue;
+      const list = byTrack.get(each.track);
+      if (list) list.push(each); else byTrack.set(each.track, [each]);
+    }
+    return byTrack;
+  }, [markers.shown]);
+  // The clip that the keyboard chose last, and its track: a lane drawn coarsely has it as an option that is read aloud.
+  const anchorTrack = editing.anchor !== null && timeline ? clipLocations(timeline).get(editing.anchor)?.track.id ?? null : null;
+  // What is said of the clip that the keyboard went to: its track, its name and where it lies.
+  const said = useMemo(() => {
+    const found = editing.spoken !== null && timeline ? clipLocations(timeline).get(editing.spoken.clip) : undefined;
+    if (!timeline || !found) return '';
+    const by = clock ?? timeline.rate;
+    const name = shownName(found.clip, found.clip.source.kind === 'media' ? byId.get(found.clip.source.media) : undefined, labels.color);
+    return `${found.track.name}: ${name} · ${timecode(found.clip.start, by)} – ${timecode(found.clip.start + found.clip.length, by)}`;
+  }, [editing.spoken, timeline, clock, byId, labels.color]);
   // Decorations are made once per geometry, not per frame: a new element would draw every
   // memoized row again as the playhead moves. What follows the playhead reads AudioPlayhead.
   const decorations = useMemo(() => new Map(tracks.map(track => [track.id, trackDecoration?.(track, {
@@ -469,8 +565,17 @@ export function Timeline({ timeline, media, bridge, session, revision, frame, pl
   }), [timeline, ghosts, rows, byId, view.scale, from, to, waves, drawClip]);
   const afterRows = useMemo(() => afterTracks?.({ scale: view.scale, from, to, snapping: editing.snapping }),
     [afterTracks, view.scale, from, to, editing.snapping]);
+  /** How high the run of tracks that are not drawn is, from the track at `index` on. */
+  const gapFrom = (index: number) => {
+    let high = 0;
+    for (let at = index; at < tracks.length && !isDrawn(tracks[at].id, at); at++) high += extents[at].bottom - extents[at].top;
+    return high;
+  };
   return <section ref={root} className="timeline" role="region" aria-label={label ?? labels.title} aria-busy={editing.pending} tabIndex={0} data-timeline={timeline?.id} data-scale={view.scale} data-tool={editing.tool}
     data-overview={overview || undefined} data-read-only={readOnly || undefined}
+    onFocus={event => { kept.current.focus = event.target instanceof Element ? event.target.closest<HTMLElement>('[data-track]')?.dataset.track ?? null : null; }}
+    onBlur={() => { kept.current.focus = null; }}
+    onPointerDownCapture={event => { kept.current.press = event.target instanceof Element ? event.target.closest<HTMLElement>('[data-track]')?.dataset.track ?? null : null; }}
     onKeyDown={event => {
       const key = keyOf(event);
       if (!editingAllowed(event.target, key)) return;
@@ -482,7 +587,7 @@ export function Timeline({ timeline, media, bridge, session, revision, frame, pl
       // A press on a track of a timeline that only shows, on what lies on it or beside it, moves the playhead there.
       if (readOnly) { if (event.target instanceof Element && event.target.closest('.timeline-lane')) down(event); return; }
       // A press on a track of the overview, not on what lies on it, moves the playhead there.
-      if (overview && event.target instanceof Element && event.target.classList.contains('timeline-lane')) down(event);
+      if (overview && event.target instanceof Element && (event.target.classList.contains('timeline-lane') || editing.coarseEmpty(event))) down(event);
       else editing.pointerDown(event);
     }}
     onDragOver={readOnly ? undefined : editing.dragOver} onDrop={readOnly ? undefined : editing.drop} onDragLeave={readOnly ? undefined : editing.dragLeave}
@@ -499,7 +604,8 @@ export function Timeline({ timeline, media, bridge, session, revision, frame, pl
         ] });
         return;
       }
-      const clip = event.target instanceof Element ? event.target.closest<HTMLElement>('[data-clip]')?.dataset.clip : undefined;
+      // The clip under the pointer: the element, or on a lane drawn coarsely the clip that lies there.
+      const clip = event.target instanceof Element ? event.target.closest<HTMLElement>('[data-clip]')?.dataset.clip ?? editing.coarseClip(event) ?? undefined : undefined;
       if (clip && onClipContext && event.target instanceof Element && event.target.closest<HTMLElement>('[data-track]')?.dataset.kind === 'audio') {
         const lane = event.target.closest<HTMLElement>('[data-channel]')?.dataset.channel;
         event.preventDefault(); onClipContext(clip, event.clientX, event.clientY, {
@@ -554,7 +660,11 @@ export function Timeline({ timeline, media, bridge, session, revision, frame, pl
             chosen={markers.chosen} disabled={overview || readOnly} snapping={editing.snapping} candidates={markerCandidates}
             onChoose={markers.choose} onOpen={markers.show} onMove={markers.move} onRemove={markers.remove} />}
           <div className="timeline-ruler-corner">{!overview && !readOnly && <AddSubtitleTrack onAdd={editing.addSubtitleTrack} disabled={editing.pending} />}</div></div>
-        <TimelineClock.Provider value={clock}><AudioPlayhead.Provider value={shown}><ClipKeyTracks.Provider value={keyContext}><OpenRetimeControls.Provider value={retimeOpen}>{tracks.map(track => <TrackRow key={track.id} timeline={timeline.id} track={track} media={byId} rate={timeline.rate} scale={view.scale}
+        <TimelineClock.Provider value={clock}><AudioPlayhead.Provider value={shown}><ClipKeyTracks.Provider value={keyContext}><OpenRetimeControls.Provider value={retimeOpen}>{tracks.map((track, index) => !isDrawn(track.id, index)
+          // A run of tracks that are not drawn is one gap as high as they are, where the first of them would be.
+          ? index === 0 || isDrawn(tracks[index - 1].id, index - 1) ? <div key={`gap:${track.id}`} className="timeline-track-gap" data-gap="" aria-hidden="true" style={{ height: gapFrom(index) }} /> : null
+          : <TrackRow key={track.id} timeline={timeline.id} track={track} media={byId} rate={timeline.rate} scale={view.scale}
+          coarse={coarse.has(track.id)} marks={coarse.has(track.id) ? clipMarks.get(track.id) : undefined} active={anchorTrack === track.id ? editing.anchor : null}
           from={from} to={to} height={heights[track.id] ?? trackHeight} keysHeight={keyHeights.get(track.id) ?? 0} waves={waves} decoration={decorations.get(track.id)} onEdit={readOnly ? noEdit : editing.edit} onHeight={onHeight} drawClip={drawClip}
           audioOverlay={track.kind === 'audio' && !cut && !overview && !readOnly && !gainLineDisabled?.(track.id) ? audioContext : undefined}
           selected={editing.selected} mixerSelected={selectedTracks?.includes(track.id)} targeted={editing.targets.video_track === track.id || editing.targets.audio_track === track.id} onTarget={editing.target}
@@ -566,7 +676,7 @@ export function Timeline({ timeline, media, bridge, session, revision, frame, pl
         {ghostViews}
         {markers.shown.length > 0 && <MarkerMarks where="clips" markers={markers.shown} timeline={timeline} clock={clock ?? timeline.rate} scale={view.scale} from={from} to={to}
           rows={rows} chosen={markers.chosen} disabled={overview || readOnly} snapping={editing.snapping} candidates={markerCandidates}
-          onChoose={markers.choose} onOpen={markers.show} onMove={markers.move} onRemove={markers.remove} />}
+          onChoose={markers.choose} onOpen={markers.show} onMove={markers.move} onRemove={markers.remove} coarse={coarse} />}
         {openKeyTracks && openKeyTracks.length > 0 && <KeyframeTracks bridge={bridge} session={session} revision={revision} timeline={timeline} media={media}
           open={openKeyTracks} rows={rows} scale={view.scale} playhead={playheadNow} clipboard={keyClipboard.current} />}
         {openRetime && openRetime.length > 0 && toggleRetime && <RetimeBars bridge={bridge} session={session} revision={revision} timeline={timeline}
@@ -584,6 +694,8 @@ export function Timeline({ timeline, media, bridge, session, revision, frame, pl
         {editing.effectDrop?.covered.map(item => { const row = rows.get(item.track); return row && <div key={`effect-covered-${item.id}`} className="timeline-covered" data-covered={item.id}
           style={{ left: HEADER_WIDTH + item.start * view.scale, width: item.length * view.scale, top: row.top + 4, height: row.height - 8 }} />; })}
         {editing.dropAt !== null && <div className="timeline-snap" style={{ left: HEADER_WIDTH + editing.dropAt * view.scale }} />}
+        {editing.band && <div className="timeline-band" data-test="rubber-band" aria-hidden="true"
+          style={{ left: HEADER_WIDTH + editing.band.from * view.scale, width: (editing.band.to - editing.band.from) * view.scale, top: editing.band.top, height: editing.band.bottom - editing.band.top }} />}
         {detail && <div className="timeline-window" data-test="detail-window" data-from={detail.from} data-to={detail.to} aria-hidden="true"
           style={{ left: HEADER_WIDTH + detail.from * view.scale, width: Math.max(1, (detail.to - detail.from) * view.scale) }} />}
         {indicator !== null && <div className="timeline-indicator" data-test="smart-indicator" data-frame={indicator} aria-hidden="true"
@@ -591,5 +703,7 @@ export function Timeline({ timeline, media, bridge, session, revision, frame, pl
         <div className="timeline-playhead" style={{ left: HEADER_WIDTH + shown * view.scale }} aria-hidden="true" onPointerDown={down} />
       </div>
     </div>}
+    {/* The clip that the keyboard went to, said for what reads the page aloud, whatever its lane is drawn as. */}
+    <div className="sr-only" aria-live="polite" aria-atomic="true" data-test="timeline-said">{said}</div>
   </section>;
 }

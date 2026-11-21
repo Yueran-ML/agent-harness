@@ -29,12 +29,14 @@ const SLOP_PX = 3;
  * its clip shows; a drag of the end of its bar, or of its pin with Alt, makes it last longer or
  * shorter. Nothing is sent until the pointer is let go.
  */
-export const MarkerMarks = memo(function MarkerMarks({ where, markers, timeline, clock, scale, from, to, rows, chosen, disabled, snapping, candidates, onChoose, onOpen, onMove, onRemove }: {
+export const MarkerMarks = memo(function MarkerMarks({ where, markers, timeline, clock, scale, from, to, rows, chosen, disabled, snapping, candidates, onChoose, onOpen, onMove, onRemove, coarse }: {
   where: 'ruler' | 'clips'; markers: readonly ShownMarker[]; timeline: Timeline; clock: Clock; scale: number;
   /** The frames of the timeline that are drawn. */
   from: number; to: number;
   /** Where each track lies, for the markers of clips. */
   rows?: ReadonlyMap<string, { top: number; height: number }>;
+  /** The tracks whose lanes are drawn coarsely: the markers of their clips are ticks of the lane (`CoarseLane`), not pins here. */
+  coarse?: ReadonlySet<string>;
   chosen: string | null;
   /** Whether the markers are drawn and no more: nothing of them is pressed. */
   disabled: boolean;
@@ -101,6 +103,7 @@ export const MarkerMarks = memo(function MarkerMarks({ where, markers, timeline,
     if ((where === 'ruler') !== (each.clip === null)) return null;
     const row = each.track === null ? undefined : rows?.get(each.track);
     if (where === 'clips' && !row) return null;
+    if (where === 'clips' && each.track !== null && coarse?.has(each.track)) return null;
     const drawn = preview?.key === each.key ? preview : each;
     if (drawn.from + drawn.span < from || drawn.from > to) return null;
     const color = t(colorName(each.marker.color));

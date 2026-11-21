@@ -32,6 +32,13 @@ function RetimedSpeeds({ clip, retime }: { clip: string; retime: Retime }) {
   return open?.has(clip) ? null : <span className="timeline-clip-speed" data-retimed="">{speedRange(retime)}</span>;
 }
 
+/** What a clip is called on the timeline: its own name where it has one; else that of its media, or what it is (`solid` is the word for a solid colour). */
+export const shownName = (clip: Clip, media: Media | undefined, solid: string): string =>
+  clip.name ?? (clip.source.kind === 'media' ? media?.name ?? clip.source.media : clip.source.kind === 'title' ? clip.source.text : solid);
+
+/** The kind that a clip is drawn as, which names its colours: that of its track for a clip of media, else what it is. */
+export const shownKind = (clip: Clip, track: 'video' | 'audio'): string => (clip.source.kind === 'media' ? track : clip.source.kind);
+
 /**
  * A clip on its lane, placed by the style sheet from its frames (see `spanStyle`). `scale`, the
  * pixels of a frame, is needed only by the waveform of a clip of sound; a clip of video is not
@@ -58,9 +65,9 @@ export const ClipView = memo(function ClipView({ clip, kind, media, rate, scale 
   // Where it lies is said by the clock of its timeline, from the timecode that the timeline starts at.
   const clock = useContext(TimelineClock) ?? rate;
   // Its own name where it has one; else that of its media, or what it is.
-  const name = clip.name ?? (clip.source.kind === 'media' ? media?.name ?? clip.source.media : clip.source.kind === 'title' ? clip.source.text : words.color);
+  const name = shownName(clip, media, words.color);
   const changedSpeed = clip.reverse || clip.speed.num !== clip.speed.den;
-  const type = clip.source.kind === 'media' ? kind : clip.source.kind;
+  const type = shownKind(clip, kind);
   return <div className="timeline-clip" data-clip={clip.id} data-kind={type} data-enabled={clip.enabled} role="option" aria-selected={selected}
     style={spanStyle(clip.start, clip.length)}
     title={`${name} · ${timecode(clip.start, clock)} – ${timecode(clip.start + clip.length, clock)}`}>

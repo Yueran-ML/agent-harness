@@ -726,6 +726,7 @@ export const zhCN: Messages = {
         dissolve: '叠化', dip_black: '淡入淡出至黑场', dip_white: '淡入淡出至白场', crossfade: '音频交叉淡变',
         addTrack: '添加轨道', addSubtitleTrack: '添加字幕轨道', addCue: '添加字幕', trackMenu: '轨道菜单', language: '语言', noLanguage: '未指定',
         hideSubtitles: '在检视器中隐藏', showSubtitles: '在检视器中显示，替换正在显示的字幕轨', newCue: '字幕',
+        items: (count: number, chosen: number) => (chosen > 0 ? `共 ${count} 项，已选择 ${chosen} 项` : `共 ${count} 项`),
       },
       media: {
         bins: '素材箱', master: '主素材箱', newBin: '新建素材箱', name: '名称', rename: '重命名', remove: '从媒体池移除', removeBin: '移除空素材箱',

@@ -6,9 +6,11 @@ import type { EngineBridge } from '../../bridge';
 import { callEngine, EngineError, type Applied, type Media, type Monitor, type Op, type SubtitleTrack, type Timeline } from '../engine';
 import { editCommand, editKey, shortened, type EditAction, type EditContext } from './editKeys';
 import type { Targets, Transaction } from './commands';
-import { frameAt, HEADER_WIDTH } from './geometry';
+import { frameAt, HEADER_WIDTH, RULER_HEIGHT } from './geometry';
+import { itemNear, stepClip, type Item } from './clipIndex';
+import { bandClips, COARSE, trackAtY, type Band, type TimelineLayout } from './coarse';
 import { beginDrag, dragTo, finishDrag, hitClip, type Dragged, type Gesture, type Hit, type Preview, type Tool } from './interact';
-import { editingSelection, clipLocations, EMPTY_SELECTION, primaryTrack, selectClips, type Selection } from './selection';
+import { editingSelection, clipLocations, EMPTY_SELECTION, linkedClips, primaryTrack, selectClips, type Selection } from './selection';
 import { snap, snapCandidates, type Marks } from './snap';
 import { draggedMedia, MEDIA_DRAG } from '../media/drag';
 import { dropMedia, dropMode } from './drop';
@@ -39,7 +41,23 @@ interface Options {
   cut?: boolean;
   /** Fairlight with Video Tracks hidden accepts only the sound from the media pool. */
   audioOnlyDrop?: boolean;
+  /**
+   * Where the tracks lie as the timeline draws them, read when it is needed: a press on a lane
+   * drawn coarsely, a rubber band and a drop on a track that is not drawn are worked out from
+   * where they are, not from an element under them.
+   */
+  layout?: RefObject<TimelineLayout>;
+  /** Bring a span of a track into view; with `zoom`, near enough for its clips to be taken hold of (a double click on a lane drawn coarsely). */
+  onReveal?: (span: { track: string; start: number; length: number }, zoom: boolean) => void;
+  /** Told that a drag near the upper or lower edge has scrolled the tracks. */
+  onScrolled?: () => void;
 }
+/** How near the upper or lower edge of the tracks a drag scrolls them, in pixels, and the most that it scrolls at each draw. */
+const EDGE_PX = 28;
+const EDGE_STEP = 24;
+/** A rubber band being drawn: where it was begun, on the screen and on the timeline, and the clips that were chosen and stay so. */
+interface Lasso { pointer: number; x: number; y: number; from: number; top: number; base: Selection; moved: boolean; last?: { clientX: number; clientY: number } }
+const sameIds = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((id, at) => id === b[at]);
 /** How long a subtitle added at the playhead is, unless the next one starts sooner: 3 seconds, as in DaVinci Resolve. */
 export const CUE_SECONDS = 3;
 /** A subtitle dragged by its middle or by an edge: where it was, and the room between its neighbours. */
@@ -85,6 +103,13 @@ export function useEditing(options: Options) {
   const [targets, setTargets] = useState<Targets>(() => defaultTargets(options.timeline));
   const [marks, setMarks] = useState<Marks>({ in: null, out: null });
   const [preview, setPreview] = useState<Dragged | null>(null);
+  // A rubber band being drawn, as the timeline shows it; and the clip that the keyboard went to last, with a count that tells one move from the next.
+  const lasso = useRef<Lasso | null>(null);
+  const [band, setBand] = useState<Band | null>(null);
+  const [spoken, setSpoken] = useState<{ clip: string; times: number } | null>(null);
+  // The tracks scrolled by a drag held near their upper or lower edge: by how much at each draw, and what is worked out again after it.
+  const edge = useRef<{ by: number; again: () => void } | null>(null);
+  const edging = useRef<number | null>(null);
   const [dropAt, setDropAt] = useState<number | null>(null);
   // A title or a solid colour dragged over a track: where it would go, and what of the clips there it would overwrite.
   const [effectDrop, setEffectDrop] = useState<{ preview: Preview[]; covered: Preview[] } | null>(null);
@@ -100,8 +125,10 @@ export function useEditing(options: Options) {
   now.current = { ...options, words, studioWords, titleText, cueText, tool, snapping, linked, selection, transition, cue, targets, marks };
   const selected = useMemo(() => new Set(options.timeline ? editingSelection(options.timeline, selection.ids) : selection.ids), [selection, options.timeline]);
   const cancel = useCallback(() => {
-    const pointer = active.current?.pointer ?? cueDrag.current?.pointer;
+    const pointer = active.current?.pointer ?? cueDrag.current?.pointer ?? lasso.current?.pointer;
     active.current = null; cueDrag.current = null; setPreview(null); setCuePreview(null); setDropAt(null); setEffectDrop(null);
+    lasso.current = null; setBand(null); edge.current = null;
+    if (edging.current !== null) { cancelAnimationFrame(edging.current); edging.current = null; }
     const root = now.current.root.current;
     if (pointer !== undefined && root?.hasPointerCapture?.(pointer)) root.releasePointerCapture(pointer);
   }, []);
@@ -109,11 +136,15 @@ export function useEditing(options: Options) {
     live.current = true;
     const away = () => cancel();
     window.addEventListener('blur', away);
-    return () => { live.current = false; active.current = null; cueDrag.current = null; window.removeEventListener('blur', away); };
+    return () => {
+      live.current = false; active.current = null; cueDrag.current = null; lasso.current = null; edge.current = null;
+      if (edging.current !== null) { cancelAnimationFrame(edging.current); edging.current = null; }
+      window.removeEventListener('blur', away);
+    };
   }, [cancel]);
   useEffect(() => {
     cancel(); setSelection(EMPTY_SELECTION); setTransition(null); setCue(null); setMarks({ in: null, out: null });
-    setTargets(defaultTargets(now.current.timeline)); setProblem(null);
+    setTargets(defaultTargets(now.current.timeline)); setProblem(null); setSpoken(null);
   }, [options.timeline?.id, options.session, cancel]);
   useEffect(() => {
     const revision = active.current?.gesture.revision ?? cueDrag.current?.revision;
@@ -227,8 +258,14 @@ export function useEditing(options: Options) {
         if (added && added.op === 'add_cue') chooseCue(added.cue.id, true);
       });
   };
-  const doubleClick = (event: { target: EventTarget | null }) => {
-    if (busy.current || active.current || cueDrag.current || overlayOpen() || !(event.target instanceof Element)) return;
+  const doubleClick = (event: { target: EventTarget | null; clientX?: number }) => {
+    if (busy.current || active.current || cueDrag.current || lasso.current || overlayOpen() || !(event.target instanceof Element)) return;
+    // On a lane drawn coarsely nothing can be taken hold of: a double click on a clip or a subtitle there zooms in on it, until it can.
+    const coarse = event.clientX === undefined ? null : coarseUnder({ target: event.target, clientX: event.clientX });
+    if (coarse) {
+      if (coarse.item) now.current.onReveal?.({ track: coarse.track.id, start: coarse.item.start, length: coarse.item.length }, true);
+      return;
+    }
     const cueElement = event.target.closest<HTMLElement>('[data-cue]');
     const track = event.target.closest<HTMLElement>('[data-track]');
     if (!track || track.dataset.kind !== 'subtitle') return;
@@ -247,7 +284,7 @@ export function useEditing(options: Options) {
   /** Do what a key, or a button of the page, asks: the same edit, whichever asked for it. */
   const canPerform = (action: EditAction): boolean => editCommand(action, { ...now.current, selected: now.current.selection.ids })?.kind === 'transaction';
   const perform = (action: EditAction): boolean => {
-    if ((active.current || cueDrag.current) && action.kind !== 'cancel' && action.kind !== 'snap') return true;
+    if ((active.current || cueDrag.current || lasso.current) && action.kind !== 'cancel' && action.kind !== 'snap') return true;
     // N while a clip or a subtitle is dragged turns snapping on or off for that drag alone, as in
     // DaVinci Resolve (Reference Manual 20, p. 711): it is as it was when the drag ends.
     if (action.kind === 'snap' && (active.current || cueDrag.current)) {
@@ -258,6 +295,18 @@ export function useEditing(options: Options) {
       return true;
     }
     const context = now.current;
+    // Ctrl with an arrow key moves the choice from clip to clip, whatever the lanes are drawn as: the clip is found in the
+    // project, brought into view, and said for what reads the page aloud.
+    if (action.kind === 'select') {
+      if (!context.timeline) return true;
+      const to = stepClip(context.layout?.current.tracks ?? context.timeline.tracks, clipLocations(context.timeline),
+        context.selection.anchor ?? context.selection.ids.at(-1) ?? null, action.to, context.frame);
+      if (!to) return true;
+      setSelection(selectClips(context.timeline, EMPTY_SELECTION, to.clip.id, { linked: context.linked }));
+      context.onReveal?.({ track: to.track.id, start: to.clip.start, length: to.clip.length }, false);
+      setSpoken(old => ({ clip: to.clip.id, times: (old?.times ?? 0) + 1 }));
+      return true;
+    }
     // Delete with a transition chosen, and no clip, takes the transition away, as in DaVinci Resolve.
     if (action.kind === 'delete' && context.transition !== null && context.selection.ids.length === 0 && context.timeline) {
       void apply({ revision: context.revision, ops: [{ edit: 'remove_transition', timeline: context.timeline.id, id: context.transition }] });
@@ -308,13 +357,134 @@ export function useEditing(options: Options) {
     const { scroll, view } = now.current;
     return frameAt(clientX - (scroll.current?.getBoundingClientRect().left ?? 0) - HEADER_WIDTH, view.scale, scroll.current?.scrollLeft ?? view.left);
   };
+  /** The place on the timeline under the pointer, in frames and parts of a frame: what lies on a lane drawn coarsely is found by it. */
+  const placeAt = (clientX: number) => {
+    const { scroll, view } = now.current;
+    return (clientX - (scroll.current?.getBoundingClientRect().left ?? 0) - HEADER_WIDTH + (scroll.current?.scrollLeft ?? view.left)) / view.scale;
+  };
+  /** The pixel of the content that scrolls under the pointer, from its top. */
+  const contentY = (clientY: number) => {
+    const { scroll } = now.current;
+    return clientY - (scroll.current?.getBoundingClientRect().top ?? 0) + (scroll.current?.scrollTop ?? 0);
+  };
+  /**
+   * What is under the pointer on a lane drawn coarsely (see `coarse.ts`): its track, and the clip or
+   * subtitle there, or the one whose edge is within a few pixels, else none. Null where the pointer
+   * is not on such a lane.
+   */
+  const coarseUnder = (event: { target: EventTarget | null; clientX: number }): { track: Timeline['tracks'][number]; item: Item | null } | null => {
+    const lane = event.target instanceof Element ? event.target.closest<HTMLElement>('.timeline-lane[data-coarse]') : null;
+    const id = lane?.closest<HTMLElement>('[data-track]')?.dataset.track;
+    const track = id === undefined ? undefined : now.current.timeline?.tracks.find(each => each.id === id);
+    if (!track) return null;
+    const items: readonly Item[] = track.kind === 'subtitle' ? track.cues : track.clips;
+    const at = itemNear(items, placeAt(event.clientX), COARSE.hitPx / now.current.view.scale);
+    return { track, item: at < 0 ? null : items[at] };
+  };
+  /** The clip under the pointer on a lane drawn coarsely, for a menu or a press of the page; null where there is none, or the lane is not such a one. */
+  const coarseClip = (event: { target: EventTarget | null; clientX: number }): string | null => {
+    const found = coarseUnder(event);
+    return found && found.track.kind !== 'subtitle' ? found.item?.id ?? null : null;
+  };
+  /** Whether the pointer is on a lane drawn coarsely, on none of its clips or subtitles. */
+  const coarseEmpty = (event: { target: EventTarget | null; clientX: number }): boolean => coarseUnder(event)?.item === null;
+  /** The track under the pointer: the one drawn there, or, where the tracks there are not drawn, the one that lies there. */
+  const trackUnder = (clientY: number): string | undefined => {
+    const context = now.current;
+    const drawn = [...context.root.current!.querySelectorAll<HTMLElement>('[data-track]')];
+    const under = drawn.find(element => { const box = element.getBoundingClientRect(); return clientY >= box.top && clientY < box.bottom; });
+    if (under) return under.dataset.track;
+    const layout = context.layout?.current;
+    const lying = layout ? trackAtY(layout, contentY(clientY)) : undefined;
+    return lying !== undefined && !drawn.some(element => element.dataset.track === lying) ? lying : undefined;
+  };
+  /**
+   * Scroll the tracks while a drag is held within `EDGE_PX` of their upper or lower edge, faster the
+   * further it is in, for as long as there are tracks that way; `again` works out what the drag
+   * shows after each step, as the tracks have moved under the pointer. A track that was not drawn
+   * comes into the window as it is scrolled to.
+   */
+  const edgeScroll = (clientY: number, again: () => void) => {
+    const element = now.current.scroll.current;
+    if (!element) return;
+    const box = element.getBoundingClientRect();
+    const upper = box.top + RULER_HEIGHT + EDGE_PX;
+    const lower = box.bottom - EDGE_PX;
+    const past = clientY < upper ? clientY - upper : clientY > lower ? clientY - lower : 0;
+    const room = past < 0 ? element.scrollTop > 0 : past > 0 && element.scrollTop + element.clientHeight < element.scrollHeight;
+    if (!room) { edge.current = null; return; }
+    edge.current = { by: Math.sign(past) * Math.min(EDGE_STEP, 4 + Math.ceil(Math.abs(past) / 2)), again };
+    if (edging.current !== null) return;
+    const step = () => {
+      edging.current = null;
+      const going = edge.current;
+      const scrolled = now.current.scroll.current;
+      if (!going || !scrolled) return;
+      const to = Math.max(0, Math.min(scrolled.scrollHeight - scrolled.clientHeight, scrolled.scrollTop + going.by));
+      if (to === scrolled.scrollTop) { edge.current = null; return; }
+      scrolled.scrollTop = to;
+      now.current.onScrolled?.();
+      going.again();
+      edging.current = requestAnimationFrame(step);
+    };
+    edging.current = requestAnimationFrame(step);
+  };
+  /** Cut with the blade at the pointer on `track`, or on all tracks with Shift. */
+  const bladeAt = (clientX: number, track: string, everyTrack: boolean) => {
+    const context = now.current;
+    // With snapping on, the blade cuts at the playhead where it is near it, as in DaVinci Resolve.
+    const pointed = at(clientX);
+    const cut = context.snapping ? snap(pointed, [0], [context.frame], context.view.scale).delta : pointed;
+    void apply({ revision: context.revision, ops: [{ edit: 'blade', timeline: context.timeline!.id, at: cut, ...(everyTrack ? {} : { tracks: [track] }), linked: context.linked, ...(context.timeline!.track_groups?.length ? { grouped: true } : {}) }] });
+  };
+  /** Where a rubber band reaches to, and the clips that it takes: they are chosen as it is drawn, with those that were chosen and stay so. */
+  const bandTo = (drawn: Lasso, clientX: number, clientY: number) => {
+    const context = now.current;
+    const to = placeAt(clientX);
+    const y = contentY(clientY);
+    const next: Band = { from: Math.min(drawn.from, to), to: Math.max(drawn.from, to), top: Math.min(drawn.top, y), bottom: Math.max(drawn.top, y) };
+    setBand(next);
+    const layout = context.layout?.current;
+    if (!context.timeline || !layout) return;
+    const taken = linkedClips(context.timeline, bandClips(layout, next), context.linked);
+    const ids = drawn.base.ids.length > 0 ? [...new Set([...drawn.base.ids, ...taken])] : taken;
+    setSelection(old => (sameIds(old.ids, ids) ? old : { ids, anchor: drawn.base.anchor ?? ids[0] ?? null }));
+  };
+  /**
+   * A press on a lane drawn coarsely. Its clips are too narrow to be moved or trimmed, so a press
+   * only chooses: the clip under it, with Ctrl and Shift as on a clip that is an element; an empty
+   * place leaves the choice. A drag from there is a rubber band, which chooses what it crosses on
+   * every track that it crosses, and with Ctrl or Shift adds it to what was chosen. The blade cuts
+   * as it does on an element. A subtitle is chosen, and no more.
+   */
+  const coarseDown = (event: PointerEvent, found: { track: Timeline['tracks'][number]; item: Item | null }) => {
+    const context = now.current;
+    const { track, item } = found;
+    if (track.locked) return;
+    const more = event.ctrlKey || event.metaKey || event.shiftKey;
+    event.preventDefault(); context.root.current?.focus();
+    if (track.kind === 'subtitle') {
+      if (item) chooseCue(item.id);
+      else if (!more) { setSelection(EMPTY_SELECTION); setTransition(null); setCue(null); }
+      return;
+    }
+    if (context.tool === 'blade') { if (item) bladeAt(event.clientX, track.id, event.shiftKey); return; }
+    let chosen = context.selection;
+    if (item) chosen = selectClips(context.timeline!, chosen, item.id, { linked: context.linked, toggle: event.ctrlKey || event.metaKey, range: event.shiftKey });
+    else if (!more) { chosen = EMPTY_SELECTION; setTransition(null); setCue(null); }
+    setSelection(chosen);
+    lasso.current = { pointer: event.pointerId, x: event.clientX, y: event.clientY, from: placeAt(event.clientX), top: contentY(event.clientY), base: more ? chosen : EMPTY_SELECTION, moved: false };
+    context.root.current?.setPointerCapture?.(event.pointerId);
+  };
   const hit = (element: HTMLElement, event: PointerEvent): Hit => {
     const box = element.getBoundingClientRect();
     return hitClip(now.current.timeline!, element.dataset.clip!, now.current.tool, event.clientX - box.left, event.clientY - box.top, box.width, box.height);
   };
   const pointerDown = (event: PointerEvent) => {
     const context = now.current;
-    if (!context.timeline || event.button !== 0 || busy.current || active.current || cueDrag.current || overlayOpen()) return;
+    if (!context.timeline || event.button !== 0 || busy.current || active.current || cueDrag.current || lasso.current || overlayOpen()) return;
+    const coarse = coarseUnder(event);
+    if (coarse) { coarseDown(event, coarse); return; }
     const chosen = event.target instanceof Element ? event.target.closest<HTMLElement>('[data-transition]') : null;
     if (chosen && context.tool !== 'blade' && chosen.closest<HTMLElement>('[data-track]')?.dataset.locked !== 'true') {
       event.preventDefault(); context.root.current?.focus();
@@ -333,13 +503,7 @@ export function useEditing(options: Options) {
     if (track.dataset.locked === 'true') return;
     event.preventDefault(); context.root.current?.focus();
     const action = hit(element, event);
-    if (action === 'blade') {
-      // With snapping on, the blade cuts at the playhead where it is near it, as in DaVinci Resolve.
-      const pointed = at(event.clientX);
-      const cut = context.snapping ? snap(pointed, [0], [context.frame], context.view.scale).delta : pointed;
-      void apply({ revision: context.revision, ops: [{ edit: 'blade', timeline: context.timeline.id, at: cut, ...(event.shiftKey ? {} : { tracks: [track.dataset.track!] }), linked: context.linked, ...(context.timeline.track_groups?.length ? { grouped: true } : {}) }] });
-      return;
-    }
+    if (action === 'blade') { bladeAt(event.clientX, track.dataset.track!, event.shiftKey); return; }
     let selection = !event.ctrlKey && !event.metaKey && !event.shiftKey && context.selection.ids.includes(id) ? context.selection
       : selectClips(context.timeline, context.selection, id, { linked: context.linked, toggle: event.ctrlKey || event.metaKey, range: event.shiftKey });
     // Ctrl-click toggles; Ctrl+Shift-drag shuffles in. Decide whether to deselect only on release.
@@ -357,12 +521,9 @@ export function useEditing(options: Options) {
   };
   const calculate = (event: Pointed, pointer: PointerDrag) => {
     const context = now.current;
-    const track = [...context.root.current!.querySelectorAll<HTMLElement>('[data-track]')].find(element => {
-      const box = element.getBoundingClientRect(); return event.clientY >= box.top && event.clientY < box.bottom;
-    });
     return dragTo(pointer.gesture, at(event.clientX), {
       // As in DaVinci Resolve: a drag overwrites, Ctrl+Shift shuffles it in, Shift alone only changes tracks.
-      media: context.media, track: track?.dataset.track, overwrite: true, ripple: (event.ctrlKey || event.metaKey) && event.shiftKey,
+      media: context.media, track: trackUnder(event.clientY), overwrite: true, ripple: (event.ctrlKey || event.metaKey) && event.shiftKey,
       vertical: event.shiftKey && !event.ctrlKey && !event.metaKey,
       candidates: context.snapping !== (pointer.flip === true) ? pointer.candidates ??= snapCandidates(pointer.gesture.timeline, pointer.gesture.ids, context.frame, context.marks) : undefined, scale: context.view.scale,
       // Alt held as it is let go copies the clips there, and they stay (Reference Manual 20, p. 811).
@@ -423,6 +584,15 @@ export function useEditing(options: Options) {
       setCuePreview(old => old && old.start === next.start && old.length === next.length && old.clamped === next.clamped ? old : next);
       return;
     }
+    const drawn = lasso.current;
+    if (drawn) {
+      if (drawn.pointer !== event.pointerId) return;
+      if (!drawn.moved && Math.hypot(event.clientX - drawn.x, event.clientY - drawn.y) < 3) return;
+      drawn.moved = true; drawn.last = { clientX: event.clientX, clientY: event.clientY };
+      bandTo(drawn, event.clientX, event.clientY);
+      edgeScroll(event.clientY, () => { if (lasso.current === drawn && drawn.last) bandTo(drawn, drawn.last.clientX, drawn.last.clientY); });
+      return;
+    }
     const pointer = active.current;
     if (!pointer) {
       const cueElement = event.target instanceof Element ? event.target.closest<HTMLElement>('[data-cue]') : null;
@@ -440,6 +610,8 @@ export function useEditing(options: Options) {
     pointer.moved = true;
     pointer.last = { clientX: event.clientX, clientY: event.clientY, ctrlKey: event.ctrlKey, metaKey: event.metaKey, shiftKey: event.shiftKey, altKey: event.altKey };
     setPreview(calculate(pointer.last, pointer));
+    // A clip moved to the upper or lower edge of the tracks scrolls them, so that it can be put on a track that was out of view.
+    if (pointer.gesture.action === 'move') edgeScroll(event.clientY, () => { if (active.current === pointer && pointer.last) setPreview(calculate(pointer.last, pointer)); });
   };
   const pointerUp = (event: PointerEvent) => {
     const drag = cueDrag.current;
@@ -454,6 +626,8 @@ export function useEditing(options: Options) {
       if (Object.keys(change).length > 0) void apply({ revision: drag.revision, ops: [{ edit: 'set_cue', timeline: timeline.id, id: drag.id, ...change }] });
       return;
     }
+    // A rubber band let go: the clips that it took stay chosen.
+    if (lasso.current) { if (lasso.current.pointer === event.pointerId) cancel(); return; }
     const pointer = active.current;
     if (!pointer || pointer.pointer !== event.pointerId) return;
     const dragged = pointer.moved && pointer.gesture.revision === now.current.revision ? calculate(event, pointer) : null;
@@ -532,5 +706,6 @@ export function useEditing(options: Options) {
     if (!(event.relatedTarget instanceof Node) || !event.currentTarget.contains(event.relatedTarget)) { setDropAt(null); setEffectDrop(null); }
   };
   return { tool, chooseTool, snapping, setSnapping, linked, setLinked, selected, transition, targets, target, marks, preview, dropAt, effectDrop, cue, cuePreview, chooseCue, addSubtitleTrack, addCue, doubleClick, problem, setProblem, pending: pending || clipboard.reading, clipboard,
+    band, spoken, anchor: selection.anchor, coarseClip, coarseEmpty,
     edit, apply, keyDown, perform, canPerform, clearTransition, pointerDown, pointerMove, pointerUp, cancel, dragOver, drop, dragLeave };
 }

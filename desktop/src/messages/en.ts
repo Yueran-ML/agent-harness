@@ -842,6 +842,8 @@ export const en = {
         dissolve: 'Dissolve', dip_black: 'Dip to black', dip_white: 'Dip to white', crossfade: 'Crossfade',
         addTrack: 'Add track', addSubtitleTrack: 'Add subtitle track', addCue: 'Add subtitle', trackMenu: 'Track menu', language: 'Language', noLanguage: 'Unspecified',
         hideSubtitles: 'Hide in the viewer', showSubtitles: 'Show in the viewer, in place of the subtitle track shown', newCue: 'Subtitle',
+        /** What a track says of its clips or subtitles where they are drawn too small to be told apart: how many, and how many of them are chosen. */
+        items: (count: number, chosen: number) => (chosen > 0 ? `${count} items, ${chosen} selected` : count === 1 ? '1 item' : `${count} items`),
       },
       media: {
         bins: 'Bins', master: 'Master', newBin: 'New bin', name: 'Name', rename: 'Rename', remove: 'Remove from pool', removeBin: 'Remove empty bin',

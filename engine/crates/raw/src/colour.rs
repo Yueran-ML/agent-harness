@@ -305,6 +305,16 @@ impl Calibration {
         }
         Ok(xy)
     }
+
+    /// The gains of the white balance that makes a white of a chromaticity (x, y) neutral, as
+    /// a setting of a white balance is made gains once it is a chromaticity: the reciprocals
+    /// of what the camera sees of that white, over that of green, so that the gain of green is
+    /// 1. [`Calibration::white_of`] of their reciprocals is the white again.
+    #[must_use]
+    pub fn gains_of(&self, xy: [f64; 2]) -> [f32; 3] {
+        let seen = apply(&self.from_xyz(temperature_of(xy)), white(xy));
+        seen.map(|value| (seen[1] / value) as f32)
+    }
 }
 
 /// `weight` of one matrix and the rest of another.
@@ -497,6 +507,45 @@ mod tests {
         );
         let matrix = colour.to_working([1.0, 1.0, 1.0]).unwrap();
         assert!(apart(&matrix, &IDENTITY) < 1e-9, "{matrix:?}");
+    }
+
+    #[test]
+    fn the_gains_of_a_white_make_that_white_neutral() {
+        let from_xyz = product(&SOME, &working_from_xyz());
+        let calibration = Calibration {
+            first: Illuminant {
+                temperature: 2856.0,
+                from_xyz,
+                forward: None,
+            },
+            second: Some(Illuminant {
+                temperature: 6504.0,
+                from_xyz: product(&diagonal([1.1, 1.0, 0.9]), &from_xyz),
+                forward: None,
+            }),
+        };
+        for xy in [D65, D50, [0.38, 0.38]] {
+            let gains = calibration.gains_of(xy);
+            assert_eq!(gains[1], 1.0);
+            let neutral = gains.map(|gain| 1.0 / f64::from(gain));
+            let found = calibration.white_of(neutral).unwrap();
+            assert!(
+                (found[0] - xy[0]).abs() < 1e-5 && (found[1] - xy[1]).abs() < 1e-5,
+                "{xy:?} came back as {found:?}"
+            );
+        }
+        // A camera whose colours are the working space sees its white as equal parts.
+        let plain = Calibration {
+            first: Illuminant {
+                temperature: 6504.0,
+                from_xyz: working_from_xyz(),
+                forward: None,
+            },
+            second: None,
+        };
+        for gain in plain.gains_of(D65) {
+            assert!((gain - 1.0).abs() < 1e-6, "{gain}");
+        }
     }
 
     #[test]

@@ -80,14 +80,13 @@ describe.each([
     fireEvent.click(screen.getByRole('button', { name: 'Search' }));
     const key = async (text: string) => {
       drawing.spent = 0;
-      await act(async () => {
-        fireEvent.change(field(), { target: { value: text } });
-        await new Promise(resolve => setTimeout(resolve, SEARCH_DELAY_MS + 20));
-      });
+      // What is typed is drawn at once; what is found is drawn when the moment that the pool waits has passed.
+      fireEvent.change(field(), { target: { value: text } });
+      await act(async () => { await new Promise(resolve => setTimeout(resolve, SEARCH_DELAY_MS + 20)); });
       return drawing.spent;
     };
     // The first keystroke works out what is searched of every medium.
-    const first = await key('s');
+    const first = await key('p');
     expect(document.querySelector('[data-test="pool-matches"]')).not.toBeNull();
     const times: number[] = [];
     // Typed a letter at a time, as it is typed by hand: many matches at first, then few, in Latin letters and in kana.

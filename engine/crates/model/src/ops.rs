@@ -504,7 +504,9 @@ pub enum Op {
             skip_serializing_if = "Option::is_none"
         )]
         channels: Option<Option<Vec<ChannelMap>>>,
-        /// Its source: a title for a clip of a title, a colour for a clip of a colour. A clip of
+        /// Its source: a title for a clip of a title, a colour for a clip of a colour, and for
+        /// a clip of a track of another timeline another track of that timeline, or another
+        /// place in it. A clip of
         /// media is given other media by taking it away and putting a new one in its place.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         source: Option<Source>,

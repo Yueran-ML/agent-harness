@@ -19,8 +19,8 @@ const fn at(ticks: i64) -> Time {
 }
 
 /// The sample, whose timeline `t1` has the tracks `V1` and `A1`, with another timeline, `t2`,
-/// of a track of picture `V2`, which holds a clip of the sample's media, and one of sound,
-/// `A2`. The ids that the tests give are below its `next_id`.
+/// of a track of picture `V2`, which holds a clip of the sample's media, another of picture,
+/// `V3`, and one of sound, `A2`. The ids that the tests give are below its `next_id`.
 fn project() -> Project {
     let mut project = Project::sample();
     let mut other = Timeline::new("t2", "Angles", Rate { num: 25, den: 1 });
@@ -32,6 +32,7 @@ fn project() -> Project {
             0,
             100,
         )]),
+        Track::new("V3", TrackKind::Video),
         Track::new("A2", TrackKind::Audio),
     ];
     project.timelines.push(other);
@@ -314,4 +315,41 @@ fn what_such_a_clip_shows_is_not_found_yet_so_it_gives_no_layer_and_has_no_foota
     // places of its media, and it is shown by the name of that timeline.
     assert!(!clip.marks_own_frames());
     assert_eq!(clip.name_in(&project), Some("Angles"));
+}
+
+#[test]
+fn such_a_clip_is_given_another_track_of_its_timeline_and_no_other_source() {
+    let mut project = with_nested();
+    let before = project.clone();
+    let to = |source: serde_json::Value| -> Op {
+        let op = json!({ "op": "set_clip", "timeline": "t1", "id": "c4", "source": source });
+        serde_json::from_value(op).unwrap()
+    };
+    let of = |timeline: &str, track: &str| json!({ "kind": "nested", "timeline": timeline, "track": track, "in": at(15360) });
+    // Another angle: another track of the same timeline, from another place in it.
+    let back = apply(&mut project, to(of("t2", "V3"))).unwrap();
+    let clip = &project.timelines[0].tracks[0].clips[1];
+    assert_eq!(
+        clip.nested().map(|(t, r)| (t.as_str(), r.as_str())),
+        Some(("t2", "V3"))
+    );
+    assert_eq!(clip.source_in(), Some(at(15360)));
+    apply(&mut project, back).unwrap();
+    assert_eq!(project, before);
+    // Not a track of another kind, another timeline, or media.
+    assert_eq!(
+        apply(&mut project, to(of("t2", "A2"))),
+        Err(OpError::WrongTrack {
+            what: "clip of an audio track",
+            kind: TrackKind::Video
+        })
+    );
+    let refused = OpError::Source { clip: "c4".into() };
+    assert_eq!(
+        apply(&mut project, to(of("t1", "V1"))),
+        Err(refused.clone())
+    );
+    let media = json!({ "kind": "media", "media": "m1", "in": at(0) });
+    assert_eq!(apply(&mut project, to(media)), Err(refused));
+    assert_eq!(project, before);
 }

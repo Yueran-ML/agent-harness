@@ -22,7 +22,9 @@ const MOST_DOUBLINGS: u32 = 6;
 /// What saves the project of a [`Store`] after it changes.
 ///
 /// The engine tells it of each change with [`Saver::changed`], giving it the project as it now
-/// is. It saves on a thread of its own, at most once a period ([`SAVE_PERIOD`] unless another is
+/// is: the pointer that the engine shares the project by, so that telling it copies nothing,
+/// and what is written is that project whatever the engine does to its own meanwhile. It saves
+/// on a thread of its own, at most once a period ([`SAVE_PERIOD`] unless another is
 /// given): a change after a quiet while is saved at once, and the changes that come within a
 /// period of a save are saved together a period after it, as the latest of them. So it never
 /// saves a project that is older than one it has already saved.
@@ -54,8 +56,8 @@ struct Shared {
 type Writer = dyn Fn(&Store, &Project) -> Result<(), StoreError> + Send + Sync;
 
 struct State {
-    /// The latest project that has not yet been saved.
-    pending: Option<Project>,
+    /// The latest project that has not yet been saved, shared with whoever gave it.
+    pending: Option<Arc<Project>>,
     /// Whether a project is being saved now, by the thread or by [`Saver::flush`]. Only one is
     /// saved at a time.
     saving: bool,
@@ -83,7 +85,7 @@ impl Shared {
     /// Save `project`, which was taken from `pending` with `saving` set, and set the state by
     /// what came of it (see [`Saving`]). A panic of the save is caught and made an error, so
     /// that it is reported as any other.
-    fn save(&self, project: Project) -> Result<(), StoreError> {
+    fn save(&self, project: Arc<Project>) -> Result<(), StoreError> {
         let mut saving = Saving {
             shared: self,
             project,
@@ -111,7 +113,7 @@ impl Shared {
 /// again, unless a later one has come since or the saver is being dropped.
 struct Saving<'a> {
     shared: &'a Shared,
-    project: Project,
+    project: Arc<Project>,
     saved: bool,
 }
 
@@ -125,7 +127,7 @@ impl Drop for Saving<'_> {
         } else {
             state.failures = state.failures.saturating_add(1);
             if state.pending.is_none() && !state.stop {
-                state.pending = Some(std::mem::take(&mut self.project));
+                state.pending = Some(Arc::clone(&self.project));
             }
         }
         drop(state);
@@ -189,11 +191,14 @@ impl Saver {
         })
     }
 
-    /// Tell the saver that the project has changed, and is now `project`. It is saved on the
-    /// thread of the saver, in place of any earlier one that has not yet been saved.
-    pub fn changed(&self, project: Project) {
-        self.shared.lock().pending = Some(project);
+    /// Tell the saver that the project has changed, and is now `project`: a project, or the
+    /// pointer that one is shared by, which is kept as it is given and never copied. It is
+    /// saved on the thread of the saver, in place of any earlier one that has not yet been
+    /// saved, which is let go once the state of the saver is.
+    pub fn changed(&self, project: impl Into<Arc<Project>>) {
+        let before = self.shared.lock().pending.replace(project.into());
         self.shared.changed.notify_all();
+        drop(before);
     }
 
     /// Save the latest project now, if there is one that has not been saved, and wait for it. A
@@ -321,5 +326,85 @@ mod tests {
         assert!(message.contains(crate::PROJECT_FILE), "{message}");
         drop(saver);
         assert_eq!(Store::open(dir.path()).unwrap().1, Project::sample());
+    }
+
+    /// The sample project with its timeline named `name`, shared.
+    fn named(name: &str) -> Arc<Project> {
+        let mut project = Project::sample();
+        project.timelines[0].name = name.into();
+        Arc::new(project)
+    }
+
+    /// The project that is saved in `dir`, read without opening its store.
+    fn saved(dir: &std::path::Path) -> Project {
+        let bytes = std::fs::read(dir.join(crate::PROJECT_FILE)).unwrap();
+        Project::from_value(serde_json::from_slice(&bytes).unwrap()).unwrap()
+    }
+
+    #[test]
+    fn the_saver_holds_the_very_project_that_it_was_given_and_saves_the_latest_as_it_was_given() {
+        let dir = tempfile::tempdir().unwrap();
+        let (store, _) = Store::open(dir.path()).unwrap();
+        let saver = Saver::with_period(store, Duration::from_secs(3600), |_| {}).unwrap();
+        // The first save is made at once, by the thread or by the flush; none after it is made
+        // by the thread within the hour, so each below is made here, by the flush.
+        saver.changed(named("Before"));
+        saver.flush().unwrap();
+        let (first, second, third) = (named("First"), named("Second"), named("Third"));
+
+        // What waits to be saved is the project that was given, by its pointer: no copy of it.
+        saver.changed(Arc::clone(&first));
+        assert_eq!(Arc::strong_count(&first), 2);
+        // One that a later one takes the place of is let go, and never saved.
+        saver.changed(Arc::clone(&second));
+        assert_eq!(Arc::strong_count(&first), 1);
+        assert_eq!(Arc::strong_count(&second), 2);
+        saver.flush().unwrap();
+        assert_eq!(saved(dir.path()), *second);
+        // Once it is saved, the saver has let it go.
+        assert_eq!(Arc::strong_count(&second), 1);
+
+        // What is saved as the saver ends is what it was given last, as it was given.
+        saver.changed(Arc::clone(&third));
+        assert_eq!(Arc::strong_count(&third), 2);
+        drop(saver);
+        assert_eq!(Arc::strong_count(&third), 1);
+        assert_eq!(saved(dir.path()), *third);
+        assert_eq!(third.timelines[0].name, "Third");
+    }
+
+    #[test]
+    fn a_project_that_could_not_be_saved_is_kept_by_its_pointer_to_be_saved_again() {
+        let dir = tempfile::tempdir().unwrap();
+        let (store, _) = Store::open(dir.path()).unwrap();
+        let fail = Arc::new(AtomicBool::new(false));
+        let write = {
+            let fail = Arc::clone(&fail);
+            move |store: &Store, project: &Project| {
+                if fail.load(Ordering::SeqCst) {
+                    return Err(StoreError::Panicked {
+                        path: store.project_path(),
+                        message: "the disk is full".to_owned(),
+                    });
+                }
+                store.save(project)
+            }
+        };
+        let saver =
+            Saver::with_write(store, Duration::from_secs(3600), |_| {}, Box::new(write)).unwrap();
+        saver.changed(named("Before"));
+        saver.flush().unwrap();
+
+        let kept = named("Kept");
+        fail.store(true, Ordering::SeqCst);
+        saver.changed(Arc::clone(&kept));
+        assert!(saver.flush().is_err());
+        // Not saved: the saver still holds it, the very one, to save it again.
+        assert_eq!(Arc::strong_count(&kept), 2);
+        assert_eq!(saved(dir.path()).timelines[0].name, "Before");
+        fail.store(false, Ordering::SeqCst);
+        saver.flush().unwrap();
+        assert_eq!(Arc::strong_count(&kept), 1);
+        assert_eq!(saved(dir.path()), *kept);
     }
 }

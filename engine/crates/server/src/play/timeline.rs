@@ -1,7 +1,7 @@
 //! The timeline monitor. Decode workers prepare pictures; this thread owns the clock and
 //! compositor, and never holds the project/session lock while waiting for a picture or GPU.
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc, Arc, Mutex, MutexGuard, PoisonError};
@@ -320,6 +320,7 @@ impl Timeline {
                         status: Status::default(),
                         project: None,
                         timeline: None,
+                        indexed: RefCell::new(None),
                         generation: 0,
                         readers: BTreeMap::new(),
                         reader_budget: 0,
@@ -569,6 +570,9 @@ struct Worker {
     status: Status,
     project: Option<Arc<Project>>,
     timeline: Option<usize>,
+    /// The project loaded with the index of its timeline, as it was last asked for
+    /// ([`Worker::snapshot`]).
+    indexed: RefCell<Option<Arc<resolve::Snapshot>>>,
     generation: u64,
     readers: BTreeMap<String, TrackReader>,
     reader_budget: usize,
@@ -628,6 +632,24 @@ impl Worker {
             }
         }
         self.heard.get()
+    }
+
+    /// The project and the timeline loaded with the index of the timeline, which the frames
+    /// drawn and the readers of the tracks ask in place of looking through the tracks for
+    /// every frame. It is made when it is first asked for, and again once the project or the
+    /// timeline loaded is another: it holds the very project that it is of, so that it is
+    /// never asked of one that has changed. None where nothing is loaded.
+    fn snapshot(&self) -> Option<Arc<resolve::Snapshot>> {
+        let mut held = self.indexed.borrow_mut();
+        let (Some(project), Some(at)) = (&self.project, self.timeline) else {
+            *held = None;
+            return None;
+        };
+        if let Some(snapshot) = held.as_ref().filter(|held| held.is_of(project, at)) {
+            return Some(Arc::clone(snapshot));
+        }
+        *held = resolve::Snapshot::of(Arc::clone(project), at).map(Arc::new);
+        Option::clone(&held)
     }
 
     fn has_sound(&self) -> bool {
@@ -1964,11 +1986,13 @@ impl Worker {
         let (Some(project), Some(timeline)) = (&self.project, self.timeline) else {
             return;
         };
+        let index = self.snapshot();
         for (track, row) in project.timelines[timeline].tracks.iter().enumerate() {
             if let Some(reader) = self.readers.get(&row.id) {
                 reader.request(Request {
                     project: Arc::clone(project),
                     timeline,
+                    index: index.clone(),
                     track,
                     frame,
                     speed: self.status.speed,
@@ -1982,11 +2006,11 @@ impl Worker {
 
     fn prime(&self, frame: i64) {
         self.request(frame, false);
-        let (Some(project), Some(index)) = (&self.project, self.timeline) else {
+        let Some(indexed) = self.snapshot() else {
             return;
         };
         let until = Instant::now() + SEEK_WAIT;
-        for layer in resolve::video_at(&project.timelines[index], project, frame) {
+        for layer in indexed.video_at(frame) {
             if let (resolve::Content::Media { media, tick }, Some(reader)) =
                 (&layer.content, self.readers.get(&layer.track))
             {
@@ -2051,12 +2075,17 @@ impl Worker {
         };
         let project = Arc::clone(project);
         let timeline = &project.timelines[index];
+        // The same project and timeline, with the index of the timeline.
+        let Some(indexed) = self.snapshot() else {
+            return Ok(None);
+        };
         let frame = self.drawn_frame();
         self.request(frame, scrubbing);
         let mut scene = Scene {
             width: timeline.width,
             height: timeline.height,
-            subtitles: resolve::cues_at(timeline, frame)
+            subtitles: indexed
+                .cues_at(frame)
                 .iter()
                 .map(|cue| cue.text.clone())
                 .collect(),
@@ -2070,7 +2099,7 @@ impl Worker {
         let mut previous = BTreeMap::new();
         let mut clips = Vec::new();
         let mut origins = Vec::new();
-        let layers = resolve::video_at(timeline, &project, frame);
+        let layers = indexed.video_at(frame);
         // The Fusion view: of the layers of the frame, that of its clip alone, showing what
         // the composition of the clip gives for the node, as it is fitted; and it is told
         // whether that is drawn, and where it lies, as the frame is.
@@ -2086,11 +2115,8 @@ impl Worker {
         };
         for layer in layers {
             let clip = layer.clip.clone();
-            let clock = timeline
-                .tracks
-                .iter()
-                .flat_map(|track| &track.clips)
-                .find(|found| found.id == clip)
+            let clock = indexed
+                .clip(&clip)
                 .map(|clip| KeyClock::of(clip, &project, timeline.rate));
             let mut origin = Origin {
                 clip: clip.clone(),
@@ -2828,6 +2854,7 @@ mod tests {
             status: Status::default(),
             project: None,
             timeline: None,
+            indexed: RefCell::new(None),
             generation: 0,
             readers: BTreeMap::new(),
             reader_budget: 0,
@@ -3671,5 +3698,32 @@ mod tests {
             worker.tick();
             assert!(!worker.playback.playing(), "{stop:?}");
         }
+    }
+
+    #[test]
+    fn the_index_of_the_timeline_is_made_once_of_a_project_and_again_of_the_next() {
+        let mut worker = worker();
+        assert!(worker.snapshot().is_none());
+        worker.status.timeline = Some("t1".into());
+        let project = Arc::new(Project::sample());
+        worker.replace(0, Arc::clone(&project));
+        let first = worker.snapshot().unwrap();
+        assert!(first.is_of(&project, 0));
+        // Asked again of the same project, it is the one that was made.
+        assert!(Arc::ptr_eq(&first, &worker.snapshot().unwrap()));
+        // Of the project that takes its place it is another, which is of that one.
+        let mut moved = Project::sample();
+        moved.timelines[0].tracks[0].clips[0].start = 5;
+        let moved = Arc::new(moved);
+        worker.replace(1, Arc::clone(&moved));
+        let second = worker.snapshot().unwrap();
+        assert!(second.is_of(&moved, 0));
+        assert!(!Arc::ptr_eq(&first, &second));
+        assert_eq!(second.timeline().tracks[0].clips[0].start, 5);
+        assert_eq!(first.timeline().tracks[0].clips[0].start, 0);
+        // And with nothing loaded there is none.
+        (worker.project, worker.timeline) = (None, None);
+        assert!(worker.snapshot().is_none());
+        assert!(worker.indexed.borrow().is_none());
     }
 }

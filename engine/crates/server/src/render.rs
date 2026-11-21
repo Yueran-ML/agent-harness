@@ -1485,13 +1485,15 @@ impl Worker {
         let sources = Sources::new(Hardware::Auto, Arc::new(|_, _| {}));
         let mut samples = 0;
         let mut shot = Shot::default();
+        // The index of the timeline, made once for all the frames of the film.
+        let indexed = resolve::Indexed::of(timeline);
         self.tell("running");
         for number in 0..self.plan.frames() {
             self.cancelled()?;
             if let (File::Movie(writer), Some(drawing)) = (&mut file, &mut drawing) {
                 // The frame as it goes to the encoder: a frame of 4:2:0 is a picture; one whose
                 // chroma is kept is given as it is.
-                let kept = self.frame_of(drawing, timeline, &sources, number, &mut shot)?;
+                let kept = self.frame_of(drawing, &indexed, &sources, number, &mut shot)?;
                 // HDR (studio5-vivid): the light of the frame of PQ, MaxCLL and MaxFALL, and
                 // its HDR Vivid metadata, given to the writer before the frame.
                 self.plan.hdr.frame(writer, &shot, kept)?;
@@ -1627,21 +1629,23 @@ impl Worker {
     /// what is burned in is drawn over it, and it is read back ([`Worker::draw`]).
     ///
     /// Gives whether the chroma of the frame is kept: it is then `shot.native`, as the encoder
-    /// takes it, and else `shot.picture`, of 4:2:0. `timeline` is the timeline of the export,
-    /// of the project of the plan. It depends on `number` alone, not on how many frames were
+    /// takes it, and else `shot.picture`, of 4:2:0. `indexed` is the timeline of the export,
+    /// of the project of the plan, with its index, which whoever asks for the frames of a film
+    /// makes once for them all. It depends on `number` alone, not on how many frames were
     /// written: the same number gives the same frame, in whatever order frames are asked for.
     fn frame_of(
         &mut self,
         drawing: &mut Drawing,
-        timeline: &columbina_model::Timeline,
+        indexed: &resolve::Indexed<'_>,
         sources: &Sources,
         number: i64,
         shot: &mut Shot,
     ) -> Result<bool, String> {
         let project = Arc::clone(&self.plan.project);
+        let timeline = indexed.timeline();
         // The frame of the timeline that this frame of the film shows.
         let shown = self.plan.shown(number);
-        let (mut scene, clips) = scene_shown(&project, timeline, shown, sources)?;
+        let (mut scene, clips) = scene_shown(&project, indexed, shown, sources)?;
         self.draw(
             drawing,
             timeline,
@@ -2149,22 +2153,19 @@ pub(crate) fn scene(
 /// timeline, each layer of media of it shown between the picture that its clip shows at that
 /// frame and the one that it shows at the next, as a clip that is retimed by Frame Blend or by
 /// Optical Flow shows two pictures of its media ([`towards`]): the one path that mixes two
-/// pictures, and that finds the motion between them.
+/// pictures, and that finds the motion between them. The timeline is given with its index
+/// (`indexed`), which finds what each frame shows without looking through its tracks.
 pub(crate) fn scene_shown(
     project: &Project,
-    timeline: &columbina_model::Timeline,
+    indexed: &resolve::Indexed<'_>,
     shown: Shown,
     sources: &Sources,
 ) -> Result<(Scene, Vec<String>), String> {
-    let mut layers = resolve::video_at(timeline, project, shown.frame);
+    let mut layers = indexed.video_at(project, shown.frame);
     if let Some(next) = shown.next {
-        towards(
-            &mut layers,
-            &resolve::video_at(timeline, project, next.frame),
-            next,
-        );
+        towards(&mut layers, &indexed.video_at(project, next.frame), next);
     }
-    scene_of(project, timeline, layers, sources)
+    scene_of(project, indexed.timeline(), layers, sources)
 }
 
 /// Give each layer of media of `layers`, what a timeline shows at a frame, the picture that

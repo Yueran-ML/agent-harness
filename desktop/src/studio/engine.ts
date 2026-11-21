@@ -264,7 +264,9 @@ export const DEFAULT_TITLE_PARTS: Readonly<{ stroke: TitleStroke; shadow: TitleS
 export type ClipSource =
   | { kind: 'media'; media: string; in: Time }
   | { kind: 'title'; text: string; style: TitleStyle }
-  | { kind: 'color'; color: string };
+  | { kind: 'color'; color: string }
+  /** A track of another timeline of the project, from a place in that timeline (PROTOCOL.md, a stored `source`). */
+  | { kind: 'nested'; timeline: string; track: string; in: Time };
 export interface Clip {
   id: string;
   start: number;
@@ -3939,7 +3941,8 @@ export function applyOp(project: Project, op: Op): Project {
       const [track, at] = clipAt(timeline, op.id);
       return inClips(timeline, track, clips => {
         const clip = clips[at];
-        const source = clip.source.kind === 'media' && op.source_in != null ? { ...clip.source, in: op.source_in } : clip.source;
+        // Whatever it is cut from, media or a track of another timeline, it begins at a place in it (ops.rs `trim_clip`).
+        const source = (clip.source.kind === 'media' || clip.source.kind === 'nested') && op.source_in != null ? { ...clip.source, in: op.source_in } : clip.source;
         return put(without(clips, at), { ...clip, source, start: op.start, length: op.length });
       });
     });

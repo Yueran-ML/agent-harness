@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type CSSProperties } from 'react';
+import { useContext, useEffect, useMemo, useState, type CSSProperties } from 'react';
 import { Trash2, X } from 'lucide-react';
 import { useWords } from '../../app/locale';
 import type { EngineBridge } from '../../bridge';
@@ -8,6 +8,7 @@ import { useCommit } from '../inspector/useCommit';
 import { clipName, clockOf, durationCode, timecode } from '../timecode';
 import { clipOf, colorName, MARKER_HEX, markerOps, shownMarkers, type ShownMarker } from '../timeline/markers';
 import { useMarkerText } from '../timeline/markerWords';
+import { NestedTimelines, nestedName } from '../timeline/nested';
 import { listed, sortedBy, WHOLE_LIST, type ListView, type MarkerSort } from './list';
 import { useExchange } from '../exchange/ExchangeDialogs';
 import { useExchangeText } from '../exchange/words';
@@ -70,7 +71,8 @@ export function MarkerList({ bridge, session, revision, timeline, media, onSeek 
   const [view, setView] = useState<ListView>(WHOLE_LIST);
   const [picked, setPicked] = useState<ReadonlySet<string>>(() => new Set());
   useEffect(() => { setPicked(new Set()); }, [session, timeline?.id]);
-  /** The name that a clip is shown by: its own, that of its media, or what it is. */
+  const nested = useContext(NestedTimelines);
+  /** The name that a clip is shown by: its own, that of its media or of the timeline that it is cut from, or what it is. */
   const nameOf = useMemo(() => {
     const names = new Map<string, string>();
     return (id: string) => {
@@ -78,11 +80,12 @@ export function MarkerList({ bridge, session, revision, timeline, media, onSeek 
       if (known !== undefined) return known;
       const clip = timeline ? clipOf(timeline, id)?.clip : undefined;
       const name = !clip ? id : clipName(clip, media)
-        ?? (clip.source.kind === 'media' ? clip.source.media : clip.source.kind === 'title' ? clip.source.text : words.label.studio.timeline.color);
+        ?? (clip.source.kind === 'media' ? clip.source.media : clip.source.kind === 'nested' ? nestedName(clip.source, nested)
+          : clip.source.kind === 'title' ? clip.source.text : words.label.studio.timeline.color);
       names.set(id, name);
       return name;
     };
-  }, [timeline, media, words]);
+  }, [timeline, media, words, nested]);
   const rows = useMemo(() => (timeline ? listed(timeline, view, nameOf) : []), [timeline, view, nameOf]);
   const clock = useMemo(() => (timeline ? clockOf(timeline) : null), [timeline]);
   // Those ticked that are listed: one that the filter hides, or that is gone, is not acted on.

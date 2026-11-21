@@ -1,8 +1,9 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useContext, useEffect, useMemo, useState } from 'react';
 import { Gauge, X } from 'lucide-react';
 import { useWords } from '../../app/locale';
 import type { EngineBridge } from '../../bridge';
 import type { Clip, ClipTrack, Media, Timeline } from '../engine';
+import { NestedTimelines, nestedPlace } from '../timeline/nested';
 import { clipLocations } from '../timeline/selection';
 import { ClipAudio } from './ClipAudio';
 import { ClipEffects } from './ClipEffects';
@@ -102,9 +103,12 @@ export function Inspector({ bridge, session, revision, timeline, media, clips: i
   const firstTab = tabs[0] ?? 'video';
   useEffect(() => { setTab(firstTab); }, [tabKey, firstTab]);
   const mediaClips = chosen.all.filter(clip => clip.source.kind === 'media');
-  /** What a clip is shown by without a name of its own: the name of its media, or what it is. */
+  // The names of the other timelines and of their tracks, for a clip that is cut from one.
+  const nested = useContext(NestedTimelines);
+  /** What a clip is shown by without a name of its own: the name of its media, the timeline and the track that it is cut from ("Timeline · Track"), or what it is. */
   const mediaName = (clip: Clip) => clip.source.kind === 'media' ? media.find(item => item.id === (clip.source as { media: string }).media)?.name ?? clip.source.media
-    : clip.source.kind === 'title' ? clip.source.text : words.label.studio.timeline.color;
+    : clip.source.kind === 'nested' ? nestedPlace(clip.source, nested)
+      : clip.source.kind === 'title' ? clip.source.text : words.label.studio.timeline.color;
   const name = (clip: Clip) => clip.name ?? mediaName(clip);
   const commonName = chosen.all.length > 0 && chosen.all.every(clip => name(clip) === name(chosen.all[0])) ? name(chosen.all[0]) : null;
   /** Name the clips chosen: each that is not named so already, in one transaction; nothing written takes the names of their own away. */

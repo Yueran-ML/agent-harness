@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight, Spline } from 'lucide-react';
 import { keyOf } from '../../app/keys';
 import { useWords } from '../../app/locale';
@@ -7,6 +7,7 @@ import { covers, currentClip, numberedClips, shownClips, stepClip, type ColorCli
 import { pageKey } from '../color/nodeEdits';
 import { useGradeEditing } from '../color/useGradeEditing';
 import { EngineError, type Clip, type Media, type Timeline as TimelineModel } from '../engine';
+import { NestedTimelines, nestedName } from '../timeline/nested';
 import { FusionCurves } from '../fusion/FusionCurves';
 import { FusionInspector } from '../fusion/FusionInspector';
 import { FusionNodeEditor, NO_SELECTION, type FusionSelection } from '../fusion/FusionNodeEditor';
@@ -232,8 +233,10 @@ function FusionSession({ bridge, native, session, revision, media, timelines, se
   const before = stepClip(shown, current, frame ?? 0, -1);
   const after = stepClip(shown, current, frame ?? 0, 1);
 
+  const nested = useContext(NestedTimelines);
   const clipName = (each: Clip) => (each.source.kind === 'media' ? media.find(item => item.id === (each.source as { media: string }).media)?.name ?? each.source.media
-    : each.source.kind === 'title' ? each.source.text || colorLabels.title : words.label.studio.timeline.color);
+    : each.source.kind === 'nested' ? nestedName(each.source, nested)
+      : each.source.kind === 'title' ? each.source.text || colorLabels.title : words.label.studio.timeline.color);
   // Why there is nothing to show: no timeline, only sound chosen on the Edit page, or no clip of picture at the playhead.
   const soundChosen = chosen.length > 0 && pin === null && selected !== null
     && chosen.every(id => selected.tracks.some(track => track.kind === 'audio' && track.clips.some(each => each.id === id)));

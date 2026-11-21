@@ -1,4 +1,4 @@
-import { useRef, useState, type ReactNode } from 'react';
+import { useContext, useRef, useState, type ReactNode } from 'react';
 import { X } from 'lucide-react';
 import { useWords } from '../../app/locale';
 import type { EngineBridge } from '../../bridge';
@@ -13,6 +13,7 @@ import {
   type Course, type PathEnd,
 } from '../retime';
 import type { Change } from '../timeline/commands';
+import { NestedTimelines, nestedName } from '../timeline/nested';
 import { percentText } from '../timeline/RetimeBars';
 import { clipLocations } from '../timeline/selection';
 import { useAudioGesture } from '../timeline/useAudioGesture';
@@ -182,7 +183,9 @@ function Curves({ bridge, session, revision, timeline, media, clip, locked, fram
   // The frames of keys that the clip shows: with speed points, from the lowest picture of their path to the highest.
   const range = shownKeyRange(clip, clock);
   const source = clip.source;
-  const name = source.kind === 'media' ? found?.name ?? source.media : source.kind === 'title' ? source.text : words.label.studio.timeline.color;
+  const nested = useContext(NestedTimelines);
+  const name = source.kind === 'media' ? found?.name ?? source.media : source.kind === 'nested' ? nestedName(source, nested)
+    : source.kind === 'title' ? source.text : words.label.studio.timeline.color;
 
   // --- The Retime curves: of a clip of media that lasts, over the frames of the clip.
   const begins = source.kind === 'media' ? source.in : null;

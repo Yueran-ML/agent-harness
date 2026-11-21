@@ -26,6 +26,7 @@ import { ProjectSettings } from './settings/ProjectSettings';
 import { viewerDisplayOf } from './viewerDisplay';
 import { hasViewerLut, useColorViewerLut } from './colorViewerLut';
 import { duration } from './timeline/geometry';
+import { NestedTimelines, useTimelineNames } from './timeline/nested';
 import type { Marks } from './timeline/snap';
 import { clockOf, framesOf, rateOf } from './timecode';
 import { useMonitor } from './useMonitor';
@@ -198,6 +199,8 @@ export function Studio({ cwd, engine, language, conversationHidden = false, onTo
   // The Color Viewer LUT on the Color page alone (p. 672), told to each engine as the page changes where the project has one.
   useColorViewerLut(bridge, native, snapshot.session ?? null, page === 'color', hasViewerLut(project?.color));
   const timelines = project?.timelines ?? NO_TIMELINES;
+  // What the timelines and their tracks are called, for the clips that are cut from a track of another timeline.
+  const timelineNames = useTimelineNames(timelines);
   const thisSession = asked !== null && asked.session === snapshot.session ? asked : null;
   const sourceState = snapshot.transports.source ?? thisSession?.source ?? null;
   const timelineState = snapshot.transports.timeline ?? thisSession?.timeline ?? null;
@@ -305,6 +308,7 @@ export function Studio({ cwd, engine, language, conversationHidden = false, onTo
   const conversationWords = conversationHidden ? words.label.studio.showConversation : words.label.studio.hideConversation;
   return <ExchangeProvider bridge={bridge} language={language} session={snapshot.session ?? 0} timelines={timelines} selected={selected}
     media={project?.media ?? NO_MEDIA} onSelect={setChosenTimeline} onProblem={(said, failure) => fail(said)(failure)}>
+  <NestedTimelines.Provider value={timelineNames}>
   <section ref={root} className="studio" tabIndex={-1} aria-label={words.label.studio.open} data-page={page} data-test="studio">
     <header className="studio-head">
       <h1 className="studio-title">{words.label.studio.open}</h1>
@@ -481,5 +485,6 @@ export function Studio({ cwd, engine, language, conversationHidden = false, onTo
       title={words.label.studio.settings.title} onClick={() => setSettingsOpen(true)} data-test="project-settings-open"><Settings size={15} /></button>}
     {settingsOpen && <ProjectSettings bridge={bridge} project={project} onClose={() => setSettingsOpen(false)} />}
   </section>
+  </NestedTimelines.Provider>
   </ExchangeProvider>;
 }

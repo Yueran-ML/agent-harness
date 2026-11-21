@@ -122,7 +122,9 @@ impl KeyClock {
                             duration: media.facts.duration,
                         })
                     }),
-                Source::Title { .. } | Source::Color { .. } => None,
+                // A clip of a track of another timeline shows nothing yet
+                // ([`crate::resolve`]): until it does, its keys count its own frames.
+                Source::Title { .. } | Source::Color { .. } | Source::Nested { .. } => None,
             };
         KeyClock {
             start: clip.start,

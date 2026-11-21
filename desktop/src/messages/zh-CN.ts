@@ -1720,6 +1720,7 @@ export const zhCN: Messages = {
         too_long: "转场长度超出了片段的可用范围。",
         source: "这次编辑不能更改源素材。",
         cycle: "素材箱不能放入自身内部。",
+        nested: "时间线不能出现在自身内部。",
         fade_at_transition: "同一片段边缘不能同时使用淡变和转场。",
         not_empty: "素材箱内仍有内容。",
         no_port: "这个节点没有这个输入或输出。",

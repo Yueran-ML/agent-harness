@@ -2960,7 +2960,9 @@ pub fn size_of(clip: &Clip, project: &Project, timeline: &Timeline) -> (u32, u32
             .iter()
             .find(|m| m.id == *media)
             .and_then(|media| media.facts.video.as_ref()),
-        Source::Title { .. } | Source::Color { .. } => None,
+        // A clip of a track of another timeline shows nothing yet ([`crate::resolve`]): its
+        // composition, like that of a title, is as large as the picture of its timeline.
+        Source::Title { .. } | Source::Color { .. } | Source::Nested { .. } => None,
     };
     match picture {
         Some(video) if video.rotation.rem_euclid(180) == 90 => (video.height, video.width),

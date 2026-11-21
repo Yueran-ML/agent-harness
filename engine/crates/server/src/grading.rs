@@ -348,6 +348,11 @@ impl Grading {
                 // Each kind of source is named here, so that one that is added is given
                 // the media of its picture, and is not coloured as one that has none.
                 ClipSource::Title { .. } | ClipSource::Color { .. } => None,
+                // A clip of a track of another timeline gives no layer yet (the model's
+                // `resolve` says so), so no layer is coloured by this table for it. When it
+                // gives one, the media of that layer is that of the clip under it at the
+                // frame, and is to be taken from the layer, not from this table.
+                ClipSource::Nested { .. } => None,
             })
             .collect();
         let mut missing = BTreeMap::new();

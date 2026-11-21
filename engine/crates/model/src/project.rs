@@ -878,6 +878,22 @@ pub enum Source {
         /// The colour.
         color: Rgba,
     },
+    /// A track of another timeline of the project, from a place in it: the clip shows, or
+    /// plays, what that track does there. A clip of a track of picture names a track of
+    /// picture, and one of a track of sound a track of sound; the other timeline does not
+    /// show the timeline of the clip, itself or through others. It is written as
+    /// `{"kind": "nested", "timeline": …, "track": …, "in": …}`, and only a clip that is one
+    /// is, so that a project without one is written as it was before there were any.
+    Nested {
+        /// The other timeline.
+        timeline: Id,
+        /// Its track.
+        track: Id,
+        /// Where the clip begins in that timeline, from its first frame: in ticks of the
+        /// scale given, which is above 0.
+        #[serde(rename = "in")]
+        source_in: Time,
+    },
 }
 
 /// How the text of a title is drawn.
@@ -1897,29 +1913,63 @@ impl Clip {
         Self::new(id, source, start, length)
     }
 
-    /// The media that it is cut from, if it is.
+    /// A clip of track `track` of the other timeline `timeline` from `source_in`, as
+    /// [`Clip::new`] makes it.
+    #[must_use]
+    pub fn of_nested(
+        id: impl Into<Id>,
+        timeline: impl Into<Id>,
+        track: impl Into<Id>,
+        source_in: Time,
+        start: i64,
+        length: i64,
+    ) -> Self {
+        let source = Source::Nested {
+            timeline: timeline.into(),
+            track: track.into(),
+            source_in,
+        };
+        Self::new(id, source, start, length)
+    }
+
+    /// The media that it is cut from, if it is cut from media itself: none for a clip of a
+    /// track of another timeline, whatever media the clips of that track are cut from.
     #[must_use]
     pub fn media(&self) -> Option<&Id> {
         match &self.source {
             Source::Media { media, .. } => Some(media),
-            _ => None,
+            Source::Title { .. } | Source::Color { .. } | Source::Nested { .. } => None,
         }
     }
 
-    /// Where it begins in its media, if it is cut from media.
+    /// The other timeline and its track that it is cut from, if it is cut from one
+    /// ([`Source::Nested`]).
+    #[must_use]
+    pub fn nested(&self) -> Option<(&Id, &Id)> {
+        match &self.source {
+            Source::Nested {
+                timeline, track, ..
+            } => Some((timeline, track)),
+            Source::Media { .. } | Source::Title { .. } | Source::Color { .. } => None,
+        }
+    }
+
+    /// Where it begins in what it is cut from, if it is cut from something: in its media, or
+    /// in the other timeline of the track that it is cut from. None for a title or a colour.
     #[must_use]
     pub fn source_in(&self) -> Option<Time> {
         match &self.source {
-            Source::Media { source_in, .. } => Some(*source_in),
-            _ => None,
+            Source::Media { source_in, .. } | Source::Nested { source_in, .. } => Some(*source_in),
+            Source::Title { .. } | Source::Color { .. } => None,
         }
     }
 
-    /// Where it begins in its media, to be changed, if it is cut from media.
+    /// Where it begins in what it is cut from, to be changed, if it is cut from something
+    /// ([`Clip::source_in`]).
     pub fn source_in_mut(&mut self) -> Option<&mut Time> {
         match &mut self.source {
-            Source::Media { source_in, .. } => Some(source_in),
-            _ => None,
+            Source::Media { source_in, .. } | Source::Nested { source_in, .. } => Some(source_in),
+            Source::Title { .. } | Source::Color { .. } => None,
         }
     }
 
@@ -1930,11 +1980,16 @@ impl Clip {
     }
 
     /// The name that it is shown and exported by: its own where it has one, else that of its
-    /// media in `project`. None for a clip of a title or a colour with no name of its own, and
-    /// for one whose media the project has not.
+    /// media in `project`, or of the other timeline whose track it is cut from. None for a
+    /// clip of a title or a colour with no name of its own, and for one whose media, or whose
+    /// other timeline, the project has not.
     #[must_use]
     pub fn name_in<'a>(&'a self, project: &'a Project) -> Option<&'a str> {
         self.name.as_deref().or_else(|| {
+            if let Some((timeline, _)) = self.nested() {
+                let found = project.timelines.iter().find(|t| t.id == *timeline)?;
+                return Some(found.name.as_str());
+            }
             let media = self.media()?;
             let found = project.media.iter().find(|m| m.id == *media)?;
             Some(found.name.as_str())

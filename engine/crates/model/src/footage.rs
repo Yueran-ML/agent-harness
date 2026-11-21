@@ -82,6 +82,11 @@ impl Footage {
 ///
 /// A clip that is cut from something has a place where it begins in it ([`Clip::source_in`]):
 /// so `clip.source_in().is_some()` and none here says that what it is cut from is missing.
+///
+/// Not yet: a clip that is cut from a track of another timeline
+/// ([`crate::project::Source::Nested`]) has none either, until it is settled how long such a
+/// track lasts and how large its picture is. So whoever asks takes it as a clip whose source
+/// is missing: it is not trimmed, slipped or given speed points, and has no handles.
 #[must_use]
 pub fn footage(project: &Project, clip: &Clip) -> Option<Footage> {
     let media = clip.media()?;

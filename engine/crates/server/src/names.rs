@@ -947,6 +947,26 @@ fn id_at<'a>(op: &'a Op, place: &Place) -> Option<&'a str> {
     }
 }
 
+/// Visit what the source of a clip names: its media, or the other timeline and the track of
+/// it that the clip is cut from. A title and a colour name nothing. Each kind of source is
+/// named here, so that one that is added is visited.
+fn visit_source<E>(
+    source: &mut Source,
+    f: &mut impl FnMut(&mut Id, Role) -> Result<(), E>,
+) -> Result<(), E> {
+    match source {
+        Source::Media { media, .. } => f(media, Role::Names),
+        Source::Nested {
+            timeline, track, ..
+        } => {
+            let of = timeline.clone();
+            f(timeline, Role::Names)?;
+            f(track, Role::NamesTrack(of))
+        }
+        Source::Title { .. } | Source::Color { .. } => Ok(()),
+    }
+}
+
 /// Visit references before declarations so aliases are only usable in later changes.
 fn visit_track<E>(
     track: &mut Track,
@@ -955,9 +975,7 @@ fn visit_track<E>(
     f: &mut impl FnMut(&mut Id, Role) -> Result<(), E>,
 ) -> Result<(), E> {
     for clip in &mut track.clips {
-        if let Source::Media { media, .. } = &mut clip.source {
-            f(media, Role::Names)?;
-        }
+        visit_source(&mut clip.source, &mut *f)?;
         if let Some(group) = &mut clip.group {
             f(group, Role::Names)?;
         }
@@ -1049,9 +1067,7 @@ fn visit<E>(op: &mut Op, f: &mut impl FnMut(&mut Id, Role) -> Result<(), E>) -> 
             let of = timeline.clone();
             f(timeline, Role::Names)?;
             f(track, Role::NamesTrack(of))?;
-            if let Source::Media { media, .. } = &mut clip.source {
-                f(media, Role::Names)?;
-            }
+            visit_source(&mut clip.source, &mut *f)?;
             if let Some(group) = &mut clip.group {
                 f(group, Role::Names)?;
             }
@@ -1108,8 +1124,8 @@ fn visit<E>(op: &mut Op, f: &mut impl FnMut(&mut Id, Role) -> Result<(), E>) -> 
         } => {
             f(timeline, Role::Names)?;
             f(id, Role::Names)?;
-            if let Some(Source::Media { media, .. }) = source {
-                f(media, Role::Names)?;
+            if let Some(source) = source {
+                visit_source(source, &mut *f)?;
             }
             if let Some(Some(link)) = link {
                 f(link, Role::Link(Place::Link(None, 0)))?;

@@ -72,6 +72,7 @@ mod render_queue;
 mod rpc;
 mod scopes;
 mod session;
+mod sidecars;
 mod snapshot;
 mod srt;
 mod stills;

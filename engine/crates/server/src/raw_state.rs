@@ -34,9 +34,9 @@
 //! The settings are set by the operations `set_clip_raw`, `set_media_raw` and
 //! `set_raw_default` of `transaction.apply`, as every other setting of a clip is, and are
 //! taken back by an undo. Writing them into the sidecar of the file beside it is not done
-//! here: where a change of them is applied to the project is where
-//! [`columbina_media::raw::RawSource::write_sidecar`] is to be called, for the media whose
-//! folder may be written to.
+//! here: it is of [`crate::sidecars`], which writes what media sets
+//! ([`columbina_media::raw::RawSource::write_sidecar`]) on a thread of its own, once the
+//! changes have stopped, and which the session does not call yet.
 
 use std::path::Path;
 

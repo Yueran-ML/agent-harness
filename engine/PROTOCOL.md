@@ -8858,8 +8858,20 @@ its options), are sent to it; any other is kept in the project and not sent.
 - At most 256 settings at a place; an id is 1 to 64 of `a`-`z`, `0`-`9`, `_` and `-`. Else the
   operation is refused with `out_of_range` and `what` `raw` (or `raw_source`, of the id of a
   source).
-- Nothing is written beside the file of the media by these: writing its sidecar is of a later
-  task of the plan (R14).
+- **The sidecar of a file** (a file beside it that its plugin reads and writes, as the
+  `.sidecar` of Blackmagic RAW) holds what its **media** sets, and nothing else: it lies beside
+  the file and speaks for the file, while what a clip sets is of that clip alone (two clips of
+  one file may set two things) and what the project sets is of every file of a source; both
+  stay in the project. It is to be written by the engine when `set_media_raw` changes the
+  settings of media (as a transaction, or as an undo or a redo takes it back or does it again):
+  once, after the changes have stopped for half a second, by the plugin of the file (`sidecar.write`
+  of the protocol of plugins), with the settings that the plugin describes for the file; never
+  where a switch of the settings turns it off; of a change of the agent, only where the folder
+  of the file is one that the agent may write to. A sidecar that cannot be written fails no
+  operation: it is told once of its media and not tried again until its settings next change.
+  **This version of the engine does not write it yet**: what writes is there
+  (`server/src/sidecars.rs`) and no transaction calls it, there is no method for the switch,
+  and no notification of a failure.
 
 **How frames are read.** The timeline monitor and an export read camera raw through the same
 readers as every other media. A developed frame is kept by its media, the number of the frame,

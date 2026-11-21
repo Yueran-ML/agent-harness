@@ -1,0 +1,569 @@
+//! The keys of the render cache: the same from one run to the next, changed by everything that
+//! decides a pixel, and by nothing else.
+//!
+//! Selecting is not here: what is selected is not in the project at all, so it cannot be in a
+//! key that is made of the project.
+
+use columbina_cache::{
+    key_of_value, Beside, Engine, Key, Keys, Outside, CACHE_VERSION, CLIP_AFTER_SOURCE, CLIP_NEVER,
+    GROUP_NEVER, MEDIA_NEVER, TRANSITION_NEVER,
+};
+use columbina_model::grade::Group;
+use columbina_model::project::{Clip, Project, Track, TrackKind, Transition};
+use columbina_model::{Science, Time};
+use serde_json::{json, Map, Value};
+
+/// A frame of the sample's clip `c1`, which lies over the frames 0 to 99 of its timeline.
+const FRAME: i64 = 10;
+
+fn keys_with(project: &Project, engine: Engine, outside: &Outside) -> Keys {
+    Keys::of(project, &project.timelines[0], engine, outside)
+}
+
+fn keys(project: &Project) -> Keys {
+    keys_with(project, Engine::of_this_build(false), &Outside::default())
+}
+
+/// The key of the source side of `c1` at [`FRAME`], and the key of the span there.
+fn pair(project: &Project) -> (Key, Key) {
+    let keys = keys(project);
+    (
+        keys.clip_frame("c1", FRAME).unwrap(),
+        keys.span_frame(FRAME),
+    )
+}
+
+fn c1(project: &mut Project) -> &mut Clip {
+    &mut project.timelines[0].tracks[0].clips[0]
+}
+
+/// `clip` with the field at `pointer` of what is written of it set to `to`; a field that is
+/// not written (it is left out where it has nothing to say) is added.
+fn set(clip: &mut Clip, pointer: &str, to: Value) {
+    let mut written = serde_json::to_value(&*clip).unwrap();
+    if let Some(at) = written.pointer_mut(pointer) {
+        *at = to;
+    } else {
+        let name = pointer.trim_start_matches('/').to_owned();
+        written.as_object_mut().unwrap().insert(name, to);
+    }
+    *clip = serde_json::from_value(written).unwrap();
+}
+
+#[test]
+fn the_key_of_a_value_is_the_one_that_was_worked_out_by_hand() {
+    // Worked out apart from this code (Python's hashlib over the canonical form that `key`
+    // tells of): were it to change, every cache that there is would be lost without a word.
+    let value = json!({ "b": [1, 2.5, "x", null, true], "a": -3 });
+
+    let key = key_of_value("columbina.cache.test", &value);
+
+    assert_eq!(key.hex(), "c3770c957d32178e46351397c4525ea2");
+}
+
+#[test]
+fn a_key_is_the_same_whatever_order_the_names_of_an_object_were_written_in() {
+    let mut one = Map::new();
+    one.insert("x".to_owned(), json!(1));
+    one.insert("opacity".to_owned(), json!(0.5));
+    let mut other = Map::new();
+    other.insert("opacity".to_owned(), json!(0.5));
+    other.insert("x".to_owned(), json!(1));
+
+    assert_eq!(
+        key_of_value("d", &Value::Object(one)),
+        key_of_value("d", &Value::Object(other))
+    );
+}
+
+#[test]
+fn two_values_that_are_written_alike_and_are_not_the_same_have_two_keys() {
+    let table = [
+        (json!(1), json!(1.0)),
+        (json!("1"), json!(1)),
+        (json!([1, 2]), json!([[1], 2])),
+        (json!({ "a": null }), json!({})),
+        (json!(["ab", "c"]), json!(["a", "bc"])),
+        (json!(false), json!(null)),
+    ];
+    for (one, other) in table {
+        assert_ne!(
+            key_of_value("d", &one),
+            key_of_value("d", &other),
+            "{one} and {other}"
+        );
+    }
+    assert_ne!(key_of_value("d", &json!(1)), key_of_value("e", &json!(1)));
+}
+
+#[test]
+fn a_key_is_read_back_from_its_hexadecimal_and_from_no_other_text() {
+    let key = key_of_value("d", &json!(7));
+
+    assert_eq!(Key::from_hex(&key.hex()), Some(key));
+    assert_eq!(key.hex().len(), 32);
+    assert_eq!(Key::from_hex(&"g".repeat(32)), None);
+    assert_eq!(Key::from_hex("ABCDEF0123456789ABCDEF0123456789"), None);
+    assert_eq!(Key::from_hex("abc"), None);
+    assert_eq!(format!("{key}"), key.hex());
+}
+
+#[test]
+fn the_keys_of_a_project_are_the_same_made_twice_and_of_the_project_read_back_from_its_text() {
+    let project = Project::sample();
+    let text = serde_json::to_string_pretty(&project).unwrap();
+    let read: Project = serde_json::from_str(&text).unwrap();
+
+    assert_eq!(pair(&project), pair(&Project::sample()));
+    assert_eq!(pair(&project), pair(&read));
+}
+
+#[test]
+fn each_frame_of_a_clip_and_of_a_span_has_a_key_of_its_own() {
+    let keys = keys(&Project::sample());
+
+    assert_ne!(keys.clip_frame("c1", 10), keys.clip_frame("c1", 11));
+    assert_ne!(keys.span_frame(10), keys.span_frame(11));
+    assert_ne!(keys.clip_frame("c1", 10), Some(keys.span_frame(10)));
+    assert_eq!(keys.clip_frame("c1", 100), None, "past its last frame");
+    assert_eq!(keys.clip_frame("c1", -1), None);
+    assert_eq!(keys.clip_frame("c2", 10), None, "a clip of sound");
+    assert_eq!(keys.frames_of_clip("c1"), Some((0, 100)));
+    assert_eq!(keys.clips().collect::<Vec<_>>(), ["c1"]);
+}
+
+#[test]
+fn each_setting_of_a_clip_that_decides_pixels_changes_the_key_of_the_span_and_those_before_its_grade_the_key_of_its_source_side_too(
+) {
+    // What is set, to what, and whether the picture of the source side changes with it (else
+    // only the layer on the picture of the timeline).
+    let table = [
+        ("/length", json!(90), true),
+        ("/source/in/ticks", json!(15360), true),
+        ("/source/media", json!("m2"), true),
+        ("/speed", json!({ "num": 2, "den": 1 }), true),
+        ("/reverse", json!(true), true),
+        ("/retime_process", json!("frame_blend"), true),
+        ("/transform/x", json!(0.25), false),
+        ("/transform/y", json!(-0.25), false),
+        ("/transform/scale", json!(0.5), false),
+        ("/transform/rotation", json!(30.0), false),
+        ("/transform/opacity", json!(0.5), false),
+        ("/crop/left", json!(0.1), false),
+        ("/crop/softness", json!(0.2), false),
+        ("/composite", json!("add"), false),
+        ("/fade_in", json!(5), false),
+        ("/fade_out", json!(5), false),
+    ];
+    let (source, span) = pair(&Project::sample());
+    for (pointer, to, source_changes) in table {
+        let mut project = Project::sample();
+        set(c1(&mut project), pointer, to);
+
+        let (source_now, span_now) = pair(&project);
+
+        assert_ne!(span_now, span, "{pointer}");
+        assert_eq!(source_now != source, source_changes, "{pointer}");
+    }
+}
+
+#[test]
+fn the_grade_of_a_clip_and_its_group_change_the_key_of_the_span_and_not_that_of_its_source_side() {
+    let (source, span) = pair(&Project::sample());
+
+    let mut graded = Project::sample();
+    c1(&mut graded).grade.links.clear();
+    assert_eq!(pair(&graded).0, source);
+    assert_ne!(pair(&graded).1, span);
+
+    let mut grouped = Project::sample();
+    grouped.groups.push(Group::new("k1", "Day"));
+    c1(&mut grouped).group = Some("k1".into());
+    let in_group = pair(&grouped);
+    assert_eq!(in_group.0, source);
+    assert_ne!(in_group.1, span);
+
+    // The name of the group decides nothing; its grades do.
+    grouped.groups[0].name = "Night".into();
+    assert_eq!(pair(&grouped), in_group);
+    grouped.groups[0].pre.links.clear();
+    assert_eq!(pair(&grouped).0, source);
+    assert_ne!(pair(&grouped).1, in_group.1);
+}
+
+#[test]
+fn what_decides_no_pixel_of_a_clip_leaves_its_keys_as_they_were() {
+    let table = [
+        ("/name", json!("Interview")),
+        ("/link", json!("c9")),
+        ("/gain_db", json!(-6.0)),
+        ("/pan", json!(0.5)),
+        ("/pitch_correction", json!(true)),
+    ];
+    let before = pair(&Project::sample());
+    for (pointer, to) in table {
+        let mut project = Project::sample();
+        set(c1(&mut project), pointer, to);
+
+        assert_eq!(pair(&project), before, "{pointer}");
+    }
+
+    // What a clip is known by is not in the key of the span either.
+    let mut renamed = Project::sample();
+    c1(&mut renamed).id = "c7".into();
+    let keys = keys(&renamed);
+    assert_eq!(keys.span_frame(FRAME), before.1);
+    assert_eq!(keys.clip_frame("c7", FRAME), Some(before.0));
+}
+
+#[test]
+fn a_clip_that_is_moved_keeps_the_keys_of_its_frames_and_the_span_goes_with_it() {
+    let before = keys(&Project::sample());
+    let mut project = Project::sample();
+    c1(&mut project).start = 40;
+
+    let after = keys(&project);
+
+    for k in [0, 1, 50, 99] {
+        assert_eq!(
+            after.clip_frame("c1", 40 + k),
+            before.clip_frame("c1", k),
+            "at {k}"
+        );
+        assert_eq!(after.span_frame(40 + k), before.span_frame(k), "at {k}");
+    }
+    // Where it was there is now nothing, which is not what was there.
+    assert_ne!(after.span_frame(0), before.span_frame(0));
+    assert_eq!(
+        after.span_frame(0),
+        after.span_frame(1),
+        "nothing is nothing"
+    );
+}
+
+#[test]
+fn what_the_file_of_media_is_changes_the_keys_and_what_it_is_called_does_not() {
+    type Edit = fn(&mut Project);
+    let deciding: [(&str, Edit); 6] = [
+        ("size", |p| p.media[0].identity.size += 1),
+        ("modified", |p| p.media[0].identity.modified_us += 1),
+        ("digest", |p| p.media[0].identity.digest = "1".repeat(64)),
+        ("width", |p| {
+            p.media[0].facts.video.as_mut().unwrap().width = 1280
+        }),
+        ("rotation", |p| {
+            p.media[0].facts.video.as_mut().unwrap().rotation = 90
+        }),
+        ("mirror", |p| {
+            p.media[0].facts.video.as_mut().unwrap().mirror = true
+        }),
+    ];
+    let leaving: [(&str, Edit); 5] = [
+        ("name", |p| p.media[0].name = "b-roll.mp4".into()),
+        ("path", |p| p.media[0].path = "D:/elsewhere/talk.mp4".into()),
+        ("bin", |p| p.media[0].bin = Some("b1".into())),
+        ("reel", |p| p.media[0].facts.reel = Some("A001".into())),
+        ("sound", |p| p.media[0].facts.audio = None),
+    ];
+    let before = pair(&Project::sample());
+    for (what, edit) in deciding {
+        let mut project = Project::sample();
+        edit(&mut project);
+        let now = pair(&project);
+        assert_ne!(now.0, before.0, "{what}");
+        assert_ne!(now.1, before.1, "{what}");
+    }
+    for (what, edit) in leaving {
+        let mut project = Project::sample();
+        edit(&mut project);
+        assert_eq!(pair(&project), before, "{what}");
+    }
+}
+
+#[test]
+fn the_size_the_rate_and_the_colours_of_a_timeline_change_every_key_and_what_is_drawn_after_the_span_changes_none(
+) {
+    type Edit = fn(&mut Project);
+    let deciding: [(&str, Edit); 5] = [
+        ("width", |p| p.timelines[0].width += 2),
+        ("height", |p| p.timelines[0].height += 2),
+        ("rate", |p| p.timelines[0].rate.num = 30),
+        ("rate, below", |p| p.timelines[0].rate.den = 2),
+        ("colour science", |p| p.color.science = Science::YrgbManaged),
+    ];
+    let leaving: [(&str, Edit); 5] = [
+        ("name", |p| p.timelines[0].name = "Cut 2".into()),
+        ("grade of the timeline", |p| {
+            p.timelines[0].grade.links.clear()
+        }),
+        ("sample rate", |p| p.timelines[0].sample_rate = 44100),
+        ("name of a track", |p| {
+            p.timelines[0].tracks[0].name = "Main".into()
+        }),
+        ("lock of a track", |p| {
+            p.timelines[0].tracks[0].locked = true
+        }),
+    ];
+    let before = pair(&Project::sample());
+    for (what, edit) in deciding {
+        let mut project = Project::sample();
+        edit(&mut project);
+        let now = pair(&project);
+        assert_ne!(now.0, before.0, "{what}");
+        assert_ne!(now.1, before.1, "{what}");
+    }
+    for (what, edit) in leaving {
+        let mut project = Project::sample();
+        edit(&mut project);
+        assert_eq!(pair(&project), before, "{what}");
+    }
+}
+
+#[test]
+fn the_engine_and_what_is_outside_the_project_change_the_keys() {
+    let project = Project::sample();
+    let build = Engine::of_this_build(false);
+    let of = |engine: Engine, outside: &Outside| {
+        let keys = keys_with(&project, engine, outside);
+        (
+            keys.clip_frame("c1", FRAME).unwrap(),
+            keys.span_frame(FRAME),
+        )
+    };
+    let beside = |beside: Beside| {
+        let mut outside = Outside::default();
+        outside.clips.insert("c1".into(), beside);
+        outside
+    };
+    let before = of(build, &Outside::default());
+    let mut lut = Outside::default();
+    lut.luts.insert("C:/luts/film.cube".into(), "ab".repeat(32));
+    let table = [
+        (
+            "version",
+            of(
+                Engine {
+                    version: CACHE_VERSION + 1,
+                    software: false,
+                },
+                &Outside::default(),
+            ),
+        ),
+        (
+            "adapter",
+            of(Engine::of_this_build(true), &Outside::default()),
+        ),
+        ("LUT file", of(build, &lut)),
+        (
+            "tier",
+            of(
+                build,
+                &beside(Beside {
+                    tier: 1,
+                    ..Beside::default()
+                }),
+            ),
+        ),
+        (
+            "RAW settings",
+            of(
+                build,
+                &beside(Beside {
+                    raw: Some(json!({ "iso": 800 })),
+                    ..Beside::default()
+                }),
+            ),
+        ),
+        (
+            "size drawn at",
+            of(
+                build,
+                &beside(Beside {
+                    drawn: Some((960, 540)),
+                    ..Beside::default()
+                }),
+            ),
+        ),
+    ];
+    for (what, now) in table {
+        assert_ne!(now.0, before.0, "{what}");
+        assert_ne!(now.1, before.1, "{what}");
+    }
+    // What is beside another clip is not beside this one.
+    let mut other = Outside::default();
+    other.clips.insert(
+        "c2".into(),
+        Beside {
+            tier: 1,
+            ..Beside::default()
+        },
+    );
+    assert_eq!(of(build, &other), before);
+}
+
+#[test]
+fn a_layer_above_changes_the_span_where_it_lies_and_nowhere_else_and_a_track_or_a_clip_that_is_off_is_not_there(
+) {
+    let before = keys(&Project::sample());
+    let above = |edit: fn(&mut Track)| {
+        let mut project = Project::sample();
+        let source_in = Time {
+            ticks: 0,
+            scale: 15360,
+        };
+        let clip = Clip::of_media("c3", "m1", source_in, 20, 10);
+        let mut track = Track::new("V2", TrackKind::Video).with_clips(vec![clip]);
+        edit(&mut track);
+        project.timelines[0].tracks.push(track);
+        keys(&project)
+    };
+
+    let with = above(|_| {});
+    assert_eq!(with.span_frame(10), before.span_frame(10));
+    assert_eq!(with.span_frame(30), before.span_frame(30));
+    assert_ne!(with.span_frame(25), before.span_frame(25));
+    assert_eq!(with.clip_frame("c1", 25), before.clip_frame("c1", 25));
+
+    let track_off = above(|track| track.enabled = false);
+    assert_eq!(track_off.span_frame(25), before.span_frame(25));
+    assert_eq!(track_off.clip("c3"), None);
+
+    let clip_off = above(|track| track.clips[0].enabled = false);
+    assert_eq!(clip_off.span_frame(25), before.span_frame(25));
+    assert_eq!(clip_off.clip_frame("c3", 25), None);
+}
+
+#[test]
+fn two_clips_of_the_same_source_and_settings_share_the_keys_of_their_frames() {
+    let mut project = Project::sample();
+    let source_in = Time {
+        ticks: 0,
+        scale: 15360,
+    };
+    let copy = Clip::of_media("c3", "m1", source_in, 200, 100);
+    project.timelines[0].tracks[0].clips.push(copy);
+
+    let keys = keys(&project);
+
+    assert_eq!(keys.clip_frame("c3", 207), keys.clip_frame("c1", 7));
+    assert_eq!(keys.span_frame(207), keys.span_frame(7));
+}
+
+/// The sample with a second clip, `c3`, after `c1` on its track (the frames 100 to 199), and a
+/// transition of `kind` that lasts `length` frames about their cut.
+fn with_transition(kind: &str, length: i64) -> Project {
+    let mut project = Project::sample();
+    let source_in = Time {
+        ticks: 0,
+        scale: 15360,
+    };
+    let transition: Transition = serde_json::from_value(json!({
+        "id": "x1",
+        "kind": kind,
+        "left": "c1",
+        "right": "c3",
+        "length": length,
+        "align": "center",
+    }))
+    .unwrap();
+    let track = &mut project.timelines[0].tracks[0];
+    track
+        .clips
+        .push(Clip::of_media("c3", "m1", source_in, 100, 100));
+    track.transitions.push(transition);
+    project
+}
+
+#[test]
+fn a_transition_changes_the_span_about_its_cut_and_nowhere_else_and_what_it_is_known_by_changes_nothing(
+) {
+    let mut cut = with_transition("dissolve", 10);
+    cut.timelines[0].tracks[0].transitions.clear();
+    let cut = keys(&cut);
+    let dissolve = keys(&with_transition("dissolve", 10));
+
+    for frame in [95, 100, 104] {
+        assert_ne!(
+            dissolve.span_frame(frame),
+            cut.span_frame(frame),
+            "at {frame}"
+        );
+    }
+    for frame in [50, 150] {
+        assert_eq!(
+            dissolve.span_frame(frame),
+            cut.span_frame(frame),
+            "at {frame}"
+        );
+    }
+    // The picture of the source side of each clip is what it was.
+    assert_eq!(dissolve.clip_frame("c1", 95), cut.clip_frame("c1", 95));
+    assert_eq!(dissolve.clip_frame("c3", 104), cut.clip_frame("c3", 104));
+
+    let dip = keys(&with_transition("dip_black", 10));
+    assert_ne!(dip.span_frame(100), dissolve.span_frame(100));
+    let longer = keys(&with_transition("dissolve", 12));
+    assert_ne!(longer.span_frame(100), dissolve.span_frame(100));
+
+    let mut renamed = with_transition("dissolve", 10);
+    renamed.timelines[0].tracks[0].transitions[0].id = "x9".into();
+    assert_eq!(keys(&renamed).span_frame(100), dissolve.span_frame(100));
+}
+
+#[test]
+fn every_field_that_is_named_as_deciding_no_pixel_is_a_field_that_is_written() {
+    // A name in these lists that no field has any more takes nothing out of a key: the field
+    // that was renamed is then in the keys again, which is safe and is not what was meant.
+    let mut clip = Project::sample().timelines[0].tracks[0].clips[0].clone();
+    clip.name = Some("Interview".into());
+    let written = serde_json::to_value(&clip).unwrap();
+    // Written only where it has something to say.
+    let left_out = ["markers"];
+    for name in CLIP_NEVER.iter().chain(CLIP_AFTER_SOURCE) {
+        assert!(
+            written.get(*name).is_some() || left_out.contains(name),
+            "{name} of a clip"
+        );
+    }
+
+    let media = serde_json::to_value(&Project::sample().media[0]).unwrap();
+    let left_out = [
+        "proxy",
+        "audio_config",
+        "facts.timecode",
+        "facts.reel",
+        "facts.time_reference",
+    ];
+    for path in MEDIA_NEVER {
+        let pointer = format!("/{}", path.replace('.', "/"));
+        assert!(
+            media.pointer(&pointer).is_some() || left_out.contains(path),
+            "{path} of media"
+        );
+    }
+
+    let group = serde_json::to_value(Group::new("k1", "Day")).unwrap();
+    for name in GROUP_NEVER {
+        assert!(group.get(*name).is_some(), "{name} of a group");
+    }
+
+    let project = with_transition("dissolve", 10);
+    let transition = serde_json::to_value(&project.timelines[0].tracks[0].transitions[0]).unwrap();
+    for name in TRANSITION_NEVER {
+        assert!(transition.get(*name).is_some(), "{name} of a transition");
+    }
+}
+
+#[test]
+fn a_field_of_a_clip_that_no_list_names_is_in_its_keys() {
+    // What a field that the model gains tomorrow will do: nothing names it, so it is hashed.
+    // The stabilizer and the speed points are such fields today.
+    let before = pair(&Project::sample());
+    let mut project = Project::sample();
+    set(c1(&mut project), "/retime_process", json!("optical_flow"));
+
+    let now = pair(&project);
+
+    assert_ne!(now.0, before.0);
+    assert_ne!(now.1, before.1);
+}

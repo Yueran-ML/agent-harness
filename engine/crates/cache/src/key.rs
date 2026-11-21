@@ -469,7 +469,9 @@ impl Keys {
             next_id: _,
             bins: _,
             media,
-            timelines: _,
+            // The other timelines come in with the clips that are cut from their tracks
+            // ([`Inside::track`]).
+            timelines,
             groups,
             color: _,
             photos: _,
@@ -479,8 +481,14 @@ impl Keys {
             raw: _,
         } = project;
         let settings = settings_of(project, timeline, engine, outside);
-        let media: HashMap<&str, &Media> = media.iter().map(|m| (m.id.as_str(), m)).collect();
-        let groups: HashMap<&str, &Group> = groups.iter().map(|g| (g.id.as_str(), g)).collect();
+        let with = With {
+            settings,
+            media: media.iter().map(|m| (m.id.as_str(), m)).collect(),
+            groups: groups.iter().map(|g| (g.id.as_str(), g)).collect(),
+            timelines,
+            outside,
+        };
+        let mut inside = Inside::new();
         let mut rows = vec![];
         let mut places = HashMap::new();
         for track in &timeline.tracks {
@@ -504,7 +512,7 @@ impl Keys {
             let digests: HashMap<&str, (ClipDigest, i64, bool)> = clips
                 .iter()
                 .map(|clip| {
-                    let digest = digest_of(settings, clip, &media, &groups, outside);
+                    let digest = digest_of(&with, clip, &mut inside, 0);
                     (clip.id.as_str(), (digest, clip.start, clip.enabled))
                 })
                 .collect();
@@ -674,14 +682,118 @@ fn settings_of(project: &Project, timeline: &Timeline, engine: Engine, outside: 
     hashed.finish()
 }
 
-/// The two digests of a clip.
-fn digest_of(
+/// What the digests of the clips of a project are made with: the digest of the settings of
+/// the timeline whose keys are made, the media and the groups of the project by their ids,
+/// its timelines, and what is outside it.
+struct With<'a> {
     settings: Key,
-    clip: &Clip,
-    media: &HashMap<&str, &Media>,
-    groups: &HashMap<&str, &Group>,
-    outside: &Outside,
-) -> ClipDigest {
+    media: HashMap<&'a str, &'a Media>,
+    groups: HashMap<&'a str, &'a Group>,
+    timelines: &'a [Timeline],
+    outside: &'a Outside,
+}
+
+/// How many timelines deep a clip that is cut from a track of another timeline is followed
+/// into what that track shows. A project that is read has no timeline inside itself, and so
+/// ends somewhere; this ends the following of one that was not checked, and of one that goes
+/// deeper. Below it nothing is in a key: so nothing may be drawn from below it either, and
+/// the bound of whoever shows such a clip must be no larger than this one.
+const DEEPEST: u8 = 8;
+
+/// The digests of the tracks of other timelines that clips are cut from, each made once for
+/// the keys of a timeline: by the id of the timeline, the id of the track, and how deep it was
+/// come to, which decides how much further it is followed.
+struct Inside<'a> {
+    known: HashMap<(&'a str, &'a str, u8), Key>,
+}
+
+impl<'a> Inside<'a> {
+    fn new() -> Self {
+        Self {
+            known: HashMap::new(),
+        }
+    }
+
+    /// The digest of what track `track` of timeline `timeline` shows, come to `depth`
+    /// timelines deep: of every clip of the track, where it lies, whether it is on and the
+    /// digest of its layer; of every transition of it, what [`Meeting`] has; whether the track
+    /// is on; and the rate and the size of its timeline, which decide what frame of it a frame
+    /// of the clip is and what its picture is drawn into.
+    ///
+    /// It is of the whole track, wherever the clip that is cut from it begins and ends: a
+    /// change of a part of the track that the clip does not show makes its keys anew all the
+    /// same. And it has the whole of each clip, its grade and its place on the picture too,
+    /// since what is shown of a track is what its clips are after them.
+    ///
+    /// What is beside a clip of that track ([`Outside::beside`]) is asked by its own id, as
+    /// for a clip of the timeline whose keys are made.
+    fn track(&mut self, with: &With<'a>, timeline: &str, track: &str, depth: u8) -> Key {
+        let mut hashed = Hashed::new("columbina.cache.track-inside");
+        let Some(other) = with.timelines.iter().find(|t| t.id == timeline) else {
+            hashed.byte(b'0');
+            return hashed.finish();
+        };
+        let Some(named) = other.tracks.iter().find(|r| r.id == track) else {
+            hashed.byte(b'0');
+            return hashed.finish();
+        };
+        let place = (other.id.as_str(), named.id.as_str(), depth);
+        if let Some(known) = self.known.get(&place) {
+            return *known;
+        }
+        hashed.byte(b't');
+        hashed.whole(u64::from(other.rate.num));
+        hashed.whole(u64::from(other.rate.den));
+        hashed.whole(u64::from(other.width));
+        hashed.whole(u64::from(other.height));
+        hashed.byte(u8::from(named.enabled));
+        let digests: HashMap<&str, (ClipDigest, i64, bool)> = named
+            .clips
+            .iter()
+            .map(|clip| {
+                let digest = digest_of(with, clip, self, depth);
+                (clip.id.as_str(), (digest, clip.start, clip.enabled))
+            })
+            .collect();
+        hashed.whole(named.clips.len() as u64);
+        for clip in &named.clips {
+            if let Some((digest, start, on)) = digests.get(clip.id.as_str()) {
+                hashed.signed(*start);
+                hashed.byte(u8::from(*on));
+                hashed.key(digest.whole);
+            }
+        }
+        hashed.whole(named.transitions.len() as u64);
+        for transition in &named.transitions {
+            if let Some(meeting) = meeting_of(transition, &digests) {
+                hashed.byte(b'x');
+                hashed.key(meeting.written);
+                for (side, on) in meeting.sides {
+                    hashed.key(side);
+                    hashed.byte(u8::from(on));
+                }
+                hashed.signed(meeting.cut);
+                hashed.signed(meeting.length);
+            } else {
+                hashed.byte(b'0');
+            }
+        }
+        let digest = hashed.finish();
+        self.known.insert(place, digest);
+        digest
+    }
+}
+
+/// The two digests of a clip, which is come to `depth` timelines deep: 0 for a clip of the
+/// timeline whose keys are made, and one more for a clip of a track that a clip is cut from.
+fn digest_of<'a>(with: &With<'a>, clip: &Clip, inside: &mut Inside<'a>, depth: u8) -> ClipDigest {
+    let With {
+        settings,
+        media,
+        groups,
+        timelines: _,
+        outside,
+    } = with;
     let mut source = without(written(clip), CLIP_NEVER);
     let mut after = Map::new();
     if let Value::Object(fields) = &mut source {
@@ -693,7 +805,7 @@ fn digest_of(
     }
 
     let mut hashed = Hashed::new("columbina.cache.clip-source");
-    hashed.key(settings);
+    hashed.key(*settings);
     hashed.value(&source);
     // What the clip shows, beyond what is written of it. A kind of source that is added does
     // not compile here until it says what else decides its pixels: the clips of a multicam
@@ -708,13 +820,21 @@ fn digest_of(
             }
         }
         Source::Title { .. } | Source::Color { .. } => hashed.byte(b'g'),
-        // A track of another timeline. Nothing is shown of such a clip yet (`resolve` gives
-        // it no layer), so there is no picture of it to keep: only which track it is, and
-        // from where, is in its key, with the clip as it is written. The change that makes
-        // `resolve` show it must bring in here what that track shows (the digests of its
-        // clips over the frames taken), or a change inside the other timeline would be
-        // answered with the pictures of before.
-        Source::Nested { .. } => hashed.byte(b'n'),
+        // A track of another timeline: which track it is, and from where, is in the clip as
+        // it is written; what that track shows comes in here ([`Inside::track`]), so that a
+        // change inside the other timeline is not answered with the pictures of before. A
+        // clip that is come to deeper than [`DEEPEST`] has nothing of its track in its key,
+        // and shows nothing of it.
+        Source::Nested {
+            timeline, track, ..
+        } => {
+            hashed.byte(b'n');
+            if depth < DEEPEST {
+                hashed.key(inside.track(with, timeline, track, depth + 1));
+            } else {
+                hashed.byte(b'z');
+            }
+        }
     }
     // The tier of the source, its RAW settings, the size that it is drawn at.
     let Beside { tier, raw, drawn } = outside.beside(&clip.id);

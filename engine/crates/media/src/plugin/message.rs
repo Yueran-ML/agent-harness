@@ -10,7 +10,7 @@
 use std::collections::BTreeMap;
 
 use columbina_model::project::LONGEST_REEL;
-use columbina_model::{AudioFacts, Facts, Rate, Time, Timecode, VideoFacts};
+use columbina_model::{AudioFacts, AudioStream, Facts, Rate, Time, Timecode, VideoFacts};
 use serde::{Deserialize, Serialize};
 
 use crate::raw::{
@@ -590,7 +590,13 @@ impl Probed {
                     .filter(|codec| !codec.is_empty())
                     .unwrap_or_else(|| "pcm".to_owned()),
                 layout: None,
-                streams: None,
+                // One stream, which is the plugin's to read: so that nothing looks for the
+                // streams of the file with libav, which is never given it.
+                streams: Some(vec![AudioStream {
+                    index: 0,
+                    channels: audio.channels,
+                    layout: None,
+                }]),
             }),
             timecode,
             reel,
@@ -959,6 +965,15 @@ mod tests {
         assert_eq!(
             (audio.rate, audio.channels, audio.codec.as_str()),
             (48000, 2, "pcm_s24le")
+        );
+        // Its sound is one stream, the plugin's: none is left to be looked for.
+        assert_eq!(
+            audio.streams,
+            Some(vec![AudioStream {
+                index: 0,
+                channels: 2,
+                layout: None
+            }])
         );
         assert_eq!(
             read.sound,

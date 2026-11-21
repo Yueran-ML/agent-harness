@@ -12,3 +12,11 @@ workspace = true
 # (src/colour.rs: `WORKING`).
 columbina-model = { path = "../model" }
 thiserror.workspace = true
+# The developing on the graphics card (src/card.rs): its pipelines and its textures, on the
+# device that it is given. The backends are turned on by who makes the device.
+wgpu.workspace = true
+
+[dev-dependencies]
+# The graphics card of the tests (tests/card.rs), found and passed over as the tests of the
+# compositor find and pass over theirs.
+columbina-compose = { path = "../compose" }

@@ -41,7 +41,7 @@ fn green(plane: &Plane) -> Vec<f32> {
     green
 }
 
-/// A plane at its whole size. Its green is that of [`green`]. Red and blue are made from what
+/// A plane at its whole size. Its green is that of `green`. Red and blue are made from what
 /// each is above the green at its own sites (a difference that changes far less across a
 /// picture than either colour does): at a green site, the green plus the mean of that
 /// difference at the two sites of the colour beside it (in its row, or above and below it); at

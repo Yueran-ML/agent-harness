@@ -43,6 +43,16 @@ pub enum RawError {
         /// Its height, in sites.
         height: u32,
     },
+    /// It is wider or higher than a texture of the graphics card may be.
+    #[error("a mosaic of {width}×{height} sites is more than the {most} that a texture may be")]
+    TooLarge {
+        /// Its width, in sites.
+        width: u32,
+        /// Its height, in sites.
+        height: u32,
+        /// The most that the width and the height of a texture may be.
+        most: u32,
+    },
     /// A matrix of the camera's colours has no inverse.
     #[error("a matrix of the colours of its camera has no inverse")]
     Singular,

@@ -387,8 +387,10 @@ dependencies = [
 name = "columbina-raw"
 version = "0.1.0"
 dependencies = [
+ "columbina-compose",
  "columbina-model",
  "thiserror 2.0.21",
+ "wgpu",
 ]
 
 [[package]]

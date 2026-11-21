@@ -143,6 +143,35 @@ pub fn gains_of_neutral(neutral: [f32; 3]) -> [f32; 3] {
 /// its pattern, or not a sample a site. [`RawError::Levels`]: the white is not above the black
 /// of every site. [`RawError::Area`]: the area is not within the mosaic.
 pub fn linear(mosaic: &Mosaic, sensor: &Sensor) -> Result<Plane, RawError> {
+    let area = area_of(mosaic, sensor)?;
+    let levels = sensor.levels;
+    let (left, top) = (area.left as usize, area.top as usize);
+    let (width, height) = (area.width as usize, area.height as usize);
+    let row = mosaic.width as usize;
+    let table = sensor.linearization.as_ref();
+    let mut values = Vec::with_capacity(width * height);
+    for y in top..top + height {
+        for x in left..left + width {
+            let code = mosaic.samples[y * row + x];
+            let code = table.map_or(code, |table| table.value(code));
+            let black = levels.black[Cfa::site(x, y)];
+            values.push(((f32::from(code) - black) / (levels.white - black)).min(1.0));
+        }
+    }
+    Ok(Plane {
+        width,
+        height,
+        cfa: mosaic.cfa.shifted(left, top),
+        values,
+    })
+}
+
+/// The area of a mosaic that is developed (all of it where its sensor says none), once the
+/// mosaic, the levels of its sensor and the area are seen to be what [`linear`] takes.
+///
+/// # Errors
+/// As [`linear`].
+pub fn area_of(mosaic: &Mosaic, sensor: &Sensor) -> Result<Area, RawError> {
     mosaic.check()?;
     let levels = sensor.levels;
     for black in levels.black {
@@ -181,25 +210,7 @@ pub fn linear(mosaic: &Mosaic, sensor: &Sensor) -> Result<Plane, RawError> {
             height: area.height,
         });
     }
-    let (left, top) = (area.left as usize, area.top as usize);
-    let (width, height) = (area.width as usize, area.height as usize);
-    let row = mosaic.width as usize;
-    let table = sensor.linearization.as_ref();
-    let mut values = Vec::with_capacity(width * height);
-    for y in top..top + height {
-        for x in left..left + width {
-            let code = mosaic.samples[y * row + x];
-            let code = table.map_or(code, |table| table.value(code));
-            let black = levels.black[Cfa::site(x, y)];
-            values.push(((f32::from(code) - black) / (levels.white - black)).min(1.0));
-        }
-    }
-    Ok(Plane {
-        width,
-        height,
-        cfa: mosaic.cfa.shifted(left, top),
-        values,
-    })
+    Ok(area)
 }
 
 /// The second stage: each site of a plane of [`linear`] times the gain of its colour, and its

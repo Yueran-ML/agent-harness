@@ -28,6 +28,9 @@
 //! floats on the processor, which the thumbnails and the analyses that read pixels there are to
 //! use, and which the shaders of the card are to be held to.
 //!
+//! [`card::Developer`] does the same on the graphics card, for the frames of a timeline: the
+//! mosaic is uploaded as it is and developed there, into a texture of half floats.
+//!
 //! # At the edges
 //!
 //! Every stage that reads about a site reads beyond the edge as in a mirror laid on the outer
@@ -57,11 +60,13 @@
               which they are of, and tells values that floats hold exactly to the bit"
 )]
 
+pub mod card;
 pub mod colour;
 pub mod demosaic;
 pub mod develop;
 pub mod mosaic;
 
+pub use card::Developer;
 pub use colour::{Calibration, CameraColour, Illuminant, Matrix, WORKING};
 pub use develop::{develop, Demosaic, Develop, Highlights, Sensor};
 pub use mosaic::{

@@ -5,7 +5,7 @@
 //! implementation of the `colour-demosaicing` package (BSD-3-Clause), whose order of steps
 //! and whose weights this follows, and whose edges it shares: a site beyond an edge is read
 //! as in a mirror ([`crate::mosaic::mirror`]), but the sums that decide the direction
-//! ([`decide`]) take what is beyond an edge as nothing.
+//! (`decide`) take what is beyond an edge as nothing.
 
 use crate::mosaic::{mirrored, Channel, Developed, Plane};
 

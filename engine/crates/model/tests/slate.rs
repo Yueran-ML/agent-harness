@@ -1,7 +1,7 @@
 //! The camera, angle, scene, shot and take of media: written only where set, set by one
 //! operation for any of them, and taken back whole.
 use columbina_model::slate::LONGEST_FIELD;
-use columbina_model::{apply, History, Op, OpError, Project, Slate, TransactionError};
+use columbina_model::{apply, Change, History, Op, OpError, Project, Slate, TransactionError};
 use serde_json::{json, Value};
 
 fn op(value: Value) -> Op {
@@ -146,14 +146,17 @@ fn setting_the_fields_to_what_they_are_already_makes_no_step() {
     )
     .unwrap();
     let mut history = History::new(project);
-    let same = history.apply(
-        vec![op(
-            json!({"op": "set_media_slate", "id": "m1", "take": "1", "shot": null}),
-        )],
-        "test",
-    );
-    assert!(matches!(same, Err(TransactionError::Empty)));
+    let same = op(json!({"op": "set_media_slate", "id": "m1", "take": "1", "shot": null}));
+    let error = history
+        .change(vec![Change::Op(same)], "test", |change, _| change)
+        .unwrap_err();
+    assert!(matches!(error, TransactionError::Empty), "{error:?}");
     assert!(!history.can_undo());
+    let other = op(json!({"op": "set_media_slate", "id": "m1", "take": "2"}));
+    history
+        .change(vec![Change::Op(other)], "test", |change, _| change)
+        .unwrap();
+    assert!(history.can_undo());
 }
 
 #[test]

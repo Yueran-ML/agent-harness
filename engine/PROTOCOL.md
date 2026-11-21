@@ -300,6 +300,8 @@ Before `hello`, every other request is refused with `-32600`.
 | `luts.list` | none, or `{"folder"?: "Film"}` | `{"roots": [...], "luts": [...], "truncated": false}` (see The library of LUTs) |
 | `luts.preview` | `{"luts": ["Film/Look.cube", ...], "height"?: 72, "frame"?: {"timeline": "t1", "frame": 0, "clip"?: "c1", "grade": target, "node": "n1"}, "photo"?: {"photo": "p1", "node": "n1"}}` | `{"previews": [{"lut", "width", "height", "png": "<base64>"} \| {"lut", "error"}, ...]}` (see Previews of LUTs) |
 | `plugins.list` | none, or `{"start"?: false, "rescan"?: false}` | `{"folder": "<dir>" \| null, "protocol": 1, "plugins": [{"id", "name", "version", "vendor"?, "directory", "formats": [{"id", "name", "extensions"}], "state": "installed" \| "starting" \| "running" \| "failed" \| "unusable" \| "stopped", "problem"?, "pids": [n, ...], "said"?: {...}}, ...], "known": [{"extension", "format", "plugin", "name", "installed"}, ...]}`: the plugins that read camera raw, each as it can be used or why not (see Plugins) |
+| `raw.status` | none, or `{"probe"?: false}` | `{"media": [{"id": "m3", "state": "available" \| "needs_plugin" \| "plugin_failed" \| "unreadable", "plugin": {"id", "name"}, "format"?, "reason"?, "message"?}, ...]}`: each media of the project that is camera raw, as its plugin is now (see Camera raw) |
+| `raw.get` | `{"clip": "c7"}` or `{"media": "m3"}` | `{"media", "clip": "c7" \| null, "raw": true \| false, "source": "<id>" \| null, "state": {...} \| null, "settings": {"clip", "media", "project", "in_force", "levels"}, "said": {"format", "frames", "sizes", "specs", "camera", "sidecar", "metadata"} \| null}`: what is set of the developing of a clip, and what its source lets be set (see Camera raw) |
 | `grade.export_lut` | `{"grade": target, "node"?: "n1", "size": 17 \| 33 \| 65, "path": "<name or file>.cube", "frame"?: n, "replace"?: false}` | `{"path", "name", "size", "nodes": [...], "ignored": [{"node", "why"}]}` (see Generate LUT) |
 | `viewer.wipe` | `{"on"?: true, "style"?: "horizontal", "position"?: 0.5, ..., "reference": {"kind": "still", "path": "..."}}`, or `{"on": false}` | what the timeline monitor compares with (see Comparisons in the viewer) |
 | `viewer.split` | `{"on"?: true, "items": [{"kind": "current"}, ...], "selected"?: 0, "outline"?: true}`, or `{"on": false}` | as `viewer.wipe` |
@@ -8768,14 +8770,121 @@ plugin that can be used claims is refused with `-32002` and the `reason` `needs_
 `message` naming the plugin (`it is Blackmagic RAW, which the plugin Blackmagic RAW
 (blackmagic-raw) reads, and that plugin is not installed`, or `… cannot be used: <why>`);
 nothing is added. A plugin that fails as a file is read gives the `reason` `plugin`. Neither
-kind of file ever reaches libav. Drawing the frames of such media, its settings, its sound and
-what is shown of media whose plugin is gone are of later tasks of the plan (R2, R5, R6, R8).
+kind of file ever reaches libav. How the frames of such media are drawn, how its developing is
+set and what is told of media whose plugin is gone are under Camera raw; its sound, its
+thumbnails and its proxies are of later tasks of the plan (R8, R9).
 
 **The log.** `{"event": "plugins", "folder", "plugins": [{"id", "version", "state",
 "problem"}]}` as the engine starts; `plugin_started` (`plugin`, `pid`, `version`, `gpu`),
 `plugin_failed` (`plugin`, `message`, `failures`, `again_in_ms`), `plugin_unusable`,
 `plugin_stopped`; and what a plugin writes on stderr, a line at a time, as `plugin_said`
 (`plugin`, `pid`, `line`), up to 256 KiB of each process (then `plugin_said_no_more`, once).
+
+## Camera raw
+
+Media that a plugin reads (see Plugins) is camera raw: its frames are developed as they are
+read, at a size (a tier: `full`, `half`, `quarter` or `eighth` of its width and of its height)
+and with settings. The settings are values by the ids that the plugin gives them (`said.specs`
+of `raw.get`, each as `settings` of the `hello` of the protocol of plugins describes it): the
+engine knows no setting by its name. A value is `true` or `false`, a finite number, or a text of
+1 to 256 characters (a choice of a list).
+
+**Where settings are kept.** At three places of the project, each an object of values by ids,
+written only where something is set (a project that sets nothing is written as it was):
+
+- `raw` of a clip of a timeline: what the clip sets, as `DaVinci Resolve` keeps the settings of
+  camera raw with the clip. It is copied with the clip.
+- `raw` of media: what the media sets, for every clip of it.
+- `raw` of the project: `{"<source id>": {...}, ...}`, what the project sets for every file
+  that the source of that id reads (`blackmagic-raw`).
+
+The settings in force of a clip are, setting by setting, the first of these that says one; a
+setting that none says is developed as the file, and its sidecar, say. Only settings that the
+source describes for the clip, with a value that it takes (of its kind, within its range, among
+its options), are sent to it; any other is kept in the project and not sent.
+
+| op | fields | inverse |
+|---|---|---|
+| `set_clip_raw` | `timeline`, `clip`, `raw` (an object of values by ids, or `null` for none of its own) | `set_clip_raw` with the settings as they were |
+| `set_media_raw` | `id`, `raw` (an object, or `null`) | `set_media_raw` with the settings as they were |
+| `set_raw_default` | `source` (the id of a source), `raw` (an object, or `null`) | `set_raw_default` with the settings as they were |
+
+- Each sets the settings of its place whole; `raw` is always given, `null` to take them away.
+  An object of nothing is none: the project then keeps no `raw` there, and a client that
+  applies the operation to its copy does the same.
+- At most 256 settings at a place; an id is 1 to 64 of `a`-`z`, `0`-`9`, `_` and `-`. Else the
+  operation is refused with `out_of_range` and `what` `raw` (or `raw_source`, of the id of a
+  source).
+- Nothing is written beside the file of the media by these: writing its sidecar is of a later
+  task of the plan (R14).
+
+**How frames are read.** The timeline monitor and an export read camera raw through the same
+readers as every other media. A developed frame is kept by its media, the number of the frame,
+its tier and its settings: a change of the settings, or of the tier, never shows a frame that
+was developed otherwise. The timeline monitor develops at the smallest tier whose frames are at
+least as large as the timeline; an export develops at the whole size. Where the media has a
+proxy that can be used and proxies are on, the proxy is shown, as of any media.
+
+**`raw.status`** (no params, or `{"probe"?: false}`; any client) answers each media of the
+project that is camera raw, in the order of the media:
+
+```json
+{"media": [
+  {"id": "m3", "state": "available", "plugin": {"id": "blackmagic-raw", "name": "Blackmagic RAW"}},
+  {"id": "m4", "state": "needs_plugin", "plugin": {"id": "blackmagic-raw", "name": "Blackmagic RAW"},
+   "format": "Blackmagic RAW",
+   "message": "it is Blackmagic RAW, which the plugin Blackmagic RAW (blackmagic-raw) reads, and that plugin is not installed"}]}
+```
+
+- `available`: a plugin that can be used claims the file.
+- `needs_plugin`: its format is one that the engine knows a plugin to read, and that plugin is
+  not installed, or is installed and cannot be used (`message` says which, and why).
+- `plugin_failed`: a plugin claims the file, and failed when a frame of it was last read (it
+  could not be started, it ended, or it did not answer in the time that the engine lets a
+  request take): `message` says what happened. The plugin is started again when the file is
+  next read, and the state is `available` again once a frame is read.
+- With `probe`, each file that a plugin claims is asked of its plugin now, which may take as
+  long as the engine lets a probe take: a plugin that fails is `plugin_failed`, and a file that
+  cannot be read `unreadable`, each with the `reason` and the `message` of the error.
+
+The state is not written into the project: it is what the plugins are now. A project that uses
+a file whose plugin is not installed is opened as any other, its timelines as they were (what
+the file holds was written into the project when it was taken in); the clips of that media show
+no picture, and the rest plays. After the plugin is installed, `plugins.list` with `rescan`
+finds it, and the next `raw.status` and the next frame that is read are of it: the project is
+not opened again.
+
+**`raw.get`** (`{"clip": "c7"}`, or `{"media": "m3"}` for the media itself; any client) answers
+what is set of the developing of the clip, and what its source says of the file:
+
+```json
+{"media": "m3", "clip": "c7", "raw": true, "source": "blackmagic-raw",
+ "state": {"id": "m3", "state": "available", "plugin": {"id": "blackmagic-raw", "name": "Blackmagic RAW"}},
+ "settings": {"clip": {"exposure": 0.5}, "media": null, "project": {"iso": 400.0},
+              "in_force": {"exposure": 0.5, "iso": 400.0},
+              "levels": {"exposure": "clip", "iso": "project"}},
+ "said": {"format": "braw", "frames": 1200,
+          "sizes": [{"tier": "full", "width": 6144, "height": 3456}, {"tier": "half", "width": 3072, "height": 1728}],
+          "specs": [{"id": "exposure", "label": "Exposure", "type": "number", "min": -5.0, "max": 5.0}],
+          "camera": {"iso": 800.0}, "sidecar": null, "metadata": {"camera": "URSA"}}}
+```
+
+`raw` is whether the media is camera raw; of media that is not, `source`, `state` and `said`
+are `null`. `levels` says where each setting in force was set: `clip`, `media` or `project`.
+`said` is what the plugin says of the file now (its settings as it narrows them for the clip,
+their values as the camera and the sidecar wrote them), and `null` where the plugin cannot be
+used or failed; this asks the plugin, and may take as long as the engine lets a probe take.
+
+**An export** (`render.start`, and a job of the render queue as it starts) whose frames hold a
+clip, seen, of a track of picture that is on, of media whose plugin is not installed or cannot
+be used is refused before anything is written, with `-32002`, the `message` naming the clip and
+the plugin (`the clip c7 (A001_C003.braw) of track V1, at frames 0 to 99, cannot be exported: it
+is Blackmagic RAW, which the plugin Blackmagic RAW (blackmagic-raw) reads, and that plugin is
+not installed`) and `data` `{"reason": "needs_plugin", "clip", "media", "track", "from", "to",
+"plugin", "name", "format"}`. A plugin that fails while the export reads a frame ends the export
+as failed, its message naming the clip and the plugin (`the clip c7 (A001_C003.braw) cannot be
+read: the plugin blackmagic-raw failed: …`). No frame of such a clip is ever written as a
+picture of nothing.
 
 ## The protocol of plugins
 

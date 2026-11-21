@@ -125,6 +125,8 @@ export interface Media {
   color_override?: ColorOverride;
   /** Source audio tracks copied into new timeline instances; absent uses the original layout. */
   audio_config?: MediaAudioTrack[];
+  /** What it sets of the developing of its camera raw, for every clip of it (PROTOCOL.md, "Camera raw"). The engine writes it only where something is set. */
+  raw?: CameraRaw;
 }
 
 export type TrackKind = 'video' | 'audio' | 'subtitle';
@@ -315,6 +317,8 @@ export interface Clip {
    * The engine writes them only where there is one.
    */
   markers?: Marker[];
+  /** What it sets of the developing of the camera raw that it shows, over what its media and the project set (PROTOCOL.md, "Camera raw"). The engine writes it only where something is set. */
+  raw?: CameraRaw;
 }
 export type TransitionKind = 'dissolve' | 'dip_black' | 'dip_white' | 'crossfade';
 export type Alignment = 'start' | 'center' | 'end';
@@ -403,7 +407,11 @@ export interface Timeline {
 export interface Project {
   schema: 6; next_id: number; bins: Bin[]; media: Media[]; timelines: Timeline[]; groups: Group[]; color?: ColorSettings;
   photos?: Photo[]; albums?: PhotoAlbum[];
+  /** What the project sets of the developing of camera raw, by the id of the source that reads the files (PROTOCOL.md, "Camera raw"). The engine writes it only where something is set. */
+  raw?: Record<string, CameraRaw>;
 }
+/** Settings of the developing of camera raw: values by the ids that the source of the file gives its settings (PROTOCOL.md, "Camera raw"). */
+export type CameraRaw = Record<string, number | boolean | string>;
 
 // Photos (schema 6, PROTOCOL.md "Photos"; engine/crates/model/src/photo.rs), as the Photo page of
 // DaVinci Resolve 21 keeps them: stills of the media pool with looks of their own, kept in albums.
@@ -1579,6 +1587,9 @@ export type Op =
   | { op: 'remove_group'; id: string }
   | { op: 'set_group'; id: string; name?: string | null }
   | { op: 'set_clip_group'; timeline: string; clip: string; group: string | null }
+  | { op: 'set_clip_raw'; timeline: string; clip: string; raw: CameraRaw | null }
+  | { op: 'set_media_raw'; id: string; raw: CameraRaw | null }
+  | { op: 'set_raw_default'; source: string; raw: CameraRaw | null }
   /** `settings` is a patch of `color`, merged as `set_node` merges `params`; `done` and the inverse carry the values as the engine writes them. */
   | { op: 'set_color_settings'; settings: Record<string, unknown> }
   /** `input` left out keeps it; null sets it back to the project's default. */
@@ -1901,6 +1912,24 @@ export interface PluginListed {
 export interface PluginsListed {
   folder: string | null; protocol: number; plugins: PluginListed[];
   known: { extension: string; format: string; plugin: string; name: string; installed: boolean }[];
+}
+/** Media of camera raw as its plugin is now, as `raw.status` tells it (PROTOCOL.md, "Camera raw"). */
+export interface RawMediaState {
+  id: string; state: 'available' | 'needs_plugin' | 'plugin_failed' | 'unreadable';
+  plugin: { id: string; name: string }; format?: string; reason?: string; message?: string;
+}
+/** The answer of `raw.status`: each media of the project that is camera raw. */
+export interface RawStatus { media: RawMediaState[] }
+/** Where a setting in force of camera raw was set. */
+export type RawLevel = 'clip' | 'media' | 'project';
+/** The answer of `raw.get`: what is set of the developing of a clip, and what its source says of the file; `said` is null where the plugin cannot be used. */
+export interface RawGot {
+  media: string; clip: string | null; raw: boolean; source: string | null; state: RawMediaState | null;
+  settings: { clip: CameraRaw | null; media: CameraRaw | null; project: CameraRaw | null; in_force: CameraRaw; levels: Record<string, RawLevel> };
+  said: {
+    format: string; frames: number; sizes: { tier: 'full' | 'half' | 'quarter' | 'eighth'; width: number; height: number }[];
+    specs: PluginSetting[]; camera: CameraRaw; sidecar: CameraRaw | null; metadata: Record<string, string>;
+  } | null;
 }
 /** What a view shows, as `view.display` tells it: whether Windows has HDR on for its monitor, and whether it shows HDR. */
 export interface ViewShows { hdr_on: boolean; hdr_shown: boolean; peak_nits: number | null; sdr_white_nits: number | null }
@@ -2590,6 +2619,10 @@ export interface PageMethods {
   'luts.list': LutLibrary;
   // The plugins that read camera raw, each as it can be used or why not (PROTOCOL.md, "Plugins"): it names no file of a project.
   'plugins.list': PluginsListed;
+  // Camera raw (PROTOCOL.md, "Camera raw"): which media of the project is camera raw and whether its plugin is there, and what is
+  // set of the developing of a clip with what its source lets be set.
+  'raw.status': RawStatus;
+  'raw.get': RawGot;
   'view.display': ViewDisplay;
   'view.viewport': ViewViewport & Partial<{ instance: number; geometry: ViewGeometry; buttons: ViewPointer['buttons'] }>;
   'render.cancel': Record<string, never>;
@@ -3203,6 +3236,13 @@ export class CopyMismatch extends Error {
   }
 }
 
+/** A clip or media with what it sets of its camera raw: nothing kept where the settings are none, or of nothing, as the engine keeps none. */
+function withRaw<T extends { raw?: CameraRaw }>(thing: T, raw: CameraRaw | null): T {
+  const next = { ...thing };
+  if (raw === null || Object.keys(raw).length === 0) delete next.raw;
+  else next.raw = structuredClone(raw);
+  return next;
+}
 function placeOf<T extends { id: string }>(list: readonly T[], id: string, what: string): number {
   const at = list.findIndex(thing => thing.id === id);
   if (at < 0) throw new CopyMismatch(`there is no ${what} ${id} in the copy`);
@@ -3995,6 +4035,21 @@ export function applyOp(project: Project, op: Op): Project {
     case 'remove_group': return { ...project, groups: without(project.groups, placeOf(project.groups, op.id, 'group')) };
     case 'set_group': return inGroup(project, op.id, group => patched(group, op, ['name']));
     case 'set_clip_group': return inTimeline(project, op.timeline, timeline => inClip(timeline, op.clip, clip => ({ ...clip, group: op.group ?? null })));
+    case 'set_clip_raw': return inTimeline(project, op.timeline, timeline => inClip(timeline, op.clip, clip => withRaw(clip, op.raw)));
+    case 'set_media_raw': {
+      const at = placeOf(project.media, op.id, 'media');
+      return { ...project, media: replaced(project.media, at, withRaw(project.media[at], op.raw)) };
+    }
+    case 'set_raw_default': {
+      // The default of a source is set whole, and one of nothing is none; a project that sets none keeps no `raw`.
+      const next = { ...project };
+      const raw = { ...(project.raw ?? {}) };
+      if (op.raw === null || Object.keys(op.raw).length === 0) delete raw[op.source];
+      else raw[op.source] = structuredClone(op.raw);
+      if (Object.keys(raw).length === 0) delete next.raw;
+      else next.raw = raw;
+      return next;
+    }
     case 'set_color_settings': return { ...project, color: mergePatch(keptColor(project), op.settings) as ColorSettings };
     case 'set_media_audio': {
       const at = placeOf(project.media, op.id, 'media');

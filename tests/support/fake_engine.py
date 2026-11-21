@@ -3345,6 +3345,18 @@ class Fake:
                 raise self._refused(index, "missing", "no such media", what="media", id=op["id"])
             told = media.setdefault("color_override", {"input": None, "levels": "auto"})
             told.update({key: op[key] for key in ("input", "levels") if key in op})
+        elif name == "set_media_raw":
+            media = next((m for m in self.project["media"] if m["id"] == op["id"]), None)
+            if media is None:
+                raise self._refused(index, "missing", "no such media", what="media", id=op["id"])
+            _set_raw(media, "raw", op["raw"])
+        elif name == "set_clip_raw":
+            _set_raw(self._found_clip(op["timeline"], op["clip"], index), "raw", op["raw"])
+        elif name == "set_raw_default":
+            defaults: dict[str, Any] = dict(self.project.get("raw", {}))
+            _set_raw(defaults, str(op["source"]), op["raw"])
+            # A project that sets nothing of camera raw is written without a word of it.
+            _set_raw(self.project, "raw", defaults)
 
     def _marked(self, op: dict[str, Any], names: dict[str, str], index: int) -> None:
         """Apply an operation on the markers of a timeline, or of a clip of it, simply."""
@@ -3684,6 +3696,15 @@ def _nulls_taken(node: dict[str, Any]) -> None:
         for part in _TEXT_PLUS_PARTS:
             if part in params and params[part] is None:
                 del params[part]
+
+
+def _set_raw(holder: dict[str, Any], key: str, raw: dict[str, Any] | None) -> None:
+    """Keep settings of camera raw under a key, whole; none, or settings of nothing, are not kept,
+    as the engine keeps none."""
+    if raw:
+        holder[key] = copy.deepcopy(raw)
+    else:
+        holder.pop(key, None)
 
 
 def _patched(params: dict[str, Any], patch: dict[str, Any]) -> dict[str, Any]:

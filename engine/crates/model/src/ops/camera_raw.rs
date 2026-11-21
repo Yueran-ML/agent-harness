@@ -65,9 +65,10 @@ pub(super) fn set_default(
     if !valid_id(&source) {
         return Err(OpError::OutOfRange { what: "raw_source" });
     }
-    let old = match kept(raw)? {
-        Some(raw) => project.raw.insert(source.clone(), raw),
-        None => project.raw.remove(&source),
+    let old = if let Some(raw) = kept(raw)? {
+        project.raw.insert(source.clone(), raw)
+    } else {
+        project.raw.remove(&source)
     };
     Ok(Op::SetRawDefault { source, raw: old })
 }

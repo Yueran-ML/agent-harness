@@ -57,11 +57,13 @@ pub fn is_method(method: &str) -> bool {
 /// What reading the picture of the clip `clip` of `media` failed with, in words: of an error of
 /// a plugin, with the clip and its media named before it; of any other, as it is.
 pub fn named(clip: &str, media: &Media, error: &MediaError) -> String {
-    match error {
-        MediaError::NeedsPlugin { .. } | MediaError::Plugin { .. } => {
-            format!("the clip {clip} ({}) cannot be read: {error}", media.name)
-        }
-        _ => error.to_string(),
+    if matches!(
+        error,
+        MediaError::NeedsPlugin { .. } | MediaError::Plugin { .. }
+    ) {
+        format!("the clip {clip} ({}) cannot be read: {error}", media.name)
+    } else {
+        error.to_string()
     }
 }
 
@@ -156,14 +158,15 @@ fn state_in(registry: &Registry, media: &Media, noted: &[Unavailable]) -> Option
             let failed = noted.iter().find(|noted| {
                 noted.media == media.id && noted.reason == "plugin" && noted.plugin == source.id()
             });
-            Some(match failed {
-                Some(failed) => json!({
+            Some(if let Some(failed) = failed {
+                json!({
                     "id": media.id,
                     "state": "plugin_failed",
                     "plugin": plugin,
                     "message": failed.message,
-                }),
-                None => json!({"id": media.id, "state": "available", "plugin": plugin}),
+                })
+            } else {
+                json!({"id": media.id, "state": "available", "plugin": plugin})
             })
         }
     }

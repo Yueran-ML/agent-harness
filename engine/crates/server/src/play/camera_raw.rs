@@ -127,14 +127,11 @@ pub fn sent(settings: &CameraRaw, specs: &[SettingSpec]) -> RawSettings {
 /// source `source`; those of the media alone where there is no project.
 #[must_use]
 pub fn in_force(project: Option<&Project>, media: &Media, clip: &str, source: &str) -> CameraRaw {
-    match project {
-        Some(project) => columbina_model::raw::in_force(
-            project,
-            media,
-            columbina_model::raw::clip_of(project, clip),
-            source,
-        ),
-        None => media.raw.clone().unwrap_or_default(),
+    if let Some(project) = project {
+        let of_clip = columbina_model::raw::clip_of(project, clip);
+        columbina_model::raw::in_force(project, media, of_clip, source)
+    } else {
+        media.raw.clone().unwrap_or_default()
     }
 }
 
@@ -274,9 +271,10 @@ impl Raws {
 
     /// What reads the file at a path.
     fn route(&self, path: &Path) -> Route {
-        match &self.registry {
-            Some(registry) => registry.route(path),
-            None => raw::shared().route(path),
+        if let Some(registry) = &self.registry {
+            registry.route(path)
+        } else {
+            raw::shared().route(path)
         }
     }
 

@@ -146,9 +146,11 @@ impl RawClip for FakeClip {
             .facts
             .size(request.tier)
             .ok_or_else(|| MediaError::Unsupported("no such tier".into()))?;
-        let exposure = match request.settings.0.get("exposure") {
-            Some(SettingValue::Number(stops)) => *stops,
-            _ => 0.0,
+        let exposure = if let Some(SettingValue::Number(stops)) = request.settings.0.get("exposure")
+        {
+            *stops
+        } else {
+            0.0
         };
         let red = (1000.0 * exposure.exp2()).round() as u16;
         let pixel = [

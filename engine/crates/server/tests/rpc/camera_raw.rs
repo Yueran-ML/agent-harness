@@ -51,6 +51,10 @@ fn ids(specs: &Value) -> Vec<&str> {
 }
 
 #[tokio::test]
+#[allow(
+    clippy::too_many_lines,
+    reason = "one engine and one plugin, asked each thing in turn"
+)]
 async fn the_camera_raw_of_media_is_told_of_set_by_an_operation_and_taken_back_by_an_undo() {
     let plugins = tempfile::tempdir().unwrap();
     install(plugins.path());

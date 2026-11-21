@@ -3,8 +3,10 @@
 //! 1 times the gain of the clip; the pieces of sound of a track one after another, overlapping
 //! only at a crossfade, and covering the samples that the clips of the timeline sound on.
 
+use std::sync::Arc;
+
 use columbina_model::resolve::{
-    audio_between, cues_at, duration, video_at, video_of_track_at, Content,
+    audio_between, cues_at, duration, video_at, video_of_track_at, Content, Indexed, Snapshot,
 };
 use columbina_model::{
     apply, Alignment, Clip, Cue, Op, Project, Rate, Rgba, Source, Speed, Time, Timeline, Track,
@@ -329,8 +331,80 @@ fn covered(mut spans: Vec<(i64, i64)>) -> i64 {
     total
 }
 
+/// Check that an index of the timeline of `project`, borrowed or held with the project, gives
+/// at every frame of the timeline, and at some before and after it, what the timeline gives
+/// without it: the layers of the frame, those of each track, the subtitles, and each clip by
+/// its id.
+fn agrees(project: &Project) -> Result<(), TestCaseError> {
+    let timeline = &project.timelines[0];
+    let indexed = Indexed::of(timeline);
+    let held = Arc::new(project.clone());
+    let snapshot = Snapshot::of(Arc::clone(&held), 0).unwrap();
+    for frame in -2..duration(timeline) + 3 {
+        let layers = video_at(timeline, project, frame);
+        prop_assert_eq!(&indexed.video_at(project, frame), &layers, "at {}", frame);
+        prop_assert_eq!(&snapshot.video_at(frame), &layers, "at {}", frame);
+        for (at, track) in timeline.tracks.iter().enumerate() {
+            let alone = video_of_track_at(timeline, project, track, frame);
+            prop_assert_eq!(
+                &indexed.video_of_track_at(project, at, frame),
+                &alone,
+                "{} at {}",
+                &track.id,
+                frame
+            );
+            prop_assert_eq!(&snapshot.video_of_track_at(at, frame), &alone);
+        }
+        let cues = cues_at(timeline, frame);
+        prop_assert_eq!(&indexed.cues_at(frame), &cues, "at {}", frame);
+        prop_assert_eq!(&snapshot.cues_at(frame), &cues, "at {}", frame);
+    }
+    let every = || timeline.tracks.iter().flat_map(|track| &track.clips);
+    for clip in every() {
+        let first = every().find(|found| found.id == clip.id);
+        prop_assert_eq!(indexed.clip(&clip.id), first);
+        prop_assert_eq!(snapshot.clip(&clip.id), first);
+    }
+    prop_assert_eq!(indexed.clip("no such clip"), None);
+    Ok(())
+}
+
 proptest! {
     #![proptest_config(ProptestConfig::with_cases(500))]
+
+    #[test]
+    fn an_index_of_a_timeline_gives_at_every_frame_what_the_timeline_gives_without_it(
+        plan in plan(),
+        how in 0u8..7,
+        (one, other) in (0usize..8, 0usize..8),
+    ) {
+        // As the operations made it: the clips of each track in order, none over another.
+        let mut project = project_of(&plan);
+        agrees(&project)?;
+        // And as no operation leaves it, which a timeline made by hand may be: it is then
+        // looked through, and gives what it gave.
+        let track = &mut project.timelines[0].tracks[0];
+        let (clips, transitions) = (track.clips.len(), track.transitions.len());
+        match how {
+            0 => track.clips.reverse(),
+            1 if clips > 0 => track.clips.swap(one % clips, other % clips),
+            2 if clips > 0 => track.clips[one % clips].id = track.clips[other % clips].id.clone(),
+            3 if clips > 0 => track.clips[one % clips].length += 7,
+            4 => track.transitions.reverse(),
+            5 if transitions > 0 => {
+                let again = track.transitions[one % transitions].clone();
+                track.transitions.push(again);
+            }
+            _ => {
+                let cues = &mut project.timelines[0].tracks[4].cues;
+                cues.reverse();
+                if let Some(cue) = cues.first_mut() {
+                    cue.length += 40;
+                }
+            }
+        }
+        agrees(&project)?;
+    }
 
     #[test]
     fn a_frame_shows_at_most_two_layers_of_a_track_each_seen_in_part_or_whole(plan in plan()) {

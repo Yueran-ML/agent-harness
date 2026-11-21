@@ -555,6 +555,24 @@ mod tests {
         assert_eq!([112, 116].map(word), [20, 10]);
     }
 
+    /// `code` parsed and validated by naga, as wgpu would.
+    fn validated(code: &str) -> Result<(), String> {
+        let module =
+            naga::front::wgsl::parse_str(code).map_err(|error| error.emit_to_string(code))?;
+        naga::valid::Validator::new(
+            naga::valid::ValidationFlags::all(),
+            naga::valid::Capabilities::empty(),
+        )
+        .validate(&module)
+        .map_err(|error| format!("{:?}", error.into_inner()))?;
+        Ok(())
+    }
+
+    #[test]
+    fn the_shader_of_the_developing_is_wgsl_that_the_card_takes() {
+        validated(SHADER).unwrap_or_else(|why| panic!("{why}"));
+    }
+
     #[test]
     fn every_pass_has_a_shader_of_its_name_and_each_demosaic_ends_in_the_picture() {
         for (at, pass) in Pass::ALL.into_iter().enumerate() {

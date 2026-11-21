@@ -20,3 +20,6 @@ wgpu.workspace = true
 # The graphics card of the tests (tests/card.rs), found and passed over as the tests of the
 # compositor find and pass over theirs.
 columbina-compose = { path = "../compose" }
+# The shader of the developing read and validated as wgpu reads it, without a card: the
+# version of wgpu's own naga, with its reader of WGSL (as the compositor's tests have it).
+naga = { version = "=30.0.1", features = ["wgsl-in"] }

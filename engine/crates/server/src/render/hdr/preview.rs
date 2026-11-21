@@ -42,7 +42,7 @@
 //! A set for SDR (the target 2080) is checked and not drawn: its curve is of another process
 //! (10.2).
 
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError};
 
 use columbina_media::light::{pq_nits, pq_value, FrameLight, Histogram, BINS};
 use columbina_media::vivid::{
@@ -57,6 +57,7 @@ use super::{cuts_of, refused, CurveOf, StatisticsOf};
 use crate::managed;
 use crate::probe::{drawing, Probe};
 use crate::rpc::{self, Fault};
+use crate::snapshot::Snapshot;
 
 /// How many pixels high the frame is drawn, where the request does not say.
 pub const DEFAULT_HEIGHT: u32 = 270;
@@ -674,7 +675,7 @@ fn count_of(floats: &[f32]) -> Option<Histogram> {
 /// and the size that it was drawn at.
 fn counted(
     probe: &Probe,
-    project: &Project,
+    project: &Arc<Project>,
     timeline: &str,
     frame: i64,
     height: u32,
@@ -711,7 +712,11 @@ static KEPT: Mutex<Option<(SceneKey, SceneFound)>> = Mutex::new(None);
 
 /// The statistics of a scene: kept from the request before where it asked for the same scene,
 /// else of its frames drawn and counted together ([`scene_frames`]).
-fn scene_statistics(probe: &Probe, project: &Project, key: SceneKey) -> Result<SceneFound, Fault> {
+fn scene_statistics(
+    probe: &Probe,
+    project: &Arc<Project>,
+    key: SceneKey,
+) -> Result<SceneFound, Fault> {
     let before = KEPT
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
@@ -857,10 +862,11 @@ fn answer(request: &Request, measured: &Measured, mastering: f64) -> Value {
 /// (`out_of_range`); or a frame cannot be drawn or read (`-32004`, `draw`).
 pub fn preview(
     probe: &Probe,
-    project: &Project,
+    held: &impl Snapshot,
     revision: u64,
     request: &Request,
 ) -> Result<Value, Fault> {
+    let project = held.project();
     let output = managed::output_of_settings(&project.color).map_err(|message| {
         Fault::new(rpc::REFUSED, format!("colour management: {message}"))
             .with_data(json!({"reason": "color"}))
@@ -892,9 +898,12 @@ pub fn preview(
         ))
         .with_data(json!({"reason": "out_of_range", "frame": request.frame})));
     }
+    // The frames are drawn of one project, kept by the pointer that it is shared by: a scene
+    // is many frames, and none of them copies it.
+    let shared = held.shared();
     let (histogram, size) = counted(
         probe,
-        project,
+        &shared,
         &request.timeline,
         request.frame,
         request.height,
@@ -909,7 +918,7 @@ pub fn preview(
             scene,
             height: request.height,
         };
-        Some(scene_statistics(probe, project, key)?)
+        Some(scene_statistics(probe, &shared, key)?)
     } else {
         None
     };

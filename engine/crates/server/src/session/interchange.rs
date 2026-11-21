@@ -509,7 +509,7 @@ async fn export(
     let path = asked.path.as_deref().map(absolute).transpose()?;
     let folder = asked.luts.as_ref().map(|luts| absolute(&luts.folder));
     let folder = folder.transpose()?;
-    let project = engine.state.lock().await.history.project().clone();
+    let project = engine.state.lock().await.history.snapshot();
     let places = engine.luts.clone();
     let dir = PathBuf::from(&engine.project);
     // Written, and put where it is asked for, on a thread of its own.

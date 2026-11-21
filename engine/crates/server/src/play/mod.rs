@@ -22,6 +22,7 @@ use crate::grading::LutPlaces;
 use crate::log::log;
 use crate::rpc::{self, Fault};
 use crate::scopes::{Scopes, Shown};
+use crate::snapshot::Snapshot;
 use crate::transport;
 use crate::view::{Monitor, Viewer};
 
@@ -328,13 +329,16 @@ impl Transport {
         }
     }
 
+    /// `transport.load`, begun: `held` is the project that the monitor is to play, which the
+    /// timeline monitor keeps by the pointer that it is shared by, where it is given shared.
     pub fn begin_load(
         &self,
-        project: &Project,
+        held: &impl Snapshot,
         revision: u64,
         params: Option<&RawValue>,
     ) -> Result<Loading, Fault> {
         self.check("transport.load")?;
+        let project = held.project();
         let load: Load = rpc::params(
             "transport.load",
             r#"{"monitor":"source","media":"m1"} or {"monitor":"timeline","timeline":"t1"}"#,
@@ -368,7 +372,7 @@ impl Transport {
                 self.timeline
                     .as_ref()
                     .expect("not headless")
-                    .begin_load(revision, Arc::new(project.clone()), timeline)
+                    .begin_load(revision, held.shared(), timeline)
                     .map(Loading::Timeline)
             }
         }
@@ -444,7 +448,9 @@ impl Transport {
         ))
     }
 
-    pub fn project_changed(&self, project: &Project, revision: u64) {
+    /// The project changed, and is now `project` at `revision`: the monitors that keep a
+    /// project are given the pointer that it is shared by, and none of them a copy of it.
+    pub fn project_changed(&self, project: &Arc<Project>, revision: u64) {
         self.audition.project_changed(project);
         self.source.project_changed(project);
         if let Some(timeline) = &self.timeline {
@@ -455,7 +461,7 @@ impl Transport {
             .as_ref()
             .filter(|photo| photo.showing().is_some())
         {
-            photo.project_changed(Arc::new(project.clone()));
+            photo.project_changed(Arc::clone(project));
         }
     }
     pub fn proxy_ready(&self, media: &str, path: PathBuf) {
@@ -504,7 +510,7 @@ impl Transport {
     /// is not there (`-32602`), or its picture cannot be read (`-32002`) or drawn (`-32004`).
     pub async fn photo(
         &self,
-        project: &Project,
+        project: &Arc<Project>,
         params: Option<&RawValue>,
     ) -> Result<Value, Fault> {
         let Some(photo) = &self.photo else {
@@ -528,7 +534,7 @@ impl Transport {
                     .map_err(|error| Fault::new(rpc::CANNOT_READ, error.to_string()))??;
                     tried.preset = Some(Arc::new(preset));
                 }
-                photo.show_as(shown, Arc::new(project.clone()), how).await
+                photo.show_as(shown, Arc::clone(project), how).await
             }
         }
     }

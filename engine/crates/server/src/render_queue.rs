@@ -79,8 +79,8 @@ const UTC_OFFSETS: (i32, i32) = (-12 * 60, 14 * 60);
 /// What tells every client a notification of the queue: its method and its params. It is
 /// called on threads of the queue's own and of the exports, never on a task of the runtime.
 pub type Tell = Arc<dyn Fn(&str, &Value) + Send + Sync>;
-/// What gives the project as it is now, and its revision.
-pub type Snapshot = Arc<dyn Fn() -> (Project, u64) + Send + Sync>;
+/// What gives the project as it is now, by the pointer that it is shared by, and its revision.
+pub type Snapshot = Arc<dyn Fn() -> (Arc<Project>, u64) + Send + Sync>;
 /// What gives the seconds since 1970.
 pub type Clock = Arc<dyn Fn() -> i64 + Send + Sync>;
 
@@ -98,7 +98,12 @@ pub trait Runner: Send + Sync {
     /// # Errors
     /// The export cannot be; `busy` where another export runs, `stopping` where the engine is
     /// stopping.
-    fn prepare(&self, kind: Kind, project: Project, settings: Value) -> Result<Prepared, Fault>;
+    fn prepare(
+        &self,
+        kind: Kind,
+        project: Arc<Project>,
+        settings: Value,
+    ) -> Result<Prepared, Fault>;
 
     /// The files that an export of a timeline with `settings` would write in `project`, were
     /// it started (`render.files`): the film, or the film of each clip, and what is written
@@ -106,7 +111,7 @@ pub trait Runner: Send + Sync {
     ///
     /// # Errors
     /// The export cannot be, for another reason than a file that is there.
-    fn files(&self, project: Project, settings: Value) -> Result<Vec<PathBuf>, Fault>;
+    fn files(&self, project: Arc<Project>, settings: Value) -> Result<Vec<PathBuf>, Fault>;
 
     /// Ask for the export `render` to be cancelled.
     fn cancel(&self, render: &str);
@@ -126,7 +131,12 @@ impl Exports {
 }
 
 impl Runner for Exports {
-    fn prepare(&self, kind: Kind, project: Project, settings: Value) -> Result<Prepared, Fault> {
+    fn prepare(
+        &self,
+        kind: Kind,
+        project: Arc<Project>,
+        settings: Value,
+    ) -> Result<Prepared, Fault> {
         let launch = match kind {
             Kind::Timeline => {
                 let request: crate::render::Request = serde_json::from_value(settings)
@@ -146,7 +156,7 @@ impl Runner for Exports {
         })
     }
 
-    fn files(&self, project: Project, settings: Value) -> Result<Vec<PathBuf>, Fault> {
+    fn files(&self, project: Arc<Project>, settings: Value) -> Result<Vec<PathBuf>, Fault> {
         let request: crate::render::Request = serde_json::from_value(settings)
             .map_err(|error| not_settings("render.start", &error))?;
         self.renders.files(project, request)
@@ -250,7 +260,9 @@ struct Asked<'a> {
     settings: &'a Map<String, Value>,
     /// The name of the preset that it was made from.
     preset: Option<&'a str>,
-    project: &'a Project,
+    /// The snapshot that the job is checked against, which what works out its files keeps by
+    /// its pointer.
+    project: &'a Arc<Project>,
     /// The seconds since 1970 by the clock of the place of the job.
     now: i64,
 }
@@ -755,7 +767,7 @@ impl Queue {
             }
         }
         let files = if let Some(runner) = runner {
-            runner.files(asked.project.clone(), Value::Object(resolved.clone()))?
+            runner.files(Arc::clone(asked.project), Value::Object(resolved.clone()))?
         } else {
             vec![path.clone()]
         };
@@ -920,7 +932,7 @@ impl Queue {
     fn check_new(
         &self,
         new: &NewJob,
-        project: &Project,
+        project: &Arc<Project>,
         now: i64,
         runner: Option<&dyn Runner>,
     ) -> Result<(Option<String>, Option<String>, Checked), Fault> {
@@ -1510,7 +1522,7 @@ impl Queue {
     fn ready(
         &self,
         job: &Job,
-        project: &Project,
+        project: &Arc<Project>,
         now: i64,
         runner: &dyn Runner,
     ) -> Result<Checked, Fault> {

@@ -204,7 +204,7 @@ pub async fn call(
                     .with_data(json!({"reason": "photo"}))
                     .into());
                 }
-                let project = session::read_project(engine, Project::clone).await;
+                let project = session::snapshot(engine).await;
                 let prober = Arc::clone(engine.photos());
                 let still =
                     blocking(move || grab_photo(&places, &request, &prober, &project, &photo))

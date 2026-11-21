@@ -14,6 +14,16 @@
 //! come, as the gesture ends, and before anything else is told of the project. So a client that
 //! sends a gesture may be answered before it is told; every client is still told every change, in
 //! order, and one that asks for the project is told all that was held first.
+//!
+//! The project is shared, not copied. The history holds it behind a pointer and publishes each
+//! revision behind another (`History::snapshot`). While [`State`] is locked, a change makes one
+//! copy of the project, its candidate, applies itself to it and publishes it; the saver and the
+//! monitors are then handed the pointer, the saver under its own lock, which is held for that
+//! alone. What takes long is done with the pointer once [`State`] is let go, each on its own
+//! thread: the saver writes the project that it was handed, the monitors compare and draw
+//! theirs, and a method that only reads (a thumbnail, a sample, statistics, an export) locks
+//! [`State`] for as long as taking the pointer takes. A revision is let go by whoever holds it
+//! last.
 
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
@@ -52,6 +62,8 @@ mod hdr_preview;
 mod interchange;
 mod metadata;
 mod refresh;
+#[cfg(test)]
+mod snapshot_tests;
 mod sound;
 mod sound_curves;
 #[cfg(test)]
@@ -340,7 +352,7 @@ impl Engine {
                 let state = Arc::clone(&state);
                 Arc::new(move || {
                     let state = state.blocking_lock();
-                    (state.history.project().clone(), state.history.revision())
+                    (state.history.snapshot(), state.history.revision())
                 })
             },
         );
@@ -389,7 +401,7 @@ impl Engine {
         let project_now = {
             let mut locked = state.try_lock().expect("no one has the state yet");
             locked.transport = Some(transport.clone());
-            locked.history.project().clone()
+            locked.history.snapshot()
         };
         proxies.start(
             &project_now,
@@ -763,7 +775,8 @@ fn write_pass(state: &Mutex<State>, commit: crate::play::record::Commit, limits:
     };
     let (timeline, lanes) = lanes;
     let mut locked = state.blocking_lock();
-    let mut trial = locked.history.project().clone();
+    // A project of its own, which each lane is tried on and which is then let go: a copy.
+    let mut trial = Project::clone(locked.history.project());
     let (mut kept, mut failed, mut back) = (Vec::new(), Vec::new(), Vec::new());
     for lane in lanes {
         let one = columbina_model::Edit::RecordPass {
@@ -855,7 +868,7 @@ fn write_whole(state: &Mutex<State>, edit: columbina_model::Edit, by: Kind, limi
     let mut locked = state.blocking_lock();
     // Each lane tried on a copy, so that one that cannot be written (its track locked or gone
     // since) leaves the rest to be written, and is told of (T16b's review).
-    let mut trial = locked.history.project().clone();
+    let mut trial = Project::clone(locked.history.project());
     let (mut kept, mut failed) = (Vec::new(), Vec::new());
     for lane in lanes {
         let one = columbina_model::Edit::LaneFill {
@@ -1240,12 +1253,18 @@ impl State {
 
     /// As [`State::save_and_draw`], for a change that nothing shown depends on: what the Window
     /// controls hold of the project is not checked again.
+    ///
+    /// The saver and the monitors are each given the pointer that the project is shared by
+    /// (`History::snapshot`), and none a copy of it: telling them costs the same for a large
+    /// project as for a small one. The saver writes on its own thread and the monitors draw on
+    /// theirs, each the project that it was given, whatever is done to the history after.
     fn save_and_draw_unseen(&mut self) {
+        let project = self.history.snapshot();
         if let Some(saver) = &self.saver {
-            saver.changed(self.history.project().clone());
+            saver.changed(Arc::clone(&project));
         }
         if let Some(transport) = &self.transport {
-            transport.project_changed(self.history.project(), self.history.revision());
+            transport.project_changed(&project, self.history.revision());
         }
     }
 
@@ -1629,7 +1648,7 @@ async fn dispatch(
         "photo.preset_thumbnails" => photo_preset_thumbnails(engine, connection, id, params).await,
         "photo.export" => photo_export(engine, connection, id, method, params).await,
         "viewer.photo" => {
-            let project = engine.state.lock().await.history.project().clone();
+            let project = engine.state.lock().await.history.snapshot();
             let result = engine.transport.photo(&project, params).await?;
             // A photo shown in place of the timeline ends a drag of a window on its frame.
             if !result["photo"].is_null() {
@@ -2111,7 +2130,7 @@ async fn statistics_apart(
                 .with_data(json!({ "reason": "node" }))
                 .into());
         }
-        let project = engine.state.lock().await.history.project().clone();
+        let project = engine.state.lock().await.history.snapshot();
         let (prober, scopes, bins, view) = (
             Arc::clone(&engine.photos),
             engine.scopes.clone(),
@@ -2166,7 +2185,7 @@ async fn statistics_apart(
         )
         .with_data(json!({ "reason": "not_loaded" }))
     })?;
-    let project = engine.state.lock().await.history.project().clone();
+    let project = engine.state.lock().await.history.snapshot();
     let (probe, scopes, bins) = (Arc::clone(&engine.probe), engine.scopes.clone(), asked.bins);
     let result = tokio::task::spawn_blocking(move || {
         let (drawn, told) = match &fusion {
@@ -2215,7 +2234,7 @@ async fn timeline_thumbnail(
     params: Option<&RawValue>,
 ) -> Result<Reply, Reply> {
     let request = crate::thumbnail::Request::read(params)?;
-    let project = engine.state.lock().await.history.project().clone();
+    let project = engine.state.lock().await.history.snapshot();
     let probe = Arc::clone(&engine.probe);
     let result = tokio::task::spawn_blocking(move || {
         crate::thumbnail::thumbnail(&probe, &project, &request)
@@ -2237,7 +2256,7 @@ async fn photo_thumbnail(
     params: Option<&RawValue>,
 ) -> Result<Reply, Reply> {
     let asked = crate::photo::calls::Thumbnails::read(params)?;
-    let project = engine.state.lock().await.history.project().clone();
+    let project = engine.state.lock().await.history.snapshot();
     let prober = Arc::clone(&engine.photos);
     let result = tokio::task::spawn_blocking(move || {
         crate::photo::calls::thumbnails(&prober, &project, &asked)
@@ -2270,7 +2289,7 @@ async fn photo_preset_thumbnails(
     })
     .await
     .map_err(|error| Fault::new(rpc::CANNOT_READ, error.to_string()))?;
-    let project = engine.state.lock().await.history.project().clone();
+    let project = engine.state.lock().await.history.snapshot();
     let prober = Arc::clone(&engine.photos);
     let result = tokio::task::spawn_blocking(move || {
         crate::photo::calls::preset_thumbnails(&prober, &project, &asked, &presets)
@@ -2320,7 +2339,7 @@ fn photo_misplaced() -> Fault {
 /// told.
 fn sampled(
     probe: &Probe,
-    project: &Project,
+    project: &Arc<Project>,
     shown: Option<Shown>,
     at: Option<&(String, i64)>,
     fusion: Option<&crate::fusion_view::View>,
@@ -2386,7 +2405,7 @@ async fn view_sample(
             return Err(photo_misplaced().into());
         }
         let node = node_at(asked.grade, asked.node, Place::Output, None)?;
-        let project = engine.state.lock().await.history.project().clone();
+        let project = engine.state.lock().await.history.snapshot();
         let prober = Arc::clone(&engine.photos);
         let (x, y, size, monitor) = (asked.x, asked.y, asked.size, asked.monitor);
         let mut result = tokio::task::spawn_blocking(move || {
@@ -2432,7 +2451,7 @@ async fn view_sample(
         Shown::Target { frame, .. } => *frame,
         Shown::Picture { picture, .. } => picture.frame,
     });
-    let project = engine.state.lock().await.history.project().clone();
+    let project = engine.state.lock().await.history.snapshot();
     let probe = Arc::clone(&engine.probe);
     let (x, y, size) = (asked.x, asked.y, asked.size);
     let result = tokio::task::spawn_blocking(move || {
@@ -2512,7 +2531,7 @@ async fn export_lut(
     params: Option<&RawValue>,
 ) -> Result<Reply, Reply> {
     let request = crate::lut_export::Request::read(params)?;
-    let project = engine.state.lock().await.history.project().clone();
+    let project = engine.state.lock().await.history.snapshot();
     let places = engine.luts.clone();
     let dir = PathBuf::from(&engine.project);
     let result = tokio::task::spawn_blocking(move || {
@@ -2535,7 +2554,7 @@ async fn luts_preview(
     params: Option<&RawValue>,
 ) -> Result<Reply, Reply> {
     let request = crate::lut_preview::Request::read(params)?;
-    let project = engine.state.lock().await.history.project().clone();
+    let project = engine.state.lock().await.history.snapshot();
     let probe = Arc::clone(&engine.probe);
     let photos = Arc::clone(&engine.photos);
     let places = engine.luts.clone();
@@ -2629,7 +2648,7 @@ async fn transport_load(
     let loading = {
         let mut state = engine.state.lock().await;
         let loading = engine.transport.begin_load(
-            state.history.project(),
+            &state.history.snapshot(),
             state.history.revision(),
             params,
         )?;
@@ -2906,7 +2925,7 @@ async fn render_start(
         if let Some(expected) = request.revision.filter(|expected| *expected != actual) {
             return Err(stale_revision(expected, actual).into());
         }
-        state.history.project().clone()
+        state.history.snapshot()
     };
     let renders = Arc::clone(&engine.renders);
     let launch = tokio::task::spawn_blocking(move || renders.prepare(project, request))
@@ -2940,7 +2959,7 @@ async fn render_files(
         if let Some(expected) = request.revision.filter(|expected| *expected != actual) {
             return Err(stale_revision(expected, actual).into());
         }
-        (state.history.project().clone(), actual)
+        (state.history.snapshot(), actual)
     };
     let renders = Arc::clone(&engine.renders);
     let files = tokio::task::spawn_blocking(move || renders.files(project, request))
@@ -2975,7 +2994,7 @@ async fn photo_export(
         if let Some(expected) = request.revision.filter(|expected| *expected != actual) {
             return Err(stale_revision(expected, actual).into());
         }
-        state.history.project().clone()
+        state.history.snapshot()
     };
     let renders = Arc::clone(&engine.renders);
     let library = engine.photos.library().clone();
@@ -3087,6 +3106,12 @@ pub(crate) async fn tell_everyone(engine: &Engine, method: &str, params: &serde_
 /// Read the project as it is now, while the state is locked.
 pub(crate) async fn read_project<T>(engine: &Engine, read: impl FnOnce(&Project) -> T) -> T {
     read(engine.state.lock().await.history.project())
+}
+
+/// The project as it is now, by the pointer that it is shared by: for what goes on reading it
+/// once the state is let go, on a thread of its own. Nothing of the project is copied.
+pub(crate) async fn snapshot(engine: &Engine) -> Arc<Project> {
+    engine.state.lock().await.history.snapshot()
 }
 
 /// What a transaction worked out by the engine is made of: operations and edits written as the

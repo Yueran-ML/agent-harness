@@ -52,6 +52,7 @@ use crate::gpu::Graphics;
 use crate::grading::{Grading, LutPlaces};
 use crate::play::sources::Sources;
 use crate::rpc::{self, Fault};
+use crate::snapshot::Snapshot;
 
 /// The most pixels on a side of the square that `view.sample` averages.
 pub const MOST_SIZE: u32 = 31;
@@ -143,11 +144,12 @@ impl Probe {
     /// not draw the frame (`-32004`, `draw`).
     pub fn draw(
         &self,
-        project: &Project,
+        held: &impl Snapshot,
         timeline: &str,
         frame: i64,
         node: Option<&NodeAt>,
     ) -> Result<Drawn, Fault> {
+        let project = held.project();
         let index = project
             .timelines
             .iter()
@@ -159,11 +161,15 @@ impl Probe {
                 )
             })?;
         let at_node = node.is_some();
+        // At a node, a project of its own, cut there; else the project as it is, by the pointer
+        // that it is shared by where it is given shared.
         let (project, only) = match node {
-            Some(node) => cut_at(project, index, frame, node)?,
-            None => (project.clone(), None),
+            Some(node) => {
+                let (cut, only) = cut_at(project, index, frame, node)?;
+                (Arc::new(cut), only)
+            }
+            None => (held.shared(), None),
         };
-        let project = Arc::new(project);
         self.with_drawing(|gpu, drawn| {
             let timeline = &project.timelines[index];
             let (mut scene, mut clips) =
@@ -224,11 +230,12 @@ impl Probe {
     /// `draw`).
     pub fn draw_fusion(
         &self,
-        project: &Project,
+        held: &impl Snapshot,
         timeline: &str,
         frame: i64,
         view: &crate::fusion_view::View,
     ) -> Result<(Drawn, crate::fusion_view::Told), Fault> {
+        let project = held.project();
         let index = project
             .timelines
             .iter()
@@ -240,7 +247,7 @@ impl Probe {
                 )
             })?;
         view.check(&project.timelines[index])?;
-        let project = Arc::new(project.clone());
+        let project = held.shared();
         let shown = &project.timelines[index];
         let layers = resolve::video_at(shown, &project, frame);
         let layer = view.layer(&project, shown, frame, layers);
@@ -280,12 +287,13 @@ impl Probe {
     )]
     pub fn draw_small(
         &self,
-        project: &Project,
+        held: &impl Snapshot,
         timeline: &str,
         frame: i64,
         clip: Option<&str>,
         height: u32,
     ) -> Result<Drawn, Fault> {
+        let project = held.project();
         let index = project
             .timelines
             .iter()
@@ -296,7 +304,7 @@ impl Probe {
                     format!("there is no timeline {timeline} in the project"),
                 )
             })?;
-        let project = Arc::new(project.clone());
+        let project = held.shared();
         self.with_drawing(|gpu, drawn| {
             let timeline = &project.timelines[index];
             // A clip alone: its own layers, read by themselves, on a track that is off too.

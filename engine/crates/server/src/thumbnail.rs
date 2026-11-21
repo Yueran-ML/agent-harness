@@ -8,12 +8,12 @@
 //! values, R'G'B' of the output space, are kept to 0..1 and made 8 bits, opaque.
 
 use base64::{engine::general_purpose::STANDARD, Engine as _};
-use columbina_model::Project;
 use serde::Deserialize;
 use serde_json::{json, value::RawValue, Value};
 
 use crate::probe::{drawing, Probe};
 use crate::rpc::{self, Fault};
+use crate::snapshot::Snapshot;
 
 /// The most pixels high that a thumbnail is.
 pub const MOST_HEIGHT: u32 = 270;
@@ -62,7 +62,11 @@ impl Request {
 ///
 /// # Errors
 /// The timeline or the clip is not there (`-32602`), or the frame could not be drawn or read.
-pub fn thumbnail(probe: &Probe, project: &Project, request: &Request) -> Result<Value, Fault> {
+pub fn thumbnail(
+    probe: &Probe,
+    project: &impl Snapshot,
+    request: &Request,
+) -> Result<Value, Fault> {
     let drawn = probe.draw_small(
         project,
         &request.timeline,

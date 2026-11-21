@@ -390,15 +390,15 @@ pub(super) async fn call(
         | "audio.level_profile"
         | "audio.noise_learn" => {
             let state = engine.state.lock().await;
-            let (project, work) = prepare_snapshot(
+            let (project, work) = prepare_shared(
                 method,
                 params,
-                state.history.project(),
+                &state.history.snapshot(),
                 state.history.revision(),
                 &crate::proxy::proxy_dir(std::path::Path::new(&engine.project)),
             )?;
             drop(state);
-            return start(engine, connection, kind, id, Arc::new(project), work);
+            return start(engine, connection, kind, id, project, work);
         }
         _ => {
             return Err(Fault::new(rpc::METHOD_NOT_FOUND, format!("no method {method}")).into());
@@ -509,6 +509,32 @@ fn prepare(method: &str, params: Option<&RawValue>, project: &Project) -> Result
         "audio.normalize" => normalize_work(method, params, project),
         _ => match_work(method, params, project),
     }
+}
+
+/// [`prepare_snapshot`] of the project as the engine shares it: where no candidate is tried on
+/// it, what is measured is that very project, by its pointer, and nothing is copied while the
+/// state is held; a candidate is tried on a project of its own, as [`prepare_snapshot`] makes
+/// it.
+fn prepare_shared(
+    method: &str,
+    params: Option<&RawValue>,
+    project: &Arc<Project>,
+    revision: u64,
+    proxy_dir: &std::path::Path,
+) -> Result<(Arc<Project>, Work), Fault> {
+    let work = prepare(method, params, project)?;
+    check_revision(&work, revision)?;
+    if matches!(
+        &work,
+        Work::Analyze {
+            candidate: Some(_),
+            ..
+        }
+    ) {
+        let (tried, work) = prepare_snapshot(method, params, project, revision, proxy_dir)?;
+        return Ok((Arc::new(tried), work));
+    }
+    Ok((Arc::clone(project), work))
 }
 
 /// A candidate uses the normal transaction parser and model rules on a disposable history.

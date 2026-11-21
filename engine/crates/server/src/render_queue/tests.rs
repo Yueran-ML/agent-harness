@@ -46,7 +46,12 @@ impl Fake {
 }
 
 impl Runner for Fake {
-    fn prepare(&self, kind: Kind, project: Project, settings: Value) -> Result<Prepared, Fault> {
+    fn prepare(
+        &self,
+        kind: Kind,
+        project: Arc<Project>,
+        settings: Value,
+    ) -> Result<Prepared, Fault> {
         if let Some(fault) = self.refuse.lock().unwrap().take() {
             return Err(fault);
         }
@@ -72,7 +77,7 @@ impl Runner for Fake {
 
     /// The film; or of an export of clips the films of two clips, c1 and c2 of the reel A on
     /// V1, named as the export names them.
-    fn files(&self, _project: Project, settings: Value) -> Result<Vec<PathBuf>, Fault> {
+    fn files(&self, _project: Arc<Project>, settings: Value) -> Result<Vec<PathBuf>, Fault> {
         let path = PathBuf::from(settings["path"].as_str().unwrap_or_default());
         if settings["mode"] != "clips" {
             return Ok(vec![path]);
@@ -136,7 +141,10 @@ impl Bench {
             },
             {
                 let project = Arc::clone(&project);
-                Arc::new(move || project.lock().unwrap().clone())
+                Arc::new(move || {
+                    let (project, revision) = project.lock().unwrap().clone();
+                    (Arc::new(project), revision)
+                })
             },
             {
                 let clock = Arc::clone(&clock);

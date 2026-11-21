@@ -406,8 +406,8 @@ impl Timeline {
     pub fn act(&self, action: Action) {
         let _ = self.send(Command::Act(action));
     }
-    pub fn project_changed(&self, revision: u64, project: &Project) {
-        let _ = self.send(Command::Project(revision, Arc::new(project.clone())));
+    pub fn project_changed(&self, revision: u64, project: &Arc<Project>) {
+        let _ = self.send(Command::Project(revision, Arc::clone(project)));
     }
     pub fn proxy_ready(&self, media: &str) {
         let _ = self.send(Command::Proxy(media.into()));
@@ -2852,6 +2852,25 @@ mod tests {
             settle: None,
             told: None,
         }
+    }
+
+    #[test]
+    fn the_monitor_keeps_the_very_project_that_it_is_given_and_each_goes_on_as_it_was() {
+        let mut worker = worker();
+        worker.status.timeline = Some("t1".into());
+        let first = Arc::new(Project::sample());
+        worker.replace(0, Arc::clone(&first));
+        // The pointer that it was given, and no copy of the project behind it.
+        assert!(Arc::ptr_eq(worker.project.as_ref().unwrap(), &first));
+        // The next revision is another project: the monitor goes on to it, and whoever holds
+        // the one before still sees it as it was.
+        let mut moved = Project::sample();
+        moved.timelines[0].tracks[0].clips[0].start = 10;
+        let second = Arc::new(moved);
+        worker.replace(1, Arc::clone(&second));
+        assert!(Arc::ptr_eq(worker.project.as_ref().unwrap(), &second));
+        assert_eq!(*first, Project::sample());
+        assert_eq!(second.timelines[0].tracks[0].clips[0].start, 10);
     }
 
     fn filled(rgba: [u8; 4]) -> Scene {

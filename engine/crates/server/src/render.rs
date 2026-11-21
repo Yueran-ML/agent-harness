@@ -483,11 +483,17 @@ impl Renders {
     }
 
     /// Check an export of a timeline of `project` and make it a job, started by its
-    /// [`Launch`].
+    /// [`Launch`]. The project is a snapshot: given as the pointer that the engine shares it
+    /// by, it is kept by that pointer for as long as the export lasts, and never copied.
     ///
     /// # Errors
     /// As [`Renders::launch`]; or the export cannot be (see `Plan::new`).
-    pub fn prepare(&self, project: Project, request: Request) -> Result<Launch, Fault> {
+    pub fn prepare(
+        &self,
+        project: impl Into<Arc<Project>>,
+        request: Request,
+    ) -> Result<Launch, Fault> {
+        let project: Arc<Project> = project.into();
         self.launch("timeline-export", |job, cancel| {
             let plan = Plan::new(project, request, &self.project_dir)?;
             let mut worker = Worker {
@@ -536,7 +542,11 @@ impl Renders {
     ///
     /// # Errors
     /// The export cannot be, for another reason than a file that is there (see `Plan::new`).
-    pub fn files(&self, project: Project, request: Request) -> Result<Vec<PathBuf>, Fault> {
+    pub fn files(
+        &self,
+        project: impl Into<Arc<Project>>,
+        request: Request,
+    ) -> Result<Vec<PathBuf>, Fault> {
         Plan::made(project, request, &self.project_dir, true).map(|plan| plan.written)
     }
 
@@ -548,14 +558,15 @@ impl Renders {
     /// [`crate::photo::export::Plan::new`]).
     pub fn prepare_photos(
         &self,
-        project: Project,
+        project: impl Into<Arc<Project>>,
         request: &crate::photo::export::Request,
         library: crate::photo::Library,
     ) -> Result<Launch, Fault> {
+        let project: Arc<Project> = project.into();
         self.launch("photo-export", |job, cancel| {
             let plan = crate::photo::export::Plan::new(&project, request, &self.project_dir)?;
             let work = crate::photo::export::Job::new(
-                Arc::new(project),
+                project,
                 plan,
                 Arc::clone(&self.graphics),
                 library,
@@ -689,7 +700,7 @@ struct Plan {
 }
 
 impl Plan {
-    fn new(project: Project, request: Request, dir: &Path) -> Result<Self, Fault> {
+    fn new(project: impl Into<Arc<Project>>, request: Request, dir: &Path) -> Result<Self, Fault> {
         Self::made(project, request, dir, false)
     }
 
@@ -700,7 +711,15 @@ impl Plan {
         clippy::too_many_lines,
         reason = "each check of the request in turn, then what it makes"
     )]
-    fn made(project: Project, mut request: Request, dir: &Path, dry: bool) -> Result<Self, Fault> {
+    fn made(
+        project: impl Into<Arc<Project>>,
+        mut request: Request,
+        dir: &Path,
+        dry: bool,
+    ) -> Result<Self, Fault> {
+        // The snapshot that the export keeps: the pointer that it was given, where it was
+        // given one.
+        let project: Arc<Project> = project.into();
         let index = project
             .timelines
             .iter()
@@ -1012,7 +1031,7 @@ impl Plan {
             output::remove_parts(&parts)?;
         }
         Ok(Self {
-            project: Arc::new(project),
+            project,
             timeline: index,
             path: request.path,
             range,

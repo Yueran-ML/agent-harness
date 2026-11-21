@@ -21,7 +21,7 @@ pub(super) async fn hdr_preview(
     let request = Request::read(params)?;
     let (project, revision) = {
         let state = engine.state.lock().await;
-        (state.history.project().clone(), state.history.revision())
+        (state.history.snapshot(), state.history.revision())
     };
     let probe = Arc::clone(&engine.probe);
     // The frames are drawn and read back off the thread of the connection: a scene is many.

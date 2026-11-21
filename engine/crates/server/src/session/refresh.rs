@@ -90,7 +90,8 @@ pub(super) async fn media_refresh(
     let ids = ids_of(params)?;
     let read = read_each(engine, &ids).await;
     let mut state = engine.state.lock().await;
-    let mut checked = state.history.project().clone();
+    // A project of its own, which what was read is tried on and which is then let go: a copy.
+    let mut checked = Project::clone(state.history.project());
     let mut ops = Vec::new();
     let mut refreshed = Vec::new();
     let mut failed = Vec::new();

@@ -70,6 +70,7 @@ mod render_queue;
 mod rpc;
 mod scopes;
 mod session;
+mod snapshot;
 mod srt;
 mod stills;
 mod thumbnail;

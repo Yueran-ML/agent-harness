@@ -1,6 +1,6 @@
 import { useFairlightText } from './fairlight/words';
 import { memo, useCallback, useEffect, useId, useMemo, useRef, useState, type MouseEvent } from 'react';
-import { Grid2X2, Import, List, RotateCw, Trash2, X } from 'lucide-react';
+import { Grid2X2, Import, List, RotateCw, Search, Trash2, X } from 'lucide-react';
 import { useWords } from '../app/locale';
 import { studioSupported } from '../app/system';
 import type { EngineBridge } from '../bridge';
@@ -17,7 +17,11 @@ import { AudioAttributes, AudioFormats } from './media/AudioAttributes';
 import { MediaFile } from './media/MediaFile';
 import { audioSources, standardLayout } from './media/audioLayout';
 import type { TrackFormat } from './engine';
-import { EMPTY_SELECTION, type Selection } from './media/selection';
+import { chosenOf, NONE_CHOSEN, only, orderOf, type Chosen } from './media/chosen';
+import type { ColumnId, MediaKind, Said } from './media/columns';
+import { PoolSearch } from './media/PoolSearch';
+import { usePoolText } from './media/poolWords';
+import { asks, found, MediaIndex, SEARCH_DELAY_MS, sortedBy, termsOf, type SearchField, type SearchScope, type Sort } from './media/search';
 import { Thumbnails } from './media/Thumbnails';
 import { exchangeItems, useExchange } from './exchange/ExchangeDialogs';
 import { useExchangeText } from './exchange/words';
@@ -59,9 +63,21 @@ export const MediaPool = memo(function MediaPool({ media, bins, timelines, proxi
   const labels = words.label.studio.media;
   const formatId = useId();
   const [bin, setBin] = useState<string | null>(null);
-  const [selection, setSelection] = useState<Selection>(EMPTY_SELECTION);
+  const poolText = usePoolText();
+  // What is chosen: a set of media, with the one that has the keyboard and the one that a range of Shift begins at (`media/chosen.ts`).
+  const [chosen, setChosen] = useState<Chosen>(NONE_CHOSEN);
   const [grid, setGrid] = useState(initialGrid);
   const [audioFilter, setAudioFilter] = useState('all');
+  // The search (Reference Manual 20, pp. 401–402): whether it is open, what is typed and what is searched for, a moment after it
+  // was typed; where it looks and at what; the kind of media shown; and what the pool is sorted by, the order of the project where null.
+  const [searching, setSearching] = useState(false);
+  const [typed, setTyped] = useState('');
+  const [query, setQuery] = useState('');
+  const [scope, setScope] = useState<SearchScope>('bin');
+  const [field, setField] = useState<SearchField>('all');
+  const [kind, setKind] = useState<MediaKind | 'all'>('all');
+  const [sort, setSort] = useState<Sort | null>(null);
+  const searchButton = useRef<HTMLButtonElement>(null);
   const [problem, setProblem] = useState<{ said: string; detail: string } | null>(null);
   // What Refresh Media Info found: how many it set again, and the names of those it could not read.
   const [told, setTold] = useState<{ said: string; failed: string | null } | null>(null);
@@ -74,12 +90,33 @@ export const MediaPool = memo(function MediaPool({ media, bins, timelines, proxi
   useEffect(() => { setAudioOpened(null); setMenu(null); setProblem(null); setTold(null); }, [session]);
   const selectedBin = bins.some(each => each.id === bin) ? bin : null;
   useEffect(() => { onBin?.(selectedBin); }, [selectedBin, onBin]);
-  useEffect(() => { if (follow !== null) setSelection({ ids: [follow], focus: follow, anchor: follow }); }, [follow]);
-  const visible = useMemo(() => (media ?? []).filter(each => each.bin === selectedBin && (!audioFilters || audioFilter === 'all' ||
-    (each.facts.audio !== null && (audioFilter === 'with-audio' || each.facts.video === null)))), [media, selectedBin, audioFilters, audioFilter]);
-  const chosen = visible.filter(each => selection.ids.includes(each.id));
-  const details = chosen.find(each => each.id === selection.focus) ?? chosen[0];
-  const failed = chosen.find(each => proxies[each.id]?.state === 'failed');
+  useEffect(() => { if (follow !== null) setChosen(only(follow)); }, [follow]);
+  // What is typed is searched for once the typing rests a moment; a field that is emptied shows everything at once.
+  useEffect(() => {
+    if (typed === query) return undefined;
+    if (typed === '') { setQuery(''); return undefined; }
+    const timer = setTimeout(() => setQuery(typed), SEARCH_DELAY_MS);
+    return () => clearTimeout(timer);
+  }, [typed, query]);
+  // The words that the columns say, and the rate that sound alone is counted at: the index of the search is made anew only
+  // when one of them changes, and otherwise follows the project by itself (`media/search.ts`).
+  const soundRate = timelines[0]?.rate;
+  const counted = useMemo(() => (soundRate === undefined ? [] : [{ rate: { num: soundRate.num, den: soundRate.den } }]), [soundRate?.num, soundRate?.den]);
+  const said = useMemo<Said>(() => ({ text: poolText, timelines: counted }), [poolText, counted]);
+  const index = useMemo(() => new MediaIndex(said), [said]);
+  const terms = useMemo(() => termsOf(query), [query]);
+  // A search looks in the bin that is open, or in all bins where it is set to (p. 402); with nothing typed the open bin is shown.
+  const everywhere = scope === 'all' && terms.length > 0;
+  const within = useMemo(() => (media ?? []).filter(each => (everywhere || each.bin === selectedBin) && (!audioFilters || audioFilter === 'all' ||
+    (each.facts.audio !== null && (audioFilter === 'with-audio' || each.facts.video === null)))), [media, everywhere, selectedBin, audioFilters, audioFilter]);
+  const asked = useMemo(() => ({ terms, field, kind }), [terms, field, kind]);
+  const matching = useMemo(() => found(index, within, asked), [index, within, asked]);
+  const visible = useMemo(() => sortedBy(index, matching, sort), [index, matching, sort]);
+  const order = useMemo(() => orderOf(visible.map(each => each.id)), [visible]);
+  // Those chosen among the media shown, in the order shown: what a drag, a removal, the menu and the pane beneath act on.
+  const picked = useMemo(() => chosenOf(visible, chosen), [visible, chosen]);
+  const details = picked.find(each => each.id === chosen.focus) ?? picked[0];
+  const failed = picked.find(each => proxies[each.id]?.state === 'failed');
   const thumbnails = useMemo(() => new Thumbnails(bridge), [bridge, session]);
   const edit = useCallback(async (ops: Op[]): Promise<boolean> => {
     if (ops.length === 0 || pending.current?.session === session || currentSession.current !== session) return false;
@@ -114,9 +151,10 @@ export const MediaPool = memo(function MediaPool({ media, bins, timelines, proxi
       if (currentSession.current === session) setProblem({ said: words.hint.studio.mediaEditFailed, detail: error instanceof Error ? error.message : String(error) });
     }
   }, [bridge, words, labels, session]);
-  const selectBin = (id: string | null) => { setBin(id); setSelection(EMPTY_SELECTION); };
+  const selectBin = (id: string | null) => { setBin(id); setChosen(NONE_CHOSEN); };
   const move = (ids: string[], target: string | null) => {
-    const moving = (media ?? []).filter(each => ids.includes(each.id) && each.bin !== target);
+    const dragged = new Set(ids);
+    const moving = (media ?? []).filter(each => dragged.has(each.id) && each.bin !== target);
     // Media already in that bin does not move; the engine refuses a step that changes nothing.
     if (moving.length === 0) return;
     void edit(moving.map(each => ({ op: 'set_media', id: each.id, bin: target })));
@@ -139,8 +177,9 @@ export const MediaPool = memo(function MediaPool({ media, bins, timelines, proxi
       return;
     }
     event.preventDefault();
-    const of = selection.ids.includes(id) ? visible.filter(each => selection.ids.includes(each.id)) : visible.filter(each => each.id === id);
-    if (!selection.ids.includes(id)) setSelection({ ids: [id], focus: id, anchor: id });
+    const at = order.at.get(id);
+    const of = chosen.ids.has(id) ? picked : at === undefined ? [] : [visible[at]];
+    if (!chosen.ids.has(id)) setChosen(only(id));
     listedLuts.ensure();
     setMenu({ x: event.clientX, y: event.clientY, of });
   };
@@ -150,8 +189,22 @@ export const MediaPool = memo(function MediaPool({ media, bins, timelines, proxi
     return [...audio.filter(item => item.id !== details?.id), ...audio.filter(item => item.id === details?.id)];
   };
   const openAudio = (items: readonly Media[]) => setAudioOpened({ session, ids: audioTargets(items).map(item => item.id) });
-  const openedMedia = audioOpened?.ids.map(id => media?.find(item => item.id === id)).filter((item): item is Media => !!item) ?? [];
-  const selectedAudio = audioTargets(chosen);
+  const openedMedia = useMemo(() => {
+    if (audioOpened === null || media === null) return [];
+    const byId = new Map(media.map(item => [item.id, item]));
+    return audioOpened.ids.map(id => byId.get(id)).filter((item): item is Media => !!item);
+  }, [audioOpened, media]);
+  const selectedAudio = audioTargets(picked);
+  // The head of a column sorts by it, and again the other way (p. 396).
+  const sortBy = useCallback((by: ColumnId) => setSort(old => (old !== null && old.by === by ? { by, descending: !old.descending } : { by, descending: false })), []);
+  // Leaving the search shows the bin as it is: nothing typed, every kind, the open bin. The order stays.
+  const leaveSearch = () => {
+    setSearching(false); setTyped(''); setQuery(''); setScope('bin'); setField('all'); setKind('all');
+    searchButton.current?.focus();
+  };
+  const matches = asks(asked) ? { found: matching.length, of: within.length } : null;
+  // Names what the list shows, for it to begin at its top when that changes: the bin, the search, the kinds and the order.
+  const shownAs = [selectedBin ?? '', everywhere ? 'all' : 'bin', query, field, kind, sort === null ? '' : `${sort.by}${sort.descending ? '-' : '+'}`, audioFilter].join('/');
   const fileFormat = details?.audio_config?.length === 1 ? details.audio_config[0].format
     : details?.audio_config ? 'custom' : details?.facts.audio?.channels === 1 ? 'mono' : details?.facts.audio?.channels === 2 ? 'stereo' : details?.facts.audio?.channels === 6 ? '5.1' : 'adaptive';
   const timelinesMenu = exchange === null ? [] : [{ id: 'timelines', label: exchangeText('Timelines'), items: exchangeItems(exchange, exchangeText) }];
@@ -165,11 +218,15 @@ export const MediaPool = memo(function MediaPool({ media, bins, timelines, proxi
     <header className="pool-head">
       <h2 className="overline">{words.label.studio.pool}</h2>
       <div className="pool-toolbar">
+        <button ref={searchButton} type="button" className="icon-btn" aria-label={poolText('Search')} title={poolText('Search')} aria-pressed={searching}
+          onClick={() => { if (searching) leaveSearch(); else setSearching(true); }} data-test="pool-search-open"><Search size={14} /></button>
         <button type="button" className="icon-btn" aria-label={labels.list} title={labels.list} aria-pressed={!grid} onClick={() => setGrid(false)}><List size={14} /></button>
         <button type="button" className="icon-btn" aria-label={labels.thumbnails} title={labels.thumbnails} aria-pressed={grid} onClick={() => setGrid(true)}><Grid2X2 size={14} /></button>
         <button type="button" className="btn btn-quiet" onClick={() => onImport(selectedBin)} data-test="import"><Import size={14} aria-hidden="true" />{words.label.studio.import}</button>
       </div>
     </header>
+    {searching && <PoolSearch typed={typed} onType={setTyped} onLeave={leaveSearch} scope={scope} onScope={setScope} field={field} onField={setField}
+      kind={kind} onKind={setKind} sort={sort} onSort={setSort} matches={matches} />}
     {audioFilters && <select aria-label={t('Media audio filter')} value={audioFilter} onChange={event => setAudioFilter(event.target.value)}>
       <option value="all">{t('All clips')}</option><option value="audio-only">{t('Audio only')}</option><option value="with-audio">{t('Clips with audio')}</option>
     </select>}
@@ -182,15 +239,17 @@ export const MediaPool = memo(function MediaPool({ media, bins, timelines, proxi
       <div className="pool-browser">
         <Bins bins={bins} selected={selectedBin} onSelect={selectBin} onEdit={edit} onMove={move} session={session} />
         <div className="pool-clips" onContextMenu={colorMenu}>
-          {media !== null && visible.length === 0 && <p className="caption pool-none" data-test="pool-none">{media.length === 0 ? words.hint.studio.noMedia : words.hint.studio.emptyBin}</p>}
-          <Clips media={visible} timelines={timelines} proxies={proxies} loaded={loaded} selection={selection} onSelect={setSelection}
-            onLoad={onLoad} onMakeAgain={onMakeAgain} onEdit={edit} session={session} thumbnails={grid ? thumbnails : null} />
+          {media !== null && visible.length === 0 && <p className="caption pool-none" data-test="pool-none">{media.length === 0 ? words.hint.studio.noMedia
+            : matches !== null && within.length > 0 ? poolText('No media matches the search') : words.hint.studio.emptyBin}</p>}
+          <Clips media={visible} order={order} said={said} proxies={proxies} loaded={loaded} chosen={chosen} onChoose={setChosen}
+            onLoad={onLoad} onMakeAgain={onMakeAgain} onEdit={edit} session={session} thumbnails={grid ? thumbnails : null}
+            sort={sort} onSort={sortBy} view={shownAs} />
         </div>
       </div>
-      {chosen.length > 0 && <footer className="pool-foot">
-        <span className="caption">{labels.selected(chosen.length)}</span>
+      {picked.length > 0 && <footer className="pool-foot">
+        <span className="caption" data-test="pool-selected">{labels.selected(picked.length)}</span>
         <button type="button" className="icon-btn" aria-label={labels.remove} title={labels.remove}
-          onClick={() => void edit(chosen.map(each => ({ op: 'remove_media', id: each.id })))}><Trash2 size={14} /></button>
+          onClick={() => void edit(picked.map(each => ({ op: 'remove_media', id: each.id })))}><Trash2 size={14} /></button>
         {failed && <button type="button" className="btn btn-quiet" onClick={() => onMakeAgain(failed.id)} data-test="make-proxy-again"><RotateCw size={14} aria-hidden="true" />{words.label.studio.makeProxyAgain}</button>}
       </footer>}
       {details && <div className="pool-pane" data-test="pool-pane">
@@ -199,7 +258,7 @@ export const MediaPool = memo(function MediaPool({ media, bins, timelines, proxi
           <div className="inspector-row">
             <label htmlFor={formatId} className="inspector-label">{t('Format')}</label>
             <select id={formatId} className="field inspector-select" aria-label={t('Format')} value={fileFormat} onChange={event => {
-              if (event.target.value === 'custom') openAudio(chosen);
+              if (event.target.value === 'custom') openAudio(picked);
               else if (selectedAudio.every(item => audioSources(item).length > 0)) void edit(selectedAudio.map(item => ({
                 op: 'set_media_audio', id: item.id,
                 config: standardLayout(item, event.target.value as TrackFormat),
@@ -207,7 +266,7 @@ export const MediaPool = memo(function MediaPool({ media, bins, timelines, proxi
             }}><AudioFormats disabled={!selectedAudio.every(item => audioSources(item).length > 0)} /><option value="custom">{t('Custom mapping')}</option></select>
           </div>
           {!selectedAudio.every(item => audioSources(item).length > 0) && <p role="status">{t('Audio stream information is unavailable.')}</p>}
-          <button type="button" className="btn" onClick={() => openAudio(chosen)}>{t('Clip Attributes')}</button>
+          <button type="button" className="btn" onClick={() => openAudio(picked)}>{t('Clip Attributes')}</button>
           <MediaFile key={JSON.stringify([session, selectedAudio.map(item => item.id)])} media={selectedAudio}
             bridge={bridge} session={session} onApply={edit} />
         </section>}

@@ -23,6 +23,8 @@
 //! in `engine.lock` ([`Lock::read`]); how the lock works is told at [`Lock`].
 
 mod lock;
+#[cfg(any(test, feature = "sample"))]
+pub mod samples;
 mod saver;
 mod store;
 

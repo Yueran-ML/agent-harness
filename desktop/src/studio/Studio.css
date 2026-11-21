@@ -304,11 +304,13 @@ button.pool-column:focus-visible {
 }
 
 .pool-cell-name .pool-name {
+  flex: 1;
   min-width: 0;
 }
 
+/* How the proxy of the medium stands, beside its name: it keeps its width, and the name gives way. */
 .pool-cell .pool-proxy {
-  overflow: hidden;
+  flex: none;
   white-space: nowrap;
 }
 

@@ -41,9 +41,8 @@ const Row = memo(function Row({ media, place, count, told, said, chosen, loaded,
         {proxy}
       </span>
     </> : <>
-      <span className="pool-cell pool-cell-name" data-column="name"><Icon size={15} aria-hidden="true" />{name}</span>
+      <span className="pool-cell pool-cell-name" data-column="name"><Icon size={15} aria-hidden="true" />{name}{proxy}</span>
       {COLUMNS.slice(1).map(column => <span key={column.id} className="pool-cell" data-column={column.id}>{column.cell(media, said)}</span>)}
-      <span className="pool-cell" data-column="proxy">{proxy}</span>
     </>}
   </li>;
 });
@@ -172,7 +171,6 @@ export function Clips({ media, order, said, proxies, loaded, chosen, onChoose, o
           {descending !== null && (descending ? <ArrowDown size={11} aria-hidden="true" /> : <ArrowUp size={11} aria-hidden="true" />)}
         </button>;
       })}
-      <span className="pool-column" data-column="proxy">{text('Proxy')}</span>
     </div>}
     <ul ref={list} className="pool-list" data-layout={grid ? 'grid' : 'list'} role="listbox" aria-multiselectable
       aria-label={words.label.studio.pool} style={{ height: layout.height }} onKeyDown={keys} data-test="pool-list">

@@ -2,6 +2,9 @@
  * The columns of the media pool, in one table: what the List view shows of media, what a search
  * looks in, and what the pool is sorted by all come from it (Reference Manual 20, pp. 396–398 for
  * the columns, p. 396 for sorting by one, p. 402 for a search of All Fields or of one column).
+ * They stand in the order of what is looked at most, since the pool is narrow and the List view
+ * scrolls sideways to the others. How the proxy of media stands is said beside its name, and is
+ * neither searched nor sorted by.
  *
  * A fact of media that the project gains later is one more row here, and is then shown, searched
  * and sorted with the rest: the fields that are to be written by hand (Camera, Angle, Scene, Shot
@@ -49,22 +52,11 @@ function upright(media: Media): [width: number, height: number] | null {
 const codecs = (media: Media): string => [media.facts.video?.codec, media.facts.audio?.codec].filter(Boolean).join(' / ');
 
 export const COLUMNS: readonly Column[] = [
-  { id: 'name', head: 'Clip Name', width: 180, cell: media => media.name, key: media => media.name },
-  { id: 'reel', head: 'Reel Name', width: 80, cell: media => media.facts.reel ?? '', key: media => media.facts.reel ?? '' },
-  {
-    id: 'start', head: 'Start Timecode', width: 92,
-    cell: media => (media.facts.timecode ? timecodeText(media.facts.timecode, rateOf(media)) : ''),
-    key: media => media.facts.timecode?.frame ?? -1,
-  },
+  { id: 'name', head: 'Clip Name', width: 200, cell: media => media.name, key: media => media.name },
   {
     id: 'duration', head: 'Duration', width: 92,
     cell: (media, said) => { const rate = rateOf(media, said.timelines); return timecode(framesOf(media.facts.duration, rate), rate); },
     key: media => (media.facts.duration.scale > 0 ? media.facts.duration.ticks / media.facts.duration.scale : 0),
-  },
-  {
-    id: 'type', head: 'Type', width: 96,
-    cell: (media, said) => said.text(kindOf(media) === 'video' && media.facts.audio ? 'Video + Audio' : KIND_WORDS[kindOf(media)]),
-    key: media => MEDIA_KINDS.indexOf(kindOf(media)) * 2 + (media.facts.audio ? 1 : 0),
   },
   {
     id: 'resolution', head: 'Resolution', width: 88,
@@ -76,14 +68,22 @@ export const COLUMNS: readonly Column[] = [
     cell: media => (media.facts.video && !media.facts.video.still ? rateText(media.facts.video.rate) : ''),
     key: media => { const video = media.facts.video; return video && !video.still && video.rate.den > 0 ? video.rate.num / video.rate.den : 0; },
   },
-  { id: 'bits', head: 'Bit Depth', width: 68, cell: media => (media.facts.video ? String(media.facts.video.bits) : ''), key: media => media.facts.video?.bits ?? 0 },
   { id: 'codec', head: 'Codec', width: 120, cell: codecs, key: codecs },
+  {
+    id: 'type', head: 'Type', width: 96,
+    cell: (media, said) => said.text(kindOf(media) === 'video' && media.facts.audio ? 'Video + Audio' : KIND_WORDS[kindOf(media)]),
+    key: media => MEDIA_KINDS.indexOf(kindOf(media)) * 2 + (media.facts.audio ? 1 : 0),
+  },
+  { id: 'bits', head: 'Bit Depth', width: 68, cell: media => (media.facts.video ? String(media.facts.video.bits) : ''), key: media => media.facts.video?.bits ?? 0 },
   { id: 'channels', head: 'Audio Channels', width: 96, cell: media => (media.facts.audio ? String(media.facts.audio.channels) : ''), key: media => media.facts.audio?.channels ?? 0 },
+  { id: 'reel', head: 'Reel Name', width: 80, cell: media => media.facts.reel ?? '', key: media => media.facts.reel ?? '' },
+  {
+    id: 'start', head: 'Start Timecode', width: 92,
+    cell: media => (media.facts.timecode ? timecodeText(media.facts.timecode, rateOf(media)) : ''),
+    key: media => media.facts.timecode?.frame ?? -1,
+  },
   { id: 'file', head: 'File Name', width: 180, cell: media => fileName(media.path), key: media => fileName(media.path) },
 ];
 
 export const COLUMN_IDS: readonly ColumnId[] = COLUMNS.map(column => column.id);
 export const columnOf = (id: ColumnId): Column => COLUMNS.find(column => column.id === id) ?? COLUMNS[0];
-
-/** How wide the column of the proxy is, the last of the List view: it is shown, and neither searched nor sorted by. */
-export const PROXY_WIDTH = 150;

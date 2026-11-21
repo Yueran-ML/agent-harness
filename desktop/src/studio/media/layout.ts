@@ -5,7 +5,7 @@
  * type and grow with `scale`, the size of type that the user chose (`--type`).
  */
 import { columnsIn } from '../windowing';
-import { COLUMNS, PROXY_WIDTH } from './columns';
+import { COLUMNS } from './columns';
 
 /** The List view: a row, and the heads of the columns above the rows. */
 const ROW = 28;
@@ -56,7 +56,7 @@ export function rowsSeen(layout: PoolLayout, height: number): number {
 
 /** The columns of the List view as the style sheet lays them out, and how wide they are together: narrower than that, the list scrolls sideways. */
 export function tableOf(scale: number): { template: string; width: number } {
-  const widths = [...COLUMNS.map(column => column.width), PROXY_WIDTH].map(width => Math.round(width * scale));
+  const widths = COLUMNS.map(column => Math.round(column.width * scale));
   return {
     template: widths.map((width, at) => (at === 0 ? `minmax(${width}px, 1fr)` : `${width}px`)).join(' '),
     width: widths.reduce((sum, width) => sum + width, 0) + GAP * (widths.length + 1),

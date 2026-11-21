@@ -43,7 +43,6 @@ const entries = {
   'Codec': ['编码', 'コーデック'],
   'Audio Channels': ['音频声道', 'オーディオチャンネル'],
   'File Name': ['文件名', 'ファイル名'],
-  'Proxy': ['Proxy 状态', 'プロキシ'],
 } as const;
 
 export type PoolText = keyof typeof entries;

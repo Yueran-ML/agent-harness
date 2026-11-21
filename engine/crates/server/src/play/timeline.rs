@@ -1122,6 +1122,8 @@ impl Worker {
         self.settle = None;
         self.project = None;
         self.timeline = None;
+        // The index lets go of the project that it held with it.
+        *self.indexed.borrow_mut() = None;
         self.readers.clear();
         self.previous.clear();
         self.grading.clear();

@@ -1,6 +1,7 @@
 import type { Clip, Media, Timeline } from '../engine';
 import type { Change, Edit, Transaction } from './commands';
 import { clipLocations, movableClips, editingPeers, type Located } from './selection';
+import { laneIndex, laneRange, mediaById } from './clipIndex';
 import { snap } from './snap';
 import { retimeCourse, type Course } from '../retime';
 
@@ -100,7 +101,8 @@ function retimedRoom(course: Course, begins: { ticks: number; scale: number }, d
 function handles(clip: Clip, timeline: Timeline, media: readonly Media[], slipped = false): { before: number; after: number } {
   if (clip.source.kind !== 'media') return { before: Infinity, after: Infinity };
   const source = clip.source;
-  const item = media.find(item => item.id === source.media);
+  // Asked for each clip moved at each move of the pointer: the media is found by its id, not looked for among thousands.
+  const item = mediaById(media).get(source.media);
   if (item?.facts.video?.still) return { before: Infinity, after: Infinity };
   if (!item) return { before: 0, after: 0 };
   const course = retimeCourse(clip);
@@ -292,7 +294,10 @@ function swapPoint(timeline: Timeline, track: string, moving: ReadonlySet<string
   const lane = timeline.tracks.find(each => each.id === track);
   if (!lane || lane.kind === 'subtitle') return null;
   let best: number | null = null;
-  for (let at = 1; at < lane.clips.length; at++) {
+  // Only the clips within reach of the pointer are looked at, where the lane is in order as the engine keeps it.
+  const reach = SWAP_PX / scale;
+  const near = laneIndex(lane.clips).ordered ? laneRange(lane.clips, frame - reach - 1, frame + reach + 1) : { first: 0, end: lane.clips.length };
+  for (let at = Math.max(1, near.first); at < Math.min(lane.clips.length, near.end + 1); at++) {
     const left = lane.clips[at - 1];
     const right = lane.clips[at];
     if (left.start + left.length !== right.start || moving.has(left.id) || moving.has(right.id)) continue;
@@ -348,7 +353,10 @@ function overwritten(timeline: Timeline, preview: readonly Preview[], moving: Re
     const track = timeline.tracks.find(each => each.id === item.track);
     if (!track || track.kind === 'subtitle') continue;
     const end = item.start + item.length;
-    for (const clip of track.clips) {
+    // The clips that the moved one lies over are found by where they are, where the lane is in order as the engine keeps it.
+    const under = laneIndex(track.clips).ordered ? laneRange(track.clips, item.start, end) : { first: 0, end: track.clips.length };
+    for (let at = under.first; at < under.end; at++) {
+      const clip = track.clips[at];
       if (moving.has(clip.id) || clip.start >= end || clip.start + clip.length <= item.start) continue;
       const start = Math.max(clip.start, item.start);
       covered.push({ id: clip.id, track: track.id, start, length: Math.min(clip.start + clip.length, end) - start });

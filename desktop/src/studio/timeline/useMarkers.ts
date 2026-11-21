@@ -52,7 +52,8 @@ export function useMarkers(options: Options) {
   }, [shown]);
   useEffect(() => { setChosen(null); setOpen(null); }, [timeline?.id]);
   // A clip chosen leaves the marker, as only one kind of thing is chosen at a time.
-  const clips = [...options.selected].join(' ');
+  // Which they are is written out only where the set of them is another, not at every draw: thousands may be chosen.
+  const clips = useMemo(() => [...options.selected].join(' '), [options.selected]);
   useEffect(() => { setChosen(null); }, [clips]);
 
   /** The markers at the playhead that a key means: the one chosen, else those of the clips chosen that the playhead is on, else that of the timeline. */

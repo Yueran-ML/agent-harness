@@ -24,7 +24,10 @@ export function linkedClips(timeline: Timeline, ids: readonly string[], linked: 
   const selected = [...new Set(ids)].filter(id => locations.has(id));
   if (!linked) return selected;
   const groups = new Set(selected.flatMap(id => locations.get(id)!.clip.link ?? []));
-  for (const [id, { clip }] of locations) if (clip.link && groups.has(clip.link) && !selected.includes(id)) selected.push(id);
+  if (groups.size === 0) return selected;
+  // Whether a clip is among them already is asked of a set: a rubber band chooses thousands at once.
+  const among = new Set(selected);
+  for (const [id, { clip }] of locations) if (clip.link && groups.has(clip.link) && !among.has(id)) selected.push(id);
   return selected;
 }
 
@@ -85,9 +88,15 @@ export function editingPeers(timeline: Timeline, track: string): string[] {
 /** Visual companions keep the explicit seeds separate, so a long bed is edited only over the seed's range. */
 export function editingSelection(timeline: Timeline, ids: readonly string[]): string[] {
   const result = new Set(ids), locations = clipLocations(timeline);
+  // A timeline without groups of tracks has no companions: nothing is asked of each clip chosen.
+  if (!timeline.track_groups?.length || timeline.audio?.groups_bypassed) return [...result];
+  // The peers of a track are the same for every clip of it: worked out once for each track.
+  const peers = new Map<string, string[]>();
   for (const id of ids) {
     const source = locations.get(id); if (!source) continue;
-    for (const track of editingPeers(timeline, source.track.id)) {
+    let tracks = peers.get(source.track.id);
+    if (!tracks) { tracks = editingPeers(timeline, source.track.id); peers.set(source.track.id, tracks); }
+    for (const track of tracks) {
       const row = timeline.tracks.find(row => row.id === track)!;
       if (row.kind !== 'subtitle') for (const clip of row.clips) if (clip.start < source.clip.start + source.clip.length && clip.start + clip.length > source.clip.start) result.add(clip.id);
     }

@@ -1,21 +1,50 @@
-import { memo, useMemo, type CSSProperties, type ReactNode } from 'react';
+import { memo, useCallback, useContext, useLayoutEffect, useMemo, useRef, type CSSProperties, type ReactNode, type RefObject } from 'react';
 import { useWords } from '../../app/locale';
 import type { Clip, Media, Op, Rate, Track } from '../engine';
-import { ClipView } from './ClipView';
+import { timecode } from '../timecode';
+import { ClipView, shownKind, shownName } from './ClipView';
+import type { Item } from './clipIndex';
+import { TimelineClock } from './clock';
+import { CoarseLane, type LaneTick } from './CoarseLane';
 import { spanStyle, transitionSpan, visible } from './geometry';
+import { MARKER_HEX, type ShownMarker } from './markers';
 import { SubtitleCues } from './SubtitleTrack';
 import { TrackHeader, type HeightScope } from './TrackHeader';
 import type { Waveforms } from './waveforms';
 import { AudioOverlay, type AudioOverlayContext } from './AudioOverlay';
 export interface TrackClipDrawing { clip: Clip; track: Track; media?: Media; rate: Rate; scale: number; from: number; to: number; waves: Waveforms }
 
+const NOTHING_CHOSEN: ReadonlySet<string> = new Set();
+const NO_TICKS: readonly LaneTick[] = [];
+const isClip = (item: Item): item is Clip => 'source' in item;
+
+/**
+ * Mounted in a lane whose clips are elements, before them: as the lane goes to its coarse
+ * drawing, it is taken away first, while the clips are still there, and where the keyboard was in
+ * one of them (a handle of a fade, a key of a clip) it gives the keyboard to the timeline, which
+ * would else be left with it nowhere, and the keys of the timeline with it.
+ */
+function LaneFocus({ lane }: { lane: RefObject<HTMLDivElement | null> }) {
+  useLayoutEffect(() => () => {
+    const element = lane.current;
+    const active = document.activeElement;
+    if (element && active && active !== element && element.contains(active)) element.closest<HTMLElement>('.timeline')?.focus({ preventScroll: true });
+  }, [lane]);
+  return null;
+}
+
 /**
  * A track: its header and what of it lies in the window `from`–`to` (frames). The window moves by
  * whole steps as the timeline scrolls (see `scrollWindow`), so a row is drawn again only where the
  * scroll crosses a step, or what it shows changes; not as the playhead moves.
+ *
+ * Where its clips are too many and too narrow to be an element each (`coarse`, which the timeline
+ * decides for all its lanes, see `drawings`), the lane is one canvas (`CoarseLane`), its
+ * transitions and the markers of its clips (`marks`) are ticks on it, and its name says how many
+ * things it has.
  */
 export const TrackRow = memo(function TrackRow({ timeline, track, media, rate, scale, from, to, height, keysHeight = 0, waves, onEdit, onHeight, selected, mixerSelected, targeted, onTarget, chosen = null, chosenCue = null, shownSubtitles = null, drawClip, audioOverlay, decoration,
-  headerDetail, renameOnClick, heightLocked }: {
+  headerDetail, renameOnClick, heightLocked, coarse = false, marks, active = null }: {
   timeline: string; track: Track; media: ReadonlyMap<string, Media>; rate: Rate; scale: number; from: number; to: number;
   height: number;
   /**
@@ -40,20 +69,54 @@ export const TrackRow = memo(function TrackRow({ timeline, track, media, rate, s
   headerDetail?: ReactNode;
   renameOnClick?: boolean;
   heightLocked?: boolean;
+  /** Whether the lane is drawn coarsely: one canvas in place of an element for each clip or subtitle. */
+  coarse?: boolean;
+  /** The markers of the clips of this track, for a lane drawn coarsely, which draws them as ticks. */
+  marks?: readonly ShownMarker[];
+  /** The clip that the keyboard chose last, where it is on this track. */
+  active?: string | null;
 }) {
   const all = useWords();
   const words = all.label.studio.timeline;
+  // Where a thing lies is said by the clock of the timeline, as a clip drawn as an element says it.
+  const clock = useContext(TimelineClock) ?? rate;
+  const lane = useRef<HTMLDivElement>(null);
   const transitions = useMemo(() => {
     if (track.kind === 'subtitle') return [];
     const starts = new Map(track.clips.map(clip => [clip.id, clip.start]));
-    return track.transitions.map(transition => ({ transition, ...transitionSpan(transition, starts.get(transition.right)!) }));
+    return track.transitions.map(transition => ({ transition, cut: starts.get(transition.right)!, ...transitionSpan(transition, starts.get(transition.right)!) }));
   }, [track]);
+  const items: readonly Item[] = track.kind === 'subtitle' ? track.cues : track.clips;
+  const kind = track.kind;
+  // What of the lane is chosen: its clips among those chosen on the timeline, or the one subtitle.
+  const picked = useMemo(() => (kind !== 'subtitle' ? selected : chosenCue === null ? NOTHING_CHOSEN : new Set([chosenCue])), [kind, selected, chosenCue]);
+  const pickedHere = useMemo(() => {
+    if (!coarse || picked.size === 0) return 0;
+    let count = 0;
+    for (const item of items) if (picked.has(item.id)) count++;
+    return count;
+  }, [coarse, picked, items]);
+  const ticks = useMemo<readonly LaneTick[]>(() => (!coarse ? NO_TICKS : [
+    ...transitions.map(({ transition, cut }) => ({ at: cut, where: 'middle' as const, chosen: transition.id === chosen })),
+    ...(marks ?? []).map(each => ({ at: each.from, where: 'top' as const, color: MARKER_HEX[each.marker.color] })),
+  ]), [coarse, transitions, marks, chosen]);
+  // What a coarse lane is told of each thing: the kind that names its colours, what it is called, and whether it is off.
+  const kindOf = useCallback((item: Item) => (kind !== 'subtitle' && isClip(item) ? shownKind(item, kind) : 'cue'), [kind]);
+  const titleOf = useCallback((item: Item) => {
+    const name = !isClip(item) ? (item as Item & { text?: string }).text ?? '' : shownName(item, item.source.kind === 'media' ? media.get(item.source.media) : undefined, words.color);
+    return `${name} · ${timecode(item.start, clock)} – ${timecode(item.start + item.length, clock)}`;
+  }, [media, words.color, clock]);
+  const offOf = useCallback((item: Item) => isClip(item) && !item.enabled, []);
   return <div className="timeline-track" data-track={track.id} data-kind={track.kind} data-mixer-selected={mixerSelected || undefined} data-enabled={track.enabled} data-locked={track.locked} data-keys={keysHeight > 0 || undefined}
     style={{ height: height + keysHeight, boxShadow: track.color ? `inset 3px 0 ${track.color}` : undefined, ...(keysHeight > 0 ? { '--keys': `${keysHeight}px` } : null) } as CSSProperties}>
     <TrackHeader timeline={timeline} track={track} height={height} onEdit={onEdit} onHeight={onHeight} targeted={targeted} onTarget={onTarget}
       shownSubtitles={shownSubtitles} detail={headerDetail} renameOnClick={renameOnClick} heightLocked={heightLocked} />
-    <div className="timeline-lane" role="listbox" aria-label={track.name} title={track.kind === 'subtitle' && !track.locked ? all.hint.studio.inspector.addCue : undefined} aria-multiselectable={track.kind === 'subtitle' ? undefined : true}>
-      {track.kind === 'subtitle' ? <SubtitleCues track={track} from={from} to={to} chosen={chosenCue} />
+    <div ref={lane} className="timeline-lane" role="listbox" aria-label={coarse ? `${track.name}, ${words.items(items.length, pickedHere)}` : track.name} data-coarse={coarse || undefined}
+      title={track.kind === 'subtitle' && !track.locked ? all.hint.studio.inspector.addCue : undefined} aria-multiselectable={track.kind === 'subtitle' ? undefined : true}>
+      {!coarse && <LaneFocus lane={lane} />}
+      {coarse ? <CoarseLane items={items} from={from} to={to} scale={scale} height={height} kind={kindOf} otherwise={track.kind === 'subtitle' ? 'cue' : track.kind}
+        selected={picked} dimmed={offOf} ticks={ticks} title={titleOf} active={active} />
+        : track.kind === 'subtitle' ? <SubtitleCues track={track} from={from} to={to} chosen={chosenCue} />
         // A clip of video is given its own span, which does not change as the window moves; one of
         // sound is given the window, of which its waveform draws the tiles that it covers.
         : visible(track.clips, from, to).map(clip => <ClipView key={clip.id} clip={clip} kind={track.kind} selected={selected.has(clip.id)}
@@ -62,7 +125,7 @@ export const TrackRow = memo(function TrackRow({ timeline, track, media, rate, s
           overlay={track.kind === 'audio' && audioOverlay ? <AudioOverlay context={audioOverlay} drawing={{ clip, track, media: clip.source.kind === 'media' ? media.get(clip.source.media) : undefined, rate, scale, from, to, waves }} /> : undefined}>
           {drawClip?.({ clip, track, media: clip.source.kind === 'media' ? media.get(clip.source.media) : undefined, rate, scale, from, to, waves })}
         </ClipView>)}
-      {transitions.filter(span => span.start < to && span.start + span.length > from).map(({ transition, start, length }) => <div
+      {!coarse && transitions.filter(span => span.start < to && span.start + span.length > from).map(({ transition, start, length }) => <div
         key={transition.id} className="timeline-transition" data-transition={transition.id} data-kind={transition.kind} data-selected={chosen === transition.id}
         style={spanStyle(start, length)} title={words[transition.kind]}><span>{words[transition.kind]}</span></div>)}
     </div>

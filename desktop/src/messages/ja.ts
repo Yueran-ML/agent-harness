@@ -778,6 +778,7 @@ export const ja: Messages = {
         dissolve: 'ディゾルブ', dip_black: '黒にディップ', dip_white: '白にディップ', crossfade: 'クロスフェード',
         addTrack: 'トラックを追加', addSubtitleTrack: '字幕トラックを追加', addCue: '字幕を追加', trackMenu: 'トラックのメニュー', language: '言語', noLanguage: '指定なし',
         hideSubtitles: 'ビューアで非表示', showSubtitles: 'ビューアで表示（表示中の字幕トラックと入れ替え）', newCue: '字幕',
+        items: (count: number, chosen: number) => (chosen > 0 ? `${count} 件、${chosen} 件選択` : `${count} 件`),
       },
       media: {
         bins: 'ビン', master: 'マスター', newBin: '新規ビン', name: '名前', rename: '名前を変更', remove: 'メディアプールから削除', removeBin: '空のビンを削除',

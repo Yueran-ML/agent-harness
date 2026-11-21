@@ -1,21 +1,17 @@
 import type { Timeline } from '../engine';
+import { snapFrames } from './clipIndex';
 
 /**
  * The In and Out points of a timeline: `in` is the first frame marked and `out` the frame after the
  * Out frame (the range is half open, and the Out frame is in it, as in DaVinci Resolve).
  */
 export interface Marks { in: number | null; out: number | null }
-/** Moving clips cannot snap to their own old edges. Marks use an exclusive out frame. The markers of the timeline are points to snap to, as in DaVinci Resolve. */
+/**
+ * Moving clips cannot snap to their own old edges. Marks use an exclusive out frame. The markers of the timeline are points to snap to, as in DaVinci Resolve.
+ * The starts and ends of the clips are not gathered and put in order at every drag: they are kept for the timeline (`snapFrames` in `clipIndex.ts`).
+ */
 export function snapCandidates(timeline: Timeline, excluded: readonly string[], playhead: number, marks: Marks): number[] {
-  const skip = new Set(excluded);
-  const points = new Set([0, playhead]);
-  if (marks.in !== null) points.add(marks.in);
-  if (marks.out !== null) points.add(marks.out);
-  for (const marker of timeline.markers ?? []) points.add(marker.at);
-  for (const track of timeline.tracks) for (const item of track.kind === 'subtitle' ? track.cues : track.clips) if (!skip.has(item.id)) {
-    points.add(item.start); points.add(item.start + item.length);
-  }
-  return [...points].sort((a, b) => a - b);
+  return snapFrames(timeline, excluded, playhead, marks);
 }
 
 /** Add delta to all anchors, and use the closest candidate within tolerance CSS pixels. */

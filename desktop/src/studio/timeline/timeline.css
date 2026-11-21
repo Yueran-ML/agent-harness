@@ -1,4 +1,8 @@
-.timeline { position: relative; min-width: 0; min-height: 160px; display: flex; flex-direction: column; background: var(--ink-1); outline: none; }
+.timeline { position: relative; min-width: 0; min-height: 160px; display: flex; flex-direction: column; background: var(--ink-1); outline: none;
+  /* The colours of what lies on the lanes, by its kind: what fills it, and its edge. They are not of the theme, as a clip is known by its
+     colour in every theme; they are named here so that a lane drawn coarsely, into a canvas (laneColors.ts), paints with the same. */
+  --clip-video: #284e74; --clip-video-edge: #608ab8; --clip-audio: #214e3c; --clip-audio-edge: #56937a; --clip-title: #514267; --clip-title-edge: #9275b3;
+  --clip-color: #484c55; --clip-color-edge: #888b92; --clip-cue: #6b5632; --clip-cue-edge: #ad925d; --clip-chosen: #fff; --clip-mark: #eee; }
 .timeline-menu { position: absolute; z-index: 8; display: flex; flex-direction: column; min-width: 160px; padding: 4px; border: 1px solid var(--line); border-radius: var(--r1, 6px); background: var(--ink-1, var(--ink-2)); box-shadow: 0 8px 24px #0006; }
 .timeline-menu button { all: unset; padding: 5px 10px; border-radius: 4px; font-size: 12px; cursor: default; }
 .timeline-menu button:hover:not(:disabled), .timeline-menu button:focus-visible { background: var(--ink-3, #ffffff14); }
@@ -29,11 +33,11 @@
 .timeline-lane { position: relative; flex: 1; min-width: 0; }
 /* What lies on a lane is placed by its frames (--start, --length) and the pixels of a frame (--scale). */
 .timeline-clip, .timeline-cue, .timeline-transition { left: calc(var(--start) * var(--scale) * 1px); width: calc(var(--length) * var(--scale) * 1px); }
-.timeline-clip, .timeline-cue { position: absolute; top: 4px; bottom: 4px; border: 1px solid #608ab8; border-radius: 3px; background: #284e74; color: #e6effa; overflow: hidden; box-sizing: border-box; }
-.timeline-clip[data-kind='audio'] { border-color: #56937a; background: #214e3c; }
-.timeline-clip[data-kind='title'] { border-color: #9275b3; background: #514267; }
-.timeline-clip[data-kind='color'] { border-color: #888b92; background: #484c55; }
-.timeline-cue { background: #6b5632; border-color: #ad925d; padding: 4px 6px; font-size: 11px; white-space: pre-wrap; }
+.timeline-clip, .timeline-cue { position: absolute; top: 4px; bottom: 4px; border: 1px solid var(--clip-video-edge); border-radius: 3px; background: var(--clip-video); color: #e6effa; overflow: hidden; box-sizing: border-box; }
+.timeline-clip[data-kind='audio'] { border-color: var(--clip-audio-edge); background: var(--clip-audio); }
+.timeline-clip[data-kind='title'] { border-color: var(--clip-title-edge); background: var(--clip-title); }
+.timeline-clip[data-kind='color'] { border-color: var(--clip-color-edge); background: var(--clip-color); }
+.timeline-cue { background: var(--clip-cue); border-color: var(--clip-cue-edge); padding: 4px 6px; font-size: 11px; white-space: pre-wrap; }
 .timeline-cue[data-selected='true'] { border-color: #f9d77b; box-shadow: inset 0 0 0 1px #f9d77b; }
 .timeline-track-language { color: var(--moon-3); }
 /* The "+" over the headers of the tracks, and what it offers. */
@@ -72,7 +76,7 @@
 .audio-fade-shadow { fill: #fff2; pointer-events: none; }
 .audio-key-popup { position: fixed; inset: 0; pointer-events: none; z-index: 80; }
 .audio-key-popup .timeline-menu { pointer-events: auto; }
-.timeline-clip[aria-selected='true'] { border-color: #fff; box-shadow: inset 0 0 0 1px #fff; }
+.timeline-clip[aria-selected='true'] { border-color: var(--clip-chosen); box-shadow: inset 0 0 0 1px var(--clip-chosen); }
 .timeline[data-tool='blade'] .timeline-clip { cursor: crosshair; }
 .timeline[data-tool='trim'] .timeline-clip { cursor: ew-resize; }
 .timeline-preview { position: absolute; z-index: 2; border: 2px solid var(--accent); background: var(--accent-soft); pointer-events: none; box-sizing: border-box; }
@@ -121,3 +125,15 @@
 .timeline[data-read-only] .timeline-track-switches { display: none; }
 .timeline[data-read-only] .timeline-track-name { pointer-events: none; }
 .timeline[data-read-only] .timeline-clip, .timeline[data-read-only] .timeline-cue, .timeline[data-read-only] .timeline-transition { cursor: default; }
+/* A lane drawn coarsely: one canvas for the frames that are drawn, cut off at the end of the lane. Its clips are not taken hold of there,
+   so the pointer does not say that they are; the blade still cuts, and a locked track still refuses. What the pointer is over is outlined. */
+.timeline-lane[data-coarse] { overflow: hidden; }
+.timeline-coarse { position: absolute; top: 0; touch-action: none; user-select: none; cursor: default; }
+.timeline[data-tool='blade'] .timeline-coarse { cursor: crosshair; }
+.timeline-track[data-locked='true'] .timeline-coarse { cursor: not-allowed; }
+.timeline[data-read-only] .timeline-coarse { cursor: default; }
+.timeline-coarse-over { position: absolute; top: 3px; bottom: 3px; left: calc(var(--start) * var(--scale) * 1px - 1px); width: calc(var(--length) * var(--scale) * 1px); min-width: 1px; border: 1px solid var(--clip-mark); border-radius: 2px; pointer-events: none; }
+/* The room of the tracks that are not drawn, above and below those that are and between them. */
+.timeline-track-gap { flex: none; pointer-events: none; }
+/* A rubber band, which chooses the clips that it crosses. */
+.timeline-band { position: absolute; z-index: 3; border: 1px solid var(--accent); background: var(--accent-soft); pointer-events: none; box-sizing: border-box; }

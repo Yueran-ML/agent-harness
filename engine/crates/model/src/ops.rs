@@ -176,6 +176,7 @@ use crate::audio::{
     TrackGroup, Vca,
 };
 use crate::color_management::{Levels, LutPair};
+use crate::footage::{footage, Footage};
 use crate::fusion::{
     Composition, LEAST_REGION_POINTS, LONGEST_FONT, MOST_CHARACTERS, MOST_NODES, MOST_POINTS,
     MOST_REGION_POINTS, MOST_TRACKERS,
@@ -3897,10 +3898,12 @@ fn trim_clip(
         ..old.clone()
     };
     if let Some(time) = source_in {
-        match &mut trimmed.source {
-            Source::Media { source_in, .. } => *source_in = time,
-            _ => return Err(OpError::Source { clip: id.into() }),
-        }
+        // Whatever it is cut from, it begins at a place in it; a clip that is cut from
+        // nothing has no such place to set.
+        let Some(begins) = trimmed.source_in_mut() else {
+            return Err(OpError::Source { clip: id.into() });
+        };
+        *begins = time;
     }
     check_clip(project, timeline.rate, track.kind, &trimmed)?;
     check_room(&track.clips, &trimmed)?;
@@ -5028,11 +5031,12 @@ fn check_clip_in(
             None => range("length"),
         });
     }
-    check_settings_of(clip, media)?;
+    let footage = media.map(Footage::of_media);
+    check_settings_of(clip, footage.as_ref())?;
     audio::check_clip(clip, rate)?;
     match (&clip.source, media) {
         (Source::Media { .. }, Some(media)) => {
-            if let Err(why) = in_source(media, rate, clip, 0, 0) {
+            if let Err(why) = in_source(&Footage::of_media(media), rate, clip, 0, 0) {
                 return Err(OpError::OutOfSource {
                     media: media.id.clone(),
                     why,
@@ -5085,31 +5089,24 @@ fn check_clip_in(
     }
 }
 
-/// Whether media lasts: it is not a still, which shows one picture however it is played. Only
-/// a clip of such media has speed points.
-fn media_lasts(media: &Media) -> bool {
-    !media.facts.video.as_ref().is_some_and(|video| video.still)
-}
-
-/// Whether a clip is of media of the project that lasts: not a title or a colour, and not a
-/// still.
+/// Whether a clip is cut from what lasts, in the project ([`Footage::lasts`]): not a title or
+/// a colour, and not a still. Only such a clip has speed points.
 pub(crate) fn lasts(project: &Project, clip: &Clip) -> bool {
-    clip.media()
-        .and_then(|id| project.media.iter().find(|m| m.id == *id))
-        .is_some_and(media_lasts)
+    footage(project, clip).is_some_and(|footage| footage.lasts())
 }
 
 /// Check how a clip that lasts at least a frame is played: its speed, its speed points, as
-/// those of a clip of `media` or of none, its transform, gain, pan, fades and group.
-fn check_settings_of(clip: &Clip, media: Option<&Media>) -> Result<(), OpError> {
+/// those of a clip that is cut from `footage` or from nothing, its transform, gain, pan, fades
+/// and group.
+fn check_settings_of(clip: &Clip, footage: Option<&Footage>) -> Result<(), OpError> {
     let speed = clip.speed;
     let (num, den) = (u64::from(speed.num), u64::from(speed.den));
     if num * 100 < den || num > den * 100 {
         return Err(range("speed"));
     }
     if let Some(retime) = &clip.retime {
-        // Only media that lasts is played along them: not a title, a colour or a still.
-        if !media.is_some_and(media_lasts) {
+        // Only what lasts is played along them: not a title, a colour or a still.
+        if !footage.is_some_and(Footage::lasts) {
             return Err(range("retime_source"));
         }
         // They say how the clip plays, and its speed says nothing beside them.
@@ -5141,17 +5138,17 @@ fn check_settings_of(clip: &Clip, media: Option<&Media>) -> Result<(), OpError> 
     }
 }
 
-/// Check that what a clip of `media` shows lies inside the media, with `before` frames more
-/// before its start and `after` more after its end, as a transition shows them; or say which
-/// way it is out of it, as [`OpError::OutOfSource`] does.
+/// Check that what a clip that is cut from `footage` shows lies inside it, with `before`
+/// frames more before its start and `after` more after its end, as a transition shows them; or
+/// say which way it is out of it, as [`OpError::OutOfSource`] does.
 pub(crate) fn in_source(
-    media: &Media,
+    footage: &Footage,
     rate: Rate,
     clip: &Clip,
     before: i64,
     after: i64,
 ) -> Result<(), &'static str> {
-    if media.facts.video.as_ref().is_some_and(|video| video.still) {
+    if !footage.lasts() {
         return Ok(());
     }
     let Some(source_in) = clip.source_in() else {
@@ -5166,7 +5163,7 @@ pub(crate) fn in_source(
     let first = begins + i128::from(shown.first);
     let end = begins + i128::from(shown.end);
     let last = begins + i128::from(shown.last);
-    let duration = i128::from(media.facts.duration.ticks);
+    let duration = i128::from(footage.duration.ticks);
     if first < 0 {
         Err("before_start")
     } else if end > duration || last >= duration {
@@ -5258,7 +5255,7 @@ fn check_transitions_in(found: MediaById<'_>, rate: Rate, track: &Track) -> Resu
             continue;
         };
         let media = found.find(media).ok_or_else(|| missing("media", media))?;
-        if in_source(media, rate, clip, before, after).is_err() {
+        if in_source(&Footage::of_media(media), rate, clip, before, after).is_err() {
             return Err(OpError::OutOfSource {
                 media: media.id.clone(),
                 why: "handles",

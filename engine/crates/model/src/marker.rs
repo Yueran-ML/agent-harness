@@ -45,7 +45,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::grade::LONGEST_LABEL;
 use crate::ops::{OpError, LARGEST};
-use crate::project::{Clip, Id, Source};
+use crate::project::{Clip, Id};
 use crate::time::Rate;
 
 /// The most markers of a timeline, or of a clip. Ours: the manual gives no limit.
@@ -227,11 +227,11 @@ pub(crate) fn put(markers: &mut Vec<Marker>, marker: Marker) {
 
 impl Clip {
     /// Whether the places of its markers count its own frames, from its first: a clip of a
-    /// title or a colour, which has no source. Those of a clip of media count the ticks of its
-    /// media.
+    /// title or a colour, which is cut from nothing and begins nowhere. Those of a clip that
+    /// is cut from something, as one of media is, count the ticks of what it is cut from.
     #[must_use]
     pub fn marks_own_frames(&self) -> bool {
-        !matches!(self.source, Source::Media { .. })
+        self.source_in().is_none()
     }
 
     /// The frame of the clip, counted from its first, in which the place `at` of its source is
@@ -279,7 +279,7 @@ impl Clip {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::project::{Project, Rgba};
+    use crate::project::{Project, Rgba, Source};
     use crate::retime::{Retime, SignedSpeed, SpeedPoint};
     use crate::time::{Speed, Time};
 

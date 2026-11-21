@@ -7,6 +7,7 @@ use std::collections::{HashMap, HashSet};
 
 use super::follow::Follow;
 use super::{Created, EditError, Expansion};
+use crate::footage::footage;
 use crate::grade::Target;
 use crate::keyframes::KeyClock;
 use crate::ops::{apply_done, in_source, Op, OpError, LARGEST};
@@ -295,16 +296,17 @@ impl<'a> Work<'a> {
             .ripple_before(timeline, track, (from, by), (until, resume), skip);
     }
 
-    /// Whether `clip` would show what is in its media, with `before` and `after` frames more
-    /// beyond its ends.
+    /// Whether `clip` would show what is in what it is cut from, with `before` and `after`
+    /// frames more beyond its ends. A clip that is cut from nothing, a title or a colour,
+    /// always does; one whose source the project has not never does.
     pub fn fits(&self, clip: &Clip, before: i64, after: i64) -> bool {
-        let Some(media) = clip.media() else {
+        if clip.source_in().is_none() {
             return true;
-        };
-        let Some(media) = self.project.media.iter().find(|m| m.id == *media) else {
+        }
+        let Some(footage) = footage(self.project(), clip) else {
             return false;
         };
-        in_source(media, self.rate(), clip, before, after).is_ok()
+        in_source(&footage, self.rate(), clip, before, after).is_ok()
     }
 
     /// Apply an operation, and give it back as it was done.
@@ -1251,9 +1253,11 @@ fn gcd(mut a: i128, mut b: i128) -> i128 {
     a
 }
 
+/// Make `clip` begin at `time` in what it is cut from, whatever that is. A clip that is cut
+/// from nothing, a title or a colour, begins nowhere, and is left as it is.
 pub(super) fn set_source_in(clip: &mut Clip, time: Time) {
-    if let Source::Media { source_in, .. } = &mut clip.source {
-        *source_in = time;
+    if let Some(begins) = clip.source_in_mut() {
+        *begins = time;
     }
 }
 

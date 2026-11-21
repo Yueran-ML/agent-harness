@@ -344,7 +344,10 @@ impl Grading {
         self.media = video_clips(timeline)
             .filter_map(|clip| match &clip.source {
                 ClipSource::Media { media, .. } => Some((clip.id.clone(), media.clone())),
-                _ => None,
+                // Drawn by the engine: coloured as graphics, with no media to read as.
+                // Each kind of source is named here, so that one that is added is given
+                // the media of its picture, and is not coloured as one that has none.
+                ClipSource::Title { .. } | ClipSource::Color { .. } => None,
             })
             .collect();
         let mut missing = BTreeMap::new();

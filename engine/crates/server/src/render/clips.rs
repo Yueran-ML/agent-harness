@@ -529,8 +529,8 @@ mod tests {
         lengthen(&mut drawn, rate, 4, 2);
         assert_eq!((drawn.start, drawn.length), (16, 16));
         assert_eq!(drawn.source_in(), None);
-        // What a clip of a track of another timeline is cut from is not found yet: it has
-        // no handles, so it is not made longer.
+        // The timeline that this clip is cut from is not in the project: it has no handles,
+        // so it is not made longer.
         let project = Project::sample();
         assert_eq!(handles_of(&of_track, &project, rate, 8), (0, 0));
     }

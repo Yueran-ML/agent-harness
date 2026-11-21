@@ -302,14 +302,23 @@ fn a_timeline_and_a_track_that_a_clip_is_cut_from_stay_until_the_clip_is_gone() 
 }
 
 #[test]
-fn what_such_a_clip_shows_is_not_found_yet_so_it_gives_no_layer_and_has_no_footage() {
+fn what_such_a_clip_shows_is_not_found_yet_so_it_gives_no_layer_and_it_has_footage() {
     let project = with_nested();
     let timeline = &project.timelines[0];
     let clip = &timeline.tracks[0].clips[1];
     // Frame 120 is inside the clip, and inside nothing else of the track.
     assert_eq!(video_at(timeline, &project, 120).len(), 0);
     assert_eq!(video_at(timeline, &project, 50).len(), 1);
-    assert_eq!(footage(&project, clip), None);
+    // It is cut from what lasts as the other timeline does, 100 frames of 25 a second, and
+    // has the size of that timeline for its picture.
+    let other = &project.timelines[1];
+    let found = footage(&project, clip).unwrap();
+    assert_eq!(found.duration, at(100 * 15360 / 25));
+    assert_eq!(
+        found.picture.map(|picture| (picture.rate, picture.size)),
+        Some((other.rate, (other.width, other.height)))
+    );
+    assert_eq!((found.sound, found.lasts()), (None, true));
     // Its markers are at places of the other timeline, as those of a clip of media are at
     // places of its media, and it is shown by the name of that timeline.
     assert!(!clip.marks_own_frames());

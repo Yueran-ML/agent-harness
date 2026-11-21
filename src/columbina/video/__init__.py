@@ -32,6 +32,7 @@ from columbina.video import (
     fusion,
     grading,
     look,
+    overview,
     stabilize,
     titles,
 )
@@ -83,6 +84,7 @@ _FAILURES = (
     look.LookError,
     stabilize.StabilizeError,
     exchange.ExchangeError,
+    overview.InfoError,
     titles.TitleError,
     ProjectError,
     StoryError,
@@ -245,12 +247,54 @@ class _Timeline(_Project):
     )
 
 
+class _Frames(BaseModel):
+    model_config = ConfigDict(extra="forbid", populate_by_name=True)
+
+    start: int = Field(alias="from", ge=0)
+    to: int = Field(gt=0)
+
+
 class _Info(_Timeline):
     scope: Literal["audio", "render_presets"] | None = Field(
         default=None,
         description=(
             "audio: static mixer settings and this client's latest completed analysis; "
             "render_presets: the render presets; omit for the usual project summary."
+        ),
+    )
+    items: overview.Items | None = Field(
+        default=None,
+        description=(
+            "One list, a page at a time, instead of the summary: clips (and cues) of one "
+            "timeline, media, timelines or bins."
+        ),
+    )
+    track: str | None = Field(default=None, description="items=clips: only this track id.")
+    range: _Frames | None = Field(
+        default=None,
+        description="items=clips: only clips that touch timeline frames [from,to).",
+    )
+    search: str | None = Field(
+        default=None,
+        max_length=200,
+        description=(
+            "Only items whose name holds this text, in any case: a clip's own name or its "
+            "media's, a cue's text; a media's name or path; a timeline's or a bin's name."
+        ),
+    )
+    bin: str | None = Field(
+        default=None,
+        description="items=media: only media directly in this bin id; root: media in no bin.",
+    )
+    offset: int = Field(
+        default=0, ge=0, description="Items to skip: next.offset of the page before."
+    )
+    limit: int | None = Field(
+        default=None,
+        ge=1,
+        le=overview.PAGE_MOST,
+        description=(
+            f"Items of a page: {overview.PAGE} unless given, {overview.PAGE_MOST} at most."
         ),
     )
 
@@ -1384,6 +1428,19 @@ async def _queued(
     return {**started, **await deliverer.waited(following, args.wait_seconds, progress)}
 
 
+def _page_of(args: _Info) -> overview.Asked:
+    """The page of a list that ``video_info`` is asked for, as the editor takes it."""
+    return overview.Asked(
+        items=args.items,
+        track=args.track,
+        frames=None if args.range is None else (args.range.start, args.range.to),
+        search=args.search,
+        bin=args.bin,
+        offset=args.offset,
+        limit=args.limit,
+    )
+
+
 def _failing(error: Exception) -> ToolFailure:
     if isinstance(error, EngineError):
         reason = str((error.data or {}).get("reason", "engine"))
@@ -1593,6 +1650,7 @@ def tools_of(videos: Videos) -> list[Tool[Any, str | look.Looked]]:
                     args.timeline if isinstance(args, _Timeline) else None,
                     readable,
                     scope=args.scope if isinstance(args, _Info) else None,
+                    page=_page_of(args) if isinstance(args, _Info) else None,
                 )
         except _FAILURES as error:
             raise _failing(error) from None
@@ -1749,6 +1807,20 @@ def tools_of(videos: Videos) -> list[Tool[Any, str | look.Looked]]:
                 "says a time reference (Broadcast WAV), starts_at is the time of day of its "
                 "first sample, HH:MM:SS.mmm. "
                 "Omit timeline to list all. "
+                f"Only a small project is listed whole like that: at most {overview.SMALL_CLIPS} "
+                f"clips and cues on the timelines asked for and {overview.SMALL_MEDIA} media. A "
+                "larger one answers view=overview, of a size that does not grow with it: counts "
+                "(timelines, tracks by kind, clips, cues, media, bins, markers), the timelines "
+                f"(the first {overview.TIMELINES_TOLD}, or the one named) each with rate, size, "
+                "frames, duration, starts_at and its tracks (clips, and the frames from..to "
+                "they lie within), and the bins with the media in each; then "
+                "ask for the rest by pages. items=clips pages the clips of one timeline in "
+                "track order (filters: track, range, search), items=media the media (filters: "
+                "bin, search), items=timelines and items=bins those (filter: search); each item "
+                "is as the whole listing tells it, a clip with its track. A page says total "
+                "(after the filters), remaining and next: pass next.offset as offset for the "
+                "following page, null after the last. Offsets hold for one revision; start "
+                "again where revision changed. "
                 "scope=audio lists static mixer settings and this client's latest completed "
                 "analysis per timeline, with snapshot revision and stale status. It does not "
                 "measure audio or monitor jobs started by other clients. "

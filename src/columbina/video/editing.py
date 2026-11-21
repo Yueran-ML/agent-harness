@@ -19,7 +19,7 @@ from columbina.video import (
     grading,
     markers,
     media,
-    stabilize,
+    overview,
     story,
     textcut,
     titles,
@@ -28,7 +28,6 @@ from columbina.video import (
 from columbina.video.edits import CueItem
 from columbina.video.engine import Applied, Engine, EngineError, Progress, RenderAudio
 from columbina.video.project import ProjectError, identity_of, written
-from columbina.video.span import placed, source_span
 from columbina.video.transcribe import Transcriber, TranscriptionError, transcript_of
 from columbina.video.transcript import Transcript
 
@@ -673,8 +672,15 @@ class Editor:
         readable: Callable[[str], Path | None] | None = None,
         *,
         scope: Literal["audio", "render_presets"] | None = None,
+        page: overview.Asked | None = None,
     ) -> str:
         """List engine ids and timeline positions for subsequent edits.
+
+        A small project (:func:`columbina.video.overview.small`) is told whole, as below. A
+        larger one is told in short (:func:`columbina.video.overview.overview`), its size not
+        growing with its clips or media; and with ``page`` one of its lists is told a page at a
+        time: the timelines, the clips of one timeline, the media or the bins, each item as the
+        whole listing tells it, with how many there are and where the page after it begins.
 
         Grades are given in short (:func:`columbina.video.grading.brief`): a corrector has some
         ninety settings, and a clip that is not graded has none to tell of. ``readable`` gives
@@ -693,13 +699,21 @@ class Editor:
 
         With ``scope`` ``render_presets`` the render presets of the engine are listed in short
         instead (:func:`columbina.video.delivery.presets_told`), which are of no one timeline.
+
+        Raises:
+            InfoError: A page is asked for with what does not go with it, or of a track or a
+                bin that is not there.
         """
+        asked = page or overview.Asked()
+        overview.checked(asked, scope=scope, timeline=timeline)
         if scope == "render_presets":
             from columbina.video.delivery import presets_told
 
             told = await presets_told(self.engine)
             return receipt({"project": str(self.directory), "scope": scope, **told})
         revision, project = await self.engine.project()
+        if asked.items is not None:
+            return await self._page(revision, project, timeline, readable, asked)
         timelines = [_timeline(project, timeline)] if timeline else project["timelines"]
         if scope == "audio":
             from columbina.video.audio_info import mixer
@@ -723,6 +737,10 @@ class Editor:
                     ],
                 }
             )
+        if not overview.small(project, timelines):
+            return overview.written(
+                overview.overview(str(self.directory), revision, project, timelines)
+            )
         groups: list[dict[str, Any]] = project.get("groups", [])
         names: set[str] = set()
         for target in timelines:
@@ -738,28 +756,10 @@ class Editor:
             rate = edits.Rate.model_validate(target["rate"])
             tracks: list[dict[str, Any]] = []
             for track in target["tracks"]:
-                clips: list[dict[str, Any]] = []
-                for clip in track.get("clips", []):
-                    item = dict(clip)
-                    item.pop("grade", None)
-                    if clip.get("group") is None:
-                        item.pop("group", None)
-                    graded = grading.brief(clip.get("grade"), missing)
-                    if graded is not None:
-                        item["grade"] = graded
-                    if clip.get("stabilize") is not None:
-                        # The motion of each frame that its analysis measured is not told.
-                        item["stabilize"] = stabilize.brief(clip["stabilize"])
-                    if clip.get("markers"):
-                        # Each at a place of the source, with the frame that shows it.
-                        item["markers"] = markers.told_markers(target, clip)
-                    position = placed(clip)
-                    if position is not None:
-                        item["source_out"] = {
-                            "ticks": position.begins.ticks + source_span(position, rate),
-                            "scale": position.begins.scale,
-                        }
-                    clips.append(item)
+                clips = [
+                    overview.clip_told(target, clip, rate, missing)
+                    for clip in track.get("clips", [])
+                ]
                 tracks.append(
                     {**track, **({"clips": clips} if track["kind"] != "subtitle" else {})}
                 )
@@ -813,3 +813,56 @@ class Editor:
                 ),
             }
         )
+
+    async def _page(
+        self,
+        revision: int,
+        project: Mapping[str, Any],
+        timeline: str | None,
+        readable: Callable[[str], Path | None] | None,
+        asked: overview.Asked,
+    ) -> str:
+        """One page of a list of a project, each item as the whole listing tells it.
+
+        Only what is on the page is worked out: the LUTs of its clips are looked for, and the
+        words of its media. A clip and a cue come with the id of their ``track``.
+        """
+        head: dict[str, Any] = {
+            "project": str(self.directory),
+            "revision": revision,
+            "view": asked.items,
+        }
+        items: list[dict[str, Any]]
+        if asked.items == "clips":
+            target = _timeline(project, timeline)
+            head["timeline"] = target["id"]
+            shown, paging = overview.sliced(overview.clips_found(project, target, asked), asked)
+            names: set[str] = set()
+            for _, clip in shown:
+                names |= grading.luts_of(clip.get("grade"))
+            missing = await grading.missing_luts(self.engine, names, readable or (lambda _: None))
+            rate = edits.Rate.model_validate(target["rate"])
+            items = [
+                {
+                    "track": track["id"],
+                    **(
+                        clip
+                        if track["kind"] == "subtitle"
+                        else overview.clip_told(target, clip, rate, missing)
+                    ),
+                }
+                for track, clip in shown
+            ]
+        elif asked.items == "media":
+            found, paging = overview.sliced(overview.media_found(project, asked), asked)
+            transcripts = words.transcripts_of(self.directory, {"media": found})
+            items = [
+                {**item, **_starts_at(item), "transcribed": item["id"] in transcripts}
+                for item in found
+            ]
+        elif asked.items == "bins":
+            items, paging = overview.sliced(overview.bins_found(project, asked), asked)
+        else:
+            rows, paging = overview.sliced(overview.timelines_found(project, asked), asked)
+            items = [overview.timeline_row(one, tracks=False) for one in rows]
+        return overview.written({**head, **paging, "items": items})

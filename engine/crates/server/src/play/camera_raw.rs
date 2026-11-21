@@ -148,8 +148,6 @@ pub struct Unavailable {
     pub reason: &'static str,
     /// The id of the plugin.
     pub plugin: String,
-    /// The name of the plugin, as it is shown.
-    pub plugin_name: String,
     /// What happened, in words.
     pub message: String,
 }
@@ -160,18 +158,16 @@ impl Unavailable {
     #[must_use]
     pub fn of(media: &str, error: &MediaError) -> Option<Unavailable> {
         match error {
-            MediaError::NeedsPlugin { plugin, name, .. } => Some(Unavailable {
+            MediaError::NeedsPlugin { plugin, .. } => Some(Unavailable {
                 media: media.to_owned(),
                 reason: "needs_plugin",
                 plugin: plugin.clone(),
-                plugin_name: name.clone(),
                 message: error.to_string(),
             }),
             MediaError::Plugin { plugin, .. } => Some(Unavailable {
                 media: media.to_owned(),
                 reason: "plugin",
                 plugin: plugin.clone(),
-                plugin_name: plugin.clone(),
                 message: error.to_string(),
             }),
             _ => None,
@@ -214,6 +210,7 @@ struct State {
     kept: Vec<Kept>,
     clock: u64,
     /// How many frames were developed, and not found kept.
+    #[cfg(test)]
     developed: u64,
 }
 
@@ -357,7 +354,10 @@ impl Raws {
         let mut state = self.lock();
         state.clock += 1;
         let clock = state.clock;
-        state.developed += 1;
+        #[cfg(test)]
+        {
+            state.developed += 1;
+        }
         state.kept.retain(|kept| kept.key != key);
         state.kept.push(Kept {
             key,

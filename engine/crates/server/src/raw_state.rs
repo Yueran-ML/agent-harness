@@ -151,9 +151,11 @@ fn state_in(registry: &Registry, media: &Media, noted: &[Unavailable]) -> Option
         })),
         Route::Raw(source) => {
             let plugin = json!({"id": source.id(), "name": source.name()});
-            let failed = noted
-                .iter()
-                .find(|noted| noted.media == media.id && noted.reason == "plugin");
+            // What a plugin failed with is told of the plugin that claims the file now: of one
+            // that was put in its place since, nothing is known yet.
+            let failed = noted.iter().find(|noted| {
+                noted.media == media.id && noted.reason == "plugin" && noted.plugin == source.id()
+            });
             Some(match failed {
                 Some(failed) => json!({
                     "id": media.id,

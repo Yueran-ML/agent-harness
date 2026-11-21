@@ -395,12 +395,8 @@ fn a_file_whose_plugin_is_not_installed_is_refused_by_its_name_until_the_plugin_
     );
     let noted = bench.noted().unwrap();
     assert_eq!(
-        (
-            noted.reason,
-            noted.plugin.as_str(),
-            noted.plugin_name.as_str()
-        ),
-        ("needs_plugin", "blackmagic-raw", "Blackmagic RAW")
+        (noted.reason, noted.plugin.as_str()),
+        ("needs_plugin", "blackmagic-raw")
     );
     // The plugin is installed and found: the same project, never opened again, reads the file.
     bench

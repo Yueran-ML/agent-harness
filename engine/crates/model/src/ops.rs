@@ -4852,6 +4852,19 @@ fn order(track: &mut Track) {
 /// Check a track whose things are in order, on a timeline of `rate`: what it holds, its clips,
 /// its transitions and its subtitles.
 fn check_track(project: &Project, rate: Rate, track: &Track) -> Result<(), OpError> {
+    check_track_in(MediaById::looked_for(project), rate, track, false)
+}
+
+/// Check a track as [`check_track`] does, its media found as `media` finds it. Where
+/// `clips_checked`, each of its clips was checked already as a clip of this project on a track
+/// of its kind at `rate` ([`check_clip_in`]) and found right, and is not checked again: what
+/// is found of the track is the same, since a clip that was right is right.
+fn check_track_in(
+    media: MediaById<'_>,
+    rate: Rate,
+    track: &Track,
+    clips_checked: bool,
+) -> Result<(), OpError> {
     let kind = track.kind;
     let wrong = |what| Err(OpError::WrongTrack { what, kind });
     if kind == TrackKind::Subtitle {
@@ -4865,8 +4878,10 @@ fn check_track(project: &Project, rate: Rate, track: &Track) -> Result<(), OpErr
         return wrong("cue");
     }
     check_language(kind, &track.language)?;
-    for clip in &track.clips {
-        check_clip(project, rate, kind, clip)?;
+    if !clips_checked {
+        for clip in &track.clips {
+            check_clip_in(media, rate, kind, clip)?;
+        }
     }
     audio::check_track(track)?;
     if let Some(pair) = track.clips.windows(2).find(|p| overlap(&p[0], &p[1])) {
@@ -4874,8 +4889,54 @@ fn check_track(project: &Project, rate: Rate, track: &Track) -> Result<(), OpErr
             with: pair[0].id.clone(),
         });
     }
-    check_transitions(project, rate, track)?;
+    check_transitions_in(media, rate, track)?;
     check_cues(track)
+}
+
+/// How the checks of a clip find the media of a project by its id: by looking through the
+/// media for it, as an operation that checks a clip or a track does; or, where every clip of a
+/// project is checked at once ([`Project::validate`]), in a table of the media made once for
+/// them all. Both find the same: of two media of one id, the first.
+#[derive(Clone, Copy)]
+struct MediaById<'a> {
+    project: &'a Project,
+    table: Option<&'a HashMap<&'a str, &'a Media>>,
+}
+
+impl<'a> MediaById<'a> {
+    /// The media of `project`, each looked for among them all.
+    fn looked_for(project: &'a Project) -> Self {
+        Self {
+            project,
+            table: None,
+        }
+    }
+
+    /// The media of `project`, each found in `table`, the table of them ([`media_table`]).
+    fn tabled(project: &'a Project, table: &'a HashMap<&'a str, &'a Media>) -> Self {
+        Self {
+            project,
+            table: Some(table),
+        }
+    }
+
+    /// The media of the project with id `id`.
+    fn find(self, id: &str) -> Option<&'a Media> {
+        if let Some(table) = self.table {
+            table.get(id).copied()
+        } else {
+            self.project.media.iter().find(|m| m.id == id)
+        }
+    }
+}
+
+/// The media of a list by its id: of two of one id, the first.
+fn media_table(media: &[Media]) -> HashMap<&str, &Media> {
+    let mut table = HashMap::with_capacity(media.len());
+    for each in media {
+        table.entry(each.id.as_str()).or_insert(each);
+    }
+    table
 }
 
 /// Whether a tag is empty or a short tag of BCP 47: a language of 2 or 3 letters, and then
@@ -4897,15 +4958,23 @@ fn is_language(tag: &str) -> bool {
 /// Check a clip as it would be on a track of `kind`, in a timeline of `rate`, but for the
 /// transitions at it.
 fn check_clip(project: &Project, rate: Rate, kind: TrackKind, clip: &Clip) -> Result<(), OpError> {
+    check_clip_in(MediaById::looked_for(project), rate, kind, clip)
+}
+
+/// Check a clip as [`check_clip`] does, as a clip of the project of `found`, its media found as
+/// `found` finds it.
+fn check_clip_in(
+    found: MediaById<'_>,
+    rate: Rate,
+    kind: TrackKind,
+    clip: &Clip,
+) -> Result<(), OpError> {
+    let project = found.project;
     check_rate(rate)?;
     let media = match &clip.source {
-        Source::Media { media, .. } => Some(
-            project
-                .media
-                .iter()
-                .find(|m| m.id == *media)
-                .ok_or_else(|| missing("media", media))?,
-        ),
+        Source::Media { media, .. } => {
+            Some(found.find(media).ok_or_else(|| missing("media", media))?)
+        }
         _ => None,
     };
     within("start", clip.start.into())?;
@@ -5088,6 +5157,12 @@ pub(crate) fn in_source(
 /// Check the transitions of a track whose clips are in order and checked, on a timeline of
 /// `rate`.
 fn check_transitions(project: &Project, rate: Rate, track: &Track) -> Result<(), OpError> {
+    check_transitions_in(MediaById::looked_for(project), rate, track)
+}
+
+/// Check the transitions of a track as [`check_transitions`] does, the media of its clips
+/// found as `found` finds it.
+fn check_transitions_in(found: MediaById<'_>, rate: Rate, track: &Track) -> Result<(), OpError> {
     let clips: HashMap<&str, &Clip> = track.clips.iter().map(|c| (c.id.as_str(), c)).collect();
     // For each clip, the frames that the transitions at it need beyond its start and end, and
     // those that they cover of it there.
@@ -5160,11 +5235,7 @@ fn check_transitions(project: &Project, rate: Rate, track: &Track) -> Result<(),
         else {
             continue;
         };
-        let media = project
-            .media
-            .iter()
-            .find(|m| m.id == *media)
-            .ok_or_else(|| missing("media", media))?;
+        let media = found.find(media).ok_or_else(|| missing("media", media))?;
         if in_source(media, rate, clip, before, after).is_err() {
             return Err(OpError::OutOfSource {
                 media: media.id.clone(),
@@ -5679,6 +5750,10 @@ impl Project {
             named("group", &group.id, &mut group_ids)?;
             grade::check_group(group).map_err(wrong("group", &group.id))?;
         }
+        // The media by its id, made once for every clip of the project: a clip finds its media
+        // in it, and is checked once, with the clips of its track and not again with the track.
+        let table = media_table(&self.media);
+        let media = MediaById::tabled(self, &table);
         let mut timeline_ids = HashSet::new();
         let mut clip_ids = HashSet::new();
         let mut transition_ids = HashSet::new();
@@ -5697,7 +5772,7 @@ impl Project {
                 named("track", &track.id, &mut track_ids)?;
                 for clip in &track.clips {
                     named("clip", &clip.id, &mut clip_ids)?;
-                    check_clip(self, timeline.rate, track.kind, clip)
+                    check_clip_in(media, timeline.rate, track.kind, clip)
                         .map_err(wrong("clip", &clip.id))?;
                 }
                 if let Some(pair) = track.clips.windows(2).find(|p| overlap(&p[0], &p[1])) {
@@ -5710,7 +5785,8 @@ impl Project {
                 for cue in &track.cues {
                     named("cue", &cue.id, &mut cue_ids)?;
                 }
-                check_track(self, timeline.rate, track).map_err(wrong("track", &track.id))?;
+                check_track_in(media, timeline.rate, track, true)
+                    .map_err(wrong("track", &track.id))?;
             }
             one_shown(&timeline.tracks)
                 .map_err(|(track, error)| wrong("track", &track.id)(error))?;
@@ -9596,5 +9672,132 @@ mod tests {
         let whys = ["length", "before_start", "handles", "marks", "end"];
         let messages: HashSet<String> = whys.iter().map(|why| source_message("m1", why)).collect();
         assert_eq!(messages.len(), whys.len());
+    }
+
+    #[test]
+    fn the_media_of_a_clip_is_found_alike_by_looking_for_it_and_in_the_table_of_the_media() {
+        // A second media, and a third of the id of the first, of another file.
+        let mut project = Project::sample();
+        let mut twin = media("m1", false, true);
+        twin.path = "C:/media/other.mp4".into();
+        project.media.extend([media("m2", true, false), twin]);
+        let table = media_table(&project.media);
+        assert_eq!(table.len(), 2);
+        let looked = MediaById::looked_for(&project);
+        let tabled = MediaById::tabled(&project, &table);
+        for id in ["m1", "m2", "m3", ""] {
+            assert_eq!(
+                tabled.find(id).map(std::ptr::from_ref),
+                looked.find(id).map(std::ptr::from_ref),
+                "{id}"
+            );
+        }
+        // Of two of one id it is the first.
+        assert_eq!(
+            tabled.find("m1").map(std::ptr::from_ref),
+            Some(std::ptr::from_ref(&project.media[0]))
+        );
+        // A clip and a track are found right or wrong alike by either: c1 as it is, of media
+        // without a picture, and of media that is not there.
+        for of in ["m1", "m2", "gone"] {
+            let mut changed = project.clone();
+            let c1 = &mut changed.timelines[0].tracks[0].clips[0];
+            c1.source = Source::Media {
+                media: of.into(),
+                source_in: c1.source_in().unwrap(),
+            };
+            let table = media_table(&changed.media);
+            let looked = MediaById::looked_for(&changed);
+            let tabled = MediaById::tabled(&changed, &table);
+            let timeline = &changed.timelines[0];
+            for track in &timeline.tracks {
+                for clip in &track.clips {
+                    assert_eq!(
+                        check_clip_in(tabled, timeline.rate, track.kind, clip),
+                        check_clip(&changed, timeline.rate, track.kind, clip),
+                        "{of}"
+                    );
+                    assert_eq!(
+                        check_clip_in(looked, timeline.rate, track.kind, clip),
+                        check_clip(&changed, timeline.rate, track.kind, clip),
+                        "{of}"
+                    );
+                }
+                assert_eq!(
+                    check_track_in(tabled, timeline.rate, track, false),
+                    check_track(&changed, timeline.rate, track),
+                    "{of}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_project_that_is_read_is_refused_for_its_clip_or_for_its_track_as_each_is_wrong() {
+        // A clip of media that is not there, and one that goes on past the end of its media:
+        // the clip is what is wrong.
+        let mut project = Project::sample();
+        project.timelines[0].tracks[0].clips[0].source = Source::Media {
+            media: "gone".into(),
+            source_in: Time {
+                ticks: 0,
+                scale: SCALE,
+            },
+        };
+        assert_eq!(
+            project.validate().unwrap_err(),
+            wrong("clip", "c1", missing("media", "gone"))
+        );
+        let mut project = Project::sample();
+        project.timelines[0].tracks[1].clips[0].length = 300;
+        assert_eq!(
+            project.validate().unwrap_err(),
+            wrong(
+                "clip",
+                "c2",
+                OpError::OutOfSource {
+                    media: "m1".into(),
+                    why: "past_end"
+                }
+            )
+        );
+        // Clips that are right, and a transition that shows of the second what lies before the
+        // start of its media: the track is what is wrong, and its clips are not looked at
+        // again to find it so.
+        let mut project = Project::sample();
+        let v1 = &mut project.timelines[0].tracks[0];
+        v1.clips.push(clip("c5", "m1", 100, 100));
+        v1.transitions = vec![dissolve("x6", "c1", "c5", 10, Alignment::Center)];
+        assert_eq!(
+            project.validate().unwrap_err(),
+            wrong(
+                "track",
+                "V1",
+                OpError::OutOfSource {
+                    media: "m1".into(),
+                    why: "handles"
+                }
+            )
+        );
+        // And clips that cover the same frames: the second of them is what is wrong.
+        let mut project = Project::sample();
+        project.timelines[0].tracks[0]
+            .clips
+            .push(clip("c5", "m1", 50, 100));
+        assert_eq!(
+            project.validate().unwrap_err(),
+            wrong("clip", "c5", OpError::Overlap { with: "c1".into() })
+        );
+        // A project that is right is found right, with its transition.
+        let mut project = Project::sample();
+        let v1 = &mut project.timelines[0].tracks[0];
+        let mut c5 = clip("c5", "m1", 100, 100);
+        *c5.source_in_mut().unwrap() = Time {
+            ticks: 4 * i64::from(SCALE),
+            scale: SCALE,
+        };
+        v1.clips.push(c5);
+        v1.transitions = vec![dissolve("x6", "c1", "c5", 10, Alignment::Center)];
+        assert_eq!(project.validate(), Ok(()));
     }
 }

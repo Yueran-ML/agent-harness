@@ -81,7 +81,12 @@ def test_every_operation_on_markers_is_of_the_protocol_with_the_fields_of_its_ro
     assert "{id, at, length?, color?, name?, note?}" in PROTOCOL
     assert set(marker) == {"id", "at", "length", "color", "name", "note"}
     # The operation that the engine sets the timecode of media by is a row too, for its copies.
-    assert _fields_of(rows["set_media_timecode"]) >= {"id", "timecode", "reel"}
+    assert _fields_of(rows["set_media_timecode"]) >= {
+        "id",
+        "timecode",
+        "reel",
+        "time_reference",
+    }
 
 
 def test_the_operations_on_markers_are_written_as_the_engine_reads_them_in_its_examples() -> None:

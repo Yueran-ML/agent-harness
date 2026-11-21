@@ -3345,6 +3345,22 @@ class Fake:
                 raise self._refused(index, "missing", "no such media", what="media", id=op["id"])
             told = media.setdefault("color_override", {"input": None, "levels": "auto"})
             told.update({key: op[key] for key in ("input", "levels") if key in op})
+        elif name == "set_media_slate":
+            media = next((m for m in self.project["media"] if m["id"] == op["id"]), None)
+            if media is None:
+                raise self._refused(index, "missing", "no such media", what="media", id=op["id"])
+            # A field that is null is taken away, and media with none has no slate at all, as
+            # the engine writes it; its checks of the texts are not copied here.
+            slate = dict(media.get("slate", {}))
+            for key in ("camera", "angle", "scene", "shot", "take"):
+                if key in op and op[key] is None:
+                    slate.pop(key, None)
+                elif key in op:
+                    slate[key] = op[key]
+            if slate:
+                media["slate"] = slate
+            else:
+                media.pop("slate", None)
 
     def _marked(self, op: dict[str, Any], names: dict[str, str], index: int) -> None:
         """Apply an operation on the markers of a timeline, or of a clip of it, simply."""

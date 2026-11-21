@@ -393,7 +393,7 @@ pub fn large(spec: &Spec, seed: u64) -> Project {
         spec.timelines > spec.versions && spec.media >= spec.photos + 2,
         "a large project has a main timeline beside its versions, and media beside its stills"
     );
-    let mut numbers = Numbers(seed.wrapping_mul(0x2545_f491_4f6c_dd1d) ^ 0x1a26e);
+    let mut numbers = Numbers(seed.wrapping_mul(0x2545_f491_4f6c_dd1d) ^ 0x1a26);
     let mut ids = Ids(1);
     let bins = bins_of(&mut ids);
     let (media, pool) = media_of(spec, &mut numbers, &mut ids, &bins);

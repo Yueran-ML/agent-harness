@@ -20,6 +20,7 @@ import type { TrackFormat } from './engine';
 import { chosenOf, NONE_CHOSEN, only, orderOf, type Chosen } from './media/chosen';
 import type { ColumnId, MediaKind, Said } from './media/columns';
 import { PoolSearch } from './media/PoolSearch';
+import { SlatePanel } from './media/SlatePanel';
 import { usePoolText } from './media/poolWords';
 import { asks, found, MediaIndex, SEARCH_DELAY_MS, sortedBy, termsOf, type SearchField, type SearchScope, type Sort } from './media/search';
 import { Thumbnails } from './media/Thumbnails';
@@ -254,6 +255,7 @@ export const MediaPool = memo(function MediaPool({ media, bins, timelines, proxi
       </footer>}
       {details && <div className="pool-pane" data-test="pool-pane">
         <Details media={details} told={proxies[details.id]} timelines={timelines} onMakeAgain={() => onMakeAgain(details.id)} />
+        <SlatePanel media={picked} onApply={edit} />
         {details.facts.audio && <section className="audio-config pool-audio" aria-label={t('Audio Configuration')}>
           <div className="inspector-row">
             <label htmlFor={formatId} className="inspector-label">{t('Format')}</label>

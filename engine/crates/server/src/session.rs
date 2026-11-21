@@ -3553,5 +3553,6 @@ fn read(path: &str) -> Result<Media, MediaError> {
         mark_out: None,
         color_override: columbina_model::ColorOverride::default(),
         audio_config: None,
+        slate: columbina_model::Slate::default(),
     })
 }

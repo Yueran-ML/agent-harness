@@ -2269,6 +2269,7 @@ pub(crate) fn run_change(project: &mut Project, change: Change) -> Result<Expans
                 done,
                 Op::SetMedia { .. }
                     | Op::SetMediaColor { .. }
+                    | Op::SetMediaSlate { .. }
                     | Op::SetMediaStreams { .. }
                     | Op::SetMediaTimecode { .. }
                     | Op::SetMarker { .. }

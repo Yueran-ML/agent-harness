@@ -466,6 +466,7 @@ fn media_of(old: Media1) -> Media {
         mark_out: None,
         color_override: ColorOverride::default(),
         audio_config: None,
+        slate: crate::Slate::default(),
     }
 }
 

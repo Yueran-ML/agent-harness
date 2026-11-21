@@ -2018,7 +2018,8 @@ add_cue: track,start,length,text; set_cue: id,start?,length?,text?; remove_cue: 
 cues_from: track,items:[{start,length,text}]. Linked edits include partner clips by default.
 Basic operations: {op:"set_clip",timeline:"t1",id:"c1",gain_db:-6} or set_track with
 name/locked/enabled, and on an audio track mute/solo/solo_safe (silence a track with mute:true;
-enabled:false stops reading it at all), set_media with name/bin/mark_in/mark_out. Omitted
+enabled:false stops reading it at all), set_media with name/bin/mark_in/mark_out,
+set_media_slate with camera/angle/scene/shot/take (text; null clears; one op per media). Omitted
 settings stay unchanged. Muted and soloed tracks are rendered as heard.
 Mixing (Fairlight): {edit:"set_track_audio",track:"A1",patch:{strip:{fader_db:-6,pan:{x:0.2}},
 mute:false}} merges a patch into an audio track (format, channels, mute, solo, solo_safe, adc,

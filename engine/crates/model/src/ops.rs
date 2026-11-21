@@ -1114,6 +1114,48 @@ pub enum Op {
         #[serde(deserialize_with = "crate::project::present")]
         config: Option<Vec<crate::media_audio::MediaAudioTrack>>,
     },
+    /// Set what a person writes of media (see [`crate::slate`]): its camera, angle,
+    /// scene, shot and take, each that is given, to a text of 1 to
+    /// [`crate::slate::LONGEST_FIELD`] characters or to `null` for none.
+    SetMediaSlate {
+        /// The media.
+        id: Id,
+        /// The camera that shot it.
+        #[serde(
+            default,
+            deserialize_with = "nullable",
+            skip_serializing_if = "Option::is_none"
+        )]
+        camera: Option<Option<String>>,
+        /// The angle that it was shot from.
+        #[serde(
+            default,
+            deserialize_with = "nullable",
+            skip_serializing_if = "Option::is_none"
+        )]
+        angle: Option<Option<String>>,
+        /// Its scene.
+        #[serde(
+            default,
+            deserialize_with = "nullable",
+            skip_serializing_if = "Option::is_none"
+        )]
+        scene: Option<Option<String>>,
+        /// Its shot.
+        #[serde(
+            default,
+            deserialize_with = "nullable",
+            skip_serializing_if = "Option::is_none"
+        )]
+        shot: Option<Option<String>>,
+        /// Its take.
+        #[serde(
+            default,
+            deserialize_with = "nullable",
+            skip_serializing_if = "Option::is_none"
+        )]
+        take: Option<Option<String>>,
+    },
     /// Set the colour of media by hand: its input colour space, its data levels, the LUTs of
     /// the source clip and its Inverse DRT for SDR to HDR Conversion.
     SetMediaColor {
@@ -2420,6 +2462,10 @@ fn range_message(what: &str) -> String {
             "the name of the reel of the media is not of 1 to {} characters",
             crate::project::LONGEST_REEL
         ),
+        "camera" | "angle" | "scene" | "shot" | "take" => format!(
+            "the {what} of the media is not of 1 to {} characters",
+            crate::slate::LONGEST_FIELD
+        ),
         "time_reference" => "the time reference of the media is not of sound alone, does not \
                              count samples at the rate of that sound, or is not a time of the \
                              day, from 0 to less than 24 hours"
@@ -3084,6 +3130,24 @@ pub fn apply(project: &mut Project, op: Op) -> Result<Op, OpError> {
         } => grade::set_clip_group(project, &timeline, &clip, group),
         Op::SetColorSettings { settings } => color::set_color_settings(project, &settings),
         Op::SetMediaAudio { id, config } => crate::media_audio::set(project, &id, config),
+        Op::SetMediaSlate {
+            id,
+            camera,
+            angle,
+            scene,
+            shot,
+            take,
+        } => crate::slate::set(
+            project,
+            &id,
+            crate::slate::Change {
+                camera,
+                angle,
+                scene,
+                shot,
+                take,
+            },
+        ),
         Op::SetMediaColor {
             id,
             input,
@@ -5531,6 +5595,7 @@ fn check_media(project: &Project, media: &Media) -> Result<(), OpError> {
     }
     check_marks(media)?;
     crate::media_audio::check(media)?;
+    crate::slate::check(media)?;
     crate::color_management::check_override(media)
 }
 

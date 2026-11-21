@@ -1999,6 +1999,31 @@ def set_media(
     )
 
 
+def set_media_slate(
+    id: str,
+    *,
+    camera: str | _Kept | None = LEFT_OUT,
+    angle: str | _Kept | None = LEFT_OUT,
+    scene: str | _Kept | None = LEFT_OUT,
+    shot: str | _Kept | None = LEFT_OUT,
+    take: str | _Kept | None = LEFT_OUT,
+) -> dict[str, Any]:
+    """What a person writes of media, each field that is given, or ``None`` to take it away.
+
+    The fields are its camera, angle, scene, shot and take, each a text of 1 to 255 characters.
+    Several media are set by one operation each in one transaction, which is one undo step. A
+    multicam clip names its angles by ``angle`` or ``camera``.
+    """
+    return _given(
+        {"op": "set_media_slate", "id": id},
+        camera=camera,
+        angle=angle,
+        scene=scene,
+        shot=shot,
+        take=take,
+    )
+
+
 def remove_media(id: str) -> dict[str, Any]:
     """Media that no clip uses is taken away from the project."""
     return {"op": "remove_media", "id": id}

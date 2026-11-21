@@ -36,6 +36,9 @@ mod clipboard;
 #[path = "rpc/media_audio.rs"]
 mod media_audio;
 
+#[path = "rpc/media_slate.rs"]
+mod media_slate;
+
 #[path = "rpc/audition.rs"]
 mod audition;
 

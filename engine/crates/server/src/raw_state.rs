@@ -11,7 +11,10 @@
 //!
 //! - `available`: a source reads the file.
 //! - `needs_plugin`: its format is one that a plugin reads, and that plugin is not installed,
-//!   or is installed and cannot be used (its `message` says which, and why).
+//!   or is installed and cannot be used (its `message` says which, and why). The engine knows
+//!   the plugins of a few formats by itself ([`raw::KNOWN_RAW`]); of any other, the media says
+//!   which source read it when it was taken in (`read_by`, written by [`read_by`]), and it
+//!   needs that plugin where no source claims its file now.
 //! - `plugin_failed`: a plugin claims the file, and failed when the file was last read: it
 //!   could not be started, it ended, or it did not answer in the time that its host lets it.
 //!   Its process is started again when the file is next read.
@@ -139,11 +142,45 @@ pub fn exportable_in(
     Ok(())
 }
 
+/// The id of the source of `registry` that reads the file at `path`, to be kept with the media
+/// that is made of it (`read_by`); none of a file that the engine reads by itself.
+pub fn read_by(registry: &Registry, path: &Path) -> Option<String> {
+    if let Route::Raw(source) = registry.route(path) {
+        Some(source.id().to_owned())
+    } else {
+        None
+    }
+}
+
+/// What is told of media that the plugin `plugin` read when it was taken in, and that no source
+/// claims now: the plugin is known by its id alone, and the format by the extension of the
+/// file, since what named them is gone.
+fn gone(registry: &Registry, media: &Media, plugin: &str) -> Value {
+    let lacks = registry.problem_of(plugin).map_or_else(
+        || "is not installed".to_owned(),
+        |why| format!("cannot be used: {why}"),
+    );
+    json!({
+        "id": media.id,
+        "state": "needs_plugin",
+        "plugin": {"id": plugin, "name": plugin},
+        "format": raw::extension_of(Path::new(&media.path)).unwrap_or_default(),
+        "message": format!(
+            "it was read by the plugin {plugin} when it was taken in, and that plugin {lacks}"
+        ),
+    })
+}
+
 /// What is told of media that is camera raw, by the sources of `registry` and by what was
 /// noted of it when its picture was last read; none of media that is libav's to read.
 fn state_in(registry: &Registry, media: &Media, noted: &[Unavailable]) -> Option<Value> {
     match registry.route(Path::new(&media.path)) {
-        Route::Libav => None,
+        // No source claims it, and the engine knows no plugin of its format: it is camera raw
+        // where a source read it when it was taken in, and that source is what it needs.
+        Route::Libav => media
+            .read_by
+            .as_deref()
+            .map(|plugin| gone(registry, media, plugin)),
         Route::Needs(known, problem) => Some(json!({
             "id": media.id,
             "state": "needs_plugin",
@@ -239,8 +276,7 @@ fn said(facts: &RawFacts) -> Value {
 fn got_in(registry: &Registry, project: &Project, media: &Media, clip: Option<&str>) -> Value {
     let of_clip = clip.and_then(|clip| columbina_model::raw::clip_of(project, clip));
     let (source, state, facts) = match registry.route(Path::new(&media.path)) {
-        Route::Libav => (None, None, None),
-        Route::Needs(..) => (None, state_in(registry, media, &[]), None),
+        Route::Libav | Route::Needs(..) => (None, state_in(registry, media, &[]), None),
         Route::Raw(source) => {
             let state = probed_in(registry, media);
             // Asked again only where it answered: a plugin that failed is not waited for twice.

@@ -243,3 +243,122 @@ fn an_error_of_a_plugin_is_told_with_the_clip_that_it_kept_from_being_read() {
         "it has no picture"
     );
 }
+
+/// A source of a maker that the engine knows nothing of: it claims the files of `.acme`.
+struct Acme;
+
+impl RawSource for Acme {
+    fn id(&self) -> &'static str {
+        "acme-raw"
+    }
+
+    fn name(&self) -> &'static str {
+        "Acme RAW"
+    }
+
+    fn extensions(&self) -> Vec<String> {
+        vec!["acme".to_owned()]
+    }
+
+    fn probe(&self, _: &Path) -> Result<RawFacts, MediaError> {
+        Err(MediaError::Io(std::io::Error::from(
+            std::io::ErrorKind::NotFound,
+        )))
+    }
+
+    fn open(&self, _: &Path) -> Result<Box<dyn RawClip>, MediaError> {
+        Err(MediaError::Io(std::io::Error::from(
+            std::io::ErrorKind::NotFound,
+        )))
+    }
+}
+
+/// The sample, its media a file of a format that only the plugin `acme-raw` reads, taken in
+/// while that plugin was there; and the id of that media.
+fn shot_of_acme(registry: &Registry) -> (Project, String) {
+    let mut project = Project::sample();
+    "D:/shots/B002.acme".clone_into(&mut project.media[0].path);
+    "B002.acme".clone_into(&mut project.media[0].name);
+    project.media[0].read_by = read_by(registry, Path::new("D:/shots/B002.acme"));
+    let media = project.media[0].id.clone();
+    (project, media)
+}
+
+#[test]
+fn a_file_is_noted_as_read_by_the_source_that_claims_it_and_by_none_where_the_engine_reads_it() {
+    let registry = Registry::new();
+    registry.set(vec![Arc::new(Acme)], Vec::new());
+
+    assert_eq!(
+        read_by(&registry, Path::new("D:/shots/B002.ACME")).as_deref(),
+        Some("acme-raw")
+    );
+    assert_eq!(read_by(&registry, Path::new("D:/shots/B002.mp4")), None);
+    // A format that the engine knows a plugin of, with no plugin there, was read by none.
+    assert_eq!(read_by(&registry, Path::new("D:/shots/A001.braw")), None);
+}
+
+#[test]
+fn media_that_a_plugin_read_when_it_was_taken_in_needs_that_plugin_by_its_id_once_it_is_gone() {
+    let registry = Registry::new();
+    registry.set(vec![Arc::new(Acme)], Vec::new());
+    let (project, media) = shot_of_acme(&registry);
+    assert_eq!(project.media[0].read_by.as_deref(), Some("acme-raw"));
+    assert_eq!(
+        status_in(&registry, &project, false),
+        json!({"media": [{
+            "id": media,
+            "state": "available",
+            "plugin": {"id": "acme-raw", "name": "Acme RAW"},
+        }]})
+    );
+
+    // The plugin is taken away: the file is of no format that the engine knows, and is still
+    // told of as camera raw, by the id of the plugin that read it.
+    registry.set(Vec::new(), Vec::new());
+    let gone = json!({
+        "id": media,
+        "state": "needs_plugin",
+        "plugin": {"id": "acme-raw", "name": "acme-raw"},
+        "format": "acme",
+        "message": "it was read by the plugin acme-raw when it was taken in, and that plugin \
+                    is not installed",
+    });
+    assert_eq!(
+        status_in(&registry, &project, false),
+        json!({"media": [gone.clone()]})
+    );
+    // Asked with a probe, it is the same: there is no plugin to ask.
+    assert_eq!(
+        status_in(&registry, &project, true),
+        json!({"media": [gone.clone()]})
+    );
+    let got = got_in(&registry, &project, &project.media[0], None);
+    assert_eq!(got["raw"], true);
+    assert_eq!(got["source"], "acme-raw");
+    assert_eq!(got["state"], gone);
+    assert_eq!(got["said"], Value::Null);
+
+    // Installed and not to be used, it says why.
+    registry.set(
+        Vec::new(),
+        vec![("acme-raw".to_owned(), "it speaks protocol 2.0".to_owned())],
+    );
+    assert_eq!(
+        status_in(&registry, &project, false)["media"][0]["message"],
+        "it was read by the plugin acme-raw when it was taken in, and that plugin cannot be \
+         used: it speaks protocol 2.0"
+    );
+}
+
+#[test]
+fn media_that_the_engine_read_by_itself_is_no_camera_raw_whatever_plugins_come_and_go() {
+    // The same file, taken in while no plugin claimed it: nothing says that it is camera raw.
+    let registry = Registry::new();
+    let (project, _) = shot_of_acme(&registry);
+    assert_eq!(project.media[0].read_by, None);
+    assert_eq!(status_in(&registry, &project, false), json!({"media": []}));
+    let got = got_in(&registry, &project, &project.media[0], None);
+    assert_eq!(got["raw"], false);
+    assert_eq!(got["state"], Value::Null);
+}

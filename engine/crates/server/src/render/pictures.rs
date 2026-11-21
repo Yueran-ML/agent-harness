@@ -41,6 +41,7 @@ fn media_of(path: &Path) -> Media {
         audio_config: None,
         slate: columbina_model::Slate::default(),
         raw: None,
+        read_by: None,
     }
 }
 

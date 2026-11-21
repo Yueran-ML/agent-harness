@@ -88,14 +88,18 @@ pub const CLIP_AFTER_SOURCE: &[&str] = &[
 /// known by and called, where its file is (a file that is moved, or found again, is the same
 /// pictures: its identity is its length, its time and the digest of its ends), its bin, its
 /// marks, its proxy (the cache is made of originals only; another tier comes in through
-/// [`Beside::tier`]), what the slate says of it (camera, angle, scene, shot and take), and its
-/// sound, its timecode and its reel.
+/// [`Beside::tier`]), what the slate says of it (camera, angle, scene, shot and take), its
+/// sound, its timecode and its reel, and which source of camera raw read it when it was taken
+/// in (`read_by`: it is what is told of the media when that plugin is gone, and chooses
+/// nothing; the source that reads the file is whichever claims it when it is read, and what
+/// that source develops comes in through [`Beside::raw`] and the version of the engine).
 pub const MEDIA_NEVER: &[&str] = &[
     "id",
     "path",
     "name",
     "bin",
     "slate",
+    "read_by",
     "mark_in",
     "mark_out",
     "proxy",

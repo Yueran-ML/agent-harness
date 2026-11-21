@@ -718,6 +718,19 @@ impl Registry {
             .clone()
     }
 
+    /// Why the plugin of the id `plugin` cannot be used, where it is installed and cannot; none
+    /// of one that can be used, or that is not installed.
+    #[must_use]
+    pub fn problem_of(&self, plugin: &str) -> Option<String> {
+        self.sources
+            .read()
+            .unwrap_or_else(PoisonError::into_inner)
+            .unusable
+            .iter()
+            .find(|(id, _)| id == plugin)
+            .map(|(_, why)| why.clone())
+    }
+
     /// What reads the file at a path, by its extension: the first source that claims it; else,
     /// of a format of [`KNOWN_RAW`], the plugin that is not there; else libav.
     #[must_use]

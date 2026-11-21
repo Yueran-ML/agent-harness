@@ -8881,7 +8881,17 @@ project that is camera raw, in the order of the media:
 
 - `available`: a plugin that can be used claims the file.
 - `needs_plugin`: its format is one that the engine knows a plugin to read, and that plugin is
-  not installed, or is installed and cannot be used (`message` says which, and why).
+  not installed, or is installed and cannot be used (`message` says which, and why). The engine
+  knows the plugins of a few formats by itself (`.braw`). Of every other, media says which
+  plugin read it: `read_by` of media is the id of the source that read its file when it was
+  taken in (written by the engine, and only of media that a plugin read; `out_of_range` with
+  `what` `read_by` where it is not an id of a source). Where no plugin claims the file of such
+  media now, it is `needs_plugin` by that id: `{"id": "m5", "state": "needs_plugin", "plugin":
+  {"id": "acme-raw", "name": "acme-raw"}, "format": "acme", "message": "it was read by the
+  plugin acme-raw when it was taken in, and that plugin is not installed"}`, the plugin named
+  by its id and the format by the extension of the file, since what named them is gone. Media
+  taken in by a version of the engine that did not write `read_by` is known only by a format
+  that the engine knows.
 - `plugin_failed`: a plugin claims the file, and failed when a frame of it was last read (it
   could not be started, it ended, or it did not answer in the time that the engine lets a
   request take): `message` says what happened. The plugin is started again when the file is

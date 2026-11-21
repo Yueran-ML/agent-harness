@@ -3563,5 +3563,6 @@ fn read(path: &str) -> Result<Media, MediaError> {
         audio_config: None,
         slate: columbina_model::Slate::default(),
         raw: None,
+        read_by: crate::raw_state::read_by(columbina_media::raw::shared(), &full),
     })
 }

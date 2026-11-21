@@ -280,6 +280,12 @@ pub struct Media {
     /// only where it is there, and may be left out, as none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub raw: Option<CameraRaw>,
+    /// The id of the source of camera raw that read it when it was taken in (`blackmagic-raw`),
+    /// so that it is known for camera raw of that plugin when the plugin is gone; none of
+    /// media that the engine read by itself. It says what read the file then, not what reads
+    /// it now. It is written only where it is there, and may be left out, as none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub read_by: Option<String>,
 }
 
 /// A copy of the picture of media whose every frame is a key frame, smaller where the picture is
@@ -2101,6 +2107,7 @@ impl Project {
                 audio_config: None,
                 slate: crate::Slate::default(),
                 raw: None,
+                read_by: None,
             }],
             timelines: vec![timeline],
             groups: vec![],

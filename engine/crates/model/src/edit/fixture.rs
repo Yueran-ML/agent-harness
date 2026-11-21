@@ -72,6 +72,7 @@ fn media(id: &str, frames: i64, video: bool) -> Media {
         color_override: crate::color_management::ColorOverride::default(),
         audio_config: None,
         slate: crate::Slate::default(),
+        raw: None,
     }
 }
 

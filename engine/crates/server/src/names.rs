@@ -1016,6 +1016,7 @@ fn visit<E>(op: &mut Op, f: &mut impl FnMut(&mut Id, Role) -> Result<(), E>) -> 
         | Op::SetMediaAudio { id, .. }
         | Op::SetMediaColor { id, .. }
         | Op::SetMediaSlate { id, .. }
+        | Op::SetMediaRaw { id, .. }
         | Op::SetMediaStreams { id, .. }
         | Op::SetMediaTimecode { id, .. }
         | Op::RemoveTimeline { id }
@@ -1025,7 +1026,7 @@ fn visit<E>(op: &mut Op, f: &mut impl FnMut(&mut Id, Role) -> Result<(), E>) -> 
         | Op::SetGroup { id, .. }
         | Op::RemoveAlbum { id } => f(id, Role::Names),
         Op::SetProxy { media, .. } => f(media, Role::Names),
-        Op::SetColorSettings { .. } => Ok(()),
+        Op::SetColorSettings { .. } | Op::SetRawDefault { .. } => Ok(()),
         Op::AddTimeline { timeline, .. } => {
             let of = Some(timeline.id.clone()).filter(|id| !id.is_empty());
             f(&mut timeline.id, Role::Gives(Place::Timeline))?;
@@ -1362,7 +1363,8 @@ fn visit<E>(op: &mut Op, f: &mut impl FnMut(&mut Id, Role) -> Result<(), E>) -> 
             visit_setting(path, f)
         }
         Op::SetStabilize { timeline, clip, .. }
-        | Op::SetStabilizeSettings { timeline, clip, .. } => visit_clip(timeline, clip, f),
+        | Op::SetStabilizeSettings { timeline, clip, .. }
+        | Op::SetClipRaw { timeline, clip, .. } => visit_clip(timeline, clip, f),
         Op::AddGroup { group, .. } => {
             visit_grade(&mut group.pre, f)?;
             visit_grade(&mut group.post, f)?;

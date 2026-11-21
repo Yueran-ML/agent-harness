@@ -56,6 +56,8 @@
 //! of a Broadcast Wave file (`time_reference` in its facts), by which the sound of a recorder is
 //! laid against the picture of a camera: written only where the file says one.
 
+use std::collections::BTreeMap;
+
 use serde::ser::SerializeStruct;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
@@ -70,6 +72,7 @@ use crate::grade::{Composite, Grade, Group, Param};
 use crate::marker::Marker;
 use crate::ops::Invalid;
 use crate::photo::{Album, Photo};
+use crate::raw::CameraRaw;
 use crate::retime::{Retime, RetimeProcess};
 use crate::stabilize::Stabilize;
 use crate::time::{Rate, Speed, Time};
@@ -132,6 +135,12 @@ pub struct Project {
     /// is one, and may be left out, as none.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub albums: Vec<Album>,
+    /// What the project sets of the developing of camera raw (see [`crate::raw`]), for every
+    /// file that a source reads, by the id of that source (`blackmagic-raw`): what a clip and
+    /// its media do not set themselves. It is written only where something is set, and may be
+    /// left out, as nothing.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub raw: BTreeMap<String, CameraRaw>,
 }
 
 #[cfg(feature = "count")]
@@ -148,6 +157,7 @@ impl Clone for Project {
             color: self.color.clone(),
             photos: self.photos.clone(),
             albums: self.albums.clone(),
+            raw: self.raw.clone(),
         }
     }
 }
@@ -169,6 +179,8 @@ struct RawProject {
     photos: Vec<Photo>,
     #[serde(default)]
     albums: Vec<Album>,
+    #[serde(default)]
+    raw: BTreeMap<String, CameraRaw>,
 }
 
 impl TryFrom<RawProject> for Project {
@@ -188,6 +200,7 @@ impl TryFrom<RawProject> for Project {
             color: raw.color,
             photos: raw.photos,
             albums: raw.albums,
+            raw: raw.raw,
         };
         project.validate()?;
         Ok(project)
@@ -262,6 +275,11 @@ pub struct Media {
     /// where it is read.
     #[serde(default, skip_serializing_if = "crate::slate::Slate::is_empty")]
     pub slate: crate::slate::Slate,
+    /// What it sets of the developing of its camera raw (see [`crate::raw`]), for every clip of
+    /// it that does not set the same itself; none of media that is no camera raw. It is written
+    /// only where it is there, and may be left out, as none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub raw: Option<CameraRaw>,
 }
 
 /// A copy of the picture of media whose every frame is a key frame, smaller where the picture is
@@ -796,6 +814,12 @@ pub struct Clip {
     /// their places. It is written only where there is one, and may be left out, as none.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub markers: Vec<Marker>,
+    /// What it sets of the developing of the camera raw that it shows (see [`crate::raw`]),
+    /// over what its media and the project set; none of a clip that sets nothing of its own.
+    /// It is copied with the clip, as its grade is. It is written only where it is there, and
+    /// may be left out, as none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub raw: Option<CameraRaw>,
 }
 
 impl Clip {
@@ -1752,6 +1776,7 @@ impl Project {
             color: ColorSettings::default(),
             photos: vec![],
             albums: vec![],
+            raw: BTreeMap::new(),
         }
     }
 
@@ -1899,6 +1924,7 @@ impl Clip {
             stabilize: None,
             name: None,
             markers: vec![],
+            raw: None,
         }
     }
 
@@ -2074,12 +2100,14 @@ impl Project {
                 color_override: ColorOverride::default(),
                 audio_config: None,
                 slate: crate::Slate::default(),
+                raw: None,
             }],
             timelines: vec![timeline],
             groups: vec![],
             color: ColorSettings::default(),
             photos: vec![],
             albums: vec![],
+            raw: BTreeMap::new(),
         }
     }
 }

@@ -139,6 +139,7 @@ pub fn from_schema_1(value: serde_json::Value) -> Result<Project, ReadError> {
         color: ColorSettings::default(),
         photos: vec![],
         albums: vec![],
+        raw: std::collections::BTreeMap::new(),
     };
     keep_the_sound(&mut project);
     project.validate()?;
@@ -467,6 +468,7 @@ fn media_of(old: Media1) -> Media {
         color_override: ColorOverride::default(),
         audio_config: None,
         slate: crate::Slate::default(),
+        raw: None,
     }
 }
 

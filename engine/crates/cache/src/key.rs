@@ -474,6 +474,9 @@ impl Keys {
             color: _,
             photos: _,
             albums: _,
+            // What the project sets of the developing of camera raw comes in with what is in
+            // force for each clip, which the caller gives ([`Beside::raw`]).
+            raw: _,
         } = project;
         let settings = settings_of(project, timeline, engine, outside);
         let media: HashMap<&str, &Media> = media.iter().map(|m| (m.id.as_str(), m)).collect();

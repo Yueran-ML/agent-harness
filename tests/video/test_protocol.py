@@ -67,12 +67,13 @@ engine in ``tests/video/test_stills.py``, Generate LUT in ``tests/video/test_eng
 
 LEFT_TO_EDITS = {
     "add_cue", "add_transition", "move_clip", "remove_cue", "remove_transition", "set_clip_group",
-    "set_cue", "set_transition", "shift_clips", "shift_cues", "trim_clip",
+    "set_clip_raw", "set_cue", "set_transition", "shift_clips", "shift_cues", "trim_clip",
 }  # fmt: skip
 """Operations that name a timeline whose timeline ``video_edit`` does not fill: the agent is told
 the edits of the same names, or the edit commands that ripple, move and trim (which the engine
 works out into these, by its rules of locks, links and transitions); ``set_clip_group`` is of
-the grades of the Color page, whose tools write it with its timeline."""
+the grades of the Color page, whose tools write it with its timeline, and ``set_clip_raw`` of the
+camera raw of a clip, which the tool that is to set it writes with its timeline too."""
 
 
 def _names_in(source: str, pattern: str) -> set[str]:

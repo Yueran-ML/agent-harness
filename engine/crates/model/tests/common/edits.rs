@@ -83,6 +83,7 @@ fn media() -> Vec<Media> {
         color_override: columbina_model::ColorOverride::default(),
         audio_config: None,
         slate: columbina_model::Slate::default(),
+        raw: None,
     };
     vec![
         make("m1", 20 * 15360, 15360, true, true),

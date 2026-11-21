@@ -21,6 +21,7 @@ pub mod photo;
 pub mod photo_preset;
 pub mod photo_settings;
 pub mod project;
+pub mod raw;
 pub mod resolve;
 pub mod retime;
 #[cfg(any(test, feature = "sample"))]

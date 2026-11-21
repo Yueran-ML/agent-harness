@@ -51,6 +51,7 @@ fn media_of(path: &Path) -> Media {
         color_override: ColorOverride::default(),
         audio_config: None,
         slate: columbina_model::Slate::default(),
+        raw: None,
     }
 }
 
@@ -95,6 +96,7 @@ fn project_of(media: Media, color: ColorSettings) -> Project {
         color,
         photos: Vec::new(),
         albums: Vec::new(),
+        raw: std::collections::BTreeMap::new(),
     }
 }
 

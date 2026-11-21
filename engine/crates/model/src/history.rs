@@ -736,6 +736,7 @@ fn same_but_next_id(one: &Project, other: &Project) -> bool {
         color,
         photos,
         albums,
+        raw,
     } = one;
     // What a gesture changes is looked at first: its timelines.
     *timelines == other.timelines
@@ -744,6 +745,7 @@ fn same_but_next_id(one: &Project, other: &Project) -> bool {
         && *groups == other.groups
         && *photos == other.photos
         && *albums == other.albums
+        && *raw == other.raw
         && *bins == other.bins
         && *media == other.media
 }

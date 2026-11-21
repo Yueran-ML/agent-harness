@@ -423,6 +423,7 @@ pub fn large(spec: &Spec, seed: u64) -> Project {
         color: ColorSettings::default(),
         photos,
         albums,
+        raw: std::collections::BTreeMap::new(),
     };
     if let Err(invalid) = project.validate() {
         panic!("the large project of seed {seed} is not valid: {invalid}");
@@ -620,6 +621,7 @@ fn media(id: Id, path: String, name: String, bin: Option<Id>, parts: (Identity, 
         color_override: ColorOverride::default(),
         audio_config: None,
         slate: crate::Slate::default(),
+        raw: None,
     }
 }
 

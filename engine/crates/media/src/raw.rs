@@ -790,11 +790,11 @@ mod tests {
     struct Claims;
 
     impl RawSource for Claims {
-        fn id(&self) -> &str {
+        fn id(&self) -> &'static str {
             "claims"
         }
 
-        fn name(&self) -> &str {
+        fn name(&self) -> &'static str {
             "Claims"
         }
 
@@ -995,6 +995,7 @@ mod tests {
                 audio: None,
                 timecode: None,
                 reel: None,
+                time_reference: None,
             },
             source: "claims".to_owned(),
             format: "fake".to_owned(),

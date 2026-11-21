@@ -600,6 +600,7 @@ impl Probed {
             }),
             timecode,
             reel,
+            time_reference: None,
         };
         // The settings of the plugin, each as the clip narrows it, in the order of the plugin;
         // then what the clip alone has.

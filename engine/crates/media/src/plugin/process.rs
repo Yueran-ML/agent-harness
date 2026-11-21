@@ -201,7 +201,7 @@ impl Voice {
         };
         let spent = self
             .left
-            .fetch_update(Ordering::AcqRel, Ordering::Acquire, |left| {
+            .try_update(Ordering::AcqRel, Ordering::Acquire, |left| {
                 left.checked_sub(size)
             })
             .is_err();

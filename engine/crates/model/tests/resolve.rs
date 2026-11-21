@@ -342,21 +342,22 @@ fn agrees(project: &Project) -> Result<(), TestCaseError> {
     let snapshot = Snapshot::of(Arc::clone(&held), 0).unwrap();
     for frame in -2..duration(timeline) + 3 {
         let layers = video_at(timeline, project, frame);
-        prop_assert_eq!(&indexed.video_at(project, frame), &layers, "at {frame}");
-        prop_assert_eq!(&snapshot.video_at(frame), &layers, "at {frame}");
+        prop_assert_eq!(&indexed.video_at(project, frame), &layers, "at {}", frame);
+        prop_assert_eq!(&snapshot.video_at(frame), &layers, "at {}", frame);
         for (at, track) in timeline.tracks.iter().enumerate() {
             let alone = video_of_track_at(timeline, project, track, frame);
             prop_assert_eq!(
                 &indexed.video_of_track_at(project, at, frame),
                 &alone,
-                "{} at {frame}",
-                track.id
+                "{} at {}",
+                track.id,
+                frame
             );
             prop_assert_eq!(&snapshot.video_of_track_at(at, frame), &alone);
         }
         let cues = cues_at(timeline, frame);
-        prop_assert_eq!(&indexed.cues_at(frame), &cues, "at {frame}");
-        prop_assert_eq!(&snapshot.cues_at(frame), &cues, "at {frame}");
+        prop_assert_eq!(&indexed.cues_at(frame), &cues, "at {}", frame);
+        prop_assert_eq!(&snapshot.cues_at(frame), &cues, "at {}", frame);
     }
     let every = || timeline.tracks.iter().flat_map(|track| &track.clips);
     for clip in every() {

@@ -28,6 +28,7 @@
 //! is timed to the first word that the engine says of it, which may be that it cannot read a
 //! file.
 
+use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::time::{Duration, Instant, SystemTime};
@@ -48,7 +49,7 @@ const SEED: u64 = 6;
 
 /// How long the engine may take over one thing before the run is given up: a project of the
 /// largest size is opened and copied slowly today.
-const PATIENCE: Duration = Duration::from_secs(900);
+const PATIENCE: Duration = Duration::from_mins(15);
 
 /// The longest line of the engine that is read as JSON; a longer one (the answer to
 /// `project.get`) is only measured.
@@ -283,10 +284,11 @@ fn page(now: &[(String, Value)], baseline: Option<&Map<String, Value>>) -> Strin
             _ => String::new(),
         };
         let before = before.map_or_else(String::new, Value::to_string);
-        page.push_str(&format!(
-            "{name:<34} {:>16} {budget:>16} {before:>16} {times:>8}\n",
+        let _ = writeln!(
+            page,
+            "{name:<34} {:>16} {budget:>16} {before:>16} {times:>8}",
             value.to_string()
-        ));
+        );
     }
     page
 }
@@ -395,7 +397,7 @@ async fn drag(client: &mut Client, steps: &[Step], file: &Path, numbers: &mut Nu
         })
         .expect("the wheel of the session");
     let mut times = vec![];
-    let (mut saves, mut saved) = (0_u64, 0_u64);
+    let (mut saves, mut written) = (0_u64, 0_u64);
     let mut last = written_at(file);
     let started = Instant::now();
     let mut turns = 0_u32;
@@ -408,7 +410,7 @@ async fn drag(client: &mut Client, steps: &[Step], file: &Path, numbers: &mut Nu
         let now = written_at(file);
         if now != last {
             saves += 1;
-            saved += now.map_or(0, |(_, bytes)| bytes);
+            written += now.map_or(0, |(_, bytes)| bytes);
             last = now;
         }
     }
@@ -419,7 +421,7 @@ async fn drag(client: &mut Client, steps: &[Step], file: &Path, numbers: &mut Nu
     numbers.count("turns", u64::from(turns) + 1);
     numbers.spread("turn_ms", &mut times);
     numbers.count("saves_dragging", saves);
-    let a_minute = float(&json!(saved)).unwrap_or(0.0) * 60_000.0 / dragged;
+    let a_minute = float(&json!(written)).unwrap_or(0.0) * 60_000.0 / dragged;
     numbers.put("saved_bytes_a_minute_dragging", a_minute);
 }
 
@@ -507,15 +509,12 @@ fn resolve(project: &Project, numbers: &mut Numbers) {
 /// Where the project of the run is made: a directory of `COLUMBINA_BENCH_DIR`, which is kept,
 /// or a temporary one, which is taken away with what is given back.
 fn project_dir(size: Size) -> (PathBuf, Option<tempfile::TempDir>) {
-    match std::env::var_os("COLUMBINA_BENCH_DIR") {
-        Some(dir) => {
-            let dir = PathBuf::from(dir).join(format!("columbina-bench-{}", size.name()));
-            (dir, None)
-        }
-        None => {
-            let dir = tempfile::tempdir().unwrap();
-            (dir.path().to_owned(), Some(dir))
-        }
+    if let Some(dir) = std::env::var_os("COLUMBINA_BENCH_DIR") {
+        let dir = PathBuf::from(dir).join(format!("columbina-bench-{}", size.name()));
+        (dir, None)
+    } else {
+        let dir = tempfile::tempdir().unwrap();
+        (dir.path().to_owned(), Some(dir))
     }
 }
 

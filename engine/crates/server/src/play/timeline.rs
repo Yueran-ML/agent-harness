@@ -3863,6 +3863,9 @@ mod tests {
         video(was) == video(now)
     }
 
+    /// What is done to a timeline, and whether it shows the same pictures after it.
+    type Change = (fn(&mut columbina_model::Timeline), bool);
+
     #[test]
     fn tracks_of_picture_compared_where_they_lie_are_the_same_or_not_as_copies_of_them_are() {
         use columbina_model::fusion::Composition;
@@ -3880,7 +3883,7 @@ mod tests {
         }
         tracks.push(above);
         // What is done to the timeline, and whether it shows the same pictures after it.
-        let changes: [(fn(&mut columbina_model::Timeline), bool); 16] = [
+        let changes: [Change; 16] = [
             (|_| {}, true),
             // A composition and a group are not pictures that are read, nor is the sound.
             (

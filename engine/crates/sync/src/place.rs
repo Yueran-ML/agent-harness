@@ -171,6 +171,10 @@ fn named(sets: &mut [usize], one: usize) -> usize {
 /// module's doc). A pair that names a recording beyond the list, or one against itself, is
 /// passed over.
 #[must_use]
+#[allow(
+    clippy::too_many_lines,
+    reason = "the tree is grown, then what is left of the pairs is said, in turn"
+)]
 pub fn place(count: usize, pairs: &[Pair], options: &PlaceOptions) -> Placement {
     let within =
         |pair: &&Pair| pair.first < count && pair.second < count && pair.first != pair.second;

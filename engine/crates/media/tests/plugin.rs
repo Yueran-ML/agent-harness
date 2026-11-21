@@ -29,7 +29,7 @@ struct Fake {
 fn launch(dir: &Path, args: &[&str]) -> Launch {
     let program = PathBuf::from(env!("CARGO_BIN_EXE_columbina-media-fake-plugin"));
     let mut launch = Launch::new("fake-raw", program, dir.to_owned());
-    launch.name = "Fake RAW".to_owned();
+    "Fake RAW".clone_into(&mut launch.name);
     launch.extensions = vec!["fraw".to_owned()];
     launch.args = args.iter().map(|&arg| arg.to_owned()).collect();
     launch.backoff = Backoff {
@@ -345,7 +345,7 @@ fn the_settings_of_a_frame_change_its_picture() {
         exposure: 1.0,
         ..fake::Look::default()
     };
-    assert!(floats.picture.luma == fake::pixels(&made, 7, 1, look, true));
+    assert_eq!(floats.picture.luma, fake::pixels(&made, 7, 1, look, true));
     // Asked for by name, the colours are those of the target, whatever the settings say of
     // them.
     let target = with(
@@ -357,7 +357,10 @@ fn the_settings_of_a_frame_change_its_picture() {
         (target.color.gamut.as_deref(), target.color.gamma.as_deref()),
         (Some("rec2020"), Some("linear"))
     );
-    assert!(target.picture.luma == fake::pixels(&made, 7, 1, fake::Look::default(), true));
+    assert_eq!(
+        target.picture.luma,
+        fake::pixels(&made, 7, 1, fake::Look::default(), true)
+    );
 }
 
 #[test]

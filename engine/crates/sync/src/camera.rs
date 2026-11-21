@@ -218,6 +218,10 @@ mod tests {
     };
 
     /// A span of seconds on the clock.
+    #[allow(
+        clippy::unnecessary_wraps,
+        reason = "a span as a recording describes one, which may have none"
+    )]
     fn span(from: i64, to: i64) -> Option<(Time, Time)> {
         let time = |ticks: i64| Time { ticks, scale: 1 };
         Some((time(from), time(to)))

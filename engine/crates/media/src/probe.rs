@@ -166,6 +166,35 @@ fn probe_libav(path: &Path) -> Result<Facts, MediaError> {
     Ok(facts)
 }
 
+/// What a file says in the tag `name`: its picture (the stream `picture`), else the first of
+/// its other streams that has the tag, else the container.
+fn tag(input: &Input, picture: Option<usize>, name: &str) -> Option<String> {
+    let of_stream = |stream: Stream| stream.metadata().get(name).map(str::to_owned);
+    picture
+        .and_then(|index| input.stream(index))
+        .and_then(of_stream)
+        .or_else(|| {
+            input
+                .streams()
+                .filter(|stream| Some(stream.index()) != picture)
+                .find_map(of_stream)
+        })
+        .or_else(|| input.metadata().get(name).map(str::to_owned))
+}
+
+/// The name of a reel as the model keeps it: trimmed, without the characters that are not
+/// shown, and no longer than [`LONGEST_REEL`] characters; none where nothing is left.
+fn reel_of(name: &str) -> Option<String> {
+    let kept: String = name
+        .trim()
+        .chars()
+        .filter(|c| !c.is_control())
+        .take(LONGEST_REEL)
+        .collect();
+    let kept = kept.trim();
+    (!kept.is_empty()).then(|| kept.to_owned())
+}
+
 /// The time reference that a Broadcast Wave file says as `said`, a count of samples after
 /// midnight in decimal, of media of `facts`: at the rate of its sound. None where it is no
 /// number, or no time reference that such media may have ([`Facts::time_reference_fits`]):

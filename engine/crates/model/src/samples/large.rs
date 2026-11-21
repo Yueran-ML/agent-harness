@@ -408,7 +408,7 @@ pub fn large(spec: &Spec, seed: u64) -> Project {
         .collect();
     timelines.push(main);
     timelines.extend(older);
-    for number in 1..=spec.timelines - spec.versions - 1 {
+    for number in 1..(spec.timelines - spec.versions) {
         timelines.push(small_timeline(spec, &mut numbers, &mut ids, &pool, number));
     }
     let photos = photos_of(&mut numbers, &mut ids, &pool);
@@ -671,6 +671,7 @@ fn camera(numbers: &mut Numbers, ids: &mut Ids, at: usize, bin: Option<Id>) -> (
             drop_frame: false,
         }),
         reel: stamped.then(|| format!("A{roll:03}")),
+        time_reference: None,
     };
     let id = ids.make('m');
     let reel = Reel {
@@ -709,6 +710,7 @@ fn sound_file(numbers: &mut Numbers, ids: &mut Ids, at: usize, bin: Option<Id>) 
         }),
         timecode: None,
         reel: None,
+        time_reference: None,
     };
     let id = ids.make('m');
     let reel = Reel {
@@ -742,6 +744,7 @@ fn still(numbers: &mut Numbers, ids: &mut Ids, at: usize, bin: Id) -> (Media, Re
         audio: None,
         timecode: None,
         reel: None,
+        time_reference: None,
     };
     let id = ids.make('m');
     let reel = Reel {
@@ -874,8 +877,9 @@ fn graded(numbers: &mut Numbers, ids: &mut Ids, nodes: usize) -> Grade {
         if numbers.chance(20) {
             node.label = (*any(numbers, &["balance", "skin", "sky", "look", "vignette"])).into();
         }
-        grade.links.push(Link::rgb(from, node.id.clone()));
-        from = node.id.clone();
+        // The node is the source of the link after this one.
+        let before = std::mem::replace(&mut from, node.id.clone());
+        grade.links.push(Link::rgb(before, node.id.clone()));
         grade.nodes.push(node);
     }
     grade.links.push(Link::rgb(from, OUTPUT));

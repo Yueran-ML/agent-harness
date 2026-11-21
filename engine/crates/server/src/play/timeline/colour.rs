@@ -116,6 +116,7 @@ fn worker(grading: Grading) -> Worker {
         scrub_until: None,
         speed_change: None,
         heard: Cell::new(0),
+        indexed: RefCell::new(None),
         fine: None,
         epoch: Instant::now(),
         settle: None,

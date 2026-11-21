@@ -60,8 +60,8 @@ mod tests {
         let own = Project::sample();
         let copied = kept(&own);
         assert_eq!(*copied, own);
-        assert!(!std::ptr::eq(Arc::as_ptr(&copied), &own));
+        assert!(!std::ptr::eq(Arc::as_ptr(&copied), &raw const own));
         assert_eq!(Arc::strong_count(&copied), 1);
-        assert!(std::ptr::eq(own.project(), &own));
+        assert!(std::ptr::eq(own.project(), &raw const own));
     }
 }

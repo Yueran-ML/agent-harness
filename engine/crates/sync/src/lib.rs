@@ -50,6 +50,7 @@
     clippy::cast_possible_wrap,
     clippy::similar_names,
     clippy::many_single_char_names,
+    clippy::single_range_in_vec_init,
     reason = "the numerical code counts samples and features in floats and back, and names \
               the two recordings and their sums alike but for which of the two they are of"
 )]

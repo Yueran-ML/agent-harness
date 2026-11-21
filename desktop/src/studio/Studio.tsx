@@ -7,6 +7,7 @@ import type { StudioEngine } from './connection';
 import { callEngine, type Monitor, type PageMethod, type SourceTransportState, type TimelineTransportState } from './engine';
 import { inStudio, useStudioKeys } from './keys';
 import { MediaPool } from './MediaPool';
+import { RawStatusContext, useRawStatus } from './media/rawStatus';
 import { MigrationBanner } from './MigrationBanner';
 import { migrationsOf } from './migration';
 import { MonitorPane } from './MonitorPane';
@@ -201,6 +202,8 @@ export function Studio({ cwd, engine, language, conversationHidden = false, onTo
   const timelines = project?.timelines ?? NO_TIMELINES;
   // What the timelines and their tracks are called, for the clips that are cut from a track of another timeline.
   const timelineNames = useTimelineNames(timelines);
+  // The media of camera raw as its plugins are now, asked as the project opens and as media comes or goes: the pool and the timeline mark what cannot be read.
+  const rawStanding = useRawStatus(bridge, snapshot.session ?? null, project?.media.length ?? 0);
   const thisSession = asked !== null && asked.session === snapshot.session ? asked : null;
   const sourceState = snapshot.transports.source ?? thisSession?.source ?? null;
   const timelineState = snapshot.transports.timeline ?? thisSession?.timeline ?? null;
@@ -308,7 +311,7 @@ export function Studio({ cwd, engine, language, conversationHidden = false, onTo
   const conversationWords = conversationHidden ? words.label.studio.showConversation : words.label.studio.hideConversation;
   return <ExchangeProvider bridge={bridge} language={language} session={snapshot.session ?? 0} timelines={timelines} selected={selected}
     media={project?.media ?? NO_MEDIA} onSelect={setChosenTimeline} onProblem={(said, failure) => fail(said)(failure)}>
-  <NestedTimelines.Provider value={timelineNames}>
+  <NestedTimelines.Provider value={timelineNames}><RawStatusContext.Provider value={rawStanding}>
   <section ref={root} className="studio" tabIndex={-1} aria-label={words.label.studio.open} data-page={page} data-test="studio">
     <header className="studio-head">
       <h1 className="studio-title">{words.label.studio.open}</h1>
@@ -485,6 +488,6 @@ export function Studio({ cwd, engine, language, conversationHidden = false, onTo
       title={words.label.studio.settings.title} onClick={() => setSettingsOpen(true)} data-test="project-settings-open"><Settings size={15} /></button>}
     {settingsOpen && <ProjectSettings bridge={bridge} project={project} onClose={() => setSettingsOpen(false)} />}
   </section>
-  </NestedTimelines.Provider>
+  </RawStatusContext.Provider></NestedTimelines.Provider>
   </ExchangeProvider>;
 }

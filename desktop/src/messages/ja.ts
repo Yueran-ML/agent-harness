@@ -1237,6 +1237,7 @@ export const ja: Messages = {
         ready: 'プロキシ作成済み',
         failed: 'プロキシ作成失敗',
       },
+      raw: { needs_plugin: 'プラグインが必要', plugin_failed: 'プラグインエラー', unreadable: '読み込み不可' },
       makeAgain: '再作成',
       makeProxyAgain: 'プロキシを再作成',
       nothingLoaded: 'メディアが選択されていません',

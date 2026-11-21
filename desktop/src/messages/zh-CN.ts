@@ -1185,6 +1185,7 @@ export const zhCN: Messages = {
         ready: 'Proxy 已就绪',
         failed: 'Proxy 生成失败',
       },
+      raw: { needs_plugin: '需要插件', plugin_failed: '插件出错', unreadable: '无法读取' },
       makeAgain: '重新生成',
       makeProxyAgain: '重新生成 Proxy',
       nothingLoaded: '未载入素材',

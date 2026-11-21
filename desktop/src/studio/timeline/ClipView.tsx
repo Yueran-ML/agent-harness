@@ -2,6 +2,7 @@ import { memo, useContext, type ReactNode } from 'react';
 import { useWords } from '../../app/locale';
 import type { Clip, Media, Rate, Retime } from '../engine';
 import { hasKeys } from '../inspector/clipKeys';
+import { RawMark, RawStatusContext, rawProblem } from '../media/rawStatus';
 import { percentOf } from '../retime';
 import { timecode } from '../timecode';
 import { TimelineClock } from './clock';
@@ -77,7 +78,9 @@ export const ClipView = memo(function ClipView({ clip, kind, media, rate, scale 
   const name = shownName(clip, media, words.color, useContext(NestedTimelines));
   const changedSpeed = clip.reverse || clip.speed.num !== clip.speed.den;
   const type = shownKind(clip, kind);
-  return <div className="timeline-clip" data-clip={clip.id} data-kind={type} data-enabled={clip.enabled} role="option" aria-selected={selected}
+  // Media of camera raw that cannot be read now (its plugin is not installed, or failed) is marked as it is in the pool.
+  const unread = rawProblem(useContext(RawStatusContext).states, clip.source.kind === 'media' ? clip.source.media : null);
+  return <div className="timeline-clip" data-clip={clip.id} data-kind={type} data-enabled={clip.enabled} data-raw={unread?.state} role="option" aria-selected={selected}
     style={spanStyle(clip.start, clip.length)}
     title={`${name} · ${timecode(clip.start, clock)} – ${timecode(clip.start + clip.length, clock)}`}>
     <span className="timeline-clip-name">{name}</span>
@@ -85,6 +88,7 @@ export const ClipView = memo(function ClipView({ clip, kind, media, rate, scale 
       : changedSpeed && <span className="timeline-clip-speed">{clip.reverse ? '−' : ''}{Number((clip.speed.num / clip.speed.den).toFixed(3))}×</span>}
     {children ?? (kind === 'audio' && media?.facts.audio && clip.source.kind === 'media' && <Waveform cache={waves} media={clip.source.media} clip={clip} rate={rate} scale={scale}
       from={Math.max(from, clip.start)} to={Math.min(to, clip.start + clip.length)} />)}
+    {unread && <RawMark media={unread.id} className="timeline-clip-raw" />}
     {overlay}
     {/* The keys of its transform and crop: nothing is mounted for a clip that has none. */}
     {kind === 'video' && hasKeys(clip) && <ClipKeyMarks clip={clip} media={media} rate={rate} />}

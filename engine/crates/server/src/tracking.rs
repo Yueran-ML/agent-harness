@@ -25,10 +25,11 @@
 //! itself follows the full homography. Drawing the outline itself through the homography is
 //! left for later.
 
+use columbina_model::footage::footage;
 use columbina_model::grade::window::bounds;
 use columbina_model::grade::window::tracking::{Mode, TrackData, WindowTracking};
 use columbina_model::grade::{Interp, Key, Param, Target, Window, WindowShape};
-use columbina_model::{Project, Source, VideoFacts};
+use columbina_model::{Project, VideoFacts};
 use columbina_track::{Adjusted, Mat3};
 use columbina_view::window_overlay::Affine;
 
@@ -45,18 +46,25 @@ pub const ANALYSIS_HEIGHT: u32 = 720;
 /// The size of the frames a picture is tracked on, `[width, height]`: upright, at most
 /// [`ANALYSIS_HEIGHT`] lines, at the picture's own aspect. Its pixels are taken as square, as
 /// the engine shows every picture (the model keeps no pixel aspect).
+#[must_use]
+pub fn analysis_size(video: &VideoFacts) -> [usize; 2] {
+    let upright = if video.rotation % 180 != 0 {
+        (video.height, video.width)
+    } else {
+        (video.width, video.height)
+    };
+    analysis_size_upright(upright)
+}
+
+/// [`analysis_size`] of a picture that is `(width, height)` as it is shown upright, as the
+/// footage of a clip has it (`columbina_model::footage`).
 #[allow(
     clippy::cast_possible_truncation,
     clippy::cast_sign_loss,
     reason = "sides of pictures within 16384"
 )]
 #[must_use]
-pub fn analysis_size(video: &VideoFacts) -> [usize; 2] {
-    let (w0, h0) = if video.rotation % 180 != 0 {
-        (video.height, video.width)
-    } else {
-        (video.width, video.height)
-    };
+pub fn analysis_size_upright((w0, h0): (u32, u32)) -> [usize; 2] {
     let h = h0.clamp(1, ANALYSIS_HEIGHT);
     let w = ((f64::from(w0) * f64::from(h) / f64::from(h0.max(1))).round() as u32).max(1);
     [w as usize, h as usize]
@@ -77,18 +85,8 @@ pub fn analysis_of(project: &Project, target: &Target) -> Option<[usize; 2]> {
         .iter()
         .flat_map(|t| &t.clips)
         .find(|c| &c.id == clip)?;
-    let Source::Media { media, .. } = &clip.source else {
-        return None;
-    };
-    let video = project
-        .media
-        .iter()
-        .find(|m| &m.id == media)?
-        .facts
-        .video
-        .as_ref()
-        .filter(|v| !v.still)?;
-    Some(analysis_size(video))
+    let picture = footage(project, clip)?.picture.filter(|p| !p.still)?;
+    Some(analysis_size_upright(picture.size))
 }
 
 /// Track data with nothing tracked for `window` on frames of `size`, anchored at its centre at
@@ -763,6 +761,14 @@ mod tests {
             clip: "c1".into(),
         };
         assert_eq!(analysis_of(&project, &clip), Some([1280, 720]));
+        // By the footage of the clip: a picture turned a quarter is tracked upright, and a
+        // still is not tracked.
+        assert_eq!(analysis_size_upright((1080, 1920)), [405, 720]);
+        let mut turned = Project::sample();
+        turned.media[0].facts.video.as_mut().unwrap().rotation = 90;
+        assert_eq!(analysis_of(&turned, &clip), Some([405, 720]));
+        turned.media[0].facts.video.as_mut().unwrap().still = true;
+        assert_eq!(analysis_of(&turned, &clip), None);
         let timeline = Target::Timeline {
             timeline: "t1".into(),
         };

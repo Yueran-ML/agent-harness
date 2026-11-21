@@ -858,7 +858,19 @@ of schema 5 that has one is refused, as one with `photos` is.
   and `track.stabilize` measures the clip and writes its analysis. A clip of sound has none
   (`wrong_track`, `what` `stabilize`).
 - A stored `source` is `{kind:"media", media, in:{ticks,scale}}`,
-  `{kind:"color", color:"#rrggbbaa"}`, or `{kind:"title", text, style}`.
+  `{kind:"color", color:"#rrggbbaa"}`, `{kind:"title", text, style}`, or
+  `{kind:"nested", timeline, track, in:{ticks,scale}}`: a track of another timeline of the
+  project, from a place in that timeline (`in`, from its first frame, in ticks of a `scale`
+  above 0). The timeline and its track are there (`missing`); the track is of the kind of the
+  track of the clip (`wrong_track`, `what` `clip of a video track` or `clip of an audio
+  track`); the clip shows nothing from before the first frame of that timeline
+  (`out_of_range`, `source_in`), and may go on past its end; and that timeline does not show
+  the timeline of the clip, itself or through others (`nested`). A timeline or a track that
+  such a clip is cut from is not removed (`in_use`, `what` `timeline` or `track`, `by` the
+  clip). `set_clip` gives such a clip another `source` of the same `timeline`: another track
+  of it, or another place. Only a clip that is one is written so; a project without one is
+  written as before. Not yet: such a clip shows and plays nothing, is not trimmed, slipped,
+  retimed, tracked or exchanged, and its keys count its own frames.
   Title style is `{font, size, color, x, y, align}`: size 1–4096 in timeline pixels; `x`/`y`
   place the anchor as shares of the picture (0 at the left or top edge, 1 at the right or
   bottom), any finite number (outside 0…1 the anchor is off the picture); align
@@ -7437,6 +7449,7 @@ and `busy` and `stopping` of `photo.export`) carry no
 | `too_long` | `transition`, `clip` | transitions cover more than the available clip length |
 | `source` | `clip` | `set_clip` cannot change the kind or media of a source, and `trim_clip` gives no `source_in` to a title or color clip (not the `source` of `render.start`, which carries `path` and `media`) |
 | `cycle` | `bin` | cyclic bin parenting |
+| `nested` | `clip`, `timeline` | clip `clip` is cut from a track of a timeline that shows `timeline`, the timeline of the clip, itself or through others |
 | `fade_at_transition` | `clip`, `edge` | fade and transition at the same clip end |
 | `not_empty` | `bin`, `holds` | removing a bin that still holds content |
 

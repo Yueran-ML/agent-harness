@@ -16,6 +16,7 @@ use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use columbina_model::footage::footage;
 use columbina_model::{Clip, Project, Rate, Source, Time, TrackKind};
 use serde::Deserialize;
 use serde_json::json;
@@ -244,28 +245,27 @@ fn frames_in(time: Time, rate: Rate) -> i64 {
 /// that of its source, that plays backwards, or that has speed points), whose source the
 /// frames about it do not follow.
 fn handles_of(clip: &Clip, project: &Project, rate: Rate, handles: i64) -> (i64, i64) {
-    let Source::Media { media, source_in } = &clip.source else {
+    let (Some(source_in), Some(footage)) = (clip.source_in(), footage(project, clip)) else {
         return (0, 0);
     };
     let retimed = clip.speed.num != clip.speed.den || clip.reverse || clip.retime.is_some();
-    let Some(media) = project.media.iter().find(|item| item.id == *media) else {
-        return (0, 0);
-    };
     if retimed || handles <= 0 {
         return (0, 0);
     }
-    let before = frames_in(*source_in, rate);
+    let before = frames_in(source_in, rate);
     // A frame less than the source says that it has: its last may be cut short.
-    let after = frames_in(media.facts.duration, rate) - before - clip.length - 1;
+    let after = frames_in(footage.duration, rate) - before - clip.length - 1;
     (
         handles.min(before).min(clip.start).max(0),
         handles.min(after).max(0),
     )
 }
 
-/// Make `clip` begin `front` frames earlier and end `back` frames later, in its source too.
+/// Make `clip` begin `front` frames earlier and end `back` frames later, in its source too:
+/// whatever it is cut from, it begins as much earlier in it as it begins on the timeline. A
+/// clip that is cut from nothing, a title or a colour, begins nowhere.
 fn lengthen(clip: &mut Clip, rate: Rate, front: i64, back: i64) {
-    if let Source::Media { source_in, .. } = &mut clip.source {
+    if let Some(source_in) = clip.source_in_mut() {
         let ticks = i128::from(front) * i128::from(source_in.scale) * i128::from(rate.den)
             / i128::from(rate.num.max(1));
         source_in.ticks -= i64::try_from(ticks).unwrap_or(0);
@@ -503,5 +503,35 @@ mod tests {
             ),
             6
         );
+    }
+
+    #[test]
+    fn a_clip_made_longer_begins_as_much_earlier_in_whatever_it_is_cut_from() {
+        let rate = Rate { num: 25, den: 1 };
+        let begins = Time {
+            ticks: 15360,
+            scale: 15360,
+        };
+        // 4 frames of 25 a second, in ticks of 1/15360 of a second, rounded down.
+        let earlier = 15360 - 4 * 15360 / 25;
+        let mut of_media = Clip::of_media("c1", "m1", begins, 20, 10);
+        let mut of_track = Clip::of_nested("c2", "t2", "V1", begins, 20, 10);
+        for clip in [&mut of_media, &mut of_track] {
+            lengthen(clip, rate, 4, 2);
+            assert_eq!((clip.start, clip.length), (16, 16));
+            assert_eq!(clip.source_in().map(|time| time.ticks), Some(earlier));
+        }
+        // A colour begins nowhere, and is made longer on the timeline alone.
+        let colour = Source::Color {
+            color: columbina_model::Rgba([0, 0, 0, 255]),
+        };
+        let mut drawn = Clip::new("c3", colour, 20, 10);
+        lengthen(&mut drawn, rate, 4, 2);
+        assert_eq!((drawn.start, drawn.length), (16, 16));
+        assert_eq!(drawn.source_in(), None);
+        // What a clip of a track of another timeline is cut from is not found yet: it has
+        // no handles, so it is not made longer.
+        let project = Project::sample();
+        assert_eq!(handles_of(&of_track, &project, rate, 8), (0, 0));
     }
 }

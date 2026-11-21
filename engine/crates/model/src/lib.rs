@@ -9,6 +9,7 @@ pub mod color;
 pub mod color_management;
 pub mod count;
 pub mod edit;
+pub mod footage;
 pub mod fusion;
 pub mod grade;
 pub mod history;
@@ -45,6 +46,7 @@ pub use edit::{
     expand, Attribute, Change, CopyOf, CueItem, Edge, Edit, EditError, Expansion, Given, KeyAction,
     Keyed, Material, Straddling,
 };
+pub use footage::{Footage, FootagePicture, FootageSound};
 pub use fusion::{Composition, Fused, FusedKind, FusedNode};
 pub use grade::{
     Composite, Corrector, Grade, Group, Interp, Key, Kind, Link, Node, NodeKind, Param, Port, Pos,

@@ -539,8 +539,16 @@ fn picture_of<'a>(
     clip: &Clip,
     untrackable: &dyn Fn(&str) -> Fault,
 ) -> Result<(&'a Media, &'a VideoFacts), Fault> {
-    let Source::Media { media, .. } = &clip.source else {
-        return Err(untrackable("a title or a colour has no frames to track"));
+    let media = match &clip.source {
+        Source::Media { media, .. } => media,
+        Source::Title { .. } | Source::Color { .. } => {
+            return Err(untrackable("a title or a colour has no frames to track"));
+        }
+        Source::Nested { .. } => {
+            return Err(untrackable(
+                "a clip of a track of another timeline is not tracked yet",
+            ));
+        }
     };
     let media = project
         .media

@@ -176,6 +176,7 @@ use crate::audio::{
     TrackGroup, Vca,
 };
 use crate::color_management::{Levels, LutPair};
+use crate::footage::{footage, Footage};
 use crate::fusion::{
     Composition, LEAST_REGION_POINTS, LONGEST_FONT, MOST_CHARACTERS, MOST_NODES, MOST_POINTS,
     MOST_REGION_POINTS, MOST_TRACKERS,
@@ -503,7 +504,9 @@ pub enum Op {
             skip_serializing_if = "Option::is_none"
         )]
         channels: Option<Option<Vec<ChannelMap>>>,
-        /// Its source: a title for a clip of a title, a colour for a clip of a colour. A clip of
+        /// Its source: a title for a clip of a title, a colour for a clip of a colour, and for
+        /// a clip of a track of another timeline another track of that timeline, or another
+        /// place in it. A clip of
         /// media is given other media by taking it away and putting a new one in its place.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         source: Option<Source>,
@@ -1732,7 +1735,9 @@ pub enum OpError {
     },
     /// A thing that another names is to be taken away: media that a clip or a photo uses
     /// (`what` is `media`, `by` the clip or the photo), a track of sound that a group of tracks, a sidechain or a
-    /// Ducker names (`what` is `track`, `by` the group, track or bus that names it), or a
+    /// Ducker names (`what` is `track`, `by` the group, track or bus that names it), a
+    /// timeline or a track that a clip of another timeline is cut from (`what` is `timeline`
+    /// or `track`, `by` the clip), or a
     /// Tracker of a composition that the centre of another node follows (`what` is `node`,
     /// `by` the node that follows it).
     #[error("{what} {id} is used by {by}")]
@@ -1904,6 +1909,15 @@ pub enum OpError {
     Cycle {
         /// The bin.
         bin: Id,
+    },
+    /// A clip is cut from a track of another timeline ([`Source::Nested`]) that shows the
+    /// timeline of the clip: that timeline itself, or one that is cut from it in turn.
+    #[error("clip {clip} would show timeline {timeline} inside itself")]
+    Nested {
+        /// The clip.
+        clip: Id,
+        /// The timeline that it is in.
+        timeline: Id,
     },
     /// A clip fades at an end that a transition is at: in at its start, or out at its end. The
     /// transition mixes the clips there, and a fade beside it would be seen as a dip.
@@ -2249,6 +2263,10 @@ enum Fields {
     },
     Cycle {
         bin: Id,
+    },
+    Nested {
+        clip: Id,
+        timeline: Id,
     },
     FadeAtTransition {
         clip: Id,
@@ -3572,6 +3590,15 @@ fn add_timeline(
 
 fn remove_timeline(project: &mut Project, id: &str) -> Result<Op, OpError> {
     let at = timeline_at(project, id)?;
+    // A timeline that a clip of another is cut from stays until no clip is.
+    let cut_from = |c: &&Clip| c.nested().is_some_and(|(timeline, _)| timeline == id);
+    if let Some(clip) = clips_of(project).find(cut_from) {
+        return Err(OpError::InUse {
+            what: "timeline",
+            id: id.into(),
+            by: clip.id.clone(),
+        });
+    }
     let timeline = project.timelines.remove(at);
     Ok(Op::AddTimeline {
         timeline,
@@ -3595,6 +3622,9 @@ fn add_track(
     audio::place_outputs(&timeline.buses, &mut added[0]);
     check_tracks(project, timeline.rate, &mut added)?;
     let [track] = added;
+    for clip in &track.clips {
+        not_inside_itself(project, timeline_id, clip)?;
+    }
     if track.kind == TrackKind::Subtitle && track.enabled {
         if let Some(shown) = shown_subtitles(&timeline.tracks).next() {
             return Err(OpError::SubtitleShown {
@@ -3627,6 +3657,18 @@ fn remove_track(project: &mut Project, timeline_id: &str, id: &str) -> Result<Op
             what: "track",
             id: id.into(),
             by,
+        });
+    }
+    // So does a track that a clip of another timeline is cut from.
+    let cut_from = |c: &&Clip| {
+        c.nested()
+            .is_some_and(|(timeline, track)| timeline == timeline_id && track == id)
+    };
+    if let Some(clip) = clips_of(project).find(cut_from) {
+        return Err(OpError::InUse {
+            what: "track",
+            id: id.into(),
+            by: clip.id.clone(),
         });
     }
     routed(&project.timelines[t], |tracks| {
@@ -3690,6 +3732,7 @@ fn insert_clip(
         fusion::check_ids(&counter, composition)?;
     }
     check_clip(project, timeline.rate, track.kind, &clip)?;
+    not_inside_itself(project, timeline_id, &clip)?;
     audio::check_channels(track, &clip)?;
     check_room(&track.clips, &clip)?;
     let id = clip.id.clone();
@@ -3897,10 +3940,12 @@ fn trim_clip(
         ..old.clone()
     };
     if let Some(time) = source_in {
-        match &mut trimmed.source {
-            Source::Media { source_in, .. } => *source_in = time,
-            _ => return Err(OpError::Source { clip: id.into() }),
-        }
+        // Whatever it is cut from, it begins at a place in it; a clip that is cut from
+        // nothing has no such place to set.
+        let Some(begins) = trimmed.source_in_mut() else {
+            return Err(OpError::Source { clip: id.into() });
+        };
+        *begins = time;
     }
     check_clip(project, timeline.rate, track.kind, &trimmed)?;
     check_room(&track.clips, &trimmed)?;
@@ -4097,7 +4142,13 @@ fn set_clip(
             (Source::Title { .. }, Source::Title { .. })
                 | (Source::Color { .. }, Source::Color { .. })
         );
-        if !alike {
+        // A clip of a track of another timeline is given another track of that timeline, or
+        // another place in it: so it is switched to another angle.
+        let switched = matches!(
+            (old.nested(), source),
+            (Some((was, _)), Source::Nested { timeline, .. }) if was == timeline
+        );
+        if !alike && !switched {
             return Err(OpError::Source { clip: id.into() });
         }
         new.source = source.clone();
@@ -5028,11 +5079,12 @@ fn check_clip_in(
             None => range("length"),
         });
     }
-    check_settings_of(clip, media)?;
+    let footage = media.map(Footage::of_media);
+    check_settings_of(clip, footage.as_ref())?;
     audio::check_clip(clip, rate)?;
     match (&clip.source, media) {
         (Source::Media { .. }, Some(media)) => {
-            if let Err(why) = in_source(media, rate, clip, 0, 0) {
+            if let Err(why) = in_source(&Footage::of_media(media), rate, clip, 0, 0) {
                 return Err(OpError::OutOfSource {
                     media: media.id.clone(),
                     why,
@@ -5070,6 +5122,17 @@ fn check_clip_in(
                 });
             }
         }
+        (
+            Source::Nested {
+                timeline,
+                track,
+                source_in,
+            },
+            _,
+        ) => {
+            let named = (timeline.as_str(), track.as_str());
+            check_nested(project, rate, kind, clip, named, *source_in)?;
+        }
         (Source::Media { .. }, None) => unreachable!("the media of a clip was found above"),
     }
     clip.grade.check()?;
@@ -5085,31 +5148,106 @@ fn check_clip_in(
     }
 }
 
-/// Whether media lasts: it is not a still, which shows one picture however it is played. Only
-/// a clip of such media has speed points.
-fn media_lasts(media: &Media) -> bool {
-    !media.facts.video.as_ref().is_some_and(|video| video.still)
+/// Check what a clip of a track of `kind`, on a timeline of `rate`, is cut from where that is
+/// `track` of the other timeline `timeline`, from `source_in` ([`Source::Nested`]): the
+/// timeline and its track are there, the track is of the kind of the track of the clip, which
+/// is of picture or of sound, and the clip shows nothing from before the first frame of that
+/// timeline. How long that timeline is now is not looked at, so that a project is read as it
+/// was written after that timeline was made shorter: past its end the clip shows nothing.
+///
+/// That the other timeline does not show the timeline of the clip is checked where the
+/// timeline of the clip is known ([`not_inside_itself`]).
+fn check_nested(
+    project: &Project,
+    rate: Rate,
+    kind: TrackKind,
+    clip: &Clip,
+    (timeline, track): (&str, &str),
+    source_in: Time,
+) -> Result<(), OpError> {
+    if kind == TrackKind::Subtitle {
+        return Err(OpError::WrongTrack { what: "clip", kind });
+    }
+    let other = project
+        .timelines
+        .iter()
+        .find(|t| t.id == timeline)
+        .ok_or_else(|| missing("timeline", timeline))?;
+    let named = other
+        .tracks
+        .iter()
+        .find(|r| r.id == track)
+        .ok_or_else(|| missing("track", track))?;
+    if named.kind != kind {
+        let what = match named.kind {
+            TrackKind::Video => "clip of a video track",
+            TrackKind::Audio => "clip of an audio track",
+            TrackKind::Subtitle => "clip of a subtitle track",
+        };
+        return Err(OpError::WrongTrack { what, kind });
+    }
+    if source_in.scale == 0 {
+        return Err(range("source_in"));
+    }
+    // What it shows at its speed, or along its speed points, from where it begins.
+    let Some(shown) = span::shown(clip, 0, 0, rate, source_in.scale) else {
+        return Err(range("source_in"));
+    };
+    if i128::from(source_in.ticks) + i128::from(shown.first) < 0 {
+        return Err(range("source_in"));
+    }
+    Ok(())
 }
 
-/// Whether a clip is of media of the project that lasts: not a title or a colour, and not a
-/// still.
+/// Check that `clip`, as a clip of timeline `owner` of `project`, does not show that timeline
+/// inside itself: where it is cut from a track of another timeline ([`Source::Nested`]), that
+/// timeline is not `owner`, and no clip of it is cut from `owner` in turn, however many
+/// timelines lie between. Any other clip passes. The clips of every track of a timeline on
+/// the way are followed, and not those of the track named alone: a timeline that shows
+/// another in any of its tracks is not shown by that other.
+fn not_inside_itself(project: &Project, owner: &str, clip: &Clip) -> Result<(), OpError> {
+    let Some((first, _)) = clip.nested() else {
+        return Ok(());
+    };
+    let mut seen: HashSet<&str> = HashSet::new();
+    let mut ahead = vec![first.as_str()];
+    while let Some(id) = ahead.pop() {
+        if id == owner {
+            return Err(OpError::Nested {
+                clip: clip.id.clone(),
+                timeline: owner.into(),
+            });
+        }
+        if !seen.insert(id) {
+            continue;
+        }
+        let Some(timeline) = project.timelines.iter().find(|t| t.id == id) else {
+            continue;
+        };
+        let inner = timeline.tracks.iter().flat_map(|track| &track.clips);
+        ahead.extend(inner.filter_map(|c| c.nested().map(|(deeper, _)| deeper.as_str())));
+    }
+    Ok(())
+}
+
+/// Whether a clip is cut from what lasts, in the project ([`Footage::lasts`]): not a title or
+/// a colour, and not a still. Only such a clip has speed points.
 pub(crate) fn lasts(project: &Project, clip: &Clip) -> bool {
-    clip.media()
-        .and_then(|id| project.media.iter().find(|m| m.id == *id))
-        .is_some_and(media_lasts)
+    footage(project, clip).is_some_and(|footage| footage.lasts())
 }
 
 /// Check how a clip that lasts at least a frame is played: its speed, its speed points, as
-/// those of a clip of `media` or of none, its transform, gain, pan, fades and group.
-fn check_settings_of(clip: &Clip, media: Option<&Media>) -> Result<(), OpError> {
+/// those of a clip that is cut from `footage` or from nothing, its transform, gain, pan, fades
+/// and group.
+fn check_settings_of(clip: &Clip, footage: Option<&Footage>) -> Result<(), OpError> {
     let speed = clip.speed;
     let (num, den) = (u64::from(speed.num), u64::from(speed.den));
     if num * 100 < den || num > den * 100 {
         return Err(range("speed"));
     }
     if let Some(retime) = &clip.retime {
-        // Only media that lasts is played along them: not a title, a colour or a still.
-        if !media.is_some_and(media_lasts) {
+        // Only what lasts is played along them: not a title, a colour or a still.
+        if !footage.is_some_and(Footage::lasts) {
             return Err(range("retime_source"));
         }
         // They say how the clip plays, and its speed says nothing beside them.
@@ -5141,17 +5279,17 @@ fn check_settings_of(clip: &Clip, media: Option<&Media>) -> Result<(), OpError> 
     }
 }
 
-/// Check that what a clip of `media` shows lies inside the media, with `before` frames more
-/// before its start and `after` more after its end, as a transition shows them; or say which
-/// way it is out of it, as [`OpError::OutOfSource`] does.
+/// Check that what a clip that is cut from `footage` shows lies inside it, with `before`
+/// frames more before its start and `after` more after its end, as a transition shows them; or
+/// say which way it is out of it, as [`OpError::OutOfSource`] does.
 pub(crate) fn in_source(
-    media: &Media,
+    footage: &Footage,
     rate: Rate,
     clip: &Clip,
     before: i64,
     after: i64,
 ) -> Result<(), &'static str> {
-    if media.facts.video.as_ref().is_some_and(|video| video.still) {
+    if !footage.lasts() {
         return Ok(());
     }
     let Some(source_in) = clip.source_in() else {
@@ -5166,7 +5304,7 @@ pub(crate) fn in_source(
     let first = begins + i128::from(shown.first);
     let end = begins + i128::from(shown.end);
     let last = begins + i128::from(shown.last);
-    let duration = i128::from(media.facts.duration.ticks);
+    let duration = i128::from(footage.duration.ticks);
     if first < 0 {
         Err("before_start")
     } else if end > duration || last >= duration {
@@ -5258,7 +5396,7 @@ fn check_transitions_in(found: MediaById<'_>, rate: Rate, track: &Track) -> Resu
             continue;
         };
         let media = found.find(media).ok_or_else(|| missing("media", media))?;
-        if in_source(media, rate, clip, before, after).is_err() {
+        if in_source(&Footage::of_media(media), rate, clip, before, after).is_err() {
             return Err(OpError::OutOfSource {
                 media: media.id.clone(),
                 why: "handles",
@@ -5821,6 +5959,7 @@ impl Project {
                     named("clip", &clip.id, &mut clip_ids)?;
                     check_clip_in(media, timeline.rate, track.kind, clip)
                         .map_err(wrong("clip", &clip.id))?;
+                    not_inside_itself(self, &timeline.id, clip).map_err(wrong("clip", &clip.id))?;
                 }
                 if let Some(pair) = track.clips.windows(2).find(|p| overlap(&p[0], &p[1])) {
                     let with = pair[0].id.clone();

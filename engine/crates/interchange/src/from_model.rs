@@ -65,6 +65,13 @@ pub enum FromModelError {
         /// The media that it names.
         media: String,
     },
+    /// A clip is cut from a track of another timeline, which is not exchanged yet: only clips
+    /// of media, titles and colours are.
+    #[error("clip {clip} is cut from a track of another timeline, which is not exchanged yet")]
+    Nested {
+        /// The clip.
+        clip: String,
+    },
     /// A thing of the project could not be written as the project writes it.
     #[error("the project cannot be written: {0}")]
     Native(#[from] serde_json::Error),
@@ -424,6 +431,11 @@ fn clip_of(
             Content::Title { text: text.clone() },
         ),
         Source::Color { color } => ("Solid Color".to_owned(), Content::Color { rgba: color.0 }),
+        Source::Nested { .. } => {
+            return Err(FromModelError::Nested {
+                clip: clip.id.clone(),
+            })
+        }
     };
     // A name of its own is the name that it is shown by.
     let shown_by = clip.name.clone().unwrap_or(name);

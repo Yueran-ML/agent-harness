@@ -2023,6 +2023,7 @@ export const en = {
         too_long: "The transition is longer than the available clip.",
         source: "The source cannot be changed by this edit.",
         cycle: "A bin cannot be placed inside itself.",
+        nested: "A timeline cannot be shown inside itself.",
         fade_at_transition: "A fade and a transition cannot share the same clip edge.",
         not_empty: "The bin still contains items.",
         no_port: "That node has no such input or output.",

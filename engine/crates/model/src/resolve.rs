@@ -373,6 +373,10 @@ fn layer(
             style: style.at(at),
         },
         Source::Color { color } => Content::Color { rgba: *color },
+        // Not yet: what the track of the other timeline shows at this frame is not found
+        // here, so the clip gives no layer, as one whose media is missing gives none. Its
+        // sound gives no piece either: the pieces are those of clips of media.
+        Source::Nested { .. } => return None,
     };
     let (placed, cropped) = (clip.transform.at(at), clip.crop.at(at));
     let stabilize = stabilize::transform_of(clip, project, t.rate, frame);

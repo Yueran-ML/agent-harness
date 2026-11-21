@@ -6,6 +6,7 @@ use std::collections::HashSet;
 use super::misc::new_track;
 use super::work::{beyond, missing, set_source_in, Work};
 use super::{Created, EditError, Material};
+use crate::footage::footage;
 use crate::keyframes::{
     aligned, aligned_crop, aligned_fusion, aligned_stabilize, aligned_transform, Align, KeyBase,
 };
@@ -128,18 +129,16 @@ fn made(work: &Work, material: &Material) -> Result<Made, EditError> {
     })
 }
 
-/// The most frames that a clip like `probe`, of media, can last from where it begins in it.
+/// The most frames that a clip like `probe`, which is cut from something, can last from
+/// where it begins in it.
 pub(super) fn longest(work: &Work, probe: &Clip) -> i64 {
-    let (Some(media), Some(begins)) = (probe.media(), probe.source_in()) else {
+    let (Some(footage), Some(begins)) = (footage(work.project(), probe), probe.source_in()) else {
         return 0;
     };
-    let Some(media) = work.project().media.iter().find(|m| m.id == *media) else {
-        return 0;
-    };
-    if media.facts.video.as_ref().is_some_and(|video| video.still) {
+    if !footage.lasts() {
         return crate::ops::LARGEST;
     }
-    let span = media.facts.duration.ticks - begins.ticks;
+    let span = footage.duration.ticks - begins.ticks;
     let frames = |span| frames_for(probe, span, work.rate(), begins.scale);
     // Its last frame shows a place before the end.
     let mut length = frames(span).min(frames(span - 1) + 1);

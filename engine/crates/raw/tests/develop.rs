@@ -6,8 +6,9 @@
     clippy::cast_possible_truncation,
     clippy::cast_sign_loss,
     clippy::float_cmp,
+    clippy::similar_names,
     reason = "places of sites as floats, codes of 16 bits from floats that are within them, \
-              and values that floats hold exactly"
+              values that floats hold exactly, and what was seen, sent and wanted named so"
 )]
 
 use columbina_raw::colour::{xyz_from_rgb, D65, REC2020};

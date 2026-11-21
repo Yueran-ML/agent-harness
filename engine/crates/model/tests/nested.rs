@@ -4,7 +4,8 @@
 use columbina_model::footage::footage;
 use columbina_model::resolve::video_at;
 use columbina_model::{
-    apply, Clip, Invalid, Op, OpError, Project, Rate, Source, Time, Timeline, Track, TrackKind,
+    apply, expand, Clip, Edge, Edit, EditError, Expansion, Invalid, Op, OpError, Project, Rate,
+    Source, Time, Timeline, Track, TrackKind,
 };
 use serde_json::json;
 
@@ -302,18 +303,62 @@ fn a_timeline_and_a_track_that_a_clip_is_cut_from_stay_until_the_clip_is_gone() 
 }
 
 #[test]
-fn what_such_a_clip_shows_is_not_found_yet_so_it_gives_no_layer_and_has_no_footage() {
+fn what_such_a_clip_shows_is_not_found_yet_so_it_gives_no_layer_and_it_has_footage() {
     let project = with_nested();
     let timeline = &project.timelines[0];
     let clip = &timeline.tracks[0].clips[1];
     // Frame 120 is inside the clip, and inside nothing else of the track.
     assert_eq!(video_at(timeline, &project, 120).len(), 0);
     assert_eq!(video_at(timeline, &project, 50).len(), 1);
-    assert_eq!(footage(&project, clip), None);
+    // It is cut from what lasts as the other timeline does, 100 frames of 25 a second, and
+    // has the size of that timeline for its picture.
+    let other = &project.timelines[1];
+    let found = footage(&project, clip).unwrap();
+    assert_eq!(found.duration, at(100 * 15360 / 25));
+    assert_eq!(
+        found.picture.map(|picture| (picture.rate, picture.size)),
+        Some((other.rate, (other.width, other.height)))
+    );
+    assert_eq!((found.sound, found.lasts()), (None, true));
     // Its markers are at places of the other timeline, as those of a clip of media are at
     // places of its media, and it is shown by the name of that timeline.
     assert!(!clip.marks_own_frames());
     assert_eq!(clip.name_in(&project), Some("Angles"));
+}
+
+/// Move the end of clip `c4` of `t1` by `delta` frames, and nothing else.
+fn trim_end(project: &mut Project, delta: i64) -> Result<Expansion, EditError> {
+    let trim = Edit::Trim {
+        timeline: "t1".into(),
+        clip: "c4".into(),
+        edge: Edge::Out,
+        delta,
+        ripple: false,
+        linked: false,
+    };
+    expand(project, trim)
+}
+
+#[test]
+fn such_a_clip_is_trimmed_as_far_as_the_other_timeline_lasts_now_and_no_further() {
+    let mut project = with_nested();
+    let length = |project: &Project| project.timelines[0].tracks[0].clips[1].length;
+    // It shows the frames 0 to 49 of the 100 that the other timeline lasts.
+    trim_end(&mut project, 30).unwrap();
+    assert_eq!(length(&project), 80);
+    // Asked for more than there is, its end goes as far as there is, as that of a clip of
+    // media does.
+    trim_end(&mut project, 30).unwrap();
+    assert_eq!(length(&project), 100);
+    assert!(matches!(
+        trim_end(&mut project, 1),
+        Err(EditError::NoHandles { .. })
+    ));
+    assert_eq!(length(&project), 100);
+    // The other timeline made longer, there is more of it to show.
+    project.timelines[1].tracks[0].clips[0].length = 110;
+    trim_end(&mut project, 30).unwrap();
+    assert_eq!(length(&project), 110);
 }
 
 #[test]

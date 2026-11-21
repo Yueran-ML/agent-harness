@@ -5193,7 +5193,13 @@ fn check_clip_in(
             None => range("length"),
         });
     }
-    let footage = media.map(Footage::of_media);
+    // What it is cut from: its media, or the track of another timeline as that timeline is
+    // now, which lasts and so may be played along speed points as media is.
+    let footage = match media {
+        Some(media) => Some(Footage::of_media(media)),
+        None if clip.nested().is_some() => footage(project, clip),
+        None => None,
+    };
     check_settings_of(clip, footage.as_ref())?;
     audio::check_clip(clip, rate)?;
     match (&clip.source, media) {

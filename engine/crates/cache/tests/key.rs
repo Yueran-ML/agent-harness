@@ -9,8 +9,8 @@ use columbina_cache::{
     GROUP_NEVER, MEDIA_NEVER, TRANSITION_NEVER,
 };
 use columbina_model::grade::Group;
-use columbina_model::project::{Clip, Project, Track, TrackKind, Transition};
-use columbina_model::{Science, Time};
+use columbina_model::project::{Clip, Project, Timeline, Track, TrackKind, Transition};
+use columbina_model::{Rate, Science, Time};
 use serde_json::{json, Map, Value};
 
 /// A frame of the sample's clip `c1`, which lies over the frames 0 to 99 of its timeline.
@@ -569,4 +569,164 @@ fn a_field_of_a_clip_that_no_list_names_is_in_its_keys() {
 
     assert_ne!(now.0, before.0);
     assert_ne!(now.1, before.1);
+}
+
+/// A place `ticks` into the sample's media.
+const fn at(ticks: i64) -> Time {
+    Time {
+        ticks,
+        scale: 15360,
+    }
+}
+
+/// The sample with another timeline, `t2`, whose track `V2` holds the clips `c5`, over its
+/// frames 0 to 49, and `c6`, over 50 to 99, and whose track `V3` holds the clip `c7`; and,
+/// on a second track of picture of the sample's timeline, the clip `c4`, which is cut from
+/// `V2` of `t2` and lies over the frames 0 to 49.
+fn with_nested() -> Project {
+    let mut project = Project::sample();
+    let mut other = Timeline::new("t2", "Angles", Rate { num: 25, den: 1 });
+    other.tracks = vec![
+        Track::new("V2", TrackKind::Video).with_clips(vec![
+            Clip::of_media("c5", "m1", at(0), 0, 50),
+            Clip::of_media("c6", "m1", at(0), 50, 50),
+        ]),
+        Track::new("V3", TrackKind::Video).with_clips(vec![Clip::of_media(
+            "c7",
+            "m1",
+            at(15360),
+            0,
+            100,
+        )]),
+    ];
+    project.timelines.push(other);
+    let nested = Clip::of_nested("c4", "t2", "V2", at(0), 0, 50);
+    let above = Track::new("V9", TrackKind::Video).with_clips(vec![nested]);
+    project.timelines[0].tracks.push(above);
+    project
+}
+
+/// The two digests of `c4` of [`with_nested`] once `edit` was made in it, the key of the
+/// span at [`FRAME`], which `c4` lies over, and the key of the source side of `c1` there.
+fn nested_after(edit: fn(&mut Project)) -> (Key, Key, Key, Key) {
+    let mut project = with_nested();
+    edit(&mut project);
+    let keys = keys(&project);
+    let digest = keys.clip("c4").unwrap();
+    (
+        digest.source(),
+        digest.whole(),
+        keys.span_frame(FRAME),
+        keys.clip_frame("c1", FRAME).unwrap(),
+    )
+}
+
+#[test]
+fn an_edit_inside_the_other_timeline_changes_the_keys_of_the_clip_that_is_cut_from_it() {
+    let before = nested_after(|_| {});
+    assert_eq!(nested_after(|_| {}), before);
+    // What is done to the track that the clip is cut from, each by what it is.
+    let table: [(&str, fn(&mut Project)); 9] = [
+        ("a clip of it is graded", |project| {
+            project.timelines[1].tracks[0].clips[0].grade.links.clear();
+        }),
+        ("a clip of it begins elsewhere in its media", |project| {
+            set(
+                &mut project.timelines[1].tracks[0].clips[0],
+                "/source/in/ticks",
+                json!(15360),
+            );
+        }),
+        ("a clip of it is made shorter", |project| {
+            project.timelines[1].tracks[0].clips[0].length = 40;
+        }),
+        ("a clip of it is moved", |project| {
+            project.timelines[1].tracks[0].clips[1].start = 60;
+        }),
+        ("a clip of it is turned off", |project| {
+            project.timelines[1].tracks[0].clips[0].enabled = false;
+        }),
+        ("a clip of it is taken away", |project| {
+            project.timelines[1].tracks[0].clips.pop();
+        }),
+        ("it is turned off", |project| {
+            project.timelines[1].tracks[0].enabled = false;
+        }),
+        ("its timeline is of another rate", |project| {
+            project.timelines[1].rate = Rate { num: 30, den: 1 };
+        }),
+        ("the media of its clips is another file", |project| {
+            project.media[0].identity.size += 1;
+        }),
+    ];
+    for (what, edit) in table {
+        let now = nested_after(edit);
+        assert_ne!(now.0, before.0, "{what}: the source side");
+        assert_ne!(now.1, before.1, "{what}: the layer");
+        assert_ne!(now.2, before.2, "{what}: the span");
+    }
+    // A clip of media beside it keeps its keys, but for the last, which changes its media.
+    let graded = nested_after(|project| {
+        project.timelines[1].tracks[0].clips[0].grade.links.clear();
+    });
+    assert_eq!(graded.3, before.3);
+}
+
+#[test]
+fn what_another_track_of_the_other_timeline_holds_changes_no_key_of_the_clip() {
+    let before = nested_after(|_| {});
+    let other_track = nested_after(|project| {
+        project.timelines[1].tracks[1].clips[0].length = 40;
+        project.timelines[1].tracks[1].enabled = false;
+        project.timelines[1].name = "Cameras".into();
+    });
+    assert_eq!(other_track, before);
+}
+
+#[test]
+fn a_clip_that_is_given_another_track_of_the_other_timeline_has_other_keys() {
+    let before = nested_after(|_| {});
+    let switched = nested_after(|project| {
+        set(
+            &mut project.timelines[0].tracks[2].clips[0],
+            "/source/track",
+            json!("V3"),
+        );
+    });
+    assert_ne!(switched.0, before.0);
+    assert_ne!(switched.2, before.2);
+    assert_eq!(switched.3, before.3);
+}
+
+#[test]
+fn a_transition_inside_the_other_timeline_changes_the_keys_of_the_clip_that_is_cut_from_it() {
+    let before = nested_after(|_| {});
+    let joined = nested_after(|project| {
+        let transition =
+            with_transition("dissolve", 10).timelines[0].tracks[0].transitions[0].clone();
+        let track = &mut project.timelines[1].tracks[0];
+        track.transitions.push(Transition {
+            left: "c5".into(),
+            right: "c6".into(),
+            ..transition
+        });
+    });
+    assert_ne!(joined.0, before.0);
+    assert_ne!(joined.2, before.2);
+}
+
+#[test]
+fn timelines_that_show_each_other_have_keys_all_the_same_and_the_same_made_twice() {
+    // Such a project is not read. Its keys are made all the same, and the making of them
+    // ends: a track is followed into what it shows no deeper than a bound.
+    let ring = || {
+        let mut project = with_nested();
+        let back = Clip::of_nested("c8", "t1", "V9", at(0), 100, 50);
+        project.timelines[1].tracks[0].clips.push(back);
+        project
+    };
+    let one = keys(&ring());
+    let other = keys(&ring());
+    assert_eq!(one.clip("c4"), other.clip("c4"));
+    assert_ne!(one.clip("c4"), keys(&with_nested()).clip("c4"));
 }

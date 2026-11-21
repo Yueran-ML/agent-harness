@@ -360,9 +360,10 @@ impl Lookup {
     reason = "what holds of the clips, the transitions and the subtitles of a track, each apart"
 )]
 pub(super) struct TrackLookup {
-    /// Whether no two clips of the track share an id: a clip is then known by its place, and
-    /// the transitions that name it are those at its place.
-    unique: bool,
+    /// Whether the transitions that name a clip are those found at its place
+    /// ([`TrackLookup::touching`]): where no two clips of the track share an id, so that a
+    /// clip is known by its place; and where the track has no transition, of every clip.
+    by_place: bool,
     /// Whether the clips of the track are in order: none shorter than nothing, and each ending
     /// at or before the start of the next. They are then in the order of their starts and of
     /// their ends, and a frame is covered by one of them at most.
@@ -397,10 +398,14 @@ impl TrackLookup {
     /// What is worked out of `track`: in as many steps as it has clips, transitions and
     /// subtitles together.
     pub(super) fn of(track: &Track) -> Self {
-        // The first place of each id, as a search of the clips from the first finds it.
-        let mut places: HashMap<&str, usize> = HashMap::with_capacity(track.clips.len());
-        for (at, clip) in track.clips.iter().enumerate() {
-            places.entry(clip.id.as_str()).or_insert(at);
+        // The first place of each id, as a search of the clips from the first finds it: the
+        // transitions find their clips by it, and a track with no transition needs none.
+        let mut places: HashMap<&str, usize> = HashMap::new();
+        if !track.transitions.is_empty() {
+            places.reserve(track.clips.len());
+            for (at, clip) in track.clips.iter().enumerate() {
+                places.entry(clip.id.as_str()).or_insert(at);
+            }
         }
         let mut ends = Vec::with_capacity(track.transitions.len());
         let mut spans = Vec::new();
@@ -426,7 +431,7 @@ impl TrackLookup {
         }
         touching.sort_unstable();
         Self {
-            unique: places.len() == track.clips.len(),
+            by_place: track.transitions.is_empty() || places.len() == track.clips.len(),
             ordered: in_order(track.clips.iter().map(|clip| (clip.start, clip.length))),
             ends,
             spans_ordered: spans.iter().all(|span| span.start <= span.end)
@@ -437,15 +442,16 @@ impl TrackLookup {
         }
     }
 
-    /// Whether no two clips of the track share an id, so that the transitions at a clip are
-    /// those at its place ([`TrackLookup::touching`]).
-    pub(super) fn unique(&self) -> bool {
-        self.unique
+    /// Whether the transitions at a clip are those found at its place
+    /// ([`TrackLookup::touching`]): they are unless two clips of the track share an id.
+    pub(super) fn by_place(&self) -> bool {
+        self.by_place
     }
 
-    /// The places of the transitions that name the clip at place `clip` as their left one or
-    /// their right one, in their order. They are the transitions at the clip where no two clips
-    /// of the track share an id ([`TrackLookup::unique`]).
+    /// The places of the transitions that name the first clip of the id of the clip at place
+    /// `clip` as their left one or their right one, in their order, where that clip is the
+    /// first of its id. They are the transitions at the clip where the track finds them by
+    /// place ([`TrackLookup::by_place`]).
     pub(super) fn touching(&self, clip: usize) -> impl Iterator<Item = usize> + '_ {
         let first = self.touching.partition_point(|&(at, _)| {
             looked();

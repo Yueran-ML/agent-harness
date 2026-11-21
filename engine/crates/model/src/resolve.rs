@@ -804,7 +804,7 @@ fn pieces_between(
         // with no transition has nothing to work out, and one on which two clips share an id
         // is looked through for each clip, as it always was.
         let lookup = (!track.transitions.is_empty()).then(|| TrackLookup::of(track));
-        let lookup = lookup.as_ref().filter(|lookup| lookup.unique());
+        let lookup = lookup.as_ref().filter(|lookup| lookup.by_place());
         for (at, clip) in track.clips.iter().enumerate() {
             if !clip.enabled {
                 continue;

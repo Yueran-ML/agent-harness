@@ -59,12 +59,48 @@ pub enum MediaError {
         /// The number of the last frame, if it is known.
         last: Option<i64>,
     },
+    /// It is of a format that a plugin reads (see [`crate::raw`]), and no plugin that reads it
+    /// can be used: none is installed, or the one that is cannot be used (`problem` says why).
+    /// Nothing of it was read.
+    #[error("{}", needs_plugin(plugin, name, format, problem.as_deref()))]
+    NeedsPlugin {
+        /// The id of the plugin that reads the format (`blackmagic-raw`).
+        plugin: String,
+        /// The name of that plugin, as it is shown.
+        name: String,
+        /// The name of the format, as it is shown (`Blackmagic RAW`).
+        format: String,
+        /// Why the plugin cannot be used, where it is installed.
+        problem: Option<String>,
+    },
+    /// The plugin that reads it failed: it could not be started, it ended, it did not answer in
+    /// time, or it answered what it was not asked. It is started again when it is next needed,
+    /// after a wait that grows.
+    #[error("the plugin {plugin} failed: {message}")]
+    Plugin {
+        /// The id of the plugin.
+        plugin: String,
+        /// What happened.
+        message: String,
+    },
+    /// What was asked was cancelled by whoever asked for it ([`crate::raw::Cancel`]).
+    #[error("it was cancelled")]
+    Cancelled,
+}
+
+/// What [`MediaError::NeedsPlugin`] says.
+fn needs_plugin(plugin: &str, name: &str, format: &str, problem: Option<&str>) -> String {
+    let lacks = problem.map_or_else(
+        || "is not installed".to_owned(),
+        |why| format!("cannot be used: {why}"),
+    );
+    format!("it is {format}, which the plugin {name} ({plugin}) reads, and that plugin {lacks}")
 }
 
 impl MediaError {
     /// What went wrong, for a program to read: `not_utf8`, `not_found`, `unreadable`,
     /// `not_media`, `no_streams`, `no_video`, `unsupported`, `decode`, `device`, `read`, `seek`,
-    /// `encode`, `no_encoder`, `write` or `out_of_range`.
+    /// `encode`, `no_encoder`, `write`, `out_of_range`, `needs_plugin`, `plugin` or `cancelled`.
     #[must_use]
     pub fn reason(&self) -> &'static str {
         match self {
@@ -83,6 +119,9 @@ impl MediaError {
             Self::NoEncoder(_) => "no_encoder",
             Self::Write(_) => "write",
             Self::OutOfRange { .. } => "out_of_range",
+            Self::NeedsPlugin { .. } => "needs_plugin",
+            Self::Plugin { .. } => "plugin",
+            Self::Cancelled => "cancelled",
         }
     }
 }

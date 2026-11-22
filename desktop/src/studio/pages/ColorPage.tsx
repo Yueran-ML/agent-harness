@@ -31,6 +31,7 @@ import { NodeEditor } from '../color/NodeEditor';
 import { useColorPageGrades } from '../color/useColorPageGrades';
 import { useShotMatch } from '../color/useShotMatch';
 import { Palettes, type CenterPalette, type LeftPalette, type RightPanel } from '../color/Palettes';
+import { CameraRawPalette } from '../color/CameraRawPalette';
 import { useColorScopes } from '../color/Scopes';
 import { ThumbnailTimeline } from '../color/ThumbnailTimeline';
 import { placeOf, type EditedNode } from '../color/useNodeEdit';
@@ -760,6 +761,9 @@ export function ColorPage({
         windows={edit => <WindowPalette edit={edit} controls={windows} capturing={viewerInput.capturing} busy={viewerInput.busy} status={viewerInput.status} notice={viewerInput.notice} points={viewerInput.points}
           photo={photoMode ? said.photos.windows : null} />}
         bodies={{ qualifier: edit => <QualifierPalette key={edit.interaction} edit={edit} />, key: edit => <KeyPalette key={edit.interaction} edit={edit} edited={edited} />,
+          // Camera Raw, of the current clip where it is camera raw (pp. 3052–3057); Use Settings gives its settings to the clips chosen with it.
+          raw: () => <CameraRawPalette bridge={bridge} session={session} revision={revision} timeline={selected} clip={current?.clip ?? null}
+            chosen={visibleClips.filter(each => chosenClips.has(each.id))} media={mediaById} onFailure={paletteFailed} photo={photoMode} />,
           // A photo has no frames: nothing is tracked through them, and its grade has no keyframes.
           tracker: () => (photoMode ? <p className="caption color-empty" data-test="photo-no-tracking">{said.photos.noTracking}</p>
             : <TrackerPalette edited={edited} window={windows.selected?.id ?? null} run={tracking} />),

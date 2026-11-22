@@ -1020,7 +1020,7 @@ export const zhCN: Messages = {
         disabled: '已禁用', locked: '已锁定', matched: '已镜头匹配', graded: '已调色', grouped: '群组', solidColor: '纯色', title: '标题',
         palettes: '调板', leftPalettes: '左侧调板', centerPalettes: '中间调板', rightPanel: '关键帧与示波器',
         palette: {
-          primaries: '一级校色', curves: '曲线', qualifier: '限定器', window: '窗口', tracker: '跟踪器', blur: '模糊', key: '键',
+          raw: '相机 RAW', primaries: '一级校色', curves: '曲线', qualifier: '限定器', window: '窗口', tracker: '跟踪器', blur: '模糊', key: '键',
           keyframes: '关键帧', scopes: '示波器',
         },
         keyframesPanel: {
@@ -1186,6 +1186,19 @@ export const zhCN: Messages = {
         failed: 'Proxy 生成失败',
       },
       raw: { needs_plugin: '需要插件', plugin_failed: '插件出错', unreadable: '无法读取' },
+      // 调色页的相机 RAW 调板，和项目设置的相机 RAW 面板。
+      cameraRaw: {
+        title: '相机 RAW', setAt: '设置于', settings: '设置',
+        targets: { clip: '仅此片段', media: '此素材的所有片段', project: '项目默认值' },
+        levels: { clip: '片段', media: '素材', project: '项目', file: '文件' },
+        reset: '重置', useSettings: '套用设置', decodeQuality: '解码质量', automatic: '自动',
+        tiers: { full: '完整', half: '二分之一', quarter: '四分之一', eighth: '八分之一' },
+        stored: '已存的设置', defaults: '项目默认值', sidecars: '写入 sidecar 文件',
+        plugins: '插件', rescan: '重新扫描', start: '读取插件的设置',
+        columns: { id: '标识', name: '名称', version: '版本', state: '状态', problem: '问题' },
+        states: { installed: '已安装', starting: '正在启动', running: '运行中', failed: '出错', unusable: '不可用', stopped: '已停止' },
+        camera: '相机', metadata: '相机元数据', fromCamera: '相机记录的值', fromSidecar: '来自 sidecar',
+      },
       makeAgain: '重新生成',
       makeProxyAgain: '重新生成 Proxy',
       nothingLoaded: '未载入素材',
@@ -1671,6 +1684,24 @@ export const zhCN: Messages = {
     studio: {
       // The sentences of the panel of HDR Vivid of the Deliver page.
       vivid: vividHintsZh,
+      // 相机 RAW 调板与面板。
+      cameraRaw: {
+        noClip: '播放头处没有片段。',
+        notRaw: '当前片段不是相机 RAW。',
+        photo: '这里不把照片当作相机 RAW 处理。',
+        asking: '正在询问插件有哪些可调的设置。',
+        unavailable: '这个片段的插件现在无法使用。下面显示已存的设置，不能修改。',
+        clip: '改动只作用于这个片段。',
+        media: '改动作用于这个素材的所有片段，并写入它旁边的 sidecar 文件。',
+        project: '改动成为这个插件读取的所有文件的默认值。',
+        reset: '把这项设置从它所在的层级去掉，显示下一层的值。',
+        useSettings: '把这个片段的设置套用到选中的、由同一插件读取的片段。',
+        decode: '时间线监视器按不小于时间线的最小尺寸解码，导出按完整尺寸解码。',
+        sidecars: '素材的设置改动后，引擎把它写入素材旁边的 sidecar 文件。agent 做的改动只存进项目。',
+        noPlugins: '没有安装插件。',
+        notStarted: '这个插件还没有启动，所以还不知道它的设置。',
+        noSettings: '这个插件没有可调的设置。',
+      },
       emptyBin: '这个素材箱是空的。', mediaUsed: '时间线正在使用这个素材，请先移除对应片段。', binUsed: '素材箱里还有素材或子素材箱，请先移出。', mediaEditFailed: '媒体池修改失败。', thumbnailFailed: '缩略图读取失败。',
       mediaPhoto: '这个素材是一张照片。先移除这张照片。',
       mediaVersion: '有照片的某个版本基于这个素材。先删除那个版本。',

@@ -14,11 +14,11 @@ import './palettes.css';
 
 /**
  * The palettes of the Color page, in DaVinci Resolve's order (Reference Manual 20, pp. 2975–2977):
- * the left ones (of which this studio has Primaries), the center ones (Curves, Qualifier, Window,
+ * the left ones (of which this studio has Camera Raw, which the page gives, and Primaries), the center ones (Curves, Qualifier, Window,
  * Tracker, Blur, Key), and at the right the Keyframe Editor or the scopes. Palettes this studio
  * does not have are not shown, not even greyed (the interaction reference, §1.1).
  */
-export const LEFT_PALETTES = ['primaries'] as const;
+export const LEFT_PALETTES = ['raw', 'primaries'] as const;
 export const CENTER_PALETTES = ['curves', 'qualifier', 'window', 'tracker', 'blur', 'key'] as const;
 export const RIGHT_PANELS = ['keyframes', 'scopes'] as const;
 export type LeftPalette = typeof LEFT_PALETTES[number];

@@ -1226,7 +1226,7 @@ export const en = {
         disabled: 'Disabled', locked: 'Locked', matched: 'Shot matched', graded: 'Graded', grouped: 'Group', solidColor: 'Solid color', title: 'Title',
         palettes: 'Palettes', leftPalettes: 'Left palettes', centerPalettes: 'Center palettes', rightPanel: 'Keyframes and scopes',
         palette: {
-          primaries: 'Primaries', curves: 'Curves', qualifier: 'Qualifier', window: 'Window', tracker: 'Tracker', blur: 'Blur', key: 'Key',
+          raw: 'Camera Raw', primaries: 'Primaries', curves: 'Curves', qualifier: 'Qualifier', window: 'Window', tracker: 'Tracker', blur: 'Blur', key: 'Key',
           keyframes: 'Keyframes', scopes: 'Scopes',
         },
         /** The Keyframe Editor (Reference Manual 20, Ch. 148, pp. 3380–3394), in DaVinci Resolve's words. */
@@ -1425,6 +1425,19 @@ export const en = {
       },
       // Media of camera raw that cannot be read now, by its state (`raw.status`).
       raw: { needs_plugin: 'Plugin needed', plugin_failed: 'Plugin failed', unreadable: 'Unreadable' },
+      // The Camera Raw palette of the Color page and the Camera Raw panel of the Project Settings (Reference Manual 20, pp. 166, 3052–3057).
+      cameraRaw: {
+        title: 'Camera Raw', setAt: 'Set at', settings: 'Settings',
+        targets: { clip: 'This clip', media: 'All clips of this media', project: 'Project default' },
+        levels: { clip: 'Clip', media: 'Media', project: 'Project', file: 'File' },
+        reset: 'Reset', useSettings: 'Use Settings', decodeQuality: 'Decode Quality', automatic: 'Automatic',
+        tiers: { full: 'Full', half: 'Half', quarter: 'Quarter', eighth: 'Eighth' },
+        stored: 'Stored settings', defaults: 'Project defaults', sidecars: 'Write sidecar files',
+        plugins: 'Plugins', rescan: 'Rescan', start: 'Load plugin settings',
+        columns: { id: 'ID', name: 'Name', version: 'Version', state: 'State', problem: 'Problem' },
+        states: { installed: 'Installed', starting: 'Starting', running: 'Running', failed: 'Failed', unusable: 'Unusable', stopped: 'Stopped' },
+        camera: 'Camera', metadata: 'Camera metadata', fromCamera: 'As the camera wrote it', fromSidecar: 'From the sidecar',
+      },
       makeAgain: 'Make again',
       makeProxyAgain: 'Make the proxy again',
       nothingLoaded: 'Nothing loaded',
@@ -1975,6 +1988,24 @@ export const en = {
     studio: {
       // The sentences of the panel of HDR Vivid of the Deliver page.
       vivid: vividHintsEn,
+      // The Camera Raw palette of the Color page and the Camera Raw panel of the Project Settings.
+      cameraRaw: {
+        noClip: 'There is no clip at the playhead.',
+        notRaw: 'The current clip is not camera raw.',
+        photo: 'Photos are not developed as camera raw here.',
+        asking: 'Asking the plugin what can be set.',
+        unavailable: 'The plugin of this clip cannot be used now. Its stored settings are shown, and cannot be changed.',
+        clip: 'A change is set on this clip alone.',
+        media: 'A change is set for every clip of this media, and written into the sidecar file beside it.',
+        project: 'A change is the default of every file that this plugin reads.',
+        reset: 'Takes the setting away from where it is set, so that the value below it shows.',
+        useSettings: 'Gives the chosen clips that the same plugin reads the settings of this clip.',
+        decode: 'The timeline monitor develops at the smallest size that is as large as the timeline, and an export at full size.',
+        sidecars: 'When the settings of media change, the engine writes them into the sidecar file beside it. Changes that the agent makes are kept in the project only.',
+        noPlugins: 'No plugins are installed.',
+        notStarted: 'This plugin has not been started yet, so its settings are not known.',
+        noSettings: 'This plugin has no settings to set.',
+      },
       emptyBin: 'This bin is empty.', mediaUsed: 'This media is used on a timeline. Remove its clips first.', binUsed: 'This bin contains media or other bins. Move them out first.', mediaEditFailed: 'The media pool could not be changed.', thumbnailFailed: 'The thumbnail could not be read.',
       mediaPhoto: 'This media is used as a photo. Remove the photo first.',
       mediaVersion: 'A version of a photo starts from this media. Remove that version first.',

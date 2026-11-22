@@ -1,0 +1,114 @@
+/*
+ * The Camera Raw palette of the Color page and the Camera Raw panel of the Project Settings: a row
+ * of each setting, its name, its control, where its value comes from, and the button that takes it
+ * away from there. A value set at a place of the project is named in the accent colour, as Resolve
+ * names a changed parameter in amber (p. 3054).
+ */
+.camera-raw {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s1);
+  padding: var(--s1) var(--s2);
+  overflow: auto;
+}
+
+.camera-raw-group {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s1);
+}
+
+.camera-raw-field {
+  display: grid;
+  grid-template-columns: minmax(96px, 1fr) minmax(120px, 2fr) auto auto;
+  align-items: center;
+  gap: var(--s2);
+  font-size: var(--text-caption);
+  color: var(--moon-1);
+}
+
+.camera-raw-name {
+  color: var(--moon-2);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.camera-raw-field:not([data-from="file"]) .camera-raw-name {
+  color: var(--accent);
+}
+
+.camera-raw-input {
+  display: flex;
+  align-items: center;
+  gap: var(--s1);
+  min-width: 0;
+}
+
+.camera-raw-input input[type="range"] {
+  flex: 1;
+  min-width: 0;
+}
+
+.camera-raw-number {
+  min-width: 48px;
+  text-align: right;
+  color: var(--moon-1);
+}
+
+.camera-raw-level {
+  padding: 0 var(--s1);
+  border: 1px solid var(--line);
+  border-radius: var(--r1);
+  color: var(--moon-2);
+  white-space: nowrap;
+}
+
+.camera-raw-level:not([data-level="file"]) {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--ink-1);
+}
+
+.camera-raw-why {
+  color: var(--bad);
+}
+
+.camera-raw-stored div {
+  display: grid;
+  grid-template-columns: minmax(96px, 1fr) 2fr auto;
+  gap: var(--s2);
+  font-size: var(--text-caption);
+}
+
+.camera-raw-stored dt {
+  color: var(--moon-2);
+}
+
+.camera-raw-stored dd {
+  margin: 0;
+  color: var(--moon-1);
+}
+
+.camera-raw-plugins {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--text-caption);
+}
+
+.camera-raw-plugins th,
+.camera-raw-plugins td {
+  padding: var(--s1) var(--s2);
+  border-bottom: 1px solid var(--line);
+  text-align: left;
+  color: var(--moon-1);
+}
+
+.camera-raw-plugins th {
+  color: var(--moon-2);
+}
+
+.camera-raw-plugins td[data-state="failed"],
+.camera-raw-plugins td[data-state="unusable"] {
+  color: var(--bad);
+}

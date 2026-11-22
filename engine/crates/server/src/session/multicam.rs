@@ -69,10 +69,13 @@ fn laid_out(
     sounds: &[Option<Vec<f32>>],
 ) -> (Vec<(usize, Time)>, Vec<Unsynced>) {
     let mut unsynced: Vec<Unsynced> = Vec::new();
+    // The media that the others are laid about: the first that can be laid.
+    let mut about = None;
     let pairs = match sync {
         SyncBy::Timecode => {
             let clocks: Vec<Option<Clock>> =
                 media.iter().map(|m| Clock::of_facts(&m.facts)).collect();
+            about = clocks.iter().position(Option::is_some);
             star(&clocks, &mut unsynced, "no_timecode", |first, second| {
                 let (a, b) = (&media[first].facts, &media[second].facts);
                 let (Some(x), Some(y)) = (clocks[first], clocks[second]) else {
@@ -87,6 +90,7 @@ fn laid_out(
             } else {
                 (Method::Out, media.iter().map(|m| m.mark_out).collect())
             };
+            about = marks.iter().position(Option::is_some);
             star(&marks, &mut unsynced, "no_mark", |first, second| {
                 let (Some(x), Some(y)) = (marks[first], marks[second]) else {
                     return Outcome::Failed(Reason::NoOverlap);
@@ -96,7 +100,16 @@ fn laid_out(
         }
         SyncBy::Sound => by_their_sound(media, sounds, &mut unsynced),
     };
-    let placement = place(media.len(), &pairs, &PlaceOptions::default());
+    // By sound, the timeline is that of the most media that are joined to each other; else
+    // none can be laid where none says where it lies.
+    if sync != SyncBy::Sound && about.is_none() {
+        return (Vec::new(), unsynced);
+    }
+    let options = PlaceOptions {
+        about,
+        ..PlaceOptions::default()
+    };
+    let placement = place(media.len(), &pairs, &options);
     for unplaced in &placement.unplaced {
         if unsynced.iter().any(|(at, _)| *at == unplaced.index) {
             continue;

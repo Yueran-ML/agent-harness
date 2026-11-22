@@ -224,6 +224,8 @@ const PAGE_METHODS = new Set([
   // Camera raw: which media of the project is camera raw and whether its plugin is there, and what is set of the developing of
   // a clip. Both name media and clips by their ids, and no file.
   'raw.status', 'raw.get',
+  // A multicam clip made of media of the project, which names them by their ids and no file.
+  'multicam.create',
   'transport.load', 'transport.play', 'transport.pause', 'transport.seek', 'transport.step', 'transport.state', 'transport.proxies',
   'view.place', 'view.show', 'timeline.duration', 'media.thumbnail', 'media.waveform', 'render.cancel',
   // The render queue and the render presets of the Deliver page (plan of phase 5, T11), where they name jobs and presets by

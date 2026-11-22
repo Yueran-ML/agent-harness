@@ -416,6 +416,22 @@ export interface Timeline {
   start_timecode?: Timecode;
   /** Its markers, each at a frame of the timeline, in the order of their frames. Written only where there is one. */
   markers?: Marker[];
+  /** What makes it a multicam clip, shown among the media of its bin and not among the timelines. Written only on one. */
+  multicam?: Multicam;
+}
+
+/** An angle of a multicam clip: its name, and the track of its picture, of its sound, or both. */
+export interface MulticamAngle { name: string; video?: string; audio?: string }
+/** How the angles of a multicam clip were laid against each other when it was made. */
+export type MulticamSync = 'timecode' | 'in' | 'out' | 'sound';
+/** How the angles of a new multicam clip are named. */
+export type AngleNames = 'sequential' | 'angle' | 'camera' | 'name';
+/** What makes a timeline a multicam clip: its angles in order, how they were synced, and the bin it is kept in. */
+export interface Multicam { angles: MulticamAngle[]; sync: MulticamSync; bin: string | null }
+/** What `multicam.create` answers: the transaction, the new multicam clip, and the media that could not be laid, with why. */
+export interface MulticamCreated extends Applied {
+  timeline: string | null;
+  unsynced: { media: string; reason: string }[];
 }
 /**
  * A project. `color` is always written by the engine; a project that a client builds may leave it
@@ -2643,6 +2659,8 @@ export interface PageMethods {
   // set of the developing of a clip with what its source lets be set.
   'raw.status': RawStatus;
   'raw.get': RawGot;
+  // A multicam clip made of media of the project, named by their ids (PROTOCOL.md, "Making a multicam clip"): it names no file.
+  'multicam.create': MulticamCreated;
   'view.display': ViewDisplay;
   'view.viewport': ViewViewport & Partial<{ instance: number; geometry: ViewGeometry; buttons: ViewPointer['buttons'] }>;
   'render.cancel': Record<string, never>;

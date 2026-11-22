@@ -17,6 +17,7 @@ import { deliverZh } from './deliver';
 import { markersZh } from './markers';
 import { exchangeZh } from './exchange';
 import { poolZh } from './pool';
+import { multicamZh } from './multicam';
 import { vividHintsZh, vividLabelsZh } from './vivid';
 import { splitDuration } from './duration';
 import type { Messages, Weekday } from './en';
@@ -720,6 +721,8 @@ export const zhCN: Messages = {
       exchange: exchangeZh,
       // The search, the filters and the columns of the media pool.
       mediaPool: poolZh,
+      // Making a multicam clip of media of the pool.
+      multicam: multicamZh,
       timeline: {
         select: '选择模式', trim: '修剪编辑模式', blade: '刀片编辑模式', snap: '吸附', linked: '链接选择', target: '目标轨道',
         title: '时间线', position: '时间线播放头',

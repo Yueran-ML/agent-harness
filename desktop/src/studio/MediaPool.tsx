@@ -24,6 +24,7 @@ import { SlatePanel } from './media/SlatePanel';
 import { usePoolText } from './media/poolWords';
 import { asks, found, MediaIndex, SEARCH_DELAY_MS, sortedBy, termsOf, type SearchField, type SearchScope, type Sort } from './media/search';
 import { Thumbnails } from './media/Thumbnails';
+import { MakeMulticam, useMulticamText } from './media/MakeMulticam';
 import { exchangeItems, useExchange } from './exchange/ExchangeDialogs';
 import { useExchangeText } from './exchange/words';
 export { factsOf, proxyStanding } from './media/facts';
@@ -84,6 +85,9 @@ export const MediaPool = memo(function MediaPool({ media, bins, timelines, proxi
   const [told, setTold] = useState<{ said: string; failed: string | null } | null>(null);
   // The right-click menu: where, and of which media; its items are made as it is drawn, so the LUTs listed meanwhile show.
   const [menuOf, setMenu] = useState<{ x: number; y: number; of: Media[] } | null>(null);
+  // The media that a multicam clip is being made of (Create New Multicam Clip Using Selected Clips, p. 890).
+  const [making, setMaking] = useState<{ session: number; of: Media[] } | null>(null);
+  const mt = useMulticamText();
   const pending = useRef<{ session: number } | null>(null);
   const currentSession = useRef(session);
   currentSession.current = session;
@@ -213,7 +217,8 @@ export const MediaPool = memo(function MediaPool({ media, bins, timelines, proxi
     x: menuOf.x, y: menuOf.y, label: labels.menu, items: menuOf.of.length === 0 ? timelinesMenu : [...mediaColorItems(menuOf.of, keptColor({ color }), labels, ops => void edit(ops),
       { library: listedLuts.library, favorites: favoriteLuts, words: words.label.studio.colorPage.lutPanel }),
       { id: 'clip-attributes', label: t('Clip Attributes'), disabled: !audioTargets(menuOf.of).length, run: () => openAudio(menuOf.of) },
-      { id: 'refresh-media', label: labels.refresh, run: () => void refresh(menuOf.of) }, ...timelinesMenu],
+      { id: 'refresh-media', label: labels.refresh, run: () => void refresh(menuOf.of) },
+      { id: 'make-multicam', label: mt('Create New Multicam Clip Using Selected Clips'), run: () => setMaking({ session, of: menuOf.of }) }, ...timelinesMenu],
   };
   return <section className="pool" aria-label={words.label.studio.pool} data-test="pool">
     <header className="pool-head">
@@ -277,5 +282,7 @@ export const MediaPool = memo(function MediaPool({ media, bins, timelines, proxi
     {audioOpened && audioOpened.session === session && openedMedia.length > 0 && openedMedia.length === audioOpened.ids.length &&
       <AudioAttributes media={openedMedia} onApply={edit} onClose={() => setAudioOpened(null)} />}
     {menu && <CoveringMenu menu={menu} onClose={closeMenu} />}
+    {making !== null && making.session === session && <MakeMulticam media={making.of} bin={selectedBin} bridge={bridge} session={session}
+      onClose={() => setMaking(null)} />}
   </section>;
 });

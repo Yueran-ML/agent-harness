@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use serde_json::{json, Value};
 
-use super::{engine, project, project_dir, saved, support, WAIT};
+use super::{engine, project, project_dir, saved, saved_with_journal, support, WAIT};
 
 /// The methods of the tables of methods of `PROTOCOL.md` (`| method | params | result |`), but
 /// a row that names a kind of methods (`transport.*`).
@@ -193,10 +193,10 @@ async fn the_streams_of_media_of_an_older_project_are_read_once_its_file_is_ther
     // nothing is left to undo.
     let undone = agent.result("history.undo", None).await;
     assert_eq!(undone["done"], Value::Null, "{undone}");
-    // And it is saved as every change is.
+    // And it is saved as every change is: in the journal, which the snapshot is read with.
     let deadline = std::time::Instant::now() + WAIT;
     loop {
-        if saved(dir.path())["media"][0]["facts"]["audio"] == read {
+        if saved_with_journal(dir.path())["media"][0]["facts"]["audio"] == read {
             break;
         }
         assert!(

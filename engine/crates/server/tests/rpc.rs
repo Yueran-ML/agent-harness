@@ -564,6 +564,21 @@ fn saved(dir: &Path) -> Value {
     serde_json::from_str(&text).unwrap()
 }
 
+/// The project as an engine would open it now: the snapshot with the records of its journal
+/// done to it. A copy of the two files is opened, so that nothing is done to the directory of
+/// the engine that runs, and a record that it is still writing is left out as torn.
+fn saved_with_journal(dir: &Path) -> Value {
+    let copy = project_dir();
+    for name in [columbina_store::PROJECT_FILE, columbina_store::JOURNAL_FILE] {
+        let from = dir.join(name);
+        if from.exists() {
+            std::fs::copy(&from, copy.path().join(name)).unwrap();
+        }
+    }
+    let (_, project) = columbina_store::Store::open(copy.path()).unwrap();
+    serde_json::to_value(&project).unwrap()
+}
+
 #[tokio::test]
 async fn the_engine_says_where_it_listens_and_answers_hello() {
     let dir = project_dir();

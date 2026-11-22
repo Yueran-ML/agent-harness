@@ -322,8 +322,8 @@ impl Engine {
             Path::new(&project),
             Box::new({
                 let state = Arc::clone(&state);
-                move |media: &Media, stream: Option<usize>, mix, remix| {
-                    tell_waveform(&state, media, stream, mix, remix, limits);
+                move |media: &Media, stream: Option<usize>, mix, remix, bins| {
+                    tell_waveform(&state, media, stream, mix, remix, bins, limits);
                 }
             }),
         );
@@ -626,6 +626,7 @@ fn tell_waveform(
     stream: Option<usize>,
     mix: Option<&[columbina_model::ChannelSource]>,
     remix: Option<u16>,
+    bins: Option<(u64, u64)>,
     limits: Limits,
 ) {
     let mut state = state.blocking_lock();
@@ -647,6 +648,11 @@ fn tell_waveform(
     }
     if let Some(remix) = remix {
         params["remix"] = json!(remix);
+    }
+    // A chunk of the waveform (see `analysis::chunks`): the bins that it holds.
+    if let Some((from, to)) = bins {
+        params["from"] = json!(from);
+        params["to"] = json!(to);
     }
     state.broadcast(&rpc::notification_line("media.waveform", &params));
     let kicked = std::mem::take(&mut state.kicked);
@@ -2616,18 +2622,20 @@ async fn media_analysis(
     method: &str,
     params: Option<&RawValue>,
 ) -> Result<Reply, Reply> {
-    let (media_id, thumbnail, stream, mix, remix) = if method == "media.thumbnail" {
+    let (media_id, thumbnail, stream, mix, remix, bins) = if method == "media.thumbnail" {
         let request: ThumbnailRequest =
             rpc::params(method, r#"{"media":"m1","height":90}"#, params)?;
-        (request.media.clone(), Some(request), None, None, None)
+        (request.media.clone(), Some(request), None, None, None, None)
     } else {
         let request: WaveformRequest = rpc::params(method, r#"{"media":"m1"}"#, params)?;
+        let bins = crate::analysis::Bins::asked(request.from, request.to)?;
         (
             request.media,
             None,
             request.stream,
             request.mix,
             request.remix,
+            bins,
         )
     };
     let media = {
@@ -2646,7 +2654,12 @@ async fn media_analysis(
     };
     let (result, job) = match thumbnail {
         Some(request) => (engine.analysis.thumbnail(media, request).await?, None),
-        None => engine.analysis.waveform(media, stream, mix, remix).await?,
+        None => {
+            engine
+                .analysis
+                .waveform(media, stream, mix, remix, bins)
+                .await?
+        }
     };
     let reply = match connection.queue(rpc::result_line(id, &result)) {
         Ok(()) => Reply::Queued,

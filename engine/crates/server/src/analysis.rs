@@ -27,8 +27,11 @@ const RATE: u32 = 100;
 const MAX_PEAK_BYTES: usize = (rpc::MAX_LINE - 1024) / 4 * 3;
 const WAVE_MAGIC: &[u8] = b"CWAV1";
 
+mod chunks;
 #[cfg(test)]
 mod mix_tests;
+
+pub use chunks::Bins;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -52,11 +55,22 @@ pub struct WaveformRequest {
     /// The best stream converted to this many output channels, as automatic clip mapping.
     #[serde(default)]
     pub remix: Option<u16>,
+    /// The first bin asked for, with `to`: the waveform of those bins alone, made in chunks
+    /// (see `chunks`). Neither, for the waveform of the whole file.
+    #[serde(default)]
+    pub from: Option<u64>,
+    /// The bin after the last that is asked for, with `from`.
+    #[serde(default)]
+    pub to: Option<u64>,
 }
 
-/// Told that the waveform of a media, or of one of its streams of sound, is done.
-pub type Notify =
-    Box<dyn Fn(&Media, Option<usize>, Option<&[ChannelSource]>, Option<u16>) + Send + Sync>;
+/// Told that the waveform of a media, or of one of its streams of sound, is done: the whole of
+/// it, or the bins of one chunk of it, `from` and `to`.
+pub type Notify = Box<
+    dyn Fn(&Media, Option<usize>, Option<&[ChannelSource]>, Option<u16>, Option<(u64, u64)>)
+        + Send
+        + Sync,
+>;
 
 pub struct Analysis(Arc<Shared>);
 
@@ -75,6 +89,8 @@ struct Jobs {
     // Disk is the normal cache. Keep only two completed answers if writing it failed, or
     // two errors so the next request receives the failure instead of pending forever.
     recent: VecDeque<(String, Result<Wave, Fault>)>,
+    // The same for chunks (see `chunks`), of which a view asks for a few at once.
+    chunks: VecDeque<(String, Result<Wave, Fault>)>,
 }
 
 struct Wave {
@@ -99,6 +115,8 @@ pub struct WaveJob {
     /// The size of the waveform; none for a stream whose file could not be opened, which the
     /// job opens again, to make its waveform or to say why it cannot.
     spec: Option<WaveSpec>,
+    /// The chunks to make, where the job makes chunks rather than the whole waveform.
+    chunked: Option<chunks::Chunked>,
 }
 
 impl Analysis {
@@ -176,12 +194,15 @@ impl Analysis {
         .map_err(worker_error)?
     }
 
+    /// The waveform of the media, or of `bins` of it, from the cache; or `{"pending": true}`
+    /// and the job that makes it, where no job makes it already.
     pub async fn waveform(
         &self,
         media: Media,
         stream: Option<usize>,
         mix: Option<Vec<ChannelSource>>,
         remix: Option<u16>,
+        bins: Option<Bins>,
     ) -> Result<(Value, Option<WaveJob>), Fault> {
         if mix
             .as_ref()
@@ -198,16 +219,10 @@ impl Analysis {
         }
         let shared = Arc::clone(&self.0);
         tokio::task::spawn_blocking(move || {
-            let key = match &mix {
-                Some(sources) => mix_key(&media, sources),
-                None => match stream {
-                    None => match remix {
-                        Some(channels) => format!("{}-remix-{channels}.bin", stem(&media)),
-                        None => format!("{}.bin", stem(&media)),
-                    },
-                    Some(stream) => format!("{}-s{stream}.bin", stem(&media)),
-                },
-            };
+            if let Some(bins) = bins {
+                return chunks::answer(shared, media, stream, mix, remix, bins);
+            }
+            let key = key_of(&media, stream, mix.as_deref(), remix);
             let cache = cache_path(&shared.project, "waveforms", &key);
             let audio =
                 media.facts.audio.as_ref().ok_or_else(|| {
@@ -265,6 +280,7 @@ impl Analysis {
                 remix,
                 key,
                 spec,
+                chunked: None,
             });
             Ok((json!({"pending":true}), job))
         })
@@ -281,6 +297,10 @@ impl WaveJob {
             };
             let _ = tokio::task::spawn_blocking(move || {
                 let _permit = permit;
+                if let Some(chunked) = &self.chunked {
+                    chunks::make(&self, chunked);
+                    return;
+                }
                 let result = match &self.mix {
                     Some(sources) => make_mix(&self.media, sources, &self.shared.stopped),
                     None => make_wave(
@@ -314,11 +334,37 @@ impl WaveJob {
                 }
                 drop(jobs);
                 if !self.shared.stopped.load(Ordering::Acquire) {
-                    (self.shared.notify)(&self.media, self.stream, self.mix.as_deref(), self.remix);
+                    (self.shared.notify)(
+                        &self.media,
+                        self.stream,
+                        self.mix.as_deref(),
+                        self.remix,
+                        None,
+                    );
                 }
             })
             .await;
         });
+    }
+}
+
+/// The job and cache name of the waveform of the media: of its sound, of a stream of it, of a
+/// mix of its channels, or of its sound converted to `remix` channels.
+fn key_of(
+    media: &Media,
+    stream: Option<usize>,
+    mix: Option<&[ChannelSource]>,
+    remix: Option<u16>,
+) -> String {
+    match mix {
+        Some(sources) => mix_key(media, sources),
+        None => match stream {
+            None => match remix {
+                Some(channels) => format!("{}-remix-{channels}.bin", stem(media)),
+                None => format!("{}.bin", stem(media)),
+            },
+            Some(stream) => format!("{}-s{stream}.bin", stem(media)),
+        },
     }
 }
 
@@ -490,10 +536,18 @@ struct WaveSpec {
 /// says the stream has. A stream that the file does not have as sound is refused; where the file
 /// cannot be opened, none, so that the job says why, as it does for the sound of the media.
 fn stream_spec(media: &Media, stream: usize) -> Result<Option<WaveSpec>, Fault> {
+    stream_channels(media, stream)?
+        .map(|channels| WaveSpec::new(media, channels))
+        .transpose()
+}
+
+/// The channels that the file of the media says that its stream `stream` has, as
+/// [`stream_spec`] reads them; none where the file cannot be opened.
+fn stream_channels(media: &Media, stream: usize) -> Result<Option<u16>, Fault> {
     let Ok(sounds) = columbina_media::sounds(Path::new(&media.path)) else {
         return Ok(None);
     };
-    let channels = sounds
+    sounds
         .streams
         .iter()
         .find(|found| found.index == stream)
@@ -501,8 +555,8 @@ fn stream_spec(media: &Media, stream: usize) -> Result<Option<WaveSpec>, Fault> 
         .ok_or_else(|| {
             Fault::params(format!("the media has no stream of sound {stream}"))
                 .with_data(json!({"reason":"stream", "stream":stream}))
-        })?;
-    WaveSpec::new(media, channels).map(Some)
+        })
+        .map(Some)
 }
 
 impl WaveSpec {
@@ -536,6 +590,25 @@ fn make_wave(
     spec: Option<&WaveSpec>,
     stopped: &AtomicBool,
 ) -> Result<Wave, Fault> {
+    let decoder = open_decoder(media, stream, remix)?;
+    let made;
+    let spec = if let Some(spec) = spec {
+        spec
+    } else {
+        made = WaveSpec::new(media, decoder.format().channels)?;
+        &made
+    };
+    let peaks = Peaks::new(spec, decoder.format().rate);
+    decode_into(media, stream, decoder, spec.channels, peaks, stopped)
+}
+
+/// The decoder of the sound that a waveform is made of: the best stream of the media, converted
+/// to `remix` channels where that is asked, or its stream `stream`, unmixed.
+fn open_decoder(
+    media: &Media,
+    stream: Option<usize>,
+    remix: Option<u16>,
+) -> Result<AudioDecoder, Fault> {
     let path = Path::new(&media.path);
     let cannot = |error: MediaError| cannot_read(&media.path, error.reason(), &error.to_string());
     let decoder = match stream {
@@ -560,16 +633,25 @@ fn make_wave(
         }
         Err(error) => return Err(cannot(error)),
     };
-    let made;
-    let spec = if let Some(spec) = spec {
-        spec
-    } else {
-        made = WaveSpec::new(media, decoder.format().channels)?;
-        &made
-    };
+    Ok(decoder)
+}
+
+/// Decode the sound of the media into `peaks`, of `channels` channels, from the first sample
+/// that they span (the decoder is sought there, where it is not the first of the media) to the
+/// last, or the end of the sound.
+fn decode_into(
+    media: &Media,
+    stream: Option<usize>,
+    decoder: AudioDecoder,
+    channels: u16,
+    mut peaks: Peaks,
+    stopped: &AtomicBool,
+) -> Result<Wave, Fault> {
+    let path = Path::new(&media.path);
+    let cannot = |error: MediaError| cannot_read(&media.path, error.reason(), &error.to_string());
     let read = |mut decoder: AudioDecoder| -> Result<Wave, MediaError> {
         let format = decoder.format();
-        if format.channels != spec.channels {
+        if format.channels != channels {
             return Err(MediaError::Unsupported(
                 "the number of audio channels changed since import".to_owned(),
             ));
@@ -591,8 +673,14 @@ fn make_wave(
         })?;
         // A waveform reads the whole stream once. Keep the decoder's continuous sample
         // clock: seeking directly to a video start in Matroska's millisecond time base can
-        // shift PCM by a fraction of a packet, because packet timestamps are rounded.
-        let mut peaks = Peaks::new(spec, format.rate);
+        // shift PCM by a fraction of a packet, because packet timestamps are rounded. A chunk
+        // after the first is sought to (see `chunks`), and read on from there.
+        if peaks.next > 0 {
+            let first = i64::try_from(peaks.next).map_err(|_| {
+                MediaError::Unsupported("the chunk is outside sample time".to_owned())
+            })?;
+            decoder.seek(origin.saturating_add(first))?;
+        }
         while !stopped.load(Ordering::Acquire) {
             let Some(samples) = decoder.next()? else {
                 break;
@@ -609,7 +697,7 @@ fn make_wave(
             return Err(MediaError::Unsupported("analysis cancelled".to_owned()));
         }
         Ok(Wave {
-            channels: spec.channels,
+            channels,
             peaks: peaks.finish(),
         })
     };
@@ -678,6 +766,17 @@ fn mix_picks(
 /// Mix actual samples before reducing them: peaks cannot recover phase cancellation.
 /// The playback reader keeps bounded PCM windows and aligns all streams to the video origin.
 fn make_mix(media: &Media, sources: &[ChannelSource], stopped: &AtomicBool) -> Result<Wave, Fault> {
+    mix_of(media, sources, None, stopped)
+}
+
+/// The waveform of a mix of the channels of the media, as [`make_mix`] makes it: the whole of
+/// it, or chunk `chunk` of it (see `chunks`).
+fn mix_of(
+    media: &Media,
+    sources: &[ChannelSource],
+    chunk: Option<u64>,
+    stopped: &AtomicBool,
+) -> Result<Wave, Fault> {
     use crate::play::mix::reader::{Lane, Layout, Reader};
     let cannot = |message: &str| cannot_read(&media.path, "decode", message);
     let sounds = columbina_media::sounds(Path::new(&media.path))
@@ -686,8 +785,10 @@ fn make_mix(media: &Media, sources: &[ChannelSource], stopped: &AtomicBool) -> R
     if rate == 0 {
         return Err(cannot("the mix has no sample rate"));
     }
-    let spec = WaveSpec::new(media, 1)?;
-    let mut peaks = Peaks::new(&spec, rate);
+    let mut peaks = match chunk {
+        None => Peaks::new(&WaveSpec::new(media, 1)?, rate),
+        Some(chunk) => Peaks::chunk(media.facts.duration, 1, rate, chunk),
+    };
     let mut reader = Reader::new(
         media,
         rate,
@@ -715,6 +816,9 @@ fn make_mix(media: &Media, sources: &[ChannelSource], stopped: &AtomicBool) -> R
 struct Peaks {
     rate: u32,
     channels: usize,
+    /// The bin of the waveform that the first of `values` is of: 0, but for a chunk.
+    first_bin: u64,
+    /// The sample after the last that the peaks span.
     frames: u64,
     next: u64,
     values: Vec<i8>,
@@ -722,26 +826,45 @@ struct Peaks {
 
 impl Peaks {
     fn new(spec: &WaveSpec, rate: u32) -> Self {
-        let frames = u64::try_from(ceil(
-            i128::from(spec.duration.ticks) * i128::from(rate),
-            i128::from(spec.duration.scale),
-        ))
-        .expect("bounded duration times u32 sample rate fits u64");
-        let mut values = vec![0; spec.bytes];
+        let frames = frames_of(spec.duration, rate);
+        Self::over(spec.channels, rate, (0, frames), 0, spec.bytes)
+    }
+
+    /// The peaks of chunk `chunk` of the waveform of media of `duration` (see `chunks`): its
+    /// bins, of the samples at `rate` that they span.
+    fn chunk(duration: Time, channels: u16, rate: u32, chunk: u64) -> Self {
+        let bins = chunks::bins_of_chunk(chunk, chunks::bins_of(duration));
+        let samples = chunks::samples_of_chunk(chunk, rate, frames_of(duration, rate));
+        let bytes = usize::try_from((bins.to - bins.from) * u64::from(channels) * 2)
+            .expect("a chunk is small");
+        Self::over(channels, rate, samples, bins.from, bytes)
+    }
+
+    /// Peaks of `channels` channels of the samples from `first` to before `end`, at `rate`,
+    /// in `bytes` from the bin `first_bin`, none of them read yet.
+    fn over(
+        channels: u16,
+        rate: u32,
+        (first, end): (u64, u64),
+        first_bin: u64,
+        bytes: usize,
+    ) -> Self {
+        let mut values = vec![0; bytes];
         for pair in values.as_chunks_mut::<2>().0.iter_mut() {
             pair.copy_from_slice(&[127, -128]);
         }
         Self {
             rate,
-            channels: usize::from(spec.channels),
-            frames,
-            next: 0,
+            channels: usize::from(channels),
+            first_bin,
+            frames: end,
+            next: first,
             values,
         }
     }
 
     fn bin(&self, sample: u64) -> usize {
-        usize::try_from(sample * u64::from(RATE) / u64::from(self.rate))
+        usize::try_from(sample * u64::from(RATE) / u64::from(self.rate) - self.first_bin)
             .expect("bin is within the allocated peaks")
     }
 
@@ -923,6 +1046,15 @@ fn save(path: &Path, bytes: &[u8]) -> bool {
 /// Positive project time, rounded up without floating-point conversion.
 fn ceil(over: i128, under: i128) -> i128 {
     (over + under - 1) / under
+}
+
+/// The samples at `rate` of media of `duration`, the last partial one too.
+fn frames_of(duration: Time, rate: u32) -> u64 {
+    u64::try_from(ceil(
+        i128::from(duration.ticks) * i128::from(rate),
+        i128::from(duration.scale),
+    ))
+    .expect("bounded duration times u32 sample rate fits u64")
 }
 
 #[cfg(test)]

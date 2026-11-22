@@ -23,7 +23,13 @@ export function AudioOverlay({ drawing, context }: { drawing: TrackClipDrawing; 
     if (!element) return;
     const measure = () => { if (element.clientHeight > 0) setHeight(element.clientHeight); };
     measure(); const observer = new ResizeObserver(measure); observer.observe(element);
-    return () => observer.disconnect();
+    return () => {
+      observer.disconnect();
+      // Taken away while the keyboard is in its line or its fades (its clip has become too narrow for them, see
+      // `CLIP_DETAIL`): the keyboard goes to the timeline, as it does from a lane that goes coarse.
+      const active = document.activeElement;
+      if (active && element.contains(active)) element.closest<HTMLElement>('.timeline')?.focus({ preventScroll: true });
+    };
   }, []);
   const gesture = useAudioGesture({ ...context, identity: `${context.timeline}/${clip.id}`, locked: track.locked });
   if (track.kind !== 'audio') return null;

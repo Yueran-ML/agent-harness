@@ -1,8 +1,9 @@
 import { memo, useCallback, useContext, useLayoutEffect, useMemo, useRef, type CSSProperties, type ReactNode, type RefObject } from 'react';
 import { useWords } from '../../app/locale';
-import type { Clip, Media, Op, Rate, Track } from '../engine';
+import type { Clip, ClipTrack, Media, Op, Rate, Track } from '../engine';
 import { timecode } from '../timecode';
 import { ClipView, shownKind, shownName } from './ClipView';
+import { clipDetail, type ClipDetail } from './clipDetail';
 import type { Item } from './clipIndex';
 import { TimelineClock } from './clock';
 import { NestedTimelines } from './nested';
@@ -18,6 +19,35 @@ export interface TrackClipDrawing { clip: Clip; track: Track; media?: Media; rat
 const NOTHING_CHOSEN: ReadonlySet<string> = new Set();
 const NO_TICKS: readonly LaneTick[] = [];
 const isClip = (item: Item): item is Clip => 'source' in item;
+
+/**
+ * A clip of a lane drawn as elements, drawn again only where what it shows changed. What it is
+ * given does not change as the window moves past it: the window as far as it lies in the clip
+ * (`from`–`to`), which for a clip wholly in the window is the clip itself (a clip of picture that
+ * the page draws nothing in is given its own span), and its `detail`, which
+ * changes only where its width crosses one of `CLIP_DETAIL`. So a scroll draws again only the
+ * clips that the window comes to, leaves or cuts across; a zoom, those of sound (whose waveform is
+ * drawn at the zoom) and those whose detail changes.
+ *
+ * A clip of picture is given no zoom (`scale` 0) unless the page draws inside it (`drawClip`),
+ * which is given what the lane has. The gain line and the fades of a clip of sound are mounted only
+ * where it is wide enough for them (detail 3), and what the page draws inside a clip only where it
+ * shows more than its block.
+ */
+const LaneClip = memo(function LaneClip({ clip, track, media, rate, scale, from, to, waves, selected, detail, drawClip, audioOverlay }: {
+  clip: Clip; track: ClipTrack; media: Media | undefined; rate: Rate; scale: number; from: number; to: number; waves: Waveforms;
+  selected: boolean; detail: ClipDetail;
+  drawClip?: (props: TrackClipDrawing) => ReactNode;
+  audioOverlay?: AudioOverlayContext;
+}) {
+  const sound = track.kind === 'audio';
+  const drawing: TrackClipDrawing = { clip, track, media, rate, scale, from, to, waves };
+  return <ClipView clip={clip} kind={track.kind} selected={selected} media={media} rate={rate} scale={sound ? scale : undefined}
+    from={from} to={to} waves={waves} detail={detail}
+    overlay={sound && audioOverlay && detail >= 3 ? <AudioOverlay context={audioOverlay} drawing={drawing} /> : undefined}>
+    {detail >= 1 ? drawClip?.(drawing) : undefined}
+  </ClipView>;
+});
 
 /**
  * Mounted in a lane whose clips are elements, before them: as the lane goes to its coarse
@@ -120,14 +150,15 @@ export const TrackRow = memo(function TrackRow({ timeline, track, media, rate, s
       {coarse ? <CoarseLane items={items} from={from} to={to} scale={scale} height={height} kind={kindOf} otherwise={track.kind === 'subtitle' ? 'cue' : track.kind}
         selected={picked} dimmed={offOf} ticks={ticks} title={titleOf} active={active} />
         : track.kind === 'subtitle' ? <SubtitleCues track={track} from={from} to={to} chosen={chosenCue} />
-        // A clip of video is given its own span, which does not change as the window moves; one of
-        // sound is given the window, of which its waveform draws the tiles that it covers.
-        : visible(track.clips, from, to).map(clip => <ClipView key={clip.id} clip={clip} kind={track.kind} selected={selected.has(clip.id)}
-          media={clip.source.kind === 'media' ? media.get(clip.source.media) : undefined} rate={rate} scale={track.kind === 'audio' ? scale : undefined}
-          from={track.kind === 'audio' ? from : clip.start} to={track.kind === 'audio' ? to : clip.start + clip.length} waves={waves}
-          overlay={track.kind === 'audio' && audioOverlay ? <AudioOverlay context={audioOverlay} drawing={{ clip, track, media: clip.source.kind === 'media' ? media.get(clip.source.media) : undefined, rate, scale, from, to, waves }} /> : undefined}>
-          {drawClip?.({ clip, track, media: clip.source.kind === 'media' ? media.get(clip.source.media) : undefined, rate, scale, from, to, waves })}
-        </ClipView>)}
+        // A clip of sound is given the window as far as it lies in the clip, which does not change as
+        // the window moves for a clip that it holds whole, and its waveform draws the tiles of it. A
+        // clip of picture is given its own span and no zoom, unless the page draws in it.
+        : visible(track.clips, from, to).map(clip => <LaneClip key={clip.id} clip={clip} track={track} selected={selected.has(clip.id)}
+          media={clip.source.kind === 'media' ? media.get(clip.source.media) : undefined} rate={rate}
+          scale={track.kind === 'audio' || drawClip ? scale : 0} detail={clipDetail(clip.length * scale)}
+          from={track.kind === 'video' && !drawClip ? clip.start : Math.max(from, clip.start)}
+          to={track.kind === 'video' && !drawClip ? clip.start + clip.length : Math.min(to, clip.start + clip.length)} waves={waves}
+          drawClip={drawClip} audioOverlay={track.kind === 'audio' ? audioOverlay : undefined} />)}
       {!coarse && transitions.filter(span => span.start < to && span.start + span.length > from).map(({ transition, start, length }) => <div
         key={transition.id} className="timeline-transition" data-transition={transition.id} data-kind={transition.kind} data-selected={chosen === transition.id}
         style={spanStyle(start, length)} title={words[transition.kind]}><span>{words[transition.kind]}</span></div>)}

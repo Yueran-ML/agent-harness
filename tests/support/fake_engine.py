@@ -3434,6 +3434,11 @@ class Fake:
             _set_raw(media, "raw", op["raw"])
         elif name == "set_clip_raw":
             _set_raw(self._found_clip(op["timeline"], op["clip"], index), "raw", op["raw"])
+        elif name == "set_clip_cache":
+            marks = _without_defaults(op["cache"], _CLIP_CACHE_DEFAULTS)
+            _set_raw(self._found_clip(op["timeline"], op["clip"], index), "cache", marks)
+        elif name == "set_cache_settings":
+            _set_raw(self.project, "cache", _without_defaults(op["settings"], _CACHE_DEFAULTS))
         elif name == "set_raw_default":
             defaults: dict[str, Any] = dict(self.project.get("raw", {}))
             _set_raw(defaults, str(op["source"]), op["raw"])
@@ -3778,6 +3783,27 @@ def _nulls_taken(node: dict[str, Any]) -> None:
         for part in _TEXT_PLUS_PARTS:
             if part in params and params[part] is None:
                 del params[part]
+
+
+_CLIP_CACHE_DEFAULTS: dict[str, Any] = {"fusion_output": "auto", "color_output": False}
+"""The marks of a clip for the render cache that the engine does not write."""
+
+_CACHE_DEFAULTS: dict[str, Any] = {
+    "mode": "smart",
+    "format": "lossless",
+    "user_transitions": False,
+    "user_composites": False,
+    "user_fusion_effects": True,
+}
+"""The settings of the render cache of a project that the engine does not write."""
+
+
+def _without_defaults(given: dict[str, Any], defaults: dict[str, Any]) -> dict[str, Any]:
+    """Marks or settings of the render cache as the engine writes them: those that it knows and
+    that are not their defaults (its checks of their values are not copied here)."""
+    return {
+        key: value for key, value in given.items() if key in defaults and value != defaults[key]
+    }
 
 
 def _set_raw(holder: dict[str, Any], key: str, raw: dict[str, Any] | None) -> None:

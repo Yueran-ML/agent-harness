@@ -27,11 +27,11 @@ const RATE: u32 = 100;
 const MAX_PEAK_BYTES: usize = (rpc::MAX_LINE - 1024) / 4 * 3;
 const WAVE_MAGIC: &[u8] = b"CWAV1";
 
+pub use chunks::Bins;
+
 mod chunks;
 #[cfg(test)]
 mod mix_tests;
-
-pub use chunks::Bins;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]

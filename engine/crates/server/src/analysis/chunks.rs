@@ -109,7 +109,7 @@ fn chunk_key(key: &str, chunk: u64) -> String {
 
 /// The chunks that `bins` lie in.
 fn chunks_of(bins: Bins) -> std::ops::Range<u64> {
-    bins.from / CHUNK_BINS..(bins.to - 1) / CHUNK_BINS + 1
+    bins.from / CHUNK_BINS..bins.to.div_ceil(CHUNK_BINS)
 }
 
 /// The waveform of `bins` of the media, from the cache: the waveform of the whole file, where it

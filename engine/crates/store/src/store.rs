@@ -522,10 +522,9 @@ fn read_and_digest<T>(
             .name("project digest".to_owned())
             .spawn_scoped(scope, || journal::digest(bytes));
         let read = read(bytes);
-        let digest = match apart {
-            Ok(apart) => apart
-                .join()
-                .unwrap_or_else(|panic| std::panic::resume_unwind(panic)),
+        let digest = match apart.map(thread::ScopedJoinHandle::join) {
+            Ok(Ok(digest)) => digest,
+            Ok(Err(panic)) => std::panic::resume_unwind(panic),
             Err(_) => journal::digest(bytes),
         };
         (read, Some(digest))

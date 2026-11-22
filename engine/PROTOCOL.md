@@ -930,8 +930,14 @@ of schema 5 that has one is refused, as one with `photos` is.
 - A stored `source` is `{kind:"media", media, in:{ticks,scale}}`,
   `{kind:"color", color:"#rrggbbaa"}`, `{kind:"title", text, style}`, or
   `{kind:"nested", timeline, track, in:{ticks,scale}}`: a track of another timeline of the
-  project, from a place in that timeline (`in`, from its first frame, in ticks of a `scale`
-  above 0). The timeline and its track are there (`missing`); the track is of the kind of the
+  project, from a place in that timeline (`in`, from its first frame, in ticks of the frames
+  of that timeline in 1024 parts: `scale` is its `rate.num * 1024`, so that each of its frames
+  is `rate.den * 1024` ticks, and else `scale` with `media_scale` the one asked). When the
+  rate of that timeline is changed (`set_timeline`), the `in` and the markers of every clip
+  cut from it are counted in the scale of the new rate in the same operation, at the same
+  frames of it, whose clips keep theirs (a place between two frames is rounded down to a
+  tick); a rate with no such scale is refused while a clip is cut from it (`out_of_range`,
+  `rate`). The timeline and its track are there (`missing`); the track is of the kind of the
   track of the clip (`wrong_track`, `what` `clip of a video track` or `clip of an audio
   track`); the clip shows nothing from before the first frame of that timeline
   (`out_of_range`, `source_in`), and may go on past its end; and that timeline does not show
@@ -939,8 +945,24 @@ of schema 5 that has one is refused, as one with `photos` is.
   such a clip is cut from is not removed (`in_use`, `what` `timeline` or `track`, `by` the
   clip). `set_clip` gives such a clip another `source` of the same `timeline`: another track
   of it, or another place. Only a clip that is one is written so; a project without one is
-  written as before. Not yet: such a clip shows and plays nothing, is not trimmed, slipped,
-  retimed, tracked or exchanged, and its keys count its own frames.
+  written as before. Such a clip of picture shows what its track shows, as a compound clip
+  does: its frame shows the frame of that timeline that its place falls in (from `in`, at its
+  speed or along its speed points, rounded down to a frame), where the layers of the track are
+  each of a clip of that timeline with all of its own (input colour space, RAW settings and
+  tier, grades, transform, crop, composition, stabilizer, fades, speed) and the transitions of
+  the track, put together on a picture of that timeline's width and height, black where the
+  track holds nothing, is off, or lies more than 8 timelines deep; that picture is then graded,
+  composed, stabilized, transformed, cropped and laid by the clip's own settings, as a picture
+  of media is. The grades inside are those of the clips of that timeline, at its frame, with no
+  timeline grade of it; one picture of that timeline is shown at a frame, whatever the clip's
+  Retime Process. Such a clip of sound plays the clips of its track over what it reads of that
+  timeline, each with all of its own (media, speed, pan, gain, fades, channels, equalizer and
+  effects) and the crossfades of that track, with the clip's own gain, fades and crossfades on
+  top; the mute, solo, fader and buses of that timeline are not heard. Not yet: a clip of sound
+  of another speed than its own, reversed or with speed points, or cut from a timeline of
+  another rate of samples, plays nothing, and a clip with speed points inside one is told of
+  as not playable; the equalizer, effects and channels of the clip itself are not applied to
+  what it plays; such a clip is not tracked or exchanged, and its keys count its own frames.
   Title style is `{font, size, color, x, y, align}`: size 1–4096 in timeline pixels; `x`/`y`
   place the anchor as shares of the picture (0 at the left or top edge, 1 at the right or
   bottom), any finite number (outside 0…1 the anchor is off the picture); align

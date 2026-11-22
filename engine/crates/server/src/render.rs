@@ -23,8 +23,8 @@ use std::time::{Duration, Instant};
 
 use columbina_compose::flow::Pair;
 use columbina_compose::{
-    Compositor, Fusion, LayerColor, Sampling, Scaling, Scene, SceneLayer, Source, Target, Text,
-    Transform, YuvCoding,
+    Compositor, Fusion, Inner, LayerColor, Sampling, Scaling, Scene, SceneLayer, Source, Target,
+    Text, Transform, YuvCoding,
 };
 use columbina_media::{
     BitRate, Codec, ColorTags, DnxProfile, EncoderPath, Hardware, Mastering, MediaError,
@@ -2256,7 +2256,11 @@ pub(crate) fn clip_layers(
 }
 
 /// The scene of `layers` of a timeline, not yet graded, and the clip of each, as [`scene`]
-/// makes it; each picture is read only here.
+/// makes it; each picture is read only here. A layer of a clip cut from a track of another
+/// timeline ([`resolve::Nested`]) is a picture made of the scene of the layers of that track,
+/// made here as this one is, of the size of that timeline, each picture read by the clip of
+/// that timeline whose layer it is (its tier and its RAW settings are of that clip); it is
+/// graded with this one ([`Grading::grade`]) and composed before it (`Source::Scene`).
 pub(crate) fn scene_of(
     project: &Project,
     timeline: &columbina_model::Timeline,
@@ -2311,6 +2315,26 @@ pub(crate) fn scene_of(
                 };
                 let color = layer_color(&read.picture);
                 (picture_source(read.picture, second, read.rotation), color)
+            }
+            resolve::Content::Nested(nested) => {
+                let resolve::Nested {
+                    timeline: other,
+                    frame,
+                    layers,
+                    ..
+                } = *nested;
+                let inside = project
+                    .timelines
+                    .iter()
+                    .find(|each| each.id == other)
+                    .ok_or("export timeline is missing")?;
+                let (scene, clips) = scene_of(project, inside, layers, sources)?;
+                let inner = Inner {
+                    scene,
+                    clips,
+                    frame,
+                };
+                (Source::Scene(Box::new(inner)), LayerColor::default())
             }
         };
         // A clip that has a composition shows what comes out of it, made of its source.
@@ -3258,6 +3282,50 @@ mod tests {
         };
         assert!((weight - 0.5).abs() < 1e-6, "{weight}");
         assert_eq!(flow, None);
+    }
+
+    /// A clip cut from a track of another timeline hands the compositor a picture made of the
+    /// scene of that track at the frame that it shows, of the size of that timeline, whose
+    /// layers are of the clips of that timeline, by their own ids, each picture read as that
+    /// clip reads it.
+    #[test]
+    fn a_clip_cut_from_another_timeline_hands_the_compositor_the_scene_of_its_track() {
+        use columbina_model::{Clip, Time, Timeline, Track};
+        let Some(mut project) = slowed(columbina_model::retime::RetimeProcess::Nearest) else {
+            return;
+        };
+        // The clip of [`slowed`], its media from picture 4 at half its speed, moved to track
+        // `V9` of `t9`, of 1280 × 720; and in its place `c4`, cut from that track from its
+        // frame 2.
+        let inner = project.timelines[0].tracks[0].clips.remove(0);
+        let rate = project.timelines[0].rate;
+        let mut other = Timeline::new("t9", "Angles", rate);
+        (other.width, other.height) = (1280, 720);
+        other.tracks = vec![Track::new("V9", TrackKind::Video).with_clips(vec![inner])];
+        project.timelines.push(other);
+        let begins = Time {
+            ticks: 2 * i64::from(rate.den) * 1024,
+            scale: rate.num * 1024,
+        };
+        let nested = Clip::of_nested("c4", "t9", "V9", begins, 0, 10);
+        project.timelines[0].tracks[0].clips = vec![nested];
+        let sources = Sources::new(Hardware::Off, Arc::new(|_, _| {}));
+        // Frame 1 of the timeline is frame 3 of `t9`, where `c1` shows the place 5.5 of its
+        // media: picture 5, by Nearest.
+        let (scene, clips) = scene(&project, &project.timelines[0], 1, &sources).unwrap();
+        assert_eq!(clips, ["c4"]);
+        let Source::Scene(inner) = &scene.layers[0].source else {
+            panic!("a picture made of the scene of the other timeline");
+        };
+        assert_eq!(
+            (inner.frame, inner.clips.as_slice()),
+            (3, ["c1".to_owned()].as_slice())
+        );
+        assert_eq!((inner.scene.width, inner.scene.height), (1280, 720));
+        let Source::Picture(picture, _) = &inner.scene.layers[0].source else {
+            panic!("the picture of the clip inside");
+        };
+        assert_eq!(picture.frame, 5);
     }
 
     /// A clip at half its speed whose Retime Process is Optical Flow is exported so: a frame

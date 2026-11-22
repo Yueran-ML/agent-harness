@@ -176,7 +176,7 @@ use crate::audio::{
     TrackGroup, Vca,
 };
 use crate::color_management::{Levels, LutPair};
-use crate::footage::{footage, Footage};
+use crate::footage::{footage, nested_place, nested_scale, Footage};
 use crate::fusion::{
     Composition, LEAST_REGION_POINTS, LONGEST_FONT, MOST_CHARACTERS, MOST_NODES, MOST_POINTS,
     MOST_REGION_POINTS, MOST_TRACKERS,
@@ -4100,9 +4100,17 @@ fn set_timeline(project: &mut Project, id: &str, set: TimelineSettings) -> Resul
     swap(&mut new.sample_rate, set.sample_rate);
     swap(&mut new.start_timecode, set.start_timecode);
     check_settings(&new)?;
-    if new.rate != old.rate {
+    let (from, to) = (old.rate, new.rate);
+    if to != from {
         for track in &old.tracks {
-            check_track(project, new.rate, track)?;
+            check_track(project, to, track)?;
+        }
+        // The clips cut from it are kept at its frames in the scale of the new rate, which
+        // must have one.
+        let cut_from =
+            clips_of(project).any(|c| c.nested().is_some_and(|(timeline, _)| timeline == id));
+        if cut_from && nested_scale(to).is_none() {
+            return Err(range("rate"));
         }
     }
     let inverse = Op::SetTimeline {
@@ -4117,7 +4125,37 @@ fn set_timeline(project: &mut Project, id: &str, set: TimelineSettings) -> Resul
     let timeline = &mut project.timelines[t];
     new.tracks = std::mem::take(&mut timeline.tracks);
     *timeline = new;
+    if to != from {
+        renumber_nested(project, id, from, to);
+    }
     Ok(inverse)
+}
+
+/// Keep what the clips that are cut from a track of timeline `id` show once its rate is
+/// changed from `from` to `to`: the place where each begins and the places of its markers are
+/// counted in the scale of `to` ([`nested_place`]), at the same frames of the timeline, whose
+/// clips keep theirs. So the inverse, which changes the rate back, puts them back.
+fn renumber_nested(project: &mut Project, id: &str, from: Rate, to: Rate) {
+    let Some(scale) = nested_scale(to) else {
+        return;
+    };
+    let tracks = project.timelines.iter_mut().flat_map(|t| &mut t.tracks);
+    for clip in tracks.flat_map(|track| &mut track.clips) {
+        if !clip.nested().is_some_and(|(timeline, _)| timeline == id) {
+            continue;
+        }
+        if let Some(begins) = clip.source_in_mut() {
+            *begins = Time {
+                ticks: nested_place(begins.ticks, from, to),
+                scale,
+            };
+        }
+        for marker in &mut clip.markers {
+            let end = nested_place(marker.at.saturating_add(marker.length), from, to);
+            marker.at = nested_place(marker.at, from, to);
+            marker.length = end.saturating_sub(marker.at);
+        }
+    }
 }
 
 /// The settings of a track that a [`Op::SetTrack`] sets.
@@ -5275,9 +5313,11 @@ fn check_clip_in(
 /// Check what a clip of a track of `kind`, on a timeline of `rate`, is cut from where that is
 /// `track` of the other timeline `timeline`, from `source_in` ([`Source::Nested`]): the
 /// timeline and its track are there, the track is of the kind of the track of the clip, which
-/// is of picture or of sound, and the clip shows nothing from before the first frame of that
-/// timeline. How long that timeline is now is not looked at, so that a project is read as it
-/// was written after that timeline was made shorter: past its end the clip shows nothing.
+/// is of picture or of sound, the place where the clip begins counts the frames of that
+/// timeline in parts ([`crate::footage::nested_scale`]), and the clip shows nothing from
+/// before the first frame of that timeline. How long that timeline is now is not looked at, so
+/// that a project is read as it was written after that timeline was made shorter: past its end
+/// the clip shows nothing.
 ///
 /// That the other timeline does not show the timeline of the clip is checked where the
 /// timeline of the clip is known ([`not_inside_itself`]).
@@ -5310,8 +5350,16 @@ fn check_nested(
         };
         return Err(OpError::WrongTrack { what, kind });
     }
-    if source_in.scale == 0 {
+    // The place where it begins counts the frames of that timeline in parts, so that each of
+    // its frames is a whole number of ticks.
+    let Some(scale) = nested_scale(other.rate) else {
         return Err(range("source_in"));
+    };
+    if source_in.scale != scale {
+        return Err(OpError::Scale {
+            scale: source_in.scale,
+            media_scale: scale,
+        });
     }
     // What it shows at its speed, or along its speed points, from where it begins.
     let Some(shown) = span::shown(clip, 0, 0, rate, source_in.scale) else {

@@ -488,13 +488,13 @@ impl TrackLookup {
                 project,
                 track,
                 (transition, left, right),
-                (frame, span.start),
+                (frame, span.start, 0),
                 layers,
             );
             return;
         }
         if let Some(clip) = self.clip_at(track, frame) {
-            layers.extend(layer(t, project, track, clip, frame, 1.0));
+            layers.extend(layer(t, project, track, clip, frame, (1.0, 0)));
         }
     }
 

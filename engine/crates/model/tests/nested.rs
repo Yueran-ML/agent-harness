@@ -4,16 +4,25 @@
 use columbina_model::footage::footage;
 use columbina_model::resolve::video_at;
 use columbina_model::{
-    apply, expand, Clip, Edge, Edit, EditError, Expansion, Invalid, Op, OpError, Project, Rate,
-    Source, Time, Timeline, Track, TrackKind,
+    apply, expand, Clip, Edge, Edit, EditError, Expansion, Invalid, Marker, Op, OpError, Project,
+    Rate, Source, Time, Timeline, Track, TrackKind,
 };
 use serde_json::json;
 
-/// A place `ticks` into a source, in the ticks of the sample.
+/// A place `ticks` into the media of the sample, in the ticks of its scale.
 const fn at(ticks: i64) -> Time {
     Time {
         ticks,
         scale: 15360,
+    }
+}
+
+/// A place `ticks` into a timeline of 25 frames a second, as a clip cut from a track of it
+/// begins at: in ticks of its frames in 1024 parts, 25600 a second.
+const fn place(ticks: i64) -> Time {
+    Time {
+        ticks,
+        scale: 25600,
     }
 }
 
@@ -51,7 +60,7 @@ fn insert(timeline: &str, track: &str, clip: Clip) -> Op {
 /// A clip `id` of track `track` of timeline `timeline` from its first frame, at frame 100
 /// for 50 frames.
 fn nested(id: &str, timeline: &str, track: &str) -> Clip {
-    Clip::of_nested(id, timeline, track, at(0), 100, 50)
+    Clip::of_nested(id, timeline, track, place(0), 100, 50)
 }
 
 /// The project with clip `c4` on `V1` of `t1`, cut from `V2` of `t2`.
@@ -78,7 +87,7 @@ fn a_clip_of_a_track_of_another_timeline_is_written_by_its_timeline_its_track_an
             "kind": "nested",
             "timeline": "t2",
             "track": "V2",
-            "in": { "ticks": 0, "scale": 15360 },
+            "in": { "ticks": 0, "scale": 25600 },
         })
     );
     let read: Project = serde_json::from_value(value).unwrap();
@@ -88,7 +97,7 @@ fn a_clip_of_a_track_of_another_timeline_is_written_by_its_timeline_its_track_an
         clip.nested().map(|(t, r)| (t.as_str(), r.as_str())),
         Some(("t2", "V2"))
     );
-    assert_eq!((clip.media(), clip.source_in()), (None, Some(at(0))));
+    assert_eq!((clip.media(), clip.source_in()), (None, Some(place(0))));
     // What is read is written as it was.
     let again = serde_json::to_string(&read).unwrap();
     let once_more: Project = serde_json::from_str(&again).unwrap();
@@ -111,19 +120,19 @@ fn a_project_without_such_a_clip_is_written_as_it_was_before_there_were_any() {
 #[test]
 fn a_source_of_a_kind_that_is_not_known_or_with_a_field_too_many_is_not_read() {
     let read = |source: serde_json::Value| serde_json::from_value::<Source>(source);
-    let good = json!({ "kind": "nested", "timeline": "t2", "track": "V2", "in": at(0) });
+    let good = json!({ "kind": "nested", "timeline": "t2", "track": "V2", "in": place(0) });
     assert_eq!(
         read(good).unwrap(),
         Source::Nested {
             timeline: "t2".into(),
             track: "V2".into(),
-            source_in: at(0),
+            source_in: place(0),
         }
     );
     let more =
-        json!({ "kind": "nested", "timeline": "t2", "track": "V2", "in": at(0), "angle": 1 });
+        json!({ "kind": "nested", "timeline": "t2", "track": "V2", "in": place(0), "angle": 1 });
     assert!(read(more).is_err());
-    let less = json!({ "kind": "nested", "timeline": "t2", "in": at(0) });
+    let less = json!({ "kind": "nested", "timeline": "t2", "in": place(0) });
     assert!(read(less).is_err());
 }
 
@@ -154,7 +163,7 @@ fn a_project_whose_clip_names_a_timeline_that_is_gone_is_not_read_and_the_clip_i
         project.timelines[0].tracks[0].clips[1].source = Source::Nested {
             timeline: "t9".into(),
             track: "V2".into(),
-            source_in: at(0),
+            source_in: place(0),
         };
     });
     assert_eq!(
@@ -204,7 +213,7 @@ fn a_clip_does_not_begin_before_the_first_frame_of_the_other_timeline() {
     early.source = Source::Nested {
         timeline: "t2".into(),
         track: "V2".into(),
-        source_in: at(-1),
+        source_in: place(-1),
     };
     assert_eq!(
         apply(&mut project, insert("t1", "V1", early.clone())),
@@ -214,7 +223,7 @@ fn a_clip_does_not_begin_before_the_first_frame_of_the_other_timeline() {
     early.source = Source::Nested {
         timeline: "t2".into(),
         track: "V2".into(),
-        source_in: at(15360 * 3600),
+        source_in: place(25600 * 3600),
     };
     apply(&mut project, insert("t1", "V1", early)).unwrap();
 }
@@ -303,18 +312,21 @@ fn a_timeline_and_a_track_that_a_clip_is_cut_from_stay_until_the_clip_is_gone() 
 }
 
 #[test]
-fn what_such_a_clip_shows_is_not_found_yet_so_it_gives_no_layer_and_it_has_footage() {
+fn such_a_clip_gives_a_layer_of_what_the_other_timeline_shows_and_it_has_footage() {
     let project = with_nested();
     let timeline = &project.timelines[0];
     let clip = &timeline.tracks[0].clips[1];
-    // Frame 120 is inside the clip, and inside nothing else of the track.
-    assert_eq!(video_at(timeline, &project, 120).len(), 0);
+    // Frame 120 is inside the clip, and inside nothing else of the track: its layer is a
+    // picture of the other timeline (`tests/nested_picture.rs`).
+    let layers = video_at(timeline, &project, 120);
+    assert_eq!(layers.len(), 1);
+    assert_eq!(layers[0].clip, "c4");
     assert_eq!(video_at(timeline, &project, 50).len(), 1);
     // It is cut from what lasts as the other timeline does, 100 frames of 25 a second, and
     // has the size of that timeline for its picture.
     let other = &project.timelines[1];
     let found = footage(&project, clip).unwrap();
-    assert_eq!(found.duration, at(100 * 15360 / 25));
+    assert_eq!(found.duration, place(100 * 1024));
     assert_eq!(
         found.picture.map(|picture| (picture.rate, picture.size)),
         Some((other.rate, (other.width, other.height)))
@@ -369,7 +381,7 @@ fn such_a_clip_is_given_another_track_of_its_timeline_and_no_other_source() {
         let op = json!({ "op": "set_clip", "timeline": "t1", "id": "c4", "source": source });
         serde_json::from_value(op).unwrap()
     };
-    let of = |timeline: &str, track: &str| json!({ "kind": "nested", "timeline": timeline, "track": track, "in": at(15360) });
+    let of = |timeline: &str, track: &str| json!({ "kind": "nested", "timeline": timeline, "track": track, "in": place(1024) });
     // Another angle: another track of the same timeline, from another place in it.
     let back = apply(&mut project, to(of("t2", "V3"))).unwrap();
     let clip = &project.timelines[0].tracks[0].clips[1];
@@ -377,7 +389,7 @@ fn such_a_clip_is_given_another_track_of_its_timeline_and_no_other_source() {
         clip.nested().map(|(t, r)| (t.as_str(), r.as_str())),
         Some(("t2", "V3"))
     );
-    assert_eq!(clip.source_in(), Some(at(15360)));
+    assert_eq!(clip.source_in(), Some(place(1024)));
     apply(&mut project, back).unwrap();
     assert_eq!(project, before);
     // Not a track of another kind, another timeline, or media.
@@ -395,5 +407,80 @@ fn such_a_clip_is_given_another_track_of_its_timeline_and_no_other_source() {
     );
     let media = json!({ "kind": "media", "media": "m1", "in": at(0) });
     assert_eq!(apply(&mut project, to(media)), Err(refused));
+    assert_eq!(project, before);
+}
+
+#[test]
+fn such_a_clip_begins_in_ticks_of_the_frames_of_the_other_timeline_in_1024_parts() {
+    let mut project = project();
+    let before = project.clone();
+    // In ticks of a second in 15360, a frame of 25 a second is 614.4 ticks: refused.
+    let mut seconds = nested("c4", "t2", "V2");
+    *seconds.source_in_mut().unwrap() = at(0);
+    assert_eq!(
+        apply(&mut project, insert("t1", "V1", seconds)),
+        Err(OpError::Scale {
+            scale: 15360,
+            media_scale: 25600
+        })
+    );
+    assert_eq!(project, before);
+    // In 25600 a second, a frame is 1024 ticks, and a place between two frames is a tick.
+    let mut between = nested("c4", "t2", "V2");
+    *between.source_in_mut().unwrap() = place(10 * 1024 + 512);
+    apply(&mut project, insert("t1", "V1", between)).unwrap();
+}
+
+/// Set the rate of timeline `t2` to `rate`, and nothing else.
+fn set_rate(rate: Rate) -> Op {
+    Op::SetTimeline {
+        id: "t2".into(),
+        name: None,
+        rate: Some(rate),
+        width: None,
+        height: None,
+        sample_rate: None,
+        start_timecode: None,
+    }
+}
+
+#[test]
+fn a_change_of_the_rate_of_a_timeline_keeps_the_clips_cut_from_it_at_its_frames_and_back() {
+    let mut project = with_nested();
+    // `c4` begins half way into frame 10 of `t2`, and has a marker over its frames 20 to 23.
+    let clip = &mut project.timelines[0].tracks[0].clips[1];
+    *clip.source_in_mut().unwrap() = place(10 * 1024 + 512);
+    clip.markers.push(Marker {
+        length: 4 * 1024,
+        ..Marker::at("k1", 20 * 1024)
+    });
+    project.validate().unwrap();
+    let before = project.clone();
+    let back = apply(
+        &mut project,
+        set_rate(Rate {
+            num: 30000,
+            den: 1001,
+        }),
+    )
+    .unwrap();
+    // At 30000/1001 the scale is 30000 * 1024 a second, and a frame lasts 1001 * 1024 ticks
+    // of it: the clip begins as far into frame 10, and the marker is over the same frames.
+    let frame = 1001 * 1024;
+    let clip = &project.timelines[0].tracks[0].clips[1];
+    assert_eq!(
+        clip.source_in(),
+        Some(Time {
+            ticks: 10 * frame + 512 * 1001,
+            scale: 30000 * 1024
+        })
+    );
+    assert_eq!(
+        (clip.markers[0].at, clip.markers[0].length),
+        (20 * frame, 4 * frame)
+    );
+    project.validate().unwrap();
+    // Changed back, they are where they were, to the tick.
+    apply(&mut project, back).unwrap();
     assert_eq!(project, before);
 }

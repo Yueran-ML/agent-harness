@@ -262,6 +262,32 @@ pub enum Source {
     /// The source is one of the other kinds: that of a composition within it is taken in its
     /// place ([`Source::own`]).
     Fused(Box<Fusion>),
+    /// A picture made of a scene of its own: what a track of another timeline shows at a frame,
+    /// of a clip that is cut from it (`columbina_model::resolve::Nested`). Its layers are put
+    /// together, from the bottom up, on a canvas of its size that is black at first, each
+    /// through its input transform and its grade, as the layers of a frame are; it has no
+    /// timeline grade, subtitles or output transform of its own, so that the canvas is in the
+    /// working space of the timeline. That canvas is drawn before the layers of the scene that
+    /// holds it ([`Compositor::render`]) and is then the picture of the layer, fitted to the
+    /// canvas as a picture of its size is, to which the grade of the layer (and not its input
+    /// transform: it is in the working space already), its crop, its transform, its composite
+    /// mode and its opacity are done, as they are to what comes out of a composition. A
+    /// composition of the layer reads it as its source.
+    Scene(Box<Inner>),
+}
+
+/// The scene of a picture that is made of one ([`Source::Scene`]), with what whoever grades it
+/// needs: the clip of each of its layers and the frame that it shows. The compositor reads
+/// neither.
+#[derive(Clone, Debug)]
+pub struct Inner {
+    /// The scene, of the size of the picture.
+    pub scene: Scene,
+    /// The clip of each of its layers, at its place (the colour of a dip names its
+    /// transition).
+    pub clips: Vec<String>,
+    /// The frame of its timeline that it shows, which the grades of its clips are at.
+    pub frame: i64,
 }
 
 impl Source {
@@ -282,6 +308,15 @@ impl Source {
             source = &fusion.source;
         }
         source
+    }
+
+    /// The source of the clip itself, as [`Source::own`] finds it, to be changed: for whoever
+    /// grades the layers of a picture made of a scene ([`Source::Scene`]).
+    pub fn own_mut(&mut self) -> &mut Source {
+        match self {
+            Source::Fused(fusion) => fusion.source.own_mut(),
+            other => other,
+        }
     }
 }
 
@@ -1513,6 +1548,10 @@ struct Layered {
     /// Whether a layer is drawn of its source alone, the pipeline of the passes of its
     /// composition being made.
     waiting: bool,
+    /// The canvas of each layer whose source is a picture made of a scene ([`Source::Scene`]),
+    /// drawn before the layers, by the place of the layer; none of any other. Each is taken by
+    /// the one draw that reads it.
+    canvases: Vec<Option<wgpu::TextureView>>,
 }
 
 /// The source of a clip that has a composition, drawn alone into a texture of the
@@ -1883,7 +1922,7 @@ fn pictures_of(source: &Source) -> Option<Pictures<'_>> {
                 flow,
             })
         }
-        Source::Title(_) | Source::Color(_) | Source::Fused(_) => None,
+        Source::Title(_) | Source::Color(_) | Source::Fused(_) | Source::Scene(_) => None,
     }
 }
 
@@ -2521,7 +2560,13 @@ impl Compositor {
             .retain(|_, kept| kept.used.saturating_add(1) >= now);
         let canvas = (f64::from(scene.width), f64::from(scene.height));
         let whole = [0.0, 0.0, canvas.0, canvas.1];
-        let mut laid = Layered::default();
+        // The pictures made of scenes of their own, each composed into a canvas of its own
+        // before the layers that read them; the targets are kept until the frame is drawn.
+        let (canvases, _inner) = self.inner_canvases(scene)?;
+        let mut laid = Layered {
+            canvases,
+            ..Layered::default()
+        };
         if let Err(error) = self.layers(scene, canvas, whole, &mut laid) {
             self.give_back(laid.draws, laid.sources);
             return Err(error);
@@ -2540,6 +2585,7 @@ impl Compositor {
             filters,
             waiting: fusing,
             free: _,
+            canvases: _,
         } = laid;
         // The stages over the canvas, where they do something.
         let size = (scene.width, scene.height);
@@ -3982,6 +4028,40 @@ impl Compositor {
         Ok(offsets)
     }
 
+    /// The canvas of each layer of `scene` whose source, or the source of whose composition, is
+    /// a picture made of a scene of its own ([`Source::Scene`]): that scene composed into a
+    /// canvas of its size ([`Target::preview`], of half floats, black at first), by the place
+    /// of the layer, none for any other; and the targets that hold them, which are to be kept
+    /// until the frame that reads them is drawn. The scenes within such a scene are composed
+    /// as it is, first.
+    fn inner_canvases(
+        &mut self,
+        scene: &Scene,
+    ) -> Result<(Vec<Option<wgpu::TextureView>>, Vec<Target>), ComposeError> {
+        let mut views = Vec::with_capacity(scene.layers.len());
+        let mut kept = Vec::new();
+        for (index, layer) in scene.layers.iter().enumerate() {
+            let Source::Scene(inner) = layer.source.own() else {
+                views.push(None);
+                continue;
+            };
+            let failed = |message: String| ComposeError::Layer {
+                layer: index,
+                message,
+            };
+            let (width, height) = (inner.scene.width, inner.scene.height);
+            let target = Target::preview(&self.gpu, width, height)
+                .map_err(|error| failed(error.to_string()))?;
+            self.render(&inner.scene, &target)?;
+            let view = target
+                .texture()
+                .create_view(&wgpu::TextureViewDescriptor::default());
+            views.push(Some(view));
+            kept.push(target);
+        }
+        Ok((views, kept))
+    }
+
     /// The draws and uniforms of the layers of a scene, and what is done first for the
     /// neighbourhoods of each. The planes taken for pictures are in its draws, to be given back,
     /// whatever comes of it.
@@ -4021,6 +4101,30 @@ impl Compositor {
                 }
             } else {
                 None
+            };
+            // A picture made of a scene of its own, shown as it is (of a layer without a
+            // composition, or one that shows its source): its canvas, drawn before the
+            // layers, laid as what comes out of a composition is, in the working space
+            // already.
+            let composed = match (composed, layer.source.own()) {
+                (None, Source::Scene(inner)) => {
+                    let Some(view) = laid.canvases.get_mut(index).and_then(Option::take) else {
+                        continue;
+                    };
+                    let size = (inner.scene.width, inner.scene.height);
+                    let frame = fit(canvas, (f64::from(size.0), f64::from(size.1)));
+                    let Some(kept) = layer.crop.kept(frame) else {
+                        continue;
+                    };
+                    Some(Outcome {
+                        view,
+                        size,
+                        frame,
+                        kept,
+                        early: true,
+                    })
+                }
+                (composed, _) => composed,
             };
             // Blended with what is under it, where its mode is not Normal and a layer is
             // drawn before it: the first has nothing under it, and is laid as it is.
@@ -4335,8 +4439,9 @@ impl Compositor {
                     }
                 }
                 // The source of a clip is never what comes out of a composition
-                // ([`Source::own`]).
-                Source::Fused(_) => {}
+                // ([`Source::own`]); a picture made of a scene is laid above, as what comes
+                // out of one is.
+                Source::Fused(_) | Source::Scene(_) => {}
             }
         }
         Ok(())
@@ -4974,6 +5079,16 @@ impl Compositor {
                 };
                 let mut values = layer_uniform(&place, own, quad, 1.0, 1.0, 1, Some([1.0; 4]));
                 window_canvas(&mut values, quad, own);
+                (Draw::Texture(view, false), values)
+            }
+            // Its canvas, drawn before the layers ([`Compositor::inner_canvases`]), over the
+            // whole of the composition as a colour is: in the working space already, so that
+            // the input transform of the layer, which is none, is all that is done to it.
+            Source::Scene(_) => {
+                let Some(view) = laid.canvases.get_mut(index).and_then(Option::take) else {
+                    return Ok(None);
+                };
+                let values = layer_uniform(&place, own, whole, 1.0, 1.0, 1, Some([1.0; 4]));
                 (Draw::Texture(view, false), values)
             }
             // The source of a clip is never what comes out of a composition.

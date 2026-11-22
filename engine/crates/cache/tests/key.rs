@@ -579,6 +579,15 @@ const fn at(ticks: i64) -> Time {
     }
 }
 
+/// A place `ticks` into a timeline of 25 frames a second, as a clip cut from a track of it
+/// begins at: in ticks of its frames in 1024 parts, 25600 a second.
+const fn frames(ticks: i64) -> Time {
+    Time {
+        ticks,
+        scale: 25600,
+    }
+}
+
 /// The sample with another timeline, `t2`, whose track `V2` holds the clips `c5`, over its
 /// frames 0 to 49, and `c6`, over 50 to 99, and whose track `V3` holds the clip `c7`; and,
 /// on a second track of picture of the sample's timeline, the clip `c4`, which is cut from
@@ -600,7 +609,7 @@ fn with_nested() -> Project {
         )]),
     ];
     project.timelines.push(other);
-    let nested = Clip::of_nested("c4", "t2", "V2", at(0), 0, 50);
+    let nested = Clip::of_nested("c4", "t2", "V2", frames(0), 0, 50);
     let above = Track::new("V9", TrackKind::Video).with_clips(vec![nested]);
     project.timelines[0].tracks.push(above);
     project
@@ -722,7 +731,7 @@ fn timelines_that_show_each_other_have_keys_all_the_same_and_the_same_made_twice
     // ends: a track is followed into what it shows no deeper than a bound.
     let ring = || {
         let mut project = with_nested();
-        let back = Clip::of_nested("c8", "t1", "V9", at(0), 100, 50);
+        let back = Clip::of_nested("c8", "t1", "V9", frames(0), 100, 50);
         project.timelines[1].tracks[0].clips.push(back);
         project
     };
@@ -730,4 +739,42 @@ fn timelines_that_show_each_other_have_keys_all_the_same_and_the_same_made_twice
     let other = keys(&ring());
     assert_eq!(one.clip("c4"), other.clip("c4"));
     assert_ne!(one.clip("c4"), keys(&with_nested()).clip("c4"));
+}
+
+#[test]
+fn what_is_beside_a_clip_inside_another_timeline_is_in_the_keys_of_the_clip_cut_from_its_track() {
+    // `c5` lies on `V2` of `t2`, which `c4` is cut from: the tier and the RAW settings that
+    // `c5` is read with, asked by its own id, decide the pictures of `c4`.
+    let project = with_nested();
+    let before = keys(&project).clip("c4").unwrap();
+    let inside = |beside: Beside| {
+        let mut outside = Outside::default();
+        outside.clips.insert("c5".into(), beside);
+        keys_with(&project, Engine::of_this_build(false), &outside)
+            .clip("c4")
+            .unwrap()
+    };
+    let raw = inside(Beside {
+        raw: Some(json!({ "iso": 800 })),
+        ..Beside::default()
+    });
+    let tier = inside(Beside {
+        tier: 1,
+        ..Beside::default()
+    });
+    for now in [raw, tier] {
+        assert_ne!(now.source(), before.source());
+        assert_ne!(now.whole(), before.whole());
+    }
+    // What is beside `c7`, on a track of `t2` that `c4` is not cut from, is not.
+    let mut outside = Outside::default();
+    outside.clips.insert(
+        "c7".into(),
+        Beside {
+            tier: 1,
+            ..Beside::default()
+        },
+    );
+    let elsewhere = keys_with(&project, Engine::of_this_build(false), &outside);
+    assert_eq!(elsewhere.clip("c4"), Some(before));
 }

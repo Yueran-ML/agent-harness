@@ -8,7 +8,7 @@ use std::sync::{mpsc, Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use columbina_compose::{
-    Compositor, LayerColor, Scene, SceneLayer, Source as LayerSource, Target, Text,
+    Compositor, Inner, LayerColor, Scene, SceneLayer, Source as LayerSource, Target, Text,
 };
 use columbina_media::Hardware;
 use columbina_model::project::{Clip, Track, TrackKind};
@@ -614,6 +614,17 @@ struct Worker {
     epoch: Instant,
     settle: Option<Instant>,
     told: Option<Instant>,
+}
+
+/// How the pictures inside a picture made of what a track of another timeline shows were read
+/// ([`Worker::nested_scene`]).
+struct Within {
+    /// Whether each is the very picture asked for.
+    exact: bool,
+    /// Whether any is of the original.
+    original: bool,
+    /// Whether any is of a proxy.
+    proxy: bool,
 }
 
 impl Worker {
@@ -2237,6 +2248,25 @@ impl Worker {
                     let source = crate::render::picture_source(read.picture, second, read.rotation);
                     (source, color)
                 }
+                // A picture made of what a track of another timeline shows: its layers read by
+                // the reader of this track, by their own clips, as these are.
+                resolve::Content::Nested(nested) => {
+                    let shown = nested.frame;
+                    let asked = (frame, blocking, scrubbing, until);
+                    let (inner, inner_clips, within) =
+                        self.nested_scene(&project, *nested, &layer.track, asked);
+                    exact &= within.exact;
+                    late |= !within.exact;
+                    original |= within.original;
+                    proxy |= within.proxy;
+                    editable &= within.exact;
+                    let inner = Inner {
+                        scene: inner,
+                        clips: inner_clips,
+                        frame: shown,
+                    };
+                    (LayerSource::Scene(Box::new(inner)), LayerColor::default())
+                }
             };
             // A clip that has a composition shows what comes out of it, made of its source.
             let source = match layer.fusion {
@@ -2318,6 +2348,131 @@ impl Worker {
             _ => Source::Original,
         });
         Ok(snapshot)
+    }
+
+    /// The picture made of what a track of another timeline shows ([`resolve::Nested`]), for a
+    /// layer of track `track` of this timeline at `frame`: the scene of its layers, not yet
+    /// graded, of the size of that timeline, and the clip of each, by its own id. Each picture
+    /// is read by the reader of `track`, which was asked for it by the clip of that timeline
+    /// whose layer it is (`ahead::want_all`), as [`Worker::draw_inner`] reads those of its own
+    /// layers, waiting until `until` where `blocking`; with the second picture of a clip that
+    /// mixes two, where it is read and not `scrubbing`. A picture that is not read in time is
+    /// left out, and the scene is then not exact: nothing of a frame before is shown inside it.
+    #[allow(
+        clippy::too_many_lines,
+        reason = "each kind of layer, as draw_inner reads them"
+    )]
+    fn nested_scene(
+        &self,
+        project: &Project,
+        nested: resolve::Nested,
+        track: &str,
+        (frame, blocking, scrubbing, until): (i64, bool, bool, Instant),
+    ) -> (Scene, Vec<String>, Within) {
+        let mut scene = Scene {
+            width: nested.size.0,
+            height: nested.size.1,
+            ..Scene::default()
+        };
+        let mut clips = Vec::new();
+        let mut within = Within {
+            exact: true,
+            original: false,
+            proxy: false,
+        };
+        let timeline = project.timelines.iter().find(|t| t.id == nested.timeline);
+        let fetch = |want: &Want| {
+            self.readers.get(track).and_then(|reader| {
+                if blocking {
+                    reader.wait(
+                        self.generation,
+                        want,
+                        !scrubbing,
+                        until.saturating_duration_since(Instant::now()),
+                    )
+                } else {
+                    reader.ready(self.generation, want, true)
+                }
+            })
+        };
+        for layer in nested.layers {
+            let (source, color) = match layer.content {
+                resolve::Content::Color { rgba } => {
+                    (LayerSource::color(rgba), LayerColor::default())
+                }
+                resolve::Content::Title { text, style } => (
+                    LayerSource::Title(Text { text, style }),
+                    LayerColor::default(),
+                ),
+                resolve::Content::Media { media, tick } => {
+                    let want = Want {
+                        clip: layer.clip.clone(),
+                        media,
+                        tick,
+                        frame,
+                    };
+                    let Some(Ok(read)) = fetch(&want) else {
+                        within.exact = false;
+                        continue;
+                    };
+                    let second = match (layer.blend, scrubbing) {
+                        (Some(blend), false) => match fetch(&want.second(blend.tick)) {
+                            Some(Ok(second)) if second.exact => Some((second, blend)),
+                            Some(Err(_)) => None,
+                            _ => {
+                                within.exact = false;
+                                None
+                            }
+                        },
+                        _ => None,
+                    };
+                    within.exact &= read.exact;
+                    within.original |= read.source == Source::Original;
+                    within.proxy |= read.source == Source::Proxy;
+                    let color = crate::render::layer_color(&read.picture);
+                    let second = second.map(|(second, blend)| {
+                        within.original |= second.source == Source::Original;
+                        within.proxy |= second.source == Source::Proxy;
+                        crate::render::Second::of(&read, second, blend)
+                    });
+                    let source = crate::render::picture_source(read.picture, second, read.rotation);
+                    (source, color)
+                }
+                resolve::Content::Nested(deeper) => {
+                    let shown = deeper.frame;
+                    let asked = (frame, blocking, scrubbing, until);
+                    let (inner, inner_clips, below) =
+                        self.nested_scene(project, *deeper, track, asked);
+                    within.exact &= below.exact;
+                    within.original |= below.original;
+                    within.proxy |= below.proxy;
+                    let inner = Inner {
+                        scene: inner,
+                        clips: inner_clips,
+                        frame: shown,
+                    };
+                    (LayerSource::Scene(Box::new(inner)), LayerColor::default())
+                }
+            };
+            // A clip that has a composition shows what comes out of it, made of its source,
+            // its pictures of the size that the clip has on its own timeline.
+            let source = match (layer.fusion, timeline) {
+                (Some(composition), Some(timeline)) => {
+                    crate::render::composed(project, timeline, &layer.clip, source, composition)
+                }
+                _ => source,
+            };
+            scene.layers.push(SceneLayer {
+                source,
+                transform: layer.transform.into(),
+                opacity: layer.opacity,
+                color,
+                crop: layer.crop.into(),
+                composite: layer.composite,
+            });
+            clips.push(layer.clip);
+        }
+        (scene, clips, within)
     }
 
     /// Grade the layers of `scene`, of the clips `clips`, and its timeline, as they are at
@@ -2595,18 +2750,49 @@ fn demand(project: &Project, timeline: &columbina_model::Timeline) -> BTreeMap<S
         if track.kind != TrackKind::Video || !track.enabled {
             continue;
         }
-        let used: BTreeSet<&str> = track
+        let mut used: BTreeSet<&str> = track
             .clips
             .iter()
             .filter(|clip| clip.enabled)
             .filter_map(|clip| clip.media().map(String::as_str))
             .filter(|media| media_of(project, media).is_some())
             .collect();
+        // And the media under its clips cut from a track of another timeline, which the
+        // reader of this track reads too (`ahead::want_all`).
+        for clip in track.clips.iter().filter(|clip| clip.enabled) {
+            media_inside(project, clip, 0, &mut used);
+        }
         for media in used {
             *demand.entry(media.to_owned()).or_insert(0) += 1;
         }
     }
     demand
+}
+
+/// The media of the clips that `clip` shows, where it is cut from a track of another timeline
+/// of `project` ([`resolve::Nested`]), and of those that such clips show in their turn, as deep
+/// as they are drawn ([`columbina_model::footage::DEEPEST`]), into `into`.
+fn media_inside<'p>(project: &'p Project, clip: &Clip, depth: u8, into: &mut BTreeSet<&'p str>) {
+    let Some((timeline, track)) = clip.nested() else {
+        return;
+    };
+    if depth >= columbina_model::footage::DEEPEST {
+        return;
+    }
+    let tracks = project
+        .timelines
+        .iter()
+        .filter(|t| t.id == *timeline)
+        .flat_map(|t| &t.tracks);
+    let named = tracks.filter(|r| r.id == *track && r.kind == TrackKind::Video && r.enabled);
+    for inner in named.flat_map(|r| &r.clips).filter(|c| c.enabled) {
+        match inner.media() {
+            Some(media) if media_of(project, media).is_some() => {
+                into.insert(media.as_str());
+            }
+            _ => media_inside(project, inner, depth + 1, into),
+        }
+    }
 }
 
 /// Whether a timeline shows the same pictures in `after` as it did in `before`: the same
@@ -2629,6 +2815,52 @@ fn same_picture(
         && demand(after, now)
             .keys()
             .all(|id| media_of(before, id).map(seen) == media_of(after, id).map(seen))
+        && same_inside(before, after, now)
+}
+
+/// Whether each timeline that a clip of `now` is cut from a track of ([`resolve::Nested`]),
+/// and each that a clip of those is cut from in its turn, as deep as such a clip is drawn
+/// ([`columbina_model::footage::DEEPEST`]), is in `after` as it was in `before`, the whole of
+/// it, with the media of its clips: a change of any is drawn anew, its grades too, and is heard
+/// anew (`same_sound`), the channels of its clips too.
+fn same_inside(before: &Project, after: &Project, now: &columbina_model::Timeline) -> bool {
+    fn cut_from(timeline: &columbina_model::Timeline) -> Vec<String> {
+        let clips = timeline.tracks.iter().flat_map(|track| &track.clips);
+        clips
+            .filter_map(|clip| clip.nested().map(|(other, _)| other.clone()))
+            .collect()
+    }
+    let mut ahead = cut_from(now);
+    let mut visited: BTreeSet<String> = BTreeSet::new();
+    for _ in 0..columbina_model::footage::DEEPEST {
+        let mut next = Vec::new();
+        for id in ahead {
+            if !visited.insert(id.clone()) {
+                continue;
+            }
+            let was = before.timelines.iter().find(|t| t.id == id);
+            let is = after.timelines.iter().find(|t| t.id == id);
+            let (Some(was), Some(is)) = (was, is) else {
+                if was.is_some() != is.is_some() {
+                    return false;
+                }
+                continue;
+            };
+            let media = is.tracks.iter().flat_map(|track| &track.clips);
+            let same_media = media
+                .filter_map(Clip::media)
+                .all(|id| media_of(before, id).map(seen) == media_of(after, id).map(seen));
+            if was != is || !same_media {
+                return false;
+            }
+            next.extend(cut_from(is));
+        }
+        if next.is_empty() {
+            break;
+        }
+        ahead = next;
+    }
+    true
 }
 
 /// Whether the tracks of picture of `was` are those of `now`, but for the grades, the groups
@@ -2799,6 +3031,7 @@ pub(super) fn same_clips(
     if (was.rate, was.sample_rate) != (now.rate, now.sample_rate)
         || resolve::duration(was) != resolve::duration(now)
         || !same_chains(was, now)
+        || !same_inside(before, after, now)
     {
         return false;
     }

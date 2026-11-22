@@ -76,7 +76,7 @@ use std::time::Instant;
 use columbina_compose::grade::{CardLuts, GradeOptions, Look, LutCache, Prepared, Roots};
 use columbina_compose::ocio::CardOps;
 use columbina_compose::{
-    ColorOp, Compositor, Gpu, Interpolation, LayerColor, Scene, Stage, Target,
+    ColorOp, Compositor, Gpu, Inner, Interpolation, LayerColor, Scene, Source, Stage, Target,
 };
 use columbina_model::color_management::LutInterpolation;
 use columbina_model::grade::{Grade, NodeKind};
@@ -162,6 +162,10 @@ pub struct MissingLut {
 pub fn bypass(scene: &mut columbina_compose::Scene) {
     for layer in &mut scene.layers {
         layer.color.grade = Stage::default();
+        // And the grades of the clips of another timeline that a picture is made of.
+        if let Source::Scene(inner) = layer.source.own_mut() {
+            bypass(&mut inner.scene);
+        }
     }
     scene.grade = Stage::default();
 }
@@ -341,17 +345,21 @@ impl Grading {
         }
         let made = self.made;
         let timeline = &project.timelines[index];
-        self.media = video_clips(timeline)
-            .filter_map(|clip| match &clip.source {
+        // The clips of the timeline, and those of the tracks of other timelines that its clips
+        // are cut from, as deep as they are drawn: the layers of those are graded by their
+        // own clips, inside the pictures that they make (`Source::Scene`).
+        let shown = shown_clips(project, timeline);
+        self.media = shown
+            .iter()
+            .filter_map(|(clip, _)| match &clip.source {
                 ClipSource::Media { media, .. } => Some((clip.id.clone(), media.clone())),
                 // Drawn by the engine: coloured as graphics, with no media to read as.
                 // Each kind of source is named here, so that one that is added is given
                 // the media of its picture, and is not coloured as one that has none.
                 //
-                // A clip of a track of another timeline gives no layer yet (the model's
-                // `resolve` says so), so no layer is coloured by this table for it. When it
-                // gives one, the media of that layer is that of the clip under it at the
-                // frame, and is to be taken from the layer, not from this table.
+                // A clip of a track of another timeline shows a picture made of the layers
+                // of that track, each coloured by the media of its own clip, in this table
+                // too; the picture itself is in the working space already.
                 ClipSource::Title { .. } | ClipSource::Color { .. } | ClipSource::Nested { .. } => {
                     None
                 }
@@ -367,7 +375,7 @@ impl Grading {
             old_timeline = None;
         }
         self.timeline = self.ready(&timeline.grade, old_timeline.as_ref(), &mut missing);
-        for clip in video_clips(timeline) {
+        for &(clip, of) in &shown {
             let group = clip
                 .group
                 .as_ref()
@@ -405,7 +413,9 @@ impl Grading {
                 self.clips.insert(
                     clip.id.clone(),
                     ClipGrades {
-                        clock: KeyClock::of(clip, project, timeline.rate),
+                        // Of the timeline that the clip is on: a clip of another timeline
+                        // is graded at the frame of that timeline that its picture shows.
+                        clock: KeyClock::of(clip, project, of.rate),
                         pre,
                         own,
                         post,
@@ -478,6 +488,9 @@ impl Grading {
         scene.luma = self.options.luma;
         for (layer, clip) in scene.layers.iter_mut().zip(clips) {
             layer.color.grade = self.layer(clip.as_ref(), frame);
+            if let Source::Scene(inner) = layer.source.own_mut() {
+                self.grade_inner(inner);
+            }
         }
         scene.grade = Stage {
             ops: self
@@ -486,6 +499,33 @@ impl Grading {
                 .flat_map(|grade| grade.ops_at(at(frame)))
                 .collect(),
         };
+    }
+
+    /// Grade the layers of a picture made of what a track of another timeline shows
+    /// (`Source::Scene`): each by the media and the grades of its own clip, at the frame of
+    /// that timeline that it shows, as the layers of a frame are, first the layers of the
+    /// pictures within it. It has no timeline grade and no output transform: its canvas stays
+    /// in the working space, and the grade of the clip that shows it is done to it after.
+    fn grade_inner(&self, inner: &mut Inner) {
+        let Inner {
+            scene,
+            clips,
+            frame,
+        } = inner;
+        let media: Vec<Option<&str>> = clips
+            .iter()
+            .map(|clip| self.media.get(clip.as_str()).map(String::as_str))
+            .collect();
+        self.colour.apply(scene, &media);
+        scene.luma = self.options.luma;
+        scene.output = Stage::default();
+        scene.grade = Stage::default();
+        for (layer, clip) in scene.layers.iter_mut().zip(clips.iter()) {
+            layer.color.grade = self.layer(clip, *frame);
+            if let Source::Scene(deeper) = layer.source.own_mut() {
+                self.grade_inner(deeper);
+            }
+        }
     }
 
     /// Colour `scene`, what is burned into the pictures of an export after their output
@@ -886,6 +926,43 @@ fn at(frame: i64) -> f64 {
     frame as f64
 }
 
+/// The clips of the tracks of picture of `timeline`, each with the timeline that it is on; and,
+/// after them, those of every track of another timeline that a clip among them is cut from,
+/// followed as deep as `resolve` follows it ([`columbina_model::footage::DEEPEST`]), each
+/// track once.
+fn shown_clips<'p>(
+    project: &'p Project,
+    timeline: &'p Timeline,
+) -> Vec<(&'p columbina_model::Clip, &'p Timeline)> {
+    let mut shown: Vec<(&columbina_model::Clip, &Timeline)> =
+        video_clips(timeline).map(|clip| (clip, timeline)).collect();
+    let mut seen: std::collections::HashSet<(&str, &str)> = std::collections::HashSet::new();
+    let mut from = 0;
+    for _ in 0..columbina_model::footage::DEEPEST {
+        let to = shown.len();
+        let mut found = Vec::new();
+        for &(clip, _) in &shown[from..to] {
+            let Some((other, track)) = clip.nested() else {
+                continue;
+            };
+            if !seen.insert((other.as_str(), track.as_str())) {
+                continue;
+            }
+            let Some(of) = project.timelines.iter().find(|t| t.id == *other) else {
+                continue;
+            };
+            let named = of.tracks.iter().filter(|r| r.id == *track);
+            found.extend(named.flat_map(|r| &r.clips).map(|clip| (clip, of)));
+        }
+        if found.is_empty() {
+            break;
+        }
+        shown.extend(found);
+        from = to;
+    }
+    shown
+}
+
 /// The clips of the tracks of picture of a timeline.
 fn video_clips(timeline: &Timeline) -> impl Iterator<Item = &columbina_model::Clip> {
     timeline
@@ -926,5 +1003,88 @@ mod tests {
             library_of(Some(&list), Some(home)),
             vec![PathBuf::from(a), PathBuf::from(b)]
         );
+    }
+
+    /// The sample with another timeline, `t2`, of 50 frames a second, whose track `V2` holds
+    /// `c3` of the sample's media and whose track `V3` holds `c5`; and, on the sample's
+    /// timeline, `c4`, cut from `V2` of `t2`.
+    fn with_nested() -> Project {
+        use columbina_model::project::{Clip, Track};
+        use columbina_model::{Rate, Time};
+        let mut project = Project::sample();
+        let mut other = Timeline::new("t2", "Angles", Rate { num: 50, den: 1 });
+        let media = Time {
+            ticks: 0,
+            scale: 15360,
+        };
+        other.tracks = vec![
+            Track::new("V2", TrackKind::Video)
+                .with_clips(vec![Clip::of_media("c3", "m1", media, 0, 100)]),
+            Track::new("V3", TrackKind::Video)
+                .with_clips(vec![Clip::of_media("c5", "m1", media, 0, 100)]),
+        ];
+        project.timelines.push(other);
+        let begins = Time {
+            ticks: 0,
+            scale: 50 * 1024,
+        };
+        let nested = Clip::of_nested("c4", "t2", "V2", begins, 200, 50);
+        project.timelines[0].tracks[0].clips.push(nested);
+        project
+    }
+
+    #[test]
+    fn the_clips_graded_are_those_of_the_timeline_and_those_inside_the_tracks_that_it_shows() {
+        let project = with_nested();
+        let shown = shown_clips(&project, &project.timelines[0]);
+        let ids: Vec<(&str, &str)> = shown
+            .iter()
+            .map(|(clip, of)| (clip.id.as_str(), of.id.as_str()))
+            .collect();
+        let mine: Vec<(&str, &str)> = video_clips(&project.timelines[0])
+            .map(|clip| (clip.id.as_str(), "t1"))
+            .collect();
+        // Those of the timeline first, then `c3` of `V2`, with the timeline that it is on,
+        // whose rate its grade is kept by; `c5`, of a track that no clip shows, is not.
+        assert_eq!(ids[..mine.len()], mine[..]);
+        assert_eq!(ids[mine.len()..], [("c3", "t2")]);
+    }
+
+    #[test]
+    fn bypass_takes_away_the_grades_of_the_clips_inside_a_picture_of_another_timeline_too() {
+        use columbina_compose::{SceneLayer, Transform};
+        let graded = Stage {
+            ops: vec![ColorOp::default()],
+        };
+        let layer = |source: Source| SceneLayer {
+            source,
+            transform: Transform::NONE,
+            opacity: 1.0,
+            color: LayerColor {
+                grade: graded.clone(),
+                ..LayerColor::default()
+            },
+            crop: columbina_compose::Crop::default(),
+            composite: columbina_model::grade::Composite::Normal,
+        };
+        let inner = Scene {
+            layers: vec![layer(Source::Color([0.0, 0.0, 0.0, 1.0]))],
+            ..Scene::default()
+        };
+        let nested = Source::Scene(Box::new(Inner {
+            scene: inner,
+            clips: vec!["c3".into()],
+            frame: 0,
+        }));
+        let mut scene = Scene {
+            layers: vec![layer(nested)],
+            ..Scene::default()
+        };
+        bypass(&mut scene);
+        assert_eq!(scene.layers[0].color.grade.ops.len(), 0);
+        let Source::Scene(inner) = &scene.layers[0].source else {
+            panic!("the picture of the other timeline is kept");
+        };
+        assert_eq!(inner.scene.layers[0].color.grade.ops.len(), 0);
     }
 }

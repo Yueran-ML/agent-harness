@@ -125,19 +125,31 @@ fn plan(request: &Request) -> Vec<Want> {
     frames.dedup();
     let mut wanted: Vec<Want> = Vec::new();
     for frame in frames {
-        for layer in snapshot.video_of_track_at(request.track, frame) {
-            if let Content::Media { media, tick } = layer.content {
+        let layers = snapshot.video_of_track_at(request.track, frame);
+        want_all(layers, frame, request.scrubbing, &mut wanted);
+    }
+    wanted
+}
+
+/// Put into `wanted`, each once, the pictures of media that `layers` are made of, what a track
+/// shows at `frame`: those of its layers of media, each with the picture that a clip which
+/// mixes two shows with the first (not while `scrubbing`, which shows the nearest picture that
+/// is quick to read); and those of the layers of a picture made of what a track of another
+/// timeline shows ([`resolve::Nested`]), each by the clip of that timeline whose layer it is,
+/// which the reader of this track reads as it reads its own.
+fn want_all(layers: Vec<resolve::Layer>, frame: i64, scrubbing: bool, wanted: &mut Vec<Want>) {
+    for layer in layers {
+        match layer.content {
+            Content::Media { media, tick } => {
                 let want = Want {
                     clip: layer.clip,
                     media,
                     tick,
                     frame,
                 };
-                // The picture that a clip which mixes two shows with the first: not while
-                // scrubbing, which shows the nearest picture that is quick to read.
                 let second = layer
                     .blend
-                    .filter(|_| !request.scrubbing)
+                    .filter(|_| !scrubbing)
                     .map(|blend| want.second(blend.tick));
                 for want in std::iter::once(want).chain(second) {
                     if !wanted.iter().any(|old| old.same_source(&want)) {
@@ -145,9 +157,13 @@ fn plan(request: &Request) -> Vec<Want> {
                     }
                 }
             }
+            Content::Nested(nested) => {
+                let nested = *nested;
+                want_all(nested.layers, frame, scrubbing, wanted);
+            }
+            Content::Title { .. } | Content::Color { .. } => {}
         }
     }
-    wanted
 }
 
 impl Want {

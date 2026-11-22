@@ -2358,6 +2358,10 @@ impl Worker {
     /// layers, waiting until `until` where `blocking`; with the second picture of a clip that
     /// mixes two, where it is read and not `scrubbing`. A picture that is not read in time is
     /// left out, and the scene is then not exact: nothing of a frame before is shown inside it.
+    #[allow(
+        clippy::too_many_lines,
+        reason = "each kind of layer, as draw_inner reads them"
+    )]
     fn nested_scene(
         &self,
         project: &Project,
@@ -2746,18 +2750,49 @@ fn demand(project: &Project, timeline: &columbina_model::Timeline) -> BTreeMap<S
         if track.kind != TrackKind::Video || !track.enabled {
             continue;
         }
-        let used: BTreeSet<&str> = track
+        let mut used: BTreeSet<&str> = track
             .clips
             .iter()
             .filter(|clip| clip.enabled)
             .filter_map(|clip| clip.media().map(String::as_str))
             .filter(|media| media_of(project, media).is_some())
             .collect();
+        // And the media under its clips cut from a track of another timeline, which the
+        // reader of this track reads too (`ahead::want_all`).
+        for clip in track.clips.iter().filter(|clip| clip.enabled) {
+            media_inside(project, clip, 0, &mut used);
+        }
         for media in used {
             *demand.entry(media.to_owned()).or_insert(0) += 1;
         }
     }
     demand
+}
+
+/// The media of the clips that `clip` shows, where it is cut from a track of another timeline
+/// of `project` ([`resolve::Nested`]), and of those that such clips show in their turn, as deep
+/// as they are drawn ([`columbina_model::footage::DEEPEST`]), into `into`.
+fn media_inside<'p>(project: &'p Project, clip: &Clip, depth: u8, into: &mut BTreeSet<&'p str>) {
+    let Some((timeline, track)) = clip.nested() else {
+        return;
+    };
+    if depth >= columbina_model::footage::DEEPEST {
+        return;
+    }
+    let tracks = project
+        .timelines
+        .iter()
+        .filter(|t| t.id == *timeline)
+        .flat_map(|t| &t.tracks);
+    let named = tracks.filter(|r| r.id == *track && r.kind == TrackKind::Video && r.enabled);
+    for inner in named.flat_map(|r| &r.clips).filter(|c| c.enabled) {
+        match inner.media() {
+            Some(media) if media_of(project, media).is_some() => {
+                into.insert(media.as_str());
+            }
+            _ => media_inside(project, inner, depth + 1, into),
+        }
+    }
 }
 
 /// Whether a timeline shows the same pictures in `after` as it did in `before`: the same

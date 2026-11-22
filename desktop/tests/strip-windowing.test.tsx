@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 /**
  * The strips that scroll across and draw only what can be seen (`strip.tsx`): the thumbnail
- * timeline of the Color page, its strip of photos, and the filmstrip of the Photo page. A strip of
+ * timeline of the Color page, its strip of photos, and the filmstrip of the Photo page; and the
+ * grid of the LightBox, which draws the rows that can be seen. A strip of
  * a thousand holds a window of them and the current one; spaces stand for the rest, so that what
  * is drawn lies where it would lie; the current one is drawn and scrolled to wherever it is, a key
  * reaches a photo outside the window, and what is chosen is shown as such when it comes into view.
@@ -18,6 +19,8 @@ import type { ColorClip } from '../src/studio/color/clips';
 import { PHOTO_STRIP, PhotoStrip } from '../src/studio/color/PhotoStrip';
 import { THUMB_STRIP, ThumbnailTimeline } from '../src/studio/color/ThumbnailTimeline';
 import { FILMSTRIP, Filmstrip } from '../src/studio/photo/Filmstrip';
+import { NO_FILTER } from '../src/studio/photo/library';
+import { gridShape, LIGHTBOX_GRID, LightBox } from '../src/studio/photo/LightBox';
 import { PhotoThumbnails } from '../src/studio/photo/PhotoPicture';
 import { stripPieces, type StripPiece } from '../src/studio/strip';
 import { likeABrowser } from './mounted';
@@ -172,5 +175,42 @@ describe('the strip of photos of the Color page', () => {
     expect(document.activeElement).toBe(last);
     expect(list.scrollLeft).toBe(PHOTO_STRIP.pad + THOUSAND * (PHOTO_STRIP.item + PHOTO_STRIP.gap) - PHOTO_STRIP.gap - 320);
     expect(drawnIn('color-photo-strip', 'data-photo').length).toBeLessThanOrEqual(MOST_DRAWN);
+  });
+});
+
+describe('the LightBox of the Photo page', () => {
+  it('lays out as many columns as the width holds of 150 px, and rows as high as a picture of 3:2 in its card', () => {
+    // 320 px less the padding is 304: one column; 1000 less it is 984, six of 150 with their gaps.
+    const narrow = gridShape(320, 10);
+    const wide = gridShape(1000, 10);
+    expect([narrow.columns, narrow.rows, wide.columns, wide.rows]).toEqual([1, 10, 6, 2]);
+    expect(narrow.rowHeight).toBeCloseTo((304 - 8) * 2 / 3 + 27, 9);
+    expect(wide.rowHeight).toBeCloseTo(((984 - 5 * 8) / 6 - 8) * 2 / 3 + 27, 9);
+  });
+
+  it('holds of a thousand photos only the rows that can be seen and the row of the current one, and spaces as high as the rest', () => {
+    // The DOM of the tests is taken to be 320 px wide and 600 high: one column, and a window of 1200 px, six rows.
+    const props = { photos, total: THOUSAND, empty: '', media: stills, thumbnails: pictures(), chosen: new Set(['p500']), session: 1,
+      filter: NO_FILTER, onFilter: vi.fn(), dragged: (photo: string) => [photo], onPick: vi.fn(), onOpen: vi.fn() };
+    render(<LightBox {...props} current="p900" />);
+    const grid = document.querySelector<HTMLElement>('[data-test="lightbox-grid"]')!;
+    const drawn = () => [...grid.querySelectorAll<HTMLElement>('[data-photo]')].map(each => each.dataset.photo);
+    expect(drawn().length).toBeLessThanOrEqual(MOST_DRAWN);
+    expect(drawn()).toEqual(expect.arrayContaining(['p0', 'p900']));
+    // Scrolled down to the five hundredth row: the photos there are drawn, the one chosen as chosen, and the current one stays.
+    const pitch = gridShape(320, THOUSAND).rowHeight + LIGHTBOX_GRID.gap;
+    grid.scrollTop = LIGHTBOX_GRID.pad + 500 * pitch;
+    fireEvent.scroll(grid);
+    expect(drawn().length).toBeLessThanOrEqual(MOST_DRAWN);
+    expect(drawn()).toEqual(expect.arrayContaining(['p500', 'p900']));
+    expect(drawn()).not.toContain('p0');
+    expect(grid.querySelector('[data-photo="p500"]')!.getAttribute('aria-selected')).toBe('true');
+    // The first space stands for the rows above the window, 498 of them, and spans the grid.
+    const space = [...grid.children].find(each => each.hasAttribute('data-strip-space')) as HTMLElement;
+    expect(Number.parseFloat(space.style.height)).toBeCloseTo(498 * pitch - LIGHTBOX_GRID.gap, 3);
+    expect(space.style.gridColumn).toBe('1 / -1');
+    // A click on a photo drawn there chooses it, as on any.
+    fireEvent.click(grid.querySelector('[data-photo="p501"]')!, { ctrlKey: true });
+    expect(props.onPick).toHaveBeenLastCalledWith('p501', { ctrl: true, shift: false });
   });
 });

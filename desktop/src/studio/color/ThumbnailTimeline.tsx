@@ -182,12 +182,32 @@ export function ThumbnailTimeline({ clips, media, rate, cache, current, selected
   /** The pictures of the clips as they are graded (p. 3026), where the engine draws them. */
   graded?: GradedPictures | null;
 }) {
+  const [text, setText] = useState<ThumbnailText>('codec');
+  const told = useRef({ onPick, onPicture });
+  told.current = { onPick, onPicture };
+  const pick = useCallback((clip: string, event: MouseEvent | PointerEvent) => told.current.onPick(clip, { ctrl: event.ctrlKey || event.metaKey, shift: event.shiftKey }), []);
+  const picture = useCallback((clip: string, offset: number) => told.current.onPicture(clip, offset), []);
+  const cycle = useCallback(() => setText(old => (old === 'codec' ? 'name' : 'codec')), []);
+  if (clips.length === 0) return <p className="caption color-empty" data-test="thumbnails-empty">{hint}</p>;
+  return <ThumbnailList clips={clips} media={media} rate={rate} cache={cache} current={current} selected={selected} reference={reference} graded={graded}
+    pictures={pictures} text={text} pick={pick} picture={picture} cycle={cycle} />;
+}
+
+/**
+ * The list of the thumbnail timeline, mounted while it has clips: the strip is measured, and its wheel taken, as the list comes
+ * (`useStrip`), so that a timeline that had none when the page opened is windowed by the width it has, not one it is taken to have.
+ */
+function ThumbnailList({ clips, media, rate, cache, current, selected, reference, graded, pictures, text, pick, picture, cycle }: {
+  clips: readonly ColorClip[]; media: ReadonlyMap<string, Media>; rate: Rate; cache: Thumbnails | null;
+  current: string | null; selected: ReadonlySet<string>; reference: string | null; graded: GradedPictures | null;
+  pictures: Readonly<Record<string, number>>; text: ThumbnailText;
+  pick: (clip: string, event: MouseEvent | PointerEvent) => void; picture: (clip: string, offset: number) => void; cycle: () => void;
+}) {
   const labels = useWords().label.studio.colorPage;
   const at = current === null ? -1 : clips.findIndex(entry => entry.clip.id === current);
   const strip = useStrip<HTMLOListElement>(clips.length, THUMB_STRIP, at < 0 ? [] : [at]);
   const list = strip.windowed.ref;
   const { reveal } = strip;
-  const [text, setText] = useState<ThumbnailText>('codec');
   const panning = useRef<{ x: number; left: number } | null>(null);
   useEffect(() => {
     const element = list.current;
@@ -201,17 +221,14 @@ export function ThumbnailTimeline({ clips, media, rate, cache, current, selected
     };
     element.addEventListener('wheel', wheel, { passive: false });
     return () => element.removeEventListener('wheel', wheel);
-  }, []);
-  // The current clip is kept in view as the playhead goes from clip to clip: it is drawn wherever it is, and scrolled to.
+  }, [list]);
+  // The current clip is kept in view as the playhead goes from clip to clip: it is drawn wherever it is, and scrolled to. It is scrolled to as it changes, not as
+  // the items move about it (a photo dragged in before it).
+  const place = useRef(at);
+  place.current = at;
   useEffect(() => {
-    if (at >= 0) reveal(at);
-  }, [current, at, reveal]);
-  const told = useRef({ onPick, onPicture });
-  told.current = { onPick, onPicture };
-  const pick = useCallback((clip: string, event: MouseEvent | PointerEvent) => told.current.onPick(clip, { ctrl: event.ctrlKey || event.metaKey, shift: event.shiftKey }), []);
-  const picture = useCallback((clip: string, offset: number) => told.current.onPicture(clip, offset), []);
-  const cycle = useCallback(() => setText(old => (old === 'codec' ? 'name' : 'codec')), []);
-  if (clips.length === 0) return <p className="caption color-empty" data-test="thumbnails-empty">{hint}</p>;
+    if (place.current >= 0) reveal(place.current);
+  }, [current, reveal]);
   return <ol ref={list} className="color-thumbs" role="listbox" aria-multiselectable aria-label={labels.thumbnails} data-test="thumbnails"
     onScroll={strip.windowed.onScroll}
     onPointerDown={(event) => {

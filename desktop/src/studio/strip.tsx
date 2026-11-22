@@ -73,3 +73,8 @@ export function useStrip<T extends HTMLElement>(count: number, size: StripSize, 
 export function StripSpace({ width }: { width: number }) {
   return <li role="presentation" aria-hidden="true" className="strip-space" data-strip-space="" style={{ flex: 'none', width }} />;
 }
+
+/** The space that stands for the rows of a grid that are not drawn: a row of its own across every column, as high as they are. */
+export function GridSpace({ height }: { height: number }) {
+  return <li role="presentation" aria-hidden="true" className="strip-space" data-strip-space="" style={{ gridColumn: '1 / -1', height }} />;
+}

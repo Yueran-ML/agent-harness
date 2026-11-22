@@ -1,4 +1,4 @@
-import { useEffect, type DragEvent } from 'react';
+import { useEffect, useRef, type DragEvent } from 'react';
 import { useWords } from '../../app/locale';
 import type { Media, Photo } from '../engine';
 import { StripSpace, useStrip, type StripSize } from '../strip';
@@ -46,10 +46,13 @@ export function Filmstrip({ photos, media, thumbnails, chosen, current, session,
     element.addEventListener('wheel', wheel, { passive: false });
     return () => element.removeEventListener('wheel', wheel);
   }, []);
-  // The current photo is drawn wherever it is, and scrolled to.
+  // The current photo is drawn wherever it is, and scrolled to. It is scrolled to as it changes, not as
+  // the items move about it (a photo dragged in before it).
+  const place = useRef(at);
+  place.current = at;
   useEffect(() => {
-    if (at >= 0) reveal(at);
-  }, [current, at, reveal]);
+    if (place.current >= 0) reveal(place.current);
+  }, [current, reveal]);
   // The photo that photos dropped at the pointer go before: the one under it, or the one after it where the pointer is on its
   // right half; none beyond the last.
   const beforeAt = (event: DragEvent): string | null => {

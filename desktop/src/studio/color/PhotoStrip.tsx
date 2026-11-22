@@ -48,10 +48,13 @@ export function PhotoStrip({ photos, media, thumbnails, chosen, current, session
     element.addEventListener('wheel', wheel, { passive: false });
     return () => element.removeEventListener('wheel', wheel);
   }, []);
-  // The current photo is drawn wherever it is, and scrolled to; where a key went to it, it has the keyboard.
+  // The current photo is drawn wherever it is, and scrolled to; where a key went to it, it has the keyboard. It is scrolled to as it changes, not as
+  // the items move about it (a photo dragged in before it).
+  const place = useRef(at);
+  place.current = at;
   useEffect(() => {
-    if (at >= 0) reveal(at);
-  }, [current, at, reveal]);
+    if (place.current >= 0) reveal(place.current);
+  }, [current, reveal]);
   useLayoutEffect(() => {
     const photo = focusing.current;
     if (photo === null) return;

@@ -37,6 +37,10 @@ const entries = {
   'No sound in common was found': ['找不到共同的声音', '共通のサウンドが見つかりません'],
   'The match is not sure enough': ['匹配把握不足', '一致の確度が不十分'],
   'Silent': ['无声', '無音'],
+  // The multicam clips kept in a bin, and Open in Timeline (p. 895).
+  'Multicam clips': ['多机位片段', 'マルチカムクリップ'],
+  'Angles': ['机位数', 'アングル数'],
+  'Open in Timeline': ['在时间线中打开', 'タイムラインで開く'],
 } as const;
 
 export type MulticamText = keyof typeof entries;

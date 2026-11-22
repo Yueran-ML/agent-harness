@@ -5,6 +5,7 @@ import type { EngineBridge } from '../../bridge';
 import type { MulticamText } from '../../messages/multicam';
 import { callEngine, type AngleNames, type Media, type MulticamCreated, type MulticamSync } from '../engine';
 import '../exchange/exchange.css';
+import './multicam.css';
 
 /** Says a word of making a multicam clip by its English. */
 export type SayMulticam = (key: MulticamText) => string;

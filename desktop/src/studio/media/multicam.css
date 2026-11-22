@@ -1,0 +1,4 @@
+/* The multicam clips kept in the bin shown, above its media. */
+.pool-multicams { list-style: none; margin: 0; padding: var(--s1) var(--s2); display: flex; flex-direction: column; gap: var(--s1); }
+.pool-multicams li { display: flex; align-items: center; gap: var(--s2); }
+.pool-multicam-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

@@ -127,6 +127,9 @@ fn material(source: &Material) -> Result<(), OpError> {
         }
         Material::Media {
             from, to, length, ..
+        }
+        | Material::Nested {
+            from, to, length, ..
         } => {
             for (what, time) in [("from", from), ("to", to)] {
                 if let Some(time) = time {

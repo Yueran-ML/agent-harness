@@ -1335,6 +1335,33 @@ pub enum Material {
         /// How many frames it lasts.
         length: i64,
     },
+    /// A multicam clip (a timeline that is one, see [`crate::multicam`]), as media is put:
+    /// its picture is cut from the track of picture of its angle `angle` (by its place in the
+    /// table, from 0), and its sound from the track of sound of `audio_angle`, or of `angle`
+    /// where that is left out. Left out, `angle` is the first angle with picture, or with
+    /// sound where none has picture; an angle without picture puts no picture, and one without
+    /// sound no sound. `from` and `to` are places in the multicam clip from its first frame, in
+    /// ticks of one scale; left out, its first frame and the end of its last, in ticks of the
+    /// numerator of its rate.
+    Nested {
+        /// The multicam clip.
+        timeline: Id,
+        /// The angle of its picture.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        angle: Option<usize>,
+        /// The angle of its sound, if not that of its picture.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        audio_angle: Option<usize>,
+        /// Where in it the clip begins.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        from: Option<Time>,
+        /// Where in it the clip ends: the start of the frame after its last.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        to: Option<Time>,
+        /// How many frames the clip lasts, if not as far as `to`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        length: Option<i64>,
+    },
 }
 
 /// An edge of a clip.

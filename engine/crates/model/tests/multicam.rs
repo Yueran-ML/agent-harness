@@ -2,8 +2,8 @@
 //! read, what its table of angles may name, and what is refused of it.
 
 use columbina_model::{
-    apply, Angle, Bin, Clip, Invalid, Multicam, Op, OpError, Project, Rate, SyncBy, Time, Timeline,
-    Track, TrackKind,
+    apply, expand, Angle, Bin, Clip, Edit, EditError, Invalid, Material, Multicam, Op, OpError,
+    Project, Rate, SyncBy, Time, Timeline, Track, TrackKind,
 };
 
 /// A place `ticks` into a source, in the ticks of the sample.
@@ -317,6 +317,93 @@ fn a_timeline_that_is_not_a_multicam_clip_is_not_made_one_by_its_settings() {
     assert_eq!(
         apply(&mut project, made),
         Err(OpError::OutOfRange { what: "multicam" })
+    );
+    assert_eq!(project, before);
+}
+
+/// An insert at the first frame of `t1` of the multicam clip `t2` of [`project`], of angle
+/// `angle`.
+fn insert_of(timeline: &str, angle: Option<usize>) -> Edit {
+    Edit::Insert {
+        timeline: "t1".into(),
+        source: Material::Nested {
+            timeline: timeline.into(),
+            angle,
+            audio_angle: None,
+            from: None,
+            to: None,
+            length: None,
+        },
+        at: 0,
+        video_track: None,
+        audio_track: None,
+    }
+}
+
+/// What is said of a clip that is cut from a track of another timeline: the track, where it
+/// begins there, how long it lasts and its link.
+type Cut = (String, Option<Time>, i64, Option<String>);
+
+/// The clips of timeline `t1` that are cut from a track of another timeline.
+fn cut_from_tracks(project: &Project) -> Vec<Cut> {
+    let clips = project.timelines[0].tracks.iter().flat_map(|t| &t.clips);
+    clips
+        .filter_map(|clip| {
+            let (_, track) = clip.nested()?;
+            Some((
+                track.clone(),
+                clip.source_in(),
+                clip.length,
+                clip.link.clone(),
+            ))
+        })
+        .collect()
+}
+
+#[test]
+fn a_multicam_clip_is_put_on_a_timeline_as_media_is_its_picture_and_its_sound_from_one_angle() {
+    let mut project = project();
+    let before = project.clone();
+    let done = expand(&mut project, insert_of("t2", None)).unwrap();
+    let made = cut_from_tracks(&project);
+    // The first angle, `Wide`: its picture from `V1`, its sound from `A1`, linked, for all of
+    // the 100 frames of the multicam clip, from its first, in ticks of 25 a second.
+    let begins = Some(Time {
+        ticks: 0,
+        scale: 25,
+    });
+    let tracks: Vec<(&str, Option<Time>, i64)> = made
+        .iter()
+        .map(|(track, begins, length, _)| (track.as_str(), *begins, *length))
+        .collect();
+    assert_eq!(tracks, [("V1", begins, 100), ("A1", begins, 100)]);
+    assert_eq!(made[0].3, made[1].3);
+    assert_ne!(made[0].3, None);
+    for op in done.inverse.into_iter().rev() {
+        apply(&mut project, op).unwrap();
+    }
+    assert_eq!(project, before);
+    // The second angle, `Close`, has picture alone.
+    expand(&mut project, insert_of("t2", Some(1))).unwrap();
+    let made = cut_from_tracks(&project);
+    let tracks: Vec<&str> = made.iter().map(|(track, ..)| track.as_str()).collect();
+    assert_eq!(tracks, ["V2"]);
+}
+
+#[test]
+fn an_angle_that_is_not_there_and_a_timeline_that_is_not_a_multicam_clip_are_not_put() {
+    let mut project = project();
+    let before = project.clone();
+    assert_eq!(
+        expand(&mut project, insert_of("t2", Some(5))),
+        Err(EditError::Op(OpError::OutOfRange { what: "angle" }))
+    );
+    assert_eq!(
+        expand(&mut project, insert_of("t1", None)),
+        Err(EditError::Op(OpError::OneLevel {
+            clip: String::new(),
+            timeline: "t1".into()
+        }))
     );
     assert_eq!(project, before);
 }

@@ -23,10 +23,23 @@ pub(super) type Targets = [Option<Option<Id>>; 2];
 /// whether it has picture and sound.
 struct Made {
     source: Source,
+    /// What its clips of sound show, where not `source`: the track of sound of an angle of a
+    /// multicam clip, beside the track of picture of `source`.
+    audio_source: Option<Source>,
     length: i64,
     video: bool,
     audio: bool,
     audio_config: Option<Vec<crate::media_audio::MediaAudioTrack>>,
+}
+
+impl Made {
+    /// What its clip on a track of `kind` shows.
+    fn source_for(&self, kind: TrackKind) -> &Source {
+        match (&self.audio_source, kind) {
+            (Some(sound), TrackKind::Audio) => sound,
+            _ => &self.source,
+        }
+    }
 }
 
 fn made(work: &Work, material: &Material) -> Result<Made, EditError> {
@@ -36,6 +49,7 @@ fn made(work: &Work, material: &Material) -> Result<Made, EditError> {
         }
         Ok(Made {
             source,
+            audio_source: None,
             length,
             video: true,
             audio: false,
@@ -63,6 +77,7 @@ fn made(work: &Work, material: &Material) -> Result<Made, EditError> {
             to,
             length,
         } => (media, from, to, length),
+        Material::Nested { .. } => return made_of_multicam(work, material),
     };
     let media = work
         .project()
@@ -117,6 +132,7 @@ fn made(work: &Work, material: &Material) -> Result<Made, EditError> {
     }
     Ok(Made {
         source: probe.source,
+        audio_source: None,
         length,
         video: media.facts.video.is_some(),
         audio: media.facts.audio.is_some(),
@@ -126,6 +142,112 @@ fn made(work: &Work, material: &Material) -> Result<Made, EditError> {
                 .filter_map(crate::media_audio::MediaAudioTrack::active)
                 .collect()
         }),
+    })
+}
+
+/// A multicam clip as it is put on a timeline ([`Material::Nested`]): its picture cut from the
+/// track of picture of its angle, its sound from the track of sound of its angle of sound, from
+/// `from` to `to` or for `length` frames, as media is.
+fn made_of_multicam(work: &Work, material: &Material) -> Result<Made, EditError> {
+    let Material::Nested {
+        timeline: id,
+        angle,
+        audio_angle,
+        from,
+        to,
+        length,
+    } = material
+    else {
+        unreachable!("only a multicam clip is made here");
+    };
+    let other = work
+        .project()
+        .timelines
+        .iter()
+        .find(|t| t.id == *id)
+        .ok_or_else(|| missing("timeline", id))?;
+    let Some(multicam) = &other.multicam else {
+        return Err(EditError::Op(OpError::OneLevel {
+            clip: Id::new(),
+            timeline: id.clone(),
+        }));
+    };
+    let seen = multicam.angles.iter().position(|a| a.video.is_some());
+    let picture_at = angle.or(seen).unwrap_or(0);
+    let sound_at = audio_angle.unwrap_or(picture_at);
+    let of = |at: usize| {
+        multicam
+            .angles
+            .get(at)
+            .ok_or(EditError::Op(OpError::OutOfRange { what: "angle" }))
+    };
+    let (video, audio) = (of(picture_at)?.video.clone(), of(sound_at)?.audio.clone());
+    let Some(probed) = video.clone().or_else(|| audio.clone()) else {
+        return Err(EditError::NoTrack {
+            kind: TrackKind::Video,
+        });
+    };
+    let scale = from.or(*to).map_or(other.rate.num, |time| time.scale);
+    if scale == 0 {
+        return Err(EditError::Op(OpError::OutOfRange { what: "from" }));
+    }
+    for time in [from, to].into_iter().flatten() {
+        if time.scale != scale {
+            return Err(EditError::Op(OpError::Scale {
+                scale: time.scale,
+                media_scale: scale,
+            }));
+        }
+    }
+    let duration = other.rate.ticks_of(crate::resolve::duration(other), scale);
+    let from = from.unwrap_or(Time { ticks: 0, scale });
+    let to = to.unwrap_or(Time {
+        ticks: duration,
+        scale,
+    });
+    let out = |why| {
+        EditError::Op(OpError::OutOfSource {
+            media: id.clone(),
+            why,
+        })
+    };
+    if from.ticks < 0 {
+        return Err(out("before_start"));
+    }
+    if from.ticks >= duration || to.ticks > duration {
+        return Err(out("past_end"));
+    }
+    let probe = Clip::of_nested("", id.clone(), probed, from, 0, 1);
+    let have = longest(work, &probe);
+    let length = match *length {
+        Some(length) if length > have => {
+            return Err(EditError::NoHandles {
+                clip: id.clone(),
+                need: length,
+                have,
+                longest: None,
+            })
+        }
+        Some(length) => length,
+        None => frames_for_span(to.ticks - from.ticks, Speed::ONE, work.rate(), scale).min(have),
+    };
+    if length < 1 {
+        return Err(EditError::EmptyRange);
+    }
+    let nested = |track: Option<Id>| {
+        track.map(|track| Source::Nested {
+            timeline: id.clone(),
+            track,
+            source_in: from,
+        })
+    };
+    Ok(Made {
+        source: nested(video.clone()).unwrap_or(probe.source),
+        audio_source: nested(audio.clone()),
+        length,
+        video: video.is_some(),
+        audio: audio.is_some(),
+        audio_config: None,
     })
 }
 
@@ -231,8 +353,9 @@ fn put(work: &mut Work, tracks: &[Id], made: &Made, at: i64) -> Result<(), EditE
     let mut group = (tracks.len() > 1).then(String::new);
     let mut audio_index = 0;
     for track in tracks {
-        let mut clip = Clip::new("", made.source.clone(), at, made.length);
-        if work.track(track)?.kind == TrackKind::Audio {
+        let kind = work.track(track)?.kind;
+        let mut clip = Clip::new("", made.source_for(kind).clone(), at, made.length);
+        if kind == TrackKind::Audio {
             if let Some(config) = &made.audio_config {
                 clip.channels = Some(config[audio_index].channels.clone());
                 audio_index += 1;
@@ -303,8 +426,9 @@ pub(super) fn replace(
         let Some(old) = found.cloned() else {
             continue;
         };
+        let kind = work.track(track)?.kind;
         let mut new = Clip {
-            source: made.source.clone(),
+            source: made.source_for(kind).clone(),
             ..old.clone()
         };
         // A title, a colour and a still have no speed points: in place of a clip that has

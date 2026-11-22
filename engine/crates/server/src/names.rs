@@ -537,7 +537,11 @@ fn visit_edit<E>(
             audio_track,
             ..
         } => {
-            if let Material::Media { media, .. } = source {
+            if let Material::Media { media, .. }
+            | Material::Nested {
+                timeline: media, ..
+            } = source
+            {
                 f(media, Role::Names)?;
             }
             for id in [video_track, audio_track]
@@ -548,7 +552,11 @@ fn visit_edit<E>(
             }
         }
         Edit::PlaceOnTop { source, .. } => {
-            if let Material::Media { media, .. } = source {
+            if let Material::Media { media, .. }
+            | Material::Nested {
+                timeline: media, ..
+            } = source
+            {
                 f(media, Role::Names)?;
             }
         }

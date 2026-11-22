@@ -30,7 +30,7 @@
     reason = "the session gives the monitor no cache yet (RC3, RC5): only the tests do"
 )]
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{mpsc, Arc, Mutex, MutexGuard, PoisonError, TryLockError};
 
@@ -41,10 +41,11 @@ use columbina_cache::{
 };
 use columbina_compose::fusion::drawn_size;
 use columbina_compose::{Gpu, Read as Given, Reading, Ready};
+use columbina_lut::Roots;
 use columbina_model::grade::Param;
 use columbina_model::project::{Clip, Id, Project, Source as ClipSource, TrackKind};
 use serde::Serialize;
-use serde_json::json;
+use serde_json::{json, Value};
 
 use crate::log::log;
 
@@ -200,6 +201,66 @@ struct Job {
     engine: Engine,
     /// The largest side of a texture of the card.
     most: u32,
+    /// Where the LUTs that the project names are found.
+    roots: Roots,
+}
+
+/// The names of the LUT files that `value`, a thing of the project as it is written, names: the
+/// texts of a field whose name has `lut` in it, or is `1d` or `3d` (of a pair of LUTs), at any
+/// depth, and of the lists and pairs under it.
+fn lut_names(value: &Value, under: bool, names: &mut BTreeSet<String>) {
+    match value {
+        Value::String(name) if under && !name.is_empty() => {
+            names.insert(name.clone());
+        }
+        Value::Array(items) => {
+            for item in items {
+                lut_names(item, under, names);
+            }
+        }
+        Value::Object(fields) => {
+            for (field, inner) in fields {
+                let lut = under || field.contains("lut") || field == "1d" || field == "3d";
+                lut_names(inner, lut, names);
+            }
+        }
+        _ => {}
+    }
+}
+
+/// What the LUT files that `project` names are on the disk, by their names: the length and the
+/// time of each, as the cache of LUTs reads one again (`columbina_lut::cache`), or that it is
+/// missing. A LUT written over under its name gives the keys of the project anew.
+fn luts_of(project: &Project, roots: &Roots) -> BTreeMap<String, String> {
+    let mut names = BTreeSet::new();
+    let mut named = |thing: Result<Value, serde_json::Error>| {
+        if let Ok(value) = thing {
+            lut_names(&value, false, &mut names);
+        }
+    };
+    named(serde_json::to_value(&project.color));
+    for media in &project.media {
+        named(serde_json::to_value(media));
+    }
+    for group in &project.groups {
+        named(serde_json::to_value(group));
+    }
+    for timeline in &project.timelines {
+        for clip in timeline.tracks.iter().flat_map(|track| &track.clips) {
+            named(serde_json::to_value(&clip.grade));
+        }
+        named(serde_json::to_value(&timeline.grade));
+    }
+    names
+        .into_iter()
+        .map(|name| {
+            let said = match roots.resolve(&name).map(std::fs::metadata) {
+                Ok(Ok(file)) => format!("{} {:?}", file.len(), file.modified().ok()),
+                _ => "missing".to_owned(),
+            };
+            (name, said)
+        })
+        .collect()
 }
 
 /// The keys of a timeline of a revision of a project, and the clips of it that the cache keeps.
@@ -218,7 +279,10 @@ impl Table {
         let project = &job.project;
         let timeline = project.timelines.get(job.timeline)?;
         let canvas = (f64::from(timeline.width), f64::from(timeline.height));
-        let mut outside = Outside::default();
+        let mut outside = Outside {
+            luts: luts_of(project, &job.roots),
+            ..Outside::default()
+        };
         let mut kept = HashMap::new();
         let clips = timeline
             .tracks
@@ -426,14 +490,15 @@ impl Side {
     }
 
     /// Make the table of the keys of the timeline `timeline` of `project`, its revision
-    /// `revision`, as `gpu` draws it: on the thread of the keys, the one asked last made, those
-    /// before it let go.
+    /// `revision`, as `gpu` draws it, its LUTs found in `roots`: on the thread of the keys, the
+    /// one asked last made, those before it let go.
     pub(crate) fn project(
         &self,
         revision: u64,
         project: &Arc<Project>,
         timeline: usize,
         gpu: Option<&Gpu>,
+        roots: &Roots,
     ) {
         let (Some(on), Some(gpu)) = (&self.on, gpu) else {
             return;
@@ -444,6 +509,7 @@ impl Side {
             timeline,
             engine: Engine::of_this_build(gpu.is_software()),
             most: gpu.device().limits().max_texture_dimension_2d,
+            roots: roots.clone(),
         });
     }
 
@@ -610,9 +676,15 @@ impl Exporting {
         self.use_cache && self.store.is_some()
     }
 
-    /// The keys of the timeline `timeline` of `project`, as `gpu` draws it, made once, on the
-    /// thread of the export.
-    pub(crate) fn prepare(&mut self, project: &Arc<Project>, timeline: usize, gpu: &Gpu) {
+    /// The keys of the timeline `timeline` of `project`, as `gpu` draws it, its LUTs found in
+    /// `roots`, made once, on the thread of the export.
+    pub(crate) fn prepare(
+        &mut self,
+        project: &Arc<Project>,
+        timeline: usize,
+        gpu: &Gpu,
+        roots: &Roots,
+    ) {
         if !self.reads() || self.table.is_some() {
             return;
         }
@@ -622,6 +694,7 @@ impl Exporting {
             timeline,
             engine: Engine::of_this_build(gpu.is_software()),
             most: gpu.device().limits().max_texture_dimension_2d,
+            roots: roots.clone(),
         };
         self.table = Table::of(&job, &mut Memo::default()).map(Arc::new);
     }
@@ -800,6 +873,38 @@ mod tests {
         assert_eq!(told(2, 0), Some(Hit::Hit));
         assert_eq!(told(2, 1), Some(Hit::Miss));
         assert_eq!(told(0, 1), Some(Hit::Miss));
+    }
+
+    #[test]
+    fn the_luts_of_a_project_are_found_by_their_fields_and_a_lut_written_over_is_another() {
+        let value = serde_json::json!({
+            "input_lut": {"1d": "a.cube", "3d": null},
+            "nodes": [{"lut": "b.cube", "name": "not a lut"}],
+            "luts": ["c.cube", ""],
+        });
+        let mut names = BTreeSet::new();
+        lut_names(&value, false, &mut names);
+        let found: Vec<&str> = names.iter().map(String::as_str).collect();
+        assert_eq!(found, ["a.cube", "b.cube", "c.cube"]);
+
+        let dir = tempfile::tempdir().unwrap();
+        let mut project = Project::sample();
+        project.color.input_lut.three = Some("look.cube".into());
+        let roots = Roots {
+            project: Some(dir.path().to_owned()),
+            library: Vec::new(),
+        };
+        let missing = luts_of(&project, &roots);
+        assert_eq!(
+            missing.get("look.cube").map(String::as_str),
+            Some("missing")
+        );
+        std::fs::write(dir.path().join("look.cube"), "LUT_3D_SIZE 2\n").unwrap();
+        let written = luts_of(&project, &roots);
+        std::fs::write(dir.path().join("look.cube"), "LUT_3D_SIZE 2\n# again\n").unwrap();
+        let again = luts_of(&project, &roots);
+        assert_ne!(written.get("look.cube"), missing.get("look.cube"));
+        assert_ne!(again.get("look.cube"), written.get("look.cube"));
     }
 
     #[test]

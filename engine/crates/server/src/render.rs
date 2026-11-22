@@ -1677,7 +1677,8 @@ impl Worker {
         let (mut scene, clips) = if shown.next.is_none() && self.cache.reads() {
             let at = project.timelines.iter().position(|t| t.id == timeline.id);
             if let Some(at) = at {
-                self.cache.prepare(&project, at, &drawing.gpu);
+                self.cache
+                    .prepare(&project, at, &drawing.gpu, &self.luts.roots);
             }
             let layers = indexed.video_at(&project, shown.frame);
             let cached = |layer: &resolve::Layer| self.cache.drawn(layer, shown.frame);

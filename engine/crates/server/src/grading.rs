@@ -242,6 +242,11 @@ pub struct Grading {
 }
 
 impl Grading {
+    /// Where the LUTs of the grades are read from.
+    pub(crate) fn places(&self) -> &LutPlaces {
+        &self.places
+    }
+
     /// The grades of an export: its colour management made before its first frame.
     pub fn new(places: LutPlaces) -> Grading {
         Grading {

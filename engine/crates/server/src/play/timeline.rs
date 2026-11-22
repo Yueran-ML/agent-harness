@@ -2103,8 +2103,9 @@ impl Worker {
         }
         if let (Some(project), Some(index)) = (&self.project, self.timeline) {
             let gpu = self.graphics.gpu().ok();
+            let roots = &self.grading.places().roots;
             self.cache
-                .project(self.revision, project, index, gpu.as_deref());
+                .project(self.revision, project, index, gpu.as_deref(), roots);
         }
     }
 

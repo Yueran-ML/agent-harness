@@ -142,7 +142,7 @@ pub(crate) struct Cache {
 /// the late frames in the status of the monitor.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
-pub(crate) enum Hit {
+pub enum Hit {
     /// Every one that the mode keeps, and at least one, was drawn from an entry.
     Hit,
     /// One that the mode keeps had no entry, and was drawn from its source.
@@ -280,7 +280,7 @@ impl Table {
 /// What the read-ahead of a track asks of a frame of a clip whose layer, `scale` times as
 /// large, comes out of a composition: whether it is drawn from the cache, so that its source
 /// is not read.
-pub(crate) type Skip = Arc<dyn Fn(&str, i64, f64) -> bool + Send + Sync>;
+pub type Skip = Arc<dyn Fn(&str, i64, f64) -> bool + Send + Sync>;
 
 /// The pictures of entries held in memory, by their keys, the last read last.
 #[derive(Default)]

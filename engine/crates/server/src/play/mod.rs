@@ -4,6 +4,7 @@ mod ahead;
 pub(crate) mod audition;
 pub(crate) mod camera_raw;
 pub(crate) mod mix;
+pub(crate) mod raw_sound;
 pub(crate) mod record;
 mod sound;
 pub(crate) mod sources;

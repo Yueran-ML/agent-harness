@@ -144,6 +144,9 @@ mod plugins;
 #[path = "rpc/camera_raw.rs"]
 mod camera_raw;
 
+#[path = "rpc/raw_sound.rs"]
+mod raw_sound;
+
 #[path = "rpc/overview.rs"]
 mod overview;
 

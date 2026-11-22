@@ -239,15 +239,18 @@ fn probed_in(registry: &Registry, media: &Media) -> Option<Value> {
 /// The answer to `raw.status`: each media of the project that is camera raw, in its order.
 fn status_in(registry: &Registry, project: &Project, probe: bool) -> Value {
     let noted = camera_raw::unavailable();
+    let unheard = columbina_media::unheard();
     let media: Vec<Value> = project
         .media
         .iter()
         .filter_map(|media| {
-            if probe {
+            let mut state = if probe {
                 probed_in(registry, media)
             } else {
                 state_in(registry, media, &noted)
-            }
+            }?;
+            crate::play::raw_sound::tell(&mut state, media, &unheard);
+            Some(state)
         })
         .collect();
     json!({ "media": media })

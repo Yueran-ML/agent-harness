@@ -8,6 +8,8 @@ use ff::format::context::Input;
 use ffmpeg_next as ff;
 
 use crate::ffi::{self, ChannelLayout, Resampler};
+use crate::raw::RawClip;
+use crate::raw_audio::{self, RawDecoder};
 use crate::{probe, MediaError};
 
 /// How many frames or packets of sound in a row may fail to decode, each passed over, before
@@ -67,6 +69,10 @@ impl Samples {
 /// The file cannot be opened (as [`crate::probe`]), or it has no sound that this build of libav
 /// can decode ([`MediaError::NoStreams`]).
 pub fn sound_start(path: &Path) -> Result<columbina_model::Time, MediaError> {
+    // The sound of camera raw starts with its first picture.
+    if raw_audio::source_of(path).is_some() {
+        return Ok(ZERO);
+    }
     let input = probe::open(path)?;
     start_of_sound(&input)
 }
@@ -78,6 +84,9 @@ fn start_of_sound(input: &Input) -> Result<columbina_model::Time, MediaError> {
     let (num, den) = probe::base(&found)?;
     Ok(time_of(first_tick_of(&found), (num, den)))
 }
+
+/// Time 0 of a file.
+const ZERO: columbina_model::Time = columbina_model::Time { ticks: 0, scale: 1 };
 
 /// The tick that a stream starts at, or 0 where the file does not say.
 fn first_tick_of(stream: &ff::format::stream::Stream) -> i64 {
@@ -140,9 +149,24 @@ fn seek_input(input: &mut Input, stream: usize, tick: i64, first: i64) -> Result
 /// starts some way before it (a pre-roll of at least 2048 samples of the stream, two frames of
 /// AAC, or what the stream asks for), so that a codec whose frames overlap the ones before them
 /// (AAC, Opus, MP3) gives the samples sought as it would have decoding from the start.
+///
+/// A file of camera raw that a source claims ([`crate::raw`]) is never given to libav: its one
+/// stream of sound, numbered 0, is read through its source, and starts at time 0 with its first
+/// picture (see `raw_audio.rs`).
 pub struct AudioDecoder {
-    input: Input,
-    track: Track,
+    of: Decoding,
+}
+
+/// What an [`AudioDecoder`] decodes.
+#[allow(
+    clippy::large_enum_variant,
+    reason = "one decoder of a file, made once and read for long"
+)]
+enum Decoding {
+    /// A stream of a file of libav.
+    Libav { input: Input, track: Track },
+    /// The sound of a clip of camera raw.
+    Raw(RawDecoder),
 }
 
 /// A stream of sound that is decoded, and where its samples are placed: what an
@@ -184,6 +208,11 @@ impl AudioDecoder {
     /// The file cannot be opened (as [`crate::probe`]), it has no sound that this build of
     /// libav can decode ([`MediaError::NoStreams`]), or its decoder cannot be opened.
     pub fn open(path: &Path, format: Option<AudioFormat>) -> Result<Self, MediaError> {
+        if let Some(source) = raw_audio::source_of(path) {
+            return RawDecoder::of_file(source.as_ref(), path, format, false).map(|raw| Self {
+                of: Decoding::Raw(raw),
+            });
+        }
         let input = probe::open(path)?;
         let stream = probe::sound_stream(&input).ok_or(MediaError::NoStreams)?;
         Self::opened(input, stream, format, false)
@@ -198,7 +227,40 @@ impl AudioDecoder {
     ) -> Result<Self, MediaError> {
         let track = Track::open(&input, stream, format, unmixed)?;
         ffi::discard_others(&mut input, stream);
-        Ok(Self { input, track })
+        Ok(Self {
+            of: Decoding::Libav { input, track },
+        })
+    }
+
+    /// The decoder of the sound of a clip of camera raw that is open, to be given in `format`,
+    /// or as the clip has it if none is given, as [`AudioDecoder::open`] gives the sound of a
+    /// file of camera raw.
+    ///
+    /// # Errors
+    /// The clip has no sound ([`MediaError::NoStreams`]); its source reads no sound
+    /// ([`MediaError::Unsupported`], saying so), or failed.
+    pub fn of_raw(clip: Box<dyn RawClip>, format: Option<AudioFormat>) -> Result<Self, MediaError> {
+        Ok(Self {
+            of: Decoding::Raw(RawDecoder::open(clip, format, false)?),
+        })
+    }
+
+    /// The decoder of the one stream of sound of a file of camera raw, numbered 0.
+    fn raw_stream(
+        path: &Path,
+        stream: usize,
+        format: Option<AudioFormat>,
+        unmixed: bool,
+    ) -> Option<Result<Self, MediaError>> {
+        let source = raw_audio::source_of(path)?;
+        if stream != 0 {
+            return Some(Err(MediaError::NoStreams));
+        }
+        Some(
+            RawDecoder::of_file(source.as_ref(), path, format, unmixed).map(|raw| Self {
+                of: Decoding::Raw(raw),
+            }),
+        )
     }
 
     /// Open a stream of sound of a file, by its index among all the streams of the file (as
@@ -213,6 +275,9 @@ impl AudioDecoder {
         stream: usize,
         format: Option<AudioFormat>,
     ) -> Result<Self, MediaError> {
+        if let Some(raw) = Self::raw_stream(path, stream, format, false) {
+            return raw;
+        }
         let input = probe::open(path)?;
         let stream = probe::decodable_sound(&input, stream).ok_or(MediaError::NoStreams)?;
         Self::opened(input, stream, format, false)
@@ -230,26 +295,31 @@ impl AudioDecoder {
     /// # Errors
     /// As [`AudioDecoder::open_stream`].
     pub fn open_unmixed(path: &Path, stream: usize, rate: Option<u32>) -> Result<Self, MediaError> {
+        let format = rate.map(|rate| AudioFormat { rate, channels: 0 });
+        if let Some(raw) = Self::raw_stream(path, stream, format, true) {
+            return raw;
+        }
         let input = probe::open(path)?;
         let stream = probe::decodable_sound(&input, stream).ok_or(MediaError::NoStreams)?;
-        Self::opened(
-            input,
-            stream,
-            rate.map(|rate| AudioFormat { rate, channels: 0 }),
-            true,
-        )
+        Self::opened(input, stream, format, true)
     }
 
     /// The rate and channels that the samples are given in.
     #[must_use]
     pub fn format(&self) -> AudioFormat {
-        self.track.format
+        match &self.of {
+            Decoding::Libav { track, .. } => track.format,
+            Decoding::Raw(raw) => raw.format(),
+        }
     }
 
     /// The rate and channels of the stream, as the file says.
     #[must_use]
     pub fn source(&self) -> AudioFormat {
-        self.track.source
+        match &self.of {
+            Decoding::Libav { track, .. } => track.source,
+            Decoding::Raw(raw) => raw.source(),
+        }
     }
 
     /// The time that the stream starts at, in the timestamps of the file, from time 0 of the
@@ -257,7 +327,10 @@ impl AudioDecoder {
     /// that is sound alone counts from there.
     #[must_use]
     pub fn start(&self) -> columbina_model::Time {
-        time_of(self.track.first_tick, self.track.base)
+        match &self.of {
+            Decoding::Libav { track, .. } => time_of(track.first_tick, track.base),
+            Decoding::Raw(_) => ZERO,
+        }
     }
 
     /// Go to sample `sample` (see [`AudioDecoder`]): the next samples given start there.
@@ -265,10 +338,14 @@ impl AudioDecoder {
     /// # Errors
     /// The file cannot be sought in.
     pub fn seek(&mut self, sample: i64) -> Result<(), MediaError> {
-        let track = &mut self.track;
-        let tick = track.tick_before(sample, track.preroll);
-        seek_input(&mut self.input, track.stream, tick, track.first_tick)?;
-        track.reset(sample);
+        match &mut self.of {
+            Decoding::Libav { input, track } => {
+                let tick = track.tick_before(sample, track.preroll);
+                seek_input(input, track.stream, tick, track.first_tick)?;
+                track.reset(sample);
+            }
+            Decoding::Raw(raw) => raw.seek(sample),
+        }
         Ok(())
     }
 
@@ -278,9 +355,13 @@ impl AudioDecoder {
     /// The sound cannot be decoded or converted, or the file cannot be read on.
     #[allow(clippy::should_implement_trait)]
     pub fn next(&mut self) -> Result<Option<Samples>, MediaError> {
-        let input = &mut self.input;
-        let stream = self.track.stream;
-        self.track.next(&mut || read_packet(input, stream))
+        match &mut self.of {
+            Decoding::Libav { input, track } => {
+                let stream = track.stream;
+                track.next(&mut || read_packet(input, stream))
+            }
+            Decoding::Raw(raw) => raw.next(),
+        }
     }
 }
 
@@ -293,12 +374,24 @@ const STREAMS_MARGIN_SECONDS_DIVISOR: i64 = 2;
 /// [`AudioDecoder::open_unmixed`] gives, but the file is read once for all of them, and sought
 /// once. A packet read for one of them that belongs to another is kept for that one until it
 /// asks for it, so they are best read side by side.
+///
+/// Of a file of camera raw, the one stream is 0, read through its source.
 pub struct AudioStreams {
-    input: Input,
-    tracks: Vec<Track>,
-    /// The packets read for one stream and kept for another, a queue for each.
-    kept: Vec<VecDeque<ff::Packet>>,
-    start: columbina_model::Time,
+    of: Streams,
+}
+
+/// What [`AudioStreams`] decode.
+enum Streams {
+    /// Streams of a file of libav.
+    Libav {
+        input: Input,
+        tracks: Vec<Track>,
+        /// The packets read for one stream and kept for another, a queue for each.
+        kept: Vec<VecDeque<ff::Packet>>,
+        start: columbina_model::Time,
+    },
+    /// The one stream of a clip of camera raw, where it was asked for; none where it was not.
+    Raw(Vec<RawDecoder>),
 }
 
 impl AudioStreams {
@@ -313,6 +406,17 @@ impl AudioStreams {
         streams: &[usize],
         rate: Option<u32>,
     ) -> Result<Self, MediaError> {
+        if let Some(source) = raw_audio::source_of(path) {
+            let format = rate.map(|rate| AudioFormat { rate, channels: 0 });
+            let decoders = if streams.contains(&0) {
+                vec![RawDecoder::of_file(source.as_ref(), path, format, true)?]
+            } else {
+                Vec::new()
+            };
+            return Ok(Self {
+                of: Streams::Raw(decoders),
+            });
+        }
         let mut input = probe::open(path)?;
         let mut indices: Vec<usize> = streams
             .iter()
@@ -328,42 +432,59 @@ impl AudioStreams {
         let start = start_of_sound(&input).unwrap_or(columbina_model::Time { ticks: 0, scale: 1 });
         ffi::discard_all_but(&mut input, &indices);
         Ok(Self {
-            input,
-            kept: tracks.iter().map(|_| VecDeque::new()).collect(),
-            tracks,
-            start,
+            of: Streams::Libav {
+                input,
+                kept: tracks.iter().map(|_| VecDeque::new()).collect(),
+                tracks,
+                start,
+            },
         })
     }
 
     /// Where stream `stream` of the file is among those opened, if it was.
     #[must_use]
     pub fn place(&self, stream: usize) -> Option<usize> {
-        self.tracks.iter().position(|track| track.stream == stream)
+        match &self.of {
+            Streams::Libav { tracks, .. } => tracks.iter().position(|track| track.stream == stream),
+            Streams::Raw(decoders) => (stream == 0 && !decoders.is_empty()).then_some(0),
+        }
     }
 
     /// How many streams were opened.
     #[must_use]
     pub fn len(&self) -> usize {
-        self.tracks.len()
+        match &self.of {
+            Streams::Libav { tracks, .. } => tracks.len(),
+            Streams::Raw(decoders) => decoders.len(),
+        }
     }
 
     /// Whether none was.
     #[must_use]
     pub fn is_empty(&self) -> bool {
-        self.tracks.is_empty()
+        match &self.of {
+            Streams::Libav { tracks, .. } => tracks.is_empty(),
+            Streams::Raw(decoders) => decoders.is_empty(),
+        }
     }
 
     /// The rate and channels that the samples of the stream at `place` are given in.
     #[must_use]
     pub fn format(&self, place: usize) -> AudioFormat {
-        self.tracks[place].format
+        match &self.of {
+            Streams::Libav { tracks, .. } => tracks[place].format,
+            Streams::Raw(decoders) => decoders[place].format(),
+        }
     }
 
     /// The time that the sound of the file starts at, as [`sound_start`] says (time 0 where it
     /// has no best stream of sound): the streams are placed by it.
     #[must_use]
     pub fn start(&self) -> columbina_model::Time {
-        self.start
+        match &self.of {
+            Streams::Libav { start, .. } => *start,
+            Streams::Raw(_) => ZERO,
+        }
     }
 
     /// Go to sample `sample` in every stream: the next samples of each start there. The file
@@ -373,19 +494,32 @@ impl AudioStreams {
     /// # Errors
     /// The file cannot be sought in.
     pub fn seek(&mut self, sample: i64) -> Result<(), MediaError> {
-        let Some(first) = self.tracks.first() else {
+        let (input, tracks, kept) = match &mut self.of {
+            Streams::Libav {
+                input,
+                tracks,
+                kept,
+                ..
+            } => (input, tracks, kept),
+            Streams::Raw(decoders) => {
+                for decoder in decoders {
+                    decoder.seek(sample);
+                }
+                return Ok(());
+            }
+        };
+        let Some(first) = tracks.first() else {
             return Ok(());
         };
-        let before = self
-            .tracks
+        let before = tracks
             .iter()
             .map(|track| track.preroll)
             .max()
             .unwrap_or(0)
             .saturating_add(i64::from(first.format.rate) / STREAMS_MARGIN_SECONDS_DIVISOR);
         let tick = first.tick_before(sample, before);
-        seek_input(&mut self.input, first.stream, tick, first.first_tick)?;
-        for (track, kept) in self.tracks.iter_mut().zip(&mut self.kept) {
+        seek_input(input, first.stream, tick, first.first_tick)?;
+        for (track, kept) in tracks.iter_mut().zip(kept) {
             track.reset(sample);
             kept.clear();
         }
@@ -397,12 +531,15 @@ impl AudioStreams {
     /// # Errors
     /// The sound cannot be decoded or converted, or the file cannot be read on.
     pub fn next(&mut self, place: usize) -> Result<Option<Samples>, MediaError> {
-        let Self {
-            input,
-            tracks,
-            kept,
-            ..
-        } = self;
+        let (input, tracks, kept) = match &mut self.of {
+            Streams::Libav {
+                input,
+                tracks,
+                kept,
+                ..
+            } => (input, tracks, kept),
+            Streams::Raw(decoders) => return decoders[place].next(),
+        };
         let indices: Vec<usize> = tracks.iter().map(|track| track.stream).collect();
         let mut pull = || -> Result<Option<ff::Packet>, MediaError> {
             if let Some(packet) = kept[place].pop_front() {

@@ -8872,8 +8872,8 @@ plugin that can be used claims is refused with `-32002` and the `reason` `needs_
 (blackmagic-raw) reads, and that plugin is not installed`, or `… cannot be used: <why>`);
 nothing is added. A plugin that fails as a file is read gives the `reason` `plugin`. Neither
 kind of file ever reaches libav. How the frames of such media are drawn, how its developing is
-set and what is told of media whose plugin is gone are under Camera raw; its sound, its
-thumbnails and its proxies are of later tasks of the plan (R8, R9).
+set, what is told of media whose plugin is gone, and how its sound is read are under Camera
+raw; its thumbnails and its proxies are of a later task of the plan (R9).
 
 **The log.** `{"event": "plugins", "folder", "plugins": [{"id", "version", "state",
 "problem"}]}` as the engine starts; `plugin_started` (`plugin`, `pid`, `version`, `gpu`),
@@ -8976,6 +8976,31 @@ project that is camera raw, in the order of the media:
 - With `probe`, each file that a plugin claims is asked of its plugin now, which may take as
   long as the engine lets a probe take: a plugin that fails is `plugin_failed`, and a file that
   cannot be read `unreadable`, each with the `reason` and the `message` of the error.
+- `sound`, of media that is `available` or `plugin_failed` and whose sound could not be read
+  when it was last read (see Sound, below): `{"state": "silent", "reason", "plugin", "message"}`,
+  `reason` `plugin` (the plugin failed as the sound was read; `plugin` is its id) or
+  `unsupported` (the plugin reads no sound: `the plugin of the clip reads no sound`), or another
+  reason of a file that cannot be read (see Errors). It is left out where the sound was read, or
+  was not read yet, and is gone once it is read again.
+
+**Sound.** The sound of a file that a plugin reads is read through the plugin (`audio` of the
+protocol of plugins), by whatever reads sound: the playback, an export, `media.waveform`, the
+analyses of sound and the audition of a file. It is one stream of sound, numbered 0, as its
+facts say (`facts.audio.streams` of media), which starts with the first picture of the file: its
+sample `s` is at `s / rate` seconds of the file, and its frame `n` at `n / rate of frames`. It is
+read at the rate of the timeline and in the channels of its track, as the sound of every file
+is: at another rate than its own through a windowed sinc; a mono sound made stereo at -3 dB on
+each side (on the centre of a layout of four channels or more), stereo made mono as the left and
+the right at -3 dB each, and else the channels that both have, each on its own. A plugin that
+does not name `audio` among its `requests` (as one written before sound was read) is used for
+pictures as any other, and the sound of its files is silent: `media.waveform` is refused with
+`-32002` and the `reason` `unsupported`, and `raw.status` tells it as `sound`. A plugin that
+fails as sound is read is started again when the sound is next read. What a clip whose sound
+cannot be read is: silence in the playback, which goes on (and logs `sound_failed` once of the
+clip); a refusal of its waveform, with why; and an export that fails, naming the plugin, where
+the clip is heard (no sound of such a clip is ever written as silence, as no picture of it is
+written as nothing), and the silence that it is where it is muted. Media whose plugin is not
+installed has no sound that is read, as it has no picture.
 
 The state is not written into the project: it is what the plugins are now. A project that uses
 a file whose plugin is not installed is opened as any other, its timelines as they were (what

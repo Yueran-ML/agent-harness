@@ -2,8 +2,8 @@
 //! read, what its table of angles may name, and what is refused of it.
 
 use columbina_model::{
-    apply, expand, Angle, Bin, Clip, Edit, EditError, Invalid, Material, Multicam, Op, OpError,
-    Project, Rate, SyncBy, Time, Timeline, Track, TrackKind,
+    apply, expand, Angle, Bin, Clip, Edit, EditError, Expansion, Invalid, Material, Multicam, Op,
+    OpError, Project, Rate, Source, SyncBy, Time, Timeline, Track, TrackKind, Which,
 };
 
 /// A place `ticks` into a source, in the ticks of the sample.
@@ -406,4 +406,161 @@ fn an_angle_that_is_not_there_and_a_timeline_that_is_not_a_multicam_clip_are_not
         }))
     );
     assert_eq!(project, before);
+}
+
+/// The project of [`project`] with the multicam clip `t2` put at the first frame of `t1`, its
+/// first angle: its picture and its sound, linked; and the id of its clip of picture.
+fn with_multicam_clip() -> (Project, String) {
+    let mut project = project();
+    expand(&mut project, insert_of("t2", None)).unwrap();
+    let mut clips = project.timelines[0].tracks.iter().flat_map(|t| &t.clips);
+    let found = clips.find(|clip| clip.nested().is_some_and(|(_, track)| track == "V1"));
+    let picture = found.map(|clip| clip.id.clone()).unwrap();
+    (project, picture)
+}
+
+/// Take back what `done` did.
+fn undo(project: &mut Project, done: Expansion) {
+    for op in done.inverse.into_iter().rev() {
+        apply(project, op).unwrap();
+    }
+}
+
+/// What is cut from each track of the multicam clip, in order: the track and where it starts
+/// and lasts on the timeline.
+fn angles_of(project: &Project) -> Vec<(String, i64, i64)> {
+    let clips = project.timelines[0].tracks.iter().flat_map(|t| &t.clips);
+    clips
+        .filter_map(|clip| {
+            let (_, track) = clip.nested()?;
+            Some((track.clone(), clip.start, clip.length))
+        })
+        .collect()
+}
+
+#[test]
+fn the_angle_of_a_clip_of_a_multicam_clip_is_switched_with_its_sound_in_one_step() {
+    let (mut project, picture) = with_multicam_clip();
+    let before = project.clone();
+    let switch = |angle, which| Edit::SwitchAngle {
+        timeline: "t1".into(),
+        clips: vec![picture.clone()],
+        angle,
+        which,
+        linked: true,
+    };
+    // `Close` has picture alone: the picture changes, the sound stays with `Wide`.
+    let done = expand(&mut project, switch(1, Which::Both)).unwrap();
+    let tracks: Vec<String> = angles_of(&project).into_iter().map(|(t, ..)| t).collect();
+    assert_eq!(tracks, ["V2", "A1"]);
+    undo(&mut project, done);
+    assert_eq!(project, before);
+    // The sound alone, to an angle without sound: nothing changes, and it is refused.
+    assert_eq!(
+        expand(&mut project, switch(1, Which::Audio)),
+        Err(EditError::EmptyRange)
+    );
+    assert_eq!(
+        expand(&mut project, switch(7, Which::Both)),
+        Err(EditError::Op(OpError::OutOfRange { what: "angle" }))
+    );
+    assert_eq!(project, before);
+}
+
+#[test]
+fn a_cut_and_switch_cuts_the_clip_and_its_sound_at_a_frame_and_switches_the_part_after() {
+    let (mut project, picture) = with_multicam_clip();
+    let before = project.clone();
+    let cut = Edit::CutAngle {
+        timeline: "t1".into(),
+        clips: vec![picture],
+        at: 40,
+        angle: 1,
+        which: Which::Video,
+        linked: true,
+    };
+    let done = expand(&mut project, cut).unwrap();
+    let mut shown = angles_of(&project);
+    shown.sort();
+    assert_eq!(
+        shown,
+        [
+            ("A1".to_owned(), 0, 40),
+            ("A1".to_owned(), 40, 60),
+            ("V1".to_owned(), 0, 40),
+            ("V2".to_owned(), 40, 60),
+        ]
+    );
+    // The part after begins 40 frames into the multicam clip.
+    let clips = project.timelines[0].tracks.iter().flat_map(|t| &t.clips);
+    let after = clips
+        .filter(|clip| clip.nested().is_some_and(|(_, track)| track == "V2"))
+        .map(Clip::source_in)
+        .collect::<Vec<_>>();
+    assert_eq!(
+        after,
+        [Some(Time {
+            ticks: 40,
+            scale: 25
+        })]
+    );
+    undo(&mut project, done);
+    assert_eq!(project, before);
+}
+
+#[test]
+fn a_clip_of_a_multicam_clip_is_flattened_into_the_clips_of_media_that_its_angle_shows() {
+    let (mut project, picture) = with_multicam_clip();
+    let before = project.clone();
+    let flatten = |clip: &str| Edit::FlattenMulticam {
+        timeline: "t1".into(),
+        clips: vec![clip.to_owned()],
+        linked: true,
+    };
+    let done = expand(&mut project, flatten(&picture)).unwrap();
+    assert_eq!(angles_of(&project), [] as [(String, i64, i64); 0]);
+    // The picture and the sound of `m1`, as the tracks of `Wide` show them, linked.
+    let media: Vec<(TrackKind, i64, i64, Option<Time>)> = project.timelines[0]
+        .tracks
+        .iter()
+        .flat_map(|track| track.clips.iter().map(move |clip| (track.kind, clip)))
+        .filter(|(_, clip)| clip.start == 0)
+        .map(|(kind, clip)| (kind, clip.start, clip.length, clip.source_in()))
+        .collect();
+    let begins = Some(Time {
+        ticks: 0,
+        scale: 15360,
+    });
+    assert_eq!(
+        media,
+        [
+            (TrackKind::Video, 0, 100, begins),
+            (TrackKind::Audio, 0, 100, begins)
+        ]
+    );
+    undo(&mut project, done);
+    assert_eq!(project, before);
+    // `Close` starts 10 frames into the multicam clip: its piece starts there, and the
+    // frames before are left empty.
+    let switch = Edit::SwitchAngle {
+        timeline: "t1".into(),
+        clips: vec![picture.clone()],
+        angle: 1,
+        which: Which::Video,
+        linked: false,
+    };
+    expand(&mut project, switch).unwrap();
+    let only = Edit::FlattenMulticam {
+        timeline: "t1".into(),
+        clips: vec![picture],
+        linked: false,
+    };
+    expand(&mut project, only).unwrap();
+    let track = &project.timelines[0].tracks[0];
+    let piece = track
+        .clips
+        .iter()
+        .find(|clip| matches!(clip.source, Source::Media { .. }) && clip.start < 100)
+        .unwrap();
+    assert_eq!((piece.start, piece.length), (10, 90));
 }

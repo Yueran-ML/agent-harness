@@ -25,7 +25,7 @@ fn range(what: &'static str) -> EditError {
 }
 
 /// An operation that sets nothing of clip `id` yet.
-fn set_clip(timeline: Id, id: &str) -> Op {
+pub(super) fn set_clip(timeline: Id, id: &str) -> Op {
     Op::SetClip {
         timeline,
         id: id.into(),

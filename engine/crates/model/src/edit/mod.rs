@@ -79,6 +79,7 @@ mod follow;
 mod grade;
 mod input;
 mod misc;
+mod multicam;
 mod place;
 mod retiming;
 mod source_tracks;
@@ -103,6 +104,7 @@ pub use automation::{
 pub use clipboard::{copy_clips, ClipClipboard, CopiedClip, CopiedTransition};
 pub use follow::Piece as ClipLane;
 pub use grade::Given;
+pub use multicam::Which;
 use retiming::Retiming;
 use work::Work;
 
@@ -347,6 +349,53 @@ pub enum Edit {
         /// their other tracks along (see [`Edit::Lift`]); not where it is left out.
         #[serde(default, skip_serializing_if = "is_false")]
         grouped: bool,
+    },
+    /// Give clips of a multicam clip, and the clips linked to them, the angle `angle` (by its
+    /// place in the table of angles, from 0), those of picture, of sound or both as `which`
+    /// says (Switch Multicam Clip Angle, Reference Manual 20, p. 899; see [`crate::multicam`]).
+    SwitchAngle {
+        /// The timeline.
+        timeline: Id,
+        /// The clips, each cut from a multicam clip.
+        clips: Vec<Id>,
+        /// The angle.
+        angle: usize,
+        /// Which of them change: `both`, `video` or `audio`; both where it is left out.
+        #[serde(default)]
+        which: multicam::Which,
+        /// Whether the clips linked to them change too.
+        #[serde(default = "yes")]
+        linked: bool,
+    },
+    /// Cut clips of a multicam clip, and the clips linked to them, at `at`, and give the parts
+    /// from `at` on the angle `angle`, as a click on an angle of the Multicam Viewer does
+    /// (p. 897).
+    CutAngle {
+        /// The timeline.
+        timeline: Id,
+        /// The clips, each cut from a multicam clip and lying across `at` or starting at it.
+        clips: Vec<Id>,
+        /// The frame of the cut.
+        at: i64,
+        /// The angle.
+        angle: usize,
+        /// Which of them change: `both`, `video` or `audio`; both where it is left out.
+        #[serde(default)]
+        which: multicam::Which,
+        /// Whether the clips linked to them are cut and change too.
+        #[serde(default = "yes")]
+        linked: bool,
+    },
+    /// Put in place of clips of a multicam clip, and of the clips linked to them, the clips of
+    /// media that their angles show (Flatten Multicam Clip, p. 899).
+    FlattenMulticam {
+        /// The timeline.
+        timeline: Id,
+        /// The clips, each cut from a multicam clip.
+        clips: Vec<Id>,
+        /// Whether the clips linked to them are flattened too.
+        #[serde(default = "yes")]
+        linked: bool,
     },
     /// Move clips by `delta` frames and, given `to_track`, each to the track as far from its own,
     /// among the tracks of its kind, as `to_track` is from the track of the first clip: the
@@ -1827,6 +1876,22 @@ pub(crate) fn run(project: &mut Project, edit: Edit) -> Result<Expansion, EditEr
             grouped,
             ..
         } => cut::blade(&mut work, at, tracks.as_deref(), (linked, grouped)),
+        Edit::SwitchAngle {
+            clips,
+            angle,
+            which,
+            linked,
+            ..
+        } => multicam::switch_angle(&mut work, &clips, angle, which, linked),
+        Edit::CutAngle {
+            clips,
+            at,
+            angle,
+            which,
+            linked,
+            ..
+        } => multicam::cut_angle(&mut work, &clips, at, angle, (which, linked)),
+        Edit::FlattenMulticam { clips, linked, .. } => multicam::flatten(&mut work, &clips, linked),
         Edit::Move {
             clips,
             delta,
@@ -2173,6 +2238,9 @@ pub fn timeline_of(edit: &Edit) -> Option<&Id> {
         | Edit::RippleDeleteRange { timeline, .. }
         | Edit::CloseGap { timeline, .. }
         | Edit::Blade { timeline, .. }
+        | Edit::SwitchAngle { timeline, .. }
+        | Edit::CutAngle { timeline, .. }
+        | Edit::FlattenMulticam { timeline, .. }
         | Edit::Move { timeline, .. }
         | Edit::InsertMove { timeline, .. }
         | Edit::PlaceCopies { timeline, .. }

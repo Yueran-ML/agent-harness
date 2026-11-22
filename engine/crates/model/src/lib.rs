@@ -47,7 +47,7 @@ pub use color::{
 pub use color_management::{ColorOverride, ColorSettings, Levels, Science};
 pub use edit::{
     expand, Attribute, Change, CopyOf, CueItem, Edge, Edit, EditError, Expansion, Given, KeyAction,
-    Keyed, Material, Straddling,
+    Keyed, Material, Straddling, Which,
 };
 pub use footage::{Footage, FootagePicture, FootageSound};
 pub use fusion::{Composition, Fused, FusedKind, FusedNode};

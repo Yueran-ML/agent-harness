@@ -106,6 +106,9 @@ pub fn layers(
                     rotation,
                     ..
                 } => geometry::shown_size((picture.width, picture.height), *rotation),
+                // A picture made before of a composition is fitted by the size of the
+                // composition, which is that of the source of the clip.
+                Source::Ready(made) => made.nominal,
                 Source::Color(_) | Source::Title(_) | Source::Fused(_) => {
                     (scene.width, scene.height)
                 }

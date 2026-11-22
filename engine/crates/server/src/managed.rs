@@ -450,32 +450,37 @@ impl Colour {
         for (index, layer) in scene.layers.iter_mut().enumerate() {
             layer.color.unclamped = self.managed;
             // Of a layer that shows what comes out of a composition, by the source of its
-            // clip, to which its input transform is done before the composition.
-            match layer.source.own() {
-                Source::Picture(..) | Source::Between { .. } => {
-                    let own = media
-                        .get(index)
-                        .and_then(Option::as_ref)
-                        .and_then(|id| self.media.get(id.as_ref()));
-                    if let Some(own) = own {
-                        if let Some(range) = own.range {
-                            layer.color.coding.range = range;
-                        }
-                        layer.color.input.ops.clone_from(&own.input);
-                    } else {
-                        layer.color.input.ops.clear();
+            // clip, to which its input transform is done before the composition; of one that
+            // shows such a picture made before, by what that picture says of the source.
+            let of_media = match layer.source.own() {
+                Source::Picture(..) | Source::Between { .. } => true,
+                Source::Ready(made) => made.media,
+                Source::Title(_) | Source::Color(_) | Source::Fused(_) => false,
+            };
+            if of_media {
+                let own = media
+                    .get(index)
+                    .and_then(Option::as_ref)
+                    .and_then(|id| self.media.get(id.as_ref()));
+                if let Some(own) = own {
+                    if let Some(range) = own.range {
+                        layer.color.coding.range = range;
                     }
-                    layer
-                        .color
-                        .input
-                        .ops
-                        .extend(self.luts.input.iter().cloned());
-                    // The source clip's LUTs, after the project's Input LUT.
-                    if let Some(own) = own {
-                        layer.color.input.ops.extend(own.luts.iter().cloned());
-                    }
+                    layer.color.input.ops.clone_from(&own.input);
+                } else {
+                    layer.color.input.ops.clear();
                 }
-                _ => layer.color.input.ops.clone_from(&self.graphics),
+                layer
+                    .color
+                    .input
+                    .ops
+                    .extend(self.luts.input.iter().cloned());
+                // The source clip's LUTs, after the project's Input LUT.
+                if let Some(own) = own {
+                    layer.color.input.ops.extend(own.luts.iter().cloned());
+                }
+            } else {
+                layer.color.input.ops.clone_from(&self.graphics);
             }
         }
         scene.output.ops.clone_from(&self.luts.output);

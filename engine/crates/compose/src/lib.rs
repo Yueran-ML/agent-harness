@@ -41,6 +41,7 @@ pub mod neighbourhood;
 pub mod ocio;
 pub mod overlay;
 mod pipelines;
+mod ready;
 pub mod sample;
 pub mod scopes;
 mod text;
@@ -68,4 +69,5 @@ pub use gpu::{card_for_tests, gpu_for_tests};
 pub use gpu::{
     ChosenBy, CompilerKind, Gpu, GpuError, Preference, ShaderCompiler, Watch, COMPILER_VARIABLE,
 };
+pub use ready::{Read, ReadBack, Reading, Ready, OPAQUE_ALPHA};
 pub use text::{warm_up as warm_up_fonts, Text};

@@ -55,6 +55,7 @@ use crate::geometry::{
 use crate::gpu::Gpu;
 use crate::neighbourhood::{self, Pass};
 use crate::pipelines::{Builder, Made, Make};
+use crate::ready::{Of, Read, ReadBack, Reading, Ready};
 use crate::text::{self, DressKey, Laid, Raster, Spec, Text, MOST_PIXELS};
 use crate::yuv::{self, Texel};
 
@@ -262,6 +263,14 @@ pub enum Source {
     /// The source is one of the other kinds: that of a composition within it is taken in its
     /// place ([`Source::own`]).
     Fused(Box<Fusion>),
+    /// A picture already made, in place of the source of a clip and of its composition: what
+    /// came out of the composition of the clip in a frame drawn before, read back then
+    /// ([`Compositor::read_back`]) and kept by the render cache. It is laid as the picture of
+    /// the composition is, by the same pass, from a texture of its size: fitted to the canvas
+    /// by the size of the composition, with the grade of the layer (and its input transform,
+    /// where it was not done to the source: [`Ready::early`]), its crop, its transform, its
+    /// composite mode and its opacity. So the layer is what the composition drew, to the bit.
+    Ready(Arc<Ready>),
 }
 
 impl Source {
@@ -1213,7 +1222,7 @@ const READ_POLL: Duration = Duration::from_micros(250);
 /// a moment apart, without blocking in it, since a poll that waits holds a lock of the device
 /// that the views take to present (an export would stall the preview, and on WARP set off the
 /// watchdog of the view).
-fn wait_mapped(gpu: &Gpu, buffers: &[&wgpu::Buffer]) -> Result<(), ComposeError> {
+pub(crate) fn wait_mapped(gpu: &Gpu, buffers: &[&wgpu::Buffer]) -> Result<(), ComposeError> {
     if let Some(why) = gpu.lost_reason() {
         return Err(ComposeError::Lost(why));
     }
@@ -1513,6 +1522,11 @@ struct Layered {
     /// Whether a layer is drawn of its source alone, the pipeline of the passes of its
     /// composition being made.
     waiting: bool,
+    /// The layers whose compositions the frame is asked to read back ([`ReadBack::layers`]).
+    read: Vec<usize>,
+    /// The textures of the pictures of those compositions, to be read back once their passes
+    /// are drawn, and what each is of.
+    reads: Vec<(wgpu::Texture, Of)>,
 }
 
 /// The source of a clip that has a composition, drawn alone into a texture of the
@@ -1883,7 +1897,7 @@ fn pictures_of(source: &Source) -> Option<Pictures<'_>> {
                 flow,
             })
         }
-        Source::Title(_) | Source::Color(_) | Source::Fused(_) => None,
+        Source::Title(_) | Source::Color(_) | Source::Fused(_) | Source::Ready(_) => None,
     }
 }
 
@@ -1976,6 +1990,14 @@ pub struct Compositor {
     /// What the pictures of the layers drawn are parts of, where they are parts of larger ones
     /// ([`Compositor::set_part`]).
     part: Option<Part>,
+    /// What the next frame rendered is asked to give back besides itself
+    /// ([`Compositor::read_back`]).
+    asked: ReadBack,
+    /// What the last frame rendered gave back ([`Compositor::readings`]).
+    readings: Vec<Reading>,
+    /// The canvas that the next frame rendered is drawn from in place of its layers
+    /// ([`Compositor::put_canvas`]).
+    canvas_in: Option<Arc<Ready>>,
 }
 
 impl std::fmt::Debug for Compositor {
@@ -2193,8 +2215,37 @@ impl Compositor {
             text_draws: 0,
             frame: 0,
             part: None,
+            asked: ReadBack::default(),
+            readings: Vec::new(),
+            canvas_in: None,
             gpu,
         }
+    }
+
+    /// Ask the next frame rendered, and that one alone, to give back what `asked` names besides
+    /// itself, for the render cache: the pictures that come out of the compositions of some of
+    /// its layers, the canvas once every layer is on it, or both. They are copied off the card
+    /// in the commands of the frame, and taken with [`Compositor::readings`] once it is
+    /// rendered. A frame drawn with stand-ins for what it should be (its pipelines being made,
+    /// [`Compositor::is_provisional`]; flows of Optical Flow that could not be found) gives
+    /// back nothing.
+    pub fn read_back(&mut self, asked: ReadBack) {
+        self.asked = asked;
+    }
+
+    /// Draw the next frame rendered, and that one alone, from `canvas`, a canvas that a frame of
+    /// the same size gave back before ([`Read::Canvas`]), in place of the layers of its scene:
+    /// the canvas is written as it was read, and the grade of the timeline, the subtitles and
+    /// the output transform are done over it as they are over the layers. Not into a target
+    /// that keeps its alpha, nor over the pictures of an export.
+    pub fn put_canvas(&mut self, canvas: Arc<Ready>) {
+        self.canvas_in = Some(canvas);
+    }
+
+    /// What the last frame rendered gave back ([`Compositor::read_back`]), taken: nothing of a
+    /// frame that was not asked, or that gave back nothing.
+    pub fn readings(&mut self) -> Vec<Reading> {
+        std::mem::take(&mut self.readings)
     }
 
     /// Draw the pictures of the layers of the scenes rendered from now on as parts of larger
@@ -2499,6 +2550,11 @@ impl Compositor {
     /// (nothing is drawn then).
     #[allow(clippy::too_many_lines, reason = "one frame, step by step")]
     pub fn render(&mut self, scene: &Scene, target: &Target) -> Result<(), ComposeError> {
+        // What this frame is asked to give back, and drawn from, besides its scene: asked of
+        // this frame alone.
+        let asked = std::mem::take(&mut self.asked);
+        let put = self.canvas_in.take();
+        self.readings.clear();
         if let Some(why) = self.gpu.lost_reason() {
             return Err(ComposeError::Lost(why));
         }
@@ -2513,6 +2569,18 @@ impl Compositor {
                 scene.width, scene.height, target.width, target.height
             )));
         }
+        // The canvas is read, or written, between its layers and what is done over them: not
+        // of a target that keeps its alpha, whose colours are taken out of it between, nor of
+        // what is drawn over the pictures of an export.
+        let cut = (asked.canvas || put.is_some()) && !target.keeps_alpha() && !target.over;
+        if let Some(canvas) = &put {
+            if !cut || (canvas.width, canvas.height) != target.size() || !canvas.holds_its_size() {
+                return Err(ComposeError::Target(format!(
+                    "a canvas of {}×{} cannot be put into this target of {}×{}",
+                    canvas.width, canvas.height, target.width, target.height
+                )));
+            }
+        }
         self.frame += 1;
         self.provisional = false;
         // The pictures of Text+ that neither the last frame nor this one draws are let go.
@@ -2521,10 +2589,16 @@ impl Compositor {
             .retain(|_, kept| kept.used.saturating_add(1) >= now);
         let canvas = (f64::from(scene.width), f64::from(scene.height));
         let whole = [0.0, 0.0, canvas.0, canvas.1];
-        let mut laid = Layered::default();
-        if let Err(error) = self.layers(scene, canvas, whole, &mut laid) {
-            self.give_back(laid.draws, laid.sources);
-            return Err(error);
+        let mut laid = Layered {
+            read: asked.layers,
+            ..Layered::default()
+        };
+        // Of a frame drawn from a canvas put back, the layers are on it already.
+        if put.is_none() {
+            if let Err(error) = self.layers(scene, canvas, whole, &mut laid) {
+                self.give_back(laid.draws, laid.sources);
+                return Err(error);
+            }
         }
         let Layered {
             flows,
@@ -2540,6 +2614,8 @@ impl Compositor {
             filters,
             waiting: fusing,
             free: _,
+            read: _,
+            reads,
         } = laid;
         // The stages over the canvas, where they do something.
         let size = (scene.width, scene.height);
@@ -2773,6 +2849,16 @@ impl Compositor {
             &lay_offsets,
             &fused_filters,
         );
+        // The pictures of the compositions that the frame is asked for, once their passes are
+        // drawn and before the commands go to the card, after which their textures are lent
+        // to the next frame; where the frame is what it should be.
+        let faithful = !self.provisional && self.flow_failure().is_none();
+        if faithful {
+            for (texture, of) in &reads {
+                let reading = Reading::encode(&self.gpu, &mut encoder, texture, *of);
+                self.readings.push(reading);
+            }
+        }
         // The neighbourhoods of the layers, each layer drawn into a texture of its own and that
         // filtered, before the layers are laid on the canvas.
         for layer in &taps {
@@ -2782,8 +2868,9 @@ impl Compositor {
                 self.filter_passes(&mut encoder, tap, &mut filter_offsets);
             }
         }
-        // The layers, and the subtitles over them where there is no timeline grade.
-        let first = if grade.is_some() {
+        // The layers, and the subtitles over them where there is no timeline grade and the
+        // canvas is not cut between them.
+        let first = if grade.is_some() || cut {
             layered
         } else {
             calls.len()
@@ -2797,7 +2884,27 @@ impl Compositor {
         } else {
             Begin::Opaque
         };
-        self.draw_calls(&mut encoder, current, &calls[..first], format, begin, under);
+        if let Some(canvas) = &put {
+            crate::ready::write(&self.gpu, current, canvas);
+        } else {
+            self.draw_calls(&mut encoder, current, &calls[..first], format, begin, under);
+        }
+        if cut && asked.canvas && faithful {
+            let of = Of {
+                read: Read::Canvas,
+                nominal: size,
+                early: false,
+                media: false,
+            };
+            let reading = Reading::encode(&self.gpu, &mut encoder, current, of);
+            self.readings.push(reading);
+        }
+        // The subtitles over the canvas so cut, where no timeline grade comes between: in a
+        // pass of their own, which lays them as the pass of the layers did.
+        if cut && grade.is_none() && first < calls.len() {
+            let kept = Begin::Kept;
+            self.draw_calls(&mut encoder, current, &calls[first..], format, kept, under);
+        }
         if keeps_alpha {
             let next = other(current);
             self.straight_pass(&mut encoder, current, next);
@@ -4011,16 +4118,24 @@ impl Compositor {
                 message,
             };
             // What comes out of the composition of its clip, where it has one, drawn into a
-            // texture of its own before the layers; a layer without one shows its source, as
-            // it always did.
-            let composed = if let Source::Fused(fusion) = &layer.source {
-                match self.composition(scene, index, layer, fusion, canvas, laid)? {
-                    Composed::Nothing => continue,
-                    Composed::Source => None,
-                    Composed::Picture(picture) => Some(picture),
+            // texture of its own before the layers, or made before and put into one; a layer
+            // without one shows its source, as it always did.
+            let composed = match &layer.source {
+                Source::Fused(fusion) => {
+                    match self.composition(scene, index, layer, fusion, canvas, laid)? {
+                        Composed::Nothing => continue,
+                        Composed::Source => None,
+                        Composed::Picture(picture) => Some(picture),
+                    }
                 }
-            } else {
-                None
+                Source::Ready(made) => match self.ready_picture(index, layer, made, canvas)? {
+                    Some(picture) => Some(picture),
+                    None => continue,
+                },
+                Source::Picture(..)
+                | Source::Between { .. }
+                | Source::Title(_)
+                | Source::Color(_) => None,
             };
             // Blended with what is under it, where its mode is not Normal and a layer is
             // drawn before it: the first has nothing under it, and is laid as it is.
@@ -4335,11 +4450,63 @@ impl Compositor {
                     }
                 }
                 // The source of a clip is never what comes out of a composition
-                // ([`Source::own`]).
-                Source::Fused(_) => {}
+                // ([`Source::own`]); a picture made before is laid above, as one that comes
+                // out of a composition is.
+                Source::Fused(_) | Source::Ready(_) => {}
             }
         }
         Ok(())
+    }
+
+    /// The picture of the layer numbered `index` made before ([`Source::Ready`]), as the
+    /// picture that comes out of a composition is laid: in a texture of its size lent to this
+    /// frame, fitted to the canvas by the size of the composition that made it, its crop of
+    /// the picture as it is fitted. None where the crop keeps nothing of it, as of the
+    /// composition.
+    ///
+    /// # Errors
+    /// The picture does not hold its size, or is larger than the card takes.
+    fn ready_picture(
+        &mut self,
+        index: usize,
+        layer: &SceneLayer,
+        made: &Ready,
+        canvas: (f64, f64),
+    ) -> Result<Option<Outcome>, ComposeError> {
+        let failed = |message: String| ComposeError::Layer {
+            layer: index,
+            message,
+        };
+        if made.width == 0 || made.height == 0 || !made.holds_its_size() {
+            return Err(failed(format!(
+                "a picture made before of {}×{} holds {} half floats",
+                made.width,
+                made.height,
+                made.halves.len()
+            )));
+        }
+        let most = self.gpu.device().limits().max_texture_dimension_2d;
+        if made.width > most || made.height > most {
+            return Err(failed(format!(
+                "a picture made before of {}×{} is larger than the card takes ({most})",
+                made.width, made.height
+            )));
+        }
+        let nominal = (f64::from(made.nominal.0), f64::from(made.nominal.1));
+        let frame = fit(canvas, nominal);
+        let Some(kept) = layer.crop.kept(frame) else {
+            return Ok(None);
+        };
+        let size = (made.width, made.height);
+        let texture = self.spares.take(&self.gpu, size);
+        crate::ready::write(&self.gpu, &texture, made);
+        Ok(Some(Outcome {
+            view: texture.create_view(&wgpu::TextureViewDescriptor::default()),
+            size,
+            frame,
+            kept,
+            early: made.early,
+        }))
     }
 
     /// What the layer numbered `index`, of a clip that has a composition, shows: nothing, its
@@ -4569,6 +4736,21 @@ impl Compositor {
             return Ok(Composed::Nothing);
         };
         let view = out.create_view(&wgpu::TextureViewDescriptor::default());
+        // Read back once the passes of the frame are drawn, where the frame is asked to.
+        if laid.read.contains(&index) {
+            laid.reads.push((
+                out.clone(),
+                Of {
+                    read: Read::Layer(index),
+                    nominal: fusion.size,
+                    early,
+                    media: matches!(
+                        fusion.source.own(),
+                        Source::Picture(..) | Source::Between { .. }
+                    ),
+                },
+            ));
+        }
         // The textures but that of the picture that comes out, which the layer reads, are
         // free for the compositions of the layers after this one.
         let kept_slot = slots.passes.get(output).copied();
@@ -4976,8 +5158,9 @@ impl Compositor {
                 window_canvas(&mut values, quad, own);
                 (Draw::Texture(view, false), values)
             }
-            // The source of a clip is never what comes out of a composition.
-            Source::Fused(_) => return Ok(None),
+            // The source of a clip is never what comes out of a composition, nor a picture
+            // made before of one.
+            Source::Fused(_) | Source::Ready(_) => return Ok(None),
         };
         laid.sources.push(Alone {
             layer: index,

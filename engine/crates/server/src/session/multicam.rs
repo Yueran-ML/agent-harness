@@ -15,9 +15,9 @@ use columbina_model::multicam::{make, AngleNames, Laid, MakeMulticam};
 use columbina_model::project::Media;
 use columbina_model::{Change, Op, Rate, SyncBy, Time, Timecode};
 use columbina_sync::{
-    by_mark, by_sound, by_timecode, coarse, features, fine, framed, judged, place, Clock,
-    CoarseOptions, Feature, FineOptions, Method, Outcome, Pair, PlaceOptions, Reason,
-    ANALYSIS_RATE, FLICKS,
+    by_mark, by_sound, by_timecode, coarse, features, fine, flicks_of, framed, judged, place,
+    same_camera, Clock, CoarseOptions, Described, Feature, FineOptions, Method, Outcome, Pair,
+    PlaceOptions, Reason, Rules, ANALYSIS_RATE, FLICKS,
 };
 use serde::Deserialize;
 use serde_json::json;
@@ -43,13 +43,18 @@ struct Create {
     /// How its angles are named.
     #[serde(default)]
     angle_names: AngleNames,
+    /// How the media of one camera are told, to share an angle (Detect clips from same
+    /// camera, p. 891): by their reel, the camera of their slate, their folder; by none where it
+    /// is left out, each media an angle of its own.
+    #[serde(default)]
+    same_camera: Option<Rules>,
     /// The revision that the client saw.
     #[serde(default)]
     revision: Option<u64>,
 }
 
 /// How `multicam.create` is called, as an error says it.
-const TAKES: &str = r#"{"media": ["m1", "m2"], "sync": "timecode" | "in" | "out" | "sound", "name"?: "Multicam 1", "bin"?: "b1", "angle_names"?: "sequential" | "angle" | "camera" | "name", "revision"?: 12}"#;
+const TAKES: &str = r#"{"media": ["m1", "m2"], "sync": "timecode" | "in" | "out" | "sound", "name"?: "Multicam 1", "bin"?: "b1", "angle_names"?: "sequential" | "angle" | "camera" | "name", "same_camera"?: {"reel": true, "camera": true, "folder": true}, "revision"?: 12}"#;
 
 /// The id that the new multicam clip has in the transaction, by which it is found in its names.
 const MADE: &str = "$multicam";
@@ -234,6 +239,65 @@ fn sound_of(media: &Media) -> Option<Vec<f32>> {
     Some(sound)
 }
 
+/// The folder that the file of `media` lies in, as two are compared: in one case on a system
+/// that tells no cases apart.
+fn folder_of(media: &Media) -> String {
+    let folder = Path::new(&media.path)
+        .parent()
+        .map(|parent| parent.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    if cfg!(any(windows, target_os = "macos")) {
+        folder.to_lowercase()
+    } else {
+        folder
+    }
+}
+
+/// The media that are laid, gathered into angles: those of one camera, as `rules` tells them,
+/// share one, in the order of their starts; each angle in the order of its first media in the
+/// list. A media lies from where it was laid for as long as it lasts.
+fn angles_of(media: &[Media], placed: &[(usize, Time)], rules: Rules) -> Vec<Vec<(usize, Time)>> {
+    let folders: Vec<String> = placed
+        .iter()
+        .map(|(at, _)| folder_of(&media[*at]))
+        .collect();
+    let described: Vec<Described> = placed
+        .iter()
+        .zip(&folders)
+        .map(|((at, start), folder)| {
+            let one = &media[*at];
+            let video = one.facts.video.as_ref();
+            let codec = video.map(|v| v.codec.as_str());
+            let codec = codec.or_else(|| one.facts.audio.as_ref().map(|a| a.codec.as_str()));
+            let lasts = flicks_of(one.facts.duration);
+            let span = (
+                Time {
+                    ticks: flicks_of(*start),
+                    scale: FLICKS,
+                },
+                Time {
+                    ticks: flicks_of(*start).saturating_add(lasts),
+                    scale: FLICKS,
+                },
+            );
+            Described {
+                reel: one.facts.reel.as_deref(),
+                camera: one.slate.camera.as_deref(),
+                folder: folder.as_str(),
+                codec: codec.unwrap_or(""),
+                width: video.map_or(0, |v| v.width),
+                height: video.map_or(0, |v| v.height),
+                rate: video.map(|v| v.rate),
+                span: Some(span),
+            }
+        })
+        .collect();
+    same_camera(&described, rules)
+        .into_iter()
+        .map(|angle| angle.recordings.into_iter().map(|at| placed[at]).collect())
+        .collect()
+}
+
 /// The rate of a multicam clip of `media`: that of the first that moves, else `otherwise`.
 fn rate_of(media: &[Media], placed: &[(usize, Time)], otherwise: Rate) -> Rate {
     placed
@@ -341,15 +405,19 @@ pub(super) async fn create(
         &placed,
         first_rate.unwrap_or(Rate { num: 25, den: 1 }),
     );
-    let angles: Vec<Vec<Laid>> = placed
-        .iter()
-        .map(|(at, start)| {
-            let framed = framed(*start, rate);
-            vec![Laid {
-                media: media[*at].id.clone(),
-                frame: framed.frame,
-                skip: framed.skip,
-            }]
+    let rules = asked.same_camera.unwrap_or(Rules::NONE);
+    let angles: Vec<Vec<Laid>> = angles_of(&media, &placed, rules)
+        .into_iter()
+        .map(|angle| {
+            let laid = angle.into_iter().map(|(at, start)| {
+                let framed = framed(start, rate);
+                Laid {
+                    media: media[at].id.clone(),
+                    frame: framed.frame,
+                    skip: framed.skip,
+                }
+            });
+            laid.collect()
         })
         .collect();
     let made = MakeMulticam {
@@ -457,6 +525,26 @@ mod tests {
         assert_eq!(unsynced, [(2, "no_mark")]);
         let (_, by_out) = laid_out(&media, SyncBy::Out, &[None, None, None]);
         assert_eq!(by_out, [(0, "no_mark"), (1, "no_mark"), (2, "no_mark")]);
+    }
+
+    #[test]
+    fn media_of_one_folder_and_kind_that_do_not_run_together_share_an_angle_where_asked() {
+        let media = [timed("m1", None), timed("m2", None)];
+        let at = |seconds: i64| Time {
+            ticks: seconds * i64::from(FLICKS),
+            scale: FLICKS,
+        };
+        // The second starts an hour after the first: one camera stopped and started again.
+        let placed = [(0, at(0)), (1, at(3600))];
+        let indices = |rules| {
+            let angles = angles_of(&media, &placed, rules);
+            angles
+                .into_iter()
+                .map(|angle| angle.into_iter().map(|(at, _)| at).collect::<Vec<_>>())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(indices(Rules::default()), [vec![0, 1]]);
+        assert_eq!(indices(Rules::NONE), [vec![0], vec![1]]);
     }
 
     /// A sound of `seconds` seconds at [`ANALYSIS_RATE`] that rises sharply here and there, as

@@ -201,7 +201,8 @@ pub enum Edit {
     /// under the playhead, at `at`, where each of its frames lies at the frame of the timeline
     /// of the same source timecode ([`crate::sync_bin`]). Media with an In point (`from`, or
     /// its mark in) is put from it to its Out point, or for `length` frames, so that it is in
-    /// sync; media with none begins at its frame of the timecode at `at`, and is put there. Its
+    /// sync; media with none begins at its frame of the timecode at `at`, and is put there (for
+    /// five seconds, as the Sync Bin makes it, where it is marked neither In nor Out). Its
     /// picture goes on the first track of picture above that of the clip under the playhead
     /// that is not locked and has nothing in its frames, or on a new one; its sound on the
     /// first such track of sound. A track that is named is overwritten instead, and one that is

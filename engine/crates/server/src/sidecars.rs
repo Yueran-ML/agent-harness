@@ -36,15 +36,14 @@
 //! each media, until a sidecar of that media is written again, and is not tried again: the next
 //! change of the settings of that media is the next time that it is written.
 //!
-//! # What does not call this yet
+//! # Who calls it
 //!
-//! The session does not: nothing here is reached from `State::publish`, there is no method
-//! that sets the switch, and nobody is told of a failure. See [`Sidecars::changed`] for where
-//! it is to be called.
-#![allow(
-    dead_code,
-    reason = "the session does not call it yet: only its tests do"
-)]
+//! The session holds one (`State::sidecars`), and tells it of each revision as the revision is
+//! told (`State::took_media`, from `State::publish` and as what a gesture held is told), with
+//! who asked: the desktop's changes as [`Writer::User`]'s, any other as the agent's with no
+//! folders, which writes none, since the engine has no notion yet of where the agent may
+//! write. The switch is `raw.configure`, and a failure is told to every client as
+//! `engine.error` of the kind `sidecar`, as a save that fails is.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -267,7 +266,7 @@ impl Sidecars {
     /// `project`. It comes back at once and never fails. It answers the media whose settings
     /// are kept in the project alone because `who` may not write beside their files.
     ///
-    /// It is to be called where a revision is told (`State::tell` of the session, beside the
+    /// It is called where a revision is told (`State::took_media` of the session, beside the
     /// maker of proxies), with the operations of that revision: of a transaction, of a gesture
     /// as it is told, and of a step back or forth.
     pub fn changed(&self, project: &Project, done: &[Op], who: &Writer) -> Vec<String> {
@@ -305,7 +304,7 @@ impl Sidecars {
 
     /// Wait until nothing is due and nothing is being written.
     #[cfg(test)]
-    fn settle(&self) {
+    pub(crate) fn settle(&self) {
         let mut state = self.shared.lock();
         while state.writing || !state.due.is_empty() {
             state = self.shared.wait(state);

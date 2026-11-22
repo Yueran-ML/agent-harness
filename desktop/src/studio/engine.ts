@@ -1980,6 +1980,9 @@ export interface ProxyEvent {
 export interface EngineErrorNotice {
   message: string;
   kind: string;
+  /** Of a sidecar of camera raw that could not be written (`kind` `sidecar`): its media, and the file that it lies beside. */
+  media?: string;
+  path?: string;
 }
 
 /** The result of `project.get`. */
@@ -2643,6 +2646,8 @@ export interface PageMethods {
   // set of the developing of a clip with what its source lets be set.
   'raw.status': RawStatus;
   'raw.get': RawGot;
+  // Whether the sidecars of camera raw are written beside their files as the settings of media change (PROTOCOL.md, "Camera raw").
+  'raw.configure': { sidecars: boolean };
   'view.display': ViewDisplay;
   'view.viewport': ViewViewport & Partial<{ instance: number; geometry: ViewGeometry; buttons: ViewPointer['buttons'] }>;
   'render.cancel': Record<string, never>;

@@ -66,6 +66,8 @@ mod metadata;
 mod overview;
 mod refresh;
 #[cfg(test)]
+mod sidecar_tests;
+#[cfg(test)]
 mod snapshot_tests;
 mod sound;
 mod sound_curves;
@@ -198,6 +200,9 @@ pub struct State {
     /// The maker of proxies, told when the project changes, so that it makes none of media that
     /// was removed.
     proxies: Proxies,
+    /// The writer of the sidecars of camera raw, told when the settings of media change: none
+    /// where its thread could not be started, and in tests that do not give one.
+    sidecars: Option<crate::sidecars::Sidecars>,
     /// When the gesture that is going on was last sent a transaction.
     gesture_last: Option<Instant>,
     /// Sequence for native gestures; their keys cannot be supplied by a wire client.
@@ -307,6 +312,7 @@ impl Engine {
             kicked: Vec::new(),
             transport: None,
             proxies: proxies.clone(),
+            sidecars: None,
             gesture_last: None,
             next_owned_gesture: 0,
             held: None,
@@ -404,6 +410,7 @@ impl Engine {
         let project_now = {
             let mut locked = state.try_lock().expect("no one has the state yet");
             locked.transport = Some(transport.clone());
+            locked.sidecars = sidecars_of(&state, limits);
             locked.history.snapshot()
         };
         proxies.start(
@@ -480,6 +487,14 @@ impl Engine {
         self.analysis.stop();
         self.proxies.stop();
         self.streams.stop();
+        // What is due of the sidecars is written while their plugins run, and a failure told
+        // while the state is not locked.
+        let sidecars = self
+            .state
+            .try_lock()
+            .ok()
+            .and_then(|mut state| state.sidecars.take());
+        drop(sidecars);
         crate::plugins::stop();
     }
 
@@ -1137,6 +1152,62 @@ fn tell_named(state: &Mutex<State>, method: &str, params: &serde_json::Value, li
     }
 }
 
+/// The writer of the sidecars of camera raw of an engine, through the sources of the process,
+/// which tells every connection of a sidecar that could not be written; none where its thread
+/// cannot be started (which is logged).
+fn sidecars_of(state: &Arc<Mutex<State>>, limits: Limits) -> Option<crate::sidecars::Sidecars> {
+    let report = sidecar_report(state, limits);
+    let started = crate::sidecars::Sidecars::of(columbina_media::raw::shared(), report);
+    if let Err(error) = &started {
+        log(
+            "sidecars_not_started",
+            &json!({ "message": error.to_string() }),
+        );
+    }
+    started.ok()
+}
+
+/// What tells every connection that said hello of a sidecar that could not be written: what the
+/// writer of sidecars calls, once of each media (see [`tell_sidecar`]).
+fn sidecar_report(state: &Arc<Mutex<State>>, limits: Limits) -> Box<crate::sidecars::Report> {
+    let state = Arc::downgrade(state);
+    Box::new(move |failed: crate::sidecars::Failed| {
+        if let Some(state) = state.upgrade() {
+            tell_sidecar(&state, &failed, limits);
+        }
+    })
+}
+
+/// Tell every connection that said hello that the sidecar of media could not be written, as a
+/// save that fails is told (`engine.error`, of the kind `sidecar`), and log it. This is called by
+/// the thread of the sidecars, holding nothing.
+fn tell_sidecar(state: &Mutex<State>, failed: &crate::sidecars::Failed, limits: Limits) {
+    let message = format!(
+        "the sidecar of {} cannot be written: {}",
+        failed.path, failed.message
+    );
+    let line = rpc::notification_line(
+        "engine.error",
+        &json!({
+            "message": message,
+            "kind": "sidecar",
+            "media": failed.media,
+            "path": failed.path,
+        }),
+    );
+    let mut state = state.blocking_lock();
+    state.broadcast(&line);
+    let kicked = std::mem::take(&mut state.kicked);
+    drop(state);
+    log(
+        "sidecar_failed",
+        &json!({ "media": failed.media, "path": failed.path, "message": failed.message }),
+    );
+    for (id, kind) in kicked {
+        log_kicked(id, Some(kind), limits);
+    }
+}
+
 impl State {
     /// Queue a line on every connection that said hello. A connection whose queue is full is
     /// closed, so that it never misses a single message and then goes on.
@@ -1182,7 +1253,7 @@ impl State {
             &done,
             applied.next_id,
         );
-        self.took_media(&applied.done);
+        self.took_media(&applied.done, &applied.by);
         done
     }
 
@@ -1246,7 +1317,7 @@ impl State {
             &done,
             held.next_id,
         );
-        self.took_media(&held.done);
+        self.took_media(&held.done, &held.by);
     }
 
     /// Keep the project as it is now, which `applied` made of the one before, and have the
@@ -1302,8 +1373,15 @@ impl State {
         }
     }
 
-    /// Have the maker of proxies make those of media that `done` added.
-    fn took_media(&self, done: &[Op]) {
+    /// Have the maker of proxies make those of media that `done` added, and the writer of
+    /// sidecars write those of media whose settings of camera raw `done` set (`set_media_raw`,
+    /// of a transaction, a gesture or a step back or forth).
+    ///
+    /// `by` is the kind of client that asked. Only the desktop's changes are written beside
+    /// their files: the engine has no notion yet of the folders that the agent may write to,
+    /// so a change of the agent, and of the command line that it runs, is given as the agent's
+    /// with no folders, and is kept in the project alone.
+    fn took_media(&self, done: &[Op], by: &str) {
         let added = done
             .iter()
             .filter_map(|op| match op {
@@ -1314,6 +1392,26 @@ impl State {
         if !added.is_empty() {
             self.proxies.imported(self.history.project(), &added);
         }
+        if let Some(sidecars) = &self.sidecars {
+            let writer = if by == Kind::Desktop.as_str() {
+                crate::sidecars::Writer::User
+            } else {
+                crate::sidecars::Writer::Agent { roots: Vec::new() }
+            };
+            sidecars.changed(self.history.project(), done, &writer);
+        }
+    }
+
+    /// Switch the writing of sidecars on or off where `on` says (`raw.configure`), and say
+    /// whether they are written now: never by an engine that has no writer of them.
+    pub(crate) fn configure_sidecars(&self, on: Option<bool>) -> bool {
+        let Some(sidecars) = &self.sidecars else {
+            return false;
+        };
+        if let Some(on) = on {
+            sidecars.configure(on);
+        }
+        sidecars.on()
     }
 
     /// End the gesture that is going on where it was sent nothing for [`GESTURE_IDLE`].

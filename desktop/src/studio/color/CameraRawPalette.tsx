@@ -79,12 +79,15 @@ function useRawGot(bridge: Pick<EngineBridge, 'call'>, session: number, revision
     const mine = ++latest.current;
     if (clip === null || !raw) { setGot(null); setAsking(false); return undefined; }
     setAsking(true);
-    const timer = setTimeout(() => {
+    const run = () => {
       void callEngine(bridge, 'raw.get', { clip }, { expectedSession: session }).then(
-        answer => { if (latest.current === mine) { setGot(answer); setAsking(false); } },
+        // An engine that answers something else (an older one, a stand-in of a test) is taken as one whose plugin says nothing.
+        answer => { if (latest.current === mine) { setGot(answer?.settings === undefined ? null : answer); setAsking(false); } },
         failure => { if (latest.current === mine) { setGot(null); setAsking(false); failed.current(failure); } },
       );
-    }, delay);
+    };
+    if (delay === 0) { run(); return undefined; }
+    const timer = setTimeout(run, delay);
     return () => clearTimeout(timer);
   };
   useEffect(() => { setGot(null); return ask(0); }, [bridge, session, clip, raw, state]);

@@ -4777,7 +4777,7 @@ async fn a_proxy_cut_short_by_the_end_of_the_engine_is_made_by_the_next() {
     );
     assert_eq!(saved(dir.path())["media"][0].get("proxy"), None);
     // The next engine finds that the media has none, and makes it.
-    let engine = self::engine(dir.path(), &["--sound", "null"]).await;
+    let engine = self::engine(dir.path(), &["--sound", "null", "--proxy-unasked"]).await;
     let mut agent = engine.client("agent").await;
     let media = until_proxy_set(&mut agent, 0).await;
     assert!(Path::new(media["proxy"]["path"].as_str().unwrap()).is_file());
@@ -4818,7 +4818,7 @@ async fn a_proxy_made_from_another_file_is_made_again() {
         serde_json::to_string_pretty(&saved_project).unwrap(),
     )
     .unwrap();
-    let engine = engine(dir.path(), &["--sound", "null"]).await;
+    let engine = engine(dir.path(), &["--sound", "null", "--proxy-unasked"]).await;
     let mut agent = engine.client("agent").await;
     let media = until_proxy_set(&mut agent, 0).await;
     let path = media["proxy"]["path"].as_str().unwrap();

@@ -98,7 +98,7 @@ async def test_the_overview_of_a_large_project_does_not_grow_with_its_clips(
     _large(fake, tracks=24, each=25, media=400)
     less = await desk.call("video_info")
     _large(fake, tracks=24, each=250, media=2000)
-    before = fake.asked.count("project.get")
+    before = len(fake.asked)
     more = await desk.call("video_info")
 
     told = result(more)
@@ -117,8 +117,9 @@ async def test_the_overview_of_a_large_project_does_not_grow_with_its_clips(
     assert result(less)["counts"]["clips"] == 600
     assert len(more.text) < OVERVIEW_MOST
     assert len(more.text) <= len(less.text) + GROWTH_MOST
-    # The project was read once for it.
-    assert fake.asked.count("project.get") == before + 1
+    # It was told from the engine's summary, and the project was not read whole for it.
+    assert fake.asked[before:].count("project.summary") == 1
+    assert "project.get" not in fake.asked[before:]
     # It says how the rest is asked for.
     for word in ("items=clips", "items=media", "next.offset", "range", "search"):
         assert word in told["more"], word
@@ -352,6 +353,157 @@ async def test_media_are_paged_and_found_by_their_bin_and_by_names(
     assert by_path["total"] == len([n for n in range(1, 251) if n % 4 == 1 and n % 3])
     assert len(by_path["items"]) == overview.PAGE
     assert all("/day2/" in one["path"] and one["bin"] == "b2" for one in by_path["items"])
+
+
+async def test_a_large_project_is_paged_with_no_project_get_after_the_summary(
+    studio: tuple[Desk, Fake],
+) -> None:
+    desk, fake = studio
+    _large(fake, tracks=4, each=50, media=90, bins=2)
+    told = result(await desk.call("video_info"))
+    assert told["view"] == "overview"
+    # Whatever the first call of a session reads before it (a migration), from the summary on
+    # the project is never read whole.
+    since = fake.asked.index("project.summary")
+    clips = await _every(desk, overview.PAGE_MOST, items="clips", track="V2")
+    assert [one["id"] for one in clips] == [f"c{n}" for n in range(101, 151)]
+    media = await _every(desk, 40, items="media", bin="b1")
+    assert {one["bin"] for one in media} == {"b1"}
+    result(await desk.call("video_info", items="timelines"))
+    result(await desk.call("video_info", items="bins", search="day"))
+    assert "project.get" not in fake.asked[since:]
+    # The engine is asked for as many as the page holds, and no more: of 50 clips, one page.
+    pages = [params for method, params in fake.paged if method == "timeline.clips"]
+    assert pages == [{"timeline": "t1", "track": "V2", "limit": overview.PAGE_MOST}]
+    first = next(params for method, params in fake.paged if method == "media.list")
+    assert first == {"bin": "b1", "limit": 40}
+    result(await desk.call("video_info", items="clips", offset=3))
+    assert fake.paged[-1] == ("timeline.clips", {"timeline": "t1", "offset": 3, "limit": 25})
+
+
+async def test_the_tracks_are_counted_in_the_order_of_the_project_whatever_the_engine_sorts(
+    studio: tuple[Desk, Fake],
+) -> None:
+    desk, fake = studio
+    _large(fake, tracks=4, each=50, media=40)
+    tracks = fake.project["timelines"][0]["tracks"]
+    tracks.append({"id": "S1", "kind": "subtitle", "name": "S1", "enabled": True, "cues": []})
+    told = result(await desk.call("video_info"))
+    # The engine counts the kinds in the order of their names: audio, subtitle, video.
+    summary = result(await desk.call("video_info", items="timelines"))
+    assert list(told["counts"]["tracks"]) == ["video", "audio", "subtitle"]
+    assert list(summary["items"][0]["tracks_by_kind"]) == ["video", "audio", "subtitle"]
+    # A track of nothing has no frames that its clips lie within.
+    assert told["timelines"][0]["tracks"][-1] == {
+        "id": "S1",
+        "kind": "subtitle",
+        "name": "S1",
+        "cues": 0,
+    }
+
+
+async def test_a_cue_and_a_clip_of_one_page_are_told_apart_by_their_tracks(
+    studio: tuple[Desk, Fake],
+) -> None:
+    desk, fake = studio
+    _large(fake, tracks=2, each=40, media=40)
+    cue = {"id": "s1", "start": 0, "length": 15, "text": "Wide, then close"}
+    fake.project["timelines"][0]["tracks"].append(
+        {"id": "S1", "kind": "subtitle", "name": "S1", "enabled": True, "cues": [cue]}
+    )
+    page = result(await desk.call("video_info", items="clips", range={"from": 0, "to": 5}))
+    # A cue is told as the project holds it; a clip with where its media ends.
+    assert page["items"][-1] == {"track": "S1", **cue}
+    assert all("source_out" in one for one in page["items"][:-1])
+    assert [one["track"] for one in page["items"]] == ["V1", "A1", "S1"]
+
+
+async def test_a_clip_cut_from_another_timeline_tells_its_name_and_the_angle(
+    studio: tuple[Desk, Fake],
+) -> None:
+    desk, fake = studio
+    fake.project["media"] = _media(2)
+    angles = {
+        **timeline_of(
+            track_of("V1", [clip_of("k1", 0, 500, media="m1")], kind="video"),
+            track_of("V2", [clip_of("k2", 0, 500, media="m2")], kind="video"),
+            track_of("A1", [clip_of("k3", 0, 500, media="m1")]),
+        ),
+        "id": "t2",
+        "name": "Interview multicam",
+        "multicam": {},
+    }
+    angles["tracks"][0]["name"] = "Cam A"
+    angles["tracks"][1]["name"] = "Cam B"
+    nested = {
+        **clip_of("c1", 0, 100),
+        "source": {
+            "kind": "nested",
+            "timeline": "t2",
+            "track": "V2",
+            "in": {"ticks": 50, "scale": 25},
+        },
+    }
+    fake.project["timelines"] = [timeline_of(track_of("V1", [nested], kind="video")), angles]
+    told = result(await desk.call("video_info"))
+    (clip,) = told["timelines"][0]["tracks"][0]["clips"]
+    assert clip["cut_from"] == {"name": "Interview multicam", "angle": "Cam B"}
+    assert clip["source"] == nested["source"]
+    # Cut from no media, it has no place in media where it ends.
+    assert "source_out" not in clip
+    # A multicam container tells its angles, its tracks of picture; another timeline none.
+    assert told["timelines"][1]["angles"] == [
+        {"track": "V1", "name": "Cam A"},
+        {"track": "V2", "name": "Cam B"},
+    ]
+    assert "angles" not in told["timelines"][0]
+    # On a page too, named from the summary of the project.
+    page = result(await desk.call("video_info", items="clips", timeline="t1"))
+    assert page["items"][0]["cut_from"] == {"name": "Interview multicam", "angle": "Cam B"}
+    # A clip of media tells nothing of it.
+    other = result(await desk.call("video_info", items="clips", timeline="t2"))
+    assert all("cut_from" not in one for one in other["items"])
+
+
+def test_the_angles_of_a_container_are_those_its_mark_lists_or_else_its_tracks_of_picture() -> None:
+    tracks = [
+        {"id": "V1", "kind": "video", "name": "Cam A"},
+        {"id": "A1", "kind": "audio", "name": "Cam A"},
+        {"id": "V2", "kind": "video", "name": "Cam B"},
+    ]
+    assert overview.angles_of({"tracks": tracks}) is None
+    assert overview.angles_of({"tracks": tracks, "multicam": None}) is None
+    assert overview.angles_of({"tracks": tracks, "multicam": True}) == [
+        {"track": "V1", "name": "Cam A"},
+        {"track": "V2", "name": "Cam B"},
+    ]
+    listed = [{"id": "g1", "name": "Wide", "video": "V1", "audio": "A1"}]
+    assert overview.angles_of({"tracks": tracks, "multicam": {"angles": listed}}) == listed
+    # A row of the summary that carries the mark tells them as well.
+    row = {
+        "id": "t2",
+        "name": "Multicam",
+        "rate": {"num": 25, "den": 1},
+        "width": 1920,
+        "height": 1080,
+        "frames": 0,
+        "markers": 0,
+        "tracks": [{**one, "clips": 0} for one in tracks],
+        "multicam": {},
+    }
+    assert overview.timeline_row(row, tracks=False)["angles"] == [
+        {"track": "V1", "name": "Cam A"},
+        {"track": "V2", "name": "Cam B"},
+    ]
+
+
+async def test_media_of_a_page_carry_their_slate(studio: tuple[Desk, Fake]) -> None:
+    desk, fake = studio
+    fake.project["media"] = _media(overview.SMALL_MEDIA + 5)
+    fake.project["media"][2]["slate"] = {"camera": "B", "scene": "12", "take": "3"}
+    page = result(await desk.call("video_info", items="media", limit=5))
+    assert page["items"][2]["slate"] == {"camera": "B", "scene": "12", "take": "3"}
+    assert "slate" not in page["items"][0]
 
 
 async def test_a_small_project_is_still_told_whole(studio: tuple[Desk, Fake]) -> None:

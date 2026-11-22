@@ -475,6 +475,9 @@ impl Colour {
                         layer.color.input.ops.extend(own.luts.iter().cloned());
                     }
                 }
+                // A picture made of the scene of another timeline is in the working space
+                // already: each of its layers went through its own input transform.
+                Source::Scene(_) => layer.color.input.ops.clear(),
                 _ => layer.color.input.ops.clone_from(&self.graphics),
             }
         }

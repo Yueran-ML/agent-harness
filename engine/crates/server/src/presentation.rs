@@ -106,6 +106,8 @@ pub fn layers(
                     rotation,
                     ..
                 } => geometry::shown_size((picture.width, picture.height), *rotation),
+                // A picture made of the scene of another timeline is of its size.
+                Source::Scene(inner) => (inner.scene.width, inner.scene.height),
                 Source::Color(_) | Source::Title(_) | Source::Fused(_) => {
                     (scene.width, scene.height)
                 }

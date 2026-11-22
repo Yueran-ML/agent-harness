@@ -924,8 +924,18 @@ of schema 5 that has one is refused, as one with `photos` is.
   such a clip is cut from is not removed (`in_use`, `what` `timeline` or `track`, `by` the
   clip). `set_clip` gives such a clip another `source` of the same `timeline`: another track
   of it, or another place. Only a clip that is one is written so; a project without one is
-  written as before. Not yet: such a clip shows and plays nothing, is not trimmed, slipped,
-  retimed, tracked or exchanged, and its keys count its own frames.
+  written as before. Such a clip of picture shows what its track shows, as a compound clip
+  does: its frame shows the frame of that timeline that its place falls in (from `in`, at its
+  speed or along its speed points, rounded down to a frame), where the layers of the track are
+  each of a clip of that timeline with all of its own (input colour space, RAW settings and
+  tier, grades, transform, crop, composition, stabilizer, fades, speed) and the transitions of
+  the track, put together on a picture of that timeline's width and height, black where the
+  track holds nothing, is off, or lies more than 8 timelines deep; that picture is then graded,
+  composed, stabilized, transformed, cropped and laid by the clip's own settings, as a picture
+  of media is. The grades inside are those of the clips of that timeline, at its frame, with no
+  timeline grade of it; one picture of that timeline is shown at a frame, whatever the clip's
+  Retime Process. Not yet: such a clip of sound plays nothing, it is not tracked or exchanged,
+  and its keys count its own frames.
   Title style is `{font, size, color, x, y, align}`: size 1–4096 in timeline pixels; `x`/`y`
   place the anchor as shares of the picture (0 at the left or top edge, 1 at the right or
   bottom), any finite number (outside 0…1 the anchor is off the picture); align

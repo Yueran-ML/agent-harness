@@ -23,8 +23,8 @@ use std::time::{Duration, Instant};
 
 use columbina_compose::flow::Pair;
 use columbina_compose::{
-    Compositor, Fusion, LayerColor, Sampling, Scaling, Scene, SceneLayer, Source, Target, Text,
-    Transform, YuvCoding,
+    Compositor, Fusion, Inner, LayerColor, Sampling, Scaling, Scene, SceneLayer, Source, Target,
+    Text, Transform, YuvCoding,
 };
 use columbina_media::{
     BitRate, Codec, ColorTags, DnxProfile, EncoderPath, Hardware, Mastering, MediaError,
@@ -2256,7 +2256,11 @@ pub(crate) fn clip_layers(
 }
 
 /// The scene of `layers` of a timeline, not yet graded, and the clip of each, as [`scene`]
-/// makes it; each picture is read only here.
+/// makes it; each picture is read only here. A layer of a clip cut from a track of another
+/// timeline ([`resolve::Nested`]) is a picture made of the scene of the layers of that track,
+/// made here as this one is, of the size of that timeline, each picture read by the clip of
+/// that timeline whose layer it is (its tier and its RAW settings are of that clip); it is
+/// graded with this one ([`Grading::grade`]) and composed before it (`Source::Scene`).
 pub(crate) fn scene_of(
     project: &Project,
     timeline: &columbina_model::Timeline,
@@ -2311,6 +2315,26 @@ pub(crate) fn scene_of(
                 };
                 let color = layer_color(&read.picture);
                 (picture_source(read.picture, second, read.rotation), color)
+            }
+            resolve::Content::Nested(nested) => {
+                let resolve::Nested {
+                    timeline: other,
+                    frame,
+                    layers,
+                    ..
+                } = *nested;
+                let inside = project
+                    .timelines
+                    .iter()
+                    .find(|each| each.id == other)
+                    .ok_or("export timeline is missing")?;
+                let (scene, clips) = scene_of(project, inside, layers, sources)?;
+                let inner = Inner {
+                    scene,
+                    clips,
+                    frame,
+                };
+                (Source::Scene(Box::new(inner)), LayerColor::default())
             }
         };
         // A clip that has a composition shows what comes out of it, made of its source.

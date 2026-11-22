@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use columbina_media::raw::{picture_of, Cancel, RawAudio, RawFacts, RawFrame};
 use columbina_media::Hardware;
-use columbina_model::project::TrackKind;
+use columbina_model::project::{Clip, Timeline, Track, TrackKind};
 use columbina_model::resolve::{self, Content};
 use columbina_model::{apply, Facts, Op};
 use serde_json::json;
@@ -500,4 +500,82 @@ fn a_track_that_reads_ahead_never_gives_a_frame_of_another_tier_than_what_is_sho
         .expect("read ahead")
         .unwrap();
     assert!(Arc::ptr_eq(&again.picture, &half.picture));
+}
+
+#[test]
+fn a_clip_inside_another_timeline_is_read_ahead_by_its_own_id_with_its_own_raw_settings() {
+    let bench = bench("raw-nested", "A001_C011.fraw", true);
+    let mut project = bench.project.clone();
+    let track = project.timelines[0]
+        .tracks
+        .iter()
+        .position(|track| track.kind == TrackKind::Video)
+        .expect("the sample has a track of picture");
+    // The clip of the sample, moved to the same place on track `V9` of a timeline of its own,
+    // `t9`; and in its place on the sample's timeline, `c91`, cut from that track from its
+    // first frame over as many frames, so that each frame shows what it showed.
+    let clips = std::mem::take(&mut project.timelines[0].tracks[track].clips);
+    let end = clips.iter().map(Clip::end).max().unwrap_or(0);
+    let mut other = Timeline::new("t9", "Angles", project.timelines[0].rate);
+    other.width = project.timelines[0].width;
+    other.height = project.timelines[0].height;
+    let scale = columbina_model::footage::nested_scale(other.rate).unwrap();
+    let begins = columbina_model::Time { ticks: 0, scale };
+    other.tracks = vec![Track::new("V9", TrackKind::Video).with_clips(clips)];
+    project.timelines.push(other);
+    project.timelines[0].tracks[track].clips =
+        vec![Clip::of_nested("c91", "t9", "V9", begins, 0, end)];
+    // A stop more on the clip inside, set by its own id on its own timeline.
+    let op: Op = serde_json::from_value(json!({
+        "op": "set_clip_raw", "timeline": "t9", "clip": bench.clip, "raw": {"exposure": 1.0},
+    }))
+    .unwrap();
+    apply(&mut project, op).unwrap();
+    let project = Arc::new(project);
+    // What the track of the sample shows at its first frame: a picture of `t9`, made of the
+    // clip inside, by its own id.
+    let snapshot = resolve::Snapshot::of(Arc::clone(&project), 0).unwrap();
+    let layers = snapshot.video_of_track_at(track, 0);
+    let Some(Content::Nested(nested)) = layers.first().map(|layer| layer.content.clone()) else {
+        panic!("the track shows a picture of the other timeline: {layers:?}");
+    };
+    assert_eq!(layers[0].clip, "c91");
+    let inside = nested.layers.first().expect("the clip inside is seen");
+    assert_eq!(inside.clip, bench.clip);
+    let Content::Media { media, tick } = inside.content.clone() else {
+        panic!("{:?}", inside.content);
+    };
+    let want = Want {
+        clip: inside.clip.clone(),
+        media,
+        tick,
+        frame: 0,
+    };
+    // The reader of the track reads it ahead, developed with the settings of the clip inside.
+    let reader = TrackReader::new(bench.sources.clone(), 64 * 1024 * 1024).unwrap();
+    reader.request(Request {
+        project: Arc::clone(&project),
+        timeline: 0,
+        index: None,
+        track,
+        frame: 0,
+        speed: 1,
+        proxies: false,
+        scrubbing: false,
+        generation: 1,
+        shown: None,
+    });
+    let read = reader
+        .wait(1, &want, true, Duration::from_secs(5))
+        .expect("read ahead")
+        .unwrap();
+    assert_eq!(read.picture.rgba(0, 0)[0], 2000);
+    assert_eq!(read.provenance.clip, bench.clip);
+    let settings: Vec<String> = bench
+        .shared
+        .asked()
+        .into_iter()
+        .map(|asked| asked.2)
+        .collect();
+    assert_eq!(settings, [r#"{"exposure":1.0}"#]);
 }

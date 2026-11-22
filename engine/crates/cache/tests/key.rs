@@ -740,3 +740,41 @@ fn timelines_that_show_each_other_have_keys_all_the_same_and_the_same_made_twice
     assert_eq!(one.clip("c4"), other.clip("c4"));
     assert_ne!(one.clip("c4"), keys(&with_nested()).clip("c4"));
 }
+
+#[test]
+fn what_is_beside_a_clip_inside_another_timeline_is_in_the_keys_of_the_clip_cut_from_its_track() {
+    // `c5` lies on `V2` of `t2`, which `c4` is cut from: the tier and the RAW settings that
+    // `c5` is read with, asked by its own id, decide the pictures of `c4`.
+    let project = with_nested();
+    let before = keys(&project).clip("c4").unwrap();
+    let inside = |beside: Beside| {
+        let mut outside = Outside::default();
+        outside.clips.insert("c5".into(), beside);
+        keys_with(&project, Engine::of_this_build(false), &outside)
+            .clip("c4")
+            .unwrap()
+    };
+    let raw = inside(Beside {
+        raw: Some(json!({ "iso": 800 })),
+        ..Beside::default()
+    });
+    let tier = inside(Beside {
+        tier: 1,
+        ..Beside::default()
+    });
+    for now in [raw, tier] {
+        assert_ne!(now.source(), before.source());
+        assert_ne!(now.whole(), before.whole());
+    }
+    // What is beside `c7`, on a track of `t2` that `c4` is not cut from, is not.
+    let mut outside = Outside::default();
+    outside.clips.insert(
+        "c7".into(),
+        Beside {
+            tier: 1,
+            ..Beside::default()
+        },
+    );
+    let elsewhere = keys_with(&project, Engine::of_this_build(false), &outside);
+    assert_eq!(elsewhere.clip("c4"), Some(before));
+}

@@ -312,12 +312,15 @@ fn a_timeline_and_a_track_that_a_clip_is_cut_from_stay_until_the_clip_is_gone() 
 }
 
 #[test]
-fn what_such_a_clip_shows_is_not_found_yet_so_it_gives_no_layer_and_it_has_footage() {
+fn such_a_clip_gives_a_layer_of_what_the_other_timeline_shows_and_it_has_footage() {
     let project = with_nested();
     let timeline = &project.timelines[0];
     let clip = &timeline.tracks[0].clips[1];
-    // Frame 120 is inside the clip, and inside nothing else of the track.
-    assert_eq!(video_at(timeline, &project, 120).len(), 0);
+    // Frame 120 is inside the clip, and inside nothing else of the track: its layer is a
+    // picture of the other timeline (`tests/nested_picture.rs`).
+    let layers = video_at(timeline, &project, 120);
+    assert_eq!(layers.len(), 1);
+    assert_eq!(layers[0].clip, "c4");
     assert_eq!(video_at(timeline, &project, 50).len(), 1);
     // It is cut from what lasts as the other timeline does, 100 frames of 25 a second, and
     // has the size of that timeline for its picture.

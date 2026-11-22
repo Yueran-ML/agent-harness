@@ -2951,7 +2951,8 @@ impl Composition {
 /// The size of the pictures of the composition of a clip of a timeline of a project, in
 /// pixels: that of the source of the clip (p. 1265). Of media with a picture, its picture as
 /// it is shown upright, so that one that is turned a quarter has its width for its height; of
-/// a title, of a colour, and of media that the project has not, the picture of the timeline.
+/// a track of another timeline, the picture of that timeline; of a title, of a colour, and of
+/// media or a timeline that the project has not, the picture of the timeline.
 #[must_use]
 pub fn size_of(clip: &Clip, project: &Project, timeline: &Timeline) -> (u32, u32) {
     let picture = match &clip.source {
@@ -2960,9 +2961,14 @@ pub fn size_of(clip: &Clip, project: &Project, timeline: &Timeline) -> (u32, u32
             .iter()
             .find(|m| m.id == *media)
             .and_then(|media| media.facts.video.as_ref()),
-        // A clip of a track of another timeline shows nothing yet ([`crate::resolve`]): its
-        // composition, like that of a title, is as large as the picture of its timeline.
-        Source::Title { .. } | Source::Color { .. } | Source::Nested { .. } => None,
+        // A clip of a track of another timeline shows the picture of that timeline
+        // ([`crate::resolve::Nested`]): its composition is as large as that picture.
+        Source::Nested { .. } => {
+            return crate::footage::footage(project, clip)
+                .and_then(|found| found.picture)
+                .map_or((timeline.width, timeline.height), |picture| picture.size);
+        }
+        Source::Title { .. } | Source::Color { .. } => None,
     };
     match picture {
         Some(video) if video.rotation.rem_euclid(180) == 90 => (video.height, video.width),

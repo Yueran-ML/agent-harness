@@ -42,6 +42,20 @@
 //! stabilizer moves nothing, as at every frame of a clip at no Strength, the composition of the
 //! layer is as it would be without it.
 //!
+//! A clip that is cut from a track of another timeline ([`Source::Nested`]) shows what that
+//! track shows, as a picture of its own ([`Nested`]): the frame of that timeline that its frame
+//! shows is found as the place in media is, from where it begins and at its speed or along its
+//! speed points ([`span::Reading::tick`], in the ticks of that timeline's frames), and the layers
+//! of the track there are those that [`video_of_track_at`] gives of that timeline, each of a
+//! clip of it with all that it has: its grade, transform, crop, composition, stabilizer, fades
+//! and speed, and the transitions of the track. They are put together on a picture of the size
+//! of that timeline, which is then the picture of the layer of the clip, to which its own
+//! transform, crop, composite mode, opacity, fades, composition, stabilizer and grade are done
+//! as they are to a picture of media. Where the frame lies before the first of that timeline,
+//! or the track holds nothing there or is off, the picture is black; a clip that is come to
+//! deeper than [`DEEPEST`] timelines shows a black picture, of nothing below it. It shows one
+//! picture of that timeline at a frame, whatever its Retime Process: no two are mixed.
+//!
 //! A transition lies over the frames that [`Transition::handles`] gives about its cut, and there
 //! both of its clips are shown, each going on beyond its end with frames of its media. Over a
 //! transition of `length` frames, frame `i` of it is `(i + 1) / (length + 1)` of the way through
@@ -82,6 +96,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use crate::audio::{gain_of_db, AudioFade, AudioParam, CrossfadeLevel};
+use crate::footage::DEEPEST;
 use crate::fusion::{size_of, Composition, Fused};
 use crate::grade::Composite;
 use crate::keyframes::KeyClock;
@@ -122,6 +137,32 @@ pub enum Content {
         /// The colour.
         rgba: Rgba,
     },
+    /// What a track of another timeline shows, put together on a picture of its own: that of a
+    /// clip cut from that track ([`Source::Nested`]).
+    Nested(Box<Nested>),
+}
+
+/// What a clip that is cut from a track of another timeline shows at a frame
+/// ([`Content::Nested`]): the layers of that track at a frame of its timeline, which are put
+/// together, from the bottom up, on a picture of `size` that is black at first, as the picture
+/// of a timeline is. That picture is the picture of the layer, as one of media is.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Nested {
+    /// The other timeline.
+    pub timeline: Id,
+    /// Its track.
+    pub track: Id,
+    /// The frame of that timeline that is shown, which may lie before its first or after its
+    /// last.
+    pub frame: i64,
+    /// The width and the height of the picture: those of that timeline.
+    pub size: (u32, u32),
+    /// What the track shows at `frame`, from the bottom up, as [`video_of_track_at`] gives it
+    /// of that timeline: one layer, two at a transition, or none. Each is of a clip of that
+    /// timeline, by its own id, or of the colour of a transition of the track; one may be
+    /// another such picture, of a clip of that track that is cut from a third timeline. None
+    /// where the clip is come to deeper than [`DEEPEST`] timelines.
+    pub layers: Vec<Layer>,
 }
 
 /// A picture to be put on the picture of a timeline at a frame, over those before it.
@@ -249,6 +290,20 @@ pub fn fused_for(
 /// or else the first of its clips that covers the frame. An index of the timeline
 /// ([`Indexed`], [`Snapshot`]) gives the same without looking through them.
 fn track_at(t: &Timeline, project: &Project, track: &Track, frame: i64, layers: &mut Vec<Layer>) {
+    track_deep(t, project, track, frame, layers, 0);
+}
+
+/// The layers of a track at a frame, as [`track_at`] finds them, of a timeline that is come to
+/// `depth` timelines deep: 0 for the timeline asked of, and one more for the timeline of a
+/// track that a clip of it is cut from ([`Nested`]).
+fn track_deep(
+    t: &Timeline,
+    project: &Project,
+    track: &Track,
+    frame: i64,
+    layers: &mut Vec<Layer>,
+    depth: u8,
+) {
     for transition in &track.transitions {
         let Some((left, right)) = clips_of(track, transition) else {
             continue;
@@ -262,7 +317,7 @@ fn track_at(t: &Timeline, project: &Project, track: &Track, frame: i64, layers: 
             project,
             track,
             (transition, left, right),
-            (frame, start),
+            (frame, start, depth),
             layers,
         );
         return;
@@ -271,18 +326,19 @@ fn track_at(t: &Timeline, project: &Project, track: &Track, frame: i64, layers: 
         crate::count::looked();
         c.start <= frame && frame < c.end()
     }) {
-        layers.extend(layer(t, project, track, clip, frame, 1.0));
+        layers.extend(layer(t, project, track, clip, frame, (1.0, depth)));
     }
 }
 
 /// The layers of a track at `frame`, which a transition of it lies over from frame `start`:
-/// the transition, the clip that ends at its cut and the clip that starts there.
+/// the transition, the clip that ends at its cut and the clip that starts there; of a timeline
+/// come to `depth` timelines deep ([`track_deep`]).
 fn across(
     t: &Timeline,
     project: &Project,
     track: &Track,
     (transition, left, right): (&Transition, &Clip, &Clip),
-    (frame, start): (i64, i64),
+    (frame, start, depth): (i64, i64, u8),
     layers: &mut Vec<Layer>,
 ) {
     let through = ratio(apart(frame, start) + 1, i128::from(transition.length) + 1);
@@ -290,8 +346,8 @@ fn across(
         TransitionKind::DipBlack => Rgba([0, 0, 0, 255]),
         TransitionKind::DipWhite => Rgba([255, 255, 255, 255]),
         TransitionKind::Dissolve | TransitionKind::Crossfade => {
-            layers.extend(layer(t, project, track, left, frame, 1.0));
-            layers.extend(layer(t, project, track, right, frame, through));
+            layers.extend(layer(t, project, track, left, frame, (1.0, depth)));
+            layers.extend(layer(t, project, track, right, frame, (through, depth)));
             return;
         }
     };
@@ -300,7 +356,7 @@ fn across(
     } else {
         (right, (1.0 - through) * 2.0)
     };
-    layers.extend(layer(t, project, track, shown, frame, 1.0));
+    layers.extend(layer(t, project, track, shown, frame, (1.0, depth)));
     layers.push(Layer {
         clip: transition.id.clone(),
         track: track.id.clone(),
@@ -316,14 +372,15 @@ fn across(
 }
 
 /// A clip as it is seen at a frame, which may be beyond its ends at a transition, at `share` of
-/// its opacity; or none if it is off.
+/// its opacity, on a timeline come to `depth` timelines deep ([`track_deep`]); or none if it
+/// is off.
 fn layer(
     t: &Timeline,
     project: &Project,
     track: &Track,
     clip: &Clip,
     frame: i64,
-    share: f64,
+    (share, depth): (f64, u8),
 ) -> Option<Layer> {
     if !clip.enabled {
         return None;
@@ -373,10 +430,19 @@ fn layer(
             style: style.at(at),
         },
         Source::Color { color } => Content::Color { rgba: *color },
-        // Not yet: what the track of the other timeline shows at this frame is not found
-        // here, so the clip gives no layer, as one whose media is missing gives none. Its
-        // sound gives no piece either: the pieces are those of clips of media.
-        Source::Nested { .. } => return None,
+        Source::Nested {
+            timeline,
+            track: named,
+            source_in,
+        } => Content::Nested(Box::new(nested(
+            project,
+            (timeline, named),
+            (
+                Reading::of(clip).tick(k, t.rate, source_in.scale),
+                source_in.scale,
+            ),
+            depth,
+        )?)),
     };
     let (placed, cropped) = (clip.transform.at(at), clip.crop.at(at));
     let stabilize = stabilize::transform_of(clip, project, t.rate, frame);
@@ -392,6 +458,51 @@ fn layer(
         fusion: composed(clip, at, size_of(clip, project, t), stabilize),
         stabilize,
     })
+}
+
+/// What track `named` of timeline `timeline` of `project` shows at place `tick` of that
+/// timeline, in ticks of `scale`, to a clip of it on a timeline come to `depth` timelines deep:
+/// the frame that the place is in (rounded down: in the scale of a project, a frame of that
+/// timeline is a whole number of ticks, [`crate::footage::nested_scale`]), and the layers of
+/// the track there, found as a timeline asked of finds them, one timeline deeper. None where
+/// the project has not that timeline or that track, as a clip of media that it has not gives
+/// no layer. A track that is off shows nothing, and nothing is followed deeper than
+/// [`DEEPEST`]: the picture is then black.
+fn nested(
+    project: &Project,
+    (timeline, named): (&str, &str),
+    (tick, scale): (i64, u32),
+    depth: u8,
+) -> Option<Nested> {
+    let other = project.timelines.iter().find(|o| {
+        crate::count::looked();
+        o.id == timeline
+    })?;
+    let track = other.tracks.iter().find(|r| r.id == named)?;
+    let frame = frame_of(tick, other.rate, scale);
+    let mut layers = vec![];
+    if depth < DEEPEST && track.kind == TrackKind::Video && track.enabled {
+        track_deep(other, project, track, frame, &mut layers, depth + 1);
+    }
+    Some(Nested {
+        timeline: other.id.clone(),
+        track: track.id.clone(),
+        frame,
+        size: (other.width, other.height),
+        layers,
+    })
+}
+
+/// The frame of a timeline of `rate` that place `tick` of it, in ticks of `scale`, is in:
+/// counted from its first, and rounded down.
+fn frame_of(tick: i64, rate: Rate, scale: u32) -> i64 {
+    let whole = i128::from(scale) * i128::from(rate.den);
+    if whole == 0 {
+        return 0;
+    }
+    let frame = (i128::from(tick) * i128::from(rate.num)).div_euclid(whole);
+    let most = if frame < 0 { i64::MIN } else { i64::MAX };
+    i64::try_from(frame).unwrap_or(most)
 }
 
 /// The composition of `clip` at `at`, a frame of its keys, its pictures of `size` pixels:

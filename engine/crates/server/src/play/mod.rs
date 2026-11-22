@@ -467,6 +467,13 @@ impl Transport {
             photo.project_changed(Arc::clone(project));
         }
     }
+    /// The render cache that the timeline monitor draws from and writes into, or none
+    /// (`cache::Cache`).
+    pub(crate) fn use_cache(&self, cache: Option<cache::Cache>) {
+        if let Some(timeline) = &self.timeline {
+            timeline.use_cache(cache);
+        }
+    }
     pub fn proxy_ready(&self, media: &str, path: PathBuf) {
         self.source.proxy_ready(media, path);
         if let Some(timeline) = &self.timeline {

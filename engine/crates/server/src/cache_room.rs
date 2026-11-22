@@ -21,7 +21,7 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Instant;
 
 use columbina_cache::{Budget, Key, Store, Volume};
@@ -173,12 +173,59 @@ pub struct Folder {
     /// `<project>/cache`, as it was given.
     dir: PathBuf,
     /// The store of the render cache; none where it could not be opened (the folder may not be
-    /// written, or a link leads it out of the project), and nothing is then cached.
-    store: Option<Store>,
+    /// written, or a link leads it out of the project), and nothing is then cached. It is shared
+    /// with the timeline monitor, which draws from it and writes into it (`crate::play::cache`).
+    store: Option<Arc<Mutex<Store>>>,
     /// Why the store could not be opened.
     failed: Option<String>,
     /// The room, where there is no store to keep it.
     budget: Budget,
+}
+
+/// The store, whoever held it last: a reader that failed while it held the lock left nothing half
+/// written in it (each write is a file put whole into its place).
+fn store_of(store: &Mutex<Store>) -> MutexGuard<'_, Store> {
+    store.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// What the timeline monitor reads of the settings of the cache of the project
+/// (`crate::play::cache::Marks`): its mode, the marks of its clips, whether User mode keeps
+/// the compositions that are not marked, and the format of its entries.
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct ProjectMarks;
+
+impl crate::play::cache::Marks for ProjectMarks {
+    fn mode(&self, project: &Project) -> crate::play::cache::Mode {
+        use crate::play::cache::Mode;
+        use columbina_model::render_cache::CacheMode;
+        match project.cache.mode {
+            CacheMode::Off => Mode::None,
+            CacheMode::Smart => Mode::Smart,
+            CacheMode::User => Mode::User,
+        }
+    }
+
+    fn mark(&self, _project: &Project, clip: &columbina_model::Clip) -> crate::play::cache::Mark {
+        use crate::play::cache::Mark;
+        use columbina_model::render_cache::Mark as Marked;
+        match clip.cache.fusion_output {
+            Marked::Auto => Mark::Auto,
+            Marked::On => Mark::On,
+            Marked::Off => Mark::Off,
+        }
+    }
+
+    fn compositions_in_user_mode(&self, project: &Project) -> bool {
+        project.cache.user_fusion_effects
+    }
+
+    fn format(&self, project: &Project) -> columbina_cache::Format {
+        use columbina_model::render_cache::CacheFormat;
+        match project.cache.format {
+            CacheFormat::Lossless => columbina_cache::Format::Lossless,
+            CacheFormat::Lossy => columbina_cache::Format::Lossy,
+        }
+    }
 }
 
 impl Folder {
@@ -201,7 +248,7 @@ impl Folder {
             return folder;
         }
         match Store::open(&folder.dir, budget) {
-            Ok(store) => folder.store = Some(store),
+            Ok(store) => folder.store = Some(Arc::new(Mutex::new(store))),
             Err(error) => folder.failed = Some(error.to_string()),
         }
         folder
@@ -213,10 +260,18 @@ impl Folder {
         (self.dir.canonicalize().ok()? == cache).then_some(cache)
     }
 
+    /// The store of the render cache, to be shared with the timeline monitor; none where it
+    /// could not be opened.
+    pub(crate) fn store(&self) -> Option<Arc<Mutex<Store>>> {
+        self.store.clone()
+    }
+
     /// The room that is kept to.
     #[must_use]
     pub fn budget(&self) -> Budget {
-        self.store.as_ref().map_or(self.budget, Store::budget)
+        self.store
+            .as_ref()
+            .map_or(self.budget, |store| store_of(store).budget())
     }
 
     /// What the folders hold now: the entries as the store counts them, the rest as the files
@@ -234,7 +289,7 @@ impl Folder {
                     used.render = self
                         .store
                         .as_ref()
-                        .map_or_else(bytes, |store| store.index().bytes());
+                        .map_or_else(bytes, |store| store_of(store).index().bytes());
                 }
                 Some(PROXIES) => used.proxies = bytes(),
                 Some(THUMBNAILS) => used.thumbnails = bytes(),
@@ -242,8 +297,8 @@ impl Folder {
                 _ => used.other = used.other.saturating_add(bytes()),
             }
         }
-        if let Some(store) = &mut self.store {
-            store.count_proxies(used.proxies);
+        if let Some(store) = &self.store {
+            store_of(store).count_proxies(used.proxies);
         }
         used
     }
@@ -253,7 +308,8 @@ impl Folder {
     pub fn set_budget(&mut self, budget: Budget, volume: &dyn Volume) {
         self.budget = budget;
         self.used();
-        if let Some(store) = &mut self.store {
+        if let Some(store) = &self.store {
+            let mut store = store_of(store);
             store.set_budget(budget);
             // Until the keeper of the keys of the timelines tells which entries are asked for,
             // every one is taken as asked for: the longest unused go first.
@@ -296,8 +352,8 @@ impl Folder {
     /// read.
     fn clean_render(&mut self, live: &dyn Fn(Key) -> bool) -> Cleaned {
         let mut cleaned = Cleaned::default();
-        if let Some(store) = &mut self.store {
-            for evicted in store.delete_unused(live) {
+        if let Some(store) = &self.store {
+            for evicted in store_of(store).delete_unused(live) {
                 cleaned.add(evicted.bytes);
             }
         }
@@ -581,7 +637,7 @@ mod tests {
             }
         );
         assert_eq!(used.counted(), 1350);
-        assert_eq!(folder.store.as_ref().unwrap().used(), 1350);
+        assert_eq!(store_of(folder.store.as_ref().unwrap()).used(), 1350);
     }
 
     #[test]

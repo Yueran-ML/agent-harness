@@ -433,6 +433,19 @@ impl Engine {
             Path::new(&project),
             columbina_cache::Budget::default(),
         )));
+        // The timeline monitor draws from the render cache of the project and writes into it
+        // what the settings of the project keep (plan of phase 6, RC8 and RC14).
+        let store = cache_folder
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .store();
+        if let Some(store) = store {
+            transport.use_cache(Some(crate::play::cache::Cache {
+                store,
+                marks: Arc::new(crate::cache_room::ProjectMarks),
+                volume: Arc::new(crate::volume::SystemVolume),
+            }));
+        }
         proxies.start(
             &project_now,
             proxy::Hooks {

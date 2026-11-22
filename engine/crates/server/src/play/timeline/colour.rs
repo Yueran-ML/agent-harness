@@ -121,6 +121,7 @@ fn worker(grading: Grading) -> Worker {
         epoch: Instant::now(),
         settle: None,
         told: None,
+        cache: crate::play::cache::Side::default(),
     }
 }
 

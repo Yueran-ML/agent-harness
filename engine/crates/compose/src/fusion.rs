@@ -537,7 +537,7 @@ fn is_drawn(kind: &FusedKind) -> bool {
     clippy::cast_sign_loss,
     reason = "sides of pictures, from 1 to what the card takes"
 )]
-pub(crate) fn drawn_size(
+pub fn drawn_size(
     nominal: (u32, u32),
     canvas: (f64, f64),
     scale: f64,

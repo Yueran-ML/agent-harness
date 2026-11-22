@@ -135,6 +135,10 @@ pub struct Status {
     /// left out otherwise.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub range: Option<PlayRange>,
+    /// Whether the layers of the frame shown that the render cache keeps were drawn from it:
+    /// told only where a cache is given and the frame has such a layer.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cache: Option<super::cache::Hit>,
 }
 
 impl Default for Status {
@@ -167,6 +171,7 @@ impl Default for Status {
             all_read: false,
             looping: false,
             range: None,
+            cache: None,
         }
     }
 }
@@ -235,6 +240,8 @@ enum Command {
     /// The recording of automation (T16): turned on or off, a control touched, Punch In, and
     /// what writes a pass.
     Automation(super::record::Order),
+    /// The render cache of the project loaded, or none (RC8).
+    Cache(Option<super::cache::Cache>),
     Stop,
 }
 
@@ -344,6 +351,7 @@ impl Timeline {
                         epoch: Instant::now(),
                         settle: None,
                         told: None,
+                        cache: super::cache::Side::default(),
                     }
                     .run();
                 }
@@ -413,6 +421,16 @@ impl Timeline {
     pub fn proxy_ready(&self, media: &str) {
         let _ = self.send(Command::Proxy(media.into()));
     }
+    /// Draw from, and write into, `cache`, the render cache of the project loaded, from now on;
+    /// or from none. Whoever opens the store of a project gives it here.
+    #[allow(
+        dead_code,
+        reason = "called once the store of a project is opened (RC3, RC5)"
+    )]
+    pub(crate) fn use_cache(&self, cache: Option<super::cache::Cache>) {
+        let _ = self.send(Command::Cache(cache));
+    }
+
     pub fn redraw(&self) {
         let _ = self.send(Command::Redraw);
     }
@@ -614,6 +632,8 @@ struct Worker {
     epoch: Instant,
     settle: Option<Instant>,
     told: Option<Instant>,
+    /// The render cache, where one is given (RC8, RC14).
+    cache: super::cache::Side,
 }
 
 impl Worker {
@@ -1110,6 +1130,10 @@ impl Worker {
         };
         self.clock = None;
         self.fine = None;
+        // The frame where playback stops is written to the render cache (RC14).
+        if self.status.playing {
+            self.cache.stopped();
+        }
         self.status.playing = false;
     }
 
@@ -1231,6 +1255,11 @@ impl Worker {
                 let _ = reply.send(result);
             }
             Command::Automation(order) => self.automate(order),
+            Command::Cache(cache) => {
+                self.cache.attach(cache);
+                self.keys_anew();
+                self.status.cache = None;
+            }
             Command::Pause(reply) => {
                 self.pause();
                 if self.status.timeline.is_some() {
@@ -1734,6 +1763,7 @@ impl Worker {
         self.revision = revision;
         self.project = Some(project);
         self.timeline = Some(index);
+        self.keys_anew();
         if !picture || fresh {
             self.invalidate();
         }
@@ -1829,6 +1859,7 @@ impl Worker {
                 }
                 self.status.speed = speed;
                 self.status.playing = true;
+                self.cache.playing();
                 self.restart_sound();
                 self.request(frame, false);
             }
@@ -1942,6 +1973,7 @@ impl Worker {
             ));
             self.fine = Some(crate::timer::Fine::new());
             self.status.playing = true;
+            self.cache.playing();
             self.restart_sound();
         }
     }
@@ -1995,6 +2027,11 @@ impl Worker {
             project.timelines[timeline].width,
             project.timelines[timeline].height,
         ));
+        // What is drawn from the render cache, which the readers do not read.
+        let cached = self
+            .cache
+            .table(self.revision, timeline)
+            .and_then(|table| self.cache.skip(table));
         for (track, row) in project.timelines[timeline].tracks.iter().enumerate() {
             if let Some(reader) = self.readers.get(&row.id) {
                 reader.request(Request {
@@ -2008,6 +2045,7 @@ impl Worker {
                     scrubbing,
                     generation: self.generation,
                     shown,
+                    cached: cached.clone(),
                 });
             }
         }
@@ -2019,7 +2057,18 @@ impl Worker {
             return;
         };
         let until = Instant::now() + SEEK_WAIT;
+        let cached = self
+            .timeline
+            .and_then(|index| self.cache.table(self.revision, index))
+            .and_then(|table| self.cache.skip(table));
         for layer in indexed.video_at(frame) {
+            // What is drawn from the render cache is not read, nor waited for.
+            let skipped = cached
+                .as_ref()
+                .is_some_and(|cached| cached(&layer.clip, frame, layer.transform.scale));
+            if layer.fusion.is_some() && skipped {
+                continue;
+            }
             if let (resolve::Content::Media { media, tick }, Some(reader)) =
                 (&layer.content, self.readers.get(&layer.track))
             {
@@ -2046,6 +2095,19 @@ impl Worker {
     /// The frame of the timeline drawn: the playhead's, or, where it is still, the frame that a
     /// Live Preview asks for (Hover Scrub Preview, `viewer.preview`). The Fusion view, which
     /// shows no Live Preview, is of the playhead's.
+    /// The keys of the timeline loaded made anew for the render cache, on its own thread, where
+    /// a cache is given.
+    fn keys_anew(&self) {
+        if !self.cache.is_on() {
+            return;
+        }
+        if let (Some(project), Some(index)) = (&self.project, self.timeline) {
+            let gpu = self.graphics.gpu().ok();
+            self.cache
+                .project(self.revision, project, index, gpu.as_deref());
+        }
+    }
+
     fn drawn_frame(&self) -> i64 {
         let frame = self.status.frame.unwrap_or(0);
         match self
@@ -2122,6 +2184,20 @@ impl Worker {
             }
             None => layers,
         };
+        // The render cache: the keys of this very project, where they are made. Not of the
+        // Fusion view, which shows the picture of another node than the one that is kept.
+        let table = if view.is_none() {
+            self.cache.table(self.revision, index)
+        } else {
+            None
+        };
+        let marks = self.cache.marks();
+        let format = marks.map_or(columbina_cache::Format::Lossless, |marks| {
+            marks.format(&project)
+        });
+        let mut cache_hits = 0;
+        let mut cache_misses = 0;
+        let mut kept: Vec<(usize, columbina_cache::Key, columbina_cache::Kind)> = Vec::new();
         for layer in layers {
             let clip = layer.clip.clone();
             let clock = indexed
@@ -2134,15 +2210,52 @@ impl Worker {
                 media: None,
             };
             let mut editable = clock.is_some();
-            let (source, color) = match layer.content {
-                resolve::Content::Color { rgba } => {
+            // What comes out of its composition, drawn from the render cache where it is kept
+            // there: its source is then not read. Where it is not, and the mode of the cache
+            // keeps it, the kind that it is written as when playback stops.
+            let mut made = None;
+            let mut keep = None;
+            if let (Some(table), true) = (table.as_deref(), layer.fusion.is_some()) {
+                let scale = layer.transform.scale;
+                made = match self.cache.hit(table, &clip, frame, scale) {
+                    super::cache::Lookup::Made(made) => Some(made),
+                    super::cache::Lookup::Absent => None,
+                    // The readers may have been told not to read it: they are told again,
+                    // with the store as it is now, before its picture is waited for.
+                    super::cache::Lookup::Busy => {
+                        self.request(frame, scrubbing);
+                        None
+                    }
+                };
+                let wanted = marks.zip(indexed.clip(&clip)).and_then(|(marks, found)| {
+                    super::cache::kept_as(
+                        marks.mode(&project),
+                        marks.mark(&project, found),
+                        marks.compositions_in_user_mode(&project),
+                    )
+                });
+                if made.is_some() {
+                    cache_hits += 1;
+                } else if let Some(kind) = wanted {
+                    cache_misses += 1;
+                    keep = super::cache::Side::key_of(table, &clip, frame, scale)
+                        .map(|key| (key, kind));
+                }
+            }
+            let from_cache = made.is_some();
+            let (source, color) = match (made, layer.content) {
+                (Some(made), _) => {
+                    original = true;
+                    (LayerSource::Ready(made), LayerColor::default())
+                }
+                (None, resolve::Content::Color { rgba }) => {
                     (LayerSource::color(rgba), LayerColor::default())
                 }
-                resolve::Content::Title { text, style } => (
+                (None, resolve::Content::Title { text, style }) => (
                     LayerSource::Title(Text { text, style }),
                     LayerColor::default(),
                 ),
-                resolve::Content::Media { media, tick } => {
+                (None, resolve::Content::Media { media, tick }) => {
                     let want = Want {
                         clip: layer.clip.clone(),
                         media,
@@ -2238,8 +2351,9 @@ impl Worker {
                     (source, color)
                 }
             };
-            // A clip that has a composition shows what comes out of it, made of its source.
-            let source = match layer.fusion {
+            // A clip that has a composition shows what comes out of it, made of its source;
+            // what was drawn from the render cache came out of it already.
+            let source = match layer.fusion.filter(|_| !from_cache) {
                 Some(composition) => {
                     crate::render::composed(&project, timeline, &clip, source, composition)
                 }
@@ -2253,8 +2367,28 @@ impl Worker {
                 crop: layer.crop.into(),
                 composite: layer.composite,
             });
+            if let Some((key, kind)) = keep {
+                kept.push((scene.layers.len() - 1, key, kind));
+            }
             origins.push((clip.clone(), origin, editable));
             clips.push(clip);
+        }
+        // The entries of the frames about to be played, read ahead of them.
+        if let Some(table) = table.as_deref().filter(|_| self.status.playing) {
+            let speed = i64::from(self.status.speed);
+            let mut ahead = Vec::new();
+            for step in 1..=super::cache::AHEAD {
+                let next = frame.saturating_add(speed.saturating_mul(step));
+                for layer in indexed.video_at(next) {
+                    let scale = layer.transform.scale;
+                    let key = layer
+                        .fusion
+                        .as_ref()
+                        .and_then(|_| super::cache::Side::key_of(table, &layer.clip, next, scale));
+                    ahead.extend(key);
+                }
+            }
+            self.cache.read_ahead(&ahead);
         }
         // Keep only the layers being shown (at most two per track), not a full-resolution
         // picture of every clip ever visited. At a late cut, that track's old picture stays.
@@ -2293,6 +2427,18 @@ impl Worker {
             self.compare.prepare(&project, index, frame, &self.grading);
             self.status.compared = self.compare.compared();
         }
+        // The frame where playback stopped, drawn exactly, of originals alone, as the timeline
+        // shows it, gives back what the render cache keeps of its layers (RC14).
+        let whole = exact
+            && !late
+            && !proxy
+            && !fused
+            && highlight.is_none()
+            && self.status.preview.is_none()
+            && !self.status.color_pending;
+        if self.cache.writes() && blocking && !self.status.playing && whole {
+            self.cache.ask(kept, format);
+        }
         let snapshot = FrameSnapshot {
             revision: self.revision,
             project: Arc::clone(&project),
@@ -2312,6 +2458,7 @@ impl Worker {
         self.status.shown = Some(frame);
         self.status.exact = exact;
         self.status.late += u64::from(late && self.status.playing);
+        self.status.cache = super::cache::told(cache_hits, cache_misses);
         self.status.source = Some(match (original, proxy) {
             (true, true) => Source::Mixed,
             (_, true) => Source::Proxy,
@@ -2370,6 +2517,9 @@ impl Worker {
         frame: i64,
         snapshot: Option<FrameSnapshot>,
     ) -> Result<Option<Arc<FrameSnapshot>>, Fault> {
+        // What the frame where playback stopped is asked to give back to the render cache: of
+        // this frame alone.
+        let asking = self.cache.take_asking();
         let gpu = self
             .graphics
             .gpu()
@@ -2408,9 +2558,20 @@ impl Worker {
         };
         let _turn = self.graphics.draw_turn(true);
         let compositor = self.compositor.as_mut().expect("made above");
+        if let Some(asking) = &asking {
+            compositor.read_back(columbina_compose::ReadBack {
+                layers: asking.layers(),
+                canvas: false,
+            });
+        }
         compositor
             .render(scene, &target)
             .map_err(|error| drawing(&error.to_string()))?;
+        // Copied off the card by the writer of the cache, which this thread does not wait for.
+        if let Some(asking) = &asking {
+            let provisional = compositor.is_provisional();
+            self.cache.give(asking, compositor.readings(), provisional);
+        }
         // What the viewer shows: the frame, or the frame compared with a reference. The Fusion
         // view is shown as it is, compared with nothing.
         let fused = snapshot.as_ref().is_some_and(|snapshot| snapshot.fusion);
@@ -2906,6 +3067,8 @@ fn drawing(message: &str) -> Fault {
 }
 
 #[cfg(test)]
+mod cached;
+#[cfg(test)]
 mod colour;
 #[cfg(test)]
 mod fused;
@@ -3003,6 +3166,7 @@ mod tests {
             epoch: Instant::now(),
             settle: None,
             told: None,
+            cache: super::super::cache::Side::default(),
         }
     }
 

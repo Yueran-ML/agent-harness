@@ -2,6 +2,7 @@
 
 mod ahead;
 pub(crate) mod audition;
+pub(crate) mod cache;
 pub(crate) mod camera_raw;
 pub(crate) mod mix;
 pub(crate) mod record;

@@ -1541,6 +1541,10 @@ fn photo_decoded(path: &Path) -> Result<Decoded, MediaError> {
 /// # Errors
 /// As [`VideoDecoder::open`].
 pub fn video_start(path: &Path) -> Result<Time, MediaError> {
+    // The picture of camera raw starts at time 0, with its sound.
+    if crate::raw_audio::source_of(path).is_some() {
+        return Ok(Time { ticks: 0, scale: 1 });
+    }
     let input = probe::open(path)?;
     let stream = probe::video_stream(&input)?.ok_or(MediaError::NoVideo)?;
     let found = input.stream(stream).ok_or(MediaError::NoVideo)?;

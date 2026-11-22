@@ -36,6 +36,9 @@
 //! - `--hello wrong-id | major-2 | garbage | silent | refuse`: how it greets wrongly;
 //! - `--serial`: it says that it answers one request at a time and may run as three processes,
 //!   and does answer them so;
+//! - `--no-audio`: it reads no sound, as a plugin written before sound was read: it does not
+//!   name `audio` among its requests, and answers one `unsupported`, as every request that it
+//!   does not know; it still says the sound of a clip as it probes it;
 //! - `--once FILE`: it misbehaves at a frame only while `FILE` is not there, and makes `FILE`
 //!   as it does: the process that is started after it behaves;
 //! - `--linger`: it does not end when it is told to, nor when its stdin closes;
@@ -81,6 +84,7 @@ struct Options {
     slow: Duration,
     greeting: Greeting,
     serial: bool,
+    no_audio: bool,
     once: Option<PathBuf>,
     linger: bool,
     say: Option<String>,
@@ -98,6 +102,7 @@ impl Options {
             slow: Duration::ZERO,
             greeting: Greeting::Right,
             serial: false,
+            no_audio: false,
             once: None,
             linger: false,
             say: None,
@@ -131,6 +136,7 @@ impl Options {
                     };
                 }
                 "--serial" => options.serial = true,
+                "--no-audio" => options.no_audio = true,
                 "--once" => options.once = Some(PathBuf::from(value()?)),
                 "--linger" => options.linger = true,
                 "--say" => options.say = Some(value()?),
@@ -643,6 +649,11 @@ impl Plugin {
         let gpu = params["gpu"].as_bool().unwrap_or(true);
         *lock(&self.gpu) = gpu;
         let mut said = greeting(self.options.serial, gpu);
+        if self.options.no_audio {
+            if let Some(requests) = said["requests"].as_array_mut() {
+                requests.retain(|request| request != "audio");
+            }
+        }
         match self.options.greeting {
             Greeting::Right => {}
             Greeting::WrongId => said["plugin"]["id"] = json!("another-raw"),
@@ -703,7 +714,7 @@ impl Plugin {
                 let plugin = Arc::clone(self);
                 std::thread::spawn(move || plugin.reply(id, plugin.frame(id, &params)));
             }
-            "audio" => self.reply(id, self.audio(&params)),
+            "audio" if !self.options.no_audio => self.reply(id, self.audio(&params)),
             "sidecar.read" => {
                 let result = Self::clip_of(&params).map(|(_, sidecar)| {
                     let said = match sidecar {

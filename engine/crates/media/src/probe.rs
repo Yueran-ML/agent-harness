@@ -284,6 +284,10 @@ pub struct Sounds {
 /// # Errors
 /// The file cannot be opened (as [`probe`]).
 pub fn sounds(path: &Path) -> Result<Sounds, MediaError> {
+    // Of camera raw, its one stream, as its source says it.
+    if let Some(source) = crate::raw_audio::source_of(path) {
+        return Ok(crate::raw_audio::sounds_of(&source.probe(path)?));
+    }
     let input = open(path)?;
     Ok(Sounds {
         best: sound_stream(&input),

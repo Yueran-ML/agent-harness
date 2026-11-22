@@ -107,6 +107,7 @@ pub mod photo;
 pub mod plugin;
 mod probe;
 pub mod raw;
+mod raw_audio;
 mod subtitle;
 mod timing;
 pub mod vivid;
@@ -134,6 +135,7 @@ pub use probe::{
     frame_count, frame_numbers, gop, origination, probe, probe_in, sounds, Gop, Origination,
     SoundStream, Sounds, DEMUXERS,
 };
+pub use raw_audio::{unheard, Unheard};
 pub use subtitle::{TextCue, TextTrack};
 
 /// Make libav ready to be used, once: its log is turned off.

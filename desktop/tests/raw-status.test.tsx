@@ -13,7 +13,7 @@ import { en } from '../src/messages/en';
 import { ja } from '../src/messages/ja';
 import { zhCN } from '../src/messages/zh-CN';
 import { MediaPool } from '../src/studio/MediaPool';
-import { RawStatusContext, rawLabel, rawProblem, rawTooltip, useRawStatus, type RawStanding } from '../src/studio/media/rawStatus';
+import { mayBeCameraRaw, RawStatusContext, rawLabel, rawProblem, rawTooltip, useRawStatus, type RawStanding } from '../src/studio/media/rawStatus';
 import { ClipView } from '../src/studio/timeline/ClipView';
 import { Waveforms } from '../src/studio/timeline/waveforms';
 import { clip, media } from './timeline-fixture';
@@ -110,6 +110,14 @@ describe('a clip of the timeline', () => {
 });
 
 describe('asking the engine', () => {
+  it('asks only of media that a plugin read or of a format of camera raw that the engine knows', () => {
+    expect(mayBeCameraRaw({ path: 'D:/day1/A001.braw' })).toBe(true);
+    expect(mayBeCameraRaw({ path: 'D:/day1/A001.BRAW' })).toBe(true);
+    expect(mayBeCameraRaw({ path: 'D:/day1/A001.r3d', read_by: 'red' })).toBe(true);
+    expect(mayBeCameraRaw({ path: 'D:/day1/talk.mov' })).toBe(false);
+    expect(mayBeCameraRaw({ path: 'D:/day1/talk.braw.mov' })).toBe(false);
+  });
+
   it('asks raw.status as a project opens and when it is asked again, and at no other time', async () => {
     const call = vi.fn().mockResolvedValue({ ok: true, result: { media: [available, needs] } });
     const bridge = bridgeOf(call);

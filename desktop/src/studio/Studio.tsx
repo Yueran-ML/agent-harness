@@ -7,7 +7,7 @@ import type { StudioEngine } from './connection';
 import { callEngine, type Monitor, type PageMethod, type SourceTransportState, type TimelineTransportState } from './engine';
 import { inStudio, useStudioKeys } from './keys';
 import { MediaPool } from './MediaPool';
-import { RawStatusContext, useRawStatus } from './media/rawStatus';
+import { mayBeCameraRaw, RawStatusContext, useRawStatus } from './media/rawStatus';
 import { usePresence } from './presence';
 import { MigrationBanner } from './MigrationBanner';
 import { migrationsOf } from './migration';
@@ -207,7 +207,7 @@ export function Studio({ cwd, engine, language, conversationHidden = false, onTo
   // What the timelines and their tracks are called, for the clips that are cut from a track of another timeline.
   const timelineNames = useTimelineNames(timelines);
   // The media of camera raw as its plugins are now, asked as the project opens and as media comes or goes: the pool and the timeline mark what cannot be read.
-  const rawStanding = useRawStatus(bridge, snapshot.session ?? null, project?.media.length ?? 0);
+  const rawStanding = useRawStatus(bridge, snapshot.session ?? null, project?.media.filter(mayBeCameraRaw).length ?? 0);
   // The engine makes proxies and fills the render cache of itself only while the user is here (plan of phase 6, Q34).
   usePresence(bridge, snapshot.session ?? null);
   const thisSession = asked !== null && asked.session === snapshot.session ? asked : null;

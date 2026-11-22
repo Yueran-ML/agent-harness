@@ -2,7 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import type { EngineBridge } from '../../bridge';
 import { useWords } from '../../app/locale';
 import type { Messages } from '../../messages/en';
-import { callEngine, type RawMediaState } from '../engine';
+import { callEngine, type Media, type RawMediaState } from '../engine';
 
 /** The media of camera raw of the project, by their ids, each as its plugin is now (`raw.status`). Media that is not camera raw is not among them. */
 export type RawStates = ReadonlyMap<string, RawMediaState>;
@@ -39,9 +39,18 @@ export function rawLabel(words: Messages, state: RawMediaState): string {
 }
 
 /**
+ * Whether a medium may be camera raw, as the engine tells of one in `raw.status`: one that a
+ * plugin read when it was taken in (`read_by`), or of a format of camera raw that the engine
+ * knows by its extension (`KNOWN_RAW` of the engine: Blackmagic RAW). No other is asked of.
+ */
+export function mayBeCameraRaw(media: Pick<Media, 'path' | 'read_by'>): boolean {
+  return media.read_by !== undefined || /\.braw$/i.test(media.path);
+}
+
+/**
  * The states of the camera raw of a project, asked of the engine when the project opens (a new
- * `session`), when media comes to the project or leaves it (`count`), and when `refresh` is
- * called. There is no timer: the state changes only as plugins are installed, which
+ * `session`), when media that may be camera raw comes to the project or leaves it (`count`, of
+ * those media: none is asked of where there are none), and when `refresh` is called. There is no timer: the state changes only as plugins are installed, which
  * `plugins.list` with `rescan` finds, and whoever rescans calls `refresh`.
  *
  * An engine that does not answer (an older one, the browser's stand-in) leaves nothing marked.

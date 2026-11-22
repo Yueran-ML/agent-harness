@@ -1372,6 +1372,22 @@ not exchanged by any of them (the grades, the compositions, the mixer). A note i
 `{"kind": "transition", "place": {"timeline": true} | {"track": "V1"} | {"track": "V1", "item":
 "c3"} | {"media": "m1"}, "reason": "..."}`: its kind for a program, and its reason for a reader.
 
+A clip that is cut from a track of another timeline (`nested`) is written, in every format, as
+what it shows there: each run of its frames that shows one clip of that track is an ordinary
+clip of what that clip is cut from (named as it is, with the timecode and the reel of its
+media), cut to those frames, at the speed of the one times the speed of the other, seen where
+both are, with the settings of the clip of the track; frames that show nothing are a gap. A clip
+of the track that is itself cut from another timeline is followed the same way, 8 timelines
+deep at most. Each is named `<clip>.<clip of the track>` in the file and in `notes`. A note of
+the kind `nested` in `beyond`, on the clip, says that it was laid flat; notes of the clip say
+what was not composed: where its own picture is put, its crop and composite mode, or the
+level and pan of its sound (`transform`, `crop`, `composite`, `clip_sound`); speed points on
+either side, played at their mean speed (`speed_points`); and the transitions of the other
+timeline, which are carried only where the clip plays it frame for frame, at its own speed,
+forward, at its rate (`transition`). A transition of the track beside such a clip that no
+longer lies between two clips is left out, with a note of the kind `transition`. A project
+without such a clip is written as before.
+
 It is refused, as `invalid_params`, for a timeline that is not there or whose rate has no
 timecode (`timeline`), a timeline with no track of picture (`track`), a track that is not one of
 picture (`edl`), a path that is not absolute (`relative`) and a folder of `luts` that is not

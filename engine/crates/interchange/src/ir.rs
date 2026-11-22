@@ -635,7 +635,8 @@ pub enum NoteKind {
     Marker,
     /// Media whose file is not there.
     Offline,
-    /// A track or a stack inside a track, laid flat.
+    /// A track or a stack inside a track, laid flat; or a clip of a track of another timeline
+    /// of the project, written as the clips that it shows.
     Nested,
     /// An effect that is not one of speed.
     Effect,

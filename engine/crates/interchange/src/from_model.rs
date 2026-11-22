@@ -27,6 +27,11 @@
 //!
 //! The number of the first frame of the timeline, and whether its timecode is drop-frame, are
 //! those of the timecode that the project starts it at ([`columbina_model::timecode`]).
+//!
+//! A clip that is cut from a track of another timeline is laid flat (`flatten`): no format
+//! here has a clip of a timeline of the project, so it is written as the clips that it shows
+//! of that track, each an ordinary clip of its own media, with its name, its timecode and its
+//! reel, and a note says so.
 
 use columbina_model::audio::{Equalizer, Strip};
 use columbina_model::keyframes::KeyClock;
@@ -48,6 +53,10 @@ use crate::ir::{
 };
 use crate::timecode::{Counting, TimecodeError};
 
+mod flatten;
+
+use flatten::Piece;
+
 /// Why a timeline cannot be made into what is exchanged.
 #[derive(Debug, thiserror::Error)]
 pub enum FromModelError {
@@ -65,9 +74,10 @@ pub enum FromModelError {
         /// The media that it names.
         media: String,
     },
-    /// A clip is cut from a track of another timeline, which is not exchanged yet: only clips
-    /// of media, titles and colours are.
-    #[error("clip {clip} is cut from a track of another timeline, which is not exchanged yet")]
+    /// A clip of a track of another timeline was to be written as one clip, which none is: each
+    /// is laid flat, as the clips that it shows (`flatten`). Kept so that a clip that slipped
+    /// past that is refused, and not written as something that it is not.
+    #[error("clip {clip} is cut from a track of another timeline and was not laid flat")]
     Nested {
         /// The clip.
         clip: String,
@@ -95,12 +105,27 @@ pub fn timeline(project: &Project, id: &str) -> Result<Timeline, FromModelError>
     for track in &timeline.tracks {
         tracks.push(track_of(project, timeline, track, &mut notes)?);
     }
+    // And the media that the clips of other timelines that are laid flat show.
+    let through: std::collections::BTreeSet<&str> = tracks
+        .iter()
+        .flat_map(|track: &Track| &track.items)
+        .filter_map(|item| {
+            let Item::Clip(clip) = item else {
+                return None;
+            };
+            let Content::Media { media, .. } = &clip.content else {
+                return None;
+            };
+            Some(media.as_str())
+        })
+        .collect();
     let used = |media: &&ModelMedia| {
-        timeline
-            .tracks
-            .iter()
-            .flat_map(|track| &track.clips)
-            .any(|clip| clip.media() == Some(&media.id))
+        through.contains(media.id.as_str())
+            || timeline
+                .tracks
+                .iter()
+                .flat_map(|track| &track.clips)
+                .any(|clip| clip.media() == Some(&media.id))
     };
     let media = project
         .media
@@ -245,13 +270,6 @@ fn track_of(
     let mut items = vec![];
     // The frame after the last item so far: what begins later begins after a gap.
     let mut end = 0_i64;
-    let room = |items: &mut Vec<Item>, end: i64, start: i64| {
-        if start > end {
-            items.push(Item::Gap(Gap {
-                length: start - end,
-            }));
-        }
-    };
     if kind == TrackKind::Subtitle {
         for cue in &track.cues {
             room(&mut items, end, cue.start);
@@ -259,18 +277,28 @@ fn track_of(
             end = cue.start.saturating_add(cue.length);
         }
     } else {
+        // Whether a clip of another timeline is laid flat on the track.
+        let mut flattened = false;
         for clip in &track.clips {
-            room(&mut items, end, clip.start);
-            let of_picture = kind == TrackKind::Video;
-            let made = clip_of(project, timeline, clip, of_picture)?;
-            items.push(Item::Clip(Box::new(made)));
-            end = clip.end();
+            if clip.nested().is_some() {
+                flattened = true;
+                end = flat_items(project, timeline, track, clip, &mut items, end, notes)?;
+            } else {
+                room(&mut items, end, clip.start);
+                let of_picture = kind == TrackKind::Video;
+                let made = clip_of(project, timeline, clip, of_picture)?;
+                items.push(Item::Clip(Box::new(made)));
+                end = clip.end();
+            }
             clip_notes(project, track, clip, notes);
             // A transition is between this clip and the one that begins where it ends.
             let after = track.transitions.iter().find(|t| t.left == clip.id);
             if let Some(transition) = after {
                 items.push(Item::Transition(transition_of(transition)?));
             }
+        }
+        if flattened {
+            meet(&mut items, track, notes);
         }
     }
     track_notes(track, notes);
@@ -290,6 +318,106 @@ fn track_of(
         items,
         native: Some(own),
     })
+}
+
+/// A gap on a track whose items end at `end`, up to `start` where something begins later.
+fn room(items: &mut Vec<Item>, end: i64, start: i64) {
+    if start > end {
+        items.push(Item::Gap(Gap {
+            length: start - end,
+        }));
+    }
+}
+
+/// The items that `clip`, cut from a track of another timeline, is written as on `track` of
+/// `timeline`, after items that end at `end`: the clips that it shows there, each as an
+/// ordinary clip of what it is cut from, the transitions between them that are carried, and
+/// gaps where it shows nothing, to its end, which is answered (`flatten`). What is not
+/// carried of it, and of the clips that it shows, is noted on it.
+fn flat_items(
+    project: &Project,
+    timeline: &ModelTimeline,
+    track: &ModelTrack,
+    clip: &ModelClip,
+    items: &mut Vec<Item>,
+    end: i64,
+    notes: &mut Vec<Note>,
+) -> Result<i64, FromModelError> {
+    let of_picture = track.kind == ModelTrackKind::Video;
+    let (pieces, said) = flatten::pieces(project, timeline.rate, clip, of_picture);
+    let place = || Place::Item {
+        track: track.id.clone(),
+        item: clip.id.clone(),
+    };
+    for (kind, reason) in said {
+        notes.push(Note {
+            kind,
+            place: place(),
+            reason,
+        });
+    }
+    let mut end = end;
+    for piece in pieces {
+        match piece {
+            Piece::Clip(made) => {
+                room(items, end, made.start);
+                let written = clip_of(project, timeline, &made, of_picture)?;
+                items.push(Item::Clip(Box::new(written)));
+                end = made.end();
+                // What the clip that it shows has beyond the cut, said of it.
+                let mut of_piece = vec![];
+                clip_notes(project, track, &made, &mut of_piece);
+                for note in of_piece {
+                    notes.push(Note {
+                        place: place(),
+                        reason: format!("{}: {}", made.id, note.reason),
+                        ..note
+                    });
+                }
+            }
+            Piece::Transition(transition) => {
+                items.push(Item::Transition(transition_of(&transition)?));
+            }
+        }
+    }
+    room(items, end, clip.end());
+    Ok(end.max(clip.end()))
+}
+
+/// The transitions of `track`, on which a clip of another timeline is laid flat, that are no
+/// longer between two clips long enough to lie over, left out, with a note of each: the one
+/// that is laid flat may begin, or end, in a gap.
+fn meet(items: &mut Vec<Item>, track: &ModelTrack, notes: &mut Vec<Note>) {
+    let lies = |at: usize| {
+        let Item::Transition(transition) = &items[at] else {
+            return true;
+        };
+        let before = at.checked_sub(1).and_then(|i| items.get(i));
+        matches!(
+            (before, items.get(at + 1)),
+            (Some(Item::Clip(left)), Some(Item::Clip(right)))
+                if transition.before <= left.length && transition.after <= right.length
+        )
+    };
+    let fits: Vec<bool> = (0..items.len()).map(lies).collect();
+    let mut at = 0;
+    items.retain(|item| {
+        let keep = fits[at];
+        at += 1;
+        if let (false, Item::Transition(transition)) = (keep, item) {
+            notes.push(Note {
+                kind: NoteKind::Transition,
+                place: Place::Item {
+                    track: track.id.clone(),
+                    item: transition.id.clone(),
+                },
+                reason: "it is left out: a clip beside it is cut from a track of another \
+                         timeline, and the clips that it is written as do not meet it"
+                    .into(),
+            });
+        }
+        keep
+    });
 }
 
 /// What a track of sound has that is not exchanged.

@@ -217,7 +217,10 @@ pub fn synced<'p>(project: &'p Project, reference: &Reference) -> Vec<Synced<'p>
         .filter_map(|media| {
             let coded = Coded::of(media)?;
             let frame = coded.frame_at(reference.stamp);
-            coded.has(frame).then(|| Synced {
+            if !coded.has(frame) {
+                return None;
+            }
+            Some(Synced {
                 media,
                 frame,
                 current: media.id == reference.media,

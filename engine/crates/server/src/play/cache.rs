@@ -589,6 +589,65 @@ impl Side {
     }
 }
 
+/// The render cache as an export reads it (RC8; the switch of the Deliver page is RC15): with
+/// [`Reader::Export`], which takes nothing unless its switch is on, and then only what is kept
+/// to the bit; only of a film of the rate of its timeline, whose frames are frames of the
+/// timeline. An export never writes the cache. Nothing is read at first ([`Exporting::default`]):
+/// whoever starts an export gives the store and the switch.
+#[derive(Default)]
+pub(crate) struct Exporting {
+    /// The store of the project, where there is one.
+    pub(crate) store: Option<Arc<Mutex<Store>>>,
+    /// The switch "use render cached images" of the export: off unless the user turns it on.
+    pub(crate) use_cache: bool,
+    /// The keys of the timeline exported, made at its first frame.
+    table: Option<Arc<Table>>,
+}
+
+impl Exporting {
+    /// Whether the export reads the cache at all.
+    pub(crate) const fn reads(&self) -> bool {
+        self.use_cache && self.store.is_some()
+    }
+
+    /// The keys of the timeline `timeline` of `project`, as `gpu` draws it, made once, on the
+    /// thread of the export.
+    pub(crate) fn prepare(&mut self, project: &Arc<Project>, timeline: usize, gpu: &Gpu) {
+        if !self.reads() || self.table.is_some() {
+            return;
+        }
+        let job = Job {
+            revision: 0,
+            project: Arc::clone(project),
+            timeline,
+            engine: Engine::of_this_build(gpu.is_software()),
+            most: gpu.device().limits().max_texture_dimension_2d,
+        };
+        self.table = Table::of(&job, &mut Memo::default()).map(Arc::new);
+    }
+
+    /// What comes out of the composition of `layer` at the frame `frame` of the timeline, made
+    /// before and kept to the bit, where the export may take it.
+    pub(crate) fn drawn(
+        &self,
+        layer: &columbina_model::resolve::Layer,
+        frame: i64,
+    ) -> Option<Arc<Ready>> {
+        layer.fusion.as_ref()?;
+        let table = self.table.as_deref()?;
+        let store = self.store.as_ref()?;
+        let (key, kept) = table.key_of(&layer.clip, frame, layer.transform.scale)?;
+        let reader = Reader::Export {
+            use_cache: self.use_cache,
+        };
+        let mut store = lock(store);
+        let found = gate::found(store.index(), key, reader).filter(|found| found.at == 0)?;
+        let ready = read_entry(&mut store, found.entry, found.format)?;
+        ((ready.width, ready.height) == kept.drawn && ready.nominal == kept.nominal)
+            .then_some(ready)
+    }
+}
+
 /// The picture of an entry as the compositor takes it.
 fn ready_of(picture: Picture) -> Ready {
     let Picture {
@@ -741,6 +800,26 @@ mod tests {
         assert_eq!(told(2, 0), Some(Hit::Hit));
         assert_eq!(told(2, 1), Some(Hit::Miss));
         assert_eq!(told(0, 1), Some(Hit::Miss));
+    }
+
+    #[test]
+    fn an_export_reads_the_cache_only_with_its_switch_on_and_a_store() {
+        let dir = tempfile::tempdir().unwrap();
+        let opened = Store::open(dir.path(), columbina_cache::Budget::default()).unwrap();
+        let store = Arc::new(Mutex::new(opened));
+        assert!(!Exporting::default().reads());
+        let off = Exporting {
+            store: Some(Arc::clone(&store)),
+            use_cache: false,
+            table: None,
+        };
+        assert!(!off.reads());
+        let on = Exporting {
+            store: Some(store),
+            use_cache: true,
+            table: None,
+        };
+        assert!(on.reads());
     }
 
     #[test]

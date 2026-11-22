@@ -537,6 +537,7 @@ mod tests {
             photos: Vec::new(),
             albums: Vec::new(),
             raw: std::collections::BTreeMap::new(),
+            cache: columbina_model::render_cache::CacheSettings::default(),
         }))
     }
 

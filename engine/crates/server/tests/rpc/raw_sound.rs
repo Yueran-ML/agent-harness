@@ -425,3 +425,74 @@ async fn a_plugin_that_dies_as_its_sound_is_read_is_told_of_and_the_engine_goes_
     );
     assert_eq!(status(&mut client).await["id"], "m1");
 }
+
+#[tokio::test]
+async fn a_plugin_that_dies_as_its_sound_plays_leaves_it_silent_and_told_of_and_the_timeline_plays_on(
+) {
+    if columbina_compose::gpu_for_tests().is_none() {
+        assert_ne!(
+            std::env::var("COLUMBINA_REQUIRE_GPU").as_deref(),
+            Ok("1"),
+            "COLUMBINA_REQUIRE_GPU=1 and no graphics card"
+        );
+        return;
+    }
+    let plugins = tempfile::tempdir().unwrap();
+    // It dies whenever its first samples are asked for, each time that it is started again.
+    install(plugins.path(), &["--crash-at-sample", "0"]);
+    let dir = project_dir();
+    let engine = engine_with(
+        dir.path(),
+        plugins.path(),
+        &["--no-proxies", "--sound", "null"],
+    )
+    .await;
+    let mut client = engine.client("desktop").await;
+    on_a_timeline(
+        &mut client,
+        dir.path(),
+        &json!({"frames": 288, "num": 24}),
+        250,
+    )
+    .await;
+    client
+        .result(
+            "transport.load",
+            Some(json!({"monitor": "timeline", "timeline": "tl"})),
+        )
+        .await;
+    client
+        .result(
+            "transport.play",
+            Some(json!({"monitor": "timeline", "speed": 1})),
+        )
+        .await;
+    // It plays on, in silence, and the engine answers as it does.
+    let started = std::time::Instant::now();
+    let meters = loop {
+        tokio::time::sleep(Duration::from_millis(250)).await;
+        let meters = client
+            .result("audio.meters", Some(json!({"timeline": "tl"})))
+            .await;
+        if meters["loudness"]["seconds"].as_f64().unwrap_or(0.0) >= 1.0 {
+            break meters;
+        }
+        assert!(started.elapsed() < Duration::from_secs(60), "{meters}");
+    };
+    assert_eq!(meters["playing"], true, "{meters}");
+    let sound = status(&mut client).await["sound"].clone();
+    assert_eq!(
+        (&sound["state"], &sound["reason"], &sound["plugin"]),
+        (&json!("silent"), &json!("plugin"), &json!("fake-raw")),
+        "{sound}"
+    );
+    // The clip that is silent is logged once.
+    assert!(
+        engine.stderr().contains("sound_failed"),
+        "{}",
+        engine.stderr()
+    );
+    client
+        .result("transport.pause", Some(json!({"monitor": "timeline"})))
+        .await;
+}

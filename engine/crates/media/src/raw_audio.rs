@@ -101,7 +101,7 @@ fn note(path: &Path, result: Result<(), &MediaError>) {
 
 /// The source of camera raw that reads the file at `path`, where one that can be used claims
 /// it; none of a file of libav, and of one whose plugin cannot be used (which
-/// [`crate::probe`]'s opening of a file refuses by the name of that plugin).
+/// the opening of a file by [`crate::probe()`] refuses by the name of that plugin).
 pub(crate) fn source_of(path: &Path) -> Option<Arc<dyn RawSource>> {
     match raw::shared().route(path) {
         Route::Raw(source) => Some(source),

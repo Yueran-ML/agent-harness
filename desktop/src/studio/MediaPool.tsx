@@ -13,6 +13,7 @@ import { useFavoriteLuts, useListedLuts } from './color/useLuts';
 import { Bins } from './media/Bins';
 import { Clips } from './media/Clips';
 import { Details } from './media/Details';
+import { RawCamera } from './media/RawCamera';
 import { AudioAttributes, AudioFormats } from './media/AudioAttributes';
 import { MediaFile } from './media/MediaFile';
 import { audioSources, standardLayout } from './media/audioLayout';
@@ -255,6 +256,7 @@ export const MediaPool = memo(function MediaPool({ media, bins, timelines, proxi
       </footer>}
       {details && <div className="pool-pane" data-test="pool-pane">
         <Details media={details} told={proxies[details.id]} timelines={timelines} onMakeAgain={() => onMakeAgain(details.id)} />
+        <RawCamera media={details} bridge={bridge} session={session} />
         <SlatePanel media={picked} onApply={edit} />
         {details.facts.audio && <section className="audio-config pool-audio" aria-label={t('Audio Configuration')}>
           <div className="inspector-row">

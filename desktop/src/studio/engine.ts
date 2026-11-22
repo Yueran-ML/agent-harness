@@ -1937,6 +1937,8 @@ export interface PluginsListed {
 export interface RawMediaState {
   id: string; state: 'available' | 'needs_plugin' | 'plugin_failed' | 'unreadable';
   plugin: { id: string; name: string }; format?: string; reason?: string; message?: string;
+  /** Present where its pictures can be read and its sound could not be: it plays silent (PROTOCOL.md, "Camera raw", Sound). */
+  sound?: { state: 'silent'; reason: string; plugin: string | null; message: string };
 }
 /** The answer of `raw.status`: each media of the project that is camera raw. */
 export interface RawStatus { media: RawMediaState[] }

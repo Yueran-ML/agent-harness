@@ -1238,7 +1238,7 @@ export const ja: Messages = {
         ready: 'プロキシ作成済み',
         failed: 'プロキシ作成失敗',
       },
-      raw: { needs_plugin: 'プラグインが必要', plugin_failed: 'プラグインエラー', unreadable: '読み込み不可' },
+      raw: { needs_plugin: 'プラグインが必要', plugin_failed: 'プラグインエラー', unreadable: '読み込み不可', silent: '音声なし' },
       // カラーページのカメラ RAW パレットと、プロジェクト設定のカメラ RAW パネル。
       cameraRaw: {
         title: 'カメラ RAW', setAt: '設定先', settings: '設定',

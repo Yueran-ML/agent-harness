@@ -22,18 +22,19 @@ export const RawStatusContext = createContext<RawStanding>(NONE);
 /** The state of a medium that cannot be read now, or null: of one that is available, and of one that is not camera raw. */
 export function rawProblem(states: RawStates, media: string | null | undefined): RawMediaState | null {
   const state = media == null ? undefined : states.get(media);
-  return state === undefined || state.state === 'available' ? null : state;
+  return state === undefined || (state.state === 'available' && state.sound === undefined) ? null : state;
 }
 
 /** What the mark of a medium that cannot be read says when pointed at: its plugin by name, and why, in the engine's words where it gave some. */
 export function rawTooltip(words: Messages, state: RawMediaState): string {
-  const why = state.message ?? state.reason ?? rawLabel(words, state);
+  const why = state.state === 'available' && state.sound ? state.sound.message : state.message ?? state.reason ?? rawLabel(words, state);
   return `${state.plugin.name} · ${why}`;
 }
 
 /** The few words of the mark: what is wrong, by the state. */
 export function rawLabel(words: Messages, state: RawMediaState): string {
   const said = words.label.studio.raw;
+  if (state.state === 'available') return said.silent;
   return state.state === 'needs_plugin' ? said.needs_plugin : state.state === 'plugin_failed' ? said.plugin_failed : said.unreadable;
 }
 

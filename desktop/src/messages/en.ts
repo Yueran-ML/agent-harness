@@ -1425,7 +1425,7 @@ export const en = {
         failed: 'Proxy failed',
       },
       // Media of camera raw that cannot be read now, by its state (`raw.status`).
-      raw: { needs_plugin: 'Plugin needed', plugin_failed: 'Plugin failed', unreadable: 'Unreadable' },
+      raw: { needs_plugin: 'Plugin needed', plugin_failed: 'Plugin failed', unreadable: 'Unreadable', silent: 'No sound' },
       // The Camera Raw palette of the Color page and the Camera Raw panel of the Project Settings (Reference Manual 20, pp. 166, 3052–3057).
       cameraRaw: {
         title: 'Camera Raw', setAt: 'Set at', settings: 'Settings',

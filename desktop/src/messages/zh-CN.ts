@@ -1186,7 +1186,7 @@ export const zhCN: Messages = {
         ready: 'Proxy 已就绪',
         failed: 'Proxy 生成失败',
       },
-      raw: { needs_plugin: '需要插件', plugin_failed: '插件出错', unreadable: '无法读取' },
+      raw: { needs_plugin: '需要插件', plugin_failed: '插件出错', unreadable: '无法读取', silent: '没有声音' },
       // 调色页的相机 RAW 调板，和项目设置的相机 RAW 面板。
       cameraRaw: {
         title: '相机 RAW', setAt: '设置于', settings: '设置',

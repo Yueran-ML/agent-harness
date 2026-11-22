@@ -52,6 +52,20 @@ describe('the state of camera raw', () => {
     expect(rawTooltip(en, { id: 'm5', state: 'unreadable', plugin, reason: 'unreadable' })).toBe('Blackmagic RAW · unreadable');
     expect(rawTooltip(en, { id: 'm5', state: 'plugin_failed', plugin })).toBe('Blackmagic RAW · Plugin failed');
   });
+
+  it('is a problem of media whose pictures are read and whose sound is not, said as having no sound', () => {
+    const silent: RawMediaState = {
+      id: 'm6', state: 'available', plugin,
+      sound: { state: 'silent', reason: 'unsupported', plugin: 'blackmagic-raw', message: 'the plugin of the clip reads no sound' },
+    };
+    const { states } = standing(available, silent);
+    expect(rawProblem(states, 'm6')).toBe(silent);
+    expect(rawProblem(states, 'm1')).toBeNull();
+    expect(rawLabel(en, silent)).toBe('No sound');
+    expect(rawLabel(zhCN, silent)).toBe('没有声音');
+    expect(rawLabel(ja, silent)).toBe('音声なし');
+    expect(rawTooltip(en, silent)).toBe('Blackmagic RAW · the plugin of the clip reads no sound');
+  });
 });
 
 describe('the media pool', () => {

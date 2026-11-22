@@ -98,6 +98,9 @@ pub struct Setup {
     /// How long an `ffmpeg` may go without writing a frame (`--proxy-watchdog <S>`, for the
     /// tests; [`WATCHDOG`] unless given).
     pub watchdog: Duration,
+    /// For the tests (`--proxy-unasked`), whose engines have no desktop to tell of the user:
+    /// proxies are made whatever the permit of work done unasked says ([`Proxies::gate`]).
+    pub unasked: bool,
 }
 
 impl Default for Setup {
@@ -108,6 +111,7 @@ impl Default for Setup {
             readrate: None,
             encoder: None,
             watchdog: WATCHDOG,
+            unasked: false,
         }
     }
 }

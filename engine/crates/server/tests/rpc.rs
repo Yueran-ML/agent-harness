@@ -4417,7 +4417,8 @@ async fn proxy_engine(
     for &sample in samples {
         paths.push(support::media(sample)?.path.to_str().unwrap().to_owned());
     }
-    let mut all = vec!["--sound", "null"];
+    // No desktop tells these engines of the user: their proxies are made unasked all the same.
+    let mut all = vec!["--sound", "null", "--proxy-unasked"];
     let ffmpeg = build_ffmpeg();
     if let Some(ffmpeg) = &ffmpeg {
         all.extend(["--proxy-ffmpeg", ffmpeg.as_str()]);
@@ -5332,7 +5333,7 @@ async fn a_proxy_that_could_not_be_made_is_not_tried_again_until_asked() {
     )
     .unwrap();
     std::fs::write(proxies.join("m7-0123456789ab.mov"), b"of media long gone").unwrap();
-    let mut args = vec!["--sound", "null"];
+    let mut args = vec!["--sound", "null", "--proxy-unasked"];
     let ffmpeg = build_ffmpeg();
     if let Some(ffmpeg) = &ffmpeg {
         args.extend(["--proxy-ffmpeg", ffmpeg.as_str()]);

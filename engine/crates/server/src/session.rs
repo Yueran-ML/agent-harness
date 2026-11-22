@@ -414,7 +414,9 @@ impl Engine {
         };
         // Proxies are made of themselves only while the user is there (plan of phase 6, Q34).
         let background = crate::background::Permit::new();
-        proxies.gate(background.clone());
+        if !proxy_setup.unasked {
+            proxies.gate(background.clone());
+        }
         let cache_folder = Arc::new(std::sync::Mutex::new(crate::cache_room::Folder::open(
             Path::new(&project),
             columbina_cache::Budget::default(),

@@ -159,7 +159,8 @@ struct Options {
     /// Whether proxies are made (not by a headless engine, nor with `--no-proxies`, which the
     /// tests give where they would get in the way), and, not in the usage, the `ffmpeg` that
     /// makes them (`--proxy-ffmpeg <FILE>`, an absolute path) and, for the tests,
-    /// `--proxy-readrate <R>`, `--proxy-encoder nvenc|prores` and `--proxy-watchdog <S>`.
+    /// `--proxy-readrate <R>`, `--proxy-encoder nvenc|prores`, `--proxy-watchdog <S>` and
+    /// `--proxy-unasked`.
     proxies: proxy::Setup,
 }
 
@@ -238,6 +239,7 @@ impl Options {
                     let seconds: u64 = number(args.next().as_ref(), "--proxy-watchdog")?;
                     proxies.watchdog = Duration::from_secs(seconds.max(1));
                 }
+                Some("--proxy-unasked") => proxies.unasked = true,
                 _ => {
                     let arg = arg.to_string_lossy();
                     return Err(format!("{arg} is not an argument of the engine; {USAGE}"));
@@ -737,6 +739,7 @@ mod tests {
                     readrate: Some("0.5".into()),
                     encoder: Some(proxy::Encoder::Prores),
                     watchdog: Duration::from_secs(2),
+                    unasked: false,
                 },
             }
         );

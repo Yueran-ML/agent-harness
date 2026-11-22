@@ -91,7 +91,8 @@ columbina-engine --project <DIR> [--headless] [--idle-seconds <N>] [--no-proxies
   for tests only. The engine takes a few more options for its own tests (`--proxy-ffmpeg
   <absolute file>`, which comes before `COLUMBINA_PROXY_FFMPEG`, `--mute`, `--sound`,
   `--queue-capacity`, `--queue-bytes`, `--read-gate`, `--fail-card-at`, `--proxy-readrate`,
-  `--proxy-encoder`, `--proxy-watchdog`); clients do not use them. `--sound` takes `device`,
+  `--proxy-encoder`, `--proxy-watchdog`, `--proxy-unasked`, which makes proxies with no
+  desktop to say that the user is there); clients do not use them. `--sound` takes `device`,
   `null`, `stall`, `fail-after=<ms>` or `capture=<path>`: `capture` plays as `null` does (runs of
   10 ms by the clock of the system, heard 20 ms later) and writes every frame of the timeline
   monitor's sound that it counts as played, in order, as 32-bit floats, little-endian, two

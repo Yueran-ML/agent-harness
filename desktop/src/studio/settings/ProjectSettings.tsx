@@ -15,9 +15,10 @@ import {
   LUMINANCE_NAMES, LUMINANCES, NODE_LUT_NAMES, ODTS, PRESET_NAMES, PRESETS, presetPatch, PROCESSING_NAMES, processingPatch, RESIZES,
   SCIENCE_NAMES, SCIENCES, separateGamma, SPACES, SPLIT_GAMUTS, splitSpace, joinSpace, withEdit, withGamut, type ColorField,
 } from './colorSettings';
+import { CachePanel } from './CachePanel';
 import './settings.css';
 
-type Panel = 'color' | 'general' | 'raw';
+type Panel = 'color' | 'general' | 'raw' | 'cache';
 type Patch = Record<string, unknown>;
 type Bridge = Pick<EngineBridge, 'call' | 'onEvent'> & Partial<Pick<EngineBridge, 'openLutFolder'>>;
 
@@ -137,13 +138,17 @@ export function ProjectSettings({ bridge, project, onClose }: {
   </>}>
     <div className="project-settings" data-test="project-settings">
       <nav className="project-settings-panels" aria-label={labels.panels}>
-        {(['color', 'general', 'raw'] as const).map(each => <button key={each} type="button" aria-pressed={panel === each} onClick={() => setPanel(each)}
-          data-test={`settings-panel-${each}`}>{each === 'color' ? labels.colorManagement : each === 'general' ? labels.generalOptions : words.label.studio.cameraRaw.title}</button>)}
+        {(['color', 'general', 'raw', 'cache'] as const).map(each => <button key={each} type="button" aria-pressed={panel === each} onClick={() => setPanel(each)}
+          data-test={`settings-panel-${each}`}>
+          {each === 'color' ? labels.colorManagement : each === 'general' ? labels.generalOptions
+            : each === 'raw' ? words.label.studio.cameraRaw.title : words.label.studio.cache['Render Cache']}
+        </button>)}
       </nav>
       <div className="project-settings-panel">
         {problem && <p className="project-settings-problem" role="alert" data-test="settings-problem">{problem}</p>}
         {elsewhere && <p className="caption" role="status" data-test="settings-elsewhere">{said.settings.changedElsewhere}</p>}
-        {settings === null ? <p className="caption">{said.settings.noProject}</p> : panel === 'raw'
+        {panel === 'cache' ? <CachePanel bridge={bridge} project={project} />
+          : settings === null ? <p className="caption">{said.settings.noProject}</p> : panel === 'raw'
           ? <CameraRawSettings bridge={bridge} defaults={draftedDefaults(project, draft.raw)} onDefault={setRawDefault}
             sidecars={draft.sidecars ?? rawSidecars.on} onSidecars={setSidecars} />
           : panel === 'color'

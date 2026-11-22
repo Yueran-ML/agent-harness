@@ -56,6 +56,7 @@ use columbina_model::{Media, Project, Proxy};
 use serde::Serialize;
 use serde_json::json;
 
+use crate::background::Permit;
 use crate::log::log;
 use crate::transport::clock;
 
@@ -97,6 +98,9 @@ pub struct Setup {
     /// How long an `ffmpeg` may go without writing a frame (`--proxy-watchdog <S>`, for the
     /// tests; [`WATCHDOG`] unless given).
     pub watchdog: Duration,
+    /// For the tests (`--proxy-unasked`), whose engines have no desktop to tell of the user:
+    /// proxies are made whatever the permit of work done unasked says ([`Proxies::gate`]).
+    pub unasked: bool,
 }
 
 impl Default for Setup {
@@ -107,6 +111,7 @@ impl Default for Setup {
             readrate: None,
             encoder: None,
             watchdog: WATCHDOG,
+            unasked: false,
         }
     }
 }
@@ -448,6 +453,9 @@ struct Job {
     checked: bool,
     /// A failed proxy must be encoded again, not reused from another media item.
     fresh: bool,
+    /// Whether a client asked for it (`media.make_proxy`): it is made at once, whatever the
+    /// permit of work done unasked says.
+    asked: bool,
 }
 
 impl Job {
@@ -461,6 +469,7 @@ impl Job {
             duration: media.facts.duration,
             checked: false,
             fresh: false,
+            asked: false,
         })
     }
 
@@ -478,6 +487,11 @@ struct Running {
     cancelled: Arc<AtomicBool>,
     /// The `ffmpeg` that makes it, while it runs, to be killed.
     child: Arc<Mutex<Option<Child>>>,
+    /// Whether a client asked for it: it is not stopped for the permit.
+    asked: bool,
+    /// Whether it was stopped because the permit no longer allowed it: it is queued again, to
+    /// be made from its start once the permit allows it.
+    paused: Arc<AtomicBool>,
 }
 
 #[derive(Default)]
@@ -501,6 +515,25 @@ struct Inner {
     nvenc_failed: AtomicBool,
     /// Why the proxy of each file (by its digest) could not be made, as `failed.json` keeps it.
     failures: Mutex<BTreeMap<String, String>>,
+    /// Whether work done unasked may be done now ([`crate::background`]): proxies that no
+    /// client asked for are made only while it allows it. None, as in tests, allows all.
+    permit: Mutex<Option<Permit>>,
+}
+
+impl Inner {
+    /// Whether a proxy that no client asked for may be started now.
+    fn may_start(&self) -> bool {
+        lock(&self.permit)
+            .as_ref()
+            .is_none_or(|permit| permit.allowed(Instant::now()).may_start())
+    }
+
+    /// Whether a proxy that no client asked for, being made, is to be stopped now.
+    fn must_stop(&self) -> bool {
+        lock(&self.permit)
+            .as_ref()
+            .is_some_and(|permit| permit.allowed(Instant::now()).must_stop())
+    }
 }
 
 impl Inner {
@@ -613,7 +646,18 @@ impl Proxies {
                 encoders: Mutex::new(None),
                 nvenc_failed: AtomicBool::new(false),
                 failures: Mutex::new(failures),
+                permit: Mutex::new(None),
             })),
+        }
+    }
+
+    /// Make the proxies that no client asked for only while `permit` allows work done unasked:
+    /// one waits to be started while it does not, and one being made is stopped, and queued
+    /// again, when it says so ([`crate::background::Allowed::must_stop`]). Given before
+    /// [`Proxies::start`].
+    pub fn gate(&self, permit: Permit) {
+        if let Some(inner) = &self.inner {
+            *lock(&inner.permit) = Some(permit);
         }
     }
 
@@ -653,6 +697,16 @@ impl Proxies {
         let started = std::thread::Builder::new()
             .name("columbina-proxy".into())
             .spawn(move || run(&worker, &hooks));
+        let watcher = Arc::clone(inner);
+        let watching = std::thread::Builder::new()
+            .name("columbina-proxy-permit".into())
+            .spawn(move || watch_permit(&watcher));
+        if let Err(error) = watching {
+            log(
+                "proxy_failed",
+                &json!({ "message": format!("the watch of the permit cannot be started: {error}") }),
+            );
+        }
         match started {
             Ok(thread) => *lock(&inner.thread) = Some(thread),
             Err(error) => log(
@@ -725,6 +779,11 @@ impl Proxies {
         };
         inner.set_failure(&media.identity.digest, None);
         self.again(media);
+        let mut jobs = lock(&inner.jobs);
+        if let Some(job) = jobs.queue.iter_mut().find(|job| job.media == media.id) {
+            job.asked = true;
+        }
+        inner.wake.notify_all();
         true
     }
 
@@ -799,44 +858,60 @@ fn cancel(running: &Running) {
 /// time, until the engine ends.
 fn run(inner: &Inner, hooks: &Hooks) {
     loop {
-        let (job, cancelled, child) = {
+        let (job, cancelled, child, paused) = {
             let mut jobs = lock(&inner.jobs);
             loop {
                 if jobs.closing {
                     return;
                 }
-                let next = jobs
-                    .queue
-                    .iter()
-                    .position(|job| !job.checked)
-                    .or_else(|| (!jobs.queue.is_empty()).then_some(0));
-                if let Some(at) = next {
+                if let Some(at) = next_of(&jobs.queue, inner.may_start()) {
                     let job = jobs.queue.remove(at).expect("it is there");
                     let cancelled = Arc::new(AtomicBool::new(false));
                     let child = Arc::new(Mutex::new(None));
+                    let paused = Arc::new(AtomicBool::new(false));
                     jobs.running = Some(Running {
                         media: job.media.clone(),
                         fresh: job.fresh,
                         cancelled: Arc::clone(&cancelled),
                         child: Arc::clone(&child),
+                        asked: job.asked,
+                        paused: Arc::clone(&paused),
                     });
-                    break (job, cancelled, child);
+                    break (job, cancelled, child, paused);
                 }
-                jobs = inner
-                    .wake
-                    .wait(jobs)
-                    .unwrap_or_else(PoisonError::into_inner);
+                jobs = if jobs.queue.is_empty() {
+                    inner
+                        .wake
+                        .wait(jobs)
+                        .unwrap_or_else(PoisonError::into_inner)
+                } else {
+                    // The proxies wait for the permit, which is looked at again in a moment.
+                    inner
+                        .wake
+                        .wait_timeout(jobs, PERMIT_POLL)
+                        .unwrap_or_else(PoisonError::into_inner)
+                        .0
+                };
             }
         };
         if job.checked {
             let note = make(inner, hooks, &job, &cancelled, &child);
-            let closing = {
+            let (closing, again) = {
                 let mut jobs = lock(&inner.jobs);
                 jobs.running = None;
-                jobs.closing
+                // Stopped for the permit, and not made after all: made again from its start
+                // once the permit allows it.
+                let again = paused.load(Ordering::Acquire) && note.state != "done" && !jobs.closing;
+                if again {
+                    jobs.queue.push_front(job.clone());
+                }
+                (jobs.closing, again)
             };
-            // As the engine ends, its state is no longer to be told.
-            if !closing {
+            if again {
+                log("proxy_paused", &json!({ "media": job.media }));
+                (hooks.notify)(&Note::new(&job.media, "queued", 0.0));
+            } else if !closing {
+                // As the engine ends, its state is no longer to be told.
                 (hooks.notify)(&note);
             }
         } else {
@@ -866,6 +941,42 @@ fn run(inner: &Inner, hooks: &Hooks) {
                 (hooks.notify)(&Note::new(&job.media, "queued", 0.0));
             }
         }
+    }
+}
+
+/// Which job of `queue` is taken next: one to check first (that reads a few packets, and is no
+/// work to speak of), then one that a client asked for, then the first, where work done unasked
+/// may be started (`may_start`); none, to wait.
+fn next_of(queue: &VecDeque<Job>, may_start: bool) -> Option<usize> {
+    queue
+        .iter()
+        .position(|job| !job.checked)
+        .or_else(|| queue.iter().position(|job| job.asked))
+        .or_else(|| (may_start && !queue.is_empty()).then_some(0))
+}
+
+/// How often the permit is looked at again, while proxies wait for it and while one is made.
+const PERMIT_POLL: Duration = Duration::from_millis(500);
+
+/// The thread that stops the proxy being made, where no client asked for it, when the permit
+/// no longer allows work done unasked; until the engine ends.
+fn watch_permit(inner: &Inner) {
+    let mut jobs = lock(&inner.jobs);
+    loop {
+        if jobs.closing {
+            return;
+        }
+        if let Some(running) = &jobs.running {
+            if !running.asked && !running.paused.load(Ordering::Acquire) && inner.must_stop() {
+                running.paused.store(true, Ordering::Release);
+                cancel(running);
+            }
+        }
+        jobs = inner
+            .wake
+            .wait_timeout(jobs, PERMIT_POLL)
+            .unwrap_or_else(PoisonError::into_inner)
+            .0;
     }
 }
 
@@ -1782,6 +1893,7 @@ mod tests {
             },
             checked: true,
             fresh: false,
+            asked: false,
         };
         let args = arguments(Recipe::Cuda, &job, 2, Path::new("/p/m1.mov.part"), None);
         let text = args.join(" ");
@@ -1816,6 +1928,71 @@ mod tests {
             text.contains("-pix_fmt yuv422p10le -c:v prores_ks -profile:v 0"),
             "{text}"
         );
+    }
+
+    fn job(media: &str, checked: bool, asked: bool) -> Job {
+        Job {
+            media: media.into(),
+            source: PathBuf::from("/media/a.mp4"),
+            digest: "0".repeat(64),
+            video: video(3840, 2160, 10, "hevc"),
+            duration: Time {
+                ticks: 10,
+                scale: 1,
+            },
+            checked,
+            fresh: false,
+            asked,
+        }
+    }
+
+    #[test]
+    fn a_proxy_waits_while_work_done_unasked_is_not_allowed_and_one_asked_for_does_not() {
+        let waiting: VecDeque<Job> = [job("m1", true, false), job("m2", true, false)].into();
+        assert_eq!(next_of(&waiting, false), None);
+        assert_eq!(next_of(&waiting, true), Some(0));
+        // A check is no work to speak of: it is done whatever the permit says.
+        let mut checks = waiting.clone();
+        checks.push_back(job("m3", false, false));
+        assert_eq!(next_of(&checks, false), Some(2));
+        // One that a client asked for is made at once, before those that wait.
+        let mut asked = waiting;
+        asked.push_back(job("m4", true, true));
+        assert_eq!(next_of(&asked, false), Some(2));
+        assert_eq!(next_of(&asked, true), Some(2));
+        assert_eq!(next_of(&VecDeque::new(), true), None);
+    }
+
+    #[test]
+    fn the_maker_follows_the_permit_that_it_is_given_and_without_one_makes_freely() {
+        let dir = std::env::temp_dir().join(format!("columbina-permit-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let proxies = Proxies::new(&Setup::default(), &dir);
+        let inner = proxies.inner.as_ref().unwrap();
+        assert!(inner.may_start());
+        assert!(!inner.must_stop());
+        let permit = Permit::new();
+        proxies.gate(permit.clone());
+        // Nothing said by a desktop: nothing is started, and what is made is stopped.
+        assert!(!inner.may_start());
+        assert!(inner.must_stop());
+        // The user stopped a while ago, in front of the window.
+        permit.told(Instant::now(), true, Duration::from_secs(30));
+        assert!(inner.may_start());
+        assert!(!inner.must_stop());
+        // The user is at work: nothing new is started, and what is made goes on.
+        permit.told(Instant::now(), true, Duration::ZERO);
+        assert!(!inner.may_start());
+        assert!(!inner.must_stop());
+        // Paused: what is made is stopped.
+        permit.set_paused(true);
+        assert!(inner.must_stop());
+        permit.set_paused(false);
+        // The window left the front: what is made is stopped.
+        permit.told(Instant::now(), false, Duration::from_secs(30));
+        assert!(!inner.may_start());
+        assert!(inner.must_stop());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

@@ -73,6 +73,7 @@ use crate::marker::Marker;
 use crate::ops::Invalid;
 use crate::photo::{Album, Photo};
 use crate::raw::CameraRaw;
+use crate::render_cache::{CacheSettings, ClipCache};
 use crate::retime::{Retime, RetimeProcess};
 use crate::stabilize::Stabilize;
 use crate::time::{Rate, Speed, Time};
@@ -141,6 +142,11 @@ pub struct Project {
     /// left out, as nothing.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub raw: BTreeMap<String, CameraRaw>,
+    /// The settings of its render cache (see [`crate::render_cache`]): its mode, its format
+    /// and what User mode caches of itself. It is written only where they are not the defaults,
+    /// and may be left out, as the defaults.
+    #[serde(default, skip_serializing_if = "CacheSettings::is_default")]
+    pub cache: CacheSettings,
 }
 
 #[cfg(feature = "count")]
@@ -158,6 +164,7 @@ impl Clone for Project {
             photos: self.photos.clone(),
             albums: self.albums.clone(),
             raw: self.raw.clone(),
+            cache: self.cache,
         }
     }
 }
@@ -181,6 +188,8 @@ struct RawProject {
     albums: Vec<Album>,
     #[serde(default)]
     raw: BTreeMap<String, CameraRaw>,
+    #[serde(default)]
+    cache: CacheSettings,
 }
 
 impl TryFrom<RawProject> for Project {
@@ -201,6 +210,7 @@ impl TryFrom<RawProject> for Project {
             photos: raw.photos,
             albums: raw.albums,
             raw: raw.raw,
+            cache: raw.cache,
         };
         project.validate()?;
         Ok(project)
@@ -826,6 +836,11 @@ pub struct Clip {
     /// may be left out, as none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub raw: Option<CameraRaw>,
+    /// Its marks for the render cache (see [`crate::render_cache`]): Render Cache Fusion Output
+    /// and Render Cache Color Output. They decide no pixel. They are copied with the clip. They
+    /// are written only where one is set, and may be left out, as neither.
+    #[serde(default, skip_serializing_if = "ClipCache::is_unmarked")]
+    pub cache: ClipCache,
 }
 
 impl Clip {
@@ -1783,6 +1798,7 @@ impl Project {
             photos: vec![],
             albums: vec![],
             raw: BTreeMap::new(),
+            cache: CacheSettings::default(),
         }
     }
 
@@ -1931,6 +1947,7 @@ impl Clip {
             name: None,
             markers: vec![],
             raw: None,
+            cache: ClipCache::default(),
         }
     }
 
@@ -2115,6 +2132,7 @@ impl Project {
             photos: vec![],
             albums: vec![],
             raw: BTreeMap::new(),
+            cache: CacheSettings::default(),
         }
     }
 }

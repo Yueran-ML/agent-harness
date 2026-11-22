@@ -67,6 +67,7 @@ pub(crate) fn project(
         photos: vec![],
         albums: vec![],
         raw: std::collections::BTreeMap::new(),
+        cache: columbina_model::render_cache::CacheSettings::default(),
     })
 }
 

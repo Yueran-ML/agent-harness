@@ -157,6 +157,8 @@ _TIMELINE_OPERATIONS = frozenset(
         "set_stabilize", "set_stabilize_settings",
         # The markers of a timeline or of a clip (phase 5).
         "add_marker", "remove_marker", "set_marker", "set_markers",
+        # The marks of a clip for the render cache (phase 6).
+        "set_clip_cache",
     }
 )  # fmt: skip
 """The basic operations whose ``timeline`` the tool's fills where it is left out."""

@@ -18,6 +18,7 @@
 import { fairlightEn } from './fairlight';
 import { deliverEn } from './deliver';
 import { markersEn } from './markers';
+import { cacheEn } from './cache';
 import { exchangeEn } from './exchange';
 import { poolEn } from './pool';
 import { vividHintsEn, vividLabelsEn } from './vivid';
@@ -829,6 +830,8 @@ export const en = {
       fairlightPage: fairlightEn,
       // Markers, the timecode that a timeline starts at and the name of a clip.
       markers: markersEn,
+      // The render cache and the room of the caches of a project.
+      cache: cacheEn,
       deliver: deliverEn,
       // The panel of HDR Vivid of the Deliver page: its labels here, and its sentences among the hints.
       vivid: vividLabelsEn,

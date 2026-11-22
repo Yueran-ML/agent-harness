@@ -16,6 +16,7 @@
 import { fairlightJa } from './fairlight';
 import { deliverJa } from './deliver';
 import { markersJa } from './markers';
+import { cacheJa } from './cache';
 import { exchangeJa } from './exchange';
 import { poolJa } from './pool';
 import { vividHintsJa, vividLabelsJa } from './vivid';
@@ -763,6 +764,8 @@ export const ja: Messages = {
       fairlightPage: fairlightJa,
       // Markers, the timecode that a timeline starts at and the name of a clip.
       markers: markersJa,
+      // The render cache and the room of the caches of a project.
+      cache: cacheJa,
       deliver: deliverJa,
       // The panel of HDR Vivid of the Deliver page: its labels here, and its sentences among the hints.
       vivid: vividLabelsJa,

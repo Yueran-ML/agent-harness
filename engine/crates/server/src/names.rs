@@ -1034,7 +1034,9 @@ fn visit<E>(op: &mut Op, f: &mut impl FnMut(&mut Id, Role) -> Result<(), E>) -> 
         | Op::SetGroup { id, .. }
         | Op::RemoveAlbum { id } => f(id, Role::Names),
         Op::SetProxy { media, .. } => f(media, Role::Names),
-        Op::SetColorSettings { .. } | Op::SetRawDefault { .. } => Ok(()),
+        Op::SetColorSettings { .. } | Op::SetRawDefault { .. } | Op::SetCacheSettings { .. } => {
+            Ok(())
+        }
         Op::AddTimeline { timeline, .. } => {
             let of = Some(timeline.id.clone()).filter(|id| !id.is_empty());
             f(&mut timeline.id, Role::Gives(Place::Timeline))?;
@@ -1372,7 +1374,8 @@ fn visit<E>(op: &mut Op, f: &mut impl FnMut(&mut Id, Role) -> Result<(), E>) -> 
         }
         Op::SetStabilize { timeline, clip, .. }
         | Op::SetStabilizeSettings { timeline, clip, .. }
-        | Op::SetClipRaw { timeline, clip, .. } => visit_clip(timeline, clip, f),
+        | Op::SetClipRaw { timeline, clip, .. }
+        | Op::SetClipCache { timeline, clip, .. } => visit_clip(timeline, clip, f),
         Op::AddGroup { group, .. } => {
             visit_grade(&mut group.pre, f)?;
             visit_grade(&mut group.post, f)?;

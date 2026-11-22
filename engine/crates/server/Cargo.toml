@@ -33,6 +33,8 @@ kamadak-exif.workspace = true
 # The graph of the sound of a timeline (plan of phase 3, T4b), which the mixer of the transport
 # and the export is built on.
 columbina-audio = { path = "../audio" }
+# The render cache: its store and the room that it keeps to (`cache_room`).
+columbina-cache = { path = "../cache" }
 columbina-compose = { path = "../compose" }
 # The files that other editors exchange a timeline by (`timeline.export`, `timeline.import`).
 columbina-interchange = { path = "../interchange" }
@@ -53,18 +55,21 @@ sha2.workspace = true
 tokio.workspace = true
 
 [target.'cfg(windows)'.dependencies]
-# timeBeginPeriod, for timers fine enough to show each frame in time while playing; and a job
-# of the system, which ends the ffmpeg that makes proxies with the engine.
+# timeBeginPeriod, for timers fine enough to show each frame in time while playing; a job of
+# the system, which ends the ffmpeg that makes proxies with the engine; and the free space of a
+# volume, which the render cache leaves (`volume`).
 windows = { workspace = true, features = [
     "Win32_Media",
     "Win32_Security",
+    "Win32_Storage_FileSystem",
     "Win32_System_JobObjects",
     "Win32_System_Threading",
 ] }
 
 [target.'cfg(unix)'.dependencies]
-# The id of the user, for the directory of its sockets.
-rustix = { version = "1", features = ["process"] }
+# The id of the user, for the directory of its sockets; and the free space of a volume, which the
+# render cache leaves (`volume`).
+rustix = { version = "1", features = ["fs", "process"] }
 
 [dev-dependencies]
 # Project::sample, for the tests of the names of a transaction; and the large projects of the

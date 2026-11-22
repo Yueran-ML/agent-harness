@@ -117,6 +117,12 @@ pub struct Request {
     /// What is burned into the picture beside the subtitles: a watermark and a line of data.
     #[serde(default)]
     burn_in: Option<burn::BurnRequest>,
+    /// Use render cached images (the Deliver page of `DaVinci Resolve`): whether the frames of
+    /// the render cache whose keys are those of the frames of the export, kept lossless, may be
+    /// read in place of drawing them. Left out, never: an export draws every frame, and it
+    /// never writes the cache.
+    #[serde(default)]
+    use_render_cache: bool,
     /// Whether the range is rendered as one film, or each of its clips as a file of its own.
     /// Left out, as one film.
     #[serde(default)]
@@ -795,7 +801,7 @@ impl Plan {
             return Err(Fault::params(
                 "the sound alone (video null) takes nothing of a picture: no profile, alpha, \
                  size, bitrate, keyframe_interval, b_frames, encoder, start_timecode, rate, \
-                 rate_conversion or burn_in",
+                 rate_conversion, burn_in or use_render_cache",
             ));
         }
         // QuickTime takes any codec but AV1, MP4 any but ProRes and DNxHR, and MXF DNxHR alone.
@@ -1849,6 +1855,7 @@ impl Request {
             || self.rate.is_some()
             || self.rate_conversion.is_some()
             || self.burn_in.is_some()
+            || self.use_render_cache
     }
 }
 

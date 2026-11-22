@@ -117,3 +117,19 @@
 .project-check[data-not-yet] {
   opacity: 0.75;
 }
+
+/* The Render Cache panel: what the caches hold, and the buttons that delete them. */
+.project-settings-used {
+  margin: 0;
+}
+
+.project-settings-used dd {
+  margin: 0;
+}
+
+.project-settings-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+}

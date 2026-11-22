@@ -15,6 +15,7 @@
 import { fairlightZh } from './fairlight';
 import { deliverZh } from './deliver';
 import { markersZh } from './markers';
+import { cacheZh } from './cache';
 import { exchangeZh } from './exchange';
 import { poolZh } from './pool';
 import { vividHintsZh, vividLabelsZh } from './vivid';
@@ -714,6 +715,8 @@ export const zhCN: Messages = {
       fairlightPage: fairlightZh,
       // Markers, the timecode that a timeline starts at and the name of a clip.
       markers: markersZh,
+      // The render cache and the room of the caches of a project.
+      cache: cacheZh,
       deliver: deliverZh,
       // The panel of HDR Vivid of the Deliver page: its labels here, and its sentences among the hints.
       vivid: vividLabelsZh,

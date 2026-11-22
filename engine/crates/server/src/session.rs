@@ -172,6 +172,12 @@ pub struct Engine {
     /// Told when the engine is to end, having yielded the project to the desktop
     /// (`engine.yield`).
     pub yielded: Arc<Notify>,
+    /// Whether work done unasked may be done now, as the desktop tells of the user
+    /// (`app.presence`, `crate::background`): the proxies and the render cache ask it.
+    background: crate::background::Permit,
+    /// The cache folder of the project: the store of the render cache and its room
+    /// (`crate::cache_room`).
+    cache_folder: crate::cache_room::Shared,
 }
 
 #[derive(Default)]
@@ -414,6 +420,15 @@ impl Engine {
             locked.sidecars = sidecars_of(&state, limits);
             locked.history.snapshot()
         };
+        // Proxies are made of themselves only while the user is there (plan of phase 6, Q34).
+        let background = crate::background::Permit::new();
+        if !proxy_setup.unasked {
+            proxies.gate(background.clone());
+        }
+        let cache_folder = Arc::new(std::sync::Mutex::new(crate::cache_room::Folder::open(
+            Path::new(&project),
+            columbina_cache::Budget::default(),
+        )));
         proxies.start(
             &project_now,
             proxy::Hooks {
@@ -459,7 +474,19 @@ impl Engine {
             photos,
             headless,
             yielded: Arc::new(Notify::new()),
+            background,
+            cache_folder,
         }
+    }
+
+    /// Whether work done unasked may be done now (`crate::background`).
+    pub(crate) fn background(&self) -> &crate::background::Permit {
+        &self.background
+    }
+
+    /// The cache folder of the project (`crate::cache_room`).
+    pub(crate) fn cache_folder(&self) -> &crate::cache_room::Shared {
+        &self.cache_folder
     }
 
     /// What is told when the engine is to end, having yielded the project.
@@ -1825,6 +1852,9 @@ async fn dispatch(
         }
         _ if crate::raw_state::is_method(method) => {
             crate::raw_state::call(engine, connection, id, method, params).await
+        }
+        _ if crate::cache_room::is_method(method) => {
+            crate::cache_room::call(engine, connection, id, method, params).await
         }
         _ if overview::is_method(method) => {
             overview::call(engine, connection, id, method, params).await

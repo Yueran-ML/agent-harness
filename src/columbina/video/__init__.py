@@ -2175,6 +2175,11 @@ Camera raw settings are values by the ids that the plugin of the file gives them
 {op:"set_raw_default",source:"blackmagic-raw",raw:{iso:400}} for every file of a plugin (raw:
 null takes them away; each sets its place whole); media whose plugin is not installed keeps
 its clips and shows no picture.
+The render cache: {op:"set_clip_cache",clip:"c1",cache:{fusion_output:"on",color_output:true}}
+marks a clip (fusion_output auto|on|off: its picture before the grade; color_output: the frames
+it lies over; a mark left out is auto/false), and {op:"set_cache_settings",settings:{mode:"user",
+format:"lossy"}} sets the project's (mode smart|user|off, format lossless|lossy; left out: the
+defaults); marks change no pixel.
 To create a timeline, use {op:"add_timeline",timeline:{id:"$film",name:"Cut",
 rate:{num:25,den:1},width:1920,height:1080,sample_rate:48000,tracks:[]}}, followed in the same
 batch by {edit:"add_track",timeline:"$film",kind:"video"} and an audio track as needed.

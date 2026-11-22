@@ -152,6 +152,8 @@ mod overview;
 
 #[path = "rpc/sync_bin.rs"]
 mod sync_bin;
+#[path = "rpc/render_cache.rs"]
+mod render_cache;
 
 /// How long anything that should happen soon is waited for before the test fails.
 const WAIT: Duration = Duration::from_secs(30);
@@ -4435,7 +4437,8 @@ async fn proxy_engine(
     for &sample in samples {
         paths.push(support::media(sample)?.path.to_str().unwrap().to_owned());
     }
-    let mut all = vec!["--sound", "null"];
+    // No desktop tells these engines of the user: their proxies are made unasked all the same.
+    let mut all = vec!["--sound", "null", "--proxy-unasked"];
     let ffmpeg = build_ffmpeg();
     if let Some(ffmpeg) = &ffmpeg {
         all.extend(["--proxy-ffmpeg", ffmpeg.as_str()]);
@@ -4794,7 +4797,7 @@ async fn a_proxy_cut_short_by_the_end_of_the_engine_is_made_by_the_next() {
     );
     assert_eq!(saved(dir.path())["media"][0].get("proxy"), None);
     // The next engine finds that the media has none, and makes it.
-    let engine = self::engine(dir.path(), &["--sound", "null"]).await;
+    let engine = self::engine(dir.path(), &["--sound", "null", "--proxy-unasked"]).await;
     let mut agent = engine.client("agent").await;
     let media = until_proxy_set(&mut agent, 0).await;
     assert!(Path::new(media["proxy"]["path"].as_str().unwrap()).is_file());
@@ -4835,7 +4838,7 @@ async fn a_proxy_made_from_another_file_is_made_again() {
         serde_json::to_string_pretty(&saved_project).unwrap(),
     )
     .unwrap();
-    let engine = engine(dir.path(), &["--sound", "null"]).await;
+    let engine = engine(dir.path(), &["--sound", "null", "--proxy-unasked"]).await;
     let mut agent = engine.client("agent").await;
     let media = until_proxy_set(&mut agent, 0).await;
     let path = media["proxy"]["path"].as_str().unwrap();
@@ -5350,7 +5353,7 @@ async fn a_proxy_that_could_not_be_made_is_not_tried_again_until_asked() {
     )
     .unwrap();
     std::fs::write(proxies.join("m7-0123456789ab.mov"), b"of media long gone").unwrap();
-    let mut args = vec!["--sound", "null"];
+    let mut args = vec!["--sound", "null", "--proxy-unasked"];
     let ffmpeg = build_ffmpeg();
     if let Some(ffmpeg) = &ffmpeg {
         args.extend(["--proxy-ffmpeg", ffmpeg.as_str()]);

@@ -140,6 +140,7 @@ pub fn from_schema_1(value: serde_json::Value) -> Result<Project, ReadError> {
         photos: vec![],
         albums: vec![],
         raw: std::collections::BTreeMap::new(),
+        cache: crate::render_cache::CacheSettings::default(),
     };
     keep_the_sound(&mut project);
     project.validate()?;

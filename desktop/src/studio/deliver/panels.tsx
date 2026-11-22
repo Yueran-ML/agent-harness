@@ -300,10 +300,13 @@ export function HdrPanel({ form, update, timeline, pq, bridge, frame, session, r
 /** The Advanced panel: the timecode of the first frame of the file, that of the timeline where none is typed. */
 export function AdvancedPanel({ form, update, placeholder, invalid }: PanelProps & { placeholder: string; invalid: boolean }) {
   const t = useDeliverText();
+  const cacheWords = useWords().label.studio.cache;
   if (!form.video) return <div className="deliver-panel" role="tabpanel" data-panel="advanced"><p className="caption">{t('The sound alone has no timecode')}</p></div>;
   return <div className="deliver-panel" role="tabpanel" data-panel="advanced">
     <Line label={t('Start timecode')} value={form.startTimecode} placeholder={placeholder} mono invalid={invalid} longest={12}
       onChange={startTimecode => update(old => ({ ...old, startTimecode }))} test="deliver-start-timecode" />
     <p className="caption">{invalid ? t('This is not a timecode at the frame rate of the film') : t('Left empty, the file starts at the timecode of the timeline')}</p>
+    <Tick label={cacheWords['Use render cached images']} checked={form.useRenderCache}
+      onChange={useRenderCache => update(old => ({ ...old, useRenderCache }))} test="deliver-use-render-cache" />
   </div>;
 }

@@ -53,6 +53,8 @@ pub const CACHE_VERSION: u32 = 1;
 /// is off is not drawn at all: [`Keys::span_frame`] leaves it out), its markers, and its sound.
 pub const CLIP_NEVER: &[&str] = &[
     "id",
+    // The marks of the render cache say whether a picture is cached, not what it is.
+    "cache",
     "start",
     "name",
     "markers",
@@ -483,6 +485,9 @@ impl Keys {
             // What the project sets of the developing of camera raw comes in with what is in
             // force for each clip, which the caller gives ([`Beside::raw`]).
             raw: _,
+            // The settings of the render cache say what is cached and how it is written, which
+            // decides no pixel of what is drawn: the format is beside the key in the store.
+            cache: _,
         } = project;
         let settings = settings_of(project, timeline, engine, outside);
         let with = With {

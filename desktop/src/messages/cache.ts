@@ -1,0 +1,59 @@
+/**
+ * The words of the render cache and of the room of the caches of a project, in English, Chinese
+ * and Japanese: each is said by its English, as the catalogue of markers is
+ * (`messages/markers.ts`). They are labels: none ends with a full stop. The names of Fusion and
+ * of the units (GB) are not translated.
+ */
+const entries = {
+  'Render Cache': ['渲染缓存', 'レンダーキャッシュ'],
+  'Render cache mode': ['渲染缓存模式', 'レンダーキャッシュのモード'],
+  'Off': ['关闭', 'オフ'],
+  'Smart': ['智能', 'スマート'],
+  'User': ['用户', 'ユーザー'],
+  'Render cache format': ['渲染缓存格式', 'レンダーキャッシュのフォーマット'],
+  'Lossless (half float)': ['无损（半浮点）', 'ロスレス（半精度浮動小数点）'],
+  'Lossy 10-bit (playback only)': ['有损 10 位（仅用于播放）', '非可逆 10 ビット（再生専用）'],
+  'Automatically cache transitions in User mode': ['在用户模式下自动缓存转场', 'ユーザーモードでトランジションを自動キャッシュ'],
+  'Automatically cache composites in User mode': ['在用户模式下自动缓存合成', 'ユーザーモードで合成を自動キャッシュ'],
+  'Automatically cache Fusion effects in User mode': ['在用户模式下自动缓存 Fusion 效果', 'ユーザーモードで Fusion エフェクトを自動キャッシュ'],
+  // What is of this computer, not of the project.
+  'This computer': ['本机', 'このコンピューター'],
+  'Pause background caching': ['暂停后台缓存', 'バックグラウンドキャッシュを一時停止'],
+  'Background work starts 5 seconds after you stop and stops when you are away 3 minutes': [
+    '后台任务在你停手 5 秒后开始，离开 3 分钟后停止',
+    'バックグラウンド処理は操作を止めて 5 秒後に始まり、3 分間離れると止まります',
+  ],
+  'Background caching is allowed now': ['现在可以后台缓存', '現在バックグラウンドキャッシュできます'],
+  // Why it is not, as `app.presence` names it.
+  'Paused': ['已暂停', '一時停止中'],
+  'No word from the studio window': ['未收到工作室窗口的消息', 'スタジオのウィンドウから通知がありません'],
+  'The studio is not in front': ['工作室不在前台', 'スタジオが前面にありません'],
+  'You are away': ['你已离开', '席を外しています'],
+  'You are working': ['你正在操作', '操作中'],
+  // The room.
+  'Room of this project': ['本项目的空间上限', 'このプロジェクトの容量上限'],
+  'Kept free on the disk': ['磁盘至少保留', 'ディスクの空き容量の下限'],
+  'Cached frames': ['缓存帧', 'キャッシュフレーム'],
+  'Proxies': ['代理文件', 'プロキシ'],
+  'Thumbnails': ['缩略图', 'サムネイル'],
+  'Waveforms': ['波形', '波形'],
+  'Other files': ['其他文件', 'その他のファイル'],
+  'Counted against the room': ['计入上限', '上限に算入'],
+  'Free on the disk': ['磁盘可用空间', 'ディスクの空き容量'],
+  'Not known': ['未知', '不明'],
+  'The cache is full': ['缓存已满', 'キャッシュがいっぱいです'],
+  'Delete render cache': ['删除渲染缓存', 'レンダーキャッシュを削除'],
+  'Delete unused render cache': ['删除未使用的渲染缓存', '未使用のレンダーキャッシュを削除'],
+  'Delete unused proxies': ['删除未使用的代理文件', '未使用のプロキシを削除'],
+  'Delete thumbnails and waveforms': ['删除缩略图和波形', 'サムネイルと波形を削除'],
+  'Refresh': ['刷新', '再読み込み'],
+  // The switch of the Deliver page.
+  'Use render cached images': ['使用渲染缓存的图像', 'レンダーキャッシュの画像を使用'],
+} as const;
+
+export type CacheText = keyof typeof entries;
+const catalogue = (language: 'en' | 'zh' | 'ja'): Record<CacheText, string> => Object.fromEntries(Object.entries(entries).map(([key, value]) => [key,
+  language === 'en' ? key : value[language === 'zh' ? 0 : 1]])) as Record<CacheText, string>;
+export const cacheEn = catalogue('en');
+export const cacheZh = catalogue('zh');
+export const cacheJa = catalogue('ja');

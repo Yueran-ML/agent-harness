@@ -337,6 +337,20 @@ export interface Clip {
   markers?: Marker[];
   /** What it sets of the developing of the camera raw that it shows, over what its media and the project set (PROTOCOL.md, "Camera raw"). The engine writes it only where something is set. */
   raw?: CameraRaw;
+  /** Its marks for the render cache, Render Cache Fusion Output and Color Output (PROTOCOL.md, "Render cache"). They decide no pixel. The engine writes them only where one is set. */
+  cache?: ClipCache;
+}
+/** How a clip asks for the cache of its picture before its grade (Render Cache Fusion Output): as the mode of the project has it, always, or never. */
+export type CacheMark = 'auto' | 'on' | 'off';
+/** The marks of a clip for the render cache; each is written only where it is not its default (`auto`, `false`). */
+export interface ClipCache { fusion_output?: CacheMark; color_output?: boolean }
+/** What the render cache of a project keeps (Playback > Render Cache). */
+export type CacheMode = 'off' | 'smart' | 'user';
+/** How the entries of the render cache are written: as drawn, to the bit, or in 10 bits for the player only. */
+export type CacheFormat = 'lossless' | 'lossy';
+/** The settings of the render cache of a project; each is written only where it is not its default (`smart`, `lossless`, `false`, `false`, `true`). */
+export interface CacheSettings {
+  mode?: CacheMode; format?: CacheFormat; user_transitions?: boolean; user_composites?: boolean; user_fusion_effects?: boolean;
 }
 export type TransitionKind = 'dissolve' | 'dip_black' | 'dip_white' | 'crossfade';
 export type Alignment = 'start' | 'center' | 'end';
@@ -427,6 +441,8 @@ export interface Project {
   photos?: Photo[]; albums?: PhotoAlbum[];
   /** What the project sets of the developing of camera raw, by the id of the source that reads the files (PROTOCOL.md, "Camera raw"). The engine writes it only where something is set. */
   raw?: Record<string, CameraRaw>;
+  /** The settings of its render cache (PROTOCOL.md, "Render cache"). The engine writes them only where they are not the defaults. */
+  cache?: CacheSettings;
 }
 /** Settings of the developing of camera raw: values by the ids that the source of the file gives its settings (PROTOCOL.md, "Camera raw"). */
 export type CameraRaw = Record<string, number | boolean | string>;
@@ -1608,6 +1624,10 @@ export type Op =
   | { op: 'set_clip_raw'; timeline: string; clip: string; raw: CameraRaw | null }
   | { op: 'set_media_raw'; id: string; raw: CameraRaw | null }
   | { op: 'set_raw_default'; source: string; raw: CameraRaw | null }
+  /** The marks of a clip for the render cache, set whole; a mark left out is its default. */
+  | { op: 'set_clip_cache'; timeline: string; clip: string; cache: ClipCache }
+  /** The settings of the render cache of the project, set whole; a setting left out is its default. */
+  | { op: 'set_cache_settings'; settings: CacheSettings }
   /** `settings` is a patch of `color`, merged as `set_node` merges `params`; `done` and the inverse carry the values as the engine writes them. */
   | { op: 'set_color_settings'; settings: Record<string, unknown> }
   /** `input` left out keeps it; null sets it back to the project's default. */
@@ -1933,6 +1953,19 @@ export interface PluginsListed {
   folder: string | null; protocol: number; plugins: PluginListed[];
   known: { extension: string; format: string; plugin: string; name: string; installed: boolean }[];
 }
+/** Why work done unasked may not be done now, as `app.presence` names it (PROTOCOL.md, "Render cache"). */
+export type BackgroundWhy = 'not_told' | 'stale' | 'behind' | 'away' | 'busy' | 'paused';
+/** Whether work done unasked (proxies, the render cache) may be done now, and why not. */
+export interface BackgroundState { allowed: boolean; why: BackgroundWhy | null; paused: boolean }
+/** What the folders of the caches of a project hold, in bytes. */
+export interface CacheUsed { render: number; proxies: number; thumbnails: number; waveforms: number; other: number }
+/** What `cache.status` answers: what the caches hold, the room of the project and what the volume keeps free. */
+export interface CacheStatus {
+  dir: string; used: CacheUsed; counted: number; project_bytes: number; free_bytes: number; volume_free: number | null; full: boolean;
+  failed: string | null; background: BackgroundState;
+}
+/** What `cache.clean` deletes. */
+export type CacheClean = 'render' | 'render_unused' | 'proxies_unused' | 'analysis' | 'all';
 /** Media of camera raw as its plugin is now, as `raw.status` tells it (PROTOCOL.md, "Camera raw"). */
 export interface RawMediaState {
   id: string; state: 'available' | 'needs_plugin' | 'plugin_failed' | 'unreadable';
@@ -2060,6 +2093,8 @@ export type RenderQuality = 'high' | 'medium' | 'small';
  */
 export interface RenderOptions extends RenderPicture {
   timeline: string;
+  /** Use render cached images (PROTOCOL.md, "Render cache"): the export may read the lossless frames of the render cache. Off unless given. */
+  use_render_cache?: boolean;
   /** The picture's codec and quality: both for a film, neither for the sound alone. */
   codec?: RenderCodec;
   quality?: RenderQuality;
@@ -2652,6 +2687,13 @@ export interface PageMethods {
   'raw.get': RawGot;
   // Whether the sidecars of camera raw are written beside their files as the settings of media change (PROTOCOL.md, "Camera raw").
   'raw.configure': { sidecars: boolean };
+  // Work done unasked and the room of the caches of the project (PROTOCOL.md, "Render cache"): the page tells the engine whether
+  // the user is there, pauses that work, and shows and cleans what the caches hold.
+  'app.presence': BackgroundState;
+  'background.pause': BackgroundState;
+  'cache.status': CacheStatus;
+  'cache.budget': CacheStatus;
+  'cache.clean': CacheStatus & { deleted: number; bytes: number };
   'view.display': ViewDisplay;
   'view.viewport': ViewViewport & Partial<{ instance: number; geometry: ViewGeometry; buttons: ViewPointer['buttons'] }>;
   'render.cancel': Record<string, never>;
@@ -3835,6 +3877,25 @@ function withFusionSetting(composition: Composition, path: string, change: (befo
   return { ...composition, nodes: replaced(composition.nodes, at, { ...node, params } as FusionNode) };
 }
 
+/** The marks of a clip for the render cache as the engine writes them: the defaults left out, and none where it marks nothing. */
+export function writtenClipCache(cache: ClipCache): ClipCache | undefined {
+  const written: ClipCache = {};
+  if (cache.fusion_output !== undefined && cache.fusion_output !== 'auto') written.fusion_output = cache.fusion_output;
+  if (cache.color_output === true) written.color_output = true;
+  return Object.keys(written).length === 0 ? undefined : written;
+}
+
+/** The settings of the render cache as the engine writes them: the defaults left out, and none where all are the defaults. */
+export function writtenCacheSettings(settings: CacheSettings): CacheSettings | undefined {
+  const written: CacheSettings = {};
+  if (settings.mode !== undefined && settings.mode !== 'smart') written.mode = settings.mode;
+  if (settings.format !== undefined && settings.format !== 'lossless') written.format = settings.format;
+  if (settings.user_transitions === true) written.user_transitions = true;
+  if (settings.user_composites === true) written.user_composites = true;
+  if (settings.user_fusion_effects === false) written.user_fusion_effects = false;
+  return Object.keys(written).length === 0 ? undefined : written;
+}
+
 /** Mirror only accepted basic operations, preserving all objects outside the changed branch. */
 export function applyOp(project: Project, op: Op): Project {
   switch (op.op) {
@@ -4082,6 +4143,17 @@ export function applyOp(project: Project, op: Op): Project {
       if (Object.keys(raw).length === 0) delete next.raw;
       else next.raw = raw;
       return next;
+    }
+    case 'set_clip_cache': return inTimeline(project, op.timeline, timeline => inClip(timeline, op.clip, clip => {
+      // Set whole, as the engine sets it; a clip that marks nothing is written without the field.
+      const { cache: _before, ...rest } = clip;
+      const cache = writtenClipCache(op.cache);
+      return cache === undefined ? rest : { ...rest, cache };
+    }));
+    case 'set_cache_settings': {
+      const { cache: _before, ...rest } = project;
+      const cache = writtenCacheSettings(op.settings);
+      return cache === undefined ? rest : { ...rest, cache };
     }
     case 'set_color_settings': return { ...project, color: mergePatch(keptColor(project), op.settings) as ColorSettings };
     case 'set_media_audio': {

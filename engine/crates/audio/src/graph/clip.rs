@@ -82,6 +82,17 @@ impl Mapping {
         })
     }
 
+    /// The mapping that reads at sample `s` what this one reads at `s - shift`: of a piece of a
+    /// clip of another timeline, `shift` samples of this timeline after those of its own
+    /// (`resolve::Outer`). None where that cannot be counted.
+    pub(crate) fn shifted(self, shift: i64) -> Option<Self> {
+        let moved = i128::from(shift).checked_mul(self.step)?;
+        Some(Self {
+            start: self.start.checked_sub(moved)?,
+            ..self
+        })
+    }
+
     /// The mapping of a piece of a clip with speed points (T10c): the line that the samples of
     /// its segment read the media along, as the model counts it.
     pub(crate) fn along(line: SoundLine) -> Self {

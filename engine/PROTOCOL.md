@@ -934,8 +934,14 @@ of schema 5 that has one is refused, as one with `photos` is.
   composed, stabilized, transformed, cropped and laid by the clip's own settings, as a picture
   of media is. The grades inside are those of the clips of that timeline, at its frame, with no
   timeline grade of it; one picture of that timeline is shown at a frame, whatever the clip's
-  Retime Process. Not yet: such a clip of sound plays nothing, it is not tracked or exchanged,
-  and its keys count its own frames.
+  Retime Process. Such a clip of sound plays the clips of its track over what it reads of that
+  timeline, each with all of its own (media, speed, pan, gain, fades, channels, equalizer and
+  effects) and the crossfades of that track, with the clip's own gain, fades and crossfades on
+  top; the mute, solo, fader and buses of that timeline are not heard. Not yet: a clip of sound
+  of another speed than its own, reversed or with speed points, or cut from a timeline of
+  another rate of samples, plays nothing, and a clip with speed points inside one is told of
+  as not playable; the equalizer, effects and channels of the clip itself are not applied to
+  what it plays; such a clip is not tracked or exchanged, and its keys count its own frames.
   Title style is `{font, size, color, x, y, align}`: size 1–4096 in timeline pixels; `x`/`y`
   place the anchor as shares of the picture (0 at the left or top edge, 1 at the right or
   bottom), any finite number (outside 0…1 the anchor is off the picture); align

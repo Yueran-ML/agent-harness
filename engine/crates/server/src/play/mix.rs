@@ -131,11 +131,19 @@ impl Feed {
         if !self.readers.contains_key(&clip) {
             let source = &self.sources[clip];
             let timeline = &self.project.timelines[self.timeline];
+            // The clip of the track; or a clip of another timeline that a clip of the track is
+            // cut from a track of, whose sound it is (`resolve::Outer`), by its own id, which
+            // is the project's alone: its channels are read as its own.
             let model = timeline
                 .tracks
                 .iter()
                 .find(|track| track.id == source.track)
                 .and_then(|track| track.clips.iter().find(|c| c.id == source.clip))
+                .or_else(|| {
+                    let tracks = self.project.timelines.iter().flat_map(|t| &t.tracks);
+                    let mut clips = tracks.flat_map(|track| &track.clips);
+                    clips.find(|c| c.id == source.clip)
+                })
                 .ok_or("the resolved audio clip is missing")?;
             let media = self
                 .project

@@ -90,6 +90,16 @@
 //! its last, whatever speed points lie between, and its keyframes are read at the time of its
 //! source, which rises, stands still or falls as its segments go.
 //!
+//! A clip of sound that is cut from a track of another timeline ([`Source::Nested`]) gives the
+//! pieces of the clips of that track over the samples of that timeline that it reads, each of a
+//! clip of that timeline by its own id, with all of its own (its media, speed, pan, gain, fades
+//! and the crossfades of that track), moved onto the samples of this timeline, with the gain of
+//! the clip itself (its loudness, fades and crossfades) on top ([`AudioPiece::outer`],
+//! [`Envelope::at`]). So far only a clip that plays at its own speed, forward and with no speed
+//! points, cut from a timeline of the rate of samples of its own, gives any; and nothing is
+//! followed deeper than [`DEEPEST`] timelines. The strips, buses and automation of that
+//! timeline are not heard: they are its mixer's.
+//!
 //! The strips, buses and automation of the timeline are not here: they are the mixer's.
 
 use std::collections::HashMap;
@@ -621,6 +631,11 @@ pub struct Envelope {
     /// The first and the last sample that the gain is worked out at, where they are not those
     /// of the first point and the last: the samples that a clip with speed points sounds on.
     whole: Option<(i64, i64)>,
+    /// Of a piece of a clip of another timeline that a clip of this one is cut from
+    /// ([`AudioPiece::outer`]): the gain of that piece on the samples of that timeline, and how
+    /// many samples of this one a sample of it lies before (`shift` of [`Outer`]). It
+    /// multiplies this gain, which is that of the clip of this timeline.
+    inside: Option<Box<(Envelope, i64)>>,
 }
 
 /// The gain of a clip, apart from its fades: one factor, or keyframes of decibels read at the
@@ -737,9 +752,20 @@ enum Shape {
 }
 
 impl Envelope {
-    /// The gain at a sample of the timeline.
+    /// The gain at a sample of the timeline: of a piece of a clip of another timeline, that of
+    /// the clip of this one times that of the clip inside, at the sample of the other timeline
+    /// that it is read at.
     #[must_use]
     pub fn at(&self, sample: i64) -> f32 {
+        let own = self.own_at(sample);
+        match &self.inside {
+            Some(inside) => own * inside.0.at(sample.saturating_sub(inside.1)),
+            None => own,
+        }
+    }
+
+    /// The gain of the clip of this timeline at a sample of it.
+    fn own_at(&self, sample: i64) -> f32 {
         if let Some((first, last)) = self.whole {
             return self.value(sample.clamp(first, last));
         }
@@ -819,6 +845,26 @@ pub struct AudioPiece {
     pub gain: Envelope,
     /// Its pan where it has keyframes.
     pans: Option<(SourceClock, AudioParam)>,
+    /// Of a piece of a clip of another timeline: the clip of this timeline, cut from a track of
+    /// it, that it sounds within. `clip` is then the clip of the other timeline, by its own id,
+    /// whose media, speed, pan and channels it has; `track` is the track of this timeline that
+    /// it sounds on; and its gain is that of both clips. None of a piece of a clip of this
+    /// timeline.
+    pub outer: Option<Outer>,
+}
+
+/// What a piece of a clip of another timeline is within ([`AudioPiece::outer`]).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Outer {
+    /// The clip of the timeline asked of, cut from a track of another timeline, that the piece
+    /// sounds within.
+    pub clip: Id,
+    /// The timeline that the clip of the piece is on: the other timeline, or one inside it.
+    pub timeline: Id,
+    /// How many samples of the timeline asked of a sample of that timeline lies before: the
+    /// piece reads at sample `s` of the one what the clip of the piece reads at `s - shift` of
+    /// its own.
+    pub shift: i64,
 }
 
 impl AudioPiece {
@@ -826,6 +872,8 @@ impl AudioPiece {
     /// timeline.
     #[must_use]
     pub fn pan_at(&self, sample: i64) -> f32 {
+        // The keys of a clip of another timeline are read at the sample of that timeline.
+        let sample = sample.saturating_sub(self.outer.as_ref().map_or(0, |outer| outer.shift));
         match &self.pans {
             Some((clock, keys)) => single(keys.value_at(clock.seconds(sample))),
             None => self.pan,
@@ -914,6 +962,19 @@ fn pieces_between(
     to: i64,
     taken: impl Fn(&Track) -> bool,
 ) -> Vec<AudioPiece> {
+    pieces_deep(t, project, (from, to), taken, 0)
+}
+
+/// The pieces of sound of the tracks of `t` that `taken` takes, from sample `from` to the one
+/// before `to`, of a timeline come to `depth` timelines deep: 0 for the timeline asked of, and
+/// one more for one that a clip of it is cut from a track of ([`nested_pieces`]).
+fn pieces_deep(
+    t: &Timeline,
+    project: &Project,
+    (from, to): (i64, i64),
+    taken: impl Fn(&Track) -> bool,
+    depth: u8,
+) -> Vec<AudioPiece> {
     let mut pieces = vec![];
     // The media of the project by its id, made once, when the first clip that sounds then asks
     // for its media: a clip that does not sound then asks for none.
@@ -931,9 +992,6 @@ fn pieces_between(
             if !clip.enabled {
                 continue;
             }
-            let Some(media) = clip.media() else {
-                continue;
-            };
             let known: Known<'_> = lookup.map(|lookup| (lookup, at));
             let (before, after) = beyond(track, clip, known);
             let samples = |frame: i64| samples_at(frame, t.rate, t.sample_rate);
@@ -942,6 +1000,14 @@ fn pieces_between(
             if start >= end {
                 continue;
             }
+            if clip.nested().is_some() {
+                let asked = (t, project, depth);
+                nested_pieces(asked, (track, clip, known), (start, end), &mut pieces);
+                continue;
+            }
+            let Some(media) = clip.media() else {
+                continue;
+            };
             let Some(sound) = media_by_id
                 .get_or_insert_with(|| first_by_id(&project.media))
                 .get(media.as_str())
@@ -980,10 +1046,101 @@ fn pieces_between(
                 pan,
                 gain: envelope(t, track, clip, known, start, end),
                 pans,
+                outer: None,
             });
         }
     }
     pieces
+}
+
+/// The pieces of `clip`, a clip of track `track` of `t` cut from a track of another timeline
+/// ([`Source::Nested`]), which sounds from sample `start` of `t` to the one before `end` (its
+/// crossfades taken in), on a timeline come to `depth` timelines deep, into `pieces`: those
+/// that the clips of that track give over the samples of that timeline that the clip reads,
+/// moved onto those of `t`, each with the gain of `clip` over its samples on top of its own
+/// ([`AudioPiece::outer`]). The track of that timeline is taken where it is a track of sound
+/// that is on; its mute, solo and fader are its mixer's, and are not heard here.
+///
+/// So far a clip gives pieces only where it plays at its own speed, forward and with no speed
+/// points, and that timeline has the rate of samples of `t`: a sample of `t` then reads the
+/// sample of that timeline a whole number of samples before it. Any other is not heard yet;
+/// nor is anything deeper than [`DEEPEST`] timelines.
+fn nested_pieces(
+    (t, project, depth): (&Timeline, &Project, u8),
+    (track, clip, known): (&Track, &Clip, Known<'_>),
+    (start, end): (i64, i64),
+    pieces: &mut Vec<AudioPiece>,
+) {
+    let (Some((timeline, named)), Some(_)) = (clip.nested(), clip.source_in()) else {
+        return;
+    };
+    let one = clip.speed.num == clip.speed.den;
+    if depth >= DEEPEST || clip.retime.is_some() || clip.reverse || !one {
+        return;
+    }
+    let Some(other) = project.timelines.iter().find(|o| o.id == *timeline) else {
+        return;
+    };
+    if other.sample_rate != t.sample_rate {
+        return;
+    }
+    // The sample of the other timeline that sample `start` of this one reads.
+    let first = span::source_sample(clip, t.rate, start, t.sample_rate, other.sample_rate);
+    let shift = start.saturating_sub(first);
+    let taken = |r: &Track| r.id == *named && r.kind == TrackKind::Audio && r.enabled;
+    let inside = pieces_deep(
+        other,
+        project,
+        (first, end.saturating_sub(shift)),
+        taken,
+        depth + 1,
+    );
+    if inside.is_empty() {
+        return;
+    }
+    let gain = gain_of(t, track, clip, known, || {
+        SourceClock::of(clip, t.rate, t.sample_rate)
+    });
+    for piece in inside {
+        let (from, to) = (
+            piece.from.saturating_add(shift),
+            piece.to.saturating_add(shift),
+        );
+        // Of a piece within a clip of the other timeline in its turn, the timeline of its
+        // clip is the deepest, and the samples are moved by both.
+        let outer = match &piece.outer {
+            Some(within) => Outer {
+                clip: clip.id.clone(),
+                timeline: within.timeline.clone(),
+                shift: within.shift.saturating_add(shift),
+            },
+            None => Outer {
+                clip: clip.id.clone(),
+                timeline: other.id.clone(),
+                shift,
+            },
+        };
+        let mut envelope = gain.drawn(from, to, None);
+        envelope.inside = Some(Box::new((piece.gain, shift)));
+        pieces.push(AudioPiece {
+            clip: piece.clip,
+            track: track.id.clone(),
+            media: piece.media,
+            from,
+            to,
+            sounds: (
+                piece.sounds.0.saturating_add(shift),
+                piece.sounds.1.saturating_add(shift),
+            ),
+            source_start: piece.source_start,
+            speed: piece.speed,
+            reverse: piece.reverse,
+            pan: piece.pan,
+            gain: envelope,
+            pans: piece.pans,
+            outer: Some(outer),
+        });
+    }
 }
 
 /// The media of a list by its id: of two of one id the first, which is the one that a search
@@ -1082,6 +1239,7 @@ fn pieces_along(
             pan,
             gain: gain.drawn(from, to, Some((start, end))),
             pans: pans.clone(),
+            outer: None,
         });
     }
 }
@@ -1149,6 +1307,7 @@ impl Gain {
             loudness: self.loudness.clone(),
             curves: self.curves.clone(),
             whole,
+            inside: None,
         };
         envelope.points = at
             .into_iter()

@@ -2786,7 +2786,8 @@ fn same_picture(
 /// Whether each timeline that a clip of `now` is cut from a track of ([`resolve::Nested`]),
 /// and each that a clip of those is cut from in its turn, as deep as such a clip is drawn
 /// ([`columbina_model::footage::DEEPEST`]), is in `after` as it was in `before`, the whole of
-/// it, with the media of its clips: a change of any is drawn anew, its grades too.
+/// it, with the media of its clips: a change of any is drawn anew, its grades too, and is heard
+/// anew (`same_sound`), the channels of its clips too.
 fn same_inside(before: &Project, after: &Project, now: &columbina_model::Timeline) -> bool {
     fn cut_from(timeline: &columbina_model::Timeline) -> Vec<String> {
         let clips = timeline.tracks.iter().flat_map(|track| &track.clips);
@@ -2995,6 +2996,7 @@ pub(super) fn same_clips(
     if (was.rate, was.sample_rate) != (now.rate, now.sample_rate)
         || resolve::duration(was) != resolve::duration(now)
         || !same_chains(was, now)
+        || !same_inside(before, after, now)
     {
         return false;
     }

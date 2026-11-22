@@ -1403,9 +1403,37 @@ impl Graph {
             let Some(track) = t.tracks.iter().find(|r| r.id == piece.track) else {
                 continue;
             };
-            let Some(clip) = track.clips.iter().find(|c| c.id == piece.clip) else {
+            // The clip of the piece: of the track, or, of a piece of a clip cut from a track of
+            // another timeline (`resolve::Outer`), of the timeline that it is on, by its own
+            // id; with that timeline and how many samples it lies before this one.
+            let found = match &piece.outer {
+                None => track
+                    .clips
+                    .iter()
+                    .find(|c| c.id == piece.clip)
+                    .map(|clip| (clip, t, 0)),
+                Some(outer) => project
+                    .timelines
+                    .iter()
+                    .find(|other| other.id == outer.timeline)
+                    .and_then(|other| {
+                        let clips = other.tracks.iter().flat_map(|r| &r.clips);
+                        let mut clips = clips.map(move |clip| (clip, other));
+                        clips.find(|(clip, _)| clip.id == piece.clip)
+                    })
+                    .map(|(clip, other)| (clip, other, outer.shift)),
+            };
+            let Some((clip, of, shift)) = found else {
                 continue;
             };
+            // A clip with speed points inside another timeline is not played yet: the clip of
+            // this timeline that it sounds within is told of as one that cannot be.
+            if let (Some(outer), Some(_)) = (&piece.outer, &clip.retime) {
+                if !unplayable.contains(&outer.clip) {
+                    unplayable.push(outer.clip.clone());
+                }
+                continue;
+            }
             let cut = cutoff(piece.speed);
             let reach = radius(cut);
             let fits = |mapping: &Mapping, sample: i64| {
@@ -1426,7 +1454,9 @@ impl Graph {
                     .mapping(clip, &piece)
                     .filter(|mapping| mapping.holds(piece.from) && mapping.holds(piece.to - 1)),
                 None if pointed => None,
-                None => Mapping::new(clip, t),
+                // Of a piece inside another timeline, the mapping of its clip there, read
+                // `shift` samples later on this one.
+                None => Mapping::new(clip, of).and_then(|mapping| mapping.shifted(shift)),
             };
             // A clip that reads beyond what a count of samples holds is silent, and told of.
             let Some(mapping) =

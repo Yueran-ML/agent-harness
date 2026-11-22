@@ -3284,6 +3284,50 @@ mod tests {
         assert_eq!(flow, None);
     }
 
+    /// A clip cut from a track of another timeline hands the compositor a picture made of the
+    /// scene of that track at the frame that it shows, of the size of that timeline, whose
+    /// layers are of the clips of that timeline, by their own ids, each picture read as that
+    /// clip reads it.
+    #[test]
+    fn a_clip_cut_from_another_timeline_hands_the_compositor_the_scene_of_its_track() {
+        use columbina_model::{Clip, Time, Timeline, Track};
+        let Some(mut project) = slowed(columbina_model::retime::RetimeProcess::Nearest) else {
+            return;
+        };
+        // The clip of [`slowed`], its media from picture 4 at half its speed, moved to track
+        // `V9` of `t9`, of 1280 × 720; and in its place `c4`, cut from that track from its
+        // frame 2.
+        let inner = project.timelines[0].tracks[0].clips.remove(0);
+        let rate = project.timelines[0].rate;
+        let mut other = Timeline::new("t9", "Angles", rate);
+        (other.width, other.height) = (1280, 720);
+        other.tracks = vec![Track::new("V9", TrackKind::Video).with_clips(vec![inner])];
+        project.timelines.push(other);
+        let begins = Time {
+            ticks: 2 * i64::from(rate.den) * 1024,
+            scale: rate.num * 1024,
+        };
+        let nested = Clip::of_nested("c4", "t9", "V9", begins, 0, 10);
+        project.timelines[0].tracks[0].clips = vec![nested];
+        let sources = Sources::new(Hardware::Off, Arc::new(|_, _| {}));
+        // Frame 1 of the timeline is frame 3 of `t9`, where `c1` shows the place 5.5 of its
+        // media: picture 5, by Nearest.
+        let (scene, clips) = scene(&project, &project.timelines[0], 1, &sources).unwrap();
+        assert_eq!(clips, ["c4"]);
+        let Source::Scene(inner) = &scene.layers[0].source else {
+            panic!("a picture made of the scene of the other timeline");
+        };
+        assert_eq!(
+            (inner.frame, inner.clips.as_slice()),
+            (3, ["c1".to_owned()].as_slice())
+        );
+        assert_eq!((inner.scene.width, inner.scene.height), (1280, 720));
+        let Source::Picture(picture, _) = &inner.scene.layers[0].source else {
+            panic!("the picture of the clip inside");
+        };
+        assert_eq!(picture.frame, 5);
+    }
+
     /// A clip at half its speed whose Retime Process is Optical Flow is exported so: a frame
     /// whose place is where a picture begins shows that picture, to the bit as Nearest shows
     /// it, and a frame between two shows the two moved along the flows between them. The

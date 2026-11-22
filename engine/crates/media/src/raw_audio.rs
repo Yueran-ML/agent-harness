@@ -396,7 +396,165 @@ impl RawDecoder {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeMap;
+
+    use columbina_model::{Facts, Time};
+
     use super::*;
+    use crate::raw::{Cancel, RawAudio, RawFrame, RawPixels, RawRequest, RawSettings, Tier};
+
+    /// The bounds of these tests, each a guess until it is first run: a constant made twice the
+    /// rate, against itself.
+    const CONSTANT: f32 = 2e-3;
+
+    /// A clip whose sound is a ramp: its sample `at` of channel `channel` is `at / frames +
+    /// channel`, at 48 kHz.
+    struct Ramp {
+        facts: RawFacts,
+        channels: u16,
+        frames: i64,
+        /// What it gives of every sample, where it is a constant.
+        constant: Option<f32>,
+    }
+
+    impl Ramp {
+        fn new(channels: u16, frames: i64, constant: Option<f32>) -> Ramp {
+            let facts = RawFacts {
+                facts: Facts {
+                    duration: Time {
+                        ticks: frames,
+                        scale: 48000,
+                    },
+                    video: None,
+                    audio: None,
+                    timecode: None,
+                    reel: None,
+                    time_reference: None,
+                },
+                source: "ramp".to_owned(),
+                format: "ramp".to_owned(),
+                frames: 1,
+                sizes: vec![(Tier::Full, 8, 8)],
+                pixels: vec![RawPixels::Rgba16],
+                sound: Some(RawSound {
+                    rate: 48000,
+                    channels,
+                    frames,
+                }),
+                metadata: BTreeMap::new(),
+                settings: Vec::new(),
+                camera: RawSettings::default(),
+                sidecar: None,
+                targets: Vec::new(),
+            };
+            Ramp {
+                facts,
+                channels,
+                frames,
+                constant,
+            }
+        }
+
+        #[allow(clippy::cast_precision_loss, reason = "a few samples")]
+        fn sample(&self, at: i64, channel: u16) -> f32 {
+            self.constant
+                .unwrap_or(at as f32 / self.frames as f32 + f32::from(channel))
+        }
+    }
+
+    impl RawClip for Ramp {
+        fn facts(&self) -> &RawFacts {
+            &self.facts
+        }
+
+        fn frame(&self, _: &RawRequest<'_>) -> Result<RawFrame, MediaError> {
+            Err(MediaError::NoVideo)
+        }
+
+        fn audio(
+            &self,
+            start: i64,
+            frames: u32,
+            _: Option<&Cancel>,
+        ) -> Result<RawAudio, MediaError> {
+            if start < 0 || start > self.frames {
+                return Err(MediaError::OutOfRange {
+                    frame: start,
+                    last: Some(self.frames - 1),
+                });
+            }
+            let end = (start + i64::from(frames)).min(self.frames);
+            let samples = (start..end)
+                .flat_map(|at| (0..self.channels).map(move |channel| (at, channel)))
+                .map(|(at, channel)| self.sample(at, channel))
+                .collect();
+            Ok(RawAudio {
+                start,
+                rate: 48000,
+                channels: self.channels,
+                samples,
+            })
+        }
+    }
+
+    /// Every run that a decoder gives from where it is: where each starts, and all the floats.
+    fn runs(decoder: &mut RawDecoder) -> (Vec<i64>, Vec<f32>) {
+        let mut starts = Vec::new();
+        let mut data = Vec::new();
+        while let Some(run) = decoder.next().unwrap() {
+            starts.push(run.start);
+            data.extend(run.data);
+        }
+        (starts, data)
+    }
+
+    #[test]
+    fn the_sound_of_a_clip_is_given_in_runs_from_where_it_is_sought_to_its_last_sample() {
+        let ramp = Ramp::new(2, 10_000, None);
+        let expected: Vec<u32> = (0..10_000)
+            .flat_map(|at| [ramp.sample(at, 0), ramp.sample(at, 1)])
+            .map(f32::to_bits)
+            .collect();
+        let mut decoder = RawDecoder::open(Box::new(ramp), None, false).unwrap();
+        let (starts, data) = runs(&mut decoder);
+        assert_eq!(starts, [0, 4096, 8192]);
+        let bits: Vec<u32> = data.iter().copied().map(f32::to_bits).collect();
+        assert_eq!(bits, expected);
+        decoder.seek(9_990);
+        let (starts, data) = runs(&mut decoder);
+        assert_eq!((starts, data.len()), (vec![9_990], 20));
+        // Made mono, the left and the right at -3 dB each.
+        let ramp = Ramp::new(2, 100, None);
+        let mean: Vec<f32> = (0..100)
+            .map(|at| HALF_POWER * ramp.sample(at, 0) + HALF_POWER * ramp.sample(at, 1))
+            .collect();
+        let mono = AudioFormat {
+            rate: 48000,
+            channels: 1,
+        };
+        let mut decoder = RawDecoder::open(Box::new(ramp), Some(mono), false).unwrap();
+        assert_eq!(runs(&mut decoder).1, mean);
+        // Unmixed, the channels are the clip's whatever is asked.
+        let ramp = Ramp::new(2, 100, None);
+        let decoder = RawDecoder::open(Box::new(ramp), Some(mono), true).unwrap();
+        assert_eq!(decoder.format().channels, 2);
+    }
+
+    #[test]
+    fn a_constant_made_twice_the_rate_is_that_constant_and_lasts_as_long() {
+        let ramp = Ramp::new(1, 4800, Some(0.25));
+        let twice = AudioFormat {
+            rate: 96000,
+            channels: 1,
+        };
+        let mut decoder = RawDecoder::open(Box::new(ramp), Some(twice), false).unwrap();
+        let (_, data) = runs(&mut decoder);
+        assert_eq!(data.len(), 9600);
+        // Away from its ends, where the filter reads past the clip.
+        for (at, &sample) in data.iter().enumerate().skip(64).take(9600 - 128) {
+            assert!((sample - 0.25).abs() <= CONSTANT, "{at}: {sample}");
+        }
+    }
 
     #[test]
     fn channels_are_made_of_those_of_a_clip_as_its_layout_has_them() {

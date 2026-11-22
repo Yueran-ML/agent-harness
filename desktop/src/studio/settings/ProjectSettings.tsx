@@ -3,11 +3,13 @@ import { FolderOpen, RotateCw } from 'lucide-react';
 import { useWords } from '../../app/locale';
 import { Sheet } from '../../app/Sheet';
 import type { EngineBridge } from '../../bridge';
-import { callEngine, keptColor, type ColorSettings, type LutLibrary, type LutPair, type Project, type SatRolloff } from '../engine';
+import { callEngine, keptColor, type CameraRaw, type ColorSettings, type LutLibrary, type LutPair, type Op, type Project, type SatRolloff } from '../engine';
 import { refusalText } from '../inspector/refusal';
 import { lutBroken, lutDimension, namedLuts } from '../color/luts';
 import { useLutLibrary } from '../color/useLuts';
 import { hdrOffEverywhere, useViewerHdr } from '../viewerDisplay';
+import { useRawSidecars } from '../rawSidecars';
+import { CameraRawSettings } from './CameraRawSettings';
 import {
   ACES_VERSIONS, acesVersionPatch, BYPASS, colorFieldsShown, DAVINCI, draftChanges, drafted, DRTS, GAMUT_NAMES, GAMUTS, gammasOf, LOG,
   LUMINANCE_NAMES, LUMINANCES, NODE_LUT_NAMES, ODTS, PRESET_NAMES, PRESETS, presetPatch, PROCESSING_NAMES, processingPatch, RESIZES,
@@ -15,13 +17,26 @@ import {
 } from './colorSettings';
 import './settings.css';
 
-type Panel = 'color' | 'general';
+type Panel = 'color' | 'general' | 'raw';
 type Patch = Record<string, unknown>;
 type Bridge = Pick<EngineBridge, 'call' | 'onEvent'> & Partial<Pick<EngineBridge, 'openLutFolder'>>;
 
-/** What the window has changed and not saved: edits of the project's `color`, and Display HDR On Viewers If Available (null: not changed). */
-interface Draft { color: Patch; hdr: boolean | null }
-const UNCHANGED: Draft = { color: {}, hdr: null };
+/**
+ * What the window has changed and not saved: edits of the project's `color`, Display HDR On Viewers If Available (null: not
+ * changed), the defaults of camera raw by source, each whole (null: none), and whether sidecars are written (null: not changed).
+ */
+interface Draft { color: Patch; hdr: boolean | null; raw: Record<string, CameraRaw | null>; sidecars: boolean | null }
+const UNCHANGED: Draft = { color: {}, hdr: null, raw: {}, sidecars: null };
+
+/** The defaults of camera raw of the project, with what the draft changed of them. */
+function draftedDefaults(project: Project | null, raw: Draft['raw']): Record<string, CameraRaw> {
+  const defaults: Record<string, CameraRaw> = { ...(project?.raw ?? {}) };
+  for (const [source, settings] of Object.entries(raw)) {
+    if (settings === null) delete defaults[source];
+    else defaults[source] = settings;
+  }
+  return defaults;
+}
 
 /**
  * The Project Settings window (Reference Manual 20, pp. 19–20, 138–139): its panels in a sidebar at
@@ -40,6 +55,11 @@ const UNCHANGED: Draft = { color: {}, hdr: null };
  * Display HDR On Viewers If Available is a setting of this window in Resolve (p. 244) and waits for
  * Save like the others; here it is kept on this computer (`viewerDisplay.ts`), and set when Save is
  * clicked and the rest was accepted.
+ *
+ * The Camera Raw panel (p. 166, `CameraRawSettings`) edits the defaults that the project sets for each
+ * source of camera raw, sent with Save in the same transaction as `set_raw_default`, and whether the
+ * engine writes sidecars, a preference of this computer like the one above (`rawSidecars.ts`); it
+ * lists the plugins installed, with Rescan.
  */
 export function ProjectSettings({ bridge, project, onClose }: {
   bridge: Bridge;
@@ -55,6 +75,7 @@ export function ProjectSettings({ bridge, project, onClose }: {
   const [elsewhere, setElsewhere] = useState(false);
   const saving = useRef(false);
   const viewer = useViewerHdr(bridge);
+  const rawSidecars = useRawSidecars(bridge);
   const current = project === null ? null : keptColor(project);
   const settings = current === null ? null : drafted(current, draft.color);
   const hdr = draft.hdr ?? viewer.hdr;
@@ -70,6 +91,8 @@ export function ProjectSettings({ bridge, project, onClose }: {
 
   const edit = (patch: Patch) => setDraft(was => ({ ...was, color: withEdit(was.color, patch) }));
   const setHdr = (on: boolean) => setDraft(was => ({ ...was, hdr: on }));
+  const setRawDefault = (source: string, raw: CameraRaw | null) => setDraft(was => ({ ...was, raw: { ...was.raw, [source]: raw } }));
+  const setSidecars = (on: boolean) => setDraft(was => ({ ...was, sidecars: on }));
 
   const save = async (keepOpen: boolean) => {
     if (current === null) return;
@@ -78,7 +101,12 @@ export function ProjectSettings({ bridge, project, onClose }: {
     saving.current = true;
     setProblem(null);
     try {
-      if (patch !== null) await callEngine(bridge, 'transaction.apply', { ops: [{ op: 'set_color_settings', settings: patch }] });
+      // The colour and the defaults of camera raw, in one transaction that one undo takes back.
+      const ops: Op[] = [
+        ...(patch === null ? [] : [{ op: 'set_color_settings' as const, settings: patch }]),
+        ...Object.entries(draft.raw).map(([source, raw]): Op => ({ op: 'set_raw_default', source, raw })),
+      ];
+      if (ops.length > 0) await callEngine(bridge, 'transaction.apply', { ops });
     } catch (error) {
       setProblem(refusalText(error, said));
       return;
@@ -86,6 +114,7 @@ export function ProjectSettings({ bridge, project, onClose }: {
       saving.current = false;
     }
     if (draft.hdr !== null && draft.hdr !== viewer.hdr) viewer.set(draft.hdr);
+    if (draft.sidecars !== null && draft.sidecars !== rawSidecars.on) rawSidecars.set(draft.sidecars);
     setDraft(UNCHANGED);
     setElsewhere(false);
     if (!keepOpen) onClose();
@@ -108,13 +137,16 @@ export function ProjectSettings({ bridge, project, onClose }: {
   </>}>
     <div className="project-settings" data-test="project-settings">
       <nav className="project-settings-panels" aria-label={labels.panels}>
-        {(['color', 'general'] as const).map(each => <button key={each} type="button" aria-pressed={panel === each} onClick={() => setPanel(each)}
-          data-test={`settings-panel-${each}`}>{each === 'color' ? labels.colorManagement : labels.generalOptions}</button>)}
+        {(['color', 'general', 'raw'] as const).map(each => <button key={each} type="button" aria-pressed={panel === each} onClick={() => setPanel(each)}
+          data-test={`settings-panel-${each}`}>{each === 'color' ? labels.colorManagement : each === 'general' ? labels.generalOptions : words.label.studio.cameraRaw.title}</button>)}
       </nav>
       <div className="project-settings-panel">
         {problem && <p className="project-settings-problem" role="alert" data-test="settings-problem">{problem}</p>}
         {elsewhere && <p className="caption" role="status" data-test="settings-elsewhere">{said.settings.changedElsewhere}</p>}
-        {settings === null ? <p className="caption">{said.settings.noProject}</p> : panel === 'color'
+        {settings === null ? <p className="caption">{said.settings.noProject}</p> : panel === 'raw'
+          ? <CameraRawSettings bridge={bridge} defaults={draftedDefaults(project, draft.raw)} onDefault={setRawDefault}
+            sidecars={draft.sidecars ?? rawSidecars.on} onSidecars={setSidecars} />
+          : panel === 'color'
           ? <ColorManagement bridge={bridge} settings={settings} send={edit} hdr={hdr} setHdr={setHdr}
             openFolder={bridge.openLutFolder ? (folder => void openFolder(folder)) : null} />
           : <section aria-label={labels.color}>

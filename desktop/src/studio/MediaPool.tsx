@@ -4,7 +4,7 @@ import { Grid2X2, Import, List, RotateCw, Search, Trash2, X } from 'lucide-react
 import { useWords } from '../app/locale';
 import { studioSupported } from '../app/system';
 import type { EngineBridge } from '../bridge';
-import { callEngine, EngineError, keptColor, type Bin, type ColorSettings, type Media, type Op, type Photo, type ProxyEvent, type Rate } from './engine';
+import { callEngine, EngineError, keptColor, type Bin, type ColorSettings, type Media, type Multicam, type Op, type Photo, type ProxyEvent, type Rate } from './engine';
 import { mediaUse } from './photo/library';
 import type { Menu } from './color/ColorMenu';
 import { CoveringMenu } from './color/CoveringMenu';
@@ -25,6 +25,7 @@ import { SlatePanel } from './media/SlatePanel';
 import { usePoolText } from './media/poolWords';
 import { asks, found, MediaIndex, SEARCH_DELAY_MS, sortedBy, termsOf, type SearchField, type SearchScope, type Sort } from './media/search';
 import { Thumbnails } from './media/Thumbnails';
+import { MakeMulticam, useMulticamText } from './media/MakeMulticam';
 import { exchangeItems, useExchange } from './exchange/ExchangeDialogs';
 import { useExchangeText } from './exchange/words';
 export { factsOf, proxyStanding } from './media/facts';
@@ -43,8 +44,8 @@ function inUse(error: unknown, photos: readonly Photo[], said: { mediaUsed: stri
 }
 
 /** Media IDs and metadata are edited through one engine transaction; the original files stay where they are. */
-export const MediaPool = memo(function MediaPool({ media, bins, timelines, proxies, loaded, bridge, session, onImport, onLoad, onMakeAgain, initialGrid = false, onBin, follow = null, color, audioFilters = false, photos = NO_PHOTOS }: {
-  media: readonly Media[] | null; bins: readonly Bin[]; timelines: readonly { rate: Rate }[];
+export const MediaPool = memo(function MediaPool({ media, bins, timelines, proxies, loaded, bridge, session, onImport, onLoad, onMakeAgain, initialGrid = false, onBin, follow = null, color, audioFilters = false, photos = NO_PHOTOS, onOpenTimeline }: {
+  media: readonly Media[] | null; bins: readonly Bin[]; timelines: readonly { id: string; name: string; rate: Rate; multicam?: Multicam }[];
   proxies: Readonly<Record<string, ProxyEvent>>; loaded: string | null; bridge: Pick<EngineBridge, 'call' | 'onEvent'>; session: number;
   onImport: (bin: string | null) => void; onLoad: (id: string) => void; onMakeAgain: (id: string) => void;
   /** Whether it opens in the thumbnail view, as the Cut page's pool does. */
@@ -59,6 +60,8 @@ export const MediaPool = memo(function MediaPool({ media, bins, timelines, proxi
   audioFilters?: boolean;
   /** The photos of the project: media that one uses is refused as `in_use` with the photo as `by`, which is then said so. */
   photos?: readonly Photo[];
+  /** Open a timeline on the timeline: a multicam clip of the bin, by Open in Timeline (p. 895). */
+  onOpenTimeline?: (id: string) => void;
 }) {
   const words = useWords();
   const t = useFairlightText();
@@ -85,12 +88,17 @@ export const MediaPool = memo(function MediaPool({ media, bins, timelines, proxi
   const [told, setTold] = useState<{ said: string; failed: string | null } | null>(null);
   // The right-click menu: where, and of which media; its items are made as it is drawn, so the LUTs listed meanwhile show.
   const [menuOf, setMenu] = useState<{ x: number; y: number; of: Media[] } | null>(null);
+  // The media that a multicam clip is being made of (Create New Multicam Clip Using Selected Clips, p. 890).
+  const [making, setMaking] = useState<{ session: number; of: Media[] } | null>(null);
+  const mt = useMulticamText();
   const pending = useRef<{ session: number } | null>(null);
   const currentSession = useRef(session);
   currentSession.current = session;
   const [audioOpened, setAudioOpened] = useState<{ session: number; ids: string[] } | null>(null);
   useEffect(() => { setAudioOpened(null); setMenu(null); setProblem(null); setTold(null); }, [session]);
   const selectedBin = bins.some(each => each.id === bin) ? bin : null;
+  // The multicam clips kept in the bin shown, which DaVinci Resolve shows among its media (p. 891).
+  const multicams = useMemo(() => timelines.filter(each => each.multicam !== undefined && each.multicam.bin === selectedBin), [timelines, selectedBin]);
   useEffect(() => { onBin?.(selectedBin); }, [selectedBin, onBin]);
   useEffect(() => { if (follow !== null) setChosen(only(follow)); }, [follow]);
   // What is typed is searched for once the typing rests a moment; a field that is emptied shows everything at once.
@@ -214,7 +222,8 @@ export const MediaPool = memo(function MediaPool({ media, bins, timelines, proxi
     x: menuOf.x, y: menuOf.y, label: labels.menu, items: menuOf.of.length === 0 ? timelinesMenu : [...mediaColorItems(menuOf.of, keptColor({ color }), labels, ops => void edit(ops),
       { library: listedLuts.library, favorites: favoriteLuts, words: words.label.studio.colorPage.lutPanel }),
       { id: 'clip-attributes', label: t('Clip Attributes'), disabled: !audioTargets(menuOf.of).length, run: () => openAudio(menuOf.of) },
-      { id: 'refresh-media', label: labels.refresh, run: () => void refresh(menuOf.of) }, ...timelinesMenu],
+      { id: 'refresh-media', label: labels.refresh, run: () => void refresh(menuOf.of) },
+      { id: 'make-multicam', label: mt('Create New Multicam Clip Using Selected Clips'), run: () => setMaking({ session, of: menuOf.of }) }, ...timelinesMenu],
   };
   return <section className="pool" aria-label={words.label.studio.pool} data-test="pool">
     <header className="pool-head">
@@ -241,6 +250,14 @@ export const MediaPool = memo(function MediaPool({ media, bins, timelines, proxi
       <div className="pool-browser">
         <Bins bins={bins} selected={selectedBin} onSelect={selectBin} onEdit={edit} onMove={move} session={session} />
         <div className="pool-clips" onContextMenu={colorMenu}>
+          {multicams.length > 0 && <ul className="pool-multicams" aria-label={mt('Multicam clips')} data-test="pool-multicams">
+            {multicams.map(each => <li key={each.id} data-test="pool-multicam">
+              <span className="pool-multicam-name">{each.name}</span>
+              <span className="caption" title={mt('Angles')}>{each.multicam?.angles.length ?? 0}</span>
+              {onOpenTimeline && <button type="button" className="btn btn-quiet" onClick={() => onOpenTimeline(each.id)} data-test="open-multicam">
+                {mt('Open in Timeline')}</button>}
+            </li>)}
+          </ul>}
           {media !== null && visible.length === 0 && <p className="caption pool-none" data-test="pool-none">{media.length === 0 ? words.hint.studio.noMedia
             : matches !== null && within.length > 0 ? poolText('No media matches the search') : words.hint.studio.emptyBin}</p>}
           <Clips media={visible} order={order} said={said} proxies={proxies} loaded={loaded} chosen={chosen} onChoose={setChosen}
@@ -279,5 +296,7 @@ export const MediaPool = memo(function MediaPool({ media, bins, timelines, proxi
     {audioOpened && audioOpened.session === session && openedMedia.length > 0 && openedMedia.length === audioOpened.ids.length &&
       <AudioAttributes media={openedMedia} onApply={edit} onClose={() => setAudioOpened(null)} />}
     {menu && <CoveringMenu menu={menu} onClose={closeMenu} />}
+    {making !== null && making.session === session && <MakeMulticam media={making.of} bin={selectedBin} bridge={bridge} session={session}
+      onClose={() => setMaking(null)} />}
   </section>;
 });

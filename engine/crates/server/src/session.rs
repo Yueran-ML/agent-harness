@@ -63,6 +63,7 @@ mod facts;
 mod hdr_preview;
 mod interchange;
 mod metadata;
+mod multicam;
 mod overview;
 mod refresh;
 #[cfg(test)]
@@ -1742,6 +1743,7 @@ async fn dispatch(
         "timeline.export" | "timeline.import" => {
             interchange::call(engine, connection, kind, id, method, params).await
         }
+        "multicam.create" => multicam::create(engine, connection, kind, id, params).await,
         "transaction.apply" => transaction_apply(engine, connection, kind, id, params).await,
         "history.undo" | "history.redo" => {
             history_step(engine, connection, kind, id, method, params).await

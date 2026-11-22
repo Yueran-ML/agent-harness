@@ -16,6 +16,7 @@ pub mod history;
 pub mod keyframes;
 pub mod marker;
 pub mod media_audio;
+pub mod multicam;
 pub mod ops;
 pub mod photo;
 pub mod photo_preset;
@@ -48,7 +49,7 @@ pub use color::{
 pub use color_management::{ColorOverride, ColorSettings, Levels, Science};
 pub use edit::{
     expand, Attribute, Change, CopyOf, CueItem, Edge, Edit, EditError, Expansion, Given, KeyAction,
-    Keyed, Material, Straddling,
+    Keyed, Material, Straddling, Which,
 };
 pub use footage::{Footage, FootagePicture, FootageSound};
 pub use fusion::{Composition, Fused, FusedKind, FusedNode};
@@ -61,6 +62,7 @@ pub use history::{
 };
 pub use marker::{Marker, MarkerColor};
 pub use media_audio::MediaAudioTrack;
+pub use multicam::{Angle, Multicam, SyncBy};
 pub use ops::{
     apply, apply_done, AlbumPlace, InsertsOf, Invalid, LanesOf, Op, OpError, PhotoChange,
     PhotoPlace, LARGEST,

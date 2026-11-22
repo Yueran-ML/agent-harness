@@ -22,6 +22,7 @@ pub(super) fn check(edit: &Edit) -> Result<(), OpError> {
         Edit::Append { source, .. } => material(source),
         Edit::CloseGap { at, .. }
         | Edit::Blade { at, .. }
+        | Edit::CutAngle { at, .. }
         | Edit::InsertMove { at, .. }
         | Edit::AddSpeedPoint { at, .. }
         | Edit::SetSegmentSpeed { at, .. }
@@ -92,6 +93,8 @@ pub(super) fn check(edit: &Edit) -> Result<(), OpError> {
         | Edit::RecordPass { .. }
         | Edit::Lift { .. }
         | Edit::RippleDelete { .. }
+        | Edit::SwitchAngle { .. }
+        | Edit::FlattenMulticam { .. }
         | Edit::RemoveTransition { .. }
         | Edit::SetSpeed { .. }
         | Edit::ResetSpeed { .. }
@@ -127,6 +130,9 @@ fn material(source: &Material) -> Result<(), OpError> {
             within("length", i128::from(*length))
         }
         Material::Media {
+            from, to, length, ..
+        }
+        | Material::Nested {
             from, to, length, ..
         } => {
             for (what, time) in [("from", from), ("to", to)] {

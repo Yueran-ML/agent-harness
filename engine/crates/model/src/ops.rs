@@ -205,6 +205,7 @@ mod color;
 mod fusion;
 mod grade;
 mod marking;
+mod multicam;
 mod photo;
 mod retiming;
 mod sound;
@@ -389,6 +390,11 @@ pub enum Op {
         /// they are, and are shown and exported from another timecode.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         start_timecode: Option<Timecode>,
+        /// What makes it a multicam clip (see [`crate::multicam`]): its angles, named,
+        /// ordered or taken out of the table, and its bin. Given only for a timeline that is
+        /// one; it stays one.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        multicam: Option<crate::multicam::Multicam>,
     },
     /// Set the settings of a track that are given.
     SetTrack {
@@ -2010,6 +2016,16 @@ pub enum OpError {
         /// The timeline that it is in.
         timeline: Id,
     },
+    /// A clip is cut from a track of another timeline more than one level deep (see
+    /// [`crate::multicam`]): that timeline is not a multicam clip, or the clip is on a track of
+    /// one, whose tracks hold no clip of another timeline.
+    #[error("clip {clip} would nest more than one level: timeline {timeline} is not a multicam clip, or is one that it would be in")]
+    OneLevel {
+        /// The clip.
+        clip: Id,
+        /// The timeline that is not a multicam clip, or the multicam clip that it would be in.
+        timeline: Id,
+    },
     /// A clip fades at an end that a transition is at: in at its start, or out at its end. The
     /// transition mixes the clips there, and a fade beside it would be seen as a dip.
     #[error("clip {clip} fades {edge} at a cut that a transition is at")]
@@ -2356,6 +2372,10 @@ enum Fields {
         bin: Id,
     },
     Nested {
+        clip: Id,
+        timeline: Id,
+    },
+    OneLevel {
         clip: Id,
         timeline: Id,
     },
@@ -2882,6 +2902,7 @@ pub fn apply(project: &mut Project, op: Op) -> Result<Op, OpError> {
             height,
             sample_rate,
             start_timecode,
+            multicam,
         } => set_timeline(
             project,
             &id,
@@ -2892,6 +2913,7 @@ pub fn apply(project: &mut Project, op: Op) -> Result<Op, OpError> {
                 height,
                 sample_rate,
                 start_timecode,
+                multicam,
             },
         ),
         Op::SetTrack {
@@ -3720,6 +3742,7 @@ fn add_timeline(
     check_tracks(project, timeline.rate, &mut timeline.tracks)?;
     one_shown(&timeline.tracks).map_err(|(_, error)| error)?;
     routed(&timeline, |_| {})?;
+    multicam::check(project, &timeline)?;
     let id = timeline.id.clone();
     project.timelines.insert(at, timeline);
     project.next_id = counter.next;
@@ -3807,6 +3830,15 @@ fn remove_track(project: &mut Project, timeline_id: &str, id: &str) -> Result<Op
             what: "track",
             id: id.into(),
             by: clip.id.clone(),
+        });
+    }
+    // And the track of an angle of a multicam clip, until the angle is taken out of its table.
+    let angles = project.timelines[t].multicam.as_ref();
+    if angles.is_some_and(|multicam| multicam.names(id)) {
+        return Err(OpError::InUse {
+            what: "track",
+            id: id.into(),
+            by: timeline_id.into(),
         });
     }
     routed(&project.timelines[t], |tracks| {
@@ -4108,6 +4140,7 @@ struct TimelineSettings {
     height: Option<u32>,
     sample_rate: Option<u32>,
     start_timecode: Option<Timecode>,
+    multicam: Option<crate::multicam::Multicam>,
 }
 
 fn set_timeline(project: &mut Project, id: &str, set: TimelineSettings) -> Result<Op, OpError> {
@@ -4123,6 +4156,14 @@ fn set_timeline(project: &mut Project, id: &str, set: TimelineSettings) -> Resul
     swap(&mut new.height, set.height);
     swap(&mut new.sample_rate, set.sample_rate);
     swap(&mut new.start_timecode, set.start_timecode);
+    if let Some(table) = &set.multicam {
+        // A timeline that is not a multicam clip is not made one here.
+        if old.multicam.is_none() {
+            return Err(range("multicam"));
+        }
+        multicam::check_table(project, old, table)?;
+        new.multicam = Some(table.clone());
+    }
     check_settings(&new)?;
     let (from, to) = (old.rate, new.rate);
     if to != from {
@@ -4145,6 +4186,7 @@ fn set_timeline(project: &mut Project, id: &str, set: TimelineSettings) -> Resul
         height: set.height.map(|_| old.height),
         sample_rate: set.sample_rate.map(|_| old.sample_rate),
         start_timecode: set.start_timecode.map(|_| old.start_timecode),
+        multicam: set.multicam.as_ref().and(old.multicam.clone()),
     };
     let timeline = &mut project.timelines[t];
     new.tracks = std::mem::take(&mut timeline.tracks);
@@ -4456,7 +4498,8 @@ fn remove_bin(project: &mut Project, id: &str) -> Result<Op, OpError> {
         .iter()
         .find(|m| m.bin.as_deref() == Some(id))
         .map(|m| &m.id);
-    if let Some(holds) = child.or(media) {
+    let kept = multicam::kept_in(project, id).map(|t| &t.id);
+    if let Some(holds) = child.or(media).or(kept) {
         return Err(OpError::NotEmpty {
             bin: id.into(),
             holds: holds.clone(),
@@ -5361,6 +5404,7 @@ fn check_nested(
         .iter()
         .find(|t| t.id == timeline)
         .ok_or_else(|| missing("timeline", timeline))?;
+    multicam::cut_from_multicam(other, clip)?;
     let named = other
         .tracks
         .iter()
@@ -5405,6 +5449,8 @@ fn not_inside_itself(project: &Project, owner: &str, clip: &Clip) -> Result<(), 
     let Some((first, _)) = clip.nested() else {
         return Ok(());
     };
+    // One level only: a multicam clip holds no clip of another timeline.
+    multicam::one_level(project.timelines.iter().find(|t| t.id == owner), clip)?;
     let mut seen: HashSet<&str> = HashSet::new();
     let mut ahead = vec![first.as_str()];
     while let Some(id) = ahead.pop() {
@@ -6178,6 +6224,7 @@ impl Project {
             }
             one_shown(&timeline.tracks)
                 .map_err(|(track, error)| wrong("track", &track.id)(error))?;
+            multicam::check(self, timeline).map_err(wrong("timeline", &timeline.id))?;
             audio::check_timeline(timeline).map_err(|(what, id, error)| Invalid {
                 what,
                 id,
@@ -6223,6 +6270,7 @@ fn routing_of(timeline: &Timeline) -> Timeline {
         audio: timeline.audio.clone(),
         start_timecode: Timecode::ZERO,
         markers: vec![],
+        multicam: None,
     }
 }
 
@@ -8808,6 +8856,7 @@ mod tests {
                 height: None,
                 sample_rate: None,
                 start_timecode: None,
+                multicam: None,
             };
             change(&mut op);
             op
@@ -9877,6 +9926,7 @@ mod tests {
                     height: None,
                     sample_rate: None,
                     start_timecode: None,
+                    multicam: None,
                 },
                 serde_json::json!({ "op": "set_timeline", "id": "t1", "name": "Cut", "width": 1280 }),
             ),

@@ -21,6 +21,7 @@ import { markersEn } from './markers';
 import { cacheEn } from './cache';
 import { exchangeEn } from './exchange';
 import { poolEn } from './pool';
+import { multicamEn } from './multicam';
 import { vividHintsEn, vividLabelsEn } from './vivid';
 import { splitDuration } from './duration';
 
@@ -839,6 +840,8 @@ export const en = {
       exchange: exchangeEn,
       // The search, the filters and the columns of the media pool.
       mediaPool: poolEn,
+      // Making a multicam clip of media of the pool.
+      multicam: multicamEn,
       timeline: {
         select: 'Selection mode', trim: 'Trim edit mode', blade: 'Blade edit mode', snap: 'Snapping', linked: 'Linked selection', target: 'Target track',
         title: 'Timeline', position: 'Timeline position',

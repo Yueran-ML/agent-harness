@@ -454,6 +454,9 @@ fn visit_edit<E>(
         | Edit::RippleDeleteRange { timeline, .. }
         | Edit::CloseGap { timeline, .. }
         | Edit::Blade { timeline, .. }
+        | Edit::SwitchAngle { timeline, .. }
+        | Edit::CutAngle { timeline, .. }
+        | Edit::FlattenMulticam { timeline, .. }
         | Edit::Move { timeline, .. }
         | Edit::InsertMove { timeline, .. }
         | Edit::PlaceCopies { timeline, .. }
@@ -545,7 +548,11 @@ fn visit_edit<E>(
             audio_track,
             ..
         } => {
-            if let Material::Media { media, .. } = source {
+            if let Material::Media { media, .. }
+            | Material::Nested {
+                timeline: media, ..
+            } = source
+            {
                 f(media, Role::Names)?;
             }
             for id in [video_track, audio_track]
@@ -556,12 +563,19 @@ fn visit_edit<E>(
             }
         }
         Edit::PlaceOnTop { source, .. } => {
-            if let Material::Media { media, .. } = source {
+            if let Material::Media { media, .. }
+            | Material::Nested {
+                timeline: media, ..
+            } = source
+            {
                 f(media, Role::Names)?;
             }
         }
         Edit::Lift { clips, .. }
         | Edit::CutClips { clips, .. }
+        | Edit::SwitchAngle { clips, .. }
+        | Edit::CutAngle { clips, .. }
+        | Edit::FlattenMulticam { clips, .. }
         | Edit::RippleDelete { clips, .. }
         | Edit::InsertMove { clips, .. }
         | Edit::NudgeClipGain { clips, .. }

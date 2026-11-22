@@ -312,6 +312,7 @@ export function Studio({ cwd, engine, language, conversationHidden = false, onTo
     follow={page === 'cut' && onTape ? loaded?.id ?? null : null}
     color={project?.color}
     photos={project?.photos ?? NO_PHOTOS}
+    onOpenTimeline={setChosenTimeline}
   />;
   const onExport = useCallback((marks: Marks | null) => setExporting({ marks }), []);
   const conversationWords = conversationHidden ? words.label.studio.showConversation : words.label.studio.hideConversation;

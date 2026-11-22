@@ -420,6 +420,7 @@ dependencies = [
  "columbina-media",
  "columbina-model",
  "columbina-store",
+ "columbina-sync",
  "columbina-track",
  "columbina-view",
  "cpal",

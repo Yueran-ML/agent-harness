@@ -502,6 +502,7 @@ fn set_timeline_of(spec: &Spec, id: String) -> Op {
             frame: [90000, 0, 107_892, -1, LARGEST][spec.c % 5],
             drop_frame: bit(spec, 6),
         }),
+        multicam: None,
     }
 }
 

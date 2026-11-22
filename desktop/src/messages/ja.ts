@@ -19,6 +19,7 @@ import { markersJa } from './markers';
 import { cacheJa } from './cache';
 import { exchangeJa } from './exchange';
 import { poolJa } from './pool';
+import { multicamJa } from './multicam';
 import { vividHintsJa, vividLabelsJa } from './vivid';
 import { splitDuration } from './duration';
 import type { Messages, Weekday } from './en';
@@ -772,6 +773,8 @@ export const ja: Messages = {
       exchange: exchangeJa,
       // The search, the filters and the columns of the media pool.
       mediaPool: poolJa,
+      // Making a multicam clip of media of the pool.
+      multicam: multicamJa,
       timeline: {
         select: '選択モード', trim: 'トリム編集モード', blade: 'ブレード編集モード', snap: 'スナップ', linked: 'リンク選択', target: 'ターゲットトラック',
         title: 'タイムライン', position: 'タイムラインの再生ヘッド',

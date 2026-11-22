@@ -218,11 +218,12 @@ Before `hello`, every other request is refused with `-32600`.
 | `engine.yield` | none | `{}` (desktop only, to a `--headless` engine; see below) |
 | `project.get` | none | `{"revision": n, "next_id": k, "project": {...}}` |
 | `timeline.duration` | `{"timeline": "t1"}` | `{"frames": n}` |
-| `project.summary` | none | `{"revision": n, "counts": {"timelines", "tracks": {"video", "audio", "subtitle"}, "clips", "cues", "media", "bins", "markers", "groups"}, "timelines": [{"id", "name", "rate", "width", "height", "frames", "start_timecode"?, "markers", "tracks": [{"id", "kind", "name", "clips" \| "cues", "from"?, "to"?, "enabled"?: false, "locked"?: true}, ...]}, ...], "bins": [{"id", "name", "parent", "media", "bins"}, ...], "media_outside_bins": n}` (see below) |
+| `project.summary` | none | `{"revision": n, "counts": {"timelines", "tracks": {"video", "audio", "subtitle"}, "clips", "cues", "media", "bins", "markers", "groups"}, "timelines": [{"id", "name", "rate", "width", "height", "frames", "start_timecode"?, "markers", "multicam"?: {"bin", "angles": [names]}, "tracks": [{"id", "kind", "name", "clips" \| "cues", "from"?, "to"?, "enabled"?: false, "locked"?: true}, ...]}, ...], "bins": [{"id", "name", "parent", "media", "bins"}, ...], "media_outside_bins": n}` (see below) |
 | `timeline.clips` | `{"timeline": "t1", "track"?: "V1", "range"?: {"from": 0, "to": 250}, "search"?: "text", "offset"?: 0, "limit"?: 200}` | `{"revision": n, "total": k, "clips": [clip_or_cue, ...]}`: a page of the clips and the cues of one timeline, each as the project writes it, with its `"track"` (see below) |
 | `timeline.sync_bin` | `{"timeline": "t1", "at": 120, "limit"?: 100}` | `{"revision": n, "reference": {"track", "clip", "media", "timecode": {"frame", "nominal"}} \| null, "why"?: "nothing_at" \| "no_timecode", "of"?, "total": k, "media": [{"media", "name", "frame", "at": {"ticks", "scale"}, "camera"?, "angle"?, "current"?: true}, ...]}`: what the Sync Bin shows at frame `at` (see below) |
 | `media.list` | none, or `{"bin"?: "b1" \| "root", "search"?: "text", "offset"?: 0, "limit"?: 200}` | `{"revision": n, "total": k, "media": [media, ...]}`: a page of the media of the project, each as the project writes it (see below) |
 | `timeline.export` | `{"timeline": "t1", "format": "otio" \| "edl" \| "fcpxml" \| "marker_edl" \| "marker_csv" \| "cdl" \| "ccc", "track"?: "V1", "cdl"?: "comments" \| "reference", "path"?: "<file>", "replace"?: false, "luts"?: {"folder": "<folder>"}}` | `{"text": "...", "notes": [note, ...], "beyond": [note, ...]}`, or with `path` `{"path": "<file>", "notes": [...], "beyond": [...]}`; with `luts`, also `"luts": [{"track", "clip", "path"}, ...]`; nothing of the project changes (see Exchanging a timeline with other editors) |
+| `multicam.create` | `{"media": ["m1", "m2"], "sync": "timecode" \| "in" \| "out" \| "sound", "name"?: "Multicam 1", "bin"?: "b1", "angle_names"?: "sequential" \| "angle" \| "camera" \| "name", "same_camera"?: {"reel", "camera", "folder"}, "revision"?: n}` | as `transaction.apply`, and `"timeline": "t3", "unsynced": [{"media", "reason"}, ...]`: a multicam clip of the media, each an angle of its own in the order given, laid on one clock by their timecode (or the time reference of sound alone), their marks in or out, or their sound; one step to undo (see Making a multicam clip) |
 | `timeline.import` | `{"path": "<file>", "format"?: "otio" \| "otioz" \| "edl" \| "fcpxml", "rate"?: {"num": 25, "den": 1}, "start"?: 90000, "name"?: "Reel 2", "revision"?: n, "cdl"?: "apply", "dry"?: false}` | as `transaction.apply`, and `"timeline": "t3", "notes": [note, ...], "beside": {"offline": [...], "left_out": [...]}, "cdls": [{"clip", "cdl", "applied"}, ...], "cdl_references": [{"clip", "id"}, ...]`; one step to undo (see Exchanging a timeline with other editors) |
 | `transaction.apply` | `{"ops": [op_or_edit, ...], "revision": n, "gesture": {"id": "g1", "end": false}}` (`revision`, `gesture` and `end` optional) | `{"revision": n, "done": [op, ...], "next_id": k, "names": {"$a": "c7", ...}, "clamped": [i, ...]}` |
 | `history.undo` | none | `{"revision": n, "done": [op, ...], "next_id": k}`, or `{"revision": n, "done": null}` if there is nothing to undo |
@@ -965,6 +966,38 @@ of schema 5 that has one is refused, as one with `photos` is.
   as not playable; the equalizer, effects and channels of the clip itself are not applied to
   what it plays; such a clip is not tracked, and its keys count its own frames. It is
   exchanged flattened (`timeline.export`).
+- A timeline that is a multicam clip carries `multicam: {angles: [{name, video?, audio?}, ...],
+  sync: "timecode"|"in"|"out"|"sound", bin}`: its angles in the order that they are shown, each
+  a name of 1–255 characters and the id of its track of picture, of sound, or both, of that
+  timeline (`missing`, `wrong_kind`; no track is the track of two angles, `taken`; from 1 to 64
+  angles, `out_of_range` `angles`, `angle` for one with no track, `angle_name`); how they were
+  synced when it was made; and the bin of the media pool that it is kept in, or `null` at the
+  root (`missing`). It is written only on a timeline that is one. One level only: a `nested`
+  clip is cut from a track of a multicam clip and of no other timeline, and the tracks of a
+  multicam clip hold no `nested` clip (`one_level`, `timeline` the plain timeline or the
+  multicam clip). The track of an angle is not removed while the table names it (`in_use`,
+  `by` the multicam clip), nor a bin that keeps one (`not_empty`, `holds` the multicam clip).
+  `set_timeline` with `multicam` sets the table of a timeline that is one: angles renamed,
+  ordered, or taken out (then their tracks may go), and its bin (`out_of_range` `multicam` on
+  a timeline that is not one).
+- Making a multicam clip (`multicam.create`): the media are laid on one clock, the earliest at
+  frame 0 of the new timeline, at the rate of the first that moves (else that of the first
+  timeline). `timecode` lays each by the timecode of its first frame, or the time reference of
+  a file of sound alone; `in` and `out` by its mark, so that the marks meet; `sound` by the
+  shape of its sound (read with the state let go before the transaction, so the call answers
+  once every file was read: there is no progress yet), each pair judged and the surest joined.
+  Each laid media is an angle, named in order (`Angle 1`), by the `angle` or `camera` of its
+  slate, or by its name; it has a track of picture `V<n>` if it moves and one of sound `A<n>` if
+  it has sound, its clip starting at the first frame at or after where it was laid, with less
+  than a frame passed over in its source. With `timecode` the timeline starts at the timecode
+  of the earliest, else at one hour. Media that cannot be laid is listed in `unsynced` with
+  `reason`: `no_timecode`, `no_mark`, `no_audio`, `cannot_read`, `no_overlap`,
+  `low_confidence` or `silent`; where none can, the call is refused (`unsynced`). With
+  `same_camera` (Detect clips from same camera, each rule `true` or `false`), the media of one
+  camera share an angle, one after another on its tracks: those of one reel, of one `camera` of
+  their slate, or of one folder, codec, size and rate that do not run together; without it,
+  each media is an angle of its own. Not yet: the clips of an angle are not linked inside, and
+  a sound sync is not a job that can be cancelled.
   Title style is `{font, size, color, x, y, align}`: size 1–4096 in timeline pixels; `x`/`y`
   place the anchor as shares of the picture (0 at the left or top edge, 1 at the right or
   bottom), any finite number (outside 0…1 the anchor is off the picture); align
@@ -3766,7 +3799,7 @@ An operation is an object that names itself in `op` (unknown fields are refused,
 | `shift_cues` | `timeline`, `track`, `cues: [id, ...]`, `by` |
 | `set_proxy` | `media`, `proxy` (a proxy, or `null` or left out to take it away; its inverse sets the one before). A proxy must be a file of the engine's own (see Security), else it is refused as `not_a_proxy_path`; so must one on media that `add_media` adds |
 | `set_media_streams` | `id`, `layout` and `streams` of its `facts.audio` (each `null` or left out for not read; its inverse sets those before). Media without sound is `no_stream` (`kind: "audio"`). Nothing else is checked, as nothing is where a project is read: a channel of a clip that names a stream that the media has not plays silence. The engine sets them of media of an older project (see Streams read later); one that sets them to what they are changes nothing (alone in a transaction, `empty`) |
-| `set_timeline` | `id`, `name?`, `rate?`, `width?`, `height?`, `sample_rate?`, `start_timecode?` (`{"frame", "drop_frame"}`: the timecode of its first frame, see The timecode that a timeline starts at) |
+| `set_timeline` | `id`, `name?`, `rate?`, `width?`, `height?`, `sample_rate?`, `start_timecode?` (`{"frame", "drop_frame"}`: the timecode of its first frame, see The timecode that a timeline starts at), `multicam?` (the table of a multicam clip, see Clip sources) |
 | `set_track` | `timeline`, `id`, `name?`, `color?` (`#rrggbbaa`, null restores the unspecified default), `enabled?`, `locked?`, `language?`, `mute?`, `solo?`, `solo_safe?` (the last three of a track of sound only; on another `wrong_track` with `what` of the setting) |
 | `move_track` | `timeline`, `id`, `index`: zero-based index in the final complete track list, including video, audio and subtitle tracks; preserves the existing object and every ID/reference. Out-of-range or unchanged indexes are refused as `out_of_range` (`what: "track index"`). Like other basic track operations it can be undone while locked. |
 | `set_clip` | `timeline`, `id`, `enabled?`, `speed?`, `reverse?`, `link?`, `transform?`, `crop?` (whole), `composite?`, `retime_process?` (`nearest`, `frame_blend` or `optical_flow`), `gain_db?`, `pan?`, `fade_in?`, `fade_out?`, `audio_fade_in?`, `audio_fade_out?` (an `AudioFade` or `null` for a straight fade over the frames), `eq?`, `effects?`, `pitch_correction?`, `pitch?`, `channels?` (see Operations of sound), `source?`, `name?` (a name of its own, or `null` to take it away; see The name of a clip) |
@@ -3952,7 +3985,14 @@ or clip directly is refused; implicitly linked members on locked tracks are left
 
 A placement `source` is `{kind:"media", media, from?, to?, length?}` (from/to are media ticks,
 `to` not included, as `mark_out`),
-`{kind:"color", color, length}`, or `{kind:"title", text, style, length}`. Media defaults to its
+`{kind:"color", color, length}`, `{kind:"title", text, style, length}`, or
+`{kind:"nested", timeline, angle?, audio_angle?, from?, to?, length?}`: a multicam clip, whose
+picture is cut from the track of picture of angle `angle` (its place in the table, from 0; left
+out, the first angle with picture) and whose sound is cut from the track of sound of
+`audio_angle`, else of `angle` (an angle without one puts none); from/to are ticks of one
+scale from its first frame, left out its first frame and its end in ticks of the numerator of
+its rate. A timeline that is not a multicam clip is `one_level`, an angle that is not there
+`out_of_range` `angle`. Media defaults to its
 marks or full duration; `length` overrides the span's timeline duration. `video_track` and
 `audio_track` omitted select the first track of that kind, explicit `null` suppresses it, and an
 id targets that track. Both picture and sound placed together get a new link group.
@@ -3972,6 +4012,9 @@ id targets that track. Both picture and sound placed together get a new link gro
 | `ripple_delete_range` | `from`, `to`, `tracks?`, `grouped?` | Cut out `[from,to)` and close it, on all unlocked tracks or the given tracks. |
 | `close_gap` | `track`, `at`, `straddling?:"refuse"\|"stay"` | Close the gap at `at` and ripple unlocked tracks. With `straddling:"stay"`, clips of other tracks across the gap stay where they are instead of refusing (see below). |
 | `blade` | `at`, `tracks?`, `linked?`, `grouped?` | Split crossing clips; original ids stay with first halves, second halves get new ids and link groups. |
+| `switch_angle` | `clips`, `angle`, `which?`, `linked?` | Give clips of a multicam clip (and, with `linked`, the clips linked to them) angle `angle`, its place in the table from 0: each clip that `which` takes (`both`, the default, `video` or `audio`) is given the track of that angle of its kind, from the same place (`set_clip` of its `source`); one whose angle has no track of its kind stays. A clip not of a multicam clip is `source`, an angle not there `out_of_range` `angle`, and nothing changed `empty_range`. |
+| `cut_angle` | `clips`, `at`, `angle`, `which?`, `linked?` | A click on an angle of the Multicam Viewer: cut the clips (and those linked) at `at` as `blade` does, unless they start there, and switch the parts from `at` on as `switch_angle` does. A clip that `at` is not in is `nothing_at`. |
+| `flatten_multicam` | `clips`, `linked?` | Put in place of each clip of a multicam clip (and of those linked) the clips of media that its angle shows where it lies, each as long as it shows it, with the settings and the link of the clip but not its markers; what shows nothing is left empty. A clip with a speed other than 1, reversed or with speed points, or of a multicam clip of another rate, is `out_of_range` `flatten`. |
 | `move` | `clips`, `delta`, `to_track?`, `overwrite?`, `linked?`, `grouped?` | Move clips; default refuses occupied destinations, `overwrite:true` clears them. With `to_track`, every clip that moves, the linked ones too, goes as many tracks up or down among the tracks of its own kind as `to_track` is from the track of the first clip (see below). |
 | `insert_move` | `clips`, `at`, `linked?`, `grouped?` | Lift and close original ranges, then insert at the original timeline coordinate. Noncontiguous selections pack their occupied interval union, not the gaps between it. Subtitles on unlocked tracks within a moved range go with it, keeping their ids and their place on the clips; one across an end of a range is cut there, and only its part inside goes along. |
 | `cut_clips` | `clips`, `from?`, `to?`, `linked?`, `grouped?` | Lift whole selected clips or their intersection with `[from,to)`, without rippling; both bounds or neither. Group peers lose only the selected spans. One transaction and undo step. |
@@ -7585,6 +7628,7 @@ and `busy` and `stopping` of `photo.export`) carry no
 | `source` | `clip` | `set_clip` cannot change the kind or media of a source, and `trim_clip` gives no `source_in` to a title or color clip (not the `source` of `render.start`, which carries `path` and `media`) |
 | `cycle` | `bin` | cyclic bin parenting |
 | `nested` | `clip`, `timeline` | clip `clip` is cut from a track of a timeline that shows `timeline`, the timeline of the clip, itself or through others |
+| `one_level` | `clip`, `timeline` | clip `clip` is cut from a track of `timeline`, which is not a multicam clip, or is a clip of another timeline on a track of the multicam clip `timeline` |
 | `fade_at_transition` | `clip`, `edge` | fade and transition at the same clip end |
 | `not_empty` | `bin`, `holds` | removing a bin that still holds content |
 

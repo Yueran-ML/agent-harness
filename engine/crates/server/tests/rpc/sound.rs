@@ -102,6 +102,7 @@ fn timeline(id: &str, tracks: Vec<Track>) -> Timeline {
         audio: columbina_model::TimelineAudio::default(),
         start_timecode: columbina_model::Timecode::ZERO,
         markers: vec![],
+        multicam: None,
     }
 }
 

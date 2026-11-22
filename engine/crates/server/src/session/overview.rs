@@ -111,7 +111,7 @@ fn track_row(track: &Track) -> Value {
 
 /// A timeline in short, with its tracks in short: `frames` is how long it lasts, `markers` how
 /// many markers it has of its own, and `start_timecode` is there only where the project writes
-/// it.
+/// it; `multicam`, the bin and the names of the angles of a multicam clip, only on one.
 fn timeline_row(timeline: &Timeline, tracks: Vec<Value>) -> Value {
     let mut row = Map::new();
     row.insert("id".to_owned(), json!(timeline.id));
@@ -127,6 +127,11 @@ fn timeline_row(timeline: &Timeline, tracks: Vec<Value>) -> Value {
         row.insert("start_timecode".to_owned(), json!(timeline.start_timecode));
     }
     row.insert("markers".to_owned(), json!(timeline.markers.len()));
+    if let Some(multicam) = &timeline.multicam {
+        let names: Vec<&str> = multicam.angles.iter().map(|a| a.name.as_str()).collect();
+        let shown = json!({"bin": multicam.bin, "angles": names});
+        row.insert("multicam".to_owned(), shown);
+    }
     row.insert("tracks".to_owned(), Value::Array(tracks));
     Value::Object(row)
 }

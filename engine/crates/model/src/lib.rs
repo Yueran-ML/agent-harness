@@ -22,6 +22,7 @@ pub mod photo_preset;
 pub mod photo_settings;
 pub mod project;
 pub mod raw;
+pub mod render_cache;
 pub mod resolve;
 pub mod retime;
 #[cfg(any(test, feature = "sample"))]
@@ -71,6 +72,7 @@ pub use project::{
     TitleShadow, TitleSpan, TitleStroke, TitleStyle, Track, TrackKind, Transform, Transition,
     TransitionKind, VideoFacts, SCHEMA,
 };
+pub use render_cache::{CacheFormat, CacheMode, CacheSettings, ClipCache};
 pub use slate::Slate;
 pub use stabilize::Stabilize;
 pub use time::{Rate, Speed, Time};

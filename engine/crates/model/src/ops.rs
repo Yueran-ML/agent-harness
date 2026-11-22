@@ -198,6 +198,7 @@ use crate::time::{Rate, Speed, Time};
 use crate::timecode::Timecode;
 
 mod automation;
+mod caching;
 mod camera_raw;
 mod clip_keys;
 mod color;
@@ -1128,6 +1129,23 @@ pub enum Op {
         /// The settings, or `null` for none.
         #[serde(deserialize_with = "crate::project::present")]
         raw: Option<crate::raw::CameraRaw>,
+    },
+    /// Set the marks of a clip of a timeline for the render cache (see
+    /// [`crate::render_cache`]), whole: Render Cache Fusion Output and Render Cache Color
+    /// Output. A mark that is left out is its default.
+    SetClipCache {
+        /// The timeline of the clip.
+        timeline: Id,
+        /// The clip.
+        clip: Id,
+        /// The marks.
+        cache: crate::render_cache::ClipCache,
+    },
+    /// Set the settings of the render cache of the project, whole: its mode, its format and
+    /// what User mode caches of itself. A setting that is left out is its default.
+    SetCacheSettings {
+        /// The settings.
+        settings: crate::render_cache::CacheSettings,
     },
     /// Set the colour management of the project (see [`crate::color_management`]) by a patch:
     /// each object within it is put into the object of that name, and any other value takes the
@@ -3178,6 +3196,12 @@ pub fn apply(project: &mut Project, op: Op) -> Result<Op, OpError> {
         } => camera_raw::set_clip(project, &timeline, &clip, raw),
         Op::SetMediaRaw { id, raw } => camera_raw::set_media(project, &id, raw),
         Op::SetRawDefault { source, raw } => camera_raw::set_default(project, source, raw),
+        Op::SetClipCache {
+            timeline,
+            clip,
+            cache,
+        } => caching::set_clip(project, &timeline, &clip, cache),
+        Op::SetCacheSettings { settings } => Ok(caching::set_settings(project, settings)),
         Op::SetColorSettings { settings } => color::set_color_settings(project, &settings),
         Op::SetMediaAudio { id, config } => crate::media_audio::set(project, &id, config),
         Op::SetMediaSlate {

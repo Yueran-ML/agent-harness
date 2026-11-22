@@ -868,6 +868,7 @@ fn examples() -> Vec<(&'static str, Vec<Op>, Op)> {
     all.extend(photo_examples());
     all.extend(interchange_examples());
     all.extend(raw_examples());
+    all.extend(cache_examples());
     all
 }
 
@@ -903,6 +904,38 @@ fn raw_examples() -> Vec<(&'static str, Vec<Op>, Op)> {
                 "op": "set_raw_default", "source": "blackmagic-raw",
                 "raw": {"gamma": "film", "highlight_recovery": true},
             })),
+        ),
+    ]
+}
+
+/// The marks of a clip for the render cache (see `columbina_model::render_cache`) and the
+/// settings of the cache of the project, set and taken back to the defaults.
+fn cache_examples() -> Vec<(&'static str, Vec<Op>, Op)> {
+    let of_clip = |cache: serde_json::Value| {
+        written_op(serde_json::json!({
+            "op": "set_clip_cache", "timeline": "t1", "clip": "c1", "cache": cache,
+        }))
+    };
+    let of_project = |settings: serde_json::Value| {
+        written_op(serde_json::json!({"op": "set_cache_settings", "settings": settings}))
+    };
+    let marked = serde_json::json!({"fusion_output": "on", "color_output": true});
+    let set = serde_json::json!({
+        "mode": "user", "format": "lossy", "user_transitions": true,
+        "user_fusion_effects": false,
+    });
+    vec![
+        ("set_clip_cache", vec![], of_clip(marked.clone())),
+        (
+            "set_clip_cache back to no mark",
+            vec![of_clip(marked)],
+            of_clip(serde_json::json!({"fusion_output": "auto"})),
+        ),
+        ("set_cache_settings", vec![], of_project(set.clone())),
+        (
+            "set_cache_settings back to the defaults",
+            vec![of_project(set)],
+            of_project(serde_json::json!({})),
         ),
     ]
 }
@@ -3630,6 +3663,8 @@ fn the_examples_of_the_operations_are_as_the_engine_applies_them() {
         "set_clip_raw",
         "set_media_raw",
         "set_raw_default",
+        "set_clip_cache",
+        "set_cache_settings",
     ] {
         assert!(names.iter().any(|name| name == op), "no example of {op}");
     }

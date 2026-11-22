@@ -199,6 +199,11 @@ fn what_decides_no_pixel_of_a_clip_leaves_its_keys_as_they_were() {
         ("/gain_db", json!(-6.0)),
         ("/pan", json!(0.5)),
         ("/pitch_correction", json!(true)),
+        // The marks of the render cache say whether it is cached, not what it is.
+        (
+            "/cache",
+            json!({"fusion_output": "on", "color_output": true}),
+        ),
     ];
     let before = pair(&Project::sample());
     for (pointer, to) in table {
@@ -209,6 +214,12 @@ fn what_decides_no_pixel_of_a_clip_leaves_its_keys_as_they_were() {
     }
 
     // What a clip is known by is not in the key of the span either.
+    // Nor are the settings of the cache of the project.
+    let mut set_up = Project::sample();
+    set_up.cache.mode = columbina_model::CacheMode::User;
+    set_up.cache.format = columbina_model::CacheFormat::Lossy;
+    assert_eq!(pair(&set_up), before);
+
     let mut renamed = Project::sample();
     c1(&mut renamed).id = "c7".into();
     let keys = keys(&renamed);
@@ -517,6 +528,7 @@ fn every_field_that_is_named_as_deciding_no_pixel_is_a_field_that_is_written() {
     // that was renamed is then in the keys again, which is safe and is not what was meant.
     let mut clip = Project::sample().timelines[0].tracks[0].clips[0].clone();
     clip.name = Some("Interview".into());
+    clip.cache.color_output = true;
     let written = serde_json::to_value(&clip).unwrap();
     // Written only where it has something to say.
     let left_out = ["markers"];

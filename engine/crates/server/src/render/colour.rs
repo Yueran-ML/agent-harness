@@ -98,6 +98,7 @@ fn project_of(media: Media, color: ColorSettings) -> Project {
         photos: Vec::new(),
         albums: Vec::new(),
         raw: std::collections::BTreeMap::new(),
+        cache: columbina_model::render_cache::CacheSettings::default(),
     }
 }
 

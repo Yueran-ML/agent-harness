@@ -24,10 +24,10 @@ const isClip = (item: Item): item is Clip => 'source' in item;
  * A clip of a lane drawn as elements, drawn again only where what it shows changed. What it is
  * given does not change as the window moves past it: the window as far as it lies in the clip
  * (`from`–`to`), which for a clip wholly in the window is the clip itself (a clip of picture that
- * the page draws nothing in is given its own span), and its `detail`, which
- * changes only where its width crosses one of `CLIP_DETAIL`. So a scroll draws again only the
- * clips that the window comes to, leaves or cuts across; a zoom, those of sound (whose waveform is
- * drawn at the zoom) and those whose detail changes.
+ * the page draws nothing in is given its own span), and its `detail`, which changes only where
+ * its width crosses one of `CLIP_DETAIL`. So a scroll draws again only the clips that the window
+ * comes to, leaves or cuts across; a zoom, those of sound (whose waveform is drawn at the zoom)
+ * and those whose detail changes.
  *
  * A clip of picture is given no zoom (`scale` 0) unless the page draws inside it (`drawClip`),
  * which is given what the lane has. The gain line and the fades of a clip of sound are mounted only

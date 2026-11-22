@@ -205,10 +205,10 @@ describe('the LightBox of the Photo page', () => {
     expect(drawn()).toEqual(expect.arrayContaining(['p500', 'p900']));
     expect(drawn()).not.toContain('p0');
     expect(grid.querySelector('[data-photo="p500"]')!.getAttribute('aria-selected')).toBe('true');
-    // The first space stands for the rows above the window, 498 of them, and spans the grid.
+    // The first space stands for the rows above the window, 498 of them, and is read by nothing.
     const space = [...grid.children].find(each => each.hasAttribute('data-strip-space')) as HTMLElement;
     expect(Number.parseFloat(space.style.height)).toBeCloseTo(498 * pitch - LIGHTBOX_GRID.gap, 3);
-    expect(space.style.gridColumn).toBe('1 / -1');
+    expect(space.getAttribute('aria-hidden')).toBe('true');
     // A click on a photo drawn there chooses it, as on any.
     fireEvent.click(grid.querySelector('[data-photo="p501"]')!, { ctrlKey: true });
     expect(props.onPick).toHaveBeenLastCalledWith('p501', { ctrl: true, shift: false });

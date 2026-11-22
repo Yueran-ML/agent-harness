@@ -171,7 +171,8 @@ impl Permit {
     }
 
     fn with<T>(&self, f: impl FnOnce(&mut Presence) -> T) -> T {
-        f(&mut self.presence.lock().unwrap_or_else(PoisonError::into_inner))
+        let mut presence = self.presence.lock().unwrap_or_else(PoisonError::into_inner);
+        f(&mut *presence)
     }
 
     /// The desktop says, at `now`, whether the window is in front and for how long the user has

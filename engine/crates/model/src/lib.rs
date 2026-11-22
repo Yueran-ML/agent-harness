@@ -16,6 +16,7 @@ pub mod history;
 pub mod keyframes;
 pub mod marker;
 pub mod media_audio;
+pub mod multicam;
 pub mod ops;
 pub mod photo;
 pub mod photo_preset;
@@ -59,6 +60,7 @@ pub use history::{
 };
 pub use marker::{Marker, MarkerColor};
 pub use media_audio::MediaAudioTrack;
+pub use multicam::{Angle, Multicam, SyncBy};
 pub use ops::{
     apply, apply_done, AlbumPlace, InsertsOf, Invalid, LanesOf, Op, OpError, PhotoChange,
     PhotoPlace, LARGEST,

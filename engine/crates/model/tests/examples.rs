@@ -499,6 +499,7 @@ fn examples() -> Vec<(&'static str, Vec<Op>, Op)> {
                 height: Some(2160),
                 sample_rate: Some(96000),
                 start_timecode: None,
+                multicam: None,
             },
         ),
         (

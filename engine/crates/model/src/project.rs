@@ -70,6 +70,7 @@ use crate::color_management::{ColorOverride, ColorSettings};
 use crate::fusion::Composition;
 use crate::grade::{Composite, Grade, Group, Param};
 use crate::marker::Marker;
+use crate::multicam::Multicam;
 use crate::ops::Invalid;
 use crate::photo::{Album, Photo};
 use crate::raw::CameraRaw;
@@ -494,6 +495,11 @@ pub struct Timeline {
     /// their frames. It is written only where there is one, and may be left out, as none.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub markers: Vec<Marker>,
+    /// What makes it a multicam clip (see [`crate::multicam`]): its angles, how they were
+    /// synced, and the bin that it is kept in. It is written only on a timeline that is one, and
+    /// may be left out, as a timeline that is not.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub multicam: Option<Multicam>,
 }
 
 /// What a track holds: picture, sound or subtitles.
@@ -1860,6 +1866,7 @@ impl Timeline {
             audio: TimelineAudio::default(),
             start_timecode: Timecode::ZERO,
             markers: vec![],
+            multicam: None,
         }
     }
 }

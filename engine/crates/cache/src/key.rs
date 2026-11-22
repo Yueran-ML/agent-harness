@@ -652,6 +652,9 @@ fn settings_of(project: &Project, timeline: &Timeline, engine: Engine, outside: 
     // Every field of a timeline, by name: one that is added has to be given its place. Its
     // grade is drawn after the picture that the cache of a span keeps, and its subtitles and
     // its markers lie on its tracks and beside them; the rest is of its sound and its names.
+    // What makes it a multicam clip draws nothing: its angles are its tracks, which are hashed
+    // with what is on them, and a clip of it shows the track that the clip names whatever the
+    // table of angles says; the rest is how it was synced and where the pool keeps it.
     let Timeline {
         id: _,
         name: _,
@@ -667,6 +670,7 @@ fn settings_of(project: &Project, timeline: &Timeline, engine: Engine, outside: 
         audio: _,
         start_timecode: _,
         markers: _,
+        multicam: _,
     } = timeline;
     let mut hashed = Hashed::new("columbina.cache.settings");
     hashed.whole(u64::from(engine.version));

@@ -92,6 +92,7 @@ fn project_of(media: Media, color: ColorSettings) -> Project {
             audio: columbina_model::TimelineAudio::default(),
             start_timecode: columbina_model::Timecode::ZERO,
             markers: Vec::new(),
+            multicam: None,
         }],
         groups: Vec::new(),
         color,

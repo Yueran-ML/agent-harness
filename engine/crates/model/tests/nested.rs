@@ -4,8 +4,8 @@
 use columbina_model::footage::footage;
 use columbina_model::resolve::video_at;
 use columbina_model::{
-    apply, expand, Clip, Edge, Edit, EditError, Expansion, Invalid, Op, OpError, Project, Rate,
-    Source, Time, Timeline, Track, TrackKind,
+    apply, expand, Angle, Clip, Edge, Edit, EditError, Expansion, Invalid, Multicam, Op, OpError,
+    Project, Rate, Source, SyncBy, Time, Timeline, Track, TrackKind,
 };
 use serde_json::json;
 
@@ -18,11 +18,22 @@ const fn at(ticks: i64) -> Time {
 }
 
 /// The sample, whose timeline `t1` has the tracks `V1` and `A1`, with another timeline, `t2`,
-/// of a track of picture `V2`, which holds a clip of the sample's media, another of picture,
-/// `V3`, and one of sound, `A2`. The ids that the tests give are below its `next_id`.
+/// a multicam clip of a track of picture `V2`, which holds a clip of the sample's media,
+/// another of picture, `V3`, which are its two angles, and one of sound, `A2`. The ids that the
+/// tests give are below its `next_id`.
 fn project() -> Project {
     let mut project = Project::sample();
     let mut other = Timeline::new("t2", "Angles", Rate { num: 25, den: 1 });
+    let angle = |name: &str, video: &str| Angle {
+        name: name.into(),
+        video: Some(video.into()),
+        audio: None,
+    };
+    other.multicam = Some(Multicam {
+        angles: vec![angle("Wide", "V2"), angle("Close", "V3")],
+        sync: SyncBy::Timecode,
+        bin: None,
+    });
     other.tracks = vec![
         Track::new("V2", TrackKind::Video).with_clips(vec![Clip::of_media(
             "c3",
@@ -220,11 +231,11 @@ fn a_clip_does_not_begin_before_the_first_frame_of_the_other_timeline() {
 }
 
 #[test]
-fn a_timeline_is_not_shown_inside_itself() {
+fn a_multicam_clip_does_not_show_itself_for_it_holds_no_clip_of_a_timeline() {
     let mut project = project();
     assert_eq!(
         apply(&mut project, insert("t2", "V2", nested("c4", "t2", "V2"))),
-        Err(OpError::Nested {
+        Err(OpError::OneLevel {
             clip: "c4".into(),
             timeline: "t2".into()
         })
@@ -232,16 +243,17 @@ fn a_timeline_is_not_shown_inside_itself() {
 }
 
 #[test]
-fn a_timeline_is_not_shown_inside_itself_through_another() {
+fn a_timeline_is_not_shown_inside_itself_through_another_for_only_a_multicam_clip_is_cut_from() {
     let mut project = with_nested();
     let before = project.clone();
-    // `t1` shows `t2` by `c4`: `t2` cannot show `t1`, by whichever track of it.
+    // `t1` shows `t2` by `c4`: `t2` cannot show `t1`, by whichever track of it, for `t1` is
+    // not a multicam clip.
     for (track, onto) in [("V1", "V2"), ("A1", "A2")] {
         assert_eq!(
             apply(&mut project, insert("t2", onto, nested("c5", "t1", track))),
-            Err(OpError::Nested {
+            Err(OpError::OneLevel {
                 clip: "c5".into(),
-                timeline: "t2".into()
+                timeline: "t1".into()
             }),
             "{track}"
         );

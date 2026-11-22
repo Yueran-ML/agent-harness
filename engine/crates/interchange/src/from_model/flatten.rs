@@ -789,6 +789,65 @@ mod tests {
     }
 
     #[test]
+    fn a_clip_that_plays_backward_shows_the_last_clip_first_each_backward() {
+        let mut project = nested(20, 60);
+        project.timelines[0].tracks[0].clips[0].reverse = true;
+        let made = exported(&project);
+        let video = track(&made, ir::TrackKind::Video);
+        // From frame 79 of the angles down to frame 20: the second clip, then the first, each
+        // from the earliest place that it shows.
+        assert_eq!(
+            row(video),
+            [
+                "gap 10",
+                "clip wide.mov 30 100..130",
+                "clip talk.mp4 30 20..50"
+            ]
+        );
+        let backward = Timing::Constant(SignedSpeed { num: -1, den: 1 });
+        let timings: Vec<&Timing> = clips(video).into_iter().map(|clip| &clip.timing).collect();
+        assert_eq!(timings, [&backward, &backward]);
+    }
+
+    #[test]
+    fn a_clip_that_is_held_on_one_picture_holds_the_picture_that_it_shows() {
+        let mut project = nested(20, 10);
+        project.timelines[0].tracks[0].clips[0].retime = Some(Retime::still());
+        let made = exported(&project);
+        let video = track(&made, ir::TrackKind::Video);
+        assert_eq!(row(video), ["gap 10", "clip talk.mp4 10 20..21"]);
+        assert_eq!(clips(video)[0].timing, Timing::Freeze);
+    }
+
+    #[test]
+    fn a_transition_beside_a_clip_that_ends_in_a_gap_is_left_out_and_said() {
+        // Frames 20 to 110 of the angles, the last 10 of which show nothing, and then a clip of
+        // media that a dissolve leads into.
+        let mut project = nested(20, 90);
+        let video = &mut project.timelines[0].tracks[0];
+        video
+            .clips
+            .push(Clip::of_media("c5", "m1", media_at(0), 100, 40));
+        video.transitions = vec![serde_json::from_value(json!({
+            "id": "x5", "kind": TransitionKind::Dissolve, "left": "n1", "right": "c5",
+            "length": 10, "align": Alignment::Center,
+        }))
+        .unwrap()];
+        let made = exported(&project);
+        assert_eq!(
+            row(track(&made, ir::TrackKind::Video)),
+            [
+                "gap 10",
+                "clip talk.mp4 30 20..50",
+                "clip wide.mov 50 100..150",
+                "gap 10",
+                "clip talk.mp4 40 0..40"
+            ]
+        );
+        assert!(noted(&made).contains(&("transition", "V1/x5".to_owned())));
+    }
+
+    #[test]
     fn what_a_clip_that_is_not_seen_shows_is_not_seen() {
         let mut project = nested(20, 60);
         project.timelines[1].tracks[0].clips[1].enabled = false;

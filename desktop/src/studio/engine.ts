@@ -1953,6 +1953,19 @@ export interface PluginsListed {
   folder: string | null; protocol: number; plugins: PluginListed[];
   known: { extension: string; format: string; plugin: string; name: string; installed: boolean }[];
 }
+/** Why work done unasked may not be done now, as `app.presence` names it (PROTOCOL.md, "Render cache"). */
+export type BackgroundWhy = 'not_told' | 'stale' | 'behind' | 'away' | 'busy' | 'paused';
+/** Whether work done unasked (proxies, the render cache) may be done now, and why not. */
+export interface BackgroundState { allowed: boolean; why: BackgroundWhy | null; paused: boolean }
+/** What the folders of the caches of a project hold, in bytes. */
+export interface CacheUsed { render: number; proxies: number; thumbnails: number; waveforms: number; other: number }
+/** What `cache.status` answers: what the caches hold, the room of the project and what the volume keeps free. */
+export interface CacheStatus {
+  dir: string; used: CacheUsed; counted: number; project_bytes: number; free_bytes: number; volume_free: number | null; full: boolean;
+  failed: string | null; background: BackgroundState;
+}
+/** What `cache.clean` deletes. */
+export type CacheClean = 'render' | 'render_unused' | 'proxies_unused' | 'analysis' | 'all';
 /** Media of camera raw as its plugin is now, as `raw.status` tells it (PROTOCOL.md, "Camera raw"). */
 export interface RawMediaState {
   id: string; state: 'available' | 'needs_plugin' | 'plugin_failed' | 'unreadable';
@@ -2075,6 +2088,8 @@ export type RenderQuality = 'high' | 'medium' | 'small';
  */
 export interface RenderOptions extends RenderPicture {
   timeline: string;
+  /** Use render cached images (PROTOCOL.md, "Render cache"): the export may read the lossless frames of the render cache. Off unless given. */
+  use_render_cache?: boolean;
   /** The picture's codec and quality: both for a film, neither for the sound alone. */
   codec?: RenderCodec;
   quality?: RenderQuality;
@@ -2663,6 +2678,13 @@ export interface PageMethods {
   // set of the developing of a clip with what its source lets be set.
   'raw.status': RawStatus;
   'raw.get': RawGot;
+  // Work done unasked and the room of the caches of the project (PROTOCOL.md, "Render cache"): the page tells the engine whether
+  // the user is there, pauses that work, and shows and cleans what the caches hold.
+  'app.presence': BackgroundState;
+  'background.pause': BackgroundState;
+  'cache.status': CacheStatus;
+  'cache.budget': CacheStatus;
+  'cache.clean': CacheStatus & { deleted: number; bytes: number };
   'view.display': ViewDisplay;
   'view.viewport': ViewViewport & Partial<{ instance: number; geometry: ViewGeometry; buttons: ViewPointer['buttons'] }>;
   'render.cancel': Record<string, never>;

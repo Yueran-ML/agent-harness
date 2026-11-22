@@ -111,6 +111,8 @@ export interface DeliverForm {
   vivid: RenderVivid | undefined;
   /** The timecode of the first frame of the file as it is typed; empty: that of the timeline. */
   startTimecode: string;
+  /** Use render cached images: whether the export may read the lossless frames of the render cache. Off unless it is turned on. */
+  useRenderCache: boolean;
 }
 
 /** The form as it is before anything is chosen: an MP4 of H.264 at the size and the rate of its timeline, named after it. */
@@ -125,6 +127,7 @@ export function firstForm(): DeliverForm {
     light: 'written', maxCll: 1000, maxFall: 400,
     vivid: undefined,
     startTimecode: '',
+    useRenderCache: false,
   };
 }
 
@@ -265,6 +268,7 @@ export function optionsOf(form: DeliverForm, timeline: Timeline, range: { from: 
     ...(control.bFrames && form.bFrames !== null ? { b_frames: form.bFrames } : {}),
     ...(form.encoder !== null && ENCODERS[form.codec].includes(form.encoder) ? { encoder: form.encoder } : {}),
     ...(start === '' ? {} : { start_timecode: start }),
+    ...(form.useRenderCache ? { use_render_cache: true } : {}),
     ...(form.rate === null ? {} : { rate: { num: form.rate.num, den: form.rate.den }, ...(form.rate.conversion === 'nearest' ? {} : { rate_conversion: form.rate.conversion }) }),
     ...(burn === undefined ? {} : { burn_in: burn }),
     ...(form.mode === 'clips' ? { mode: 'clips' as const, clips: {

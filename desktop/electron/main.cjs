@@ -1537,7 +1537,7 @@ const givenOf = (value, fields) => Object.fromEntries(fields.filter((field) => v
  */
 function renderDeliverOf(given, soundAlone, tracks) {
   const deliver = {};
-  const picture = ['profile', 'alpha', 'size', 'bitrate', 'keyframe_interval', 'b_frames', 'encoder', 'start_timecode', 'rate', 'rate_conversion', 'burn_in', 'mode', 'clips', 'hdr'];
+  const picture = ['profile', 'alpha', 'size', 'bitrate', 'keyframe_interval', 'b_frames', 'encoder', 'start_timecode', 'use_render_cache', 'rate', 'rate_conversion', 'burn_in', 'mode', 'clips', 'hdr'];
   if (soundAlone && picture.some((field) => given[field] !== undefined)) throw new Error('The sound alone takes nothing of a picture.');
   if (given.profile !== undefined) {
     if (!RENDER_PROFILES.includes(given.profile)) throw new Error('The profile of an export is one of ProRes, H.264, HEVC or DNxHR.');
@@ -1579,6 +1579,10 @@ function renderDeliverOf(given, soundAlone, tracks) {
   if (given.start_timecode !== undefined) {
     if (typeof given.start_timecode !== 'string' || !/^\d\d:\d\d:\d\d[:;]\d\d$/.test(given.start_timecode)) throw new Error('The start timecode of an export is HH:MM:SS:FF, or HH:MM:SS;FF to drop frames.');
     deliver.start_timecode = given.start_timecode;
+  }
+  if (given.use_render_cache !== undefined) {
+    if (typeof given.use_render_cache !== 'boolean') throw new Error('Whether an export reads the render cache is true or false.');
+    if (given.use_render_cache) deliver.use_render_cache = true;
   }
   if (given.rate !== undefined) {
     const { num, den } = plainOf(given.rate) ? given.rate : {};

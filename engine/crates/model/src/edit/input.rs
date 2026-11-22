@@ -13,6 +13,7 @@ pub(super) fn check(edit: &Edit) -> Result<(), OpError> {
         | Edit::Overwrite { source, at, .. }
         | Edit::Replace { source, at, .. }
         | Edit::PlaceOnTop { source, at, .. }
+        | Edit::SourceOverwrite { source, at, .. }
         | Edit::SmartInsert { source, at, .. }
         | Edit::RippleOverwrite { source, at, .. } => {
             within("at", i128::from(*at))?;
@@ -186,6 +187,7 @@ mod tests {
                 "overwrite",
                 "replace",
                 "place_on_top",
+                "source_overwrite",
                 "smart_insert",
                 "ripple_overwrite",
             ] {

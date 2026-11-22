@@ -29,6 +29,7 @@ pub mod samples;
 pub mod slate;
 pub mod span;
 pub mod stabilize;
+pub mod sync_bin;
 pub mod time;
 pub mod timecode;
 pub mod upgrade;

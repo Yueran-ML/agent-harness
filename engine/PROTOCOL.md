@@ -219,6 +219,7 @@ Before `hello`, every other request is refused with `-32600`.
 | `timeline.duration` | `{"timeline": "t1"}` | `{"frames": n}` |
 | `project.summary` | none | `{"revision": n, "counts": {"timelines", "tracks": {"video", "audio", "subtitle"}, "clips", "cues", "media", "bins", "markers", "groups"}, "timelines": [{"id", "name", "rate", "width", "height", "frames", "start_timecode"?, "markers", "tracks": [{"id", "kind", "name", "clips" \| "cues", "from"?, "to"?, "enabled"?: false, "locked"?: true}, ...]}, ...], "bins": [{"id", "name", "parent", "media", "bins"}, ...], "media_outside_bins": n}` (see below) |
 | `timeline.clips` | `{"timeline": "t1", "track"?: "V1", "range"?: {"from": 0, "to": 250}, "search"?: "text", "offset"?: 0, "limit"?: 200}` | `{"revision": n, "total": k, "clips": [clip_or_cue, ...]}`: a page of the clips and the cues of one timeline, each as the project writes it, with its `"track"` (see below) |
+| `timeline.sync_bin` | `{"timeline": "t1", "at": 120, "limit"?: 100}` | `{"revision": n, "reference": {"track", "clip", "media", "timecode": {"frame", "nominal"}} \| null, "why"?: "nothing_at" \| "no_timecode", "of"?, "total": k, "media": [{"media", "name", "frame", "at": {"ticks", "scale"}, "camera"?, "angle"?, "current"?: true}, ...]}`: what the Sync Bin shows at frame `at` (see below) |
 | `media.list` | none, or `{"bin"?: "b1" \| "root", "search"?: "text", "offset"?: 0, "limit"?: 200}` | `{"revision": n, "total": k, "media": [media, ...]}`: a page of the media of the project, each as the project writes it (see below) |
 | `timeline.export` | `{"timeline": "t1", "format": "otio" \| "edl" \| "fcpxml" \| "marker_edl" \| "marker_csv" \| "cdl" \| "ccc", "track"?: "V1", "cdl"?: "comments" \| "reference", "path"?: "<file>", "replace"?: false, "luts"?: {"folder": "<folder>"}}` | `{"text": "...", "notes": [note, ...], "beyond": [note, ...]}`, or with `path` `{"path": "<file>", "notes": [...], "beyond": [...]}`; with `luts`, also `"luts": [{"track", "clip", "path"}, ...]`; nothing of the project changes (see Exchanging a timeline with other editors) |
 | `timeline.import` | `{"path": "<file>", "format"?: "otio" \| "otioz" \| "edl" \| "fcpxml", "rate"?: {"num": 25, "den": 1}, "start"?: 90000, "name"?: "Reel 2", "revision"?: n, "cdl"?: "apply", "dry"?: false}` | as `transaction.apply`, and `"timeline": "t3", "notes": [note, ...], "beside": {"offline": [...], "left_out": [...]}, "cdls": [{"clip", "cdl", "applied"}, ...], "cdl_references": [{"clip", "id"}, ...]`; one step to undo (see Exchanging a timeline with other editors) |
@@ -409,6 +410,25 @@ Before `hello`, every other request is refused with `-32600`.
     `{"reason": "missing", "timeline": "..."}`, `{"reason": "missing", "timeline": "...",
     "track": "..."}` or `{"reason": "missing", "bin": "..."}`; a `range` that cannot be, a
     `search` of nothing, an `offset` or a `limit` below 0 and unknown params are `-32602` too.
+- `timeline.sync_bin` answers what the Sync Bin of the Cut page shows (Reference Manual 20,
+  pp. 572–575): the media of the pool in sync by their source timecode with the clip under the
+  playhead at frame `at`. That clip is the enabled one at `at` on the highest enabled track of
+  picture; `reference` names it, its track, its media and the place on the clock that it shows
+  there (`timecode.frame`, the number of the frame from `00:00:00:00`, counted at
+  `timecode.nominal` frames a second of timecode). Where no track of picture has a clip at `at`,
+  or the clip there is not cut from media with timecode, `reference` is `null`, `why` says which
+  (`nothing_at`, `no_timecode`), `of` names the media, or the clip that is cut from none, and
+  `media` is empty. Otherwise `media` lists each medium with a moving picture and timecode that
+  has a frame at that place: `frame` counted from its first frame, and `at` where that frame
+  begins, in ticks of the scale of its duration (as a source viewer seeks). Two frames are in
+  sync where their numbers divided by the frames of a second of their timecode are the same
+  (a camera of 50 frames a second is in sync with one of 25 at every other frame of its own);
+  the clock is not followed past midnight. They are in the order of the Sync Bin: by `camera`,
+  then `angle` of their slates (numbers before text, numbers by their value, text whatever its
+  case; one with none after one with one), then by name, then by id. `current` marks the media
+  of the clip under the playhead. `total` counts them all, and `media` holds 100 at most, or
+  `limit`. It changes no revision or history. A missing timeline is `-32602`,
+  `data: {"reason": "missing", "timeline": "..."}`; unknown params are refused.
 - `transaction.apply` applies basic operations and edits in order, all or none; an empty list or
   a batch that does nothing is refused. Edits are expanded against the project left by earlier
   entries. The whole batch makes one undo step. `done` contains only basic operations, as they
@@ -3902,6 +3922,7 @@ id targets that track. Both picture and sound placed together get a new link gro
 | `overwrite` | same | Replace the covered range on target tracks, without rippling other tracks. |
 | `replace` | same | Replace the source of the clips at `at`, keeping their positions, lengths and settings; explicit source `from` aligns to `at`. Each clip's grade goes to the new source with its keys aligned by source timecode (see Grades, keys copied to another clip). |
 | `place_on_top` | `source`, `at` | Use an unlocked track above occupied tracks, creating one when needed. |
+| `source_overwrite` | `source`, `at`, `video_track?`, `audio_track?` | Source Overwrite (Reference Manual 20, pp. 563–564): put media over the clip under the playhead at `at` (as `timeline.sync_bin` finds it) where its source timecode is that of the clip. Media with an In point (`from`, or its mark in) goes from it to its Out point, or for `length` frames, starting at the frame of the timeline whose timecode its In point has; media with none begins at its frame of the timecode at `at`, and goes at `at`. Picture goes on the first unlocked track of picture above the clip's track that has nothing in those frames, or a new one; sound on the first such track of sound (each configured track of sound on one of its format, above the highest that has something there). A named track is overwritten instead; `null` suppresses it. Refused with `no_timecode` (the source or the clip has none; `of` names it, `null` for a source that is not media), `no_match` (no In point, and no frame of the source has the timecode at `at`), `no_overlap` (the source in sync is beside the clip, not over it), or `nothing_at` (no clip of picture at `at`). One undo step, as every edit. |
 | `append` | `source`, `video_track?`, `audio_track?` | Place after the latest clip end on the target tracks. |
 | `smart_insert` | `source`, `at`, `video_track?`, `audio_track?` | Insert at the nearest unlocked audio/video cut; ties choose the earlier cut. |
 | `ripple_overwrite` | same | Replace the clip range at `at` and ripple by the difference in lengths. |
@@ -7323,7 +7344,7 @@ real ids. For example:
   it; `null` unlinks. Media bin references, transition endpoints and all edit id fields support
   names; display names, title text and subtitle text remain literal, even if they start with `$`.
 - Creating edits `insert`, `overwrite`, `append`, `smart_insert`, `ripple_overwrite`,
-  `place_on_top`, `add_transition` and `add_cue` accept `name:"$result"`. It binds the intended
+  `place_on_top`, `source_overwrite`, `add_transition` and `add_cue` accept `name:"$result"`. It binds the intended
   new clip (picture first, otherwise sound), transition or cue; never a fragment split from
   existing content or a restored transition.
 - To address several outputs, use `name:{"video":"$v","audio":"$a","link":"$g"}`.

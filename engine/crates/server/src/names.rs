@@ -87,6 +87,7 @@ impl<'de> Deserialize<'de> for Input {
                 "insert"
                     | "overwrite"
                     | "place_on_top"
+                    | "source_overwrite"
                     | "append"
                     | "smart_insert"
                     | "ripple_overwrite"
@@ -444,6 +445,7 @@ fn visit_edit<E>(
         | Edit::Overwrite { timeline, .. }
         | Edit::Replace { timeline, .. }
         | Edit::PlaceOnTop { timeline, .. }
+        | Edit::SourceOverwrite { timeline, .. }
         | Edit::Append { timeline, .. }
         | Edit::SmartInsert { timeline, .. }
         | Edit::RippleOverwrite { timeline, .. }
@@ -532,6 +534,12 @@ fn visit_edit<E>(
             ..
         }
         | Edit::RippleOverwrite {
+            source,
+            video_track,
+            audio_track,
+            ..
+        }
+        | Edit::SourceOverwrite {
             source,
             video_track,
             audio_track,

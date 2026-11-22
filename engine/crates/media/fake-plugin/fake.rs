@@ -28,6 +28,8 @@
 //! manifest:
 //!
 //! - `--crash-at N`: it ends at once, with the code 3, when the frame `N` is asked for;
+//! - `--crash-at-sample N`: it ends at once, with the code 3, when samples of sound that hold
+//!   the sample `N` are asked for;
 //! - `--hang-at N`: it never answers the frame `N`, and answers nothing after it;
 //! - `--garbage-at N`: it writes a line of text where the answer to the frame `N` is to be;
 //! - `--lie-at N`: it answers the frame `N` with a picture of half the width that was asked;
@@ -77,6 +79,7 @@ enum Greeting {
 #[derive(Clone, Debug)]
 struct Options {
     crash_at: Option<i64>,
+    crash_at_sample: Option<i64>,
     hang_at: Option<i64>,
     garbage_at: Option<i64>,
     lie_at: Option<i64>,
@@ -95,6 +98,7 @@ impl Options {
     fn parse(mut args: impl Iterator<Item = String>) -> Result<Options, String> {
         let mut options = Options {
             crash_at: None,
+            crash_at_sample: None,
             hang_at: None,
             garbage_at: None,
             lie_at: None,
@@ -116,6 +120,7 @@ impl Options {
             };
             match arg.as_str() {
                 "--crash-at" => options.crash_at = Some(number(value()?)?),
+                "--crash-at-sample" => options.crash_at_sample = Some(number(value()?)?),
                 "--hang-at" => options.hang_at = Some(number(value()?)?),
                 "--garbage-at" => options.garbage_at = Some(number(value()?)?),
                 "--lie-at" => options.lie_at = Some(number(value()?)?),
@@ -617,6 +622,12 @@ impl Plugin {
             ));
         }
         let frames = asked.min(clip.samples() - start);
+        if let Some(at) = self.options.crash_at_sample {
+            if (start..start + frames).contains(&at) && self.misbehaves(Some(at), at) {
+                eprintln!("the fake plugin crashes at the sample {at}");
+                std::process::exit(3);
+            }
+        }
         let mut payload = Vec::new();
         for at in start..start + frames {
             for channel in 0..clip.channels {

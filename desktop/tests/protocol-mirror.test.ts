@@ -85,6 +85,10 @@ describe('the TS mirror of the protocol', () => {
     // The preview of HDR Vivid, which the panel of the Deliver page calls.
     expect(methods).toContain('render.hdr.preview');
     expect(keysOf('PageMethods').has('render.hdr.preview')).toBe(true);
+    // The switch of the sidecars of camera raw, which the settings call and the shell lets through.
+    expect(methods).toContain('raw.configure');
+    expect(keysOf('PageMethods').has('raw.configure')).toBe(true);
+    expect(electron).toContain(`'raw.configure'`);
     expect(notifications).toContain('automation.written');
     expect(cells('| `trim` | `edge:in\\|out` |')).toEqual(['`trim`', '`edge:in\\|out`']);
   });

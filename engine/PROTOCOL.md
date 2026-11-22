@@ -305,6 +305,7 @@ Before `hello`, every other request is refused with `-32600`.
 | `plugins.list` | none, or `{"start"?: false, "rescan"?: false}` | `{"folder": "<dir>" \| null, "protocol": 1, "plugins": [{"id", "name", "version", "vendor"?, "directory", "formats": [{"id", "name", "extensions"}], "state": "installed" \| "starting" \| "running" \| "failed" \| "unusable" \| "stopped", "problem"?, "pids": [n, ...], "said"?: {...}}, ...], "known": [{"extension", "format", "plugin", "name", "installed"}, ...]}`: the plugins that read camera raw, each as it can be used or why not (see Plugins) |
 | `raw.status` | none, or `{"probe"?: false}` | `{"media": [{"id": "m3", "state": "available" \| "needs_plugin" \| "plugin_failed" \| "unreadable", "plugin": {"id", "name"}, "format"?, "reason"?, "message"?}, ...]}`: each media of the project that is camera raw, as its plugin is now (see Camera raw) |
 | `raw.get` | `{"clip": "c7"}` or `{"media": "m3"}` | `{"media", "clip": "c7" \| null, "raw": true \| false, "source": "<id>" \| null, "state": {...} \| null, "settings": {"clip", "media", "project", "in_force", "levels"}, "said": {"format", "frames", "sizes", "specs", "camera", "sidecar", "metadata"} \| null}`: what is set of the developing of a clip, and what its source lets be set (see Camera raw) |
+| `raw.configure` | none, or `{"sidecars"?: true}` | `{"sidecars": true \| false}`: switch the writing of the sidecars of camera raw on or off where it is said, and whether they are written now (on as the engine starts; see Camera raw) |
 | `grade.export_lut` | `{"grade": target, "node"?: "n1", "size": 17 \| 33 \| 65, "path": "<name or file>.cube", "frame"?: n, "replace"?: false}` | `{"path", "name", "size", "nodes": [...], "ignored": [{"node", "why"}]}` (see Generate LUT) |
 | `viewer.wipe` | `{"on"?: true, "style"?: "horizontal", "position"?: 0.5, ..., "reference": {"kind": "still", "path": "..."}}`, or `{"on": false}` | what the timeline monitor compares with (see Comparisons in the viewer) |
 | `viewer.split` | `{"on"?: true, "items": [{"kind": "current"}, ...], "selected"?: 0, "outline"?: true}`, or `{"on": false}` | as `viewer.wipe` |
@@ -7371,7 +7372,7 @@ real ids. For example:
 | method | params |
 |---|---|
 | `project.changed` | `{"revision": n, "base"?: b, "by": "<kind>", "made_by": "<kind>", "done": [op, ...], "next_id": k}` (`base` where several changes of a gesture are told together, see Gestures) |
-| `engine.error` | `{"message": "...", "kind": "save"}` |
+| `engine.error` | `{"message": "...", "kind": "save"}`, or `{"message", "kind": "sidecar", "media": "m3", "path": "<file>"}` (see Camera raw) |
 | `transport.state` | the state of the transport (see The transport) |
 | `engine.yielding` | `{"to": "desktop"}`: the engine is about to end, to yield the project to the desktop's engine (see `engine.yield`) |
 | `media.proxy` | `{"media": "m1", "state": "queued" \| "running" \| "done" \| "failed", "progress": 0.5, "message"?: "..."}` (see Proxies) |
@@ -7406,6 +7407,9 @@ real ids. For example:
   again where a gesture's changes were told together.
 - `engine.error` with `kind: "save"`: the project could not be saved; the engine keeps it and
   tries again, more slowly while it keeps failing (at least every 32 s).
+- `engine.error` with `kind: "sidecar"`: the sidecar of the file of `media` (at `path`) could not
+  be written; the settings are kept in the project all the same. It is told once of each media,
+  until its sidecar is written again.
 
 ## Security
 
@@ -8922,10 +8926,17 @@ its options), are sent to it; any other is kept in the project and not sent.
   of the protocol of plugins), with the settings that the plugin describes for the file; never
   where a switch of the settings turns it off; of a change of the agent, only where the folder
   of the file is one that the agent may write to. A sidecar that cannot be written fails no
-  operation: it is told once of its media and not tried again until its settings next change.
-  **This version of the engine does not write it yet**: what writes is there
-  (`server/src/sidecars.rs`) and no transaction calls it, there is no method for the switch,
-  and no notification of a failure.
+  operation: it is told once of its media (`engine.error` of the kind `sidecar`, see
+  Notifications) and not tried again until its settings next change.
+- **Who writes.** A change that the desktop asked for (`by` `desktop`) is written. The engine
+  has no notion yet of the folders that the agent may write to, so a change asked for by the
+  agent, or by the command line (which the agent runs), is kept in the project alone and
+  writes no sidecar.
+- **`raw.configure`** (`{"sidecars"?: true}`, or no params; any client) switches the writing of
+  sidecars on or off for as long as the engine runs, and answers `{"sidecars": true}` or
+  `false`, whether they are written now. It is on as the engine starts: the desktop keeps the
+  switch among its settings and sends it after `hello`. Switched off, what was to be written
+  and was not yet is let go.
 
 **How frames are read.** The timeline monitor and an export read camera raw through the same
 readers as every other media. A developed frame is kept by its media, the number of the frame,

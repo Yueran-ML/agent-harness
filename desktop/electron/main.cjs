@@ -222,8 +222,8 @@ const PAGE_METHODS = new Set([
   // program, and may ask the engine to read that folder again or to start what is installed there.
   'plugins.list',
   // Camera raw: which media of the project is camera raw and whether its plugin is there, and what is set of the developing of
-  // a clip. Both name media and clips by their ids, and no file.
-  'raw.status', 'raw.get',
+  // a clip. Both name media and clips by their ids, and no file. The switch of the sidecars names none either.
+  'raw.status', 'raw.get', 'raw.configure',
   'transport.load', 'transport.play', 'transport.pause', 'transport.seek', 'transport.step', 'transport.state', 'transport.proxies',
   'view.place', 'view.show', 'timeline.duration', 'media.thumbnail', 'media.waveform', 'render.cancel',
   // The render queue and the render presets of the Deliver page (plan of phase 5, T11), where they name jobs and presets by

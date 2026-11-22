@@ -36,7 +36,8 @@
 //! taken back by an undo. Writing them into the sidecar of the file beside it is not done
 //! here: it is of [`crate::sidecars`], which writes what media sets
 //! ([`columbina_media::raw::RawSource::write_sidecar`]) on a thread of its own, once the
-//! changes have stopped, and which the session does not call yet.
+//! changes have stopped, as the session tells it of each revision. Whether it writes at all is
+//! the switch of `raw.configure`.
 
 use std::path::Path;
 
@@ -54,7 +55,7 @@ use crate::session::{self, Connection, Engine, Reply};
 
 /// Whether a method is one of this module.
 pub fn is_method(method: &str) -> bool {
-    matches!(method, "raw.status" | "raw.get")
+    matches!(method, "raw.status" | "raw.get" | "raw.configure")
 }
 
 /// What reading the picture of the clip `clip` of `media` failed with, in words: of an error of
@@ -344,7 +345,38 @@ fn asked_media<'a>(project: &'a Project, asked: &Get) -> Result<&'a Media, Fault
         .ok_or_else(|| Fault::params(format!("there is no media {id}")))
 }
 
-/// `raw.status` and `raw.get`.
+/// The params of `raw.configure`.
+#[derive(Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Configure {
+    #[serde(default)]
+    sidecars: Option<bool>,
+}
+
+/// `raw.configure`: switch the writing of sidecars on or off, where it is said, and answer
+/// whether they are written.
+async fn configure(
+    engine: &Engine,
+    connection: &Connection,
+    id: &RawValue,
+    method: &str,
+    params: Option<&RawValue>,
+) -> Result<Reply, Reply> {
+    let asked: Configure = if params.is_some_and(|params| params.get().trim() != "null") {
+        rpc::params(method, r#"{"sidecars": true} (optional)"#, params)?
+    } else {
+        Configure::default()
+    };
+    let on = engine.state.lock().await.configure_sidecars(asked.sidecars);
+    Ok(
+        match connection.queue(rpc::result_line(id, &json!({ "sidecars": on }))) {
+            Ok(()) => Reply::Queued,
+            Err(refused) => Reply::Refused(refused),
+        },
+    )
+}
+
+/// `raw.status`, `raw.get` and `raw.configure`.
 pub async fn call(
     engine: &Engine,
     connection: &Connection,
@@ -352,6 +384,9 @@ pub async fn call(
     method: &str,
     params: Option<&RawValue>,
 ) -> Result<Reply, Reply> {
+    if method == "raw.configure" {
+        return configure(engine, connection, id, method, params).await;
+    }
     let project = session::snapshot(engine).await;
     let answer = if method == "raw.status" {
         let asked: Status = if params.is_some_and(|params| params.get().trim() != "null") {

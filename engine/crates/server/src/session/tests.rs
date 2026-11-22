@@ -18,6 +18,7 @@ pub(super) fn state() -> State {
             },
             Path::new("."),
         ),
+        sidecars: None,
         gesture_last: None,
         next_owned_gesture: 0,
         held: None,

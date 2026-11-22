@@ -25,6 +25,7 @@ import { ExportProgress } from './render/RenderProgress';
 import { rendersOf } from './render/renders';
 import { ProjectSettings } from './settings/ProjectSettings';
 import { viewerDisplayOf } from './viewerDisplay';
+import { rawSidecarsOf } from './rawSidecars';
 import { hasViewerLut, useColorViewerLut } from './colorViewerLut';
 import { duration } from './timeline/geometry';
 import { NestedTimelines, useTimelineNames } from './timeline/nested';
@@ -138,6 +139,8 @@ export function Studio({ cwd, engine, language, conversationHidden = false, onTo
   const migrations = migrationsOf(bridge);
   // Display HDR On Viewers If Available, sent to each engine as it is opened (p. 244).
   viewerDisplayOf(bridge);
+  // Whether the sidecars of camera raw are written, sent to each engine as it is opened (plan of phase 6, Q31).
+  rawSidecarsOf(bridge);
   // The Project Settings, from the gear at the lower right of every page (p. 19).
   const [settingsOpen, setSettingsOpen] = useState(false);
   const migrated = useSyncExternalStore(migrations.subscribe, migrations.getSnapshot, migrations.getSnapshot);

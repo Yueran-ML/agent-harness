@@ -1072,7 +1072,7 @@ export const ja: Messages = {
         disabled: '無効', locked: 'ロック中', matched: 'ショットマッチ済み', graded: 'グレード済み', grouped: 'グループ', solidColor: '単色', title: 'タイトル',
         palettes: 'パレット', leftPalettes: '左パレット', centerPalettes: '中央パレット', rightPanel: 'キーフレームとスコープ',
         palette: {
-          primaries: 'プライマリー', curves: 'カーブ', qualifier: 'クオリファイアー', window: 'ウィンドウ', tracker: 'トラッカー', blur: 'ブラー', key: 'キー',
+          raw: 'カメラ RAW', primaries: 'プライマリー', curves: 'カーブ', qualifier: 'クオリファイアー', window: 'ウィンドウ', tracker: 'トラッカー', blur: 'ブラー', key: 'キー',
           keyframes: 'キーフレーム', scopes: 'スコープ',
         },
         keyframesPanel: {
@@ -1238,6 +1238,19 @@ export const ja: Messages = {
         failed: 'プロキシ作成失敗',
       },
       raw: { needs_plugin: 'プラグインが必要', plugin_failed: 'プラグインエラー', unreadable: '読み込み不可' },
+      // カラーページのカメラ RAW パレットと、プロジェクト設定のカメラ RAW パネル。
+      cameraRaw: {
+        title: 'カメラ RAW', setAt: '設定先', settings: '設定',
+        targets: { clip: 'このクリップ', media: 'このメディアの全クリップ', project: 'プロジェクトの既定値' },
+        levels: { clip: 'クリップ', media: 'メディア', project: 'プロジェクト', file: 'ファイル' },
+        reset: 'リセット', useSettings: '設定を適用', decodeQuality: 'デコード品質', automatic: '自動',
+        tiers: { full: 'フル', half: 'ハーフ', quarter: 'クォーター', eighth: 'エイス' },
+        stored: '保存された設定', defaults: 'プロジェクトの既定値', sidecars: 'サイドカーファイルを書き込む',
+        plugins: 'プラグイン', rescan: '再スキャン', start: 'プラグインの設定を読み込む',
+        columns: { id: '識別子', name: '名前', version: 'バージョン', state: '状態', problem: '問題' },
+        states: { installed: 'インストール済み', starting: '起動中', running: '実行中', failed: 'エラー', unusable: '使用不可', stopped: '停止' },
+        camera: 'カメラ', metadata: 'カメラのメタデータ', fromCamera: 'カメラが記録した値', fromSidecar: 'サイドカーの値',
+      },
       makeAgain: '再作成',
       makeProxyAgain: 'プロキシを再作成',
       nothingLoaded: 'メディアが選択されていません',
@@ -1751,6 +1764,24 @@ export const ja: Messages = {
     studio: {
       // The sentences of the panel of HDR Vivid of the Deliver page.
       vivid: vividHintsJa,
+      // カメラ RAW パレットとパネル。
+      cameraRaw: {
+        noClip: '再生ヘッドの位置にクリップがありません。',
+        notRaw: '現在のクリップはカメラ RAW ではありません。',
+        photo: 'ここでは写真をカメラ RAW として現像しません。',
+        asking: '設定できる項目をプラグインに問い合わせています。',
+        unavailable: 'このクリップのプラグインは現在使用できません。保存された設定を表示しますが、変更はできません。',
+        clip: '変更はこのクリップにだけ適用されます。',
+        media: '変更はこのメディアのすべてのクリップに適用され、横のサイドカーファイルに書き込まれます。',
+        project: '変更はこのプラグインが読み込むすべてのファイルの既定値になります。',
+        reset: 'この設定を設定されている階層から取り除き、下の階層の値を表示します。',
+        useSettings: 'このクリップの設定を、同じプラグインが読み込む選択中のクリップに適用します。',
+        decode: 'タイムラインモニターはタイムライン以上の最小サイズで、書き出しはフルサイズで現像します。',
+        sidecars: 'メディアの設定が変わると、エンジンが横のサイドカーファイルに書き込みます。エージェントによる変更はプロジェクトにだけ保存されます。',
+        noPlugins: 'プラグインがインストールされていません。',
+        notStarted: 'このプラグインはまだ起動していないため、設定がわかりません。',
+        noSettings: 'このプラグインには設定できる項目がありません。',
+      },
       emptyBin: 'このビンは空です。', mediaUsed: 'このメディアはタイムラインで使用中です。先にクリップを削除してください。', binUsed: 'このビンにメディアまたは子ビンがあります。先に移動してください。', mediaEditFailed: 'メディアプールを変更できませんでした。', thumbnailFailed: 'サムネイルを読み込めませんでした。',
       mediaPhoto: 'このメディアは写真として使われています。先に写真を外してください。',
       mediaVersion: '写真のバージョンがこのメディアから始まっています。先にそのバージョンを削除してください。',

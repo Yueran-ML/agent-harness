@@ -494,6 +494,8 @@ class Fake:
         raw_media: The media that is camera raw, as ``raw.status`` tells each (``id``, ``state``,
             ``plugin``, and a ``message`` where it cannot be read); none unless a test says.
             ``raw.get`` answers ``raw`` of media that is among them, and what the project sets.
+        sidecars: Whether the sidecars of camera raw are written, as ``raw.configure`` last set
+            it; on, as the engine starts.
         exchanged: What each ``timeline.export`` and ``timeline.import`` was asked, in order,
             each with the name of its method.
         exchange_notes: The notes that an export and an import answer of what was not carried.
@@ -567,6 +569,7 @@ class Fake:
         self.paged: list[tuple[str, dict[str, Any]]] = []
         self.plugins: list[dict[str, Any]] = []
         self.raw_media: list[dict[str, Any]] = []
+        self.sidecars = True
         self.exchanged: list[tuple[str, dict[str, Any]]] = []
         self.exchange_notes: list[dict[str, Any]] = []
         self.exchange_beyond: list[dict[str, Any]] = []
@@ -1555,6 +1558,12 @@ class Fake:
         """The media that a test said is camera raw (``raw_media``), each as its plugin is."""
         self.looked.append(("raw.status", copy.deepcopy(params)))
         return {"media": copy.deepcopy(self.raw_media)}
+
+    def raw_configure(self, _asking: "Connection", params: dict[str, Any]) -> dict[str, Any]:
+        """Switch the writing of sidecars where ``sidecars`` is said; the fake writes none."""
+        if "sidecars" in params:
+            self.sidecars = bool(params["sidecars"])
+        return {"sidecars": self.sidecars}
 
     def raw_get(self, _asking: "Connection", params: dict[str, Any]) -> dict[str, Any]:
         """What the project sets of the developing of a clip or of media. No plugin is asked:

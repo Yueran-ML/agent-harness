@@ -127,6 +127,7 @@ def test_the_fake_engine_answers_methods_of_the_protocol_and_every_one_the_clien
     of_the_protocol = {method for method in METHODS if method.replace(".", "_") in answered}
     assert answered == {method.replace(".", "_") for method in of_the_protocol}
     assert {"hello", "transaction.apply", "render.start"} <= of_the_protocol
+    assert {"raw.status", "raw.get", "raw.configure"} <= of_the_protocol
     assert _called_by_the_client() - of_the_protocol == ONLY_WITH_THE_ENGINE
     assert ONLY_WITH_THE_ENGINE <= METHODS
 

@@ -4,7 +4,7 @@ import { overlayOpen } from '../../app/overlay';
 import { useWords } from '../../app/locale';
 import type { EngineBridge } from '../../bridge';
 import { callEngine, EngineError, type Applied, type Media, type Monitor, type Op, type SubtitleTrack, type Timeline } from '../engine';
-import { editCommand, editKey, shortened, type EditAction, type EditContext } from './editKeys';
+import { editCommand, editKey, placedEnd, shortened, type EditAction, type EditContext } from './editKeys';
 import type { Targets, Transaction } from './commands';
 import { frameAt, HEADER_WIDTH, RULER_HEIGHT } from './geometry';
 import { itemNear, stepClip, type Item } from './clipIndex';
@@ -336,7 +336,10 @@ export function useEditing(options: Options) {
       // p. 1020): the engine's refusal names the longest, and the transition is sent again so.
       case 'transaction': void (action.kind === 'transition' || action.kind === 'audio-transition' || action.kind === 'quick'
         ? run('transaction.apply', result.transaction, undefined, (refusal, sent) => shortened(sent, context.timeline!, refusal))
-        : apply(result.transaction)); break;
+        // After Source Overwrite the playhead goes to the Out point of what it put on (Reference Manual 20, p. 574).
+        : action.kind === 'place' && action.edit === 'source_overwrite'
+          ? run('transaction.apply', result.transaction, applied => { const end = placedEnd(applied); if (end !== null) context.onSeek(end, false); })
+          : apply(result.transaction)); break;
       case 'history': void run(result.method); break;
       case 'marks': setMarks(result.marks); break;
       case 'seek': context.onSeek(result.frame, false); break;

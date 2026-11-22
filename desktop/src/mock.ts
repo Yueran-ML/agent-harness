@@ -301,6 +301,9 @@ export function createMockEngine(): EngineBridge {
         // The preview of HDR Vivid: canned statistics and curves, so that its panel draws where there is no engine.
         case 'render.hdr.preview':
           return ok(cannedPreview(params));
+        // The Sync Bin of the Cut page: the replay's media have no source timecode, so no clip has any to follow.
+        case 'timeline.sync_bin':
+          return ok({ revision, reference: null, why: 'no_timecode', of: null, total: 0, media: [] });
         case 'transport.state':
           return ok(state);
         case 'transport.load': {

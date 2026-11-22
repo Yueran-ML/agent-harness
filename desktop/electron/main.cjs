@@ -226,6 +226,8 @@ const PAGE_METHODS = new Set([
   'raw.status', 'raw.get', 'raw.configure',
   'transport.load', 'transport.play', 'transport.pause', 'transport.seek', 'transport.step', 'transport.state', 'transport.proxies',
   'view.place', 'view.show', 'timeline.duration', 'media.thumbnail', 'media.waveform', 'render.cancel',
+  // What the Sync Bin of the Cut page shows: the media in sync with the clip under the playhead of a timeline, named by ids.
+  'timeline.sync_bin',
   // The render queue and the render presets of the Deliver page (plan of phase 5, T11), where they name jobs and presets by
   // their ids alone. What names a file is the shell's: a job is added or changed with the folder chosen in the dialog
   // (`engine-queue-add`, `-change`), its name is worked out beforehand in that folder (`engine-queue-name`), and a file of presets is

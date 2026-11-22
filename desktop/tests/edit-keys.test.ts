@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Key } from '../src/app/keys';
-import { editKey, editCommand, liftRange, shortened, sourceTime, type EditContext } from '../src/studio/timeline/editKeys';
+import { editKey, editCommand, liftRange, placedEnd, shortened, sourceTime, type EditContext } from '../src/studio/timeline/editKeys';
 import { clip, media, timeline } from './timeline-fixture';
 import { materialLength } from '../src/studio/timeline/drop';
 
@@ -33,11 +33,33 @@ describe('DaVinci editing keys', () => {
     expect(command('F11')).toMatchObject({ transaction: { ops: [{ source: { kind: 'media', media: 'm1', from: { ticks: 30, scale: 25 } } }] } });
     expect(command('F12', { shift: true })).toEqual({ kind: 'transaction', transaction: { revision: 4, ops: [{ edit: 'append', timeline: 't1', source: { kind: 'media', media: 'm1' }, video_track: 'v1', audio_track: null }] } });
   });
-  it('keeps F10 an overwrite on the Cut page, and Source Overwrite, with no timecode to sync by, does nothing', () => {
-    // Reference Manual 20, p. 565: F10 overwrites on the Cut page; p. 563: no overlapping timecode, no edit.
+  it('keeps F10 an overwrite on the Cut page', () => {
+    // Reference Manual 20, p. 565: F10 overwrites on the Cut page.
     expect(command('F10', {}, context({ cut: true }))).toMatchObject({ transaction: { ops: [{ edit: 'overwrite', at: 100, video_track: 'v1' }] } });
     expect(command('F9', {}, context({ cut: true }))).toMatchObject({ transaction: { ops: [{ edit: 'smart_insert' }] } });
-    expect(editCommand({ kind: 'place', edit: 'source_overwrite' }, context({ cut: true }))).toBeNull();
+  });
+  it('sends Source Overwrite at the playhead with no track, the engine finding the place in sync and the free track above', () => {
+    // Reference Manual 20, pp. 563–564: the source as it is marked, in sync with the clip under the playhead.
+    const overwrite = (fields: Partial<EditContext> = {}) => editCommand({ kind: 'place', edit: 'source_overwrite' }, context({ cut: true, ...fields }));
+    expect(overwrite()).toEqual({ kind: 'transaction', transaction: { revision: 4, ops: [
+      { edit: 'source_overwrite', timeline: 't1', source: { kind: 'media', media: 'm1' }, at: 100 },
+    ] } });
+    // Timeline In and Out points with a source that has no In point: the section in sync fills them.
+    expect(overwrite({ marks: { in: 40, out: 90 } })).toEqual({ kind: 'transaction', transaction: { revision: 4, ops: [
+      { edit: 'source_overwrite', timeline: 't1', source: { kind: 'media', media: 'm1', length: 50 }, at: 40 },
+    ] } });
+    // A source with an In point goes from it, wherever the timeline is marked.
+    const marked = { ...media, mark_in: { ticks: 20, scale: 25 } };
+    expect(overwrite({ marks: { in: 40, out: 90 }, source: { media: marked, frame: 30, rate: { num: 25, den: 1 } } })).toMatchObject({ transaction: { ops: [
+      { edit: 'source_overwrite', source: { kind: 'media', media: 'm1' }, at: 100 },
+    ] } });
+    expect(editCommand({ kind: 'place', edit: 'source_overwrite' }, context({ cut: true, source: null }))).toBeNull();
+  });
+  it('finds where what an edit put on last ends, for the playhead to go there after Source Overwrite', () => {
+    const put = (start: number, length: number) => ({ op: 'insert_clip', timeline: 't1', track: 'v2', clip: { ...clip('c9', start), length } });
+    expect(placedEnd({ done: [put(0, 10), put(40, 25)] })).toBe(65);
+    expect(placedEnd({ done: [{ op: 'remove_clip', timeline: 't1', id: 'c1' }] })).toBeNull();
+    expect(placedEnd(null)).toBeNull();
   });
   it('places on top at the edit point within five frames of the playhead on the Cut page, as DaVinci Resolve', () => {
     // Reference Manual 20, p. 563: near an edit point (within five frames), with no timeline In or Out, the clip aligns with it.

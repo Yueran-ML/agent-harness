@@ -1,5 +1,5 @@
 import type { Key } from '../../app/keys';
-import type { Media, Monitor, Op, Rate, Time, Timeline, Transition } from '../engine';
+import type { Applied, Media, Monitor, Op, Rate, Time, Timeline, Transition } from '../engine';
 import { duration } from './geometry';
 import { editPointAfter, editPointBefore, nearestClipEdge, type ClipStep } from './clipIndex';
 import type { Change, Edit, Material, Targets, Transaction } from './commands';
@@ -12,9 +12,8 @@ import { effectTransaction } from '../effects/drop';
 /**
  * The edits that put the source on the timeline. Those of the Cut page: `smart_insert` (at the
  * edit point nearest the playhead), `ripple_overwrite` (in place of the clip at the playhead, the
- * rest rippled by the difference) and `source_overwrite` (on top, in sync by timecode: as the
- * engine reads no timecode of media, it does nothing, as DaVinci Resolve does without overlapping
- * timecode, Reference Manual 20, p. 563).
+ * rest rippled by the difference) and `source_overwrite` (over the clip under the playhead, in sync
+ * with it by source timecode, Reference Manual 20, pp. 563–564).
  */
 export type PlaceEdit = 'insert' | 'overwrite' | 'replace' | 'place_on_top' | 'append' | 'smart_insert' | 'ripple_overwrite' | 'source_overwrite';
 export type QuickTransition = 'dissolve' | 'dip_black';
@@ -107,6 +106,31 @@ export function editKey(key: Key): EditAction | null {
     case 'ArrowDown': return { kind: 'cut', direction: 1 };
     default: return null;
   }
+}
+
+/**
+ * Source Overwrite (Reference Manual 20, pp. 563–564): the source over the clip under the playhead,
+ * where their source timecodes meet, on the first free track above it (the engine finds the place
+ * and the track, and refuses media out of sync). A source with an In point goes from it to its Out
+ * point; one without, between timeline In and Out points where both are marked, the section of the
+ * source in sync with them filling them; else from its frame in sync with the playhead.
+ */
+export function sourceOverwrite(timeline: Timeline, media: Media, marks: Marks, frame: number): Edit {
+  if (media.mark_in === null && marks.in !== null && marks.out !== null && marks.out > marks.in) {
+    return { edit: 'source_overwrite', timeline: timeline.id, source: { kind: 'media', media: media.id, length: marks.out - marks.in }, at: marks.in };
+  }
+  return { edit: 'source_overwrite', timeline: timeline.id, source: { kind: 'media', media: media.id }, at: frame };
+}
+
+/** The frame after the last of what a transaction that was applied put on last (its last `insert_clip`), or null where it put nothing. */
+export function placedEnd(applied: unknown): number | null {
+  const done = (applied as Partial<Applied> | null)?.done;
+  if (!Array.isArray(done)) return null;
+  for (let at = done.length - 1; at >= 0; at--) {
+    const op = done[at];
+    if (op.op === 'insert_clip') return op.clip.start + op.clip.length;
+  }
+  return null;
 }
 
 export interface EditContext {
@@ -326,11 +350,8 @@ export function editCommand(action: EditAction | null, context: EditContext): Ed
   if (action.kind === 'place') {
     if (!source) return null;
     const edit = context.cut && action.edit === 'insert' ? 'smart_insert' : action.edit;
-    // Source Overwrite lines the source up with the timeline by its timecode. The engine reads no
-    // timecode of media, so there is never any to overlap, and, as DaVinci Resolve says of that
-    // case, "this edit does nothing" (Reference Manual 20, p. 563): its button is disabled.
-    if (edit === 'source_overwrite') return null;
     const whole: Material = { kind: 'media', media: source.media.id };
+    if (edit === 'source_overwrite') return transaction([sourceOverwrite(timeline, source.media, marks, frame)]);
     if (edit === 'append') return transaction([{ edit: 'append', timeline: timeline.id, source: whole, ...targets }]);
     // Smart Insert goes in at the edit point nearest the playhead, which the page shows; it is sent
     // as that point, and the engine, which finds the nearest one again, keeps it.

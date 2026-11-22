@@ -1,0 +1,68 @@
+/* The Sync Bin of the Cut page: in place of the pool, the media in sync with the clip under the playhead. */
+.sync-bin {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: var(--s2);
+  background: var(--ink-1);
+}
+
+.sync-bin-none {
+  margin: var(--s2);
+  color: var(--moon-2);
+}
+
+.sync-bin-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
+  gap: var(--s2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.sync-bin-item {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: 100%;
+  padding: 2px;
+  border: 1px solid var(--line);
+  border-radius: var(--r1);
+  background: var(--ink-0);
+  color: var(--moon-1);
+  text-align: left;
+  cursor: pointer;
+}
+
+.sync-bin-item:hover {
+  background: var(--hover);
+}
+
+.sync-bin-item:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
+}
+
+.sync-bin-item[aria-pressed='true'] {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+/* The camera that is on the timeline under the playhead, marked in red as DaVinci Resolve marks it. */
+.sync-bin-item[data-current] {
+  box-shadow: inset 0 0 0 1px var(--red);
+  border-color: var(--red);
+}
+
+.sync-bin-name,
+.sync-bin-camera {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: var(--text-caption);
+}
+
+.sync-bin-camera {
+  color: var(--moon-2);
+}

@@ -71,6 +71,7 @@ mod sidecar_tests;
 mod snapshot_tests;
 mod sound;
 mod sound_curves;
+mod sync_bin;
 #[cfg(test)]
 mod tests;
 mod tracker;
@@ -1827,6 +1828,9 @@ async fn dispatch(
         }
         _ if overview::is_method(method) => {
             overview::call(engine, connection, id, method, params).await
+        }
+        _ if sync_bin::is_method(method) => {
+            sync_bin::call(engine, connection, id, method, params).await
         }
         "viewer.wipe" | "viewer.split" | "viewer.highlight" | "viewer.fusion" | "viewer.bypass"
         | "viewer.preview" | "viewer.lut" => {

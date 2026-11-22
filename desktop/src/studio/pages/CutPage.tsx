@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { PanelLeft, PanelRight, Upload } from 'lucide-react';
+import { Clapperboard, PanelLeft, PanelRight, Upload } from 'lucide-react';
 import { keyOf } from '../../app/keys';
 import { useWords } from '../../app/locale';
 import type { EngineBridge } from '../../bridge';
@@ -9,6 +9,7 @@ import { MonitorPane } from '../MonitorPane';
 import { BypassButton, useBypassColor } from '../BypassColor';
 import { EditButtons } from '../cut/EditButtons';
 import { SourceTape, tapeMedia, tapeOf, tapeStep, useTapeGo } from '../cut/SourceTape';
+import { SyncBin } from '../cut/SyncBin';
 import { nearestCut, type EditAction } from '../timeline/editKeys';
 import { Timeline, type TimelineHandle, type TimelineView } from '../timeline/Timeline';
 import { useAudioScrubbing } from '../timeline/scrub';
@@ -44,6 +45,10 @@ export type ViewerMode = 'source' | 'tape' | 'timeline';
  * They leave the viewer as it was, so that the source tape is gone through edit after edit.
  * Quick Export, at the right of the bar, opens the export of the timeline (Ctrl+M is DaVinci
  * Resolve's key of markers, Reference Manual 20, p. 869, and is left unbound).
+ *
+ * The Sync Bin (pp. 572–575), turned on beside the pool's button, shows in place of the pool the
+ * media in sync by source timecode with the clip under the playhead; one clicked is loaded into the
+ * viewer at its frame in sync, and Source Overwrite puts it over that clip in sync.
  */
 export function CutPage({
   bridge, native, session, revision, pool, media, bins = NO_BINS, bin, timelines, selected, onSelect, source, sourceMedia, timelineMonitor,
@@ -81,6 +86,7 @@ export function CutPage({
   const page = useRef<HTMLDivElement>(null);
   const detail = useRef<TimelineHandle>(null);
   const [poolOpen, setPoolOpen] = useState(true);
+  const [syncBinOpen, setSyncBinOpen] = useState(false);
   const [inspectorOpen, setInspectorOpen] = useState(false);
   const [chosenClips, setChosenClips] = useState<string[]>([]);
   const [chosenTransition, setChosenTransition] = useState<string | null>(null);
@@ -144,6 +150,8 @@ export function CutPage({
     if (next === 'tape' && !reel.segments.some(each => each.media.id === sourceState?.media) && reel.segments.length > 0) go(reel.segments[0].media.id, 0, false);
   };
   const perform = useCallback((action: EditAction) => { detail.current?.perform(action); }, []);
+  // A medium of the Sync Bin, loaded into the viewer at its frame in sync with the playhead.
+  const loadSynced = useCallback((id: string, at: number) => { setTape(false); onFocus('source'); go(id, at, false); }, [onFocus, go]);
 
   // The keys of the transport go to what the viewer shows; those of editing to the lower timeline.
   const focused = focus === 'source' ? source : timelineMonitor;
@@ -191,6 +199,10 @@ export function CutPage({
     <div className="cut-bar">
       <button type="button" className="icon-btn" aria-label={words.label.studio.pool} title={words.label.studio.pool} aria-pressed={poolOpen}
         onClick={() => setPoolOpen(open => !open)} data-test="toggle-pool"><PanelLeft size={15} /></button>
+      <button type="button" className="icon-btn" aria-label={labels.syncBin} title={words.hint.studio.cutPage.syncBin}
+        aria-pressed={syncBinOpen} onClick={() => { setSyncBinOpen(open => !open); setPoolOpen(true); }} data-test="toggle-sync-bin">
+        <Clapperboard size={15} />
+      </button>
       <select className="field edit-timelines" aria-label={words.label.studio.timeline.title} value={selected?.id ?? ''} disabled={timelines.length === 0}
         onChange={event => { if (event.target.value) { onSelect(event.target.value); onFocus('timeline'); event.currentTarget.blur(); } }} data-test="timeline-picker">
         {timelines.length === 0 && <option value="">{words.label.studio.editPage.noTimeline}</option>}
@@ -205,7 +217,10 @@ export function CutPage({
         <Upload size={15} />
       </button>}
     </div>
-    {poolOpen && <div className="cut-left">{pool}</div>}
+    {poolOpen && <div className="cut-left">{syncBinOpen
+      ? <SyncBin bridge={bridge} session={session} revision={revision} timeline={selected?.id ?? null} frame={frame} media={media}
+        loaded={sourceState?.media ?? null} onLoad={loadSynced} onFailure={failed} />
+      : pool}</div>}
     <div className="cut-viewer">
       {pane(source, sourceMedia?.name, words.hint.studio.loadSource)}
       {pane(timelineMonitor, selected?.name, words.hint.studio.timeline.empty)}

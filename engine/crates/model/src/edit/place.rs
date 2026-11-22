@@ -21,15 +21,15 @@ pub(super) type Targets = [Option<Option<Id>>; 2];
 
 /// A source as it is put on a timeline: what its clips show, how many frames they last, and
 /// whether it has picture and sound.
-struct Made {
-    source: Source,
-    length: i64,
-    video: bool,
-    audio: bool,
-    audio_config: Option<Vec<crate::media_audio::MediaAudioTrack>>,
+pub(super) struct Made {
+    pub(super) source: Source,
+    pub(super) length: i64,
+    pub(super) video: bool,
+    pub(super) audio: bool,
+    pub(super) audio_config: Option<Vec<crate::media_audio::MediaAudioTrack>>,
 }
 
-fn made(work: &Work, material: &Material) -> Result<Made, EditError> {
+pub(super) fn made(work: &Work, material: &Material) -> Result<Made, EditError> {
     let generated = |source, length: i64| {
         if length < 1 {
             return Err(EditError::EmptyRange);
@@ -227,7 +227,7 @@ fn tracks_for(
 }
 
 /// Put the clips of a source on `tracks` at `at`, linked if there are two.
-fn put(work: &mut Work, tracks: &[Id], made: &Made, at: i64) -> Result<(), EditError> {
+pub(super) fn put(work: &mut Work, tracks: &[Id], made: &Made, at: i64) -> Result<(), EditError> {
     let mut group = (tracks.len() > 1).then(String::new);
     let mut audio_index = 0;
     for track in tracks {

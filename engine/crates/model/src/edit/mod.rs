@@ -81,6 +81,7 @@ mod input;
 mod misc;
 mod place;
 mod retiming;
+mod source_overwrite;
 mod source_tracks;
 mod trim;
 mod work;
@@ -195,6 +196,39 @@ pub enum Edit {
         source: Material,
         /// The frame that it starts at.
         at: i64,
+    },
+    /// Source Overwrite (Reference Manual 20, pp. 563–564 and 574): put media over the clip
+    /// under the playhead, at `at`, where each of its frames lies at the frame of the timeline
+    /// of the same source timecode ([`crate::sync_bin`]). Media with an In point (`from`, or
+    /// its mark in) is put from it to its Out point, or for `length` frames, so that it is in
+    /// sync; media with none begins at its frame of the timecode at `at`, and is put there (for
+    /// five seconds, as the Sync Bin makes it, where it is marked neither In nor Out). Its
+    /// picture goes on the first track of picture above that of the clip under the playhead
+    /// that is not locked and has nothing in its frames, or on a new one; its sound on the
+    /// first such track of sound. A track that is named is overwritten instead, and one that is
+    /// `null` is not used. Refused with `no_timecode`, `no_match` or `no_overlap`
+    /// ([`Unsynced`]), and with `nothing_at` where no track of picture has a clip at `at`.
+    SourceOverwrite {
+        /// The timeline.
+        timeline: Id,
+        /// The media put on; nothing else has timecode.
+        source: Material,
+        /// The frame of the playhead.
+        at: i64,
+        /// The track that its picture goes on.
+        #[serde(
+            default,
+            deserialize_with = "nullable",
+            skip_serializing_if = "Option::is_none"
+        )]
+        video_track: Option<Option<Id>>,
+        /// The track that its sound goes on.
+        #[serde(
+            default,
+            deserialize_with = "nullable",
+            skip_serializing_if = "Option::is_none"
+        )]
+        audio_track: Option<Option<Id>>,
     },
     /// Put a source after the last clip of its tracks.
     Append {
@@ -1555,6 +1589,50 @@ pub enum EditError {
         /// The kind of track that it needs.
         kind: TrackKind,
     },
+    /// Source Overwrite cannot put the source in sync with the clip under the playhead.
+    #[error("{}", unsynced_message(*.why))]
+    NotInSync {
+        /// Why not.
+        why: Unsynced,
+        /// The media that has no timecode, or the clip that is cut from none; or the media put
+        /// on. None for a source that is not media.
+        of: Option<Id>,
+    },
+}
+
+/// Why Source Overwrite cannot put its source in sync with the clip under the playhead
+/// ([`Edit::SourceOverwrite`]). It is written as the reason of the refusal.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Unsynced {
+    /// The source, or the clip under the playhead, has no timecode: `no_timecode`.
+    NoTimecode,
+    /// The source has no In point, and no frame of it has the timecode at the playhead:
+    /// `no_match`.
+    NoMatch,
+    /// The source, put in sync, is beside the clip under the playhead and not over any frame
+    /// of it: `no_overlap` ("If there is no overlapping timecode, this edit does nothing",
+    /// p. 563).
+    NoOverlap,
+}
+
+impl Unsynced {
+    /// The reason that a refusal is written with.
+    #[must_use]
+    pub fn reason(self) -> &'static str {
+        match self {
+            Self::NoTimecode => "no_timecode",
+            Self::NoMatch => "no_match",
+            Self::NoOverlap => "no_overlap",
+        }
+    }
+}
+
+fn unsynced_message(why: Unsynced) -> &'static str {
+    match why {
+        Unsynced::NoTimecode => "the source or the clip under the playhead has no timecode",
+        Unsynced::NoMatch => "no frame of the source has the timecode at the playhead",
+        Unsynced::NoOverlap => "the source in sync does not overlap the clip under the playhead",
+    }
 }
 
 fn kind_name(kind: TrackKind) -> &'static str {
@@ -1593,6 +1671,7 @@ impl Serialize for EditError {
                 serde_json::json!({ "reason": "nothing_at", "track": track, "frame": frame })
             }
             Self::NoTrack { kind } => serde_json::json!({ "reason": "no_track", "kind": kind }),
+            Self::NotInSync { why, of } => serde_json::json!({ "reason": why.reason(), "of": of }),
         };
         value["message"] = self.to_string().into();
         value.serialize(serializer)
@@ -1748,6 +1827,15 @@ pub(crate) fn run(project: &mut Project, edit: Edit) -> Result<Expansion, EditEr
             ..
         } => place::replace(&mut work, &source, at, &[video_track, audio_track]),
         Edit::PlaceOnTop { source, at, .. } => place::place_on_top(&mut work, &source, at),
+        Edit::SourceOverwrite {
+            source,
+            at,
+            video_track,
+            audio_track,
+            ..
+        } => {
+            source_overwrite::source_overwrite(&mut work, &source, at, &[video_track, audio_track])
+        }
         Edit::Append {
             source,
             video_track,
@@ -2138,6 +2226,7 @@ pub fn timeline_of(edit: &Edit) -> Option<&Id> {
         | Edit::Overwrite { timeline, .. }
         | Edit::Replace { timeline, .. }
         | Edit::PlaceOnTop { timeline, .. }
+        | Edit::SourceOverwrite { timeline, .. }
         | Edit::Append { timeline, .. }
         | Edit::SmartInsert { timeline, .. }
         | Edit::RippleOverwrite { timeline, .. }

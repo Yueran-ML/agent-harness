@@ -1,9 +1,13 @@
-import { useEffect, useRef, type DragEvent } from 'react';
+import { useEffect, type DragEvent } from 'react';
 import { useWords } from '../../app/locale';
 import type { Media, Photo } from '../engine';
+import { StripSpace, useStrip, type StripSize } from '../strip';
 import { draggedPhotos, PHOTO_DRAG, pictureOf } from './library';
 import { PhotoCard } from './PhotoCard';
 import type { PhotoThumbnails } from './PhotoPicture';
+
+/** How the filmstrip lays its photos out, as photo.css does: a card 120 px wide, the gap and the padding of `.photo-strip-list` (`--s2`). */
+export const FILMSTRIP: StripSize = { item: 120, gap: 8, pad: 8 };
 
 /**
  * The filmstrip at the foot of the Photo page, as the Photo Album of Resolve 21 lies there in the place of a timeline: the photos
@@ -11,6 +15,8 @@ import type { PhotoThumbnails } from './PhotoPicture';
  * as it changes; the wheel scrolls it sideways, as the thumbnail timeline of the Color page does. In an album, photos dragged
  * onto it go where they are let go: before the photo under the pointer, or after it on its right half, or at the end beyond the
  * last (`onDropPhotos`).
+ *
+ * Only the photos that can be seen are drawn, and the current one wherever it is (`useStrip`): an album has thousands.
  */
 export function Filmstrip({ photos, media, thumbnails, chosen, current, session, dragged, onPick, onOpen, onDropPhotos, describedBy }: {
   photos: readonly Photo[]; media: ReadonlyMap<string, Media>; thumbnails: PhotoThumbnails;
@@ -24,7 +30,10 @@ export function Filmstrip({ photos, media, thumbnails, chosen, current, session,
   describedBy?: string;
 }) {
   const labels = useWords().label.studio.photoPage;
-  const list = useRef<HTMLOListElement>(null);
+  const at = current === null ? -1 : photos.findIndex(photo => photo.id === current);
+  const strip = useStrip<HTMLOListElement>(photos.length, FILMSTRIP, at < 0 ? [] : [at]);
+  const list = strip.windowed.ref;
+  const { reveal } = strip;
   useEffect(() => {
     const element = list.current;
     if (!element) return undefined;
@@ -37,11 +46,10 @@ export function Filmstrip({ photos, media, thumbnails, chosen, current, session,
     element.addEventListener('wheel', wheel, { passive: false });
     return () => element.removeEventListener('wheel', wheel);
   }, []);
+  // The current photo is drawn wherever it is, and scrolled to.
   useEffect(() => {
-    if (current === null) return;
-    const shown = [...list.current?.children ?? []].find(each => each instanceof HTMLElement && each.dataset.photo === current);
-    shown?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
-  }, [current]);
+    if (at >= 0) reveal(at);
+  }, [current, at, reveal]);
   // The photo that photos dropped at the pointer go before: the one under it, or the one after it where the pointer is on its
   // right half; none beyond the last.
   const beforeAt = (event: DragEvent): string | null => {
@@ -55,7 +63,7 @@ export function Filmstrip({ photos, media, thumbnails, chosen, current, session,
   };
   return <section className="photo-strip" aria-label={labels.filmstrip}>
     <ol ref={list} className="photo-strip-list" role="listbox" aria-orientation="horizontal" aria-multiselectable="true"
-      aria-label={labels.filmstrip} aria-describedby={describedBy} data-test="filmstrip"
+      aria-label={labels.filmstrip} aria-describedby={describedBy} data-test="filmstrip" onScroll={strip.windowed.onScroll}
       onDragOver={(event) => {
         if (onDropPhotos === undefined || !event.dataTransfer.types.includes(PHOTO_DRAG)) return;
         event.preventDefault();
@@ -66,8 +74,12 @@ export function Filmstrip({ photos, media, thumbnails, chosen, current, session,
         event.preventDefault();
         onDropPhotos(draggedPhotos(event.dataTransfer, session), beforeAt(event));
       }}>
-      {photos.map(photo => <PhotoCard key={photo.id} photo={photo} media={media.get(photo.media)} picture={media.get(pictureOf(photo))} thumbnails={thumbnails}
-        chosen={chosen.has(photo.id)} current={photo.id === current} session={session} dragged={dragged} onPick={onPick} onOpen={onOpen} />)}
+      {strip.pieces.map(piece => {
+        if (piece.kind === 'space') return <StripSpace key={piece.key} width={piece.width} />;
+        const photo = photos[piece.at];
+        return <PhotoCard key={photo.id} photo={photo} media={media.get(photo.media)} picture={media.get(pictureOf(photo))} thumbnails={thumbnails}
+          chosen={chosen.has(photo.id)} current={photo.id === current} session={session} dragged={dragged} onPick={onPick} onOpen={onOpen} />;
+      })}
     </ol>
   </section>;
 }

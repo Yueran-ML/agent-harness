@@ -2,6 +2,7 @@ import { memo, useCallback, useContext, useEffect, useRef, useState, type MouseE
 import { Film, Link2 } from 'lucide-react';
 import { useWords } from '../../app/locale';
 import type { Media, Rate } from '../engine';
+import { StripSpace, useStrip, type StripSize } from '../strip';
 import { NestedTimelines, nestedName } from '../timeline/nested';
 import type { Thumbnails } from '../media/Thumbnails';
 import { rateOf, timecode } from '../timecode';
@@ -14,6 +15,9 @@ export type ThumbnailText = 'codec' | 'name';
 
 /** How far the pointer goes on a thumbnail before a press becomes a drag through the clip, which picks its picture (p. 3026). */
 const DRAG_PX = 4;
+
+/** How the strip lays its thumbnails out, as color.css does: `.color-thumb` 112 px wide, the gap and the padding of `.color-thumbs` (`--s2`). */
+export const THUMB_STRIP: StripSize = { item: 112, gap: 8, pad: 8 };
 
 /** The badge of a shot match at the foot of a thumbnail: the same grid of dots as on its node. */
 function MatchedBadge({ title }: { title: string }) {
@@ -157,6 +161,9 @@ ${labels.compare.reference}` : name}>
  * (up is to the right), and so does a drag with the middle button. Dragged across, a thumbnail
  * goes through its clip, and the frame where it is let go becomes its picture (a matter of the
  * view, which no undo takes back). The clip that a timeline wipe shows is outlined in blue (p. 3261).
+ *
+ * Only the thumbnails that can be seen are drawn, and the current one wherever it is (`useStrip`):
+ * a film has a thousand clips and more, each a picture asked of the engine.
  */
 export function ThumbnailTimeline({ clips, media, rate, cache, current, selected, onPick, pictures, onPicture, hint, reference = null, graded = null }: {
   clips: readonly ColorClip[];
@@ -176,7 +183,10 @@ export function ThumbnailTimeline({ clips, media, rate, cache, current, selected
   graded?: GradedPictures | null;
 }) {
   const labels = useWords().label.studio.colorPage;
-  const list = useRef<HTMLOListElement>(null);
+  const at = current === null ? -1 : clips.findIndex(entry => entry.clip.id === current);
+  const strip = useStrip<HTMLOListElement>(clips.length, THUMB_STRIP, at < 0 ? [] : [at]);
+  const list = strip.windowed.ref;
+  const { reveal } = strip;
   const [text, setText] = useState<ThumbnailText>('codec');
   const panning = useRef<{ x: number; left: number } | null>(null);
   useEffect(() => {
@@ -192,12 +202,10 @@ export function ThumbnailTimeline({ clips, media, rate, cache, current, selected
     element.addEventListener('wheel', wheel, { passive: false });
     return () => element.removeEventListener('wheel', wheel);
   }, []);
-  // The current clip is kept in view as the playhead goes from clip to clip.
+  // The current clip is kept in view as the playhead goes from clip to clip: it is drawn wherever it is, and scrolled to.
   useEffect(() => {
-    if (current === null) return;
-    const shown = [...list.current?.children ?? []].find(each => each instanceof HTMLElement && each.dataset.clip === current);
-    shown?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
-  }, [current]);
+    if (at >= 0) reveal(at);
+  }, [current, at, reveal]);
   const told = useRef({ onPick, onPicture });
   told.current = { onPick, onPicture };
   const pick = useCallback((clip: string, event: MouseEvent | PointerEvent) => told.current.onPick(clip, { ctrl: event.ctrlKey || event.metaKey, shift: event.shiftKey }), []);
@@ -205,6 +213,7 @@ export function ThumbnailTimeline({ clips, media, rate, cache, current, selected
   const cycle = useCallback(() => setText(old => (old === 'codec' ? 'name' : 'codec')), []);
   if (clips.length === 0) return <p className="caption color-empty" data-test="thumbnails-empty">{hint}</p>;
   return <ol ref={list} className="color-thumbs" role="listbox" aria-multiselectable aria-label={labels.thumbnails} data-test="thumbnails"
+    onScroll={strip.windowed.onScroll}
     onPointerDown={(event) => {
       if (event.button !== 1) return;
       event.preventDefault();
@@ -214,9 +223,13 @@ export function ThumbnailTimeline({ clips, media, rate, cache, current, selected
     onPointerMove={(event) => { if (panning.current) event.currentTarget.scrollLeft = panning.current.left - (event.clientX - panning.current.x); }}
     onPointerUp={() => { panning.current = null; }}
     onPointerCancel={() => { panning.current = null; }}>
-    {clips.map(entry => <Thumbnail key={entry.clip.id} entry={entry} rate={rate} cache={cache}
-      media={entry.clip.source.kind === 'media' ? media.get(entry.clip.source.media) : undefined}
-      current={entry.clip.id === current} selected={selected.has(entry.clip.id)} referenced={entry.clip.id === reference} text={text} offset={pictures[entry.clip.id] ?? 0}
-      onPick={pick} onText={cycle} onPicture={picture} graded={graded} />)}
+    {strip.pieces.map(piece => {
+      if (piece.kind === 'space') return <StripSpace key={piece.key} width={piece.width} />;
+      const entry = clips[piece.at];
+      return <Thumbnail key={entry.clip.id} entry={entry} rate={rate} cache={cache}
+        media={entry.clip.source.kind === 'media' ? media.get(entry.clip.source.media) : undefined}
+        current={entry.clip.id === current} selected={selected.has(entry.clip.id)} referenced={entry.clip.id === reference} text={text} offset={pictures[entry.clip.id] ?? 0}
+        onPick={pick} onText={cycle} onPicture={picture} graded={graded} />;
+    })}
   </ol>;
 }

@@ -909,8 +909,14 @@ of schema 5 that has one is refused, as one with `photos` is.
 - A stored `source` is `{kind:"media", media, in:{ticks,scale}}`,
   `{kind:"color", color:"#rrggbbaa"}`, `{kind:"title", text, style}`, or
   `{kind:"nested", timeline, track, in:{ticks,scale}}`: a track of another timeline of the
-  project, from a place in that timeline (`in`, from its first frame, in ticks of a `scale`
-  above 0). The timeline and its track are there (`missing`); the track is of the kind of the
+  project, from a place in that timeline (`in`, from its first frame, in ticks of the frames
+  of that timeline in 1024 parts: `scale` is its `rate.num * 1024`, so that each of its frames
+  is `rate.den * 1024` ticks, and else `scale` with `media_scale` the one asked). When the
+  rate of that timeline is changed (`set_timeline`), the `in` and the markers of every clip
+  cut from it are counted in the scale of the new rate in the same operation, at the same
+  frames of it, whose clips keep theirs (a place between two frames is rounded down to a
+  tick); a rate with no such scale is refused while a clip is cut from it (`out_of_range`,
+  `rate`). The timeline and its track are there (`missing`); the track is of the kind of the
   track of the clip (`wrong_track`, `what` `clip of a video track` or `clip of an audio
   track`); the clip shows nothing from before the first frame of that timeline
   (`out_of_range`, `source_in`), and may go on past its end; and that timeline does not show

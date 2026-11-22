@@ -31,6 +31,36 @@ use crate::time::{Rate, Time};
 /// before.
 pub const DEEPEST: u8 = 8;
 
+/// The parts that a frame of a timeline is counted in where a clip is cut from a track of it
+/// ([`crate::project::Source::Nested`]). The place where such a clip begins counts ticks of
+/// [`nested_scale`] of that timeline, `rate.num * PARTS` a second, so that each of its frames
+/// is a whole number of ticks, `rate.den * PARTS`, and a place between two of its frames, at
+/// which a clip that plays slower than it begins once it is slipped, is held to a tick.
+pub const PARTS: u32 = 1024;
+
+/// The scale that the place where a clip of a track of a timeline of `rate` begins is counted
+/// in ([`PARTS`]). None of a rate of more frames than it holds.
+#[must_use]
+pub fn nested_scale(rate: Rate) -> Option<u32> {
+    rate.num.checked_mul(PARTS)
+}
+
+/// The place `ticks`, in the scale of a timeline of `from` ([`nested_scale`]), as a place in
+/// that of the same timeline at `to`: at the same frame of it, and as far into that frame. The
+/// clips of a timeline keep their frames when its rate is changed, so what such a place shows
+/// stays. A place on a frame goes across exactly, both ways; one between two frames is rounded
+/// down to a tick of `to`.
+#[must_use]
+pub fn nested_place(ticks: i64, from: Rate, to: Rate) -> i64 {
+    let old = i128::from(from.den) * i128::from(PARTS);
+    let new = i128::from(to.den) * i128::from(PARTS);
+    let place = i128::from(ticks);
+    let (whole, part) = (place.div_euclid(old), place.rem_euclid(old));
+    let moved = whole * new + part * i128::from(to.den) / i128::from(from.den);
+    let most = if ticks < 0 { i64::MIN } else { i64::MAX };
+    i64::try_from(moved).unwrap_or(most)
+}
+
 /// What a clip is cut from, as far as its length, its picture and its sound go.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Footage {
@@ -96,13 +126,12 @@ impl Footage {
     /// track of picture has the size and the rate of the timeline, and no sound; a track of
     /// sound has the rate of samples of the timeline and its own channels, and no picture.
     ///
-    /// The scale is that of the place where the clip begins ([`Clip::source_in`]), whatever it
-    /// is above 0: no scale is asked of such a clip. One of the frames of the timeline in
-    /// 1024 parts (`rate.num * 1024`) makes each frame a whole number of ticks, and is what a
-    /// client should write; in any other the length is rounded down to a tick, as the place
-    /// of a frame is ([`Rate::ticks_of`]). A scale is not held to that here, since a clip
-    /// keeps its scale when the rate of the timeline that it is cut from is changed, and a
-    /// project in which that was done must still be read.
+    /// The scale is that of the place where the clip begins ([`Clip::source_in`]). A project
+    /// holds it to the frames of the timeline in [`PARTS`] parts ([`nested_scale`]; checked in
+    /// `check_nested` of [`crate::ops`], and kept when the rate of the timeline is changed),
+    /// which makes each frame a whole number of ticks; in any other, as in a project that was
+    /// not checked, the length is rounded down to a tick, as the place of a frame is
+    /// ([`Rate::ticks_of`]).
     ///
     /// None for a track of subtitles, of which no clip is cut, and for a timeline without a
     /// rate or a scale of 0, in which nothing is counted.

@@ -579,6 +579,15 @@ const fn at(ticks: i64) -> Time {
     }
 }
 
+/// A place `ticks` into a timeline of 25 frames a second, as a clip cut from a track of it
+/// begins at: in ticks of its frames in 1024 parts, 25600 a second.
+const fn frames(ticks: i64) -> Time {
+    Time {
+        ticks,
+        scale: 25600,
+    }
+}
+
 /// The sample with another timeline, `t2`, whose track `V2` holds the clips `c5`, over its
 /// frames 0 to 49, and `c6`, over 50 to 99, and whose track `V3` holds the clip `c7`; and,
 /// on a second track of picture of the sample's timeline, the clip `c4`, which is cut from
@@ -600,7 +609,7 @@ fn with_nested() -> Project {
         )]),
     ];
     project.timelines.push(other);
-    let nested = Clip::of_nested("c4", "t2", "V2", at(0), 0, 50);
+    let nested = Clip::of_nested("c4", "t2", "V2", frames(0), 0, 50);
     let above = Track::new("V9", TrackKind::Video).with_clips(vec![nested]);
     project.timelines[0].tracks.push(above);
     project
@@ -722,7 +731,7 @@ fn timelines_that_show_each_other_have_keys_all_the_same_and_the_same_made_twice
     // ends: a track is followed into what it shows no deeper than a bound.
     let ring = || {
         let mut project = with_nested();
-        let back = Clip::of_nested("c8", "t1", "V9", at(0), 100, 50);
+        let back = Clip::of_nested("c8", "t1", "V9", frames(0), 100, 50);
         project.timelines[1].tracks[0].clips.push(back);
         project
     };

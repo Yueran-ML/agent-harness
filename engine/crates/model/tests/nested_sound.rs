@@ -91,7 +91,7 @@ fn the_gain_of_a_piece_inside_another_timeline_is_that_of_both_clips() {
     let project = project(-6.0, -6.0);
     let pieces = within(&project);
     let piece = &pieces[0];
-    let middle = (piece.from + piece.to) / 2;
+    let middle = i64::midpoint(piece.from, piece.to);
     let half = 10f64.powf(-6.0 / 20.0);
     let both = half * half;
     #[allow(clippy::cast_possible_truncation, reason = "a gain")]

@@ -453,6 +453,7 @@ fn set_rate(rate: Rate) -> Op {
         height: None,
         sample_rate: None,
         start_timecode: None,
+        multicam: None,
     }
 }
 

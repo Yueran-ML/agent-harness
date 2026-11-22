@@ -102,8 +102,8 @@ fn a_project_of_this_schema_is_opened_with_one_parse_and_no_value_of_all_of_it()
     let bytes = file_of(&large(&Spec::of(Size::M), 6));
     let (_, counted) = opened(&bytes);
     assert!(counted.parsed <= MOST.parsed, "{counted:?}");
-    assert!(counted.valued <= MOST.valued, "{counted:?}");
-    assert!(counted.copies <= MOST.copies, "{counted:?}");
+    assert_eq!(counted.valued, MOST.valued, "{counted:?}");
+    assert_eq!(counted.copies, MOST.copies, "{counted:?}");
     assert_eq!(counted.parsed + counted.valued, 1, "it is read once");
 }
 

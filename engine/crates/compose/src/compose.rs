@@ -4217,7 +4217,8 @@ impl Compositor {
                 Source::Picture(..)
                 | Source::Between { .. }
                 | Source::Title(_)
-                | Source::Color(_) => None,
+                | Source::Color(_)
+                | Source::Scene(_) => None,
             };
             // A picture made of a scene of its own, shown as it is (of a layer without a
             // composition, or one that shows its source): its canvas, drawn before the

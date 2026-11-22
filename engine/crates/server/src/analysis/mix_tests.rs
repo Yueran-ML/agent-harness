@@ -370,7 +370,7 @@ async fn bins_asked_for_are_made_in_chunks_told_of_chunk_by_chunk_and_kept_offli
         .await
         .unwrap();
     assert_eq!(tail["to"], 30_100);
-    let refused = analysis
+    let Err(refused) = analysis
         .waveform(
             media,
             None,
@@ -382,7 +382,9 @@ async fn bins_asked_for_are_made_in_chunks_told_of_chunk_by_chunk_and_kept_offli
             }),
         )
         .await
-        .unwrap_err();
+    else {
+        panic!("a range beyond the file is refused");
+    };
     assert_eq!(refused.data.unwrap()["reason"], "range");
     analysis.stop();
 }

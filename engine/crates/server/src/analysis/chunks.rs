@@ -281,9 +281,10 @@ fn value(channels: u16, bins: Bins, peaks: &[u8], first: u64) -> Value {
 /// first chunk of `bins`.
 fn kept_channels(project: &Path, key: &str, bins: Bins) -> Option<u16> {
     let first = chunk_key(key, bins.from / CHUNK_BINS);
-    [key, first.as_str()]
+    let found = [key, first.as_str()]
         .into_iter()
-        .find_map(|name| cached_channels(&cache_path(project, "waveforms", name)?))
+        .find_map(|name| cached_channels(&cache_path(project, "waveforms", name)?));
+    found
 }
 
 /// The waveform of the whole file, where it is kept and fits one message.

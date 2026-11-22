@@ -4207,7 +4207,7 @@ fn renumber_nested(project: &mut Project, id: &str, from: Rate, to: Rate) {
     };
     let tracks = project.timelines.iter_mut().flat_map(|t| &mut t.tracks);
     for clip in tracks.flat_map(|track| &mut track.clips) {
-        if !clip.nested().is_some_and(|(timeline, _)| timeline == id) {
+        if clip.nested().is_none_or(|(timeline, _)| timeline != id) {
             continue;
         }
         if let Some(begins) = clip.source_in_mut() {

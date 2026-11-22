@@ -144,6 +144,7 @@ fn timeline(id: &str, tracks: Vec<Track>) -> Timeline {
         audio: columbina_model::TimelineAudio::default(),
         start_timecode: columbina_model::Timecode::ZERO,
         markers: vec![],
+        multicam: None,
     }
 }
 
@@ -313,8 +314,10 @@ async fn the_sound_of_camera_raw_is_heard_in_the_mix_of_its_timeline_as_it_plays
     // A sine at half scale on each side: -6.02 dBFS before the fader of A1.
     let strips = meters["strips"].as_array().unwrap();
     assert_eq!(strips[0]["owner"], json!({"track": "A1"}));
-    for side in 0..2 {
-        let bar = strips[0]["pre"][side]["bar"].as_f64().unwrap();
+    let sides = strips[0]["pre"].as_array().unwrap();
+    assert_eq!(sides.len(), 2, "{meters}");
+    for (side, level) in sides.iter().enumerate() {
+        let bar = level["bar"].as_f64().unwrap();
         assert!(
             (bar + 6.02).abs() <= METERED,
             "side {side}: {bar} dB, {meters}"

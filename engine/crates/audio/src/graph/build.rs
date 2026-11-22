@@ -1423,7 +1423,7 @@ impl Graph {
                     })
                     .map(|(clip, other)| (clip, other, outer.shift)),
             };
-            let Some((clip, of, shift)) = found else {
+            let Some((clip, inside, shift)) = found else {
                 continue;
             };
             // A clip with speed points inside another timeline is not played yet: the clip of
@@ -1456,7 +1456,7 @@ impl Graph {
                 None if pointed => None,
                 // Of a piece inside another timeline, the mapping of its clip there, read
                 // `shift` samples later on this one.
-                None => Mapping::new(clip, of).and_then(|mapping| mapping.shifted(shift)),
+                None => Mapping::new(clip, inside).and_then(|mapping| mapping.shifted(shift)),
             };
             // A clip that reads beyond what a count of samples holds is silent, and told of.
             let Some(mapping) =

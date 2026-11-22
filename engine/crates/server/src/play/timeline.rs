@@ -8,7 +8,8 @@ use std::sync::{mpsc, Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use columbina_compose::{
-    Compositor, Inner, LayerColor, Scene, SceneLayer, Source as LayerSource, Target, Text,
+    Compositor, Inner as SceneInner, LayerColor, Scene, SceneLayer, Source as LayerSource, Target,
+    Text,
 };
 use columbina_media::Hardware;
 use columbina_model::project::{Clip, Track, TrackKind};
@@ -2364,7 +2365,7 @@ impl Worker {
                 }
                 // A picture made of what a track of another timeline shows: its layers read by
                 // the reader of this track, by their own clips, as these are.
-                resolve::Content::Nested(nested) => {
+                (None, resolve::Content::Nested(nested)) => {
                     let shown = nested.frame;
                     let asked = (frame, blocking, scrubbing, until);
                     let (inner, inner_clips, within) =
@@ -2374,7 +2375,7 @@ impl Worker {
                     original |= within.original;
                     proxy |= within.proxy;
                     editable &= within.exact;
-                    let inner = Inner {
+                    let inner = SceneInner {
                         scene: inner,
                         clips: inner_clips,
                         frame: shown,
@@ -2594,7 +2595,7 @@ impl Worker {
                     within.exact &= below.exact;
                     within.original |= below.original;
                     within.proxy |= below.proxy;
-                    let inner = Inner {
+                    let inner = SceneInner {
                         scene: inner,
                         clips: inner_clips,
                         frame: shown,

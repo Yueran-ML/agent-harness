@@ -475,6 +475,7 @@ fn a_track_that_reads_ahead_never_gives_a_frame_of_another_tier_than_what_is_sho
         scrubbing: false,
         generation: 1,
         shown,
+        cached: None,
     };
     // Shown at half the size of the clip, it is read ahead at the half tier.
     reader.request(asked(Some((32, 18))));
@@ -564,6 +565,7 @@ fn a_clip_inside_another_timeline_is_read_ahead_by_its_own_id_with_its_own_raw_s
         scrubbing: false,
         generation: 1,
         shown: None,
+        cached: None,
     });
     let read = reader
         .wait(1, &want, true, Duration::from_secs(5))

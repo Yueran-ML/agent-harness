@@ -2474,6 +2474,7 @@ mod tests {
                     pan,
                     gain: envelope(t, track, clip, None, start, end),
                     pans,
+                    outer: None,
                 });
             }
         }

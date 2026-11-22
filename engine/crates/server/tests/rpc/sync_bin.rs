@@ -17,7 +17,7 @@ fn shoot() -> Project {
     });
     for (id, timecode) in [("m2", Some(90_025)), ("m3", None)] {
         let mut media = shoot.media[0].clone();
-        media.id = id.to_owned();
+        id.clone_into(&mut media.id);
         media.path = format!("C:/media/{id}.mov");
         media.name = format!("{id}.mov");
         media.facts.timecode = timecode.map(|frame| Timecode {

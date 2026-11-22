@@ -233,23 +233,23 @@ fn lut_names(value: &Value, under: bool, names: &mut BTreeSet<String>) {
 /// missing. A LUT written over under its name gives the keys of the project anew.
 fn luts_of(project: &Project, roots: &Roots) -> BTreeMap<String, String> {
     let mut names = BTreeSet::new();
-    let mut named = |thing: Result<Value, serde_json::Error>| {
+    let mut take = |thing: Result<Value, serde_json::Error>| {
         if let Ok(value) = thing {
             lut_names(&value, false, &mut names);
         }
     };
-    named(serde_json::to_value(&project.color));
+    take(serde_json::to_value(&project.color));
     for media in &project.media {
-        named(serde_json::to_value(media));
+        take(serde_json::to_value(media));
     }
     for group in &project.groups {
-        named(serde_json::to_value(group));
+        take(serde_json::to_value(group));
     }
     for timeline in &project.timelines {
         for clip in timeline.tracks.iter().flat_map(|track| &track.clips) {
-            named(serde_json::to_value(&clip.grade));
+            take(serde_json::to_value(&clip.grade));
         }
-        named(serde_json::to_value(&timeline.grade));
+        take(serde_json::to_value(&timeline.grade));
     }
     names
         .into_iter()

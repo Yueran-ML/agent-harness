@@ -151,15 +151,15 @@ pub(super) fn source_overwrite(
 }
 
 /// A track that is named: one of `kind` that is not locked.
-fn named(work: &Work, id: &Id, kind: TrackKind) -> Result<Id, EditError> {
+fn named(work: &Work, id: &str, kind: TrackKind) -> Result<Id, EditError> {
     let track = work.open(id)?;
     if track.kind != kind {
         return Err(EditError::Op(OpError::WrongKind {
-            track: id.clone(),
+            track: id.to_owned(),
             kind: track.kind,
         }));
     }
-    Ok(id.clone())
+    Ok(id.to_owned())
 }
 
 /// The first track of `kind` after the one at `above` among the tracks of the timeline (or the

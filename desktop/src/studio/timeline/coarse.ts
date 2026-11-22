@@ -17,20 +17,33 @@ import { laneIndex, laneRange, type Item } from './clipIndex';
  *
  * - A lane goes coarse where it has more than `enterCount` things in the window and they have
  *   less than `enterPx` pixels each on average; it comes back where it has fewer than
- *   `leaveCount` or they have more than `leavePx` each. An edge of a clip is taken hold of within
- *   six pixels, a third of a narrow one (`hitClip`), and a name needs more than that to be read:
- *   under eight pixels a clip can neither be read nor be trimmed with any certainty. A step of
- *   the zoom keys is a quarter, and twelve is half as much again as eight, so one step out and
- *   one step in never go from one drawing to the other and back.
+ *   `leaveCount` or they have more than `leavePx` each. Things that follow one another fill the
+ *   window, about 1900 pixels for a view of 956: more than sixty-four of them are under thirty
+ *   pixels each, so on a lane as a film has it the count decides, and the width only keeps as
+ *   elements a lane whose few things lie far apart. Under thirty-two pixels a clip shows a name of
+ *   a letter or two and no gain line (`CLIP_DETAIL`): a block, which the canvas draws as well. A
+ *   step of the zoom keys is a quarter: sixty-four things are fifty-one a step in, still more than
+ *   forty-eight, and thirty-two pixels are forty, under forty-eight; so one step out and one step
+ *   in never go from one drawing to the other and back.
  * - No lane with `enterCount` things or fewer in the window goes coarse of itself, however
  *   narrow they are: that many elements cost little, and a short timeline stays what it was at
  *   every zoom.
  * - Whatever the lanes say of themselves, the lanes that are drawn have no more than `budget`
  *   elements between them: where they would have more, the lanes with the most go coarse until
  *   they do not, and such a lane comes back only where there is room for it under `relief`.
+ *
+ * The budget is what keeps a draw near a frame of 60 Hz. Measured on the film of 8000 clips
+ * (2026-11-21, jsdom, `large-project.perf.test.tsx`), 441 to 597 elements of the weight they had
+ * then, 15 to 20 nodes each, drew a scroll or a zoom at 175 to 205 ms at the 95th percentile:
+ * about 0.35 ms an element. At the widths of such a zoom, ten to seventy pixels, a clip is now one
+ * to six nodes (by reading; eighteen only where it is 64 pixels wide or more, see `CLIP_DETAIL`),
+ * and one that the window holds whole is not drawn again by a scroll. Taken at a fifth of the
+ * cost, 0.07 ms (an estimate, until the perf test is run), 240 elements are 17 ms, a frame. 240
+ * also holds every clip of the film with three minutes in the window (about 210, a hundred to
+ * two hundred and thirty pixels each, where names are read), so that zoom stays all elements.
  */
 export const COARSE = {
-  enterPx: 8, leavePx: 12, enterCount: 128, leaveCount: 96, budget: 600, relief: 450,
+  enterPx: 32, leavePx: 48, enterCount: 64, leaveCount: 48, budget: 240, relief: 180,
   /** How near a press must be to something narrow to be a press on it, in pixels. */
   hitPx: 3,
   /** Things narrower than this many pixels of the canvas are run together where they touch. */

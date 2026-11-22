@@ -13,22 +13,25 @@ import { memo, type FunctionComponent } from 'react';
 import { act, cleanup, fireEvent, render } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Timeline } from '../src/studio/timeline/Timeline';
+import { scrollWindow } from '../src/studio/timeline/geometry';
 import { TILE } from '../src/studio/timeline/Waveform';
 import { media } from './timeline-fixture';
 import { bigTimeline, readyBridge } from './timeline-perf-fixture';
 import { likeABrowser } from './mounted';
 
 const drawn = vi.hoisted(() => ({ rows: 0, clips: 0, ticks: 0, toolbar: 0, columns: 0 }));
-/** A component of a module, drawn as it is (a memo component stays one) and counted under `name` each time it is drawn. */
-async function counted(original: () => Promise<Record<string, unknown>>, exported: string, name: keyof typeof drawn) {
+/** The clips drawn, by id, in the order they were drawn. */
+const drawnClips = vi.hoisted(() => [] as string[]);
+/** A component of a module, drawn as it is (a memo component stays one) and counted under `name` each time it is drawn; `seen` is told what it was drawn with. */
+async function counted(original: () => Promise<Record<string, unknown>>, exported: string, name: keyof typeof drawn, seen?: (props: object) => void) {
   const real = await original();
   const component = real[exported] as FunctionComponent<object> & { type?: FunctionComponent<object> };
   const inner = component.type ?? component;
-  const drawing = (props: object) => { drawn[name]++; return inner(props); };
+  const drawing = (props: object) => { drawn[name]++; seen?.(props); return inner(props); };
   return { ...real, [exported]: component.type ? memo(drawing) : drawing };
 }
 vi.mock('../src/studio/timeline/TrackRow', original => counted(original, 'TrackRow', 'rows'));
-vi.mock('../src/studio/timeline/ClipView', original => counted(original, 'ClipView', 'clips'));
+vi.mock('../src/studio/timeline/ClipView', original => counted(original, 'ClipView', 'clips', props => { drawnClips.push((props as { clip: { id: string } }).clip.id); }));
 vi.mock('../src/studio/timeline/RulerTicks', original => counted(original, 'RulerTicks', 'ticks'));
 vi.mock('../src/studio/timeline/Toolbar', original => counted(original, 'Toolbar', 'toolbar'));
 // Each column of a waveform asks for its peaks, a channel at a time: counted, the work of drawing waveforms.
@@ -62,8 +65,8 @@ async function mount() {
     fireEvent.scroll(scroll);
     act(() => { const frame = pending; pending = null; frame?.(0); });
   };
-  const reset = () => { for (const name of Object.keys(drawn) as (keyof typeof drawn)[]) drawn[name] = 0; };
-  return { view, tree, scrollTo, root, reset };
+  const reset = () => { for (const name of Object.keys(drawn) as (keyof typeof drawn)[]) drawn[name] = 0; drawnClips.length = 0; };
+  return { view, tree, scrollTo, root, reset, model: props.timeline };
 }
 
 describe('a thousand-clip timeline', () => {
@@ -82,7 +85,7 @@ describe('a thousand-clip timeline', () => {
   });
 
   it('draws nothing of the tracks again for a scroll within half a view, and keeps the waveform tiles it has drawn when it crosses one', async () => {
-    const { scrollTo, root, reset } = await mount();
+    const { scrollTo, root, reset, model } = await mount();
     reset();
     for (const left of [60, 150, 333, 470]) scrollTo(left);
     expect(drawn).toEqual({ rows: 0, clips: 0, ticks: 0, toolbar: 0, columns: 0 });
@@ -99,6 +102,17 @@ describe('a thousand-clip timeline', () => {
     expect(kept.length).toBeGreaterThan(0);
     // Each new tile has TILE / 2 columns of two channels, TILE peaks asked for: no more than that is worked out.
     expect(drawn.columns).toBeLessThanOrEqual(added * TILE);
+    // Of the clips, only those that the window came to, or whose part in it changed, were drawn again: none that both windows hold whole.
+    const whole = (left: number) => {
+      const { from, to } = scrollWindow(left, WIDTH, 4);
+      return new Set(model.tracks.flatMap(track => (track.kind === 'subtitle' ? [] : track.clips))
+        .filter(each => each.start >= from && each.start + each.length <= to).map(each => each.id));
+    };
+    const before = whole(470);
+    const held = [...whole(500)].filter(id => before.has(id));
+    expect(held.length).toBeGreaterThan(0);
+    expect(drawnClips.length).toBeGreaterThan(0);
+    expect(drawnClips.filter(id => held.includes(id))).toEqual([]);
     // A zoom draws the ruler and the tracks again, and not the bar.
     reset();
     fireEvent.keyDown(root, { key: '=', ctrlKey: true });

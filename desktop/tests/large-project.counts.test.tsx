@@ -15,6 +15,7 @@
 import { cleanup } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { emptyGrade, type ClipTrack, type Track } from '../src/studio/engine';
+import { COARSE } from '../src/studio/timeline/coarse';
 import { duration, fitZoom } from '../src/studio/timeline/geometry';
 import { poolStage, timelineStage, VIEW } from './large-project-stage';
 import { clip } from './timeline-fixture';
@@ -39,27 +40,41 @@ const TODAY = {
    * Clips in the DOM at 4 px a frame: the window is two views, 479 frames (`scrollWindow`), and each track draws every clip
    * of it (`TrackRow.tsx:59`). A window of 479 frames meets at most 5 slots of a video track (144 frames or more each) and 3
    * of an audio track (258 or more): 8 × 5 + 24 × 3. About 50 are expected.
-   * P6 (timeline: coarse drawing at low zoom, windowing of tracks); target ≤ 600 clip nodes at any zoom, which this zoom meets.
+   * P6 (timeline: coarse drawing at low zoom, windowing of tracks); target ≤ `COARSE.budget` (240) clip elements at any zoom, which this zoom meets.
    */
   clipsAtUsualZoom: 112, // from reading, to be set by the first run
   /**
    * Clips in the DOM at 0.4 px a frame: the window is 4780 frames, three minutes and a third, a 45th of the film, and
    * holds a 45th of the clips of each track and one more: about 210 are expected (no more than 760 can be).
-   * P6; target ≤ 600 clip nodes at any zoom, which this zoom meets.
+   * P6; target ≤ 240 clip elements at any zoom (`COARSE.budget`, chosen to hold this zoom whole), which this zoom meets.
    */
-  clipsAtThreeMinutes: 260, // from reading, to be set by the first run
+  clipsAtThreeMinutes: 240, // from reading (about 210), to be set by the first run
   /**
    * Clips in the DOM at 0.04 px a frame: the window is 47800 frames, 33 minutes, 22% of the film: about 1800 are expected
    * (22% of 8000 and one more of each of the 32 tracks).
-   * P6 (timeline: coarse drawing at low zoom, windowing of tracks); target ≤ 600 clip nodes at any zoom.
+   * P6 (timeline: coarse drawing at low zoom, windowing of tracks); target ≤ 240 clip elements at any zoom. The lanes of
+   * picture have some 83 clips each in the window, more than `COARSE.enterCount`, and go coarse of themselves; of those of
+   * sound, the budget keeps as elements no more than it allows.
    */
-  clipsAtHalfAnHour: 600, // 597 at the first run (2026-11-21), of the 1806 that the window holds
+  clipsAtHalfAnHour: 240, // 597 at the first run (2026-11-21), with a budget of 600; now the budget, from reading
   /**
    * Clips in the DOM with the whole film in view (Shift+Z, 916 px for 216000 frames): the window is wider than the film,
    * so every clip of every track is drawn (`geometry.ts:68-72`, `TrackRow.tsx:59`): all 8000.
-   * P6 (timeline: coarse drawing at low zoom, windowing of tracks); target ≤ 600 clip nodes at any zoom.
+   * P6 (timeline: coarse drawing at low zoom, windowing of tracks); target ≤ 240 clip elements at any zoom.
    */
-  clipsOfWholeFilm: 600, // 0 at the first run (2026-11-21): every lane is drawn coarsely
+  clipsOfWholeFilm: 240, // 0 at the first run (2026-11-21): every lane is drawn coarsely
+  /**
+   * The nodes of a clip element at 4 px a frame, on average: a clip of picture is its block and its name (2); one of sound
+   * is those, the box of its waveform with the tiles that the window covers (up to five, an svg and two paths each), and
+   * the gain line with the fades (12), up to 30. All of it can be seen at that width; it is as many as before.
+   */
+  nodesPerClipAtUsualZoom: 30, // from reading, to be set by the first run
+  /**
+   * The nodes of a clip element with half an hour in the window, on average. The clips of sound there are 16 to 66 px
+   * wide: under 20 a block and a waveform of one tile (5), to 64 with the name as well (6), 18 only from 64 px on (a few
+   * of them). Before, every clip of sound mounted 18 here, and 597 elements were some 8800 nodes (2026-11-21).
+   */
+  nodesPerClipAtHalfAnHour: 8, // from reading (about 6.4), to be set by the first run
   /**
    * Track rows in the DOM: every track has one, whatever the view shows (`Timeline.tsx:557`): 8 of picture and 24 of sound.
    * P6 (timeline: coarse drawing at low zoom, windowing of tracks); target: the tracks that a view shows, and a few more.
@@ -160,7 +175,7 @@ describe('the timeline of a film of 8000 clips', () => {
   it('holds in the DOM no more clips than were counted of it at each zoom, from two views at its usual zoom to the whole film in view', async () => {
     const film = bigTimeline(L_TIMELINE);
     const stage = await timelineStage(film, MIDDLE);
-    const seen = (zoom: string) => ({ zoom, scale: stage.scale(), clips: stage.clips(), coarse: stage.coarse(), held: stage.held(), tracks: stage.rows() });
+    const seen = (zoom: string) => ({ zoom, scale: stage.scale(), clips: stage.clips(), coarse: stage.coarse(), held: stage.held(), tracks: stage.rows(), clipNodes: stage.clipNodes() });
     const said = (level: ReturnType<typeof seen>) => `${level.clips} clips in the DOM and ${level.coarse} lanes drawn coarsely at ${level.zoom} (${level.scale} px a frame), where the window holds ${level.held} clips of the film`;
     // The playhead, in the middle of the film, is brought to the middle of the view: a zoom keeps it there, so that the window is in the film on both sides.
     stage.scrollTo(MIDDLE * 4 - VIEW / 2);
@@ -184,6 +199,24 @@ describe('the timeline of a film of 8000 clips', () => {
     expect(minutes.clips, said(minutes)).toBeLessThanOrEqual(TODAY.clipsAtThreeMinutes);
     expect(halfHour.clips, said(halfHour)).toBeLessThanOrEqual(TODAY.clipsAtHalfAnHour);
     expect(whole.clips, said(whole)).toBeLessThanOrEqual(TODAY.clipsOfWholeFilm);
+    // No zoom holds more clip elements than the lanes may have between them.
+    for (const level of [usual, minutes, halfHour, whole]) expect(level.clips, said(level)).toBeLessThanOrEqual(COARSE.budget);
+  }, LONG);
+
+  it('holds the nodes of a clip element under what was counted of it, at its usual zoom and with half an hour in the window', async () => {
+    const stage = await timelineStage(bigTimeline(L_TIMELINE), MIDDLE);
+    stage.scrollTo(MIDDLE * 4 - VIEW / 2);
+    const usual = { clips: stage.clips(), nodes: stage.clipNodes() };
+    stage.zoomBy(0.1);
+    stage.zoomBy(0.1);
+    expect(stage.scale()).toBeCloseTo(0.04, 6);
+    const halfHour = { clips: stage.clips(), nodes: stage.clipNodes() };
+    console.log(JSON.stringify({ name: 'L timeline: nodes of the clip elements', usual, halfHour }));
+    // Some clips are elements at both zooms: else there would be nothing to count.
+    expect(usual.clips).toBeGreaterThan(0);
+    expect(halfHour.clips).toBeGreaterThan(0);
+    expect(usual.nodes / usual.clips, `${usual.nodes} nodes in ${usual.clips} clips at 4 px a frame`).toBeLessThanOrEqual(TODAY.nodesPerClipAtUsualZoom);
+    expect(halfHour.nodes / halfHour.clips, `${halfHour.nodes} nodes in ${halfHour.clips} clips with half an hour in the window`).toBeLessThanOrEqual(TODAY.nodesPerClipAtHalfAnHour);
   }, LONG);
 
   it('holds in the DOM no more track rows than were counted of it', async () => {

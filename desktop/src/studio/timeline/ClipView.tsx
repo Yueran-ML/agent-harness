@@ -7,6 +7,7 @@ import { percentOf } from '../retime';
 import { timecode } from '../timecode';
 import { TimelineClock } from './clock';
 import { ClipKeyMarks } from './ClipKeyMarks';
+import type { ClipDetail } from './clipDetail';
 import { spanStyle } from './geometry';
 import { NestedTimelines, nestedName, type TimelineNames } from './nested';
 import { OpenRetimeControls } from './useRetimeControls';
@@ -63,10 +64,17 @@ export const shownKind = (clip: Clip, track: 'video' | 'audio'): string => (clip
  * nothing while the Retime Controls of the clip are open). The controls are not here: the timeline
  * lays them over the clips that they are open on (`RetimeBars`), so a clip without speed points
  * has no part of them, and mounts nothing for them.
+ *
+ * What of it is drawn is said by `detail`, from the pixels it is wide (see `clipDetail`): a narrow
+ * clip is its block, which says its name as its label, and mounts no name, badge, waveform, mark
+ * of its keys, nor what the page draws inside it (`children`). Its lane gives the gain line and the
+ * fades (`overlay`) only to a clip wide enough for them. A clip told no detail draws everything.
  */
-export const ClipView = memo(function ClipView({ clip, kind, media, rate, scale = 0, from, to, waves, selected = false, children, overlay }: {
+export const ClipView = memo(function ClipView({ clip, kind, media, rate, scale = 0, from, to, waves, selected = false, detail = 3, children, overlay }: {
   clip: Clip; kind: 'video' | 'audio'; media: Media | undefined; rate: Rate; scale?: number; from: number; to: number; waves: Waveforms;
   selected?: boolean;
+  /** What of the clip is drawn, by its width on the screen (see `clipDetail`): everything where it is not said. */
+  detail?: ClipDetail;
   /** Page-specific drawing inside the same editable clip (Fairlight channel lanes, T19 overlays). */
   children?: ReactNode;
   overlay?: ReactNode;
@@ -80,17 +88,19 @@ export const ClipView = memo(function ClipView({ clip, kind, media, rate, scale 
   const type = shownKind(clip, kind);
   // Media of camera raw that cannot be read now (its plugin is not installed, or failed) is marked as it is in the pool.
   const unread = rawProblem(useContext(RawStatusContext).states, clip.source.kind === 'media' ? clip.source.media : null);
+  // A clip too narrow for its name to show says it as its label, so that it is called by it all the same.
+  const named = detail >= 2;
   return <div className="timeline-clip" data-clip={clip.id} data-kind={type} data-enabled={clip.enabled} data-raw={unread?.state} role="option" aria-selected={selected}
-    style={spanStyle(clip.start, clip.length)}
+    aria-label={named ? undefined : name} style={spanStyle(clip.start, clip.length)}
     title={`${name} · ${timecode(clip.start, clock)} – ${timecode(clip.start + clip.length, clock)}`}>
-    <span className="timeline-clip-name">{name}</span>
-    {clip.retime ? <RetimedSpeeds clip={clip.id} retime={clip.retime} />
-      : changedSpeed && <span className="timeline-clip-speed">{clip.reverse ? '−' : ''}{Number((clip.speed.num / clip.speed.den).toFixed(3))}×</span>}
-    {children ?? (kind === 'audio' && media?.facts.audio && clip.source.kind === 'media' && <Waveform cache={waves} media={clip.source.media} clip={clip} rate={rate} scale={scale}
-      from={Math.max(from, clip.start)} to={Math.min(to, clip.start + clip.length)} />)}
-    {unread && <RawMark media={unread.id} className="timeline-clip-raw" />}
+    {named && <span className="timeline-clip-name">{name}</span>}
+    {named && (clip.retime ? <RetimedSpeeds clip={clip.id} retime={clip.retime} />
+      : changedSpeed && <span className="timeline-clip-speed">{clip.reverse ? '−' : ''}{Number((clip.speed.num / clip.speed.den).toFixed(3))}×</span>)}
+    {detail >= 1 && (children ?? (kind === 'audio' && media?.facts.audio && clip.source.kind === 'media' && <Waveform cache={waves} media={clip.source.media} clip={clip} rate={rate} scale={scale}
+      from={Math.max(from, clip.start)} to={Math.min(to, clip.start + clip.length)} />))}
+    {named && unread && <RawMark media={unread.id} className="timeline-clip-raw" />}
     {overlay}
-    {/* The keys of its transform and crop: nothing is mounted for a clip that has none. */}
-    {kind === 'video' && hasKeys(clip) && <ClipKeyMarks clip={clip} media={media} rate={rate} />}
+    {/* The keys of its transform and crop: nothing is mounted for a clip that has none, or that is too narrow to show them. */}
+    {named && kind === 'video' && hasKeys(clip) && <ClipKeyMarks clip={clip} media={media} rate={rate} />}
   </div>;
 });

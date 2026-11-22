@@ -30,7 +30,7 @@ const room = () => all('.timeline-track, .timeline-track-gap').reduce((sum, each
 const mostRows = (height: number) => Math.ceil((height + TRACK_STEP + 2 * TRACK_OVERSCAN) / ROW) + 1;
 
 describe.each<[string, FilmShape, number]>([['a feature film of 8000 clips on 32 tracks', FILM_L, 32], ['the largest, 20 000 clips on 60 tracks', FILM_XL, 60]])('%s', (_name, shape, clipTracks) => {
-  it('has no more than six hundred clips as elements and only the tracks in view, from the zoom it opens at to the whole film', async () => {
+  it('has no more clips as elements than the budget of its lanes and only the tracks in view, from the zoom it opens at to the whole film', async () => {
     aBrowser(WIDTH, HEIGHT);
     const film: TimelineModel = { ...filmTimeline(shape), markers: [{ id: 'm1', at: 100, length: 0, color: 'red', name: '', note: '' }] };
     const tracks = clipTracks + 1;

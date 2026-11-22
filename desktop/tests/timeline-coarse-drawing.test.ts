@@ -38,31 +38,32 @@ describe('which lanes are drawn coarsely', () => {
   });
 
   it('takes a lane with many narrow clips, and neither one with few nor one whose clips are wide', () => {
-    expect([...drawings(NONE, [lane('many', 400, 3), lane('few', COARSE.enterCount, 0.01), lane('wide', 400, COARSE.enterPx)])]).toEqual(['many']);
+    expect([...drawings(NONE, [lane('many', 400, 3), lane('few', COARSE.enterCount, 0.01), lane('wide', 100, COARSE.enterPx)])]).toEqual(['many']);
   });
 
-  it('never takes a lane with a hundred and twenty-eight clips or fewer in the window, however far the timeline is zoomed out', () => {
-    // What every timeline of the older tests has: a lane of a thousand clips shows a handful at a time, and a short one all its few.
-    for (const each of [1e-6, 0.5, 4, 40]) for (const count of [1, 20, 100, COARSE.enterCount]) {
+  it('never takes a lane with sixty-four clips or fewer in the window, however far the timeline is zoomed out', () => {
+    // What a short timeline has: all its few clips, at any zoom.
+    for (const each of [1e-6, 0.5, 4, 40]) for (const count of [1, 20, 48, COARSE.enterCount]) {
       expect(drawings(NONE, [lane('v1', count, each)])).toBe(NONE);
     }
   });
 
   it('keeps a lane as it is between the two thresholds, so that a step of zoom out and one back change it at most once', () => {
-    const coarse = drawings(NONE, [lane('v1', 400, 7.9)]);
+    // Eighty clips of under thirty-two pixels each: more than sixty-four, and narrow.
+    const coarse = drawings(NONE, [lane('v1', 80, 31.9)]);
     expect([...coarse]).toEqual(['v1']);
-    // Zoomed in by a quarter: under twelve pixels each, it stays coarse; and a lane that was never coarse stays fine there.
-    expect(drawings(coarse, [lane('v1', 320, 7.9 * 1.25)])).toBe(coarse);
-    expect(drawings(NONE, [lane('v1', 320, 7.9 * 1.25)])).toBe(NONE);
-    expect([...drawings(coarse, [lane('v1', 250, 12.1)])]).toEqual([]);
+    // Zoomed in by a quarter: sixty-four clips of under forty-eight pixels each, it stays coarse; and a lane that was never coarse stays fine there.
+    expect(drawings(coarse, [lane('v1', 64, 31.9 * 1.25)])).toBe(coarse);
+    expect(drawings(NONE, [lane('v1', 64, 31.9 * 1.25)])).toBe(NONE);
+    expect([...drawings(coarse, [lane('v1', 50, 48.1)])]).toEqual([]);
     // It comes back too where few are left in the window, however narrow.
     expect([...drawings(coarse, [lane('v1', COARSE.leaveCount - 1, 2)])]).toEqual([]);
     expect(drawings(coarse, [lane('v1', COARSE.leaveCount, 2)])).toBe(coarse);
   });
 
   it('holds what is drawn as elements under the budget: the lanes with the most go coarse, whatever they say of themselves', () => {
-    // Twelve lanes of sixty to seventy-one clips of forty pixels each: none is narrow, and together they are 786 elements.
-    const lanes = Array.from({ length: 12 }, (_, at) => lane(`a${at}`, 60 + at, 40));
+    // Twelve lanes of twenty to thirty-one clips of forty pixels each: none has many, none is narrow, and together they are 306 elements.
+    const lanes = Array.from({ length: 12 }, (_, at) => lane(`a${at}`, 20 + at, 40));
     const coarse = drawings(NONE, lanes);
     const elements = lanes.filter(each => !coarse.has(each.id)).reduce((sum, each) => sum + each.count, 0);
     expect(elements).toBeLessThanOrEqual(COARSE.budget);
@@ -70,7 +71,7 @@ describe('which lanes are drawn coarsely', () => {
     // Looked at again with nothing changed, nothing changes: no lane goes back and forth.
     expect(drawings(coarse, lanes)).toBe(coarse);
     // They come back only where there is room for them well under the budget.
-    // With a2 to a8 as elements, 455 of them, there is none; with a8 alone, there is for all three.
+    // With a2 to a8 as elements, 175 of them, there is none; with a8 alone, there is for all three.
     expect(drawings(coarse, lanes.slice(2))).toBe(coarse);
     expect([...drawings(coarse, lanes.slice(8))]).toEqual([]);
   });

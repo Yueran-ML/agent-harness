@@ -5,8 +5,12 @@ a one ``video_info`` gives an overview, whose size does not grow with the clips 
 the project, and its timelines, clips, media and bins a page at a time, with filters. A small
 project (:func:`small`) is still told whole, as it was.
 
-The engine gives a project whole (``project.get``) and nothing of it by ranges, so the counts,
-the filters and the pages are worked out here, over the project as it was read once.
+The overview, the timelines and the bins are told from the engine's ``project.summary``, which
+does not grow with the clips and the media either; the clips and the media of a page are the
+engine's (``timeline.clips``, ``media.list``), so that a large project is never read whole. What
+the engine does not do as ``video_info`` tells it is done here: the counts of the tracks by kind
+are in the order of the tracks, the ids that a refusal could have meant are named from the
+summary, and a page holds :data:`PAGE` items unless the call says otherwise.
 """
 
 import json
@@ -29,16 +33,19 @@ __all__ = [
     "Asked",
     "InfoError",
     "Items",
+    "angles_of",
+    "bin_checked",
     "bins_found",
     "checked",
     "clip_told",
-    "clips_found",
-    "media_found",
+    "limit_of",
     "overview",
+    "paged",
     "sliced",
     "small",
     "timeline_row",
     "timelines_found",
+    "track_checked",
     "written",
 ]
 
@@ -160,38 +167,33 @@ def written(value: object) -> str:
     return json.dumps(value, ensure_ascii=False)
 
 
-def _rows(track: Mapping[str, Any]) -> list[dict[str, Any]]:
-    """The clips of a track of picture or of sound, or the cues of a track of subtitles."""
-    rows: list[dict[str, Any]] = track.get("clips", track.get("cues", []))
-    return rows
+def _held(track: Mapping[str, Any]) -> int:
+    """How many clips a track of the summary holds, or cues if it is of subtitles."""
+    return int(track.get("cues" if track["kind"] == "subtitle" else "clips", 0))
 
 
-def small(project: Mapping[str, Any], timelines: Sequence[Mapping[str, Any]]) -> bool:
-    """Whether a project is told whole: few clips on the timelines asked for, and few media."""
-    rows = sum(len(_rows(track)) for timeline in timelines for track in timeline["tracks"])
-    return rows <= SMALL_CLIPS and len(project["media"]) <= SMALL_MEDIA
+def small(summary: Mapping[str, Any], timelines: Sequence[Mapping[str, Any]]) -> bool:
+    """Whether a project is told whole: few clips on the timelines asked for, and few media.
 
-
-def _frames(timeline: Mapping[str, Any]) -> int:
-    """How many frames a timeline lasts: where the last of its clips and cues ends."""
-    return max(
-        (one["start"] + one["length"] for track in timeline["tracks"] for one in _rows(track)),
-        default=0,
-    )
+    ``timelines`` are those of ``summary`` (``project.summary``) that are asked for.
+    """
+    rows = sum(_held(track) for timeline in timelines for track in timeline["tracks"])
+    counts: Mapping[str, Any] = summary["counts"]
+    return rows <= SMALL_CLIPS and int(counts["media"]) <= SMALL_MEDIA
 
 
 def _track_row(track: Mapping[str, Any]) -> dict[str, Any]:
     """A track in short: how many clips or cues it has, and the frames that they lie within."""
-    rows = _rows(track)
+    counted = "cues" if track["kind"] == "subtitle" else "clips"
     row: dict[str, Any] = {
         "id": track["id"],
         "kind": track["kind"],
         "name": track.get("name", ""),
-        "cues" if track["kind"] == "subtitle" else "clips": len(rows),
+        counted: _held(track),
     }
-    if rows:
-        row["from"] = min(one["start"] for one in rows)
-        row["to"] = max(one["start"] + one["length"] for one in rows)
+    if track.get("from") is not None:
+        row["from"] = track["from"]
+        row["to"] = track["to"]
     if track.get("enabled") is False:
         row["enabled"] = False
     if track.get("locked"):
@@ -199,17 +201,45 @@ def _track_row(track: Mapping[str, Any]) -> dict[str, Any]:
     return row
 
 
+def angles_of(timeline: Mapping[str, Any]) -> list[dict[str, Any]] | None:
+    """The angles of a timeline that is a multicam container; ``None`` of one that is not.
+
+    A timeline is a container where it says so (``multicam``, which this version of the engine
+    does not write yet, so it is read as it may come): its own ``angles`` where the mark lists
+    them, else each of its tracks of picture, as an angle of a multicam clip of DaVinci Resolve
+    is a track of its timeline, named as the track is.
+    """
+    mark: Any = timeline.get("multicam")
+    if isinstance(mark, Mapping):
+        listed: Any = cast("Mapping[str, Any]", mark).get("angles")
+        if isinstance(listed, list):
+            return [
+                dict(cast("Mapping[str, Any]", one))
+                for one in cast("list[Any]", listed)
+                if isinstance(one, Mapping)
+            ]
+    elif not mark:
+        return None
+    tracks = cast("list[Mapping[str, Any]]", timeline.get("tracks") or [])
+    return [
+        {"track": one["id"], "name": one.get("name", "")}
+        for one in tracks
+        if one.get("kind") == "video"
+    ]
+
+
 def timeline_row(timeline: Mapping[str, Any], *, tracks: bool) -> dict[str, Any]:
-    """A timeline in short, with its tracks one by one where ``tracks`` says so.
+    """A timeline of the summary in short, with its tracks one by one where ``tracks`` says so.
 
     ``frames`` is how long it lasts and ``duration`` that as a timecode from nothing;
     ``starts_at`` is the timecode that it starts at, where it says one, as the whole listing
-    writes it. ``tracks_by_kind`` counts its tracks; of more than :data:`TRACKS_TOLD` tracks
-    the first are told, and ``tracks_more`` how many are not.
+    writes it. ``tracks_by_kind`` counts its tracks in their order; of more than
+    :data:`TRACKS_TOLD` tracks the first are told, and ``tracks_more`` how many are not. A
+    multicam container has its ``angles`` (:func:`angles_of`).
     """
     rate = edits.Rate.model_validate(timeline["rate"])
     listed: list[dict[str, Any]] = timeline["tracks"]
-    frames = _frames(timeline)
+    frames = int(timeline["frames"])
     row: dict[str, Any] = {
         "id": timeline["id"],
         "name": timeline.get("name", ""),
@@ -222,12 +252,15 @@ def timeline_row(timeline: Mapping[str, Any], *, tracks: bool) -> dict[str, Any]
     if timeline.get("start_timecode") is not None:
         row["start_timecode"] = timeline["start_timecode"]
         row["starts_at"] = markers.timecode_text(markers.start_of(timeline), rate)
-    row["clips"] = sum(len(_rows(track)) for track in listed if track["kind"] != "subtitle")
-    cues = sum(len(_rows(track)) for track in listed if track["kind"] == "subtitle")
+    row["clips"] = sum(_held(track) for track in listed if track["kind"] != "subtitle")
+    cues = sum(_held(track) for track in listed if track["kind"] == "subtitle")
     if cues:
         row["cues"] = cues
-    row["markers"] = len(timeline.get("markers") or [])
+    row["markers"] = int(timeline.get("markers") or 0)
     row["tracks_by_kind"] = dict(Counter(str(track["kind"]) for track in listed))
+    angles = angles_of(timeline)
+    if angles is not None:
+        row["angles"] = angles
     if tracks:
         row["tracks"] = [_track_row(track) for track in listed[:TRACKS_TOLD]]
         if len(listed) > TRACKS_TOLD:
@@ -235,90 +268,99 @@ def timeline_row(timeline: Mapping[str, Any], *, tracks: bool) -> dict[str, Any]
     return row
 
 
-def _bin_rows(
-    project: Mapping[str, Any], bins: Sequence[Mapping[str, Any]]
-) -> list[dict[str, Any]]:
-    """Bins as the project holds them, each with how many media and bins are directly in it."""
-    media = Counter(str(item.get("bin")) for item in project["media"] if item.get("bin"))
-    inner = Counter(str(one.get("parent")) for one in project["bins"] if one.get("parent"))
-    return [{**one, "media": media[str(one["id"])], "bins": inner[str(one["id"])]} for one in bins]
+def _bin_rows(bins: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
+    """Bins of the summary as the project writes them, with what is directly in each.
+
+    ``media`` and ``bins`` are how many media and bins are directly in it.
+    """
+    return [
+        {
+            "id": one["id"],
+            "name": one["name"],
+            "parent": one.get("parent"),
+            "media": one["media"],
+            "bins": one["bins"],
+        }
+        for one in bins
+    ]
 
 
 def overview(
-    directory: str,
-    revision: int,
-    project: Mapping[str, Any],
-    timelines: Sequence[Mapping[str, Any]],
+    directory: str, summary: Mapping[str, Any], timelines: Sequence[Mapping[str, Any]]
 ) -> dict[str, Any]:
     """A project in short, whose size does not grow with its clips or its media.
 
-    ``counts`` are of the whole project. Of ``timelines``, those asked for, the first
-    :data:`TIMELINES_TOLD` are told with their tracks (:func:`timeline_row`); of the media pool,
-    how many media it holds, how many in no bin, and the first :data:`BINS_TOLD` bins with what
-    is directly in each. ``more`` says how the rest is asked for.
+    ``counts`` are of the whole project (``summary``, as ``project.summary`` answers it). Of
+    ``timelines``, those of the summary asked for, the first :data:`TIMELINES_TOLD` are told
+    with their tracks (:func:`timeline_row`); of the media pool, how many media it holds, how
+    many in no bin, and the first :data:`BINS_TOLD` bins with what is directly in each. ``more``
+    says how the rest is asked for.
     """
-    every: list[dict[str, Any]] = project["timelines"]
-    bins: list[dict[str, Any]] = project["bins"]
-    media: list[dict[str, Any]] = project["media"]
-    tracks: Counter[str] = Counter()
-    clips = cues = marked = 0
-    for timeline in every:
-        marked += len(timeline.get("markers") or [])
-        for track in timeline["tracks"]:
-            tracks[str(track["kind"])] += 1
-            if track["kind"] == "subtitle":
-                cues += len(_rows(track))
-                continue
-            clips += len(_rows(track))
-            marked += sum(len(clip.get("markers") or []) for clip in _rows(track))
+    every: list[dict[str, Any]] = summary["timelines"]
+    bins: list[dict[str, Any]] = summary["bins"]
+    counts: Mapping[str, Any] = summary["counts"]
+    # In the order that the kinds first come in, as the project holds its tracks; the engine
+    # counts them in the order of their names.
+    tracks = Counter(str(track["kind"]) for timeline in every for track in timeline["tracks"])
     told: dict[str, Any] = {
         "project": directory,
-        "revision": revision,
+        "revision": summary["revision"],
         "view": "overview",
         "counts": {
             "timelines": len(every),
             "tracks": dict(tracks),
-            "clips": clips,
-            "cues": cues,
-            "media": len(media),
+            "clips": counts["clips"],
+            "cues": counts["cues"],
+            "media": counts["media"],
             "bins": len(bins),
-            "markers": marked,
+            "markers": counts["markers"],
         },
         "timelines": [timeline_row(one, tracks=True) for one in timelines[:TIMELINES_TOLD]],
     }
     if len(timelines) > TIMELINES_TOLD:
         told["timelines_more"] = len(timelines) - TIMELINES_TOLD
     told["media_pool"] = {
-        "media": len(media),
-        "in_no_bin": sum(1 for item in media if not item.get("bin")),
-        "bins": _bin_rows(project, bins[:BINS_TOLD]),
+        "media": counts["media"],
+        "in_no_bin": summary["media_outside_bins"],
+        "bins": _bin_rows(bins[:BINS_TOLD]),
         **({"bins_more": len(bins) - BINS_TOLD} if len(bins) > BINS_TOLD else {}),
     }
-    groups: list[dict[str, Any]] = project.get("groups", [])
+    groups = int(counts.get("groups") or 0)
     if groups:
-        told["groups"] = len(groups)
+        told["groups"] = groups
     told["more"] = _HOW
     return told
 
 
-def sliced(rows: Sequence[_T], asked: Asked) -> tuple[list[_T], dict[str, Any]]:
-    """The items of the page asked for, and what the page says of itself.
+def limit_of(asked: Asked) -> int:
+    """How many items the page asked for holds at most."""
+    return PAGE if asked.limit is None else asked.limit
 
-    ``total`` counts the items that the filters left; ``remaining`` those after this page, and
-    ``next`` the ``offset`` of the page after it, ``None`` after the last. An offset beyond the
-    last item gives a page of nothing.
+
+def paged(total: int, shown: int, asked: Asked) -> dict[str, Any]:
+    """What a page of ``shown`` items, of ``total`` that the filters left, says of itself.
+
+    ``remaining`` counts the items after this page, and ``next`` is the ``offset`` of the page
+    after it, ``None`` after the last. An offset beyond the last item gives a page of nothing.
     """
-    limit = PAGE if asked.limit is None else asked.limit
-    shown = list(rows[asked.offset : asked.offset + limit])
-    end = asked.offset + len(shown)
-    remaining = max(len(rows) - end, 0)
-    return shown, {
-        "total": len(rows),
+    end = asked.offset + shown
+    remaining = max(total - end, 0)
+    return {
+        "total": total,
         "offset": asked.offset,
-        "limit": limit,
+        "limit": limit_of(asked),
         "remaining": remaining,
         "next": {"offset": end} if remaining else None,
     }
+
+
+def sliced(rows: Sequence[_T], asked: Asked) -> tuple[list[_T], dict[str, Any]]:
+    """The items of the page asked for, of every item, and what the page says of itself.
+
+    What it says is as :func:`paged` says it.
+    """
+    shown = list(rows[asked.offset : asked.offset + limit_of(asked)])
+    return shown, paged(len(rows), len(shown), asked)
 
 
 def _holds(needle: str | None, *names: object) -> bool:
@@ -338,93 +380,79 @@ def _some(ids: Sequence[object]) -> str:
     return named + (f" and {len(ids) - _NAMED} more" if len(ids) > _NAMED else "")
 
 
-def _media_of(clip: Mapping[str, Any]) -> str | None:
-    """The id of the media that a clip shows, if it shows media."""
-    source: Any = clip.get("source")
-    if not isinstance(source, Mapping):
-        return None
-    named = cast("Mapping[str, Any]", source).get("media")
-    return named if isinstance(named, str) else None
+def track_checked(timeline: Mapping[str, Any], asked: Asked) -> None:
+    """Refuse a page of the clips of a track that the timeline of the summary does not have.
 
-
-def clips_found(
-    project: Mapping[str, Any], timeline: Mapping[str, Any], asked: Asked
-) -> list[tuple[dict[str, Any], dict[str, Any]]]:
-    """The clips and cues of a timeline that a call asks for, each with its track.
-
-    In the order of the tracks of the timeline, and within a track as the project holds them:
-    a clip is found once, whatever the page. ``track`` leaves one track; ``frames`` the clips
-    that touch those frames; ``search`` those whose own name, whose media's name, or whose text
-    (a cue's) holds it.
+    The engine refuses one too, but names none of the tracks that could have been meant.
 
     Raises:
-        InfoError: The timeline has no such track.
+        InfoError: The timeline has no such track, with the tracks that it has.
     """
-    tracks: list[dict[str, Any]] = timeline["tracks"]
-    if asked.track is not None:
-        tracks = [track for track in tracks if track["id"] == asked.track]
-        if not tracks:
-            raise InfoError(
-                f"there is no track {asked.track} on timeline {timeline['id']}; its tracks are "
-                f"{_some([track['id'] for track in timeline['tracks']])}"
-            )
-    needle = _needle(asked)
-    names: dict[str, object] = (
-        {} if needle is None else {str(item["id"]): item.get("name") for item in project["media"]}
-    )
-    found: list[tuple[dict[str, Any], dict[str, Any]]] = []
-    for track in tracks:
-        for clip in _rows(track):
-            if asked.frames is not None and not (
-                clip["start"] < asked.frames[1] and clip["start"] + clip["length"] > asked.frames[0]
-            ):
-                continue
-            if _holds(needle, clip.get("name"), clip.get("text"), names.get(_media_of(clip) or "")):
-                found.append((track, clip))
-    return found
+    if asked.track is None:
+        return
+    ids = [track["id"] for track in timeline["tracks"]]
+    if asked.track not in ids:
+        raise InfoError(
+            f"there is no track {asked.track} on timeline {timeline['id']}; its tracks are "
+            f"{_some(ids)}"
+        )
 
 
-def media_found(project: Mapping[str, Any], asked: Asked) -> list[dict[str, Any]]:
-    """The media of a project that a call asks for, in the order of the project.
-
-    ``bin`` leaves the media directly in that bin, ``root`` those in none; ``search`` those
-    whose name or path holds it.
+def bin_checked(summary: Mapping[str, Any], asked: Asked) -> None:
+    """Refuse a page of the media of a bin that the summary does not have.
 
     Raises:
-        InfoError: The project has no such bin.
+        InfoError: The project has no such bin, with the bins that it has.
     """
-    media: list[dict[str, Any]] = project["media"]
-    if asked.bin is not None and asked.bin != "root":
-        ids = [one["id"] for one in project["bins"]]
-        if asked.bin not in ids:
-            raise InfoError(
-                f"there is no bin {asked.bin}; bin is root, for media in no bin, or one of "
-                f"{_some(ids)}"
-                if ids
-                else f"there is no bin {asked.bin}: the project has no bins; bin=root lists "
-                "the media in no bin"
-            )
-    needle = _needle(asked)
-    return [
-        item
-        for item in media
-        if (asked.bin is None or (item.get("bin") or "root") == asked.bin)
-        and _holds(needle, item.get("name"), item.get("path"))
-    ]
+    if asked.bin is None or asked.bin == "root":
+        return
+    ids = [one["id"] for one in summary["bins"]]
+    if asked.bin not in ids:
+        raise InfoError(
+            f"there is no bin {asked.bin}; bin is root, for media in no bin, or one of {_some(ids)}"
+            if ids
+            else f"there is no bin {asked.bin}: the project has no bins; bin=root lists "
+            "the media in no bin"
+        )
 
 
-def timelines_found(project: Mapping[str, Any], asked: Asked) -> list[dict[str, Any]]:
-    """The timelines of a project whose name holds what is looked for, each in short."""
+def timelines_found(summary: Mapping[str, Any], asked: Asked) -> list[dict[str, Any]]:
+    """The timelines of the summary whose name holds what is looked for."""
     needle = _needle(asked)
-    timelines: list[dict[str, Any]] = project["timelines"]
+    timelines: list[dict[str, Any]] = summary["timelines"]
     return [one for one in timelines if _holds(needle, one.get("name"))]
 
 
-def bins_found(project: Mapping[str, Any], asked: Asked) -> list[dict[str, Any]]:
-    """The bins of a project whose name holds what is looked for, with what is in each."""
+def bins_found(summary: Mapping[str, Any], asked: Asked) -> list[dict[str, Any]]:
+    """The bins of the summary whose name holds what is looked for, with what is in each."""
     needle = _needle(asked)
-    bins: list[dict[str, Any]] = project["bins"]
-    return _bin_rows(project, [one for one in bins if _holds(needle, one.get("name"))])
+    bins: list[dict[str, Any]] = summary["bins"]
+    return _bin_rows([one for one in bins if _holds(needle, one.get("name"))])
+
+
+def _cut_from(
+    clip: Mapping[str, Any], timelines: Mapping[str, Mapping[str, Any]]
+) -> dict[str, Any] | None:
+    """Of a clip cut from another timeline, the name of that timeline and of the angle.
+
+    The angle is the track that it is cut from, by its name; a clip of any other source has
+    ``None``.
+    """
+    source: Any = clip.get("source")
+    if not isinstance(source, Mapping):
+        return None
+    of = cast("Mapping[str, Any]", source)
+    if of.get("kind") != "nested":
+        return None
+    container = timelines.get(str(of.get("timeline")))
+    if container is None:
+        return None
+    told: dict[str, Any] = {"name": container.get("name", "")}
+    tracks = cast("list[Mapping[str, Any]]", container.get("tracks") or [])
+    track = next((one for one in tracks if one.get("id") == of.get("track")), None)
+    if track is not None:
+        told["angle"] = track.get("name", "")
+    return told
 
 
 def clip_told(
@@ -432,12 +460,18 @@ def clip_told(
     clip: Mapping[str, Any],
     rate: edits.Rate,
     missing: Mapping[str, str],
+    *,
+    timelines: Mapping[str, Mapping[str, Any]],
 ) -> dict[str, Any]:
     """A clip of a timeline as ``video_info`` tells it, whole or on a page.
 
     As the project holds it, but its grade in short (:func:`columbina.video.grading.brief`) and
     only where it is graded, its stabilizer without the motion that was measured, its markers
-    with the frame that shows each, and ``source_out``, where its media ends.
+    with the frame that shows each, and ``source_out``, where its media ends. A clip cut from a
+    track of another timeline (the base of multicam) has ``cut_from``: the ``name`` of that
+    timeline and the ``angle``, the name of that track, found in ``timelines`` by their ids.
+    ``timeline`` is the clip's own, of the project or of the summary: its rate and the timecode
+    that it starts at are read.
     """
     item = dict(clip)
     item.pop("grade", None)
@@ -458,4 +492,7 @@ def clip_told(
             "ticks": position.begins.ticks + source_span(position, rate),
             "scale": position.begins.scale,
         }
+    cut = _cut_from(clip, timelines)
+    if cut is not None:
+        item["cut_from"] = cut
     return item

@@ -25,6 +25,7 @@ from columbina.kernel import Context, EmitEvent, ServiceKey
 from columbina.tools import TOOLS, Tool, ToolFailure, ToolRun
 from columbina.video import (
     audio,
+    camera_raw,
     clip_keys,
     delivery,
     duck,
@@ -85,6 +86,7 @@ _FAILURES = (
     stabilize.StabilizeError,
     exchange.ExchangeError,
     overview.InfoError,
+    camera_raw.RawError,
     titles.TitleError,
     ProjectError,
     StoryError,
@@ -961,6 +963,40 @@ class _MediaColor(_Project):
     )
 
 
+class _CameraRaw(_Project):
+    model_config = ConfigDict(json_schema_extra=_compact)
+
+    action: camera_raw.Action = Field(
+        description=(
+            "status: every camera raw media and its plugin's state. get: a clip's or a media's "
+            "settings. set: change the settings at one level."
+        )
+    )
+    clip: str | None = Field(default=None, description="A clip id (get, set).")
+    media: str | None = Field(default=None, description="A media id (get, set).")
+    level: camera_raw.Level | None = Field(
+        default=None,
+        description=(
+            "set: where the settings are kept; by default that of what is named. media with a "
+            "clip: its media; project with a clip or media: the default of its plugin."
+        ),
+    )
+    source: str | None = Field(
+        default=None, description="set at level project: the plugin id, e.g. blackmagic-raw."
+    )
+    raw: dict[str, camera_raw.Value | None] | None = Field(
+        default=None,
+        description=(
+            'set: settings by the ids of the plugin, e.g. {"exposure": 0.5, "iso": 800}, '
+            "merged into the level's; null takes one away."
+        ),
+    )
+    whole: bool = Field(
+        default=False, description="set: the level keeps raw alone ({} with whole: none)."
+    )
+    probe: bool = Field(default=False, description="status: ask each file's plugin now.")
+
+
 class _ShotMatch(_Graded):
     clips: list[str] = Field(min_length=1, description="The clips to match, or balance.")
     target: _Matched | None = Field(
@@ -1609,6 +1645,21 @@ def tools_of(videos: Videos) -> list[Tool[Any, str | look.Looked]]:
                         failure = _failing(error)
                         raise ToolFailure(f"{failure}; {hint}", code=failure.code) from None
 
+                if isinstance(args, _CameraRaw):
+                    return receipt(
+                        await camera_raw.run(
+                            editor.engine,
+                            args.action,
+                            clip=args.clip,
+                            media=args.media,
+                            level=args.level,
+                            source=args.source,
+                            raw=args.raw,
+                            whole=args.whole,
+                            probe=args.probe,
+                        )
+                    )
+
                 if isinstance(args, _Look):
                     try:
                         return await look.look(
@@ -1805,7 +1856,11 @@ def tools_of(videos: Videos) -> list[Tool[Any, str | look.Looked]]:
                 "where it has one; starts_at is a timeline's start timecode and the timecode "
                 "of a media file's first frame, facts.reel its reel; of a sound-only file that "
                 "says a time reference (Broadcast WAV), starts_at is the time of day of its "
-                "first sample, HH:MM:SS.mmm. "
+                "first sample, HH:MM:SS.mmm. Media have slate (camera, angle, scene, shot, take) "
+                "where set, as video_edit's set_media_slate writes it. A clip cut from a track of "
+                "another timeline (source kind nested, the base of multicam) has cut_from: name "
+                "(that timeline's) and angle (that track's name); a timeline that is a multicam "
+                "container lists its angles. "
                 "Omit timeline to list all. "
                 f"Only a small project is listed whole like that: at most {overview.SMALL_CLIPS} "
                 f"clips and cues on the timelines asked for and {overview.SMALL_MEDIA} media. A "
@@ -1904,6 +1959,7 @@ def tools_of(videos: Videos) -> list[Tool[Any, str | look.Looked]]:
                 "Color Space, bypass or Data Levels; one undo step."
             ),
         ),
+        tool("video_camera_raw", _CameraRaw, _CAMERA_RAW),
         tool(
             "video_shot_match",
             _ShotMatch,
@@ -1923,6 +1979,17 @@ def tools_of(videos: Videos) -> list[Tool[Any, str | look.Looked]]:
         tool("video_exchange", _Exchange, _EXCHANGE),
     ]
 
+
+_CAMERA_RAW = (
+    "Camera raw (Blackmagic RAW, and the formats of other plugins), developed as the Camera Raw "
+    "palette of the Color page does. status: each raw media and whether its plugin reads it "
+    "(needs_plugin: not installed; plugin_failed); probe asks each plugin now. get: what a clip "
+    "or a media sets at each level (clip, media, project: the default of its plugin), the "
+    "settings in force with the level each comes from, and what the plugin takes (said.specs: "
+    "ids, kinds, ranges, options; said is null when the plugin cannot be used). A clip's "
+    "setting wins over its media's, which wins over the project's. set merges raw into one "
+    "level, one undo step; values out of a setting's range are refused (out_of_range)."
+)
 
 _RENDER_QUEUE = (
     "The render queue of the project, shared with the desktop's Deliver page: several outputs "

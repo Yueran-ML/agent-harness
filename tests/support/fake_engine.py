@@ -487,6 +487,8 @@ class Fake:
             after those of the studio (read from the file that the engine's tests keep).
         looked: What each ``scopes.statistics``, ``timeline.thumbnail``, ``luts.list`` and
             ``plugins.list`` was asked, in order.
+        paged: What each ``project.summary``, ``timeline.clips`` and ``media.list`` was asked,
+            in order, each with the name of its method.
         plugins: The plugins that read camera raw, as ``plugins.list`` lists them; none unless a
             test says.
         raw_media: The media that is camera raw, as ``raw.status`` tells each (``id``, ``state``,
@@ -562,6 +564,7 @@ class Fake:
         self.studio_presets: list[dict[str, Any]] | None = None
         self.user_presets: list[dict[str, Any]] = []
         self.looked: list[tuple[str, dict[str, Any]]] = []
+        self.paged: list[tuple[str, dict[str, Any]]] = []
         self.plugins: list[dict[str, Any]] = []
         self.raw_media: list[dict[str, Any]] = []
         self.exchanged: list[tuple[str, dict[str, Any]]] = []
@@ -667,6 +670,153 @@ class Fake:
             "next_id": self.project["next_id"],
             "project": copy.deepcopy(self.project),
         }
+
+    # A project in short and by pages (``server/src/session/overview.rs``)
+
+    def project_summary(self, _asking: "Connection", params: dict[str, Any]) -> dict[str, Any]:
+        """The project in short, as the engine tells it: ``counts.tracks`` in the order of the
+        names of the kinds, a timeline's ``start_timecode`` only where it is not 00:00:00:00,
+        ``markers`` of a timeline counted, and each track with ``enabled`` only where it is not
+        and ``locked`` only where it is."""
+        self.paged.append(("project.summary", copy.deepcopy(params)))
+        if params:
+            raise RefusedError(-32602, "project.summary takes no params")
+        project = self.project
+        kinds: dict[str, int] = {}
+        clips = cues = marked = 0
+        timelines: list[dict[str, Any]] = []
+        for timeline in project["timelines"]:
+            marked += len(timeline.get("markers") or [])
+            rows: list[dict[str, Any]] = []
+            for track in timeline["tracks"]:
+                kind = str(track.get("kind"))
+                kinds[kind] = kinds.get(kind, 0) + 1
+                held = _held(track)
+                if kind == "subtitle":
+                    cues += len(held)
+                else:
+                    clips += len(held)
+                    marked += sum(len(one.get("markers") or []) for one in held)
+                row: dict[str, Any] = {
+                    "id": track["id"],
+                    "kind": kind,
+                    "name": track.get("name", ""),
+                    "cues" if kind == "subtitle" else "clips": len(held),
+                }
+                if held:
+                    row["from"] = min(one["start"] for one in held)
+                    row["to"] = max(one["start"] + one["length"] for one in held)
+                if track.get("enabled") is False:
+                    row["enabled"] = False
+                if track.get("locked"):
+                    row["locked"] = True
+                rows.append(row)
+            told: dict[str, Any] = {
+                "id": timeline["id"],
+                "name": timeline.get("name", ""),
+                "rate": timeline.get("rate"),
+                "width": timeline.get("width"),
+                "height": timeline.get("height"),
+                "frames": _duration(timeline),
+            }
+            start = cast("dict[str, Any] | None", timeline.get("start_timecode"))
+            if start is not None and (start.get("frame", 0) or start.get("drop_frame")):
+                told["start_timecode"] = copy.deepcopy(start)
+            told["markers"] = len(timeline.get("markers") or [])
+            told["tracks"] = rows
+            timelines.append(told)
+        bins: list[dict[str, Any]] = project["bins"]
+        media: list[dict[str, Any]] = project["media"]
+        return {
+            "revision": self.revision,
+            "counts": {
+                "timelines": len(timelines),
+                "tracks": dict(sorted(kinds.items())),
+                "clips": clips,
+                "cues": cues,
+                "media": len(media),
+                "bins": len(bins),
+                "markers": marked,
+                "groups": len(project.get("groups", [])),
+            },
+            "timelines": timelines,
+            "bins": [
+                {
+                    "id": one["id"],
+                    "name": one["name"],
+                    "parent": one.get("parent"),
+                    "media": sum(1 for item in media if item.get("bin") == one["id"]),
+                    "bins": sum(1 for other in bins if other.get("parent") == one["id"]),
+                }
+                for one in bins
+            ],
+            "media_outside_bins": sum(1 for item in media if item.get("bin") is None),
+        }
+
+    def timeline_clips(self, _asking: "Connection", params: dict[str, Any]) -> dict[str, Any]:
+        """A page of the clips and the cues of a timeline, as the engine answers it: in the order
+        of its tracks, each with its ``track`` and no word of whether it is a clip or a cue; the
+        refusals name what is not there and nothing of what is."""
+        self.paged.append(("timeline.clips", copy.deepcopy(params)))
+        _paging_checked(params, {"timeline", "track", "range", "search", "offset", "limit"})
+        wanted = str(params.get("timeline"))
+        timeline = next((one for one in self.project["timelines"] if one["id"] == wanted), None)
+        if timeline is None:
+            message = f"there is no timeline {wanted} in the project"
+            raise RefusedError(-32602, message, {"reason": "missing", "timeline": wanted})
+        tracks: list[dict[str, Any]] = timeline["tracks"]
+        track = params.get("track")
+        if track is not None and not any(one["id"] == track for one in tracks):
+            message = f"there is no track {track} on timeline {wanted}"
+            raise RefusedError(
+                -32602, message, {"reason": "missing", "timeline": wanted, "track": track}
+            )
+        frames = cast("dict[str, int] | None", params.get("range"))
+        if frames is not None and not 0 <= frames["from"] < frames["to"]:
+            raise RefusedError(-32602, "range is timeline frames {from, to}")
+        needle = _needle(params)
+        names = {str(item["id"]): str(item.get("name", "")) for item in self.project["media"]}
+        found: list[dict[str, Any]] = []
+        for one in tracks:
+            if track is not None and one["id"] != track:
+                continue
+            for row in _held(one):
+                if frames is not None and not (
+                    row["start"] < frames["to"] and row["start"] + row["length"] > frames["from"]
+                ):
+                    continue
+                source = cast("dict[str, Any]", row.get("source") or {})
+                if one["kind"] == "subtitle":
+                    said = [row.get("text")]
+                else:
+                    said = [row.get("name"), names.get(str(source.get("media")))]
+                if needle is None or any(
+                    isinstance(name, str) and needle in name.lower() for name in said
+                ):
+                    found.append({**copy.deepcopy(row), "track": one["id"]})
+        return {"revision": self.revision, **_page(found, params, "clips")}
+
+    def media_list(self, _asking: "Connection", params: dict[str, Any]) -> dict[str, Any]:
+        """A page of the media of the project, as the engine answers it: ``bin`` the media
+        directly in it, ``root`` those in none; ``search`` by name or path."""
+        self.paged.append(("media.list", copy.deepcopy(params)))
+        _paging_checked(params, {"bin", "search", "offset", "limit"})
+        held = params.get("bin")
+        bins: list[dict[str, Any]] = self.project["bins"]
+        if held not in (None, "root") and not any(one["id"] == held for one in bins):
+            message = f"there is no bin {held} in the project; root is the media in no bin"
+            raise RefusedError(-32602, message, {"reason": "missing", "bin": held})
+        needle = _needle(params)
+        found = [
+            copy.deepcopy(item)
+            for item in self.project["media"]
+            if (held is None or (item.get("bin") or "root") == held)
+            and (
+                needle is None
+                or any(needle in str(item.get(key, "")).lower() for key in ("name", "path"))
+            )
+        ]
+        return {"revision": self.revision, **_page(found, params, "media")}
 
     def transaction_apply(self, asking: "Connection", params: dict[str, Any]) -> dict[str, Any]:
         given = cast("dict[str, Any] | None", params.get("gesture"))
@@ -3874,6 +4024,47 @@ def _duration(timeline: dict[str, Any]) -> int:
         for one in [*track.get("clips", []), *track.get("cues", [])]
     ]
     return max(ends, default=0)
+
+
+_PAGE_MOST = 200
+"""The rows of a page of ``timeline.clips`` and ``media.list`` at most, as the engine's ``MOST``."""
+
+
+def _held(track: dict[str, Any]) -> list[dict[str, Any]]:
+    """The clips of a track of picture or of sound, or the cues of a track of subtitles."""
+    held: list[dict[str, Any]] = track.get(
+        "cues" if track.get("kind") == "subtitle" else "clips", []
+    )
+    return held
+
+
+def _paging_checked(params: dict[str, Any], takes: set[str]) -> None:
+    """Refuse params that the engine does not take, or an offset or a limit below 0."""
+    stray = sorted(set(params) - takes)
+    if stray:
+        raise RefusedError(-32602, f"unknown params: {', '.join(stray)}")
+    for name in ("offset", "limit"):
+        if params.get(name, 0) < 0:
+            raise RefusedError(-32602, f"{name} is 0 or more")
+
+
+def _needle(params: dict[str, Any]) -> str | None:
+    """The text looked for, trimmed and in lower case as the engine's ``to_lowercase``; a text
+    of spaces alone is refused."""
+    search = params.get("search")
+    if search is None:
+        return None
+    text = str(search).strip()
+    if not text:
+        raise RefusedError(-32602, "search is some text of a name; leave it out to list every item")
+    return text.lower()
+
+
+def _page(found: list[dict[str, Any]], params: dict[str, Any], key: str) -> dict[str, Any]:
+    """``total`` and the rows from ``offset``, ``limit`` of them at most (200, the most)."""
+    offset = int(params.get("offset", 0))
+    limit = min(int(params.get("limit", _PAGE_MOST)), _PAGE_MOST)
+    return {"total": len(found), key: found[offset : offset + limit]}
 
 
 @dataclass

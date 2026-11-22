@@ -681,6 +681,10 @@ class Editor:
         growing with its clips or media; and with ``page`` one of its lists is told a page at a
         time: the timelines, the clips of one timeline, the media or the bins, each item as the
         whole listing tells it, with how many there are and where the page after it begins.
+        Whether a project is small is told by the engine's ``project.summary``, which the
+        overview is made of too; only a small project is read whole (``project.get``), and the
+        clips and the media of a page are the engine's pages (``timeline.clips``,
+        ``media.list``).
 
         Grades are given in short (:func:`columbina.video.grading.brief`): a corrector has some
         ninety settings, and a clip that is not graded has none to tell of. ``readable`` gives
@@ -695,7 +699,9 @@ class Editor:
         ``starts_at``, the timecode that a timeline starts at and that of the first frame of
         media, written as text, where the project says one; of media of sound alone whose file
         says a time reference (``facts.time_reference``), the time of the day that its first
-        sample was taken at, ``HH:MM:SS.mmm``.
+        sample was taken at, ``HH:MM:SS.mmm``. A clip cut from a track of another timeline has
+        ``cut_from``, and a timeline that is a multicam container its ``angles``
+        (:func:`columbina.video.overview.clip_told`, :func:`columbina.video.overview.angles_of`).
 
         With ``scope`` ``render_presets`` the render presets of the engine are listed in short
         instead (:func:`columbina.video.delivery.presets_told`), which are of no one timeline.
@@ -711,36 +717,17 @@ class Editor:
 
             told = await presets_told(self.engine)
             return receipt({"project": str(self.directory), "scope": scope, **told})
-        revision, project = await self.engine.project()
-        if asked.items is not None:
-            return await self._page(revision, project, timeline, readable, asked)
-        timelines = [_timeline(project, timeline)] if timeline else project["timelines"]
         if scope == "audio":
-            from columbina.video.audio_info import mixer
-
-            return receipt(
-                {
-                    "project": str(self.directory),
-                    "revision": revision,
-                    "session": self.engine.session,
-                    "scope": "audio",
-                    "values": "static; automation and VCA contributions are not evaluated",
-                    "analysis_cache_source": "engine_client_calls",
-                    "timelines": [
-                        {
-                            **mixer(target),
-                            "latest_analysis": self.engine.latest_sound(
-                                target["id"], revision=revision
-                            ),
-                        }
-                        for target in timelines
-                    ],
-                }
-            )
-        if not overview.small(project, timelines):
-            return overview.written(
-                overview.overview(str(self.directory), revision, project, timelines)
-            )
+            return await self._mixers(timeline)
+        summary = await self.engine.project_summary()
+        if asked.items is not None:
+            return await self._page(summary, timeline, readable, asked)
+        rows = [_timeline(summary, timeline)] if timeline else summary["timelines"]
+        if not overview.small(summary, rows):
+            return overview.written(overview.overview(str(self.directory), summary, rows))
+        revision, project = await self.engine.project()
+        timelines = [_timeline(project, timeline)] if timeline else project["timelines"]
+        every = {str(one["id"]): one for one in project["timelines"]}
         groups: list[dict[str, Any]] = project.get("groups", [])
         names: set[str] = set()
         for target in timelines:
@@ -751,13 +738,13 @@ class Editor:
         for group in groups:
             names |= grading.luts_of(group.get("pre")) | grading.luts_of(group.get("post"))
         missing = await grading.missing_luts(self.engine, names, readable or (lambda _: None))
-        summary: list[dict[str, Any]] = []
+        listed: list[dict[str, Any]] = []
         for target in timelines:
             rate = edits.Rate.model_validate(target["rate"])
             tracks: list[dict[str, Any]] = []
             for track in target["tracks"]:
                 clips = [
-                    overview.clip_told(target, clip, rate, missing)
+                    overview.clip_told(target, clip, rate, missing, timelines=every)
                     for clip in track.get("clips", [])
                 ]
                 tracks.append(
@@ -771,7 +758,10 @@ class Editor:
                 told["markers"] = markers.told_markers(target)
             if target.get("start_timecode") is not None:
                 told["starts_at"] = markers.timecode_text(markers.start_of(target), rate)
-            summary.append(
+            angles = overview.angles_of(target)
+            if angles is not None:
+                told["angles"] = angles
+            listed.append(
                 {
                     **told,
                     "tracks": tracks,
@@ -795,7 +785,7 @@ class Editor:
                     {**item, **_starts_at(item), "transcribed": item["id"] in transcripts}
                     for item in project["media"]
                 ],
-                "timelines": summary,
+                "timelines": listed,
                 **(
                     {
                         "groups": [
@@ -814,55 +804,109 @@ class Editor:
             }
         )
 
+    async def _mixers(self, timeline: str | None) -> str:
+        """The mixer of each timeline asked for (``scope=audio``), of the project read whole.
+
+        Its static settings, and the latest analysis of its sound by this client.
+        """
+        from columbina.video.audio_info import mixer
+
+        revision, project = await self.engine.project()
+        timelines = [_timeline(project, timeline)] if timeline else project["timelines"]
+        return receipt(
+            {
+                "project": str(self.directory),
+                "revision": revision,
+                "session": self.engine.session,
+                "scope": "audio",
+                "values": "static; automation and VCA contributions are not evaluated",
+                "analysis_cache_source": "engine_client_calls",
+                "timelines": [
+                    {
+                        **mixer(target),
+                        "latest_analysis": self.engine.latest_sound(
+                            target["id"], revision=revision
+                        ),
+                    }
+                    for target in timelines
+                ],
+            }
+        )
+
     async def _page(
         self,
-        revision: int,
-        project: Mapping[str, Any],
+        summary: Mapping[str, Any],
         timeline: str | None,
         readable: Callable[[str], Path | None] | None,
         asked: overview.Asked,
     ) -> str:
         """One page of a list of a project, each item as the whole listing tells it.
 
-        Only what is on the page is worked out: the LUTs of its clips are looked for, and the
-        words of its media. A clip and a cue come with the id of their ``track``.
+        The timelines and the bins are those of ``summary`` (``project.summary``); the clips and
+        the media are a page of the engine's (``timeline.clips``, ``media.list``), asked for
+        with the limit of this page, once the timeline, its track or the bin is found in the
+        summary: the engine's refusal names none of those that could have been meant. Only what
+        is on the page is worked out: the LUTs of its clips are looked for, and the words of its
+        media. A clip and a cue come with the id of their ``track``, whose kind says which of
+        the two it is.
         """
         head: dict[str, Any] = {
             "project": str(self.directory),
-            "revision": revision,
+            "revision": summary["revision"],
             "view": asked.items,
         }
         items: list[dict[str, Any]]
         if asked.items == "clips":
-            target = _timeline(project, timeline)
+            target = _timeline(summary, timeline)
+            overview.track_checked(target, asked)
             head["timeline"] = target["id"]
-            shown, paging = overview.sliced(overview.clips_found(project, target, asked), asked)
+            found = await self.engine.timeline_clips(
+                str(target["id"]),
+                track=asked.track,
+                frames=asked.frames,
+                search=asked.search,
+                offset=asked.offset,
+                limit=overview.limit_of(asked),
+            )
+            head["revision"] = found.revision
             names: set[str] = set()
-            for _, clip in shown:
+            for clip in found.items:
                 names |= grading.luts_of(clip.get("grade"))
             missing = await grading.missing_luts(self.engine, names, readable or (lambda _: None))
             rate = edits.Rate.model_validate(target["rate"])
-            items = [
-                {
-                    "track": track["id"],
-                    **(
-                        clip
-                        if track["kind"] == "subtitle"
-                        else overview.clip_told(target, clip, rate, missing)
-                    ),
-                }
-                for track, clip in shown
-            ]
+            every = {str(one["id"]): one for one in summary["timelines"]}
+            kinds = {str(track["id"]): str(track["kind"]) for track in target["tracks"]}
+            items = []
+            for row in found.items:
+                track = str(row.get("track"))
+                one = {key: value for key, value in row.items() if key != "track"}
+                # The kind of its track says whether it is a cue; of a track that the summary
+                # did not have yet, that it has no source.
+                kind = kinds.get(track)
+                cue = kind == "subtitle" if kind is not None else "source" not in one
+                told = (
+                    one if cue else overview.clip_told(target, one, rate, missing, timelines=every)
+                )
+                items.append({"track": track, **told})
+            paging = overview.paged(found.total, len(found.items), asked)
         elif asked.items == "media":
-            found, paging = overview.sliced(overview.media_found(project, asked), asked)
-            transcripts = words.transcripts_of(self.directory, {"media": found})
+            overview.bin_checked(summary, asked)
+            found = await self.engine.media_list(
+                bin=asked.bin,
+                search=asked.search,
+                offset=asked.offset,
+                limit=overview.limit_of(asked),
+            )
+            head["revision"] = found.revision
+            transcripts = words.transcripts_of(self.directory, {"media": found.items})
             items = [
                 {**item, **_starts_at(item), "transcribed": item["id"] in transcripts}
-                for item in found
+                for item in found.items
             ]
+            paging = overview.paged(found.total, len(found.items), asked)
         elif asked.items == "bins":
-            items, paging = overview.sliced(overview.bins_found(project, asked), asked)
+            items, paging = overview.sliced(overview.bins_found(summary, asked), asked)
         else:
-            rows, paging = overview.sliced(overview.timelines_found(project, asked), asked)
+            rows, paging = overview.sliced(overview.timelines_found(summary, asked), asked)
             items = [overview.timeline_row(one, tracks=False) for one in rows]
         return overview.written({**head, **paging, "items": items})

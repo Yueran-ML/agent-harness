@@ -88,6 +88,7 @@ __all__ = [
     "NodeSide",
     "Normalization",
     "NormalizeMode",
+    "Paged",
     "PresetSettings",
     "Progress",
     "QueueRun",
@@ -216,6 +217,23 @@ class Applied:
     next_id: int
     names: dict[str, str] = field(default_factory=dict[str, str])
     clamped: list[int] = field(default_factory=list[int])
+
+
+@dataclass(frozen=True)
+class Paged:
+    """A page of a list of the project, as ``timeline.clips`` and ``media.list`` answer it.
+
+    Attributes:
+        revision: The revision of the project that the page is of: a change between two pages
+            shows in it, and the pages are then read again from the first.
+        total: How many items the filters left, of every page.
+        items: The items of the page, each as the project writes it (a clip and a cue with the
+            id of its ``track``).
+    """
+
+    revision: int
+    total: int
+    items: list[dict[str, Any]]
 
 
 @dataclass(frozen=True)
@@ -2191,6 +2209,114 @@ class Engine:
         if not isinstance(project, dict):
             raise EngineError("the engine answered project.get with no project", code=UNEXPECTED)
         return _whole(said, "revision"), cast("dict[str, Any]", project)
+
+    async def project_summary(self) -> dict[str, Any]:
+        """Return the project in short, of a size that does not grow with its clips or media.
+
+        Returns:
+            The answer of ``project.summary`` (``PROTOCOL.md``): its ``revision``; ``counts`` of
+            the whole project (``tracks`` by kind, in the order of the names of the kinds);
+            every timeline in short (``frames``, ``start_timecode`` where it is not
+            ``00:00:00:00``, how many ``markers`` it has of its own) with each of its tracks in
+            short (how many ``clips``, or ``cues``, and the frames ``from`` and ``to`` that they
+            lie within); every bin with how many ``media`` and ``bins`` are directly in it; and
+            ``media_outside_bins``.
+
+        Raises:
+            EngineError: The engine answered what the protocol does not say.
+        """
+        method = "project.summary"
+        said = await self._call(method)
+        _ = _whole(said, "revision")
+        if not isinstance(said.get("counts"), dict):
+            raise _unexpected(method)
+        for part in ("timelines", "bins"):
+            _ = _objects(said.get(part), method)
+        return said
+
+    async def timeline_clips(
+        self,
+        timeline: str,
+        *,
+        track: str | None = None,
+        frames: tuple[int, int] | None = None,
+        search: str | None = None,
+        offset: int = 0,
+        limit: int | None = None,
+    ) -> Paged:
+        """Return a page of the clips and the cues of one timeline, in the order of its tracks.
+
+        Args:
+            timeline: The timeline.
+            track: Only the clips of this track.
+            frames: Only those that touch the frames ``[from, to)`` of the timeline.
+            search: Only those whose own name, whose media's name or whose text (a cue's) holds
+                it, whatever its case (compared in lower case, trimmed).
+            offset: How many are skipped.
+            limit: How many a page holds at most; the engine's 200 where left out, and never
+                more.
+
+        Returns:
+            The page: a clip and a cue each as the project writes it, with ``track``, and no
+            word of which of the two it is: the kind of its track says.
+
+        Raises:
+            EngineError: There is no such timeline or track (``-32602``, ``missing``), the
+                params are none that the engine takes, or it answered what the protocol does
+                not say.
+        """
+        method = "timeline.clips"
+        params: dict[str, Any] = {"timeline": timeline}
+        if track is not None:
+            params["track"] = track
+        if frames is not None:
+            params["range"] = {"from": frames[0], "to": frames[1]}
+        if search is not None:
+            params["search"] = search
+        if offset:
+            params["offset"] = offset
+        if limit is not None:
+            params["limit"] = limit
+        said = await self._call(method, params)
+        return Paged(
+            _whole(said, "revision"), _whole(said, "total"), _objects(said.get("clips"), method)
+        )
+
+    async def media_list(
+        self,
+        *,
+        bin: str | None = None,
+        search: str | None = None,
+        offset: int = 0,
+        limit: int | None = None,
+    ) -> Paged:
+        """Return a page of the media of the project, in its order.
+
+        Args:
+            bin: Only the media directly in this bin; ``root``, those in no bin.
+            search: Only those whose name or path holds it, whatever its case.
+            offset: How many are skipped.
+            limit: How many a page holds at most; the engine's 200 where left out, and never
+                more.
+
+        Raises:
+            EngineError: There is no such bin (``-32602``, ``missing``), the params are none
+                that the engine takes, or it answered what the protocol does not say.
+        """
+        method = "media.list"
+        params: dict[str, Any] = {}
+        if bin is not None:
+            params["bin"] = bin
+        if search is not None:
+            params["search"] = search
+        if offset:
+            params["offset"] = offset
+        if limit is not None:
+            params["limit"] = limit
+        said = await self._call(method, params or None)
+        return Paged(
+            _whole(said, "revision"), _whole(said, "total"), _objects(said.get("media"), method)
+        )
 
     async def apply(
         self,

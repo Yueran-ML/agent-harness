@@ -207,12 +207,12 @@ fn the_sound_of_camera_raw_is_made_mono_or_another_rate_when_it_is_asked_so() {
 )]
 fn whoever_reads_sound_by_the_path_of_a_file_of_camera_raw_reads_it_through_its_source() {
     // The sources of the process are set here and nowhere else in this file.
-    let fake = fake(&[]);
+    let reading = fake(&[]);
     raw::shared().set(
-        vec![Arc::clone(&fake.source) as Arc<dyn RawSource>],
+        vec![Arc::clone(&reading.source) as Arc<dyn RawSource>],
         Vec::new(),
     );
-    let path = fake.clip("A001.fraw", &json!({}));
+    let path = reading.clip("A001.fraw", &json!({}));
     // Its one stream, numbered 0, as its plugin says it.
     assert_eq!(
         sounds(&path).unwrap(),

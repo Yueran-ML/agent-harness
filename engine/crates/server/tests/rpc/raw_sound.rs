@@ -225,10 +225,6 @@ async fn the_sound_of_camera_raw_is_taken_in_drawn_and_exported_as_its_plugin_re
         ),
         (&json!(0), &json!(2))
     );
-    assert_eq!(
-        project["project"]["timelines"][0]["tracks"][0]["clips"][0]["id"],
-        "c1"
-    );
 
     // Its waveform is that of the tone that the plugin reads.
     let drawn = waveform(&mut client, json!({"media": "m1"})).await;

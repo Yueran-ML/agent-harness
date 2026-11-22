@@ -301,12 +301,7 @@ impl AudioDecoder {
         }
         let input = probe::open(path)?;
         let stream = probe::decodable_sound(&input, stream).ok_or(MediaError::NoStreams)?;
-        Self::opened(
-            input,
-            stream,
-            rate.map(|rate| AudioFormat { rate, channels: 0 }),
-            true,
-        )
+        Self::opened(input, stream, format, true)
     }
 
     /// The rate and channels that the samples are given in.

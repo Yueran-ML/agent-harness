@@ -35,6 +35,10 @@ pub struct Request {
     /// developed at the smallest tier that covers it, and at its whole size where none is
     /// given. It says nothing of other media.
     pub shown: Option<(u32, u32)>,
+    /// Whether a frame of a clip whose layer, as large as it says, comes out of a composition
+    /// is drawn from the render cache (`super::cache::Side::skip`): its source is then not
+    /// read. None where there is no cache.
+    pub cached: Option<super::cache::Skip>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -125,7 +129,18 @@ fn plan(request: &Request) -> Vec<Want> {
     frames.dedup();
     let mut wanted: Vec<Want> = Vec::new();
     for frame in frames {
-        let layers = snapshot.video_of_track_at(request.track, frame);
+        let layers = snapshot
+            .video_of_track_at(request.track, frame)
+            .into_iter()
+            // A frame of a clip that is drawn from the render cache is not read.
+            .filter(|layer| {
+                layer.fusion.is_none()
+                    || !request
+                        .cached
+                        .as_ref()
+                        .is_some_and(|cached| cached(&layer.clip, frame, layer.transform.scale))
+            })
+            .collect();
         want_all(layers, frame, request.scrubbing, &mut wanted);
     }
     wanted
@@ -554,6 +569,7 @@ mod tests {
             scrubbing: false,
             generation: 1,
             shown: None,
+            cached: None,
         }
     }
 
@@ -1061,5 +1077,37 @@ mod tests {
         // Nor is it asked of a timeline that the project has not.
         asked.timeline = 3;
         assert_eq!(plan(&asked), []);
+    }
+
+    #[test]
+    fn the_frames_of_a_clip_that_are_drawn_from_the_render_cache_are_not_read_ahead() {
+        let Some(project) = project() else { return };
+        let mut composed = (*project).clone();
+        for clip in &mut composed.timelines[0].tracks[0].clips {
+            clip.fusion = Some(columbina_model::fusion::Composition::default());
+        }
+        let composed = Arc::new(composed);
+        let read = plan(&request(Arc::clone(&composed), 10));
+        assert!(read.iter().any(|want| want.clip == "c1"), "{read:?}");
+        // The frames of c1 from 11 on are in the cache: of c1, the frame 10 alone is read.
+        let cached: super::super::cache::Skip =
+            Arc::new(|clip: &str, frame: i64, _: f64| clip == "c1" && frame > 10);
+        let skipping = Request {
+            cached: Some(cached),
+            ..request(Arc::clone(&composed), 10)
+        };
+        let frames: Vec<i64> = plan(&skipping)
+            .iter()
+            .filter(|want| want.clip == "c1")
+            .map(|want| want.frame)
+            .collect();
+        assert_eq!(frames, [10]);
+        // A clip without a composition is read whatever the cache says: it is never drawn
+        // from it.
+        let plain = Request {
+            cached: Some(Arc::new(|_: &str, _: i64, _: f64| true)),
+            ..request(project, 10)
+        };
+        assert_eq!(plan(&plain), plan(&request(plain.project.clone(), 10)));
     }
 }

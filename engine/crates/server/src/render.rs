@@ -524,6 +524,7 @@ impl Renders {
                 restored: 0,
                 normalization: None,
                 measuring: None,
+                cache: crate::play::cache::Exporting::default(),
                 #[cfg(test)]
                 lose_at: None,
             };
@@ -1159,6 +1160,9 @@ struct Worker {
     measuring: Option<sound::Measuring>,
     /// Where an export of each clip as a file of its own has come to; nothing of one film.
     films: Films,
+    /// What the export reads of the render cache: nothing, unless it is given the store and
+    /// its switch is on (RC15 gives them).
+    cache: crate::play::cache::Exporting,
     /// The frame, counted from the start of the export, at which a test loses the card.
     #[cfg(test)]
     lose_at: Option<i64>,
@@ -1674,7 +1678,20 @@ impl Worker {
         let timeline = indexed.timeline();
         // The frame of the timeline that this frame of the film shows.
         let shown = self.plan.shown(number);
-        let (mut scene, clips) = scene_shown(&project, indexed, shown, sources)?;
+        // Of a film of the rate of its timeline, the layers of compositions kept in the render
+        // cache, where the export reads it, are drawn from it.
+        let (mut scene, clips) = if shown.next.is_none() && self.cache.reads() {
+            let at = project.timelines.iter().position(|t| t.id == timeline.id);
+            if let Some(at) = at {
+                self.cache
+                    .prepare(&project, at, &drawing.gpu, &self.luts.roots);
+            }
+            let layers = indexed.video_at(&project, shown.frame);
+            let cached = |layer: &resolve::Layer| self.cache.drawn(layer, shown.frame);
+            scene_of_with(&project, timeline, layers, sources, &cached)?
+        } else {
+            scene_shown(&project, indexed, shown, sources)?
+        };
         self.draw(
             drawing,
             timeline,
@@ -2274,6 +2291,22 @@ pub(crate) fn scene_of(
     layers: Vec<resolve::Layer>,
     sources: &Sources,
 ) -> Result<(Scene, Vec<String>), String> {
+    scene_of_with(project, timeline, layers, sources, &|_| None)
+}
+
+/// What a layer of a composition kept in the render cache shows, where it is drawn from the
+/// cache ([`crate::play::cache::Exporting::drawn`]).
+type Cached<'a> = dyn Fn(&resolve::Layer) -> Option<Arc<columbina_compose::Ready>> + 'a;
+
+/// The scene of `layers`, as [`scene_of`] makes it, each layer that comes out of a composition
+/// drawn from what `cached` gives of it, where it gives one: of that layer, nothing is read.
+pub(crate) fn scene_of_with(
+    project: &Project,
+    timeline: &columbina_model::Timeline,
+    layers: Vec<resolve::Layer>,
+    sources: &Sources,
+    cached: &Cached<'_>,
+) -> Result<(Scene, Vec<String>), String> {
     let mut scene = Scene {
         width: timeline.width,
         height: timeline.height,
@@ -2282,6 +2315,17 @@ pub(crate) fn scene_of(
     let mut clips = Vec::new();
     for layer in layers {
         clips.push(layer.clip.clone());
+        if let Some(made) = cached(&layer) {
+            scene.layers.push(SceneLayer {
+                source: Source::Ready(made),
+                transform: layer.transform.into(),
+                opacity: layer.opacity,
+                color: LayerColor::default(),
+                crop: layer.crop.into(),
+                composite: layer.composite,
+            });
+            continue;
+        }
         let (source, color) = match layer.content {
             resolve::Content::Color { rgba } => (Source::color(rgba), LayerColor::default()),
             resolve::Content::Title { text, style } => {
@@ -2576,6 +2620,7 @@ mod tests {
             restored: 0,
             normalization: None,
             measuring: None,
+            cache: crate::play::cache::Exporting::default(),
             lose_at: None,
         }
     }

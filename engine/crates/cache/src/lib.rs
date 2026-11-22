@@ -1,7 +1,7 @@
 //! The render cache, below the pictures: what an entry is known by ([`key`]), where the entries
 //! are kept and how much room they may take ([`store`]), and whether there is one for a frame
-//! ([`gate`]). Nothing here encodes or decodes a picture, draws, or works on its own: these are
-//! functions that the writer of the cache, the player and the exporter call.
+//! ([`gate`]), and what an entry holds ([`payload`]). Nothing here draws or works on its own:
+//! these are functions that the writer of the cache, the player and the exporter call.
 //!
 //! A key is a digest of what decides the pixels, and of nothing else: an edit that leaves the
 //! pixels of a frame as they were leaves its key as it was, wherever the frame has gone on the
@@ -11,6 +11,7 @@
 
 pub mod gate;
 pub mod key;
+pub mod payload;
 pub mod store;
 
 pub use gate::{cached, found, presence_of_clip, presence_of_span, Found, Presence, Reader, Run};

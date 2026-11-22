@@ -33,7 +33,8 @@ kamadak-exif.workspace = true
 # The graph of the sound of a timeline (plan of phase 3, T4b), which the mixer of the transport
 # and the export is built on.
 columbina-audio = { path = "../audio" }
-# The render cache: its store and the room that it keeps to (`cache_room`).
+# The render cache: the keys of frames, its store and what its entries hold, which the monitor
+# reads and writes, and the room that it keeps to (`cache_room`).
 columbina-cache = { path = "../cache" }
 columbina-compose = { path = "../compose" }
 # The files that other editors exchange a timeline by (`timeline.export`, `timeline.import`).

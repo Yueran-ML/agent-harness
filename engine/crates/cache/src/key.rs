@@ -32,7 +32,7 @@
 //! that is installed), a file changed in its middle with its length, its time and its ends
 //! kept (as for proxies), and code that changes pixels without [`CACHE_VERSION`] raised.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fmt;
 
 use columbina_model::grade::Group;
@@ -469,6 +469,22 @@ impl Keys {
     /// The keys of `timeline` of `project`, as `engine` draws it with what is `outside`.
     #[must_use]
     pub fn of(project: &Project, timeline: &Timeline, engine: Engine, outside: &Outside) -> Self {
+        Self::of_memo(project, timeline, engine, outside, &mut Memo::default())
+    }
+
+    /// The keys of `timeline` of `project`, as [`Keys::of`] makes them, the digest of each clip
+    /// of the timeline taken from `memo` where the clip, its media, its group, what is beside
+    /// it and the settings are as they were when it was made, and made again of the others:
+    /// what keeps the keys of a timeline up to date as it is edited without writing every clip
+    /// again. `memo` is left with what this making was made of.
+    #[must_use]
+    pub fn of_memo(
+        project: &Project,
+        timeline: &Timeline,
+        engine: Engine,
+        outside: &Outside,
+        memo: &mut Memo,
+    ) -> Self {
         // Every field of a project, by name: one that is added has to be given its place.
         let Project {
             schema: _,
@@ -490,6 +506,7 @@ impl Keys {
             cache: _,
         } = project;
         let settings = settings_of(project, timeline, engine, outside);
+        memo.begin(settings);
         let with = With {
             settings,
             media: media.iter().map(|m| (m.id.as_str(), m)).collect(),
@@ -521,7 +538,7 @@ impl Keys {
             let digests: HashMap<&str, (ClipDigest, i64, bool)> = clips
                 .iter()
                 .map(|clip| {
-                    let digest = digest_of(&with, clip, &mut inside, 0);
+                    let digest = memo.digest(&with, clip, &mut inside);
                     (clip.id.as_str(), (digest, clip.start, clip.enabled))
                 })
                 .collect();
@@ -545,6 +562,7 @@ impl Keys {
             }
             rows.push(row);
         }
+        memo.end();
         Self {
             settings,
             rows,
@@ -649,6 +667,98 @@ impl Keys {
             }
         }
         hashed.finish()
+    }
+}
+
+/// What the digests of the clips of a timeline were made of, kept from one making of its keys
+/// to the next ([`Keys::of_memo`]): by the id of each clip, the clip, its media, its group and
+/// what is beside it as they were, and its digest. A clip cut from a track of another timeline
+/// is never kept (what that track shows is not looked at here), and nothing is kept across a
+/// change of the settings of the timeline (its size, its rate, the colour of the project, the
+/// LUT files, the engine).
+#[derive(Debug, Default)]
+pub struct Memo {
+    settings: Option<Key>,
+    clips: HashMap<Id, Remembered>,
+    /// The clips met in this making, whose remembered digests are kept at its end.
+    met: HashSet<Id>,
+    /// How many digests of clips the last making made, rather than took from here.
+    made: usize,
+}
+
+/// A digest of a clip, and what it was made of.
+#[derive(Debug)]
+struct Remembered {
+    clip: Clip,
+    media: Option<Media>,
+    group: Option<Group>,
+    beside: Beside,
+    digest: ClipDigest,
+}
+
+impl Memo {
+    /// How many digests of clips the last making of keys made, rather than took from it: the
+    /// clips that changed, or were not met before.
+    #[must_use]
+    pub const fn made(&self) -> usize {
+        self.made
+    }
+
+    /// The beginning of a making of keys whose settings are `settings`.
+    fn begin(&mut self, settings: Key) {
+        if self.settings != Some(settings) {
+            self.clips.clear();
+            self.settings = Some(settings);
+        }
+        self.met.clear();
+        self.made = 0;
+    }
+
+    /// The end of a making: the clips that it did not meet are forgotten.
+    fn end(&mut self) {
+        let met = std::mem::take(&mut self.met);
+        self.clips.retain(|id, _| met.contains(id));
+    }
+
+    /// The digest of `clip`, a clip of the timeline whose keys are made: the one remembered,
+    /// where all that it is made of is as it was, or one made now and remembered.
+    fn digest<'a>(&mut self, with: &With<'a>, clip: &Clip, inside: &mut Inside<'a>) -> ClipDigest {
+        let media = match &clip.source {
+            Source::Media { media, .. } => with.media.get(media.as_str()).copied(),
+            Source::Title { .. } | Source::Color { .. } | Source::Nested { .. } => None,
+        };
+        let group = clip
+            .group
+            .as_deref()
+            .and_then(|id| with.groups.get(id))
+            .copied();
+        let beside = with.outside.beside(&clip.id);
+        let nested = matches!(clip.source, Source::Nested { .. });
+        self.met.insert(clip.id.clone());
+        if let Some(known) = self.clips.get(&clip.id).filter(|known| {
+            !nested
+                && known.clip == *clip
+                && known.media.as_ref() == media
+                && known.group.as_ref() == group
+                && known.beside == beside
+        }) {
+            return known.digest;
+        }
+        let digest = digest_of(with, clip, inside, 0);
+        self.made += 1;
+        if !nested {
+            self.clips.insert(
+                clip.id.clone(),
+                Remembered {
+                    clip: clip.clone(),
+                    media: media.cloned(),
+                    group: group.cloned(),
+                    beside,
+                    digest,
+                },
+            );
+        }
+        digest
     }
 }
 

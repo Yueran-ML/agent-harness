@@ -450,9 +450,18 @@ impl Colour {
         for (index, layer) in scene.layers.iter_mut().enumerate() {
             layer.color.unclamped = self.managed;
             // Of a layer that shows what comes out of a composition, by the source of its
-            // clip, to which its input transform is done before the composition.
-            match layer.source.own() {
-                Source::Picture(..) | Source::Between { .. } => {
+            // clip, to which its input transform is done before the composition; of one that
+            // shows such a picture made before, by what that picture says of the source; of a
+            // picture made of the scene of another timeline, none: it is in the working space
+            // already, each of its layers having gone through its own input transform.
+            let of_media = match layer.source.own() {
+                Source::Picture(..) | Source::Between { .. } => Some(true),
+                Source::Ready(made) => Some(made.media),
+                Source::Scene(_) => None,
+                Source::Title(_) | Source::Color(_) | Source::Fused(_) => Some(false),
+            };
+            match of_media {
+                Some(true) => {
                     let own = media
                         .get(index)
                         .and_then(Option::as_ref)
@@ -475,10 +484,8 @@ impl Colour {
                         layer.color.input.ops.extend(own.luts.iter().cloned());
                     }
                 }
-                // A picture made of the scene of another timeline is in the working space
-                // already: each of its layers went through its own input transform.
-                Source::Scene(_) => layer.color.input.ops.clear(),
-                _ => layer.color.input.ops.clone_from(&self.graphics),
+                Some(false) => layer.color.input.ops.clone_from(&self.graphics),
+                None => layer.color.input.ops.clear(),
             }
         }
         scene.output.ops.clone_from(&self.luts.output);

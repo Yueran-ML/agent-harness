@@ -58,6 +58,7 @@ pub(super) fn monitor(dir: &Path) -> Worker {
         epoch: Instant::now(),
         settle: None,
         told: None,
+        cache: crate::play::cache::Side::default(),
     }
 }
 

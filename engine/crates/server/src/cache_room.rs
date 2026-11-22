@@ -168,6 +168,8 @@ fn inside(root: &Path, name: &str) -> Option<PathBuf> {
 /// The cache folder of a project: its store of the render cache, the room that it keeps to, and
 /// what its folders hold.
 pub struct Folder {
+    /// The folder of the project, as it was given.
+    project: PathBuf,
     /// `<project>/cache`, as it was given.
     dir: PathBuf,
     /// The store of the render cache; none where it could not be opened (the folder may not be
@@ -184,17 +186,31 @@ impl Folder {
     /// `budget`.
     #[must_use]
     pub fn open(project_dir: &Path, budget: Budget) -> Self {
-        let dir = project_dir.join("cache");
-        let (store, failed) = match Store::open(&dir, budget) {
-            Ok(store) => (Some(store), None),
-            Err(error) => (None, Some(error.to_string())),
-        };
-        Self {
-            dir,
-            store,
-            failed,
+        let mut folder = Self {
+            project: project_dir.to_path_buf(),
+            dir: project_dir.join("cache"),
+            store: None,
+            failed: None,
             budget,
+        };
+        // A cache folder that a link or a junction leads out of the project is not opened: the
+        // store would make its folder there.
+        let led_out = folder.dir.exists() && folder.root().is_none();
+        if led_out {
+            folder.failed = Some(format!("{} leads out of the project", folder.dir.display()));
+            return folder;
         }
+        match Store::open(&folder.dir, budget) {
+            Ok(store) => folder.store = Some(store),
+            Err(error) => folder.failed = Some(error.to_string()),
+        }
+        folder
+    }
+
+    /// The cache folder as the system finds it, where it is there and is in the project itself.
+    fn root(&self) -> Option<PathBuf> {
+        let cache = self.project.canonicalize().ok()?.join("cache");
+        (self.dir.canonicalize().ok()? == cache).then_some(cache)
     }
 
     /// The room that is kept to.
@@ -207,7 +223,7 @@ impl Folder {
     /// are; the store is told of the proxies, which take of its room.
     pub fn used(&mut self) -> Used {
         let mut used = Used::default();
-        let root = self.dir.canonicalize().ok();
+        let root = self.root();
         let listed = root.as_deref().and_then(|root| fs::read_dir(root).ok());
         for entry in listed.into_iter().flatten().flatten() {
             let path = entry.path();
@@ -248,7 +264,7 @@ impl Folder {
     /// What `what` names deleted, of `project`. An entry that is being read is kept, and so is
     /// a proxy that media names, and a file that is being written.
     pub fn clean(&mut self, what: Clean, project: &Project) -> Cleaned {
-        let root = self.dir.canonicalize().ok();
+        let root = self.root();
         let mut cleaned = Cleaned::default();
         if matches!(what, Clean::Render | Clean::All) {
             cleaned = cleaned.and(self.clean_render(&|_| false));
@@ -289,7 +305,7 @@ impl Folder {
     }
 
     /// What `cache.status` answers, with the volume asked at once and `background` beside it.
-    pub fn status(&mut self, volume: &dyn Volume, background: Value) -> Value {
+    pub fn status(&mut self, volume: &dyn Volume, background: &Value) -> Value {
         let used = self.used();
         let budget = self.budget();
         let volume_free = volume.free_bytes(&self.dir).ok();
@@ -442,7 +458,7 @@ fn answer(
             let mut folder = locked(folder);
             let budget = budget_of(&asked, folder.budget())?;
             folder.set_budget(budget, &SystemVolume);
-            Ok(folder.status(&SystemVolume, permit.answer(now)))
+            Ok(folder.status(&SystemVolume, &permit.answer(now)))
         }
         "cache.clean" => {
             let cleaning: Cleaning = rpc::params(
@@ -452,7 +468,7 @@ fn answer(
             )?;
             let mut folder = locked(folder);
             let cleaned = folder.clean(cleaning.what, project);
-            let mut status = folder.status(&SystemVolume, permit.answer(now));
+            let mut status = folder.status(&SystemVolume, &permit.answer(now));
             status["deleted"] = json!(cleaned.deleted);
             status["bytes"] = json!(cleaned.bytes);
             Ok(status)
@@ -461,7 +477,7 @@ fn answer(
             if params.is_some_and(|params| params.get().trim() != "null") {
                 let _: Nothing = rpc::params(method, "none, or {}", params)?;
             }
-            Ok(locked(folder).status(&SystemVolume, permit.answer(now)))
+            Ok(locked(folder).status(&SystemVolume, &permit.answer(now)))
         }
     }
 }
@@ -576,14 +592,17 @@ mod tests {
             free_bytes: 5_000,
         };
         let mut folder = Folder::open(dir.path(), budget);
-        let roomy = folder.status(&Free(Some(1_000_000)), json!(null));
+        let roomy = folder.status(&Free(Some(1_000_000)), &json!(null));
         assert_eq!(roomy["project_bytes"], 10_000);
         assert_eq!(roomy["free_bytes"], 5_000);
         assert_eq!(roomy["counted"], 1350);
         assert_eq!(roomy["full"], false);
-        assert_eq!(folder.status(&Free(Some(4_000)), json!(null))["full"], true);
+        assert_eq!(
+            folder.status(&Free(Some(4_000)), &json!(null))["full"],
+            true
+        );
         // A volume that does not say what is free is taken for full: nothing is written.
-        assert_eq!(folder.status(&Free(None), json!(null))["full"], true);
+        assert_eq!(folder.status(&Free(None), &json!(null))["full"], true);
         folder.set_budget(
             Budget {
                 project_bytes: 1_000,
@@ -592,7 +611,7 @@ mod tests {
             &Free(Some(1_000_000)),
         );
         assert_eq!(
-            folder.status(&Free(Some(1_000_000)), json!(null))["full"],
+            folder.status(&Free(Some(1_000_000)), &json!(null))["full"],
             true
         );
     }
@@ -651,6 +670,22 @@ mod tests {
                 other: 5,
             }
         );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_cache_folder_that_a_link_leads_out_of_the_project_is_neither_opened_nor_cleaned() {
+        let project = tempfile::tempdir().unwrap();
+        let outside = tempfile::tempdir().unwrap();
+        write(&outside.path().join(THUMBNAILS).join("m1-a.png"), 20);
+        std::os::unix::fs::symlink(outside.path(), project.path().join("cache")).unwrap();
+        let mut folder = Folder::open(project.path(), Budget::default());
+        assert_ne!(folder.failed, None);
+        assert!(!outside.path().join(columbina_cache::RENDER_DIR).exists());
+        let cleaned = folder.clean(Clean::All, &Project::sample());
+        assert_eq!(cleaned, Cleaned::default());
+        assert!(outside.path().join(THUMBNAILS).join("m1-a.png").is_file());
+        assert_eq!(folder.used(), Used::default());
     }
 
     #[test]

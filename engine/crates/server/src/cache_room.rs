@@ -373,6 +373,11 @@ struct Asked {
     free_bytes: Option<u64>,
 }
 
+/// The params of `cache.status`, where it is given any: nothing.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Nothing {}
+
 /// The params of `cache.clean`.
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -452,7 +457,12 @@ fn answer(
             status["bytes"] = json!(cleaned.bytes);
             Ok(status)
         }
-        _ => Ok(locked(folder).status(&SystemVolume, permit.answer(now))),
+        _ => {
+            if params.is_some_and(|params| params.get().trim() != "null") {
+                let _: Nothing = rpc::params(method, "none, or {}", params)?;
+            }
+            Ok(locked(folder).status(&SystemVolume, permit.answer(now)))
+        }
     }
 }
 

@@ -147,6 +147,9 @@ mod camera_raw;
 #[path = "rpc/overview.rs"]
 mod overview;
 
+#[path = "rpc/render_cache.rs"]
+mod render_cache;
+
 /// How long anything that should happen soon is waited for before the test fails.
 const WAIT: Duration = Duration::from_secs(30);
 

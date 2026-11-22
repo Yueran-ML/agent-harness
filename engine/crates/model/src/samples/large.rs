@@ -424,6 +424,7 @@ pub fn large(spec: &Spec, seed: u64) -> Project {
         photos,
         albums,
         raw: std::collections::BTreeMap::new(),
+        cache: crate::render_cache::CacheSettings::default(),
     };
     if let Err(invalid) = project.validate() {
         panic!("the large project of seed {seed} is not valid: {invalid}");

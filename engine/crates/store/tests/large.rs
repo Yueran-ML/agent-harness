@@ -1,5 +1,6 @@
-//! Large projects on disk, counted: what the store writes to keep the editing of one, as
-//! numbers that do not depend on how busy the machine is.
+//! Large projects on disk, counted: what the store writes to keep the editing of one, and how
+//! opening one reads it (straight from its bytes, or through a `Value` of all of it, and the
+//! copies it makes), as numbers that do not depend on how busy the machine is.
 //!
 //! The numbers of today are upper bounds, in the table [`Today`], each with the task of phase 6
 //! that is to lower it and what it is to come to. The test of the middle size runs with the
@@ -10,6 +11,7 @@
 //! cargo test --release -p columbina-store --test large -- --include-ignored --nocapture
 //! ```
 
+use columbina_model::count;
 use columbina_model::samples::bounds::Bounds;
 use columbina_model::samples::large::{written, Size, Spec};
 use columbina_model::samples::session::{session, Step};
@@ -30,18 +32,32 @@ struct Today {
     /// where a transaction takes longer than its period. P4 (the journal): what the
     /// transactions did and a line for each, 4 MB at most for a film.
     bytes_to_keep_the_session: u64,
+    /// The times that opening the project reads it straight from the bytes of its file. P8
+    /// (reading without a `Value`): once, and never through a `Value` of all of it.
+    parses_to_open: u64,
+    /// The times that opening the project reads it from a `serde_json::Value` of all of it.
+    /// P8: none, for a project of this schema.
+    values_to_open: u64,
+    /// The copies of the whole project that opening it makes. P8: none.
+    copies_to_open: u64,
 }
 
 /// The middle size.
 const M: Today = Today {
     bytes_of_a_save: 40_000_000, // from reading, to be set by the first run
     bytes_to_keep_the_session: 65 * 40_000_000, // from reading, to be set by the first run
+    parses_to_open: 1,           // a guess, from reading
+    values_to_open: 0,           // a guess, from reading
+    copies_to_open: 0,           // a guess, from reading
 };
 
 /// A film.
 const L: Today = Today {
     bytes_of_a_save: 1_600_000_000, // from reading, to be set by the first run
     bytes_to_keep_the_session: 65 * 1_600_000_000, // from reading, to be set by the first run
+    parses_to_open: 1,              // a guess, from reading
+    values_to_open: 0,              // a guess, from reading
+    copies_to_open: 0,              // a guess, from reading
 };
 
 /// A change of the session, read as the engine reads it.
@@ -61,7 +77,12 @@ fn keep(size: Size, today: &Today) {
     let mut bounds = Bounds::of(format!("store: the session on {}", size.name()));
     assert_eq!(bytes_of(&store), written(&project).0);
     bounds.hold("bytes of the file", bytes_of(&store), today.bytes_of_a_save);
+    let before = count::here();
     let (_, opened) = Store::open(dir.path()).unwrap();
+    let counted = count::here().since(before);
+    bounds.hold("parses to open", counted.parsed, today.parses_to_open);
+    bounds.hold("values to open", counted.valued, today.values_to_open);
+    bounds.hold("copies to open", counted.copies, today.copies_to_open);
     assert_eq!(opened, project, "the engine opens what was written");
     drop(opened);
 

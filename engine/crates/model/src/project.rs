@@ -190,20 +190,25 @@ impl TryFrom<RawProject> for Project {
         if raw.schema != SCHEMA {
             return Err(ReadError::Schema(raw.schema.into()));
         }
-        let mut project = Self {
-            schema: raw.schema,
-            next_id: raw.next_id,
-            bins: raw.bins,
-            media: raw.media,
-            timelines: raw.timelines,
-            groups: raw.groups,
-            color: raw.color,
-            photos: raw.photos,
-            albums: raw.albums,
-            raw: raw.raw,
-        };
+        let mut project = unchecked(raw);
         project.validate()?;
         Ok(project)
+    }
+}
+
+/// A project as it is written, not yet checked.
+fn unchecked(raw: RawProject) -> Project {
+    Project {
+        schema: raw.schema,
+        next_id: raw.next_id,
+        bins: raw.bins,
+        media: raw.media,
+        timelines: raw.timelines,
+        groups: raw.groups,
+        color: raw.color,
+        photos: raw.photos,
+        albums: raw.albums,
+        raw: raw.raw,
     }
 }
 
@@ -1814,6 +1819,7 @@ impl Project {
     pub fn from_value_upgrading(
         value: serde_json::Value,
     ) -> Result<(Self, Option<u32>), ReadError> {
+        crate::count::valued();
         match schema_of(&value)? {
             1 => Ok((crate::upgrade::from_schema_1(value)?, Some(1))),
             2 => Ok((crate::upgrade::from_schema_2(value)?, Some(2))),
@@ -1822,6 +1828,42 @@ impl Project {
             5 => Ok((crate::upgrade::from_schema_5(value)?, Some(5))),
             _ => Ok((Self::from_value(value)?, None)),
         }
+    }
+
+    /// Read a project of this schema straight from the bytes of its file, with no
+    /// `serde_json::Value` of the whole of it, changed by `prepare` before it is checked: what
+    /// [`Project::from_value_upgrading`] gives for the JSON of the same bytes, where `prepare`
+    /// makes to the project the change that was made to that JSON before it was read.
+    ///
+    /// Only bytes that begin by naming this schema, `{"schema": 6` with any whitespace between
+    /// (as the engine writes every project), are read so, and only where serde reads them as a
+    /// project of this schema with each of its fields once. For all other bytes it gives
+    /// `Ok(None)` and calls nothing: they are read from their JSON, as every project was read
+    /// before, which also says what is wrong with them where something is. For bytes that it
+    /// reads, the two give the same project, which the tests hold for the samples and for every
+    /// project of the tests.
+    ///
+    /// # Errors
+    /// The project is read, but it is not a valid one ([`ReadError::Invalid`]), as
+    /// [`Project::from_value_upgrading`] says of it too.
+    pub fn from_slice_with(
+        bytes: &[u8],
+        prepare: impl FnOnce(&mut Project),
+    ) -> Result<Option<Self>, ReadError> {
+        if named_schema(bytes) != Some(u64::from(SCHEMA)) {
+            return Ok(None);
+        }
+        let Ok(raw) = serde_json::from_slice::<RawProject>(bytes) else {
+            return Ok(None);
+        };
+        if raw.schema != SCHEMA {
+            return Ok(None);
+        }
+        crate::count::parsed();
+        let mut project = unchecked(raw);
+        prepare(&mut project);
+        project.validate()?;
+        Ok(Some(project))
     }
 }
 
@@ -1833,6 +1875,36 @@ pub(crate) fn schema_of(value: &serde_json::Value) -> Result<u64, ReadError> {
         .get("schema")
         .and_then(serde_json::Value::as_u64)
         .ok_or(ReadError::NoSchema)
+}
+
+/// The schema that the bytes of a file of a project name where they begin by naming it, as the
+/// engine writes every project: `{`, then `"schema"`, `:` and a whole number followed by `,` or
+/// `}`, with whitespace between them as JSON allows it. None where they begin otherwise, or the
+/// number is not one that JSON writes so (a leading zero, a fraction, an exponent).
+#[must_use]
+pub fn named_schema(bytes: &[u8]) -> Option<u64> {
+    let rest = after_blank(bytes).strip_prefix(b"{")?;
+    let rest = after_blank(rest).strip_prefix(b"\"schema\"")?;
+    let rest = after_blank(rest).strip_prefix(b":")?;
+    let rest = after_blank(rest);
+    let digits = rest.iter().take_while(|byte| byte.is_ascii_digit()).count();
+    let (number, rest) = rest.split_at(digits);
+    if number.is_empty() || (number.len() > 1 && number[0] == b'0') {
+        return None;
+    }
+    if !matches!(after_blank(rest).first(), Some(b',' | b'}')) {
+        return None;
+    }
+    std::str::from_utf8(number).ok()?.parse().ok()
+}
+
+/// The bytes after the whitespace that they begin with, as JSON counts it.
+fn after_blank(bytes: &[u8]) -> &[u8] {
+    let blank = bytes
+        .iter()
+        .take_while(|byte| matches!(**byte, b' ' | b'\t' | b'\n' | b'\r'))
+        .count();
+    &bytes[blank..]
 }
 
 impl Default for Project {

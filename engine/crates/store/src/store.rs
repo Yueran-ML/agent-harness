@@ -36,6 +36,11 @@ const REPLACE_TRIES: u32 = 8;
 /// twice as long before each try after that, so all the tries take a little more than a second.
 const REPLACE_FIRST_WAIT: Duration = Duration::from_millis(10);
 
+/// A file of the project of at least this many bytes has its digest taken on a thread of its
+/// own while it is read as a project, so that the two passes over its bytes take as long as the
+/// longer of them; a smaller one has it taken first.
+const DIGEST_APART: usize = 4 << 20;
+
 /// The directory of a project.
 ///
 /// It is opened with [`Store::open`], which reads the project in it, and the project is written
@@ -58,11 +63,9 @@ enum Base {
     /// There is none: the project has to be written whole before a record is kept of it.
     #[default]
     Whole,
-    /// It is `project.json`, whose digest has not been taken yet. Taking it costs a pass over
-    /// the file, so where the journal held no record when the project was opened, it is put
-    /// off until the first record is added, and done then by whoever adds it.
-    Unread,
-    /// It is `project.json`, which has this digest.
+    /// It is `project.json`, which has this digest. It is taken from the bytes that were read
+    /// as the project was opened, on a thread of its own while they are read as a project, so
+    /// that the file is read once.
     Known(Digest),
 }
 
@@ -170,9 +173,12 @@ impl Store {
     ///
     /// The directory and its `cache/` are made if they are not there. Where there is no
     /// `project.json`, the project is a new one with nothing in it, which is not written until it
-    /// is first saved. Otherwise the file is read as JSON and then as a project by
-    /// [`Project::from_value_upgrading`], which checks it; a file that is not a project that this engine
-    /// can open is refused, and left as it is.
+    /// is first saved. Otherwise the file is read once, into its bytes, and a project of this
+    /// schema is read straight from them by [`Project::from_slice_with`], with no
+    /// `serde_json::Value` of the whole of it; any other is read as JSON and then as a project by
+    /// [`Project::from_value_upgrading`], as every project was read before, and the two give the
+    /// same project. Either checks it; a file that is not a project that this engine can open is
+    /// refused, and left as it is.
     ///
     /// A project of an earlier schema, 1, 2 or 3, is read into the schema of this engine (see
     /// `columbina_model::upgrade`), and is written in it when it is first saved. Before that,
@@ -199,19 +205,24 @@ impl Store {
     /// a project that this engine can open, or a project of an earlier schema cannot be kept,
     /// or the journal is there and cannot be read. Each error names the file.
     pub fn open(dir: impl Into<PathBuf>) -> Result<(Store, Project), StoreError> {
-        Self::open_with(dir, |_| {})
+        Self::open_with(dir, |_| {}, |_| {})
     }
 
-    /// Open a store as [`Store::open`] does, letting `prepare` change what the file holds, as
-    /// JSON, before it is read as a project: the engine takes away there what it does not take
-    /// from a project written by hand or by another program, before that could make the project
-    /// one that cannot be read.
+    /// Open a store as [`Store::open`] does, changing what the file holds before the project is
+    /// checked: the engine takes away there what it does not take from a project written by
+    /// hand or by another program, before that could make the project one that cannot be read.
+    /// `prepare` makes the change to the JSON of the file, where the project is read from it,
+    /// and `prepare_read` makes the same change to the project, where it is read straight from
+    /// the bytes of the file (see [`Project::from_slice_with`]): one of them is called, once, or
+    /// neither where there is no file. The two must make the same change, so that a project is
+    /// opened as the same project whichever way it is read.
     ///
     /// # Errors
     /// As [`Store::open`].
     pub fn open_with(
         dir: impl Into<PathBuf>,
         prepare: impl FnOnce(&mut serde_json::Value),
+        prepare_read: impl FnOnce(&mut Project),
     ) -> Result<(Store, Project), StoreError> {
         let store = Store {
             dir: dir.into(),
@@ -221,15 +232,23 @@ impl Store {
             fs::create_dir_all(&path).map_err(|source| StoreError::CreateDir { path, source })?;
         }
         // The file is told from every other by its digest, which costs a pass over it: it is
-        // taken now only where the journal may hold records to do to the project.
+        // taken, from the bytes that are read, only where there is a journal, which may hold
+        // records to do to the project or be added to for it.
         let held = journal::held(&store.dir);
-        let (mut project, old, snapshot) = store.read(prepare, held == Held::Records)?;
+        let (mut project, old, snapshot) =
+            store.read(prepare, prepare_read, held != Held::Absent)?;
         let upgraded = old.is_some();
         if let Some((schema, bytes)) = old {
             store.keep_old(schema, &bytes)?;
         }
-        let base = match (held, journal::recover(&store.dir, snapshot, &mut project)?) {
-            (Held::Bare, _) => Base::Unread,
+        // A journal of no record is not read: it holds nothing to do to the project.
+        let recovered = journal::recover(
+            &store.dir,
+            snapshot.filter(|_| held == Held::Records),
+            &mut project,
+        )?;
+        let base = match (held, recovered) {
+            (Held::Bare, _) => snapshot.map_or(Base::Whole, Base::Known),
             (_, Some(digest)) => Base::Known(digest),
             (_, None) => Base::Whole,
         };
@@ -247,9 +266,14 @@ impl Store {
     /// Read the project from its file, or make a new one where there is no file. Gives back the
     /// schema and the file too where the project was of an earlier schema, and the digest of
     /// the file where `digest` asks for it.
+    ///
+    /// The file is read once, into its bytes, which are let go once the project is read from
+    /// them (unless they are of an earlier schema, and are to be kept): a project of this schema
+    /// is read straight from them, and only another is made a `serde_json::Value` first.
     fn read(
         &self,
         prepare: impl FnOnce(&mut serde_json::Value),
+        prepare_read: impl FnOnce(&mut Project),
         digest: bool,
     ) -> Result<Opened, StoreError> {
         let path = self.project_path();
@@ -260,7 +284,19 @@ impl Store {
             }
             Err(source) => return Err(StoreError::Read { path, source }),
         };
-        let snapshot = digest.then(|| journal::digest(&bytes));
+        let (straight, snapshot) = read_and_digest(&bytes, digest, |bytes| {
+            Project::from_slice_with(bytes, prepare_read)
+        });
+        match straight {
+            Ok(Some(project)) => return Ok((project, None, snapshot)),
+            Ok(None) => {}
+            Err(source) => {
+                return Err(StoreError::NotAProject {
+                    path,
+                    source: Box::new(source),
+                })
+            }
+        }
         if bytes.iter().all(u8::is_ascii_whitespace) {
             let tmp = self.dir.join(PROJECT_TMP);
             let tmp = tmp.is_file().then_some(tmp);
@@ -343,18 +379,11 @@ impl Store {
     }
 
     /// The digest of `project.json` as it is on the disk, where records may be added to the
-    /// journal for it; none where the project has to be written whole first. Where the digest
-    /// was put off as the project was opened, the file is read for it here, once: by the
-    /// thread that adds the first record, and never by whoever opens the project.
+    /// journal for it; none where the project has to be written whole first.
     pub(crate) fn base(&self) -> Option<Digest> {
-        let mut base = self.base.lock().unwrap_or_else(PoisonError::into_inner);
-        if *base == Base::Unread {
-            *base = fs::read(self.project_path())
-                .map_or(Base::Whole, |bytes| Base::Known(journal::digest(&bytes)));
-        }
-        match *base {
+        match *self.base.lock().unwrap_or_else(PoisonError::into_inner) {
             Base::Known(digest) => Some(digest),
-            Base::Whole | Base::Unread => None,
+            Base::Whole => None,
         }
     }
 
@@ -472,6 +501,37 @@ pub fn old_schema_file_of(schema: u32, bytes: &[u8]) -> String {
     name + ".json"
 }
 
+/// What `read` gives for `bytes`, and their digest where `digest` asks for it: taken on a thread
+/// of its own while `read` reads them, where they are many (see [`DIGEST_APART`]), so that the
+/// file is read once and the digest costs no time of its own; else, or where no thread can be
+/// made, taken here.
+fn read_and_digest<T>(
+    bytes: &[u8],
+    digest: bool,
+    read: impl FnOnce(&[u8]) -> T,
+) -> (T, Option<Digest>) {
+    if !digest {
+        return (read(bytes), None);
+    }
+    if bytes.len() < DIGEST_APART {
+        let digest = journal::digest(bytes);
+        return (read(bytes), Some(digest));
+    }
+    thread::scope(|scope| {
+        let apart = thread::Builder::new()
+            .name("project digest".to_owned())
+            .spawn_scoped(scope, || journal::digest(bytes));
+        let read = read(bytes);
+        let digest = match apart {
+            Ok(apart) => apart
+                .join()
+                .unwrap_or_else(|panic| std::panic::resume_unwind(panic)),
+            Err(_) => journal::digest(bytes),
+        };
+        (read, Some(digest))
+    })
+}
+
 /// Put the file `from` in the place of the file `to`, in one step.
 ///
 /// [`fs::rename`] replaces a file that is there on Windows as well as on Unix. Where Windows
@@ -545,6 +605,33 @@ mod tests {
         assert!(message.contains("the disk is gone"), "{message}");
         assert_eq!(fs::read(store.project_path()).unwrap(), before);
         assert!(!dir.path().join(PROJECT_TMP).exists());
+    }
+
+    #[test]
+    fn the_digest_of_a_file_opened_beside_a_journal_of_no_record_is_of_the_bytes_that_were_read() {
+        let dir = tempfile::tempdir().unwrap();
+        let (store, _) = Store::open(dir.path()).unwrap();
+        store.save(&Project::sample()).unwrap();
+        let file = fs::read(store.project_path()).unwrap();
+        assert_eq!(journal::held(dir.path()), Held::Bare);
+
+        let (opened, _) = Store::open(dir.path()).unwrap();
+        // The file is not read again for the digest: what is in its place now does not change it.
+        fs::write(store.project_path(), b"{}").unwrap();
+        assert_eq!(opened.base(), Some(journal::digest(&file)));
+    }
+
+    #[test]
+    fn a_large_file_has_its_digest_taken_beside_what_reads_it_and_a_small_one_first() {
+        let large = vec![b' '; DIGEST_APART + 1];
+        for bytes in [&large[..], b"{}".as_slice()] {
+            let (read, digest) = read_and_digest(bytes, true, <[u8]>::len);
+            assert_eq!((read, digest), (bytes.len(), Some(journal::digest(bytes))));
+            assert_eq!(
+                read_and_digest(bytes, false, <[u8]>::len),
+                (bytes.len(), None)
+            );
+        }
     }
 
     #[test]

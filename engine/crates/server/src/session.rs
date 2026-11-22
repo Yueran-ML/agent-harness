@@ -60,6 +60,7 @@ mod clipboard;
 #[cfg(test)]
 mod counts;
 mod facts;
+mod got;
 mod hdr_preview;
 mod interchange;
 mod metadata;
@@ -169,6 +170,8 @@ pub struct Engine {
     /// Told when the engine is to end, having yielded the project to the desktop
     /// (`engine.yield`).
     pub yielded: Arc<Notify>,
+    /// The project as `project.get` answers it, written once for a revision (`got`).
+    got: got::Shared,
 }
 
 #[derive(Default)]
@@ -451,6 +454,7 @@ impl Engine {
             photos,
             headless,
             yielded: Arc::new(Notify::new()),
+            got: got::Shared::default(),
         }
     }
 
@@ -2816,6 +2820,11 @@ struct Got<'a> {
 }
 
 /// `project.get`: the whole project, at the revision that it is at.
+///
+/// It is written off the lock, once for every connection that asks for that revision meanwhile
+/// (`got`), and the answer is queued under the lock again where the revision is still the same:
+/// what was told before it is of no later revision, and what is told after it is. Where the
+/// project changed meanwhile, the project of now is written under the lock, as it always was.
 async fn project_get(
     engine: &Engine,
     connection: &Connection,
@@ -2826,6 +2835,30 @@ async fn project_get(
     let mut state = engine.state.lock().await;
     // What was held is told first: the project answered is never behind what is told after it.
     state.flush();
+    let revision = state.history.revision();
+    let snapshot = state.history.snapshot();
+    drop(state);
+    let writing = engine.got.of(revision, &snapshot);
+    let made = {
+        let (writing, snapshot) = (Arc::clone(&writing), Arc::clone(&snapshot));
+        let id = id.get().to_owned();
+        tokio::task::spawn_blocking(move || {
+            got::line(
+                &id,
+                revision,
+                snapshot.next_id,
+                got::written(&writing, &snapshot),
+            )
+        })
+        .await
+    };
+    let mut state = engine.state.lock().await;
+    state.flush();
+    if let Some(line) = made.ok().filter(|_| state.history.revision() == revision) {
+        drop(writing);
+        return Ok(engine.finish(state, connection, line));
+    }
+    drop(writing);
     let project = state.history.project();
     let line = rpc::result_line(
         id,

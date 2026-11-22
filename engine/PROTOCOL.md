@@ -962,7 +962,8 @@ of schema 5 that has one is refused, as one with `photos` is.
   of another speed than its own, reversed or with speed points, or cut from a timeline of
   another rate of samples, plays nothing, and a clip with speed points inside one is told of
   as not playable; the equalizer, effects and channels of the clip itself are not applied to
-  what it plays; such a clip is not tracked or exchanged, and its keys count its own frames.
+  what it plays; such a clip is not tracked, and its keys count its own frames. It is
+  exchanged flattened (`timeline.export`).
   Title style is `{font, size, color, x, y, align}`: size 1–4096 in timeline pixels; `x`/`y`
   place the anchor as shares of the picture (0 at the left or top edge, 1 at the right or
   bottom), any finite number (outside 0…1 the anchor is off the picture); align

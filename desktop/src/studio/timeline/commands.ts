@@ -14,6 +14,11 @@ export type Edit = { timeline: string } & (
   | ({ edit: 'append'; source: Material } & Targets)
   | { edit: 'place_on_top'; source: Material; at: number }
   /**
+   * Source Overwrite: the media over the clip under the playhead `at`, where their source timecodes meet, on the first free
+   * track above it (or the tracks named); refused with `no_timecode`, `no_match` or `no_overlap` (PROTOCOL.md, Edits).
+   */
+  | ({ edit: 'source_overwrite'; source: Material; at: number } & Targets)
+  /**
    * `grouped: true` (an editor's own action; left out by edits that a client puts together, such
    * as clearing where copies go) makes the active groups of tracks that link Editing take the
    * frames of the clips (or, for `blade` and `ripple_delete_range`, the tracks given) along on

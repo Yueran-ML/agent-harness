@@ -16,6 +16,7 @@ import { nearestCut, nearestEditPoint } from '../src/studio/timeline/editKeys';
 import { fitZoom, HEADER_WIDTH } from '../src/studio/timeline/geometry';
 import { placeOnTape, tapeIndexAt, tapeMedia, tapeOf, tapeStep } from '../src/studio/cut/SourceTape';
 import { applyOp, emptyGrade, ProjectCopy, type EngineEvent, type Media, type Op, type Project, type Timeline, type TransportState } from '../src/studio/engine';
+import type { SyncBin } from '../src/studio/cut/synced';
 import type { EngineBridge } from '../src/bridge';
 import { clip, media } from './timeline-fixture';
 import { likeABrowser } from './mounted';
@@ -78,6 +79,10 @@ const cuts = (): Timeline => ({
  */
 /** The most frames a transition may last at a cut, as the handles of its clips allow; none, no bound. */
 let handles: number | null = null;
+/** Why the engine refuses Source Overwrite, where it does (`no_timecode`, `no_match`, `no_overlap`); and what its Sync Bin answers. */
+let unsynced: string | null = null;
+let syncBin: SyncBin | null = null;
+afterEach(() => { unsynced = null; syncBin = null; });
 function refusalOf(project: Project, ops: readonly Record<string, unknown>[]): Record<string, unknown> | null {
   type Lane = { id: string; kind: string; locked: boolean; clips: { id: string; start: number; end: number; link: string | null }[] };
   const lanes = new Map<string, Lane[]>(project.timelines.map(timeline => [timeline.id, timeline.tracks.map(track => ({
@@ -87,6 +92,7 @@ function refusalOf(project: Project, ops: readonly Record<string, unknown>[]): R
   for (const op of ops) {
     const tracks = lanes.get(op.timeline as string);
     if (!tracks) continue;
+    if (op.edit === 'source_overwrite' && unsynced !== null) return { reason: unsynced, of: 'm2' };
     if ((op.edit === 'add_transition' || op.edit === 'set_transition') && handles !== null && typeof op.length === 'number' && op.length > handles) {
       return { reason: 'no_handles', clip: op.right ?? 'c2', need: Math.ceil(op.length / 2), have: Math.floor(handles / 2), longest: handles };
     }
@@ -154,6 +160,7 @@ function fakeEngine(timelines: Timeline[] = [cuts()], pool: { media: Media[]; bi
     call: vi.fn(async (method: string, params?: Record<string, unknown>) => {
       if (method === 'project.get') return { ok: true, result: { project, revision, next_id: project.next_id } };
       if (method === 'media.thumbnail') return new Promise(() => {});
+      if (method === 'timeline.sync_bin') return syncBin ? { ok: true, result: syncBin } : { ok: false, error: { code: -32602, message: 'no sync bin here' } };
       const monitor = params?.monitor as 'source' | 'timeline';
       if (method === 'transport.state') return { ok: true, result: states[monitor] };
       if (method === 'transport.load') {
@@ -380,12 +387,8 @@ describe('the Cut page', () => {
     expect(await press('Append')).toEqual([{ revision: 2, ops: [{ edit: 'append', timeline: 't1', source: whole, ...targets }] }]);
     expect(await press('Ripple overwrite')).toEqual([{ revision: 3, ops: [{ edit: 'ripple_overwrite', timeline: 't1', source: whole, at: 125, ...targets }] }]);
     expect(await press('Place on top')).toEqual([{ revision: 4, ops: [{ edit: 'place_on_top', timeline: 't1', source: whole, at: 125 }] }]);
-    // Source Overwrite syncs by timecode, which the engine does not read: as DaVinci Resolve without
-    // overlapping timecode, it does nothing (Reference Manual 20, p. 563), so it is disabled and says why.
-    const sourceOverwrite = screen.getByRole('button', { name: 'Source overwrite' }) as HTMLButtonElement;
-    expect(sourceOverwrite.disabled).toBe(true);
-    expect(document.querySelector<HTMLElement>('[data-test="cut-sourceOverwrite-why"]')!.title).toMatch(/does not read the timecode.*does nothing/);
-    expect(await press('Source overwrite')).toEqual([]);
+    // Source Overwrite sends the source at the playhead, with no track: the engine puts it in sync on the free track above.
+    expect(await press('Source overwrite')).toEqual([{ revision: 5, ops: [{ edit: 'source_overwrite', timeline: 't1', source: whole, at: 125 }] }]);
     // The viewer still shows the tape, in the same medium.
     expect(page().dataset.mode).toBe('tape');
     expect(calls(bridge, 'transport.load')).toEqual([]);
@@ -714,9 +717,9 @@ describe('the Cut page', () => {
       expect(button.title).toMatch(why);
       expect(document.querySelector<HTMLElement>(`[data-test="cut-${id}-why"]`)!.title).toBe(button.title);
     }
-    // The transitions ask for no source, and Source Overwrite is never pressed here: its hint is why.
+    // The transitions ask for no source; Source Overwrite asks for one as the other edits do.
     expect((screen.getByRole('button', { name: 'Dissolve' }) as HTMLButtonElement).disabled).toBe(false);
-    expect(screen.getByRole('button', { name: 'Source overwrite' }).title).toMatch(/^Puts the source on the track above/);
+    expect(screen.getByRole('button', { name: 'Source overwrite' }).title).toMatch(/^The viewer has no source yet: .* Puts the source on the first free track above the clip under the playhead/);
     // With a source the same buttons, not made anew, can be pressed and say only what they do.
     const smart = screen.getByRole('button', { name: 'Smart insert' }) as HTMLButtonElement;
     view.rerender(<EditButtons onAction={action} timeline source />);
@@ -726,5 +729,55 @@ describe('the Cut page', () => {
     expect(document.querySelector('[data-test="cut-smartInsert-why"]')).toBeNull();
     fireEvent.click(smart);
     expect(action).toHaveBeenCalledWith({ kind: 'place', edit: 'smart_insert' });
+  });
+  it('shows why the engine refused Source Overwrite and goes to the end of what it put on where it did not', async () => {
+    const { bridge, notify } = await mount();
+    fireEvent.click(screen.getByRole('button', { name: 'Source tape' })); await settle();
+    const tape = document.querySelector<HTMLElement>('[data-test="source-tape"]')!;
+    fireEvent.pointerDown(tape, { button: 0, clientX: 500 }); fireEvent.pointerUp(tape, { button: 0, clientX: 500 }); await settle();
+    notify('timeline', { frame: 40 }); await settle();
+    bridge.call.mockClear();
+    unsynced = 'no_overlap';
+    fireEvent.click(screen.getByRole('button', { name: 'Source overwrite' })); await settle();
+    expect(sent(bridge).map(each => (each.ops[0] as { edit: string }).edit)).toEqual(['source_overwrite']);
+    expect(within(detail()).getByRole('alert').textContent).toContain('The source in sync does not overlap the clip under the playhead.');
+    unsynced = 'no_timecode';
+    fireEvent.click(screen.getByRole('button', { name: 'Source overwrite' })); await settle();
+    expect(within(detail()).getByRole('alert').textContent).toContain('The source or the clip under the playhead has no source timecode.');
+    expect(calls(bridge, 'transport.seek').filter(each => (each as { monitor: string }).monitor === 'timeline')).toEqual([]);
+  });
+
+  it('lists in its Sync Bin the media in sync with the clip under the playhead and loads one at its frame in sync', async () => {
+    syncBin = {
+      revision: 0, reference: { track: 'v1', clip: 'c1', media: 'm1', timecode: { frame: 90_040, nominal: 25 } }, total: 2,
+      media: [
+        { media: 'm2', name: 'Street', frame: 15, at: { ticks: 500, scale: 1000 }, camera: 'B', angle: 'Wide' },
+        { media: 'm1', name: 'Interview', frame: 40, at: { ticks: 40, scale: 25 }, current: true },
+      ],
+    };
+    const { bridge, notify } = await mount();
+    notify('timeline', { frame: 40 }); await settle();
+    fireEvent.click(screen.getByRole('button', { name: 'Sync Bin' })); await settle();
+    // The Sync Bin is in place of the pool, and asks of the clip under the playhead.
+    expect(screen.queryByRole('region', { name: 'Media pool' })).toBeNull();
+    expect(calls(bridge, 'timeline.sync_bin').at(-1)).toEqual({ timeline: 't1', at: 40 });
+    const items = [...document.querySelectorAll<HTMLElement>('[data-test="sync-bin-item"]')];
+    expect(items.map(each => [each.dataset.media, each.dataset.frame, each.textContent])).toEqual([['m2', '15', 'StreetB · Wide'], ['m1', '40', 'Interview']]);
+    expect(items[1].hasAttribute('data-current')).toBe(true);
+    // Moved, the playhead asks again.
+    notify('timeline', { frame: 60 }); await settle();
+    expect(calls(bridge, 'timeline.sync_bin').at(-1)).toEqual({ timeline: 't1', at: 60 });
+    // A click loads it into the viewer at its frame in sync.
+    bridge.call.mockClear();
+    fireEvent.click(items[0]); await settle();
+    expect(calls(bridge, 'transport.load')).toEqual([{ monitor: 'source', media: 'm2' }]);
+    expect(calls(bridge, 'transport.seek')).toEqual([{ monitor: 'source', frame: 15, scrubbing: false }]);
+    expect(page().dataset.mode).toBe('source');
+    // With no clip to follow it says why, and the pool comes back when it is turned off.
+    syncBin = { revision: 0, reference: null, why: 'no_timecode', of: 'm1', total: 0, media: [] };
+    notify('timeline', { frame: 70 }); await settle();
+    expect(document.querySelector('[data-test="sync-bin-none"]')!.textContent).toBe('The clip under the playhead has no source timecode.');
+    fireEvent.click(screen.getByRole('button', { name: 'Sync Bin' })); await settle();
+    expect(screen.getByRole('region', { name: 'Media pool' })).toBeDefined();
   });
 });

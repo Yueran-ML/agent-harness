@@ -2633,6 +2633,8 @@ export interface PageMethods {
   'media.make_proxy': Record<string, never>;
   'media.refresh': MediaRefreshed;
   'timeline.duration': { frames: number };
+  // What the Sync Bin of the Cut page shows (PROTOCOL.md, `timeline.sync_bin`): it names a timeline and a frame, and no file.
+  'timeline.sync_bin': import('./cut/synced').SyncBin;
   'media.thumbnail': { width: number; height: number; png: string };
   'media.metadata': MediaMetadata;
   'media.waveform': { rate: number; channels: number; peaks: string } | { pending: true };

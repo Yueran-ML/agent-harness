@@ -7,17 +7,22 @@
 //! Sync Bin shows ([`crate::sync_bin::synced`]). The source is put at the frame of the timeline
 //! where the frame of its In point lies on the clock, or, with no In point, from the frame that
 //! the playhead shows. It is made of the source as the other edits that put media make it
-//! (`made` in [`super::place`]), so it lasts to its Out point, its end or `length` frames.
+//! (`made` in [`super::place`]), so it lasts to its Out point, its end or `length` frames; media
+//! marked neither In nor Out lasts five seconds, as a clip chosen in the Sync Bin does (p. 573),
+//! or to its end where that is sooner.
 
 use super::misc::new_track;
-use super::place::{made, put, Targets};
+use super::place::{longest, made, put, Targets};
 use super::work::{missing, Work};
 use super::{EditError, Material, Unsynced};
 use crate::ops::OpError;
-use crate::project::{Id, TrackKind};
+use crate::project::{Clip, Id, TrackKind};
 use crate::span::frames_for_span;
 use crate::sync_bin::{reference, Coded, NoReference};
 use crate::time::{Speed, Time};
+
+/// How long media marked neither In nor Out lasts, in seconds: the Sync Bin's default (p. 573).
+const DEFAULT_SECONDS: i64 = 5;
 
 fn unsynced(why: Unsynced, of: &str) -> EditError {
     EditError::NotInSync {
@@ -95,11 +100,21 @@ pub(super) fn source_overwrite(
         };
         (begins, at)
     };
+    // Marked neither In nor Out and given no length, it lasts as long as the Sync Bin makes a
+    // clip that is chosen there, five seconds (p. 573), or as far as it goes.
+    let unmarked = from.or(source.mark_in).is_none() && to.or(source.mark_out).is_none();
+    let length = if unmarked && length.is_none() {
+        let five = i64::from(rate.num) * DEFAULT_SECONDS / i64::from(rate.den);
+        let probe = Clip::of_media("", media.clone(), begins, 0, 1);
+        Some(five.min(longest(work, &probe)).max(1))
+    } else {
+        *length
+    };
     let placed = Material::Media {
         media: media.clone(),
         from: Some(begins),
         to: *to,
-        length: *length,
+        length,
     };
     let made = made(work, &placed)?;
     let end = start.saturating_add(made.length);
@@ -295,6 +310,24 @@ mod tests {
         // At 60 c1 shows 01:00:02:10, m3's frame 20.
         edit(&mut project, source_overwrite(m3(None, None, Some(15)), 60));
         assert_eq!(spans(&project, "V2"), [(60, 15, 20), (120, 50, 50)]);
+    }
+
+    #[test]
+    fn a_source_marked_neither_in_nor_out_lasts_five_seconds() {
+        let mut project = coded();
+        // At 60 c1 shows m3's frame 20. Five seconds at 25 frames a second are 125 frames, which
+        // run into c5 on V2: a new track above takes them.
+        edit(&mut project, source_overwrite(m3(None, None, None), 60));
+        let top = project.timelines[0]
+            .tracks
+            .iter()
+            .rfind(|track| track.kind == TrackKind::Video)
+            .unwrap()
+            .id
+            .clone();
+        assert_ne!(top, "V2");
+        assert_eq!(spans(&project, &top), [(60, 125, 20)]);
+        assert_eq!(spans(&project, "A2"), [(60, 125, 20)]);
     }
 
     #[test]

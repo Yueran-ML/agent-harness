@@ -59,6 +59,7 @@ mod managed;
 mod meters;
 mod names;
 mod notice;
+mod opening;
 mod photo;
 mod photo_presets;
 mod play;
@@ -382,11 +383,15 @@ fn start(options: &Options, dir: &Path, address: &Address) -> Ending {
     // deletes, only its own. It is taken away before the project is read, so that one at a path
     // that is not absolute does not keep the project from being read.
     let proxies = proxy::proxy_dir(dir);
-    let (store, project) =
-        match Store::open_with(dir, |project| proxy::owned_only(project, &proxies)) {
-            Ok(opened) => opened,
-            Err(error) => return Ending::Failed(error.to_string()),
-        };
+    let opened = Store::open_with(
+        dir,
+        |project| proxy::owned_only(project, &proxies),
+        |project| opening::owned_proxies_only(project, &proxies),
+    );
+    let (store, project) = match opened {
+        Ok(opened) => opened,
+        Err(error) => return Ending::Failed(error.to_string()),
+    };
     let (report, save_errors) = mpsc::unbounded_channel();
     let saver = Saver::new(store, move |error| {
         let _ = report.send(error.to_string());

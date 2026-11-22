@@ -108,7 +108,7 @@ async fn remix_jobs_validate_layouts_and_keep_distinct_offline_caches_and_notifi
     let (sent, mut events) = tokio::sync::mpsc::unbounded_channel();
     let analysis = Analysis::new(
         directory.path(),
-        Box::new(move |media, stream, mix, remix| {
+        Box::new(move |media, stream, mix, remix, _bins| {
             sent.send((
                 media.id.clone(),
                 stream,
@@ -120,25 +120,25 @@ async fn remix_jobs_validate_layouts_and_keep_distinct_offline_caches_and_notifi
     );
     for channels in [0, 25] {
         assert!(analysis
-            .waveform(media.clone(), None, None, Some(channels))
+            .waveform(media.clone(), None, None, Some(channels), None)
             .await
             .is_err());
     }
     assert!(analysis
-        .waveform(media.clone(), Some(0), None, Some(1))
+        .waveform(media.clone(), Some(0), None, Some(1), None)
         .await
         .is_err());
     assert!(analysis
-        .waveform(media.clone(), None, Some(stereo()), Some(1))
+        .waveform(media.clone(), None, Some(stereo()), Some(1), None)
         .await
         .is_err());
     for channels in [1, 2] {
         let (_, job) = analysis
-            .waveform(media.clone(), None, None, Some(channels))
+            .waveform(media.clone(), None, None, Some(channels), None)
             .await
             .unwrap();
         let (_, shared) = analysis
-            .waveform(media.clone(), None, None, Some(channels))
+            .waveform(media.clone(), None, None, Some(channels), None)
             .await
             .unwrap();
         assert!(shared.is_none());
@@ -152,7 +152,7 @@ async fn remix_jobs_validate_layouts_and_keep_distinct_offline_caches_and_notifi
     std::fs::remove_file(&media.path).unwrap();
     for channels in [1, 2] {
         let (cached, job) = analysis
-            .waveform(media.clone(), None, None, Some(channels))
+            .waveform(media.clone(), None, None, Some(channels), None)
             .await
             .unwrap();
         assert!(job.is_none());
@@ -162,7 +162,7 @@ async fn remix_jobs_validate_layouts_and_keep_distinct_offline_caches_and_notifi
     }
     for (mix, remix) in [(None, None), (Some(stereo()), None), (None, Some(6))] {
         let (_, job) = analysis
-            .waveform(media.clone(), None, mix, remix)
+            .waveform(media.clone(), None, mix, remix, None)
             .await
             .unwrap();
         assert!(job.is_some());
@@ -177,26 +177,26 @@ async fn jobs_deduplicate_mix_requests_notify_the_exact_selection_and_cache_offl
     let (sent, mut events) = tokio::sync::mpsc::unbounded_channel();
     let analysis = Analysis::new(
         directory.path(),
-        Box::new(move |media, stream, mix, _remix| {
+        Box::new(move |media, stream, mix, _remix, _bins| {
             sent.send((media.id.clone(), stream, mix.map(<[ChannelSource]>::to_vec)))
                 .unwrap();
         }),
     );
     assert!(analysis
-        .waveform(media.clone(), Some(0), Some(stereo()), None)
+        .waveform(media.clone(), Some(0), Some(stereo()), None, None)
         .await
         .is_err());
     assert!(analysis
-        .waveform(media.clone(), None, Some(vec![]), None)
+        .waveform(media.clone(), None, Some(vec![]), None, None)
         .await
         .is_err());
     let (pending, job) = analysis
-        .waveform(media.clone(), None, Some(stereo()), None)
+        .waveform(media.clone(), None, Some(stereo()), None, None)
         .await
         .unwrap();
     assert_eq!(pending, json!({"pending":true}));
     let (_, shared) = analysis
-        .waveform(media.clone(), None, Some(stereo()), None)
+        .waveform(media.clone(), None, Some(stereo()), None, None)
         .await
         .unwrap();
     assert!(shared.is_none());
@@ -208,7 +208,7 @@ async fn jobs_deduplicate_mix_requests_notify_the_exact_selection_and_cache_offl
     assert_eq!(notice, (media.id.clone(), None, Some(stereo())));
     std::fs::remove_file(&media.path).unwrap();
     let (cached, job) = analysis
-        .waveform(media.clone(), None, Some(stereo()), None)
+        .waveform(media.clone(), None, Some(stereo()), None, None)
         .await
         .unwrap();
     assert!(job.is_none());
@@ -218,7 +218,7 @@ async fn jobs_deduplicate_mix_requests_notify_the_exact_selection_and_cache_offl
     );
     // A different mix never consumes the first mix's cache, even while the file is offline.
     let (_, different) = analysis
-        .waveform(media, None, Some(stereo()[..1].to_vec()), None)
+        .waveform(media, None, Some(stereo()[..1].to_vec()), None, None)
         .await
         .unwrap();
     assert!(different.is_some());
@@ -251,4 +251,138 @@ fn long_mix_lists_are_hashed_into_a_short_distinct_cache_name() {
     assert_eq!(long.len(), huge.len());
     assert!(huge.len() < 100, "{huge}");
     assert_eq!(huge, mix_key(&media, &list(5000)));
+}
+
+/// A file of PCM of one channel at 8000 samples a second, `seconds` long, each bin of the
+/// waveform (80 samples) at a level of its own, so that a sample out of place shows.
+fn long_pcm(directory: &Path, seconds: u32) -> Media {
+    let path = directory.join("long.wav");
+    let frames = seconds * 8000;
+    let size = frames * 2;
+    let mut bytes = Vec::with_capacity(44 + usize::try_from(size).unwrap());
+    bytes.extend_from_slice(b"RIFF");
+    bytes.extend_from_slice(&(36 + size).to_le_bytes());
+    bytes.extend_from_slice(b"WAVEfmt \x10\0\0\0\x01\0\x01\0");
+    bytes.extend_from_slice(&8000_u32.to_le_bytes());
+    bytes.extend_from_slice(&16_000_u32.to_le_bytes());
+    bytes.extend_from_slice(b"\x02\0\x10\0data");
+    bytes.extend_from_slice(&size.to_le_bytes());
+    for n in 0..frames {
+        let level = i16::try_from((n / 80) % 200).unwrap() * 150 - 15_000;
+        bytes.extend_from_slice(&level.to_le_bytes());
+    }
+    std::fs::write(&path, bytes).unwrap();
+    let mut media = columbina_model::Project::sample().media.remove(0);
+    media.path = path.to_string_lossy().into_owned();
+    media.facts = columbina_media::probe(&path).unwrap();
+    media
+}
+
+#[test]
+fn a_chunk_read_after_a_seek_is_the_waveform_of_the_whole_file_in_its_bins() {
+    let directory = tempfile::tempdir().unwrap();
+    let media = long_pcm(directory.path(), 301);
+    let running = AtomicBool::new(false);
+    let whole = make_wave(&media, None, None, None, &running).unwrap();
+    let total = chunks::bins_of(media.facts.duration);
+    assert_eq!(whole.peaks.len(), usize::try_from(total * 2).unwrap());
+    for chunk in [0, 1] {
+        let decoder = open_decoder(&media, None, None).unwrap();
+        let rate = decoder.format().rate;
+        let peaks = Peaks::chunk(media.facts.duration, 1, rate, chunk);
+        let made = decode_into(&media, None, decoder, 1, peaks, &running).unwrap();
+        let span = chunks::bins_of_chunk(chunk, total);
+        let at = |bin: u64| usize::try_from(bin * 2).unwrap();
+        assert_eq!(
+            made.peaks,
+            whole.peaks[at(span.from)..at(span.to)],
+            "chunk {chunk}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn bins_asked_for_are_made_in_chunks_told_of_chunk_by_chunk_and_kept_offline() {
+    let directory = tempfile::tempdir().unwrap();
+    let media = long_pcm(directory.path(), 301);
+    let running = AtomicBool::new(false);
+    let whole = make_wave(&media, None, None, None, &running).unwrap();
+    let (sent, mut events) = tokio::sync::mpsc::unbounded_channel();
+    let analysis = Analysis::new(
+        directory.path(),
+        Box::new(move |media, stream, _mix, _remix, bins| {
+            sent.send((media.id.clone(), stream, bins)).unwrap();
+        }),
+    );
+    let bins = Bins {
+        from: 29_990,
+        to: 30_010,
+    };
+    let (pending, job) = analysis
+        .waveform(media.clone(), None, None, None, Some(bins))
+        .await
+        .unwrap();
+    assert_eq!(pending, json!({"pending": true}));
+    let (_, again) = analysis
+        .waveform(media.clone(), None, None, None, Some(bins))
+        .await
+        .unwrap();
+    assert!(
+        again.is_none(),
+        "the chunks that are being made are not made twice"
+    );
+    job.unwrap().start();
+    for span in [(0, 30_000), (30_000, 30_100)] {
+        let notice = tokio::time::timeout(std::time::Duration::from_secs(30), events.recv())
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(notice, (media.id.clone(), None, Some(span)));
+    }
+    std::fs::remove_file(&media.path).unwrap();
+    let (answered, job) = analysis
+        .waveform(media.clone(), None, None, None, Some(bins))
+        .await
+        .unwrap();
+    assert!(job.is_none());
+    assert_eq!(
+        answered,
+        json!({
+            "rate": 100,
+            "channels": 1,
+            "from": 29_990,
+            "to": 30_010,
+            "peaks": STANDARD.encode(&whole.peaks[59_980..60_020]),
+        })
+    );
+    // The end is the last bin of the file; a first bin after it is refused.
+    let (tail, _) = analysis
+        .waveform(
+            media.clone(),
+            None,
+            None,
+            None,
+            Some(Bins {
+                from: 30_050,
+                to: 99_999,
+            }),
+        )
+        .await
+        .unwrap();
+    assert_eq!(tail["to"], 30_100);
+    let refused = analysis
+        .waveform(
+            media,
+            None,
+            None,
+            None,
+            Some(Bins {
+                from: 30_100,
+                to: 30_200,
+            }),
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(refused.data.unwrap()["reason"], "range");
+    analysis.stop();
 }

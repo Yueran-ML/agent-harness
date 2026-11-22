@@ -60,6 +60,7 @@ mod clipboard;
 #[cfg(test)]
 mod counts;
 mod facts;
+mod got;
 mod hdr_preview;
 mod interchange;
 mod metadata;
@@ -179,6 +180,8 @@ pub struct Engine {
     /// The cache folder of the project: the store of the render cache and its room
     /// (`crate::cache_room`).
     cache_folder: crate::cache_room::Shared,
+    /// The project as `project.get` answers it, written once for a revision (`got`).
+    got: got::Shared,
 }
 
 #[derive(Default)]
@@ -333,8 +336,8 @@ impl Engine {
             Path::new(&project),
             Box::new({
                 let state = Arc::clone(&state);
-                move |media: &Media, stream: Option<usize>, mix, remix| {
-                    tell_waveform(&state, media, stream, mix, remix, limits);
+                move |media: &Media, stream: Option<usize>, mix, remix, bins| {
+                    tell_waveform(&state, media, stream, mix, remix, bins, limits);
                 }
             }),
         );
@@ -477,6 +480,7 @@ impl Engine {
             yielded: Arc::new(Notify::new()),
             background,
             cache_folder,
+            got: got::Shared::default(),
         }
     }
 
@@ -666,6 +670,7 @@ fn tell_waveform(
     stream: Option<usize>,
     mix: Option<&[columbina_model::ChannelSource]>,
     remix: Option<u16>,
+    bins: Option<(u64, u64)>,
     limits: Limits,
 ) {
     let mut state = state.blocking_lock();
@@ -687,6 +692,11 @@ fn tell_waveform(
     }
     if let Some(remix) = remix {
         params["remix"] = json!(remix);
+    }
+    // A chunk of the waveform (see `analysis::chunks`): the bins that it holds.
+    if let Some((from, to)) = bins {
+        params["from"] = json!(from);
+        params["to"] = json!(to);
     }
     state.broadcast(&rpc::notification_line("media.waveform", &params));
     let kicked = std::mem::take(&mut state.kicked);
@@ -2746,18 +2756,20 @@ async fn media_analysis(
     method: &str,
     params: Option<&RawValue>,
 ) -> Result<Reply, Reply> {
-    let (media_id, thumbnail, stream, mix, remix) = if method == "media.thumbnail" {
+    let (media_id, thumbnail, stream, mix, remix, bins) = if method == "media.thumbnail" {
         let request: ThumbnailRequest =
             rpc::params(method, r#"{"media":"m1","height":90}"#, params)?;
-        (request.media.clone(), Some(request), None, None, None)
+        (request.media.clone(), Some(request), None, None, None, None)
     } else {
         let request: WaveformRequest = rpc::params(method, r#"{"media":"m1"}"#, params)?;
+        let bins = crate::analysis::Bins::asked(request.from, request.to)?;
         (
             request.media,
             None,
             request.stream,
             request.mix,
             request.remix,
+            bins,
         )
     };
     let media = {
@@ -2776,7 +2788,12 @@ async fn media_analysis(
     };
     let (result, job) = match thumbnail {
         Some(request) => (engine.analysis.thumbnail(media, request).await?, None),
-        None => engine.analysis.waveform(media, stream, mix, remix).await?,
+        None => {
+            engine
+                .analysis
+                .waveform(media, stream, mix, remix, bins)
+                .await?
+        }
     };
     let reply = match connection.queue(rpc::result_line(id, &result)) {
         Ok(()) => Reply::Queued,
@@ -2950,6 +2967,11 @@ struct Got<'a> {
 }
 
 /// `project.get`: the whole project, at the revision that it is at.
+///
+/// It is written off the lock, once for every connection that asks for that revision meanwhile
+/// (`got`), and the answer is queued under the lock again where the revision is still the same:
+/// what was told before it is of no later revision, and what is told after it is. Where the
+/// project changed meanwhile, the project of now is written under the lock, as it always was.
 async fn project_get(
     engine: &Engine,
     connection: &Connection,
@@ -2960,6 +2982,30 @@ async fn project_get(
     let mut state = engine.state.lock().await;
     // What was held is told first: the project answered is never behind what is told after it.
     state.flush();
+    let revision = state.history.revision();
+    let snapshot = state.history.snapshot();
+    drop(state);
+    let writing = engine.got.of(revision, &snapshot);
+    let made = {
+        let (writing, snapshot) = (Arc::clone(&writing), Arc::clone(&snapshot));
+        let id = id.get().to_owned();
+        tokio::task::spawn_blocking(move || {
+            got::line(
+                &id,
+                revision,
+                snapshot.next_id,
+                got::written(&writing, &snapshot),
+            )
+        })
+        .await
+    };
+    let mut state = engine.state.lock().await;
+    state.flush();
+    if let Some(line) = made.ok().filter(|_| state.history.revision() == revision) {
+        drop(writing);
+        return Ok(engine.finish(state, connection, line));
+    }
+    drop(writing);
     let project = state.history.project();
     let line = rpc::result_line(
         id,

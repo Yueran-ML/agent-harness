@@ -1,5 +1,6 @@
-//! What the benchmarks count of the model: how often a whole project is copied, and how many
-//! things a search of [`crate::resolve`] looks at.
+//! What the benchmarks count of the model: how often a whole project is copied, how many
+//! things a search of [`crate::resolve`] looks at, and how a whole project is read from the
+//! bytes of its file: through a `serde_json::Value` of all of it, or straight.
 //!
 //! The counting is behind the feature `count`, which only tests turn on: without it the hooks
 //! are empty functions, a project is copied by the derived `Clone` as it always was, and
@@ -15,13 +16,25 @@
 pub use counting::{everywhere, here, reset_here, Counted};
 
 #[cfg(feature = "count")]
-pub(crate) use counting::{copied, looked};
+pub(crate) use counting::{copied, looked, parsed, valued};
 
 /// A search of [`crate::resolve`] looked at one more thing. Nothing, without the feature
 /// `count`.
 #[cfg(not(feature = "count"))]
 #[inline]
 pub(crate) fn looked() {}
+
+/// A whole project was read from a `serde_json::Value` of all of it. Nothing, without the
+/// feature `count`.
+#[cfg(not(feature = "count"))]
+#[inline]
+pub(crate) fn valued() {}
+
+/// A whole project was read straight from the bytes of its file. Nothing, without the feature
+/// `count`.
+#[cfg(not(feature = "count"))]
+#[inline]
+pub(crate) fn parsed() {}
 
 #[cfg(feature = "count")]
 mod counting {
@@ -37,6 +50,12 @@ mod counting {
         /// How many things the searches of [`crate::resolve`] looked at: each clip, media or
         /// subtitle that a search over a list compared with what it sought.
         pub looks: u64,
+        /// How many times a whole project was read from a `serde_json::Value` of all of it:
+        /// each call of [`crate::project::Project::from_value_upgrading`].
+        pub valued: u64,
+        /// How many times a whole project was read straight from the bytes of its file: each
+        /// that [`crate::project::Project::from_slice_with`] read.
+        pub parsed: u64,
     }
 
     impl Counted {
@@ -46,6 +65,8 @@ mod counting {
             Counted {
                 copies: self.copies - earlier.copies,
                 looks: self.looks - earlier.looks,
+                valued: self.valued - earlier.valued,
+                parsed: self.parsed - earlier.parsed,
             }
         }
     }
@@ -53,10 +74,14 @@ mod counting {
     thread_local! {
         static COPIES: Cell<u64> = const { Cell::new(0) };
         static LOOKS: Cell<u64> = const { Cell::new(0) };
+        static VALUED: Cell<u64> = const { Cell::new(0) };
+        static PARSED: Cell<u64> = const { Cell::new(0) };
     }
 
     static ALL_COPIES: AtomicU64 = AtomicU64::new(0);
     static ALL_LOOKS: AtomicU64 = AtomicU64::new(0);
+    static ALL_VALUED: AtomicU64 = AtomicU64::new(0);
+    static ALL_PARSED: AtomicU64 = AtomicU64::new(0);
 
     /// A whole project was copied.
     pub(crate) fn copied() {
@@ -70,12 +95,26 @@ mod counting {
         ALL_LOOKS.fetch_add(1, Ordering::Relaxed);
     }
 
+    /// A whole project was read from a `serde_json::Value` of all of it.
+    pub(crate) fn valued() {
+        VALUED.with(|valued| valued.set(valued.get() + 1));
+        ALL_VALUED.fetch_add(1, Ordering::Relaxed);
+    }
+
+    /// A whole project was read straight from the bytes of its file.
+    pub(crate) fn parsed() {
+        PARSED.with(|parsed| parsed.set(parsed.get() + 1));
+        ALL_PARSED.fetch_add(1, Ordering::Relaxed);
+    }
+
     /// What this thread has counted, since it began or since [`reset_here`].
     #[must_use]
     pub fn here() -> Counted {
         Counted {
             copies: COPIES.with(Cell::get),
             looks: LOOKS.with(Cell::get),
+            valued: VALUED.with(Cell::get),
+            parsed: PARSED.with(Cell::get),
         }
     }
 
@@ -86,6 +125,8 @@ mod counting {
         Counted {
             copies: ALL_COPIES.load(Ordering::Relaxed),
             looks: ALL_LOOKS.load(Ordering::Relaxed),
+            valued: ALL_VALUED.load(Ordering::Relaxed),
+            parsed: ALL_PARSED.load(Ordering::Relaxed),
         }
     }
 
@@ -93,6 +134,8 @@ mod counting {
     pub fn reset_here() {
         COPIES.with(|copies| copies.set(0));
         LOOKS.with(|looks| looks.set(0));
+        VALUED.with(|valued| valued.set(0));
+        PARSED.with(|parsed| parsed.set(0));
     }
 
     #[cfg(test)]

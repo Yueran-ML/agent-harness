@@ -91,10 +91,9 @@ impl Default for Limits {
 /// the saver goes on. A record that cannot be written is no error of its own: the project is
 /// written whole in its place, and what comes of that is.
 ///
-/// The first record of a project that was opened with a journal of no records is added once
-/// the file of the project has been read again for its digest, on the thread of the saver:
-/// that pass over the file is put off to then, so that opening the project does not wait
-/// for it.
+/// The journal is of the digest of the file of the project, which was taken as the project was
+/// opened, from the bytes that were read, on a thread of its own: the file is not read again
+/// for the first record.
 ///
 /// While a saver of a store exists, the project of the store is saved only through it.
 pub struct Saver {

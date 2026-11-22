@@ -62,6 +62,8 @@ export async function timelineStage(model: TimelineModel, frame = 0) {
     rows: () => document.querySelectorAll('[data-track]').length,
     /** Every element of the timeline. */
     nodes: () => root.querySelectorAll('*').length,
+    /** The elements of the clips in the DOM: each clip element and every element in it. */
+    clipNodes: () => [...document.querySelectorAll('[data-clip]')].reduce((sum, each) => sum + 1 + each.querySelectorAll('*').length, 0),
     /** The clips of the model that lie in the window drawn (`scrollWindow`, `visible`), for a count of the DOM to be read beside. */
     held: () => {
       const { from, to } = scrollWindow(scroll.scrollLeft, VIEW, scale());

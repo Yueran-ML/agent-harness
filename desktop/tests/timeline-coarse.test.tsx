@@ -56,10 +56,11 @@ describe('a lane drawn coarsely', () => {
     expect(document.querySelector('canvas')).toBeNull();
     expect(clips('v1')).toBeGreaterThan(0);
     cleanup();
-    const short: TimelineModel = { ...film(), tracks: [laneOf('v1', 'video', 100, 10), laneOf('a1', 'audio', 128, 10)] };
+    // Sixty-four clips are as many as a lane has as elements however narrow they are (`COARSE.enterCount`).
+    const short: TimelineModel = { ...film(), tracks: [laneOf('v1', 'video', 60, 10), laneOf('a1', 'audio', 64, 10)] };
     mount(short, { scale: 0.0001 });
     expect(document.querySelector('canvas')).toBeNull();
-    expect([clips('v1'), clips('a1')]).toEqual([100, 128]);
+    expect([clips('v1'), clips('a1')]).toEqual([60, 64]);
   });
 
   it('says in the name of the lane how many clips it has and how many are chosen, and keeps the lane a list', () => {
@@ -303,14 +304,15 @@ describe('going from one drawing to the other', () => {
   });
 
   it('does not go back and forth at a step of zoom: a lane that went coarse a step out stays so a step in', async () => {
-    // Four hundred clips of ten frames: 8 pixels each at 0.8 pixels a frame.
-    mount(film(), { scale: 0.8 });
+    // Clips of ten frames in a window of 1800 pixels: at 3 pixels a frame, sixty of thirty pixels each; a step out, seventy-five of twenty-four.
+    mount(film(), { scale: 3 });
     expect(canvas('v1')).toBeNull();
-    await show({ scale: 0.8 * 0.8 });
+    await show({ scale: 3 * 0.8 });
     expect(canvas('v1')).not.toBeNull();
-    await show({ scale: 0.8 });
+    await show({ scale: 3 });
     expect(canvas('v1')).not.toBeNull();
-    await show({ scale: 1.25 });
+    // Forty of forty-five pixels: fewer than forty-eight, it comes back.
+    await show({ scale: 4.5 });
     expect(canvas('v1')).toBeNull();
   });
 });

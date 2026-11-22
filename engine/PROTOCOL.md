@@ -221,6 +221,7 @@ Before `hello`, every other request is refused with `-32600`.
 | `timeline.clips` | `{"timeline": "t1", "track"?: "V1", "range"?: {"from": 0, "to": 250}, "search"?: "text", "offset"?: 0, "limit"?: 200}` | `{"revision": n, "total": k, "clips": [clip_or_cue, ...]}`: a page of the clips and the cues of one timeline, each as the project writes it, with its `"track"` (see below) |
 | `media.list` | none, or `{"bin"?: "b1" \| "root", "search"?: "text", "offset"?: 0, "limit"?: 200}` | `{"revision": n, "total": k, "media": [media, ...]}`: a page of the media of the project, each as the project writes it (see below) |
 | `timeline.export` | `{"timeline": "t1", "format": "otio" \| "edl" \| "fcpxml" \| "marker_edl" \| "marker_csv" \| "cdl" \| "ccc", "track"?: "V1", "cdl"?: "comments" \| "reference", "path"?: "<file>", "replace"?: false, "luts"?: {"folder": "<folder>"}}` | `{"text": "...", "notes": [note, ...], "beyond": [note, ...]}`, or with `path` `{"path": "<file>", "notes": [...], "beyond": [...]}`; with `luts`, also `"luts": [{"track", "clip", "path"}, ...]`; nothing of the project changes (see Exchanging a timeline with other editors) |
+| `multicam.create` | `{"media": ["m1", "m2"], "sync": "timecode" \| "in" \| "out" \| "sound", "name"?: "Multicam 1", "bin"?: "b1", "angle_names"?: "sequential" \| "angle" \| "camera" \| "name", "revision"?: n}` | as `transaction.apply`, and `"timeline": "t3", "unsynced": [{"media", "reason"}, ...]`: a multicam clip of the media, each an angle of its own in the order given, laid on one clock by their timecode (or the time reference of sound alone), their marks in or out, or their sound; one step to undo (see Making a multicam clip) |
 | `timeline.import` | `{"path": "<file>", "format"?: "otio" \| "otioz" \| "edl" \| "fcpxml", "rate"?: {"num": 25, "den": 1}, "start"?: 90000, "name"?: "Reel 2", "revision"?: n, "cdl"?: "apply", "dry"?: false}` | as `transaction.apply`, and `"timeline": "t3", "notes": [note, ...], "beside": {"offline": [...], "left_out": [...]}, "cdls": [{"clip", "cdl", "applied"}, ...], "cdl_references": [{"clip", "id"}, ...]`; one step to undo (see Exchanging a timeline with other editors) |
 | `transaction.apply` | `{"ops": [op_or_edit, ...], "revision": n, "gesture": {"id": "g1", "end": false}}` (`revision`, `gesture` and `end` optional) | `{"revision": n, "done": [op, ...], "next_id": k, "names": {"$a": "c7", ...}, "clamped": [i, ...]}` |
 | `history.undo` | none | `{"revision": n, "done": [op, ...], "next_id": k}`, or `{"revision": n, "done": null}` if there is nothing to undo |
@@ -934,6 +935,21 @@ of schema 5 that has one is refused, as one with `photos` is.
   `set_timeline` with `multicam` sets the table of a timeline that is one: angles renamed,
   ordered, or taken out (then their tracks may go), and its bin (`out_of_range` `multicam` on
   a timeline that is not one).
+- Making a multicam clip (`multicam.create`): the media are laid on one clock, the earliest at
+  frame 0 of the new timeline, at the rate of the first that moves (else that of the first
+  timeline). `timecode` lays each by the timecode of its first frame, or the time reference of
+  a file of sound alone; `in` and `out` by its mark, so that the marks meet; `sound` by the
+  shape of its sound (read with the state let go before the transaction, so the call answers
+  once every file was read: there is no progress yet), each pair judged and the surest joined.
+  Each laid media is an angle, named in order (`Angle 1`), by the `angle` or `camera` of its
+  slate, or by its name; it has a track of picture `V<n>` if it moves and one of sound `A<n>` if
+  it has sound, its clip starting at the first frame at or after where it was laid, with less
+  than a frame passed over in its source. With `timecode` the timeline starts at the timecode
+  of the earliest, else at one hour. Media that cannot be laid is listed in `unsynced` with
+  `reason`: `no_timecode`, `no_mark`, `no_audio`, `cannot_read`, `no_overlap`,
+  `low_confidence` or `silent`; where none can, the call is refused (`unsynced`). Not yet: the
+  clips of one camera are not put on one angle (each media is an angle), the angles are not
+  linked inside, and a sound sync is not a job that can be cancelled.
   Title style is `{font, size, color, x, y, align}`: size 1–4096 in timeline pixels; `x`/`y`
   place the anchor as shares of the picture (0 at the left or top edge, 1 at the right or
   bottom), any finite number (outside 0…1 the anchor is off the picture); align
@@ -3905,7 +3921,14 @@ or clip directly is refused; implicitly linked members on locked tracks are left
 
 A placement `source` is `{kind:"media", media, from?, to?, length?}` (from/to are media ticks,
 `to` not included, as `mark_out`),
-`{kind:"color", color, length}`, or `{kind:"title", text, style, length}`. Media defaults to its
+`{kind:"color", color, length}`, `{kind:"title", text, style, length}`, or
+`{kind:"nested", timeline, angle?, audio_angle?, from?, to?, length?}`: a multicam clip, whose
+picture is cut from the track of picture of angle `angle` (its place in the table, from 0; left
+out, the first angle with picture) and whose sound is cut from the track of sound of
+`audio_angle`, else of `angle` (an angle without one puts none); from/to are ticks of one
+scale from its first frame, left out its first frame and its end in ticks of the numerator of
+its rate. A timeline that is not a multicam clip is `one_level`, an angle that is not there
+`out_of_range` `angle`. Media defaults to its
 marks or full duration; `length` overrides the span's timeline duration. `video_track` and
 `audio_track` omitted select the first track of that kind, explicit `null` suppresses it, and an
 id targets that track. Both picture and sound placed together get a new link group.

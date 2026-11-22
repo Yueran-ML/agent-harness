@@ -73,6 +73,8 @@ const NOT_CALLED: Record<string, string> = {
   'media.list': 'the pages of media that the agent (Python) tells of a large project',
   // Until the dialogs that exchange a timeline with other editors are built (plan of phase 5, T20): these name files too.
   'transport.frame_digest': 'a hook of the tests of the engine (`--test-hooks`)',
+  // Until the dialog of the media pool that makes a multicam clip is built (plan of phase 6, C3).
+  'multicam.create': 'the dialog of Create New Multicam Clip is not built yet',
   'view.detach': 'the view goes with its window',
 };
 

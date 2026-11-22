@@ -14,9 +14,13 @@
 //! the tracks of a multicam clip hold no clip of another timeline. The operations refuse
 //! anything else ([`crate::ops::OpError::OneLevel`]).
 
+pub mod make;
+
 use serde::{Deserialize, Serialize};
 
 use crate::project::{present, Id, Timeline};
+
+pub use make::{make, AngleNames, Laid, MakeMulticam};
 
 /// The most characters of the name of an angle.
 pub const LONGEST_ANGLE_NAME: usize = 255;

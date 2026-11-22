@@ -41,6 +41,9 @@ columbina-lut = { path = "../lut" }
 columbina-media = { path = "../media" }
 columbina-model = { path = "../model" }
 columbina-store = { path = "../store" }
+# Laying the media of a multicam clip on one clock, by timecode, marks or sound
+# (`multicam.create`).
+columbina-sync = { path = "../sync" }
 # Window tracking (T24): the tracker run on the frames of a clip.
 columbina-track = { path = "../track" }
 columbina-view = { path = "../view" }

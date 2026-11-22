@@ -248,7 +248,7 @@ Before `hello`, every other request is refused with `-32600`.
 | `track.stop` | `{job}` | `{}`; the track ends between frames, keeping what it tracked (a measure of `track.stabilize` keeps nothing) |
 | `track.edit` | `{grade,node,window,revision?,edit:{kind,...}}` | `{revision}`; one step to undo (see Window tracking) |
 | `track.stabilize` | `{timeline,clip,revision,method?}` | `{job,first,last,frame_size,method}` at once, then `track.progress` and `track.state`; the motion of the whole picture of the clip measured over every frame that it shows, and written as the analysis of its stabilizer at the end, one step to undo (see The stabilizer) |
-| `render.start` | `{"timeline":"t1", "path":"<file>", "codec":"h264", "quality":"high", "range"?:{"from":0,"to":250}, "subtitle_tracks"?:["S1"], "subtitle_formats"?:["srt"], "burn_in"?:{"watermark"?, "data"?}, "replace"?:false, "revision"?:n, "audio"?:{"bus"?, "buses"?, "split_channels"?, "rate"?, "codec"?, "bitrate"?, "normalize"?}, "profile"?:"hq", "alpha"?:false, "size"?:{"width", "height", "scaling"?}, "bitrate"?:{"average", "max"?}, "keyframe_interval"?:n, "b_frames"?:n, "encoder"?:"hevc_nvenc", "start_timecode"?:"01:00:00:00", "rate"?:{"num":30000,"den":1001}, "rate_conversion"?:"nearest", "mode"?:"single", "clips"?:{"tracks"?, "handles"?, "name"?}, "hdr"?:{"light"?, "vivid"?}}`, or with `"video":null` and no `codec` or `quality` (and nothing else of a picture) for the sound alone | `{"job": "render-1"}` (see Rendering a timeline, The sound of an export, and The HDR of an export) |
+| `render.start` | `{"timeline":"t1", "path":"<file>", "codec":"h264", "quality":"high", "range"?:{"from":0,"to":250}, "subtitle_tracks"?:["S1"], "subtitle_formats"?:["srt"], "burn_in"?:{"watermark"?, "data"?}, "use_render_cache"?:false, "replace"?:false, "revision"?:n, "audio"?:{"bus"?, "buses"?, "split_channels"?, "rate"?, "codec"?, "bitrate"?, "normalize"?}, "profile"?:"hq", "alpha"?:false, "size"?:{"width", "height", "scaling"?}, "bitrate"?:{"average", "max"?}, "keyframe_interval"?:n, "b_frames"?:n, "encoder"?:"hevc_nvenc", "start_timecode"?:"01:00:00:00", "rate"?:{"num":30000,"den":1001}, "rate_conversion"?:"nearest", "mode"?:"single", "clips"?:{"tracks"?, "handles"?, "name"?}, "hdr"?:{"light"?, "vivid"?}}`, or with `"video":null` and no `codec` or `quality` (and nothing else of a picture) for the sound alone | `{"job": "render-1"}` (see Rendering a timeline, The sound of an export, and The HDR of an export) |
 | `render.files` | the parameters of `render.start` | `{"files": ["<path>", …], "revision": n}`: every file that `render.start` with the same parameters would write, were it started (the film, or with `mode: "clips"` the film of each clip, in the order that they are written, and then the SRT and WebVTT beside it), by the project at `revision`. Nothing is written, started or taken away, and where the files would lie is not looked at: no file that is there, no folder that is not and no path that is not absolute is refused; what `render.start` refuses of the settings themselves is refused alike. A film that falls back to ProRes is written to the `.mov` of its name, which is not among them. |
 | `render.cancel` | `{"job": "render-1"}` | `{}` |
 | `render.hdr.preview` | `{"timeline": "t1", "frame": 0, "height"?: 270, "scene"?: false, "targets"?: [500], "points"?: 65, "hdr"?: {"vivid"?: {...}}}` | `{"timeline", "frame", "width", "height", "mastering_nits", "light": {"max", "average"}, "statistics": {...}, "scene": {"index", "from", "to", "statistics"?, "drawn"?}, "basis": "frame" \| "scene", "axis": [...], "references": [...], "sets": [...], "faults": [...], "valid"}` (see The HDR of an export, The preview of HDR Vivid) |
@@ -8988,6 +8988,81 @@ not installed`) and `data` `{"reason": "needs_plugin", "clip", "media", "track",
 as failed, its message naming the clip and the plugin (`the clip c7 (A001_C003.braw) cannot be
 read: the plugin blackmagic-raw failed: …`). No frame of such a clip is ever written as a
 picture of nothing.
+
+## Render cache
+
+What the render cache is asked to keep is kept in the project, as `DaVinci Resolve` keeps it
+(Reference Manual 20, pp. 144–145, 200–205); where it is kept, how much room it may take and
+when the engine may work on it unasked are of the machine, and are told to the engine.
+
+**In the project.** Each is written only where it is not its default, so that a project that
+does not use them is written as it was, to the byte:
+
+- `cache` of a clip: its marks, `{"fusion_output"?: "auto" | "on" | "off", "color_output"?:
+  false}`. Render Cache Fusion Output (default `auto`): its picture before its grade (its
+  source, its retime, its composition, its stabilizer) is cached where it is `on`, never where
+  it is `off`, and where it is `auto` as the mode of the project says (in Smart mode where the
+  engine finds the clip heavy; in User mode where it has a composition and
+  `user_fusion_effects` is on). Render Cache Color Output (default `false`): the frames that
+  the clip lies over are cached as the timeline shows them after every layer, before the grade
+  of the timeline. The marks decide no pixel and are in no key of the cache.
+- `cache` of the project: `{"mode"?: "off" | "smart" | "user", "format"?: "lossless" |
+  "lossy", "user_transitions"?: false, "user_composites"?: false, "user_fusion_effects"?:
+  true}`, the defaults shown (`smart`, `lossless`). `lossy` entries are of the player only: an
+  export reads only lossless ones.
+
+| op | fields | inverse |
+|---|---|---|
+| `set_clip_cache` | `timeline`, `clip`, `cache` (the marks, whole: a mark left out is its default) | `set_clip_cache` with the marks as they were |
+| `set_cache_settings` | `settings` (the settings, whole: a setting left out is its default) | `set_cache_settings` with the settings as they were |
+
+A client that applies one to its copy writes `cache` as the engine does: without the marks and
+the settings that are their defaults, and not at all where nothing is left.
+
+**An export** reads the cache only where `render.start` asks for it (`use_render_cache`,
+Use render cached images of the Deliver page; default `false`), and never writes it. It is of
+the picture: an export of the sound alone (`video: null`) that asks for it is refused.
+
+**Work done unasked.** Proxies are made, and the cache will be filled, only while the user is
+at the desktop and has stopped working for a moment: the desktop tells the engine of it
+(`app.presence`), and the engine allows the work while all of these hold:
+
+- the desktop said so in the last 60 s (an engine with no desktop, headless or with an agent
+  alone, does none);
+- the window of the studio is in front (`front`);
+- the user did something in the last 3 minutes, and nothing in the last 5 s (`idle_ms` is
+  how long since the user last did something, counted on from when it was told);
+- the work is not paused (`background.pause`).
+
+A proxy waits to be started while it is not allowed. One being made goes on while the user
+works (it is at a low priority of the system), and is stopped, to be made again from its start,
+when the window leaves the front, the user is away, the desktop stops telling, or the work is
+paused: it is told `queued` again. A proxy asked for (`media.make_proxy`) is made at once.
+
+**Room.** The cache folder of a project (`<project>/cache`) holds the entries of the render
+cache (`render`), the proxies (`proxies`), the thumbnails (`thumbs`) and the waveforms
+(`waveforms`), and may hold other folders. The entries and the proxies together may take
+`project_bytes` (100 GiB unless told), and `free_bytes` (20 GiB unless told) are left free on
+the volume whatever the room of the project: where either is reached, no entry is written, and
+entries are deleted to make room (those that no timeline asks for, then the longest unused,
+those that the user marked last). Proxies, thumbnails and waveforms are counted and never
+deleted for room.
+
+| method | params | result |
+|---|---|---|
+| `app.presence` | `{"front": true, "idle_ms": 1200}` | `{"allowed": bool, "why": null \| "not_told" \| "stale" \| "behind" \| "away" \| "busy" \| "paused", "paused": bool}`: whether work unasked may be done now, and why not |
+| `background.pause` | `{"paused": true}` | as `app.presence` |
+| `cache.status` | none | `{"dir": "<project>/cache", "used": {"render": n, "proxies": n, "thumbnails": n, "waveforms": n, "other": n}, "counted": n, "project_bytes": n, "free_bytes": n, "volume_free": n \| null, "full": bool, "background": {"allowed", "why", "paused"}}`: bytes; `counted` is what takes of the room (the entries and the proxies); `full` where no entry may be written now |
+| `cache.budget` | `{"project_bytes"?: n, "free_bytes"?: n}` | as `cache.status`; the room is made at once |
+| `cache.clean` | `{"what": "render" \| "render_unused" \| "proxies_unused" \| "analysis" \| "all"}` | `{"deleted": n, "bytes": n}` and what `cache.status` answers, beside them |
+
+`cache.clean` deletes: `render`, every entry of the render cache (Delete Render Cache > All);
+`render_unused`, the entries that no timeline of the project asks for (> Unused; until the
+engine keeps the keys of its timelines, every entry is taken as asked for, and none is deleted so);
+`proxies_unused`, the files of `proxies` that no media names; `analysis`, the thumbnails and
+the waveforms, which are made again when they are asked for; `all`, the four. An entry that is
+being read is not deleted. A `project_bytes` below 1 GiB or a `free_bytes` above 1 TiB is
+refused (`-32602`).
 
 ## The protocol of plugins
 

@@ -41,6 +41,8 @@ mod address;
 mod analysis;
 mod audio;
 mod audio_presets;
+mod background;
+mod cache_room;
 mod compare;
 mod conn;
 mod fusion_view;
@@ -82,6 +84,7 @@ mod tracking;
 mod transport;
 mod view;
 mod viewer_preview;
+mod volume;
 mod window;
 mod window_presets;
 

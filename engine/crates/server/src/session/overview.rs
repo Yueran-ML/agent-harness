@@ -12,6 +12,7 @@
 use std::collections::{BTreeMap, HashMap};
 
 use columbina_model::project::{Media, Project, Timeline, Track, TrackKind};
+use columbina_model::Shared;
 use serde::{Deserialize, Serialize};
 use serde_json::value::RawValue;
 use serde_json::{json, Map, Value};
@@ -399,8 +400,8 @@ fn media(revision: u64, project: &Project, asked: &Listed) -> Result<Value, Faul
                 &[Some(item.name.as_str()), Some(item.path.as_str())],
             )
         });
-    let (total, rows) = paged(found, asked.offset, asked.limit, |item: &Media| {
-        written(item, None)
+    let (total, rows) = paged(found, asked.offset, asked.limit, |item: &Shared<Media>| {
+        written::<Media>(item, None)
     });
     Ok(json!({"revision": revision, "total": total, "media": rows}))
 }

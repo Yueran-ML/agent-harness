@@ -134,7 +134,7 @@ fn solo_addresses_original_positions_and_respects_inactive_and_muted_channels() 
     assert!(project(&media, RATE, 50, &[], Some(0)).is_err());
     assert_eq!(
         project(&media, RATE, 50, &[], None).unwrap().timelines[0].tracks,
-        [] as [Track; 0]
+        [] as [columbina_model::Shared<Track>; 0]
     );
 }
 

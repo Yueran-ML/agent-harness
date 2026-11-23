@@ -231,7 +231,7 @@ fn grade_at<'p>(
                 .photos
                 .iter()
                 .find(|found| found.id == *photo)
-                .and_then(columbina_model::Photo::current)
+                .and_then(|found| found.current())
                 .ok_or_else(|| {
                     refused(
                         format!("there is no photo {photo}"),

@@ -1761,7 +1761,7 @@ mod tests {
     fn sum_private_sink_preserves_full_routes_sidechains_and_all_original_solo_states() {
         use columbina_audio::graph::audible;
         let mut project = Project::sample();
-        let t = &mut project.timelines[0];
+        let t = &mut *project.timelines[0];
         t.tracks
             .push(columbina_model::Track::new("A2", TrackKind::Audio).into());
         // A full valid public routing configuration. The private meter is allowed to exceed

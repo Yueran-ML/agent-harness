@@ -161,6 +161,7 @@ fn prefix(project: &Project, work: &Work) -> Result<(Project, Owner), String> {
                 .iter_mut()
                 .find(|t| t.id == *id)
                 .ok_or("missing track")?;
+            let t = &mut **t;
             truncate(&mut t.audio.strip, &mut t.audio.lanes, work.slot);
             Ok((p, Owner::Track(id.clone())))
         }

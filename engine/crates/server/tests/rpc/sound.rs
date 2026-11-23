@@ -77,7 +77,7 @@ fn track(id: &str, clips: Vec<Clip>) -> Track {
         name: id.into(),
         enabled: true,
         locked: false,
-        clips,
+        clips: columbina_model::shared::shared(clips),
         transitions: vec![],
         language: String::new(),
         cues: vec![],
@@ -94,7 +94,7 @@ fn timeline(id: &str, tracks: Vec<Track>) -> Timeline {
         width: 64,
         height: 36,
         sample_rate: RATE,
-        tracks,
+        tracks: columbina_model::shared::shared(tracks),
         grade: columbina_model::Grade::default(),
         buses: vec![columbina_model::Bus::first()],
         vcas: vec![],
@@ -809,12 +809,12 @@ async fn captured_level_profile_survives_edits_deletion_and_timeline_switch_with
     close(&volume(&mut client, "c1").await, 0.0, 1e-9, "one undo");
     let p: Project = serde_json::from_value(before["project"].clone()).unwrap();
     let t = p.timelines.iter().find(|t| t.id == "tl").unwrap();
-    let mut target = t.tracks[0].clips[0].clone();
+    let mut target = Clip::clone(&t.tracks[0].clips[0]);
     target.id = "matched_one".into();
     let mut other = target.clone();
     other.id = "matched_two".into();
     other.start = 100;
-    let mut short = t.tracks[0].clips[1].clone();
+    let mut short = Clip::clone(&t.tracks[0].clips[1]);
     short.id = "short".into();
     short.start = 200;
     short.length = 5;

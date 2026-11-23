@@ -6409,7 +6409,7 @@ mod tests {
 
     fn timeline(id: &str, tracks: Vec<Track>) -> Timeline {
         Timeline {
-            tracks,
+            tracks: crate::shared::shared(tracks),
             ..Timeline::new(id, "Timeline 2", Rate { num: 25, den: 1 })
         }
     }

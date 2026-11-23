@@ -393,7 +393,10 @@ mod tests {
                         assert_eq!(each.clips.len(), 1);
                         assert_eq!(each.clips[0], *clip);
                     }
-                    TrackKind::Video => assert_eq!(each.clips, [] as [columbina_model::Clip; 0]),
+                    TrackKind::Video => assert_eq!(
+                        each.clips,
+                        [] as [columbina_model::Shared<columbina_model::Clip>; 0]
+                    ),
                     _ => assert!(each
                         .clips
                         .iter()

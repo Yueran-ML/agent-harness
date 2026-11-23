@@ -13,9 +13,7 @@ use columbina_compose::{
 };
 use columbina_media::Hardware;
 use columbina_model::project::{Clip, Track, TrackKind};
-use columbina_model::{
-    resolve, Facts, Grade, Identity, Media, Project, Proxy, Shared, Time, VideoFacts,
-};
+use columbina_model::{resolve, Facts, Grade, Identity, Media, Project, Proxy, Time, VideoFacts};
 use serde::Serialize;
 use serde_json::{json, Value};
 use tokio::sync::oneshot;
@@ -3183,7 +3181,7 @@ fn same_tracks_of_picture(
     was: &columbina_model::Timeline,
     now: &columbina_model::Timeline,
 ) -> bool {
-    fn of_picture(timeline: &columbina_model::Timeline) -> Vec<&Shared<Track>> {
+    fn of_picture(timeline: &columbina_model::Timeline) -> Vec<&columbina_model::Shared<Track>> {
         timeline
             .tracks
             .iter()
@@ -3193,10 +3191,9 @@ fn same_tracks_of_picture(
     let (were, are) = (of_picture(was), of_picture(now));
     // A track that the two projects share is the same, and is not looked into.
     were.len() == are.len()
-        && were
-            .iter()
-            .zip(&are)
-            .all(|(was, now)| Shared::ptr_eq(was, now) || same_track_of_picture(was, now))
+        && were.iter().zip(&are).all(|(was, now)| {
+            columbina_model::Shared::ptr_eq(was, now) || same_track_of_picture(was, now)
+        })
 }
 
 /// Whether two tracks are the same but for the grades, the groups and the compositions of their
@@ -3243,10 +3240,9 @@ fn same_track_of_picture(was: &Track, now: &Track) -> bool {
     );
     rest == other
         && clips.len() == now.clips.len()
-        && clips
-            .iter()
-            .zip(&now.clips)
-            .all(|(was, now)| Shared::ptr_eq(was, now) || same_clip_of_picture(was, now))
+        && clips.iter().zip(&now.clips).all(|(was, now)| {
+            columbina_model::Shared::ptr_eq(was, now) || same_clip_of_picture(was, now)
+        })
 }
 
 /// Whether two clips are the same but for their grade, their group and their composition.
@@ -3310,7 +3306,7 @@ fn same_grades(
             .tracks
             .iter()
             .filter(|track| track.kind == TrackKind::Video)
-            .map(Shared::as_ptr)
+            .map(columbina_model::Shared::as_ptr)
             .collect::<Vec<_>>()
     };
     if before.groups == after.groups && of_picture(was) == of_picture(now) {

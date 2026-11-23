@@ -709,7 +709,7 @@ mod tests {
         let mut changed = old;
         changed.generation = 2;
         changed.proxies = false;
-        let timeline = &mut Arc::make_mut(&mut changed.project).timelines[0];
+        let timeline = &mut *Arc::make_mut(&mut changed.project).timelines[0];
         if let columbina_model::project::Source::Media { source_in, .. } =
             &mut timeline.tracks[0].clips[0].source
         {
@@ -1090,7 +1090,7 @@ mod tests {
         // read from another place, the same but for that.
         let index = Arc::new(resolve::Snapshot::of(Arc::clone(&project), 0).unwrap());
         let mut changed = Arc::clone(&project);
-        let timeline = &mut Arc::make_mut(&mut changed).timelines[0];
+        let timeline = &mut *Arc::make_mut(&mut changed).timelines[0];
         if let columbina_model::project::Source::Media { source_in, .. } =
             &mut timeline.tracks[0].clips[0].source
         {

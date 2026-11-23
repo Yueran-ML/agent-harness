@@ -533,7 +533,7 @@ mod tests {
             kind: Kind::Agent,
             timeline: "t1".into(),
             clip: "c1".into(),
-            media: Project::sample().media[0].clone(),
+            media: Media::clone(&Project::sample().media[0]),
             size: SIZE,
             first: 0,
             last,

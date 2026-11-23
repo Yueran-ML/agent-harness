@@ -945,7 +945,7 @@ mod tests {
             timeline: "t1".into(),
             clip: "c1".into(),
             node: "plane".into(),
-            media: Project::sample().media[0].clone(),
+            media: Media::clone(&Project::sample().media[0]),
             size: FRAMES,
             first: 0,
             last: 10,

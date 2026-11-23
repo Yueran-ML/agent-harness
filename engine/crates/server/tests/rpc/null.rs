@@ -137,7 +137,7 @@ fn track(id: &str, format: TrackFormat, clips: Vec<Clip>) -> Track {
         name: id.into(),
         enabled: true,
         locked: false,
-        clips,
+        clips: shared(clips),
         transitions: vec![],
         language: String::new(),
         cues: vec![],

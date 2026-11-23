@@ -339,7 +339,7 @@ pub fn export_one(
         .media
         .iter()
         .find(|candidate| candidate.id == found.media)
-        .unwrap_or(media);
+        .map_or(media, |candidate| &**candidate);
     let output = drawer.output_size(one.project, photo)?;
     let shape = size::shape(output, settings.size, settings.enlarge);
     if shape.size.0 > size::MOST_SIDE || shape.size.1 > size::MOST_SIDE {

@@ -1059,7 +1059,7 @@ pub(crate) fn grade_of<'a>(project: &'a Project, target: &Target) -> Result<&'a 
             .photos
             .iter()
             .find(|found| found.id == *photo)
-            .and_then(columbina_model::Photo::current)
+            .and_then(|found| found.current())
             .map(|look| &look.grade)
             .ok_or_else(|| missing("photo", photo)),
     }

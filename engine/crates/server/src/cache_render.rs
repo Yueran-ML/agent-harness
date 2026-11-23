@@ -352,7 +352,7 @@ fn clips_of<'a>(project: &'a Project, table: &Table) -> HashMap<&'a str, &'a Cli
                 .iter()
                 .filter(|track| track.kind == TrackKind::Video)
                 .flat_map(|track| &track.clips)
-                .map(|clip| (clip.id.as_str(), clip))
+                .map(|clip| (clip.id.as_str(), &**clip))
                 .collect()
         })
         .unwrap_or_default()

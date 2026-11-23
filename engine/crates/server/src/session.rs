@@ -2867,7 +2867,7 @@ async fn media_analysis(
             .media
             .iter()
             .find(|media| media.id == media_id)
-            .cloned()
+            .map(|media| Media::clone(media))
             .ok_or_else(|| {
                 Fault::params(format!("there is no media {media_id} in the project"))
                     .with_data(json!({"reason":"missing", "media":media_id}))

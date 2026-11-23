@@ -19,6 +19,7 @@
 //! are next asked for. A folder that a link or a junction leads out of the project is not
 //! followed, and nothing is deleted through it.
 
+use std::collections::HashSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -180,7 +181,15 @@ pub struct Folder {
     failed: Option<String>,
     /// The room, where there is no store to keep it.
     budget: Budget,
+    /// What tells which entries the timelines of a project ask for (`crate::cache_render`);
+    /// none until the engine gives it, and then none until a table of keys was made: every
+    /// entry is then taken as asked for.
+    live: Option<Live>,
 }
+
+/// What tells the keys of the frames that the timelines of a project ask of the render cache;
+/// none where that is not known yet.
+pub(crate) type Live = std::sync::Arc<dyn Fn(&Project) -> Option<HashSet<Key>> + Send + Sync>;
 
 /// The store, whoever held it last: a reader that failed while it held the lock left nothing half
 /// written in it (each write is a file put whole into its place).
@@ -239,6 +248,7 @@ impl Folder {
             store: None,
             failed: None,
             budget,
+            live: None,
         };
         // A cache folder that a link or a junction leads out of the project is not opened: the
         // store would make its folder there.
@@ -303,17 +313,30 @@ impl Folder {
         used
     }
 
+    /// Tell which entries the timelines of a project ask for with `live` from now on.
+    pub(crate) fn set_live(&mut self, live: Live) {
+        self.live = Some(live);
+    }
+
+    /// The keys that the timelines of `project` ask for, where that is known.
+    fn live_keys(&self, project: &Project) -> Option<HashSet<Key>> {
+        self.live.as_ref().and_then(|live| live(project))
+    }
+
     /// The room set anew, as the settings of the studio have it, and the cache brought within
-    /// it at once.
-    pub fn set_budget(&mut self, budget: Budget, volume: &dyn Volume) {
+    /// it at once: the entries that no timeline of `project` asks for go first, then the longest
+    /// unused.
+    pub fn set_budget(&mut self, budget: Budget, volume: &dyn Volume, project: &Project) {
         self.budget = budget;
         self.used();
+        let live = self.live_keys(project);
         if let Some(store) = &self.store {
             let mut store = store_of(store);
             store.set_budget(budget);
             // Until the keeper of the keys of the timelines tells which entries are asked for,
             // every one is taken as asked for: the longest unused go first.
-            store.trim(volume, &|_| true);
+            let asked = |key: Key| live.as_ref().is_none_or(|keys| keys.contains(&key));
+            store.trim(volume, &asked);
         }
     }
 
@@ -326,9 +349,11 @@ impl Folder {
             cleaned = cleaned.and(self.clean_render(&|_| false));
         }
         if what == Clean::RenderUnused {
-            // Until the keeper of the keys of the timelines (RC9) tells which entries are asked
-            // for, every one is taken as asked for: none is deleted as unused.
-            cleaned = cleaned.and(self.clean_render(&|_| true));
+            // Until the keeper of the keys of the timelines (`crate::cache_render`) tells which
+            // entries are asked for, every one is taken as asked for: none is deleted as unused.
+            let live = self.live_keys(project);
+            let asked = |key: Key| live.as_ref().is_none_or(|keys| keys.contains(&key));
+            cleaned = cleaned.and(self.clean_render(&asked));
         }
         if let Some(root) = &root {
             if matches!(what, Clean::ProxiesUnused | Clean::All) {
@@ -513,7 +538,7 @@ fn answer(
             )?;
             let mut folder = locked(folder);
             let budget = budget_of(&asked, folder.budget())?;
-            folder.set_budget(budget, &SystemVolume);
+            folder.set_budget(budget, &SystemVolume, project);
             Ok(folder.status(&SystemVolume, &permit.answer(now)))
         }
         "cache.clean" => {
@@ -665,6 +690,7 @@ mod tests {
                 free_bytes: 5_000,
             },
             &Free(Some(1_000_000)),
+            &Project::sample(),
         );
         assert_eq!(
             folder.status(&Free(Some(1_000_000)), &json!(null))["full"],

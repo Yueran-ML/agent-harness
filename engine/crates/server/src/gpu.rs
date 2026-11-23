@@ -110,6 +110,12 @@ impl Graphics {
         self.schedule.turn(preview)
     }
 
+    /// A turn of the card for work done in the background (the render cache), given after the
+    /// previews and the exports that wait for one.
+    pub fn background_turn(&self) -> schedule::Turn<'_> {
+        self.schedule.behind()
+    }
+
     /// Give `subscriber` each card made in place of another, from now on. It is called on the
     /// thread that made the card, and must not block for long.
     pub fn subscribe(&self, subscriber: impl Fn(Arc<Gpu>) + Send + Sync + 'static) -> Subscription {

@@ -32,10 +32,14 @@
 //!   asks for.
 //! - **Asked for** ([`job`]): `cache.render`, the clips chosen or the frames between two, made
 //!   at once and told as `cache.progress`; `cache.cancel` ends it.
+//! - **Spans** ([`span`], RC11): after the pictures of clips, the work done unasked makes the
+//!   frames that the clips marked Render Cache Color Output lie over, each the canvas of its
+//!   frame once every layer is on it.
 
 pub(crate) mod bands;
 pub(crate) mod job;
 pub(crate) mod smart;
+pub(crate) mod span;
 #[cfg(test)]
 mod tests;
 
@@ -340,6 +344,9 @@ pub(crate) struct Due {
     pub(crate) frame: i64,
     /// The pictures made at it.
     pub(crate) layers: Vec<(String, Key, Kind)>,
+    /// The key of its span, where the canvas of the frame is made ([`span`]): then it has no
+    /// layers.
+    pub(crate) span: Option<Key>,
 }
 
 /// For what the frames to make are found.
@@ -399,9 +406,17 @@ pub(crate) fn plan(
     }
     let mut due: Vec<Due> = due
         .into_iter()
-        .map(|(frame, layers)| Due { frame, layers })
+        .map(|(frame, layers)| Due {
+            frame,
+            layers,
+            span: None,
+        })
         .collect();
     due.sort_by_key(|due| (due.frame.abs_diff(playhead), due.frame));
+    // And then the spans, of the work done unasked.
+    if let Wanting::Background(_) = wanting {
+        due.extend(span::plan(table, project, marks, index, playhead));
+    }
     due
 }
 
@@ -423,6 +438,7 @@ pub(crate) fn live_of(made: &Made, project: &Arc<Project>) -> HashSet<Key> {
                 live.extend((from..to).filter_map(|frame| keys.clip_frame(id, frame)));
             }
         }
+        live.extend(span::live(&table));
     }
     live
 }
@@ -455,7 +471,9 @@ pub(crate) fn bands_of(made: &Made, marks: &dyn Marks, heavy: &Heavy, index: &In
         .map(|(id, _)| *id)
         .collect();
     spans.sort_unstable();
-    bands::bands(&timeline.id, keys, index, &wanted, &spans)
+    let mut bands = bands::bands(&timeline.id, keys, index, &wanted, &spans);
+    bands.span = span::without_raw(bands.span, table);
+    bands
 }
 
 /// How long a frame of the timeline of `made` lasts.
@@ -578,6 +596,9 @@ impl Maker {
         due: &Due,
         stop: &dyn Fn() -> bool,
     ) -> Result<Vec<Drawn>, Halt> {
+        if let Some(key) = due.span {
+            return self.make_span(made, due.frame, key, stop);
+        }
         let started = Instant::now();
         let project = &made.project;
         let at = made.table.timeline();
@@ -805,8 +826,9 @@ impl Worker {
         let failed = &self.failed.1;
         for frame in &mut due {
             frame.layers.retain(|(_, key, _)| !failed.contains(key));
+            frame.span = frame.span.filter(|key| !failed.contains(key));
         }
-        due.retain(|frame| !frame.layers.is_empty());
+        due.retain(|frame| !frame.layers.is_empty() || frame.span.is_some());
         self.plan = due.into();
         self.planned = Some((generation, playhead, asked));
     }
@@ -825,6 +847,9 @@ impl Worker {
                 });
             !fast && !gate::cached(store.index(), *key, Reader::Player)
         });
+        due.span = due
+            .span
+            .filter(|key| !gate::cached(store.index(), *key, Reader::Player));
         due
     }
 
@@ -850,6 +875,12 @@ impl Worker {
         let keys = made.table.keys();
         let mut written = 0;
         for drawn in drawn {
+            // A canvas is put back only to the bit (`crate::play::cache::span`).
+            let format = if drawn.kind == Kind::Span {
+                Format::Lossless
+            } else {
+                format
+            };
             if !asked && drawn.kind == Kind::Smart {
                 let source = keys.clip(&drawn.clip).map(ClipDigest::source);
                 let slow = source.is_none_or(|source| {
@@ -900,6 +931,7 @@ impl Worker {
             .layers
             .iter()
             .map(|(_, key, _)| *key)
+            .chain(due.span)
             .filter(|key| drawn.iter().all(|made| made.key != *key));
         self.failed.1.extend(missing);
     }
@@ -927,7 +959,7 @@ impl Worker {
             return false;
         };
         let due = self.still_due(made, due, false);
-        if due.layers.is_empty() {
+        if due.layers.is_empty() && due.span.is_none() {
             return true;
         }
         let permit = self.setup.permit.clone();
@@ -949,7 +981,7 @@ impl Worker {
                 );
                 self.failed
                     .1
-                    .extend(due.layers.iter().map(|(_, key, _)| *key));
+                    .extend(due.layers.iter().map(|(_, key, _)| *key).chain(due.span));
                 true
             }
         }
@@ -1020,7 +1052,7 @@ impl Worker {
                 );
                 self.failed
                     .1
-                    .extend(due.layers.iter().map(|(_, key, _)| *key));
+                    .extend(due.layers.iter().map(|(_, key, _)| *key).chain(due.span));
                 job.done += 1;
             }
         }

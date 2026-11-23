@@ -540,6 +540,7 @@ fn a_frame_being_made_is_dropped_where_it_must_stop_and_nothing_is_drawn() {
     let due = Due {
         frame: 3,
         layers: vec![("c1".into(), key_of(&made, "c1", 3), Kind::User)],
+        span: None,
     };
     assert_eq!(maker.make(&made, &due, &|| true).err(), Some(Halt::Stopped));
     assert!(!maker.holds());

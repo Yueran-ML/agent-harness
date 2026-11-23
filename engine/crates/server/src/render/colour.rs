@@ -65,7 +65,7 @@ fn project_of(media: Media, color: ColorSettings) -> Project {
         schema: columbina_model::SCHEMA,
         next_id: 20,
         bins: Vec::new(),
-        media: vec![media],
+        media: shared(vec![media]),
         timelines: shared(vec![Timeline {
             id: "t1".into(),
             name: "Timeline".into(),
@@ -82,7 +82,13 @@ fn project_of(media: Media, color: ColorSettings) -> Project {
                 locked: false,
                 language: String::new(),
                 cues: Vec::new(),
-                clips: vec![Clip::of_media("c1", "m1", Time { ticks: 0, scale }, 0, 5)],
+                clips: shared(vec![Clip::of_media(
+                    "c1",
+                    "m1",
+                    Time { ticks: 0, scale },
+                    0,
+                    5,
+                )]),
                 transitions: Vec::new(),
                 audio: columbina_model::TrackAudio::default(),
             }],

@@ -174,7 +174,7 @@ fn timeline(id: &str, media: &[String], quick: bool) -> Timeline {
         name: "Picture".into(),
         enabled: true,
         locked: false,
-        clips: vec![picture],
+        clips: shared(vec![picture]),
         transitions: vec![],
         language: String::new(),
         cues: vec![],

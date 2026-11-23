@@ -133,6 +133,9 @@ fn asked_of(
     Ok((asked, media))
 }
 
+/// Each clip moved, by how many frames and how surely; and those that stay, with why.
+type Moves = (Vec<(String, i64, f64)>, Vec<(String, &'static str)>);
+
 /// Where each clip lies against the reference, as the alignments of its media against the
 /// reference's media say (`by_media`, by the place of the media; the reference's own media
 /// lies at 0), and the moves that put it there: each clip moved, by how many frames and how
@@ -141,7 +144,7 @@ fn moves(
     asked: &[Asked],
     rate: columbina_model::Rate,
     by_media: &[Option<Result<Alignment, &'static str>>],
-) -> (Vec<(String, i64, f64)>, Vec<(String, &'static str)>) {
+) -> Moves {
     let reference = &asked[0];
     let mut moved: Vec<(String, i64, f64)> = Vec::new();
     let mut unsynced: Vec<(String, &'static str)> = Vec::new();

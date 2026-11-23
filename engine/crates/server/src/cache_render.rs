@@ -791,7 +791,7 @@ impl Worker {
         }
         let mut due = {
             let heavy = self.setup.hub.verdicts();
-            let wanting = ask.map_or(Wanting::Background(&*heavy), Wanting::Asked);
+            let wanting = ask.map_or(Wanting::Background(&heavy), Wanting::Asked);
             let store = lock(&self.setup.store);
             plan(
                 &made.table,
@@ -1144,7 +1144,7 @@ fn answer(hub: &Hub, runs: bool, method: &str, params: Option<&RawValue>) -> Res
 }
 
 /// `cache.bands`, `cache.render` and `cache.cancel`.
-pub(crate) async fn call(
+pub(crate) fn call(
     engine: &Engine,
     connection: &Connection,
     id: &RawValue,

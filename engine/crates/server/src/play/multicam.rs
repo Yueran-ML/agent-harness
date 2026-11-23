@@ -522,13 +522,13 @@ impl Grid {
         let timeline = &project.timelines[moment.timeline];
         let side = self.asked.side;
         let found = under(project, timeline, &moment.layers);
-        let size = found
+        let extent = found
             .as_ref()
             .map_or((timeline.width, timeline.height), |found| {
                 let container = &project.timelines[found.place];
                 (container.width, container.height)
             });
-        let (width, height) = grid_size(size, self.pace.shrink());
+        let (width, height) = grid_size(extent, self.pace.shrink());
         let mut scene = Scene {
             width,
             height,
@@ -651,7 +651,7 @@ impl Grid {
             }
         }
         let until = Instant::now() + SETTLE;
-        let units = units_of(cell.0, size.0);
+        let units = units_of(cell.0, extent.0);
         for (at, (angle, track)) in tracks.iter().enumerate() {
             if found.active == Some(*angle) {
                 scene.layers.push(SceneLayer {
@@ -939,7 +939,7 @@ mod tests {
         Arc::new(project)
     }
 
-    fn moment<'a>(project: &'a Arc<Project>, frame: i64, playing: bool) -> Moment<'a> {
+    fn moment(project: &Arc<Project>, frame: i64, playing: bool) -> Moment<'_> {
         let place = project.timelines.len() - 1;
         let layers = resolve::video_at(&project.timelines[place], project, frame);
         Moment {
@@ -1067,8 +1067,8 @@ mod tests {
     fn the_readers_of_the_grid_are_those_of_the_angles_on_the_page_and_never_more_than_its_cells() {
         let mut project = (*project(12, 0)).clone();
         // Angles of media: each needs a reader of its own.
-        let place = project.timelines.len() - 2;
-        for track in &mut project.timelines[place].tracks {
+        let container_at = project.timelines.len() - 2;
+        for track in &mut project.timelines[container_at].tracks {
             for clip in &mut track.clips {
                 clip.source = Source::Media {
                     media: "m1".into(),
@@ -1149,23 +1149,23 @@ mod tests {
         assert_eq!(colours(&laid.scene).len(), 3);
         // A grid that costs more than its share of a frame steps down, one level a draw, and
         // is then drawn at fewer frames and smaller; it steps back up once it keeps up.
-        let mut pace = Pace::default();
+        let mut steps = Pace::default();
         let budget = budget(Rate { num: 25, den: 1 }, 1);
         assert!(budget > Duration::from_micros(15_900) && budget < Duration::from_micros(16_100));
-        pace.after(Duration::from_millis(30), budget, 0, 4);
-        assert_eq!((pace.level, pace.every(), pace.shrink()), (1, 2, 1));
-        assert!(!pace.due(31));
-        assert!(pace.due(32));
-        pace.after(Duration::from_millis(1), budget, 3, 4);
-        assert_eq!((pace.level, pace.shrink()), (2, 2));
+        steps.after(Duration::from_millis(30), budget, 0, 4);
+        assert_eq!((steps.level, steps.every(), steps.shrink()), (1, 2, 1));
+        assert!(!steps.due(31));
+        assert!(steps.due(32));
+        steps.after(Duration::from_millis(1), budget, 3, 4);
+        assert_eq!((steps.level, steps.shrink()), (2, 2));
         for _ in 0..5 {
-            pace.after(Duration::from_millis(30), budget, 0, 4);
+            steps.after(Duration::from_millis(30), budget, 0, 4);
         }
-        assert_eq!((pace.level, pace.every()), (LAST_LEVEL, 3));
+        assert_eq!((steps.level, steps.every()), (LAST_LEVEL, 3));
         for _ in 0..CALM {
-            pace.after(Duration::from_millis(1), budget, 0, 4);
+            steps.after(Duration::from_millis(1), budget, 0, 4);
         }
-        assert_eq!(pace.level, LAST_LEVEL - 1);
+        assert_eq!(steps.level, LAST_LEVEL - 1);
         // Smaller: half as large each side.
         assert_eq!(grid_size((3840, 2160), 1), (1920, 1080));
         assert_eq!(grid_size((3840, 2160), 2), (960, 540));

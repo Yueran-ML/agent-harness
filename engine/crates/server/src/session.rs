@@ -1953,7 +1953,7 @@ async fn dispatch(
             crate::cache_room::call(engine, connection, id, method, params).await
         }
         _ if crate::cache_render::is_method(method) => {
-            crate::cache_render::call(engine, connection, id, method, params).await
+            crate::cache_render::call(engine, connection, id, method, params)
         }
         _ if overview::is_method(method) => {
             overview::call(engine, connection, id, method, params).await

@@ -335,7 +335,7 @@ fn an_edit_turns_the_frames_of_the_clip_changed_red_and_leaves_the_others_blue()
     );
     // An edit that decides no pixel of a clip (its name) leaves its frames blue.
     let mut renamed = project.clone();
-    clip_mut(&mut renamed, "c2").name = "renamed".into();
+    clip_mut(&mut renamed, "c2").name = Some("renamed".into());
     assert_eq!(banded(&renamed, &store).clip, [band(0, 40, true)]);
     // Undone, it is blue again.
     assert_eq!(banded(&project, &store).clip, [band(0, 40, true)]);
@@ -376,8 +376,11 @@ fn the_keys_that_the_timelines_ask_for_let_clean_delete_exactly_the_unused_entri
     assert_eq!(folder.clean(Clean::RenderUnused, &two).deleted, 0);
 }
 
+/// A hub, and what it told: each notification by its method and its parameters.
+type Told = (Arc<Hub>, Arc<Mutex<Vec<(String, Value)>>>);
+
 /// A hub whose notifications are kept in `told`.
-fn hub_told() -> (Arc<Hub>, Arc<Mutex<Vec<(String, Value)>>>) {
+fn hub_told() -> Told {
     let told = Arc::new(Mutex::new(Vec::new()));
     let hub = Hub::new(Arc::new(ProjectMarks), {
         let told = Arc::clone(&told);

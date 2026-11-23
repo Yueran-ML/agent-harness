@@ -36,7 +36,9 @@ const film = {
 };
 /** What the page asked the transport, but for what it fetches by itself. */
 // The choice of HDR on the viewers is sent at each connect (T18), as the project and the state are fetched.
-const asked = () => engine.call.mock.calls.map(([method]) => method).filter(method => method !== 'project.get' && method !== 'transport.state' && method !== 'view.display');
+/** What the studio asks of the engine of itself as a project opens and while the user is there, not for what a test does. */
+const QUIET = new Set(['project.get', 'transport.state', 'view.display', 'raw.configure', 'app.presence', 'background.pause', 'cache.budget', 'cache.status', 'cache.bands']);
+const asked = () => engine.call.mock.calls.map(([method]) => method).filter(method => !QUIET.has(method));
 
 /** The engine of the studio, as the shell lets the page reach it. */
 function shellEngine() {

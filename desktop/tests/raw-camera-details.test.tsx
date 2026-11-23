@@ -4,7 +4,7 @@
  * phase 6, R18), read-only, as its plugin says it; nothing of a medium whose plugin cannot be used.
  * None of these has been run yet.
  */
-import { act, cleanup, render, screen } from '@testing-library/react';
+import { act, cleanup, configure, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { EngineBridge } from '../src/bridge';
 import type { Media, RawGot, RawMediaState } from '../src/studio/engine';
@@ -12,6 +12,9 @@ import { RawCamera } from '../src/studio/media/RawCamera';
 import { RawStatusContext } from '../src/studio/media/rawStatus';
 import { media } from './timeline-fixture';
 import { likeABrowser } from './mounted';
+
+// The studio marks what its tests find with `data-test`, as the other tests read it.
+configure({ testIdAttribute: 'data-test' });
 
 beforeEach(() => { likeABrowser(); });
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });

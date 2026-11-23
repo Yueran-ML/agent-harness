@@ -6,13 +6,16 @@
  * Save, and the switch of the sidecars is a preference of this computer sent to the engine. None of
  * these has been run yet.
  */
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, configure, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { EngineBridge } from '../src/bridge';
 import type { PluginListed, PluginsListed, Project } from '../src/studio/engine';
 import { RawStatusContext } from '../src/studio/media/rawStatus';
 import { ProjectSettings } from '../src/studio/settings/ProjectSettings';
 import { likeABrowser } from './mounted';
+
+// The studio marks what its tests find with `data-test`, as the other tests read it.
+configure({ testIdAttribute: 'data-test' });
 
 beforeEach(() => { likeABrowser(); localStorage.clear(); });
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });

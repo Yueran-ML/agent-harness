@@ -7,7 +7,7 @@
  * gives the clip's settings to the clips chosen with it, as one transaction. None of these has been
  * run yet.
  */
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, configure, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { EngineBridge } from '../src/bridge';
 import type { Clip, Media, PluginSetting, RawGot, RawMediaState } from '../src/studio/engine';
@@ -16,6 +16,9 @@ import { below, fromOf, placesOf, rawControls, resetOp, setOp, settableNow, sett
 import { RawStatusContext, type RawStanding } from '../src/studio/media/rawStatus';
 import { clip, media, timeline } from './timeline-fixture';
 import { likeABrowser } from './mounted';
+
+// The studio marks what its tests find with `data-test`, as the other tests read it.
+configure({ testIdAttribute: 'data-test' });
 
 beforeEach(() => { likeABrowser(); });
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });

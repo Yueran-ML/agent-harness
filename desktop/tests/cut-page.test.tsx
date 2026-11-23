@@ -678,8 +678,9 @@ describe('the Cut page', () => {
       .toEqual(['智能插入', '追加', '波纹覆盖', '放到上层', '源覆盖']);
     expect(within(screen.getByRole('toolbar', { name: '转场' })).getAllByRole('button').map(each => each.getAttribute('aria-label')))
       .toEqual(['叠化', '淡入淡出至黑场']);
-    expect(within(screen.getByRole('group', { name: '检视器模式' })).getAllByRole('button').map(each => each.textContent)).toEqual(['源片段', '源磁带', '时间线']);
-    expect(screen.getByRole('button', { name: '源覆盖' }).title).toContain('这个编辑不做任何事');
+    expect(within(screen.getByRole('group', { name: '检视器模式' })).getAllByRole('button').map(each => each.textContent))
+      .toEqual(['源片段', '源磁带', '时间线', '多机位']);
+    expect(screen.getByRole('button', { name: '源覆盖' }).title).toContain('按源时间码');
   });
 
   it('narrows to buttons without names, and hides its native views under what lies over the page', async () => {

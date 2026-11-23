@@ -173,8 +173,9 @@ describe('a lane drawn coarsely', () => {
     expect(filled.filter(each => each.color === '#3b82f6')).toEqual([{ x: 74, y: 0, wide: 3, high: 6, color: '#3b82f6', alpha: 1 }]);
     expect(document.querySelector('[data-transition]')).toBeNull();
     expect(document.querySelector('[data-marker][data-owner="clip"]')).toBeNull();
-    // Zoomed in, they are a pin and an element again.
-    await show({ scale: 4, left: 600 });
+    // Zoomed in, where the lane holds few enough clips wide enough to be elements, they are a pin and an element again: at 8
+    // pixels a frame, the cut at frame 200 at the left of the view and the marker of frame 300 inside it.
+    await show({ scale: 8, left: 1600 });
     expect(document.querySelector('[data-marker][data-owner="clip"]')!.getAttribute('data-frame')).toBe('300');
     expect(document.querySelector('[data-transition="x1"]')).not.toBeNull();
   });

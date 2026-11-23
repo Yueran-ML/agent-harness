@@ -2276,7 +2276,7 @@ impl Worker {
         let spans = table.as_deref().filter(|_| self.spans_usable());
         let span = spans.and_then(|table| {
             let size = (timeline.width, timeline.height);
-            match self.cache.span_hit(table, frame, size) {
+            match self.cache.span_hit(table, frame, size, !self.status.playing) {
                 super::cache::Lookup::Made(canvas) => Some(canvas),
                 super::cache::Lookup::Absent => None,
                 // The readers may have been told not to read the frame: they are told again,

@@ -317,7 +317,17 @@ impl Side {
     /// and [`Lookup::Busy`] where it is being written, or had one that could not be put back,
     /// which is then deleted (the readers of the tracks may have been told not to read the
     /// frame: they are to be told again, and then read it).
-    pub(crate) fn span_hit(&self, table: &Table, frame: i64, size: (u32, u32)) -> Lookup {
+    ///
+    /// A `patient` look, of a frame drawn still, waits for the store while another holds it (a
+    /// write of an entry is short); one while playing does not, and the frame is then drawn
+    /// from its layers.
+    pub(crate) fn span_hit(
+        &self,
+        table: &Table,
+        frame: i64,
+        size: (u32, u32),
+        patient: bool,
+    ) -> Lookup {
         let Some(on) = self.on.as_ref() else {
             return Lookup::Absent;
         };
@@ -327,7 +337,12 @@ impl Side {
         if let Some(ready) = self.spans.held(key).filter(|ready| fits(ready, size)) {
             return Lookup::Made(ready);
         }
-        let Some(mut store) = try_lock(&on.cache.store) else {
+        let store = if patient {
+            Some(lock(&on.cache.store))
+        } else {
+            try_lock(&on.cache.store)
+        };
+        let Some(mut store) = store else {
             return Lookup::Busy;
         };
         let Some(entry) = found(store.index(), key) else {
@@ -627,7 +642,7 @@ mod tests {
             .span_skip(Arc::clone(&table))
             .expect("a cache is given");
         assert!(!skip(5));
-        assert!(matches!(side.span_hit(&table, 5, (64, 36)), Lookup::Absent));
+        assert!(matches!(side.span_hit(&table, 5, (64, 36), false), Lookup::Absent));
 
         // Written, it is no longer wanted, and the readers of the tracks skip the frame.
         let frames = [key];
@@ -647,9 +662,9 @@ mod tests {
         assert!(skip(5));
         // Its payload is no canvas: the frame is not drawn from it, and it is deleted, so
         // that the readers read the frame again.
-        assert!(matches!(side.span_hit(&table, 5, (64, 36)), Lookup::Busy));
+        assert!(matches!(side.span_hit(&table, 5, (64, 36), false), Lookup::Busy));
         assert!(!skip(5));
-        assert!(matches!(side.span_hit(&table, 5, (64, 36)), Lookup::Absent));
+        assert!(matches!(side.span_hit(&table, 5, (64, 36), false), Lookup::Absent));
     }
 
     #[test]

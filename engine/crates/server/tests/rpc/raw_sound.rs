@@ -445,8 +445,8 @@ async fn a_plugin_that_dies_as_its_sound_plays_leaves_it_silent_and_told_of_and_
         return;
     }
     let plugins = tempfile::tempdir().unwrap();
-    // It dies whenever its first samples are asked for, each time that it is started again.
-    install(plugins.path(), &["--crash-at-sample", "0"]);
+    // It dies whenever samples of its sound are asked for, each time that it is started again.
+    install(plugins.path(), &["--crash-at-sample", "-1"]);
     let dir = project_dir();
     let engine = engine_with(
         dir.path(),

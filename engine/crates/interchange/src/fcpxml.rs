@@ -965,16 +965,17 @@ impl<'a> Writer<'a> {
         let rate = inner.rate;
         let begins = Seconds::of_frames(inner.start, rate);
         let format = self.format(Some(rate), inner.width, inner.height);
-        let track_of = |id: &Option<String>| {
-            id.as_ref()
-                .and_then(|id| inner.tracks.iter().find(|track| track.id == *id))
-        };
+        let track_of =
+            |id: Option<&str>| id.and_then(|id| inner.tracks.iter().find(|track| track.id == id));
         let mut multicam = Element::new("multicam")
             .with("format", format)
             .with("tcStart", begins.text())
             .with("tcFormat", if inner.drop_frame { "DF" } else { "NDF" });
         for angle in &source.angles {
-            let (picture, sound) = (track_of(&angle.video), track_of(&angle.audio));
+            let (picture, sound) = (
+                track_of(angle.video.as_deref()),
+                track_of(angle.audio.as_deref()),
+            );
             let whole = picture
                 .iter()
                 .chain(sound.iter())

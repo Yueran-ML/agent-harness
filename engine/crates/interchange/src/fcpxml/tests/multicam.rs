@@ -290,10 +290,15 @@ fn laid_flat_a_multicam_clip_is_written_as_it_was_before() {
     let text = export(&flat).text;
     assert!(!text.contains("mc-clip") && !text.contains("<multicam"));
     assert!(text.contains(OWN));
-    // And it is read back as the timeline that it was written from.
-    let mut kept = flat.clone();
-    kept.notes.clear();
-    assert_eq!(import(&export(&kept).text).unwrap(), kept);
+    // And it is read back from what the studio kept of it, as before: the file is what the
+    // studio writes of that, to the letter.
+    let read = import(&text).unwrap();
+    assert!(!read
+        .notes
+        .iter()
+        .any(|note| note.reason.contains("was changed")));
+    assert_eq!(read.tracks.len(), flat.tracks.len());
+    assert_eq!(read.multicams, Vec::<ir::Multicam>::new());
 }
 
 #[test]

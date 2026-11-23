@@ -463,6 +463,7 @@ pub fn import(text: &str, options: &Options) -> Result<Read, EdlError> {
         markers,
         notes: reader.notes,
         native: None,
+        multicams: vec![],
     };
     Ok(Read {
         timeline,

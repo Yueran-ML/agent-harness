@@ -1019,6 +1019,12 @@ impl<'a> Builder<'a> {
                 }))?,
             },
             Content::Color { rgba } => Source::Color { color: Rgba(*rgba) },
+            Content::Multicam { .. } => {
+                let why =
+                    "its multicam clip is not in the project: the clip is left out".to_owned();
+                self.leave_out(NoteKind::Nested, track, clip, start, why);
+                return Ok(None);
+            }
         };
         self.named[0] += 1;
         let name = format!("$clip{}", self.named[0]);
@@ -1332,6 +1338,7 @@ mod tests {
             markers: vec![],
             notes: vec![],
             native: None,
+            multicams: vec![],
         }
     }
 

@@ -222,7 +222,7 @@ Before `hello`, every other request is refused with `-32600`.
 | `timeline.clips` | `{"timeline": "t1", "track"?: "V1", "range"?: {"from": 0, "to": 250}, "search"?: "text", "offset"?: 0, "limit"?: 200}` | `{"revision": n, "total": k, "clips": [clip_or_cue, ...]}`: a page of the clips and the cues of one timeline, each as the project writes it, with its `"track"` (see below) |
 | `timeline.sync_bin` | `{"timeline": "t1", "at": 120, "limit"?: 100}` | `{"revision": n, "reference": {"track", "clip", "media", "timecode": {"frame", "nominal"}} \| null, "why"?: "nothing_at" \| "no_timecode", "of"?, "total": k, "media": [{"media", "name", "frame", "at": {"ticks", "scale"}, "camera"?, "angle"?, "current"?: true}, ...]}`: what the Sync Bin shows at frame `at` (see below) |
 | `media.list` | none, or `{"bin"?: "b1" \| "root", "search"?: "text", "offset"?: 0, "limit"?: 200}` | `{"revision": n, "total": k, "media": [media, ...]}`: a page of the media of the project, each as the project writes it (see below) |
-| `timeline.export` | `{"timeline": "t1", "format": "otio" \| "edl" \| "fcpxml" \| "marker_edl" \| "marker_csv" \| "cdl" \| "ccc", "track"?: "V1", "cdl"?: "comments" \| "reference", "path"?: "<file>", "replace"?: false, "luts"?: {"folder": "<folder>"}}` | `{"text": "...", "notes": [note, ...], "beyond": [note, ...]}`, or with `path` `{"path": "<file>", "notes": [...], "beyond": [...]}`; with `luts`, also `"luts": [{"track", "clip", "path"}, ...]`; nothing of the project changes (see Exchanging a timeline with other editors) |
+| `timeline.export` | `{"timeline": "t1", "format": "otio" \| "edl" \| "fcpxml" \| "marker_edl" \| "marker_csv" \| "cdl" \| "ccc", "track"?: "V1", "cdl"?: "comments" \| "reference", "path"?: "<file>", "replace"?: false, "luts"?: {"folder": "<folder>"}, "flatten"?: false}` | `{"text": "...", "notes": [note, ...], "beyond": [note, ...]}`, or with `path` `{"path": "<file>", "notes": [...], "beyond": [...]}`; with `luts`, also `"luts": [{"track", "clip", "path"}, ...]`; nothing of the project changes (see Exchanging a timeline with other editors) |
 | `multicam.create` | `{"media": ["m1", "m2"], "sync": "timecode" \| "in" \| "out" \| "sound", "name"?: "Multicam 1", "bin"?: "b1", "angle_names"?: "sequential" \| "angle" \| "camera" \| "name", "same_camera"?: {"reel", "camera", "folder"}, "revision"?: n}` | as `transaction.apply`, and `"timeline": "t3", "unsynced": [{"media", "reason"}, ...], "alignments": [{"media", "offset": {"ticks", "scale"}, "confidence"}, ...]`: a multicam clip of the media, each an angle of its own in the order given, laid on one clock by their timecode (or the time reference of sound alone), their marks in or out; one step to undo (see Making a multicam clip). By `sound`, `{"job": "sync-1"}` at once, then `sync.analysis`, whose `done` holds the same (see Sync by sound as a job) |
 | `multicam.viewer` | `{"on": true, "side"?: 2, "page"?: 0, "large"?: false}` | `{"monitor": "timeline", "multicam": {...} \| null}`: the Multicam Viewer, the angles of the multicam clip under the playhead of the timeline monitor as a grid of `side` × `side` cells in the view of the source monitor, the page `page` of them; `{"on": false}` gives the view back to the source monitor. `side` is 1, 2 or 3, or 4 where `large` is true (`-32602` `reason: side`); a headless engine answers `-32601`. The answer is `multicam` of the state of the timeline monitor (see The Multicam Viewer) |
 | `timeline.auto_align` | `{"timeline": "t1", "clips": ["c1", "c2", ...], "by": "timecode" \| "waveform", "revision"?: n}` | as `transaction.apply`, and `"reference": "c1", "aligned": [{"clip", "delta", "confidence"}, ...], "unsynced": [{"clip", "reason"}, ...]`: Auto Align Clips, the clips moved onto the one of the first track; one step to undo. By `waveform`, `{"job": "sync-2"}` at once, then `sync.analysis` (see Sync by sound as a job) |
@@ -1003,7 +1003,7 @@ of schema 5 that has one is refused, as one with `photos` is.
   another rate of samples, plays nothing, and a clip with speed points inside one is told of
   as not playable; the equalizer, effects and channels of the clip itself are not applied to
   what it plays; such a clip is not tracked, and its keys count its own frames. It is
-  exchanged flattened (`timeline.export`).
+  exchanged flattened, and in FCPXML as a multicam clip (`timeline.export`, `timeline.import`).
 - A timeline that is a multicam clip carries `multicam: {angles: [{name, video?, audio?}, ...],
   sync: "timecode"|"in"|"out"|"sound", bin}`: its angles in the order that they are shown, each
   a name of 1–255 characters and the id of its track of picture, of sound, or both, of that
@@ -1502,7 +1502,8 @@ Nothing of the project changes. `format` says what the timeline is written as:
   engine reads its own file back as the timeline that it was written from.
 - `fcpxml`: FCPXML 1.10. The first track of picture is the primary storyline, and every other
   track a storyline connected to it; subtitles are captions, and the markers of the timeline
-  chapter markers.
+  chapter markers. A clip of a multicam clip is a multicam clip of the file, unless `flatten`
+  is `true` (see below).
 - `edl`: the track of picture `track` (the first, where none is named) as a CMX 3600 EDL. With
   `cdl`, the CDL of each clip is written with its event: `comments` as `*ASC_SOP` and
   `*ASC_SAT`, `reference` as `*ASC_CC_XML` and the id that the CDL has in the collection that
@@ -1555,6 +1556,27 @@ timeline, which are carried only where the clip plays it frame for frame, at its
 forward, at its rate (`transition`). A transition of the track beside such a clip that no
 longer lies between two clips is left out, with a note of the kind `transition`. A project
 without such a clip is written as before.
+
+FCPXML has multicam clips, and writes such a clip as one, where it is cut from the track of an
+angle of a multicam clip (which the operations leave every such clip) and `flatten` is not
+`true`: an `mc-clip` of the `media` of the multicam clip, which is among the resources once
+however many clips are cut from it. That `media` is named as the multicam clip is and holds a
+`multicam` of its format and the timecode that it starts at, with an `mc-angle` for each angle
+(named as the angle is, `angleID` `a1`, `a2`, … by its place): a storyline of the clips of the
+track of picture of the angle, from the timecode of the multicam clip, with the clips of its
+track of sound connected below them, each as a clip of the timeline is written. The `mc-clip`
+shows what the clip shows of the multicam clip, at its speed, and takes the picture alone on a
+track of picture and the sound alone on a track of sound (`srcEnable`), as a clip of a file
+does; its `mc-source`s name the angle that is seen and the angle that is heard: the angle of
+its own track, and the angle of the clip of the other kind that is linked to it and cut from
+the same multicam clip, where there is one (one `mc-source` of `all` where they are one). What
+is set on the picture of the clip (where it is put, its crop and composite mode) is not
+written, with a note of the kind `transform`. An angle with neither track, which no operation
+leaves, is left out with a note of the kind `nested`. Such a file does not carry the timeline
+as the engine keeps it, which a note of the kind `nested` says, and is read back by its
+elements. A clip of a timeline that is no multicam clip, or of a track that is no angle's, is
+laid flat in FCPXML too; with `"flatten": true` every one is, as before, and the file is the
+one written before there were multicam clips.
 
 It is refused, as `invalid_params`, for a timeline that is not there or whose rate has no
 timecode (`timeline`), a timeline with no track of picture (`track`), a track that is not one of

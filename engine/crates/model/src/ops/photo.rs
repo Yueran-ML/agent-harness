@@ -288,7 +288,7 @@ fn placed(project: &Project, ids: &[Id]) -> Option<Vec<PhotoPlace>> {
                 });
             }
         }
-        let photo = project.photos.iter().find(|p| p.id == *id)?.clone();
+        let photo = Photo::clone(project.photos.iter().find(|p| p.id == *id)?);
         placed.push(PhotoPlace {
             photo,
             index: Some(index),

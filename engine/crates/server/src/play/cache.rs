@@ -25,10 +25,15 @@
 //! The mode and the marks are the project's (RC5 puts them in the model): they are read here
 //! through [`Marks`], which reads none ([`Unmarked`]: no mode, nothing written) until RC5 gives
 //! the monitor one that reads them.
+//!
+//! The cache of spans, the picture of the timeline once every layer is on it, is read and
+//! written beside it ([`span`], RC11).
 #![allow(
     dead_code,
     reason = "the session gives the monitor no cache yet (RC3, RC5): only the tests do"
 )]
+
+pub(crate) mod span;
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -173,6 +178,11 @@ pub(crate) trait Hub: Send + Sync {
     /// The monitor drew late, while playing, a frame of the clips whose source sides have the
     /// digests `sources`.
     fn slow(&self, sources: &[Key]);
+
+    /// The monitor drew late, while playing, the frame `frame` of its timeline, whose span has
+    /// the key `key` (Smart's rule for spans, `crate::cache_render::span`). Nothing is done of
+    /// it at first.
+    fn late_span(&self, _frame: i64, _key: Key) {}
 }
 
 /// Whether the layers of the frame shown that the cache keeps were drawn from it: told beside
@@ -307,6 +317,8 @@ pub(crate) struct Table {
     kept: HashMap<Id, Kept>,
     canvas: (f64, f64),
     most: u32,
+    /// Which of its frames spans are kept of.
+    spans: span::Spans,
 }
 
 impl Table {
@@ -355,6 +367,7 @@ impl Table {
             kept.insert(clip.id.clone(), Kept { nominal, drawn });
         }
         let keys = Keys::of_memo(project, timeline, job.engine, &outside, memo);
+        let spans = span::Spans::of(project, timeline, &keys);
         Some(Table {
             revision: job.revision,
             timeline: job.timeline,
@@ -362,6 +375,7 @@ impl Table {
             kept,
             canvas,
             most: job.most,
+            spans,
         })
     }
 
@@ -417,6 +431,11 @@ impl Table {
     pub(crate) fn kept(&self) -> impl Iterator<Item = &str> {
         self.kept.keys().map(String::as_str)
     }
+
+    /// Which of its frames spans are kept of.
+    pub(crate) const fn spans(&self) -> &span::Spans {
+        &self.spans
+    }
 }
 
 /// What the read-ahead of a track asks of a frame of a clip whose layer, `scale` times as
@@ -451,9 +470,10 @@ impl Held {
 }
 
 /// What a frame that stopped is asked to give back, and how each is written: by the place of
-/// its layer in the scene, its key and its kind.
+/// its layer in the scene, its key and its kind; and its canvas, by the key of its span.
 pub(crate) struct Asking {
     layers: Vec<(usize, Key, Kind)>,
+    span: Option<Key>,
     format: Format,
 }
 
@@ -461,6 +481,11 @@ impl Asking {
     /// The places of the layers asked for.
     pub(crate) fn layers(&self) -> Vec<usize> {
         self.layers.iter().map(|(layer, _, _)| *layer).collect()
+    }
+
+    /// Whether the canvas is asked for.
+    pub(crate) const fn canvas(&self) -> bool {
+        self.span.is_some()
     }
 }
 
@@ -492,6 +517,8 @@ pub(crate) struct Side {
     stopped: bool,
     /// What the frame being drawn is asked to give back.
     asking: Option<Asking>,
+    /// The spans ([`span`]).
+    spans: span::Spanning,
 }
 
 impl Side {
@@ -500,6 +527,7 @@ impl Side {
     pub(crate) fn attach(&mut self, cache: Option<Cache>) {
         self.on = None;
         self.asking = None;
+        self.spans = span::Spanning::default();
         let Some(cache) = cache else {
             return;
         };
@@ -539,6 +567,7 @@ impl Side {
             );
             return;
         }
+        self.spans = span::Spanning::started(Arc::clone(&cache.store));
         self.on = Some(On {
             cache,
             jobs,
@@ -729,12 +758,22 @@ impl Side {
     }
 
     /// Ask the frame being drawn to give back the pictures of `layers`: by the place of each in
-    /// the scene, its key and its kind, in `format`. The frame since playback stopped is then
+    /// the scene, its key and its kind, in `format`; and its canvas where `span`, the key of its
+    /// span, is given, always lossless ([`span`]). The frame since playback stopped is then
     /// given back.
-    pub(crate) fn ask(&mut self, layers: Vec<(usize, Key, Kind)>, format: Format) {
+    pub(crate) fn ask(
+        &mut self,
+        layers: Vec<(usize, Key, Kind)>,
+        span: Option<Key>,
+        format: Format,
+    ) {
         self.stopped = false;
-        if !layers.is_empty() {
-            self.asking = Some(Asking { layers, format });
+        if !layers.is_empty() || span.is_some() {
+            self.asking = Some(Asking {
+                layers,
+                span,
+                format,
+            });
         }
     }
 
@@ -757,10 +796,14 @@ impl Side {
         let pictures: Vec<(Reading, Key, Kind)> = given
             .into_iter()
             .filter_map(|reading| {
-                let Given::Layer(layer) = reading.read else {
-                    return None;
+                let (key, kind) = match reading.read {
+                    Given::Layer(layer) => {
+                        let (_, key, kind) =
+                            *asking.layers.iter().find(|(at, _, _)| *at == layer)?;
+                        (key, kind)
+                    }
+                    Given::Canvas => (asking.span?, Kind::Span),
                 };
-                let (_, key, kind) = *asking.layers.iter().find(|(at, _, _)| *at == layer)?;
                 Some((reading, key, kind))
             })
             .collect();
@@ -942,14 +985,20 @@ fn write_entries(writes: &mpsc::Receiver<Write>, cache: &Cache, written: &Atomic
                     continue;
                 }
             };
-            let Ok(payload) = payload::encode(&picture, write.format) else {
+            // A canvas is put back only to the bit ([`span`]).
+            let format = if kind == Kind::Span {
+                Format::Lossless
+            } else {
+                write.format
+            };
+            let Ok(payload) = payload::encode(&picture, format) else {
                 continue;
             };
             let frames = [key];
             let entry = Entry {
                 key,
                 kind,
-                format: write.format,
+                format,
                 frames: &frames,
                 payload: &payload,
             };

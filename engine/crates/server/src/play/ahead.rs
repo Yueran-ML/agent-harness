@@ -39,6 +39,10 @@ pub struct Request {
     /// is drawn from the render cache (`super::cache::Side::skip`): its source is then not
     /// read. None where there is no cache.
     pub cached: Option<super::cache::Skip>,
+    /// Whether a frame is drawn from the render cache of its span
+    /// (`super::cache::Side::span_skip`): none of its pictures is then read. None where there is
+    /// no cache, or where the monitor shows the timeline otherwise than it is.
+    pub spanned: Option<super::cache::span::Spanned>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -123,12 +127,31 @@ fn plan(request: &Request) -> Vec<Want> {
                 }
             }
         }
+        // Within a run of frames drawn from the render cache of their spans, the first frame
+        // after it that is drawn from its pictures is read ahead, and the one after.
+        let spanned = request.spanned.as_ref();
+        if let Some(spanned) = spanned.filter(|spanned| spanned(request.frame)) {
+            let after = (1..=reach)
+                .map(|step| request.frame.saturating_add(direction.saturating_mul(step)))
+                .find(|frame| !spanned(*frame));
+            if let Some(first) = after {
+                frames.extend([first, first.saturating_add(direction)]);
+            }
+        }
     }
     frames.retain(|&frame| ahead(frame));
     frames.sort_unstable_by_key(|frame| frame.abs_diff(request.frame));
     frames.dedup();
     let mut wanted: Vec<Want> = Vec::new();
     for frame in frames {
+        // A frame drawn from the render cache of its span reads nothing.
+        if request
+            .spanned
+            .as_ref()
+            .is_some_and(|spanned| spanned(frame))
+        {
+            continue;
+        }
         let layers = snapshot
             .video_of_track_at(request.track, frame)
             .into_iter()
@@ -570,6 +593,7 @@ mod tests {
             generation: 1,
             shown: None,
             cached: None,
+            spanned: None,
         }
     }
 
@@ -1109,5 +1133,38 @@ mod tests {
             ..request(project, 10)
         };
         assert_eq!(plan(&plain), plan(&request(plain.project.clone(), 10)));
+    }
+
+    #[test]
+    fn the_frames_drawn_from_the_render_cache_of_their_spans_read_nothing_ahead() {
+        let Some(project) = project() else { return };
+        let read = plan(&request(Arc::clone(&project), 10));
+        assert!(read.iter().any(|want| want.frame > 10), "{read:?}");
+        // The frames from 11 on are drawn from their spans: of every clip, the frame 10 alone
+        // is read.
+        let spanned: super::super::cache::span::Spanned = Arc::new(|frame: i64| frame > 10);
+        let skipping = Request {
+            spanned: Some(spanned),
+            ..request(Arc::clone(&project), 10)
+        };
+        let frames: Vec<i64> = plan(&skipping).iter().map(|want| want.frame).collect();
+        assert_ne!(frames, [] as [i64; 0]);
+        assert!(frames.iter().all(|frame| *frame == 10), "{frames:?}");
+        // Within a run of spans, the frame after it is read before it is come to.
+        let run: super::super::cache::span::Spanned =
+            Arc::new(|frame: i64| (10..20).contains(&frame));
+        let within = Request {
+            spanned: Some(run),
+            ..request(Arc::clone(&project), 10)
+        };
+        let frames: Vec<i64> = plan(&within).iter().map(|want| want.frame).collect();
+        assert!(frames.contains(&20), "{frames:?}");
+        assert!(frames.iter().all(|frame| *frame >= 20), "{frames:?}");
+        // Every frame drawn from its span: nothing is read.
+        let all = Request {
+            spanned: Some(Arc::new(|_: i64| true)),
+            ..request(project, 10)
+        };
+        assert_eq!(plan(&all), [] as [Want; 0]);
     }
 }

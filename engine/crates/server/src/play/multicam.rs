@@ -647,6 +647,7 @@ impl Grid {
                     generation: moment.generation,
                     shown: Some(cell),
                     cached: None,
+                    spanned: None,
                 });
             }
         }

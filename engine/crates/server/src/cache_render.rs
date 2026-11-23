@@ -32,10 +32,14 @@
 //!   asks for.
 //! - **Asked for** ([`job`]): `cache.render`, the clips chosen or the frames between two, made
 //!   at once and told as `cache.progress`; `cache.cancel` ends it.
+//! - **Spans** ([`span`], RC11): after the pictures of clips, the work done unasked makes the
+//!   frames that the clips marked Render Cache Color Output lie over, each the canvas of its
+//!   frame once every layer is on it.
 
 pub(crate) mod bands;
 pub(crate) mod job;
 pub(crate) mod smart;
+pub(crate) mod span;
 #[cfg(test)]
 mod tests;
 
@@ -116,6 +120,8 @@ pub(crate) struct Hub {
     shared: Mutex<Shared>,
     wake: Condvar,
     heavy: Mutex<Heavy>,
+    /// The frames that the monitor drew late while playing ([`span::Slow`]).
+    slow: Mutex<span::Slow>,
 }
 
 /// What the hub holds.
@@ -155,7 +161,20 @@ impl Hub {
             shared: Mutex::default(),
             wake: Condvar::new(),
             heavy: Mutex::default(),
+            slow: Mutex::default(),
         })
+    }
+
+    /// The slow runs of the timeline of `table` ([`span::Slow::runs`]), and what changes with
+    /// them.
+    pub(crate) fn slow_runs(&self, table: &Table) -> (Vec<(i64, i64)>, u64) {
+        let slow = lock(&self.slow);
+        (slow.runs(table), slow.version())
+    }
+
+    /// What changes whenever the monitor tells a frame drawn late anew.
+    pub(crate) fn slow_version(&self) -> u64 {
+        lock(&self.slow).version()
     }
 
     /// The table last made, where one was.
@@ -274,7 +293,10 @@ impl Hub {
     /// to be unused).
     pub(crate) fn live(&self, project: &Project) -> Option<HashSet<Key>> {
         let made = self.latest()?;
-        Some(live_of(&made, &Arc::new(project.clone())))
+        let mut live = live_of(&made, &Arc::new(project.clone()));
+        let (runs, _) = self.slow_runs(&made.table);
+        live.extend(span::keys_of_runs(&made.table, &runs));
+        Some(live)
     }
 }
 
@@ -293,6 +315,10 @@ impl crate::play::cache::Hub for Hub {
 
     fn slow(&self, sources: &[Key]) {
         self.verdicts().slow(sources);
+    }
+
+    fn late_span(&self, frame: i64, key: Key) {
+        lock(&self.slow).late(frame, key);
     }
 }
 
@@ -340,6 +366,9 @@ pub(crate) struct Due {
     pub(crate) frame: i64,
     /// The pictures made at it.
     pub(crate) layers: Vec<(String, Key, Kind)>,
+    /// The key of its span, where the canvas of the frame is made ([`span`]): then it has no
+    /// layers.
+    pub(crate) span: Option<Key>,
 }
 
 /// For what the frames to make are found.
@@ -399,9 +428,17 @@ pub(crate) fn plan(
     }
     let mut due: Vec<Due> = due
         .into_iter()
-        .map(|(frame, layers)| Due { frame, layers })
+        .map(|(frame, layers)| Due {
+            frame,
+            layers,
+            span: None,
+        })
         .collect();
     due.sort_by_key(|due| (due.frame.abs_diff(playhead), due.frame));
+    // And then the spans, of the work done unasked.
+    if let Wanting::Background(_) = wanting {
+        due.extend(span::plan(table, project, marks, index, playhead));
+    }
     due
 }
 
@@ -423,14 +460,22 @@ pub(crate) fn live_of(made: &Made, project: &Arc<Project>) -> HashSet<Key> {
                 live.extend((from..to).filter_map(|frame| keys.clip_frame(id, frame)));
             }
         }
+        live.extend(span::live(&table));
     }
     live
 }
 
 /// The bands of the timeline of `made`, of the clips that the mode wants, as `index` has their
-/// entries.
+/// entries; and in Smart mode of the frames of `slow`, the runs of frames that the monitor drew
+/// late ([`span::Slow::runs`]).
 #[must_use]
-pub(crate) fn bands_of(made: &Made, marks: &dyn Marks, heavy: &Heavy, index: &Index) -> Bands {
+pub(crate) fn bands_of(
+    made: &Made,
+    marks: &dyn Marks,
+    heavy: &Heavy,
+    index: &Index,
+    slow: &[(i64, i64)],
+) -> Bands {
     let project = &made.project;
     let table = &made.table;
     let Some(timeline) = project.timelines.get(table.timeline()) else {
@@ -455,7 +500,14 @@ pub(crate) fn bands_of(made: &Made, marks: &dyn Marks, heavy: &Heavy, index: &In
         .map(|(id, _)| *id)
         .collect();
     spans.sort_unstable();
-    bands::bands(&timeline.id, keys, index, &wanted, &spans)
+    let slow = if marks.mode(project) == Mode::Smart {
+        slow
+    } else {
+        &[]
+    };
+    let mut bands = bands::bands(&timeline.id, keys, index, &wanted, &spans, slow);
+    bands.span = span::without_raw(bands.span, table);
+    bands
 }
 
 /// How long a frame of the timeline of `made` lasts.
@@ -578,6 +630,9 @@ impl Maker {
         due: &Due,
         stop: &dyn Fn() -> bool,
     ) -> Result<Vec<Drawn>, Halt> {
+        if let Some(key) = due.span {
+            return self.make_span(made, due.frame, key, stop);
+        }
         let started = Instant::now();
         let project = &made.project;
         let at = made.table.timeline();
@@ -680,8 +735,9 @@ struct Worker {
     planned: Option<(u64, i64, bool)>,
     /// The keys of the frames that could not be made, of the table they were made for.
     failed: (u64, HashSet<Key>),
-    /// The keys that the timelines ask for, of the table they were made for.
-    live: Option<(u64, Arc<HashSet<Key>>)>,
+    /// The keys that the timelines ask for, of the table and of the version of the slow runs
+    /// that they were made for.
+    live: Option<((u64, u64), Arc<HashSet<Key>>)>,
     /// What the bands were last made of: the table, the bytes of the store, the verdicts.
     looked: Option<(u64, u64, u64)>,
     /// When the bands were last made.
@@ -749,7 +805,8 @@ impl Worker {
             return;
         }
         let bytes = lock(&self.setup.store).index().bytes();
-        let version = self.setup.hub.verdicts().version();
+        let slowed = self.setup.hub.slow_version();
+        let version = self.setup.hub.verdicts().version().wrapping_add(slowed);
         let looked = (generation, bytes, version);
         if self.looked == Some(looked) {
             return;
@@ -757,9 +814,10 @@ impl Worker {
         self.looked = Some(looked);
         self.banded = Some(now);
         let bands = {
+            let (slow, _) = self.setup.hub.slow_runs(&made.table);
             let heavy = self.setup.hub.verdicts();
             let store = lock(&self.setup.store);
-            bands_of(made, &*self.setup.hub.marks, &heavy, store.index())
+            bands_of(made, &*self.setup.hub.marks, &heavy, store.index(), &slow)
         };
         if self.told.as_ref() == Some(&bands) {
             return;
@@ -802,11 +860,28 @@ impl Worker {
                 &wanting,
             )
         };
+        // And in Smart mode the slow runs, after all the rest.
+        if !asked {
+            let (runs, _) = self.setup.hub.slow_runs(&made.table);
+            let store = lock(&self.setup.store);
+            let marks = &*self.setup.hub.marks;
+            let index = store.index();
+            span::add_slow(
+                &mut due,
+                &made.table,
+                &made.project,
+                marks,
+                index,
+                playhead,
+                &runs,
+            );
+        }
         let failed = &self.failed.1;
         for frame in &mut due {
             frame.layers.retain(|(_, key, _)| !failed.contains(key));
+            frame.span = frame.span.filter(|key| !failed.contains(key));
         }
-        due.retain(|frame| !frame.layers.is_empty());
+        due.retain(|frame| !frame.layers.is_empty() || frame.span.is_some());
         self.plan = due.into();
         self.planned = Some((generation, playhead, asked));
     }
@@ -825,18 +900,26 @@ impl Worker {
                 });
             !fast && !gate::cached(store.index(), *key, Reader::Player)
         });
+        due.span = due
+            .span
+            .filter(|key| !gate::cached(store.index(), *key, Reader::Player));
         due
     }
 
-    /// The keys that the timelines of the project of `made` ask for, made once for a table.
+    /// The keys that the timelines of the project of `made` ask for, and those of the slow runs
+    /// of its timeline shown: made once for a table and its slow runs.
     fn live(&mut self, made: &Made, generation: u64) -> Arc<HashSet<Key>> {
+        let made_for = (generation, self.setup.hub.slow_version());
         if let Some((table, live)) = &self.live {
-            if *table == generation {
+            if *table == made_for {
                 return Arc::clone(live);
             }
         }
-        let live = Arc::new(live_of(made, &made.project));
-        self.live = Some((generation, Arc::clone(&live)));
+        let mut live = live_of(made, &made.project);
+        let (runs, _) = self.setup.hub.slow_runs(&made.table);
+        live.extend(span::keys_of_runs(&made.table, &runs));
+        let live = Arc::new(live);
+        self.live = Some((made_for, Arc::clone(&live)));
         live
     }
 
@@ -850,6 +933,12 @@ impl Worker {
         let keys = made.table.keys();
         let mut written = 0;
         for drawn in drawn {
+            // A canvas is put back only to the bit (`crate::play::cache::span`).
+            let format = if drawn.kind == Kind::Span {
+                Format::Lossless
+            } else {
+                format
+            };
             if !asked && drawn.kind == Kind::Smart {
                 let source = keys.clip(&drawn.clip).map(ClipDigest::source);
                 let slow = source.is_none_or(|source| {
@@ -900,6 +989,7 @@ impl Worker {
             .layers
             .iter()
             .map(|(_, key, _)| *key)
+            .chain(due.span)
             .filter(|key| drawn.iter().all(|made| made.key != *key));
         self.failed.1.extend(missing);
     }
@@ -927,7 +1017,7 @@ impl Worker {
             return false;
         };
         let due = self.still_due(made, due, false);
-        if due.layers.is_empty() {
+        if due.layers.is_empty() && due.span.is_none() {
             return true;
         }
         let permit = self.setup.permit.clone();
@@ -949,7 +1039,7 @@ impl Worker {
                 );
                 self.failed
                     .1
-                    .extend(due.layers.iter().map(|(_, key, _)| *key));
+                    .extend(due.layers.iter().map(|(_, key, _)| *key).chain(due.span));
                 true
             }
         }
@@ -1020,7 +1110,7 @@ impl Worker {
                 );
                 self.failed
                     .1
-                    .extend(due.layers.iter().map(|(_, key, _)| *key));
+                    .extend(due.layers.iter().map(|(_, key, _)| *key).chain(due.span));
                 job.done += 1;
             }
         }

@@ -17,6 +17,7 @@ import { fairlightJa } from './fairlight';
 import { deliverJa } from './deliver';
 import { markersJa } from './markers';
 import { cacheJa } from './cache';
+import { multicamClipJa } from './multicamClip';
 import { exchangeJa } from './exchange';
 import { poolJa } from './pool';
 import { multicamJa } from './multicam';
@@ -767,6 +768,8 @@ export const ja: Messages = {
       markers: markersJa,
       // The render cache and the room of the caches of a project.
       cache: cacheJa,
+      // A multicam clip on the timeline: its badge, its angles, and the items of its right-click menu.
+      multicamClip: multicamClipJa,
       deliver: deliverJa,
       // The panel of HDR Vivid of the Deliver page: its labels here, and its sentences among the hints.
       vivid: vividLabelsJa,

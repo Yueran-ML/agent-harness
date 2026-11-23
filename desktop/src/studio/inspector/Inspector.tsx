@@ -20,6 +20,7 @@ import { InsertSlots } from '../fairlight/InsertSlots';
 import { useFairlightText } from '../fairlight/words';
 import { useMarkerText } from '../timeline/markerWords';
 import { ownName } from '../timeline/RenameClip';
+import { ClipMulticam } from './ClipMulticam';
 
 type Tab = 'source' | 'video' | 'audio' | 'file' | 'effects';
 
@@ -146,6 +147,9 @@ export function Inspector({ bridge, session, revision, timeline, media, clips: i
       </div>
       {chosen.locked && <p className="caption" data-test="inspector-locked">{words.hint.studio.inspector.locked}</p>}
       <TextField key={chosen.all.map(clip => clip.id).join(' ')} name="clip_name" label={mt('Clip name')} value={commonName} allowEmpty disabled={chosen.locked} onCommit={rename} />
+      {/* The multicam clip that the clips chosen are cut from, and the angles of their picture and sound: nothing for other clips. */}
+      <ClipMulticam clips={[...chosen.video.map(clip => ({ clip, kind: 'video' as const })), ...chosen.audio.map(clip => ({ clip, kind: 'audio' as const }))]}
+        timeline={timeline} commit={commit} locked={chosen.locked} />
       {tabs.length > 1 && <div className="inspector-tabs" role="tablist" aria-label={words.label.studio.editPage.inspector}>
         {tabs.map(each => <button key={each} type="button" role="tab" aria-selected={each === shown} onClick={() => setTab(each)}>{tabName[each]}</button>)}
       </div>}

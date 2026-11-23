@@ -35,6 +35,9 @@ import { clipLocations } from './selection';
 import { clipName, clockOf, timecode } from '../timecode';
 import { TimelineClock } from './clock';
 import { NestedTimelines, nestedName } from './nested';
+import { MulticamClipActions, multicamKeyDown, multicamMenu } from './multicamClip';
+import type { Edit } from './commands';
+import { overlayOpen } from '../../app/overlay';
 import { clipOf, type ShownMarker } from './markers';
 import { MarkerDialog } from './MarkerDialog';
 import { MarkerMarks } from './MarkerMarks';
@@ -55,6 +58,8 @@ export interface TimelineHandle {
   marks: () => Marks;
   /** Clip commands shared with the page-owned context menu. */
   clipboardItems: (clip?: string) => TrackMenu['items'];
+  /** The items that a multicam clip adds to a clip's right-click menu, for a page that draws the menu of a clip of sound itself. */
+  multicamItems?: (clip: string) => MenuItem[];
 }
 /** What of a timeline a view shows: the pixels of a frame, how far it is scrolled, and how wide it is. */
 export interface TimelineView { scale: number; left: number; width: number }
@@ -189,7 +194,7 @@ export function Timeline({ timeline, media, bridge, session, revision, frame, pl
     heights: typeof update === 'function' ? update(old.heights) : update })), [setPosition]);
   const [follow, setFollow] = useState(true);
   // The menu of a right-click, where one is open.
-  const [menu, setMenu] = useState<(TrackMenu & { clipboard?: boolean }) | null>(null);
+  const [menu, setMenu] = useState<(TrackMenu & { clipboard?: false }) | { x: number; y: number; items: MenuItem[]; clipboard: true } | null>(null);
   // The menu of a track header with a page's own items, where one is open.
   const [headerMenu, setHeaderMenu] = useState<Menu | null>(null);
   const closeMenu = useCallback(() => { setMenu(null); setHeaderMenu(null); }, []);
@@ -350,8 +355,13 @@ export function Timeline({ timeline, media, bridge, session, revision, frame, pl
   const markers = useMarkers({ timeline, frame: shown, focus, selected: editing.selected, edit: editing.edit, onSeek, setProblem: editing.setProblem, enabled: !overview && !readOnly });
   // A key is the markers' first (M, Shift+M, Alt+M, Shift+Up and Shift+Down, and Delete with a marker chosen), else an edit's.
   // A timeline that only shows takes the keys that fit and zoom it, and no other.
+  // A multicam clip, on a page that lets it do more: its edits, sent as one transaction each, and its keys (1 to 9, Alt with 1 to 9, F).
+  const multicamActions = useContext(MulticamClipActions);
+  const sendMulticam = (edit: Edit) => void editing.apply({ revision, ops: [edit] });
+  const multicamKeys = (key: Key) => !overview && !overlayOpen() && !document.querySelector('dialog[open]') && multicamKeyDown(key, {
+    timeline, frame: shown, selected: [...editing.selected], names: nested, focus, actions: multicamActions, send: sendMulticam });
   const keyDown = (key: Key) => {
-    if (!readOnly) return markers.keyDown(key) || editing.keyDown(key);
+    if (!readOnly) return markers.keyDown(key) || multicamKeys(key) || editing.keyDown(key);
     const action = editKey(key);
     return action !== null && (action.kind === 'fit' || action.kind === 'zoom') && editing.perform(action);
   };
@@ -384,6 +394,10 @@ export function Timeline({ timeline, media, bridge, session, revision, frame, pl
     return [...items, { id: 'rename-clip', label: mt('Rename Clip'), disabled: found.track.locked || editing.pending, run: () => setRenaming(clip) },
       ...(toggleRetime && found.clip.source.kind === 'media' ? [{ id: 'retime-controls', label: t('Retime Controls'), run: () => toggleRetime([clip]) }] : [])];
   };
+  // What a multicam clip adds to the menu: Switch Multicam Clip Angle, Flatten Multicam Clip, Open in Timeline and Match Frame.
+  const multicamItems = (clip: string): MenuItem[] => (!multicamActions || !timeline ? [] : multicamMenu({ timeline, clip, selected: [...editing.selected], frame: shown,
+    names: nested, actions: multicamActions, pending: editing.pending, text: key => words.label.studio.multicamClip[key],
+    openText: words.label.studio.multicam['Open in Timeline'], send: sendMulticam }));
   const clipboardMenu = useRef(editing.clipboard.items); clipboardMenu.current = editing.clipboard.items;
   const openEditMenu = useCallback((anchor: HTMLElement) => {
     const button = anchor.getBoundingClientRect();
@@ -394,7 +408,7 @@ export function Timeline({ timeline, media, bridge, session, revision, frame, pl
     bridge, timeline: timeline.id, revision, session, sampleRate: timeline.sample_rate,
     snapping: editing.snapping, marks: editing.marks, clipboard: audioClipboard.current, gainLine, onSeek, onFailure: audioFailure,
   } : undefined, [bridge, timeline?.id, timeline?.sample_rate, revision, session, editing.snapping, editing.marks, gainLine, onSeek, audioFailure]);
-  useImperativeHandle(ref, () => ({ keyDown, perform: editing.perform, canPerform: editing.canPerform, clearTransition: editing.clearTransition, marks: () => editing.marks, clipboardItems: clipItems }));
+  useImperativeHandle(ref, () => ({ keyDown, perform: editing.perform, canPerform: editing.canPerform, clearTransition: editing.clearTransition, marks: () => editing.marks, clipboardItems: clipItems, multicamItems }));
   useEffect(() => {
     const element = scroll.current;
     if (!element) return;
@@ -634,7 +648,7 @@ export function Timeline({ timeline, media, bridge, session, revision, frame, pl
       if (items.length === 0) return;
       event.preventDefault();
       if (track.dataset.kind !== 'subtitle' && !event.target.closest('.timeline-track-header')) {
-        setMenu({ x: event.clientX, y: event.clientY, items, clipboard: true });
+        setMenu({ x: event.clientX, y: event.clientY, items: clip ? [...items, ...multicamItems(clip)] : items, clipboard: true });
         return;
       }
       const box = root.current!.getBoundingClientRect();

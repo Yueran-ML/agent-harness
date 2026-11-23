@@ -7,6 +7,8 @@ export type Material =
   | { kind: 'title'; text: string; style: TitleStyle; length: number }
   | { kind: 'color'; color: string; length: number };
 export interface Targets { video_track?: string | null; audio_track?: string | null }
+/** What of a multicam clip a switch or a cut of its angle changes: its picture and its sound, or one of them. */
+export type AngleWhich = 'both' | 'video' | 'audio';
 export type Edit = { timeline: string } & (
   | { edit: 'cut_clips'; clips: string[]; from?: number; to?: number; linked: boolean; grouped: boolean }
   | { edit: 'paste_clips'; clipboard: ClipClipboard; at: number; tracks: Record<string, string> }
@@ -32,6 +34,10 @@ export type Edit = { timeline: string } & (
    */
   | { edit: 'close_gap'; track: string; at: number; straddling?: 'refuse' | 'stay' }
   | { edit: 'blade'; at: number; tracks?: string[]; linked: boolean; grouped?: boolean }
+  /** The angle of clips of a multicam clip: switched, cut at `at` and switched from there, or flattened into the clips of media it shows (PROTOCOL.md). */
+  | { edit: 'switch_angle'; clips: string[]; angle: number; which?: AngleWhich; linked?: boolean }
+  | { edit: 'cut_angle'; clips: string[]; at: number; angle: number; which?: AngleWhich; linked?: boolean }
+  | { edit: 'flatten_multicam'; clips: string[]; linked?: boolean }
   | { edit: 'move'; clips: string[]; delta: number; to_track?: string; overwrite: boolean; linked: boolean; grouped?: boolean }
   | { edit: 'insert_move'; clips: string[]; at: number; linked: boolean; grouped?: boolean }
   /**

@@ -391,6 +391,10 @@ fn finished(plan: &Plan, teller: &Teller, kind: Kind, found: Found) -> Value {
 }
 
 /// `multicam.create`.
+#[allow(
+    clippy::too_many_lines,
+    reason = "the media read, laid by marks or handed to a job, and the transaction made of them"
+)]
 pub(super) async fn create(
     engine: &Engine,
     connection: &Connection,

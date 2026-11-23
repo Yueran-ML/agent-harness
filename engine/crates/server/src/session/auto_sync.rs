@@ -217,7 +217,7 @@ impl Plan {
         let recording = &self.media[matched.recording];
         let video = picture.facts.video.as_ref();
         let rate = video.map_or(Rate { num: 25, den: 1 }, |video| video.rate);
-        let mut timeline = Timeline::new(String::new(), picture.name.clone(), rate);
+        let mut timeline = Timeline::new(String::new(), named(&picture.name, ""), rate);
         if let Some(video) = video {
             timeline.width = (video.width & !1).clamp(16, 16384);
             timeline.height = (video.height & !1).clamp(16, 16384);
@@ -270,8 +270,14 @@ impl Plan {
     }
 }
 
-/// The name of an angle: `name` and `then`, no longer than an angle's name may be.
+/// The name of an angle: `name` (`Angle` where it has none) and `then`, no longer than an
+/// angle's name may be.
 fn named(name: &str, then: &str) -> String {
+    let name = if name.trim().is_empty() {
+        "Angle"
+    } else {
+        name
+    };
     let keep = LONGEST_ANGLE_NAME.saturating_sub(then.chars().count());
     let mut named: String = name.chars().take(keep).collect();
     named.push_str(then);

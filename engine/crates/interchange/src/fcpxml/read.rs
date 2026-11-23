@@ -42,23 +42,36 @@
 //!   their keys, as [`super`] writes them.
 //! - **Markers.** A `marker` of a clip is a marker of it; a `chapter-marker`, and a marker
 //!   of a gap, is a marker of the timeline. A to-do marker is red, and green once done.
+//! - **Multicam clips.** An `mc-clip` of the primary storyline, or connected to an item of
+//!   it, is a clip of a multicam clip ([`Content::Multicam`]): of its picture, of its sound,
+//!   or of both, linked, as its `srcEnable` allows, seen as the angle that its `mc-source`
+//!   names for the picture and heard as the one that it names for the sound (the first angle,
+//!   where none is named). Each `multicam` that such a clip is cut from is read once, as a
+//!   multicam clip beside the timeline ([`Timeline::multicams`]): its angles in their order,
+//!   named as the file names them (`Angle 1` where it names none), each the track of picture
+//!   and the track of sound of what its storyline holds, read as the timeline is read, from
+//!   the timecode that it starts at; an angle that holds nothing is left out, and one that
+//!   holds more than a track of each keeps the first, which is noted.
 //! - **What holds other clips is laid flat**, each with a note: a compound clip (`ref-clip`)
 //!   by the storyline of its `media`, a synchronized clip (`sync-clip`) by what is in it, a
-//!   multicam clip (`mc-clip`) by its active angles, and an audition by its pick. Each shows
-//!   what of its contents lies within it.
+//!   multicam clip (`mc-clip`) within another clip, or one whose `multicam` holds no angle
+//!   that is read, by its active angles, and an audition by its pick. Each shows what of its
+//!   contents lies within it.
 //! - **The effects of a clip** (`filter-video`, `filter-audio`) are not read, which is noted
 //!   for each.
 //! - **Anything else** is passed over, with a note for each kind of element; never a failure.
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use columbina_model::footage::nested_scale;
 use columbina_model::retime::{SignedSpeed, SpeedPoint};
 use columbina_model::Rate;
 
 use super::{frame_of, shared, value_at, Seconds, BLEND_MODES, NAMED_RATES, OWN, REEL_KEY};
 use crate::ir::{
-    Clip, Content, Crop, Gap, Item, KeyPoint, Keyed, Marker, Media, Note, NoteKind, Picture, Place,
-    Sound, SourceRange, Timeline, Timing, Track, TrackKind, Transform, Transition, TransitionKind,
+    Angle, Clip, Content, Crop, Gap, Item, KeyPoint, Keyed, Marker, Media, Multicam, Note,
+    NoteKind, Picture, Place, Sound, SourceRange, Timeline, Timing, Track, TrackKind, Transform,
+    Transition, TransitionKind,
 };
 use crate::otio;
 
@@ -434,6 +447,26 @@ struct Reader<'a> {
     unknown: BTreeSet<&'a str>,
     /// How many clips, groups of linked clips and transitions were given ids.
     named: [usize; 3],
+    /// The multicam clips that were read, each with the time that its timecode starts at.
+    multicams: Vec<(Multicam, Seconds)>,
+    /// What each `media` of a multicam clip was read as, by its id: its place among
+    /// `multicams`, or none where it holds no angle that was read.
+    made: BTreeMap<&'a str, Option<usize>>,
+}
+
+/// The media ids that the clips of `tracks` are cut from.
+fn media_ids(tracks: &[Track]) -> BTreeSet<String> {
+    tracks
+        .iter()
+        .flat_map(|track| &track.items)
+        .filter_map(|item| match item {
+            Item::Clip(clip) => match &clip.content {
+                Content::Media { media, .. } => Some(media.clone()),
+                _ => None,
+            },
+            _ => None,
+        })
+        .collect()
 }
 
 impl<'a> Reader<'a> {
@@ -1244,8 +1277,298 @@ impl<'a> Reader<'a> {
         self.settle(node, (at, start), &own);
     }
 
+    /// The multicam clip of the `media` `id`, read once ([`Reader::read_multicam`]): its place
+    /// among those that were read, or none where it holds no angle that is read.
+    fn multicam_of(&mut self, id: &'a str) -> Option<usize> {
+        if let Some(made) = self.made.get(id) {
+            return *made;
+        }
+        let made = self.read_multicam(id);
+        self.made.insert(id, made);
+        made
+    }
+
+    /// The `multicam` of the `media` `id` read as a multicam clip: each `mc-angle` an angle,
+    /// whose storyline is read as the timeline is, at the rate of the multicam clip and from
+    /// the timecode that it starts at, into the track of picture and the track of sound of the
+    /// angle. What was read of the timeline is put aside meanwhile.
+    #[allow(
+        clippy::too_many_lines,
+        reason = "the angles of a multicam clip, each read as a timeline is, and their tracks"
+    )]
+    fn read_multicam(&mut self, id: &'a str) -> Option<usize> {
+        let media = self.resources.get(id).copied()?;
+        let multicam = child(media, "multicam")?;
+        let angles: Vec<Xml<'a>> = children(multicam, "mc-angle").collect();
+        if angles.is_empty() {
+            return None;
+        }
+        let name = media
+            .attribute("name")
+            .filter(|name| !name.is_empty())
+            .unwrap_or("Multicam");
+        let format = multicam
+            .attribute("format")
+            .and_then(|format| self.resources.get(format).copied());
+        let said = |attribute: &str| format.and_then(|format| format.attribute(attribute));
+        let rate = said("frameDuration")
+            .and_then(Seconds::parse)
+            .and_then(rate_of)
+            .unwrap_or(self.rate);
+        let size = |attribute: &str, otherwise: u32| {
+            said(attribute)
+                .and_then(|size| size.trim().parse::<u32>().ok())
+                .filter(|size| *size > 0)
+                .unwrap_or(otherwise)
+        };
+        let begins = time_of(multicam, "tcStart");
+        // What was read of the timeline, put aside while the angles are read.
+        let outer = std::mem::replace(&mut self.rate, rate);
+        let placed = std::mem::take(&mut self.placed);
+        let joins = std::mem::take(&mut self.joins);
+        let markers = std::mem::take(&mut self.markers);
+        let scope = Scope {
+            lane: 0,
+            window: None,
+            video: true,
+            audio: true,
+            warp: None,
+            depth: 1,
+        };
+        let mut tracks: Vec<Track> = vec![];
+        let mut made: Vec<Angle> = vec![];
+        let (mut pictures, mut sounds) = (0_usize, 0_usize);
+        for (index, angle) in angles.iter().enumerate() {
+            let named = angle
+                .attribute("name")
+                .filter(|named| !named.trim().is_empty())
+                .map_or_else(|| format!("Angle {}", index + 1), str::to_owned);
+            let items: Vec<Xml<'a>> = angle.children().filter(|item| is_story(*item)).collect();
+            self.storyline(&items, begins.negated(), &scope);
+            let read = self.tracks();
+            // A marker of an angle has no place in the project.
+            self.joins.clear();
+            self.markers.clear();
+            let (mut video, mut audio) = (None, None);
+            let mut more = false;
+            for mut track in read {
+                let (taken, count, letter) = match track.kind {
+                    TrackKind::Video => (&mut video, &mut pictures, 'V'),
+                    TrackKind::Audio => (&mut audio, &mut sounds, 'A'),
+                    TrackKind::Subtitle => {
+                        more = true;
+                        continue;
+                    }
+                };
+                if taken.is_some() {
+                    more = true;
+                    continue;
+                }
+                *count += 1;
+                track.id = format!("{letter}{count}");
+                track.name.clone_from(&track.id);
+                *taken = Some(track.id.clone());
+                tracks.push(track);
+            }
+            if more {
+                let reason = format!(
+                    "the angle {named} of the multicam clip {name} holds more than a track of \
+                     picture and one of sound: the first of each is read"
+                );
+                self.note(NoteKind::Nested, reason);
+            }
+            if video.is_none() && audio.is_none() {
+                let reason = format!(
+                    "the angle {named} of the multicam clip {name} holds nothing that is read: \
+                     it is left out"
+                );
+                self.note(NoteKind::Nested, reason);
+                continue;
+            }
+            made.push(Angle {
+                id: angle
+                    .attribute("angleID")
+                    .map_or_else(|| format!("#{}", index + 1), str::to_owned),
+                name: named,
+                video,
+                audio,
+            });
+        }
+        self.rate = outer;
+        self.placed = placed;
+        self.joins = joins;
+        self.markers = markers;
+        if made.is_empty() {
+            return None;
+        }
+        let index = self.multicams.len();
+        let id = format!("mc{}", index + 1);
+        let timeline = Timeline {
+            id: id.clone(),
+            name: name.to_owned(),
+            rate,
+            width: size("width", 1920),
+            height: size("height", 1080),
+            sample_rate: 48000,
+            start: begins.frames(rate),
+            drop_frame: multicam.attribute("tcFormat") == Some("DF"),
+            tracks,
+            media: vec![],
+            markers: vec![],
+            notes: vec![],
+            native: None,
+            multicams: vec![],
+        };
+        let read = Multicam {
+            id,
+            name: name.to_owned(),
+            angles: made,
+            timeline,
+        };
+        self.multicams.push((read, begins));
+        Some(index)
+    }
+
+    /// A multicam clip read as one, of the multicam clip `index` among those that were read
+    /// ([`Content::Multicam`]): a clip of its picture and one of its sound, linked, as its
+    /// `srcEnable` allows and as the angles that its `mc-source`s name have them, as far as
+    /// what holds it shows it. It plays the time of the multicam clip along its `timeMap`.
+    #[allow(
+        clippy::too_many_lines,
+        reason = "the angles, the time and what is set on a clip, one after another"
+    )]
+    fn multicam_clip(
+        &mut self,
+        node: Xml<'a>,
+        (at, start, lasts): (Seconds, Seconds, Seconds),
+        scope: &Scope,
+        index: usize,
+    ) {
+        let rate = self.rate;
+        let (from, to) = within((at, at.plus(lasts)), scope.window);
+        let from = from.max(Seconds::ZERO);
+        let first = from.frames(rate);
+        let length = to.frames(rate) - first;
+        let (multicam, begins) = &self.multicams[index];
+        let (id, of_multicam, inner) = (
+            multicam.id.clone(),
+            multicam.name.clone(),
+            multicam.timeline.rate,
+        );
+        let begins = *begins;
+        // The angle that a source of the clip names for what is `wanted`, or the first.
+        let pick = |wanted: &str| {
+            let source = children(node, "mc-source").find(|source| {
+                let enabled = source.attribute("srcEnable").unwrap_or("all");
+                enabled == "all" || enabled == wanted
+            });
+            let named = source.and_then(|source| source.attribute("angleID"));
+            multicam
+                .angles
+                .iter()
+                .find(|angle| named == Some(angle.id.as_str()))
+                .or_else(|| multicam.angles.first())
+        };
+        let seen = pick("video")
+            .filter(|angle| angle.video.is_some())
+            .map(|angle| angle.id.clone());
+        let heard = pick("audio")
+            .filter(|angle| angle.audio.is_some())
+            .map(|angle| angle.id.clone());
+        let (video, audio) = Self::enabled(node, scope);
+        let (video, audio) = (video && seen.is_some(), audio && heard.is_some());
+        if length <= 0 || (!video && !audio) {
+            self.others(node);
+            self.anchored(node, (at, start), scope);
+            return;
+        }
+        let one = Seconds::new(1, 1);
+        let mut points: Vec<(Seconds, Seconds)> = match time_map(node) {
+            Some((map, eased)) => {
+                if eased {
+                    let reason = format!(
+                        "the speed of the clip {of_multicam} eases from one point to the next: \
+                         it is read as straight lines"
+                    );
+                    self.note(NoteKind::Effect, reason);
+                }
+                map.into_iter()
+                    .map(|(time, value)| (at.plus(time.minus(start)), value))
+                    .collect()
+            }
+            None => vec![(at, start), (at.plus(one), start.plus(one))],
+        };
+        if let Some(speed) = self.conformed(node) {
+            for point in &mut points {
+                point.1 = begins.plus(point.1.minus(begins).times(speed));
+            }
+        }
+        let (timing, range) = timing_of(&points, (from, to), begins, rate, nested_scale(inner));
+        let name = node
+            .attribute("name")
+            .filter(|name| !name.is_empty())
+            .unwrap_or(of_multicam.as_str())
+            .to_owned();
+        let content = Content::Multicam {
+            multicam: id,
+            range,
+            video: seen,
+            audio: heard,
+        };
+        let mut made = Clip::new(String::new(), name.clone(), length, content);
+        made.timing = timing;
+        made.enabled = node.attribute("enabled") != Some("0");
+        if name != of_multicam {
+            made.own_name = Some(name);
+        }
+        let markers = self.markers_of(node, (at, start), (first, length), true);
+        // Its keys count its own frames, from its first.
+        let place = |time: Seconds| time.minus(start);
+        let begun = from.minus(at);
+        let link = (video && audio).then(|| self.fresh(1, 'l'));
+        if video {
+            let (transform, crop, composite) = self.picture_of(node, &place, begun, None);
+            let clip = Clip {
+                id: self.fresh(0, 'c'),
+                link: link.clone(),
+                markers: markers.clone(),
+                transform,
+                crop,
+                composite,
+                ..made.clone()
+            };
+            self.placed.push(Placed {
+                class: Class::Video,
+                lane: scope.lane,
+                role: String::new(),
+                at: first,
+                clip,
+            });
+        }
+        if audio {
+            let clip = Clip {
+                id: self.fresh(0, 'c'),
+                link,
+                markers: if video { vec![] } else { markers },
+                level: Self::level_of(node, &place, begun, None),
+                ..made
+            };
+            self.placed.push(Placed {
+                class: Class::Audio,
+                lane: scope.lane,
+                role: String::new(),
+                at: first,
+                clip,
+            });
+        }
+        self.others(node);
+        self.anchored(node, (at, start), scope);
+    }
+
     /// A multicam clip: the angle that it shows, and the angle that it plays where that is
-    /// another, as far as the clip shows them.
+    /// another, as far as the clip shows them. One of the timeline itself, not within another
+    /// clip, is a clip of its multicam clip ([`Reader::multicam_clip`]) where that holds an
+    /// angle that is read; any other is laid flat.
     fn multicam(
         &mut self,
         node: Xml<'a>,
@@ -1263,6 +1586,13 @@ impl<'a> Reader<'a> {
             let reason = format!("the multicam clip {name} names no angles: it is not read");
             self.note(NoteKind::Nested, reason);
             return;
+        }
+        if scope.depth == 0 && scope.warp.is_none() {
+            let made = node.attribute("ref").and_then(|id| self.multicam_of(id));
+            if let Some(index) = made {
+                self.multicam_clip(node, (at, start, lasts), scope, index);
+                return;
+            }
         }
         // The angle that a source of the clip names for what is `wanted`, or the first.
         let active = |wanted: &str| {
@@ -1690,6 +2020,8 @@ fn standard(root: Xml<'_>) -> Result<Timeline, FcpxmlError> {
         notes,
         unknown: BTreeSet::new(),
         named: [0; 3],
+        multicams: vec![],
+        made: BTreeMap::new(),
     };
     // The primary storyline counts from the time of its first item, whatever the timecode
     // that the timeline starts at.
@@ -1712,6 +2044,33 @@ fn standard(root: Xml<'_>) -> Result<Timeline, FcpxmlError> {
     let tracks = reader.tracks();
     let mut markers = std::mem::take(&mut reader.markers);
     markers.sort_by_key(|marker| marker.at);
+    // The multicam clips that a clip is cut from, each with the media of its own clips.
+    let cut_from: BTreeSet<&str> = tracks
+        .iter()
+        .flat_map(|track| &track.items)
+        .filter_map(|item| match item {
+            Item::Clip(clip) => match &clip.content {
+                Content::Multicam { multicam, .. } => Some(multicam.as_str()),
+                _ => None,
+            },
+            _ => None,
+        })
+        .collect();
+    let mut multicams = vec![];
+    for (mut multicam, _) in std::mem::take(&mut reader.multicams) {
+        if !cut_from.contains(multicam.id.as_str()) {
+            continue;
+        }
+        let theirs = media_ids(&multicam.timeline.tracks);
+        multicam.timeline.media = reader
+            .media
+            .iter()
+            .filter(|media| theirs.contains(&media.id))
+            .cloned()
+            .collect();
+        multicam.timeline.sample_rate = sample_rate.unwrap_or(48000);
+        multicams.push(multicam);
+    }
     // The media that a clip is cut from: a file whose clips all lie beyond what is shown of
     // what holds them is not of the timeline.
     let used: BTreeSet<&str> = tracks
@@ -1744,6 +2103,7 @@ fn standard(root: Xml<'_>) -> Result<Timeline, FcpxmlError> {
         markers,
         notes: reader.notes,
         native: None,
+        multicams,
     })
 }
 
@@ -2259,10 +2619,10 @@ mod tests {
         assert_eq!(timeline.rate, Rate { num: 25, den: 1 });
         assert_eq!((timeline.start, timeline.drop_frame), (90000, false));
         // What was passed over and what was laid flat is told: the element that is no
-        // FCPXML, the compound clip, the multicam clip and the audition.
-        assert_eq!(kinds(&timeline), ["unknown", "nested", "nested", "nested"]);
+        // FCPXML, the compound clip and the audition.
+        assert_eq!(kinds(&timeline), ["unknown", "nested", "nested"]);
         assert!(timeline.notes[0].reason.contains("<mystery>"));
-        assert!(timeline.notes[2].reason.contains("its active angle, Close"));
+        assert!(timeline.notes[2].reason.contains("the audition"));
         // The picture of the primary storyline and of the lane above it, and the sound of
         // the primary storyline and of the lane below it.
         assert_eq!(ids(&timeline), ["V1", "V2", "A1", "A2"]);
@@ -2347,11 +2707,62 @@ mod tests {
             (of_primary[2].name.as_str(), of_primary[3].name.as_str()),
             ("one", "two")
         );
-        // The multicam clip shows and plays its active angle, linked; the audition its pick.
-        assert_eq!(of_primary[4].name, "close");
-        assert_eq!(shown(of_primary[4]), (0, 1, 1));
-        assert_eq!(of_primary[4].link.as_deref(), Some("l2"));
-        assert_eq!(of_sound[1].link.as_deref(), Some("l2"));
+        // The multicam clip is a clip of the multicam clip of the file, seen and heard as its
+        // active angle, Close, linked (the clip of Close in its angle is the second group of
+        // linked clips); the audition its pick.
+        assert_eq!(of_primary[4].name, "Cams");
+        let second = |ticks: i64| Time {
+            ticks,
+            scale: 25 * 1024,
+        };
+        assert_eq!(
+            of_primary[4].content,
+            Content::Multicam {
+                multicam: "mc1".into(),
+                range: SourceRange {
+                    start: second(0),
+                    duration: second(25 * 1024),
+                },
+                video: Some("c".into()),
+                audio: Some("c".into()),
+            }
+        );
+        assert_eq!(of_primary[4].link.as_deref(), Some("l3"));
+        assert_eq!(of_sound[1].link.as_deref(), Some("l3"));
+        // Its multicam clip, of two angles: Wide, a picture of B, and Close, the picture and
+        // the sound of A001, each five seconds from the timecode of the multicam clip.
+        let [cams] = timeline.multicams.as_slice() else {
+            panic!("one multicam clip");
+        };
+        assert_eq!((cams.id.as_str(), cams.name.as_str()), ("mc1", "Cams"));
+        let angles: Vec<_> = cams
+            .angles
+            .iter()
+            .map(|angle| {
+                (
+                    angle.id.as_str(),
+                    angle.name.as_str(),
+                    angle.video.as_deref(),
+                    angle.audio.as_deref(),
+                )
+            })
+            .collect();
+        assert_eq!(
+            angles,
+            [
+                ("w", "Wide", Some("V1"), None),
+                ("c", "Close", Some("V2"), Some("A1")),
+            ]
+        );
+        let inner: Vec<_> = cams.timeline.tracks.iter().map(row).collect();
+        assert_eq!(inner, [["clip 125"], ["clip 125"], ["clip 125"]]);
+        let of_cams: Vec<&str> = cams
+            .timeline
+            .media
+            .iter()
+            .map(|media| media.name.as_str())
+            .collect();
+        assert_eq!(of_cams, ["A001", "B"]);
         assert_eq!(of_primary[5].name, "pick");
         assert_eq!(shown(of_primary[5]), (1250, 250, 250));
         // The title that is connected, a second after the clip that it is connected to.

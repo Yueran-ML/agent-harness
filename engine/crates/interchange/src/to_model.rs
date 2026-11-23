@@ -18,6 +18,18 @@
 //! clips of a group of linked clips are put in their group after the timeline is added, each
 //! by an operation of its own (`set_clip` with `link`, `$link1`).
 //!
+//! # Multicam clips
+//!
+//! Each multicam clip of what is imported ([`Timeline::multicams`]) is added before the
+//! timeline, as a timeline of its own that is one (`$multicam1`, `$multicam2`, …): its tracks
+//! as those of the timeline are made, its angles named as they were (`Angle 1` for one with no
+//! name), each with the tracks that it had, synced by timecode, at the root of the media pool.
+//! A clip of it ([`Content::Multicam`]) is a clip of the track of its angle there
+//! (`Source::Nested`), from the place that it shows, counted in the 1024 parts of a frame of
+//! the multicam clip that the model counts it in. A multicam clip that the model refuses is
+//! left out, with its clips, which is noted. Its media is found and added as the media of
+//! the timeline is.
+//!
 //! # The media
 //!
 //! Media of the timeline is first looked for among the media of the project
@@ -75,23 +87,26 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use columbina_model::footage::nested_scale;
 use columbina_model::grade::{
     Grade, Interp, Key, Link, Node, NodeKind, Port, Primaries, LONGEST_LABEL, SOURCE,
 };
 use columbina_model::marker::{LONGEST_NAME, LONGEST_NOTE, MOST_MARKERS};
+use columbina_model::multicam::{LONGEST_ANGLE_NAME, MOST_ANGLES};
 use columbina_model::retime::Retime;
 use columbina_model::{
-    apply, span, AudioKey, AudioParam, Clip as ModelClip, Composite, Cue, KeyInterp,
-    Marker as ModelMarker, MarkerColor, Media as ModelMedia, Op, Param, Project, Rate, Rgba,
-    Source, Time, Timecode as ModelTimecode, Timeline as ModelTimeline, Track as ModelTrack,
-    TrackKind as ModelTrackKind, Transition as ModelTransition,
+    apply, span, Angle as ModelAngle, AudioKey, AudioParam, Clip as ModelClip, Composite, Cue,
+    KeyInterp, Marker as ModelMarker, MarkerColor, Media as ModelMedia, Multicam as ModelMulticam,
+    Op, Param, Project, Rate, Rgba, Source, SyncBy, Time, Timecode as ModelTimecode,
+    Timeline as ModelTimeline, Track as ModelTrack, TrackKind as ModelTrackKind,
+    Transition as ModelTransition,
 };
 use serde_json::{json, Value};
 
 use crate::cdl::{self, Cdl};
 use crate::ir::{
-    Clip, Content, Item, Keyed, Marker, Media, Note, NoteKind, Place, SourceRange, Timeline,
-    Timing, Track, TrackKind, Transition, TransitionKind,
+    Clip, Content, Item, Keyed, Marker, Media, Multicam, Note, NoteKind, Place, SourceRange,
+    Timeline, Timing, Track, TrackKind, Transition, TransitionKind,
 };
 use crate::otio::path_of_url;
 
@@ -240,12 +255,31 @@ pub struct Wanted {
     pub inspect: Vec<String>,
 }
 
-/// Which media of `timeline` are media of `project`, and which files are to be inspected.
+/// The media of `timeline` and of its multicam clips, each once by its id, with the timeline
+/// whose clips show it.
+fn every_media(timeline: &Timeline) -> Vec<(&Timeline, &Media)> {
+    let mut every: Vec<(&Timeline, &Media)> = timeline
+        .media
+        .iter()
+        .map(|media| (timeline, media))
+        .collect();
+    for multicam in &timeline.multicams {
+        for media in &multicam.timeline.media {
+            if !every.iter().any(|(_, seen)| seen.id == media.id) {
+                every.push((&multicam.timeline, media));
+            }
+        }
+    }
+    every
+}
+
+/// Which media of `timeline`, and of its multicam clips, are media of `project`, and which
+/// files are to be inspected.
 #[must_use]
 pub fn wanted(timeline: &Timeline, project: &[Candidate]) -> Wanted {
     let mut wanted = Wanted::default();
-    for media in &timeline.media {
-        if let Some((index, by)) = match_media(timeline, media, project) {
+    for (owner, media) in every_media(timeline) {
+        if let Some((index, by)) = match_media(owner, media, project) {
             wanted.matched.push(Matched {
                 media: media.id.clone(),
                 with: project[index].media.id.clone(),
@@ -330,8 +364,20 @@ struct Resolved<'a> {
     media: &'a Media,
 }
 
+/// A multicam clip of the import as its clips name it: by its name in the transaction, with
+/// the rate of its frames and the tracks of each of its angles.
+struct Container {
+    /// Its name in the transaction: `$multicam1`.
+    name: String,
+    /// The rate of its frames.
+    rate: Rate,
+    /// The track of picture and the track of sound of each angle, by the id of the angle.
+    angles: BTreeMap<String, (Option<String>, Option<String>)>,
+}
+
 /// What an import builds as it goes.
 struct Builder<'a> {
+    /// The timeline whose tracks are made: what is imported, or one of its multicam clips.
     timeline: &'a Timeline,
     resolved: BTreeMap<&'a str, Resolved<'a>>,
     /// A project of the media alone, to try clips and transitions on.
@@ -346,6 +392,10 @@ struct Builder<'a> {
     cdls: &'a BTreeMap<String, Cdl>,
     /// The clips that were put, each with its name in the transaction.
     put: BTreeMap<String, String>,
+    /// The multicam clips that were added, by their ids in what is imported.
+    containers: BTreeMap<&'a str, Container>,
+    /// How many groups of linked clips were named, alone or not.
+    groups: usize,
 }
 
 /// The import of `timeline` into a project whose media is `project`, given what was
@@ -385,9 +435,9 @@ pub fn import_graded(
     let mut scratch = Project::new();
     // The files that were added, each once, by their paths.
     let mut added: BTreeMap<String, String> = BTreeMap::new();
-    for media in &timeline.media {
+    for (owner, media) in every_media(timeline) {
         let path = path_of_url(&media.path);
-        let (id, candidate) = if let Some((index, _)) = match_media(timeline, media, project) {
+        let (id, candidate) = if let Some((index, _)) = match_media(owner, media, project) {
             (project[index].media.id.clone(), &project[index])
         } else if let Some(candidate) = inspected
             .iter()
@@ -433,14 +483,14 @@ pub fn import_graded(
         let rate = pictures
             .filter(|video| !video.still)
             .map(|video| video.rate);
-        if let Some(rate) = rate.filter(|rate| *rate != timeline.rate) {
+        if let Some(rate) = rate.filter(|rate| *rate != owner.rate) {
             notes.push(Note {
                 kind: NoteKind::Rate,
                 place: Place::Media(media.id.clone()),
                 reason: format!(
                     "{} is of {}/{} frames a second and the timeline of {}/{}: the rate of \
                      the timeline is kept, and each clip shows the same times of its source",
-                    media.name, rate.num, rate.den, timeline.rate.num, timeline.rate.den
+                    media.name, rate.num, rate.den, owner.rate.num, owner.rate.den
                 ),
             });
         }
@@ -463,7 +513,13 @@ pub fn import_graded(
         named: [0; 3],
         cdls,
         put: BTreeMap::new(),
+        containers: BTreeMap::new(),
+        groups: 0,
     };
+    // Its multicam clips first, for its clips to be cut from.
+    for (number, multicam) in timeline.multicams.iter().enumerate() {
+        builder.container(multicam, number, &mut ops)?;
+    }
     let mut made = builder.settings()?;
     let mut counts = [0_usize; 3];
     for track in &timeline.tracks {
@@ -487,20 +543,7 @@ pub fn import_graded(
         timeline: made,
         index: None,
     });
-    for (number, clips) in builder.links.values().enumerate() {
-        // A clip alone in its group is in none.
-        if clips.len() < 2 {
-            continue;
-        }
-        for clip in clips {
-            ops.push(serde_json::from_value(json!({
-                "op": "set_clip",
-                "timeline": TIMELINE,
-                "id": clip,
-                "link": format!("$link{}", number + 1),
-            }))?);
-        }
-    }
+    builder.link_ops(TIMELINE, &mut ops)?;
     Ok(Import {
         ops,
         beside: builder.beside,
@@ -720,6 +763,141 @@ fn sound_param(setting: &Keyed) -> AudioParam {
 }
 
 impl<'a> Builder<'a> {
+    /// The groups of linked clips of the timeline `timeline` (a name of the transaction) that
+    /// were put, each by an operation for each of its clips after the timeline is added: a
+    /// clip alone in its group is in none.
+    fn link_ops(&mut self, timeline: &str, ops: &mut Vec<Op>) -> Result<(), ToModelError> {
+        for clips in std::mem::take(&mut self.links).into_values() {
+            self.groups += 1;
+            if clips.len() < 2 {
+                continue;
+            }
+            for clip in clips {
+                ops.push(serde_json::from_value(json!({
+                    "op": "set_clip",
+                    "timeline": timeline,
+                    "id": clip,
+                    "link": format!("$link{}", self.groups),
+                }))?);
+            }
+        }
+        Ok(())
+    }
+
+    /// The multicam clip `multicam`, the `number`th of the import counted from 0, added by
+    /// `ops` as a timeline of its own that is one, `$multicam1` for the first, with the groups
+    /// of its linked clips; and put among those that clips are tried with. One that the model
+    /// refuses is left out, which is noted, and so are its clips.
+    #[allow(
+        clippy::too_many_lines,
+        reason = "the tracks, the angles and the trial of a multicam clip, one after another"
+    )]
+    fn container(
+        &mut self,
+        multicam: &'a Multicam,
+        number: usize,
+        ops: &mut Vec<Op>,
+    ) -> Result<(), ToModelError> {
+        let name = format!("$multicam{}", number + 1);
+        let outer = self.timeline;
+        let inner = &multicam.timeline;
+        self.timeline = inner;
+        let shown_by = if multicam.name.trim().is_empty() {
+            inner.name.clone()
+        } else {
+            multicam.name.clone()
+        };
+        let mut made = ModelTimeline::new(name.clone(), shown_by, inner.rate);
+        made.width = inner.width;
+        made.height = inner.height;
+        made.sample_rate = inner.sample_rate;
+        made.start_timecode = self.start_timecode();
+        // The id of the track that each track of what is imported is made as.
+        let mut renamed: BTreeMap<&str, String> = BTreeMap::new();
+        let mut counts = [0_usize; 2];
+        for track in &inner.tracks {
+            let (letter, count, kind) = match track.kind {
+                TrackKind::Video => ('V', &mut counts[0], ModelTrackKind::Video),
+                TrackKind::Audio => ('A', &mut counts[1], ModelTrackKind::Audio),
+                TrackKind::Subtitle => continue,
+            };
+            *count += 1;
+            let id = format!("{letter}{count}");
+            renamed.insert(track.id.as_str(), id.clone());
+            made.tracks.push(self.track(track, id, kind)?);
+        }
+        self.timeline = outer;
+        let mut angles: Vec<ModelAngle> = vec![];
+        let mut kept: BTreeMap<String, (Option<String>, Option<String>)> = BTreeMap::new();
+        for (index, angle) in multicam.angles.iter().enumerate() {
+            let of = |track: Option<&str>| track.and_then(|track| renamed.get(track)).cloned();
+            let (video, audio) = (of(angle.video.as_deref()), of(angle.audio.as_deref()));
+            if (video.is_none() && audio.is_none()) || angles.len() >= MOST_ANGLES {
+                let reason = format!(
+                    "the angle {} of the multicam clip {} has no track, or is one more than \
+                     {MOST_ANGLES}: it is left out",
+                    angle.name, multicam.name
+                );
+                self.notes.push(Note {
+                    kind: NoteKind::Nested,
+                    place: Place::Timeline,
+                    reason,
+                });
+                continue;
+            }
+            let named = cut_to(angle.name.trim(), LONGEST_ANGLE_NAME);
+            angles.push(ModelAngle {
+                name: if named.is_empty() {
+                    format!("Angle {}", index + 1)
+                } else {
+                    named
+                },
+                video: video.clone(),
+                audio: audio.clone(),
+            });
+            kept.insert(angle.id.clone(), (video, audio));
+        }
+        made.multicam = Some(ModelMulticam {
+            angles,
+            sync: SyncBy::Timecode,
+            bin: None,
+        });
+        // The model has the last word, and the clips of the timeline are tried with it.
+        let mut tried = self.scratch.clone();
+        let whole = Op::AddTimeline {
+            timeline: for_scratch(&made)?,
+            index: None,
+        };
+        if let Err(refused) = apply(&mut tried, whole) {
+            self.notes.push(Note {
+                kind: NoteKind::Nested,
+                place: Place::Timeline,
+                reason: format!(
+                    "the project does not take the multicam clip {} ({refused}): it is left \
+                     out, and its clips with it",
+                    multicam.name
+                ),
+            });
+            self.links.clear();
+            return Ok(());
+        }
+        self.scratch = tried;
+        ops.push(Op::AddTimeline {
+            timeline: made,
+            index: None,
+        });
+        self.link_ops(&name, ops)?;
+        self.containers.insert(
+            multicam.id.as_str(),
+            Container {
+                name,
+                rate: inner.rate,
+                angles: kept,
+            },
+        );
+        Ok(())
+    }
+
     fn note(&mut self, kind: NoteKind, track: &Track, item: &str, reason: String) {
         self.notes.push(Note {
             kind,
@@ -1019,11 +1197,39 @@ impl<'a> Builder<'a> {
                 }))?,
             },
             Content::Color { rgba } => Source::Color { color: Rgba(*rgba) },
-            Content::Multicam { .. } => {
-                let why =
-                    "its multicam clip is not in the project: the clip is left out".to_owned();
-                self.leave_out(NoteKind::Nested, track, clip, start, why);
-                return Ok(None);
+            Content::Multicam {
+                multicam,
+                range,
+                video,
+                audio,
+            } => {
+                // The track of the angle that it shows, or plays, of the multicam clip.
+                let of_picture = kind == ModelTrackKind::Video;
+                let angle = if of_picture { video } else { audio };
+                let found = self.containers.get(multicam.as_str()).and_then(|made| {
+                    let (picture, sound) = made.angles.get(angle.as_deref()?)?;
+                    let of = if of_picture { picture } else { sound };
+                    Some((made.name.clone(), made.rate, of.clone()?))
+                });
+                let Some((timeline, inner, angle_track)) = found else {
+                    let why = "its multicam clip, or the angle that it shows, is not in the \
+                               project: the clip is left out"
+                        .to_owned();
+                    self.leave_out(NoteKind::Nested, track, clip, start, why);
+                    return Ok(None);
+                };
+                // In the 1024 parts of a frame of the multicam clip.
+                let scale = nested_scale(inner).unwrap_or(range.start.scale);
+                let within = i128::from(range.start.ticks) * i128::from(scale);
+                let within = within.div_euclid(i128::from(range.start.scale.max(1)));
+                Source::Nested {
+                    timeline,
+                    track: angle_track,
+                    source_in: Time {
+                        ticks: i64::try_from(within).unwrap_or(i64::MAX),
+                        scale,
+                    },
+                }
             }
         };
         self.named[0] += 1;
@@ -1040,10 +1246,15 @@ impl<'a> Builder<'a> {
                     }
                 }
                 let mut kept: ModelClip = serde_json::from_value(written)?;
+                let nested = matches!(source, Source::Nested { .. });
                 if let (Source::Media { media, .. }, Source::Media { media: here, .. }) =
                     (&mut kept.source, &source)
                 {
                     media.clone_from(here);
+                }
+                // A clip of a multicam clip is cut from the one that the import adds.
+                if nested {
+                    kept.source = source;
                 }
                 if kept.group.take().is_some() {
                     let why = "the group that it is graded in is of the project that it was \

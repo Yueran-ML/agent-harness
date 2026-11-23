@@ -1,14 +1,25 @@
 //! Multicam clips written as FCPXML (`mc-clip`, `media` with a `multicam`) and read back.
 
 use columbina_model::{
-    Angle as ModelAngle, Clip as ModelClip, Multicam as ModelMulticam, Project, Rate, SyncBy, Time,
-    Timecode, Timeline as ModelTimeline, Track as ModelTrack, TrackKind as ModelTrackKind,
+    apply, Angle as ModelAngle, Clip as ModelClip, Multicam as ModelMulticam, Op, Project, Rate,
+    SyncBy, Time, Timecode, Timeline as ModelTimeline, Track as ModelTrack,
+    TrackKind as ModelTrackKind,
 };
+use serde_json::Value;
 
 use super::{elements, first, named, names, parsed, said, Node};
 use crate::fcpxml::{export, import, OWN};
 use crate::from_model::{self, Nesting};
 use crate::ir::{self, Content, Item, SourceRange};
+use crate::to_model::{self, Beside, Candidate};
+
+/// What a clip of a timeline is, in short: where it begins, how long it lasts, the media that
+/// it is cut from, and where it begins in its source.
+type Cut = (i64, i64, Option<String>, Option<Time>);
+
+/// What a clip of a multicam clip is, in short: its track, where it begins, how long it lasts,
+/// the track of the multicam clip that it is cut from, and where it begins there.
+type Angled = (String, i64, i64, Option<String>, Option<Time>);
 
 const PAL: Rate = Rate { num: 25, den: 1 };
 /// The ticks of a second of the media of the sample.
@@ -294,4 +305,149 @@ fn a_project_without_clips_of_multicam_clips_is_written_as_before() {
     let text = export(&asked).text;
     assert_eq!(text, export(&flat).text);
     assert!(text.contains(OWN));
+}
+
+/// The project after `import`: its operations applied in their order, each name of the
+/// transaction written as an id, `$clip1` as `id_clip1`, as the engine would give it one.
+fn imported(project: &Project, import: &to_model::Import) -> Project {
+    fn named(value: &mut Value) {
+        match value {
+            Value::String(text) if text.starts_with('$') => *text = text.replace('$', "id_"),
+            Value::Array(items) => {
+                for item in items {
+                    named(item);
+                }
+            }
+            Value::Object(fields) => {
+                for field in fields.values_mut() {
+                    named(field);
+                }
+            }
+            _ => {}
+        }
+    }
+    let mut ops = serde_json::to_value(&import.ops).unwrap();
+    named(&mut ops);
+    let ops: Vec<Op> = serde_json::from_value(ops).unwrap();
+    let mut project = project.clone();
+    for op in ops {
+        apply(&mut project, op).unwrap();
+    }
+    project
+}
+
+/// The clips of the track `id` of `timeline`, in short.
+fn cuts(timeline: &ModelTimeline, id: &str) -> Vec<Cut> {
+    timeline
+        .tracks
+        .iter()
+        .filter(|track| track.id == id)
+        .flat_map(|track| &track.clips)
+        .map(|clip| {
+            (
+                clip.start,
+                clip.length,
+                clip.media().cloned(),
+                clip.source_in(),
+            )
+        })
+        .collect()
+}
+
+/// The clips of `timeline` that are cut from the multicam clip `from`, in short.
+fn angled(timeline: &ModelTimeline, from: &str) -> Vec<Angled> {
+    let mut found = vec![];
+    for track in &timeline.tracks {
+        for clip in &track.clips {
+            let Some((other, inner)) = clip.nested() else {
+                continue;
+            };
+            if other == from {
+                found.push((
+                    track.id.clone(),
+                    clip.start,
+                    clip.length,
+                    Some(inner.clone()),
+                    clip.source_in(),
+                ));
+            }
+        }
+    }
+    found
+}
+
+#[test]
+fn a_multicam_clip_written_and_read_back_has_its_angles_and_its_clips_where_they_were() {
+    let project = project();
+    let text = export(&with_multicams()).text;
+    let read = import(&text).unwrap();
+    // Read by its elements: the multicam clip of the file, with its two angles.
+    let [multicam] = read.multicams.as_slice() else {
+        panic!("one multicam clip: {:?}", read.multicams);
+    };
+    assert_eq!(multicam.name, "Angles");
+    let candidates: Vec<Candidate> = project.media.iter().cloned().map(Candidate::of).collect();
+    let made = to_model::import(&read, &candidates, &[]).unwrap();
+    // The media is the project's: the multicam clip is added first, then the timeline that is
+    // cut from it, in one transaction, and nothing is left out.
+    let added: Vec<&str> = made
+        .ops
+        .iter()
+        .filter_map(|op| match op {
+            Op::AddTimeline { timeline, .. } => Some(timeline.id.as_str()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(added, ["$multicam1", to_model::TIMELINE]);
+    assert_eq!(made.beside, Beside::default());
+    let now = imported(&project, &made);
+    let [_, was, angles, cut] = now.timelines.as_slice() else {
+        panic!("four timelines");
+    };
+    // The multicam clip has the angles that it had, each with its tracks and their clips.
+    let table = angles.multicam.as_ref().unwrap();
+    let told: Vec<_> = table
+        .angles
+        .iter()
+        .map(|angle| {
+            (
+                angle.name.as_str(),
+                angle.video.as_deref(),
+                angle.audio.as_deref(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        told,
+        [
+            ("Close", Some("V1"), Some("A1")),
+            ("Wide", Some("V2"), Some("A2")),
+        ]
+    );
+    assert_eq!(angles.name, "Angles");
+    assert_eq!(angles.rate, PAL);
+    for id in ["V1", "V2", "A1", "A2"] {
+        assert_eq!(cuts(angles, id), cuts(was, id), "{id}");
+    }
+    // The cut has its clips of it where they were, each of the track of the angle that it
+    // showed or played, from the same frame of the angles.
+    let at = |track: &str, start: i64, length: i64, inner: &str, first: i64| {
+        (
+            track.to_owned(),
+            start,
+            length,
+            Some(inner.to_owned()),
+            Some(angles_at(first)),
+        )
+    };
+    assert_eq!(
+        angled(cut, &angles.id),
+        [
+            at("V1", 10, 30, "V2", 20),
+            at("V1", 40, 20, "V1", 50),
+            at("A1", 10, 30, "A1", 20),
+            at("A1", 40, 20, "A1", 50),
+        ]
+    );
+    assert_eq!(angled(cut, &angles.id), angled(&project.timelines[0], "t2"));
 }

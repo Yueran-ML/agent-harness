@@ -1619,6 +1619,22 @@ cannot be read, is offline: its clips are left out, as gaps, and nothing else of
 fails for it. A clip that the project refuses (a speed beyond what it plays, a place outside
 its file) is left out with the reason.
 
+The multicam clips of an FCPXML (each `mc-clip` of the timeline itself, not within another
+clip) are multicam clips of the project: each `multicam` that one is cut from is added once,
+before the timeline and in the same transaction, as a timeline that is one (`$multicam1`,
+`$multicam2`, …), named as its `media` is, of its format and the timecode that it starts at;
+its angles in their order, named as the file names them (`Angle 1` where it names none), each
+with a track of picture `V<n>` and a track of sound `A<n>` of what its storyline holds, read
+as the timeline is; synced by `timecode`, at the root of the media pool. Its media is found or
+added as the media of the timeline is. A clip of it is a clip (`nested`) of the track of the
+angle that its `mc-source` names for the picture (on a track of picture) or for the sound (on
+a track of sound), the first angle where none is named, from the place of the multicam clip
+that it shows. An angle that holds nothing is left out, and one that holds more than a track
+of each keeps the first, with a note of the kind `nested`; a multicam clip that the project
+does not take is left out with its clips, with a note of the kind `nested`. An `mc-clip` within
+another clip, or whose `multicam` has no angle that is read, is laid flat by its active
+angles, as before, with a note.
+
 A file that the engine wrote, an OTIO or an FCPXML with what the project kept of each clip,
 is taken by any project: the ids of the nodes of a grade and of a composition that are of the
 shape of those that an engine gives (`n12`) are given anew (`in12`), with the links and the

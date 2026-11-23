@@ -122,6 +122,7 @@ fn worker(grading: Grading) -> Worker {
         settle: None,
         told: None,
         cache: crate::play::cache::Side::default(),
+        multicam: crate::play::multicam::Grid::new(Arc::new(|_, _| {})),
     }
 }
 

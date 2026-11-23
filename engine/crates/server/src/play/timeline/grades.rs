@@ -59,6 +59,7 @@ pub(super) fn monitor(dir: &Path) -> Worker {
         settle: None,
         told: None,
         cache: crate::play::cache::Side::default(),
+        multicam: crate::play::multicam::Grid::new(Arc::new(|_, _| {})),
     }
 }
 

@@ -9355,6 +9355,16 @@ is dropped where the work is no longer allowed (the user being at work only keep
 from starting). It writes as the monitor does, in `format`, within the room; where there is no
 room, it stops for a minute.
 
+**Spans.** The frames that the clips marked `color_output` lie over are cached as spans, in
+either mode: the picture of the timeline once every layer is on it, before the grade of the
+timeline, the subtitles and the output transform, always lossless. The timeline monitor draws a
+frame whose span is cached from it, to the bit, reading none of its layers, and draws the grade
+of the timeline, the subtitles and the output transform over it; not in the Fusion view, with
+Bypass Color, a Highlight or a Live Preview, nor while a colour management is being made. It
+writes the span of the frame where playback stops (not of a frame that shows a clip cut from
+another timeline); the engine fills the others in the background, after the pictures of clips.
+No frame over which a clip of camera raw may be seen is cached as a span, nor banded.
+
 The engine tells which frames of the timeline loaded are cached as two bands, as Resolve draws
 them under the ruler: blue over the frames that are cached, red over those that the cache wants
 and lacks, and nothing over a frame that it does not want. `clip` is of the pictures of the

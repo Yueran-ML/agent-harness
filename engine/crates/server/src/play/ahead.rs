@@ -127,6 +127,17 @@ fn plan(request: &Request) -> Vec<Want> {
                 }
             }
         }
+        // Within a run of frames drawn from the render cache of their spans, the first frame
+        // after it that is drawn from its pictures is read ahead, and the one after.
+        let spanned = request.spanned.as_ref();
+        if let Some(spanned) = spanned.filter(|spanned| spanned(request.frame)) {
+            let after = (1..=reach)
+                .map(|step| request.frame.saturating_add(direction.saturating_mul(step)))
+                .find(|frame| !spanned(*frame));
+            if let Some(first) = after {
+                frames.extend([first, first.saturating_add(direction)]);
+            }
+        }
     }
     frames.retain(|&frame| ahead(frame));
     frames.sort_unstable_by_key(|frame| frame.abs_diff(request.frame));
@@ -1139,6 +1150,16 @@ mod tests {
         let frames: Vec<i64> = plan(&skipping).iter().map(|want| want.frame).collect();
         assert_ne!(frames, [] as [i64; 0]);
         assert!(frames.iter().all(|frame| *frame == 10), "{frames:?}");
+        // Within a run of spans, the frame after it is read before it is come to.
+        let run: super::super::cache::span::Spanned =
+            Arc::new(|frame: i64| (10..20).contains(&frame));
+        let within = Request {
+            spanned: Some(run),
+            ..request(Arc::clone(&project), 10)
+        };
+        let frames: Vec<i64> = plan(&within).iter().map(|want| want.frame).collect();
+        assert!(frames.contains(&20), "{frames:?}");
+        assert!(frames.iter().all(|frame| *frame >= 20), "{frames:?}");
         // Every frame drawn from its span: nothing is read.
         let all = Request {
             spanned: Some(Arc::new(|_: i64| true)),

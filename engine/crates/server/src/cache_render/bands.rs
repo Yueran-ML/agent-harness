@@ -72,13 +72,17 @@ fn runs_of(states: &[u8]) -> Vec<Band> {
             continue;
         }
         let cached = *state == CACHED;
-        match bands.last_mut() {
-            Some(last) if last.to == frame && last.cached == cached => last.to = frame + 1,
-            _ => bands.push(Band {
+        if let Some(last) = bands
+            .last_mut()
+            .filter(|last| last.to == frame && last.cached == cached)
+        {
+            last.to = frame + 1;
+        } else {
+            bands.push(Band {
                 from: frame,
                 to: frame + 1,
                 cached,
-            }),
+            });
         }
     }
     bands

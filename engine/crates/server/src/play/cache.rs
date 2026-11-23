@@ -37,7 +37,8 @@ use std::sync::{mpsc, Arc, Mutex, MutexGuard, PoisonError, TryLockError};
 use columbina_cache::key::Memo;
 use columbina_cache::payload::{self, Picture};
 use columbina_cache::{
-    gate, Beside, Engine, Entry, Format, Key, Keys, Kind, Outside, Reader, Store, Volume,
+    gate, Beside, ClipDigest, Engine, Entry, Format, Key, Keys, Kind, Outside, Reader, Store,
+    Volume,
 };
 use columbina_compose::fusion::drawn_size;
 use columbina_compose::{Gpu, Read as Given, Reading, Ready};
@@ -683,7 +684,7 @@ impl Side {
         if (mode, mark) != (Mode::Smart, Mark::Auto) {
             return Some(kind);
         }
-        let source = table.keys.clip(&clip.id).map(|digest| digest.source());
+        let source = table.keys.clip(&clip.id).map(ClipDigest::source);
         let heavy = on
             .cache
             .hub
@@ -704,7 +705,7 @@ impl Side {
         let sources: Vec<Key> = clips
             .iter()
             .filter(|clip| table.kept.contains_key(clip.as_str()))
-            .filter_map(|clip| table.keys.clip(clip).map(|digest| digest.source()))
+            .filter_map(|clip| table.keys.clip(clip).map(ClipDigest::source))
             .collect();
         if !sources.is_empty() {
             hub.slow(&sources);

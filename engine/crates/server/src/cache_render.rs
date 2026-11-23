@@ -46,7 +46,9 @@ use std::time::{Duration, Instant};
 
 use columbina_cache::key::Memo;
 use columbina_cache::Volume;
-use columbina_cache::{gate, payload, CacheError, Entry, Format, Index, Key, Kind, Reader, Store};
+use columbina_cache::{
+    gate, payload, CacheError, ClipDigest, Entry, Format, Index, Key, Kind, Reader, Store,
+};
 use columbina_compose::{Compositor, Gpu, Read as Given, ReadBack, Ready, Target};
 use columbina_media::Hardware;
 use columbina_model::project::{Clip, Project, TrackKind};
@@ -370,7 +372,7 @@ pub(crate) fn plan(
         let Some(clip) = clips.get(id) else {
             continue;
         };
-        let source = keys.clip(id).map(|digest| digest.source());
+        let source = keys.clip(id).map(ClipDigest::source);
         let kind = match wanting {
             Wanting::Background(heavy) => kind_of(marks, heavy, project, clip, source),
             Wanting::Asked(_) => (clip.fusion.is_some() && marks.mark(project, clip) != Mark::Off)
@@ -440,7 +442,7 @@ pub(crate) fn bands_of(made: &Made, marks: &dyn Marks, heavy: &Heavy, index: &In
         .kept()
         .filter(|id| {
             clips.get(id).is_some_and(|clip| {
-                let source = keys.clip(id).map(|digest| digest.source());
+                let source = keys.clip(id).map(ClipDigest::source);
                 kind_of(marks, heavy, project, clip, source).is_some()
             })
         })
@@ -849,7 +851,7 @@ impl Worker {
         let mut written = 0;
         for drawn in drawn {
             if !asked && drawn.kind == Kind::Smart {
-                let source = keys.clip(&drawn.clip).map(|digest| digest.source());
+                let source = keys.clip(&drawn.clip).map(ClipDigest::source);
                 let slow = source.is_none_or(|source| {
                     self.setup
                         .hub

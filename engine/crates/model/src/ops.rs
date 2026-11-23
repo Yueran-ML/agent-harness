@@ -4598,6 +4598,7 @@ fn set_media(
     }
     check_marks(&new)?;
     if picture.any() {
+        let has_audio = new.facts.audio.is_some();
         let video = new.facts.video.as_mut().ok_or_else(|| OpError::NoStream {
             media: id.into(),
             kind: TrackKind::Video,
@@ -4606,7 +4607,7 @@ fn set_media(
         if let Some(still) = picture.still {
             if video.still != still {
                 video.still = still;
-                if still && new.facts.audio.is_some() {
+                if still && has_audio {
                     return Err(range("still"));
                 }
             }

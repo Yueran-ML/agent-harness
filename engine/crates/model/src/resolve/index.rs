@@ -529,10 +529,14 @@ impl TrackLookup {
             let clip = track.clips.get(after.checked_sub(1)?)?;
             (frame < clip.end()).then_some(clip)
         } else {
-            track.clips.iter().find(|clip| {
-                looked();
-                clip.start <= frame && frame < clip.end()
-            })
+            track
+                .clips
+                .iter()
+                .find(|clip| {
+                    looked();
+                    clip.start <= frame && frame < clip.end()
+                })
+                .map(|clip| &**clip)
         }
     }
 

@@ -734,7 +734,7 @@ fn picture_of_photo(project: &Project, photo: &str) -> Result<(u32, u32), EditEr
         .media
         .iter()
         .find(|each| each.id == media)
-        .and_then(crate::photo::upright_still)
+        .and_then(|media| crate::photo::upright_still(media))
         .ok_or_else(|| {
             OpError::OutOfRange {
                 what: "photo_media",

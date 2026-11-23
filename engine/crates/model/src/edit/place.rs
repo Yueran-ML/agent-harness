@@ -430,7 +430,7 @@ pub(super) fn replace(
         let kind = work.track(track)?.kind;
         let mut new = Clip {
             source: made.source_for(kind).clone(),
-            ..old.clone()
+            ..Clip::clone(&old)
         };
         // A title, a colour and a still have no speed points: in place of a clip that has
         // them, such a source plays as it is.
@@ -487,7 +487,7 @@ pub(super) fn replace(
                 0
             };
             return Err(EditError::NoHandles {
-                clip: old.id,
+                clip: old.id.clone(),
                 need: old.length,
                 have,
                 longest: None,

@@ -53,6 +53,7 @@ use crate::photo::{
 };
 use crate::photo_preset::AppliedPreset;
 use crate::project::{Id, Project};
+use crate::Shared;
 
 /// Where the photo `id` is in the list of the project.
 pub(super) fn photo_at(project: &Project, id: &str) -> Result<usize, OpError> {

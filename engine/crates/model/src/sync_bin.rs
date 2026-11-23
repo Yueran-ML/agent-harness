@@ -174,7 +174,7 @@ pub fn reference(
         .media
         .iter()
         .find(|item| item.id == *media)
-        .and_then(Coded::of)
+        .and_then(|media| Coded::of(media))
         .ok_or_else(|| NoReference::NoTimecode(media.clone()))?;
     Ok(Reference {
         track,

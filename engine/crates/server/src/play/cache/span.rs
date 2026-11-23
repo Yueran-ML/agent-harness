@@ -21,8 +21,8 @@
 //!   canvases and [`SPAN_BYTES`] in all. The readers of the tracks read nothing of a frame whose
 //!   span is in the store ([`Side::span_skip`]).
 //! - **Written.** In Smart and in User mode alike, the frames that the clips marked Render Cache
-//!   Color Output lie over (the research gives Smart no rule of its own for spans that the
-//!   engine could follow without measuring playback, so no other frame is kept): when playback
+//!   Color Output lie over (the research's rule of Smart for spans, the frames found slow while
+//!   playing, is not made yet: Smart keeps the frames marked alone, as User does): when playback
 //!   stops, the frame shown, drawn exactly and of originals alone, as the timeline shows it,
 //!   gives back its canvas, which the writer of the cache writes as an entry of [`Kind::Span`],
 //!   always lossless, since a canvas is put back only to the bit. Not of a frame that shows a
@@ -162,6 +162,11 @@ pub(crate) fn found(index: &Index, key: Key) -> Option<Key> {
     gate::found(index, key, Reader::Player)
         .filter(|found| found.at == 0 && found.format == Format::Lossless)
         .map(|found| found.entry)
+}
+
+/// Whether `ready` is a canvas of `size` that may be put back.
+fn fits(ready: &Ready, size: (u32, u32)) -> bool {
+    (ready.width, ready.height) == size && ready.holds_its_size()
 }
 
 /// The canvases of spans held in memory, the one read last last.
@@ -309,9 +314,9 @@ impl Side {
 
     /// The canvas of the span of `frame` of the timeline of `table`, of `size`, where the
     /// monitor may draw the frame from it: held, or read now. Absent where the store has none;
-    /// and [`Lookup::Busy`] where it is being written, or had one that could not be put back
-    /// (the readers of the tracks may have been told not to read the frame: they are to be told
-    /// again).
+    /// and [`Lookup::Busy`] where it is being written, or had one that could not be put back,
+    /// which is then deleted (the readers of the tracks may have been told not to read the
+    /// frame: they are to be told again, and then read it).
     pub(crate) fn span_hit(&self, table: &Table, frame: i64, size: (u32, u32)) -> Lookup {
         let Some(on) = self.on.as_ref() else {
             return Lookup::Absent;
@@ -319,15 +324,8 @@ impl Side {
         let Some(key) = key_of(table, frame) else {
             return Lookup::Absent;
         };
-        let fits = |ready: Arc<Ready>| {
-            if (ready.width, ready.height) == size && ready.holds_its_size() {
-                Lookup::Made(ready)
-            } else {
-                Lookup::Busy
-            }
-        };
-        if let Some(ready) = self.spans.held(key) {
-            return fits(ready);
+        if let Some(ready) = self.spans.held(key).filter(|ready| fits(ready, size)) {
+            return Lookup::Made(ready);
         }
         let Some(mut store) = try_lock(&on.cache.store) else {
             return Lookup::Busy;
@@ -335,9 +333,14 @@ impl Side {
         let Some(entry) = found(store.index(), key) else {
             return Lookup::Absent;
         };
-        let read = read_entry(&mut store, entry, Format::Lossless);
+        let read =
+            read_entry(&mut store, entry, Format::Lossless).filter(|ready| fits(ready, size));
+        if read.is_none() {
+            // Its payload is not a canvas of this size (of another layout of payloads, say).
+            let _ = store.delete(entry, Format::Lossless);
+        }
         drop(store);
-        read.map_or(Lookup::Busy, fits)
+        read.map_or(Lookup::Busy, Lookup::Made)
     }
 
     /// Read ahead the canvases of the spans of `frames`, the frames about to be played, the
@@ -563,6 +566,79 @@ mod tests {
             "align": "center",
         }))
         .expect("a transition as it is written")
+    }
+
+    /// The settings of a project whose cache is in User mode.
+    struct User;
+
+    impl super::super::Marks for User {
+        fn mode(&self, _project: &Project) -> Mode {
+            Mode::User
+        }
+    }
+
+    /// A volume that has room.
+    struct Roomy;
+
+    impl columbina_cache::Volume for Roomy {
+        fn free_bytes(&self, _dir: &std::path::Path) -> std::io::Result<u64> {
+            Ok(u64::MAX / 4)
+        }
+    }
+
+    #[test]
+    fn a_span_is_wanted_until_the_store_has_it_and_an_entry_that_is_no_canvas_is_deleted() {
+        let dir = tempfile::tempdir().unwrap();
+        let opened = Store::open(dir.path(), columbina_cache::Budget::default()).unwrap();
+        let store = Arc::new(Mutex::new(opened));
+        let mut side = Side::default();
+        side.attach(Some(super::super::Cache {
+            store: Arc::clone(&store),
+            marks: Arc::new(User),
+            volume: Arc::new(Roomy),
+            hub: None,
+        }));
+        let project = Arc::new(marked_and_raw());
+        let roots = columbina_lut::Roots {
+            project: None,
+            library: Vec::new(),
+        };
+        let engine = columbina_cache::Engine::of_this_build(true);
+        let mut memo = columbina_cache::key::Memo::default();
+        let made = Table::of_timeline(&project, 0, (engine, 8192), &roots, &mut memo);
+        let table = Arc::new(made.expect("the timeline is there"));
+        let key = side
+            .span_wanted(&table, &project, 5)
+            .expect("marked and lacking");
+        assert_eq!(key_of(&table, 5), Some(key));
+        assert_eq!(side.span_wanted(&table, &project, 25), None, "not marked");
+        let skip = side
+            .span_skip(Arc::clone(&table))
+            .expect("a cache is given");
+        assert!(!skip(5));
+        assert!(matches!(side.span_hit(&table, 5, (64, 36)), Lookup::Absent));
+
+        // Written, it is no longer wanted, and the readers of the tracks skip the frame.
+        let frames = [key];
+        let entry = columbina_cache::Entry {
+            key,
+            kind: columbina_cache::Kind::Span,
+            format: Format::Lossless,
+            frames: &frames,
+            payload: &[1, 2, 3],
+        };
+        store
+            .lock()
+            .unwrap()
+            .write(&entry, &Roomy, &|_| true)
+            .unwrap();
+        assert_eq!(side.span_wanted(&table, &project, 5), None);
+        assert!(skip(5));
+        // Its payload is no canvas: the frame is not drawn from it, and it is deleted, so
+        // that the readers read the frame again.
+        assert!(matches!(side.span_hit(&table, 5, (64, 36)), Lookup::Busy));
+        assert!(!skip(5));
+        assert!(matches!(side.span_hit(&table, 5, (64, 36)), Lookup::Absent));
     }
 
     #[test]

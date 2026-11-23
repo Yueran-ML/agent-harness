@@ -2272,22 +2272,19 @@ impl Worker {
         // is: the frame is drawn from its canvas, and none of its layers is read or drawn
         // (`super::cache::span`); the viewer is told of the layers as they lie.
         let spans = table.as_deref().filter(|_| self.spans_usable());
-        let span = match spans {
-            Some(table) => {
-                let size = (timeline.width, timeline.height);
-                match self.cache.span_hit(table, frame, size) {
-                    super::cache::Lookup::Made(canvas) => Some(canvas),
-                    super::cache::Lookup::Absent => None,
-                    // The readers may have been told not to read the frame: they are told
-                    // again, with the store as it is now.
-                    super::cache::Lookup::Busy => {
-                        self.request(frame, scrubbing);
-                        None
-                    }
+        let span = spans.and_then(|table| {
+            let size = (timeline.width, timeline.height);
+            match self.cache.span_hit(table, frame, size) {
+                super::cache::Lookup::Made(canvas) => Some(canvas),
+                super::cache::Lookup::Absent => None,
+                // The readers may have been told not to read the frame: they are told again,
+                // with the store as it is now.
+                super::cache::Lookup::Busy => {
+                    self.request(frame, scrubbing);
+                    None
                 }
             }
-            None => None,
-        };
+        });
         // A frame whose span is wanted, and not drawn from it, is told a miss.
         let wanted =
             |table: &super::cache::Table| self.cache.span_wanted(table, &project, frame).is_some();

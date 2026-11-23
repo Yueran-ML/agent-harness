@@ -33,7 +33,12 @@ const root = () => screen.getByRole('region', { name: 'Timeline' });
 const pointer = (frame: number, extra = {}) => ({ button: 0, clientX: HEADER_WIDTH + frame * 4, clientY: 45, pointerId: 1, ...extra });
 function mount(t = timeline([clip('c1', 10, 60), clip('c2', 100, 60)])) {
   const call = vi.fn().mockResolvedValue({ ok: true, result: {} });
-  const bridge = { call, onEvent: () => () => {} } as Pick<EngineBridge, 'call' | 'onEvent'>;
+  // The bands of the render cache, which the timeline asks for as it is drawn, are answered here and are not among the calls that
+  // the tests hold: they edit nothing.
+  const bridge = {
+    call: (...asked: Parameters<EngineBridge['call']>) => (asked[0] === 'cache.bands' ? Promise.resolve({ ok: true, result: null }) : call(...asked)),
+    onEvent: () => () => {},
+  } as Pick<EngineBridge, 'call' | 'onEvent'>;
   const onSeek = vi.fn();
   const onSpeed = vi.fn();
   const onSelection = vi.fn();

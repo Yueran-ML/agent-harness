@@ -171,15 +171,17 @@ describe('the timeline display', () => {
     const bridge = { call, onEvent: listener => { tell = listener; return () => {}; } } as Pick<EngineBridge, 'call' | 'onEvent'>;
     render(<Timeline timeline={t} media={[media, { ...media, id: 'm2' }]} bridge={bridge} session={1} revision={0} frame={0} playing={false} onSeek={() => {}} />);
     await settle();
-    // The media lasts 4000 s and the clips show its first 4: the first chunk of its bins is asked for, not the whole.
-    expect(call.mock.calls).toEqual([['media.waveform', { media: 'm1', from: 0, to: 30000 }, { expectedSession: 1 }]]);
+    // The media lasts 4000 s and the clips show its first 4: the first chunk of its bins is asked for, not the whole. (The bands
+    // of the render cache, which the timeline asks for as it is drawn, are not of the waveforms.)
+    const waveforms = () => call.mock.calls.filter(([method]) => method === 'media.waveform');
+    expect(waveforms()).toEqual([['media.waveform', { media: 'm1', from: 0, to: 30000 }, { expectedSession: 1 }]]);
     expect(screen.getAllByText('Preparing waveform…')).toHaveLength(2);
     act(() => tell({ kind: 'notification', session: 1, method: 'media.waveform', params: { media: 'm1' } }));
     await settle();
     const shapes = [...document.querySelectorAll('[data-waveform="m1"] path')];
     expect(shapes).toHaveLength(2);
     expect(shapes.every(shape => shape.getAttribute('d')?.startsWith('M1,16.9V47.1'))).toBe(true);
-    expect(call).toHaveBeenCalledTimes(2);
+    expect(waveforms()).toHaveLength(2);
   });
 
   it('cancels queued seeks when switching timelines or unmounting, and finalizes a cancelled pointer at its last position', () => {

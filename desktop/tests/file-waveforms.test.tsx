@@ -106,7 +106,8 @@ it('draws retained automatic outputs from the original conversion alongside nati
   value.channels = [{ source: [], remix: { channels: 6, channel: 4 }, level_db: -6 }, { source: { stream: 3, channel: 0 } }];
   const view = render(<FileWaveforms bridge={bridge} session={1} clip={value} track={track} media={source} timeline={timeline([])} selected={[]} onSelect={() => {}} />);
   await settle();
-  expect(bridge.call.mock.calls.map(call => call[1])).toEqual([{ media: media.id, remix: 6 }, { media: media.id, stream: 3 }]);
+  // The media is long: the first chunk of its bins is asked for, of each output.
+  expect(bridge.call.mock.calls.map(call => call[1])).toEqual([{ media: media.id, remix: 6, from: 0, to: 30000 }, { media: media.id, stream: 3, from: 0, to: 30000 }]);
   expect(view.container.querySelectorAll('svg')).toHaveLength(2);
   expect(channelWaveform(value, track, source, 0)).toMatchObject({ remix: 6, channel: 4, mix: undefined, silent: false, gain: 10 ** (-6 / 20) });
 });

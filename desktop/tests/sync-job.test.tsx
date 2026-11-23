@@ -59,7 +59,8 @@ describe('a sync of media', () => {
     tell({ job: 'sync-1', state: 'running', read: 1, files: 2, matched: 0, pairs: 1, done: 1, total: 2 });
     expect(result.current.progress).toEqual({ read: 1, files: 2, matched: 0, pairs: 1 });
     tell({ job: 'sync-1', state: 'done', method: 'multicam.create', revision: 3, timeline: 't9', unsynced: [] });
-    await expect(ended).resolves.toEqual({ cancelled: false, made: expect.objectContaining({ timeline: 't9' }) });
+    // The job's end is drawn once what follows the answer has run.
+    await act(async () => { await expect(ended).resolves.toEqual({ cancelled: false, made: expect.objectContaining({ timeline: 't9' }) }); });
     expect(result.current.progress).toBeNull();
   });
 

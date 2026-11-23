@@ -331,6 +331,8 @@ describe('a multicam clip on the timeline of a page', () => {
   const setup = (actions: MulticamActions = { openTimeline: vi.fn(), matchFrame: vi.fn(() => true) }) => {
     const call = vi.fn<EngineBridge['call']>(async () => ({ ok: true, result: { revision: 18, done: [], names: {} } }));
     const props = { timeline: main(), media: MEDIA, bridge: { call, onEvent: () => () => {} }, session: 1, revision: 17, frame: 110, playing: false, onSeek: vi.fn() };
+    // A view as wide as a window's, so that the clip at frame 100 is drawn as an element.
+    vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(1200);
     render(<NestedTimelines.Provider value={names()}><MulticamClipActions.Provider value={actions}><Timeline {...props} /></MulticamClipActions.Provider></NestedTimelines.Provider>);
     return { call, actions };
   };

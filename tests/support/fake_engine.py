@@ -2310,7 +2310,9 @@ class Fake:
                 "tracks": [],
                 "multicam": {
                     "angles": [{"name": f"Angle {n + 1}"} for n in range(len(media))],
-                    "sync": "sound" if params.get("by") == "waveform" else params.get("sync"),
+                    "sync": "sound"
+                    if params.get("by") == "waveform"
+                    else params.get("sync", "timecode"),
                     "bin": params.get("bin"),
                 },
             }

@@ -708,7 +708,7 @@ export function Timeline({ timeline, media, bridge, session, revision, frame, pl
       onDone={change => markers.change(opened.key, change)} onRemove={() => markers.remove([opened.key])} onClose={() => markers.show(null)} />}
     {timeline && renamed && <RenameClip key={renamed.id} name={renamed.name ?? null} fallback={mediaName(renamed)}
       onDone={name => void editing.edit([{ op: 'set_clip', timeline: timeline.id, id: renamed.id, name }])} onClose={() => setRenaming(null)} />}
-    <CacheJobBar rendering={cacheRendering} />
+    {!overview && <CacheJobBar rendering={cacheRendering} />}
     {editing.problem && <div className="timeline-problem" role="alert"><span>{editing.problem}</span><button type="button" className="icon-btn" aria-label={words.label.close} onClick={() => editing.setProblem(null)}><X size={14} /></button></div>}
     {!timeline ? <p className="caption timeline-empty">{words.hint.studio.timeline.empty}</p> : <div ref={scroll} className="timeline-scroll" onScroll={onScroll}>
       <div className="timeline-content" style={{ width: total, minHeight: RULER_HEIGHT + tracks.reduce((sum, track) => sum + (heights[track.id] ?? trackHeight) + (keyHeights.get(track.id) ?? 0), 0), '--scale': view.scale } as CSSProperties}>

@@ -4,26 +4,26 @@
 //! as an angle of its own on the tracks of a new timeline, which is added in one transaction
 //! and so in one step of undo. Media that cannot be laid are told with why, and left out.
 //!
-//! By sound, the sound of each is read first, with the state let go, as a timeline that is
-//! imported is: the call answers once all of it was read.
+//! By sound, the call answers a job at once ([`super::sync_job`]): the sound of each is read on
+//! a thread of its own, with progress, and the multicam clip is made as the job ends, unless it
+//! was cancelled.
 
 use std::path::Path;
 use std::time::Instant;
 
-use columbina_media::{AudioDecoder, AudioFormat};
 use columbina_model::multicam::{make, AngleNames, Laid, MakeMulticam};
 use columbina_model::project::Media;
-use columbina_model::{Change, Op, Rate, SyncBy, Time, Timecode};
+use columbina_model::{Change, Op, Project, Rate, SyncBy, Time, Timecode};
 use columbina_sync::{
-    by_mark, by_sound, by_timecode, coarse, features, fine, flicks_of, framed, judged, place,
-    same_camera, Clock, CoarseOptions, Described, Feature, FineOptions, Method, Outcome, Pair,
-    PlaceOptions, Reason, Rules, ANALYSIS_RATE, FLICKS,
+    by_mark, by_timecode, flicks_of, framed, place, same_camera, Clock, Described, Method, Outcome,
+    Pair, PlaceOptions, Placed, Reason, Rules, FLICKS,
 };
 use serde::Deserialize;
-use serde_json::json;
 use serde_json::value::RawValue;
+use serde_json::{json, Value};
 
-use super::{tell_when_due, Connection, Engine, Kind, Reply, WorkedOutError};
+use super::sync_job::{self, Teller, Unsynced};
+use super::{tell_when_due, Connection, Engine, Kind, PreparedResult, Reply, WorkedOutError};
 use crate::rpc::{self, Fault};
 
 /// What `multicam.create` takes.
@@ -62,17 +62,17 @@ const MADE: &str = "$multicam";
 /// The most media of one multicam clip.
 const MOST_MEDIA: usize = 64;
 
-/// Media of the list that is not laid, by its place in the list, and why.
-type Unsynced = (usize, &'static str);
+/// What was found of how media lie against each other, before they are laid: the pairs, the
+/// media that the others are laid about where one is, and the media that say nothing.
+pub(super) struct Found {
+    pub(super) pairs: Vec<Pair>,
+    pub(super) about: Option<usize>,
+    pub(super) unsynced: Vec<Unsynced>,
+}
 
-/// Where each of `media` that is laid starts, in [`FLICKS`] from the earliest, by its place in
-/// the list; and those that are not, with why. By sound, `sounds` holds the sound of each,
-/// mono at [`ANALYSIS_RATE`], where it was read.
-fn laid_out(
-    media: &[Media],
-    sync: SyncBy,
-    sounds: &[Option<Vec<f32>>],
-) -> (Vec<(usize, Time)>, Vec<Unsynced>) {
+/// What `media` say of where they lie, by their timecode or their marks In or Out; nothing by
+/// sound, which a job finds ([`sync_job::matched`]).
+fn by_marks(media: &[Media], sync: SyncBy) -> Found {
     let mut unsynced: Vec<Unsynced> = Vec::new();
     // The media that the others are laid about: the first that can be laid.
     let mut about = None;
@@ -103,18 +103,34 @@ fn laid_out(
                 Outcome::Aligned(by_mark(method, x, y))
             })
         }
-        SyncBy::Sound => by_their_sound(media, sounds, &mut unsynced),
+        SyncBy::Sound => Vec::new(),
     };
-    // By sound, the timeline is that of the most media that are joined to each other; else
-    // none can be laid where none says where it lies.
+    Found {
+        pairs,
+        about,
+        unsynced,
+    }
+}
+
+/// The `count` media laid from what was `found` of them by `sync`: those laid, in the order of
+/// the list, each where it starts in [`FLICKS`] from the earliest; and those that are not, with
+/// why. By sound, the timeline is that of the most media that are joined to each other;
+/// else none can be laid where none says where it lies.
+pub(super) fn laid(count: usize, sync: SyncBy, found: Found) -> (Vec<Placed>, Vec<Unsynced>) {
+    let Found {
+        pairs,
+        about,
+        mut unsynced,
+    } = found;
     if sync != SyncBy::Sound && about.is_none() {
+        unsynced.sort_by_key(|(at, _)| *at);
         return (Vec::new(), unsynced);
     }
     let options = PlaceOptions {
         about,
         ..PlaceOptions::default()
     };
-    let placement = place(media.len(), &pairs, &options);
+    let placement = place(count, &pairs, &options);
     for unplaced in &placement.unplaced {
         if unsynced.iter().any(|(at, _)| *at == unplaced.index) {
             continue;
@@ -126,12 +142,8 @@ fn laid_out(
         };
         unsynced.push((unplaced.index, why));
     }
-    let mut placed: Vec<(usize, Time)> = placement
-        .placed
-        .iter()
-        .map(|placed| (placed.index, placed.at))
-        .collect();
-    placed.sort_by_key(|(at, _)| *at);
+    let mut placed = placement.placed;
+    placed.sort_by_key(|placed| placed.index);
     unsynced.sort_by_key(|(at, _)| *at);
     (placed, unsynced)
 }
@@ -160,83 +172,6 @@ fn star<T>(
             outcome: aligned(first, second),
         })
         .collect()
-}
-
-/// Every pair of the media whose sound was read, aligned by it as the crate of sync does: the
-/// features of each made once, each pair judged, and the windows of those that are taken
-/// measured. Media whose sound was not read is put in `unsynced`.
-fn by_their_sound(
-    media: &[Media],
-    sounds: &[Option<Vec<f32>>],
-    unsynced: &mut Vec<Unsynced>,
-) -> Vec<Pair> {
-    let rises: Vec<Option<columbina_sync::Features>> = sounds
-        .iter()
-        .map(|sound| {
-            sound
-                .as_ref()
-                .and_then(|sound| features(sound, ANALYSIS_RATE, Feature::SpectralFlux).ok())
-        })
-        .collect();
-    for (at, rise) in rises.iter().enumerate() {
-        if rise.is_none() {
-            let why = if media[at].facts.audio.is_none() {
-                "no_audio"
-            } else {
-                "cannot_read"
-            };
-            unsynced.push((at, why));
-        }
-    }
-    let mut pairs = Vec::new();
-    for first in 0..media.len() {
-        for second in first + 1..media.len() {
-            let (Some(ours), Some(theirs)) = (&rises[first], &rises[second]) else {
-                continue;
-            };
-            let (Some(a), Some(b)) = (&sounds[first], &sounds[second]) else {
-                continue;
-            };
-            let found = coarse(ours, theirs, &CoarseOptions::default());
-            let outcome = match judged(found) {
-                Ok(found) => {
-                    let track = found.in_samples(ANALYSIS_RATE);
-                    let refined = fine(a, b, ANALYSIS_RATE, &track, &FineOptions::default());
-                    let count = |len: usize| u64::try_from(len).unwrap_or(u64::MAX);
-                    let (long, other) = (count(a.len()), count(b.len()));
-                    let aligned = by_sound(ANALYSIS_RATE, long, other, &found, refined.as_ref());
-                    Outcome::Aligned(aligned)
-                }
-                Err(why) => Outcome::Failed(why),
-            };
-            pairs.push(Pair {
-                first,
-                second,
-                outcome,
-            });
-        }
-    }
-    pairs
-}
-
-/// The sound of `media`, mono at [`ANALYSIS_RATE`], from its time 0; none of media without
-/// sound, or whose sound cannot be read.
-fn sound_of(media: &Media) -> Option<Vec<f32>> {
-    media.facts.audio.as_ref()?;
-    let format = AudioFormat {
-        rate: ANALYSIS_RATE,
-        channels: 1,
-    };
-    let mut decoder = AudioDecoder::open(Path::new(&media.path), Some(format)).ok()?;
-    let mut sound: Vec<f32> = Vec::new();
-    while let Some(samples) = decoder.next().ok()? {
-        let at = usize::try_from(samples.start).unwrap_or(0);
-        if at > sound.len() {
-            sound.resize(at, 0.0);
-        }
-        sound.extend_from_slice(&samples.data);
-    }
-    Some(sound)
 }
 
 /// The folder that the file of `media` lies in, as two are compared: in one case on a system
@@ -332,11 +267,130 @@ fn start_of(media: &[Media], placed: &[(usize, Time)], sync: SyncBy, rate: Rate)
     }
 }
 
+/// What a multicam clip is made of, once its media are laid.
+struct Plan {
+    name: String,
+    bin: Option<String>,
+    sync: SyncBy,
+    names: AngleNames,
+    rules: Rules,
+    revision: Option<u64>,
+    media: Vec<Media>,
+    /// The rate of the first timeline, if there is one.
+    first_rate: Option<Rate>,
+}
+
+impl Plan {
+    /// The multicam clip of the media `placed`, where each starts (see [`laid`]).
+    fn made(&self, placed: &[(usize, Time)]) -> MakeMulticam {
+        let media = &self.media;
+        let rate = rate_of(
+            media,
+            placed,
+            self.first_rate.unwrap_or(Rate { num: 25, den: 1 }),
+        );
+        let angles: Vec<Vec<Laid>> = angles_of(media, placed, self.rules)
+            .into_iter()
+            .map(|angle| {
+                let laid = angle.into_iter().map(|(at, start)| {
+                    let framed = framed(start, rate);
+                    Laid {
+                        media: media[at].id.clone(),
+                        frame: framed.frame,
+                        skip: framed.skip,
+                    }
+                });
+                laid.collect()
+            })
+            .collect();
+        MakeMulticam {
+            name: self.name.clone(),
+            bin: self.bin.clone(),
+            sync: self.sync,
+            names: self.names,
+            rate,
+            start_timecode: start_of(media, placed, self.sync, rate),
+            angles,
+        }
+    }
+
+    /// The media not synced as they are told: `{media, reason}` each.
+    fn told(&self, unsynced: &[Unsynced]) -> Vec<Value> {
+        unsynced
+            .iter()
+            .map(|(at, why)| json!({"media": self.media[*at].id, "reason": why}))
+            .collect()
+    }
+
+    /// Where each media laid starts and how surely, as they are told: `{media, offset: {ticks,
+    /// scale}, confidence}`, the offset in [`FLICKS`] from the earliest.
+    fn alignments(&self, placed: &[Placed]) -> Vec<Value> {
+        placed
+            .iter()
+            .map(|placed| {
+                json!({
+                    "media": self.media[placed.index].id,
+                    "offset": {"ticks": placed.at.ticks, "scale": placed.at.scale},
+                    "confidence": placed.by.map_or(1.0, |link| link.confidence),
+                })
+            })
+            .collect()
+    }
+}
+
+/// The change that adds the multicam clip `made` to `project`.
+fn added(project: &Project, made: &MakeMulticam) -> Result<Vec<Change>, Fault> {
+    let mut timeline = make(project, made)
+        .map_err(|error| Fault::new(rpc::REFUSED, error.to_string()).with_data(json!(error)))?;
+    MADE.clone_into(&mut timeline.id);
+    Ok(vec![Change::Op(Op::AddTimeline {
+        timeline,
+        index: None,
+    })])
+}
+
+/// What `multicam.create` answers, or its job tells as it is done, of the transaction `result`.
+fn answer(result: &PreparedResult, unsynced: Vec<Value>, alignments: Vec<Value>) -> Value {
+    json!({
+        "revision": result.revision,
+        "done": result.done,
+        "next_id": result.next_id,
+        "names": result.names,
+        "clamped": result.clamped,
+        "timeline": result.names.get(MADE),
+        "unsynced": unsynced,
+        "alignments": alignments,
+    })
+}
+
+/// The pairs of `plan`'s media that a job found by their sound, laid and made into a multicam
+/// clip: how the job ended.
+fn finished(plan: &Plan, teller: &Teller, kind: Kind, found: Found) -> Value {
+    let (placed, unsynced) = laid(plan.media.len(), SyncBy::Sound, found);
+    let told = plan.told(&unsynced);
+    if placed.is_empty() {
+        return json!({
+            "state": "failed",
+            "method": "multicam.create",
+            "message": "none of the media could be synced",
+            "reason": "unsynced",
+            "unsynced": told,
+        });
+    }
+    let starts: Vec<(usize, Time)> = placed.iter().map(|one| (one.index, one.at)).collect();
+    let made = plan.made(&starts);
+    match teller.apply(kind, plan.revision, |project| added(project, &made)) {
+        Ok(result) => {
+            let mut done = answer(&result, told, plan.alignments(&placed));
+            done["state"] = json!("done");
+            done["method"] = json!("multicam.create");
+            done
+        }
+        Err(fault) => sync_job::refused("multicam.create", &fault, told),
+    }
+}
+
 /// `multicam.create`.
-#[allow(
-    clippy::too_many_lines,
-    reason = "the media read, laid, and the transaction made of them, in turn"
-)]
 pub(super) async fn create(
     engine: &Engine,
     connection: &Connection,
@@ -377,69 +431,49 @@ pub(super) async fn create(
         let rate = project.timelines.first().map(|timeline| timeline.rate);
         (media, rate)
     };
-    // By sound, the sound of each is read with the state let go.
-    let sync = asked.sync;
-    let read = tokio::task::spawn_blocking(move || {
-        let sounds: Vec<Option<Vec<f32>>> = if sync == SyncBy::Sound {
-            media.iter().map(sound_of).collect()
-        } else {
-            vec![None; media.len()]
-        };
-        let (placed, unsynced) = laid_out(&media, sync, &sounds);
-        (media, placed, unsynced)
-    });
-    let (media, placed, unsynced) = read
-        .await
-        .map_err(|error| Fault::new(rpc::CANNOT_READ, format!("the engine failed: {error}")))?;
-    let told: Vec<serde_json::Value> = unsynced
-        .iter()
-        .map(|(at, why)| json!({"media": media[*at].id, "reason": why}))
-        .collect();
+    let plan = Plan {
+        name,
+        bin: asked.bin,
+        sync: asked.sync,
+        names: asked.angle_names,
+        rules: asked.same_camera.unwrap_or(Rules::NONE),
+        revision: asked.revision,
+        media,
+        first_rate,
+    };
+    // By sound, a job reads the sound of each and makes the multicam clip as it ends.
+    if plan.sync == SyncBy::Sound {
+        let wanted = sync_job::every_pair(plan.media.len());
+        let media = plan.media.clone();
+        let finish: sync_job::Finish = Box::new(
+            move |teller: &Teller, kind: Kind, pairs: Vec<Pair>, unsynced: Vec<Unsynced>| {
+                let found = Found {
+                    pairs,
+                    about: None,
+                    unsynced,
+                };
+                finished(&plan, teller, kind, found)
+            },
+        );
+        return sync_job::start(engine, connection, kind, id, media, wanted, finish);
+    }
+    let (placed, unsynced) = laid(
+        plan.media.len(),
+        plan.sync,
+        by_marks(&plan.media, plan.sync),
+    );
+    let told = plan.told(&unsynced);
     if placed.is_empty() {
         let fault = Fault::new(rpc::REFUSED, "none of the media could be synced".to_owned());
         let data = json!({"reason": "unsynced", "unsynced": told});
         return Err(fault.with_data(data).into());
     }
-    let rate = rate_of(
-        &media,
-        &placed,
-        first_rate.unwrap_or(Rate { num: 25, den: 1 }),
-    );
-    let rules = asked.same_camera.unwrap_or(Rules::NONE);
-    let angles: Vec<Vec<Laid>> = angles_of(&media, &placed, rules)
-        .into_iter()
-        .map(|angle| {
-            let laid = angle.into_iter().map(|(at, start)| {
-                let framed = framed(start, rate);
-                Laid {
-                    media: media[at].id.clone(),
-                    frame: framed.frame,
-                    skip: framed.skip,
-                }
-            });
-            laid.collect()
-        })
-        .collect();
-    let made = MakeMulticam {
-        name,
-        bin: asked.bin.clone(),
-        sync,
-        names: asked.angle_names,
-        rate,
-        start_timecode: start_of(&media, &placed, sync, rate),
-        angles,
-    };
+    let starts: Vec<(usize, Time)> = placed.iter().map(|one| (one.index, one.at)).collect();
+    let made = plan.made(&starts);
     let mut state = engine.state.lock().await;
     let applied =
-        state.apply_changes_locked(kind, asked.revision, None, Instant::now(), |project| {
-            let mut timeline = make(project, &made).map_err(|error| {
-                Fault::new(rpc::REFUSED, error.to_string()).with_data(json!(error))
-            })?;
-            MADE.clone_into(&mut timeline.id);
-            Ok(vec![Change::Op(Op::AddTimeline {
-                timeline,
-                index: None,
-            })])
+        state.apply_changes_locked(kind, plan.revision, None, Instant::now(), |project| {
+            added(project, &made)
         });
     let result = match applied {
         Ok(result) => result,
@@ -451,16 +485,7 @@ pub(super) async fn create(
     if let Some(due) = result.due {
         tell_when_due(engine, due);
     }
-    let answer = json!({
-        "revision": result.revision,
-        "done": result.done,
-        "next_id": result.next_id,
-        "names": result.names,
-        "clamped": result.clamped,
-        "timeline": result.names.get(MADE),
-        "unsynced": told,
-    });
-    let line = rpc::result_line(id, &answer);
+    let line = rpc::result_line(id, &answer(&result, told, plan.alignments(&placed)));
     Ok(engine.finish(state, connection, line))
 }
 
@@ -481,6 +506,31 @@ mod tests {
         media
     }
 
+    /// The media laid by `sync`, of the sound of each where it is by sound: where each starts,
+    /// and those not laid.
+    fn laid_out(
+        media: &[Media],
+        sync: SyncBy,
+        sounds: Vec<Option<Vec<f32>>>,
+    ) -> (Vec<(usize, Time)>, Vec<Unsynced>) {
+        let found = if sync == SyncBy::Sound {
+            let mut heard = sync_job::InMemory::new(sounds);
+            let mut unsynced = Vec::new();
+            let wanted = sync_job::every_pair(media.len());
+            let pairs = sync_job::matched(media, &mut heard, &wanted, &mut unsynced, &mut || true);
+            Found {
+                pairs: pairs.unwrap(),
+                about: None,
+                unsynced,
+            }
+        } else {
+            by_marks(media, sync)
+        };
+        let (placed, unsynced) = laid(media.len(), sync, found);
+        let starts = placed.iter().map(|one| (one.index, one.at)).collect();
+        (starts, unsynced)
+    }
+
     /// Where each that is laid starts, in frames of 25 a second.
     fn frames(placed: &[(usize, Time)]) -> Vec<(usize, i64)> {
         let rate = Rate { num: 25, den: 1 };
@@ -497,7 +547,7 @@ mod tests {
             timed("m2", Some(90_000)),
             timed("m3", None),
         ];
-        let (placed, unsynced) = laid_out(&media, SyncBy::Timecode, &[None, None, None]);
+        let (placed, unsynced) = laid_out(&media, SyncBy::Timecode, vec![None, None, None]);
         assert_eq!(frames(&placed), [(0, 50), (1, 0)]);
         assert_eq!(unsynced, [(2, "no_timecode")]);
         let rate = Rate { num: 25, den: 1 };
@@ -520,10 +570,10 @@ mod tests {
         (first.mark_in, second.mark_in) = (Some(at(15360)), Some(at(3 * 15360)));
         let unmarked = timed("m3", None);
         let media = [first, second, unmarked];
-        let (placed, unsynced) = laid_out(&media, SyncBy::In, &[None, None, None]);
+        let (placed, unsynced) = laid_out(&media, SyncBy::In, vec![None, None, None]);
         assert_eq!(frames(&placed), [(0, 50), (1, 0)]);
         assert_eq!(unsynced, [(2, "no_mark")]);
-        let (_, by_out) = laid_out(&media, SyncBy::Out, &[None, None, None]);
+        let (_, by_out) = laid_out(&media, SyncBy::Out, vec![None, None, None]);
         assert_eq!(by_out, [(0, "no_mark"), (1, "no_mark"), (2, "no_mark")]);
     }
 
@@ -576,7 +626,7 @@ mod tests {
         let second = event[later..].to_vec();
         let media = [timed("m1", None), timed("m2", None), timed("m3", None)];
         let sounds = [Some(event), Some(second), Some(vec![0.0; 30 * rate])];
-        let (placed, unsynced) = laid_out(&media, SyncBy::Sound, &sounds);
+        let (placed, unsynced) = laid_out(&media, SyncBy::Sound, Vec::from(sounds));
         let starts: Vec<(usize, i64)> = placed
             .iter()
             .map(|(at, start)| (*at, columbina_sync::in_scale(*start, ANALYSIS_RATE).ticks))

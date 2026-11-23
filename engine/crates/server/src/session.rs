@@ -74,6 +74,7 @@ mod snapshot_tests;
 mod sound;
 mod sound_curves;
 mod sync_bin;
+mod sync_job;
 #[cfg(test)]
 mod tests;
 mod tracker;
@@ -1767,6 +1768,13 @@ async fn dispatch(
             interchange::call(engine, connection, kind, id, method, params).await
         }
         "multicam.create" => multicam::create(engine, connection, kind, id, params).await,
+        "sync.cancel" => {
+            let result = sync_job::cancel(params)?;
+            Ok(match connection.queue(rpc::result_line(id, &result)) {
+                Ok(()) => Reply::Queued,
+                Err(refused) => Reply::Refused(refused),
+            })
+        }
         "transaction.apply" => transaction_apply(engine, connection, kind, id, params).await,
         "history.undo" | "history.redo" => {
             history_step(engine, connection, kind, id, method, params).await

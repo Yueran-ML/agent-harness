@@ -958,7 +958,7 @@ fn cached_wave(path: &Path, spec: &WaveSpec) -> Option<Wave> {
 
 /// Reuse the identity recorded at import. Encoding the id keeps paths inside the cache and
 /// distinguishes ids containing punctuation, without introducing another content digest.
-fn stem(media: &Media) -> String {
+pub(crate) fn stem(media: &Media) -> String {
     let mut id = String::new();
     for byte in media.id.bytes() {
         if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_') {
@@ -994,7 +994,7 @@ fn stem(media: &Media) -> String {
 
 /// Never follow a cache directory that a link or junction redirects outside the project.
 /// A read-only cache is optional: the computed answer is still returned.
-fn cache_path(project: &Path, kind: &str, name: &str) -> Option<PathBuf> {
+pub(crate) fn cache_path(project: &Path, kind: &str, name: &str) -> Option<PathBuf> {
     let root = project.canonicalize().ok()?;
     let mut dir = root.clone();
     for part in ["cache", kind] {
@@ -1011,7 +1011,7 @@ fn cache_path(project: &Path, kind: &str, name: &str) -> Option<PathBuf> {
     Some(dir.join(name))
 }
 
-fn read_cache(path: &Path, limit: usize) -> Option<Vec<u8>> {
+pub(crate) fn read_cache(path: &Path, limit: usize) -> Option<Vec<u8>> {
     let metadata = std::fs::symlink_metadata(path).ok()?;
     if !metadata.is_file() || metadata.len() > limit as u64 {
         return None;
@@ -1025,7 +1025,7 @@ fn read_cache(path: &Path, limit: usize) -> Option<Vec<u8>> {
     (bytes.len() <= limit).then_some(bytes)
 }
 
-fn save(path: &Path, bytes: &[u8]) -> bool {
+pub(crate) fn save(path: &Path, bytes: &[u8]) -> bool {
     let write = || -> std::io::Result<()> {
         let mut file = tempfile::NamedTempFile::new_in(path.parent().expect("cache directory"))?;
         file.write_all(bytes)?;

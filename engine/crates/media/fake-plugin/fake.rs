@@ -29,7 +29,7 @@
 //!
 //! - `--crash-at N`: it ends at once, with the code 3, when the frame `N` is asked for;
 //! - `--crash-at-sample N`: it ends at once, with the code 3, when samples of sound that hold
-//!   the sample `N` are asked for;
+//!   the sample `N` are asked for; with `N` below 0, when any samples of sound are;
 //! - `--hang-at N`: it never answers the frame `N`, and answers nothing after it;
 //! - `--garbage-at N`: it writes a line of text where the answer to the frame `N` is to be;
 //! - `--lie-at N`: it answers the frame `N` with a picture of half the width that was asked;
@@ -623,7 +623,8 @@ impl Plugin {
         }
         let frames = asked.min(clip.samples() - start);
         if let Some(at) = self.options.crash_at_sample {
-            if (start..start + frames).contains(&at) && self.misbehaves(Some(at), at) {
+            let held = at < 0 || (start..start + frames).contains(&at);
+            if held && self.misbehaves(Some(at), at) {
                 eprintln!("the fake plugin crashes at the sample {at}");
                 std::process::exit(3);
             }

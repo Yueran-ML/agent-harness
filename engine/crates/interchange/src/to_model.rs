@@ -328,8 +328,8 @@ pub struct Beside {
 /// An import, ready for the engine.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Import {
-    /// The operations of the transaction, in order: the media, the timeline, the groups of
-    /// linked clips.
+    /// The operations of the transaction, in order: the media, each multicam clip with the
+    /// groups of its linked clips, the timeline, the groups of its linked clips.
     pub ops: Vec<Op>,
     /// What the model cannot hold.
     pub beside: Beside,

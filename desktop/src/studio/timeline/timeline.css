@@ -142,3 +142,15 @@
 .timeline-track-gap { flex: none; pointer-events: none; }
 /* A rubber band, which chooses the clips that it crosses. */
 .timeline-band { position: absolute; z-index: 3; border: 1px solid var(--accent); background: var(--accent-soft); pointer-events: none; box-sizing: border-box; }
+
+/* The render cache under the ruler, as DaVinci Resolve draws it: red over the frames that it wants and lacks, blue over those
+   that are cached; the band after every layer above that of the clips. */
+.timeline-cache-band { position: absolute; left: 0; right: 0; height: 2px; pointer-events: none; }
+.timeline-cache-band[data-band="span"] { bottom: 3px; }
+.timeline-cache-band[data-band="clip"] { bottom: 0; }
+.timeline-cache-run { position: absolute; top: 0; bottom: 0; background: var(--bad); }
+.timeline-cache-run[data-cached="true"] { background: var(--accent); }
+.timeline-cache-job { position: absolute; right: 8px; bottom: 8px; z-index: 6; display: flex; align-items: center; gap: 8px; padding: 4px 8px;
+  background: var(--ink-2); border: 1px solid var(--line); border-radius: 4px; }
+.timeline-cache-count { font-variant-numeric: tabular-nums; }
+.timeline-cache-job progress { width: 96px; }

@@ -1979,9 +1979,19 @@ export interface CacheUsed { render: number; proxies: number; thumbnails: number
 export interface CacheStatus {
   dir: string; used: CacheUsed; counted: number; project_bytes: number; free_bytes: number; volume_free: number | null; full: boolean;
   failed: string | null; background: BackgroundState;
+  /** The settings of the cache of the project as it is written (`cache.status` alone tells them). */
+  settings?: CacheSettings;
 }
 /** What `cache.clean` deletes. */
 export type CacheClean = 'render' | 'render_unused' | 'proxies_unused' | 'analysis' | 'all';
+/** Frames of a timeline from `from` to the one before `to`, all cached (blue) or all wanted and lacking (red). */
+export interface CacheRun { from: number; to: number; cached: boolean }
+/** The bands of the render cache of the timeline loaded, as `cache.changed` tells them: of the clips, and after every layer. */
+export interface CacheBands { timeline: string; revision: number; clip: CacheRun[]; span: CacheRun[] }
+/** A render of the cache asked for (`cache.render`), as `cache.progress` tells it. */
+export interface CacheJob {
+  job: string; state: 'running' | 'paused' | 'done' | 'cancelled' | 'failed'; done: number; total: number | null; message: string | null;
+}
 /** Media of camera raw as its plugin is now, as `raw.status` tells it (PROTOCOL.md, "Camera raw"). */
 export interface RawMediaState {
   id: string; state: 'available' | 'needs_plugin' | 'plugin_failed' | 'unreadable';
@@ -2710,6 +2720,11 @@ export interface PageMethods {
   'cache.status': CacheStatus;
   'cache.budget': CacheStatus;
   'cache.clean': CacheStatus & { deleted: number; bytes: number };
+  // The bands of the render cache under the ruler, and a render of the cache asked for (PROTOCOL.md, "Render cache"): clips by
+  // their ids and frames of the timeline, and no file.
+  'cache.bands': CacheBands | null;
+  'cache.render': CacheJob;
+  'cache.cancel': CacheJob;
   // A multicam clip made of media of the project, named by their ids (PROTOCOL.md, "Making a multicam clip"): it names no file.
   'multicam.create': MulticamCreated;
   'view.display': ViewDisplay;
@@ -2846,6 +2861,10 @@ export interface EngineNotifications {
   'transport.state': TransportState;
   'engine.yielding': { to: 'desktop' };
   'media.proxy': ProxyEvent;
+  /** Which frames of the timeline loaded are cached, and which the render cache wants: told whole when they change. */
+  'cache.changed': CacheBands;
+  /** How far a render of the cache asked for is. */
+  'cache.progress': CacheJob;
   /** The waveform of media, or of one of its streams, is made: ask for it again. */
   'media.waveform': { media: string; stream?: number; mix?: ChannelSource[]; remix?: number };
   'render.progress': RenderProgress;

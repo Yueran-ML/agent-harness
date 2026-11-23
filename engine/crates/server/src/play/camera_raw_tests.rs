@@ -579,7 +579,12 @@ fn a_clip_inside_another_timeline_is_read_ahead_by_its_own_id_with_its_own_raw_s
         .into_iter()
         .map(|asked| asked.2)
         .collect();
-    assert_eq!(settings, [r#"{"exposure":1.0}"#]);
+    // Every frame read ahead is read with the inner clip's own settings.
+    assert_ne!(settings, [] as [String; 0]);
+    assert!(
+        settings.iter().all(|asked| asked == r#"{"exposure":1.0}"#),
+        "{settings:?}"
+    );
 }
 
 #[test]

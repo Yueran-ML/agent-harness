@@ -157,10 +157,14 @@ async fn on_a_timeline(client: &mut Client, dir: &Path, said: &Value, frames: i6
         .result("media.import", Some(json!({"paths": [clip]})))
         .await;
     assert_eq!(added["added"], json!(["m1"]));
-    let from = Time {
-        ticks: 0,
-        scale: RATE,
-    };
+    // A clip of media counts its place in the scale of the media's duration, which the plugin
+    // says.
+    let project = client.result("project.get", None).await;
+    let scale = project["project"]["media"][0]["facts"]["duration"]["scale"]
+        .as_u64()
+        .and_then(|scale| u32::try_from(scale).ok())
+        .unwrap();
+    let from = Time { ticks: 0, scale };
     let a1 = track("A1", vec![Clip::of_media("c1", "m1", from, 0, frames)]);
     client
         .apply(json!([{"op": "add_timeline", "timeline": timeline("tl", vec![a1])}]))

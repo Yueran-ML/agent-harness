@@ -226,6 +226,8 @@ def _studio_file(access: Access) -> bool:
         "video_grade_scopes",
         "video_color_settings",
         "video_media_color",
+        "video_camera_raw",
+        "video_sync",
         "video_shot_match",
         "video_fusion_info",
         "video_fusion_node",

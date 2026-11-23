@@ -224,6 +224,7 @@ Before `hello`, every other request is refused with `-32600`.
 | `media.list` | none, or `{"bin"?: "b1" \| "root", "search"?: "text", "offset"?: 0, "limit"?: 200}` | `{"revision": n, "total": k, "media": [media, ...]}`: a page of the media of the project, each as the project writes it (see below) |
 | `timeline.export` | `{"timeline": "t1", "format": "otio" \| "edl" \| "fcpxml" \| "marker_edl" \| "marker_csv" \| "cdl" \| "ccc", "track"?: "V1", "cdl"?: "comments" \| "reference", "path"?: "<file>", "replace"?: false, "luts"?: {"folder": "<folder>"}}` | `{"text": "...", "notes": [note, ...], "beyond": [note, ...]}`, or with `path` `{"path": "<file>", "notes": [...], "beyond": [...]}`; with `luts`, also `"luts": [{"track", "clip", "path"}, ...]`; nothing of the project changes (see Exchanging a timeline with other editors) |
 | `multicam.create` | `{"media": ["m1", "m2"], "sync": "timecode" \| "in" \| "out" \| "sound", "name"?: "Multicam 1", "bin"?: "b1", "angle_names"?: "sequential" \| "angle" \| "camera" \| "name", "same_camera"?: {"reel", "camera", "folder"}, "revision"?: n}` | as `transaction.apply`, and `"timeline": "t3", "unsynced": [{"media", "reason"}, ...]`: a multicam clip of the media, each an angle of its own in the order given, laid on one clock by their timecode (or the time reference of sound alone), their marks in or out, or their sound; one step to undo (see Making a multicam clip) |
+| `multicam.viewer` | `{"on": true, "side"?: 2, "page"?: 0, "large"?: false}` | `{"monitor": "timeline", "multicam": {...} \| null}`: the Multicam Viewer, the angles of the multicam clip under the playhead of the timeline monitor as a grid of `side` × `side` cells in the view of the source monitor, the page `page` of them; `{"on": false}` gives the view back to the source monitor. `side` is 1, 2 or 3, or 4 where `large` is true (`-32602` `reason: side`); a headless engine answers `-32601`. The answer is `multicam` of the state of the timeline monitor (see The Multicam Viewer) |
 | `timeline.import` | `{"path": "<file>", "format"?: "otio" \| "otioz" \| "edl" \| "fcpxml", "rate"?: {"num": 25, "den": 1}, "start"?: 90000, "name"?: "Reel 2", "revision"?: n, "cdl"?: "apply", "dry"?: false}` | as `transaction.apply`, and `"timeline": "t3", "notes": [note, ...], "beside": {"offline": [...], "left_out": [...]}, "cdls": [{"clip", "cdl", "applied"}, ...], "cdl_references": [{"clip", "id"}, ...]`; one step to undo (see Exchanging a timeline with other editors) |
 | `transaction.apply` | `{"ops": [op_or_edit, ...], "revision": n, "gesture": {"id": "g1", "end": false}}` (`revision`, `gesture` and `end` optional) | `{"revision": n, "done": [op, ...], "next_id": k, "names": {"$a": "c7", ...}, "clamped": [i, ...]}` |
 | `history.undo` | none | `{"revision": n, "done": [op, ...], "next_id": k}`, or `{"revision": n, "done": null}` if there is nothing to undo |
@@ -3605,6 +3606,10 @@ notification `transport.state`):
 - `recording: true` while automation is recorded as the timeline plays (`automation.record`; see
   Recording automation); left out where it is not. `all_read: true` while All Read is on
   (`automation.all_read`, T16b); left out where it is not.
+- `multicam` (where the Multicam Viewer is on, `multicam.viewer`): `{"side", "page", "pages",
+  "large", "clip", "timeline", "frame", "angles": [names], "cells": [angles], "active", "audio",
+  "width", "height", "level", "late"}`, what its grid shows (see The Multicam Viewer); left out
+  where it is off.
 - `source` is `"original"`, `"proxy"`, or `"mixed"` when the composition contains both. A frame
   of only titles/colours or black uses `"original"`. Proxy switches and repairs of media that
   the timeline shows invalidate read-ahead and take effect on the next composition,
@@ -3795,6 +3800,42 @@ media is unloaded; while playing, as the playhead moves, **at most 30 times a se
 | `not_loaded` | `transport.play`, `.pause`, `.seek` or `.step` with nothing loaded on that monitor (no media on the source monitor, no timeline on the timeline monitor), and nothing being loaded; `transport.frame_digest` with no picture yet |
 | `failed` | the transport of the engine (of the source monitor, or the timeline transport) has stopped (a bug of the engine): it told the state with `media: null` as it stopped, and logged `transport_failed`; from then on every `transport.*` is refused so, but `transport.state`, which still answers with that state |
 | `draw` | `transport.frame_digest` (a test hook) could not draw or read back the frame it was asked for |
+
+
+### The Multicam Viewer
+
+`multicam.viewer` (Reference Manual 20, pp. 896–898) shows, in the view of the source monitor,
+the angles of the multicam clip under the playhead of the timeline monitor: the topmost layer of
+the frame shown that is cut from a multicam clip (see Clip sources). It is drawn by the thread of
+the timeline monitor after each frame that it shows, under its one clock, so the grid plays,
+seeks and scrubs with the timeline; the source monitor's transport hands its view nothing while
+the grid is there, and shows its own picture again once it is turned off. Each cell shows what
+the track of picture of an angle shows at the frame of the multicam clip that the playhead maps
+to, in the order of the table, `side` × `side` of them a page, in reading order, with the name of
+the angle beneath; the cell of the angle that the clip shows is outlined in red. An angle without
+picture has a black cell. Nothing is under the playhead: the grid is black, `clip` null.
+
+The grid reads proxies where there are some, with readers of its own, one for each angle on the
+page (so at most 9 at 3×3 and 16 at 4×4), of a pool of decoders of their own (at most 12 open, 4
+of them on the graphics card), and of 128 MiB of pictures in all: it never takes a decoder from
+the picture of the timeline. The grid is not graded. While playing or scrubbing it waits for no
+picture: a cell whose picture is not read in time shows the one it showed before, and is counted
+in `late`. Paused, it waits a quarter of a second at most for its pictures, after the frame of
+the timeline is shown. Where a grid costs more than 40 % of a frame while playing, or more than
+half its cells are late, it steps down, `level` 1 to 3: drawn and read every second frame, then
+also at half its size, then every third frame; it steps back up after 48 frames that kept up.
+
+`multicam` of the state: `side`, `page` (the last where fewer are asked) and `pages`, `large`;
+`clip` (the clip under the playhead), `timeline` (its multicam clip) and `frame` (the frame of
+the multicam clip shown), each null where there is none; `angles`, the names of all its angles;
+`cells`, the angle of each cell of the page, by its place in the table; `active`, the angle whose
+picture the clip shows, and `audio`, the angle whose sound the clip of sound linked to it plays,
+or null; `width` and `height`, the size of the picture of the grid, of which `view.pointer` tells
+`x` and `y` on the source monitor (a cell is `width / side` wide); `level`; `late`.
+
+A click on a cell is the desktop's: it sends `switch_angle` of the clip under the playhead (and
+those linked) to that angle, or, while playing, `cut_angle` at the frame shown (see the edits of
+multicam clips), the angle of picture, of sound or both as its three-state switch says.
 
 ## Operations
 

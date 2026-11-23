@@ -140,6 +140,9 @@ pub struct Status {
     /// told only where a cache is given and the frame has such a layer.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub cache: Option<super::cache::Hit>,
+    /// The Multicam Viewer, where it is shown (`multicam.viewer`): told only then.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub multicam: Option<super::multicam::Told>,
 }
 
 impl Default for Status {
@@ -173,6 +176,7 @@ impl Default for Status {
             looping: false,
             range: None,
             cache: None,
+            multicam: None,
         }
     }
 }
@@ -243,6 +247,12 @@ enum Command {
     Automation(super::record::Order),
     /// The render cache of the project loaded, or none (RC8).
     Cache(Option<super::cache::Cache>),
+    /// The Multicam Viewer, shown into the view given or no longer (`multicam.viewer`).
+    Multicam(
+        super::multicam::Asked,
+        super::multicam::Shown,
+        oneshot::Sender<Value>,
+    ),
     Stop,
 }
 
@@ -320,6 +330,7 @@ impl Timeline {
                         window: crate::window::Update::default(),
                         frozen: 0,
                         graphics,
+                        multicam: super::multicam::Grid::new(Arc::clone(&again)),
                         sources: Sources::new(Hardware::Auto, again),
                         grading: Grading::monitor(luts, wake),
                         scopes,
@@ -541,6 +552,17 @@ impl Timeline {
         self.send(Command::ViewerLut(on, reply))?;
         receiver.await.map_err(|_| stopped())
     }
+
+    /// Show the Multicam Viewer into `shown` as `asked`, or no longer, and say what it shows.
+    pub(crate) async fn multicam(
+        &self,
+        asked: super::multicam::Asked,
+        shown: super::multicam::Shown,
+    ) -> Result<Value, Fault> {
+        let (reply, receiver) = oneshot::channel();
+        self.send(Command::Multicam(asked, shown, reply))?;
+        receiver.await.map_err(|_| stopped())
+    }
 }
 
 struct Guard {
@@ -635,6 +657,8 @@ struct Worker {
     told: Option<Instant>,
     /// The render cache, where one is given (RC8, RC14).
     cache: super::cache::Side,
+    /// The Multicam Viewer, drawn after each frame where it is shown (plan C5).
+    multicam: super::multicam::Grid,
 }
 
 /// How the pictures inside a picture made of what a track of another timeline shows were read
@@ -1161,6 +1185,7 @@ impl Worker {
         // The index lets go of the project that it held with it.
         *self.indexed.borrow_mut() = None;
         self.readers.clear();
+        self.multicam.forget();
         self.previous.clear();
         self.grading.clear();
         self.scopes.cleared(Monitor::Timeline);
@@ -1390,6 +1415,13 @@ impl Worker {
                     self.tell(true);
                 }
                 let _ = reply.send(json!({"monitor": "timeline", "on": self.status.viewer_lut}));
+            }
+            Command::Multicam(asked, shown, reply) => {
+                self.multicam.ask(asked, shown);
+                self.redraw();
+                self.status.multicam = self.multicam.told();
+                self.tell(true);
+                let _ = reply.send(json!(self.multicam.told()));
             }
             Command::Act(action) => self.action(action),
             Command::Stop => unreachable!("handled by run"),
@@ -2496,6 +2528,21 @@ impl Worker {
             (_, true) => Source::Proxy,
             _ => Source::Original,
         });
+        // The Multicam Viewer, after the frame is shown: it waits for nothing while playing.
+        if self.multicam.on() && !self.aside {
+            let moment = super::multicam::Moment {
+                project: &project,
+                timeline: index,
+                frame,
+                layers: indexed.video_at(frame),
+                generation: self.generation,
+                playing: self.status.playing,
+                speed: self.status.speed,
+                scrubbing,
+            };
+            self.multicam.draw(&self.graphics, &moment);
+            self.status.multicam = self.multicam.told();
+        }
         Ok(snapshot)
     }
 
@@ -3402,6 +3449,7 @@ mod tests {
             settle: None,
             told: None,
             cache: super::super::cache::Side::default(),
+            multicam: super::super::multicam::Grid::new(Arc::new(|_, _| {})),
         }
     }
 

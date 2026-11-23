@@ -5,6 +5,7 @@ pub(crate) mod audition;
 pub(crate) mod cache;
 pub(crate) mod camera_raw;
 pub(crate) mod mix;
+mod multicam;
 pub(crate) mod raw_sound;
 pub(crate) mod record;
 mod sound;
@@ -195,6 +196,8 @@ pub struct Transport {
     orders: Arc<tokio::sync::Mutex<()>>,
     test_hooks: bool,
     pub(crate) audition: audition::Audition,
+    /// The view of the source monitor, where the Multicam Viewer is drawn in its place.
+    multicam: multicam::Shown,
 }
 
 pub enum Loading {
@@ -307,6 +310,10 @@ impl Transport {
                 release: Arc::new(move || shown.redraw()),
             })
         });
+        let multicam = multicam::Shown {
+            view: viewer.slot(Monitor::Source),
+            held: source.view_held(),
+        };
         Self {
             source,
             timeline,
@@ -315,7 +322,41 @@ impl Transport {
             orders: Arc::default(),
             test_hooks,
             audition,
+            multicam,
         }
+    }
+
+    /// `multicam.viewer`: show the angles of the multicam clip under the playhead of the
+    /// timeline monitor as a grid in the view of the source monitor, `side` cells a side, the
+    /// page `page` of them, or no longer (`on: false`), and say what it shows (plan C5,
+    /// `multicam`). The source monitor shows its own picture again once it is turned off.
+    ///
+    /// # Errors
+    /// The engine is headless (`-32601`), or the params are not what the method takes or the
+    /// grid is not of 1 to 3 cells a side, or 4 with `large` (`-32602`, `reason: side`).
+    pub async fn multicam(&self, params: Option<&RawValue>) -> Result<Value, Fault> {
+        let Some(timeline) = &self.timeline else {
+            return Err(Fault::new(
+                rpc::METHOD_NOT_FOUND,
+                "there is no method multicam.viewer in a headless engine: it has no monitor",
+            ));
+        };
+        let asked: multicam::Asked = rpc::params(
+            "multicam.viewer",
+            r#"{"on": true, "side"?: 2, "page"?: 0, "large"?: false}"#,
+            params,
+        )?;
+        if !asked.valid() {
+            return Err(Fault::params(
+                "a grid is of 1, 2 or 3 cells a side, or 4 where large is true",
+            )
+            .with_data(serde_json::json!({ "reason": "side" })));
+        }
+        let told = timeline.multicam(asked, self.multicam.clone()).await?;
+        if !asked.on {
+            self.source.redraw();
+        }
+        Ok(json!({ "monitor": "timeline", "multicam": told }))
     }
 
     pub fn check(&self, method: &str) -> Result<(), Fault> {

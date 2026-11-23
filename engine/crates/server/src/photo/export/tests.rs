@@ -762,7 +762,7 @@ fn what_an_export_of_photos_is_asked_is_checked_before_it_starts() {
 
     let mut project = Project::sample();
     let media = project.media[0].id.clone();
-    project.photos.push(Photo::new("p1", media));
+    project.photos.push(Photo::new("p1", media).into());
     let project_dir = tempfile::tempdir().unwrap();
     let cache = project_dir.path().join("cache");
     std::fs::create_dir(&cache).unwrap();
@@ -1372,7 +1372,7 @@ fn an_export_of_photos_is_a_job_of_the_queue_that_tells_of_itself_and_is_cancell
         [u8::try_from(x).unwrap(), u8::try_from(y).unwrap(), 60]
     });
     let mut project = project(&path, (120, 80), 0, false);
-    project.photos.push(Photo::new("p2", "m9"));
+    project.photos.push(Photo::new("p2", "m9").into());
     let out = tempfile::tempdir().unwrap();
     let (notes, notify) = told();
     let renders = Renders::new(

@@ -397,11 +397,11 @@ mod tests {
         c3.fusion = Some(over_blue());
         c3.transform.scale = 0.5.into();
         c3.cache.fusion_output = Marked::On;
-        timeline.tracks = vec![
+        timeline.tracks = columbina_model::shared::shared(vec![
             Track::new("V1", TrackKind::Video)
                 .with_clips(vec![coloured("c1", [200, 110, 40, 255], 0), c2]),
             Track::new("V2", TrackKind::Video).with_clips(vec![c3]),
-        ];
+        ]);
         project.cache.mode = CacheMode::User;
         project.cache.user_fusion_effects = false;
         project
@@ -573,7 +573,7 @@ mod tests {
         };
         let mut raw = Clip::of_media("c4", "m1", start, 40, 10);
         raw.cache.color_output = true;
-        project.timelines[0].tracks[0].clips.push(raw);
+        project.timelines[0].tracks[0].clips.push(raw.into());
         let spans: Vec<i64> = planned(&project, &store, 0)
             .iter()
             .filter(|due| due.span.is_some())

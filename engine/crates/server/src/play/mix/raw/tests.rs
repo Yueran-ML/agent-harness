@@ -13,7 +13,7 @@ const RATE: Rate = Rate { num: 25, den: 1 };
 
 fn media(sample: Sample) -> Media {
     let file = fixture(sample).expect("the local PCM fixture");
-    let mut media = Project::sample().media.remove(0);
+    let mut media = columbina_model::Shared::into_inner(Project::sample().media.remove(0));
     media.path = file.path.to_string_lossy().into_owned();
     media.facts = columbina_media::probe(&file.path).unwrap();
     media

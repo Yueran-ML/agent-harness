@@ -209,7 +209,7 @@ fn project_with_photo() -> Project {
         grade,
         ..Look::new("Version 1")
     };
-    project.photos.push(photo);
+    project.photos.push(photo.into());
     project
 }
 
@@ -260,7 +260,7 @@ fn the_look_saved_from_a_photo_is_every_slider_and_the_nodes_after_the_photo_tab
     assert_eq!(reason(&look_of(&project, "p9", neither).unwrap_err()), "missing");
     // A photo that nobody adjusted: its sliders at 0, and no node to keep.
     let mut plain = Project::new();
-    plain.photos.push(Photo::new("p1", "m1"));
+    plain.photos.push(Photo::new("p1", "m1").into());
     let zero = look_of(
         &plain,
         "p1",

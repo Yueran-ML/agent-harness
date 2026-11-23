@@ -42,7 +42,7 @@ pub(super) fn project(
     mirror: bool,
 ) -> Project {
     let mut project = Project::sample();
-    let mut media: Media = project.media[0].clone();
+    let mut media: Media = Media::clone(&project.media[0]);
     media.id = "m9".into();
     media.path = path.to_string_lossy().into_owned();
     media.name = "still.png".into();
@@ -53,8 +53,8 @@ pub(super) fn project(
     video.rotation = rotation;
     video.mirror = mirror;
     video.color = None;
-    project.media.push(media);
-    project.photos.push(Photo::new("p1", "m9"));
+    project.media.push(media.into());
+    project.photos.push(Photo::new("p1", "m9").into());
     project
 }
 

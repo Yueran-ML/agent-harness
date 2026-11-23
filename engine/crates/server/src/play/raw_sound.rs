@@ -60,7 +60,7 @@ mod tests {
     use columbina_model::Project;
 
     fn media(path: &str) -> Media {
-        let mut media = Project::sample().media.remove(0);
+        let mut media = columbina_model::Shared::into_inner(Project::sample().media.remove(0));
         path.clone_into(&mut media.path);
         media
     }

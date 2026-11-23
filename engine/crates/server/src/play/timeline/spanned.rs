@@ -68,9 +68,11 @@ fn spanned() -> Project {
     let mut project = timeline_of(vec![c1], 64, 36);
     let timeline = &mut project.timelines[0];
     timeline.grade = grey();
-    timeline
-        .tracks
-        .push(Track::new("V2", TrackKind::Video).with_clips(vec![c2]));
+    timeline.tracks.push(
+        Track::new("V2", TrackKind::Video)
+            .with_clips(vec![c2])
+            .into(),
+    );
     let mut subtitles = Track::new("S1", TrackKind::Subtitle);
     subtitles.cues = vec![Cue {
         id: "q1".into(),
@@ -78,7 +80,7 @@ fn spanned() -> Project {
         length: 40,
         text: "Hi".into(),
     }];
-    timeline.tracks.push(subtitles);
+    timeline.tracks.push(subtitles.into());
     project
 }
 
@@ -198,7 +200,7 @@ fn no_layer_of_a_frame_drawn_from_its_span_is_read() {
     clip.cache.color_output = true;
     let mut project = timeline_of(vec![clip], 64, 36);
     project.timelines[0].rate = rate;
-    project.media = vec![media];
+    project.media = vec![media.into()];
     given(&mut monitor, 1, &project);
     stopped_at(&mut monitor, 6);
     assert!(monitor.previous.contains_key(&("V1".into(), "c1".into())));

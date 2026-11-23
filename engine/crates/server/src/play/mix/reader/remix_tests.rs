@@ -5,14 +5,14 @@ use serde_json::json;
 
 fn input(sample: Sample) -> Media {
     let made = media(sample).expect("the local PCM fixture must be available");
-    let mut input = Project::sample().media.remove(0);
+    let mut input = columbina_model::Shared::into_inner(Project::sample().media.remove(0));
     input.path = made.path.to_string_lossy().into_owned();
     input.facts = columbina_media::probe(&made.path).unwrap();
     input
 }
 
 fn mapped(channels: u16) -> Clip {
-    let mut clip = Project::sample().timelines[0].tracks[1].clips[0].clone();
+    let mut clip = Clip::clone(&Project::sample().timelines[0].tracks[1].clips[0]);
     clip.channels = Some(
         (0..channels)
             .map(|channel| {

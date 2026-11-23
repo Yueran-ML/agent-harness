@@ -473,7 +473,7 @@ mod tests {
     /// The media of a sample of the tests, probed.
     fn of(sample: Sample) -> Option<Media> {
         let made = media(sample)?;
-        let mut media = Project::sample().media.remove(0);
+        let mut media = columbina_model::Shared::into_inner(Project::sample().media.remove(0));
         media.path = made.path.to_string_lossy().into_owned();
         media.facts = columbina_media::probe(&made.path).unwrap();
         Some(media)
@@ -750,7 +750,7 @@ mod tests {
 
     /// A clip of the sample whose channels are mapped so.
     fn mapped(maps: Option<Vec<columbina_model::ChannelMap>>) -> Clip {
-        let mut clip = Project::sample().timelines[0].tracks[1].clips[0].clone();
+        let mut clip = Clip::clone(&Project::sample().timelines[0].tracks[1].clips[0]);
         clip.channels = maps;
         clip
     }

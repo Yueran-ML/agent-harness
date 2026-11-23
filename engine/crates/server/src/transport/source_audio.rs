@@ -61,7 +61,7 @@ mod tests {
     fn configured() -> Media {
         let made = crate::test_media::media(crate::test_media::Sample::LeftRight)
             .expect("the local ffmpeg stereo PCM fixture");
-        let mut media = Project::sample().media.remove(0);
+        let mut media = Media::clone(&Project::sample().media[0]);
         media.path = made.path.to_string_lossy().into_owned();
         media.facts = columbina_media::probe(&made.path).unwrap();
         media.audio_config = Some(

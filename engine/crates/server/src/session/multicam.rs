@@ -501,7 +501,7 @@ mod tests {
 
     /// The sample's media `m1`, as `id`, with the timecode `frame` at 25 frames a second.
     fn timed(id: &str, frame: Option<i64>) -> Media {
-        let mut media = Project::sample().media[0].clone();
+        let mut media = Media::clone(&Project::sample().media[0]);
         id.clone_into(&mut media.id);
         media.facts.timecode = frame.map(|frame| Timecode {
             frame,

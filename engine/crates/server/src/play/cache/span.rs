@@ -568,7 +568,7 @@ mod tests {
             20,
         );
         c1.cache.color_output = true;
-        let mut c2 = project.timelines[0].tracks[0].clips[0].clone();
+        let mut c2 = Clip::clone(&project.timelines[0].tracks[0].clips[0]);
         c2.id = "c2".into();
         c2.start = 20;
         c2.length = 20;
@@ -577,7 +577,7 @@ mod tests {
             length: 4,
             ..crossfade()
         }];
-        project.timelines[0].tracks = vec![track];
+        project.timelines[0].tracks = vec![track.into()];
         project
     }
 

@@ -63,7 +63,7 @@ fn project_of(media: Media) -> Project {
             height: video.height,
             rate: Rate { num: 25, den: 1 },
             sample_rate: 48000,
-            tracks: vec![Track {
+            tracks: shared(vec![Track {
                 color: None,
                 id: "V1".into(),
                 name: "Picture".into(),
@@ -81,7 +81,7 @@ fn project_of(media: Media) -> Project {
                 )]),
                 transitions: Vec::new(),
                 audio: columbina_model::TrackAudio::default(),
-            }],
+            }]),
             grade: columbina_model::Grade::default(),
             buses: columbina_model::audio::first_buses(),
             vcas: Vec::new(),

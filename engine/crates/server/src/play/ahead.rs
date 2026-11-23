@@ -532,7 +532,7 @@ mod tests {
             schema: columbina_model::SCHEMA,
             next_id: 20,
             bins: Vec::new(),
-            media: vec![media],
+            media: vec![media.into()],
             timelines: columbina_model::shared::shared(vec![Timeline {
                 id: "t1".into(),
                 name: "Timeline".into(),
@@ -540,7 +540,7 @@ mod tests {
                 height: 1080,
                 rate,
                 sample_rate: 48000,
-                tracks: vec![Track {
+                tracks: columbina_model::shared::shared(vec![Track {
                     color: None,
                     id: "V1".into(),
                     name: "Picture".into(),
@@ -549,11 +549,11 @@ mod tests {
                     locked: false,
                     language: String::new(),
                     cues: Vec::new(),
-                    clips: vec![
+                    clips: columbina_model::shared::shared(vec![
                         clip("c1", 0, 25, 0),
                         clip("c2", 25, 25, 60),
                         clip("c3", 100, 20, 0),
-                    ],
+                    ]),
                     transitions: vec![Transition {
                         id: "x1".into(),
                         left: "c1".into(),
@@ -565,7 +565,7 @@ mod tests {
                         fade_out_level_db: columbina_model::CrossfadeLevel::Zero,
                     }],
                     audio: columbina_model::TrackAudio::default(),
-                }],
+                }]),
                 grade: columbina_model::Grade::default(),
                 buses: columbina_model::audio::first_buses(),
                 vcas: Vec::new(),

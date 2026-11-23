@@ -851,7 +851,9 @@ fn how_long_graded_frames_of_4k_take() {
         .map(|i| {
             let mut clip = colour(&format!("c{i}"), ORANGE, 0, 90);
             clip.grade = six_nodes(f64::from(i));
-            Track::new(format!("V{i}"), TrackKind::Video).with_clips(vec![clip])
+            columbina_model::Shared::new(
+                Track::new(format!("V{i}"), TrackKind::Video).with_clips(vec![clip]),
+            )
         })
         .collect();
     timeline.grade = corrector(|c| {

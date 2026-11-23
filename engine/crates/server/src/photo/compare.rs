@@ -227,7 +227,7 @@ mod tests {
         second.name = "Second".into();
         second.frame.crop = None;
         photo.versions.push(second);
-        project.photos.push(photo);
+        project.photos.push(photo.into());
         project
     }
 

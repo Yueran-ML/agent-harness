@@ -908,7 +908,9 @@ mod tests {
                     20,
                     500,
                 );
-                Track::new(format!("V{n}"), TrackKind::Video).with_clips(vec![early, late])
+                columbina_model::Shared::new(
+                    Track::new(format!("V{n}"), TrackKind::Video).with_clips(vec![early, late]),
+                )
             })
             .collect();
         container.multicam = Some(Multicam {

@@ -1670,7 +1670,7 @@ mod tests {
             .save(path)
             .unwrap();
         let mut project = Project::sample();
-        let mut media: Media = project.media[0].clone();
+        let mut media: Media = Media::clone(&project.media[0]);
         media.id = "m9".into();
         media.path = path.to_string_lossy().into_owned();
         media.name = "still.png".into();
@@ -1681,7 +1681,7 @@ mod tests {
         video.rotation = 0;
         video.mirror = false;
         video.color = None;
-        project.media.push(media);
+        project.media.push(media.into());
         let mut tab = Node::new("p", NodeKind::Photo);
         tab.kind = Settings::Photo(Box::new(Basic {
             exposure: 0.5,
@@ -1701,7 +1701,7 @@ mod tests {
                 Link::rgb("n1", OUTPUT),
             ],
         };
-        project.photos.push(photo);
+        project.photos.push(photo.into());
         project
     }
 

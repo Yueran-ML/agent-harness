@@ -30,7 +30,7 @@ fn bursts(seconds: usize) -> Vec<f32> {
 
 /// The sample's media `m1` as `id`, of sound alone in a file at `path`.
 fn heard(id: &str, path: &Path) -> Media {
-    let mut media = Project::sample().media[0].clone();
+    let mut media = Media::clone(&Project::sample().media[0]);
     id.clone_into(&mut media.id);
     media.path = path.to_string_lossy().into_owned();
     media.facts.video = None;

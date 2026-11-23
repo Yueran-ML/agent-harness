@@ -732,7 +732,7 @@ fn a_fader_of_a_group_linking_automation_moves_and_writes_the_others_by_the_same
     );
     let mut a2 = columbina_model::Track::new("A2", columbina_model::TrackKind::Audio);
     a2.audio.strip.fader_db = -20.0;
-    project.timelines[0].tracks.push(a2);
+    project.timelines[0].tracks.push(a2.into());
     let group: columbina_model::TrackGroup = serde_json::from_value(serde_json::json!({
         "id": "TG1", "name": "Group 1", "members": ["A1", "A2"], "linked": ["fader", "automation"],
     }))
@@ -838,7 +838,7 @@ fn a_level_of_a_group_follows_from_minus_infinity_as_a_fader_does_while_recordin
     project.timelines[0].tracks[1].audio.strip.fader_db = -120.0;
     let mut a2 = columbina_model::Track::new("A2", columbina_model::TrackKind::Audio);
     a2.audio.strip.fader_db = -50.0;
-    project.timelines[0].tracks.push(a2);
+    project.timelines[0].tracks.push(a2.into());
     let group: columbina_model::TrackGroup = serde_json::from_value(serde_json::json!({
         "id": "TG1", "name": "Group 1", "members": ["A1", "A2"], "linked": ["fader", "automation"],
     }))

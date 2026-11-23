@@ -18,7 +18,7 @@ fn pcm(directory: &Path, sample: impl Fn(usize) -> [i16; 2]) -> Media {
         }
     }
     drop(file);
-    let mut media = columbina_model::Project::sample().media.remove(0);
+    let mut media = Media::clone(&columbina_model::Project::sample().media[0]);
     media.path = path.to_string_lossy().into_owned();
     media.facts = columbina_media::probe(&path).unwrap();
     media
@@ -272,7 +272,7 @@ fn long_pcm(directory: &Path, seconds: u32) -> Media {
         bytes.extend_from_slice(&level.to_le_bytes());
     }
     std::fs::write(&path, bytes).unwrap();
-    let mut media = columbina_model::Project::sample().media.remove(0);
+    let mut media = Media::clone(&columbina_model::Project::sample().media[0]);
     media.path = path.to_string_lossy().into_owned();
     media.facts = columbina_media::probe(&path).unwrap();
     media

@@ -518,16 +518,18 @@ fn a_clip_inside_another_timeline_is_read_ahead_by_its_own_id_with_its_own_raw_s
     // `t9`; and in its place on the sample's timeline, `c91`, cut from that track from its
     // first frame over as many frames, so that each frame shows what it showed.
     let clips = std::mem::take(&mut project.timelines[0].tracks[track].clips);
-    let end = clips.iter().map(Clip::end).max().unwrap_or(0);
+    let end = clips.iter().map(|clip| clip.end()).max().unwrap_or(0);
     let mut other = Timeline::new("t9", "Angles", project.timelines[0].rate);
     other.width = project.timelines[0].width;
     other.height = project.timelines[0].height;
     let scale = columbina_model::footage::nested_scale(other.rate).unwrap();
     let begins = columbina_model::Time { ticks: 0, scale };
-    other.tracks = shared(vec![Track::new("V9", TrackKind::Video).with_clips(clips)]);
+    other.tracks = shared(vec![
+        Track::new("V9", TrackKind::Video).with_clips(columbina_model::shared::unshared(clips))
+    ]);
     project.timelines.push(other.into());
     project.timelines[0].tracks[track].clips =
-        vec![Clip::of_nested("c91", "t9", "V9", begins, 0, end)];
+        vec![Clip::of_nested("c91", "t9", "V9", begins, 0, end).into()];
     // A stop more on the clip inside, set by its own id on its own timeline.
     let op: Op = serde_json::from_value(json!({
         "op": "set_clip_raw", "timeline": "t9", "clip": bench.clip, "raw": {"exposure": 1.0},

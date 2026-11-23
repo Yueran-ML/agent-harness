@@ -14,7 +14,7 @@ const RATE: Rate = Rate { num: 25, den: 1 };
 /// The sample's media `m1` as `id`: a picture of `seconds` seconds with sound, its timecode
 /// `frame` at 25 frames a second.
 fn picture(id: &str, frame: Option<i64>, seconds: i64) -> Media {
-    let mut media = Project::sample().media[0].clone();
+    let mut media = Media::clone(&Project::sample().media[0]);
     id.clone_into(&mut media.id);
     format!("{id}.mov").clone_into(&mut media.name);
     media.facts.timecode = frame.map(|frame| Timecode {

@@ -148,7 +148,7 @@ fn bursts(seconds: u32) -> Vec<f64> {
 
 /// The sample's media `m1` as `id`, of sound alone, of `seconds` seconds in the file `path`.
 fn recording(id: &str, path: &std::path::Path, seconds: i64) -> columbina_model::Media {
-    let mut media = Project::sample().media[0].clone();
+    let mut media = columbina_model::Media::clone(&Project::sample().media[0]);
     id.clone_into(&mut media.id);
     media.path = path.to_string_lossy().into_owned();
     media.name = format!("{id}.wav");
@@ -344,7 +344,7 @@ fn synced_project_dir() -> tempfile::TempDir {
         scale: 48_000,
     });
     let second = recording("m51", &dir.path().join("b.wav"), 600);
-    sample.media.extend([first, second]);
+    sample.media.extend(shared([first, second]));
     sample.next_id = 60;
     std::fs::write(
         dir.path().join("project.json"),

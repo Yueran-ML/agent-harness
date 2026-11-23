@@ -15,7 +15,7 @@ const RATE: Rate = Rate { num: 25, den: 1 };
 
 /// The sample's media `m1` as `id`, with the timecode `frame` at 25 frames a second.
 fn timed(id: &str, frame: Option<i64>) -> Media {
-    let mut media = Project::sample().media[0].clone();
+    let mut media = Media::clone(&Project::sample().media[0]);
     id.clone_into(&mut media.id);
     media.facts.timecode = frame.map(|frame| Timecode {
         frame,
@@ -36,15 +36,15 @@ fn clip(id: &str, media: &str, start: i64, length: i64, skip: i64) -> Clip {
 /// A project of `media` and a timeline `t9` with a track of each of `clips`, in order.
 fn project_of(media: Vec<Media>, clips: Vec<Clip>) -> Project {
     let mut project = Project::sample();
-    project.media = media;
+    project.media = columbina_model::shared::shared(media);
     let mut timeline = Timeline::new("t9", "Aligned", RATE);
     timeline.tracks = clips
         .into_iter()
         .enumerate()
         .map(|(at, clip)| {
             let mut track = Track::new(format!("V{}", at + 1), TrackKind::Video);
-            track.clips.push(clip);
-            track
+            track.clips.push(clip.into());
+            columbina_model::Shared::new(track)
         })
         .collect();
     project.timelines.push(timeline.into());

@@ -3351,7 +3351,8 @@ mod tests {
         // The clip of [`slowed`], its media from picture 4 at half its speed, moved to track
         // `V9` of `t9`, of 1280 × 720; and in its place `c4`, cut from that track from its
         // frame 2.
-        let inner = project.timelines[0].tracks[0].clips.remove(0);
+        let inner =
+            columbina_model::Shared::into_inner(project.timelines[0].tracks[0].clips.remove(0));
         let rate = project.timelines[0].rate;
         let mut other = Timeline::new("t9", "Angles", rate);
         (other.width, other.height) = (1280, 720);

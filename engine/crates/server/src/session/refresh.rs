@@ -440,7 +440,7 @@ mod tests {
             ticks: 172_800_000,
             scale: 48000,
         };
-        let mut fresh = project.media[0].clone();
+        let mut fresh = Media::clone(&project.media[0]);
         fresh.facts.time_reference = Some(hour);
         let (op, changed) = set_timecode("m1", &now, &fresh.facts).unwrap();
         assert_eq!(
@@ -492,7 +492,7 @@ mod tests {
     fn media_read_again_gains_its_timecode_and_its_reel_beside_what_differs_of_its_picture() {
         use columbina_model::Timecode;
         let mut project = Project::sample();
-        let mut fresh = project.media[0].clone();
+        let mut fresh = Media::clone(&project.media[0]);
         fresh.facts.timecode = Some(Timecode {
             frame: 107_000,
             drop_frame: false,
@@ -527,7 +527,7 @@ mod tests {
         let mut sound = Project::sample();
         sound.timelines.clear();
         sound.media[0].facts.video = None;
-        let mut fresh = sound.media[0].clone();
+        let mut fresh = Media::clone(&sound.media[0]);
         fresh.facts.reel = Some("SOUND 12".into());
         let (ops, changed) = refresh_one(&mut sound, "m1", Read::Media(Box::new(fresh)))
             .ok()
@@ -538,7 +538,7 @@ mod tests {
         // A timecode that the model refuses fails the media, and leaves the copy as it was.
         let mut project = Project::sample();
         let before = project.clone();
-        let mut fresh = project.media[0].clone();
+        let mut fresh = Media::clone(&project.media[0]);
         fresh.facts.timecode = Some(Timecode {
             frame: 0,
             drop_frame: true,

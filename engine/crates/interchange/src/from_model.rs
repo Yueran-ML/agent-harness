@@ -119,7 +119,7 @@ pub fn timeline(project: &Project, id: &str) -> Result<Timeline, FromModelError>
             Some(media.as_str())
         })
         .collect();
-    let used = |media: &&ModelMedia| {
+    let used = |media: &&columbina_model::Shared<ModelMedia>| {
         through.contains(media.id.as_str())
             || timeline
                 .tracks
@@ -131,7 +131,7 @@ pub fn timeline(project: &Project, id: &str) -> Result<Timeline, FromModelError>
         .media
         .iter()
         .filter(used)
-        .map(media_of)
+        .map(|media| media_of(media))
         .collect::<Result<Vec<_>, _>>()?;
     Ok(Timeline {
         id: timeline.id.clone(),
@@ -762,7 +762,8 @@ pub(crate) mod tests {
     use columbina_model::grade::Node;
     use columbina_model::retime::{Retime, RetimeProcess, SpeedPoint};
     use columbina_model::{
-        Alignment, Composition, MarkerColor, Rgba, Speed, Stabilize, Timecode as ModelTimecode,
+        Alignment, Composition, MarkerColor, Rgba, Shared, Speed, Stabilize,
+        Timecode as ModelTimecode,
     };
 
     use super::*;
@@ -1040,7 +1041,9 @@ pub(crate) mod tests {
             220,
             15,
         );
-        project.timelines[0].tracks[0].clips.push(colour);
+        project.timelines[0].tracks[0]
+            .clips
+            .push(Shared::new(colour));
         let timeline = exchanged(&project);
         let title = clip(&timeline, "c3");
         assert_eq!(title.name, "The Talk");
@@ -1074,7 +1077,7 @@ pub(crate) mod tests {
         let mut unused = project.media[0].clone();
         unused.id = "m2".into();
         unused.name = "other.mov".into();
-        project.media.push(unused);
+        project.media.push(Shared::new(unused));
         let timeline = exchanged(&project);
         let [media] = timeline.media.as_slice() else {
             panic!("one media");

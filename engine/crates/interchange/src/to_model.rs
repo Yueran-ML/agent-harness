@@ -80,6 +80,8 @@ use columbina_model::grade::{
 };
 use columbina_model::marker::{LONGEST_NAME, LONGEST_NOTE, MOST_MARKERS};
 use columbina_model::retime::Retime;
+use columbina_model::shared::shared;
+use columbina_model::Shared;
 use columbina_model::{
     apply, span, AudioKey, AudioParam, Clip as ModelClip, Composite, Cue, KeyInterp,
     Marker as ModelMarker, MarkerColor, Media as ModelMedia, Op, Param, Project, Rate, Rgba,
@@ -423,11 +425,11 @@ pub fn import_graded(
                     index: None,
                 });
             }
-            scratch.media.push(ModelMedia {
+            scratch.media.push(Shared::new(ModelMedia {
                 id: of_scratch,
                 bin: None,
                 ..candidate.media.clone()
-            });
+            }));
         }
         let pictures = candidate.media.facts.video.as_ref();
         let rate = pictures
@@ -474,7 +476,8 @@ pub fn import_graded(
         };
         *count += 1;
         let id = format!("{letter}{count}");
-        made.tracks.push(builder.track(track, id, kind)?);
+        made.tracks
+            .push(Shared::new(builder.track(track, id, kind)?));
     }
     // The model has the last word on the timeline as a whole.
     let mut tried = builder.scratch.clone();
@@ -1081,7 +1084,9 @@ impl<'a> Builder<'a> {
         }
         // The model says whether it takes the clip, on a track of its own.
         let mut alone = self.trial();
-        alone.tracks = vec![ModelTrack::new("", kind).with_clips(vec![model.clone()])];
+        alone.tracks = shared(vec![
+            ModelTrack::new("", kind).with_clips(vec![model.clone()])
+        ]);
         let tried = Op::AddTimeline {
             timeline: for_scratch(&alone)?,
             index: None,
@@ -1111,7 +1116,7 @@ impl<'a> Builder<'a> {
                 .or_default()
                 .push(name.clone());
         }
-        made.clips.push(model);
+        made.clips.push(Shared::new(model));
         self.put.insert(clip.id.clone(), name.clone());
         Ok(Some(name))
     }
@@ -1216,14 +1221,17 @@ impl<'a> Builder<'a> {
         model.id.clone_from(&name);
         (model.left, model.right) = (left.clone(), right.clone());
         // The model says whether it takes it, between its two clips alone.
-        let of = |id: &str| made.clips.iter().find(|clip| clip.id == id).cloned();
+        let of = |id: &str| {
+            let found = made.clips.iter().find(|clip| clip.id == id);
+            found.map(|clip| ModelClip::clone(clip))
+        };
         let (Some(first), Some(second)) = (of(&left), of(&right)) else {
             return Ok(());
         };
         let mut alone = self.trial();
         let mut between = ModelTrack::new("", made.kind).with_clips(vec![first, second]);
         between.transitions = vec![model.clone()];
-        alone.tracks = vec![between];
+        alone.tracks = shared(vec![between]);
         let tried = Op::AddTimeline {
             timeline: for_scratch(&alone)?,
             index: None,

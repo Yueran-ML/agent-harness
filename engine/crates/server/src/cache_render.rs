@@ -892,6 +892,18 @@ impl Worker {
         written
     }
 
+    /// The pictures of `due` that were not drawn (their layers are no longer as their keys
+    /// were made, or gave nothing back): not asked for again until the next table, so that a
+    /// frame that cannot be made is not made again and again.
+    fn unmade(&mut self, due: &Due, drawn: &[Drawn]) {
+        let missing = due
+            .layers
+            .iter()
+            .map(|(_, key, _)| *key)
+            .filter(|key| drawn.iter().all(|made| made.key != *key));
+        self.failed.1.extend(missing);
+    }
+
     /// Whether the cache was found full in the last [`FULL_WAIT`].
     fn is_full(&self) -> bool {
         self.full.is_some_and(|at| at.elapsed() < FULL_WAIT)
@@ -922,6 +934,7 @@ impl Worker {
         let stop = move || permit.allowed(Instant::now()).must_stop();
         match self.maker.make(made, &due, &stop) {
             Ok(drawn) => {
+                self.unmade(&due, &drawn);
                 self.store(made, generation, drawn, false);
                 true
             }
@@ -992,6 +1005,7 @@ impl Worker {
         let stop = move || hub.cancelled(&id) || !job::goes_on(permit.allowed(Instant::now()));
         match self.maker.make(made, &due, &stop) {
             Ok(drawn) => {
+                self.unmade(&due, &drawn);
                 self.store(made, generation, drawn, true);
                 job.done += 1;
             }

@@ -1778,8 +1778,22 @@ export interface TimelineTransportState extends TransportBase {
   range?: { from: number; to: number };
   /** The Fusion view (`viewer.fusion`), while it is on: the node of the composition of a clip that the monitor shows alone, and where its picture lies. */
   fusion?: FusionView;
+  /** The Multicam Viewer (`multicam.viewer`), while it is on: what its grid in the view of the source monitor shows. */
+  multicam?: MulticamGrid;
 }
 export type TransportState = SourceTransportState | TimelineTransportState;
+/**
+ * What the grid of the Multicam Viewer shows (PROTOCOL.md, "The Multicam Viewer"): `side` × `side` cells, the page `page` of `pages`;
+ * the clip under the playhead cut from the multicam clip `timeline`, at its frame `frame` (null where there is none); the names of
+ * all its angles; the angle of each cell of the page; the angles of the clip's picture and of its sound; the size of the picture of
+ * the grid, of which `view.pointer` tells a point; how far it stepped down to keep up, and how many cells show an earlier frame.
+ */
+export interface MulticamGrid {
+  side: number; page: number; pages: number; large: boolean;
+  clip: string | null; timeline: string | null; frame: number | null;
+  angles: string[]; cells: number[]; active: number | null; audio: number | null;
+  width: number; height: number; level: number; late: number;
+}
 /**
  * Where the picture of a composition lies in the frame that the timeline monitor draws, in the pixels
  * of that frame from its top left corner: those in which `view.pointer` tells the pointer and
@@ -2712,6 +2726,8 @@ export interface PageMethods {
   'cache.clean': CacheStatus & { deleted: number; bytes: number };
   // A multicam clip made of media of the project, named by their ids (PROTOCOL.md, "Making a multicam clip"): it names no file.
   'multicam.create': MulticamCreated;
+  // The Multicam Viewer: the angles of the multicam clip under the playhead of the timeline monitor, drawn in the view of the source monitor.
+  'multicam.viewer': { monitor: 'timeline'; multicam: MulticamGrid | null };
   'view.display': ViewDisplay;
   'view.viewport': ViewViewport & Partial<{ instance: number; geometry: ViewGeometry; buttons: ViewPointer['buttons'] }>;
   'render.cancel': Record<string, never>;

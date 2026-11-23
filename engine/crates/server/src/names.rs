@@ -1012,9 +1012,10 @@ fn visit_track<E>(
     }
     f(&mut track.id, Role::GivesTrack(Place::Track(at), of))?;
     for clip in &mut track.clips {
-        f(&mut clip.id, Role::Gives(Place::Clip(at, clip.start)))?;
+        let start = clip.start;
+        f(&mut clip.id, Role::Gives(Place::Clip(at, start)))?;
         if let Some(link) = &mut clip.link {
-            f(link, Role::Link(Place::Link(at, clip.start)))?;
+            f(link, Role::Link(Place::Link(at, start)))?;
         }
     }
     for transition in &mut track.transitions {

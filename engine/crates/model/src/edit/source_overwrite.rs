@@ -458,7 +458,10 @@ mod tests {
             .unwrap();
         assert_ne!(history.project(), &before);
         history.undo("desktop").unwrap().unwrap();
-        assert_eq!(history.project(), &before);
+        // Ids are not given twice: what an undo leaves is the project as it was, but its next id.
+        let mut undone = history.project().clone();
+        undone.next_id = before.next_id;
+        assert_eq!(undone, before);
         assert!(!history.can_undo());
     }
 

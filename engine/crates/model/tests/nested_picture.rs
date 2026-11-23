@@ -4,8 +4,8 @@
 
 use columbina_model::resolve::{video_at, video_of_track_at, Content, Indexed, Layer, Nested};
 use columbina_model::{
-    apply, Alignment, Clip, CrossfadeLevel, Op, Project, Rate, Source, Time, Timeline, Track,
-    TrackKind, Transition, TransitionKind,
+    apply, Alignment, Angle, Clip, CrossfadeLevel, Multicam, Op, Project, Rate, Source, SyncBy,
+    Time, Timeline, Track, TrackKind, Transition, TransitionKind,
 };
 
 /// A place `ticks` into the media of the sample, in the ticks of its scale.
@@ -51,6 +51,21 @@ fn project(first: i64) -> Project {
             100,
         )]),
     ];
+    // A multicam clip, whose angles are its tracks: a clip is cut from no other timeline.
+    other.multicam = Some(Multicam {
+        angles: other
+            .tracks
+            .iter()
+            .enumerate()
+            .map(|(at, track)| Angle {
+                name: format!("Angle {}", at + 1),
+                video: (track.kind == TrackKind::Video).then(|| track.id.clone()),
+                audio: (track.kind == TrackKind::Audio).then(|| track.id.clone()),
+            })
+            .collect(),
+        sync: SyncBy::Timecode,
+        bin: None,
+    });
     project.timelines.push(other);
     project.next_id = 20;
     let nested = Clip::of_nested("c4", "t2", "V2", frame(first), 100, 50);

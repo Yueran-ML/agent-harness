@@ -235,6 +235,21 @@ mod tests {
             Track::new("V2", TrackKind::Video).with_clips(vec![inner]),
             Track::new("A2", TrackKind::Audio),
         ];
+        // A multicam clip, whose angles are its tracks: a clip is cut from no other timeline.
+        other.multicam = Some(crate::Multicam {
+            angles: other
+                .tracks
+                .iter()
+                .enumerate()
+                .map(|(at, track)| crate::Angle {
+                    name: format!("Angle {}", at + 1),
+                    video: (track.kind == TrackKind::Video).then(|| track.id.clone()),
+                    audio: (track.kind == TrackKind::Audio).then(|| track.id.clone()),
+                })
+                .collect(),
+            sync: crate::SyncBy::Timecode,
+            bin: None,
+        });
         project.timelines.push(other);
         project.next_id = 20;
         let begins = Time {

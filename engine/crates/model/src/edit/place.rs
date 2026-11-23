@@ -187,10 +187,11 @@ fn made_of_multicam(work: &Work, material: &Material) -> Result<Made, EditError>
             kind: TrackKind::Video,
         });
     };
-    let scale = from.or(*to).map_or(other.rate.num, |time| time.scale);
-    if scale == 0 {
-        return Err(EditError::Op(OpError::OutOfRange { what: "from" }));
-    }
+    // The place of a clip in a timeline that it is cut from is counted in that timeline's own
+    // scale (`footage::nested_scale`), so that each of its frames is a whole count of ticks.
+    let Some(scale) = crate::footage::nested_scale(other.rate).filter(|&scale| scale > 0) else {
+        return Err(EditError::Op(OpError::OutOfRange { what: "rate" }));
+    };
     for time in [from, to].into_iter().flatten() {
         if time.scale != scale {
             return Err(EditError::Op(OpError::Scale {

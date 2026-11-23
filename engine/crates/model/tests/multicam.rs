@@ -14,6 +14,15 @@ const fn at(ticks: i64) -> Time {
     }
 }
 
+/// A place `ticks` into a timeline of 25 frames a second that a clip is cut from, in its own
+/// scale of 1024 ticks a frame.
+const fn inside(ticks: i64) -> Time {
+    Time {
+        ticks,
+        scale: 25 * 1024,
+    }
+}
+
 /// An angle `name` of the tracks `video` and `audio`.
 fn angle(name: &str, video: Option<&str>, audio: Option<&str>) -> Angle {
     Angle {
@@ -198,7 +207,7 @@ fn a_multicam_clip_holds_no_clip_of_another_timeline_and_one_is_cut_from_no_plai
     let project = project();
     // Into the multicam clip: a clip of its own angle, which would be a second level.
     let mut changed = project.clone();
-    let inner = Clip::of_nested("c9", "t2", "V1", at(0), 200, 10);
+    let inner = Clip::of_nested("c9", "t2", "V1", inside(0), 200, 10);
     let into = Op::InsertClip {
         timeline: "t2".into(),
         track: "V2".into(),
@@ -212,7 +221,7 @@ fn a_multicam_clip_holds_no_clip_of_another_timeline_and_one_is_cut_from_no_plai
         })
     );
     // From a timeline that is not a multicam clip.
-    let plain = Clip::of_nested("c9", "t1", "V1", at(0), 200, 10);
+    let plain = Clip::of_nested("c9", "t1", "V1", inside(0), 200, 10);
     let onto = Op::InsertClip {
         timeline: "t2".into(),
         track: "V2".into(),
@@ -237,7 +246,7 @@ fn a_multicam_clip_holds_no_clip_of_another_timeline_and_one_is_cut_from_no_plai
     }
     holding.tracks[1]
         .clips
-        .push(Clip::of_nested("", "t2", "V1", at(0), 200, 10));
+        .push(Clip::of_nested("", "t2", "V1", inside(0), 200, 10));
     let mut added = project.clone();
     let refused = apply(
         &mut added,
@@ -367,11 +376,8 @@ fn a_multicam_clip_is_put_on_a_timeline_as_media_is_its_picture_and_its_sound_fr
     let done = expand(&mut project, insert_of("t2", None)).unwrap();
     let made = cut_from_tracks(&project);
     // The first angle, `Wide`: its picture from `V1`, its sound from `A1`, linked, for all of
-    // the 100 frames of the multicam clip, from its first, in ticks of 25 a second.
-    let begins = Some(Time {
-        ticks: 0,
-        scale: 25,
-    });
+    // the 100 frames of the multicam clip, from its first, in its own scale.
+    let begins = Some(inside(0));
     let tracks: Vec<(&str, Option<Time>, i64)> = made
         .iter()
         .map(|(track, begins, length, _)| (track.as_str(), *begins, *length))
@@ -497,13 +503,7 @@ fn a_cut_and_switch_cuts_the_clip_and_its_sound_at_a_frame_and_switches_the_part
         .filter(|clip| clip.nested().is_some_and(|(_, track)| track == "V2"))
         .map(Clip::source_in)
         .collect::<Vec<_>>();
-    assert_eq!(
-        after,
-        [Some(Time {
-            ticks: 40,
-            scale: 25
-        })]
-    );
+    assert_eq!(after, [Some(inside(40 * 1024))]);
     undo(&mut project, done);
     assert_eq!(project, before);
 }

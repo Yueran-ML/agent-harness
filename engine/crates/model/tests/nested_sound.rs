@@ -4,7 +4,8 @@
 
 use columbina_model::resolve::{audio_between, samples_at, sources_between, AudioPiece};
 use columbina_model::{
-    apply, AudioParam, Clip, Op, Project, Rate, Time, Timeline, Track, TrackKind,
+    apply, Angle, AudioParam, Clip, Multicam, Op, Project, Rate, SyncBy, Time, Timeline, Track,
+    TrackKind,
 };
 
 /// A place `ticks` into the media of the sample, in the ticks of its scale.
@@ -26,6 +27,21 @@ fn project(inner_db: f64, outer_db: f64) -> Project {
     let mut inner = Clip::of_media("c3", "m1", at(0), 0, 100);
     inner.gain_db = AudioParam::Fixed(inner_db);
     other.tracks = vec![Track::new("A2", TrackKind::Audio).with_clips(vec![inner])];
+    // A multicam clip, whose angles are its tracks: a clip is cut from no other timeline.
+    other.multicam = Some(Multicam {
+        angles: other
+            .tracks
+            .iter()
+            .enumerate()
+            .map(|(at, track)| Angle {
+                name: format!("Angle {}", at + 1),
+                video: (track.kind == TrackKind::Video).then(|| track.id.clone()),
+                audio: (track.kind == TrackKind::Audio).then(|| track.id.clone()),
+            })
+            .collect(),
+        sync: SyncBy::Timecode,
+        bin: None,
+    });
     project.timelines.push(other);
     project.next_id = 20;
     let begins = Time {

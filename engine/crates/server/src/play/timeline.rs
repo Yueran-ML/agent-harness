@@ -2071,11 +2071,13 @@ impl Worker {
             project.timelines[timeline].width,
             project.timelines[timeline].height,
         ));
-        // What is drawn from the render cache, which the readers do not read.
-        let cached = self
-            .cache
-            .table(self.revision, timeline)
-            .and_then(|table| self.cache.skip(table));
+        // What is drawn from the render cache, which the readers do not read: of clips, and of
+        // spans where the monitor shows the timeline as it is.
+        let table = self.cache.table(self.revision, timeline);
+        let cached = table.clone().and_then(|table| self.cache.skip(table));
+        let spanned = table
+            .filter(|_| self.spans_usable())
+            .and_then(|table| self.cache.span_skip(table));
         for (track, row) in project.timelines[timeline].tracks.iter().enumerate() {
             if let Some(reader) = self.readers.get(&row.id) {
                 reader.request(Request {
@@ -2090,6 +2092,7 @@ impl Worker {
                     generation: self.generation,
                     shown,
                     cached: cached.clone(),
+                    spanned: spanned.clone(),
                 });
             }
         }
@@ -2100,6 +2103,15 @@ impl Worker {
         let Some(indexed) = self.snapshot() else {
             return;
         };
+        // A frame drawn from the render cache of its span waits for none of its pictures.
+        let spanned = self
+            .timeline
+            .and_then(|index| self.cache.table(self.revision, index))
+            .filter(|_| self.spans_usable())
+            .and_then(|table| self.cache.span_skip(table));
+        if spanned.is_some_and(|spanned| spanned(frame)) {
+            return;
+        }
         let until = Instant::now() + SEEK_WAIT;
         let cached = self
             .timeline
@@ -2166,6 +2178,19 @@ impl Worker {
             }
             _ => frame,
         }
+    }
+
+    /// Whether the frame drawn may be drawn from the render cache of its span: where the monitor
+    /// shows the timeline as it is (no Fusion view, Bypass Color, Highlight or Live Preview) and
+    /// no colour management is being made (`super::cache::span`).
+    fn spans_usable(&self) -> bool {
+        self.status.fusion.is_none()
+            && !self.status.bypass
+            && self.status.highlight.is_none()
+            && self.status.preview.is_none()
+            && !self.status.color_pending
+            && !self.grading.making()
+            && !self.cache.spans_refused()
     }
 
     fn draw(&mut self, wait: bool, scrubbing: bool) -> Result<(), Fault> {
@@ -2243,6 +2268,48 @@ impl Worker {
         let mut cache_hits = 0;
         let mut cache_misses = 0;
         let mut kept: Vec<(usize, columbina_cache::Key, columbina_cache::Kind)> = Vec::new();
+        // The render cache of the span of the frame, where the monitor shows the timeline as it
+        // is: the frame is drawn from its canvas, and none of its layers is read or drawn
+        // (`super::cache::span`); the viewer is told of the layers as they lie.
+        let spans = table.as_deref().filter(|_| self.spans_usable());
+        let span = match spans {
+            Some(table) => {
+                let size = (timeline.width, timeline.height);
+                match self.cache.span_hit(table, frame, size) {
+                    super::cache::Lookup::Made(canvas) => Some(canvas),
+                    super::cache::Lookup::Absent => None,
+                    // The readers may have been told not to read the frame: they are told
+                    // again, with the store as it is now.
+                    super::cache::Lookup::Busy => {
+                        self.request(frame, scrubbing);
+                        None
+                    }
+                }
+            }
+            None => None,
+        };
+        // A frame whose span is wanted, and not drawn from it, is told a miss.
+        let wanted =
+            |table: &super::cache::Table| self.cache.span_wanted(table, &project, frame).is_some();
+        if span.is_none() && spans.is_some_and(wanted) {
+            cache_misses += 1;
+        }
+        let shadow = span
+            .as_ref()
+            .map(|_| super::cache::span::shadow(&indexed, frame, &layers));
+        let layers = if span.is_some() {
+            original = true;
+            cache_hits += 1;
+            Vec::new()
+        } else {
+            layers
+        };
+        // A picture cut from another timeline is drawn without waiting for its pipelines, and
+        // the compositor does not tell whether its inside was drawn with stand-ins: such a
+        // frame gives back no canvas.
+        let nested = layers
+            .iter()
+            .any(|layer| matches!(layer.content, resolve::Content::Nested(_)));
         for layer in layers {
             let clip = layer.clip.clone();
             let clock = indexed
@@ -2449,11 +2516,27 @@ impl Worker {
                 }
             }
             self.cache.read_ahead(&ahead);
+            if self.spans_usable() {
+                let next = (1..=super::cache::AHEAD)
+                    .map(|step| frame.saturating_add(speed.saturating_mul(step)));
+                self.cache.read_spans_ahead(table, next);
+            }
         }
         // Keep only the layers being shown (at most two per track), not a full-resolution
-        // picture of every clip ever visited. At a late cut, that track's old picture stays.
-        self.previous = previous;
+        // picture of every clip ever visited. At a late cut, that track's old picture stays; a
+        // frame drawn from its span read none, and keeps those before it.
+        if span.is_none() {
+            self.previous = previous;
+        }
         self.grade(&mut scene, &clips, frame)?;
+        // A colour management began to be made as the frame was graded: the colour in force,
+        // which its span was not drawn with, is shown meanwhile. It is drawn from its layers.
+        if span.is_some() && self.status.color_pending {
+            self.cache.refuse_spans(true);
+            let again = self.draw_inner(blocking, scrubbing);
+            self.cache.refuse_spans(false);
+            return again;
+        }
         // The Fusion view shows the picture of a node as it is: through the input transform of
         // its clip and the output transform of the timeline, and through no grade.
         let fused = view.is_some();
@@ -2497,7 +2580,13 @@ impl Worker {
             && self.status.preview.is_none()
             && !self.status.color_pending;
         if self.cache.writes() && blocking && !self.status.playing && whole {
-            self.cache.ask(kept, format);
+            // And its canvas, where its span is wanted: the timeline as it shows it, its grades
+            // and all (RC11).
+            let wanted = table
+                .as_deref()
+                .filter(|_| !bypass && !nested)
+                .and_then(|table| self.cache.span_wanted(table, &project, frame));
+            self.cache.ask(kept, wanted, format);
         }
         let snapshot = FrameSnapshot {
             revision: self.revision,
@@ -2505,7 +2594,10 @@ impl Worker {
             timeline: index,
             timeline_frame: frame,
             canvas: (scene.width, scene.height),
-            layers: presentation::layers(&scene, &clips, &origins),
+            layers: match &shadow {
+                Some(shadow) => presentation::layers(&shadow.scene, &shadow.clips, &shadow.origins),
+                None => presentation::layers(&scene, &clips, &origins),
+            },
             comparison: json!({"mode":"off"}),
             ready: false,
             selection: None,
@@ -2514,6 +2606,9 @@ impl Worker {
             highlight,
             fusion: fused,
         };
+        if let Some(canvas) = span {
+            self.cache.put_span(canvas);
+        }
         let snapshot = self.present(&scene, frame, Some(snapshot))?;
         self.status.shown = Some(frame);
         self.status.exact = exact;
@@ -2723,6 +2818,8 @@ impl Worker {
         // What the frame where playback stopped is asked to give back to the render cache: of
         // this frame alone.
         let asking = self.cache.take_asking();
+        // And the canvas that it is drawn from, where it is drawn from its span.
+        let canvas = self.cache.take_span();
         let gpu = self
             .graphics
             .gpu()
@@ -2764,8 +2861,11 @@ impl Worker {
         if let Some(asking) = &asking {
             compositor.read_back(columbina_compose::ReadBack {
                 layers: asking.layers(),
-                canvas: false,
+                canvas: asking.canvas(),
             });
+        }
+        if let Some(canvas) = canvas {
+            compositor.put_canvas(canvas);
         }
         compositor
             .render(scene, &target)
@@ -3357,6 +3457,8 @@ mod fused;
 mod grades;
 #[cfg(test)]
 mod rendered;
+#[cfg(test)]
+mod spanned;
 
 #[cfg(test)]
 mod tests {

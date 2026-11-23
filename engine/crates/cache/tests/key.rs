@@ -10,7 +10,8 @@ use columbina_cache::{
 };
 use columbina_model::grade::Group;
 use columbina_model::project::{Clip, Project, Timeline, Track, TrackKind, Transition};
-use columbina_model::{Rate, Science, Time};
+use columbina_model::shared::shared;
+use columbina_model::{Rate, Science, Shared, Time};
 use serde_json::{json, Map, Value};
 
 /// A frame of the sample's clip `c1`, which lies over the frames 0 to 99 of its timeline.
@@ -426,7 +427,7 @@ fn a_layer_above_changes_the_span_where_it_lies_and_nowhere_else_and_a_track_or_
         let clip = Clip::of_media("c3", "m1", source_in, 20, 10);
         let mut track = Track::new("V2", TrackKind::Video).with_clips(vec![clip]);
         edit(&mut track);
-        project.timelines[0].tracks.push(track);
+        project.timelines[0].tracks.push(Shared::new(track));
         keys(&project)
     };
 
@@ -453,7 +454,7 @@ fn two_clips_of_the_same_source_and_settings_share_the_keys_of_their_frames() {
         scale: 15360,
     };
     let copy = Clip::of_media("c3", "m1", source_in, 200, 100);
-    project.timelines[0].tracks[0].clips.push(copy);
+    project.timelines[0].tracks[0].clips.push(Shared::new(copy));
 
     let keys = keys(&project);
 
@@ -481,7 +482,7 @@ fn with_transition(kind: &str, length: i64) -> Project {
     let track = &mut project.timelines[0].tracks[0];
     track
         .clips
-        .push(Clip::of_media("c3", "m1", source_in, 100, 100));
+        .push(Shared::new(Clip::of_media("c3", "m1", source_in, 100, 100)));
     track.transitions.push(transition);
     project
 }
@@ -607,7 +608,7 @@ const fn frames(ticks: i64) -> Time {
 fn with_nested() -> Project {
     let mut project = Project::sample();
     let mut other = Timeline::new("t2", "Angles", Rate { num: 25, den: 1 });
-    other.tracks = vec![
+    other.tracks = shared(vec![
         Track::new("V2", TrackKind::Video).with_clips(vec![
             Clip::of_media("c5", "m1", at(0), 0, 50),
             Clip::of_media("c6", "m1", at(0), 50, 50),
@@ -619,11 +620,11 @@ fn with_nested() -> Project {
             0,
             100,
         )]),
-    ];
-    project.timelines.push(other);
+    ]);
+    project.timelines.push(Shared::new(other));
     let nested = Clip::of_nested("c4", "t2", "V2", frames(0), 0, 50);
     let above = Track::new("V9", TrackKind::Video).with_clips(vec![nested]);
-    project.timelines[0].tracks.push(above);
+    project.timelines[0].tracks.push(Shared::new(above));
     project
 }
 
@@ -744,7 +745,7 @@ fn timelines_that_show_each_other_have_keys_all_the_same_and_the_same_made_twice
     let ring = || {
         let mut project = with_nested();
         let back = Clip::of_nested("c8", "t1", "V9", frames(0), 100, 50);
-        project.timelines[1].tracks[0].clips.push(back);
+        project.timelines[1].tracks[0].clips.push(Shared::new(back));
         project
     };
     let one = keys(&ring());

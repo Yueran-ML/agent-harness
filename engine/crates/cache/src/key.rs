@@ -39,6 +39,7 @@ use columbina_model::grade::Group;
 use columbina_model::project::{
     Clip, Id, Media, Project, Source, Timeline, Track, TrackKind, Transition,
 };
+use columbina_model::Shared;
 use serde::Serialize;
 use serde_json::{Map, Value};
 use sha2::{Digest as _, Sha256};
@@ -531,7 +532,7 @@ impl Keys {
                 language: _,
                 cues: _,
                 audio: _,
-            } = track;
+            } = &**track;
             if *kind != TrackKind::Video || !*enabled {
                 continue;
             }
@@ -686,11 +687,13 @@ pub struct Memo {
     made: usize,
 }
 
-/// A digest of a clip, and what it was made of.
+/// A digest of a clip, and what it was made of. The clip and its media are held as the project
+/// shares them, so that a clip that no edit touched is found as it was by its pointer, without
+/// comparing the whole of it (see [`columbina_model::shared`]).
 #[derive(Debug)]
 struct Remembered {
-    clip: Clip,
-    media: Option<Media>,
+    clip: Shared<Clip>,
+    media: Option<Shared<Media>>,
     group: Option<Group>,
     beside: Beside,
     digest: ClipDigest,
@@ -722,7 +725,12 @@ impl Memo {
 
     /// The digest of `clip`, a clip of the timeline whose keys are made: the one remembered,
     /// where all that it is made of is as it was, or one made now and remembered.
-    fn digest<'a>(&mut self, with: &With<'a>, clip: &Clip, inside: &mut Inside<'a>) -> ClipDigest {
+    fn digest<'a>(
+        &mut self,
+        with: &With<'a>,
+        clip: &Shared<Clip>,
+        inside: &mut Inside<'a>,
+    ) -> ClipDigest {
         let media = match &clip.source {
             Source::Media { media, .. } => with.media.get(media.as_str()).copied(),
             Source::Title { .. } | Source::Color { .. } | Source::Nested { .. } => None,
@@ -810,9 +818,9 @@ fn settings_of(project: &Project, timeline: &Timeline, engine: Engine, outside: 
 /// its timelines, and what is outside it.
 struct With<'a> {
     settings: Key,
-    media: HashMap<&'a str, &'a Media>,
+    media: HashMap<&'a str, &'a Shared<Media>>,
     groups: HashMap<&'a str, &'a Group>,
-    timelines: &'a [Timeline],
+    timelines: &'a [Shared<Timeline>],
     outside: &'a Outside,
 }
 

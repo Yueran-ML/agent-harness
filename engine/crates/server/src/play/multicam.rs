@@ -284,14 +284,14 @@ pub(crate) fn grid_size(size: (u32, u32), shrink: u32) -> (u32, u32) {
     let (width, height) = (size.0.max(1), size.1.max(1));
     let longest = (GRID_LONGEST / shrink.max(1)).max(2);
     let (w, h) = if width >= height {
-        let w = width.min(longest);
-        (w, u64::from(height) * u64::from(w) / u64::from(width))
+        let w = u64::from(width.min(longest));
+        (w, u64::from(height) * w / u64::from(width))
     } else {
-        let h = height.min(longest);
-        (u64::from(width) * u64::from(h) / u64::from(height), h)
+        let h = u64::from(height.min(longest));
+        (u64::from(width) * h / u64::from(height), h)
     };
     let even = |side: u64| (u32::try_from(side).unwrap_or(u32::MAX) & !1).max(2);
-    (even(u64::from(w)), even(h))
+    (even(w), even(h))
 }
 
 /// How far the grid has stepped down where it cannot keep up, and when it is drawn.

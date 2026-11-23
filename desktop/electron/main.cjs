@@ -3442,6 +3442,9 @@ function installHandlers() {
     }
     const luts = asked.luts;
     if (luts !== undefined && typeof luts !== 'boolean') throw new Error('Whether a LUT is written for each clip is yes or no.');
+    // FCPXML writes multicam clips as such unless it is told to lay them flat, as every other format does.
+    const flatten = asked.flatten;
+    if (flatten !== undefined && typeof flatten !== 'boolean') throw new Error('Whether multicam clips are laid flat is yes or no.');
     const words = EXCHANGE_WORDS[spoken(asked.language)];
     const marked = asked.format === 'marker_edl' || asked.format === 'marker_csv';
     const folder = path.resolve(open.project, ...STUDIO_FOLDER.map(() => '..'));
@@ -3471,6 +3474,7 @@ function installHandlers() {
       timeline, format: asked.format, path: chosen.filePath, replace: true,
       ...(track === undefined ? {} : { track }), ...(cdl === undefined ? {} : { cdl }),
       ...(lutFolder === undefined ? {} : { luts: { folder: lutFolder } }),
+      ...(flatten === true && asked.format === 'fcpxml' ? { flatten: true } : {}),
     }));
   });
   ipcMain.handle('columbina:engine-render', async (event, asked) => {

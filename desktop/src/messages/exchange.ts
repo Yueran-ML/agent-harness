@@ -36,6 +36,7 @@ const entries = {
   'By reference to a collection': ['引用 CDL 合集', 'コレクションを参照'],
   'A LUT for each graded clip': ['为每个调过色的片段导出 LUT', 'グレーディングしたクリップごとに LUT を書き出す'],
   'The folder for the LUTs is asked for after the file': ['选好文件后会再询问存放 LUT 的文件夹', 'ファイルの後に LUT のフォルダーを選びます'],
+  'Flatten multicam clips': ['展平多机位片段', 'マルチカムクリップをフラット化'],
   'Export': ['导出', '書き出す'],
   'No timeline to export': ['没有可导出的时间线', '書き出せるタイムラインがありません'],
   'This timeline has no video track': ['这条时间线没有视频轨道', 'このタイムラインにはビデオトラックがありません'],

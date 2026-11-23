@@ -1,6 +1,6 @@
 import type { ChannelMap, Clip, Media, Rate, Track } from '../engine';
 import { Waveform } from './Waveform';
-import type { Waveforms } from './waveforms';
+import { binsOf, type Waveforms } from './waveforms';
 
 /** Explicit source maps are shared by pool channels and timeline instances. */
 export function mappedWaveform(map: ChannelMap | undefined, media: Media | undefined) {
@@ -33,5 +33,5 @@ export function ChannelWaveform({ clip, track, media, index, rate, from, to, sca
   if (drawing.silent) return null;
   return media && clip.source.kind === 'media' ? <Waveform cache={waves} media={media.id} clip={clip} rate={rate}
     scale={scale} from={Math.max(from, clip.start)} to={Math.min(to, clip.start + clip.length)}
-    channel={drawing.channel} gain={gain * drawing.gain} stream={drawing.stream} mix={drawing.mix} remix={drawing.remix} /> : null;
+    channel={drawing.channel} gain={gain * drawing.gain} stream={drawing.stream} mix={drawing.mix} remix={drawing.remix} length={binsOf(media)} /> : null;
 }

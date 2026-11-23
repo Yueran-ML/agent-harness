@@ -7,6 +7,7 @@ import { NumberField } from '../inspector/fields';
 import { useFileWaveforms } from '../inspector/FileWaveforms';
 import { mappedWaveform } from '../timeline/ChannelWaveform';
 import { Waveform, type WaveClip } from '../timeline/Waveform';
+import { binsOf } from '../timeline/waveforms';
 import { audioSources, sourceLayout } from './audioLayout';
 import { AuditionCursor, FileTransport, pointerFraction, useFileAudition } from '../inspector/FileAudition';
 
@@ -66,7 +67,7 @@ export function MediaFile({ media, bridge, session, onApply }: {
     const drawing = mappedWaveform(channel, last);
     return width > 0 && !drawing.silent ? <Waveform key={key} cache={waves} media={last.id} clip={clip} rate={rate}
       from={0} to={clip.length} scale={width / Math.max(1, clip.length)}
-      channel={drawing.channel} stream={drawing.stream} mix={drawing.mix} remix={drawing.remix} gain={drawing.gain} /> : null;
+      channel={drawing.channel} stream={drawing.stream} mix={drawing.mix} remix={drawing.remix} gain={drawing.gain} length={binsOf(last)} /> : null;
   };
   const compositeLabel = media.length > 1 ? t('Multiple Clips') : t('Composite waveform');
   return <section className="media-file" aria-label={t('File')} onKeyDown={audition.keyDown}>

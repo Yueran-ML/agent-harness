@@ -60,6 +60,9 @@ use crate::background::Permit;
 use crate::log::log;
 use crate::transport::clock;
 
+mod raw;
+pub use raw::current;
+
 /// How many packets of the picture are read to tell whether media needs a proxy.
 pub const GOP_PACKETS: u64 = 64;
 
@@ -199,6 +202,8 @@ pub fn proxy_name(name: &str) -> bool {
     let Some(stem) = name.strip_suffix(".mov") else {
         return false;
     };
+    // A proxy of camera raw ends with the key of the settings that it was developed with.
+    let stem = raw::without_key(stem);
     let Some((id, digest)) = stem.rsplit_once('-') else {
         return false;
     };
@@ -518,6 +523,12 @@ struct Inner {
     /// Whether work done unasked may be done now ([`crate::background`]): proxies that no
     /// client asked for are made only while it allows it. None, as in tests, allows all.
     permit: Mutex<Option<Permit>>,
+    /// What the proxy of each media item of camera raw is made with, by its id, as the project
+    /// was when it last changed ([`raw::known`]).
+    raws: Mutex<std::collections::HashMap<String, raw::Known>>,
+    /// The media of camera raw whose proxy is being made, and the key of the settings that it
+    /// is developed with.
+    encoding: Mutex<Option<(String, String)>>,
 }
 
 impl Inner {
@@ -647,6 +658,8 @@ impl Proxies {
                 nvenc_failed: AtomicBool::new(false),
                 failures: Mutex::new(failures),
                 permit: Mutex::new(None),
+                raws: Mutex::default(),
+                encoding: Mutex::new(None),
             })),
         }
     }
@@ -685,13 +698,19 @@ impl Proxies {
             }
         }
         {
+            let known = raw::known(project);
             let mut jobs = lock(&inner.jobs);
             for media in &project.media {
-                let made = usable(media).is_some_and(|proxy| Path::new(&proxy.path).is_file());
+                // A proxy of camera raw is made again where the settings of its media changed.
+                let made = usable(media).is_some_and(|proxy| {
+                    Path::new(&proxy.path).is_file() && raw::fits(&known, &media.id, proxy)
+                });
                 if !made {
                     jobs.queue.extend(Job::of(media));
                 }
             }
+            drop(jobs);
+            *lock(&inner.raws) = known;
         }
         let worker = Arc::clone(inner);
         let started = std::thread::Builder::new()
@@ -721,6 +740,7 @@ impl Proxies {
         let Some(inner) = &self.inner else {
             return;
         };
+        *lock(&inner.raws) = raw::known(project);
         let mut jobs = lock(&inner.jobs);
         for media in project.media.iter().filter(|item| media.contains(&item.id)) {
             jobs.queue.extend(Job::of(media));
@@ -810,6 +830,7 @@ impl Proxies {
                 cancel(running);
             }
         }
+        raw_changed(inner, project, &mut jobs);
         notes
     }
 
@@ -839,6 +860,43 @@ impl Proxies {
             }
         }
     }
+}
+
+/// The project changed: what the proxies of camera raw are made with is taken anew, the proxy
+/// of media whose settings in force changed since it was made is made again (fresh: not taken
+/// from other media of its file), and one being made with settings no longer in force is made
+/// again from its start (as one stopped for the permit is).
+fn raw_changed(inner: &Inner, project: &Project, jobs: &mut Jobs) {
+    let known = raw::known(project);
+    if known.is_empty() && lock(&inner.raws).is_empty() {
+        return;
+    }
+    for media in &project.media {
+        let Some(proxy) = usable(media) else {
+            continue;
+        };
+        let waits = jobs.queue.iter().any(|job| job.media == media.id)
+            || jobs
+                .running
+                .as_ref()
+                .is_some_and(|running| running.media == media.id);
+        if !waits && known.contains_key(&media.id) && !raw::fits(&known, &media.id, proxy) {
+            jobs.queue.extend(Job::of(media).map(|job| Job {
+                checked: true,
+                fresh: true,
+                ..job
+            }));
+        }
+    }
+    if let (Some(running), Some((media, key))) = (&jobs.running, lock(&inner.encoding).as_ref()) {
+        let stale = running.media == *media && known.get(media).is_some_and(|now| now.key != *key);
+        if stale && !running.paused.load(Ordering::Acquire) {
+            running.paused.store(true, Ordering::Release);
+            cancel(running);
+        }
+    }
+    *lock(&inner.raws) = known;
+    inner.wake.notify_all();
 }
 
 /// The message of a proxy of media that was removed.
@@ -915,7 +973,7 @@ fn run(inner: &Inner, hooks: &Hooks) {
                 (hooks.notify)(&note);
             }
         } else {
-            let needed = check(&job);
+            let needed = check(inner, &job);
             let failed_before = needed.then(|| inner.failure(&job.digest)).flatten();
             let mut jobs = lock(&inner.jobs);
             jobs.running = None;
@@ -980,8 +1038,21 @@ fn watch_permit(inner: &Inner) {
     }
 }
 
-/// Whether the media of a job needs a proxy, from the first packets of its picture.
-fn check(job: &Job) -> bool {
+/// Whether the media of a job needs a proxy, from the first packets of its picture. Camera raw
+/// that a plugin reads always does (developing it is the slow part), where it was taken in
+/// through that plugin; one whose plugin cannot be used does not, and libav never reads it.
+fn check(inner: &Inner, job: &Job) -> bool {
+    match raw::route(&job.source) {
+        columbina_media::raw::Route::Raw(_) => return lock(&inner.raws).contains_key(&job.media),
+        columbina_media::raw::Route::Needs(..) => {
+            log(
+                "proxy_skipped",
+                &json!({ "media": job.media, "message": "its plugin of camera raw cannot be used" }),
+            );
+            return false;
+        }
+        columbina_media::raw::Route::Libav => {}
+    }
     match columbina_media::gop(&job.source, GOP_PACKETS) {
         Ok(gop) => needs_proxy(&job.video, &gop),
         Err(error) => {
@@ -1217,7 +1288,8 @@ fn make(
     let twin = if job.fresh {
         None
     } else {
-        (hooks.twin)(&job.media)
+        // Of camera raw, only a proxy developed with the settings of this media.
+        (hooks.twin)(&job.media).filter(|proxy| raw::fits(&lock(&inner.raws), &job.media, proxy))
     };
     if let Some(proxy) = &twin {
         return match (hooks.made)(&job.media, proxy) {
@@ -1376,6 +1448,9 @@ fn encode(
     cancelled: &AtomicBool,
     child: &Arc<Mutex<Option<Child>>>,
 ) -> Result<(Proxy, Recipe, i64, Option<u64>), Failure> {
+    if let columbina_media::raw::Route::Raw(source) = raw::route(&job.source) {
+        return raw::encode(inner, hooks, job, cancelled, child, &source);
+    }
     let Some(ffmpeg) = &inner.ffmpeg else {
         return Err(Failure::now(
             "there is no ffmpeg to make proxies with: none beside the engine, and \

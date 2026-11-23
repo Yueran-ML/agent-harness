@@ -32,8 +32,8 @@ it('draws mapped native streams, shares their cache, scales channel trim and rel
   const view = render(<FileWaveforms bridge={bridge} session={7} clip={mapped()} track={track} media={source} timeline={timeline([])} selected={[1]} onSelect={onSelect} />);
   await settle();
   expect(bridge.call.mock.calls).toEqual([
-    ['media.waveform', { media: media.id, stream: 1 }, { expectedSession: 7 }],
-    ['media.waveform', { media: media.id, stream: 3 }, { expectedSession: 7 }],
+    ['media.waveform', { media: media.id, stream: 1, from: 0, to: 30000 }, { expectedSession: 7 }],
+    ['media.waveform', { media: media.id, stream: 3, from: 0, to: 30000 }, { expectedSession: 7 }],
   ]);
   expect(view.container.querySelectorAll('svg')).toHaveLength(2);
   expect(view.container.querySelector('path')?.getAttribute('transform')).toContain(`scale(1,${10 ** (-6 / 20)})`);
@@ -52,7 +52,7 @@ it('fetches mixed PCM peaks separately and does not fetch silent or disabled cha
   value.channels![1].source = [{ stream: 1, channel: 0 }, { stream: 1, channel: 1 }];
   const view = render(<FileWaveforms bridge={bridge} session={1} clip={value} track={track} media={source} timeline={timeline([])} selected={[]} onSelect={() => {}} />);
   await settle();
-  expect(bridge.call).toHaveBeenCalledExactlyOnceWith('media.waveform', { media: media.id, mix: [{ stream: 1, channel: 0 }, { stream: 1, channel: 1 }] }, { expectedSession: 1 });
+  expect(bridge.call).toHaveBeenCalledExactlyOnceWith('media.waveform', { media: media.id, mix: [{ stream: 1, channel: 0 }, { stream: 1, channel: 1 }], from: 0, to: 30000 }, { expectedSession: 1 });
   expect(screen.queryByText('Mixed waveform unavailable')).toBeNull();
   expect(view.container.querySelectorAll('svg')).toHaveLength(1);
   const quieter = { ...value, channels: value.channels!.map(channel => ({ ...channel, level_db: -12 })) };
@@ -69,11 +69,11 @@ it('draws automatic remixes and changes the request when the track format change
   const props = { bridge, session: 1, clip: clip('auto'), media: source, timeline: timeline([]), selected: [], onSelect: () => {} };
   const view = render(<FileWaveforms {...props} track={{ ...track, format: 'mono' }} />);
   await settle();
-  expect(bridge.call.mock.calls[0][1]).toEqual({ media: media.id, remix: 1 });
+  expect(bridge.call.mock.calls[0][1]).toEqual({ media: media.id, remix: 1, from: 0, to: 30000 });
   expect(view.container.querySelectorAll('svg')).toHaveLength(1);
   view.rerender(<FileWaveforms {...props} track={{ ...track, format: '5.1', order: 'film' }} />);
   await settle();
-  expect(bridge.call.mock.calls[1][1]).toEqual({ media: media.id, remix: 6 });
+  expect(bridge.call.mock.calls[1][1]).toEqual({ media: media.id, remix: 6, from: 0, to: 30000 });
   expect(bridge.call).toHaveBeenCalledTimes(2);
   expect(view.container.querySelectorAll('svg')).toHaveLength(6);
 });
@@ -92,7 +92,7 @@ it('isolates sessions and shares one default-stream request for automatic stereo
   const props = { bridge, clip: clip('auto'), track, media: source, timeline: timeline([]), selected: [], onSelect: () => {} };
   const view = render(<FileWaveforms {...props} session={1} />); await settle();
   expect(bridge.call).toHaveBeenCalledTimes(1);
-  expect(bridge.call.mock.calls[0]).toEqual(['media.waveform', { media: media.id }, { expectedSession: 1 }]);
+  expect(bridge.call.mock.calls[0]).toEqual(['media.waveform', { media: media.id, from: 0, to: 30000 }, { expectedSession: 1 }]);
   view.rerender(<FileWaveforms {...props} session={2} />); await settle();
   expect(bridge.call).toHaveBeenCalledTimes(2);
   expect(bridge.call.mock.calls[1][2]).toEqual({ expectedSession: 2 });

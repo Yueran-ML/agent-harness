@@ -14,7 +14,7 @@ import { clipAngle } from './multicamClip';
 import { AngleName, MulticamBadge } from './MulticamMark';
 import { OpenRetimeControls } from './useRetimeControls';
 import { Waveform } from './Waveform';
-import type { Waveforms } from './waveforms';
+import { binsOf, type Waveforms } from './waveforms';
 
 const NO_NAMES: TimelineNames = new Map();
 
@@ -103,7 +103,7 @@ export const ClipView = memo(function ClipView({ clip, kind, media, rate, scale 
     {named && (clip.retime ? <RetimedSpeeds clip={clip.id} retime={clip.retime} />
       : changedSpeed && <span className="timeline-clip-speed">{clip.reverse ? '−' : ''}{Number((clip.speed.num / clip.speed.den).toFixed(3))}×</span>)}
     {detail >= 1 && (children ?? (kind === 'audio' && media?.facts.audio && clip.source.kind === 'media' && <Waveform cache={waves} media={clip.source.media} clip={clip} rate={rate} scale={scale}
-      from={Math.max(from, clip.start)} to={Math.min(to, clip.start + clip.length)} />))}
+      from={Math.max(from, clip.start)} to={Math.min(to, clip.start + clip.length)} length={binsOf(media)} />))}
     {named && unread && <RawMark media={unread.id} className="timeline-clip-raw" />}
     {overlay}
     {/* The keys of its transform and crop: nothing is mounted for a clip that has none, or that is too narrow to show them. */}

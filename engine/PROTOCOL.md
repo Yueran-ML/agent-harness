@@ -794,6 +794,21 @@ itself; a client only sees them, and may turn their use off (`transport.proxies`
 - **The file of the media.** A proxy is made only from a file whose identity is still that of
   the media; one that was changed since it was taken in fails ("the file of the media is not the
   one that was taken in").
+- **Camera raw.** Media that a plugin of camera raw read when it was taken in (`read_by`), and
+  that its plugin reads now, always gets a proxy (developing it is the slow part); `ffmpeg`
+  cannot read its file, so the engine develops its frames through the plugin, at the smallest
+  tier that covers the size of the proxy, in words of 16 bits, and writes them to the input of
+  the same `ffmpeg`, which scales them and encodes them by the same recipes (in BT.709 of video
+  range, tagged so), through the same queue, permit and `media.proxy`. It is developed with the
+  settings in force at the level of the media (what the media sets over what the project sets for
+  its source; not what a clip sets), whose key (the first 12 hex digits of the SHA-256 of their
+  JSON) ends its name: `<media id>-<12 hex digits of the digest>-r<key>.mov`. When those
+  settings change, the proxy is no longer read (playback reads the media itself) and is made
+  again, fresh; one being made is made again from its start; a proxy of the same key that is
+  still there is taken again once it is checked. Its frames are numbered from 0 at the rate of the
+  media, as many as the clip has. Media of camera raw whose plugin cannot be used gets none. An
+  export never reads a proxy: it develops camera raw at the whole size with the settings of each
+  clip.
 - **A proxy that cannot be read**: one whose file is gone, or that cannot be opened, is let go for
   the media itself when it is loaded; one whose frames cannot be decoded (a damaged file) is let
   go for the media itself at once, from the frame at the playhead, playing on if it played, and

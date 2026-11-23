@@ -1,8 +1,8 @@
-import { memo, useCallback, useDeferredValue, useMemo, useSyncExternalStore } from 'react';
+import { memo, useCallback, useDeferredValue, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { useWords } from '../../app/locale';
 import type { ChannelSource, Clip, Rate } from '../engine';
 import { retimeCourse } from '../retime';
-import type { PeakData, Waveforms } from './waveforms';
+import { ChunkedPeaks, sourceInterval, viewOf, type Peaks, type Waveforms } from './waveforms';
 
 export type WaveClip = Pick<Clip, 'start' | 'length' | 'source' | 'speed' | 'reverse' | 'retime'>;
 
@@ -12,7 +12,7 @@ export const TILE = 512;
 /** A number of pixels as a path writes it, to a tenth. */
 const tenth = (value: number) => Math.round(value * 10) / 10;
 
-function paths(data: PeakData, clip: WaveClip, rate: Rate, from: number, to: number, width: number): string[] {
+function paths(data: Peaks, clip: WaveClip, rate: Rate, from: number, to: number, width: number): string[] {
   const columns = Math.max(1, Math.ceil(width / 2));
   const shapes = Array.from({ length: data.channels }, () => '');
   const half = 30 / data.channels;
@@ -81,16 +81,25 @@ const numberOf = (thing: object) => {
   if (number === undefined) numbers.set(thing, number = ++counted);
   return number;
 };
+/**
+ * What a tile of `from`–`to` (frames) is drawn from: its peaks; of a waveform held in chunks, the
+ * chunks that it reads, so that a chunk made or let go elsewhere in the source does not draw it again.
+ */
+function peaksKey(data: Peaks, clip: WaveClip, rate: Rate, from: number, to: number): string {
+  if (!(data instanceof ChunkedPeaks)) return String(numberOf(data));
+  const [low, high] = sourceInterval(clip, rate, from, to);
+  return data.readers(low * data.rate, high * data.rate).map(each => each ? numberOf(each) : '-').join(',');
+}
 /** How many tiles are kept, at most: some megabytes of paths. */
 const KEPT = 512;
 /** The shapes of tiles drawn, the last drawn last: a zoom back, or a scroll back, finds them here. */
 const kept = new Map<string, string[]>();
-function tileShapes(data: PeakData, clip: WaveClip, rate: Rate, scale: number, index: number, width: number): string[] {
-  const key = `${numberOf(data)}:${numberOf(clip)}:${rate.num}/${rate.den}:${scale}:${index}`;
+function tileShapes(data: Peaks, clip: WaveClip, rate: Rate, scale: number, index: number, width: number): string[] {
+  const left = index * TILE;
+  const key = `${peaksKey(data, clip, rate, clip.start + left / scale, clip.start + (left + width) / scale)}:${numberOf(clip)}:${rate.num}/${rate.den}:${scale}:${index}`;
   let shapes = kept.get(key);
   if (shapes) kept.delete(key);
   else {
-    const left = index * TILE;
     shapes = paths(data, clip, rate, clip.start + left / scale, clip.start + (left + width) / scale, width);
     if (kept.size >= KEPT) kept.delete(kept.keys().next().value!);
   }
@@ -104,7 +113,7 @@ function tileShapes(data: PeakData, clip: WaveClip, rate: Rate, scale: number, i
  * moves past it, and is found again at a zoom that it was drawn at before.
  */
 const WaveTile = memo(function WaveTile({ data, media, clip, rate, scale, index, channel, gain = 1 }: {
-  data: PeakData; media: string; clip: WaveClip; rate: Rate; scale: number; index: number;
+  data: Peaks; media: string; clip: WaveClip; rate: Rate; scale: number; index: number;
   channel?: number; gain?: number;
 }) {
   const left = index * TILE;
@@ -127,15 +136,24 @@ const NOTHING = { from: 0, to: 0, scale: 1 };
  *
  * New tiles are worked out after the scroll or the zoom has been drawn (a deferred value): until
  * then the tiles drawn before stay, stretched to the new zoom, so that neither waits for them.
+ *
+ * With `length`, the bins of the media's waveform, the cache is told which bins of the source the
+ * window shows, and asks for the chunks of them (a long source is never asked for whole); the
+ * tiles read the chunks held, and a chunk not yet made draws as nothing until it is.
  */
-export const Waveform = memo(function Waveform({ cache, media, clip, rate, from, to, scale, channel, gain, stream, mix, remix }: {
+export const Waveform = memo(function Waveform({ cache, media, clip, rate, from, to, scale, channel, gain, stream, mix, remix, length }: {
   cache: Waveforms; media: string; clip: WaveClip; rate: Rate; from: number; to: number; scale: number;
-  channel?: number; gain?: number; stream?: number; mix?: readonly ChannelSource[]; remix?: number;
+  channel?: number; gain?: number; stream?: number; mix?: readonly ChannelSource[]; remix?: number; length?: number;
 }) {
   const words = useWords().label.studio.timeline;
-  const subscribe = useCallback((listener: () => void) => cache.subscribe(media, listener, stream, mix, remix), [cache, media, stream, mix, remix]);
+  const subscribe = useCallback((listener: () => void) => cache.subscribe(media, listener, stream, mix, remix, length), [cache, media, stream, mix, remix, length]);
   const snapshot = useCallback(() => cache.get(media, stream, mix, remix), [cache, media, stream, mix, remix]);
   const state = useSyncExternalStore(subscribe, snapshot, snapshot);
+  // This drawing, as the cache knows what each drawing of a waveform shows.
+  const [owner] = useState(() => ({}));
+  const view = viewOf(clip, rate, from, to);
+  useEffect(() => { cache.show(owner, media, { from: view.from, to: view.to }, stream, mix, remix); }, [cache, owner, media, view.from, view.to, stream, mix, remix]);
+  useEffect(() => () => cache.show(owner, media, null, stream, mix, remix), [cache, owner, media, stream, mix, remix]);
   const wanted = useMemo(() => ({ from, to, scale }), [from, to, scale]);
   // A clip that comes into the window draws its tiles after it is drawn itself.
   const shown = useDeferredValue(wanted, NOTHING);

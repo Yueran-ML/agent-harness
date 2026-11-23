@@ -37,7 +37,8 @@ use std::sync::{mpsc, Arc, Mutex, MutexGuard, PoisonError, TryLockError};
 use columbina_cache::key::Memo;
 use columbina_cache::payload::{self, Picture};
 use columbina_cache::{
-    gate, Beside, Engine, Entry, Format, Key, Keys, Kind, Outside, Reader, Store, Volume,
+    gate, Beside, ClipDigest, Engine, Entry, Format, Key, Keys, Kind, Outside, Reader, Store,
+    Volume,
 };
 use columbina_compose::fusion::drawn_size;
 use columbina_compose::{Gpu, Read as Given, Reading, Ready};
@@ -137,6 +138,41 @@ pub(crate) struct Cache {
     pub(crate) marks: Arc<dyn Marks>,
     /// What tells how much of the volume of the store is free.
     pub(crate) volume: Arc<dyn Volume + Send + Sync>,
+    /// What is told of each table of keys made, and asked whether Smart mode keeps a clip
+    /// (`crate::cache_render`); none, as in the tests of the monitor, where nothing renders the
+    /// cache in the background and Smart keeps every composition.
+    pub(crate) hub: Option<Arc<dyn Hub>>,
+}
+
+/// A table of keys made by the thread of the keys, with what it was made of: what the renderer
+/// of the cache and its indicator take (`crate::cache_render`).
+#[derive(Clone)]
+pub(crate) struct Made {
+    /// The table.
+    pub(crate) table: Arc<Table>,
+    /// The project that it was made of.
+    pub(crate) project: Arc<Project>,
+    /// As what the card draws.
+    pub(crate) engine: Engine,
+    /// The largest side of a texture of the card.
+    pub(crate) most: u32,
+    /// Where the LUTs that the project names are found.
+    pub(crate) roots: Roots,
+}
+
+/// What the monitor tells of its cache to whatever renders it in the background, and asks of
+/// it (`crate::cache_render::Hub`).
+pub(crate) trait Hub: Send + Sync {
+    /// A table of keys was made.
+    fn made(&self, made: Made);
+
+    /// Whether Smart mode keeps the source side of `clip` of `project`, which the cache can keep,
+    /// as Smart's rule has it; `source` is the digest of its source side.
+    fn heavy(&self, project: &Project, clip: &Clip, source: Option<Key>) -> bool;
+
+    /// The monitor drew late, while playing, a frame of the clips whose source sides have the
+    /// digests `sources`.
+    fn slow(&self, sources: &[Key]);
 }
 
 /// Whether the layers of the frame shown that the cache keeps were drawn from it: told beside
@@ -339,6 +375,48 @@ impl Table {
         }
         Some((self.keys.clip_frame(clip, frame)?, kept))
     }
+
+    /// The table of the timeline `timeline` of `project`, as `engine` draws it on a card whose
+    /// textures are at most `most` wide, its LUTs found in `roots`, made with what `memo` holds:
+    /// what the renderer of the cache makes of the timelines that no monitor shows (of no
+    /// revision: 0).
+    pub(crate) fn of_timeline(
+        project: &Arc<Project>,
+        timeline: usize,
+        (engine, most): (Engine, u32),
+        roots: &Roots,
+        memo: &mut Memo,
+    ) -> Option<Table> {
+        let job = Job {
+            revision: 0,
+            project: Arc::clone(project),
+            timeline,
+            engine,
+            most,
+            roots: roots.clone(),
+        };
+        Table::of(&job, memo)
+    }
+
+    /// The revision of the project that it was made of.
+    pub(crate) const fn revision(&self) -> u64 {
+        self.revision
+    }
+
+    /// The place of its timeline in the project.
+    pub(crate) const fn timeline(&self) -> usize {
+        self.timeline
+    }
+
+    /// Its keys.
+    pub(crate) const fn keys(&self) -> &Keys {
+        &self.keys
+    }
+
+    /// The clips that the cache can keep, in no order.
+    pub(crate) fn kept(&self) -> impl Iterator<Item = &str> {
+        self.kept.keys().map(String::as_str)
+    }
 }
 
 /// What the read-ahead of a track asks of a frame of a clip whose layer, `scale` times as
@@ -436,7 +514,8 @@ impl Side {
                 .name("columbina-cache-keys".into())
                 .spawn({
                     let table = Arc::clone(&table);
-                    move || keep_keys(&job_box, &table)
+                    let hub = cache.hub.clone();
+                    move || keep_keys(&job_box, &table, hub.as_deref())
                 }),
             std::thread::Builder::new()
                 .name("columbina-cache-ahead".into())
@@ -594,6 +673,45 @@ impl Side {
         }
     }
 
+    /// As what kind of entry the source side of `clip` of `project`, which `table` keeps, is
+    /// written: as the mode and its mark say ([`kept_as`]), and in Smart mode, of a clip left
+    /// Auto, only where Smart's rule finds it heavy (`crate::cache_render::smart`).
+    pub(crate) fn wanted(&self, table: &Table, project: &Project, clip: &Clip) -> Option<Kind> {
+        let on = self.on.as_ref()?;
+        let marks = &*on.cache.marks;
+        let (mode, mark) = (marks.mode(project), marks.mark(project, clip));
+        let kind = kept_as(mode, mark, marks.compositions_in_user_mode(project))?;
+        if (mode, mark) != (Mode::Smart, Mark::Auto) {
+            return Some(kind);
+        }
+        let source = table.keys.clip(&clip.id).map(ClipDigest::source);
+        let heavy = on
+            .cache
+            .hub
+            .as_ref()
+            .is_none_or(|hub| hub.heavy(project, clip, source));
+        heavy.then_some(kind)
+    }
+
+    /// The frame shown of the layers of `clips` was drawn late while playing: those that the
+    /// cache can keep are told slow, for Smart's rule.
+    pub(crate) fn late(&self, table: Option<&Table>, clips: &[String]) {
+        let (Some(on), Some(table)) = (self.on.as_ref(), table) else {
+            return;
+        };
+        let Some(hub) = on.cache.hub.as_ref() else {
+            return;
+        };
+        let sources: Vec<Key> = clips
+            .iter()
+            .filter(|clip| table.kept.contains_key(clip.as_str()))
+            .filter_map(|clip| table.keys.clip(clip).map(ClipDigest::source))
+            .collect();
+        if !sources.is_empty() {
+            hub.slow(&sources);
+        }
+    }
+
     /// Playback stopped: the next frame drawn exactly may be written.
     pub(crate) fn stopped(&mut self) {
         self.stopped = true;
@@ -742,7 +860,7 @@ fn ready_of(picture: Picture) -> Ready {
 }
 
 /// The picture that the compositor gave back, as an entry holds it.
-fn picture_of(ready: Ready) -> Picture {
+pub(crate) fn picture_of(ready: Ready) -> Picture {
     let Ready {
         width,
         height,
@@ -770,13 +888,22 @@ fn read_entry(store: &mut Store, key: Key, format: Format) -> Option<Arc<Ready>>
 }
 
 /// The thread of the keys: each table asked for made, the last asked first.
-fn keep_keys(jobs: &mpsc::Receiver<Job>, table: &Mutex<Option<Arc<Table>>>) {
+fn keep_keys(jobs: &mpsc::Receiver<Job>, table: &Mutex<Option<Arc<Table>>>, hub: Option<&dyn Hub>) {
     let mut memo = Memo::default();
     while let Ok(mut job) = jobs.recv() {
         while let Ok(newer) = jobs.try_recv() {
             job = newer;
         }
         let made = Table::of(&job, &mut memo).map(Arc::new);
+        if let (Some(hub), Some(made)) = (hub, &made) {
+            hub.made(Made {
+                table: Arc::clone(made),
+                project: Arc::clone(&job.project),
+                engine: job.engine,
+                most: job.most,
+                roots: job.roots.clone(),
+            });
+        }
         *lock(table) = made;
     }
 }

@@ -42,6 +42,7 @@ mod analysis;
 mod audio;
 mod audio_presets;
 mod background;
+mod cache_render;
 mod cache_room;
 mod compare;
 mod conn;

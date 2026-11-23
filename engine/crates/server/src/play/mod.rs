@@ -648,6 +648,12 @@ impl Transport {
             .is_some_and(|timeline| timeline.status()["recording"] == true)
     }
 
+    /// The frame that the timeline monitor shows, if it shows one: where the render cache is
+    /// filled from (`crate::cache_render`).
+    pub(crate) fn timeline_frame(&self) -> Option<i64> {
+        self.timeline.as_ref()?.status()["frame"].as_i64()
+    }
+
     /// The timeline that the timeline monitor has loaded, if it has one.
     pub fn timeline_loaded(&self) -> Option<String> {
         let status = self.timeline.as_ref()?.status();

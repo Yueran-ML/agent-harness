@@ -3,7 +3,7 @@ import { X } from 'lucide-react';
 import { useWords } from '../../app/locale';
 import { keyOf, type Key } from '../../app/keys';
 import type { EngineBridge } from '../../bridge';
-import type { Media, Monitor, Timeline as TimelineModel } from '../engine';
+import { callEngine, writtenCacheSettings, writtenClipCache, type CacheMark, type CacheMode, type ClipCache, type Media, type Monitor, type Timeline as TimelineModel } from '../engine';
 import { editingAllowed } from '../keys';
 import { LET_GO_HOLD_MS } from '../useMonitor';
 import { duration, fitZoom, frameAt, HEADER_WIDTH, RULER_HEIGHT, scrollWindow, zoomAt } from './geometry';
@@ -46,6 +46,8 @@ import { useMarkerText } from './markerWords';
 import { RenameClip } from './RenameClip';
 import { useMarkers } from './useMarkers';
 import { useFairlightText } from '../fairlight/words';
+import { storeCacheMachine, storedCacheMachine } from '../settings/cacheMachine';
+import { CacheBandsView, CacheJobBar, useCacheBands, useCacheRendering } from './cacheBands';
 import './timeline.css';
 
 /** A view of the accepted engine project. Scrolling, zoom and track height do not add undo steps. */
@@ -390,13 +392,68 @@ export function Timeline({ timeline, media, bridge, session, revision, frame, pl
     ?? (clip.source.kind === 'media' ? clip.source.media : clip.source.kind === 'nested' ? nestedName(clip.source, nested)
       : clip.source.kind === 'title' ? clip.source.text : labels.color);
   // The commands of a clip's right-click menu: those of the clipboard, Rename Clip and, on a page that has them, the Retime Controls of a clip of media.
+  // The render cache: its bands under the ruler, and a render of it asked for (plan of phase 6, RC9 and RC19).
+  const cacheBands = useCacheBands(bridge, session, timeline?.id ?? null);
+  const cacheRendering = useCacheRendering(bridge, session);
+  const cacheWords = words.label.studio.cache;
+  const cacheBusy = cacheRendering.job?.state === 'running' || cacheRendering.job?.state === 'paused';
+  const renderCache = (asked: { clips?: string[]; from?: number; to?: number }) => {
+    cacheRendering.render(asked).catch((error: unknown) => editing.setProblem(refusalText(error, words.hint.studio)));
+  };
+  // Render Cache Fusion Output and Render Cache Color Output of a clip of picture, and Render Cache for Selected Clips (p. 204).
+  const cacheItems = (clip: string): TrackMenu['items'] => {
+    const found = timeline ? clipLocations(timeline).get(clip) : undefined;
+    if (!timeline || !found || found.track.kind !== 'video') return [];
+    const fusion: CacheMark = found.clip.cache?.fusion_output ?? 'auto';
+    const color = found.clip.cache?.color_output === true;
+    const mark = (next: CacheMark, colored: boolean) => {
+      const cache: ClipCache = writtenClipCache({ fusion_output: next, color_output: colored }) ?? {};
+      void editing.edit([{ op: 'set_clip_cache', timeline: timeline.id, clip, cache }]);
+    };
+    const marks = [['auto', 'Render Cache Fusion Output: Auto'], ['on', 'Render Cache Fusion Output: On'], ['off', 'Render Cache Fusion Output: Off']] as const;
+    const chosen = editing.selected.has(clip) ? [...editing.selected] : [clip];
+    return [
+      ...marks.map(([each, label]) => ({ id: `cache-fusion-${each}`, label: cacheWords[label], checked: fusion === each, disabled: editing.pending, run: () => mark(each, color) })),
+      { id: 'cache-color-output', label: cacheWords['Render Cache Color Output'], checked: color, disabled: editing.pending, run: () => mark(fusion, !color) },
+      { id: 'cache-render-selected', label: cacheWords['Render Cache for Selected Clips'], disabled: cacheBusy, run: () => renderCache({ clips: chosen }) },
+    ];
+  };
+  // The render cache items of the Playback menu (pp. 200-205): the mode of the project, the pause of the work done unasked, and a
+  // render of the cache between In and Out or of the clips chosen. The settings are asked of the engine as the menu opens.
+  const openPlaybackMenu = (anchor: HTMLElement) => {
+    const box = anchor.getBoundingClientRect();
+    const failed = (error: unknown) => editing.setProblem(refusalText(error, words.hint.studio));
+    callEngine(bridge, 'cache.status').then(status => {
+      const settings = status.settings ?? {};
+      const mode: CacheMode = settings.mode ?? 'smart';
+      const paused = status.background.paused;
+      const modes = [['off', 'Render Cache: Off'], ['smart', 'Render Cache: Smart'], ['user', 'Render Cache: User']] as const;
+      const { in: from, out: to } = editing.marks;
+      const chosen = [...editing.selected];
+      setHeaderMenu({ x: box.left, y: box.bottom, label: cacheWords['Playback'], items: [
+        ...modes.map(([each, label]) => ({ id: `cache-mode-${each}`, label: cacheWords[label], checked: mode === each, disabled: editing.pending,
+          run: () => void editing.edit([{ op: 'set_cache_settings', settings: writtenCacheSettings({ ...settings, mode: each }) ?? {} }]) })),
+        { id: 'cache-pause', label: cacheWords['Pause background caching'], checked: paused, run: () => {
+          storeCacheMachine({ ...storedCacheMachine(), paused: !paused });
+          callEngine(bridge, 'background.pause', { paused: !paused }).catch(failed);
+        } },
+        { id: 'cache-render-in-out', label: cacheWords['Render Cache Between In and Out'], disabled: cacheBusy || from === null || to === null || to <= from,
+          run: () => { if (from !== null && to !== null) renderCache({ from, to }); } },
+        { id: 'cache-render-chosen', label: cacheWords['Render Cache for Selected Clips'], disabled: cacheBusy || chosen.length === 0, run: () => renderCache({ clips: chosen }) },
+      ] });
+    }, failed);
+  };
+  // The bar is drawn again only where what it shows changes: it is given one function, which opens the menu as it is now.
+  const playbackMenu = useRef(openPlaybackMenu); playbackMenu.current = openPlaybackMenu;
+  const onPlaybackMenu = useCallback((anchor: HTMLElement) => playbackMenu.current(anchor), []);
   const clipItems = (clip?: string): TrackMenu['items'] => {
     const items = editing.clipboard.items(clip);
     const found = clip && timeline ? clipLocations(timeline).get(clip) : undefined;
     if (!clip || !found) return items;
     return [...items, { id: 'rename-clip', label: mt('Rename Clip'), disabled: found.track.locked || editing.pending, run: () => setRenaming(clip) },
       ...(toggleRetime && found.clip.source.kind === 'media' ? [{ id: 'retime-controls', label: t('Retime Controls'), run: () => toggleRetime([clip]) }] : []),
-      ...aligning.items(editing.selected, editing.pending)];
+      ...aligning.items(editing.selected, editing.pending),
+      ...cacheItems(clip)];
   };
   // What a multicam clip adds to the menu: Switch Multicam Clip Angle, Flatten Multicam Clip, Open in Timeline and Match Frame.
   const multicamItems = (clip: string): MenuItem[] => (!multicamActions || !timeline ? [] : multicamMenu({ timeline, clip, selected: [...editing.selected], frame: shown,
@@ -661,7 +718,7 @@ export function Timeline({ timeline, media, bridge, session, revision, frame, pl
     onPointerMove={event => { if (drag.current) { const frame = at(event); drag.current.frame = frame; setHeld({ frame, dragging: true }); scrub.drag(frame); } else if (!readOnly) editing.pointerMove(event); }}
     onPointerUp={event => { release(event); if (!readOnly) editing.pointerUp(event); }} onPointerCancel={event => { release(event, true); editing.cancel(); }} onLostPointerCapture={editing.cancel}>
     {!overview && !readOnly && <Toolbar name={timeline?.name ?? labels.title} tool={editing.tool} snapping={editing.snapping} linked={editing.linked} follow={follow}
-      onTool={editing.chooseTool} onSnapping={editing.setSnapping} onLinked={editing.setLinked} onZoom={zoom} onFit={fit} onFollow={setFollow} onEditMenu={openEditMenu} hideFollow={scrolling !== undefined} curves={curvesOpen} onCurves={onCurves} />}
+      onTool={editing.chooseTool} onSnapping={editing.setSnapping} onLinked={editing.setLinked} onZoom={zoom} onFit={fit} onFollow={setFollow} onEditMenu={openEditMenu} onPlaybackMenu={onPlaybackMenu} hideFollow={scrolling !== undefined} curves={curvesOpen} onCurves={onCurves} />}
     {headerMenu && <CoveringMenu menu={headerMenu} onClose={closeMenu} />}
     {menu && (menu.clipboard ? <CoveringMenu menu={{ ...menu, label: words.label.studio.page.edit }} onClose={closeMenu} /> : <TimelineMenu menu={menu} onClose={closeMenu} />)}
     {timeline && opened && <MarkerDialog key={opened.key} shown={opened} clock={clock ?? timeline.rate}
@@ -670,11 +727,13 @@ export function Timeline({ timeline, media, bridge, session, revision, frame, pl
     {timeline && renamed && <RenameClip key={renamed.id} name={renamed.name ?? null} fallback={mediaName(renamed)}
       onDone={name => void editing.edit([{ op: 'set_clip', timeline: timeline.id, id: renamed.id, name }])} onClose={() => setRenaming(null)} />}
     {aligning.status}
+    {!overview && <CacheJobBar rendering={cacheRendering} />}
     {editing.problem && <div className="timeline-problem" role="alert"><span>{editing.problem}</span><button type="button" className="icon-btn" aria-label={words.label.close} onClick={() => editing.setProblem(null)}><X size={14} /></button></div>}
     {!timeline ? <p className="caption timeline-empty">{words.hint.studio.timeline.empty}</p> : <div ref={scroll} className="timeline-scroll" onScroll={onScroll}>
       <div className="timeline-content" style={{ width: total, minHeight: RULER_HEIGHT + tracks.reduce((sum, track) => sum + (heights[track.id] ?? trackHeight) + (keyHeights.get(track.id) ?? 0), 0), '--scale': view.scale } as CSSProperties}>
         <div className="timeline-ruler-row"><Ruler rate={clock ?? timeline.rate} scale={view.scale} from={from} to={to}
           frame={shown} last={last} onDown={down} onSeek={onSeek} />
+          <CacheBandsView bands={cacheBands} scale={view.scale} from={from} to={to} />
           {automationRange&&<span className="automation-active-range" style={{left:HEADER_WIDTH+automationRange.from*view.scale,width:(automationRange.to-automationRange.from)*view.scale}}/>}
           {editing.marks.in !== null && <span className="timeline-mark" data-edge="in" style={{ left: HEADER_WIDTH + editing.marks.in * view.scale }} />}
           {editing.marks.out !== null && <span className="timeline-mark" data-edge="out" style={{ left: HEADER_WIDTH + editing.marks.out * view.scale }} />}

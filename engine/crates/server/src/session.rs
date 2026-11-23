@@ -183,6 +183,9 @@ pub struct Engine {
     /// The cache folder of the project: the store of the render cache and its room
     /// (`crate::cache_room`).
     cache_folder: crate::cache_room::Shared,
+    /// What fills the render cache apart from the monitor, tells which frames are cached, and
+    /// makes the renders of the cache asked for (`crate::cache_render`).
+    cache_render: crate::cache_render::Renderer,
     /// The project as `project.get` answers it, written once for a revision (`got`).
     got: got::Shared,
 }
@@ -407,6 +410,7 @@ impl Engine {
             Arc::clone(&renders),
             library.clone(),
         )));
+        let cache_graphics = Arc::clone(&graphics);
         let transport = Transport::new(
             headless,
             setup,
@@ -442,11 +446,49 @@ impl Engine {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .store();
+        // What fills it apart from the monitor while the user is there, and tells the desktop
+        // which frames are cached (plan of phase 6, RC7, RC9, RC12, RC19).
+        let cache_hub = crate::cache_render::Hub::new(Arc::new(crate::cache_room::ProjectMarks), {
+            let state = Arc::clone(&state);
+            Arc::new(move |method: &str, params: &serde_json::Value| {
+                tell_named(&state, method, params, limits);
+            })
+        });
+        cache_folder
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .set_live({
+                let hub = Arc::clone(&cache_hub);
+                Arc::new(move |project: &Project| hub.live(project))
+            });
+        let cache_render = match &store {
+            Some(store) => crate::cache_render::Renderer::start(crate::cache_render::Setup {
+                hub: Arc::clone(&cache_hub),
+                store: Arc::clone(store),
+                volume: Arc::new(crate::volume::SystemVolume),
+                permit: background.clone(),
+                graphics: cache_graphics,
+                luts: luts.clone(),
+                looks: crate::cache_render::Looks {
+                    playhead: Box::new({
+                        let transport = transport.clone();
+                        move || transport.timeline_frame()
+                    }),
+                    busy: Box::new({
+                        let transport = transport.clone();
+                        let queue = Arc::clone(&queue);
+                        move || transport.monitors_playing() || queue.running()
+                    }),
+                },
+            }),
+            None => crate::cache_render::Renderer::idle(Arc::clone(&cache_hub)),
+        };
         if let Some(store) = store {
             transport.use_cache(Some(crate::play::cache::Cache {
                 store,
                 marks: Arc::new(crate::cache_room::ProjectMarks),
                 volume: Arc::new(crate::volume::SystemVolume),
+                hub: Some(cache_hub),
             }));
         }
         proxies.start(
@@ -496,6 +538,7 @@ impl Engine {
             yielded: Arc::new(Notify::new()),
             background,
             cache_folder,
+            cache_render,
             got: got::Shared::default(),
         }
     }
@@ -508,6 +551,11 @@ impl Engine {
     /// The cache folder of the project (`crate::cache_room`).
     pub(crate) fn cache_folder(&self) -> &crate::cache_room::Shared {
         &self.cache_folder
+    }
+
+    /// What fills the render cache apart from the monitor (`crate::cache_render`).
+    pub(crate) fn cache_render(&self) -> &crate::cache_render::Renderer {
+        &self.cache_render
     }
 
     /// What is told when the engine is to end, having yielded the project.
@@ -532,6 +580,7 @@ impl Engine {
         // Before the exports: the job of the queue that they cancel is kept as interrupted.
         self.queue.stop();
         self.renders.stop();
+        self.cache_render.stop();
         self.transport.stop();
         self.analysis.stop();
         self.proxies.stop();
@@ -1902,6 +1951,9 @@ async fn dispatch(
         }
         _ if crate::cache_room::is_method(method) => {
             crate::cache_room::call(engine, connection, id, method, params).await
+        }
+        _ if crate::cache_render::is_method(method) => {
+            crate::cache_render::call(engine, connection, id, method, params).await
         }
         _ if overview::is_method(method) => {
             overview::call(engine, connection, id, method, params).await

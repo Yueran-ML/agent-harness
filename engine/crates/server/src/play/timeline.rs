@@ -2272,13 +2272,9 @@ impl Worker {
                         None
                     }
                 };
-                let wanted = marks.zip(indexed.clip(&clip)).and_then(|(marks, found)| {
-                    super::cache::kept_as(
-                        marks.mode(&project),
-                        marks.mark(&project, found),
-                        marks.compositions_in_user_mode(&project),
-                    )
-                });
+                let wanted = indexed
+                    .clip(&clip)
+                    .and_then(|found| self.cache.wanted(table, &project, found));
                 if made.is_some() {
                     cache_hits += 1;
                 } else if let Some(kind) = wanted {
@@ -2522,6 +2518,9 @@ impl Worker {
         self.status.shown = Some(frame);
         self.status.exact = exact;
         self.status.late += u64::from(late && self.status.playing);
+        if late && self.status.playing {
+            self.cache.late(table.as_deref(), &clips);
+        }
         self.status.cache = super::cache::told(cache_hits, cache_misses);
         self.status.source = Some(match (original, proxy) {
             (true, true) => Source::Mixed,
@@ -3356,6 +3355,8 @@ mod colour;
 mod fused;
 #[cfg(test)]
 mod grades;
+#[cfg(test)]
+mod rendered;
 
 #[cfg(test)]
 mod tests {

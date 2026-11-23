@@ -228,6 +228,10 @@ const PAGE_METHODS = new Set([
   // none; clips of a timeline aligned (Auto Align Clips), recordings synced with their pictures (Auto Sync Audio), and a sync by
   // sound cancelled, all by ids.
   'multicam.create', 'multicam.viewer', 'timeline.auto_align', 'media.auto_sync_audio', 'sync.cancel',
+  // Work done unasked and the render cache (PROTOCOL.md, "Render cache"): whether the user is there, the pause, the room of the
+  // caches and their cleaning, the bands under the ruler, and a render of the cache asked for. They name clips by their ids and
+  // frames, and no file: the folder of the caches is the project's.
+  'app.presence', 'background.pause', 'cache.status', 'cache.budget', 'cache.clean', 'cache.bands', 'cache.render', 'cache.cancel',
   'transport.load', 'transport.play', 'transport.pause', 'transport.seek', 'transport.step', 'transport.state', 'transport.proxies',
   'view.place', 'view.show', 'timeline.duration', 'media.thumbnail', 'media.waveform', 'render.cancel',
   // What the Sync Bin of the Cut page shows: the media in sync with the clip under the playhead of a timeline, named by ids.

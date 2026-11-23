@@ -89,6 +89,14 @@ describe('the TS mirror of the protocol', () => {
     expect(methods).toContain('raw.configure');
     expect(keysOf('PageMethods').has('raw.configure')).toBe(true);
     expect(electron).toContain(`'raw.configure'`);
+    // The bands of the render cache and a render of it asked for, which the timeline calls and the shell lets through.
+    for (const method of ['cache.bands', 'cache.render', 'cache.cancel', 'background.pause', 'cache.status']) {
+      expect(methods, method).toContain(method);
+      expect(keysOf('PageMethods').has(method), method).toBe(true);
+      expect(electron, method).toContain(`'${method}'`);
+    }
+    expect(notifications).toContain('cache.changed');
+    expect(notifications).toContain('cache.progress');
     expect(notifications).toContain('automation.written');
     expect(cells('| `trim` | `edge:in\\|out` |')).toEqual(['`trim`', '`edge:in\\|out`']);
   });

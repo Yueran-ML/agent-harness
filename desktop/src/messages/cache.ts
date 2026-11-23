@@ -49,6 +49,26 @@ const entries = {
   'Refresh': ['刷新', '再読み込み'],
   // The switch of the Deliver page.
   'Use render cached images': ['使用渲染缓存的图像', 'レンダーキャッシュの画像を使用'],
+  // The Playback menu of the timeline, and the right-click menu of a clip.
+  'Playback': ['播放', '再生'],
+  'Render Cache: Off': ['渲染缓存：关闭', 'レンダーキャッシュ：オフ'],
+  'Render Cache: Smart': ['渲染缓存：智能', 'レンダーキャッシュ：スマート'],
+  'Render Cache: User': ['渲染缓存：用户', 'レンダーキャッシュ：ユーザー'],
+  'Render Cache Fusion Output: Auto': ['渲染缓存 Fusion 输出：自动', 'レンダーキャッシュ Fusion 出力：自動'],
+  'Render Cache Fusion Output: On': ['渲染缓存 Fusion 输出：开', 'レンダーキャッシュ Fusion 出力：オン'],
+  'Render Cache Fusion Output: Off': ['渲染缓存 Fusion 输出：关', 'レンダーキャッシュ Fusion 出力：オフ'],
+  'Render Cache Color Output': ['渲染缓存调色输出', 'レンダーキャッシュのカラー出力'],
+  'Render Cache for Selected Clips': ['为所选片段生成渲染缓存', '選択したクリップのレンダーキャッシュを生成'],
+  'Render Cache Between In and Out': ['为入点到出点之间生成渲染缓存', 'インからアウトまでのレンダーキャッシュを生成'],
+  // The bands under the ruler, and a render of the cache asked for.
+  'Render cache of the clips': ['片段的渲染缓存', 'クリップのレンダーキャッシュ'],
+  'Render cache after every layer': ['所有图层之后的渲染缓存', 'すべてのレイヤーの後のレンダーキャッシュ'],
+  'Cached': ['已缓存', 'キャッシュ済み'],
+  'Not cached yet': ['尚未缓存', 'まだキャッシュされていません'],
+  'Rendering cache': ['正在生成渲染缓存', 'レンダーキャッシュを生成中'],
+  'Waiting for the studio to come to the front': ['等待工作室回到前台', 'スタジオが前面に戻るのを待機中'],
+  'Render cache could not be rendered': ['渲染缓存未能生成', 'レンダーキャッシュを生成できませんでした'],
+  'Stop rendering cache': ['停止生成渲染缓存', 'レンダーキャッシュの生成を停止'],
 } as const;
 
 export type CacheText = keyof typeof entries;

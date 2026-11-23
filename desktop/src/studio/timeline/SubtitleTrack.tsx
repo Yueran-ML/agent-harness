@@ -68,7 +68,7 @@ export function AddSubtitleTrack({ onAdd, disabled }: { onAdd: (language: string
 }
 
 /** What a right-click on the timeline offers: its items, and where it was asked for. */
-export interface TrackMenu { x: number; y: number; items: { id: string; label: string; disabled?: boolean; run: () => void }[] }
+export interface TrackMenu { x: number; y: number; items: { id: string; label: string; disabled?: boolean; checked?: boolean; run: () => void }[] }
 
 /**
  * The menu of a right-click on the timeline, as DaVinci Resolve's: on the header of a track, Add

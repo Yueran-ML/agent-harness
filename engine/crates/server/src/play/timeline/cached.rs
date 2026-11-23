@@ -49,6 +49,7 @@ fn cached_monitor(dir: &Path, marks: Arc<dyn Marks>) -> (Worker, Arc<Mutex<Store
         store: Arc::clone(&store),
         marks,
         volume: Arc::new(Roomy),
+        hub: None,
     }));
     (monitor, store)
 }

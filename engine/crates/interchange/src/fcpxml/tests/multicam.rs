@@ -106,7 +106,7 @@ fn with_multicams() -> ir::Timeline {
 }
 
 /// The `mc-source`s of an `mc-clip`: the angle and what is taken of it, of each.
-fn sources<'a>(clip: Node<'a>) -> Vec<(&'a str, &'a str)> {
+fn sources(clip: Node<'_>) -> Vec<(&str, &str)> {
     named(clip, "mc-source")
         .into_iter()
         .map(|source| {

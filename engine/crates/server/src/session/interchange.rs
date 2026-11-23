@@ -983,6 +983,7 @@ mod tests {
             path: None,
             replace: false,
             luts: None,
+            flatten: false,
         };
         // The gain of the first clip, which a CDL says exactly where Lum Mix is 0.
         let grade = {
@@ -1062,6 +1063,7 @@ mod tests {
             path: None,
             replace: false,
             luts: None,
+            flatten: false,
         };
         // The one clip of picture that is graded, named by the timeline and the clip.
         let (written, notes) = luts_of(&project, dir.path(), &places, &asked, dir.path()).unwrap();

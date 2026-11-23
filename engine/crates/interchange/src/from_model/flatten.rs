@@ -536,7 +536,8 @@ fn outer_markers(rate: Rate, clip: &Clip, made: &Clip, run: &Run) -> Vec<Marker>
 #[cfg(test)]
 mod tests {
     use columbina_model::{
-        Alignment, Timecode, Timeline as ModelTimeline, TrackKind, TransitionKind,
+        Alignment, Angle, Multicam, SyncBy, Timecode, Timeline as ModelTimeline, TrackKind,
+        TransitionKind,
     };
     use serde_json::json;
 
@@ -575,6 +576,17 @@ mod tests {
                 100,
             )]),
         ];
+        // A multicam clip of one angle, its picture `V1` and its sound `A1`: a clip is cut from
+        // no other timeline.
+        angles.multicam = Some(Multicam {
+            angles: vec![Angle {
+                name: "Wide".into(),
+                video: Some("V1".into()),
+                audio: Some("A1".into()),
+            }],
+            sync: SyncBy::Timecode,
+            bin: None,
+        });
         angles
     }
 

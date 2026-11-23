@@ -178,8 +178,8 @@ fn moves(
                 continue;
             }
         };
-        // The clip shows its media at `in + (s − start) / rate` at frame s; the reference's
-        // media lies `lag` after its own: they run in step where the starts differ by
+        // The clip shows its media at `in + (s − start) / rate` at frame s, and its media
+        // starts `lag` after the reference's: they run in step where the starts differ by
         // `(in − in of the reference + lag) × rate`.
         let apart = i128::from(flicks_of(clip.source_in))
             - i128::from(flicks_of(reference.source_in))
@@ -407,7 +407,7 @@ fn finished(
                 .iter()
                 .map(|(clip, why)| json!({"clip": clip, "reason": why}))
                 .collect();
-            sync_job::refused("timeline.auto_align", &fault, told)
+            sync_job::refused("timeline.auto_align", &fault, &told)
         }
     }
 }

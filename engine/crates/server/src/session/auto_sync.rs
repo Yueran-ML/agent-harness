@@ -388,7 +388,7 @@ fn finished(plan: &Plan, teller: &Teller, kind: Kind, pairs: &[Pair], read: &[Un
             done["method"] = json!("media.auto_sync_audio");
             done
         }
-        Err(fault) => sync_job::refused("media.auto_sync_audio", &fault, told(plan, &unsynced)),
+        Err(fault) => sync_job::refused("media.auto_sync_audio", &fault, &told(plan, &unsynced)),
     }
 }
 

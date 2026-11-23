@@ -597,7 +597,7 @@ pub(super) fn cancel(params: Option<&RawValue>) -> Result<Value, Fault> {
 
 /// How a job of `method` ended whose transaction was refused, with why and the media that were
 /// not synced (`told`).
-pub(super) fn refused(method: &str, fault: &Fault, told: Vec<Value>) -> Value {
+pub(super) fn refused(method: &str, fault: &Fault, told: &[Value]) -> Value {
     json!({
         "state": "failed",
         "method": method,

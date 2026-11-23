@@ -350,7 +350,7 @@ fn added(project: &Project, made: &MakeMulticam) -> Result<Vec<Change>, Fault> {
 }
 
 /// What `multicam.create` answers, or its job tells as it is done, of the transaction `result`.
-fn answer(result: &PreparedResult, unsynced: Vec<Value>, alignments: Vec<Value>) -> Value {
+fn answer(result: &PreparedResult, unsynced: &[Value], alignments: &[Value]) -> Value {
     json!({
         "revision": result.revision,
         "done": result.done,
@@ -381,12 +381,12 @@ fn finished(plan: &Plan, teller: &Teller, kind: Kind, found: Found) -> Value {
     let made = plan.made(&starts);
     match teller.apply(kind, plan.revision, |project| added(project, &made)) {
         Ok(result) => {
-            let mut done = answer(&result, told, plan.alignments(&placed));
+            let mut done = answer(&result, &told, &plan.alignments(&placed));
             done["state"] = json!("done");
             done["method"] = json!("multicam.create");
             done
         }
-        Err(fault) => sync_job::refused("multicam.create", &fault, told),
+        Err(fault) => sync_job::refused("multicam.create", &fault, &told),
     }
 }
 
@@ -485,13 +485,13 @@ pub(super) async fn create(
     if let Some(due) = result.due {
         tell_when_due(engine, due);
     }
-    let line = rpc::result_line(id, &answer(&result, told, plan.alignments(&placed)));
+    let line = rpc::result_line(id, &answer(&result, &told, &plan.alignments(&placed)));
     Ok(engine.finish(state, connection, line))
 }
 
 #[cfg(test)]
 mod tests {
-    use columbina_model::Project;
+    use columbina_sync::ANALYSIS_RATE;
 
     use super::*;
 

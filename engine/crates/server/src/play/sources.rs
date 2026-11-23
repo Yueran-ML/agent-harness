@@ -456,6 +456,8 @@ impl Sources {
         shown: Option<(u32, u32)>,
     ) -> Result<Option<Read>, MediaError> {
         let mut short_proxy = None;
+        // A proxy of camera raw developed with settings that are no longer in force is not read.
+        let proxies = proxies && crate::proxy::current(project, media);
         if let Some(mut input) = proxies.then(|| Input::of(media, true)).flatten() {
             let failed = {
                 let pool = self.lock();

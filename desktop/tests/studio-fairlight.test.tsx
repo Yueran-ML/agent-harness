@@ -216,9 +216,9 @@ it('requests an explicit non-default stream and never draws an unrelated wavefor
   const sound = clip('mapped', 0, 100, { channels: [{ source: { stream: 3, channel: 0 } }, { source: [{ stream: 1, channel: 0 }, { stream: 3, channel: 1 }] }] });
   render(<ChannelLanes clip={sound} track={song().tracks[1]} media={{ ...media, facts: { ...media.facts, audio: { ...media.facts.audio!, streams: [{ index: 3, channels: 2, layout: 'stereo' }] } } }} rate={{ num: 25, den: 1 }} scale={4} from={0} to={100} waves={waves} gain={1} />);
   await settle();
-  expect(bridge.call).toHaveBeenCalledWith('media.waveform', { media: 'm1', stream: 3 }, { expectedSession: 1 });
+  expect(bridge.call).toHaveBeenCalledWith('media.waveform', { media: 'm1', stream: 3, from: 0, to: 30000 }, { expectedSession: 1 });
   expect(bridge.call).toHaveBeenCalledTimes(2);
-  expect(bridge.call).toHaveBeenCalledWith('media.waveform', { media: 'm1', mix: [{ stream: 1, channel: 0 }, { stream: 3, channel: 1 }] }, { expectedSession: 1 });
+  expect(bridge.call).toHaveBeenCalledWith('media.waveform', { media: 'm1', mix: [{ stream: 1, channel: 0 }, { stream: 3, channel: 1 }], from: 0, to: 30000 }, { expectedSession: 1 });
   expect(screen.queryByText('Mixed waveform unavailable')).toBeNull();
   expect(document.querySelector('[data-channel="1"] svg')).toBeNull(); waves.disconnect();
 });
@@ -386,7 +386,7 @@ it.each([en, zhCN, ja])(
         rate={{ num: 25, den: 1 }} scale={4} from={0} to={100} waves={waves} gain={1} /></Words.Provider>);
       await settle();
       expect(bridge.call).toHaveBeenCalledExactlyOnceWith('media.waveform', {
-        media: media.id, ...(format === '5.1' ? {} : { remix: format === 'mono' ? 1 : 2 }),
+        media: media.id, ...(format === '5.1' ? {} : { remix: format === 'mono' ? 1 : 2 }), from: 0, to: 30000,
       }, { expectedSession: 1 });
       view.unmount(); waves.disconnect();
     }
@@ -400,7 +400,7 @@ it('keeps directly corresponding automatic mono, stereo and SMPTE waveforms', as
       media={{ ...media, facts: { ...media.facts, audio: { ...media.facts.audio!, channels } } }}
       rate={{ num: 25, den: 1 }} scale={4} from={0} to={100} waves={waves} gain={1} />);
     await settle();
-    expect(bridge.call).toHaveBeenCalledWith('media.waveform', { media: 'm1' }, { expectedSession: 1 });
+    expect(bridge.call).toHaveBeenCalledWith('media.waveform', { media: 'm1', from: 0, to: 30000 }, { expectedSession: 1 });
     expect(document.querySelectorAll('.timeline-waveform')).toHaveLength(channels);
     expect([...document.querySelectorAll('.timeline-waveform')].map(node => node.getAttribute('viewBox')))
       .toEqual(Array.from({ length: channels }, (_, i) => `0 ${i * 60 / channels + 2} 400 ${60 / channels}`));

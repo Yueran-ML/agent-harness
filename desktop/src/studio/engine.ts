@@ -2693,7 +2693,7 @@ export interface PageMethods {
   'timeline.sync_bin': import('./cut/synced').SyncBin;
   'media.thumbnail': { width: number; height: number; png: string };
   'media.metadata': MediaMetadata;
-  'media.waveform': { rate: number; channels: number; peaks: string } | { pending: true };
+  'media.waveform': { rate: number; channels: number; peaks: string; from?: number; to?: number } | { pending: true };
   'luts.list': LutLibrary;
   // The plugins that read camera raw, each as it can be used or why not (PROTOCOL.md, "Plugins"): it names no file of a project.
   'plugins.list': PluginsListed;
@@ -2846,8 +2846,8 @@ export interface EngineNotifications {
   'transport.state': TransportState;
   'engine.yielding': { to: 'desktop' };
   'media.proxy': ProxyEvent;
-  /** The waveform of media, or of one of its streams, is made: ask for it again. */
-  'media.waveform': { media: string; stream?: number; mix?: ChannelSource[]; remix?: number };
+  /** The waveform of media, or of one of its streams, is made (or the chunk of its bins `from`–`to`): ask for it again. */
+  'media.waveform': { media: string; stream?: number; mix?: ChannelSource[]; remix?: number; from?: number; to?: number };
   'render.progress': RenderProgress;
   /** The render queue, each time its table or whether it runs changes: the one of the greatest serial is kept. */
   'render.queue.changed': import('./render/queue').RenderQueue;

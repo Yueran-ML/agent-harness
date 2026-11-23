@@ -558,7 +558,10 @@ fn answer(
             if params.is_some_and(|params| params.get().trim() != "null") {
                 let _: Nothing = rpc::params(method, "none, or {}", params)?;
             }
-            Ok(locked(folder).status(&SystemVolume, &permit.answer(now)))
+            let mut status = locked(folder).status(&SystemVolume, &permit.answer(now));
+            // The settings of the cache of the project, for the Playback menu of the timeline.
+            status["settings"] = json!(project.cache);
+            Ok(status)
         }
     }
 }

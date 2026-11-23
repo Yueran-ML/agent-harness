@@ -9212,17 +9212,59 @@ deleted for room.
 |---|---|---|
 | `app.presence` | `{"front": true, "idle_ms": 1200}` | `{"allowed": bool, "why": null \| "not_told" \| "stale" \| "behind" \| "away" \| "busy" \| "paused", "paused": bool}`: whether work unasked may be done now, and why not |
 | `background.pause` | `{"paused": true}` | as `app.presence` |
-| `cache.status` | none | `{"dir": "<project>/cache", "used": {"render": n, "proxies": n, "thumbnails": n, "waveforms": n, "other": n}, "counted": n, "project_bytes": n, "free_bytes": n, "volume_free": n \| null, "full": bool, "background": {"allowed", "why", "paused"}}`: bytes; `counted` is what takes of the room (the entries and the proxies); `full` where no entry may be written now |
+| `cache.status` | none | `{"dir": "<project>/cache", "used": {"render": n, "proxies": n, "thumbnails": n, "waveforms": n, "other": n}, "counted": n, "project_bytes": n, "free_bytes": n, "volume_free": n \| null, "full": bool, "background": {"allowed", "why", "paused"}, "settings": {…}}`: bytes; `counted` is what takes of the room (the entries and the proxies); `full` where no entry may be written now; `settings`, the `cache` of the project as it is written |
 | `cache.budget` | `{"project_bytes"?: n, "free_bytes"?: n}` | as `cache.status`; the room is made at once |
 | `cache.clean` | `{"what": "render" \| "render_unused" \| "proxies_unused" \| "analysis" \| "all"}` | `{"deleted": n, "bytes": n}` and what `cache.status` answers, beside them |
 
 `cache.clean` deletes: `render`, every entry of the render cache (Delete Render Cache > All);
-`render_unused`, the entries that no timeline of the project asks for (> Unused; until the
-engine keeps the keys of its timelines, every entry is taken as asked for, and none is deleted so);
-`proxies_unused`, the files of `proxies` that no media names; `analysis`, the thumbnails and
-the waveforms, which are made again when they are asked for; `all`, the four. An entry that is
-being read is not deleted. A `project_bytes` below 1 GiB or a `free_bytes` above 1 TiB is
-refused (`-32602`).
+`render_unused`, the entries that no timeline of the project asks for (> Unused): by the keys of
+every timeline of the project as it is now, drawn as the timeline monitor draws them (until the
+monitor has made the keys of a timeline once since the engine started, every entry is taken as
+asked for, and none is deleted so); `proxies_unused`, the files of `proxies` that no media names;
+`analysis`, the thumbnails and the waveforms, which are made again when they are asked for; `all`,
+the four. An entry that is being read is not deleted. `cache.budget` brings the cache within the
+room at once, the entries that no timeline asks for first, by the same keys. A `project_bytes`
+below 1 GiB or a `free_bytes` above 1 TiB is refused (`-32602`).
+
+**Filled in the background.** While work done unasked is allowed (above), neither monitor plays
+and no job of the render queue runs, the engine makes the pictures that the cache wants of the
+timeline that the timeline monitor has loaded and that the cache lacks, the nearest the playhead
+first, then outward. It makes them of the clips that have a composition, as the monitor writes
+the frame where playback stops: in `user` mode those marked `on`, and the others where
+`user_fusion_effects` is on; in `smart` mode those marked `on`, and those left `auto` that are
+heavy: whose composition draws a picture of its own (its `MediaOut` does not take its picture
+straight from a `MediaIn`) or whose stabilizer has its analysis, and whose frames take at least
+half the length of a frame of the timeline to make (a frame is stored only where it did; a clip
+is judged on its first 3 frames, and taken as heavy at once where the timeline monitor drew a
+frame of it late while playing); never those marked `off`. It draws with a compositor and
+decoders of its own, after the monitors and the exports that wait for the card, one frame at a
+time, and lets go of what it holds on the card after 30 s with nothing to do. A frame being made
+is dropped where the work is no longer allowed (the user being at work only keeps the next frame
+from starting). It writes as the monitor does, in `format`, within the room; where there is no
+room, it stops for a minute.
+
+The engine tells which frames of the timeline loaded are cached as two bands, as Resolve draws
+them under the ruler: blue over the frames that are cached, red over those that the cache wants
+and lacks, and nothing over a frame that it does not want. `clip` is of the pictures of the
+clips that the cache wants, as above (a frame of two such clips is red where either lacks its
+picture); `span` is of the frames of the clips marked `color_output`, after every layer (where
+the mode is not `off`). The bands are told whole, and only when they changed, at most every
+250 ms. A render asked for (`cache.render`, Render Cache for the selected clips or between In
+and Out) makes the frames that it names of every clip that has a composition and is not marked
+`off`, whatever the mode, as the user's (deleted for room last); it does not wait for the user to
+stop working nor for the pause, but waits while the window of the studio is not in front
+(`paused`). One runs at a time.
+
+| method | params |
+|---|---|
+| `cache.changed` | `{"timeline": "t1", "revision": n, "clip": [{"from": n, "to": n, "cached": bool}], "span": [{"from": n, "to": n, "cached": bool}]}`: the bands of the timeline loaded; each run is of the frames from `from` to the one before `to`, in order |
+| `cache.progress` | `{"job": "cache-1", "state": "running" \| "paused" \| "done" \| "cancelled" \| "failed", "done": n, "total": n \| null, "message": null \| "the render cache is full"}`: how far a render asked for is, at most every 250 ms and at each change of its state; `total` is known once the keys of the timeline are made |
+
+| method | params | result |
+|---|---|---|
+| `cache.bands` | none | what `cache.changed` told last, or `null` |
+| `cache.render` | `{"clips"?: ["c1"], "from"?: 0, "to"?: 100}` (the clips, the frames from `from` to the one before `to`, or both; every clip that has a composition where neither is given) | what `cache.progress` tells of the render started; refused (`-32001`) while one asked for before is not over, or where the cache of the project could not be opened; `-32602` where `to` is not after `from` |
+| `cache.cancel` | `{"job": "cache-1"}` | as `cache.progress`, `cancelled`; the frame being made is dropped. `-32602` of a render not known |
 
 ## The protocol of plugins
 

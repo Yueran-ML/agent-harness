@@ -423,7 +423,7 @@ async def test_a_clip_cut_from_another_timeline_tells_its_name_and_the_angle(
 ) -> None:
     desk, fake = studio
     fake.project["media"] = _media(2)
-    angles = {
+    angles: dict[str, Any] = {
         **timeline_of(
             track_of("V1", [clip_of("k1", 0, 500, media="m1")], kind="video"),
             track_of("V2", [clip_of("k2", 0, 500, media="m2")], kind="video"),
@@ -433,8 +433,9 @@ async def test_a_clip_cut_from_another_timeline_tells_its_name_and_the_angle(
         "name": "Interview multicam",
         "multicam": {},
     }
-    angles["tracks"][0]["name"] = "Cam A"
-    angles["tracks"][1]["name"] = "Cam B"
+    tracks = cast(list[dict[str, Any]], angles["tracks"])
+    tracks[0]["name"] = "Cam A"
+    tracks[1]["name"] = "Cam B"
     nested = {
         **clip_of("c1", 0, 100),
         "source": {

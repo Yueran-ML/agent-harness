@@ -106,6 +106,7 @@ __all__ = [
     "StillKeyframes",
     "StillLevel",
     "StillMode",
+    "SyncMethod",
     "Tracking",
     "not_found",
     "program_of",
@@ -273,6 +274,9 @@ SoundAnalysis = Literal[
     "audio.noise_learn",
 ]
 """An analysis of sound that the engine runs as a job (:meth:`Engine.analyze_sound`)."""
+
+SyncMethod = Literal["multicam.create", "timeline.auto_align", "media.auto_sync_audio"]
+"""A sync of media that the engine runs as a job where it reads sound (:meth:`Engine.sync`)."""
 
 RenderState = Literal["running", "done", "failed", "cancelled"]
 """Where a render stands: one that is not ``running`` is over."""
@@ -3728,6 +3732,82 @@ class Engine:
         finally:
             await heard.aclose()
 
+    async def sync(
+        self,
+        method: SyncMethod,
+        params: Mapping[str, Any],
+        *,
+        told: Callable[[dict[str, Any]], object] | None = None,
+    ) -> dict[str, Any]:
+        """Have the engine sync media, and wait for what it made.
+
+        By timecode, marks In or Out, the engine answers at once. By sound (``sync: "sound"`` of
+        ``multicam.create``, ``by: "waveform"`` of the others) it answers a job and reads the
+        sound of each file in the background (PROTOCOL.md, "Sync by sound as a job"); what it
+        tells of the job is followed from before it is asked for. A caller that gives up has
+        the job cancelled, and then nothing is made.
+
+        Args:
+            method: ``multicam.create``, ``timeline.auto_align`` or ``media.auto_sync_audio``.
+            params: Its params, as the protocol says.
+            told: What is called with each ``sync.analysis`` of the job that is ``running``
+                (``read``, ``files``, ``matched``, ``pairs``, ``done``, ``total``).
+
+        Returns:
+            What the method answers: at once, or what ``sync.analysis`` told as the job was
+            ``done`` (the transaction, and what was synced and what was not).
+
+        Raises:
+            EngineError: The engine refused the params, or none of the media could be synced
+                (``unsynced``); the job failed or was cancelled (``data`` is what the engine
+                told of it); or the connection was lost or closed.
+        """
+        heard = self.changes()
+        try:
+            wire = await self._ensure()
+            number, asked = self._sent(wire, method, dict(params))
+            try:
+                # Shielded as render's: a caller that gives up before the job is named still has
+                # it cancelled.
+                answer: object = await asyncio.shield(asked.answer)
+            except asyncio.CancelledError:
+                await self._stopped(asked.answer, "sync.cancel")
+                raise
+            finally:
+                self._asked.pop(number, None)
+            said = cast("dict[str, Any]", answer) if isinstance(answer, dict) else {}
+            job = said.get("job")
+            if not isinstance(job, str):
+                return said
+            try:
+                async for news in heard:
+                    if news.method != "sync.analysis" or news.params.get("job") != job:
+                        continue
+                    state = news.params.get("state")
+                    if state == "running":
+                        if told is not None:
+                            told(news.params)
+                        continue
+                    if state == "done":
+                        return news.params
+                    why = news.params.get("message")
+                    raise EngineError(
+                        f"the sync {job} {state}" + (f": {why}" if isinstance(why, str) else ""),
+                        code=UNEXPECTED,
+                        data=news.params,
+                    )
+            except asyncio.CancelledError:
+                with contextlib.suppress(EngineError, TimeoutError):
+                    async with asyncio.timeout(_STOP_SECONDS):
+                        await self._call("sync.cancel", {"job": job})
+                raise
+            raise EngineError(
+                f"the connection to the engine was closed before the sync {job} ended",
+                code=UNREACHABLE,
+            )
+        finally:
+            await heard.aclose()
+
     async def track(
         self,
         params: Mapping[str, Any],
@@ -3794,7 +3874,8 @@ class Engine:
         """Cancel the job that a request given up on began, if the engine began one.
 
         ``cancel`` is the method that cancels it: ``render.cancel`` for a render,
-        ``audio.cancel`` for an analysis of sound, ``track.stop`` for a track.
+        ``audio.cancel`` for an analysis of sound, ``track.stop`` for a track, ``sync.cancel``
+        for a sync by sound.
 
         This waits for the answer a while, and fails silently: the caller is cancelled already.
         """

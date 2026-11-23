@@ -544,6 +544,11 @@ class Fake:
         self.sound_end = "done"
         self.sound_hold = False
         self.sound_found: dict[str, Any] = {}
+        # Syncs asked (method, params); a sync by sound that is held tells how far it is and
+        # waits to be cancelled; what is told as not synced.
+        self.syncs: list[tuple[str, dict[str, Any]]] = []
+        self.sync_hold = False
+        self.sync_unsynced: list[dict[str, Any]] = []
         self.track_starts: list[dict[str, Any]] = []
         self.track_plans: dict[str, dict[str, Any]] = {}
         self.track_hold = False
@@ -2231,6 +2236,111 @@ class Fake:
         self.jobs[job] = "cancelled"
         self.tell("audio.analysis", {"job": job, "state": "cancelled"})
         return {}
+
+    def multicam_create(self, asking: "Connection", params: dict[str, Any]) -> dict[str, Any]:
+        """A multicam clip of the media, a timeline added at once, or by sound as a job."""
+        return self._sync("multicam.create", asking, params, params.get("sync") == "sound")
+
+    def timeline_auto_align(self, asking: "Connection", params: dict[str, Any]) -> dict[str, Any]:
+        """Clips aligned to the first, each moved by nothing, at once or by waveform as a job."""
+        return self._sync("timeline.auto_align", asking, params, params.get("by") == "waveform")
+
+    def media_auto_sync_audio(self, asking: "Connection", params: dict[str, Any]) -> dict[str, Any]:
+        """A synced clip of the first media, at once or by waveform as a job."""
+        return self._sync("media.auto_sync_audio", asking, params, params.get("by") == "waveform")
+
+    def sync_cancel(self, asking: "Connection", params: dict[str, Any]) -> dict[str, Any]:
+        job = str(params.get("job"))
+        if self.jobs.get(job) != "running":
+            raise RefusedError(
+                -32001, f"there is no sync {job} running", {"reason": "missing", "job": job}
+            )
+        self.jobs[job] = "cancelled"
+        self.tell("sync.analysis", {"job": job, "state": "cancelled"})
+        return {}
+
+    def _sync(
+        self, method: str, asking: "Connection", params: dict[str, Any], by_sound: bool
+    ) -> dict[str, Any]:
+        """What the engine answers of a sync: what it made, or the name of a job."""
+        self.syncs.append((method, copy.deepcopy(params)))
+        if not by_sound:
+            return self._synced(method, str(asking.client), params)
+        job = f"sync-{len(self.syncs)}"
+        self.jobs[job] = "running"
+        asyncio.get_running_loop().call_later(
+            0.01, self._sync_read, job, method, str(asking.client), params
+        )
+        return {"job": job}
+
+    def _sync_read(self, job: str, method: str, by: str, params: dict[str, Any]) -> None:
+        if self.jobs.get(job) != "running":
+            return
+        running = {"read": 1, "files": 2, "matched": 0, "pairs": 1, "done": 1.0, "total": 2.0}
+        self.tell("sync.analysis", {"job": job, "state": "running", **running})
+        if self.sync_hold:
+            return
+        self.jobs[job] = "done"
+        made = self._synced(method, by, params)
+        self.tell("sync.analysis", {"job": job, "state": "done", "method": method, **made})
+
+    def _synced(self, method: str, by: str, params: dict[str, Any]) -> dict[str, Any]:
+        """What a sync makes: a timeline of a multicam clip or of a synced clip, or clips
+        aligned (moved by nothing); with what was not synced."""
+        before = copy.deepcopy(self.project)
+        done: list[dict[str, Any]] = []
+        answer: dict[str, Any] = {"unsynced": copy.deepcopy(self.sync_unsynced)}
+        if method == "timeline.auto_align":
+            clips = cast("list[str]", params.get("clips") or [])
+            answer["reference"] = clips[0] if clips else None
+            answer["aligned"] = [
+                {"clip": clip, "delta": 0, "confidence": 1.0} for clip in clips[1:]
+            ]
+        else:
+            media = cast("list[str]", params.get("media") or [])
+            made = f"t{self.project['next_id']}"
+            self.project["next_id"] += 1
+            timeline: dict[str, Any] = {
+                "id": made,
+                "name": params.get("name") or "Multicam 1",
+                "rate": {"num": 25, "den": 1},
+                "width": 1920,
+                "height": 1080,
+                "sample_rate": 48000,
+                "tracks": [],
+                "multicam": {
+                    "angles": [{"name": f"Angle {n + 1}"} for n in range(len(media))],
+                    "sync": "sound" if params.get("by") == "waveform" else params.get("sync"),
+                    "bin": params.get("bin"),
+                },
+            }
+            self.project["timelines"].append(timeline)
+            done.append({"op": "add_timeline", "timeline": copy.deepcopy(timeline)})
+            if method == "multicam.create":
+                answer["timeline"] = made
+                answer["alignments"] = [
+                    {"media": one, "offset": {"ticks": 0, "scale": 705600000}, "confidence": 1.0}
+                    for one in media
+                ]
+            else:
+                answer["synced"] = [
+                    {
+                        "media": media[0],
+                        "audio": media[-1],
+                        "timeline": made,
+                        "offset": {"ticks": 0, "scale": 705600000},
+                        "confidence": 1.0,
+                    }
+                ]
+        self.changed(by, done, before)
+        return {
+            "revision": self.revision,
+            "done": done,
+            "next_id": self.project["next_id"],
+            "names": {},
+            "clamped": [],
+            **answer,
+        }
 
     def _sound(self, method: str, params: dict[str, Any]) -> dict[str, Any]:
         """Echo analysis requests, including sum targets/candidates; never emulate their DSP."""

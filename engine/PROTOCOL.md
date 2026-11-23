@@ -223,7 +223,10 @@ Before `hello`, every other request is refused with `-32600`.
 | `timeline.sync_bin` | `{"timeline": "t1", "at": 120, "limit"?: 100}` | `{"revision": n, "reference": {"track", "clip", "media", "timecode": {"frame", "nominal"}} \| null, "why"?: "nothing_at" \| "no_timecode", "of"?, "total": k, "media": [{"media", "name", "frame", "at": {"ticks", "scale"}, "camera"?, "angle"?, "current"?: true}, ...]}`: what the Sync Bin shows at frame `at` (see below) |
 | `media.list` | none, or `{"bin"?: "b1" \| "root", "search"?: "text", "offset"?: 0, "limit"?: 200}` | `{"revision": n, "total": k, "media": [media, ...]}`: a page of the media of the project, each as the project writes it (see below) |
 | `timeline.export` | `{"timeline": "t1", "format": "otio" \| "edl" \| "fcpxml" \| "marker_edl" \| "marker_csv" \| "cdl" \| "ccc", "track"?: "V1", "cdl"?: "comments" \| "reference", "path"?: "<file>", "replace"?: false, "luts"?: {"folder": "<folder>"}}` | `{"text": "...", "notes": [note, ...], "beyond": [note, ...]}`, or with `path` `{"path": "<file>", "notes": [...], "beyond": [...]}`; with `luts`, also `"luts": [{"track", "clip", "path"}, ...]`; nothing of the project changes (see Exchanging a timeline with other editors) |
-| `multicam.create` | `{"media": ["m1", "m2"], "sync": "timecode" \| "in" \| "out" \| "sound", "name"?: "Multicam 1", "bin"?: "b1", "angle_names"?: "sequential" \| "angle" \| "camera" \| "name", "same_camera"?: {"reel", "camera", "folder"}, "revision"?: n}` | as `transaction.apply`, and `"timeline": "t3", "unsynced": [{"media", "reason"}, ...]`: a multicam clip of the media, each an angle of its own in the order given, laid on one clock by their timecode (or the time reference of sound alone), their marks in or out, or their sound; one step to undo (see Making a multicam clip) |
+| `multicam.create` | `{"media": ["m1", "m2"], "sync": "timecode" \| "in" \| "out" \| "sound", "name"?: "Multicam 1", "bin"?: "b1", "angle_names"?: "sequential" \| "angle" \| "camera" \| "name", "same_camera"?: {"reel", "camera", "folder"}, "revision"?: n}` | as `transaction.apply`, and `"timeline": "t3", "unsynced": [{"media", "reason"}, ...], "alignments": [{"media", "offset": {"ticks", "scale"}, "confidence"}, ...]`: a multicam clip of the media, each an angle of its own in the order given, laid on one clock by their timecode (or the time reference of sound alone), their marks in or out; one step to undo (see Making a multicam clip). By `sound`, `{"job": "sync-1"}` at once, then `sync.analysis`, whose `done` holds the same (see Sync by sound as a job) |
+| `timeline.auto_align` | `{"timeline": "t1", "clips": ["c1", "c2", ...], "by": "timecode" \| "waveform", "revision"?: n}` | as `transaction.apply`, and `"reference": "c1", "aligned": [{"clip", "delta", "confidence"}, ...], "unsynced": [{"clip", "reason"}, ...]`: Auto Align Clips, the clips moved onto the one of the first track; one step to undo. By `waveform`, `{"job": "sync-2"}` at once, then `sync.analysis` (see Sync by sound as a job) |
+| `media.auto_sync_audio` | `{"media": ["m1", "m2", ...], "by": "timecode" \| "waveform", "audio"?: "append" \| "replace", "bin"?: "b1", "revision"?: n}` | as `transaction.apply`, and `"synced": [{"media", "audio", "timeline", "offset": {"ticks", "scale"}, "confidence"}, ...], "unsynced": [{"media", "reason"}, ...]`: Auto Sync Audio, a synced clip of each picture and the recording that it was synced with; one step to undo. By `waveform`, `{"job": "sync-3"}` at once, then `sync.analysis` (see Sync by sound as a job) |
+| `sync.cancel` | `{"job": "sync-1"}` | `{}`; the job ends `cancelled`, and nothing is made |
 | `timeline.import` | `{"path": "<file>", "format"?: "otio" \| "otioz" \| "edl" \| "fcpxml", "rate"?: {"num": 25, "den": 1}, "start"?: 90000, "name"?: "Reel 2", "revision"?: n, "cdl"?: "apply", "dry"?: false}` | as `transaction.apply`, and `"timeline": "t3", "notes": [note, ...], "beside": {"offline": [...], "left_out": [...]}, "cdls": [{"clip", "cdl", "applied"}, ...], "cdl_references": [{"clip", "id"}, ...]`; one step to undo (see Exchanging a timeline with other editors) |
 | `transaction.apply` | `{"ops": [op_or_edit, ...], "revision": n, "gesture": {"id": "g1", "end": false}}` (`revision`, `gesture` and `end` optional) | `{"revision": n, "done": [op, ...], "next_id": k, "names": {"$a": "c7", ...}, "clamped": [i, ...]}` |
 | `history.undo` | none | `{"revision": n, "done": [op, ...], "next_id": k}`, or `{"revision": n, "done": null}` if there is nothing to undo |
@@ -1003,8 +1006,8 @@ of schema 5 that has one is refused, as one with `photos` is.
   frame 0 of the new timeline, at the rate of the first that moves (else that of the first
   timeline). `timecode` lays each by the timecode of its first frame, or the time reference of
   a file of sound alone; `in` and `out` by its mark, so that the marks meet; `sound` by the
-  shape of its sound (read with the state let go before the transaction, so the call answers
-  once every file was read: there is no progress yet), each pair judged and the surest joined.
+  shape of its sound (read by a job, see Sync by sound as a job), each pair judged and the
+  surest joined.
   Each laid media is an angle, named in order (`Angle 1`), by the `angle` or `camera` of its
   slate, or by its name; it has a track of picture `V<n>` if it moves and one of sound `A<n>` if
   it has sound, its clip starting at the first frame at or after where it was laid, with less
@@ -1015,8 +1018,60 @@ of schema 5 that has one is refused, as one with `photos` is.
   `same_camera` (Detect clips from same camera, each rule `true` or `false`), the media of one
   camera share an angle, one after another on its tracks: those of one reel, of one `camera` of
   their slate, or of one folder, codec, size and rate that do not run together; without it,
-  each media is an angle of its own. Not yet: the clips of an angle are not linked inside, and
-  a sound sync is not a job that can be cancelled.
+  each media is an angle of its own. Not yet: the clips of an angle are not linked inside.
+  `alignments` says where each media laid starts, from the earliest (`offset` in flicks,
+  705600000 a second), and how surely it was joined (`confidence`, 0 to 1; 1 for the one the
+  others are laid about, and by timecode or marks).
+- Sync by sound as a job (`multicam.create` by `sound`, `timeline.auto_align` and
+  `media.auto_sync_audio` by `waveform`): the params are checked against the project as it is,
+  and the call answers `{"job": "sync-<n>"}` at once; the sound of each media is read, mixed to
+  one channel at 8000 samples a second, on a thread of its own. Every connection is told
+  `sync.analysis`: `{job, state: "running", read, files, matched, pairs, done, total}` at most 4
+  times a second (files whose sound was read of all of them, pairs matched of all, seconds of
+  sound read of all), and once how it ended: `{job, state: "done", method, ...}` with what the
+  method answers when it is not a job, made in one transaction at the end (one step to undo);
+  `{job, state: "failed", method?, message, reason?, refused?, unsynced?}` where none could be
+  synced (`reason` `unsynced`) or the transaction was refused (`refused`, as an error of
+  `transaction.apply`: `stale_revision` where the project changed meanwhile and `revision` was
+  given); or `{job, state: "cancelled"}`. `sync.cancel {job}` stops one between two parts of a
+  file or two pairs: it ends `cancelled` and nothing is made; a job that is not running (it
+  ended, or is making what it found) is `-32001` `{"reason": "missing", "job"}`. At most 2 run
+  at once; a third is `-32001` `{"reason": "busy"}`. The features of the sound of each media
+  are kept in the project's `cache/sync`, named by its id and identity as its waveform is: a
+  second sync of it reads none of its sound but short windows (at most 24 of 2 s for a pair
+  that matched) that measure the pair to the sample.
+- Auto Align Clips (`timeline.auto_align`, Reference Manual 20, pp. 809–810): 2 to 64 clips of
+  the timeline, at most one on a track (`same_track`), are aligned to the one whose track comes
+  first in the timeline's list of tracks (`reference`): `timecode` by the timecode of the
+  source of each (that of its media at the clip's In), `waveform` by the sound of its media.
+  Each other clip is moved by whole frames (`move`, its linked clips with it, nothing
+  overwritten: `no_room` refuses the whole) so that it runs in step with the reference; one
+  whose linked clip was moved already, or is the reference, is not moved twice. A clip that
+  cannot be aligned stays where it is and is listed in `unsynced` with `reason`: `not_media`
+  (a title, a colour, a nested clip), `retimed` (a speed other than 100% or speed points),
+  `no_timecode`, `no_audio`, `cannot_read`, `no_overlap` (it shares no time or sound with the
+  reference where it would be moved), `low_confidence` or `silent`. Where the reference itself
+  has no timecode, or no clip can be aligned, the call (or the job) is refused with `unsynced`.
+  `aligned` lists each clip moved and by how many frames (`delta`).
+- Auto Sync Audio (`media.auto_sync_audio`, pp. 438–443): of the media given, those with
+  moving pictures are synced with those of sound alone (recordings), each picture with the
+  recording that overlaps it most by `timecode` (the timecode of the picture, the time
+  reference of a Broadcast Wave file) or that its sound matches surest by `waveform`. Each
+  synced picture becomes a synced clip: a timeline at the rate and size of the picture, named
+  as it, with `multicam` of one angle (named as the picture) whose `video` is the picture on
+  `V1` from frame 0 and whose `audio` is the recording, laid where it was found, what of it
+  starts before the picture passed over; kept in `bin`, else the picture's own bin. With
+  `append` (the default, Retain embedded audio) the picture's own sound is kept on a track of
+  its own as a second angle of sound alone (named `<name> camera`), so a clip of the synced
+  clip may switch its sound to it; with `replace` it is left out. The media are not changed.
+  Media not synced is listed in `unsynced`: `no_timecode`, `no_audio` (a picture without sound,
+  by waveform), `no_match` (no recording overlaps it, or none matched), `low_confidence`,
+  `silent` or `cannot_read`; recordings that no picture took are not listed. Without a
+  picture or a recording among the media the call is refused (`media`); where none is synced,
+  the call (or the job) is refused with `unsynced`. Not done (Resolve does): channels chosen
+  for the match (Use channel number), several recordings joined to one picture, the picture's
+  own sound replaced inside its media (here a synced clip is made beside it), the offset
+  nudged by tenths of a frame, and the Synced Audio column of the media pool.
   Title style is `{font, size, color, x, y, align}`: size 1–4096 in timeline pixels; `x`/`y`
   place the anchor as shares of the picture (0 at the left or top edge, 1 at the right or
   bottom), any finite number (outside 0…1 the anchor is off the picture); align
@@ -7501,6 +7556,7 @@ real ids. For example:
 | `track.state` | `{job,phase,reason,frames,lost,frame,revision,tracked,message?}`, and `trackers` of a track of a Tracker; of a measure of `track.stabilize`, `{job,phase,reason,frames,lost,frame,revision,analysed,method,message?}`: how the track ended (`done`, `stopped`, `failed`), to the connection that started it |
 | `automation.written` | `{"timeline", "punch", "lanes", "revision", "failed": [...]}`: a pass of the recording of automation, or a Punch In, written, to every connection (see Recording automation) |
 | `audio.analysis` | `{job, state: "running", done, total}` (seconds of sound measured, at most 4 a second), then `{job, state: "done", method, ...}`, `{job, state: "failed", message}` or `{job, state: "cancelled"}`: how an `audio.analyze`, `audio.normalize`, `audio.level_profile`, `audio.level_match` or `audio.noise_learn` goes and ends, to every connection (see Meters, loudness and the analysis of sound) |
+| `sync.analysis` | `{job, state: "running", read, files, matched, pairs, done, total}` (at most 4 a second), then `{job, state: "done", method, ...}`, `{job, state: "failed", message, ...}` or `{job, state: "cancelled"}`: how a sync by sound of `multicam.create`, `timeline.auto_align` or `media.auto_sync_audio` goes and ends, to every connection (see Sync by sound as a job) |
 
 - `by` is the kind of the client that asked (for an undo or a redo, the one that asked for
   that); `made_by` is the kind of the client that made the transaction (for an undo or a redo,

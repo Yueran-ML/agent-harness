@@ -35,6 +35,7 @@ from columbina.video import (
     look,
     overview,
     stabilize,
+    syncing,
     titles,
 )
 from columbina.video.editing import Editor, chosen_subtitles, receipt, safe_name, sidecars
@@ -87,6 +88,7 @@ _FAILURES = (
     exchange.ExchangeError,
     overview.InfoError,
     camera_raw.RawError,
+    syncing.SyncError,
     titles.TitleError,
     ProjectError,
     StoryError,
@@ -997,6 +999,45 @@ class _CameraRaw(_Project):
     probe: bool = Field(default=False, description="status: ask each file's plugin now.")
 
 
+class _Sync(_Project):
+    model_config = ConfigDict(json_schema_extra=_compact)
+
+    action: syncing.Action = Field(
+        description=(
+            "multicam: a multicam clip of media. align: Auto Align Clips of a timeline. audio: "
+            "Auto Sync Audio, recordings of sound synced with their pictures."
+        )
+    )
+    media: list[str] = Field(
+        default_factory=list,
+        description="multicam: the media, angle by angle. audio: the pictures and recordings.",
+    )
+    clips: list[str] = Field(
+        default_factory=list, description="align: clips of timeline, at most one on a track."
+    )
+    timeline: str | None = Field(default=None, description="align: the timeline.")
+    by: syncing.By | None = Field(
+        default=None,
+        description=(
+            "timecode (the default), in or out (multicam: marks), or sound (waveform): read "
+            "in the background, with progress."
+        ),
+    )
+    name: str | None = Field(default=None, description="multicam: its name.")
+    bin: str | None = Field(default=None, description="multicam, audio: the bin it is kept in.")
+    angle_names: syncing.AngleNames | None = Field(
+        default=None, description="multicam: how angles are named; sequential by default."
+    )
+    same_camera: list[syncing.SameCamera] | None = Field(
+        default=None,
+        description="multicam: media of one camera share an angle, told by these.",
+    )
+    audio: syncing.Audio | None = Field(
+        default=None,
+        description="audio: append (the default) keeps the camera sound as a second angle.",
+    )
+
+
 class _ShotMatch(_Graded):
     clips: list[str] = Field(min_length=1, description="The clips to match, or balance.")
     target: _Matched | None = Field(
@@ -1645,6 +1686,33 @@ def tools_of(videos: Videos) -> list[Tool[Any, str | look.Looked]]:
                         failure = _failing(error)
                         raise ToolFailure(f"{failure}; {hint}", code=failure.code) from None
 
+                if isinstance(args, _Sync):
+
+                    def synced(news: dict[str, Any]) -> None:
+                        if videos.progress is None:
+                            return
+                        done = int(news.get("read") or 0) + int(news.get("matched") or 0)
+                        total = int(news.get("files") or 0) + int(news.get("pairs") or 0)
+                        told = Progress(str(news.get("job")), "running", done, total)
+                        videos.progress(RenderProgress(run.call_id, editor.directory, told))
+
+                    return receipt(
+                        await syncing.run(
+                            editor.engine,
+                            args.action,
+                            media=args.media,
+                            clips=args.clips,
+                            timeline=args.timeline,
+                            by=args.by,
+                            name=args.name,
+                            bin=args.bin,
+                            angle_names=args.angle_names,
+                            same_camera=args.same_camera,
+                            audio=args.audio,
+                            told=synced,
+                        )
+                    )
+
                 if isinstance(args, _CameraRaw):
                     return receipt(
                         await camera_raw.run(
@@ -1960,6 +2028,7 @@ def tools_of(videos: Videos) -> list[Tool[Any, str | look.Looked]]:
             ),
         ),
         tool("video_camera_raw", _CameraRaw, _CAMERA_RAW),
+        tool("video_sync", _Sync, _SYNC, long=True),
         tool(
             "video_shot_match",
             _ShotMatch,
@@ -1979,6 +2048,17 @@ def tools_of(videos: Videos) -> list[Tool[Any, str | look.Looked]]:
         tool("video_exchange", _Exchange, _EXCHANGE),
     ]
 
+
+_SYNC = (
+    "Sync recordings of one event. multicam: a multicam clip of media, each an angle (same_camera: "
+    "media of one camera share one; angle_names), laid by timecode (or a WAV's time reference), "
+    "marks in or out, or sound. align: clips of a timeline, one a track, moved onto the one of "
+    "the first track, by timecode or sound. audio: each picture synced with the recording of "
+    "sound that overlaps it (timecode) or matches it (sound): a synced clip of both, beside "
+    "the media. By sound the engine reads every file in the background; this waits, reporting "
+    "progress, and a cancelled wait makes nothing. One undo step. unsynced lists what could "
+    "not be synced and why."
+)
 
 _CAMERA_RAW = (
     "Camera raw (Blackmagic RAW, and the formats of other plugins), developed as the Camera Raw "

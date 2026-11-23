@@ -262,6 +262,13 @@ describe('Open in Timeline', () => {
     expect(onSelect).toHaveBeenCalledWith('t2');
     expect(onFocus).toHaveBeenCalledWith('timeline');
   });
+
+  it('gives the keys the mode of the Multicam Viewer that the page says, and both where it says none', () => {
+    const given = (which?: 'video') => renderHook(() => useMulticamActions({ bridge: { call: vi.fn() }, timelines: project(), media: MEDIA, onSelect: vi.fn(), onFocus: vi.fn(),
+      onFailure: vi.fn(), ...(which ? { which } : {}) })).result.current.which;
+    expect(given('video')).toBe('video');
+    expect(given()).toBeUndefined();
+  });
 });
 
 describe('the keys of a multicam clip', () => {

@@ -343,8 +343,13 @@ mod tests {
         let colour = Source::Color {
             color: columbina_model::Rgba([10, 20, 30, 255]),
         };
-        over.clips = vec![Clip::new("colour", colour, first.start, first.length)];
-        timeline.tracks.push(over);
+        over.clips = columbina_model::shared::shared(vec![Clip::new(
+            "colour",
+            colour,
+            first.start,
+            first.length,
+        )]);
+        timeline.tracks.push(over.into());
         let range = 0..columbina_model::resolve::duration(&project.timelines[0]);
         (project, range)
     }

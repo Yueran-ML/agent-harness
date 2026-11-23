@@ -1722,7 +1722,7 @@ mod tests {
         let mut project = Project::sample();
         project.timelines[0]
             .tracks
-            .push(columbina_model::Track::new("A2", TrackKind::Audio));
+            .push(columbina_model::Track::new("A2", TrackKind::Audio).into());
         for (ids, reason) in [
             (json!([]), "out_of_range"),
             (json!(["A1", "A1"]), "twice"),
@@ -1763,7 +1763,7 @@ mod tests {
         let mut project = Project::sample();
         let t = &mut project.timelines[0];
         t.tracks
-            .push(columbina_model::Track::new("A2", TrackKind::Audio));
+            .push(columbina_model::Track::new("A2", TrackKind::Audio).into());
         // A full valid public routing configuration. The private meter is allowed to exceed
         // these UI/model limits, without asking the user to remove their normal buses/routes.
         while t.buses.len() < 64 {

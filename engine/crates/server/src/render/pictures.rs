@@ -16,6 +16,7 @@ use std::sync::Arc;
 use columbina_compose::{ColorRange, Compositor, Sampling, Source, Target, YuvCoding, YuvMatrix};
 use columbina_media::{Hardware, NativePicture, Picture, PictureFormat};
 use columbina_model::project::{Clip, Timeline, Track, TrackKind};
+use columbina_model::shared::shared;
 use columbina_model::{Identity, Media, Project, Rate, Time};
 
 use crate::play::sources::Sources;
@@ -55,7 +56,7 @@ fn project_of(media: Media) -> Project {
         next_id: 20,
         bins: Vec::new(),
         media: vec![media],
-        timelines: vec![Timeline {
+        timelines: shared(vec![Timeline {
             id: "t1".into(),
             name: "Timeline".into(),
             width: video.width,
@@ -83,7 +84,7 @@ fn project_of(media: Media) -> Project {
             start_timecode: columbina_model::Timecode::ZERO,
             markers: Vec::new(),
             multicam: None,
-        }],
+        }]),
         groups: Vec::new(),
         color: columbina_model::ColorSettings::default(),
         photos: Vec::new(),

@@ -777,10 +777,7 @@ fn fill_writes_what_it_can_and_keeps_held_what_a_locked_or_deleted_track_could_n
     for id in ["A2", "A3"] {
         project.timelines[0]
             .tracks
-            .push(columbina_model::Track::new(
-                id,
-                columbina_model::TrackKind::Audio,
-            ));
+            .push(columbina_model::Track::new(id, columbina_model::TrackKind::Audio).into());
     }
     project.validate().unwrap();
     let mut recorder = Recorder::default();

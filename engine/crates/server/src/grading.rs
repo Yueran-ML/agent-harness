@@ -1023,19 +1023,19 @@ mod tests {
             ticks: 0,
             scale: 15360,
         };
-        other.tracks = vec![
+        other.tracks = columbina_model::shared::shared(vec![
             Track::new("V2", TrackKind::Video)
                 .with_clips(vec![Clip::of_media("c3", "m1", media, 0, 100)]),
             Track::new("V3", TrackKind::Video)
                 .with_clips(vec![Clip::of_media("c5", "m1", media, 0, 100)]),
-        ];
-        project.timelines.push(other);
+        ]);
+        project.timelines.push(other.into());
         let begins = Time {
             ticks: 0,
             scale: 50 * 1024,
         };
         let nested = Clip::of_nested("c4", "t2", "V2", begins, 200, 50);
-        project.timelines[0].tracks[0].clips.push(nested);
+        project.timelines[0].tracks[0].clips.push(nested.into());
         project
     }
 

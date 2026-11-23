@@ -258,7 +258,7 @@ mod tests {
         // Ordinary project metadata must not interrupt the playing session.
         media.name = "Renamed while playing".into();
         let mut project = Project::sample();
-        project.media = vec![media.clone()];
+        project.media = columbina_model::shared::shared(vec![media.clone()]);
         transport.project_changed(&project);
         wait(|| transport.status().frame.is_some_and(|frame| frame >= 20)).await;
         assert!(!crate::audio::capture_file(&path, 2).exists());
@@ -266,13 +266,13 @@ mod tests {
         let channels = &mut media.audio_config.as_mut().unwrap()[0].channels;
         channels[0].level_db = -6.020_599_913_279_624;
         channels[1].mute = true;
-        project.media = vec![media.clone()];
+        project.media = columbina_model::shared::shared(vec![media.clone()]);
         transport.project_changed(&project);
         wait(|| transport.status().frame.is_some_and(|frame| frame >= 45)).await;
         transport.pause_for_switch().await.unwrap();
 
         media.audio_config = None;
-        project.media = vec![media];
+        project.media = columbina_model::shared::shared(vec![media]);
         transport.project_changed(&project);
         let seek = serde_json::value::to_raw_value(&json!({"frame":0})).unwrap();
         transport

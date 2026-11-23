@@ -17,6 +17,7 @@ use columbina_model::fusion::{
 };
 use columbina_model::project::{Clip, Project, Source as ClipSource, Track, TrackKind};
 use columbina_model::render_cache::{CacheMode, Mark as Marked};
+use columbina_model::shared::shared;
 use columbina_model::Rgba;
 use serde_json::{json, Value};
 
@@ -92,8 +93,8 @@ fn project_of(mode: CacheMode) -> Project {
     let mut project = Project::sample();
     let timeline = &mut project.timelines[0];
     (timeline.width, timeline.height) = (64, 36);
-    timeline.tracks = vec![Track::new("V1", TrackKind::Video)
-        .with_clips(vec![composed("c1", 0, 0.5), composed("c2", 20, 0.5)])];
+    timeline.tracks = shared(vec![Track::new("V1", TrackKind::Video)
+        .with_clips(vec![composed("c1", 0, 0.5), composed("c2", 20, 0.5)])]);
     project.cache.mode = mode;
     project
 }

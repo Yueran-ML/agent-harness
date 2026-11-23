@@ -47,7 +47,7 @@ fn project_of(media: Vec<Media>, clips: Vec<Clip>) -> Project {
             track
         })
         .collect();
-    project.timelines.push(timeline);
+    project.timelines.push(timeline.into());
     project
 }
 
@@ -114,7 +114,9 @@ fn two_clips_on_one_track_are_refused_and_a_title_or_a_retimed_clip_is_told() {
     );
     let timeline = project.timelines.iter_mut().find(|t| t.id == "t9").unwrap();
     timeline.tracks[1].clips[0].speed = Speed { num: 2, den: 1 };
-    timeline.tracks[0].clips.push(clip("c3", "m2", 200, 50, 0));
+    timeline.tracks[0]
+        .clips
+        .push(clip("c3", "m2", 200, 50, 0).into());
     let timeline = project.timelines.iter().find(|t| t.id == "t9").unwrap();
     let refused = asked_of(&project, timeline, &["c1".into(), "c3".into()]).unwrap_err();
     assert_eq!(refused.data.unwrap()["reason"], "same_track");

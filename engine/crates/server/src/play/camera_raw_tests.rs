@@ -10,6 +10,7 @@ use columbina_media::raw::{picture_of, Cancel, RawAudio, RawFacts, RawFrame};
 use columbina_media::Hardware;
 use columbina_model::project::{Clip, Timeline, Track, TrackKind};
 use columbina_model::resolve::{self, Content};
+use columbina_model::shared::shared;
 use columbina_model::{apply, Facts, Op};
 use serde_json::json;
 
@@ -522,8 +523,8 @@ fn a_clip_inside_another_timeline_is_read_ahead_by_its_own_id_with_its_own_raw_s
     other.height = project.timelines[0].height;
     let scale = columbina_model::footage::nested_scale(other.rate).unwrap();
     let begins = columbina_model::Time { ticks: 0, scale };
-    other.tracks = vec![Track::new("V9", TrackKind::Video).with_clips(clips)];
-    project.timelines.push(other);
+    other.tracks = shared(vec![Track::new("V9", TrackKind::Video).with_clips(clips)]);
+    project.timelines.push(other.into());
     project.timelines[0].tracks[track].clips =
         vec![Clip::of_nested("c91", "t9", "V9", begins, 0, end)];
     // A stop more on the clip inside, set by its own id on its own timeline.

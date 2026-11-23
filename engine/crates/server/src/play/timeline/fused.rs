@@ -56,9 +56,11 @@ fn composed() -> Project {
     under.transform.scale = 0.5.into();
     under.transform.opacity = 0.5.into();
     let mut project = timeline_of(vec![under], 64, 36);
-    project.timelines[0]
-        .tracks
-        .push(Track::new("V2", TrackKind::Video).with_clips(vec![colour("c2", TEAL, 0, 60)]));
+    project.timelines[0].tracks.push(
+        Track::new("V2", TrackKind::Video)
+            .with_clips(vec![colour("c2", TEAL, 0, 60)])
+            .into(),
+    );
     project
 }
 

@@ -94,7 +94,7 @@ use crate::test_media;
 
 use std::collections::{HashSet, VecDeque};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{mpsc, Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -206,6 +206,9 @@ pub struct Transport {
     /// None in a headless engine, which shows nothing and plays no sound.
     inbox: Option<mpsc::Sender<Inbox>>,
     shared: Arc<Mutex<Shared>>,
+    /// Set while the view of the source monitor shows something else (the Multicam Viewer):
+    /// the transport then hands it nothing.
+    held: Arc<AtomicBool>,
 }
 
 /// What the methods and the transport's thread share.
@@ -493,12 +496,15 @@ impl Transport {
             turn_sent: None,
             failed: HashSet::new(),
         }));
+        let held = Arc::new(AtomicBool::new(false));
         if headless {
             return Transport {
                 inbox: None,
                 shared,
+                held,
             };
         }
+        let world_held = Arc::clone(&held);
         let (inbox, received) = mpsc::channel();
         let (work, taken) = mpsc::channel();
         let generation = Arc::new(AtomicU64::new(0));
@@ -536,6 +542,7 @@ impl Transport {
                                 shared,
                                 notify,
                                 view,
+                                held: world_held,
                                 scopes,
                                 epoch: Instant::now(),
                                 told: None,
@@ -561,7 +568,14 @@ impl Transport {
         Transport {
             inbox: Some(inbox),
             shared,
+            held,
         }
+    }
+
+    /// What, set, has the transport hand its view nothing: for whoever shows something else
+    /// there (the Multicam Viewer).
+    pub fn view_held(&self) -> Arc<AtomicBool> {
+        Arc::clone(&self.held)
     }
 
     /// Refuse a method that is not the transport's, or any in a headless engine.
@@ -1086,6 +1100,8 @@ struct World {
     shared: Arc<Mutex<Shared>>,
     notify: Notify,
     view: ViewSlot,
+    /// Set while the view shows something else ([`Transport::view_held`]).
+    held: Arc<AtomicBool>,
     /// The scopes of the source monitor, told each picture shown.
     scopes: Scopes,
     /// The start of the monotonic clock.
@@ -1102,7 +1118,8 @@ impl World {
 
     /// Hand a picture to the view, if one is attached, and to the scopes.
     fn present(&self, picture: &Arc<NativePicture>, rotation: i16) {
-        if let Some(view) = lock(&self.view).as_ref() {
+        let held = self.held.load(Ordering::SeqCst);
+        if let Some(view) = lock(&self.view).as_ref().filter(|_| !held) {
             view.present(Arc::clone(picture), rotation);
         }
         self.scopes.shown(
@@ -1115,7 +1132,8 @@ impl World {
     }
 
     fn clear(&self) {
-        if let Some(view) = lock(&self.view).as_ref() {
+        let held = self.held.load(Ordering::SeqCst);
+        if let Some(view) = lock(&self.view).as_ref().filter(|_| !held) {
             view.clear();
         }
         self.scopes.cleared(Monitor::Source);
@@ -2791,6 +2809,7 @@ mod tests {
                     shared,
                     notify: Arc::new(|_| {}),
                     view: Arc::new(Mutex::new(None)),
+                    held: Arc::default(),
                     scopes: Scopes::new(true, crate::gpu::Graphics::new()),
                     epoch: Instant::now(),
                     told: None,

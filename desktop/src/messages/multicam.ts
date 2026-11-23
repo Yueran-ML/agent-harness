@@ -41,6 +41,21 @@ const entries = {
   'Multicam clips': ['多机位片段', 'マルチカムクリップ'],
   'Angles': ['机位数', 'アングル数'],
   'Open in Timeline': ['在时间线中打开', 'タイムラインで開く'],
+  // The Multicam Viewer (pp. 896–898): a mode of the source viewer, its grid, its pages and what a click switches.
+  'Multicam': ['多机位', 'マルチカム'],
+  'Show the angles of the multicam clip under the playhead': ['显示播放头下多机位片段的各机位', '再生ヘッド位置のマルチカムクリップのアングルを表示'],
+  'Grid': ['宫格', 'グリッド'],
+  'Allow a grid of 16 angles': ['允许 16 个机位的宫格', '16 アングルのグリッドを許可'],
+  'Previous page': ['上一页', '前のページ'],
+  'Next page': ['下一页', '次のページ'],
+  'What a click switches': ['点击时切换的内容', 'クリックで切り替える内容'],
+  'Video and Audio': ['视频和音频', 'ビデオとオーディオ'],
+  'Video Only': ['仅视频', 'ビデオのみ'],
+  'Audio Only': ['仅音频', 'オーディオのみ'],
+  'Angles of the multicam clip': ['多机位片段的机位', 'マルチカムクリップのアングル'],
+  'No multicam clip under the playhead': ['播放头下没有多机位片段', '再生ヘッド位置にマルチカムクリップなし'],
+  'Some angles are shown late': ['部分机位显示滞后', '一部のアングルの表示が遅延'],
+  'The angle could not be switched': ['无法切换机位', 'アングルを切り替えられませんでした'],
 } as const;
 
 export type MulticamText = keyof typeof entries;

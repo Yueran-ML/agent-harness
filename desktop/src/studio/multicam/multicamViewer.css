@@ -1,0 +1,86 @@
+/* The controls of the Multicam Viewer, beneath the picture of the source viewer (Reference Manual 20, pp. 896–898). */
+.multicam-controls {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: var(--s1);
+  padding: var(--s1) var(--s3);
+  font-size: var(--text-caption);
+  color: var(--moon-2);
+  box-shadow: inset 0 1px 0 var(--line);
+}
+
+.multicam-row,
+.multicam-angles {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s2);
+}
+
+.multicam-field {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s1);
+}
+
+.multicam-pages {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s1);
+}
+
+.multicam-gap {
+  flex: 1;
+}
+
+.multicam-which {
+  display: inline-flex;
+  gap: 2px;
+}
+
+.multicam-which button,
+.multicam-angles button {
+  height: 22px;
+  padding: 0 var(--s2);
+  border-radius: var(--r1);
+  font-size: var(--text-caption);
+  color: var(--moon-2);
+  white-space: nowrap;
+}
+
+.multicam-which button[aria-pressed='true'] {
+  color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.multicam-angles button {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s1);
+  max-width: 14em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+
+/* The angle whose picture the clip under the playhead shows, as the engine outlines its cell. */
+.multicam-angles button[aria-pressed='true'] {
+  color: var(--moon-1);
+  box-shadow: inset 0 0 0 2px var(--bad);
+}
+
+/* The angle whose sound it plays. */
+.multicam-angles button[data-audio='true'] {
+  background: var(--accent-soft);
+}
+
+.multicam-number {
+  font-variant-numeric: tabular-nums;
+  color: var(--moon-3);
+}
+
+.multicam-none,
+.multicam-late {
+  margin: 0;
+}

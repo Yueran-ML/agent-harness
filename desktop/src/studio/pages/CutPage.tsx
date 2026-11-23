@@ -21,6 +21,9 @@ import { Inspector } from '../inspector/Inspector';
 import { SpeedDialog } from '../inspector/SpeedDialog';
 import { MulticamClipActions } from '../timeline/multicamClip';
 import { useMulticamActions } from '../timeline/useMulticamActions';
+import { useMulticamText } from '../media/MakeMulticam';
+import { MulticamControls } from '../multicam/MulticamControls';
+import { useMulticamViewer } from '../multicam/useMulticamViewer';
 
 const NO_BINS: readonly Bin[] = [];
 /** Narrower than this, the Cut page has its buttons without their names, and its pool narrower. */
@@ -28,8 +31,11 @@ export const CUT_NARROW_PX = 1100;
 /** How high a track is in the upper timeline of the Cut page, which shows the whole of it. */
 const OVERVIEW_TRACK_PX = 26;
 
-/** What the one viewer of the Cut page shows: the source clip, the source tape of the bin, or the timeline. */
-export type ViewerMode = 'source' | 'tape' | 'timeline';
+/**
+ * What the one viewer of the Cut page shows: the source clip, the source tape of the bin, the timeline, or the angles of the
+ * multicam clip under the playhead of the timeline (the Multicam Viewer, pp. 896–898).
+ */
+export type ViewerMode = 'source' | 'tape' | 'timeline' | 'multicam';
 
 /**
  * The Cut page, laid out as DaVinci Resolve's: the media pool in its thumbnail view at the top left,
@@ -99,7 +105,9 @@ export function CutPage({
   // Whether the source monitor shows the tape, kept while the viewer shows the timeline, to go back to.
   const [tape, setTape] = useState(false);
   const [view, setView] = useState<TimelineView | null>(null);
-  const mode: ViewerMode = focus === 'timeline' ? 'timeline' : tape ? 'tape' : 'source';
+  const [multicamOn, setMulticamOn] = useState(false);
+  // The Multicam Viewer stays while the timeline beneath is worked on, which takes the focus.
+  const mode: ViewerMode = multicamOn ? 'multicam' : focus === 'timeline' ? 'timeline' : tape ? 'tape' : 'source';
   const now = useRef({ onProblem, words, onExport, selected });
   now.current = { onProblem, words, onExport, selected };
   // The marks are those of the lower timeline, which takes the keys.
@@ -108,8 +116,6 @@ export function CutPage({
     if (open && shown !== null) open(detail.current?.marks() ?? null);
   }, []);
   const failed = useCallback((failure: unknown) => now.current.onProblem(now.current.words.hint.studio.failed, failure), []);
-  // Open in Timeline and Match Frame of a clip of the timeline, in its right-click menu and by F, as on the Edit page.
-  const multicam = useMulticamActions({ bridge, timelines, media, onSelect, onFocus, onFailure: failed });
 
   useLayoutEffect(() => {
     const element = page.current;
@@ -147,8 +153,20 @@ export function CutPage({
   useEffect(() => () => onTape?.(false), [onTape]);
   const reel = useMemo(() => tapeOf(binMedia, timelines), [binMedia, timelines]);
   const go = useTapeGo(bridge, sourceState?.media ?? null, failed);
+  // The Multicam Viewer: shown in the place of the source viewer, its transport the timeline monitor's.
+  const multicam = useMulticamViewer({ bridge, session, timeline: timelineState === null ? null : selected,
+    state: timelineState?.monitor === 'timeline' ? timelineState : null, frame, onFailure: failed });
+  const { setOn: showMulticam } = multicam;
+  // Open in Timeline and Match Frame of a clip of the timeline, in its right-click menu and by F, as on the Edit page; the keys of
+  // Multicam Cut and Multicam Switch change what the Multicam Viewer is set to change.
+  const angleActions = useMulticamActions({ bridge, timelines, media, onSelect, onFocus, onFailure: failed, which: multicam.which });
+  useEffect(() => { showMulticam(mode === 'multicam'); }, [mode, showMulticam]);
+  const multicamControls = useMemo((): MonitorControls => ({ ...timelineMonitor, monitor: 'source' }), [timelineMonitor]);
+  const sayMulticam = useMulticamText();
   const choose = (next: ViewerMode) => {
+    setMulticamOn(next === 'multicam');
     if (next === 'timeline') { onFocus('timeline'); return; }
+    if (next === 'multicam') { onFocus('source'); return; }
     setTape(next === 'tape'); onFocus('source');
     // The tape begins at the first medium of the bin where the viewer has none of its media.
     if (next === 'tape' && !reel.segments.some(each => each.media.id === sourceState?.media) && reel.segments.length > 0) go(reel.segments[0].media.id, 0, false);
@@ -158,7 +176,7 @@ export function CutPage({
   const loadSynced = useCallback((id: string, at: number) => { setTape(false); onFocus('source'); go(id, at, false); }, [onFocus, go]);
 
   // The keys of the transport go to what the viewer shows; those of editing to the lower timeline.
-  const focused = focus === 'source' ? source : timelineMonitor;
+  const focused = focus === 'source' && mode !== 'multicam' ? source : timelineMonitor;
   useStudioKeys(focused.loaded, focused.context, focused.run);
   const keys = useRef({ mode, reel, loaded: sourceState?.media ?? null, go });
   keys.current = { mode, reel, loaded: sourceState?.media ?? null, go };
@@ -185,12 +203,16 @@ export function CutPage({
   const switcher = <div className="monitor-switch" role="group" aria-label={labels.viewerMode}>
     {(['source', 'tape', 'timeline'] as const).map(each => <button key={each} type="button" aria-pressed={mode === each} onClick={() => choose(each)}
       data-test={`viewer-${each}`}>{labels[each]}</button>)}
+    <button type="button" aria-pressed={mode === 'multicam'} disabled={timelineState === null && mode !== 'multicam'} onClick={() => choose('multicam')}
+      title={sayMulticam('Show the angles of the multicam clip under the playhead')} data-test="viewer-multicam">{sayMulticam('Multicam')}</button>
   </div>;
   const pane = (controls: MonitorControls, name: string | undefined, hint: string) => <MonitorPane controls={controls} bridge={bridge} native={native}
-    active notice={noticeOf(controls.monitor)} onRetry={onRetry} hidden={focus !== controls.monitor || speedClips !== null} focused={focus === controls.monitor}
+    active notice={noticeOf(controls.monitor)} onRetry={onRetry} focused={focus === controls.monitor}
+    hidden={(mode === 'multicam' ? controls.monitor !== 'source' : focus !== controls.monitor) || speedClips !== null}
     onFocus={onFocus} name={name} hint={hint} switcher={switcher}
     tools={controls.monitor === 'timeline' ? <BypassButton className="monitor-bypass" bypass={bypassColor.bypass} disabled={!bypassLoaded}
-      label={words.label.studio.colorPage.bypass} onToggle={bypassColor.toggleBypass} /> : undefined} />;
+      label={words.label.studio.colorPage.bypass} onToggle={bypassColor.toggleBypass} /> : undefined}
+    footer={controls.monitor === 'source' && mode === 'multicam' ? <MulticamControls viewer={multicam} /> : undefined} />;
   const shown = view && view.scale > 0 ? { from: Math.max(0, view.left / view.scale), to: (view.left + view.width) / view.scale } : null;
   const indicator = selected !== null ? nearestCut(selected, frame) : null;
   const common = {
@@ -226,13 +248,13 @@ export function CutPage({
         loaded={sourceState?.media ?? null} onLoad={loadSynced} onFailure={failed} />
       : pool}</div>}
     <div className="cut-viewer">
-      {pane(source, sourceMedia?.name, words.hint.studio.loadSource)}
+      {mode === 'multicam' ? pane(multicamControls, selected?.name, words.hint.studio.timeline.empty) : pane(source, sourceMedia?.name, words.hint.studio.loadSource)}
       {pane(timelineMonitor, selected?.name, words.hint.studio.timeline.empty)}
       {mode === 'tape' && <SourceTape tape={reel} loaded={sourceState?.media ?? null} frame={sourceState === null ? null : source.frame} onGo={go} />}
       <EditButtons onAction={perform} timeline={selected !== null} source={sourceContext !== null} />
     </div>
     <div className="cut-timelines" onPointerDownCapture={() => onFocus('timeline')} onFocusCapture={() => onFocus('timeline')}>
-      <MulticamClipActions.Provider value={multicam}>
+      <MulticamClipActions.Provider value={angleActions}>
       <Timeline {...common} overview trackHeight={OVERVIEW_TRACK_PX} detail={shown} label={labels.overview} />
       <Timeline {...common} ref={detail} center indicator={indicator} onView={setView} label={labels.detail} />
       </MulticamClipActions.Provider>

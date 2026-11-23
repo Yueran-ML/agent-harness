@@ -1767,6 +1767,14 @@ async fn dispatch(
             interchange::call(engine, connection, kind, id, method, params).await
         }
         "multicam.create" => multicam::create(engine, connection, kind, id, params).await,
+        // The Multicam Viewer of the timeline monitor, drawn in the view of the source monitor.
+        "multicam.viewer" => {
+            let result = engine.transport.multicam(params).await?;
+            Ok(match connection.queue(rpc::result_line(id, &result)) {
+                Ok(()) => Reply::Queued,
+                Err(refused) => Reply::Refused(refused),
+            })
+        }
         "transaction.apply" => transaction_apply(engine, connection, kind, id, params).await,
         "history.undo" | "history.redo" => {
             history_step(engine, connection, kind, id, method, params).await

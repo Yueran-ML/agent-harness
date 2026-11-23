@@ -33,6 +33,8 @@ import { useMarkerText } from '../timeline/markerWords';
 import { ExchangeButton } from '../exchange/ExchangeDialogs';
 import { MulticamClipActions } from '../timeline/multicamClip';
 import { useMulticamActions } from '../timeline/useMulticamActions';
+import { MulticamControls, MulticamModeButton } from '../multicam/MulticamControls';
+import { useMulticamViewer } from '../multicam/useMulticamViewer';
 
 /**
  * How wide the Edit page has to be for the two monitors side by side. Narrower (a small window, or
@@ -173,15 +175,22 @@ export function EditPage({
     return () => { observer?.disconnect(); window.removeEventListener('resize', measure); };
   }, []);
 
-  // Open in Timeline and Match Frame of a clip of the timeline, in its right-click menu and by F.
-  const multicam = useMulticamActions({ bridge, timelines, media, onSelect, onFocus,
-    onFailure: failure => now.current.onProblem(now.current.words.hint.studio.failed, failure) });
-
   // The timeline monitor plays the timeline shown: loaded once as it is chosen, not again at each edit of it.
   const playing = useTimelineLoad(bridge, selected, timelineMonitor, session, failure => now.current.onProblem(now.current.words.hint.studio.failed, failure));
 
+  // The Multicam Viewer (pp. 896–898): a mode of the source viewer, which shows the angles of the multicam clip under the playhead
+  // of the timeline monitor, and whose transport is then the timeline monitor's.
+  const multicamTimeline = timelineMonitor.state?.monitor === 'timeline' && selected !== null && playing === selected.id ? timelineMonitor.state : null;
+  const multicam = useMulticamViewer({ bridge, session, timeline: multicamTimeline === null ? null : selected, state: multicamTimeline,
+    frame: multicamTimeline === null ? 0 : timelineMonitor.frame ?? 0, onFailure: failure => now.current.onProblem(now.current.words.hint.studio.failed, failure) });
+  const multicamControls = useMemo((): MonitorControls => ({ ...timelineMonitor, monitor: 'source' }), [timelineMonitor]);
+  // Open in Timeline and Match Frame of a clip of the timeline, in its right-click menu and by F; the keys of Multicam Cut and
+  // Multicam Switch change what the Multicam Viewer is set to change.
+  const angleActions = useMulticamActions({ bridge, timelines, media, onSelect, onFocus, which: multicam.which,
+    onFailure: failure => now.current.onProblem(now.current.words.hint.studio.failed, failure) });
+
   // The keys of the transport go to the monitor that has the focus; those of editing to the timeline.
-  const focused = focus === 'source' ? source : timelineMonitor;
+  const focused = focus === 'source' && !multicam.on ? source : timelineMonitor;
   useStudioKeys(focused.loaded, focused.context, focused.run);
   useEffect(() => {
     const down = (event: KeyboardEvent) => {
@@ -242,9 +251,10 @@ export function EditPage({
         onToggle={transformControls.toggle} />
       <BypassButton className="monitor-bypass" bypass={bypassColor.bypass} disabled={!bypassLoaded}
         label={labels.colorPage.bypass} onToggle={bypassColor.toggleBypass} />
-    </> : undefined}
+    </> : <MulticamModeButton viewer={multicam} disabled={!bypassLoaded && !multicam.on} />}
     footer={controls.monitor === 'timeline' && motionPath.notice
-      ? <p className="caption monitor-colour" role="alert" data-test="motion-path-notice">{motionPath.notice}</p> : undefined} />;
+      ? <p className="caption monitor-colour" role="alert" data-test="motion-path-notice">{motionPath.notice}</p>
+      : controls.monitor === 'source' && multicam.on ? <MulticamControls viewer={multicam} /> : undefined} />;
 
   return <div ref={page} className="studio-body edit-page" data-narrow={narrow || undefined} data-pool={poolOpen || undefined} data-inspector={inspectorOpen || undefined}
     data-test="edit-page">
@@ -284,7 +294,7 @@ export function EditPage({
       {markersOpen && <MarkerList bridge={bridge} session={session} revision={revision} timeline={selected} media={media} onSeek={timelineMonitor.seek} />}
     </div>}
     <div ref={monitors} className="edit-monitors" data-motion-path={motionPath.shown || undefined}>
-      {pane(source, sourceMedia?.name, words.hint.studio.loadSource)}
+      {multicam.on ? pane(multicamControls, selected?.name, words.hint.studio.timeline.empty) : pane(source, sourceMedia?.name, words.hint.studio.loadSource)}
       {pane(timelineMonitor, selected?.name, words.hint.studio.timeline.empty)}
     </div>
     {inspectorOpen && <aside className="edit-inspector" aria-label={labels.editPage.inspector} data-test="inspector-slot">
@@ -295,7 +305,7 @@ export function EditPage({
     </aside>}
     <div className="edit-timeline" onPointerDownCapture={() => onFocus('timeline')} onFocusCapture={() => onFocus('timeline')}>
       <div className="edit-audio-bottom">
-      <MulticamClipActions.Provider value={multicam}><Timeline
+      <MulticamClipActions.Provider value={angleActions}><Timeline
         ref={timeline}
         timeline={selected}
         media={media}

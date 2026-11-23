@@ -100,6 +100,7 @@ def _answered_by_the_fake() -> set[str]:
 
 def test_the_tables_of_the_protocol_are_read() -> None:
     assert {"hello", "render.start", "automation.record", "transport.scrub_audio"} <= METHODS
+    assert "multicam.viewer" in METHODS
     assert {"project.changed", "render.progress", "automation.written"} <= NOTIFICATIONS
     assert "`timeline`" in OPERATIONS["set_track_audio"]
     assert "`timeline`" not in OPERATIONS["set_media_streams"]

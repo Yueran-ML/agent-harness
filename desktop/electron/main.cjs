@@ -224,8 +224,8 @@ const PAGE_METHODS = new Set([
   // Camera raw: which media of the project is camera raw and whether its plugin is there, and what is set of the developing of
   // a clip. Both name media and clips by their ids, and no file. The switch of the sidecars names none either.
   'raw.status', 'raw.get', 'raw.configure',
-  // A multicam clip made of media of the project, which names them by their ids and no file.
-  'multicam.create',
+  // A multicam clip made of media of the project, which names them by their ids and no file; and the Multicam Viewer, which names none.
+  'multicam.create', 'multicam.viewer',
   'transport.load', 'transport.play', 'transport.pause', 'transport.seek', 'transport.step', 'transport.state', 'transport.proxies',
   'view.place', 'view.show', 'timeline.duration', 'media.thumbnail', 'media.waveform', 'render.cancel',
   // What the Sync Bin of the Cut page shows: the media in sync with the clip under the playhead of a timeline, named by ids.

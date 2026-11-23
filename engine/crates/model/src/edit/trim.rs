@@ -391,6 +391,7 @@ pub(super) fn slide(
                 .clips
                 .iter()
                 .find(|o| o.id != c.id && if start { o.end() == at } else { o.start == at })
+                .map(|o| &**o)
         };
         let left = meeting(c.start, true);
         let right = meeting(c.end(), false);

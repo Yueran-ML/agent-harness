@@ -480,15 +480,15 @@ mod tests {
     fn l_cut() -> crate::Project {
         let mut project = project();
         let tracks = &mut project.timelines[0].tracks;
-        tracks[0].clips = vec![
+        tracks[0].clips = crate::shared::shared(vec![
             clip("c1", 0, 100, 0, Some("g1")),
             clip("c3", 100, 50, 150, Some("g2")),
-        ];
+        ]);
         tracks[1].clips.clear();
-        tracks[2].clips = vec![
+        tracks[2].clips = crate::shared::shared(vec![
             clip("c2", 0, 130, 0, Some("g1")),
             clip("c4", 130, 50, 180, Some("g2")),
-        ];
+        ]);
         tracks[4].cues.clear();
         project.validate().unwrap();
         project

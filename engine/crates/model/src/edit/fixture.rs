@@ -96,7 +96,7 @@ pub fn project() -> Project {
     let mut subtitles = Track::new("S1", TrackKind::Subtitle);
     subtitles.cues = vec![cue("q6", 10, 30, "hello"), cue("q7", 110, 30, "world")];
     let mut timeline = Timeline::new("t1", "Timeline 1", RATE);
-    timeline.tracks = vec![
+    timeline.tracks = crate::shared::shared(vec![
         Track::new("V1", TrackKind::Video).with_clips(vec![
             clip("c1", 0, 100, 0, Some("g1")),
             clip("c3", 100, 50, 150, Some("g2")),
@@ -108,11 +108,11 @@ pub fn project() -> Project {
         ]),
         Track::new("A2", TrackKind::Audio),
         subtitles,
-    ];
+    ]);
     let mut project = Project {
         next_id: 10,
-        media: vec![media("m1", 250, true), media("m2", 200, false)],
-        timelines: vec![timeline],
+        media: crate::shared::shared(vec![media("m1", 250, true), media("m2", 200, false)]),
+        timelines: crate::shared::shared(vec![timeline]),
         ..Project::new()
     };
     project.validate().unwrap();

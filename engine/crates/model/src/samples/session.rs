@@ -142,8 +142,10 @@ fn free_clip(
 ) -> Option<&Clip> {
     let taken = at_transitions(track);
     track.clips.iter().enumerate().find_map(|(at, clip)| {
+        let clip: &Clip = clip;
+        let next = track.clips.get(at + 1).map(|next| &**next);
         let free = clip.end() < before && clip.link.is_none() && !taken.contains(clip.id.as_str());
-        (free && fits(clip, track.clips.get(at + 1))).then_some(clip)
+        (free && fits(clip, next)).then_some(clip)
     })
 }
 

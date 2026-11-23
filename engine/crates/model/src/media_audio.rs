@@ -109,6 +109,6 @@ pub(crate) fn set(
     let old = std::mem::replace(&mut project.media[at], media);
     Ok(Op::SetMediaAudio {
         id: id.clone(),
-        config: old.audio_config,
+        config: old.audio_config.clone(),
     })
 }

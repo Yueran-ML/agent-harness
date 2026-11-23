@@ -255,7 +255,7 @@ pub(super) fn add_photos(
             list.insert(at.unwrap_or(list.len()), id.clone());
         }
         let at = placed.index.unwrap_or(project.photos.len());
-        project.photos.insert(at, placed.photo);
+        project.photos.insert(at, Shared::new(placed.photo));
         ids.push(id);
     }
     project.next_id = counter.next;

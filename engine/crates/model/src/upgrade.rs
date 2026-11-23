@@ -50,6 +50,7 @@ use crate::project::{
     schema_of, Clip, Facts, Id, Identity, Media, Project, Proxy, ReadError, Timeline, Track,
     TrackKind, TransitionKind, SCHEMA,
 };
+use crate::shared::{shared, Shared};
 use crate::time::{Rate, Time};
 
 /// A project of schema 1.
@@ -127,13 +128,13 @@ pub fn from_schema_1(value: serde_json::Value) -> Result<Project, ReadError> {
     let timelines = old
         .timelines
         .into_iter()
-        .map(|timeline| timeline_of(timeline, &media))
+        .map(|timeline| Shared::new(timeline_of(timeline, &media)))
         .collect();
     let mut project = Project {
         schema: SCHEMA,
         next_id: old.next_id,
         bins: vec![],
-        media,
+        media: shared(media),
         timelines,
         groups: vec![],
         color: ColorSettings::default(),
@@ -496,7 +497,7 @@ fn timeline_of(old: Timeline1, media: &[Media]) -> Timeline {
                 .into_iter()
                 .map(|c| Clip::of_media(c.id, c.media, c.source_in, c.start, c.length))
                 .collect();
-            Track::new(track.id, kind).with_clips(clips)
+            Shared::new(Track::new(track.id, kind).with_clips(clips))
         })
         .collect();
     Timeline {

@@ -739,7 +739,9 @@ fn same_but_next_id(one: &Project, other: &Project) -> bool {
         raw,
         cache,
     } = one;
-    // What a gesture changes is looked at first: its timelines.
+    // What a gesture changes is looked at first: its timelines. Each list compares its things
+    // by pointer first (see `crate::shared`), so what the gesture did not touch is not looked
+    // into: a timeline, track or clip that it left alone is the same in memory as before.
     *timelines == other.timelines
         && *schema == other.schema
         && *color == other.color
@@ -866,9 +868,9 @@ mod tests {
     fn timeline() -> Op {
         Op::AddTimeline {
             timeline: Timeline {
-                tracks: vec![
+                tracks: crate::shared::shared(vec![
                     Track::new("", TrackKind::Video).with_clips(vec![clip(50, 10), clip(0, 10)])
-                ],
+                ]),
                 ..Timeline::new("", "Second", Rate { num: 25, den: 1 })
             },
             index: None,

@@ -30,7 +30,7 @@ fn neighbours(track: &Track, clip: &Clip) -> (i64, Option<i64>) {
     let others = track.clips.iter().filter(|c| c.id != clip.id);
     let before = others
         .clone()
-        .map(Clip::end)
+        .map(|c| c.end())
         .filter(|&end| end <= clip.start)
         .max()
         .unwrap_or(0);

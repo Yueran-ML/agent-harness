@@ -192,6 +192,7 @@ use crate::project::{
     Timeline, Track, TrackKind, Transform, Transition, TransitionKind, LONGEST_REEL,
 };
 use crate::retime::{Retime, RetimeProcess};
+use crate::shared::Shared;
 use crate::span;
 use crate::stabilize::{Controls, Stabilize};
 use crate::time::{Rate, Speed, Time};
@@ -3517,14 +3518,14 @@ fn added(project: &Project, inverse: &Op) -> Option<Op> {
         Op::RemoveMedia { id } => {
             let at = project.media.iter().position(|m| m.id == *id)?;
             Some(Op::AddMedia {
-                media: project.media[at].clone(),
+                media: Media::clone(&project.media[at]),
                 index: Some(at),
             })
         }
         Op::RemoveTimeline { id } => {
             let at = timeline_at(project, id).ok()?;
             Some(Op::AddTimeline {
-                timeline: project.timelines[at].clone(),
+                timeline: Timeline::clone(&project.timelines[at]),
                 index: Some(at),
             })
         }
@@ -3533,7 +3534,7 @@ fn added(project: &Project, inverse: &Op) -> Option<Op> {
             let at = tracks.iter().position(|r| r.id == *id)?;
             Some(Op::AddTrack {
                 timeline: timeline.clone(),
-                track: tracks[at].clone(),
+                track: Track::clone(&tracks[at]),
                 index: Some(at),
             })
         }
@@ -3543,7 +3544,7 @@ fn added(project: &Project, inverse: &Op) -> Option<Op> {
             Some(Op::InsertClip {
                 timeline: timeline.clone(),
                 track: t.tracks[r].id.clone(),
-                clip: t.tracks[r].clips[at].clone(),
+                clip: Clip::clone(&t.tracks[r].clips[at]),
             })
         }
         Op::RemoveBin { id } => {
@@ -3599,7 +3600,7 @@ fn add_media(project: &mut Project, mut media: Media, index: Option<usize>) -> R
         counter.check(&media.id)?;
     }
     let id = media.id.clone();
-    project.media.insert(at, media);
+    project.media.insert(at, Shared::new(media));
     project.next_id = counter.next;
     Ok(Op::RemoveMedia { id })
 }
@@ -3696,7 +3697,7 @@ fn remove_media(project: &mut Project, id: &str) -> Result<Op, OpError> {
             by: photo.id.clone(),
         });
     }
-    let media = project.media.remove(at);
+    let media = Shared::into_inner(project.media.remove(at));
     Ok(Op::AddMedia {
         media,
         index: Some(at),
@@ -3744,7 +3745,7 @@ fn add_timeline(
     routed(&timeline, |_| {})?;
     multicam::check(project, &timeline)?;
     let id = timeline.id.clone();
-    project.timelines.insert(at, timeline);
+    project.timelines.insert(at, Shared::new(timeline));
     project.next_id = counter.next;
     Ok(Op::RemoveTimeline { id })
 }
@@ -3760,7 +3761,7 @@ fn remove_timeline(project: &mut Project, id: &str) -> Result<Op, OpError> {
             by: clip.id.clone(),
         });
     }
-    let timeline = project.timelines.remove(at);
+    let timeline = Shared::into_inner(project.timelines.remove(at));
     Ok(Op::AddTimeline {
         timeline,
         index: Some(at),
@@ -3777,7 +3778,7 @@ fn add_track(
     let timeline = &project.timelines[t];
     let at = place(index, timeline.tracks.len())?;
     let mut counter = Counter::of(project);
-    let mut added = [track];
+    let mut added = [Shared::new(track)];
     let mut claims = claim(project, &counter, &timeline.tracks, &added)?;
     name(&mut counter, &mut claims, &timeline.tracks, &mut added)?;
     audio::place_outputs(&timeline.buses, &mut added[0]);
@@ -3794,7 +3795,7 @@ fn add_track(
         }
     }
     routed(timeline, |tracks| {
-        tracks.insert(at, routing_of_track(&track));
+        tracks.insert(at, Shared::new(routing_of_track(&track)));
     })?;
     let id = track.id.clone();
     project.timelines[t].tracks.insert(at, track);
@@ -3844,7 +3845,7 @@ fn remove_track(project: &mut Project, timeline_id: &str, id: &str) -> Result<Op
     routed(&project.timelines[t], |tracks| {
         tracks.remove(at);
     })?;
-    let track = project.timelines[t].tracks.remove(at);
+    let track = Shared::into_inner(project.timelines[t].tracks.remove(at));
     Ok(Op::AddTrack {
         timeline: timeline_id.into(),
         track,
@@ -3919,7 +3920,7 @@ fn remove_clip(project: &mut Project, timeline_id: &str, id: &str) -> Result<Op,
     let (r, at) = clip_at(&project.timelines[t], id)?;
     let track = &mut project.timelines[t].tracks[r];
     unattached(track, id)?;
-    let clip = track.clips.remove(at);
+    let clip = Shared::into_inner(track.clips.remove(at));
     Ok(Op::InsertClip {
         timeline: timeline_id.into(),
         track: track.id.clone(),
@@ -3949,7 +3950,7 @@ fn move_clip(
     let old = &timeline.tracks[from].clips[at];
     let moved = Clip {
         start,
-        ..old.clone()
+        ..Clip::clone(old)
     };
     check_clip(project, timeline.rate, kind, &moved)?;
     audio::check_channels(&timeline.tracks[to], &moved)?;
@@ -4000,7 +4001,8 @@ fn shift_clips(
             });
         }
     }
-    let mut moved = track.clone();
+    // Only the clips that move are copied; the others stay shared with the project before.
+    let mut moved = Track::clone(track);
     for clip in &mut moved.clips {
         if selected.contains(clip.id.as_str()) {
             let start = i128::from(clip.start) + i128::from(by);
@@ -4107,7 +4109,7 @@ fn trim_clip(
     let mut trimmed = Clip {
         start,
         length,
-        ..old.clone()
+        ..Clip::clone(old)
     };
     if let Some(time) = source_in {
         // Whatever it is cut from, it begins at a place in it; a clip that is cut from
@@ -4148,7 +4150,7 @@ fn set_timeline(project: &mut Project, id: &str, set: TimelineSettings) -> Resul
     let old = &project.timelines[t];
     let mut new = Timeline {
         tracks: vec![],
-        ..old.clone()
+        ..Timeline::clone(old)
     };
     swap(&mut new.name, set.name.clone());
     swap(&mut new.rate, set.rate);
@@ -4188,9 +4190,10 @@ fn set_timeline(project: &mut Project, id: &str, set: TimelineSettings) -> Resul
         start_timecode: set.start_timecode.map(|_| old.start_timecode),
         multicam: set.multicam.as_ref().and(old.multicam.clone()),
     };
+    // The new settings with the tracks as they are, shared, not copied.
     let timeline = &mut project.timelines[t];
-    new.tracks = std::mem::take(&mut timeline.tracks);
-    *timeline = new;
+    new.tracks.clone_from(&timeline.tracks);
+    *timeline = Shared::new(new);
     if to != from {
         renumber_nested(project, id, from, to);
     }
@@ -4205,11 +4208,17 @@ fn renumber_nested(project: &mut Project, id: &str, from: Rate, to: Rate) {
     let Some(scale) = nested_scale(to) else {
         return;
     };
-    let tracks = project.timelines.iter_mut().flat_map(|t| &mut t.tracks);
-    for clip in tracks.flat_map(|track| &mut track.clips) {
-        if clip.nested().is_none_or(|(timeline, _)| timeline != id) {
-            continue;
-        }
+    let cut_from = |clip: &Clip| clip.nested().is_some_and(|(timeline, _)| timeline == id);
+    let holds = |track: &Track| track.clips.iter().any(|clip| cut_from(clip));
+    // Only the timelines, tracks and clips that hold such a clip are changed, and so copied
+    // where an earlier project shares them.
+    let timelines = project
+        .timelines
+        .iter_mut()
+        .filter(|timeline| timeline.tracks.iter().any(|track| holds(track)));
+    let tracks =
+        timelines.flat_map(|timeline| timeline.tracks.iter_mut().filter(|track| holds(track)));
+    for clip in tracks.flat_map(|track| track.clips.iter_mut().filter(|clip| cut_from(clip))) {
         if let Some(begins) = clip.source_in_mut() {
             *begins = Time {
                 ticks: nested_place(begins.ticks, from, to),
@@ -4677,7 +4686,7 @@ fn add_transition(
             kind: track.kind,
         });
     }
-    let mut beside = track.clone();
+    let mut beside = Track::clone(track);
     beside.transitions.push(transition.clone());
     order(&mut beside);
     check_transitions(project, timeline.rate, &beside)?;
@@ -4722,7 +4731,7 @@ fn set_transition(
     let timeline = &project.timelines[t];
     let (r, at) = transition_at(timeline, id)?;
     let old = &timeline.tracks[r].transitions[at];
-    let mut beside = timeline.tracks[r].clone();
+    let mut beside = Track::clone(&timeline.tracks[r]);
     let new = &mut beside.transitions[at];
     swap(&mut new.kind, set.kind);
     swap(&mut new.length, set.length);
@@ -4973,8 +4982,8 @@ struct Claims {
 fn claim(
     project: &Project,
     counter: &Counter,
-    existing: &[Track],
-    tracks: &[Track],
+    existing: &[Shared<Track>],
+    tracks: &[Shared<Track>],
 ) -> Result<Claims, OpError> {
     let mut track_ids: HashSet<&str> = existing.iter().map(|r| r.id.as_str()).collect();
     let mut claims = Claims {
@@ -5032,8 +5041,8 @@ fn claim(
 fn name(
     counter: &mut Counter,
     claims: &mut Claims,
-    existing: &[Track],
-    tracks: &mut [Track],
+    existing: &[Shared<Track>],
+    tracks: &mut [Shared<Track>],
 ) -> Result<(), OpError> {
     fn give(
         counter: &mut Counter,
@@ -5087,7 +5096,11 @@ fn track_id<'a>(kind: TrackKind, ids: impl Iterator<Item = &'a str>) -> Result<I
 }
 
 /// Check tracks to be added to a timeline of `rate`, and put the things of each in order.
-fn check_tracks(project: &Project, rate: Rate, tracks: &mut [Track]) -> Result<(), OpError> {
+fn check_tracks(
+    project: &Project,
+    rate: Rate,
+    tracks: &mut [Shared<Track>],
+) -> Result<(), OpError> {
     for track in tracks {
         order(track);
         check_track(project, rate, track)?;
@@ -5096,15 +5109,16 @@ fn check_tracks(project: &Project, rate: Rate, tracks: &mut [Track]) -> Result<(
 }
 
 /// The tracks of subtitles among `tracks` that are shown: enabled.
-fn shown_subtitles(tracks: &[Track]) -> impl Iterator<Item = &Track> {
+fn shown_subtitles(tracks: &[Shared<Track>]) -> impl Iterator<Item = &Track> {
     tracks
         .iter()
+        .map(|r| &**r)
         .filter(|r| r.kind == TrackKind::Subtitle && r.enabled)
 }
 
 /// Check that at most one of the tracks of subtitles of a timeline is shown. Otherwise give the
 /// second that is, and why it is refused: the first is shown.
-fn one_shown(tracks: &[Track]) -> Result<(), (&Track, OpError)> {
+fn one_shown(tracks: &[Shared<Track>]) -> Result<(), (&Track, OpError)> {
     let mut shown = shown_subtitles(tracks);
     match (shown.next(), shown.next()) {
         (Some(first), Some(second)) => Err((
@@ -5124,6 +5138,11 @@ fn one_shown(tracks: &[Track]) -> Result<(), (&Track, OpError)> {
 fn order(track: &mut Track) {
     track.clips.sort_by_key(|c| c.start);
     for clip in &mut track.clips {
+        // A clip already in order is not touched, so that it stays shared with the project
+        // that it was copied from.
+        if clip_in_order(clip) {
+            continue;
+        }
         crate::marker::order(&mut clip.markers);
         clip.grade.sort_links();
         if let Some(composition) = &mut clip.fusion {
@@ -5139,6 +5158,17 @@ fn order(track: &mut Track) {
         .transitions
         .sort_by_key(|x| starts.get(x.right.as_str()).copied().unwrap_or(i64::MAX));
     track.cues.sort_by_key(|q| q.start);
+}
+
+/// Whether the markers of a clip, and the links of its grade and of its composition, are in the
+/// order that [`order`] puts them in: then sorting them would change nothing.
+fn clip_in_order(clip: &Clip) -> bool {
+    clip.markers.is_sorted_by_key(|marker| marker.at)
+        && clip.grade.links_in_order()
+        && clip
+            .fusion
+            .as_ref()
+            .is_none_or(crate::fusion::Composition::links_in_order)
 }
 
 /// Check a track whose things are in order, on a timeline of `rate`: what it holds, its clips,
@@ -5217,16 +5247,16 @@ impl<'a> MediaById<'a> {
         if let Some(table) = self.table {
             table.get(id).copied()
         } else {
-            self.project.media.iter().find(|m| m.id == id)
+            self.project.media.iter().find(|m| m.id == id).map(|m| &**m)
         }
     }
 }
 
 /// The media of a list by its id: of two of one id, the first.
-fn media_table(media: &[Media]) -> HashMap<&str, &Media> {
+fn media_table(media: &[Shared<Media>]) -> HashMap<&str, &Media> {
     let mut table = HashMap::with_capacity(media.len());
     for each in media {
-        table.entry(each.id.as_str()).or_insert(each);
+        table.entry(each.id.as_str()).or_insert(&**each);
     }
     table
 }
@@ -5450,7 +5480,8 @@ fn not_inside_itself(project: &Project, owner: &str, clip: &Clip) -> Result<(), 
         return Ok(());
     };
     // One level only: a multicam clip holds no clip of another timeline.
-    multicam::one_level(project.timelines.iter().find(|t| t.id == owner), clip)?;
+    let owned_by = project.timelines.iter().find(|t| t.id == owner);
+    multicam::one_level(owned_by.map(|t| &**t), clip)?;
     let mut seen: HashSet<&str> = HashSet::new();
     let mut ahead = vec![first.as_str()];
     while let Some(id) = ahead.pop() {
@@ -5565,7 +5596,7 @@ fn check_transitions(project: &Project, rate: Rate, track: &Track) -> Result<(),
 /// Check the transitions of a track as [`check_transitions`] does, the media of its clips
 /// found as `found` finds it.
 fn check_transitions_in(found: MediaById<'_>, rate: Rate, track: &Track) -> Result<(), OpError> {
-    let clips: HashMap<&str, &Clip> = track.clips.iter().map(|c| (c.id.as_str(), c)).collect();
+    let clips: HashMap<&str, &Clip> = track.clips.iter().map(|c| (c.id.as_str(), &**c)).collect();
     // For each clip, the frames that the transitions at it need beyond its start and end, and
     // those that they cover of it there.
     let mut beyond: HashMap<&str, (i64, i64)> = HashMap::new();
@@ -5699,7 +5730,7 @@ fn check_cue(cue: &Cue) -> Result<(), OpError> {
 /// ([`Project::validate`]). So those that cover a frame of the clip lie together: the first of
 /// them is the first that ends after the clip starts, found by halving the clips, and the
 /// others follow it for as long as they start before the clip ends.
-fn check_room(clips: &[Clip], clip: &Clip) -> Result<(), OpError> {
+fn check_room(clips: &[Shared<Clip>], clip: &Clip) -> Result<(), OpError> {
     let first = clips.partition_point(|c| end_of(c) <= i128::from(clip.start));
     let other = clips[first..]
         .iter()
@@ -5724,9 +5755,9 @@ fn end_of(clip: &Clip) -> i128 {
 }
 
 /// Put a clip among the clips of a track, in the order of their start.
-fn put(clips: &mut Vec<Clip>, clip: Clip) {
+fn put(clips: &mut Vec<Shared<Clip>>, clip: Clip) {
     let at = clips.partition_point(|c| c.start < clip.start);
-    clips.insert(at, clip);
+    clips.insert(at, Shared::new(clip));
 }
 
 /// Check media as it would be in a project.
@@ -6019,12 +6050,16 @@ fn cue_at(timeline: &Timeline, id: &str) -> Result<(usize, usize), OpError> {
 
 /// Every track of a project.
 fn tracks_of(project: &Project) -> impl Iterator<Item = &Track> {
-    project.timelines.iter().flat_map(|t| &t.tracks)
+    project
+        .timelines
+        .iter()
+        .flat_map(|t| &t.tracks)
+        .map(|r| &**r)
 }
 
 /// Every clip of a project.
 fn clips_of(project: &Project) -> impl Iterator<Item = &Clip> {
-    tracks_of(project).flat_map(|r| &r.clips)
+    tracks_of(project).flat_map(|r| &r.clips).map(|c| &**c)
 }
 
 /// Every group of linked clips of a project.
@@ -6254,7 +6289,11 @@ impl Project {
 /// A copy of a timeline with what its sound is routed by, and none of its clips, transitions,
 /// subtitles or grade: what [`audio::check_timeline`] looks at, cheap to make.
 fn routing_of(timeline: &Timeline) -> Timeline {
-    let tracks = timeline.tracks.iter().map(routing_of_track).collect();
+    let tracks = timeline
+        .tracks
+        .iter()
+        .map(|track| Shared::new(routing_of_track(track)))
+        .collect();
     Timeline {
         id: timeline.id.clone(),
         name: String::new(),
@@ -6292,7 +6331,10 @@ fn routing_of_track(track: &Track) -> Track {
 }
 
 /// Check the routing of the sound of a timeline as it would be with its tracks changed so.
-fn routed(timeline: &Timeline, change: impl FnOnce(&mut Vec<Track>)) -> Result<(), OpError> {
+fn routed(
+    timeline: &Timeline,
+    change: impl FnOnce(&mut Vec<Shared<Track>>),
+) -> Result<(), OpError> {
     let mut routing = routing_of(timeline);
     change(&mut routing.tracks);
     audio::check_timeline(&routing).map_err(|(_, _, error)| error)
@@ -8120,7 +8162,7 @@ mod tests {
         };
         change(&mut c3);
         let mut project = Project::sample();
-        project.timelines[0].tracks[0].clips.push(c3);
+        project.timelines[0].tracks[0].clips.push(Shared::new(c3));
         project.timelines[0].tracks[0].transitions = transitions;
         Project::from_value(serde_json::to_value(project).unwrap())
     }
@@ -8475,7 +8517,7 @@ mod tests {
         // Two transitions at the ends of c3 cover 60 and 50 of its 100 frames.
         let error = refused_read(with_transitions(|_| {}, vec![]).and_then(|mut project| {
             let track = &mut project.timelines[0].tracks[0];
-            track.clips.push(clip("c4", "m1", 200, 60));
+            track.clips.push(Shared::new(clip("c4", "m1", 200, 60)));
             track.transitions = vec![
                 dissolve("x5", "c1", "c3", 120, Alignment::Center),
                 dissolve("x6", "c3", "c4", 100, Alignment::Center),
@@ -8529,7 +8571,7 @@ mod tests {
         let mut project = with_transitions(to_end, vec![]).unwrap();
         project.timelines[0].tracks[0]
             .clips
-            .push(clip("c4", "m1", 200, 10));
+            .push(Shared::new(clip("c4", "m1", 200, 10)));
         project.timelines[0].tracks[0].transitions =
             vec![dissolve("x5", "c3", "c4", 2, Alignment::Start)];
         let error = refused_read(Project::from_value(serde_json::to_value(&project).unwrap()));
@@ -8588,7 +8630,7 @@ mod tests {
     fn the_transitions_of_a_track_are_read_in_the_order_of_their_cuts() {
         let mut project = with_transitions(|_| {}, vec![]).unwrap();
         let track = &mut project.timelines[0].tracks[0];
-        track.clips.push(clip("c4", "m1", 200, 10));
+        track.clips.push(Shared::new(clip("c4", "m1", 200, 10)));
         track.transitions = vec![
             dissolve("x6", "c3", "c4", 2, Alignment::Start),
             dissolve("x5", "c1", "c3", 2, Alignment::Center),
@@ -8748,7 +8790,7 @@ mod tests {
                 let mut track = Track::new("V2", TrackKind::Video)
                     .with_clips(vec![clip("c8", "m1", 0, 10), clip("c9", "m1", 10, 10)]);
                 track.transitions = vec![dissolve("x5", "c8", "c9", 2, Alignment::Start)];
-                project.timelines[0].tracks.push(track);
+                project.timelines[0].tracks.push(Shared::new(track));
                 project
             })
             .and_then(|project| Project::from_value(serde_json::to_value(project).unwrap())),
@@ -10204,7 +10246,7 @@ mod tests {
         // again to find it so.
         let mut project = Project::sample();
         let v1 = &mut project.timelines[0].tracks[0];
-        v1.clips.push(clip("c5", "m1", 100, 100));
+        v1.clips.push(Shared::new(clip("c5", "m1", 100, 100)));
         v1.transitions = vec![dissolve("x6", "c1", "c5", 10, Alignment::Center)];
         assert_eq!(
             project.validate().unwrap_err(),
@@ -10221,7 +10263,7 @@ mod tests {
         let mut project = Project::sample();
         project.timelines[0].tracks[0]
             .clips
-            .push(clip("c5", "m1", 50, 100));
+            .push(Shared::new(clip("c5", "m1", 50, 100)));
         assert_eq!(
             project.validate().unwrap_err(),
             wrong("clip", "c5", OpError::Overlap { with: "c1".into() })
@@ -10234,7 +10276,7 @@ mod tests {
             ticks: 4 * i64::from(SCALE),
             scale: SCALE,
         };
-        v1.clips.push(c5);
+        v1.clips.push(Shared::new(c5));
         v1.transitions = vec![dissolve("x6", "c1", "c5", 10, Alignment::Center)];
         assert_eq!(project.validate(), Ok(()));
     }

@@ -76,6 +76,7 @@ use crate::photo::{Album, Photo};
 use crate::raw::CameraRaw;
 use crate::render_cache::{CacheSettings, ClipCache};
 use crate::retime::{Retime, RetimeProcess};
+use crate::shared::Shared;
 use crate::stabilize::Stabilize;
 use crate::time::{Rate, Speed, Time};
 use crate::timecode::Timecode;
@@ -102,7 +103,9 @@ pub type Id = String;
 /// made.
 ///
 /// It is copied by the derived `Clone`; with the feature `count`, which only tests turn on, by
-/// one written out that does the same and counts the copy (see [`crate::count`]).
+/// one written out that does the same and counts the copy (see [`crate::count`]). A copy shares
+/// its timelines, media and photos with what it was copied from, and so their tracks and clips,
+/// until either changes them (see [`crate::shared`]): copying a project copies pointers.
 #[derive(Debug, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(not(feature = "count"), derive(Clone))]
 #[serde(try_from = "RawProject")]
@@ -121,9 +124,9 @@ pub struct Project {
     /// The bins that the media is kept in, each in another one or at the root.
     pub bins: Vec<Bin>,
     /// The files that the project is cut from.
-    pub media: Vec<Media>,
+    pub media: Vec<Shared<Media>>,
     /// The timelines of the project.
-    pub timelines: Vec<Timeline>,
+    pub timelines: Vec<Shared<Timeline>>,
     /// The groups that clips are graded in. It may be left out where a project is read.
     pub groups: Vec<Group>,
     /// How its colours are managed (see [`crate::color_management`]). It may be left out where
@@ -132,7 +135,7 @@ pub struct Project {
     /// Its photos (see [`crate::photo`]), in the order that they were added. It is written only
     /// where there is one, and may be left out where a project is read, as none.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub photos: Vec<Photo>,
+    pub photos: Vec<Shared<Photo>>,
     /// Its albums of photos, in the order that they are listed. It is written only where there
     /// is one, and may be left out, as none.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -177,14 +180,14 @@ struct RawProject {
     schema: u32,
     next_id: u64,
     bins: Vec<Bin>,
-    media: Vec<Media>,
-    timelines: Vec<Timeline>,
+    media: Vec<Shared<Media>>,
+    timelines: Vec<Shared<Timeline>>,
     #[serde(default)]
     groups: Vec<Group>,
     #[serde(default)]
     color: ColorSettings,
     #[serde(default)]
-    photos: Vec<Photo>,
+    photos: Vec<Shared<Photo>>,
     #[serde(default)]
     albums: Vec<Album>,
     #[serde(default)]
@@ -480,7 +483,7 @@ pub struct Timeline {
     /// The samples a second of its sound: 44100, 48000 or 96000.
     pub sample_rate: u32,
     /// Its tracks. Those of picture are stacked in their order, the first at the bottom.
-    pub tracks: Vec<Track>,
+    pub tracks: Vec<Shared<Track>>,
     /// Its grade, which colours the picture once its tracks are put together. It may be left out
     /// where a timeline is read.
     #[serde(default)]
@@ -557,7 +560,7 @@ pub struct Track {
     /// so that every change can be undone.
     pub locked: bool,
     /// Its clips, in the order of their start.
-    pub clips: Vec<Clip>,
+    pub clips: Vec<Shared<Clip>>,
     /// The transitions between its clips, in the order of the cuts that they are at.
     pub transitions: Vec<Transition>,
     /// The language of its subtitles, as a short tag of BCP 47 (`zh`, `en-GB`), or empty.
@@ -578,7 +581,7 @@ struct RawTrack {
     color: Option<Rgba>,
     enabled: bool,
     locked: bool,
-    clips: Option<Vec<Clip>>,
+    clips: Option<Vec<Shared<Clip>>>,
     transitions: Option<Vec<Transition>>,
     language: Option<String>,
     cues: Option<Vec<Cue>>,
@@ -1983,7 +1986,7 @@ impl Track {
     /// The track with `clips` on it.
     #[must_use]
     pub fn with_clips(mut self, clips: Vec<Clip>) -> Self {
-        self.clips = clips;
+        self.clips = crate::shared::shared(clips);
         self
     }
 }
@@ -2151,15 +2154,15 @@ impl Project {
             Clip::of_media(id, "m1", start, 0, 100)
         };
         let mut timeline = Timeline::new("t1", "Timeline 1", Rate { num: 25, den: 1 });
-        timeline.tracks = vec![
+        timeline.tracks = crate::shared::shared([
             Track::new("V1", TrackKind::Video).with_clips(vec![clip("c1")]),
             Track::new("A1", TrackKind::Audio).with_clips(vec![clip("c2")]),
-        ];
+        ]);
         Self {
             schema: SCHEMA,
             next_id: 3,
             bins: vec![],
-            media: vec![Media {
+            media: vec![Shared::new(Media {
                 id: "m1".into(),
                 path: "C:/media/talk.mp4".into(),
                 identity: Identity {
@@ -2204,8 +2207,8 @@ impl Project {
                 slate: crate::Slate::default(),
                 raw: None,
                 read_by: None,
-            }],
-            timelines: vec![timeline],
+            })],
+            timelines: vec![Shared::new(timeline)],
             groups: vec![],
             color: ColorSettings::default(),
             photos: vec![],

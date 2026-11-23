@@ -11,6 +11,7 @@ use serde::{Deserialize, Serialize};
 use super::{Angle, Multicam, SyncBy, LONGEST_ANGLE_NAME, MOST_ANGLES};
 use crate::ops::OpError;
 use crate::project::{Clip, Id, Media, Project, Timeline, Track, TrackKind};
+use crate::shared::Shared;
 use crate::span::frames_for_span;
 use crate::time::{Rate, Speed, Time};
 use crate::timecode::Timecode;
@@ -84,6 +85,7 @@ pub fn make(project: &Project, asked: &MakeMulticam) -> Result<Timeline, OpError
                 .media
                 .iter()
                 .find(|m| m.id == one.media)
+                .map(|m| &**m)
                 .ok_or_else(|| OpError::Missing {
                     what: "media",
                     id: one.media.clone(),
@@ -103,13 +105,13 @@ pub fn make(project: &Project, asked: &MakeMulticam) -> Result<Timeline, OpError
             }
             let clip = || Clip::of_media("", media.id.clone(), source_in, one.frame, length);
             if let Some(picture) = media.facts.video.as_ref().filter(|v| !v.still) {
-                video.clips.push(clip());
+                video.clips.push(Shared::new(clip()));
                 if size.is_none() {
                     size = Some((picture.width, picture.height));
                 }
             }
             if media.facts.audio.is_some() {
-                audio.clips.push(clip());
+                audio.clips.push(Shared::new(clip()));
             }
         }
         let (seen, heard) = (!video.clips.is_empty(), !audio.clips.is_empty());
@@ -136,7 +138,7 @@ pub fn make(project: &Project, asked: &MakeMulticam) -> Result<Timeline, OpError
     if let Some((width, height)) = size {
         (timeline.width, timeline.height) = (even(width), even(height));
     }
-    timeline.tracks = videos.into_iter().chain(audios).collect();
+    timeline.tracks = videos.into_iter().chain(audios).map(Shared::new).collect();
     timeline.multicam = Some(Multicam {
         angles,
         sync: asked.sync,
@@ -186,8 +188,8 @@ mod tests {
         let mut sound = project.media[0].clone();
         sound.id = "m3".into();
         sound.facts.video = None;
-        project.media.push(second);
-        project.media.push(sound);
+        project.media.push(crate::Shared::new(second));
+        project.media.push(crate::Shared::new(sound));
         project.next_id = 20;
         project
     }

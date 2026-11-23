@@ -151,7 +151,7 @@ fn two_tones_crossfade_sample_by_sample_at_equal_power() {
         fade_in_level_db: CrossfadeLevel::Plus3,
         fade_out_level_db: CrossfadeLevel::Plus3,
     });
-    timeline.tracks = vec![track];
+    timeline.tracks = columbina_model::shared::shared(vec![track]);
     let tone = |id: &str, sample: i64| {
         let phase = f64::from(i32::try_from(sample).unwrap());
         #[allow(clippy::cast_possible_truncation)]
@@ -1132,7 +1132,7 @@ fn the_output_of_the_whole_graph_does_not_depend_on_its_blocks() {
     };
     let left = columbina_model::Clip::of_media("c1", "m1", at(0), 0, 50);
     let right = columbina_model::Clip::of_media("c4", "m1", at(30720), 50, 50);
-    timeline.tracks[0].clips = vec![left, right];
+    timeline.tracks[0].clips = columbina_model::shared::shared(vec![left, right]);
     timeline.tracks[0].transitions.push(Transition {
         id: "x1".into(),
         kind: TransitionKind::Crossfade,

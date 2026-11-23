@@ -176,6 +176,7 @@ fn sound(timeline: &Timeline) -> Vec<&columbina_model::Track> {
         .tracks
         .iter()
         .filter(|track| track.kind == TrackKind::Audio)
+        .map(|track| &**track)
         .collect()
 }
 

@@ -169,7 +169,10 @@ describe('the timeline display', () => {
     const peaks = Buffer.from(new Int8Array(Array.from({ length: 800 }, (_, i) => i % 2 ? 64 : -64)).buffer).toString('base64');
     // A chunk is answered with the bins that it holds: here the first 400, all that the clips show.
     const call = vi.fn().mockResolvedValueOnce({ ok: true, result: { pending: true } }).mockResolvedValue({ ok: true, result: { rate: 100, channels: 1, peaks, from: 0, to: 400 } });
-    const bridge = { call, onEvent: listener => { tell = listener; return () => {}; } } as Pick<EngineBridge, 'call' | 'onEvent'>;
+    // Every part of the timeline that listens is told (the waveforms, and the bands of the render cache).
+    const listeners = new Set<(event: EngineEvent) => void>();
+    tell = event => listeners.forEach(listener => listener(event));
+    const bridge = { call, onEvent: listener => { listeners.add(listener); return () => { listeners.delete(listener); }; } } as Pick<EngineBridge, 'call' | 'onEvent'>;
     render(<Timeline timeline={t} media={[media, { ...media, id: 'm2' }]} bridge={bridge} session={1} revision={0} frame={0} playing={false} onSeek={() => {}} />);
     await settle();
     // The media lasts 4000 s and the clips show its first 4: the first chunk of its bins is asked for, not the whole. (The bands

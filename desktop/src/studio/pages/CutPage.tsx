@@ -19,6 +19,8 @@ import { useTimelineLoad } from './useTimelineLoad';
 import type { Marks } from '../timeline/snap';
 import { Inspector } from '../inspector/Inspector';
 import { SpeedDialog } from '../inspector/SpeedDialog';
+import { MulticamClipActions } from '../timeline/multicamClip';
+import { useMulticamActions } from '../timeline/useMulticamActions';
 
 const NO_BINS: readonly Bin[] = [];
 /** Narrower than this, the Cut page has its buttons without their names, and its pool narrower. */
@@ -106,6 +108,8 @@ export function CutPage({
     if (open && shown !== null) open(detail.current?.marks() ?? null);
   }, []);
   const failed = useCallback((failure: unknown) => now.current.onProblem(now.current.words.hint.studio.failed, failure), []);
+  // Open in Timeline and Match Frame of a clip of the timeline, in its right-click menu and by F, as on the Edit page.
+  const multicam = useMulticamActions({ bridge, timelines, media, onSelect, onFocus, onFailure: failed });
 
   useLayoutEffect(() => {
     const element = page.current;
@@ -228,8 +232,10 @@ export function CutPage({
       <EditButtons onAction={perform} timeline={selected !== null} source={sourceContext !== null} />
     </div>
     <div className="cut-timelines" onPointerDownCapture={() => onFocus('timeline')} onFocusCapture={() => onFocus('timeline')}>
+      <MulticamClipActions.Provider value={multicam}>
       <Timeline {...common} overview trackHeight={OVERVIEW_TRACK_PX} detail={shown} label={labels.overview} />
       <Timeline {...common} ref={detail} center indicator={indicator} onView={setView} label={labels.detail} />
+      </MulticamClipActions.Provider>
     </div>
     {inspectorOpen && <aside className="edit-inspector cut-inspector" aria-label={words.label.studio.editPage.inspector}>
       <h2 className="overline">{words.label.studio.editPage.inspector}</h2>

@@ -31,6 +31,8 @@ import { useFairlightText } from '../fairlight/words';
 import { MarkerList } from '../markers/MarkerList';
 import { useMarkerText } from '../timeline/markerWords';
 import { ExchangeButton } from '../exchange/ExchangeDialogs';
+import { MulticamClipActions } from '../timeline/multicamClip';
+import { useMulticamActions } from '../timeline/useMulticamActions';
 
 /**
  * How wide the Edit page has to be for the two monitors side by side. Narrower (a small window, or
@@ -171,6 +173,10 @@ export function EditPage({
     return () => { observer?.disconnect(); window.removeEventListener('resize', measure); };
   }, []);
 
+  // Open in Timeline and Match Frame of a clip of the timeline, in its right-click menu and by F.
+  const multicam = useMulticamActions({ bridge, timelines, media, onSelect, onFocus,
+    onFailure: failure => now.current.onProblem(now.current.words.hint.studio.failed, failure) });
+
   // The timeline monitor plays the timeline shown: loaded once as it is chosen, not again at each edit of it.
   const playing = useTimelineLoad(bridge, selected, timelineMonitor, session, failure => now.current.onProblem(now.current.words.hint.studio.failed, failure));
 
@@ -289,7 +295,7 @@ export function EditPage({
     </aside>}
     <div className="edit-timeline" onPointerDownCapture={() => onFocus('timeline')} onFocusCapture={() => onFocus('timeline')}>
       <div className="edit-audio-bottom">
-      <Timeline
+      <MulticamClipActions.Provider value={multicam}><Timeline
         ref={timeline}
         timeline={selected}
         media={media}
@@ -313,7 +319,7 @@ export function EditPage({
         onCurves={toggleCurves}
         keyTracks={keyTracks}
         retimeControls={retimeControls}
-      />
+      /></MulticamClipActions.Provider>
       {mixerOpen && selected && <EditMixer key={`${session}/${selected.id}`} bridge={bridge} session={session} revision={revision} timeline={selected}
         frame={timelineState === null ? 0 : timelineMonitor.frame ?? 0} selected={stripSelection} onSelect={setStripSelection} />}
       </div>
@@ -324,6 +330,7 @@ export function EditPage({
       onClose={() => setSpeedClips(null)} />}
     {audioContext && <CoveringMenu menu={{ ...audioContext, label: audioText('Audio clip'), items: [
       ...(audioContext.sourcesOnly ? [] : [...(timeline.current?.clipboardItems(audioContext.clip) ?? []), ...attributes.items(audioContext.clip), normalize.item(audioContext.clip)]),
+      ...(audioContext.sourcesOnly ? [] : timeline.current?.multicamItems?.(audioContext.clip) ?? []),
       ...channelSources.items(audioContext),
     ] }} onClose={() => setAudioContext(null)} />}
     {channelSources.problem && <div role="alert">{channelSources.problem}<button type="button" onClick={channelSources.clear}>{audioText('Close')}</button></div>}

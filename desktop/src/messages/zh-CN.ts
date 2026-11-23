@@ -16,6 +16,7 @@ import { fairlightZh } from './fairlight';
 import { deliverZh } from './deliver';
 import { markersZh } from './markers';
 import { cacheZh } from './cache';
+import { multicamClipZh } from './multicamClip';
 import { exchangeZh } from './exchange';
 import { poolZh } from './pool';
 import { multicamZh } from './multicam';
@@ -718,6 +719,8 @@ export const zhCN: Messages = {
       markers: markersZh,
       // The render cache and the room of the caches of a project.
       cache: cacheZh,
+      // A multicam clip on the timeline: its badge, its angles, and the items of its right-click menu.
+      multicamClip: multicamClipZh,
       deliver: deliverZh,
       // The panel of HDR Vivid of the Deliver page: its labels here, and its sentences among the hints.
       vivid: vividLabelsZh,

@@ -19,6 +19,7 @@ import { fairlightEn } from './fairlight';
 import { deliverEn } from './deliver';
 import { markersEn } from './markers';
 import { cacheEn } from './cache';
+import { multicamClipEn } from './multicamClip';
 import { exchangeEn } from './exchange';
 import { poolEn } from './pool';
 import { multicamEn } from './multicam';
@@ -833,6 +834,8 @@ export const en = {
       markers: markersEn,
       // The render cache and the room of the caches of a project.
       cache: cacheEn,
+      // A multicam clip on the timeline: its badge, its angles, and the items of its right-click menu.
+      multicamClip: multicamClipEn,
       deliver: deliverEn,
       // The panel of HDR Vivid of the Deliver page: its labels here, and its sentences among the hints.
       vivid: vividLabelsEn,

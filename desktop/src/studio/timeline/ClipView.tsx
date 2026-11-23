@@ -10,6 +10,8 @@ import { ClipKeyMarks } from './ClipKeyMarks';
 import type { ClipDetail } from './clipDetail';
 import { spanStyle } from './geometry';
 import { NestedTimelines, nestedName, type TimelineNames } from './nested';
+import { clipAngle } from './multicamClip';
+import { AngleName, MulticamBadge } from './MulticamMark';
 import { OpenRetimeControls } from './useRetimeControls';
 import { Waveform } from './Waveform';
 import type { Waveforms } from './waveforms';
@@ -83,7 +85,10 @@ export const ClipView = memo(function ClipView({ clip, kind, media, rate, scale 
   // Where it lies is said by the clock of its timeline, from the timecode that the timeline starts at.
   const clock = useContext(TimelineClock) ?? rate;
   // Its own name where it has one; else that of its media or of the timeline that it is cut from, or what it is.
-  const name = shownName(clip, media, words.color, useContext(NestedTimelines));
+  const timelines = useContext(NestedTimelines);
+  const name = shownName(clip, media, words.color, timelines);
+  // A clip of a multicam clip has a badge before its name, with it, and the name of its angle where it is wide enough for everything.
+  const angle = clipAngle(clip, timelines);
   const changedSpeed = clip.reverse || clip.speed.num !== clip.speed.den;
   const type = shownKind(clip, kind);
   // Media of camera raw that cannot be read now (its plugin is not installed, or failed) is marked as it is in the pool.
@@ -92,8 +97,9 @@ export const ClipView = memo(function ClipView({ clip, kind, media, rate, scale 
   const named = detail >= 2;
   return <div className="timeline-clip" data-clip={clip.id} data-kind={type} data-enabled={clip.enabled} data-raw={unread?.state} role="option" aria-selected={selected}
     aria-label={named ? undefined : name} style={spanStyle(clip.start, clip.length)}
-    title={`${name} · ${timecode(clip.start, clock)} – ${timecode(clip.start + clip.length, clock)}`}>
-    {named && <span className="timeline-clip-name">{name}</span>}
+    title={`${name}${angle ? ` · ${angle.name}` : ''} · ${timecode(clip.start, clock)} – ${timecode(clip.start + clip.length, clock)}`}>
+    {named && <span className="timeline-clip-name">{angle && <MulticamBadge />}{name}</span>}
+    {detail >= 3 && angle && <AngleName name={angle.name} />}
     {named && (clip.retime ? <RetimedSpeeds clip={clip.id} retime={clip.retime} />
       : changedSpeed && <span className="timeline-clip-speed">{clip.reverse ? '−' : ''}{Number((clip.speed.num / clip.speed.den).toFixed(3))}×</span>)}
     {detail >= 1 && (children ?? (kind === 'audio' && media?.facts.audio && clip.source.kind === 'media' && <Waveform cache={waves} media={clip.source.media} clip={clip} rate={rate} scale={scale}

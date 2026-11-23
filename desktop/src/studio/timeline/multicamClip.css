@@ -1,0 +1,6 @@
+/* A multicam clip on the timeline: its badge before its name, and the name of the angle it shows at its lower left. */
+.timeline-clip-multicam { display: inline-block; flex: none; margin-right: 3px; vertical-align: -1px; color: var(--accent); }
+.timeline-clip-angle { position: absolute; left: 4px; bottom: 3px; z-index: 1; max-width: calc(100% - 8px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 10px; color: var(--accent); }
+/* The panel of a multicam clip in the Inspector: what it is cut from, and a choice of the angle of its picture and of its sound. */
+.inspector-multicam { display: grid; grid-template-columns: auto 1fr; gap: 4px 8px; align-items: center; margin: 6px 0; }
+.inspector-multicam select { min-width: 0; }

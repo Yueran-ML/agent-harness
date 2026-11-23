@@ -39,7 +39,7 @@ use columbina_interchange::to_model::{self, Beside, Candidate, Inspected};
 use columbina_interchange::{fcpxml, from_model, otio};
 use columbina_model::grade::Target;
 use columbina_model::keyframes::KeyClock;
-use columbina_model::{Change, Project, Rate};
+use columbina_model::{Change, Media, Project, Rate};
 use serde::{Deserialize, Serialize};
 use serde_json::value::RawValue;
 use serde_json::{json, Value};
@@ -668,7 +668,11 @@ async fn import(
     let (candidates, rate) = {
         let state = engine.state.lock().await;
         let project = state.history.project();
-        let candidates: Vec<Candidate> = project.media.iter().cloned().map(Candidate::of).collect();
+        let candidates: Vec<Candidate> = project
+            .media
+            .iter()
+            .map(|media| Candidate::of(Media::clone(media)))
+            .collect();
         let first = project.timelines.first().map(|timeline| timeline.rate);
         (candidates, asked.rate.or(first))
     };
@@ -734,8 +738,11 @@ async fn import(
     let mut state = engine.state.lock().await;
     let applied =
         state.apply_changes_locked(kind, asked.revision, None, Instant::now(), |project| {
-            let candidates: Vec<Candidate> =
-                project.media.iter().cloned().map(Candidate::of).collect();
+            let candidates: Vec<Candidate> = project
+                .media
+                .iter()
+                .map(|media| Candidate::of(Media::clone(media)))
+                .collect();
             let made =
                 to_model::import_graded(timeline, &candidates, &files, put).map_err(|error| {
                     Fault::new(rpc::REFUSED, error.to_string())

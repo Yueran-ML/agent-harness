@@ -5,7 +5,7 @@
 //! Decoding, channel conversion and output routing remain the ordinary mixer's responsibility.
 
 use columbina_model::{
-    Clip, Media, MediaAudioTrack, Project, Rate, Time, Timeline, Track, TrackKind,
+    Clip, Media, MediaAudioTrack, Project, Rate, Shared, Time, Timeline, Track, TrackKind,
 };
 
 /// Build a source-only mix. `channel` addresses the original flattened layout, before inactive
@@ -51,8 +51,8 @@ pub(crate) fn project(
             length,
         );
         clip.channels = Some(row.channels);
-        track.clips.push(clip);
-        timeline.tracks.push(track);
+        track.clips.push(Shared::new(clip));
+        timeline.tracks.push(Shared::new(track));
     }
     let mut media = media.clone();
     media.bin = None;
@@ -60,8 +60,8 @@ pub(crate) fn project(
         schema: columbina_model::project::SCHEMA,
         next_id: 1,
         bins: vec![],
-        media: vec![media],
-        timelines: vec![timeline],
+        media: vec![Shared::new(media)],
+        timelines: vec![Shared::new(timeline)],
         groups: vec![],
         color: columbina_model::ColorSettings::default(),
         photos: vec![],

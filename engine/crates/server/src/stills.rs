@@ -40,7 +40,7 @@ use columbina_model::grade::{OUTPUT, SOURCE};
 use columbina_model::keyframes::{Align, KeyBase, KeyClock};
 use columbina_model::project::{Source, TrackKind};
 use columbina_model::{
-    Change, Clip, Edit, Given, Grade, Kind as NodeKind, Link, Media, Project, Rate, Target,
+    Change, Clip, Edit, Given, Grade, Kind as NodeKind, Link, Media, Project, Rate, Shared, Target,
     Timeline,
 };
 use serde::Deserialize;
@@ -1162,7 +1162,7 @@ fn still_base(still: &Value, slot: &str) -> Option<KeyBase> {
     let mut project = Project::new();
     let timeline = Timeline::new("t", "", rate);
     if slot == "timeline" {
-        project.timelines.push(timeline);
+        project.timelines.push(Shared::new(timeline));
         return KeyBase::of(
             &project,
             &Target::Timeline {
@@ -1175,7 +1175,7 @@ fn still_base(still: &Value, slot: &str) -> Option<KeyBase> {
     }
     let clip: Clip = serde_json::from_value(source["clip"].clone()).ok()?;
     if let Ok(media) = serde_json::from_value::<Media>(source["media"].clone()) {
-        project.media.push(media);
+        project.media.push(Shared::new(media));
     }
     Some(KeyBase::of_clip(&clip, &project, &timeline))
 }

@@ -56,6 +56,7 @@ fn timeline_of<'a>(project: &'a Project, id: &str) -> Result<&'a Timeline, Fault
         .timelines
         .iter()
         .find(|t| t.id == id)
+        .map(|t| &**t)
         .ok_or_else(|| missing("timeline", id))
 }
 

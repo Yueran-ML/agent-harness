@@ -12,8 +12,9 @@ use std::time::Instant;
 
 use columbina_model::multicam::LONGEST_ANGLE_NAME;
 use columbina_model::project::{Clip, Media, Timeline, Track, TrackKind};
+use columbina_model::shared::shared;
 use columbina_model::span::frames_for_span;
-use columbina_model::{Angle, Change, Multicam, Op, Rate, Speed, SyncBy, Time, Timecode};
+use columbina_model::{Angle, Change, Multicam, Op, Rate, Shared, Speed, SyncBy, Time, Timecode};
 use columbina_sync::{
     by_timecode, flicks_of, framed, overlap, Clock, Outcome, Pair, Reason, FLICKS,
 };
@@ -231,20 +232,29 @@ impl Plan {
         let whole = frames_for_span(picture.facts.duration.ticks, Speed::ONE, rate, scale);
         let from_start = Time { ticks: 0, scale };
         let mut seen = Track::new("V1", TrackKind::Video);
-        seen.clips
-            .push(Clip::of_media("", picture.id.clone(), from_start, 0, whole));
+        seen.clips.push(Shared::new(Clip::of_media(
+            "",
+            picture.id.clone(),
+            from_start,
+            0,
+            whole,
+        )));
         let mut tracks = vec![seen];
         let own = (self.keep == Keep::Append && picture.facts.audio.is_some()).then(|| {
             let mut heard = Track::new("A1", TrackKind::Audio);
-            heard
-                .clips
-                .push(Clip::of_media("", picture.id.clone(), from_start, 0, whole));
+            heard.clips.push(Shared::new(Clip::of_media(
+                "",
+                picture.id.clone(),
+                from_start,
+                0,
+                whole,
+            )));
             heard
         });
         let sound = if own.is_some() { "A2" } else { "A1" };
         let mut recorded = Track::new(sound, TrackKind::Audio);
         if let Some(clip) = recorded_clip(recording, matched.lag, rate) {
-            recorded.clips.push(clip);
+            recorded.clips.push(Shared::new(clip));
         }
         let mut angles = vec![Angle {
             name: named(&picture.name, ""),
@@ -260,7 +270,7 @@ impl Plan {
             tracks.push(own);
         }
         tracks.push(recorded);
-        timeline.tracks = tracks;
+        timeline.tracks = shared(tracks);
         timeline.multicam = Some(Multicam {
             angles,
             sync: by,
@@ -422,7 +432,7 @@ pub(super) async fn sync_audio(
                     .with_data(json!({"reason": "missing", "media": wanted}))
                     .into());
             };
-            media.push(found.clone());
+            media.push(Media::clone(found));
         }
         media
     };

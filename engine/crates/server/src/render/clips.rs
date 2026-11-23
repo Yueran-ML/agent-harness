@@ -120,7 +120,7 @@ pub(super) fn films(
         };
         for clip in &track.clips {
             if clip.enabled && clip.start < range.end && clip.end() > range.start {
-                chosen.push((order, id.as_str(), clip));
+                chosen.push((order, id.as_str(), &**clip));
             }
         }
     }

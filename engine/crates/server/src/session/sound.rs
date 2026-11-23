@@ -247,6 +247,7 @@ fn timeline_of<'a>(project: &'a Project, id: &str) -> Result<(usize, &'a Timelin
         .iter()
         .enumerate()
         .find(|(_, t)| t.id == id)
+        .map(|(at, t)| (at, &**t))
         .ok_or_else(|| {
             refused(
                 format!("there is no timeline {id} in the project"),
@@ -262,7 +263,7 @@ fn clip_of<'a>(timeline: &'a Timeline, id: &str) -> Result<(usize, &'a Clip), Fa
         .iter()
         .enumerate()
         .filter(|(_, track)| track.kind == TrackKind::Audio)
-        .find_map(|(at, track)| track.clips.iter().find(|c| c.id == id).map(|c| (at, c)))
+        .find_map(|(at, track)| track.clips.iter().find(|c| c.id == id).map(|c| (at, &**c)))
         .ok_or_else(|| {
             refused(
                 format!("there is no clip {id} on a track of sound of the timeline"),

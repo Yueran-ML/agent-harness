@@ -168,6 +168,7 @@ impl View {
             .filter(|track| track.kind == TrackKind::Video)
             .flat_map(|track| &track.clips)
             .find(|clip| clip.id == self.clip)
+            .map(|clip| &**clip)
     }
 
     /// Check that `timeline` has what the view names: its clip, on a track of picture, and its

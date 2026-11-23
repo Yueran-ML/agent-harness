@@ -893,13 +893,17 @@ fn visit_setting<E>(
 /// The id of the thing at `place` in an operation as it was done.
 fn id_at<'a>(op: &'a Op, place: &Place) -> Option<&'a str> {
     let track_at = |at: Option<usize>| match (op, at) {
-        (Op::AddTimeline { timeline, .. }, Some(at)) => timeline.tracks.get(at),
+        (Op::AddTimeline { timeline, .. }, Some(at)) => timeline.tracks.get(at).map(|r| &**r),
         (Op::AddTrack { track, .. }, None) => Some(track),
         _ => None,
     };
     let clip_at = |at, start| match op {
         Op::InsertClip { clip, .. } => Some(clip),
-        _ => track_at(at)?.clips.iter().find(|c| c.start == start),
+        _ => track_at(at)?
+            .clips
+            .iter()
+            .find(|c| c.start == start)
+            .map(|c| &**c),
     };
     match place {
         Place::Media => {

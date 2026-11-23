@@ -957,7 +957,7 @@ fn shown_clips<'p>(
                 continue;
             };
             let named = of.tracks.iter().filter(|r| r.id == *track);
-            found.extend(named.flat_map(|r| &r.clips).map(|clip| (clip, of)));
+            found.extend(named.flat_map(|r| &r.clips).map(|clip| (&**clip, &**of)));
         }
         if found.is_empty() {
             break;
@@ -975,6 +975,7 @@ fn video_clips(timeline: &Timeline) -> impl Iterator<Item = &columbina_model::Cl
         .iter()
         .filter(|track| track.kind == TrackKind::Video)
         .flat_map(|track| &track.clips)
+        .map(|clip| &**clip)
 }
 
 /// The names of the LUTs of the correctors of `grade`.

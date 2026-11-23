@@ -569,11 +569,18 @@ fn clip_mut<'a>(
     index: usize,
     clip: &str,
 ) -> Option<&'a mut columbina_model::Clip> {
-    project.timelines[index]
+    // Found by reading, and then only its timeline, its track and itself are made the
+    // project's own to change: the other tracks and clips stay shared with earlier projects.
+    let (r, at) = project.timelines[index]
         .tracks
-        .iter_mut()
-        .flat_map(|track| &mut track.clips)
-        .find(|found| found.id == clip)
+        .iter()
+        .enumerate()
+        .find_map(|(r, track)| {
+            let at = track.clips.iter().position(|found| found.id == clip)?;
+            Some((r, at))
+        })?;
+    let found: &mut columbina_model::Clip = &mut project.timelines[index].tracks[r].clips[at];
+    Some(found)
 }
 
 fn group_mut<'a>(project: &'a mut Project, group: &str) -> Option<&'a mut columbina_model::Group> {

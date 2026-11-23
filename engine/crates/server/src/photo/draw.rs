@@ -201,7 +201,7 @@ pub fn photo_of<'p>(project: &'p Project, id: &str) -> Result<(&'p Photo, &'p Me
                 format!("the media {drawn} of photo {id} is not there"),
             )
         })?;
-    Ok((photo, media))
+    Ok((&**photo, &**media))
 }
 
 /// How the picture of `media` is put upright: as the facts of its media say (as a still of it on

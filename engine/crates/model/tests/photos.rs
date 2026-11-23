@@ -41,9 +41,9 @@ fn still(id: &str, width: u32, height: u32, rotation: i16) -> Media {
 /// quarter (3000 by 4000 upright), and m7 of 300 by 200; and the video m1, which is no still.
 fn studio() -> Project {
     let mut project = Project::sample();
-    project.media.push(still("m5", 6000, 4000, 0));
-    project.media.push(still("m6", 4000, 3000, 90));
-    project.media.push(still("m7", 300, 200, 0));
+    project.media.push(still("m5", 6000, 4000, 0).into());
+    project.media.push(still("m6", 4000, 3000, 90).into());
+    project.media.push(still("m7", 300, 200, 0).into());
     project.next_id = 10;
     valid(&project);
     project
@@ -1696,7 +1696,7 @@ fn a_live_photo_plays_a_video_and_a_version_starts_from_another_still() {
     let mut video = Project::sample().media[0].clone();
     video.id = "m8".into();
     project.media.push(video);
-    project.media.push(still("m9", 400, 300, 0));
+    project.media.push(still("m9", 400, 300, 0).into());
     // p12 a live photo, playing m8.
     let live = |id: Option<&str>| Op::SetPhotos {
         photos: vec![PhotoChange {

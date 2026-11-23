@@ -231,6 +231,7 @@ fn pieces_of(work: &Work, clip: &Clip, of: &OfMulticam) -> Result<Vec<Clip>, Edi
         .timelines
         .iter()
         .find(|t| t.id == of.timeline)
+        .map(|t| &**t)
         .ok_or_else(|| missing("timeline", &of.timeline))?;
     let plain = clip.speed == Speed::ONE && !clip.reverse && clip.retime.is_none();
     if !plain || other.rate != work.rate() {

@@ -59,7 +59,7 @@ fn project() -> Project {
     let mut project = Project::sample();
     project.timelines[0]
         .tracks
-        .push(Track::new("A2", TrackKind::Audio));
+        .push(Track::new("A2", TrackKind::Audio).into());
     project.validate().unwrap();
     project
 }

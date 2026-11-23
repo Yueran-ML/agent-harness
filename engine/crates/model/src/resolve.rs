@@ -115,6 +115,7 @@ use crate::project::{
     TrackKind, Transition, TransitionKind,
 };
 use crate::retime::{RetimeProcess, Sounding};
+use crate::shared::Shared;
 use crate::span::{self, Reading, Share};
 use crate::stabilize::{self, Matrix};
 use crate::time::Rate;
@@ -600,10 +601,14 @@ fn single(value: f64) -> f32 {
 /// The two clips of a transition, on its track.
 fn clips_of<'a>(track: &'a Track, transition: &Transition) -> Option<(&'a Clip, &'a Clip)> {
     let find = |id: &str| {
-        track.clips.iter().find(|c| {
-            crate::count::looked();
-            c.id == id
-        })
+        track
+            .clips
+            .iter()
+            .find(|c| {
+                crate::count::looked();
+                c.id == id
+            })
+            .map(|c| &**c)
     };
     Some((find(&transition.left)?, find(&transition.right)?))
 }
@@ -1145,10 +1150,10 @@ fn nested_pieces(
 
 /// The media of a list by its id: of two of one id the first, which is the one that a search
 /// from the first finds.
-fn first_by_id(media: &[Media]) -> HashMap<&str, &Media> {
+fn first_by_id(media: &[Shared<Media>]) -> HashMap<&str, &Media> {
     let mut found = HashMap::with_capacity(media.len());
     for each in media {
-        found.entry(each.id.as_str()).or_insert(each);
+        found.entry(each.id.as_str()).or_insert(&**each);
     }
     found
 }
@@ -1178,7 +1183,7 @@ fn at_clip(track: &Track, clip: &Clip, known: Known<'_>) -> Vec<usize> {
 fn pair<'a>(track: &'a Track, at: usize, known: Known<'_>) -> Option<(&'a Clip, &'a Clip)> {
     if let Some((lookup, _)) = known {
         let (left, right) = lookup.ends(at)?;
-        Some((&track.clips[left], &track.clips[right]))
+        Some((&*track.clips[left], &*track.clips[right]))
     } else {
         clips_of(track, &track.transitions[at])
     }
@@ -1437,7 +1442,7 @@ pub fn cues_at(t: &Timeline, frame: i64) -> Vec<&Cue> {
 /// not; 0 if it has none.
 #[must_use]
 pub fn duration(t: &Timeline) -> i64 {
-    let clips = t.tracks.iter().flat_map(|r| &r.clips).map(Clip::end);
+    let clips = t.tracks.iter().flat_map(|r| &r.clips).map(|c| c.end());
     let cues = t
         .tracks
         .iter()
@@ -1519,7 +1524,7 @@ mod tests {
         s2.id = "S2".into();
         s2.enabled = false;
         s2.cues[0].id = "q10".into();
-        timeline.tracks = vec![v1, v2, a1, s1, s2];
+        timeline.tracks = crate::shared::shared(vec![v1, v2, a1, s1, s2]);
         project.validate().unwrap();
         project
     }
@@ -1857,7 +1862,7 @@ mod tests {
         title.transform.opacity = 0.5.into();
         timeline.tracks.insert(
             1,
-            Track::new("V3", TrackKind::Video).with_clips(vec![title]),
+            crate::Shared::new(Track::new("V3", TrackKind::Video).with_clips(vec![title])),
         );
         let layers = video_at(&project.timelines[0], &project, 120);
         assert_eq!(layers.len(), 1);
@@ -1954,8 +1959,8 @@ mod tests {
             length: long / 2,
             ..transition("x3", TransitionKind::Crossfade, "c1", "c2")
         }];
-        timeline.tracks = vec![a1];
-        project.timelines = vec![timeline];
+        timeline.tracks = crate::shared::shared(vec![a1]);
+        project.timelines = crate::shared::shared(vec![timeline]);
         project.validate().unwrap();
         let timeline = &project.timelines[0];
         let pieces = audio_between(timeline, &project, 0, i64::MAX / 2);
@@ -2566,7 +2571,7 @@ mod tests {
                     });
                 }
                 start += length;
-                track.clips.push(clip);
+                track.clips.push(crate::Shared::new(clip));
             }
             if !tidy {
                 let last = track.clips.len() - 1;
@@ -2624,7 +2629,7 @@ mod tests {
         let mut project = project();
         let mut silent = project.media[0].clone();
         silent.facts.audio = None;
-        project.media.push(silent);
+        project.media.push(crate::Shared::new(silent));
         let by_id = first_by_id(&project.media);
         assert_eq!(by_id.len(), 1);
         assert!(by_id["m1"].facts.audio.is_some());

@@ -35,7 +35,7 @@ fn still(id: &str) -> Media {
 /// corrector of its own, and p12 that nobody adjusted.
 fn studio() -> Project {
     let mut project = Project::sample();
-    project.media.push(still("m5"));
+    project.media.push(still("m5").into());
     project.next_id = 10;
     let photos = (0..3)
         .map(|_| PhotoPlace {

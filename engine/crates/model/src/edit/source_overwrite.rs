@@ -254,7 +254,7 @@ mod tests {
             frame: 90_040,
             drop_frame: false,
         });
-        project.media.push(m3);
+        project.media.push(crate::Shared::new(m3));
         project.validate().unwrap();
         project
     }

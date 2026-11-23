@@ -23,6 +23,7 @@ use std::time::Duration;
 use columbina_audio::graph::{Graph, Options, Purpose};
 use columbina_model::audio::fx::{Ducker, GainFx, LimiterFx, NoiseReductionFx, PitchFx};
 use columbina_model::audio::{BusFormat, TrackFormat};
+use columbina_model::shared::shared;
 use columbina_model::{
     Alignment, Bus, Clip, CrossfadeLevel, Effect, Insert, Lane, LaneKind, LanePoint, Output,
     Project, Rgba, Send, Source, SourceRef, Speed, Time, Timeline, Track, TrackAudio, TrackKind,
@@ -173,7 +174,7 @@ fn timeline(id: &str, media: &[String], quick: bool) -> Timeline {
         name: "Picture".into(),
         enabled: true,
         locked: false,
-        clips: vec![picture],
+        clips: shared(vec![picture]),
         transitions: vec![],
         language: String::new(),
         cues: vec![],
@@ -315,7 +316,7 @@ fn timeline(id: &str, media: &[String], quick: bool) -> Timeline {
         width: 64,
         height: 36,
         sample_rate: 48_000,
-        tracks: vec![pictures, a, b, c, d],
+        tracks: shared(vec![pictures, a, b, c, d]),
         grade: columbina_model::Grade::default(),
         buses: vec![Bus::first(), effects],
         vcas: vec![Vca {

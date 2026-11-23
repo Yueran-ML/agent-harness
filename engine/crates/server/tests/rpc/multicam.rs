@@ -2,6 +2,7 @@
 //! by timecode in one step to undo, with the media that could not be laid told; by sound as a
 //! job that tells how far it is, reads what it kept of the files again, and makes nothing once
 //! cancelled.
+use columbina_model::shared::shared;
 use columbina_model::{Project, Timecode};
 use serde_json::json;
 
@@ -171,9 +172,10 @@ async fn a_multicam_clip_by_sound_is_a_job_that_tells_how_far_it_is_and_reads_th
     super::sound::wav(&second, 1, 20 * 48_000, |n, _| sound[(n + later) as usize]);
     let mut sample = Project::sample();
     // Beside the media of the sample, which its clips name.
-    sample
-        .media
-        .extend([recording("m50", &first, 20), recording("m51", &second, 20)]);
+    sample.media.extend(shared(vec![
+        recording("m50", &first, 20),
+        recording("m51", &second, 20),
+    ]));
     sample.next_id = 60;
     std::fs::write(
         dir.path().join("project.json"),
@@ -243,7 +245,7 @@ async fn a_sync_by_sound_that_is_cancelled_makes_nothing() {
     }
     let mut sample = Project::sample();
     // Beside the media of the sample, which its clips name.
-    sample.media.extend(media);
+    sample.media.extend(shared(media));
     sample.next_id = 60;
     std::fs::write(
         dir.path().join("project.json"),

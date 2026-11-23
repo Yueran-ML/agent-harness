@@ -37,8 +37,8 @@ fn still(id: &str, width: u32, height: u32) -> Media {
 /// of m6 (200 by 300), which nobody touched.
 fn studio() -> Project {
     let mut project = Project::sample();
-    project.media.push(still("m5", 600, 400));
-    project.media.push(still("m6", 200, 300));
+    project.media.push(still("m5", 600, 400).into());
+    project.media.push(still("m6", 200, 300).into());
     project.next_id = 10;
     let photos = ["m5", "m5", "m5", "m6"]
         .iter()

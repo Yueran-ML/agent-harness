@@ -430,7 +430,7 @@ pub(super) async fn create(
                     .with_data(json!({"reason": "missing", "media": wanted}))
                     .into());
             };
-            media.push(found.clone());
+            media.push(Media::clone(found));
         }
         let rate = project.timelines.first().map(|timeline| timeline.rate);
         (media, rate)

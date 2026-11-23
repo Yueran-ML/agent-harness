@@ -27,7 +27,7 @@ fn project() -> Project {
     c5.id = "s5".into();
     c5.link = None;
     a2.clips = vec![c5];
-    project.timelines[0].tracks.push(a2);
+    project.timelines[0].tracks.push(a2.into());
     project.next_id = 3;
     project.validate().unwrap();
     edit(

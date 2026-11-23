@@ -315,7 +315,7 @@ mod tests {
             cue(60, 50, "tail"),
             cue(100, 10, "outside"),
         ];
-        timeline.tracks = vec![track];
+        timeline.tracks = columbina_model::shared::shared(vec![track]);
         let got = files(&timeline, &["S1".into()], Path::new("cut.mp4"), 25..100);
         assert_eq!(got, vec![(PathBuf::from("cut.srt"),
             "1\r\n00:00:00,000 --> 00:00:01,000\r\n<\u{2060}b>&\r\n第二行\r\n \r\n最后\r\n\r\n2\r\n00:00:01,400 --> 00:00:03,000\r\ntail\r\n\r\n".into())]);
@@ -370,7 +370,7 @@ mod tests {
             cue(25, 25, lines[1]),
             cue(50, 25, lines[2]),
         ];
-        timeline.tracks = vec![track];
+        timeline.tracks = columbina_model::shared::shared(vec![track]);
         let dir = tempfile::tempdir().unwrap();
         let (path, text) = files(
             &timeline,
@@ -406,7 +406,7 @@ mod tests {
         ];
         let mut second = Track::new("S2", TrackKind::Subtitle);
         second.language = "fr".into();
-        timeline.tracks = vec![track, second];
+        timeline.tracks = columbina_model::shared::shared(vec![track, second]);
         let chosen = ["S1".to_owned()];
         let got = vtt_files(&timeline, &chosen, Path::new("cut.mp4"), 25..100);
         assert_eq!(
@@ -477,7 +477,7 @@ mod tests {
         second.name = String::new();
         let mut third = Track::new("S3", TrackKind::Subtitle);
         third.cues = vec![cue(30, 5, "not chosen")];
-        timeline.tracks = vec![first, second, third];
+        timeline.tracks = columbina_model::shared::shared(vec![first, second, third]);
         let chosen = ["S2".to_owned(), "S1".to_owned()];
         let got = embedded(&timeline, &chosen, &(25..100));
         assert_eq!(
@@ -533,14 +533,14 @@ mod tests {
         };
         let mut third = subtitles("S3", "");
         third.name = "../中文:字幕\\..".into();
-        timeline.tracks = vec![
+        timeline.tracks = columbina_model::shared::shared(vec![
             subtitles("S1", "en"),
             subtitles("S2", "EN"),
             third,
             subtitles("S4", "fr"),
             subtitles("S5", "de"),
             subtitles("S6", "en"),
-        ];
+        ]);
         // In the order of the tracks, whatever the order they are chosen in; S5 is not chosen.
         let chosen = ["S4", "S3", "S1", "S2", "S6", "V1"].map(String::from);
         let got = files(&timeline, &chosen, Path::new("out/cut.mov"), 0..100);

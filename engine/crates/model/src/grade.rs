@@ -2029,6 +2029,13 @@ impl Grade {
         self.links.sort_by(|a, b| a.target().cmp(&b.target()));
     }
 
+    /// Whether its links are in the order that [`Grade::sort_links`] puts them in, so that
+    /// sorting them would change nothing.
+    #[must_use]
+    pub fn links_in_order(&self) -> bool {
+        self.links.is_sorted_by(|a, b| a.target() <= b.target())
+    }
+
     /// How many inputs of `kind` the node or end `id` has, if it is one of the grade.
     #[must_use]
     pub fn inputs_of(&self, id: &str, kind: Port) -> Option<u32> {

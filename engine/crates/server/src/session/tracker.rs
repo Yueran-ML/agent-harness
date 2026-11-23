@@ -312,7 +312,7 @@ fn clip_of<'a>(
         .iter()
         .flat_map(|t| &t.clips)
         .find(|c| c.id == clip)?;
-    Some((timeline, clip))
+    Some((&**timeline, &**clip))
 }
 
 /// The windows of the node with `window` made `change` of, as an operation: it is given the
@@ -554,6 +554,7 @@ fn picture_of<'a>(
         .media
         .iter()
         .find(|m| &m.id == media)
+        .map(|m| &**m)
         .ok_or_else(|| untrackable("its media is not in the project"))?;
     let video = media
         .facts

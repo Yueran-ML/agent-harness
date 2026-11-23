@@ -957,7 +957,7 @@ fn shown_clips<'p>(
                 continue;
             };
             let named = of.tracks.iter().filter(|r| r.id == *track);
-            found.extend(named.flat_map(|r| &r.clips).map(|clip| (clip, of)));
+            found.extend(named.flat_map(|r| &r.clips).map(|clip| (&**clip, &**of)));
         }
         if found.is_empty() {
             break;
@@ -975,6 +975,7 @@ fn video_clips(timeline: &Timeline) -> impl Iterator<Item = &columbina_model::Cl
         .iter()
         .filter(|track| track.kind == TrackKind::Video)
         .flat_map(|track| &track.clips)
+        .map(|clip| &**clip)
 }
 
 /// The names of the LUTs of the correctors of `grade`.
@@ -1022,19 +1023,19 @@ mod tests {
             ticks: 0,
             scale: 15360,
         };
-        other.tracks = vec![
+        other.tracks = columbina_model::shared::shared(vec![
             Track::new("V2", TrackKind::Video)
                 .with_clips(vec![Clip::of_media("c3", "m1", media, 0, 100)]),
             Track::new("V3", TrackKind::Video)
                 .with_clips(vec![Clip::of_media("c5", "m1", media, 0, 100)]),
-        ];
-        project.timelines.push(other);
+        ]);
+        project.timelines.push(other.into());
         let begins = Time {
             ticks: 0,
             scale: 50 * 1024,
         };
         let nested = Clip::of_nested("c4", "t2", "V2", begins, 200, 50);
-        project.timelines[0].tracks[0].clips.push(nested);
+        project.timelines[0].tracks[0].clips.push(nested.into());
         project
     }
 

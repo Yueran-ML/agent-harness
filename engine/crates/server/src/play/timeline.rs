@@ -13,7 +13,9 @@ use columbina_compose::{
 };
 use columbina_media::Hardware;
 use columbina_model::project::{Clip, Track, TrackKind};
-use columbina_model::{resolve, Facts, Grade, Identity, Media, Project, Proxy, Time, VideoFacts};
+use columbina_model::{
+    resolve, Facts, Grade, Identity, Media, Project, Proxy, Shared, Time, VideoFacts,
+};
 use serde::Serialize;
 use serde_json::{json, Value};
 use tokio::sync::oneshot;
@@ -3046,7 +3048,11 @@ fn heard(media: &Media) -> (&str, &Identity, Played<'_>) {
 }
 
 fn media_of<'p>(project: &'p Project, id: &str) -> Option<&'p Media> {
-    project.media.iter().find(|media| media.id == id)
+    project
+        .media
+        .iter()
+        .find(|media| media.id == id)
+        .map(|media| &**media)
 }
 
 /// How many tracks of picture of a timeline use each media: how many decoders of it the
@@ -3113,10 +3119,9 @@ fn same_picture(
     after: &Project,
     now: &columbina_model::Timeline,
 ) -> bool {
-    // SNAPSHOT (studio 6, P2 and P5): where the project of `before` and that of `after`, or a
-    // track of `was` and the track of `now` that it is compared with, are one allocation that
-    // is shared (`Arc::ptr_eq`), they are the same and need not be compared. This is the place
-    // to say so of the projects, and `same_tracks_of_picture` the place to say so of a track.
+    // A track of `was` and the track of `now` that it is compared with, or a clip of each,
+    // that are one allocation shared by the two projects (`Shared::ptr_eq`, P7) are the same
+    // and are not looked into: `same_tracks_of_picture` and `same_track_of_picture` say so.
     (was.width, was.height, was.rate) == (now.width, now.height, now.rate)
         && same_tracks_of_picture(was, now)
         && demand(after, now)
@@ -3155,7 +3160,7 @@ fn same_inside(before: &Project, after: &Project, now: &columbina_model::Timelin
             };
             let media = is.tracks.iter().flat_map(|track| &track.clips);
             let same_media = media
-                .filter_map(Clip::media)
+                .filter_map(|clip| clip.media())
                 .all(|id| media_of(before, id).map(seen) == media_of(after, id).map(seen));
             if was != is || !same_media {
                 return false;
@@ -3178,7 +3183,7 @@ fn same_tracks_of_picture(
     was: &columbina_model::Timeline,
     now: &columbina_model::Timeline,
 ) -> bool {
-    fn of_picture(timeline: &columbina_model::Timeline) -> Vec<&Track> {
+    fn of_picture(timeline: &columbina_model::Timeline) -> Vec<&Shared<Track>> {
         timeline
             .tracks
             .iter()
@@ -3186,11 +3191,12 @@ fn same_tracks_of_picture(
             .collect()
     }
     let (were, are) = (of_picture(was), of_picture(now));
+    // A track that the two projects share is the same, and is not looked into.
     were.len() == are.len()
         && were
             .iter()
             .zip(&are)
-            .all(|(was, now)| same_track_of_picture(was, now))
+            .all(|(was, now)| Shared::ptr_eq(was, now) || same_track_of_picture(was, now))
 }
 
 /// Whether two tracks are the same but for the grades, the groups and the compositions of their
@@ -3240,7 +3246,7 @@ fn same_track_of_picture(was: &Track, now: &Track) -> bool {
         && clips
             .iter()
             .zip(&now.clips)
-            .all(|(was, now)| same_clip_of_picture(was, now))
+            .all(|(was, now)| Shared::ptr_eq(was, now) || same_clip_of_picture(was, now))
 }
 
 /// Whether two clips are the same but for their grade, their group and their composition.
@@ -3295,6 +3301,20 @@ fn same_grades(
             })
             .collect();
         (&timeline.grade, clips)
+    }
+    // Where the groups are the same and each track of picture is one that the two projects
+    // share, every clip is, and so its grade, its group and its composition: nothing is looked
+    // into but the grade of the timeline.
+    let of_picture = |timeline: &columbina_model::Timeline| {
+        timeline
+            .tracks
+            .iter()
+            .filter(|track| track.kind == TrackKind::Video)
+            .map(Shared::as_ptr)
+            .collect::<Vec<_>>()
+    };
+    if before.groups == after.groups && of_picture(was) == of_picture(now) {
+        return was.grade == now.grade;
     }
     grades(before, was) == grades(after, now)
 }
@@ -3371,7 +3391,7 @@ fn clips_among<'t>(
     let mut found = BTreeMap::new();
     for clip in timeline.tracks.iter().flat_map(|track| &track.clips) {
         if wanted.contains(clip.id.as_str()) {
-            found.entry(clip.id.as_str()).or_insert(clip);
+            found.entry(clip.id.as_str()).or_insert(&**clip);
         }
     }
     found
@@ -3383,7 +3403,7 @@ fn media_among<'p>(project: &'p Project, wanted: &BTreeSet<&str>) -> BTreeMap<&'
     let mut found = BTreeMap::new();
     for media in &project.media {
         if wanted.contains(media.id.as_str()) {
-            found.entry(media.id.as_str()).or_insert(media);
+            found.entry(media.id.as_str()).or_insert(&**media);
         }
     }
     found

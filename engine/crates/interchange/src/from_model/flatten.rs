@@ -22,6 +22,7 @@ use columbina_model::footage::DEEPEST;
 use columbina_model::project::{Crop, Transform};
 use columbina_model::retime::{Retime, SignedSpeed};
 use columbina_model::span::Reading;
+use columbina_model::Shared;
 use columbina_model::{
     AudioParam, Clip, Composite, Marker, Project, Rate, Source, Speed, Time, Track, Transition,
 };
@@ -187,7 +188,7 @@ fn frame_at(tick: i64, rate: Rate, scale: u32) -> Option<i64> {
 /// clips of the track of a timeline of `inner` that it is cut from, or none, frame by frame:
 /// the place that each frame reads, in ticks of `scale`, is in a frame of that timeline, and
 /// the clip there is the one that it shows.
-fn runs(clip: &Clip, rate: Rate, inner: Rate, scale: u32, clips: &[Clip]) -> Vec<Run> {
+fn runs(clip: &Clip, rate: Rate, inner: Rate, scale: u32, clips: &[Shared<Clip>]) -> Vec<Run> {
     let reading = Reading::of(clip);
     let mut runs: Vec<Run> = vec![];
     for k in 0..clip.length.max(0) {
@@ -535,6 +536,7 @@ fn outer_markers(rate: Rate, clip: &Clip, made: &Clip, run: &Run) -> Vec<Marker>
 
 #[cfg(test)]
 mod tests {
+    use columbina_model::shared::shared;
     use columbina_model::{
         Alignment, Angle, Multicam, SyncBy, Timecode, Timeline as ModelTimeline, TrackKind,
         TransitionKind,
@@ -563,7 +565,7 @@ mod tests {
     /// next 50, with a cut at frame 50; on its `A1` the media of the sample for 100 frames.
     fn angles() -> ModelTimeline {
         let mut angles = ModelTimeline::new("t2", "Angles", PAL);
-        angles.tracks = vec![
+        angles.tracks = shared(vec![
             Track::new("V1", TrackKind::Video).with_clips(vec![
                 Clip::of_media("a1", "m1", media_at(0), 0, 50),
                 Clip::of_media("a2", "m2", media_at(100), 50, 50),
@@ -575,7 +577,7 @@ mod tests {
                 0,
                 100,
             )]),
-        ];
+        ]);
         // A multicam clip of one angle, its picture `V1` and its sound `A1`: a clip is cut from
         // no other timeline.
         angles.multicam = Some(Multicam {
@@ -604,8 +606,8 @@ mod tests {
             drop_frame: false,
         });
         wide.facts.reel = Some("B002".into());
-        project.media.push(wide);
-        project.timelines.push(angles());
+        project.media.push(Shared::new(wide));
+        project.timelines.push(Shared::new(angles()));
         let from = Time {
             ticks: first * 1024,
             scale: NESTED,
@@ -614,10 +616,10 @@ mod tests {
         picture.link = Some("l1".into());
         let mut sound = Clip::of_nested("n2", "t2", "A1", from, 10, length);
         sound.link = Some("l1".into());
-        project.timelines[0].tracks = vec![
+        project.timelines[0].tracks = shared(vec![
             Track::new("V1", TrackKind::Video).with_clips(vec![picture]),
             Track::new("A1", TrackKind::Audio).with_clips(vec![sound]),
-        ];
+        ]);
         project.next_id = 100;
         project
     }
@@ -837,9 +839,13 @@ mod tests {
         // media that a dissolve leads into.
         let mut project = nested(20, 90);
         let video = &mut project.timelines[0].tracks[0];
-        video
-            .clips
-            .push(Clip::of_media("c5", "m1", media_at(0), 100, 40));
+        video.clips.push(Shared::new(Clip::of_media(
+            "c5",
+            "m1",
+            media_at(0),
+            100,
+            40,
+        )));
         video.transitions = vec![serde_json::from_value(json!({
             "id": "x5", "kind": TransitionKind::Dissolve, "left": "n1", "right": "c5",
             "length": 10, "align": Alignment::Center,
@@ -920,9 +926,9 @@ mod tests {
             ticks: 0,
             scale: NESTED,
         };
-        through.tracks = vec![Track::new("V1", TrackKind::Video)
-            .with_clips(vec![Clip::of_nested("b1", "t2", "V1", all, 0, 100)])];
-        project.timelines.push(through);
+        through.tracks = shared(vec![Track::new("V1", TrackKind::Video)
+            .with_clips(vec![Clip::of_nested("b1", "t2", "V1", all, 0, 100)])]);
+        project.timelines.push(Shared::new(through));
         let outer = &mut project.timelines[0].tracks[0].clips[0];
         if let Source::Nested { timeline, .. } = &mut outer.source {
             *timeline = "t3".into();
@@ -1038,9 +1044,9 @@ mod tests {
             ticks: 0,
             scale: NESTED,
         };
-        other.tracks = vec![Track::new("V1", TrackKind::Video)
-            .with_clips(vec![Clip::of_nested("n9", "t1", "V1", all, 0, 100)])];
-        beside.timelines.push(other);
+        other.tracks = shared(vec![Track::new("V1", TrackKind::Video)
+            .with_clips(vec![Clip::of_nested("n9", "t1", "V1", all, 0, 100)])]);
+        beside.timelines.push(Shared::new(other));
         let (before, after) = (exported(&plain), exported(&beside));
         assert_eq!(before, after);
         assert_eq!(

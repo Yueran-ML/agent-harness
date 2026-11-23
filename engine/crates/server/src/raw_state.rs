@@ -345,6 +345,7 @@ fn asked_media<'a>(project: &'a Project, asked: &Get) -> Result<&'a Media, Fault
         .media
         .iter()
         .find(|media| media.id == id)
+        .map(|media| &**media)
         .ok_or_else(|| Fault::params(format!("there is no media {id}")))
 }
 

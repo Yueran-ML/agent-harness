@@ -125,7 +125,11 @@ impl Selection {
     }
 
     pub fn timeline<'a>(&self, project: &'a Project) -> Option<&'a Timeline> {
-        project.timelines.iter().find(|t| t.id == self.timeline)
+        project
+            .timelines
+            .iter()
+            .find(|t| t.id == self.timeline)
+            .map(|t| &**t)
     }
 
     pub fn corrector<'a>(&self, project: &'a Project) -> Option<&'a Corrector> {

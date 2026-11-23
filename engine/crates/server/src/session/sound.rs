@@ -247,6 +247,7 @@ fn timeline_of<'a>(project: &'a Project, id: &str) -> Result<(usize, &'a Timelin
         .iter()
         .enumerate()
         .find(|(_, t)| t.id == id)
+        .map(|(at, t)| (at, &**t))
         .ok_or_else(|| {
             refused(
                 format!("there is no timeline {id} in the project"),
@@ -262,7 +263,7 @@ fn clip_of<'a>(timeline: &'a Timeline, id: &str) -> Result<(usize, &'a Clip), Fa
         .iter()
         .enumerate()
         .filter(|(_, track)| track.kind == TrackKind::Audio)
-        .find_map(|(at, track)| track.clips.iter().find(|c| c.id == id).map(|c| (at, c)))
+        .find_map(|(at, track)| track.clips.iter().find(|c| c.id == id).map(|c| (at, &**c)))
         .ok_or_else(|| {
             refused(
                 format!("there is no clip {id} on a track of sound of the timeline"),
@@ -1721,7 +1722,7 @@ mod tests {
         let mut project = Project::sample();
         project.timelines[0]
             .tracks
-            .push(columbina_model::Track::new("A2", TrackKind::Audio));
+            .push(columbina_model::Track::new("A2", TrackKind::Audio).into());
         for (ids, reason) in [
             (json!([]), "out_of_range"),
             (json!(["A1", "A1"]), "twice"),
@@ -1762,7 +1763,7 @@ mod tests {
         let mut project = Project::sample();
         let t = &mut project.timelines[0];
         t.tracks
-            .push(columbina_model::Track::new("A2", TrackKind::Audio));
+            .push(columbina_model::Track::new("A2", TrackKind::Audio).into());
         // A full valid public routing configuration. The private meter is allowed to exceed
         // these UI/model limits, without asking the user to remove their normal buses/routes.
         while t.buses.len() < 64 {

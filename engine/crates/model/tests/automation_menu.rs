@@ -42,7 +42,7 @@ fn project(points: &[(i64, f64)]) -> Project {
     let mut project = Project::sample();
     let mut a2 = Track::new("A2", TrackKind::Audio);
     a2.audio.strip.fader_db = -6.0;
-    project.timelines[0].tracks.push(a2);
+    project.timelines[0].tracks.push(a2.into());
     if !points.is_empty() {
         track(&mut project, "A1")
             .audio

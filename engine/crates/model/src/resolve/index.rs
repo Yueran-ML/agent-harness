@@ -20,6 +20,7 @@ use std::sync::{Arc, OnceLock};
 
 use super::{across, layer, lies_over, Layer};
 use crate::project::{Clip, Cue, Project, Timeline, Track, TrackKind};
+use crate::shared::Shared;
 
 /// A timeline with its index: what it shows at a frame is found by its places, not by looking
 /// through its tracks. It gives what [`super::video_at`], [`super::video_of_track_at`] and
@@ -82,14 +83,14 @@ impl<'a> Indexed<'a> {
     /// Where the clips of the track are in order they are those that begin there alone.
     /// Nothing where there is no such track.
     #[must_use]
-    pub fn clips_starting(&self, track: usize, from: i64, to: i64) -> &'a [Clip] {
+    pub fn clips_starting(&self, track: usize, from: i64, to: i64) -> &'a [Shared<Clip>] {
         self.lookup.clips_starting(self.timeline, track, from, to)
     }
 
     /// The clips of the track at place `track` whose end, the frame after their last, is from
     /// `from` to `to`, as [`Indexed::clips_starting`] gives those that begin there.
     #[must_use]
-    pub fn clips_ending(&self, track: usize, from: i64, to: i64) -> &'a [Clip] {
+    pub fn clips_ending(&self, track: usize, from: i64, to: i64) -> &'a [Shared<Clip>] {
         self.lookup.clips_ending(self.timeline, track, from, to)
     }
 
@@ -186,14 +187,14 @@ impl Snapshot {
     /// The clips of a track that begin on a frame from `from` to `to`, and it may be others
     /// with them: see [`Indexed::clips_starting`].
     #[must_use]
-    pub fn clips_starting(&self, track: usize, from: i64, to: i64) -> &[Clip] {
+    pub fn clips_starting(&self, track: usize, from: i64, to: i64) -> &[Shared<Clip>] {
         self.lookup.clips_starting(self.timeline(), track, from, to)
     }
 
     /// The clips of a track whose end is from `from` to `to`, and it may be others with them:
     /// see [`Indexed::clips_ending`].
     #[must_use]
-    pub fn clips_ending(&self, track: usize, from: i64, to: i64) -> &[Clip] {
+    pub fn clips_ending(&self, track: usize, from: i64, to: i64) -> &[Shared<Clip>] {
         self.lookup.clips_ending(self.timeline(), track, from, to)
     }
 
@@ -225,7 +226,7 @@ impl Lookup {
 
     /// The track at place `at` with what is worked out of it.
     fn track<'t>(&self, timeline: &'t Timeline, at: usize) -> Option<(&'t Track, &TrackLookup)> {
-        let track = timeline.tracks.get(at)?;
+        let track: &Track = timeline.tracks.get(at)?;
         let known = self.tracks.get(at)?.get_or_init(|| TrackLookup::of(track));
         Some((track, known))
     }
@@ -289,7 +290,7 @@ impl Lookup {
             id_of(place) < id
         });
         let &(track, clip) = places.get(at)?;
-        let found = &timeline.tracks[track].clips[clip];
+        let found: &Clip = &timeline.tracks[track].clips[clip];
         (found.id == id).then_some(found)
     }
 
@@ -299,7 +300,7 @@ impl Lookup {
         at: usize,
         from: i64,
         to: i64,
-    ) -> &'t [Clip] {
+    ) -> &'t [Shared<Clip>] {
         let Some((track, known)) = self.track(timeline, at) else {
             return &[];
         };
@@ -323,7 +324,7 @@ impl Lookup {
         at: usize,
         from: i64,
         to: i64,
-    ) -> &'t [Clip] {
+    ) -> &'t [Shared<Clip>] {
         let Some((track, known)) = self.track(timeline, at) else {
             return &[];
         };
@@ -349,7 +350,7 @@ impl Lookup {
     ) -> Option<&'t Clip> {
         let (track, known) = self.track(timeline, at)?;
         let (_, right) = *known.ends.get(transition)?;
-        track.clips.get(right?)
+        track.clips.get(right?).map(|clip| &**clip)
     }
 }
 
@@ -630,7 +631,7 @@ mod tests {
                 text: "字幕".into(),
             })
             .collect();
-        project.timelines[0].tracks = vec![v1, s1];
+        project.timelines[0].tracks = crate::shared::shared(vec![v1, s1]);
         project
     }
 
@@ -778,7 +779,9 @@ mod tests {
         let project = long(12);
         let timeline = &project.timelines[0];
         let indexed = Indexed::of(timeline);
-        let ids = |clips: &[Clip]| -> Vec<String> { clips.iter().map(|c| c.id.clone()).collect() };
+        let ids = |clips: &[Shared<Clip>]| -> Vec<String> {
+            clips.iter().map(|c| c.id.clone()).collect()
+        };
         assert_eq!(ids(indexed.clips_starting(0, 8, 16)), ["c2", "c3", "c4"]);
         assert_eq!(ids(indexed.clips_starting(0, 9, 11)), [] as [&str; 0]);
         assert_eq!(ids(indexed.clips_starting(0, 16, 8)), [] as [&str; 0]);

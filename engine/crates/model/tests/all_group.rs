@@ -73,7 +73,7 @@ fn project() -> Project {
     // Added after All Group: no stored member list needs repairing.
     project.timelines[0]
         .tracks
-        .push(Track::new("A2", TrackKind::Audio));
+        .push(Track::new("A2", TrackKind::Audio).into());
     project.validate().unwrap();
     project
 }

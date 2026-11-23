@@ -1075,7 +1075,7 @@ M2   talk           050.0                00:00:00:00
         project.media[0].facts.video.as_mut().unwrap().rate = rate;
         project.timelines[0].rate = rate;
         let picture = columbina_model::Track::new("V1", columbina_model::TrackKind::Video);
-        project.timelines[0].tracks = vec![picture.with_clips(clips)];
+        project.timelines[0].tracks = vec![picture.with_clips(clips).into()];
         project
     }
 
@@ -1118,7 +1118,7 @@ FCM: DROP FRAME
         let mut project = Project::sample();
         project.timelines[0].rate = Rate { num: 30, den: 1 };
         let picture = columbina_model::Track::new("V1", columbina_model::TrackKind::Video);
-        project.timelines[0].tracks = vec![picture.with_clips(vec![of_media("c1", 0, 60)])];
+        project.timelines[0].tracks = vec![picture.with_clips(vec![of_media("c1", 0, 60)]).into()];
         let timeline = from_model::timeline(&project, "t1").unwrap();
         let text = export(&timeline, "V1").unwrap().text;
         assert!(text.contains(

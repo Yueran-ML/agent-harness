@@ -533,7 +533,7 @@ mod tests {
             next_id: 20,
             bins: Vec::new(),
             media: vec![media],
-            timelines: vec![Timeline {
+            timelines: columbina_model::shared::shared(vec![Timeline {
                 id: "t1".into(),
                 name: "Timeline".into(),
                 width: 1920,
@@ -574,7 +574,7 @@ mod tests {
                 start_timecode: columbina_model::Timecode::ZERO,
                 markers: Vec::new(),
                 multicam: None,
-            }],
+            }]),
             groups: Vec::new(),
             color: columbina_model::ColorSettings::default(),
             photos: Vec::new(),

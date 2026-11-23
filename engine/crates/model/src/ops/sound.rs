@@ -27,6 +27,7 @@ use crate::audio::{
 };
 use crate::grade::{changed, merge};
 use crate::project::{Id, Project, Timeline, TrackKind};
+use crate::shared::Shared;
 
 /// The chain of inserts that an operation is of: the strip of a track of sound, the strip of a
 /// bus, or the effects of a clip. It is written `{"track": "A1"}`, `{"bus": "B1"}` or
@@ -224,7 +225,9 @@ pub(super) fn set_track_audio(
     audio::name_inserts_after(&mut track.audio.strip, &before.inserts);
     kept_lanes(before, &track.audio.strip, &track.audio.lanes)?;
     audio::check_track(&track)?;
-    routed(timeline, |tracks| tracks[r] = routing_of_track(&track))?;
+    routed(timeline, |tracks| {
+        tracks[r] = Shared::new(routing_of_track(&track));
+    })?;
     project.timelines[t].tracks[r] = track;
     Ok(Op::SetTrackAudio {
         timeline: timeline_id.into(),
@@ -502,7 +505,9 @@ fn with_inserts<R>(
             audio::name_inserts_after(&mut track.audio.strip, &before.inserts);
             kept_lanes(before, &track.audio.strip, &track.audio.lanes)?;
             audio::check_track(&track)?;
-            routed(timeline, |tracks| tracks[r] = routing_of_track(&track))?;
+            routed(timeline, |tracks| {
+                tracks[r] = Shared::new(routing_of_track(&track));
+            })?;
             project.timelines[t].tracks[r] = track;
             Ok(given)
         }

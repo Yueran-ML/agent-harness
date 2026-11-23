@@ -231,10 +231,10 @@ mod tests {
             scale: 15360,
         };
         let inner = Clip::of_media("c8", "m1", begins, 0, 100);
-        other.tracks = vec![
+        other.tracks = crate::shared::shared(vec![
             Track::new("V2", TrackKind::Video).with_clips(vec![inner]),
             Track::new("A2", TrackKind::Audio),
-        ];
+        ]);
         // A multicam clip, whose angles are its tracks: a clip is cut from no other timeline.
         other.multicam = Some(crate::Multicam {
             angles: other
@@ -250,7 +250,7 @@ mod tests {
             sync: crate::SyncBy::Timecode,
             bin: None,
         });
-        project.timelines.push(other);
+        project.timelines.push(crate::Shared::new(other));
         project.next_id = 20;
         let begins = Time {
             ticks: first * 1024,

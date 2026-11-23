@@ -2,6 +2,7 @@
 //! counts what the project holds, `timeline.clips` and `media.list` give each clip and each
 //! media once, a page at a time, with their filters, their cap and their refusals.
 use columbina_model::project::{Bin, Clip, Cue, Track, TrackKind};
+use columbina_model::shared::shared;
 use columbina_model::{Project, Time};
 use serde_json::{json, Value};
 
@@ -74,11 +75,11 @@ fn film() -> Project {
             text: format!("Hello there {at}"),
         })
         .collect();
-    film.timelines[0].tracks = vec![
+    film.timelines[0].tracks = shared(vec![
         Track::new("V1", TrackKind::Video).with_clips(picture),
         Track::new("A1", TrackKind::Audio).with_clips(sound),
         subtitles,
-    ];
+    ]);
     film.next_id = 1000;
     film
 }

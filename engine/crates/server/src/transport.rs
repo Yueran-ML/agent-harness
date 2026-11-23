@@ -805,7 +805,7 @@ impl Transport {
                 .iter()
                 .chain(&shared.loading)
                 .filter_map(|id| project.media.iter().find(|media| media.id == *id))
-                .map(|media| Arc::new(media.clone()))
+                .map(|media| Arc::clone(columbina_model::Shared::arc(media)))
                 .collect()
         };
         for media in audio {

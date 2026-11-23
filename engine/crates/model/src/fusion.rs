@@ -2551,6 +2551,13 @@ impl Composition {
         self.links.sort_by(|a, b| a.place().cmp(&b.place()));
     }
 
+    /// Whether its links are in the order that [`Composition::sort_links`] puts them in, so
+    /// that sorting them would change nothing.
+    #[must_use]
+    pub fn links_in_order(&self) -> bool {
+        self.links.is_sorted_by(|a, b| a.place() <= b.place())
+    }
+
     /// Whether a setting of one of its nodes has keys, or a pattern of one of its Trackers a
     /// path: whether it is another composition at another frame. A centre that follows a
     /// Tracker moves where that Tracker has a path, which is a node of the composition.

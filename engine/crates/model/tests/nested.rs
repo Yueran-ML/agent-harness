@@ -3,6 +3,7 @@
 
 use columbina_model::footage::footage;
 use columbina_model::resolve::video_at;
+use columbina_model::shared::shared;
 use columbina_model::{
     apply, expand, Angle, Clip, Edge, Edit, EditError, Expansion, Invalid, Marker, Multicam, Op,
     OpError, Project, Rate, Source, SyncBy, Time, Timeline, Track, TrackKind,
@@ -43,7 +44,7 @@ fn project() -> Project {
         sync: SyncBy::Timecode,
         bin: None,
     });
-    other.tracks = vec![
+    other.tracks = shared(vec![
         Track::new("V2", TrackKind::Video).with_clips(vec![Clip::of_media(
             "c3",
             "m1",
@@ -53,8 +54,8 @@ fn project() -> Project {
         )]),
         Track::new("V3", TrackKind::Video),
         Track::new("A2", TrackKind::Audio),
-    ];
-    project.timelines.push(other);
+    ]);
+    project.timelines.push(other.into());
     project.next_id = 20;
     project
 }
@@ -275,7 +276,7 @@ fn a_project_whose_timelines_show_each_other_is_not_read_and_a_clip_of_the_ring_
     let ring = invalid(&with_nested(), |project| {
         project.timelines[1].tracks[0]
             .clips
-            .push(nested("c5", "t1", "V1"));
+            .push(nested("c5", "t1", "V1").into());
     });
     assert_eq!(
         ring,

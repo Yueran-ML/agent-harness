@@ -569,7 +569,7 @@ pub(super) fn append(
     let tracks = tracks_for(work, &made, targets, true)?;
     let mut at = 0;
     for track in &tracks {
-        let end = work.track(track)?.clips.iter().map(Clip::end).max();
+        let end = work.track(track)?.clips.iter().map(|c| c.end()).max();
         at = at.max(end.unwrap_or(0));
     }
     put(work, &tracks, &made, at)

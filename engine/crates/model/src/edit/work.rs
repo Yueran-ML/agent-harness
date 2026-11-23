@@ -113,6 +113,7 @@ impl<'a> Work<'a> {
             .tracks
             .iter()
             .find(|r| r.id == id)
+            .map(|r| &**r)
             .ok_or_else(|| missing("track", id))
     }
 
@@ -915,7 +916,7 @@ pub(super) fn find_clip<'t>(timeline: &'t Timeline, id: &str) -> Option<(&'t Tra
     timeline
         .tracks
         .iter()
-        .find_map(|r| r.clips.iter().find(|c| c.id == id).map(|c| (r, c)))
+        .find_map(|r| r.clips.iter().find(|c| c.id == id).map(|c| (&**r, &**c)))
 }
 
 /// The first clip of a track, but for `skip`, that covers a frame from `from` to `to`.

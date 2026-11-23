@@ -20,7 +20,7 @@
 
 use columbina_model::count;
 use columbina_model::samples::bounds::Bounds;
-use columbina_model::samples::large::{Size, Spec};
+use columbina_model::samples::large::{Size, Spec, Unshared};
 use columbina_model::samples::session::{session, Step, WHEEL};
 use columbina_store::samples::write_large;
 
@@ -49,6 +49,15 @@ struct Today {
     told_the_wheel: u64,
     /// Bytes of the notification of the undo of the whole drag, and of its redo. To be kept.
     told_a_step_back: u64,
+    /// Timelines, tracks and clips of the project after a trim, a move, the whole drag of the
+    /// wheel, an undo or a redo that are not those of the project before it, the same in
+    /// memory (P7, structure sharing): the path that the change took, a handful whatever the
+    /// size of the project. Before P7, every one.
+    unshared_a_change: u64,
+    /// As `unshared_a_change`, after the ripple delete, which moves every clip after the cut.
+    unshared_a_ripple: u64,
+    /// Media and photos not shared after any step: none, since no step changes them.
+    unshared_media: u64,
 }
 
 /// The middle size.
@@ -60,6 +69,9 @@ const M: Today = Today {
     told_a_move: 6_000,       // 4680 at the first run (2026-11-21)
     told_the_wheel: 80_000,   // from reading, to be set by the first run
     told_a_step_back: 70_000, // from reading, to be set by the first run
+    unshared_a_change: 8,     // a guess from reading, to be set by the first run
+    unshared_a_ripple: 1_600, // a guess from reading, to be set by the first run
+    unshared_media: 0,        // a guess from reading, to be set by the first run
 };
 
 /// A film.
@@ -71,6 +83,9 @@ const L: Today = Today {
     told_a_move: 2_500,       // from reading, to be set by the first run
     told_the_wheel: 80_000,   // from reading, to be set by the first run
     told_a_step_back: 70_000, // from reading, to be set by the first run
+    unshared_a_change: 8,     // a guess from reading, to be set by the first run
+    unshared_a_ripple: 6_000, // a guess from reading, to be set by the first run
+    unshared_media: 0,        // a guess from reading, to be set by the first run
 };
 
 /// The bytes of the lines that wait for the client, which are then taken off its queue.
@@ -134,6 +149,8 @@ fn edit(size: Size, today: &Today) {
     };
     let mut bounds = Bounds::of(format!("engine: the session on {}", size.name()));
     for step in &steps {
+        // The project before the step, to count what the step leaves shared with it.
+        let earlier = state.history.snapshot();
         let before = count::here();
         let (name, copies_most, told_most) = match step {
             Step::Change { name, change } => {
@@ -167,6 +184,22 @@ fn edit(size: Size, today: &Today) {
         };
         let copies = count::here().since(before).copies;
         bounds.hold(format!("copies of the {name}"), copies, copies_most);
+        let unshared = Unshared::of(&earlier, state.history.project());
+        let unshared_most = if name == "ripple" {
+            today.unshared_a_ripple
+        } else {
+            today.unshared_a_change
+        };
+        bounds.hold(
+            format!("timelines, tracks and clips not shared after the {name}"),
+            unshared.of_timelines(),
+            unshared_most,
+        );
+        bounds.hold(
+            format!("media and photos not shared after the {name}"),
+            unshared.media + unshared.photos,
+            today.unshared_media,
+        );
         bounds.hold(
             format!("bytes told of the {name}"),
             told(&mut client),

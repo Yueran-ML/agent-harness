@@ -53,6 +53,7 @@ use crate::project::{
     TextAlign, Timeline, TitleStyle, Track, TrackKind, Transform, Transition, TransitionKind,
     VideoFacts, SCHEMA,
 };
+use crate::shared::{shared, Shared};
 use crate::time::{Rate, Speed, Time};
 use crate::timecode::Timecode;
 
@@ -354,6 +355,76 @@ pub fn written(project: &Project) -> (u64, u64) {
     (digest.bytes, digest.hash)
 }
 
+/// What of a project is not shared with an earlier one of its history: of each kind, how many
+/// of its things are not the same in memory as any of the earlier project (see
+/// [`crate::shared`]). After a change it is the path that the change took and what it added: the
+/// timeline that it changed, the tracks of it that it changed and the clips of those that it
+/// changed. Everything else of the project is shared, however large it is.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Unshared {
+    /// Its timelines that are not those of the earlier project.
+    pub timelines: u64,
+    /// Its tracks that are not those of the earlier project.
+    pub tracks: u64,
+    /// Its clips that are not those of the earlier project.
+    pub clips: u64,
+    /// Its media that is not that of the earlier project.
+    pub media: u64,
+    /// Its photos that are not those of the earlier project.
+    pub photos: u64,
+}
+
+impl Unshared {
+    /// What of `later` is not shared with `earlier`, by where each thing is in memory: so a
+    /// thing that was moved to another place in the project and not changed is shared.
+    #[must_use]
+    pub fn of(earlier: &Project, later: &Project) -> Unshared {
+        fn not_in<T>(held: &HashSet<*const T>, things: &[Shared<T>]) -> u64 {
+            let fresh = things
+                .iter()
+                .filter(|thing| !held.contains(&Shared::as_ptr(thing)))
+                .count();
+            u64::try_from(fresh).expect("a count that 64 bits hold")
+        }
+        let timelines: HashSet<*const Timeline> =
+            earlier.timelines.iter().map(Shared::as_ptr).collect();
+        let tracks: HashSet<*const Track> = earlier
+            .timelines
+            .iter()
+            .flat_map(|timeline| &timeline.tracks)
+            .map(Shared::as_ptr)
+            .collect();
+        let clips: HashSet<*const Clip> = earlier
+            .timelines
+            .iter()
+            .flat_map(|timeline| &timeline.tracks)
+            .flat_map(|track| &track.clips)
+            .map(Shared::as_ptr)
+            .collect();
+        let media: HashSet<*const Media> = earlier.media.iter().map(Shared::as_ptr).collect();
+        let photos: HashSet<*const Photo> = earlier.photos.iter().map(Shared::as_ptr).collect();
+        let mut unshared = Unshared {
+            timelines: not_in(&timelines, &later.timelines),
+            media: not_in(&media, &later.media),
+            photos: not_in(&photos, &later.photos),
+            ..Unshared::default()
+        };
+        for timeline in &later.timelines {
+            unshared.tracks += not_in(&tracks, &timeline.tracks);
+            for track in &timeline.tracks {
+                unshared.clips += not_in(&clips, &track.clips);
+            }
+        }
+        unshared
+    }
+
+    /// Its timelines, tracks and clips that are not shared, together.
+    #[must_use]
+    pub fn of_timelines(self) -> u64 {
+        self.timelines + self.tracks + self.clips
+    }
+}
+
 /// What [`written`] writes into.
 struct Digest {
     bytes: u64,
@@ -417,11 +488,11 @@ pub fn large(spec: &Spec, seed: u64) -> Project {
         schema: SCHEMA,
         next_id: ids.0,
         bins: bins.all,
-        media,
-        timelines,
+        media: shared(media),
+        timelines: shared(timelines),
         groups,
         color: ColorSettings::default(),
-        photos,
+        photos: shared(photos),
         albums,
         raw: std::collections::BTreeMap::new(),
         cache: crate::render_cache::CacheSettings::default(),
@@ -1013,7 +1084,7 @@ fn picture_track(
                 clip.group = Some(any(numbers, filling.groups).clone());
             }
         }
-        track.clips.push(clip);
+        track.clips.push(Shared::new(clip));
     }
     track
 }
@@ -1040,7 +1111,7 @@ fn sound_track(
         };
         let mut clip = media_clip(numbers, ids, reel, start, length);
         dress_sound(numbers, ids, &mut clip);
-        track.clips.push(clip);
+        track.clips.push(Shared::new(clip));
     }
     track
 }
@@ -1053,7 +1124,7 @@ fn linked_track(numbers: &mut Numbers, ids: &mut Ids, picture: &mut Track, numbe
     for clip in &mut picture.clips {
         let mut sound = sound_of(ids, clip);
         dress_sound(numbers, ids, &mut sound);
-        track.clips.push(sound);
+        track.clips.push(Shared::new(sound));
     }
     track
 }
@@ -1110,11 +1181,13 @@ fn main_timeline(
         sounds.push(sound_track(spec, numbers, ids, pool, (at + 3, count)));
     }
     add_transitions(spec, numbers, ids, &mut pictures, &mut sounds);
-    timeline.tracks = pictures;
-    timeline.tracks.append(&mut sounds);
+    timeline.tracks = shared(pictures);
+    timeline.tracks.extend(sounds.into_iter().map(Shared::new));
     add_keys(spec, numbers, &mut timeline);
     if spec.cues > 0 {
-        timeline.tracks.push(subtitles(spec, numbers, ids));
+        timeline
+            .tracks
+            .push(Shared::new(subtitles(spec, numbers, ids)));
     }
     for (at, _) in slots(numbers, spec.markers, spec.frames) {
         let mut marker = Marker::at(ids.make('r'), at);
@@ -1388,14 +1461,14 @@ fn small_timeline(
         let reel = any(numbers, &pool.cameras);
         scene
             .clips
-            .push(media_clip(numbers, ids, reel, start, length));
+            .push(Shared::new(media_clip(numbers, ids, reel, start, length)));
     }
     let mut inserts = Track::new("V2", TrackKind::Video);
     for (start, length) in slots(numbers, second, frames) {
         let reel = any(numbers, &pool.cameras);
         inserts
             .clips
-            .push(media_clip(numbers, ids, reel, start, length));
+            .push(Shared::new(media_clip(numbers, ids, reel, start, length)));
     }
     let dialogue = linked_track(numbers, ids, &mut scene, 1);
     let sound = sound_track(
@@ -1408,7 +1481,7 @@ fn small_timeline(
         pool,
         (2, effects),
     );
-    timeline.tracks = vec![scene, inserts, dialogue, sound];
+    timeline.tracks = shared([scene, inserts, dialogue, sound]);
     timeline
 }
 

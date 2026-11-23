@@ -28,6 +28,7 @@ pub mod resolve;
 pub mod retime;
 #[cfg(any(test, feature = "sample"))]
 pub mod samples;
+pub mod shared;
 pub mod slate;
 pub mod span;
 pub mod stabilize;
@@ -76,6 +77,7 @@ pub use project::{
     TransitionKind, VideoFacts, SCHEMA,
 };
 pub use render_cache::{CacheFormat, CacheMode, CacheSettings, ClipCache};
+pub use shared::Shared;
 pub use slate::Slate;
 pub use stabilize::Stabilize;
 pub use time::{Rate, Speed, Time};

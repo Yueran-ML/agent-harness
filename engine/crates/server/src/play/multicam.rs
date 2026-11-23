@@ -934,9 +934,11 @@ mod tests {
             5,
             400,
         );
-        edit.tracks = vec![Track::new("E1", TrackKind::Video).with_clips(vec![cut])];
-        project.timelines.push(container);
-        project.timelines.push(edit);
+        edit.tracks = columbina_model::shared::shared(vec![
+            Track::new("E1", TrackKind::Video).with_clips(vec![cut])
+        ]);
+        project.timelines.push(container.into());
+        project.timelines.push(edit.into());
         Arc::new(project)
     }
 

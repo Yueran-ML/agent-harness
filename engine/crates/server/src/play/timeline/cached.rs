@@ -13,6 +13,7 @@ use std::time::{Duration, Instant};
 
 use columbina_cache::{Budget, Store, Volume};
 use columbina_model::fusion::{Composition, Input, Kind, Link, Node, NodeKind};
+use columbina_model::shared::shared;
 
 use super::grades::{colour, grey, monitor, timeline_of, ORANGE};
 use super::*;
@@ -210,7 +211,7 @@ fn a_layer_drawn_from_the_cache_reads_nothing_of_its_source() {
     clip.fusion = Some(half_over_blue(0.5));
     let mut project = timeline_of(vec![clip], 64, 36);
     project.timelines[0].rate = rate;
-    project.media = vec![media];
+    project.media = shared(vec![media]);
     given(&mut monitor, 1, &project);
     stopped_at(&mut monitor, 6);
     assert!(monitor.previous.contains_key(&("V1".into(), "c1".into())));

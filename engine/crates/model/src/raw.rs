@@ -161,4 +161,5 @@ pub fn clip_of<'a>(project: &'a Project, id: &str) -> Option<&'a Clip> {
         .flat_map(|timeline| &timeline.tracks)
         .flat_map(|track| &track.clips)
         .find(|clip| clip.id == id)
+        .map(|clip| &**clip)
 }

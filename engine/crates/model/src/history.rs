@@ -739,7 +739,9 @@ fn same_but_next_id(one: &Project, other: &Project) -> bool {
         raw,
         cache,
     } = one;
-    // What a gesture changes is looked at first: its timelines.
+    // What a gesture changes is looked at first: its timelines. Each list compares its things
+    // by pointer first (see `crate::shared`), so what the gesture did not touch is not looked
+    // into: a timeline, track or clip that it left alone is the same in memory as before.
     *timelines == other.timelines
         && *schema == other.schema
         && *color == other.color
@@ -829,6 +831,8 @@ mod tests {
     use super::*;
     use crate::ops::apply;
     use crate::project::{Clip, Timeline, Track, TrackKind};
+    use crate::samples::large::Unshared;
+    use crate::shared::Shared;
     use crate::time::{Rate, Time};
 
     // The sample: timeline t1 at 25/1, with c1 on V1 and c2 on A1, each on frames [0, 100) and
@@ -866,9 +870,9 @@ mod tests {
     fn timeline() -> Op {
         Op::AddTimeline {
             timeline: Timeline {
-                tracks: vec![
+                tracks: crate::shared::shared(vec![
                     Track::new("", TrackKind::Video).with_clips(vec![clip(50, 10), clip(0, 10)])
-                ],
+                ]),
                 ..Timeline::new("", "Second", Rate { num: 25, den: 1 })
             },
             index: None,
@@ -1993,6 +1997,78 @@ mod tests {
             assert_eq!(history.revision(), 0);
             assert_eq!(history.edit(vec![], "agent"), Err(TransactionError::Empty));
         }
+    }
+
+    /// The sample with a second timeline, and so a second of everything that a trim of `c1`
+    /// does not touch.
+    fn with_another_timeline() -> History {
+        let mut history = History::new(Project::sample());
+        history.apply(vec![timeline()], "agent").unwrap();
+        history
+    }
+
+    /// Trim `c1` of t1 to its first 50 frames.
+    fn trim_c1() -> Op {
+        Op::TrimClip {
+            timeline: "t1".into(),
+            id: "c1".into(),
+            source_in: None,
+            start: 0,
+            length: 50,
+        }
+    }
+
+    #[test]
+    fn a_trim_shares_with_the_project_before_it_all_but_its_timeline_track_and_clip() {
+        let mut history = with_another_timeline();
+        let before = history.snapshot();
+        history.apply(vec![trim_c1()], "agent").unwrap();
+        let after = history.project();
+        let path = Unshared {
+            timelines: 1,
+            tracks: 1,
+            clips: 1,
+            media: 0,
+            photos: 0,
+        };
+        assert_eq!(Unshared::of(&before, after), path);
+        assert!(Shared::ptr_eq(&before.timelines[1], &after.timelines[1]));
+        let (was, now) = (&before.timelines[0], &after.timelines[0]);
+        assert!(Shared::ptr_eq(&was.tracks[1], &now.tracks[1]));
+        assert!(Shared::ptr_eq(&before.media[0], &after.media[0]));
+        assert_eq!(now.tracks[0].clips[0].length, 50);
+        assert_eq!(was.tracks[0].clips[0].length, 100);
+    }
+
+    #[test]
+    fn an_undo_shares_with_the_project_before_it_all_but_what_it_puts_back() {
+        let mut history = with_another_timeline();
+        let first = history.snapshot();
+        history.apply(vec![trim_c1()], "agent").unwrap();
+        let trimmed = history.snapshot();
+        history.undo("agent").unwrap().unwrap();
+        let path = Unshared {
+            timelines: 1,
+            tracks: 1,
+            clips: 1,
+            media: 0,
+            photos: 0,
+        };
+        assert_eq!(Unshared::of(&trimmed, history.project()), path);
+        assert_eq!(history.project(), &*first);
+    }
+
+    #[test]
+    fn a_change_that_is_refused_leaves_the_project_as_it_was_in_memory() {
+        let mut history = with_another_timeline();
+        let before = history.snapshot();
+        // Overlaps c1 on V1.
+        let error = history.apply(vec![trim_c1(), insert("V1", 20, 10)], "agent");
+        assert!(error.is_err());
+        assert_eq!(
+            Unshared::of(&before, history.project()),
+            Unshared::default()
+        );
     }
 
     mod ripples {

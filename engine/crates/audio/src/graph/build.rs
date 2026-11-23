@@ -856,6 +856,7 @@ pub fn audible(timeline: &Timeline) -> Vec<(Owner, bool)> {
         .tracks
         .iter()
         .filter(|r| r.kind == TrackKind::Audio && r.enabled)
+        .map(|r| &**r)
         .collect();
     let bus_at: HashMap<&str, usize> = timeline
         .buses

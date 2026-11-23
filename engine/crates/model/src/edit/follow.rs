@@ -124,6 +124,7 @@ fn sound<'t>(timeline: &'t Timeline, id: &str) -> Option<&'t Track> {
         .tracks
         .iter()
         .find(|r| r.id == id && r.kind == TrackKind::Audio)
+        .map(|r| &**r)
 }
 
 /// The value at tick `at`, the later of two points there holding, within the values of the lane.
@@ -437,7 +438,9 @@ impl Follow {
         until: i64,
         skip: &HashSet<Id>,
     ) -> (i64, Vec<(i64, i64)>) {
-        let moves = |c: &&Clip| c.start >= from && c.start < until && !skip.contains(&c.id);
+        let moves = |c: &&crate::shared::Shared<Clip>| {
+            c.start >= from && c.start < until && !skip.contains(&c.id)
+        };
         let mut spans: Vec<(i64, i64)> = found
             .clips
             .iter()

@@ -6,6 +6,7 @@ use std::path::Path;
 
 use columbina_compose::grade::{evaluate, GradeOptions};
 use columbina_model::grade::{Corrector, Interp, Key, Kind, Link, Node, NodeKind, Param};
+use columbina_model::shared::shared;
 use columbina_model::{Clip, Cue, Group, Rgba, Source as ClipSource, Time, Track};
 
 use super::*;
@@ -77,7 +78,7 @@ pub(super) fn timeline_of(clips: Vec<Clip>, width: u32, height: u32) -> Project 
     let mut project = Project::sample();
     let timeline = &mut project.timelines[0];
     (timeline.width, timeline.height) = (width, height);
-    timeline.tracks = vec![Track::new("V1", TrackKind::Video).with_clips(clips)];
+    timeline.tracks = shared(vec![Track::new("V1", TrackKind::Video).with_clips(clips)]);
     project
 }
 
@@ -148,7 +149,7 @@ fn presentation_of_a_missing_source_frame_is_not_editable() {
     );
     let mut project = timeline_of(vec![clip], 64, 36);
     project.timelines[0].rate = rate;
-    project.media = vec![media];
+    project.media = shared(vec![media]);
     monitor.replace(25, Arc::new(project));
     // Collide has no frame numbered 4: decoded_at(4) legitimately gives frame 3.
     // A later request with its own actual frame remains editable.
@@ -204,7 +205,7 @@ fn presentation_fallback_keeps_the_original_clip_and_source_clock_across_two_cut
         64,
         36,
     );
-    project.media = vec![media];
+    project.media = shared(vec![media]);
     let project = Arc::new(project);
     monitor.replace(17, Arc::clone(&project));
     monitor.status.frame = Some(4);
@@ -237,9 +238,11 @@ fn presentation_uses_the_highlight_filtered_scene_and_split_is_not_editable() {
     let mut chosen = colour("c2", TEAL, 3, 30);
     chosen.grade = grey();
     let mut project = timeline_of(vec![colour("c1", ORANGE, 0, 40)], 64, 36);
-    project.timelines[0]
-        .tracks
-        .push(Track::new("V2", TrackKind::Video).with_clips(vec![chosen]));
+    project.timelines[0].tracks.push(
+        Track::new("V2", TrackKind::Video)
+            .with_clips(vec![chosen])
+            .into(),
+    );
     monitor.replace(23, Arc::new(project));
     monitor.status.frame = Some(7);
     monitor.status.highlight = Some(Highlight {
@@ -287,7 +290,7 @@ fn presentation_still_uses_the_clip_clock_while_its_decoded_frame_stays_zero() {
         30,
     );
     let mut project = timeline_of(vec![clip], 64, 36);
-    project.media = vec![media];
+    project.media = shared(vec![media]);
     monitor.replace(24, Arc::new(project));
     monitor.status.frame = Some(12);
     let snapshot = monitor.draw_inner(true, false).unwrap().unwrap();
@@ -468,7 +471,7 @@ fn a_clip_of_media_is_graded_at_the_frame_of_the_picture_it_shows() {
     // 25 frames a second; its gain keyed at its frames 20 and 60.
     let fading = gain(&[(20, 1.0), (60, 0.2)]);
     let mut plain = timeline_of(vec![], width, height);
-    plain.media = vec![media.clone()];
+    plain.media = shared(vec![media.clone()]);
     let rate = media.facts.video.as_ref().unwrap().rate;
     let from = Time {
         ticks: rate.ticks_of(10, media.facts.duration.scale),
@@ -476,7 +479,7 @@ fn a_clip_of_media_is_graded_at_the_frame_of_the_picture_it_shows() {
     };
     let mut clip = Clip::of_media("c1", "m1", from, 0, 40);
     clip.grade = fading.clone();
-    plain.timelines[0].tracks[0].clips = vec![clip];
+    plain.timelines[0].tracks[0].clips = shared(vec![clip]);
     plain.next_id = 100;
     let edited = |edit: Edit| {
         let mut project = plain.clone();
@@ -630,9 +633,11 @@ fn the_timeline_grade_is_over_every_layer_and_under_the_subtitles() {
     small.transform.scale = 0.5.into();
     let mut project = timeline_of(vec![colour("c1", ORANGE, 0, 50)], 640, 360);
     let timeline = &mut project.timelines[0];
-    timeline
-        .tracks
-        .push(Track::new("V2", TrackKind::Video).with_clips(vec![small]));
+    timeline.tracks.push(
+        Track::new("V2", TrackKind::Video)
+            .with_clips(vec![small])
+            .into(),
+    );
     let mut subtitles = Track::new("S1", TrackKind::Subtitle);
     subtitles.cues = vec![Cue {
         id: "q1".into(),
@@ -640,7 +645,7 @@ fn the_timeline_grade_is_over_every_layer_and_under_the_subtitles() {
         length: 50,
         text: "WWWWWWWWWWWW".into(),
     }];
-    timeline.tracks.push(subtitles);
+    timeline.tracks.push(subtitles.into());
     let ungraded = shown(&mut monitor, &project, 5);
     near(
         pixel(&ungraded, 640, 320, 120),

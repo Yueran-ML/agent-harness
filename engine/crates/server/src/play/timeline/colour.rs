@@ -7,6 +7,7 @@ use std::path::Path;
 
 use columbina_model::color_management::{Preset, Science};
 use columbina_model::grade::{Kind, Link, Node, NodeKind, Param};
+use columbina_model::shared::shared;
 use columbina_model::{Clip, ColorSettings, Rgba, Source as ClipSource, Track};
 
 use super::*;
@@ -150,7 +151,7 @@ fn graded_timeline(color: ColorSettings) -> Project {
             clip
         })
         .collect();
-    timeline.tracks = vec![
+    timeline.tracks = shared(vec![
         Track::new("V1", TrackKind::Video).with_clips(vec![Clip::new(
             "c0",
             ClipSource::Color {
@@ -160,7 +161,7 @@ fn graded_timeline(color: ColorSettings) -> Project {
             400,
         )]),
         Track::new("V2", TrackKind::Video).with_clips(clips),
-    ];
+    ]);
     project.color = color;
     project
 }

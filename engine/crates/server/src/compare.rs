@@ -713,7 +713,7 @@ pub(crate) fn clips_in_order(
                 .clips
                 .iter()
                 .filter(|clip| clip.enabled)
-                .map(move |clip| (number, clip))
+                .map(move |clip| (number, &**clip))
         })
         .collect();
     clips.sort_by_key(|(number, clip)| (clip.start, *number));

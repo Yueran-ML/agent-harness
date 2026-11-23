@@ -755,7 +755,7 @@ mod tests {
             length: 5,
             text: "Hidden, and burned in".into(),
         }];
-        project.timelines[0].tracks.push(track);
+        project.timelines[0].tracks.push(track.into());
         let timeline = &project.timelines[0];
         let rate = Rate {
             num: 30000,

@@ -18,7 +18,7 @@
 use columbina_model::count;
 use columbina_model::resolve::{cues_at, duration, video_at};
 use columbina_model::samples::bounds::Bounds;
-use columbina_model::samples::large::{large, written, Counts, Size, Spec};
+use columbina_model::samples::large::{large, written, Counts, Size, Spec, Unshared};
 use columbina_model::samples::session::{session, Step, WHEEL};
 use columbina_model::{Applied, Change, History, Op, Project};
 
@@ -53,19 +53,33 @@ struct Today {
     looks_a_frame: u64,
     /// What `cues_at` looks at for one frame: every subtitle. P3 (lookups): at most 32.
     looks_for_cues: u64,
+    /// Timelines, tracks and clips of the project after a trim, a move, a turn of the wheel, an
+    /// undo or a redo that are not those of the project before it, the same in memory (P7,
+    /// structure sharing): only the path that the change took, the timeline, the track and the
+    /// clip, so a handful whatever the size of the project. Before P7, every one.
+    unshared_a_change: u64,
+    /// As `unshared_a_change`, after the ripple delete: every clip after the cut moves, so it
+    /// is most of the clips of the second half of the main timeline, and none of another.
+    unshared_a_ripple: u64,
+    /// Media and photos of the project after any step of the session that are not those of
+    /// the project before it: none, since no step changes media or a photo.
+    unshared_media: u64,
 }
 
 /// The middle size.
 const M: Today = Today {
-    copies_a_change: 1,     // from reading, to be set by the first run
-    copies_a_step_back: 1,  // from reading, to be set by the first run
-    told_a_trim: 2_000,     // from reading, to be set by the first run
-    told_a_ripple: 500_000, // from reading, to be set by the first run
-    told_a_move: 6_000,     // 4553 at the first run (2026-11-21)
-    told_a_turn: 1_000,     // from reading, to be set by the first run
-    told_an_undo: 64_000,   // from reading, to be set by the first run
-    looks_a_frame: 15_000,  // from reading, to be set by the first run
-    looks_for_cues: 500,    // from reading, to be set by the first run
+    copies_a_change: 1,       // from reading, to be set by the first run
+    copies_a_step_back: 1,    // from reading, to be set by the first run
+    told_a_trim: 2_000,       // from reading, to be set by the first run
+    told_a_ripple: 500_000,   // from reading, to be set by the first run
+    told_a_move: 6_000,       // 4553 at the first run (2026-11-21)
+    told_a_turn: 1_000,       // from reading, to be set by the first run
+    told_an_undo: 64_000,     // from reading, to be set by the first run
+    looks_a_frame: 15_000,    // from reading, to be set by the first run
+    looks_for_cues: 500,      // from reading, to be set by the first run
+    unshared_a_change: 8,     // a guess from reading, to be set by the first run
+    unshared_a_ripple: 1_600, // a guess from reading, to be set by the first run
+    unshared_media: 0,        // a guess from reading, to be set by the first run
 };
 
 /// A film.
@@ -79,6 +93,9 @@ const L: Today = Today {
     told_an_undo: 64_000,     // from reading, to be set by the first run
     looks_a_frame: 200_000,   // from reading, to be set by the first run
     looks_for_cues: 2000,     // from reading, to be set by the first run
+    unshared_a_change: 8,     // a guess from reading, to be set by the first run
+    unshared_a_ripple: 6_000, // a guess from reading, to be set by the first run
+    unshared_media: 0,        // a guess from reading, to be set by the first run
 };
 
 /// The bytes of what a transaction did, as it is written for the clients.
@@ -100,6 +117,10 @@ fn edit(size: Size, today: &Today) {
     let mut bounds = Bounds::of(format!("model: the session on {}", size.name()));
     let mut same = |change: Change, _: &[Op]| change;
     for step in &steps {
+        // The project before the step, held so that what the step leaves shared with it can be
+        // counted after: holding it adds no copy, since a transaction copies the project it
+        // starts from once whoever else holds it.
+        let earlier = history.snapshot();
         let before = count::here();
         match step {
             Step::Change { name, change } => {
@@ -108,6 +129,13 @@ fn edit(size: Size, today: &Today) {
                     .unwrap_or_else(|error| panic!("the {name} is refused: {error}"));
                 let copies = count::here().since(before).copies;
                 bounds.hold(format!("copies of a {name}"), copies, today.copies_a_change);
+                let unshared = Unshared::of(&earlier, history.project());
+                let most = if *name == "ripple" {
+                    today.unshared_a_ripple
+                } else {
+                    today.unshared_a_change
+                };
+                hold_unshared(&mut bounds, &format!("a {name}"), unshared, most, today);
                 let most = match *name {
                     "trim" => today.told_a_trim,
                     "ripple" => today.told_a_ripple,
@@ -117,15 +145,38 @@ fn edit(size: Size, today: &Today) {
             }
             Step::Gesture { name, changes } => {
                 let mut most_told = 0;
+                let mut most_unshared = Unshared::default();
                 for (at, change) in changes.iter().enumerate() {
                     let end = at + 1 == changes.len();
+                    let turned = history.snapshot();
                     let done = history
                         .change_in_gesture(vec![read(change)], "desktop", &mut same, name, end)
                         .unwrap_or_else(|error| {
                             panic!("turn {at} of the {name} is refused: {error}")
                         });
                     most_told = most_told.max(told(&done.applied));
+                    let unshared = Unshared::of(&turned, history.project());
+                    if unshared.of_timelines() > most_unshared.of_timelines() {
+                        most_unshared = unshared;
+                    }
                 }
+                hold_unshared(
+                    &mut bounds,
+                    &format!("a turn of the {name}"),
+                    most_unshared,
+                    today.unshared_a_change,
+                    today,
+                );
+                // The whole drag changed one clip: everything else is shared with the
+                // project before it.
+                let unshared = Unshared::of(&earlier, history.project());
+                hold_unshared(
+                    &mut bounds,
+                    &format!("the whole {name}"),
+                    unshared,
+                    today.unshared_a_change,
+                    today,
+                );
                 let copies = count::here().since(before).copies;
                 let turns = u64::from(WHEEL);
                 bounds.hold(
@@ -148,6 +199,14 @@ fn edit(size: Size, today: &Today) {
                 let done = stepped.expect("a step to take").unwrap();
                 let copies = count::here().since(before).copies;
                 let name = step.name();
+                let unshared = Unshared::of(&earlier, history.project());
+                hold_unshared(
+                    &mut bounds,
+                    &format!("the {name}"),
+                    unshared,
+                    today.unshared_a_change,
+                    today,
+                );
                 bounds.hold(
                     format!("copies of the {name}"),
                     copies,
@@ -164,6 +223,21 @@ fn edit(size: Size, today: &Today) {
         }
     }
     bounds.finish();
+}
+
+/// Hold what a step left unshared of the project before it ([`Unshared`]): its timelines,
+/// tracks and clips together to `most`, its media and photos to `today.unshared_media`.
+fn hold_unshared(bounds: &mut Bounds, after: &str, unshared: Unshared, most: u64, today: &Today) {
+    bounds.hold(
+        format!("timelines, tracks and clips not shared after {after}"),
+        unshared.of_timelines(),
+        most,
+    );
+    bounds.hold(
+        format!("media and photos not shared after {after}"),
+        unshared.media + unshared.photos,
+        today.unshared_media,
+    );
 }
 
 /// Ask what [`FRAMES_ASKED`] frames of the main timeline of a project of `size` show, and hold

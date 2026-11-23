@@ -45,7 +45,10 @@ mod counting {
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct Counted {
         /// How many times a whole project was copied: each `clone` of a
-        /// [`crate::project::Project`].
+        /// [`crate::project::Project`]. Its timelines, media and photos are shared between
+        /// copies (see [`crate::shared`]), so such a copy copies the lists of pointers to them
+        /// and nothing of them: what a change then copies of them is counted apart, by
+        /// `samples::large::Unshared`.
         pub copies: u64,
         /// How many things the searches of [`crate::resolve`] looked at: each clip, media or
         /// subtitle that a search over a list compared with what it sought.

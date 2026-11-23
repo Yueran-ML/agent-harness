@@ -3,6 +3,7 @@
 //! clip, moved onto the samples of its own timeline, with both gains.
 
 use columbina_model::resolve::{audio_between, samples_at, sources_between, AudioPiece};
+use columbina_model::shared::shared;
 use columbina_model::{
     apply, Angle, AudioParam, Clip, Multicam, Op, Project, Rate, SyncBy, Time, Timeline, Track,
     TrackKind,
@@ -26,7 +27,9 @@ fn project(inner_db: f64, outer_db: f64) -> Project {
     other.sample_rate = project.timelines[0].sample_rate;
     let mut inner = Clip::of_media("c3", "m1", at(0), 0, 100);
     inner.gain_db = AudioParam::Fixed(inner_db);
-    other.tracks = vec![Track::new("A2", TrackKind::Audio).with_clips(vec![inner])];
+    other.tracks = shared(vec![
+        Track::new("A2", TrackKind::Audio).with_clips(vec![inner])
+    ]);
     // A multicam clip, whose angles are its tracks: a clip is cut from no other timeline.
     other.multicam = Some(Multicam {
         angles: other
@@ -42,7 +45,7 @@ fn project(inner_db: f64, outer_db: f64) -> Project {
         sync: SyncBy::Timecode,
         bin: None,
     });
-    project.timelines.push(other);
+    project.timelines.push(other.into());
     project.next_id = 20;
     let begins = Time {
         ticks: 10 * 1024,

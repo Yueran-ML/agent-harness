@@ -2888,7 +2888,7 @@ mod tests {
         let mut clip = Clip::of_media("c1", "m1", from, 0, 20);
         clip.speed = Speed { num: 2, den: 1 };
         clip.reverse = true;
-        timeline.tracks[0].clips = vec![clip.clone()];
+        timeline.tracks[0].clips = columbina_model::shared::shared(vec![clip.clone()]);
         let ungraded = exported(&project, 20, width, height);
         project.timelines[0].tracks[0].clips[0].grade = fading.clone();
         let graded = exported(&project, 20, width, height);
@@ -2988,7 +2988,7 @@ mod tests {
                 })
                 .collect(),
         }));
-        timeline.tracks[0].clips = vec![clip.clone()];
+        timeline.tracks[0].clips = columbina_model::shared::shared(vec![clip.clone()]);
         let path: Vec<i64> = (22..30)
             .chain([30; 6])
             .chain((0..10).map(|k| 28 - 2 * k))
@@ -3053,7 +3053,8 @@ mod tests {
                 spans: Vec::new(),
             },
         };
-        timeline.tracks[0].clips = vec![Clip::new("c1", title, 0, 5)];
+        timeline.tracks[0].clips =
+            columbina_model::shared::shared(vec![Clip::new("c1", title, 0, 5)]);
         let frames = exported(&project, 5, width, height);
         // The row halfway between the first and the last that the letters light.
         let middle = |rgba: &[u8]| {
@@ -3135,7 +3136,7 @@ mod tests {
         };
         let mut clip = Clip::new("c1", white, 0, 5);
         clip.fusion = Some(composition);
-        timeline.tracks[0].clips = vec![clip];
+        timeline.tracks[0].clips = columbina_model::shared::shared(vec![clip]);
         let frames = exported(&project, 5, width, height);
         // The red of the pixel in the middle of each frame.
         let middle = ((height / 2 * width + width / 2) * 4) as usize;
@@ -3190,7 +3191,8 @@ mod tests {
                 spans: Vec::new(),
             },
         };
-        timeline.tracks[0].clips = vec![Clip::new("c1", title, 0, 2)];
+        timeline.tracks[0].clips =
+            columbina_model::shared::shared(vec![Clip::new("c1", title, 0, 2)]);
         let plain = exported(&project, 2, width, height);
         // The title is seen.
         assert!(plain[0]
@@ -3236,7 +3238,7 @@ mod tests {
         };
         let mut clip = Clip::of_media("c1", "m1", from, 0, 12);
         clip.speed = Speed { num: 1, den: 2 };
-        timeline.tracks[0].clips = vec![clip];
+        timeline.tracks[0].clips = columbina_model::shared::shared(vec![clip]);
         let nearest = exported(&project, 12, width, height);
         project.timelines[0].tracks[0].clips[0].retime_process = RetimeProcess::FrameBlend;
         let mixed = exported(&project, 12, width, height);
@@ -3288,7 +3290,7 @@ mod tests {
         let mut clip = Clip::of_media("c1", "m1", from, 0, 12);
         clip.speed = Speed { num: 1, den: 2 };
         clip.retime_process = process;
-        timeline.tracks[0].clips = vec![clip];
+        timeline.tracks[0].clips = columbina_model::shared::shared(vec![clip]);
         Some(project)
     }
 
@@ -3353,14 +3355,16 @@ mod tests {
         let rate = project.timelines[0].rate;
         let mut other = Timeline::new("t9", "Angles", rate);
         (other.width, other.height) = (1280, 720);
-        other.tracks = vec![Track::new("V9", TrackKind::Video).with_clips(vec![inner])];
-        project.timelines.push(other);
+        other.tracks = columbina_model::shared::shared(vec![
+            Track::new("V9", TrackKind::Video).with_clips(vec![inner])
+        ]);
+        project.timelines.push(other.into());
         let begins = Time {
             ticks: 2 * i64::from(rate.den) * 1024,
             scale: rate.num * 1024,
         };
         let nested = Clip::of_nested("c4", "t9", "V9", begins, 0, 10);
-        project.timelines[0].tracks[0].clips = vec![nested];
+        project.timelines[0].tracks[0].clips = columbina_model::shared::shared(vec![nested]);
         let sources = Sources::new(Hardware::Off, Arc::new(|_, _| {}));
         // Frame 1 of the timeline is frame 3 of `t9`, where `c1` shows the place 5.5 of its
         // media: picture 5, by Nearest.
@@ -3481,7 +3485,7 @@ mod tests {
         };
         let mut clip = Clip::new("c1", orange, 2, 4);
         clip.crop.right = Param::Fixed(0.5);
-        timeline.tracks[0].clips = vec![clip];
+        timeline.tracks[0].clips = columbina_model::shared::shared(vec![clip]);
         project
     }
 
@@ -4366,7 +4370,7 @@ mod tests {
                 text: "Second\nline".into(),
             },
         ];
-        project.timelines[0].tracks.push(track);
+        project.timelines[0].tracks.push(track.into());
         project
     }
 
@@ -4855,13 +4859,15 @@ mod tests {
         let blue = Source::Color {
             color: Rgba([0, 0, 255, 255]),
         };
-        timeline.tracks[0].clips.push(Clip::new("c2", blue, 6, 3));
+        timeline.tracks[0]
+            .clips
+            .push(Clip::new("c2", blue, 6, 3).into());
         let white = Source::Color {
             color: Rgba([255, 255, 255, 255]),
         };
         let mut over = Track::new("V9", TrackKind::Video);
-        over.clips = vec![Clip::new("c9", white, 0, 9)];
-        timeline.tracks.push(over);
+        over.clips = columbina_model::shared::shared(vec![Clip::new("c9", white, 0, 9)]);
+        timeline.tracks.push(over.into());
         project
     }
 

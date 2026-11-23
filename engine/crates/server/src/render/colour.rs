@@ -13,6 +13,7 @@ use std::sync::Arc;
 use columbina_compose::{Compositor, Gpu, Target};
 use columbina_model::color_management::{self as cm, MediaInput, Preset, Science};
 use columbina_model::project::{Clip, Timeline, Track, TrackKind};
+use columbina_model::shared::shared;
 use columbina_model::{ColorOverride, ColorSettings, Identity, Media, Project, Rate, Time};
 use serde_json::Value;
 
@@ -64,8 +65,8 @@ fn project_of(media: Media, color: ColorSettings) -> Project {
         schema: columbina_model::SCHEMA,
         next_id: 20,
         bins: Vec::new(),
-        media: vec![media],
-        timelines: vec![Timeline {
+        media: shared(vec![media]),
+        timelines: shared(vec![Timeline {
             id: "t1".into(),
             name: "Timeline".into(),
             width: video.width,
@@ -81,7 +82,13 @@ fn project_of(media: Media, color: ColorSettings) -> Project {
                 locked: false,
                 language: String::new(),
                 cues: Vec::new(),
-                clips: vec![Clip::of_media("c1", "m1", Time { ticks: 0, scale }, 0, 5)],
+                clips: shared(vec![Clip::of_media(
+                    "c1",
+                    "m1",
+                    Time { ticks: 0, scale },
+                    0,
+                    5,
+                )]),
                 transitions: Vec::new(),
                 audio: columbina_model::TrackAudio::default(),
             }],
@@ -93,7 +100,7 @@ fn project_of(media: Media, color: ColorSettings) -> Project {
             start_timecode: columbina_model::Timecode::ZERO,
             markers: Vec::new(),
             multicam: None,
-        }],
+        }]),
         groups: Vec::new(),
         color,
         photos: Vec::new(),

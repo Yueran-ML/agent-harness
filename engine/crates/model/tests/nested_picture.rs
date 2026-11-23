@@ -3,6 +3,7 @@
 //! picture of that timeline's size (`resolve::Nested`), with the clip's own properties on top.
 
 use columbina_model::resolve::{video_at, video_of_track_at, Content, Indexed, Layer, Nested};
+use columbina_model::shared::shared;
 use columbina_model::{
     apply, Alignment, Angle, Clip, CrossfadeLevel, Multicam, Op, Project, Rate, Source, SyncBy,
     Time, Timeline, Track, TrackKind, Transition, TransitionKind,
@@ -35,7 +36,7 @@ fn project(first: i64) -> Project {
     let mut other = Timeline::new("t2", "Angles", Rate { num: 25, den: 1 });
     other.width = 1280;
     other.height = 720;
-    other.tracks = vec![
+    other.tracks = shared(vec![
         Track::new("V2", TrackKind::Video).with_clips(vec![Clip::of_media(
             "c3",
             "m1",
@@ -50,7 +51,7 @@ fn project(first: i64) -> Project {
             0,
             100,
         )]),
-    ];
+    ]);
     // A multicam clip, whose angles are its tracks: a clip is cut from no other timeline.
     other.multicam = Some(Multicam {
         angles: other
@@ -66,7 +67,7 @@ fn project(first: i64) -> Project {
         sync: SyncBy::Timecode,
         bin: None,
     });
-    project.timelines.push(other);
+    project.timelines.push(other.into());
     project.next_id = 20;
     let nested = Clip::of_nested("c4", "t2", "V2", frame(first), 100, 50);
     let insert = Op::InsertClip {
@@ -196,7 +197,7 @@ fn a_transition_inside_the_other_timeline_is_shown_inside_the_picture() {
     track.clips[0].length = 50;
     track
         .clips
-        .push(Clip::of_media("c6", "m1", at(15360 * 4), 50, 50));
+        .push(Clip::of_media("c6", "m1", at(15360 * 4), 50, 50).into());
     track.transitions.push(Transition {
         id: "x7".into(),
         kind: TransitionKind::Dissolve,
@@ -257,7 +258,7 @@ fn chain(count: usize) -> Project {
         };
         timeline.tracks =
             vec![Track::new(format!("W{k}"), TrackKind::Video).with_clips(vec![held])];
-        project.timelines.push(timeline);
+        project.timelines.push(timeline.into());
     }
     project.timelines[0].tracks[0].clips[0] = Clip::of_nested("c1", "n1", "W1", frame(0), 0, 100);
     project

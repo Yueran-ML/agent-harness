@@ -105,10 +105,14 @@ pub(super) fn cut_from_multicam(other: &Timeline, clip: &Clip) -> Result<(), OpE
 
 /// The first timeline of `project` that is a multicam clip kept in bin `bin`.
 pub(super) fn kept_in<'a>(project: &'a Project, bin: &str) -> Option<&'a Timeline> {
-    project.timelines.iter().find(|timeline| {
-        timeline
-            .multicam
-            .as_ref()
-            .is_some_and(|multicam| multicam.bin.as_deref() == Some(bin))
-    })
+    project
+        .timelines
+        .iter()
+        .find(|timeline| {
+            timeline
+                .multicam
+                .as_ref()
+                .is_some_and(|multicam| multicam.bin.as_deref() == Some(bin))
+        })
+        .map(|timeline| &**timeline)
 }

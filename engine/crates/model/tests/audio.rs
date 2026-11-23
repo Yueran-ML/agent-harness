@@ -3,6 +3,7 @@
 
 use columbina_model::audio::fx::{Ducker, GainFx};
 use columbina_model::resolve::audio_between;
+use columbina_model::shared::shared;
 use columbina_model::{
     apply, AudioFade, AudioKey, AudioParam, Bus, ChannelMap, CrossfadeLevel, Effect, Insert,
     KeyInterp, Op, OpError, Output, Project, Send, SourceRef, Strip, Time, Track, TrackFormat,
@@ -331,7 +332,7 @@ fn a_muted_track_and_one_not_soloed_while_another_is_are_not_heard() {
     project.timelines[0].tracks[1].audio.mute = false;
     let mut other = Track::new("A2", TrackKind::Audio);
     other.audio.solo = true;
-    project.timelines[0].tracks.push(other);
+    project.timelines[0].tracks.push(other.into());
     project.validate().unwrap();
     assert_eq!(heard_at(&project, 1000), None);
     project.timelines[0].tracks[1].audio.solo_safe = true;
@@ -409,7 +410,7 @@ fn a_track_is_heard_through_buses_that_are_not_muted_and_as_buses_are_soloed() {
     t.buses.push(b2);
     t.tracks[1].audio.strip.outputs = vec![output("B2")];
     let mut a2 = Track::new("A2", TrackKind::Audio);
-    a2.clips = vec![columbina_model::Clip::of_media(
+    a2.clips = shared(vec![columbina_model::Clip::of_media(
         "c9",
         "m1",
         Time {
@@ -418,8 +419,8 @@ fn a_track_is_heard_through_buses_that_are_not_muted_and_as_buses_are_soloed() {
         },
         0,
         100,
-    )];
-    t.tracks.push(a2);
+    )]);
+    t.tracks.push(a2.into());
     project.validate().unwrap();
     let heard = |project: &Project| -> Vec<String> {
         audio_between(&project.timelines[0], project, 0, 1000)

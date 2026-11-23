@@ -293,7 +293,7 @@ fn with_a_colour_that_moves() -> Project {
         50,
     );
     colour.fusion = Some(moving(&[(0, 0.0), (40, 1.0)]));
-    project.timelines[0].tracks[0].clips.push(colour);
+    project.timelines[0].tracks[0].clips.push(colour.into());
     project.next_id = 10;
     project.validate().unwrap();
     project

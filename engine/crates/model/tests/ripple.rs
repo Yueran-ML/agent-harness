@@ -2,6 +2,7 @@
 
 use std::time::Instant;
 
+use columbina_model::shared::shared;
 use columbina_model::{
     apply, Alignment, Clip, Cue, Edit, History, Material, Op, OpError, Project, Rate, Rgba, Source,
     Timeline, Track, TrackKind, Transition, TransitionKind, LARGEST,
@@ -10,14 +11,17 @@ use columbina_model::{
 fn sequence(count: i64) -> Project {
     let mut track = Track::new("V1", TrackKind::Video);
     for i in 0..count {
-        track.clips.push(Clip::new(
-            format!("clip-{i}"),
-            Source::Color {
-                color: Rgba([0, 0, 0, 255]),
-            },
-            i * 50,
-            50,
-        ));
+        track.clips.push(
+            Clip::new(
+                format!("clip-{i}"),
+                Source::Color {
+                    color: Rgba([0, 0, 0, 255]),
+                },
+                i * 50,
+                50,
+            )
+            .into(),
+        );
         if i > 0 {
             track.transitions.push(Transition {
                 id: format!("transition-{i}"),
@@ -32,9 +36,9 @@ fn sequence(count: i64) -> Project {
         }
     }
     let mut timeline = Timeline::new("t1", "Sequence", Rate { num: 25, den: 1 });
-    timeline.tracks = vec![track];
+    timeline.tracks = shared(vec![track]);
     let mut project = Project {
-        timelines: vec![timeline],
+        timelines: shared(vec![timeline]),
         ..Project::new()
     };
     project.validate().unwrap();
@@ -150,7 +154,7 @@ fn with_cues(count: i64) -> Project {
             text: format!("line {i}"),
         });
     }
-    project.timelines[0].tracks.push(track);
+    project.timelines[0].tracks.push(track.into());
     project.validate().unwrap();
     project
 }

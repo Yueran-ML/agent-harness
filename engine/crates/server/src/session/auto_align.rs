@@ -76,7 +76,7 @@ fn asked_of(
                 .clips
                 .iter()
                 .find(|clip| clip.id == *wanted)
-                .map(|clip| (at, clip))
+                .map(|clip| (at, &**clip))
         });
         let Some((track, clip)) = place else {
             let fault = Fault::params(format!("there is no clip {wanted} on the timeline"));
@@ -108,7 +108,7 @@ fn asked_of(
                     .iter()
                     .position(|kept| kept.id == one.id)
                     .unwrap_or_else(|| {
-                        media.push(one.clone());
+                        media.push(Media::clone(one));
                         media.len() - 1
                     })
             });

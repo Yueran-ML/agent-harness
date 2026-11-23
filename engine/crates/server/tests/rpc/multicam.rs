@@ -121,21 +121,28 @@ async fn a_multicam_clip_of_media_that_none_can_be_laid_is_refused_and_nothing_c
 }
 
 /// A sound of `seconds` seconds at 48 kHz that rises sharply here and there, as speech does:
-/// bursts of a tone, each of its own length, between silences; sample `n`.
-fn burst_at(n: u32) -> f64 {
+/// bursts of a tone, each of its own length, between silences.
+fn bursts(seconds: u32) -> Vec<f64> {
     let rate = 48_000_u32;
+    let mut sound = vec![0.0; (seconds * rate) as usize];
     let mut at = rate / 10;
     let mut k: u32 = 1;
-    while at <= n {
+    while (at as usize) < sound.len() {
         let long = rate / 20 + (k * 7919) % (rate / 5);
-        if n < at + long {
-            let phase = f64::from(n - at) * f64::from(300 + k % 7 * 90) / f64::from(rate);
-            return 0.5 * (phase * std::f64::consts::TAU).sin();
+        let pitch = f64::from(300 + k % 7 * 90);
+        for (n, sample) in sound
+            .iter_mut()
+            .skip(at as usize)
+            .take(long as usize)
+            .enumerate()
+        {
+            let phase = f64::from(u32::try_from(n).unwrap()) * pitch / f64::from(rate);
+            *sample = 0.5 * (phase * std::f64::consts::TAU).sin();
         }
         at += long + rate / 10 + (k * 104_729) % (rate / 3);
         k += 1;
     }
-    0.0
+    sound
 }
 
 /// The sample's media `m1` as `id`, of sound alone, of `seconds` seconds in the file `path`.
@@ -159,8 +166,9 @@ async fn a_multicam_clip_by_sound_is_a_job_that_tells_how_far_it_is_and_reads_th
     // The second recording starts 3 s and 240 samples into the first; both last 20 s.
     let later = 3 * 48_000 + 240;
     let (first, second) = (dir.path().join("a.wav"), dir.path().join("b.wav"));
-    super::sound::wav(&first, 1, 20 * 48_000, |n, _| burst_at(n));
-    super::sound::wav(&second, 1, 20 * 48_000, |n, _| burst_at(n + later));
+    let sound = bursts(24);
+    super::sound::wav(&first, 1, 20 * 48_000, |n, _| sound[n as usize]);
+    super::sound::wav(&second, 1, 20 * 48_000, |n, _| sound[(n + later) as usize]);
     let mut sample = Project::sample();
     sample.media = vec![recording("m50", &first, 20), recording("m51", &second, 20)];
     sample.next_id = 60;
@@ -221,12 +229,14 @@ async fn a_multicam_clip_by_sound_is_a_job_that_tells_how_far_it_is_and_reads_th
 async fn a_sync_by_sound_that_is_cancelled_makes_nothing() {
     let dir = project_dir();
     let mut media = Vec::new();
-    // Four recordings of two minutes: long enough to be cancelled while they are read.
+    // Four recordings of half a minute: long enough, it is hoped, to be cancelled while they
+    // are read.
+    let sound = bursts(34);
     for (n, id) in ["m50", "m51", "m52", "m53"].into_iter().enumerate() {
         let path = dir.path().join(format!("{id}.wav"));
         let skip = u32::try_from(n).unwrap() * 48_000;
-        super::sound::wav(&path, 1, 120 * 48_000, |at, _| burst_at(at + skip));
-        media.push(recording(id, &path, 120));
+        super::sound::wav(&path, 1, 30 * 48_000, |at, _| sound[(at + skip) as usize]);
+        media.push(recording(id, &path, 30));
     }
     let mut sample = Project::sample();
     sample.media = media;

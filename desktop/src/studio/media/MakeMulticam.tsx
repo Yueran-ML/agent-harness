@@ -3,9 +3,10 @@ import { useWords } from '../../app/locale';
 import { Sheet } from '../../app/Sheet';
 import type { EngineBridge } from '../../bridge';
 import type { MulticamText } from '../../messages/multicam';
-import { callEngine, type AngleNames, type Media, type MulticamCreated, type MulticamSync } from '../engine';
+import type { AngleNames, Media, MulticamCreated, MulticamSync } from '../engine';
 import '../exchange/exchange.css';
 import './multicam.css';
+import { useSyncJob, type SyncProgress } from './syncJob';
 
 /** Says a word of making a multicam clip by its English. */
 export type SayMulticam = (key: MulticamText) => string;
@@ -48,7 +49,7 @@ const REASONS: Readonly<Record<string, MulticamText>> = {
 export function MakeMulticam({ media, bin, bridge, session, onClose }: {
   media: readonly Media[];
   bin: string | null;
-  bridge: Pick<EngineBridge, 'call'>;
+  bridge: Pick<EngineBridge, 'call' | 'onEvent'>;
   session: number;
   onClose: () => void;
 }) {
@@ -60,6 +61,8 @@ export function MakeMulticam({ media, bin, bridge, session, onClose }: {
   const [pending, setPending] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const [made, setMade] = useState<MulticamCreated | null>(null);
+  // By sound the engine reads every file first, as a job: how far it is, and Cancel.
+  const sound = useSyncJob(bridge, session);
   const named = name.trim();
 
   const submit = async (event?: FormEvent) => {
@@ -69,9 +72,12 @@ export function MakeMulticam({ media, bin, bridge, session, onClose }: {
     setProblem(null);
     try {
       const params = { media: media.map(each => each.id), sync, name: named, bin, angle_names: names };
-      const answer = await callEngine(bridge, 'multicam.create', params, { expectedSession: session });
-      if (answer.unsynced.length === 0) onClose();
-      else setMade(answer);
+      const ended = await sound.run('multicam.create', params);
+      if (!ended.cancelled) {
+        const answer = ended.made as unknown as MulticamCreated;
+        if (answer.unsynced.length === 0) onClose();
+        else setMade(answer);
+      }
     } catch (failure) {
       setProblem(failure instanceof Error ? failure.message : String(failure));
     }
@@ -96,6 +102,7 @@ export function MakeMulticam({ media, bin, bridge, session, onClose }: {
   }
 
   return <Sheet title={t('New Multicam Clip')} onClose={onClose} foot={<>
+    {sound.progress !== null && <button type="button" className="btn" onClick={sound.cancel} data-test="multicam-sync-cancel">{t('Cancel sync')}</button>}
     <button type="button" className="btn" onClick={onClose}>{words.label.cancel}</button>
     <button type="button" className="btn btn-main" disabled={pending || named === ''} onClick={() => void submit()} data-test="multicam-create">{t('Create')}</button>
   </>}>
@@ -112,6 +119,7 @@ export function MakeMulticam({ media, bin, bridge, session, onClose }: {
         {SYNCS.map(([value, said]) => <option key={value} value={value}>{t(said)}</option>)}
       </select>
       {sync === 'sound' && <p className="caption" data-test="multicam-sound-slow">{t('Sound is read from every file first, which can take a while')}</p>}
+      {sound.progress !== null && <SyncProgressLine progress={sound.progress} say={t} />}
 
       <label className="setting-name" htmlFor="multicam-names">{t('Angle Name')}</label>
       <select id="multicam-names" className="field" value={names} onChange={event => setNames(event.target.value as AngleNames)} data-test="multicam-names">
@@ -124,4 +132,16 @@ export function MakeMulticam({ media, bin, bridge, session, onClose }: {
       </p>}
     </form>
   </Sheet>;
+}
+
+/** How far a sync by sound is: the files read and the pairs matched, each of all, and a bar of both together. */
+export function SyncProgressLine({ progress, say }: { progress: SyncProgress; say: SayMulticam }) {
+  const { read, files, matched, pairs } = progress;
+  const whole = files + pairs;
+  return <div className="multicam-progress" role="status" aria-live="polite" data-test="sync-progress">
+    <span className="setting-name">{say('Reading sound')}</span>
+    <progress max={Math.max(whole, 1)} value={read + matched} aria-label={say('Reading sound')} />
+    <span className="caption">{say('Files read')} <span className="mono">{read} / {files}</span></span>
+    <span className="caption">{say('Pairs matched')} <span className="mono">{matched} / {pairs}</span></span>
+  </div>;
 }

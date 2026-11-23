@@ -1,5 +1,7 @@
 //! A multicam clip made of media through the real engine connection (`multicam.create`): laid
-//! by timecode in one step to undo, with the media that could not be laid told.
+//! by timecode in one step to undo, with the media that could not be laid told; by sound as a
+//! job that tells how far it is, reads what it kept of the files again, and makes nothing once
+//! cancelled.
 use columbina_model::{Project, Timecode};
 use serde_json::json;
 
@@ -116,4 +118,232 @@ async fn a_multicam_clip_of_media_that_none_can_be_laid_is_refused_and_nothing_c
     assert_eq!(missing["data"]["reason"], "missing");
     let after = project(&mut client).await;
     assert_eq!(after["project"], before["project"]);
+}
+
+/// A sound of `seconds` seconds at 48 kHz that rises sharply here and there, as speech does:
+/// bursts of a tone, each of its own length, between silences.
+fn bursts(seconds: u32) -> Vec<f64> {
+    let rate = 48_000_u32;
+    let mut sound = vec![0.0; (seconds * rate) as usize];
+    let mut at = rate / 10;
+    let mut k: u32 = 1;
+    while (at as usize) < sound.len() {
+        let long = rate / 20 + (k * 7919) % (rate / 5);
+        let pitch = f64::from(300 + k % 7 * 90);
+        for (n, sample) in sound
+            .iter_mut()
+            .skip(at as usize)
+            .take(long as usize)
+            .enumerate()
+        {
+            let phase = f64::from(u32::try_from(n).unwrap()) * pitch / f64::from(rate);
+            *sample = 0.5 * (phase * std::f64::consts::TAU).sin();
+        }
+        at += long + rate / 10 + (k * 104_729) % (rate / 3);
+        k += 1;
+    }
+    sound
+}
+
+/// The sample's media `m1` as `id`, of sound alone, of `seconds` seconds in the file `path`.
+fn recording(id: &str, path: &std::path::Path, seconds: i64) -> columbina_model::Media {
+    let mut media = Project::sample().media[0].clone();
+    id.clone_into(&mut media.id);
+    media.path = path.to_string_lossy().into_owned();
+    media.name = format!("{id}.wav");
+    media.facts.video = None;
+    media.facts.timecode = None;
+    media.facts.duration = columbina_model::Time {
+        ticks: seconds * 48_000,
+        scale: 48_000,
+    };
+    media
+}
+
+#[tokio::test]
+async fn a_multicam_clip_by_sound_is_a_job_that_tells_how_far_it_is_and_reads_the_cache_again() {
+    let dir = project_dir();
+    // The second recording starts 3 s and 240 samples into the first; both last 20 s.
+    let later = 3 * 48_000 + 240;
+    let (first, second) = (dir.path().join("a.wav"), dir.path().join("b.wav"));
+    let sound = bursts(24);
+    super::sound::wav(&first, 1, 20 * 48_000, |n, _| sound[n as usize]);
+    super::sound::wav(&second, 1, 20 * 48_000, |n, _| sound[(n + later) as usize]);
+    let mut sample = Project::sample();
+    sample.media = vec![recording("m50", &first, 20), recording("m51", &second, 20)];
+    sample.next_id = 60;
+    std::fs::write(
+        dir.path().join("project.json"),
+        serde_json::to_vec_pretty(&sample).unwrap(),
+    )
+    .unwrap();
+    let engine = engine(dir.path(), &["--headless", "--idle-seconds", "1"]).await;
+    let mut client = Client::connect(&engine.address).await;
+    client.hello("desktop").await;
+    let asked = json!({"media": ["m50", "m51"], "sync": "sound", "name": "By sound"});
+    let started = client.result("multicam.create", Some(asked.clone())).await;
+    let job = started["job"].clone();
+    assert!(job.as_str().unwrap().starts_with("sync-"), "{started}");
+    let (done, running) = super::sound::ended(&mut client, "sync.analysis", &job).await;
+    assert_eq!(done["state"], "done", "{done}");
+    assert_eq!(done["method"], "multicam.create");
+    assert_ne!(running, [] as [serde_json::Value; 0]);
+    let last = running.last().unwrap();
+    assert_eq!(
+        (last["files"].as_u64(), last["pairs"].as_u64()),
+        (Some(2), Some(1))
+    );
+    assert_eq!(done["unsynced"], json!([]));
+    let offsets: Vec<(String, i64)> = done["alignments"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|one| {
+            let offset = &one["offset"];
+            let ticks = offset["ticks"].as_i64().unwrap();
+            let scale = offset["scale"].as_i64().unwrap();
+            (
+                one["media"].as_str().unwrap().to_owned(),
+                ticks * 48_000 / scale,
+            )
+        })
+        .collect();
+    // Bound (a guess until run): within a sample of 8 kHz, 6 samples of 48 kHz.
+    assert_eq!(offsets[0], ("m50".to_owned(), 0));
+    let off = offsets[1].1 - i64::from(later);
+    assert_eq!(offsets[1].0, "m51");
+    assert!(off.abs() <= 6, "{offsets:?}");
+    let cached = dir.path().join("cache").join("sync");
+    assert_eq!(std::fs::read_dir(&cached).unwrap().count(), 2);
+    // The files are silence now: the second sync lays them by what was kept of them, and
+    // makes a second multicam clip.
+    super::sound::wav(&first, 1, 20 * 48_000, |_, _| 0.0);
+    super::sound::wav(&second, 1, 20 * 48_000, |_, _| 0.0);
+    let again = client.result("multicam.create", Some(asked)).await;
+    let (redone, _) = super::sound::ended(&mut client, "sync.analysis", &again["job"]).await;
+    assert_eq!(redone["state"], "done", "{redone}");
+    assert_eq!(redone["unsynced"], json!([]));
+}
+
+#[tokio::test]
+async fn a_sync_by_sound_that_is_cancelled_makes_nothing() {
+    let dir = project_dir();
+    let mut media = Vec::new();
+    // Four recordings of half a minute: long enough, it is hoped, to be cancelled while they
+    // are read.
+    let sound = bursts(34);
+    for (n, id) in ["m50", "m51", "m52", "m53"].into_iter().enumerate() {
+        let path = dir.path().join(format!("{id}.wav"));
+        let skip = u32::try_from(n).unwrap() * 48_000;
+        super::sound::wav(&path, 1, 30 * 48_000, |at, _| sound[(at + skip) as usize]);
+        media.push(recording(id, &path, 30));
+    }
+    let mut sample = Project::sample();
+    sample.media = media;
+    sample.next_id = 60;
+    std::fs::write(
+        dir.path().join("project.json"),
+        serde_json::to_vec_pretty(&sample).unwrap(),
+    )
+    .unwrap();
+    let engine = engine(dir.path(), &["--headless", "--idle-seconds", "1"]).await;
+    let mut client = Client::connect(&engine.address).await;
+    client.hello("desktop").await;
+    let before = project(&mut client).await;
+    let asked = json!({"media": ["m50", "m51", "m52", "m53"], "sync": "sound"});
+    let started = client.result("multicam.create", Some(asked)).await;
+    let job = started["job"].clone();
+    let cancelled = client.call("sync.cancel", Some(json!({"job": job}))).await;
+    let (ended, _) = super::sound::ended(&mut client, "sync.analysis", &job).await;
+    // A job that ended before the cancel came is no longer there to cancel; one that was
+    // cancelled ends so, and nothing is made.
+    if cancelled.get("error").is_none() {
+        assert_eq!(ended["state"], "cancelled", "{ended}");
+        let after = project(&mut client).await;
+        assert_eq!(
+            after["project"]["timelines"],
+            before["project"]["timelines"]
+        );
+    } else {
+        assert_eq!(cancelled["error"]["data"]["reason"], "missing");
+    }
+    let missing = client
+        .error("sync.cancel", Some(json!({"job": "sync-999"})))
+        .await;
+    assert_eq!(missing["data"]["reason"], "missing");
+}
+
+#[tokio::test]
+async fn a_recording_is_synced_with_its_picture_by_timecode_in_one_step_and_one_without_is_told() {
+    let dir = synced_project_dir();
+    let engine = engine(dir.path(), &["--headless", "--idle-seconds", "1"]).await;
+    let mut client = Client::connect(&engine.address).await;
+    client.hello("desktop").await;
+    let before = project(&mut client).await;
+    let synced = client
+        .result(
+            "media.auto_sync_audio",
+            Some(json!({
+                "revision": before["revision"],
+                "media": ["m1", "m50", "m51"],
+                "by": "timecode",
+                "audio": "replace",
+            })),
+        )
+        .await;
+    assert_eq!(synced["unsynced"], json!([]));
+    let made = synced["synced"].as_array().unwrap();
+    assert_eq!(made.len(), 1);
+    assert_eq!(
+        (made[0]["media"].as_str(), made[0]["audio"].as_str()),
+        (Some("m1"), Some("m50"))
+    );
+    let id = made[0]["timeline"].as_str().unwrap().to_owned();
+    let after = project(&mut client).await;
+    let timelines = after["project"]["timelines"].as_array().unwrap();
+    let container = timelines.iter().find(|t| t["id"] == id.as_str()).unwrap();
+    assert_eq!(container["multicam"]["angles"].as_array().unwrap().len(), 1);
+    // The recording started 5 s before the picture: it starts with it, 5 s into itself.
+    let recorded = &container["tracks"][1]["clips"][0];
+    assert_eq!(recorded["start"], 0);
+    assert_eq!(recorded["source"]["media"], "m50");
+    client.result("history.undo", None).await;
+    let undone = project(&mut client).await;
+    assert_eq!(
+        undone["project"]["timelines"],
+        before["project"]["timelines"]
+    );
+    // A recording alone has nothing to be synced with.
+    let refused = client
+        .error(
+            "media.auto_sync_audio",
+            Some(json!({"media": ["m50", "m51"], "by": "timecode"})),
+        )
+        .await;
+    assert_eq!(refused["data"]["reason"], "media");
+}
+
+/// A project of the sample's media `m1` at 01:00:00:00 and two recordings: `m50` from 5 s
+/// before it, by its time reference, and `m51` without one.
+fn synced_project_dir() -> tempfile::TempDir {
+    let dir = project_dir();
+    let mut sample = Project::sample();
+    sample.media[0].facts.timecode = Some(Timecode {
+        frame: 90_000,
+        drop_frame: false,
+    });
+    let mut first = recording("m50", &dir.path().join("a.wav"), 600);
+    first.facts.time_reference = Some(columbina_model::Time {
+        ticks: (3600 - 5) * 48_000,
+        scale: 48_000,
+    });
+    let second = recording("m51", &dir.path().join("b.wav"), 600);
+    sample.media.extend([first, second]);
+    sample.next_id = 60;
+    std::fs::write(
+        dir.path().join("project.json"),
+        serde_json::to_vec_pretty(&sample).unwrap(),
+    )
+    .unwrap();
+    dir
 }

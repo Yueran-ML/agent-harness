@@ -56,6 +56,27 @@ const entries = {
   'No multicam clip under the playhead': ['播放头下没有多机位片段', '再生ヘッド位置にマルチカムクリップなし'],
   'Some angles are shown late': ['部分机位显示滞后', '一部のアングルの表示が遅延'],
   'The angle could not be switched': ['无法切换机位', 'アングルを切り替えられませんでした'],
+  // A sync by sound, which reads every file first: how far it is, and stopping it (nothing is made then).
+  'Reading sound': ['正在读取声音', 'サウンドを読み込み中'],
+  'Files read': ['已读取的文件', '読み込んだファイル'],
+  'Pairs matched': ['已匹配的组合', '照合した組み合わせ'],
+  'Cancel sync': ['取消同步', '同期をキャンセル'],
+  // Auto Sync Audio of media of the pool (pp. 438–443): pictures and the recordings of sound beside them.
+  'Auto Sync Audio': ['自动同步音频', 'オーディオを自動同期'],
+  'Sync By': ['同步依据', '同期方法'],
+  'Based on Timecode': ['基于时间码', 'タイムコードに基づく'],
+  'Based on Waveform': ['基于波形', '波形に基づく'],
+  'Camera audio': ['摄影机音频', 'カメラのオーディオ'],
+  'Append Tracks': ['追加音轨', 'トラックを追加'],
+  'Replace Audio': ['替换音频', 'オーディオを置き換え'],
+  'Sync': ['同步', '同期'],
+  'Synced clips created': ['已创建同步片段', '同期クリップを作成しました'],
+  'The media could not be synced': ['无法同步素材', 'メディアを同期できませんでした'],
+  'No recording overlaps it': ['没有与之重叠的录音', '重なる録音がありません'],
+  // Auto Align Clips of the timeline (pp. 809–810).
+  'Auto Align Clips Based on Timecode': ['基于时间码自动对齐片段', 'タイムコードに基づいてクリップを自動整列'],
+  'Auto Align Clips Based on Waveform': ['基于波形自动对齐片段', '波形に基づいてクリップを自動整列'],
+  'The clips could not be aligned': ['无法对齐片段', 'クリップを整列できませんでした'],
 } as const;
 
 export type MulticamText = keyof typeof entries;

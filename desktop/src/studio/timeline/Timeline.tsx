@@ -41,6 +41,7 @@ import { overlayOpen } from '../../app/overlay';
 import { clipOf, type ShownMarker } from './markers';
 import { MarkerDialog } from './MarkerDialog';
 import { MarkerMarks } from './MarkerMarks';
+import { useAutoAlign } from './autoAlign';
 import { useMarkerText } from './markerWords';
 import { RenameClip } from './RenameClip';
 import { useMarkers } from './useMarkers';
@@ -353,6 +354,8 @@ export function Timeline({ timeline, media, bridge, session, revision, frame, pl
   const mt = useMarkerText();
   // The markers of the timeline and of its clips, and their keys; an overview draws them, and no more.
   const markers = useMarkers({ timeline, frame: shown, focus, selected: editing.selected, edit: editing.edit, onSeek, setProblem: editing.setProblem, enabled: !overview && !readOnly });
+  // Auto Align Clips of the clips selected (pp. 809–810), in a clip's menu.
+  const aligning = useAutoAlign(bridge, session, timeline?.id ?? null, editing.setProblem);
   // A key is the markers' first (M, Shift+M, Alt+M, Shift+Up and Shift+Down, and Delete with a marker chosen), else an edit's.
   // A timeline that only shows takes the keys that fit and zoom it, and no other.
   // A multicam clip, on a page that lets it do more: its edits, sent as one transaction each, and its keys (1 to 9, Alt with 1 to 9, F).
@@ -392,7 +395,8 @@ export function Timeline({ timeline, media, bridge, session, revision, frame, pl
     const found = clip && timeline ? clipLocations(timeline).get(clip) : undefined;
     if (!clip || !found) return items;
     return [...items, { id: 'rename-clip', label: mt('Rename Clip'), disabled: found.track.locked || editing.pending, run: () => setRenaming(clip) },
-      ...(toggleRetime && found.clip.source.kind === 'media' ? [{ id: 'retime-controls', label: t('Retime Controls'), run: () => toggleRetime([clip]) }] : [])];
+      ...(toggleRetime && found.clip.source.kind === 'media' ? [{ id: 'retime-controls', label: t('Retime Controls'), run: () => toggleRetime([clip]) }] : []),
+      ...aligning.items(editing.selected, editing.pending)];
   };
   // What a multicam clip adds to the menu: Switch Multicam Clip Angle, Flatten Multicam Clip, Open in Timeline and Match Frame.
   const multicamItems = (clip: string): MenuItem[] => (!multicamActions || !timeline ? [] : multicamMenu({ timeline, clip, selected: [...editing.selected], frame: shown,
@@ -665,6 +669,7 @@ export function Timeline({ timeline, media, bridge, session, revision, frame, pl
       onDone={change => markers.change(opened.key, change)} onRemove={() => markers.remove([opened.key])} onClose={() => markers.show(null)} />}
     {timeline && renamed && <RenameClip key={renamed.id} name={renamed.name ?? null} fallback={mediaName(renamed)}
       onDone={name => void editing.edit([{ op: 'set_clip', timeline: timeline.id, id: renamed.id, name }])} onClose={() => setRenaming(null)} />}
+    {aligning.status}
     {editing.problem && <div className="timeline-problem" role="alert"><span>{editing.problem}</span><button type="button" className="icon-btn" aria-label={words.label.close} onClick={() => editing.setProblem(null)}><X size={14} /></button></div>}
     {!timeline ? <p className="caption timeline-empty">{words.hint.studio.timeline.empty}</p> : <div ref={scroll} className="timeline-scroll" onScroll={onScroll}>
       <div className="timeline-content" style={{ width: total, minHeight: RULER_HEIGHT + tracks.reduce((sum, track) => sum + (heights[track.id] ?? trackHeight) + (keyHeights.get(track.id) ?? 0), 0), '--scale': view.scale } as CSSProperties}>

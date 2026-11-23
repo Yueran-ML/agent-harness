@@ -446,7 +446,30 @@ export interface Multicam { angles: MulticamAngle[]; sync: MulticamSync; bin: st
 export interface MulticamCreated extends Applied {
   timeline: string | null;
   unsynced: { media: string; reason: string }[];
+  /** Where each media laid starts from the earliest (in flicks), and how surely it was joined. */
+  alignments?: { media: string; offset: { ticks: number; scale: number }; confidence: number }[];
 }
+/** What a sync by sound answers at once: the job that reads the files, told by `sync.analysis` (PROTOCOL.md, "Sync by sound as a job"). */
+export interface SyncStarted { job: string }
+/** What `timeline.auto_align` answers: the transaction, the clip the others were aligned to, those moved and those not. */
+export interface ClipsAligned extends Applied {
+  reference: string;
+  aligned: { clip: string; delta: number; confidence: number }[];
+  unsynced: { clip: string; reason: string }[];
+}
+/** What `media.auto_sync_audio` answers: the transaction, a synced clip of each picture, and the media not synced. */
+export interface AudioSynced extends Applied {
+  synced: { media: string; audio: string; timeline: string; offset: { ticks: number; scale: number }; confidence: number }[];
+  unsynced: { media: string; reason: string }[];
+}
+/** How a sync by sound goes and ends, to every connection. */
+export type SyncAnalysis =
+  | { job: string; state: 'running'; read: number; files: number; matched: number; pairs: number; done: number; total: number }
+  | ({ job: string; state: 'done'; method: 'multicam.create' } & MulticamCreated)
+  | ({ job: string; state: 'done'; method: 'timeline.auto_align' } & ClipsAligned)
+  | ({ job: string; state: 'done'; method: 'media.auto_sync_audio' } & AudioSynced)
+  | { job: string; state: 'failed'; method?: string; message: string; reason?: string; refused?: EngineFailure; unsynced?: { media?: string; clip?: string; reason: string }[] }
+  | { job: string; state: 'cancelled' };
 /**
  * A project. `color` is always written by the engine; a project that a client builds may leave it
  * out, and it is read as not colour managed (`keptColor`). `photos` and `albums` (schema 6) are
@@ -2725,9 +2748,13 @@ export interface PageMethods {
   'cache.budget': CacheStatus;
   'cache.clean': CacheStatus & { deleted: number; bytes: number };
   // A multicam clip made of media of the project, named by their ids (PROTOCOL.md, "Making a multicam clip"): it names no file.
-  'multicam.create': MulticamCreated;
+  'multicam.create': MulticamCreated | SyncStarted;
   // The Multicam Viewer: the angles of the multicam clip under the playhead of the timeline monitor, drawn in the view of the source monitor.
   'multicam.viewer': { monitor: 'timeline'; multicam: MulticamGrid | null };
+  // Auto Align Clips and Auto Sync Audio, by ids; by sound each is a job, which `sync.cancel` stops before anything is made.
+  'timeline.auto_align': ClipsAligned | SyncStarted;
+  'media.auto_sync_audio': AudioSynced | SyncStarted;
+  'sync.cancel': Record<string, never>;
   'view.display': ViewDisplay;
   'view.viewport': ViewViewport & Partial<{ instance: number; geometry: ViewGeometry; buttons: ViewPointer['buttons'] }>;
   'render.cancel': Record<string, never>;
@@ -2885,6 +2912,7 @@ export interface EngineNotifications {
   'track.state': TrackEnded;
   'automation.written': AutomationWritten;
   'audio.analysis': AudioAnalysis;
+  'sync.analysis': SyncAnalysis;
 }
 export type EngineNotification = keyof EngineNotifications;
 

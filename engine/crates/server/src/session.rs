@@ -56,6 +56,8 @@ use crate::scopes::{Scopes, Shown, StatisticsRequest};
 use crate::transport;
 use crate::view::{Monitor, Viewer};
 
+mod auto_align;
+mod auto_sync;
 mod clipboard;
 #[cfg(test)]
 mod counts;
@@ -74,6 +76,7 @@ mod snapshot_tests;
 mod sound;
 mod sound_curves;
 mod sync_bin;
+mod sync_job;
 #[cfg(test)]
 mod tests;
 mod tracker;
@@ -1770,6 +1773,17 @@ async fn dispatch(
         // The Multicam Viewer of the timeline monitor, drawn in the view of the source monitor.
         "multicam.viewer" => {
             let result = engine.transport.multicam(params).await?;
+            Ok(match connection.queue(rpc::result_line(id, &result)) {
+                Ok(()) => Reply::Queued,
+                Err(refused) => Reply::Refused(refused),
+            })
+        }
+        "timeline.auto_align" => auto_align::align(engine, connection, kind, id, params).await,
+        "media.auto_sync_audio" => {
+            auto_sync::sync_audio(engine, connection, kind, id, params).await
+        }
+        "sync.cancel" => {
+            let result = sync_job::cancel(params)?;
             Ok(match connection.queue(rpc::result_line(id, &result)) {
                 Ok(()) => Reply::Queued,
                 Err(refused) => Reply::Refused(refused),

@@ -2635,6 +2635,8 @@ impl Compositor {
         // The pictures made of scenes of their own, each composed into a canvas of its own
         // before the layers that read them; the targets are kept until the frame is drawn.
         let (canvases, _inner) = self.inner_canvases(scene)?;
+        // A frame that holds a scene drawn with a stand-in is no more final than that scene.
+        let inner_provisional = self.provisional;
         let mut laid = Layered {
             canvases,
             read: asked.layers,
@@ -2744,7 +2746,7 @@ impl Compositor {
                 return Err(error);
             }
         };
-        self.provisional = !waiting.is_empty() || fusing;
+        self.provisional = inner_provisional || !waiting.is_empty() || fusing;
         if self.background {
             self.first_pictures_alone(&mut draws, &colours, &taps, &mut waiting.draws, format);
             let stood = self.stand_in_for_layers(
@@ -4142,13 +4144,15 @@ impl Compositor {
     /// canvas of its size ([`Target::preview`], of half floats, black at first), by the place
     /// of the layer, none for any other; and the targets that hold them, which are to be kept
     /// until the frame that reads them is drawn. The scenes within such a scene are composed
-    /// as it is, first.
+    /// as it is, first. Whether any of them was drawn with a stand-in is left in
+    /// `self.provisional`, for the frame that holds them to be told so as well.
     fn inner_canvases(
         &mut self,
         scene: &Scene,
     ) -> Result<(Vec<Option<wgpu::TextureView>>, Vec<Target>), ComposeError> {
         let mut views = Vec::with_capacity(scene.layers.len());
         let mut kept = Vec::new();
+        let mut provisional = false;
         for (index, layer) in scene.layers.iter().enumerate() {
             let Source::Scene(inner) = layer.source.own() else {
                 views.push(None);
@@ -4162,12 +4166,14 @@ impl Compositor {
             let target = Target::preview(&self.gpu, width, height)
                 .map_err(|error| failed(error.to_string()))?;
             self.render(&inner.scene, &target)?;
+            provisional |= self.provisional;
             let view = target
                 .texture()
                 .create_view(&wgpu::TextureViewDescriptor::default());
             views.push(Some(view));
             kept.push(target);
         }
+        self.provisional = provisional;
         Ok((views, kept))
     }
 

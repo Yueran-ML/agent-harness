@@ -472,7 +472,7 @@ pub(super) fn place_copies(
                 {
                     continue;
                 }
-                let mut piece = source.clone();
+                let mut piece = Clip::clone(&source);
                 let own = work.own_frames(&source);
                 if piece.end() > to {
                     piece = super::work::halves_of(&piece, to, work.rate(), own).0;

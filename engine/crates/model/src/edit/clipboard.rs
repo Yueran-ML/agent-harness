@@ -174,7 +174,7 @@ pub fn copy_clips(
                 if clip.start >= to || clip.end() <= from {
                     continue;
                 }
-                let mut slice = clip.clone();
+                let mut slice = Clip::clone(clip);
                 // A title and a colour count their own frames: the keys of a slice of one stay
                 // where they were on the timeline. (A still does too, but is not told from its
                 // media here, where there is no project: its keys go with the head of its slice.)

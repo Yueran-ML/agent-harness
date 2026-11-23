@@ -59,6 +59,39 @@ pub struct Timeline {
     /// What the project keeps of it, as the project writes it, without its tracks; with the
     /// groups that its clips are graded in.
     pub native: Option<Value>,
+    /// The multicam clips that its clips of [`Content::Multicam`] are cut from, each once, in
+    /// the order that they are first cut from: none where it has no such clip, as every
+    /// timeline that is laid flat.
+    pub multicams: Vec<Multicam>,
+}
+
+/// A multicam clip that clips are cut from (a timeline of the project that is one, or the
+/// `multicam` of a file): its angles, and the timeline whose tracks they are.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Multicam {
+    /// What the clips name it by: the id of the timeline of the project that it is.
+    pub id: String,
+    /// The name that it is shown by.
+    pub name: String,
+    /// Its angles, in the order that they are shown in.
+    pub angles: Vec<Angle>,
+    /// The timeline that holds its angles, a track of picture or of sound or both for each,
+    /// with the media of its clips.
+    pub timeline: Timeline,
+}
+
+/// An angle of a multicam clip.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Angle {
+    /// What the clips name it by: unique among the angles of its multicam clip.
+    pub id: String,
+    /// The name that it is shown by.
+    pub name: String,
+    /// The track of picture that it is seen on, by its id among the tracks of the timeline of
+    /// the multicam clip, if it has picture.
+    pub video: Option<String>,
+    /// The track of sound that it is heard on, if it has sound.
+    pub audio: Option<String>,
 }
 
 /// What a track holds.
@@ -319,6 +352,20 @@ pub enum Content {
     Subtitle {
         /// What it says.
         text: String,
+    },
+    /// A multicam clip: a range of a multicam clip of the timeline ([`Timeline::multicams`]),
+    /// seen as one of its angles and heard as one. A clip of picture shows the picture of its
+    /// `video` angle, and a clip of sound plays the sound of its `audio` angle; the other is
+    /// that of the clip linked to it, where it has one.
+    Multicam {
+        /// The multicam clip, by its id among those of the timeline.
+        multicam: String,
+        /// What it shows of it, from its first frame, in ticks of its frames.
+        range: SourceRange,
+        /// The angle that is seen, by its id, if one is.
+        video: Option<String>,
+        /// The angle that is heard, by its id, if one is.
+        audio: Option<String>,
     },
 }
 

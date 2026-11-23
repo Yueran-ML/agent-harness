@@ -28,6 +28,8 @@ export interface TimelineExportAsked {
   cdl?: CdlForm;
   /** Whether the grade of each graded clip is baked into a LUT, in a folder that is then asked for. */
   luts?: boolean;
+  /** Whether FCPXML lays its multicam clips flat, as every other format does: it writes them as multicam clips, where it is left out. */
+  flatten?: boolean;
   name?: string;
 }
 /** What `timeline.export` answers where it wrote a file. */

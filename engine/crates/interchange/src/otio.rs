@@ -561,6 +561,13 @@ fn clip_value(timeline: &Timeline, track: &Track, clip: &Clip, notes: &mut Vec<N
             more.insert("subtitle".into(), text.clone().into());
             (missing(&clip.name, None), 0.0, length, timeline.rate)
         }
+        Content::Multicam { .. } => {
+            note(
+                NoteKind::Nested,
+                "OTIO has no multicam clip: it is written as a clip without media",
+            );
+            (missing(&clip.name, None), 0.0, length, timeline.rate)
+        }
     };
     let warp = |scalar: f64| {
         json!({
@@ -869,6 +876,7 @@ pub(crate) mod tests {
             markers: vec![],
             notes: vec![],
             native: None,
+            multicams: vec![],
         }
     }
 

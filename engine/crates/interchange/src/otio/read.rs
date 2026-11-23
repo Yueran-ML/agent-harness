@@ -174,6 +174,7 @@ pub fn import(text: &str) -> Result<Timeline, OtioError> {
         markers,
         notes: reader.notes,
         native: own.and_then(|own| own.get("native")).cloned(),
+        multicams: vec![],
     })
 }
 

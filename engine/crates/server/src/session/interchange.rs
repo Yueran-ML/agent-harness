@@ -26,6 +26,11 @@
 //! With `luts`, `timeline.export` also bakes the grade of each graded clip that it writes
 //! into a cube of 33 points, as `grade.export_lut` does (`crate::lut_export`), in the folder
 //! that is named: what a CDL cannot say of a grade goes to another editor so (plan Q22).
+//!
+//! FCPXML writes a clip of a multicam clip as one (`from_model::Nesting::Multicam`), with the
+//! multicam clip among its resources, unless `flatten` asks for it to be laid flat as every
+//! other format lays it; an FCPXML with multicam clips is imported with one multicam clip of
+//! the project for each (`$multicam1`, …), before the timeline, in the same transaction.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -34,6 +39,7 @@ use std::time::Instant;
 
 use columbina_interchange::cdl::{self, Cdl, Fit, Working};
 use columbina_interchange::edl::{self, CdlForm};
+use columbina_interchange::from_model::Nesting;
 use columbina_interchange::ir::{Note, NoteKind, Place, Timeline};
 use columbina_interchange::to_model::{self, Beside, Candidate, Inspected};
 use columbina_interchange::{fcpxml, from_model, otio};
@@ -51,7 +57,7 @@ use crate::grading::LutPlaces;
 use crate::rpc::{self, Fault};
 
 /// What `timeline.export` takes.
-const EXPORT_TAKES: &str = r#"{"timeline":"t1","format":"otio"|"edl"|"fcpxml"|"marker_edl"|"marker_csv"|"cdl"|"ccc","track"?:"V1","cdl"?:"comments"|"reference","path"?:"<file>","replace"?:false,"luts"?:{"folder":"<folder>"}}"#;
+const EXPORT_TAKES: &str = r#"{"timeline":"t1","format":"otio"|"edl"|"fcpxml"|"marker_edl"|"marker_csv"|"cdl"|"ccc","track"?:"V1","cdl"?:"comments"|"reference","path"?:"<file>","replace"?:false,"luts"?:{"folder":"<folder>"},"flatten"?:false}"#;
 
 /// What `timeline.import` takes.
 const IMPORT_TAKES: &str = r#"{"path":"<file>","format"?:"otio"|"otioz"|"edl"|"fcpxml","rate"?:{"num":25,"den":1},"start"?:90000,"name"?:"Reel 2","revision"?:12,"cdl"?:"apply","dry"?:false}"#;
@@ -100,6 +106,10 @@ struct Export {
     /// out.
     #[serde(default)]
     luts: Option<Luts>,
+    /// Whether FCPXML lays the clips of multicam clips flat, as every other format does: it
+    /// writes them as multicam clips, where it is left out.
+    #[serde(default)]
+    flatten: bool,
 }
 
 /// Where the LUTs of the clips of an export are written.
@@ -420,7 +430,13 @@ fn written(project: &Project, asked: &Export) -> Result<Written, Fault> {
     let refused = |reason: &str, message: String| {
         Fault::params(message).with_data(json!({"reason": reason, "timeline": asked.timeline}))
     };
-    let timeline = from_model::timeline(project, &asked.timeline)
+    // FCPXML alone has multicam clips.
+    let nesting = if asked.format == Format::Fcpxml && !asked.flatten {
+        Nesting::Multicam
+    } else {
+        Nesting::Flatten
+    };
+    let timeline = from_model::timeline_with(project, &asked.timeline, nesting)
         .map_err(|error| refused("timeline", error.to_string()))?;
     // The track of an EDL, and of CDLs: the one that is named, or the first of picture.
     let track = || {

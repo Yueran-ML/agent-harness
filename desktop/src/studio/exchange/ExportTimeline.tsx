@@ -98,6 +98,7 @@ export function ExportTimeline({ timelines, chosen, media, onExport, onClose }: 
   const track = tracks.find(each => each.id === trackId) ?? tracks[0] ?? null;
   const [cdl, setCdl] = useState<CdlForm | ''>('');
   const [luts, setLuts] = useState(false);
+  const [flatten, setFlatten] = useState(false);
   const [pending, setPending] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const [exported, setExported] = useState<TimelineExported | null>(null);
@@ -116,6 +117,7 @@ export function ExportTimeline({ timelines, chosen, media, onExport, onClose }: 
         ...(oneTrack && track !== null ? { track: track.id } : {}),
         ...(format === 'edl' && cdl !== '' ? { cdl } : {}),
         ...(withClips && luts ? { luts: true } : {}),
+        ...(format === 'fcpxml' && flatten ? { flatten: true } : {}),
       });
       if (!answer.ok) setProblem(answer.error.message);
       // Nothing chosen in Save As is nothing written: the dialog stays as it was.
@@ -173,6 +175,10 @@ export function ExportTimeline({ timelines, chosen, media, onExport, onClose }: 
           {t('A LUT for each graded clip')}</label>
         {luts && <p className="caption">{t('The folder for the LUTs is asked for after the file')}</p>}
       </>}
+
+      {format === 'fcpxml' && <label className="exchange-check">
+        <input type="checkbox" checked={flatten} onChange={event => setFlatten(event.target.checked)} data-test="export-timeline-flatten" />
+        {t('Flatten multicam clips')}</label>}
 
       {problem !== null && <p className="exchange-problem" role="alert" data-test="export-timeline-refused">
         {t('The timeline could not be exported')}

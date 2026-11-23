@@ -31,7 +31,12 @@
 //! A clip that is cut from a track of another timeline is laid flat (`flatten`): no format
 //! here has a clip of a timeline of the project, so it is written as the clips that it shows
 //! of that track, each an ordinary clip of its own media, with its name, its timecode and its
-//! reel, and a note says so.
+//! reel, and a note says so. FCPXML has multicam clips: asked so ([`Nesting::Multicam`]), a
+//! clip cut from the track of an angle of a multicam clip is exchanged as a clip of that
+//! multicam clip instead ([`Content::Multicam`]), seen as the angle of its own track and heard
+//! as the angle of the clip of sound linked to it, or the other way about for a clip of sound;
+//! each multicam clip that is so cut from is carried once beside the timeline, with its angles
+//! and the timeline that holds them ([`Timeline::multicams`]).
 
 use columbina_model::audio::{Equalizer, Strip};
 use columbina_model::keyframes::KeyClock;
@@ -48,8 +53,9 @@ use columbina_model::{
 use serde_json::{json, Value};
 
 use crate::ir::{
-    Clip, Content, Crop, Gap, Item, KeyPoint, Keyed, Marker, Media, Note, NoteKind, Picture, Place,
-    Sound, SourceRange, Timeline, Timing, Track, TrackKind, Transform, Transition, TransitionKind,
+    Angle, Clip, Content, Crop, Gap, Item, KeyPoint, Keyed, Marker, Media, Multicam, Note,
+    NoteKind, Picture, Place, Sound, SourceRange, Timeline, Timing, Track, TrackKind, Transform,
+    Transition, TransitionKind,
 };
 use crate::timecode::{Counting, TimecodeError};
 
@@ -87,12 +93,38 @@ pub enum FromModelError {
     Native(#[from] serde_json::Error),
 }
 
-/// The timeline `id` of `project` as it is exchanged.
+/// How a clip that is cut from a track of another timeline is exchanged.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum Nesting {
+    /// Laid flat, as the clips that it shows there (`flatten`), as every format writes it.
+    #[default]
+    Flatten,
+    /// As a clip of the multicam clip that it is cut from ([`Content::Multicam`]), as FCPXML
+    /// writes one. A clip of a timeline that is no multicam clip, or of a track that is the
+    /// track of no angle, is laid flat all the same.
+    Multicam,
+}
+
+/// The timeline `id` of `project` as it is exchanged, with every clip of another timeline laid
+/// flat ([`timeline_with`], [`Nesting::Flatten`]).
 ///
 /// # Errors
 /// The project has no such timeline; its rate has no timecode, or none that is drop-frame
 /// where the timeline starts at one; or a clip names media that the project does not have.
 pub fn timeline(project: &Project, id: &str) -> Result<Timeline, FromModelError> {
+    timeline_with(project, id, Nesting::Flatten)
+}
+
+/// The timeline `id` of `project` as it is exchanged, with its clips of other timelines as
+/// `nesting` says.
+///
+/// # Errors
+/// As [`timeline`]; and of a multicam clip that a clip is cut from, as of the timeline.
+pub fn timeline_with(
+    project: &Project,
+    id: &str,
+    nesting: Nesting,
+) -> Result<Timeline, FromModelError> {
     let timeline = project
         .timelines
         .iter()
@@ -103,8 +135,10 @@ pub fn timeline(project: &Project, id: &str) -> Result<Timeline, FromModelError>
     let mut notes = timeline_notes(timeline);
     let mut tracks = Vec::with_capacity(timeline.tracks.len());
     for track in &timeline.tracks {
-        tracks.push(track_of(project, timeline, track, &mut notes)?);
+        tracks.push(track_of(project, timeline, track, nesting, &mut notes)?);
     }
+    // The multicam clips that its clips are cut from, each once.
+    let multicams = multicams_of(project, &tracks, &mut notes)?;
     // And the media that the clips of other timelines that are laid flat show.
     let through: std::collections::BTreeSet<&str> = tracks
         .iter()
@@ -151,7 +185,172 @@ pub fn timeline(project: &Project, id: &str) -> Result<Timeline, FromModelError>
             .collect(),
         notes,
         native: Some(native_timeline(project, timeline)?),
+        multicams,
     })
+}
+
+/// The ids of the multicam clips that the clips of `tracks` are cut from, each once, in the
+/// order of the tracks and of their clips.
+fn multicam_ids(tracks: &[Track]) -> Vec<String> {
+    let mut ids: Vec<String> = vec![];
+    for item in tracks.iter().flat_map(|track| &track.items) {
+        let Item::Clip(clip) = item else {
+            continue;
+        };
+        if let Content::Multicam { multicam, .. } = &clip.content {
+            if !ids.contains(multicam) {
+                ids.push(multicam.clone());
+            }
+        }
+    }
+    ids
+}
+
+/// The multicam clips that the clips of `tracks` are cut from, as they are exchanged: each
+/// with its angles and the timeline that holds them, whose notes join `notes`. An angle with
+/// neither a track of picture nor one of sound, which no operation leaves so, is left out with
+/// a note.
+fn multicams_of(
+    project: &Project,
+    tracks: &[Track],
+    notes: &mut Vec<Note>,
+) -> Result<Vec<Multicam>, FromModelError> {
+    let mut made = vec![];
+    for id in multicam_ids(tracks) {
+        let found = project
+            .timelines
+            .iter()
+            .find(|timeline| timeline.id == id)
+            .ok_or_else(|| FromModelError::NoTimeline(id.clone()))?;
+        let mut inner = timeline_with(project, &id, Nesting::Flatten)?;
+        notes.append(&mut inner.notes);
+        let mut angles = vec![];
+        let table = found.multicam.iter().flat_map(|multicam| &multicam.angles);
+        for (index, angle) in table.enumerate() {
+            if angle.video.is_none() && angle.audio.is_none() {
+                notes.push(Note {
+                    kind: NoteKind::Nested,
+                    place: Place::Timeline,
+                    reason: format!(
+                        "the angle {} of the multicam clip \"{}\" has neither a track of \
+                         picture nor one of sound: it is left out",
+                        angle.name, found.name
+                    ),
+                });
+                continue;
+            }
+            angles.push(Angle {
+                id: angle_id(index),
+                name: angle.name.clone(),
+                video: angle.video.clone(),
+                audio: angle.audio.clone(),
+            });
+        }
+        made.push(Multicam {
+            id: found.id.clone(),
+            name: found.name.clone(),
+            angles,
+            timeline: inner,
+        });
+    }
+    Ok(made)
+}
+
+/// The id that the angle at `index` among the angles of its multicam clip is exchanged by:
+/// `a1` for the first.
+fn angle_id(index: usize) -> String {
+    format!("a{}", index + 1)
+}
+
+/// The multicam clip that `clip`, of `timeline`, is cut from, and the angles that it is seen
+/// and heard as, by their ids: the angle of the track that it is cut from, and that of the
+/// clip of the other kind linked to it that is cut from the same multicam clip, where there is
+/// one. None where the timeline that it is cut from is no multicam clip, or its track is the
+/// track of no angle of the kind of the clip.
+fn angled<'a>(
+    project: &'a Project,
+    timeline: &ModelTimeline,
+    clip: &ModelClip,
+    of_picture: bool,
+) -> Option<(&'a ModelTimeline, Option<String>, Option<String>)> {
+    let (other, track) = clip.nested()?;
+    let container = project.timelines.iter().find(|t| t.id == *other)?;
+    let angles = &container.multicam.as_ref()?.angles;
+    // The angle whose track of picture, or of sound, is `track`.
+    let angle_of = |track: &str, picture: bool| {
+        angles
+            .iter()
+            .position(|angle| {
+                let of = if picture { &angle.video } else { &angle.audio };
+                of.as_deref() == Some(track)
+            })
+            .map(angle_id)
+    };
+    let own = angle_of(track.as_str(), of_picture)?;
+    let linked = clip.link.as_ref().and_then(|link| {
+        timeline
+            .tracks
+            .iter()
+            .flat_map(|track| &track.clips)
+            .filter(|c| c.id != clip.id && c.link.as_ref() == Some(link))
+            .find_map(|c| {
+                let (of, track) = c.nested()?;
+                if *of != container.id {
+                    return None;
+                }
+                angle_of(track.as_str(), !of_picture)
+            })
+    });
+    let (video, audio) = if of_picture {
+        (Some(own), linked)
+    } else {
+        (linked, Some(own))
+    };
+    Some((container, video, audio))
+}
+
+/// `clip`, cut from a track of another timeline, as a clip of the multicam clip that it is cut
+/// from ([`Content::Multicam`]), where `nesting` asks for that and it is one ([`angled`]); none
+/// where it is to be laid flat.
+fn multicam_clip(
+    project: &Project,
+    timeline: &ModelTimeline,
+    clip: &ModelClip,
+    of_picture: bool,
+    nesting: Nesting,
+) -> Result<Option<Clip>, FromModelError> {
+    if nesting != Nesting::Multicam {
+        return Ok(None);
+    }
+    let Some((container, video, audio)) = angled(project, timeline, clip, of_picture) else {
+        return Ok(None);
+    };
+    let Some(begins) = clip.source_in() else {
+        return Ok(None);
+    };
+    let scale = begins.scale;
+    let range = SourceRange {
+        start: begins,
+        duration: Time {
+            ticks: span::source_span(clip, timeline.rate, scale),
+            scale,
+        },
+    };
+    let content = Content::Multicam {
+        multicam: container.id.clone(),
+        range,
+        video,
+        audio,
+    };
+    let made = dressed(
+        project,
+        timeline,
+        clip,
+        of_picture,
+        container.name.clone(),
+        content,
+    )?;
+    Ok(Some(made))
 }
 
 /// A marker of the project as it is exchanged, at frame `at` for `length` frames: its colour
@@ -260,6 +459,7 @@ fn track_of(
     project: &Project,
     timeline: &ModelTimeline,
     track: &ModelTrack,
+    nesting: Nesting,
     notes: &mut Vec<Note>,
 ) -> Result<Track, FromModelError> {
     let kind = match track.kind {
@@ -280,12 +480,21 @@ fn track_of(
         // Whether a clip of another timeline is laid flat on the track.
         let mut flattened = false;
         for clip in &track.clips {
-            if clip.nested().is_some() {
+            let of_picture = kind == TrackKind::Video;
+            let of_multicam = if clip.nested().is_some() {
+                multicam_clip(project, timeline, clip, of_picture, nesting)?
+            } else {
+                None
+            };
+            if let Some(made) = of_multicam {
+                room(&mut items, end, clip.start);
+                items.push(Item::Clip(Box::new(made)));
+                end = clip.end();
+            } else if clip.nested().is_some() {
                 flattened = true;
                 end = flat_items(project, timeline, track, clip, &mut items, end, notes)?;
             } else {
                 room(&mut items, end, clip.start);
-                let of_picture = kind == TrackKind::Video;
                 let made = clip_of(project, timeline, clip, of_picture)?;
                 items.push(Item::Clip(Box::new(made)));
                 end = clip.end();
@@ -565,6 +774,20 @@ fn clip_of(
             })
         }
     };
+    dressed(project, timeline, clip, of_picture, name, content)
+}
+
+/// `clip` as it is exchanged, showing `content`, which is shown by `name` where the clip has
+/// no name of its own: with what is of its picture where it is on a track of picture
+/// (`of_picture`), and what is of its sound where it is on a track of sound.
+fn dressed(
+    project: &Project,
+    timeline: &ModelTimeline,
+    clip: &ModelClip,
+    of_picture: bool,
+    name: String,
+    content: Content,
+) -> Result<Clip, FromModelError> {
     // A name of its own is the name that it is shown by.
     let shown_by = clip.name.clone().unwrap_or(name);
     let mut made = Clip {

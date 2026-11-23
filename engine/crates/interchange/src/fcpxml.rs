@@ -58,6 +58,15 @@
 //! - **A transition** lies over its cut, so far before it and after it: a dissolve as a
 //!   Cross Dissolve, a crossfade as an Audio Crossfade, and a dip to a colour as a Cross
 //!   Dissolve named for it.
+//! - **A multicam clip** ([`Content::Multicam`]) is an `mc-clip` of the `media` of its
+//!   multicam clip, which is written once among the resources however many clips are cut from
+//!   it: a `multicam` of its format and timecode with an `mc-angle` for each angle, whose
+//!   storyline is the clips of the track of picture of the angle with those of its track of
+//!   sound connected to it, as a timeline is written. Like a clip of a file, the `mc-clip`
+//!   takes its picture alone on a track of picture and its sound alone on a track of sound
+//!   (`srcEnable`), and names the angle that is seen and the angle that is heard (`mc-source`,
+//!   one of `all` where they are one). What is set on its picture is not written, since
+//!   FCPXML sets it on the angles, which is noted.
 //!
 //! # What only the studio reads
 //!
@@ -66,7 +75,9 @@
 //! comment at the end of the file, which every other program passes over and none writes
 //! back. A file that still says, element for element, what the studio wrote is read back from
 //! there as the timeline that it was written from; one that was changed, or was written by
-//! another program, is read by its elements alone.
+//! another program, is read by its elements alone. A timeline with multicam clips has no such
+//! comment, since what it carries has no multicam clip: its file is read back by its elements,
+//! which is noted.
 
 use std::cmp::Ordering;
 use std::collections::BTreeMap;
@@ -76,8 +87,8 @@ use columbina_model::retime::{SignedSpeed, SpeedPoint};
 use columbina_model::{Rate, Time};
 
 use crate::ir::{
-    Clip, Content, Item, Keyed, Media, Note, NoteKind, Place, SourceRange, Timeline, Timing, Track,
-    TrackKind, Transition, TransitionKind,
+    Clip, Content, Item, Keyed, Media, Multicam, Note, NoteKind, Place, SourceRange, Timeline,
+    Timing, Track, TrackKind, Transition, TransitionKind,
 };
 use crate::otio::{self, file_url};
 use crate::Exported;
@@ -791,6 +802,26 @@ struct Writer<'a> {
     effects: BTreeMap<&'static str, String>,
     /// How many text styles were named.
     styles: usize,
+    /// The `media` of the multicam clips, by the ids of the multicam clips.
+    multicams: BTreeMap<&'a str, String>,
+}
+
+/// The `mc-source`s of a multicam clip seen as the angle `video` and heard as `audio`, by
+/// their ids: one of both where they are one.
+fn mc_sources(video: Option<&str>, audio: Option<&str>) -> Vec<Element> {
+    let source = |angle: &str, enabled: &str| {
+        Element::new("mc-source")
+            .with("angleID", angle)
+            .with("srcEnable", enabled)
+    };
+    match (video, audio) {
+        (Some(seen), Some(heard)) if seen == heard => vec![source(seen, "all")],
+        (seen, heard) => seen
+            .map(|seen| source(seen, "video"))
+            .into_iter()
+            .chain(heard.map(|heard| source(heard, "audio")))
+            .collect(),
+    }
 }
 
 impl<'a> Writer<'a> {
@@ -915,6 +946,86 @@ impl<'a> Writer<'a> {
         }
         self.resources.push(asset);
         self.assets.insert(media.id.as_str(), id.clone());
+        id
+    }
+
+    /// The `media` of the multicam clip `source`, written once however many clips are cut from
+    /// it: a `multicam` of its format and the timecode that it starts at, with an `mc-angle` for
+    /// each angle, whose storyline is the clips of the track of picture of the angle, from its
+    /// first frame at that timecode, with those of its track of sound connected to its first
+    /// item, and a gap where the one ends before the other.
+    fn multicam(&mut self, source: &'a Multicam) -> String {
+        if let Some(id) = self.multicams.get(source.id.as_str()) {
+            return id.clone();
+        }
+        // Its clips are written as those of its own timeline, of its own rate and media.
+        let outer = self.timeline;
+        let inner = &source.timeline;
+        self.timeline = inner;
+        let rate = inner.rate;
+        let begins = Seconds::of_frames(inner.start, rate);
+        let format = self.format(Some(rate), inner.width, inner.height);
+        let track_of =
+            |id: Option<&str>| id.and_then(|id| inner.tracks.iter().find(|track| track.id == id));
+        let mut multicam = Element::new("multicam")
+            .with("format", format)
+            .with("tcStart", begins.text())
+            .with("tcFormat", if inner.drop_frame { "DF" } else { "NDF" });
+        for angle in &source.angles {
+            let (picture, sound) = (
+                track_of(angle.video.as_deref()),
+                track_of(angle.audio.as_deref()),
+            );
+            let whole = picture
+                .iter()
+                .chain(sound.iter())
+                .map(|track| track.length())
+                .max()
+                .unwrap_or(0);
+            let mut primary = match picture {
+                Some(picture) => self.row(picture, begins, false),
+                None => vec![],
+            };
+            let ends = picture.map_or(0, Track::length);
+            if whole > ends {
+                let offset = begins.plus(Seconds::of_frames(ends, rate));
+                primary.push(Slot::Spot(gap_spot(ends, whole - ends, offset, rate)));
+            }
+            if let Some(sound) = sound {
+                let parts = self.row(sound, Seconds::ZERO, true);
+                if let (false, Some(Slot::Spot(first))) = (parts.is_empty(), primary.first_mut()) {
+                    let mut storyline = Element::new("spine")
+                        .with("lane", "-1")
+                        .with("offset", first.start.text());
+                    for part in parts {
+                        storyline.children.push(match part {
+                            Slot::Spot(spot) => spot.finished(),
+                            Slot::Join(join) => join,
+                        });
+                    }
+                    first.anchored.push(storyline);
+                }
+            }
+            let mut written = Element::new("mc-angle")
+                .with("name", angle.name.clone())
+                .with("angleID", angle.id.clone());
+            for part in primary {
+                written.children.push(match part {
+                    Slot::Spot(spot) => spot.finished(),
+                    Slot::Join(join) => join,
+                });
+            }
+            multicam.children.push(written);
+        }
+        self.timeline = outer;
+        let id = self.id();
+        self.resources.push(
+            Element::new("media")
+                .with("id", id.clone())
+                .with("name", source.name.clone())
+                .child(multicam),
+        );
+        self.multicams.insert(source.id.as_str(), id.clone());
         id
     }
 
@@ -1142,6 +1253,9 @@ impl<'a> Writer<'a> {
             track: track.id.clone(),
             item: clip.id.clone(),
         };
+        // The angles that a multicam clip is seen and heard as, after what is set on it.
+        let mut sources: Vec<Element> = vec![];
+        let of_multicam = matches!(clip.content, Content::Multicam { .. });
         let (mut element, start, local) = match &clip.content {
             Content::Media { media, range } => {
                 let Some(source) = timeline.media.iter().find(|m| m.id == *media) else {
@@ -1189,6 +1303,59 @@ impl<'a> Writer<'a> {
                 }
                 (element, timed.start, timed.local)
             }
+            Content::Multicam {
+                multicam,
+                range,
+                video,
+                audio,
+            } => {
+                let Some(source) = timeline.multicams.iter().find(|m| m.id == *multicam) else {
+                    let reason = "its multicam clip is not among those of the timeline: it is \
+                                  written as a gap";
+                    self.note(NoteKind::Nested, &place, reason);
+                    return gap_spot(at, clip.length, offset, rate);
+                };
+                let media = self.multicam(source);
+                let inner = &source.timeline;
+                // Its time is that of the multicam clip, from the timecode that it starts at.
+                let begins = Seconds::of_frames(inner.start, inner.rate);
+                let whole = inner
+                    .tracks
+                    .iter()
+                    .map(Track::length)
+                    .max()
+                    .map(|frames| Seconds::of_frames(frames, inner.rate));
+                let timed = timed(&clip.timing, range, begins, whole, lasts, frame);
+                let mut element = Element::new("mc-clip")
+                    .with("ref", media)
+                    .with("offset", offset.text())
+                    .with("name", clip.name.clone())
+                    .with("start", timed.start.text())
+                    .with("duration", lasts.text())
+                    .with("srcEnable", if sound { "audio" } else { "video" });
+                // A multicam clip of another rate plays in its own time, as media does.
+                let named = NAMED_RATES.iter().find(|(num, den, _)| {
+                    inner.rate != rate && (*num, *den) == (inner.rate.num, inner.rate.den)
+                });
+                if let (false, Some((_, _, name))) = (sound, named) {
+                    element = element.child(
+                        Element::new("conform-rate")
+                            .with("scaleEnabled", "0")
+                            .with("srcFrameRate", *name),
+                    );
+                }
+                if let Some(map) = timed.map {
+                    element = element.child(map);
+                }
+                if matches!(clip.timing, Timing::Variable(_)) {
+                    let reason = "its speed changes on the way: it is written as straight lines \
+                                  from one speed point to the next";
+                    self.note(NoteKind::SpeedPoints, &place, reason);
+                }
+                sources = mc_sources(video.as_deref(), audio.as_deref());
+                // Its keys count its own frames, from its first.
+                (element, timed.start, Local::Own(timed.start))
+            }
             Content::Title { text } | Content::Subtitle { text } if !sound => {
                 let effect = self.effect("Basic Title", TITLE_UID);
                 let mut element = Element::new("title")
@@ -1212,10 +1379,19 @@ impl<'a> Writer<'a> {
         }
         let adjusted = if sound {
             self.sound(clip, &place, local)
+        } else if of_multicam {
+            if clip.transform.is_some() || clip.crop.is_some() || clip.composite.is_some() {
+                let reason = "where the picture of the multicam clip is put, how it is cut and \
+                              how it is laid over what is below it are not written: FCPXML sets \
+                              them on its angles";
+                self.note(NoteKind::Transform, &place, reason);
+            }
+            vec![]
         } else {
             self.picture(clip, &place, local)
         };
         element.children.extend(adjusted);
+        element.children.extend(sources);
         // A marker of a clip lies so far after its first frame, in the time of its own.
         let markers = clip
             .markers
@@ -1515,6 +1691,7 @@ pub fn export(timeline: &Timeline) -> Exported {
         assets: BTreeMap::new(),
         effects: BTreeMap::new(),
         styles: 0,
+        multicams: BTreeMap::new(),
     };
     // The format of the timeline is the first resource.
     writer.format(Some(timeline.rate), timeline.width, timeline.height);
@@ -1534,7 +1711,17 @@ pub fn export(timeline: &Timeline) -> Exported {
     let _ = writeln!(text, "<fcpxml version=\"{VERSION}\">");
     resources.write(&mut text, 1);
     library.write(&mut text, 1);
-    let _ = writeln!(text, "    {}", own_comment(timeline));
+    if timeline.multicams.is_empty() {
+        let _ = writeln!(text, "    {}", own_comment(timeline));
+    } else {
+        writer.notes.push(Note {
+            kind: NoteKind::Nested,
+            place: Place::Timeline,
+            reason: "the timeline as the studio keeps it is not carried beside its multicam \
+                     clips: the file is read back by its elements"
+                .to_owned(),
+        });
+    }
     text.push_str("</fcpxml>\n");
     Exported {
         text,
@@ -1549,6 +1736,8 @@ pub(crate) mod tests {
     use super::*;
     use crate::from_model;
     use crate::ir::{KeyPoint, Marker, Transform};
+
+    mod multicam;
 
     /// A node of a file that was written.
     type Node<'a> = roxmltree::Node<'a, 'a>;

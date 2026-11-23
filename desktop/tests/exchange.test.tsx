@@ -240,7 +240,7 @@ describe('the dialog of an export', () => {
       'OpenTimelineIO (.otio)', 'FCPXML 1.10 (.fcpxml)', 'EDL of one track (.edl)', 'EDL of the markers (.edl)', 'CSV of the markers (.csv)',
       'ASC CDL (.cdl)', 'ASC CDL (.ccc)',
     ]);
-    for (const name of ['export-timeline-track', 'export-timeline-cdl']) expect(at(name), name).toBeNull();
+    for (const name of ['export-timeline-track', 'export-timeline-cdl', 'export-timeline-flatten']) expect(at(name), name).toBeNull();
     await press('export-timeline-go');
     expect(onExport).toHaveBeenLastCalledWith({ timeline: 't1', format: 'otio', name: 'Main' });
     // Nothing chosen in Save As is nothing written: the dialog stays, to be asked again.
@@ -251,6 +251,10 @@ describe('the dialog of an export', () => {
     fireEvent.click(there('export-timeline-luts'));
     await press('export-timeline-go');
     expect(onExport).toHaveBeenLastCalledWith({ timeline: 't2', format: 'fcpxml', name: 'Alternate', luts: true });
+    // FCPXML writes multicam clips as such, unless they are to be laid flat as every other format lays them.
+    fireEvent.click(there('export-timeline-flatten'));
+    await press('export-timeline-go');
+    expect(onExport).toHaveBeenLastCalledWith({ timeline: 't2', format: 'fcpxml', name: 'Alternate', luts: true, flatten: true });
   });
 
   it('asks of an EDL its track of picture and how the CDLs of its clips go, and of CDLs alone their track', async () => {

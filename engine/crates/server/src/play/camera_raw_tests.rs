@@ -581,3 +581,34 @@ fn a_clip_inside_another_timeline_is_read_ahead_by_its_own_id_with_its_own_raw_s
         .collect();
     assert_eq!(settings, [r#"{"exposure":1.0}"#]);
 }
+
+#[test]
+fn an_export_develops_camera_raw_whole_with_the_settings_of_its_clip_and_never_reads_its_proxy() {
+    let mut bench = bench("raw-export", "A001_C009.fraw", true);
+    bench.set_clip(&json!({"exposure": 1.0}));
+    let id = bench.media().id.clone();
+    let media = bench
+        .project
+        .media
+        .iter_mut()
+        .find(|media| media.id == id)
+        .expect("the media is there");
+    // A proxy of camera raw that playback may read: an export reads the media itself.
+    media.proxy = Some(columbina_model::Proxy {
+        path: "C:/nowhere/cache/proxies/raw-export-000000000000-r000000000000.mov".to_owned(),
+        width: 32,
+        height: 18,
+        codec: "hevc".to_owned(),
+        digest_of_source: media.identity.digest.clone(),
+    });
+    // As `crate::render` reads the picture of a layer of media: no proxies, at no size shown.
+    let read = bench.read(0, None).unwrap();
+    assert_eq!(read.source, Source::Original);
+    assert_eq!(read.raw.as_ref().map(|raw| raw.tier), Some(Tier::Full));
+    assert_eq!(read.picture.width, 64);
+    let asked = bench.shared.asked();
+    assert_eq!(
+        asked.last().map(|asked| (asked.1, asked.2.clone())),
+        Some((Tier::Full, r#"{"exposure":1.0}"#.to_owned()))
+    );
+}

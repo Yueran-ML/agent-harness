@@ -53,6 +53,10 @@ pub struct Want {
     pub frame: i64,
 }
 
+#[allow(
+    clippy::too_many_lines,
+    reason = "the frames ahead, each of the clips and the spans that the caches hold"
+)]
 fn plan(request: &Request) -> Vec<Want> {
     let made;
     let held = request

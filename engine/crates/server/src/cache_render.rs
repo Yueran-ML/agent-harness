@@ -725,6 +725,10 @@ pub(crate) struct Setup {
     pub(crate) looks: Looks,
 }
 
+/// The keys that the timelines ask for, with the table and the version of the slow runs that
+/// they were made for.
+type Live = ((u64, u64), Arc<HashSet<Key>>);
+
 /// Where the renderer is.
 struct Worker {
     setup: Setup,
@@ -737,7 +741,7 @@ struct Worker {
     failed: (u64, HashSet<Key>),
     /// The keys that the timelines ask for, of the table and of the version of the slow runs
     /// that they were made for.
-    live: Option<((u64, u64), Arc<HashSet<Key>>)>,
+    live: Option<Live>,
     /// What the bands were last made of: the table, the bytes of the store, the verdicts.
     looked: Option<(u64, u64, u64)>,
     /// When the bands were last made.

@@ -129,6 +129,7 @@ fn the_renderer_makes_the_picture_that_the_monitor_writes_where_playback_stops_t
     let due = Due {
         frame: 7,
         layers: vec![("c1".into(), key, EntryKind::Smart)],
+        span: None,
     };
     let drawn = maker.make(&made, &due, &|| false).unwrap();
     assert_eq!(drawn.len(), 1);

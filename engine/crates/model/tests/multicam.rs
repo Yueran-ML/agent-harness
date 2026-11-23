@@ -1,6 +1,7 @@
 //! A timeline that is a multicam clip (`columbina_model::multicam`): how it is written and
 //! read, what its table of angles may name, and what is refused of it.
 
+use columbina_model::shared::shared;
 use columbina_model::{
     apply, expand, Angle, Bin, Clip, Edit, EditError, Expansion, Invalid, Material, Multicam, Op,
     OpError, Project, Rate, Source, SyncBy, Time, Timeline, Track, TrackKind, Which,
@@ -36,7 +37,7 @@ fn angle(name: &str, video: Option<&str>, audio: Option<&str>) -> Angle {
 /// each track holding a clip of the sample's media, kept in bin `b9`.
 fn container() -> Timeline {
     let mut timeline = Timeline::new("t2", "Multicam 1", Rate { num: 25, den: 1 });
-    timeline.tracks = vec![
+    timeline.tracks = shared(vec![
         Track::new("V1", TrackKind::Video).with_clips(vec![Clip::of_media(
             "c3",
             "m1",
@@ -58,7 +59,7 @@ fn container() -> Timeline {
             0,
             100,
         )]),
-    ];
+    ]);
     timeline.multicam = Some(Multicam {
         angles: vec![
             angle("Wide", Some("V1"), Some("A1")),
@@ -246,7 +247,7 @@ fn a_multicam_clip_holds_no_clip_of_another_timeline_and_one_is_cut_from_no_plai
     }
     holding.tracks[1]
         .clips
-        .push(Clip::of_nested("", "t2", "V1", inside(0), 200, 10));
+        .push(Clip::of_nested("", "t2", "V1", inside(0), 200, 10).into());
     let mut added = project.clone();
     let refused = apply(
         &mut added,

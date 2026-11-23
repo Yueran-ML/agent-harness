@@ -9,6 +9,7 @@
 //! An edit is made of numbers, against the project as it is then: it names clips, cuts, frames
 //! and tracks of the project most of the time, and now and then ones that are not there.
 
+use columbina_model::shared::shared;
 use columbina_model::{
     apply, apply_done, Alignment, AudioFacts, AudioFade, AudioParam, ChannelMap, ChannelSource,
     ChannelSources, Clip, CopyOf, CueItem, Edge, Edit, Facts, Identity, Material, Media, Op,
@@ -276,7 +277,7 @@ pub fn project_of(recipe: &Recipe) -> Project {
         .collect();
     let mut project = Project {
         media: media(),
-        timelines: vec![timeline],
+        timelines: shared(vec![timeline]),
         ..Project::new()
     };
     project.next_id = 10;

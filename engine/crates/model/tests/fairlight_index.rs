@@ -11,7 +11,7 @@ fn move_track_preserves_the_object_and_undo_restores_the_full_order() {
     let mut project = Project::sample();
     project.timelines[0]
         .tracks
-        .push(Track::new("A2", TrackKind::Audio));
+        .push(Track::new("A2", TrackKind::Audio).into());
     let original = project.clone();
     let moved = project.timelines[0].tracks[2].clone();
     let (done, undo) = apply_done(

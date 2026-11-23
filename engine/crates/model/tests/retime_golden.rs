@@ -40,6 +40,7 @@ use std::path::Path;
 use columbina_model::keyframes::KeyClock;
 use columbina_model::resolve::{audio_between, samples_at, AudioPiece};
 use columbina_model::retime::{Course, Retime, SignedSpeed, Sounding, SpeedPoint};
+use columbina_model::shared::shared;
 use columbina_model::span;
 use columbina_model::{Clip, Media, Project, Rate, Time, LARGEST};
 use serde_json::{json, Value};
@@ -311,12 +312,12 @@ fn whole(count: i64) -> Value {
 /// on the track of sound of a timeline of its rate and its samples a second.
 fn project_of(case: &Case) -> Project {
     let mut project = Project::sample();
-    project.media = vec![case.media.clone()];
+    project.media = shared(vec![case.media.clone()]);
     let timeline = &mut project.timelines[0];
     timeline.rate = case.rate;
     timeline.sample_rate = case.sample_rate;
     timeline.tracks[0].clips.clear();
-    timeline.tracks[1].clips = vec![case.clip.clone()];
+    timeline.tracks[1].clips = shared(vec![case.clip.clone()]);
     project
 }
 

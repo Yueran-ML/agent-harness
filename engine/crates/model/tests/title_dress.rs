@@ -82,7 +82,7 @@ fn with_title(text: &str, style: TitleStyle) -> Project {
     };
     project.timelines[0].tracks[0]
         .clips
-        .push(Clip::new("k1", source, 200, 50));
+        .push(Clip::new("k1", source, 200, 50).into());
     project.next_id = 10;
     project.validate().unwrap();
     project

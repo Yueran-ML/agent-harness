@@ -6102,6 +6102,8 @@ impl Project {
     /// tracks and the albums may have been put in order by then, and nothing else is changed.
     pub fn validate(&mut self) -> Result<(), Invalid> {
         for timeline in &mut self.timelines {
+            // Its own to change, once, so that its fields are borrowed apart below.
+            let timeline: &mut Timeline = timeline;
             for bus in &mut timeline.buses {
                 audio::name_inserts(&mut bus.strip);
                 audio::automation::fill_scales(&mut bus.lanes);

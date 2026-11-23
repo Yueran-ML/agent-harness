@@ -8,6 +8,7 @@ use std::sync::Arc;
 use columbina_model::resolve::{
     audio_between, cues_at, duration, video_at, video_of_track_at, Content, Indexed, Snapshot,
 };
+use columbina_model::shared::shared;
 use columbina_model::{
     apply, Alignment, Clip, Cue, Op, Project, Rate, Rgba, Source, Speed, Time, Timeline, Track,
     TrackKind, Transition, TransitionKind,
@@ -115,9 +116,9 @@ fn project_of(plan: &Plan) -> Project {
         let id = ["V1", "V2", "A1", "A2", "S1"][at];
         let mut track = Track::new(id, kind);
         track.enabled = !plan.off[at];
-        timeline.tracks.push(track);
+        timeline.tracks.push(track.into());
     }
-    project.timelines = vec![timeline];
+    project.timelines = shared(vec![timeline]);
     project.next_id = 10;
     for (r, makings) in plan.tracks.iter().enumerate() {
         let track = ["V1", "V2", "A1", "A2"][r];

@@ -19,9 +19,11 @@ fn project() -> Project {
     voice.id = "bed".into();
     voice.start = 0;
     voice.length = 150;
-    p.timelines[0]
-        .tracks
-        .push(Track::new("A2", TrackKind::Audio).with_clips(vec![voice]));
+    p.timelines[0].tracks.push(
+        Track::new("A2", TrackKind::Audio)
+            .with_clips(vec![voice])
+            .into(),
+    );
     for track in ["A1", "A2"] {
         apply(&mut p, serde_json::from_value(json!({"op":"set_lane","timeline":"t1","of":{"track":track},"path":"fader_db",
             "lane":{"points":[{"at":{"ticks":0,"scale":25},"value":0},{"at":{"ticks":150,"scale":25},"value":-12}]}})).unwrap()).unwrap();

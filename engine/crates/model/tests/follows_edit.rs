@@ -13,6 +13,7 @@ mod gen;
 use std::collections::BTreeSet;
 
 use columbina_model::audio::automation::{fixed_value, paths, view, Owner};
+use columbina_model::shared::shared;
 use columbina_model::{
     apply, Clip, Edit, History, Lane, LanePoint, Project, Time, Track, TrackKind,
 };
@@ -41,10 +42,12 @@ fn project() -> Project {
     };
     let timeline = &mut project.timelines[0];
     timeline.tracks[0].clips.clear();
-    timeline.tracks[1].clips = vec![of("c2", 50, 0), of("e", 100, 100)];
-    timeline
-        .tracks
-        .push(Track::new("A2", TrackKind::Audio).with_clips(vec![of("d", 50, 0)]));
+    timeline.tracks[1].clips = shared(vec![of("c2", 50, 0), of("e", 100, 100)]);
+    timeline.tracks.push(
+        Track::new("A2", TrackKind::Audio)
+            .with_clips(vec![of("d", 50, 0)])
+            .into(),
+    );
     project.next_id = 10;
     project.validate().unwrap();
     lane(
@@ -1327,7 +1330,7 @@ fn a_clip_moved_where_its_frame_is_a_tick_shorter_keeps_its_lane_to_its_last_tic
         num: 30000,
         den: 1001,
     };
-    timeline.tracks[1].clips = vec![Clip::of_media(
+    timeline.tracks[1].clips = shared(vec![Clip::of_media(
         "c2",
         "m1",
         Time {
@@ -1336,7 +1339,7 @@ fn a_clip_moved_where_its_frame_is_a_tick_shorter_keeps_its_lane_to_its_last_tic
         },
         1,
         1,
-    )];
+    )]);
     timeline.tracks[2].clips.clear();
     project.validate().unwrap();
     op(
@@ -1588,7 +1591,7 @@ fn a_ripple_of_a_lane_in_ticks_longer_than_frames_holds_nothing_at_a_clip_on_the
     // the tick of the place, where the ripple cuts the lane anyway: no point is put before it.
     let mut project = project();
     let timeline = &mut project.timelines[0];
-    timeline.tracks[1].clips = vec![Clip::of_media(
+    timeline.tracks[1].clips = shared(vec![Clip::of_media(
         "c2",
         "m1",
         Time {
@@ -1597,7 +1600,7 @@ fn a_ripple_of_a_lane_in_ticks_longer_than_frames_holds_nothing_at_a_clip_on_the
         },
         9,
         50,
-    )];
+    )]);
     project.validate().unwrap();
     op(
         &mut project,

@@ -10,6 +10,7 @@ use std::path::Path;
 
 use columbina_model::fusion::{self, Composition, Input};
 use columbina_model::grade::{Interp, Key, Kind, Link, Node, Param, Port, Pos, Target};
+use columbina_model::shared::shared;
 use columbina_model::{
     apply, apply_done, Alignment, Bin, Clip, Cue, Grade, Group, Marker, MarkerColor, Op, Placed,
     Project, Proxy, Rate, Rgba, Source, Speed, TextAlign, Time, TitleStyle, Track, TrackKind,
@@ -280,9 +281,9 @@ fn examples() -> Vec<(&'static str, Vec<Op>, Op)> {
     );
     colour.link = Some(String::new());
     let mut timeline = columbina_model::Timeline::new("", "Second", Rate { num: 30, den: 1 });
-    timeline.tracks = vec![
-        Track::new("", TrackKind::Audio).with_clips(vec![Clip::of_media("", "m1", at(1), 0, 30)]),
-    ];
+    timeline.tracks =
+        shared(vec![Track::new("", TrackKind::Audio)
+            .with_clips(vec![Clip::of_media("", "m1", at(1), 0, 30)])]);
     // A timeline shows one track of subtitles at a time: S2 is added hidden while S1 is shown,
     // and S1 is hidden before S2 is shown.
     let mut english = Track::new("", TrackKind::Subtitle);

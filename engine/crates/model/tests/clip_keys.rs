@@ -367,7 +367,7 @@ fn the_keys_of_a_clip_of_no_source_count_its_own_frames_from_its_first() {
         50,
     );
     colour.transform.y = Param::Keys(vec![key(0, 0.0), key(40, 1.0)]);
-    project.timelines[0].tracks[0].clips.push(colour);
+    project.timelines[0].tracks[0].clips.push(colour.into());
     project.validate().unwrap();
     for (frame, y) in [(200, 0.0), (220, 0.5), (249, 1.0)] {
         let layers = video_at(&project.timelines[0], &project, frame);
@@ -447,7 +447,7 @@ fn with_a_colour_that_moves() -> Project {
     );
     colour.transform.x = Param::Keys(vec![key(0, 0.0), key(40, 1.0)]);
     colour.crop.left = Param::Keys(vec![key(10, 0.5), key(20, 0.0)]);
-    project.timelines[0].tracks[0].clips.push(colour);
+    project.timelines[0].tracks[0].clips.push(colour.into());
     project.next_id = 10;
     project.validate().unwrap();
     project
@@ -560,7 +560,7 @@ fn a_roll_leaves_the_keys_of_the_colours_at_both_sides_where_they_were() {
         50,
     );
     next.transform.x = Param::Keys(vec![key(0, -1.0), key(20, 0.0)]);
-    project.timelines[0].tracks[0].clips.push(next);
+    project.timelines[0].tracks[0].clips.push(next.into());
     project.validate().unwrap();
     let frames = [205, 235, 262, 270, 290];
     let before = seen_at(&project, &frames);
@@ -659,7 +659,7 @@ fn with_a_title() -> Project {
     };
     project.timelines[0].tracks[0]
         .clips
-        .push(Clip::new("k1", title, 200, 50));
+        .push(Clip::new("k1", title, 200, 50).into());
     project.next_id = 10;
     project.validate().unwrap();
     project
@@ -849,7 +849,7 @@ fn the_settings_of_a_title_are_those_of_a_title_only_and_are_checked_as_its_styl
         300,
         50,
     );
-    project.timelines[0].tracks[0].clips.push(colour);
+    project.timelines[0].tracks[0].clips.push(colour.into());
     project.validate().unwrap();
     for id in ["c1", "k2"] {
         for path in ["title.size", "title.x", "title.y"] {

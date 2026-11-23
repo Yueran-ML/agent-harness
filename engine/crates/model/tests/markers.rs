@@ -3,6 +3,7 @@
 //! own, and the timecode and the reel of media, and the time reference of media of sound
 //! alone; and that a project without them is written as it was.
 
+use columbina_model::shared::shared;
 use columbina_model::{
     apply, apply_done, expand, Change, Clip, Edit, History, Marker, MarkerColor, Op, OpError,
     Project, Rate, Rgba, Source, Time, Timecode, TransactionError, LARGEST,
@@ -853,9 +854,9 @@ fn a_clip_and_a_timeline_that_are_added_whole_bring_their_markers() {
         50,
     );
     on_track.markers = vec![Marker::at("", 0)];
-    track.clips = vec![on_track];
+    track.clips = shared(vec![on_track]);
     let mut timeline = columbina_model::Timeline::new("", "Cut 2", RATE);
-    timeline.tracks = vec![track];
+    timeline.tracks = shared(vec![track]);
     timeline.markers = vec![Marker::at("", 80), Marker::at("", 8)];
     timeline.start_timecode = Timecode::hour(RATE);
     let added = done(

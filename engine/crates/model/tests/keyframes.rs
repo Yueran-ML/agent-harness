@@ -8,6 +8,7 @@ use columbina_model::edit::Edge;
 use columbina_model::grade::{Interp, Key, Kind, Link, Node, NodeKind, Param};
 use columbina_model::keyframes::{Align, KeyClock};
 use columbina_model::resolve::{video_at, Content};
+use columbina_model::shared::shared;
 use columbina_model::span::media_frame;
 use columbina_model::{
     apply, expand, Clip, Edit, Grade, Group, Material, Project, Rate, Source, Speed, Target, Time,
@@ -89,7 +90,7 @@ fn project() -> Project {
         .retain(|track| track.kind == TrackKind::Video);
     let mut clip = Clip::of_media("c1", "m1", at(20, PAL), 100, 50);
     clip.grade = gain(&FADE);
-    timeline.tracks[0].clips = vec![clip];
+    timeline.tracks[0].clips = shared(vec![clip]);
     project.next_id = 100;
     project
 }
@@ -346,7 +347,7 @@ fn a_title_a_colour_and_a_still_count_the_frames_of_the_clip() {
     };
     let mut title = Clip::new("c2", source, 200, 20);
     title.grade = gain(&[(0, 1.0), (10, 0.0)]);
-    project.timelines[0].tracks[0].clips.push(title);
+    project.timelines[0].tracks[0].clips.push(title.into());
     let rate = project.timelines[0].rate;
     let clock = KeyClock::of(clip(&project, "c2"), &project, rate);
     assert!(!clock.counts_source());
@@ -399,7 +400,7 @@ fn put(project: &mut Project, id: &str, media: &str, from: i64, start: i64, leng
         .unwrap()
         .rate;
     let new = Clip::of_media(id, media, at(from, rate), start, length);
-    project.timelines[0].tracks[0].clips.push(new);
+    project.timelines[0].tracks[0].clips.push(new.into());
     project.timelines[0].tracks[0]
         .clips
         .sort_by_key(|c| c.start);
@@ -511,7 +512,7 @@ fn keys_copied_to_or_from_a_clip_of_no_source_align_with_the_start_frames() {
         200,
         30,
     );
-    project.timelines[0].tracks[0].clips.push(colour);
+    project.timelines[0].tracks[0].clips.push(colour.into());
     let copied = copy(&mut project, "c1", clip_target("c6"), None);
     assert_eq!(keys(&copied), [(10, 1.0), (30, 0.0)]);
     project.timelines[0].tracks[0].clips[1].grade = gain(&[(0, 1.0), (5, 0.0)]);

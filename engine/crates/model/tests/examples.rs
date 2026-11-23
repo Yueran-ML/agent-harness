@@ -221,7 +221,7 @@ fn base() -> Project {
 /// the operation.
 #[allow(clippy::too_many_lines)]
 fn examples() -> Vec<(&'static str, Vec<Op>, Op)> {
-    let mut media = Project::sample().media[0].clone();
+    let mut media = columbina_model::Media::clone(&Project::sample().media[0]);
     media.id = String::new();
     media.name = "b-roll.mov".into();
     media.path = "C:/media/b-roll.mov".into();
@@ -982,7 +982,7 @@ fn interchange_examples() -> Vec<(&'static str, Vec<Op>, Op)> {
     }));
     // Sound alone, as a recorder writes it: m9 once it is added to the base, whose first
     // sample was taken an hour after midnight.
-    let mut take = Project::sample().media[0].clone();
+    let mut take = columbina_model::Media::clone(&Project::sample().media[0]);
     take.id = String::new();
     take.name = "take.wav".into();
     take.path = "C:/media/take.wav".into();
@@ -1164,7 +1164,7 @@ fn interchange_examples() -> Vec<(&'static str, Vec<Op>, Op)> {
 /// A still of `width` by `height` pixels, turned by `rotation` to be shown upright, as it is
 /// added with no id.
 fn still_media(name: &str, width: u32, height: u32, rotation: i16) -> Op {
-    let mut media = Project::sample().media[0].clone();
+    let mut media = columbina_model::Media::clone(&Project::sample().media[0]);
     media.id = String::new();
     media.name = name.into();
     media.path = format!("C:/photos/{name}");

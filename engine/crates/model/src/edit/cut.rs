@@ -846,7 +846,7 @@ mod tests {
         let mut project = project();
         let mut reversed = the(&project, "c5");
         reversed.reverse = true;
-        project.timelines[0].tracks[1].clips[0] = reversed;
+        project.timelines[0].tracks[1].clips[0] = reversed.into();
         edit(&mut project, blade(150, Some(&["V2"]), true));
         // c5 shows [50, 100) of m1 backward: its first 30 frames show [70, 100).
         assert_eq!(
@@ -1012,7 +1012,7 @@ mod tests {
         before.timelines[0].tracks[0].clips = ["c1", "middle", "c3", "tail", "last"]
             .into_iter()
             .zip(0..)
-            .map(|(id, n)| clip(id, n * 25, 25, n * 25, None))
+            .map(|(id, n)| clip(id, n * 25, 25, n * 25, None).into())
             .collect();
         before.validate().unwrap();
         let mut history = crate::History::new(before.clone());
@@ -1140,7 +1140,7 @@ mod tests {
         before.timelines[0].tracks[0].clips = ["c1", "middle", "c3", "tail", "last"]
             .into_iter()
             .zip(0..)
-            .map(|(id, n)| clip(id, n * 25, 25, n * 25, None))
+            .map(|(id, n)| clip(id, n * 25, 25, n * 25, None).into())
             .collect();
         // One line over each clip, and one across the cut between c3 and tail.
         before.timelines[0].tracks[1].cues = ["a", "b", "c", "d", "e"]

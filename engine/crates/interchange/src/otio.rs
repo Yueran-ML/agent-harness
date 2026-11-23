@@ -1353,8 +1353,8 @@ pub(crate) mod tests {
         }
         written["tracks"] = tracks.into();
         let read: ModelTimeline = serde_json::from_value(written).unwrap();
-        assert_eq!(read, project.timelines[0]);
-        let media: Vec<ModelMedia> = own["media"]
+        assert_eq!(read, *project.timelines[0]);
+        let media: Vec<columbina_model::Shared<ModelMedia>> = own["media"]
             .as_array()
             .unwrap()
             .iter()

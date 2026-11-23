@@ -362,7 +362,9 @@ fn agrees(project: &Project) -> Result<(), TestCaseError> {
     }
     let every = || timeline.tracks.iter().flat_map(|track| &track.clips);
     for clip in every() {
-        let first = every().find(|found| found.id == clip.id);
+        let first = every()
+            .find(|found| found.id == clip.id)
+            .map(|found| &**found);
         prop_assert_eq!(indexed.clip(&clip.id), first);
         prop_assert_eq!(snapshot.clip(&clip.id), first);
     }

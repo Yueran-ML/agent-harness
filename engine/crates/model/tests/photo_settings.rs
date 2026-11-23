@@ -19,7 +19,7 @@ use columbina_model::{
 
 /// A still of `width` by `height`.
 fn still(id: &str, width: u32, height: u32) -> Media {
-    let mut media = Project::sample().media[0].clone();
+    let mut media = Media::clone(&Project::sample().media[0]);
     media.id = id.into();
     media.name = format!("{id}.jpg");
     media.path = format!("C:/photos/{id}.jpg");

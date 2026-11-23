@@ -21,7 +21,7 @@ fn project() -> Project {
     voice.length = 150;
     p.timelines[0].tracks.push(
         Track::new("A2", TrackKind::Audio)
-            .with_clips(vec![voice])
+            .with_clips(vec![columbina_model::Shared::into_inner(voice)])
             .into(),
     );
     for track in ["A1", "A2"] {

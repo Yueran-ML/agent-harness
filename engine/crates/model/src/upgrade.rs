@@ -837,6 +837,7 @@ mod tests {
             .iter()
             .flat_map(|t| &t.tracks)
             .flat_map(|track| &track.clips)
+            .map(|clip| &**clip)
             .collect();
         assert_eq!(clips.len(), 5);
         for clip in clips {

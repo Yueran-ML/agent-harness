@@ -130,7 +130,7 @@ fn case(
     clip.set_mapping(Some(Retime {
         points: points.collect(),
     }));
-    let mut media = Project::sample().media[0].clone();
+    let mut media = Media::clone(&Project::sample().media[0]);
     media.facts.video.as_mut().unwrap().rate = grid.picture;
     media.facts.audio.as_mut().unwrap().rate = grid.media_rate;
     let ends = span::shown(&clip, 8, 8, grid.rate, grid.scale).unwrap().end;

@@ -188,8 +188,8 @@ mod tests {
         let mut sound = project.media[0].clone();
         sound.id = "m3".into();
         sound.facts.video = None;
-        project.media.push(crate::Shared::new(second));
-        project.media.push(crate::Shared::new(sound));
+        project.media.push(second);
+        project.media.push(sound);
         project.next_id = 20;
         project
     }

@@ -382,7 +382,7 @@ mod tests {
     /// The first clip of picture of the sample, and the sample.
     fn sample() -> (Project, Clip) {
         let project = Project::sample();
-        let clip = project.timelines[0].tracks[0].clips[0].clone();
+        let clip = Clip::clone(&project.timelines[0].tracks[0].clips[0]);
         (project, clip)
     }
 

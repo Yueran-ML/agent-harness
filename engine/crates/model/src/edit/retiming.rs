@@ -1076,7 +1076,7 @@ mod tests {
         let black = Source::Color {
             color: Rgba([0, 0, 0, 255]),
         };
-        project.timelines[0].tracks[1].clips[0] = Clip::new("c5", black, 120, 50);
+        project.timelines[0].tracks[1].clips[0] = Clip::new("c5", black, 120, 50).into();
         project.validate().unwrap();
         for edit in [
             point("c5", 10),
@@ -1334,7 +1334,7 @@ mod tests {
         let colour = Source::Color {
             color: Rgba([0, 0, 0, 255]),
         };
-        project.timelines[0].tracks[1].clips[0] = Clip::new("c5", colour, 120, 50);
+        project.timelines[0].tracks[1].clips[0] = Clip::new("c5", colour, 120, 50).into();
         project.validate().unwrap();
         assert_eq!(
             refused(project, whole("c5", &[(0, 1, 2)], PathEnd::Start, true)),

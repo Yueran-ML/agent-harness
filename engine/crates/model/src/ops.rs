@@ -6392,7 +6392,7 @@ mod tests {
 
     /// Media like m1, with an id of `id`, and picture or sound only if asked for.
     fn media(id: &str, video: bool, audio: bool) -> Media {
-        let mut media = Project::sample().media[0].clone();
+        let mut media = Media::clone(&Project::sample().media[0]);
         media.id = id.into();
         if !video {
             media.facts.video = None;
@@ -6553,7 +6553,7 @@ mod tests {
             inverse,
             Op::AddTrack {
                 timeline: "t1".into(),
-                track: Project::sample().timelines[0].tracks[0].clone(),
+                track: Track::clone(&Project::sample().timelines[0].tracks[0]),
                 index: Some(0),
             }
         );
@@ -10163,7 +10163,9 @@ mod tests {
         let mut project = Project::sample();
         let mut twin = media("m1", false, true);
         twin.path = "C:/media/other.mp4".into();
-        project.media.extend([media("m2", true, false), twin]);
+        project
+            .media
+            .extend(crate::shared::shared([media("m2", true, false), twin]));
         let table = media_table(&project.media);
         assert_eq!(table.len(), 2);
         let looked = MediaById::looked_for(&project);
@@ -10178,7 +10180,7 @@ mod tests {
         // Of two of one id it is the first.
         assert_eq!(
             tabled.find("m1").map(std::ptr::from_ref),
-            Some(std::ptr::from_ref(&project.media[0]))
+            Some(std::ptr::from_ref::<Media>(&project.media[0]))
         );
         // A clip and a track are found right or wrong alike by either: c1 as it is, of media
         // without a picture, and of media that is not there.
@@ -10294,7 +10296,9 @@ mod tests {
         tracks[1].clips[0].link = Some("g1".into());
         let mut third = clip("c7", "m1", 100, 10);
         third.link = Some("pair".into());
-        tracks[0].clips.extend([third, clip("c8", "m1", 110, 10)]);
+        tracks[0]
+            .clips
+            .extend(crate::shared::shared([third, clip("c8", "m1", 110, 10)]));
         let all = links_of(&project);
         assert_eq!(all.len(), 2);
         for id in ["g1", "pair", "g2", "c1", ""] {
@@ -10326,7 +10330,7 @@ mod tests {
     #[test]
     fn the_room_of_a_clip_among_those_of_a_track_is_found_as_by_looking_at_each_of_them() {
         // The room of a clip, found as it was: by looking at every clip of the track.
-        fn looked(clips: &[Clip], clip: &Clip) -> Result<(), OpError> {
+        fn looked(clips: &[Shared<Clip>], clip: &Clip) -> Result<(), OpError> {
             match clips.iter().find(|c| c.id != clip.id && overlap(c, clip)) {
                 Some(other) => Err(OpError::Overlap {
                     with: other.id.clone(),
@@ -10339,7 +10343,7 @@ mod tests {
         let mut start = 3;
         for k in 0..40_i64 {
             let length = 1 + (k * 5) % 7;
-            clips.push(clip(&format!("k{k}"), "m1", start, length));
+            clips.push(Shared::new(clip(&format!("k{k}"), "m1", start, length)));
             start += length + [0, 0, 2, 9][usize::try_from(k % 4).unwrap()];
         }
         let end = start + 5;

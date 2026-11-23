@@ -110,6 +110,10 @@ fn read(change: &serde_json::Value) -> Change {
 }
 
 /// Do the session on a project of `size`, and hold each step to `today`.
+#[allow(
+    clippy::too_many_lines,
+    reason = "one session of steps, each held to its bound"
+)]
 fn edit(size: Size, today: &Today) {
     let project = large(&Spec::of(size), SEED);
     let steps = session(&project);

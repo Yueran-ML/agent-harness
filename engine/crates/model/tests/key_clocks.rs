@@ -18,7 +18,7 @@ const FILE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/data/key-clocks.j
 
 /// Media like the sample's: a picture of `rate`, `seconds` long, in ticks of `scale`.
 fn media(id: &str, rate: Rate, scale: u32, ticks: i64, still: bool) -> Media {
-    let mut media = Project::sample().media[0].clone();
+    let mut media = Media::clone(&Project::sample().media[0]);
     media.id = id.into();
     let video = media.facts.video.as_mut().unwrap();
     video.rate = rate;
@@ -158,7 +158,9 @@ fn written() -> String {
         .into_iter()
         .map(|(name, clip, media, rate)| {
             let mut project = Project::sample();
-            project.media.extend(media.iter().cloned());
+            project
+                .media
+                .extend(media.iter().cloned().map(columbina_model::Shared::new));
             let clock = KeyClock::of(&clip, &project, rate);
             let frames: Vec<i64> = (clip.start - 3..clip.start + clip.length + 3).collect();
             let keys: Vec<i64> = frames.iter().map(|&frame| clock.at(frame)).collect();

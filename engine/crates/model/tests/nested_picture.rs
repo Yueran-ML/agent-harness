@@ -256,11 +256,12 @@ fn chain(count: usize) -> Project {
                 100,
             )
         };
-        timeline.tracks =
-            vec![Track::new(format!("W{k}"), TrackKind::Video).with_clips(vec![held])];
+        timeline.tracks = vec![Track::new(format!("W{k}"), TrackKind::Video)
+            .with_clips(vec![held])
+            .into()];
         project.timelines.push(timeline.into());
     }
-    project.timelines[0].tracks[0].clips[0] = Clip::of_nested("c1", "n1", "W1", frame(0), 0, 100);
+    *project.timelines[0].tracks[0].clips[0] = Clip::of_nested("c1", "n1", "W1", frame(0), 0, 100);
     project
 }
 

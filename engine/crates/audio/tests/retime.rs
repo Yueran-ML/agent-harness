@@ -45,7 +45,7 @@ fn project(clips: Vec<Clip>) -> Project {
         ticks: 60 * 15_360,
         scale: 15_360,
     };
-    project.timelines[0].tracks[0].clips = clips;
+    project.timelines[0].tracks[0].clips = columbina_model::shared::shared(clips);
     project
 }
 

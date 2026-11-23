@@ -4,6 +4,7 @@
 
 use std::collections::HashSet;
 
+use columbina_model::shared::shared;
 use columbina_model::span::{source_span, source_tick};
 use columbina_model::{
     apply, Alignment, Bin, Clip, Cue, Marker, MarkerColor, Media, Op, Project, Proxy, Rate, Rgba,
@@ -197,7 +198,7 @@ fn clip_of(project: &Project, rate: Rate, spec: &Spec, names: &[&str]) -> Clip {
 
 /// Media of the sample, or of another length or scale, with picture, sound or both.
 fn media_of(spec: &Spec) -> Media {
-    let mut media = Project::sample().media[0].clone();
+    let mut media = Media::clone(&Project::sample().media[0]);
     media.id = id_of(spec, &["m1", "m2", "m50", "x"]);
     match spec.a % 4 {
         0 => media.facts.video = None,
@@ -692,7 +693,7 @@ fn add_transition_of(
         .chain(all.iter().filter(|_| !spec.c.is_multiple_of(4)))
         .filter_map(|p| {
             let right = p.track.clips.iter().find(|c| c.start == p.clip.end())?;
-            Some((p, right))
+            Some((p, &**right))
         })
         // Most of the time at a cut that has no transition yet.
         .filter(|(p, _)| spec.d % 8 == 7 || p.track.transitions.iter().all(|x| x.left != p.clip.id))
@@ -792,7 +793,7 @@ fn add_cue_of(project: &Project, spec: &Spec) -> Op {
     let tracks: Vec<(&Timeline, &Track)> = project
         .timelines
         .iter()
-        .flat_map(|t| t.tracks.iter().map(move |r| (t, r)))
+        .flat_map(|t| t.tracks.iter().map(move |r| (&**t, &**r)))
         .collect();
     let subtitles: Vec<&(&Timeline, &Track)> = tracks
         .iter()
@@ -992,7 +993,7 @@ fn timeline_of(project: &Project, spec: &Spec) -> Op {
     }
     Op::AddTimeline {
         timeline: Timeline {
-            tracks,
+            tracks: shared(tracks),
             ..Timeline::new(id_of(spec, &["t1", "t2", "t70", "x"]), "Timeline", rate)
         },
         index: index_of(spec.c, project.timelines.len()),
@@ -1004,7 +1005,7 @@ fn insert_of(project: &Project, spec: &Spec, timeline_id: String) -> Op {
     let tracks: Vec<(&Timeline, &Track)> = project
         .timelines
         .iter()
-        .flat_map(|t| t.tracks.iter().map(move |r| (t, r)))
+        .flat_map(|t| t.tracks.iter().map(move |r| (&**t, &**r)))
         .collect();
     let (timeline, track, rate) = match tracks.get(spec.a % tracks.len().max(1)) {
         Some((t, r)) if !spec.c.is_multiple_of(16) => (t.id.clone(), r.id.clone(), t.rate),
@@ -1311,7 +1312,7 @@ pub fn check(project: &Project) {
             }
             for transition in &track.transitions {
                 note(&transition.id);
-                let end_of = |id: &str| track.clips.iter().find(|c| c.id == id).map(Clip::end);
+                let end_of = |id: &str| track.clips.iter().find(|c| c.id == id).map(|c| c.end());
                 let start_of = |id: &str| track.clips.iter().find(|c| c.id == id).map(|c| c.start);
                 assert_eq!(end_of(&transition.left), start_of(&transition.right));
             }

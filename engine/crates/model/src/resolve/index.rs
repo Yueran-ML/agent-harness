@@ -669,7 +669,7 @@ mod tests {
             let first = every().find(|found| found.id == clip.id);
             assert_eq!(
                 indexed.clip(&clip.id).map(std::ptr::from_ref),
-                first.map(std::ptr::from_ref),
+                first.map(Shared::as_ptr),
                 "{}",
                 clip.id
             );
@@ -828,7 +828,7 @@ mod tests {
         }
         assert_eq!(
             snapshot.clip("c7").map(std::ptr::from_ref),
-            Some(std::ptr::from_ref(&timeline.tracks[0].clips[7]))
+            Some(Shared::as_ptr(&timeline.tracks[0].clips[7]))
         );
         assert_eq!(snapshot.clips_starting(0, 8, 16).len(), 3);
         assert_eq!(snapshot.clips_ending(0, 8, 16).len(), 3);

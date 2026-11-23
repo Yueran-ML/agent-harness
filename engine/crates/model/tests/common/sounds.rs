@@ -112,7 +112,11 @@ pub fn sound_op_of(project: &Project, n: [usize; 4]) -> Op {
     let [a, b, c, d] = n;
     let timeline_ids: Vec<String> = project.timelines.iter().map(|t| t.id.clone()).collect();
     let timeline_id = pick(&timeline_ids, a, "t99");
-    let timeline = project.timelines.iter().find(|t| t.id == timeline_id);
+    let timeline = project
+        .timelines
+        .iter()
+        .find(|t| t.id == timeline_id)
+        .map(|t| &**t);
     let tracks = sound_tracks(timeline);
     let buses = ids_of(timeline.map(|t| &t.buses), |x| &x.id);
     let vcas = ids_of(timeline.map(|t| &t.vcas), |x| &x.id);

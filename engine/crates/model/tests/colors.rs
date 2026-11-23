@@ -440,7 +440,7 @@ fn a_source_clip_has_its_luts_and_its_inverse_drt_set_by_hand() {
         );
     }
     // Media without a picture has none.
-    let mut sound = project.media[0].clone();
+    let mut sound = columbina_model::Media::clone(&project.media[0]);
     sound.id = "sound".into();
     sound.facts.video = None;
     sound.color_override = ColorOverride::default();
@@ -472,10 +472,10 @@ fn a_source_clip_has_its_luts_and_its_inverse_drt_set_by_hand() {
 #[test]
 fn camera_raw_and_media_without_a_picture_keep_what_they_are() {
     let mut project = Project::sample();
-    let mut raw = project.media[0].clone();
+    let mut raw = columbina_model::Media::clone(&project.media[0]);
     raw.id = "raw".into();
     raw.facts.video.as_mut().unwrap().codec = "braw".into();
-    let mut sound = project.media[0].clone();
+    let mut sound = columbina_model::Media::clone(&project.media[0]);
     sound.id = "sound".into();
     sound.facts.video = None;
     for media in [raw, sound] {
@@ -501,7 +501,7 @@ fn camera_raw_and_media_without_a_picture_keep_what_they_are() {
         OpError::NoStream { .. }
     ));
     // Media taken in with a colour that it cannot have is refused too.
-    let mut sound = project.media[0].clone();
+    let mut sound = columbina_model::Media::clone(&project.media[0]);
     sound.id = "silent".into();
     sound.facts.video = None;
     sound.color_override.levels = Levels::Video;

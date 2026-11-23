@@ -42,7 +42,7 @@ fn media_that_names_what_is_no_id_of_a_source_as_what_read_it_is_refused() {
     let mut project = Project::sample();
     let before = Project::sample();
     for name in ["", "Acme RAW", "acme/raw"] {
-        let mut media = project.media[0].clone();
+        let mut media = columbina_model::Media::clone(&project.media[0]);
         media.id = String::new();
         media.path = "C:/media/second.acme".into();
         media.read_by = Some(name.to_owned());

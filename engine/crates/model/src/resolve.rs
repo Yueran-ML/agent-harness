@@ -2585,7 +2585,7 @@ mod tests {
                     }
                 }
             }
-            tracks.push(track);
+            tracks.push(crate::Shared::new(track));
         }
         project.timelines[0].tracks = tracks;
         project
@@ -2629,7 +2629,7 @@ mod tests {
         let mut project = project();
         let mut silent = project.media[0].clone();
         silent.facts.audio = None;
-        project.media.push(crate::Shared::new(silent));
+        project.media.push(silent);
         let by_id = first_by_id(&project.media);
         assert_eq!(by_id.len(), 1);
         assert!(by_id["m1"].facts.audio.is_some());

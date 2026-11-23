@@ -535,6 +535,7 @@ fn sound_tracks(project: &Project) -> impl Iterator<Item = &Track> {
         .tracks
         .iter()
         .filter(|r| r.kind == TrackKind::Audio)
+        .map(|r| &**r)
 }
 
 /// The curve of `path` on `track`: its lane, or its setting; none where it has no such setting.
@@ -575,7 +576,7 @@ fn ticks_within(curves: &[&Curve], from: i64, to: i64) -> Vec<i64> {
 /// Every audio clip of t1 with its track.
 fn sound_clips(project: &Project) -> Vec<(&Track, &Clip)> {
     sound_tracks(project)
-        .flat_map(|r| r.clips.iter().map(move |c| (r, c)))
+        .flat_map(|r| r.clips.iter().map(move |c| (r, &**c)))
         .collect()
 }
 
@@ -709,7 +710,7 @@ proptest! {
                 .map(|c| tick(before, c.1)).min().unwrap_or(i64::MAX);
             if let Edit::CloseGap { track, at, .. } = edit {
                 let ends = before.timelines[0].tracks.iter().filter(|r| r.id == *track)
-                    .flat_map(|r| r.clips.iter().map(Clip::end).chain(r.cues.iter().map(|q| q.start + q.length)));
+                    .flat_map(|r| r.clips.iter().map(|c| c.end()).chain(r.cues.iter().map(|q| q.start + q.length)));
                 first = first.min(tick(before, ends.filter(|e| e <= at).max().unwrap_or(0)));
             }
             // An insert move takes its clips out and puts them back in from `at`, which may be
@@ -763,7 +764,7 @@ proptest! {
                 return Ok(());
             }
             let all = |p: &Project| -> Vec<(String, Clip)> {
-                p.timelines[0].tracks.iter().flat_map(|r| r.clips.iter().map(move |c| (r.id.clone(), c.clone()))).collect()
+                p.timelines[0].tracks.iter().flat_map(|r| r.clips.iter().map(move |c| (r.id.clone(), Clip::clone(c)))).collect()
             };
             let (was, is) = (all(before), all(after));
             let mut shifts = BTreeSet::new();
@@ -803,7 +804,7 @@ proptest! {
                     let now = now.clips.iter().find(|n| n.id == c.id);
                     now.map_or(c.end(), |n| c.end().max(n.end() - by))
                 };
-                let from = track.clips.iter().filter(|c| c.start < place).map(end).fold(place, i64::max);
+                let from = track.clips.iter().filter(|c| c.start < place).map(|c| end(c)).fold(place, i64::max);
                 let changed: Vec<(i64, i64)> = track.clips.iter()
                     .filter(|c| !now.clips.iter().any(|n| n.id == c.id && rigid(c, n) && n.start == c.start + by))
                     .map(|c| (tick(before, c.start), tick(before, c.end()))).collect();
@@ -1220,6 +1221,7 @@ fn a_ripple_at_29_97_frames_a_second_adds_points_only_where_a_slope_crosses_a_mo
                 30,
             )
         })
+        .map(columbina_model::Shared::new)
         .collect();
     timeline.tracks[2].clips.clear();
     project.validate().unwrap();

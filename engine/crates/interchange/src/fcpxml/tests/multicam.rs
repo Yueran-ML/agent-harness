@@ -1,5 +1,6 @@
 //! Multicam clips written as FCPXML (`mc-clip`, `media` with a `multicam`) and read back.
 
+use columbina_model::shared::shared;
 use columbina_model::{
     apply, Angle as ModelAngle, Clip as ModelClip, Multicam as ModelMulticam, Op, Project, Rate,
     SyncBy, Time, Timecode, Timeline as ModelTimeline, Track as ModelTrack,
@@ -64,12 +65,12 @@ fn project() -> Project {
     let of_media =
         |id: &str, media: &str, from: i64| ModelClip::of_media(id, media, media_at(from), 0, 100);
     let mut angles = ModelTimeline::new("t2", "Angles", PAL);
-    angles.tracks = vec![
+    angles.tracks = shared(vec![
         ModelTrack::new("V1", ModelTrackKind::Video).with_clips(vec![of_media("a1", "m1", 0)]),
         ModelTrack::new("V2", ModelTrackKind::Video).with_clips(vec![of_media("a2", "m2", 100)]),
         ModelTrack::new("A1", ModelTrackKind::Audio).with_clips(vec![of_media("s1", "m1", 0)]),
         ModelTrack::new("A2", ModelTrackKind::Audio).with_clips(vec![of_media("s2", "m2", 100)]),
-    ];
+    ]);
     let angle = |name: &str, video: &str, audio: &str| ModelAngle {
         name: name.into(),
         video: Some(video.into()),
@@ -80,13 +81,13 @@ fn project() -> Project {
         sync: SyncBy::Timecode,
         bin: None,
     });
-    project.timelines.push(angles);
+    project.timelines.push(angles.into());
     let cut = |id: &str, track: &str, first: i64, start: i64, length: i64, link: &str| {
         let mut clip = ModelClip::of_nested(id, "t2", track, angles_at(first), start, length);
         clip.link = Some(link.into());
         clip
     };
-    project.timelines[0].tracks = vec![
+    project.timelines[0].tracks = shared(vec![
         ModelTrack::new("V1", ModelTrackKind::Video).with_clips(vec![
             cut("n1", "V2", 20, 10, 30, "l1"),
             cut("n3", "V1", 50, 40, 20, "l2"),
@@ -95,7 +96,7 @@ fn project() -> Project {
             cut("n2", "A1", 20, 10, 30, "l1"),
             cut("n4", "A1", 50, 40, 20, "l2"),
         ]),
-    ];
+    ]);
     project.next_id = 100;
     project
 }
@@ -393,7 +394,11 @@ fn a_multicam_clip_written_and_read_back_has_its_angles_and_its_clips_where_they
         panic!("one multicam clip: {:?}", read.multicams);
     };
     assert_eq!(multicam.name, "Angles");
-    let candidates: Vec<Candidate> = project.media.iter().cloned().map(Candidate::of).collect();
+    let candidates: Vec<Candidate> = project
+        .media
+        .iter()
+        .map(|media| Candidate::of(columbina_model::Media::clone(media)))
+        .collect();
     let made = to_model::import(&read, &candidates, &[]).unwrap();
     // The media is the project's: the multicam clip is added first, then the timeline that is
     // cut from it, in one transaction, and nothing is left out.

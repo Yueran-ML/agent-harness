@@ -586,7 +586,7 @@ fn the_lanes_of_a_track_a_bus_or_a_vca_whose_arm_is_off_are_not_played_and_safe_
 #[test]
 fn session_playback_bypasses_every_owner_without_changing_project_or_export() {
     let mut project = routed();
-    let timeline = &mut project.timelines[0];
+    let timeline = &mut *project.timelines[0];
     for lanes in [
         &mut timeline.tracks[0].audio.lanes,
         &mut timeline.buses[0].lanes,

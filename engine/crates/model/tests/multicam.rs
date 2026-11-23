@@ -505,7 +505,7 @@ fn a_cut_and_switch_cuts_the_clip_and_its_sound_at_a_frame_and_switches_the_part
     let clips = project.timelines[0].tracks.iter().flat_map(|t| &t.clips);
     let after = clips
         .filter(|clip| clip.nested().is_some_and(|(_, track)| track == "V2"))
-        .map(Clip::source_in)
+        .map(|clip| clip.source_in())
         .collect::<Vec<_>>();
     assert_eq!(after, [Some(inside(40 * 1024))]);
     undo(&mut project, done);

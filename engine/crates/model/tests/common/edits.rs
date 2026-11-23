@@ -272,11 +272,11 @@ pub fn project_of(recipe: &Recipe) -> Project {
             if kind == TrackKind::Subtitle {
                 track.enabled = ["", "S1", "S2"][recipe.shown] == *id;
             }
-            track
+            columbina_model::Shared::new(track)
         })
         .collect();
     let mut project = Project {
-        media: media(),
+        media: shared(media()),
         timelines: shared(vec![timeline]),
         ..Project::new()
     };
@@ -663,7 +663,7 @@ pub fn clips_of(project: &Project) -> Vec<&Clip> {
     project.timelines[0]
         .tracks
         .iter()
-        .flat_map(|r| &r.clips)
+        .flat_map(|r| r.clips.iter().map(|c| &**c))
         .collect()
 }
 

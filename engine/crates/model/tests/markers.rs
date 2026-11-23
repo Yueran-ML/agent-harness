@@ -1167,7 +1167,7 @@ fn the_facts_of_media_say_the_timecode_of_its_first_frame_and_its_reel() {
     );
     assert_eq!(project, Project::sample());
     // Sound alone has no frames to count a timecode in, but may have a reel.
-    let mut sound = Project::sample().media[0].clone();
+    let mut sound = columbina_model::Media::clone(&Project::sample().media[0]);
     sound.id = String::new();
     sound.facts.video = None;
     done(
@@ -1196,7 +1196,7 @@ fn the_facts_of_media_of_sound_alone_say_the_time_reference_of_its_sound() {
         .unwrap()
         .contains("time_reference"));
     // Sound alone, as a recorder writes it: m3, of 48000 samples a second.
-    let mut sound = project.media[0].clone();
+    let mut sound = columbina_model::Media::clone(&project.media[0]);
     sound.id = String::new();
     sound.facts.video = None;
     done(

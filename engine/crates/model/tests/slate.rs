@@ -11,7 +11,7 @@ fn op(value: Value) -> Op {
 /// The sample with a second media beside `m1`, and the id that the engine gave it.
 fn two_media() -> (Project, String) {
     let mut project = Project::sample();
-    let mut second = project.media[0].clone();
+    let mut second = columbina_model::Media::clone(&project.media[0]);
     second.id = String::new();
     second.path = "C:/media/second.mp4".into();
     second.name = "second.mp4".into();

@@ -44,7 +44,11 @@ fn each_edit(
 }
 
 fn track_in<'p>(project: &'p Project, id: &str) -> Option<&'p Track> {
-    project.timelines[0].tracks.iter().find(|r| r.id == id)
+    project.timelines[0]
+        .tracks
+        .iter()
+        .find(|r| r.id == id)
+        .map(|r| &**r)
 }
 
 /// The ids of the tracks of `kind`, the first at the bottom.
@@ -350,7 +354,7 @@ proptest! {
             // L or J cut that follows is not parted.
             let ends_a_group = matches!(edit, Edit::SetSpeed { .. } | Edit::Trim { .. });
             let open: Vec<&Clip> = before.timelines[0].tracks.iter().filter(|r| !r.locked)
-                .flat_map(|r| &r.clips).collect();
+                .flat_map(|r| r.clips.iter().map(|c| &**c)).collect();
             let all: Vec<&Clip> = clips_of(before);
             let under = |c: &Clip| {
                 before.timelines[0].tracks.iter().any(|r| {
@@ -560,7 +564,7 @@ proptest! {
                 return Ok(());
             };
             let across = |r: &Track| -> Vec<Clip> {
-                r.clips.iter().filter(|c| c.start < to && from < c.end()).cloned().collect()
+                r.clips.iter().filter(|c| c.start < to && from < c.end()).map(|c| Clip::clone(c)).collect()
             };
             match after {
                 Ok(after) => {
@@ -611,7 +615,7 @@ proptest! {
                 return Ok(());
             };
             let tracks = &before.timelines[0].tracks;
-            let on = |id: &str| tracks.iter().find(|r| r.clips.iter().any(|c| c.id == id));
+            let on = |id: &str| tracks.iter().find(|r| r.clips.iter().any(|c| c.id == id)).map(|r| &**r);
             let (Some(first), Some(to)) = (clips.first().and_then(|c| on(c)), track_in(before, to))
             else {
                 return Ok(());
@@ -720,7 +724,7 @@ fn linked_cuts_of(project: &Project) -> Vec<(String, String)> {
     let sound: Vec<&Clip> = tracks
         .iter()
         .filter(|r| r.kind == TrackKind::Audio)
-        .flat_map(|r| &r.clips)
+        .flat_map(|r| r.clips.iter().map(|c| &**c))
         .collect();
     let meets = |l: &Clip, r: &Clip| {
         sound.iter().any(|a| {

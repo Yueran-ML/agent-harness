@@ -606,7 +606,7 @@ mod tests {
             drop_frame: false,
         });
         wide.facts.reel = Some("B002".into());
-        project.media.push(Shared::new(wide));
+        project.media.push(wide);
         project.timelines.push(Shared::new(angles()));
         let from = Time {
             ticks: first * 1024,

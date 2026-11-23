@@ -1004,7 +1004,7 @@ pub(crate) mod tests {
     /// `tracks` on its timeline.
     fn project_with(tracks: Vec<ModelTrack>) -> Project {
         let mut project = Project::sample();
-        project.timelines[0].tracks = tracks;
+        project.timelines[0].tracks = columbina_model::shared::shared(tracks);
         project.next_id = 100;
         project
     }
@@ -1300,7 +1300,7 @@ pub(crate) mod tests {
         let mut unused = project.media[0].clone();
         unused.id = "m2".into();
         unused.name = "other.mov".into();
-        project.media.push(Shared::new(unused));
+        project.media.push(unused);
         let timeline = exchanged(&project);
         let [media] = timeline.media.as_slice() else {
             panic!("one media");
@@ -1466,7 +1466,7 @@ pub(crate) mod tests {
                     Item::Clip(clip) => {
                         let read: ModelClip =
                             serde_json::from_value(clip.native.clone().unwrap()).unwrap();
-                        assert!(of_model.clips.contains(&read));
+                        assert!(of_model.clips.contains(&Shared::new(read)));
                     }
                     Item::Transition(transition) => {
                         let read: ModelTransition =
@@ -1479,7 +1479,7 @@ pub(crate) mod tests {
         }
         let media: ModelMedia =
             serde_json::from_value(timeline.media[0].native.clone().unwrap()).unwrap();
-        assert_eq!(media, project.media[0]);
+        assert_eq!(media, *project.media[0]);
     }
 
     /// The notes of a timeline in short: the name of the kind and what it is of.

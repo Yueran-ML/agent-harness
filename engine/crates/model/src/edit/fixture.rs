@@ -216,13 +216,14 @@ pub fn cues(project: &Project, track: &str) -> Vec<(String, i64, i64)> {
 
 /// A clip of t1.
 pub fn the(project: &Project, id: &str) -> Clip {
-    project.timelines[0]
-        .tracks
-        .iter()
-        .flat_map(|r| &r.clips)
-        .find(|c| c.id == id)
-        .unwrap()
-        .clone()
+    Clip::clone(
+        project.timelines[0]
+            .tracks
+            .iter()
+            .flat_map(|r| &r.clips)
+            .find(|c| c.id == id)
+            .unwrap(),
+    )
 }
 
 /// The transitions of a track of t1: left, right, length.

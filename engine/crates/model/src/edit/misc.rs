@@ -904,8 +904,8 @@ mod tests {
             let end = (video_start + video_length).max(audio_start + audio_length);
             let after = end + gap;
             let tracks = &mut project.timelines[0].tracks;
-            tracks[0].clips[0] = clip("c1", video_start, video_length, 0, Some("g1"));
-            tracks[2].clips[0] = clip("c2", audio_start, audio_length, 0, Some("g1"));
+            tracks[0].clips[0] = clip("c1", video_start, video_length, 0, Some("g1")).into();
+            tracks[2].clips[0] = clip("c2", audio_start, audio_length, 0, Some("g1")).into();
             tracks[0].clips[1].start = after;
             tracks[1].clips[0].start = after;
             tracks[2].clips[1].start = after;

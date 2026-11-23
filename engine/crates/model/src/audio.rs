@@ -1779,7 +1779,8 @@ mod tests {
     /// The timeline of the sample, with a group of its track of sound and a VCA.
     fn with_a_group_and_a_vca() -> Timeline {
         use serde_json::json;
-        let mut timeline = crate::project::Project::sample().timelines.remove(0);
+        let mut timeline =
+            crate::Shared::into_inner(crate::project::Project::sample().timelines.remove(0));
         let track = timeline.tracks[1].id.clone();
         timeline.track_groups =
             vec![

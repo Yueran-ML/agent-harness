@@ -975,7 +975,7 @@ fn a_new_crossfade_is_on_straight_lines_and_one_of_3_db_at_equal_power() {
         50,
     );
     right.link = None;
-    a1.clips.push(right);
+    a1.clips.push(right.into());
     a1.transitions = vec![columbina_model::Transition {
         id: "x9".into(),
         kind: columbina_model::TransitionKind::Crossfade,

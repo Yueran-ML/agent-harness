@@ -827,7 +827,7 @@ impl<'a> Builder<'a> {
             *count += 1;
             let id = format!("{letter}{count}");
             renamed.insert(track.id.as_str(), id.clone());
-            made.tracks.push(self.track(track, id, kind)?);
+            made.tracks.push(Shared::new(self.track(track, id, kind)?));
         }
         self.timeline = outer;
         let mut angles: Vec<ModelAngle> = vec![];
@@ -1486,12 +1486,16 @@ mod tests {
     }
 
     fn candidates(project: &Project) -> Vec<Candidate> {
-        project.media.iter().cloned().map(Candidate::of).collect()
+        project
+            .media
+            .iter()
+            .map(|media| Candidate::of(ModelMedia::clone(media)))
+            .collect()
     }
 
     /// A file as `media.inspect` answers it: with no id, `seconds` long.
     fn file(path: &str, seconds: i64) -> Candidate {
-        let mut media = Project::sample().media.remove(0);
+        let mut media = Shared::into_inner(Project::sample().media.remove(0));
         media.id = String::new();
         media.path = path.to_owned();
         media.name = file_name(path).to_owned();
@@ -2052,7 +2056,7 @@ mod tests {
         let added = &now.timelines[1];
         assert_eq!(added.tracks[0].clips.len(), 2);
         assert_eq!(added.tracks[0].transitions, Vec::<ModelTransition>::new());
-        assert_eq!(added.tracks[1].clips, Vec::<ModelClip>::new());
+        assert_eq!(added.tracks[1].clips, Vec::<Shared<ModelClip>>::new());
         // A timeline that the model does not take at all is refused whole.
         let mut odd = cut;
         odd.width = 1921;

@@ -285,7 +285,7 @@ mod tests {
                 spans: Vec::new(),
             },
         };
-        titled.timelines[0].tracks[0].clips[0] = Clip::new("c1", title, 0, 100);
+        titled.timelines[0].tracks[0].clips[0] = Clip::new("c1", title, 0, 100).into();
         for retime in [Some(held()), Some(Retime::default()), None] {
             assert_eq!(
                 refused_in(titled.clone(), set("c1", retime, None)),

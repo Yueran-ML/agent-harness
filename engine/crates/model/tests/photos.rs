@@ -25,7 +25,7 @@ use serde_json::json;
 
 /// A still of `width` by `height` pixels, turned by `rotation` to be shown upright.
 fn still(id: &str, width: u32, height: u32, rotation: i16) -> Media {
-    let mut media = Project::sample().media[0].clone();
+    let mut media = Media::clone(&Project::sample().media[0]);
     media.id = id.into();
     media.name = format!("{id}.jpg");
     media.path = format!("C:/photos/{id}.jpg");
@@ -711,13 +711,13 @@ fn photos_are_taken_away_from_the_project_and_from_every_album_and_put_back_wher
     let Op::AddPhotos { photos } = inverse else {
         panic!("{inverse:?}")
     };
-    assert_eq!(photos[0].photo, before.photos[2]);
+    assert_eq!(photos[0].photo, *before.photos[2]);
     assert_eq!(photos[0].index, Some(1));
     assert_eq!(
         photos[0].albums,
         [into("l10", Some(1)), into("l11", Some(0))]
     );
-    assert_eq!(photos[1].photo, before.photos[0]);
+    assert_eq!(photos[1].photo, *before.photos[0]);
     assert_eq!(photos[1].index, Some(0));
     assert_eq!(
         photos[1].albums,

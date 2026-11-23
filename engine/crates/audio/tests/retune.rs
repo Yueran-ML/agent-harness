@@ -206,7 +206,7 @@ fn a_fixed_gain_or_pan_of_a_clip_is_set_as_the_graph_plays_and_sounds_as_built()
     // What is left to compare once the levels are taken out is the same.
     assert_eq!(
         without_clip_levels(&base.timelines[0], &panned.timelines[0]),
-        base.timelines[0]
+        *base.timelines[0]
     );
     // Keyframes are another graph: no control, and left as they are.
     let mut keyed = base.clone();
@@ -237,7 +237,7 @@ fn a_fixed_gain_or_pan_of_a_clip_is_set_as_the_graph_plays_and_sounds_as_built()
         .is_some());
     assert_ne!(
         without_clip_levels(&base.timelines[0], &keyed.timelines[0]),
-        base.timelines[0]
+        *base.timelines[0]
     );
 }
 

@@ -382,6 +382,7 @@ describe('a multicam clip on the timeline of a page', () => {
   it('has none of this on a page that does not let a multicam clip do more', async () => {
     const call = vi.fn<EngineBridge['call']>(async () => ({ ok: true, result: {} }));
     const props = { timeline: main(), media: MEDIA, bridge: { call, onEvent: () => () => {} }, session: 1, revision: 17, frame: 110, playing: false, onSeek: vi.fn() };
+    vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(1200);
     render(<NestedTimelines.Provider value={names()}><Timeline {...props} /></NestedTimelines.Provider>);
     await settle();
     fireEvent.contextMenu(document.querySelector('[data-clip="c9"]')!, { clientX: 200, clientY: 50 });

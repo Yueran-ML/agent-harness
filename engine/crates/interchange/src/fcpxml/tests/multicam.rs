@@ -228,7 +228,8 @@ fn a_multicam_clip_is_written_as_an_mc_clip_of_the_media_that_holds_its_angles()
     assert_eq!(said(heard[0], &lies), ["r3", "0s", "3604s", "4s", "audio"]);
     // The clips of the cut are mc-clips of it, in the time of the angles: the first from frame
     // 20 for 30 frames, the second from frame 50 for 20.
-    let spine = elements(first(&document, "spine"));
+    // The spine of the sequence: the angles of the multicam resource, before it, have their own.
+    let spine = elements(spine_of_sequence(&document));
     assert_eq!(names(&spine), ["gap", "mc-clip", "mc-clip"]);
     assert_eq!(
         said(
@@ -264,7 +265,8 @@ fn two_clips_of_one_multicam_clip_share_its_one_resource() {
 fn the_angles_that_a_clip_is_seen_and_heard_as_are_written() {
     let text = export(&with_multicams()).text;
     let document = parsed(&text);
-    let spine = elements(first(&document, "spine"));
+    // The spine of the sequence: the angles of the multicam resource, before it, have their own.
+    let spine = elements(spine_of_sequence(&document));
     // Wide is seen and Close heard; then Close is both.
     assert_eq!(sources(spine[1]), [("a2", "video"), ("a1", "audio")]);
     assert_eq!(sources(spine[2]), [("a1", "all")]);
@@ -455,4 +457,13 @@ fn a_multicam_clip_written_and_read_back_has_its_angles_and_its_clips_where_they
         ]
     );
     assert_eq!(angled(cut, &angles.id), angled(&project.timelines[0], "t2"));
+}
+
+/// The spine of the sequence of `document`, not one of the angles of a multicam resource.
+fn spine_of_sequence<'a>(document: &'a roxmltree::Document<'_>) -> Node<'a> {
+    let sequence = first(document, "sequence");
+    sequence
+        .children()
+        .find(|node| node.is_element() && node.tag_name().name() == "spine")
+        .unwrap()
 }

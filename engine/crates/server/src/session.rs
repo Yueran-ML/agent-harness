@@ -56,6 +56,8 @@ use crate::scopes::{Scopes, Shown, StatisticsRequest};
 use crate::transport;
 use crate::view::{Monitor, Viewer};
 
+mod auto_align;
+mod auto_sync;
 mod clipboard;
 #[cfg(test)]
 mod counts;
@@ -1768,6 +1770,10 @@ async fn dispatch(
             interchange::call(engine, connection, kind, id, method, params).await
         }
         "multicam.create" => multicam::create(engine, connection, kind, id, params).await,
+        "timeline.auto_align" => auto_align::align(engine, connection, kind, id, params).await,
+        "media.auto_sync_audio" => {
+            auto_sync::sync_audio(engine, connection, kind, id, params).await
+        }
         "sync.cancel" => {
             let result = sync_job::cancel(params)?;
             Ok(match connection.queue(rpc::result_line(id, &result)) {

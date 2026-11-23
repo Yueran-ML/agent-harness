@@ -377,6 +377,11 @@ impl Teller {
         }
     }
 
+    /// The revision of the project now.
+    pub(super) fn revision(&self) -> u64 {
+        self.state.blocking_lock().history.revision()
+    }
+
     /// Applies the changes that `work` makes of the project as one transaction made by `kind`,
     /// bound to `revision` where there is one.
     ///

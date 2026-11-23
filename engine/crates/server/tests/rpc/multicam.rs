@@ -262,3 +262,78 @@ async fn a_sync_by_sound_that_is_cancelled_makes_nothing() {
         .await;
     assert_eq!(missing["data"]["reason"], "missing");
 }
+
+#[tokio::test]
+async fn a_recording_is_synced_with_its_picture_by_timecode_in_one_step_and_one_without_is_told() {
+    let dir = synced_project_dir();
+    let engine = engine(dir.path(), &["--headless", "--idle-seconds", "1"]).await;
+    let mut client = Client::connect(&engine.address).await;
+    client.hello("desktop").await;
+    let before = project(&mut client).await;
+    let synced = client
+        .result(
+            "media.auto_sync_audio",
+            Some(json!({
+                "revision": before["revision"],
+                "media": ["m1", "m50", "m51"],
+                "by": "timecode",
+                "audio": "replace",
+            })),
+        )
+        .await;
+    assert_eq!(synced["unsynced"], json!([]));
+    let made = synced["synced"].as_array().unwrap();
+    assert_eq!(made.len(), 1);
+    assert_eq!(
+        (made[0]["media"].as_str(), made[0]["audio"].as_str()),
+        (Some("m1"), Some("m50"))
+    );
+    let id = made[0]["timeline"].as_str().unwrap().to_owned();
+    let after = project(&mut client).await;
+    let timelines = after["project"]["timelines"].as_array().unwrap();
+    let container = timelines.iter().find(|t| t["id"] == id.as_str()).unwrap();
+    assert_eq!(container["multicam"]["angles"].as_array().unwrap().len(), 1);
+    // The recording started 5 s before the picture: it starts with it, 5 s into itself.
+    let recorded = &container["tracks"][1]["clips"][0];
+    assert_eq!(recorded["start"], 0);
+    assert_eq!(recorded["source"]["media"], "m50");
+    client.result("history.undo", None).await;
+    let undone = project(&mut client).await;
+    assert_eq!(
+        undone["project"]["timelines"],
+        before["project"]["timelines"]
+    );
+    // A recording alone has nothing to be synced with.
+    let refused = client
+        .error(
+            "media.auto_sync_audio",
+            Some(json!({"media": ["m50", "m51"], "by": "timecode"})),
+        )
+        .await;
+    assert_eq!(refused["data"]["reason"], "media");
+}
+
+/// A project of the sample's media `m1` at 01:00:00:00 and two recordings: `m50` from 5 s
+/// before it, by its time reference, and `m51` without one.
+fn synced_project_dir() -> tempfile::TempDir {
+    let dir = project_dir();
+    let mut sample = Project::sample();
+    sample.media[0].facts.timecode = Some(Timecode {
+        frame: 90_000,
+        drop_frame: false,
+    });
+    let mut first = recording("m50", &dir.path().join("a.wav"), 600);
+    first.facts.time_reference = Some(columbina_model::Time {
+        ticks: (3600 - 5) * 48_000,
+        scale: 48_000,
+    });
+    let second = recording("m51", &dir.path().join("b.wav"), 600);
+    sample.media.extend([first, second]);
+    sample.next_id = 60;
+    std::fs::write(
+        dir.path().join("project.json"),
+        serde_json::to_vec_pretty(&sample).unwrap(),
+    )
+    .unwrap();
+    dir
+}

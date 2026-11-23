@@ -926,7 +926,12 @@ pub(crate) fn picture_of(ready: Ready) -> Picture {
 /// hold what it says, or is not a picture.
 fn read_entry(store: &mut Store, key: Key, format: Format) -> Option<Arc<Ready>> {
     let bytes = store.read(key, format).ok()??;
-    let picture = payload::decode(&bytes, format).ok()?;
+    let Ok(picture) = payload::decode(&bytes, format) else {
+        // An entry whose bytes are whole and hold no picture is not drawn from, and goes: the
+        // readers of the tracks, told that its frame is cached, would else wait for it.
+        let _ = store.delete(key, format);
+        return None;
+    };
     Some(Arc::new(ready_of(picture)))
 }
 

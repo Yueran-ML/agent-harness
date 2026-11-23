@@ -170,7 +170,10 @@ async fn a_multicam_clip_by_sound_is_a_job_that_tells_how_far_it_is_and_reads_th
     super::sound::wav(&first, 1, 20 * 48_000, |n, _| sound[n as usize]);
     super::sound::wav(&second, 1, 20 * 48_000, |n, _| sound[(n + later) as usize]);
     let mut sample = Project::sample();
-    sample.media = vec![recording("m50", &first, 20), recording("m51", &second, 20)];
+    // Beside the media of the sample, which its clips name.
+    sample
+        .media
+        .extend([recording("m50", &first, 20), recording("m51", &second, 20)]);
     sample.next_id = 60;
     std::fs::write(
         dir.path().join("project.json"),
@@ -239,7 +242,8 @@ async fn a_sync_by_sound_that_is_cancelled_makes_nothing() {
         media.push(recording(id, &path, 30));
     }
     let mut sample = Project::sample();
-    sample.media = media;
+    // Beside the media of the sample, which its clips name.
+    sample.media.extend(media);
     sample.next_id = 60;
     std::fs::write(
         dir.path().join("project.json"),

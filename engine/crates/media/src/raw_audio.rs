@@ -208,7 +208,12 @@ impl RawDecoder {
         let opened = source
             .open(path)
             .and_then(|clip| RawDecoder::open(clip, format, unmixed));
-        note(path, opened.as_ref().map(|_| ()));
+        // A file that opens is not yet one whose sound is heard: what its samples did last stays
+        // noted until samples are read (a plugin may open a file and die as its sound is read,
+        // and be opened again for the next block while playing).
+        if let Err(error) = &opened {
+            note(path, Err(error));
+        }
         let mut decoder = opened?;
         decoder.path = Some(path.to_owned());
         Ok(decoder)

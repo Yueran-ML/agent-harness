@@ -388,6 +388,8 @@ fn a_multicam_clip_is_put_on_a_timeline_as_media_is_its_picture_and_its_sound_fr
     for op in done.inverse.into_iter().rev() {
         apply(&mut project, op).unwrap();
     }
+    // Ids are not given twice: what is taken back is the project as it was, but its next id.
+    project.next_id = before.next_id;
     assert_eq!(project, before);
     // The second angle, `Close`, has picture alone.
     expand(&mut project, insert_of("t2", Some(1))).unwrap();
@@ -460,6 +462,7 @@ fn the_angle_of_a_clip_of_a_multicam_clip_is_switched_with_its_sound_in_one_step
     let tracks: Vec<String> = angles_of(&project).into_iter().map(|(t, ..)| t).collect();
     assert_eq!(tracks, ["V2", "A1"]);
     undo(&mut project, done);
+    project.next_id = before.next_id;
     assert_eq!(project, before);
     // The sound alone, to an angle without sound: nothing changes, and it is refused.
     assert_eq!(
@@ -505,6 +508,7 @@ fn a_cut_and_switch_cuts_the_clip_and_its_sound_at_a_frame_and_switches_the_part
         .collect::<Vec<_>>();
     assert_eq!(after, [Some(inside(40 * 1024))]);
     undo(&mut project, done);
+    project.next_id = before.next_id;
     assert_eq!(project, before);
 }
 
@@ -539,6 +543,7 @@ fn a_clip_of_a_multicam_clip_is_flattened_into_the_clips_of_media_that_its_angle
         ]
     );
     undo(&mut project, done);
+    project.next_id = before.next_id;
     assert_eq!(project, before);
     // `Close` starts 10 frames into the multicam clip: its piece starts there, and the
     // frames before are left empty.

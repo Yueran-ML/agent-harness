@@ -13,7 +13,13 @@
 //!   canvas is read back once every layer is on it, and written lossless, as [`Kind::Span`].
 //! - **Kept.** The keys of those frames are among those that the timelines ask for ([`live`]):
 //!   `cache.clean` does not delete them, and room is made of others first.
+//! - **Slow runs** ([`Slow`], Smart's rule of the research's §6.1). In Smart mode, besides, the
+//!   runs of frames that the timeline monitor drew late while playing, [`SLOW_RUN`] and more of
+//!   them close together, each still showing what it showed then: after everything else. A
+//!   frame drawn late was slow by itself, so it is not measured again (as a clip drawn late is
+//!   taken as heavy at once). They are kept for the session, and banded as the frames marked.
 
+use std::collections::{BTreeMap, HashSet};
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -75,6 +81,115 @@ pub(crate) fn live(table: &Table) -> Vec<Key> {
         .flat_map(|&(from, to)| from.max(0)..to)
         .filter_map(|frame| key_of(table, frame))
         .collect()
+}
+
+/// How far apart two frames that the monitor drew late may be and still be of one slow run: a
+/// monitor that plays late shows frames apart.
+pub(crate) const GAP: i64 = 4;
+
+/// How many frames drawn late close together make a run slow: the research's "several frames"
+/// (§6.1), a guess until it is measured on a quiet machine.
+pub(crate) const SLOW_RUN: usize = 3;
+
+/// The most frames drawn late that are kept: past it, those first on the timeline are let go.
+pub(crate) const MOST_SLOW: usize = 1 << 16;
+
+/// The frames of the timeline shown that the monitor drew late while playing, each with the key
+/// of its span as it was then (`crate::play::cache::Hub::late_span`): what Smart keeps as spans
+/// besides the frames marked. Kept for the session.
+#[derive(Debug, Default)]
+pub(crate) struct Slow {
+    frames: BTreeMap<i64, Key>,
+    version: u64,
+}
+
+impl Slow {
+    /// The frame `frame`, whose span has the key `key`, was drawn late while playing.
+    pub(crate) fn late(&mut self, frame: i64, key: Key) {
+        if self.frames.insert(frame, key) != Some(key) {
+            self.version += 1;
+        }
+        while self.frames.len() > MOST_SLOW {
+            self.frames.pop_first();
+        }
+    }
+
+    /// What changes whenever a frame is told late anew.
+    #[must_use]
+    pub(crate) const fn version(&self) -> u64 {
+        self.version
+    }
+
+    /// The slow runs of the timeline of `table`: of [`SLOW_RUN`] frames drawn late and more,
+    /// each less than [`GAP`] after the one before and still showing what it showed then (the
+    /// key of its span is the same); from the first of them to the one after the last, the
+    /// frames between them too.
+    #[must_use]
+    pub(crate) fn runs(&self, table: &Table) -> Vec<(i64, i64)> {
+        let mut runs = Vec::new();
+        // The run being made: its first frame, its last, and how many were drawn late.
+        let mut run: Option<(i64, i64, usize)> = None;
+        for (&frame, &key) in &self.frames {
+            let same = key_of(table, frame) == Some(key);
+            let goes_on = run.is_some_and(|(_, last, _)| same && frame - last < GAP);
+            if goes_on {
+                run = run.map(|(from, _, count)| (from, frame, count + 1));
+            } else {
+                closed(run.take(), &mut runs);
+                run = same.then_some((frame, frame, 1));
+            }
+        }
+        closed(run, &mut runs);
+        runs
+    }
+}
+
+/// `run`, a run of frames drawn late (its first, its last, how many), put among `runs` where it
+/// has [`SLOW_RUN`] of them.
+fn closed(run: Option<(i64, i64, usize)>, runs: &mut Vec<(i64, i64)>) {
+    if let Some((from, last, _)) = run.filter(|&(_, _, count)| count >= SLOW_RUN) {
+        runs.push((from, last + 1));
+    }
+}
+
+/// The keys of the spans of the frames of `runs`, slow runs of the timeline of `table`.
+#[must_use]
+pub(crate) fn keys_of_runs(table: &Table, runs: &[(i64, i64)]) -> Vec<Key> {
+    runs.iter()
+        .flat_map(|&(from, to)| from.max(0)..to)
+        .filter_map(|frame| key_of(table, frame))
+        .collect()
+}
+
+/// `due` with, after what it has, the frames of `runs`, the slow runs of the timeline of
+/// `table`, that `index` lacks and `due` does not have, the nearest the frame `playhead` first:
+/// only in Smart mode of `project`, whose settings `marks` reads.
+pub(crate) fn add_slow(
+    due: &mut Vec<Due>,
+    table: &Table,
+    project: &Project,
+    marks: &dyn Marks,
+    index: &Index,
+    playhead: i64,
+    runs: &[(i64, i64)],
+) {
+    if marks.mode(project) != Mode::Smart {
+        return;
+    }
+    let planned: HashSet<Key> = due.iter().filter_map(|due| due.span).collect();
+    let mut frames: Vec<(i64, Key)> = runs
+        .iter()
+        .flat_map(|&(from, to)| from.max(0)..to)
+        .filter_map(|frame| key_of(table, frame).map(|key| (frame, key)))
+        .filter(|(_, key)| !planned.contains(key) && !gate::cached(index, *key, Reader::Player))
+        .collect();
+    frames.sort_by_key(|&(frame, _)| (frame.abs_diff(playhead), frame));
+    frames.dedup();
+    due.extend(frames.into_iter().map(|(frame, key)| Due {
+        frame,
+        layers: Vec::new(),
+        span: Some(key),
+    }));
 }
 
 /// `bands`, the runs of the band of spans of the timeline of `table`, without the frames where a
@@ -422,7 +537,7 @@ mod tests {
         let made = made_of(&project);
         let banded = |store: &Mutex<Store>| {
             let store = store.lock().unwrap();
-            bands_of(&made, &ProjectMarks, &Heavy::default(), store.index()).span
+            bands_of(&made, &ProjectMarks, &Heavy::default(), store.index(), &[]).span
         };
         let band = |from, to, cached| Band { from, to, cached };
         assert_eq!(banded(&store), [band(20, 40, false)]);
@@ -439,6 +554,7 @@ mod tests {
             &ProjectMarks,
             &Heavy::default(),
             store.lock().unwrap().index(),
+            &[],
         );
         assert_eq!(red.span, [band(20, 40, false)]);
         assert_eq!(banded(&store), [band(20, 30, true), band(30, 40, false)]);
@@ -472,6 +588,7 @@ mod tests {
             &ProjectMarks,
             &Heavy::default(),
             store.lock().unwrap().index(),
+            &[],
         );
         assert_eq!(
             bands.span,
@@ -482,6 +599,88 @@ mod tests {
             }]
         );
         assert_eq!(live(&made.table).len(), 20);
+    }
+
+    #[test]
+    fn frames_drawn_late_close_together_and_unchanged_make_a_slow_run() {
+        let project = project_of();
+        let made = made_of(&project);
+        let mut slow = Slow::default();
+        // 5, 6 and 9 close together; 30 and 31 too few; 50 to 52 shown otherwise since.
+        for frame in [5, 6, 9, 30, 31] {
+            slow.late(frame, span_of(&made, frame));
+        }
+        for frame in [50, 51, 52] {
+            slow.late(frame, Key::from_bytes([7; 16]));
+        }
+        assert_eq!(slow.runs(&made.table), [(5, 10)]);
+        // A frame of the run that shows something else since breaks it.
+        let mut edited = project.clone();
+        clip_mut(&mut edited, "c1").fusion = Some(over_blue());
+        assert_eq!(slow.runs(&made_of(&edited).table), [] as [(i64, i64); 0]);
+        // Told again as it was, nothing changes.
+        let version = slow.version();
+        slow.late(5, span_of(&made, 5));
+        assert_eq!(slow.version(), version);
+    }
+
+    #[test]
+    fn smart_plans_and_bands_the_slow_runs_after_everything_else_and_user_does_not() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = store_in(dir.path());
+        let mut project = project_of();
+        project.cache.mode = CacheMode::Smart;
+        let made = made_of(&project);
+        let runs = [(2, 6)];
+        let mut due = planned(&project, &store, 0);
+        let before = due.len();
+        span_add(&mut due, &made, &store, &runs);
+        let added: Vec<i64> = due[before..].iter().map(|due| due.frame).collect();
+        assert_eq!(added, [2, 3, 4, 5]);
+        assert!(due[before..]
+            .iter()
+            .all(|due| due.span == Some(span_of(&made, due.frame))));
+        let banded = bands_of(
+            &made,
+            &ProjectMarks,
+            &Heavy::default(),
+            store.lock().unwrap().index(),
+            &runs,
+        );
+        assert_eq!(
+            banded.span,
+            [
+                Band {
+                    from: 2,
+                    to: 6,
+                    cached: false
+                },
+                Band {
+                    from: 20,
+                    to: 40,
+                    cached: false
+                }
+            ]
+        );
+        // In User mode, the frames marked alone.
+        let user = made_of(&project_of());
+        let mut due = Vec::new();
+        span_add(&mut due, &user, &store, &runs);
+        assert_eq!(due, [] as [Due; 0]);
+    }
+
+    /// `due` with the slow runs `runs` of `made` added, as the renderer adds them.
+    fn span_add(due: &mut Vec<Due>, made: &Made, store: &Mutex<Store>, runs: &[(i64, i64)]) {
+        let store = store.lock().unwrap();
+        add_slow(
+            due,
+            &made.table,
+            &made.project,
+            &ProjectMarks,
+            store.index(),
+            0,
+            runs,
+        );
     }
 
     #[test]

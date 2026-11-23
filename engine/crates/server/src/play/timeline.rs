@@ -2612,6 +2612,7 @@ impl Worker {
         self.status.late += u64::from(late && self.status.playing);
         if late && self.status.playing {
             self.cache.late(table.as_deref(), &clips);
+            self.cache.late_span(table.as_deref(), frame);
         }
         self.status.cache = super::cache::told(cache_hits, cache_misses);
         self.status.source = Some(match (original, proxy) {

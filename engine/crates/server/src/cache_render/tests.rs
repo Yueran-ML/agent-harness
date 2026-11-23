@@ -299,7 +299,7 @@ fn smart_keeps_only_the_source_sides_whose_frames_are_slow_to_make() {
 fn banded(project: &Project, store: &Mutex<Store>) -> Bands {
     let made = made_of(project);
     let store = store.lock().unwrap();
-    bands_of(&made, &ProjectMarks, &Heavy::default(), store.index())
+    bands_of(&made, &ProjectMarks, &Heavy::default(), store.index(), &[])
 }
 
 /// A band.

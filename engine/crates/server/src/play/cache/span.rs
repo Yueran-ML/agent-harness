@@ -21,9 +21,9 @@
 //!   canvases and [`SPAN_BYTES`] in all. The readers of the tracks read nothing of a frame whose
 //!   span is in the store ([`Side::span_skip`]).
 //! - **Written.** In Smart and in User mode alike, the frames that the clips marked Render Cache
-//!   Color Output lie over (the research's rule of Smart for spans, the frames found slow while
-//!   playing, is not made yet: Smart keeps the frames marked alone, as User does): when playback
-//!   stops, the frame shown, drawn exactly and of originals alone, as the timeline shows it,
+//!   Color Output lie over (and in Smart mode the runs of frames drawn late while playing, which
+//!   the monitor tells, [`Side::late_span`], and the renderer in the background makes): when
+//!   playback stops, the frame shown, drawn exactly and of originals alone, as the timeline shows it,
 //!   gives back its canvas, which the writer of the cache writes as an entry of [`Kind::Span`],
 //!   always lossless, since a canvas is put back only to the bit. Not of a frame that shows a
 //!   clip cut from another timeline: the compositor of the monitor draws such a picture without
@@ -376,6 +376,17 @@ impl Side {
         let cached = self.spans.held(key).is_some()
             || try_lock(&on.cache.store).is_some_and(|store| found(store.index(), key).is_some());
         (!cached).then_some(key)
+    }
+
+    /// The frame `frame` of the timeline of `table` was drawn late while playing: its span is
+    /// told slow, for Smart's rule, where it may be kept.
+    pub(crate) fn late_span(&self, table: Option<&Table>, frame: i64) {
+        let (Some(on), Some(table)) = (self.on.as_ref(), table) else {
+            return;
+        };
+        if let (Some(hub), Some(key)) = (on.cache.hub.as_ref(), key_of(table, frame)) {
+            hub.late_span(frame, key);
+        }
     }
 
     /// Draw the next frame presented from `canvas`, the canvas of its span.

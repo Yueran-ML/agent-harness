@@ -96,7 +96,8 @@ fn frames(end: i64) -> Vec<u8> {
 
 /// The bands of the timeline `timeline`, whose keys are `keys`, as `index` has its entries: of
 /// the clips `wanted`, whose source sides the mode wants cached, and of the frames that the
-/// clips `spans` lie over, which are marked to be cached after every layer.
+/// clips `spans` lie over, which are marked to be cached after every layer, and of the runs of
+/// frames `slow` (from the first to the one after the last), which Smart caches so.
 #[must_use]
 pub(crate) fn bands(
     timeline: &str,
@@ -104,6 +105,7 @@ pub(crate) fn bands(
     index: &Index,
     wanted: &[&str],
     spans: &[&str],
+    slow: &[(i64, i64)],
 ) -> Bands {
     let end = keys.end();
     let mut clip = frames(end);
@@ -113,12 +115,11 @@ pub(crate) fn bands(
         }
     }
     let mut span = frames(end);
-    for id in spans {
-        if let Some((from, to)) = keys.frames_of_clip(id) {
-            let (from, to) = (from.max(0), to.min(end.min(MOST_FRAMES)));
-            let presence = gate::presence_of_span(keys, index, from, to, Reader::Player);
-            lay(&mut span, &presence);
-        }
+    let marked = spans.iter().filter_map(|id| keys.frames_of_clip(id));
+    for (from, to) in marked.chain(slow.iter().copied()) {
+        let (from, to) = (from.max(0), to.min(end.min(MOST_FRAMES)));
+        let presence = gate::presence_of_span(keys, index, from, to, Reader::Player);
+        lay(&mut span, &presence);
     }
     Bands {
         timeline: timeline.to_owned(),

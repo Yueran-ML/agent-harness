@@ -178,6 +178,11 @@ pub(crate) trait Hub: Send + Sync {
     /// The monitor drew late, while playing, a frame of the clips whose source sides have the
     /// digests `sources`.
     fn slow(&self, sources: &[Key]);
+
+    /// The monitor drew late, while playing, the frame `frame` of its timeline, whose span has
+    /// the key `key` (Smart's rule for spans, `crate::cache_render::span`). Nothing is done of
+    /// it at first.
+    fn late_span(&self, _frame: i64, _key: Key) {}
 }
 
 /// Whether the layers of the frame shown that the cache keeps were drawn from it: told beside

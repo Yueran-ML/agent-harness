@@ -9363,6 +9363,9 @@ of the timeline, the subtitles and the output transform over it; not in the Fusi
 Bypass Color, a Highlight or a Live Preview, nor while a colour management is being made. It
 writes the span of the frame where playback stops (not of a frame that shows a clip cut from
 another timeline); the engine fills the others in the background, after the pictures of clips.
+In `smart` mode the engine caches as spans besides, after everything else, the runs of frames
+that the timeline monitor drew late while playing (three or more, each less than four frames
+after the one before and still showing what it showed then), for the session, and bands them.
 No frame over which a clip of camera raw may be seen is cached as a span, nor banded.
 
 The engine tells which frames of the timeline loaded are cached as two bands, as Resolve draws

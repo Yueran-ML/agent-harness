@@ -129,7 +129,7 @@ impl Default for Asked {
 
 impl Asked {
     /// Whether it may be shown: 1 to 3 cells a side, or 4 where `large`.
-    pub(crate) fn valid(&self) -> bool {
+    pub(crate) fn valid(self) -> bool {
         matches!(self.side, 1..=3) || (self.side == 4 && self.large)
     }
 }
@@ -416,6 +416,13 @@ impl Grid {
     /// Show the grid as `asked`, into `shown`, or no longer: the view is then the source
     /// monitor's again, and the readers and the pictures kept are let go.
     pub(crate) fn ask(&mut self, asked: Asked, shown: Shown) {
+        // The grid that was shown is taken off the view: the source monitor draws on it again
+        // where it has a picture, and leaves it black where it has none.
+        if self.asked.on && !asked.on {
+            if let Some(view) = lock(&shown.view).as_ref() {
+                view.clear();
+            }
+        }
         shown.held.store(asked.on, Ordering::SeqCst);
         if let Some(before) = self
             .shown

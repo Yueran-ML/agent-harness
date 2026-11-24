@@ -643,6 +643,17 @@ pub fn decode(path: &Path) -> Result<Decoded, MediaError> {
     })
 }
 
+/// As [`decode`], with a panic of the decoding made an error: a frame that is being decoded is
+/// waited for by whoever else asks for it, and is to be let go of whatever happens.
+fn decode_caught(path: &Path) -> Result<Decoded, MediaError> {
+    std::panic::catch_unwind(|| decode(path)).unwrap_or_else(|_| {
+        Err(MediaError::Decode(format!(
+            "decoding the frame {} failed",
+            path.display()
+        )))
+    })
+}
+
 /// The settings of the developing of a clip whose white balance is of `temperature` kelvins:
 /// those of `ProRes` RAW.
 #[must_use]
@@ -1030,7 +1041,7 @@ impl Frames {
         }
         state.pending.insert(number);
         drop(state);
-        let made = decode(&self.sequence.path_of(number)).map(Arc::new);
+        let made = decode_caught(&self.sequence.path_of(number)).map(Arc::new);
         let mut state = lock(&self.state);
         state.pending.remove(&number);
         if let Ok(decoded) = &made {
@@ -1069,7 +1080,7 @@ impl Frames {
             let spawned = std::thread::Builder::new()
                 .name("cinemadng-ahead".to_owned())
                 .spawn(move || {
-                    let made = decode(&worker.sequence.path_of(number));
+                    let made = decode_caught(&worker.sequence.path_of(number));
                     let mut state = lock(&worker.state);
                     state.pending.remove(&number);
                     if let Ok(decoded) = made {

@@ -353,13 +353,21 @@ impl Converter {
     /// is touched for each frame (a picture of 4K in P010 is 25 MB).
     ///
     /// # Errors
-    /// As [`Converter::picture`]; `into` is then written over in part.
+    /// As [`Converter::picture`]; `into` is then written over in part. A frame of `ProRes` RAW
+    /// is refused: it is a mosaic, which is no Y'CbCr until it is developed
+    /// ([`Converter::native`]).
     pub fn picture_into(
         &mut self,
         decoded: &Decoded,
         into: &mut Picture,
     ) -> Result<(), MediaError> {
         let raw = &decoded.raw;
+        if crate::prores_raw::is_mosaic(raw) {
+            return Err(MediaError::Unsupported(
+                "a frame of ProRes RAW is a mosaic, to be developed: it is read as a native picture"
+                    .into(),
+            ));
+        }
         if !ffi::on_device(raw.format()) {
             return convert(&mut self.scaler, raw, decoded.frame, into);
         }

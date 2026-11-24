@@ -136,6 +136,11 @@ jobs:
       - name: FFmpeg 9.0
         run: bash ../.github/scripts/ffmpeg.sh
 
+      # The source of LibRaw, which columbina-libraw compiles into the engine from LIBRAW_DIR:
+      # the tarball of its release, checked against its SHA-256 (.github/scripts/libraw.sh).
+      - name: LibRaw 0.22.3
+        run: bash ../.github/scripts/libraw.sh
+
       # OpenColorIO, which columbina-ocio links statically from OCIO_DIR, is built by
       # engine/crates/ocio/ci/build-ocio.ps1, the recipe of the crate's documentation, and kept in
       # the cache. It is built again only when its version, the script, the toolchain files of

@@ -78,6 +78,13 @@ jobs:
         env:
           FFMPEG_SH_PATH: none
 
+      # The source of LibRaw, which the engine compiles in from LIBRAW_DIR, checked against its
+      # SHA-256 as for the engine of CI; LIBRAW_DIR also names it to the packaging, which copies its
+      # licence (LICENSE.CDDL) and COPYRIGHT into the notices.
+      - name: LibRaw 0.22.3
+        if: runner.os == 'Windows'
+        run: bash ../.github/scripts/libraw.sh
+
       # bindgen, for the bindings of libav, needs libclang: LLVM is on the images of Windows, and
       # installed if it is not.
       - name: libclang
@@ -146,7 +153,8 @@ jobs:
       # The page, the Python with Columbina built from this commit, the icon of the system, the
       # application around them, and a zip of it. On Windows also the engine, the libraries of
       # FFmpeg and its ffmpeg (checked to be of the LGPL), Microsoft's DXC, and their notices, with
-      # those of the OpenColorIO of OCIO_DIR linked into the engine (checked to be of their version), in
+      # those of the OpenColorIO of OCIO_DIR linked into the engine (checked to be of their version) and
+      # of the LibRaw of LIBRAW_DIR compiled into it (its CDDL licence and COPYRIGHT), in
       # resources/engine: the engine of engine/target/release, the FFmpeg of FFMPEG_DIR, and
       # dxcompiler.dll and dxil.dll of the Windows SDK of the image (Redist/D3D/x64, which the
       # Windows 11 SDK 10.0.26100 of Visual Studio 2022 puts there), of 1.8.2502 or later, the

@@ -1864,6 +1864,17 @@ mod tests {
         }
     }
 
+    #[test]
+    fn no_proxy_of_prores_raw_is_made_whatever_its_picture() {
+        let project = Project::sample();
+        let mut media = (*project.media[0]).clone();
+        assert!(Job::of(&media).is_some(), "the sample has a picture");
+        media.facts.video = Some(video(8192, 4320, 16, "prores_raw"));
+        assert!(Job::of(&media).is_none());
+        media.facts.video = Some(video(8192, 4320, 12, "prores"));
+        assert!(Job::of(&media).is_some());
+    }
+
     fn gop(intra: bool, b_frames: bool) -> Gop {
         Gop {
             stream: 0,

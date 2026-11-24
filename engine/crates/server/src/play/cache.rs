@@ -658,16 +658,29 @@ impl Side {
 
     /// The picture made before of the frame `frame` of the clip `clip`, `scale` times as large
     /// there: from memory, where it was read ahead, or read now. Absent where the cache has none
-    /// that the player may take, of the size that the layer draws it at; and not waited for
-    /// where the store is being written ([`Lookup::Busy`]).
-    pub(crate) fn hit(&self, table: &Table, clip: &str, frame: i64, scale: f64) -> Lookup {
+    /// that the player may take, of the size that the layer draws it at; and, where another
+    /// holds the store ([`Lookup::Busy`]), not waited for while playing, and waited for a little
+    /// by a `patient` look, of a frame drawn still ([`PATIENCE`]), as a span is.
+    pub(crate) fn hit(
+        &self,
+        table: &Table,
+        clip: &str,
+        frame: i64,
+        scale: f64,
+        patient: bool,
+    ) -> Lookup {
         let Some(on) = self.on.as_ref() else {
             return Lookup::Absent;
         };
         let Some((key, kept)) = table.key_of(clip, frame, scale) else {
             return Lookup::Absent;
         };
-        let Some(mut store) = try_lock(&on.cache.store) else {
+        let store = if patient {
+            lock_within_patience(&on.cache.store)
+        } else {
+            try_lock(&on.cache.store)
+        };
+        let Some(mut store) = store else {
             return Lookup::Busy;
         };
         let Some(found) =

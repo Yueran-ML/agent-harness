@@ -786,8 +786,14 @@ impl VideoDecoder {
         let mut decoder_of = ff::decoder::find(codec).ok_or_else(unsupported)?;
         // The mosaic of ProRes RAW is decoded on the processor and developed on the card: its
         // decoders of a card (Vulkan, VideoToolbox) are not those that the engine opens. Its
-        // crop is kept in the fields of its frames, to be developed (`prores_raw`).
+        // crop is kept in the fields of its frames, to be developed (`prores_raw`). It is
+        // decoded only where its source can be used (switched on, libav of FFmpeg 9), and else
+        // refused for every reader of its pictures, as a file whose plugin cannot be used is.
         if codec == ff::codec::Id::PRORES_RAW {
+            let route = crate::raw::shared().route_media(path, Some(crate::prores_raw::CODEC));
+            if let crate::raw::Route::Needs(known, problem) = route {
+                return Err(Attempt::File(crate::raw::needed(known, problem)));
+            }
             if device.is_some() {
                 return Err(Attempt::Hardware(
                     "ProRes RAW is decoded on the processor".into(),

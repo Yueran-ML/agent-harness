@@ -542,3 +542,42 @@ fn a_real_frame_of_prores_raw_is_developed_as_its_file_says() {
         clip.facts().size(Tier::Half).unwrap()
     );
 }
+
+#[test]
+#[ignore = "needs a ProRes RAW file: what reads it through libav on the processor (the thumbnails, \
+            the analyses) is given it developed as its file says, never its mosaic made Y'CbCr"]
+fn a_real_file_of_prores_raw_is_developed_for_whoever_reads_it_through_libav() {
+    let path = real_file();
+    let mut decoder = VideoDecoder::open(&path, Hardware::Auto).unwrap();
+    let decoded = decoder.decoded_at(0).unwrap();
+    assert!(
+        is_mosaic(decoded.raw()),
+        "a mosaic with the side data of its colours"
+    );
+    let mut converter = crate::Converter::new();
+    let picture = converter.native(&decoded).unwrap();
+    assert_eq!(picture.format, PictureFormat::RgbaF16);
+    let raw = source().probe(&path).unwrap();
+    assert_eq!(
+        Some((picture.width, picture.height)),
+        raw.size(Tier::Full),
+        "the size left of its crop"
+    );
+    let small = converter.rgba_scaled(&decoded, 160, 90).unwrap();
+    assert_eq!(small.data.len(), 160 * 90 * 4);
+}
+
+#[test]
+#[ignore = "needs a ProRes RAW file: switched off, libav decodes its picture for no reader, and \
+            the file is refused by the name of its source"]
+fn a_real_file_of_prores_raw_switched_off_is_refused_by_every_reader() {
+    let path = real_file();
+    crate::raw::shared().set_prores_raw(false);
+    let probed = crate::probe(&path).map(|_| ());
+    let decoded = VideoDecoder::open(&path, Hardware::Off).map(|_| ());
+    crate::raw::shared().set_prores_raw(true);
+    for refused in [probed.unwrap_err(), decoded.unwrap_err()] {
+        assert_eq!(refused.reason(), "needs_plugin", "{refused}");
+        assert!(refused.to_string().contains(NAME), "{refused}");
+    }
+}

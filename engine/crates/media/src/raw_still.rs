@@ -194,6 +194,12 @@ pub fn probe(path: &Path) -> Result<RawFacts, MediaError> {
 /// As [`probe`]; or its samples cannot be unpacked or developed.
 pub fn decode(path: &Path) -> Result<Still, MediaError> {
     crate::probe::checked(path)?;
+    let size = std::fs::metadata(path)?.len();
+    if size > columbina_libraw::MOST_FILE_BYTES {
+        return Err(MediaError::Unsupported(format!(
+            "the raw file is {size} bytes, more than a raw file is read with"
+        )));
+    }
     let bytes = std::fs::read(path)?;
     let exif = crate::photo::exif_of_raw(&bytes);
     let raw = columbina_libraw::read(bytes).map_err(failed)?;
@@ -209,7 +215,8 @@ pub fn decode(path: &Path) -> Result<Still, MediaError> {
         .map_err(|_| MediaError::Unsupported("the raw file is too large".into()))?;
     let height = u32::try_from(developed.height)
         .map_err(|_| MediaError::Unsupported("the raw file is too large".into()))?;
-    let samples: Vec<f32> = developed.pixels.iter().flatten().copied().collect();
+    // The pixels of three floats each, as one run of floats: the same memory, not a copy.
+    let samples = developed.pixels.into_flattened();
     Ok(Still {
         format: Format::Raw,
         pixels: Pixels {

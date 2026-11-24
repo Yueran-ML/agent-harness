@@ -86,7 +86,7 @@ pub fn probe(path: &Path) -> Result<Facts, MediaError> {
 pub fn probe_in(registry: &Registry, path: &Path) -> Result<Facts, MediaError> {
     let route = registry.route(path);
     if matches!(route, Route::Libav) {
-        return probe_libav(path);
+        return probe_libav(registry, path);
     }
     // What is not there is not there, whatever would read it.
     checked(path)?;
@@ -96,13 +96,37 @@ pub fn probe_in(registry: &Registry, path: &Path) -> Result<Facts, MediaError> {
     match route {
         Route::Raw(source) => Ok(source.probe(path)?.facts),
         Route::Needs(known, problem) => Err(raw::needed(known, problem)),
-        Route::Libav => probe_libav(path),
+        Route::Libav => probe_libav(registry, path),
     }
 }
 
-/// What a file holds, as libav finds it.
-fn probe_libav(path: &Path) -> Result<Facts, MediaError> {
-    let mut input = open(path)?;
+/// What a file that libav opens holds: of `ProRes` RAW ([`crate::prores_raw`]), what its source
+/// says, or the refusal of `registry` where that source cannot be used (switched off, or a libav
+/// before FFmpeg 9, whose decoder cannot be developed from); of any other, as libav finds it.
+fn probe_libav(registry: &Registry, path: &Path) -> Result<Facts, MediaError> {
+    let input = open(path)?;
+    let codec = video_stream(&input)?
+        .and_then(|index| input.stream(index))
+        .map(|stream| stream.parameters().id());
+    if codec == Some(ff::codec::Id::PRORES_RAW) {
+        drop(input);
+        return match registry.route_media(path, Some(crate::prores_raw::CODEC)) {
+            Route::Raw(source) => Ok(source.probe(path)?.facts),
+            Route::Needs(known, problem) => Err(raw::needed(known, problem)),
+            Route::Libav => libav_facts(path),
+        };
+    }
+    facts_of(input, path)
+}
+
+/// What a file holds, as libav finds it, whatever reads its picture: the facts that the source of
+/// `ProRes` RAW starts from.
+pub(crate) fn libav_facts(path: &Path) -> Result<Facts, MediaError> {
+    facts_of(open(path)?, path)
+}
+
+/// What a file that libav opened (`input`, of the file at `path`) holds, as libav finds it.
+fn facts_of(mut input: Input, path: &Path) -> Result<Facts, MediaError> {
     let video = video_stream(&input)?;
     let audio = input
         .streams()

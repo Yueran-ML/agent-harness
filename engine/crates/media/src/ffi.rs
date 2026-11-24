@@ -1804,6 +1804,80 @@ pub(crate) fn light_frame(
     Ok(())
 }
 
+/// Have a decoder that is not open yet give its frames whole, with the crop that their codec
+/// says in their fields (`crop_left` and the others), and not cut: as a frame of `ProRes` RAW is
+/// to be developed, whose crop is of the developed picture and may begin at an odd site of its
+/// mosaic, which libav would cut at the nearest aligned column and so change its pattern.
+pub(crate) fn keep_crop(context: &mut ff::codec::Context) {
+    // SAFETY: the context is not open, so what it applies to its frames may be set.
+    unsafe {
+        (*context.as_mut_ptr()).apply_cropping = 0;
+    }
+}
+
+/// The crop that a decoded frame says, left, right, top and bottom, in pixels: what is to be cut
+/// from its edges, where its decoder was told to keep it ([`keep_crop`]); nothing where libav cut
+/// it already.
+pub(crate) fn crop(frame: &ff::frame::Video) -> crate::prores_raw::Crop {
+    // SAFETY: the fields are plain numbers of a frame that libav decoded; they are only read.
+    unsafe {
+        let frame = frame.as_ptr();
+        crate::prores_raw::Crop {
+            left: (*frame).crop_left,
+            right: (*frame).crop_right,
+            top: (*frame).crop_top,
+            bottom: (*frame).crop_bottom,
+        }
+    }
+}
+
+/// What a decoded frame of `ProRes` RAW says of its sensor and its colours, in its side data
+/// `AV_FRAME_DATA_RAW_COLOR_PARAMS` (`libavutil/raw_color_params.h`, libavcodec 63 and later),
+/// copied out as plain values; none of a frame that has no such side data, of side data shorter
+/// than the struct, or of side data of another codec.
+pub(crate) fn raw_colour(frame: &ff::frame::Video) -> Option<crate::prores_raw::ColourParams> {
+    use crate::prores_raw::{ColourParams, Ratio};
+    use ff::ffi::{av_frame_get_side_data, AVFrameSideDataType, AVRawColorParams};
+    let ratio = |of: ff::ffi::AVRational| Ratio {
+        num: of.num,
+        den: of.den,
+    };
+    // SAFETY: av_frame_get_side_data gives the side data of the frame of this type, or null; it
+    // lives as long as the frame, which is borrowed until this returns. Side data of this type
+    // is an AVRawColorParams that libav allocated (`av_raw_color_params_create_side_data`), whose
+    // size is checked against the struct of the bindings, made from the same header, before
+    // anything of it is read; its fields are only read, and its union as the member that its
+    // `type` says (1, `AV_RAW_COLOR_PARAMS_PRORES_RAW`), the type read as the number that it is.
+    unsafe {
+        let data = av_frame_get_side_data(
+            frame.as_ptr(),
+            AVFrameSideDataType::AV_FRAME_DATA_RAW_COLOR_PARAMS,
+        );
+        if data.is_null()
+            || (*data).data.is_null()
+            || (*data).size < std::mem::size_of::<AVRawColorParams>()
+        {
+            return None;
+        }
+        // The data of side data is allocated by libav, aligned for any struct.
+        #[allow(clippy::cast_ptr_alignment)]
+        let params = (*data).data.cast::<AVRawColorParams>().cast_const();
+        if number(&raw const (*params).type_) != 1 {
+            return None;
+        }
+        let prores = (*params).codec.prores_raw;
+        Some(ColourParams {
+            black: ratio((*params).black_level),
+            white: ratio((*params).white_level),
+            temperature: (*params).wb_cct,
+            red: ratio(prores.wb_red),
+            blue: ratio(prores.wb_blue),
+            matrix: prores.color_matrix.map(|row| row.map(ratio)),
+            gain: ratio(prores.gain),
+        })
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

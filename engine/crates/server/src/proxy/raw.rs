@@ -185,6 +185,7 @@ impl Develop<'_> {
                     settings: self.settings,
                     target: None,
                     cancel: None,
+                    best: false,
                 })
                 .map_err(|error| format!("the frame {frame} cannot be developed: {error}"))?;
             let picture = &developed.picture;

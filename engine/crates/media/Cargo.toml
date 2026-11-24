@@ -20,6 +20,9 @@ bench = false
 
 [dependencies]
 columbina-model = { path = "../model" }
+# The developing of camera raw that the engine does itself (`prores_raw`, and the mosaic of a
+# `NativePicture`): its mosaics, its sensors, and its developing on the processor and on the card.
+columbina-raw = { path = "../raw" }
 ffmpeg-next.workspace = true
 image.workspace = true
 kamadak-exif.workspace = true

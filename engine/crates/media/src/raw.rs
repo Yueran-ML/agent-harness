@@ -8,11 +8,11 @@
 //! - a plugin, a program apart from the engine that holds the library of the maker of a camera
 //!   ([`crate::plugin`]): Blackmagic RAW. Its frames come developed, as R'G'B'A;
 //! - `LibRaw`, in the engine: `CinemaDNG` and the raw files of photographs;
-//! - libav and the engine's own developing: `ProRes` RAW.
+//! - libav and the engine's own developing: `ProRes` RAW ([`crate::prores_raw`]).
 //!
-//! Only the first is written. The others are to implement the same two traits, and give
-//! pictures in what formats of [`crate::PictureFormat`] they then need (a mosaic), which
-//! whoever draws the picture tells by its format as it does for every other picture.
+//! The first and the third are written. The third gives its pictures as a mosaic
+//! ([`crate::PictureFormat::Mosaic`]), which whoever draws the picture tells by its format as
+//! it does for every other picture, and develops as it is uploaded.
 //!
 //! # Which source reads a file
 //!
@@ -22,6 +22,12 @@
 //! [`shared`] is the registry of the process, which [`crate::probe()`] asks before libav is given
 //! a file: a file that a source claims, or of a known format of camera raw, is never opened by
 //! libav, whoever asks.
+//!
+//! `ProRes` RAW is a `.mov` as ordinary video is, and is told by what it holds, not by its name:
+//! by the codec of its picture ([`crate::prores_raw::CODEC`]), which [`crate::probe()`] finds as
+//! it opens the file and which the facts of its media keep, so that it is routed by
+//! [`Registry::route_media`]. libav opens it (its sound and its timecode are libav's); its
+//! picture is read by its source, which libav decodes for.
 //!
 //! # Settings
 //!
@@ -486,6 +492,10 @@ pub struct RawRequest<'a> {
     pub target: Option<&'a str>,
     /// What cancels it.
     pub cancel: Option<&'a Cancel>,
+    /// Whether it is for a render, which takes the best of a source's ways of developing at its
+    /// tier where a source has more than one (Menon's demosaic of `ProRes` RAW at the whole size,
+    /// where a timeline that plays takes a faster one). A plugin is told nothing of it.
+    pub best: bool,
 }
 
 /// A frame of a clip, developed.
@@ -691,6 +701,8 @@ struct Sources {
 #[derive(Default)]
 pub struct Registry {
     sources: RwLock<Sources>,
+    /// Whether `ProRes` RAW is switched off: on as the engine starts.
+    prores_raw_off: AtomicBool,
 }
 
 impl Registry {
@@ -758,6 +770,43 @@ impl Registry {
             .find(|(id, _)| id == known.plugin)
             .map(|(_, why)| why.clone());
         Route::Needs(known, problem)
+    }
+
+    /// Switch the reading of `ProRes` RAW on or off: off, its files are refused as files whose
+    /// plugin cannot be used are, and its media is told unavailable.
+    pub fn set_prores_raw(&self, on: bool) {
+        self.prores_raw_off.store(!on, Ordering::Release);
+    }
+
+    /// Whether `ProRes` RAW is read (switched on, [`Registry::set_prores_raw`]).
+    #[must_use]
+    pub fn prores_raw_on(&self) -> bool {
+        !self.prores_raw_off.load(Ordering::Acquire)
+    }
+
+    /// What reads the file at a path whose picture is of the codec `codec`, as libav names it
+    /// (the codec of the facts of its media; none of a file whose picture is not known): what
+    /// [`Registry::route`] says by its name; where that is libav and the picture is `ProRes` RAW
+    /// ([`crate::prores_raw::CODEC`]), its source, or, where that cannot be used (switched off,
+    /// or libav before FFmpeg 9), nothing, with why ([`crate::prores_raw::route`]).
+    #[must_use]
+    pub fn route_media(&self, path: &Path, codec: Option<&str>) -> Route {
+        match self.route(path) {
+            Route::Libav if codec == Some(crate::prores_raw::CODEC) => crate::prores_raw::route(
+                self.prores_raw_on(),
+                crate::prores_raw::avcodec_major(),
+                crate::prores_raw::has_decoder(),
+            ),
+            route => route,
+        }
+    }
+
+    /// What reads the file of media: [`Registry::route_media`] of its path and the codec of its
+    /// picture.
+    #[must_use]
+    pub fn route_of(&self, media: &columbina_model::Media) -> Route {
+        let codec = media.facts.video.as_ref().map(|video| video.codec.as_str());
+        self.route_media(Path::new(&media.path), codec)
     }
 
     /// Open a file of camera raw, to develop its frames. This blocks.

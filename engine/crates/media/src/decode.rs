@@ -202,6 +202,11 @@ impl Decoded {
         color::of_frame(&self.raw)
     }
 
+    /// The frame as libav gave it.
+    pub(crate) fn raw(&self) -> &ff::frame::Video {
+        &self.raw
+    }
+
     /// Another of the same frame, which shares its memory.
     fn again(&self) -> Result<Self, MediaError> {
         Ok(Self {
@@ -275,6 +280,10 @@ impl Converter {
             return Err(MediaError::Unsupported(
                 "RGBA output exceeds the supported size".into(),
             ));
+        }
+        // A mosaic of ProRes RAW is developed as its file says, not interpolated by swscale.
+        if crate::prores_raw::is_mosaic(&decoded.raw) {
+            return crate::prores_raw::thumbnail(&decoded.raw, width, height);
         }
         let source = if ffi::on_device(decoded.raw.format()) {
             let copied = self.copied.get_or_insert_with(ff::frame::Video::empty);
@@ -775,6 +784,17 @@ impl VideoDecoder {
             ))
         };
         let mut decoder_of = ff::decoder::find(codec).ok_or_else(unsupported)?;
+        // The mosaic of ProRes RAW is decoded on the processor and developed on the card: its
+        // decoders of a card (Vulkan, VideoToolbox) are not those that the engine opens. Its
+        // crop is kept in the fields of its frames, to be developed (`prores_raw`).
+        if codec == ff::codec::Id::PRORES_RAW {
+            if device.is_some() {
+                return Err(Attempt::Hardware(
+                    "ProRes RAW is decoded on the processor".into(),
+                ));
+            }
+            ffi::keep_crop(&mut context);
+        }
         let hardware = if let Some(device) = device {
             // libdav1d, which libav prefers for AV1, decodes on no card; its own decoder does.
             if codec == ff::codec::Id::AV1 {
@@ -790,10 +810,11 @@ impl VideoDecoder {
             ffi::set_threads(&mut context, 1, false);
             Some((made, format))
         } else {
-            // ProRes frames are independent. Frame threading queues future frames before
-            // returning the one sought, then throws that work away at the next backward
-            // seek. Decode slices of the requested frame in parallel instead.
-            ffi::set_threads(&mut context, 0, codec != ff::codec::Id::PRORES);
+            // ProRes frames are independent, as are those of ProRes RAW. Frame threading queues
+            // future frames before returning the one sought, then throws that work away at the
+            // next backward seek. Decode slices of the requested frame in parallel instead.
+            let independent = matches!(codec, ff::codec::Id::PRORES | ff::codec::Id::PRORES_RAW);
+            ffi::set_threads(&mut context, 0, !independent);
             None
         };
         let opened = context

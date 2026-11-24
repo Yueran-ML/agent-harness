@@ -287,6 +287,7 @@ fn whoever_reads_sound_by_the_path_of_a_file_of_camera_raw_reads_it_through_its_
             settings: &settings,
             target: None,
             cancel: None,
+            best: false,
         })
         .unwrap();
     assert_eq!(

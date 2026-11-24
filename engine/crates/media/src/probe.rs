@@ -612,8 +612,28 @@ pub(crate) fn open(path: &Path) -> Result<Input, MediaError> {
     let mut options = ff::Dictionary::new();
     options.set("protocol_whitelist", "file");
     options.set("format_whitelist", &DEMUXERS.join(","));
-    ff::format::input_with_dictionary(&url, options)
-        .map_err(|error| MediaError::Open(error.to_string()))
+    let input = ff::format::input_with_dictionary(&url, options)
+        .map_err(|error| MediaError::Open(error.to_string()))?;
+    refuse_unread_prores_raw(&input, path)?;
+    Ok(input)
+}
+
+/// Refuse a file whose picture is `ProRes` RAW where its source cannot be used (switched off, or
+/// a libav before FFmpeg 9), as a file whose plugin cannot be used is: nothing of it is read
+/// through libav then, its picture or its sound, as nothing of a file of a plugin that is not
+/// installed is. Any other file is let through, whatever its streams are.
+fn refuse_unread_prores_raw(input: &Input, path: &Path) -> Result<(), MediaError> {
+    let prores_raw = input.streams().any(|stream| {
+        let parameters = stream.parameters();
+        parameters.medium() == Type::Video && parameters.id() == ff::codec::Id::PRORES_RAW
+    });
+    if !prores_raw {
+        return Ok(());
+    }
+    match raw::shared().route_media(path, Some(crate::prores_raw::CODEC)) {
+        Route::Needs(known, problem) => Err(raw::needed(known, problem)),
+        Route::Raw(_) | Route::Libav => Ok(()),
+    }
 }
 
 /// The index of the picture of a file, if it has one: the best stream of pictures that is not

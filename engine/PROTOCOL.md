@@ -9210,8 +9210,9 @@ or later (libavcodec 63), whose decoder makes the samples linear and says their 
 the switch `prores_raw` is on; else a file of it is refused as `media.import` refuses a file
 whose plugin cannot be used (`needs_plugin`, the message saying why: `it is switched off in the
 settings of camera raw`, or `it needs FFmpeg 9 (libavcodec 63 or later), …`), its media is
-`needs_plugin` in `raw.status` by the id and the name above, and an export of it is refused as
-above. Nothing ever writes ProRes RAW, no sidecar of it is read or written, and no proxy of it
+`needs_plugin` in `raw.status` by the id and the name above, nothing of the file is read (its
+picture, its thumbnails, its sound), as nothing of a file whose plugin is not installed is, and
+an export of it is refused as above. Nothing ever writes ProRes RAW, no sidecar of it is read or written, and no proxy of it
 is made (an export reads it at its whole size). Its tiers are `full` and `half` (libav decodes
 it at no smaller size, so a tier is a way of developing: `half` takes each 2 × 2 of the mosaic
 as a pixel; `full` interpolates along the direction of least change while a timeline plays and

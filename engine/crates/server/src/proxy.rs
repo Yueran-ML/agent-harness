@@ -477,7 +477,7 @@ impl Job {
             media: media.id.clone(),
             source: PathBuf::from(&media.path),
             digest: media.identity.digest.clone(),
-            video: media.facts.video.clone()?,
+            video: video.clone(),
             duration: media.facts.duration,
             checked: false,
             fresh: false,

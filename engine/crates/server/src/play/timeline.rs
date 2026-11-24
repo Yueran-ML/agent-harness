@@ -2326,7 +2326,7 @@ impl Worker {
             let mut keep = None;
             if let (Some(table), true) = (table.as_deref(), layer.fusion.is_some()) {
                 let scale = layer.transform.scale;
-                made = match self.cache.hit(table, &clip, frame, scale) {
+                made = match self.cache.hit(table, &clip, frame, scale, !self.status.playing) {
                     super::cache::Lookup::Made(made) => Some(made),
                     super::cache::Lookup::Absent => None,
                     // The readers may have been told not to read it: they are told again,

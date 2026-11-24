@@ -7434,7 +7434,8 @@ the engine fills none of them from the file. They are in every place that media 
 - `input`: a space, `bypass` (Bypass Color Management, p. 245) or `null` (the project's default,
   the menu's Project Default). It decides the input space over the file's metadata and the
   project's default, in the order of p. 228: camera raw (`prores_raw`, `braw`, `r3d`, `arriraw`)
-  is its maker's and cannot be set (`camera_raw`); a space set by hand; the file's metadata; the
+  is its maker's and cannot be set (`camera_raw`; `prores_raw`, which the engine develops itself,
+  is in `Rec.2020 Linear`, see Camera raw); a space set by hand; the file's metadata; the
   project's `input` (or `Rec.709 Gamma 2.4` under a preset), or `idt` in ACES.
 - `levels`: `auto`, `video`, `full` (Data Levels, pp. 221–222).
 - `lut`: the LUTs of the source clip (Applying LUTs to Source Clips, pp. 3409–3410: the 1D LUT ▸
@@ -9229,7 +9230,9 @@ A frame says one matrix, for the white that it was taken under: a temperature an
 gains by the engine's own reckoning (the white adapted as the file's white is, taken back through
 that matrix), which gives the gains of the file at its own temperature and no tint, and has not
 been compared with what Apple's software makes of the same numbers. The developed picture is
-linear light in the primaries of BT.2020.
+linear light in the primaries of BT.2020: under colour management its input space is
+`Rec.2020 Linear`, decided as camera raw (`basis` `camera_raw`, and not to be set by hand); in a
+project whose colour is not managed it is made Rec.709 Gamma 2.4, what is above its white cut.
 
 **How frames are read.** The timeline monitor and an export read camera raw through the same
 readers as every other media. A developed frame is kept by its media, the number of the frame,

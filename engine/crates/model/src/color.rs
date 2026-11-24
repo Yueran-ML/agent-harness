@@ -196,6 +196,12 @@ impl InputSpace {
         gamut: Gamut::CameraNative,
         gamma: Gamma::Linear,
     };
+    /// Camera raw that the engine develops itself ([`DEVELOPED_RAW_CODECS`]): linear light in
+    /// the primaries and the white of BT.2020, as photographs come in.
+    pub const DEVELOPED_RAW: Self = Self {
+        gamut: Gamut::Rec2020,
+        gamma: Gamma::Linear,
+    };
 
     /// Its name, as `DaVinci Resolve` names the spaces of its menus where it has one: `Rec.709
     /// Gamma 2.4`, `sRGB`, `Rec.2100 ST2084`, `Rec.2100 HLG`; else the name of its gamut and of
@@ -300,11 +306,17 @@ pub enum Basis {
 /// The codecs (as libav names them) of camera raw, which a maker's colour science debayers.
 pub const CAMERA_RAW_CODECS: [&str; 4] = ["prores_raw", "braw", "r3d", "arriraw"];
 
+/// The codecs of camera raw that the engine develops itself (`ProRes` RAW), into
+/// [`InputSpace::DEVELOPED_RAW`]: camera raw all the same, whose space is not set by hand.
+pub const DEVELOPED_RAW_CODECS: [&str; 1] = ["prores_raw"];
+
 /// The input colour space of the picture of media, and what decided it, as colour management
 /// decides it (p228–230):
 ///
 /// 1. camera raw ([`CAMERA_RAW_CODECS`]) is in its maker's space, [`InputSpace::CAMERA_RAW`],
-///    whatever else is said;
+///    whatever else is said; but that which the engine develops itself
+///    ([`DEVELOPED_RAW_CODECS`]) is in the space it is developed into,
+///    [`InputSpace::DEVELOPED_RAW`];
 /// 2. a space set by hand (`manual`) overrides the metadata and the default;
 /// 3. else the colour metadata of the file, where it says its primaries or its transfer: the
 ///    gamut of its primaries and the gamma of its transfer. Where it says one and not the
@@ -320,6 +332,9 @@ pub fn input_space(
     manual: Option<InputSpace>,
     default: InputSpace,
 ) -> (InputSpace, Basis) {
+    if DEVELOPED_RAW_CODECS.contains(&video.codec.as_str()) {
+        return (InputSpace::DEVELOPED_RAW, Basis::CameraRaw);
+    }
     if CAMERA_RAW_CODECS.contains(&video.codec.as_str()) {
         return (InputSpace::CAMERA_RAW, Basis::CameraRaw);
     }
@@ -537,12 +552,22 @@ mod tests {
         );
         assert_eq!(
             input_space(
-                &video("prores_raw", Some(nclc(1, 1, 1))),
+                &video("braw", Some(nclc(1, 1, 1))),
                 by_hand,
                 InputSpace::REC709
             ),
             (InputSpace::CAMERA_RAW, Basis::CameraRaw)
         );
+        // ProRes RAW, which the engine develops itself, is in the space it is developed into.
+        assert_eq!(
+            input_space(
+                &video("prores_raw", Some(nclc(1, 1, 1))),
+                by_hand,
+                InputSpace::REC709
+            ),
+            (InputSpace::DEVELOPED_RAW, Basis::CameraRaw)
+        );
+        assert_eq!(InputSpace::DEVELOPED_RAW.name(), "Rec.2020 Linear");
     }
 
     #[test]

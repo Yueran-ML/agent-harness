@@ -221,6 +221,25 @@ fn try_lock<T>(mutex: &Mutex<T>) -> Option<MutexGuard<'_, T>> {
     }
 }
 
+/// How long a frame drawn still waits for the store that another holds: longer than a write of
+/// an entry takes, and short enough that a store held for good does not stop the monitor.
+const PATIENCE: std::time::Duration = std::time::Duration::from_millis(500);
+
+/// `mutex` locked, once whoever holds it lets it go within [`PATIENCE`]; else nothing, and the
+/// monitor draws without it.
+fn lock_within_patience<T>(mutex: &Mutex<T>) -> Option<MutexGuard<'_, T>> {
+    let until = std::time::Instant::now() + PATIENCE;
+    loop {
+        if let Some(guard) = try_lock(mutex) {
+            return Some(guard);
+        }
+        if std::time::Instant::now() >= until {
+            return None;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(1));
+    }
+}
+
 /// What the cache has of a frame of a layer.
 pub(crate) enum Lookup {
     /// The picture of its composition, made before.

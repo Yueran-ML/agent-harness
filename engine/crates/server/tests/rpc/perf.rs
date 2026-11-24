@@ -62,6 +62,10 @@ const EDITS: usize = 20;
 const DRAG: Duration = Duration::from_secs(10);
 const TURNS: u32 = 60;
 
+/// The most turns of the wheel in a second, as a hand drags it: one a frame of a screen of 60 Hz.
+/// A turn that the engine answers sooner waits for its frame, as the desktop would.
+const FRAME: Duration = Duration::from_micros(16_667);
+
 /// How many frames of the main timeline are asked what they show.
 const FRAMES: i64 = 1000;
 
@@ -426,6 +430,11 @@ async fn drag(client: &mut Client, steps: &[Step], file: &Path, numbers: &mut Nu
         let held = journal_bytes(file);
         written += held.saturating_sub(journaled);
         journaled = held;
+        // The next turn comes with the next frame of the screen, not before.
+        let next = started + FRAME * turns;
+        if let Some(wait) = next.checked_duration_since(Instant::now()) {
+            tokio::time::sleep(wait).await;
+        }
     }
     let mut end = turn.clone();
     end["params"]["primaries"]["gain"]["y"] = json!(1.5);

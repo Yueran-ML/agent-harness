@@ -24,6 +24,11 @@ use crate::{color, ffi, timing, Hardware, MediaError, VideoDecoder};
 ///   opened. The facts of camera raw are those of [`raw::RawFacts::facts`]: its picture at its
 ///   whole size, the codec that its source names (`braw`), and no colours, which are those that
 ///   it is developed to.
+/// - A file whose picture is `ProRes` RAW (`prores_raw`, whatever its name) is opened by libav,
+///   and its facts are those of its source ([`crate::prores_raw`]): the picture of the size left
+///   of the crop of its first frame, in 16 bits, its sound and its timecode as libav reads them.
+///   Where that source cannot be used (switched off, or a libav before FFmpeg 9) it is refused
+///   as a file whose plugin cannot be used is ([`MediaError::NeedsPlugin`]).
 /// - The picture is the best stream of pictures that is not the cover of an album, and the
 ///   sound the best stream of sound that libav can decode, as libav ranks them. The facts of the
 ///   sound name the layout of its channels where the file gives one, and list every stream of

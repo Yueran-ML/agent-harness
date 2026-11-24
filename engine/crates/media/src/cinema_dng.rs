@@ -1010,11 +1010,10 @@ impl Frames {
                 .enumerate()
                 .max_by_key(|(_, (at, _))| at.abs_diff(last))
                 .map(|(index, _)| index);
-            match farthest {
-                Some(index) => {
-                    state.kept.remove(index);
-                }
-                None => break,
+            if let Some(index) = farthest {
+                state.kept.remove(index);
+            } else {
+                break;
             }
         }
     }

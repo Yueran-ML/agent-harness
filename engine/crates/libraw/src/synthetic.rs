@@ -182,15 +182,12 @@ impl Dng {
             long(50714, &[self.black]),
             long(50717, &[self.white]),
         ];
-        match &self.pattern {
-            Some((rows, columns, colours)) => {
-                tags.push(short(33421, &[*rows, *columns]));
-                tags.push(byte(33422, colours));
-            }
-            None => {
-                tags.push(short(33421, &[2, 2]));
-                tags.push(byte(33422, &self.cfa));
-            }
+        if let Some((rows, columns, colours)) = &self.pattern {
+            tags.push(short(33421, &[*rows, *columns]));
+            tags.push(byte(33422, colours));
+        } else {
+            tags.push(short(33421, &[2, 2]));
+            tags.push(byte(33422, &self.cfa));
         }
         if let Some((matrix, illuminant)) = &self.matrix_1 {
             tags.push(srational(50721, &matrix.concat()));

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# FFmpeg 8.1 for the jobs of the engine in .github/workflows/ci.yml, set up for the steps that
-# follow through GITHUB_ENV and GITHUB_PATH. ffmpeg-next 8.1 is for FFmpeg 8 (libavcodec 62),
-# and the FFmpeg of Ubuntu is older and that of Homebrew newer, so neither is taken.
+# FFmpeg 9.0 for the jobs of the engine in .github/workflows/ci.yml, set up for the steps that
+# follow through GITHUB_ENV and GITHUB_PATH. ffmpeg-next 9.1 is for FFmpeg 9 (libavcodec 63),
+# and the FFmpeg of Ubuntu is older, so it is not taken.
 #
 # Linux and Windows: two builds of BtbN (github.com/BtbN/FFmpeg-Builds), each checked against
 # the checksums of the release it is taken from.
@@ -11,8 +11,8 @@
 #   - The static GPL build, whose ffmpeg has libx264 and libx265 and makes the media of the
 #     tests. It comes first on PATH, so that `ffmpeg` and `ffprobe` are its own; it has no
 #     libraries that could be loaded in place of those of the LGPL build.
-# macOS: ffmpeg@8 of Homebrew, which pkg-config finds for the build and whose ffmpeg makes both
-# the media of the tests and the proxies.
+# macOS: ffmpeg of Homebrew (9.1; there is no ffmpeg@9), which pkg-config finds for the build and
+# whose ffmpeg makes both the media of the tests and the proxies.
 #
 # With FFMPEG_SH_PATH=none (the packaging of the desktop, Linux and Windows), neither build is put on
 # PATH or LD_LIBRARY_PATH: FFMPEG_DIR names the LGPL build, and COLUMBINA_TEST_FFMPEG the ffmpeg of
@@ -27,10 +27,10 @@ native() {
   if [ "$RUNNER_OS" = Windows ]; then cygpath -w "$1"; else printf '%s\n' "$1"; fi
 }
 
-# Unpack ffmpeg-n8.1-latest-<platform>-<flavor>-8.1 of the release into $root/<flavor>.
+# Unpack ffmpeg-n9.0-latest-<platform>-<flavor>-9.0 of the release into $root/<flavor>.
 fetch() {
   local flavor=$1 name file attempt
-  name="ffmpeg-n8.1-latest-$platform-$flavor-8.1"
+  name="ffmpeg-n9.0-latest-$platform-$flavor-9.0"
   file="$name.$archive"
   # The release is made anew each day: checksums and an asset read while it is replaced may
   # not agree, and are read again a little later.
@@ -94,16 +94,15 @@ case "$RUNNER_OS" in
   macOS)
     # pkgconf is there already on the images of GitHub; asked for so that it is sure to be.
     HOMEBREW_NO_INSTALL_CLEANUP=1 HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK=1 \
-      brew install --quiet ffmpeg@8 pkgconf
-    prefix="$(brew --prefix ffmpeg@8)"
+      brew install --quiet ffmpeg pkgconf
+    prefix="$(brew --prefix ffmpeg)"
     include="$prefix/include"
     making="$prefix/bin/ffmpeg"
-    # ffmpeg@8 is keg-only: neither pkg-config nor PATH finds it by itself, and it is to be
-    # found before an ffmpeg of Homebrew that may be there too.
+    # Its pkgconfig and bin go first, so that it is found before any other FFmpeg that may be there.
     search="$prefix/lib/pkgconfig${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}"
     found="$(PKG_CONFIG_PATH="$search" pkg-config --modversion libavcodec)"
-    if [ "${found%%.*}" != 62 ]; then
-      echo "::error::pkg-config finds libavcodec $found, and ffmpeg-next 8.1 is for 62 (FFmpeg 8)"
+    if [ "${found%%.*}" != 63 ]; then
+      echo "::error::pkg-config finds libavcodec $found, and ffmpeg-next 9.1 is for 63 (FFmpeg 9)"
       exit 1
     fi
     echo "PKG_CONFIG_PATH=$search" >> "$GITHUB_ENV"
@@ -119,8 +118,8 @@ case "$RUNNER_OS" in
 esac
 
 major="$(awk '$2 == "LIBAVCODEC_VERSION_MAJOR" { print $3 }' "$include/libavcodec/version_major.h")"
-if [ "$major" != 62 ]; then
-  echo "::error::libavcodec of $include is $major, and ffmpeg-next 8.1 is for 62 (FFmpeg 8)"
+if [ "$major" != 63 ]; then
+  echo "::error::libavcodec of $include is $major, and ffmpeg-next 9.1 is for 63 (FFmpeg 9)"
   exit 1
 fi
 version="$("$making" -hide_banner -version)"

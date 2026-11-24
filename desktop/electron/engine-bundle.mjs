@@ -4,7 +4,7 @@
 //
 // Where they are taken from, each named by an argument of package.mjs or else by a variable:
 //   --engine-build=<dir>  COLUMBINA_ENGINE_BUILD  the build of engine/, by default engine/target/release
-//   --ffmpeg=<dir>        COLUMBINA_FFMPEG_LGPL   the LGPL shared build of FFmpeg 8.1 (with bin/ and
+//   --ffmpeg=<dir>        COLUMBINA_FFMPEG_LGPL   the LGPL shared build of FFmpeg 9.0 (with bin/ and
 //                                                 LICENSE.txt, as BtbN's), by default FFMPEG_DIR
 //   --dxc=<dir>           COLUMBINA_DXC           a folder with dxcompiler.dll and dxil.dll, by default
 //                                                 Redist\D3D\x64 of the Windows SDK; `none` for none
@@ -32,14 +32,14 @@
 // (`GPL version …`, `nonfree and unredistributable`) is refused, and so is an ffmpeg whose
 // `-buildconf` has --enable-gpl or --enable-nonfree, or whose `-L` is not the LGPL's.
 //
-// macOS and Linux. The engine of macOS is built in CI against ffmpeg@8 of Homebrew, which is
+// macOS and Linux. The engine of macOS is built in CI against the ffmpeg of Homebrew, which is
 // configured with --enable-gpl, and is not to be shipped: the engine is left out of the package of
 // macOS (the view of the studio is not supported there yet, and the application says it has no
-// engine). To bring it, the engine has to be built against an LGPL build of FFmpeg 8.1 for macOS
+// engine). To bring it, the engine has to be built against an LGPL build of FFmpeg 9.0 for macOS
 // (one configured without --enable-gpl and --enable-nonfree; BtbN makes none for macOS), and
-// resources/engine would hold `columbina-engine`, `ffmpeg`, and libavcodec.62.dylib,
-// libavformat.62.dylib, libavutil.60.dylib, libswscale.9.dylib, libswresample.6.dylib (plus
-// libavfilter.11 and libavdevice.62 for ffmpeg), each with an install name of
+// resources/engine would hold `columbina-engine`, `ffmpeg`, and libavcodec.63.dylib,
+// libavformat.63.dylib, libavutil.61.dylib, libswscale.10.dylib, libswresample.7.dylib (plus
+// libavfilter.12 and libavdevice.63 for ffmpeg), each with an install name of
 // @loader_path/<name>, found with `otool -L`, and signed with the application. On Linux (no package
 // is made yet) the same names end in .so.<major>, found with `readelf -d`, with an RPATH of $ORIGIN.
 import { spawnSync } from 'node:child_process';
@@ -72,7 +72,7 @@ const WINDOWS_LIBRARIES = new Set([
   'shlwapi.dll', 'user32.dll', 'userenv.dll', 'usp10.dll', 'uxtheme.dll', 'version.dll', 'winmm.dll', 'ws2_32.dll',
 ]);
 
-/** The libraries of FFmpeg, each of which says its license: libavcodec of avcodec-62.dll. */
+/** The libraries of FFmpeg, each of which says its license: libavcodec of avcodec-63.dll. */
 const FFMPEG_LIBRARY = /^(avcodec|avformat|avutil|avfilter|avdevice|swscale|swresample|postproc)-\d+\.dll$/i;
 const LGPL = new Set(['LGPL version 2.1 or later', 'LGPL version 3 or later']);
 
@@ -221,7 +221,7 @@ export function lgplConfiguration(ffmpeg) {
 
 /** The notice of FFmpeg that only the build can tell: its version, where its source is, how it was configured. */
 function ffmpegNotice(versionLine, options) {
-  // n8.1.3-24-g92611900bb-20261025: the release tag n8.1.3, 24 commits after it, at commit 92611900bb.
+  // n9.0.2-62-gac1c6e003f-20261123: the release tag n9.0.2, 62 commits after it, at commit ac1c6e003f.
   const described = /^ffmpeg version (\S+)/.exec(versionLine)?.[1] ?? 'unknown';
   const revision = /^(n[\d.]+)(?:-(\d+)-g([0-9a-f]+))?/.exec(described);
   const where = revision
@@ -229,6 +229,8 @@ function ffmpegNotice(versionLine, options) {
       ? `commit \`${revision[3]}\`, ${revision[2]} commits after the tag \`${revision[1]}\` on its release branch: https://github.com/FFmpeg/FFmpeg/commit/${revision[3]} (the same as git://source.ffmpeg.org/ffmpeg.git)`
       : `the tag \`${revision[1]}\`: https://github.com/FFmpeg/FFmpeg/tree/${revision[1]}`
     : 'the revision in the version line above, in https://git.ffmpeg.org/ffmpeg.git';
+  // The release branch of BtbN's build: 9.0 of n9.0.2.
+  const branch = /^n(\d+\.\d+)/.exec(described)?.[1];
   const extra = options.find((option) => option.startsWith('--extra-version='))?.slice('--extra-version='.length);
   return [
     '## This build of FFmpeg',
@@ -236,7 +238,7 @@ function ffmpegNotice(versionLine, options) {
     `\`ffmpeg -version\` of the files in this folder says: \`${versionLine.trim()}\``,
     '',
     `- The source of FFmpeg that it is built from is ${where}.`,
-    `- It is the \`win64-lgpl-shared-8.1\` build of BtbN${extra ? ` made on ${extra.slice(0, 4)}-${extra.slice(4, 6)}-${extra.slice(6, 8)}` : ''}: the scripts that`,
+    `- It is the \`win64-lgpl-shared${branch ? `-${branch}` : ''}\` build of BtbN${extra ? ` made on ${extra.slice(0, 4)}-${extra.slice(4, 6)}-${extra.slice(6, 8)}` : ''}: the scripts that`,
     '  built it, and with them the sources and versions of the libraries that its `--enable-lib…` options',
     '  link into the DLLs, are https://github.com/BtbN/FFmpeg-Builds (`scripts.d/`), as they were on that day.',
     '- It is configured (`ffmpeg -hide_banner -buildconf`) with:',
@@ -336,7 +338,7 @@ export function locateEngine({ desktop, args = process.argv.slice(2), platform =
   if (!layout) throw new Error(`There is no layout of the engine for ${platform}.`);
   if (layout.todo) {
     const why = platform === 'darwin'
-      ? 'the engine of macOS is built against ffmpeg@8 of Homebrew, a GPL build, which is not shipped; it needs an LGPL build of FFmpeg 8.1 for macOS first (see electron/engine-bundle.mjs). The view of the studio is not supported on macOS yet.'
+      ? 'the engine of macOS is built against the ffmpeg of Homebrew, a GPL build, which is not shipped; it needs an LGPL build of FFmpeg 9.0 for macOS first (see electron/engine-bundle.mjs). The view of the studio is not supported on macOS yet.'
       : `packages of ${layout.todo} bring no engine yet.`;
     return { skipped: why };
   }
@@ -348,7 +350,7 @@ export function locateEngine({ desktop, args = process.argv.slice(2), platform =
     throw new Error(`There is no engine at ${engine}. Build it (cargo build --release --locked --package columbina-server --bin columbina-engine in engine/), or name its folder with --engine-build= or COLUMBINA_ENGINE_BUILD.`);
   }
   if (!ffmpegRoot) {
-    throw new Error('There is no FFmpeg to bring with the engine: name the LGPL shared build of FFmpeg 8.1 that it is built with by --ffmpeg=, COLUMBINA_FFMPEG_LGPL or FFMPEG_DIR.');
+    throw new Error('There is no FFmpeg to bring with the engine: name the LGPL shared build of FFmpeg 9.0 that it is built with by --ffmpeg=, COLUMBINA_FFMPEG_LGPL or FFMPEG_DIR.');
   }
   const root = path.resolve(ffmpegRoot);
   const ffmpegBin = path.join(root, layout.libraries);

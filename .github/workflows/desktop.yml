@@ -6,8 +6,8 @@ name: Desktop
 # the packages with the run for a week, without a release. The package on PyPI is not touched.
 #
 # The package of Windows brings the engine of the studio, built here, with the LGPL shared build of
-# FFmpeg 8.1 of BtbN that it is built with (see desktop/electron/engine-bundle.mjs). The package
-# of macOS brings none for now: the engine of macOS is built against ffmpeg@8 of Homebrew, a GPL
+# FFmpeg 9.0 of BtbN that it is built with (see desktop/electron/engine-bundle.mjs). The package
+# of macOS brings none for now: the engine of macOS is built against the ffmpeg of Homebrew, a GPL
 # build, which is not to be shipped, and the view of the studio is not supported there yet.
 on:
   push:
@@ -72,7 +72,7 @@ jobs:
       # (FFMPEG_DIR), checked against the checksums of its release as for the engine of CI; and a
       # GPL build, which only makes the film that the engine of the package is tried with
       # (COLUMBINA_TEST_FFMPEG) and is not packaged. Neither is put on PATH.
-      - name: FFmpeg 8.1
+      - name: FFmpeg 9.0
         if: runner.os == 'Windows'
         run: bash ../.github/scripts/ffmpeg.sh
         env:

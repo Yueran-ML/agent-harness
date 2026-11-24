@@ -46,8 +46,8 @@ function fail(why) {
 // What the folder holds: no more, no less.
 const withDxc = process.env.COLUMBINA_DXC?.toLowerCase() !== 'none';
 const expected = [
-  'THIRD_PARTY_ENGINE.md', 'avcodec-62.dll', 'avdevice-62.dll', 'avfilter-11.dll', 'avformat-62.dll', 'avutil-60.dll',
-  'columbina-engine.exe', 'ffmpeg.exe', 'licenses', 'swresample-6.dll', 'swscale-9.dll', ...(withDxc ? DXC_FILES : []),
+  'THIRD_PARTY_ENGINE.md', 'avcodec-63.dll', 'avdevice-63.dll', 'avfilter-12.dll', 'avformat-63.dll', 'avutil-61.dll',
+  'columbina-engine.exe', 'ffmpeg.exe', 'licenses', 'swresample-7.dll', 'swscale-10.dll', ...(withDxc ? DXC_FILES : []),
 ].sort();
 const found = (await readdir(folder).catch(() => fail(`there is no ${folder}`))).sort();
 if (JSON.stringify(found) !== JSON.stringify(expected)) fail(`it holds ${found.join(', ')}, and not ${expected.join(', ')}`);

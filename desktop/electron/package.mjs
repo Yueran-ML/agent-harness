@@ -6,7 +6,7 @@
 // On Windows the engine of the studio comes along too, with the LGPL FFmpeg that it is built with
 // (see engine-bundle.mjs): its build is engine/target/release, or --engine-build=<dir>, and the
 // FFmpeg is --ffmpeg=<dir>, else COLUMBINA_FFMPEG_LGPL, else FFMPEG_DIR, as in
-// `npm run package -- --ffmpeg=F:\toolchain\ffmpeg-lgpl-8.1`. Beside it go dxcompiler.dll and
+// `npm run package -- --ffmpeg=F:\toolchain\ffmpeg-lgpl-9.0`. Beside it go dxcompiler.dll and
 // dxil.dll of Microsoft's DXC, of the Windows SDK installed, else of --dxc=<dir> or COLUMBINA_DXC
 // (--dxc=none for none: the engine then compiles its shaders with FXC). The OpenColorIO that the
 // engine is linked with is named by OCIO_DIR, as for its build, or --ocio=<dir>: its notices go

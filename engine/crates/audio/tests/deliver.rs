@@ -669,7 +669,7 @@ fn ffmpeg_program() -> Option<String> {
 
 /// [`ffmpeg_program`], without the requirement.
 fn any_ffmpeg() -> Option<String> {
-    let lgpl = r"F:\agent harness\_review\toolchain\ffmpeg-lgpl-8.1\bin\ffmpeg.exe";
+    let lgpl = r"F:\agent harness\_review\toolchain\ffmpeg-lgpl-9.0\bin\ffmpeg.exe";
     let program = std::env::var("FFMPEG").unwrap_or_else(|_| {
         if std::path::Path::new(lgpl).exists() {
             lgpl.to_owned()

@@ -1067,7 +1067,7 @@ fn a_minute_of_mono_takes_less_than_a_second_and_a_half() {
 #[ignore = "runs ffmpeg; recorded, not judged"]
 fn beside_ffmpeg_afftdn() {
     let ffmpeg = std::env::var("COLUMBINA_FFMPEG").unwrap_or_else(|_| {
-        r"F:\agent harness\_review\toolchain\ffmpeg-lgpl-8.1\bin\ffmpeg.exe".to_owned()
+        r"F:\agent harness\_review\toolchain\ffmpeg-lgpl-9.0\bin\ffmpeg.exe".to_owned()
     });
     let frames = 10 * RATE as usize;
     let (input, clean) = voice_over(&white(11, 0.01, frames));

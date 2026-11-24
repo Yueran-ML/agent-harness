@@ -16,11 +16,11 @@ linked with it, and the Rust crates in the engine.
 
 ## FFmpeg
 
-`avcodec-62.dll`, `avformat-62.dll`, `avutil-60.dll`, `swresample-6.dll`, `swscale-9.dll`,
-`avfilter-11.dll`, `avdevice-62.dll` and `ffmpeg.exe` are FFmpeg (https://ffmpeg.org),
+`avcodec-63.dll`, `avformat-63.dll`, `avutil-61.dll`, `swresample-7.dll`, `swscale-10.dll`,
+`avfilter-12.dll`, `avdevice-63.dll` and `ffmpeg.exe` are FFmpeg (https://ffmpeg.org),
 copyright (c) 2000-2026 the FFmpeg developers. FFmpeg is a trademark of Fabrice Bellard.
 
-- **Which build.** The `win64-lgpl-shared` build of FFmpeg 8.1 made by BtbN
+- **Which build.** The `win64-lgpl-shared` build of FFmpeg 9.0 made by BtbN
   (https://github.com/BtbN/FFmpeg-Builds). It is configured with `--enable-version3` and with
   neither `--enable-gpl` nor `--enable-nonfree`. The packaging checks that its `ffmpeg
   -buildconf` says so.
@@ -32,9 +32,9 @@ copyright (c) 2000-2026 the FFmpeg developers. FFmpeg is a trademark of Fabrice 
   `avcodec`, `avformat`, `avutil`, `swresample` and `swscale`. Windows loads them by name from this
   folder when the engine starts. `ffmpeg.exe` is a separate program that the engine runs to make
   proxies of media; it also loads `avfilter` and `avdevice`.
-- **Replacing them.** You may replace these files with your own build of FFmpeg 8.1, modified or
-  not, as long as it keeps the same names and interface (libavcodec 62, libavformat 62, libavutil
-  60, libswresample 6, libswscale 9). The engine uses whatever libraries lie in this folder. The
+- **Replacing them.** You may replace these files with your own build of FFmpeg 9.0, modified or
+  not, as long as it keeps the same names and interface (libavcodec 63, libavformat 63, libavutil
+  61, libswresample 7, libswscale 10). The engine uses whatever libraries lie in this folder. The
   `ffmpeg` that makes proxies may also be named by its full path with the variable
   `COLUMBINA_PROXY_FFMPEG`.
 - **Source.** The exact revision of FFmpeg is given below under *This build of FFmpeg*. Its source

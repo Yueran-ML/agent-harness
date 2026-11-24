@@ -20,7 +20,7 @@ interprocess = { version = "2", features = ["tokio"] }
 memchr = "2"
 sha2 = "0.10"
 # libav (FFmpeg's libraries), linked against an LGPL shared build: see crates/media.
-ffmpeg-next = { version = "8.1", default-features = false, features = ["codec", "format", "software-resampling", "software-scaling"] }
+ffmpeg-next = { version = "9.1", default-features = false, features = ["codec", "format", "software-resampling", "software-scaling"] }
 # The sound of the transport (crates/server): WASAPI on Windows, Core Audio on macOS, ALSA on Linux.
 cpal = "=0.18.2"
 # The graph of the sound (crates/audio): the transforms of Fourier, planned before the sound runs,

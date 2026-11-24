@@ -146,7 +146,7 @@ pub(super) async fn ended(client: &mut Client, method: &str, job: &Value) -> (Va
 /// The integrated loudness and the true peak that LGPL ffmpeg's `ebur128` reads of `path`
 /// (convention 5), if an ffmpeg runs.
 fn ffmpeg_reads(path: &Path) -> Option<(f64, f64)> {
-    let lgpl = r"F:\agent harness\_review\toolchain\ffmpeg-lgpl-8.1\bin\ffmpeg.exe";
+    let lgpl = r"F:\agent harness\_review\toolchain\ffmpeg-lgpl-9.0\bin\ffmpeg.exe";
     let program = std::env::var("FFMPEG").unwrap_or_else(|_| {
         if Path::new(lgpl).exists() {
             lgpl.to_owned()

@@ -103,8 +103,8 @@ columbina-engine --project <DIR> [--headless] [--idle-seconds <N>] [--no-proxies
   out and counted (`audio_capture_dropped`, below).
 
 - The engine reads media with libav (FFmpeg's libraries, an LGPL shared build), which it finds
-  beside itself or on `PATH`: on Windows `avcodec-62.dll`, `avformat-62.dll`, `avutil-60.dll`,
-  `swscale-9.dll` (and `swresample-6.dll`, which they may use). Without them it cannot start
+  beside itself or on `PATH`: on Windows `avcodec-63.dll`, `avformat-63.dll`, `avutil-61.dll`,
+  `swscale-10.dll` (and `swresample-7.dll`, which they may use). Without them it cannot start
   (on Windows it ends at once with `0xc0000135`).
 - To make proxies (below), an engine that is not `--headless` runs the `ffmpeg` of the same LGPL
   build, the first of: the file that `COLUMBINA_PROXY_FFMPEG` names, if it is an **absolute**
@@ -8189,7 +8189,7 @@ Whichever it is, the terminal `render.progress` of a film of PQ carries `light`:
 `{"max_cll", "max_fall", "written": {"max_cll", "max_fall"}, "stream"}`: what was measured of
 the frames written, what the file says, and whether the encoder was told it before the first
 frame (`stream`). Which encoders then write it into the stream is theirs to say: NVENC (HEVC
-and AV1), Quick Sync, AMF and SVT-AV1 are given it as FFmpeg 8.1 has them read it.
+and AV1), Quick Sync, AMF and SVT-AV1 are given it as FFmpeg 9.0 has them read it.
 
 **HDR Vivid.** `hdr.vivid` writes the dynamic metadata of HDR Vivid (T/UWA 005.1-2022 of the UHD
 World Association, first of CUVA) into the film: of an output of PQ, written as `hevc` in 10

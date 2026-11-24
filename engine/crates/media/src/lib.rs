@@ -72,7 +72,7 @@
 //!
 //! # Linking
 //!
-//! libav is linked dynamically: an LGPL shared build of FFmpeg 8.1 (avformat, avcodec, avutil,
+//! libav is linked dynamically: an LGPL shared build of FFmpeg 9.0 (avformat, avcodec, avutil,
 //! swscale and swresample). To build, `FFMPEG_DIR` names the build on Windows (its `include`
 //! and `lib`), and pkg-config finds it elsewhere; `LIBCLANG_PATH` names libclang for the
 //! bindings. To run,

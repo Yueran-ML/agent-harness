@@ -452,7 +452,7 @@ impl Transport {
                 if matches!(action, Some(Action::Loop { .. } | Action::PlayRange { .. })) =>
             {
                 return Err(Fault::params(format!(
-                    "{method} is of the timeline monitor: the source monitor neither loops nor                      plays a range"
+                    "{method} is of the timeline monitor: the source monitor neither loops nor plays a range"
                 ))
                 .with_data(json!({"reason":"monitor"})));
             }

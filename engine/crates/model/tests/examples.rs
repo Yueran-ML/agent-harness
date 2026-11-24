@@ -1517,7 +1517,7 @@ fn photo_examples() -> Vec<(&'static str, Vec<Op>, Op)> {
             })),
         ),
         (
-            "set_version of the last preset applied, of a slider and a node, as applying it              keeps it",
+            "set_version of the last preset applied, of a slider and a node, as applying it keeps it",
             photos_then(graded_photo()),
             applied_preset(),
         ),

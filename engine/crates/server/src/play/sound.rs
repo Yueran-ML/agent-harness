@@ -1430,7 +1430,7 @@ mod tests {
         louder.timelines[0].tracks[6].clips[0].pan = 0.3.into();
         assert_eq!(playback.changed(&Arc::new(louder), 0), Heard::Set(2));
         println!(
-            "sixteen tracks: the first sound {:.0} ms after the start, a graph swapped in {:.0} ms              after the change",
+            "sixteen tracks: the first sound {:.0} ms after the start, a graph swapped in {:.0} ms after the change",
             start.as_secs_f64() * 1000.0,
             swap.as_secs_f64() * 1000.0
         );

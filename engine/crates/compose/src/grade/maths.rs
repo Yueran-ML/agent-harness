@@ -9,7 +9,7 @@
     clippy::float_cmp,
     clippy::many_single_char_names,
     clippy::manual_midpoint,
-    reason = "the maths of the shader, line for line: exact comparisons with neutral settings,               and the short names of the formulas"
+    reason = "the maths of the shader, line for line: exact comparisons with neutral settings, and the short names of the formulas"
 )]
 
 use std::f32::consts::{PI, TAU};

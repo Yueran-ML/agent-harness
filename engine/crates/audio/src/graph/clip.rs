@@ -214,7 +214,7 @@ pub fn resampled(channels: &[&[f32]], index: usize, phase: f64, cutoff: f64, out
     clippy::cast_possible_truncation,
     clippy::cast_precision_loss,
     clippy::float_cmp,
-    reason = "normalized audio samples are f32; filter taps are at most LONGEST from the centre;               the exact unity-rate, integer-phase case must preserve PCM samples"
+    reason = "normalized audio samples are f32; filter taps are at most LONGEST from the centre; the exact unity-rate, integer-phase case must preserve PCM samples"
 )]
 pub(crate) fn resampled_with(
     channels: &[&[f32]],

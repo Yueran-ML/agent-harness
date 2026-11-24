@@ -2404,13 +2404,20 @@ class Engine:
         """
         return _whole(await self._call("timeline.duration", {"timeline": timeline}), "frames")
 
-    async def inspected(self, paths: Sequence[Path]) -> list[dict[str, Any]]:
+    async def inspected(
+        self, paths: Sequence[Path], *, stills: bool = False
+    ) -> list[dict[str, Any]]:
         """Read source identities and facts without changing the project or history.
 
         The returned media have empty ids and can be added alongside a timeline in one
-        transaction. This allows a whole legacy migration to be undone in one step.
+        transaction. This allows a whole legacy migration to be undone in one step. With
+        ``stills``, the raw files of cameras, DNGs among them, are read as photographs, never
+        as frames of CinemaDNG.
         """
-        said = await self._call("media.inspect", {"paths": [str(path) for path in paths]})
+        params: dict[str, Any] = {"paths": [str(path) for path in paths]}
+        if stills:
+            params["stills"] = True
+        said = await self._call("media.inspect", params)
         items = said.get("media")
         if not isinstance(items, list) or not all(
             isinstance(item, dict) for item in cast("list[object]", items)

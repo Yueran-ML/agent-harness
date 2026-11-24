@@ -62,8 +62,14 @@ class PhotoStudio:
         """Return the revision and the project."""
         return len(self.transactions), copy.deepcopy(self.state)
 
-    async def inspected(self, paths: Sequence[Path]) -> list[dict[str, Any]]:
-        """Read files as media, refusing all where one cannot be read."""
+    async def inspected(
+        self, paths: Sequence[Path], *, stills: bool = False
+    ) -> list[dict[str, Any]]:
+        """Read files as media, refusing all where one cannot be read.
+
+        As stills or not alike: every file of ``STILLS`` is a still here.
+        """
+        del stills
         self.inspections.append(list(paths))
         for path in paths:
             ending = path.suffix.casefold()

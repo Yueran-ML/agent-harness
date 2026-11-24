@@ -278,8 +278,13 @@ class Studio(Protocol):
         """Return the revision and the project."""
         ...
 
-    async def inspected(self, paths: Sequence[Path]) -> list[dict[str, Any]]:
-        """Read files as media, with empty ids, changing nothing."""
+    async def inspected(
+        self, paths: Sequence[Path], *, stills: bool = False
+    ) -> list[dict[str, Any]]:
+        """Read files as media, with empty ids, changing nothing.
+
+        With ``stills``, raw files are read as photographs (a DNG never as a frame of CinemaDNG).
+        """
         ...
 
     async def apply(self, ops: Sequence[Mapping[str, Any]]) -> Applied:
@@ -421,7 +426,7 @@ async def _read(
     remaining = [path for key, path in wanted.items() if key in there]
     while remaining:
         try:
-            items = await studio.inspected(remaining)
+            items = await studio.inspected(remaining, stills=True)
         except EngineError as error:
             data = error.data or {}
             named = data.get("path")

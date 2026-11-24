@@ -2748,8 +2748,9 @@ export interface PageMethods {
   // set of the developing of a clip with what its source lets be set.
   'raw.status': RawStatus;
   'raw.get': RawGot;
-  // Whether the sidecars of camera raw are written beside their files as the settings of media change (PROTOCOL.md, "Camera raw").
-  'raw.configure': { sidecars: boolean };
+  // Whether the sidecars of camera raw are written beside their files as the settings of media change, and whether ProRes RAW is
+  // read (PROTOCOL.md, "Camera raw"); an engine of before the switch of ProRes RAW answers no `prores_raw`.
+  'raw.configure': { sidecars: boolean; prores_raw?: boolean };
   // Work done unasked and the room of the caches of the project (PROTOCOL.md, "Render cache"): the page tells the engine whether
   // the user is there, pauses that work, and shows and cleans what the caches hold.
   'app.presence': BackgroundState;

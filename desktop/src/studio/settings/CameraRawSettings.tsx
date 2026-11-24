@@ -11,22 +11,26 @@ import '../color/cameraRaw.css';
 /**
  * The Camera Raw panel of the Project Settings (Reference Manual 20, p. 166; plan of phase 6, R7):
  * the defaults that the project sets for each source of camera raw, made of the settings that its
- * plugin describes, as the palette's are; whether the engine writes sidecars beside the files; and
- * the plugins installed, as `plugins.list` lists them, with Rescan, which reads their folder again
- * and asks the engine again which media can be read (`raw.status`).
+ * plugin describes, as the palette's are; whether the engine writes sidecars beside the files;
+ * whether it reads ProRes RAW, which it decodes through FFmpeg's decoder (`rawProRes.ts`); and the
+ * plugins installed, as `plugins.list` lists them, with Rescan, which reads their folder again and
+ * asks the engine again which media can be read (`raw.status`).
  *
  * The defaults and the switch are edits of the window's draft, sent when Save is clicked: the
  * defaults as `set_raw_default` in the one transaction of Save, the switch as a preference of this
  * computer. A plugin that was not started yet has said nothing of its settings: Load plugin
  * settings starts those that can be used (`plugins.list` with `start`), which may take a while.
  */
-export function CameraRawSettings({ bridge, defaults, onDefault, sidecars, onSidecars }: {
+export function CameraRawSettings({ bridge, defaults, onDefault, sidecars, onSidecars, proresRaw, onProResRaw }: {
   bridge: Pick<EngineBridge, 'call'>;
   /** What the project sets for each source, as the draft has it. */
   defaults: Readonly<Record<string, CameraRaw>>;
   onDefault: (source: string, raw: CameraRaw | null) => void;
   sidecars: boolean;
   onSidecars: (on: boolean) => void;
+  /** Whether ProRes RAW is read, as the draft has it; the switch is shown where it is given. */
+  proresRaw?: boolean;
+  onProResRaw?: (on: boolean) => void;
 }) {
   const words = useWords();
   const labels = words.label.studio.cameraRaw;
@@ -66,6 +70,13 @@ export function CameraRawSettings({ bridge, defaults, onDefault, sidecars, onSid
         <span>{labels.sidecars}</span>
       </label>
       <p className="caption project-setting-hint">{said.sidecars}</p>
+      {proresRaw !== undefined && onProResRaw !== undefined && <>
+        <label className="project-setting project-check" data-test="setting-raw-prores">
+          <input type="checkbox" checked={proresRaw} onChange={event => onProResRaw(event.target.checked)} data-test="raw-prores" />
+          <span>{labels.proresRaw}</span>
+        </label>
+        <p className="caption project-setting-hint">{said.proresRaw}</p>
+      </>}
     </section>
 
     <section aria-label={labels.plugins}>

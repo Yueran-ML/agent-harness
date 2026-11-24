@@ -25,10 +25,18 @@ export function rawProblem(states: RawStates, media: string | null | undefined):
   return state === undefined || (state.state === 'available' && state.sound === undefined) ? null : state;
 }
 
+/**
+ * The name of what reads a medium of camera raw, as it is shown: ProRes RAW, which the engine reads itself through FFmpeg's
+ * decoder, in the words of the language, the decoder named (the author's answer of the plan of phase 6); a plugin by its own name.
+ */
+export function rawSourceName(words: Messages, plugin: { id: string; name: string }): string {
+  return plugin.id === 'prores-raw' ? words.label.studio.cameraRaw.proresRawName : plugin.name;
+}
+
 /** What the mark of a medium that cannot be read says when pointed at: its plugin by name, and why, in the engine's words where it gave some. */
 export function rawTooltip(words: Messages, state: RawMediaState): string {
   const why = state.state === 'available' && state.sound ? state.sound.message : state.message ?? state.reason ?? rawLabel(words, state);
-  return `${state.plugin.name} · ${why}`;
+  return `${rawSourceName(words, state.plugin)} · ${why}`;
 }
 
 /** The few words of the mark: what is wrong, by the state. */

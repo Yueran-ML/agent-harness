@@ -98,4 +98,20 @@ describe('the Camera Raw panel of the Project Settings', () => {
     expect(localStorage.getItem('columbina-studio-raw-sidecars')).toBe('false');
     expect(onClose).toHaveBeenCalled();
   });
+
+  it('sends the switch of ProRes RAW to the engine with Save, and keeps it on this computer', async () => {
+    const { call } = settingsWith([]);
+    fireEvent.click(screen.getByTestId('settings-panel-raw'));
+    await settle();
+    const proRes = screen.getByTestId('raw-prores') as HTMLInputElement;
+    expect(proRes.checked).toBe(true);
+    fireEvent.click(proRes);
+    expect(call.mock.calls.filter(([method, params]) => method === 'raw.configure'
+      && (params as Record<string, unknown> | undefined)?.prores_raw === false)).toEqual([]);
+
+    fireEvent.click(screen.getByTestId('settings-save'));
+    await settle();
+    expect(call).toHaveBeenCalledWith('raw.configure', { prores_raw: false });
+    expect(localStorage.getItem('columbina-studio-raw-prores')).toBe('false');
+  });
 });

@@ -9,6 +9,7 @@ import { lutBroken, lutDimension, namedLuts } from '../color/luts';
 import { useLutLibrary } from '../color/useLuts';
 import { hdrOffEverywhere, useViewerHdr } from '../viewerDisplay';
 import { useRawSidecars } from '../rawSidecars';
+import { useRawProRes } from '../rawProRes';
 import { CameraRawSettings } from './CameraRawSettings';
 import {
   ACES_VERSIONS, acesVersionPatch, BYPASS, colorFieldsShown, DAVINCI, draftChanges, drafted, DRTS, GAMUT_NAMES, GAMUTS, gammasOf, LOG,
@@ -24,10 +25,11 @@ type Bridge = Pick<EngineBridge, 'call' | 'onEvent'> & Partial<Pick<EngineBridge
 
 /**
  * What the window has changed and not saved: edits of the project's `color`, Display HDR On Viewers If Available (null: not
- * changed), the defaults of camera raw by source, each whole (null: none), and whether sidecars are written (null: not changed).
+ * changed), the defaults of camera raw by source, each whole (null: none), whether sidecars are written and whether ProRes RAW is
+ * read (null: not changed).
  */
-interface Draft { color: Patch; hdr: boolean | null; raw: Record<string, CameraRaw | null>; sidecars: boolean | null }
-const UNCHANGED: Draft = { color: {}, hdr: null, raw: {}, sidecars: null };
+interface Draft { color: Patch; hdr: boolean | null; raw: Record<string, CameraRaw | null>; sidecars: boolean | null; proresRaw: boolean | null }
+const UNCHANGED: Draft = { color: {}, hdr: null, raw: {}, sidecars: null, proresRaw: null };
 
 /** The defaults of camera raw of the project, with what the draft changed of them. */
 function draftedDefaults(project: Project | null, raw: Draft['raw']): Record<string, CameraRaw> {
@@ -77,6 +79,7 @@ export function ProjectSettings({ bridge, project, onClose }: {
   const saving = useRef(false);
   const viewer = useViewerHdr(bridge);
   const rawSidecars = useRawSidecars(bridge);
+  const rawProRes = useRawProRes(bridge);
   const current = project === null ? null : keptColor(project);
   const settings = current === null ? null : drafted(current, draft.color);
   const hdr = draft.hdr ?? viewer.hdr;
@@ -94,6 +97,7 @@ export function ProjectSettings({ bridge, project, onClose }: {
   const setHdr = (on: boolean) => setDraft(was => ({ ...was, hdr: on }));
   const setRawDefault = (source: string, raw: CameraRaw | null) => setDraft(was => ({ ...was, raw: { ...was.raw, [source]: raw } }));
   const setSidecars = (on: boolean) => setDraft(was => ({ ...was, sidecars: on }));
+  const setProResRaw = (on: boolean) => setDraft(was => ({ ...was, proresRaw: on }));
 
   const save = async (keepOpen: boolean) => {
     if (current === null) return;
@@ -116,6 +120,7 @@ export function ProjectSettings({ bridge, project, onClose }: {
     }
     if (draft.hdr !== null && draft.hdr !== viewer.hdr) viewer.set(draft.hdr);
     if (draft.sidecars !== null && draft.sidecars !== rawSidecars.on) rawSidecars.set(draft.sidecars);
+    if (draft.proresRaw !== null && draft.proresRaw !== rawProRes.on) rawProRes.set(draft.proresRaw);
     setDraft(UNCHANGED);
     setElsewhere(false);
     if (!keepOpen) onClose();
@@ -150,7 +155,8 @@ export function ProjectSettings({ bridge, project, onClose }: {
         {panel === 'cache' ? <CachePanel bridge={bridge} project={project} />
           : settings === null ? <p className="caption">{said.settings.noProject}</p> : panel === 'raw'
           ? <CameraRawSettings bridge={bridge} defaults={draftedDefaults(project, draft.raw)} onDefault={setRawDefault}
-            sidecars={draft.sidecars ?? rawSidecars.on} onSidecars={setSidecars} />
+            sidecars={draft.sidecars ?? rawSidecars.on} onSidecars={setSidecars}
+            proresRaw={draft.proresRaw ?? rawProRes.on} onProResRaw={setProResRaw} />
           : panel === 'color'
           ? <ColorManagement bridge={bridge} settings={settings} send={edit} hdr={hdr} setHdr={setHdr}
             openFolder={bridge.openLutFolder ? (folder => void openFolder(folder)) : null} />

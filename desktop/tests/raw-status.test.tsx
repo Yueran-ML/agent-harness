@@ -13,7 +13,9 @@ import { en } from '../src/messages/en';
 import { ja } from '../src/messages/ja';
 import { zhCN } from '../src/messages/zh-CN';
 import { MediaPool } from '../src/studio/MediaPool';
-import { mayBeCameraRaw, RawStatusContext, rawLabel, rawProblem, rawTooltip, useRawStatus, type RawStanding } from '../src/studio/media/rawStatus';
+import {
+  mayBeCameraRaw, RawStatusContext, rawLabel, rawProblem, rawSourceName, rawTooltip, useRawStatus, type RawStanding,
+} from '../src/studio/media/rawStatus';
 import { ClipView } from '../src/studio/timeline/ClipView';
 import { Waveforms } from '../src/studio/timeline/waveforms';
 import { clip, media } from './timeline-fixture';
@@ -65,6 +67,22 @@ describe('the state of camera raw', () => {
     expect(rawLabel(zhCN, silent)).toBe('没有声音');
     expect(rawLabel(ja, silent)).toBe('音声なし');
     expect(rawTooltip(en, silent)).toBe('Blackmagic RAW · the plugin of the clip reads no sound');
+  });
+
+  it('names ProRes RAW in the words of each language, the decoder named, and a plugin by its own name', () => {
+    const proRes = { id: 'prores-raw', name: 'ProRes RAW (FFmpeg decoder)' };
+    expect(rawSourceName(en, proRes)).toBe('ProRes RAW (FFmpeg decoder)');
+    expect(rawSourceName(zhCN, proRes)).toBe('ProRes RAW（FFmpeg 解码器）');
+    expect(rawSourceName(ja, proRes)).toBe('ProRes RAW（FFmpeg デコーダー）');
+    expect(rawSourceName(zhCN, plugin)).toBe('Blackmagic RAW');
+    const off: RawMediaState = {
+      id: 'm7', state: 'needs_plugin', plugin: proRes, format: 'ProRes RAW',
+      message: 'it is ProRes RAW, which the plugin ProRes RAW (FFmpeg decoder) (prores-raw) reads, and that plugin cannot be used: '
+        + 'it is switched off in the settings of camera raw',
+    };
+    expect(rawTooltip(zhCN, off).startsWith('ProRes RAW（FFmpeg 解码器） · ')).toBe(true);
+    // Media that the engine read as ProRes RAW is asked of, whatever its extension.
+    expect(mayBeCameraRaw({ path: 'C:/media/C003.mov', read_by: 'prores-raw' })).toBe(true);
   });
 });
 

@@ -437,9 +437,9 @@ pub(crate) fn cfa_of(info: &ffi::Info) -> Result<Cfa, LibRawError> {
             )),
         }
     };
-    for row in 2..8 {
-        for column in 0..2 {
-            if colour(info.pattern[row][column])? != colour(info.pattern[row % 2][column])? {
+    for (row, colours) in info.pattern.iter().enumerate().skip(2) {
+        for (column, index) in colours.iter().enumerate() {
+            if colour(*index)? != colour(info.pattern[row % 2][column])? {
                 return Err(LibRawError::Pattern(
                     "behind a pattern that does not repeat every two rows",
                 ));

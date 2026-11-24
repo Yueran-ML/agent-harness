@@ -23,6 +23,9 @@ columbina-model = { path = "../model" }
 # The developing of camera raw that the engine does itself (`prores_raw`, and the mosaic of a
 # `NativePicture`): its mosaics, its sensors, and its developing on the processor and on the card.
 columbina-raw = { path = "../raw" }
+# Camera raw read with LibRaw, in the engine (`cinema_dng`, `raw_still`, and the raw files of
+# photographs): a file made the mosaic of its sensor and what it says of it.
+columbina-libraw = { path = "../libraw" }
 ffmpeg-next.workspace = true
 image.workspace = true
 kamadak-exif.workspace = true

@@ -195,6 +195,11 @@ pub struct Described {
     pub taken: Option<i64>,
     /// The name of the decoder of `LibRaw` that unpacks it.
     pub decoder: String,
+    /// The white balance that it was taken with ([`Sensor::as_shot`]), as it is said before
+    /// anything is unpacked.
+    pub as_shot: [f32; 3],
+    /// The colours of its camera ([`Sensor::colour`]); none where they cannot be told.
+    pub colour: Option<CameraColour>,
 }
 
 /// A raw file read: the mosaic of its sensor, what it says of it, and of itself.
@@ -785,6 +790,8 @@ pub(crate) fn described_of(info: &ffi::Info) -> Result<Described, LibRawError> {
         focal_length: said(info.focal_len),
         taken: (info.timestamp > 0).then_some(info.timestamp),
         decoder: text_of(&info.decoder),
+        as_shot: as_shot_of(info),
+        colour: colour_of(info).ok(),
     })
 }
 

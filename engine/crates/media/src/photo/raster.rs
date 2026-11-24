@@ -20,6 +20,11 @@ pub(super) fn decode(bytes: &[u8], format: Format) -> Result<Still, MediaError> 
                 "HEIF and AVIF are read with libav".into(),
             ))
         }
+        Format::Raw => {
+            return Err(MediaError::Unsupported(
+                "camera raw is read with LibRaw".into(),
+            ))
+        }
     };
     // Of a TIFF, its first directory and those it points to hold its EXIF.
     let container = if format == Format::Tiff {
@@ -106,6 +111,16 @@ fn exif_of_tiff(read: &exif::Exif) -> Option<Vec<u8>> {
     let mut out = Cursor::new(Vec::new());
     writer.write(&mut out, read.little_endian()).ok()?;
     Some(out.into_inner())
+}
+
+/// The EXIF of the raw file of a camera that is a TIFF (DNG, CR2, NEF, ARW, PEF and the others
+/// of TIFF), as [`exif_of_tiff`] writes that of a TIFF; none of one that is not a TIFF, or that
+/// has none.
+pub(crate) fn exif_of_raw(bytes: &[u8]) -> Option<Vec<u8>> {
+    let read = exif::Reader::new()
+        .read_from_container(&mut Cursor::new(bytes))
+        .ok()?;
+    exif_of_tiff(&read).filter(|exif| !exif.is_empty())
 }
 
 /// Whether the EXIF of a TIFF says that it is camera raw: DNG, whose first directory may be a

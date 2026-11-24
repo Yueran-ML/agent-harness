@@ -304,11 +304,19 @@ pub enum Basis {
 }
 
 /// The codecs (as libav names them) of camera raw, which a maker's colour science debayers.
-pub const CAMERA_RAW_CODECS: [&str; 4] = ["prores_raw", "braw", "r3d", "arriraw"];
+pub const CAMERA_RAW_CODECS: [&str; 6] = [
+    "prores_raw",
+    "braw",
+    "r3d",
+    "arriraw",
+    "cinemadng",
+    "camera_raw",
+];
 
-/// The codecs of camera raw that the engine develops itself (`ProRes` RAW), into
-/// [`InputSpace::DEVELOPED_RAW`]: camera raw all the same, whose space is not set by hand.
-pub const DEVELOPED_RAW_CODECS: [&str; 1] = ["prores_raw"];
+/// The codecs of camera raw that the engine develops itself (`ProRes` RAW, `CinemaDNG`, and the
+/// raw files of cameras as stills), into [`InputSpace::DEVELOPED_RAW`]: camera raw all the same,
+/// whose space is not set by hand.
+pub const DEVELOPED_RAW_CODECS: [&str; 3] = ["prores_raw", "cinemadng", "camera_raw"];
 
 /// The input colour space of the picture of media, and what decided it, as colour management
 /// decides it (p228–230):

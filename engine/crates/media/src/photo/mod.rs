@@ -36,6 +36,7 @@ pub use colour::{working, working_halves, WORKING};
 pub use metadata::{metadata, metadata_of_file, orientation_of_file, Gps, Metadata, Taken};
 pub use orientation::Orientation;
 pub use output::{code16, code8, Converter, Space};
+pub(crate) use raster::exif_of_raw;
 
 use crate::MediaError;
 
@@ -49,6 +50,9 @@ pub enum Format {
     /// HEIF of HEVC: HEIC, as phones write it.
     Heif,
     Avif,
+    /// The raw file of a camera, read with `LibRaw` and developed by the engine
+    /// ([`crate::raw_still`]), by its name: it is never told by its first bytes.
+    Raw,
 }
 
 impl Format {
@@ -254,9 +258,16 @@ pub const MOST_BYTES: u64 = 4 << 30;
 ///   TIFF of camera raw, DNG), or its pixels would take more than [`MOST_BYTES`].
 /// - [`MediaError::Decode`]: it is broken, or ends before its picture does.
 ///
+/// The raw file of a camera (by its name, a DNG among them: [`crate::raw_still::is_raw`]) is
+/// read with `LibRaw` and developed as its file says ([`crate::raw_still::decode`]), in floats of
+/// linear light of BT.2020.
+///
 /// Nothing panics on a file, whatever it holds.
 pub fn decode(path: &Path) -> Result<Still, MediaError> {
     crate::probe::checked(path)?;
+    if crate::raw_still::is_raw(path, true) {
+        return crate::raw_still::decode(path);
+    }
     let format = Format::of_head(&head(path)?).ok_or_else(|| {
         MediaError::Open("it is not a still of JPEG, PNG, TIFF, WebP, HEIF or AVIF".into())
     })?;

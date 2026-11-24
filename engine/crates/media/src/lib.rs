@@ -92,6 +92,7 @@
 //! stderr carries lines of JSON only.
 
 mod audio;
+pub mod cinema_dng;
 mod color;
 pub mod cuvv;
 mod decode;
@@ -109,6 +110,7 @@ mod probe;
 pub mod prores_raw;
 pub mod raw;
 mod raw_audio;
+pub mod raw_still;
 mod subtitle;
 mod timing;
 pub mod vivid;

@@ -86,6 +86,13 @@ pub enum MediaError {
     /// What was asked was cancelled by whoever asked for it ([`crate::raw::Cancel`]).
     #[error("it was cancelled")]
     Cancelled,
+    /// It is a sequence of `CinemaDNG` whose frames say no rate ([`crate::cinema_dng`]): it is
+    /// taken in only with a rate that the user gives.
+    #[error("its frames say no rate: give one to take it in")]
+    NeedsRate {
+        /// The path of its first frame.
+        path: String,
+    },
 }
 
 /// What [`MediaError::NeedsPlugin`] says.
@@ -100,7 +107,8 @@ fn needs_plugin(plugin: &str, name: &str, format: &str, problem: Option<&str>) -
 impl MediaError {
     /// What went wrong, for a program to read: `not_utf8`, `not_found`, `unreadable`,
     /// `not_media`, `no_streams`, `no_video`, `unsupported`, `decode`, `device`, `read`, `seek`,
-    /// `encode`, `no_encoder`, `write`, `out_of_range`, `needs_plugin`, `plugin` or `cancelled`.
+    /// `encode`, `no_encoder`, `write`, `out_of_range`, `needs_plugin`, `plugin`, `cancelled` or
+    /// `needs_rate`.
     #[must_use]
     pub fn reason(&self) -> &'static str {
         match self {
@@ -122,6 +130,7 @@ impl MediaError {
             Self::NeedsPlugin { .. } => "needs_plugin",
             Self::Plugin { .. } => "plugin",
             Self::Cancelled => "cancelled",
+            Self::NeedsRate { .. } => "needs_rate",
         }
     }
 }

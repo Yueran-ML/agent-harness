@@ -478,22 +478,38 @@ impl Plugins {
 
 /// The sources of camera raw that the engine has itself, as `plugins.list` lists them beside the
 /// plugins: `ProRes` RAW, with why it cannot be read now (switched off in `registry`, or a libav
-/// before FFmpeg 9), and the settings of its developing, which the defaults of a project are
-/// made of.
+/// before FFmpeg 9), then `CinemaDNG` and the raw files of cameras (`LibRaw`, always there), each
+/// with the settings of its developing, which the defaults of a project are made of.
 fn builtin(registry: &raw::Registry) -> Value {
-    use columbina_media::prores_raw;
+    use columbina_media::{cinema_dng, prores_raw, raw_still};
     let problem = prores_raw::problem(
         registry.prores_raw_on(),
         prores_raw::avcodec_major(),
         prores_raw::has_decoder(),
     );
-    json!([{
-        "id": prores_raw::ID,
-        "name": prores_raw::NAME,
-        "format": prores_raw::FORMAT,
-        "problem": problem,
-        "settings": prores_raw::specs(0),
-    }])
+    json!([
+        {
+            "id": prores_raw::ID,
+            "name": prores_raw::NAME,
+            "format": prores_raw::FORMAT,
+            "problem": problem,
+            "settings": prores_raw::specs(0),
+        },
+        {
+            "id": cinema_dng::ID,
+            "name": cinema_dng::NAME,
+            "format": cinema_dng::FORMAT,
+            "problem": null,
+            "settings": cinema_dng::specs(0),
+        },
+        {
+            "id": raw_still::ID,
+            "name": raw_still::NAME,
+            "format": raw_still::FORMAT,
+            "problem": null,
+            "settings": cinema_dng::specs(0),
+        },
+    ])
 }
 
 /// A plugin, as `plugins.list` lists it.

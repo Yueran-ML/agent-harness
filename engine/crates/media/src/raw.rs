@@ -10,7 +10,8 @@
 //! - `LibRaw`, in the engine: `CinemaDNG` and the raw files of photographs;
 //! - libav and the engine's own developing: `ProRes` RAW ([`crate::prores_raw`]).
 //!
-//! The first and the third are written. The third gives its pictures as a mosaic
+//! All three are written (`LibRaw`'s in [`crate::cinema_dng`] and [`crate::raw_still`]). The
+//! second and the third give their pictures as a mosaic
 //! ([`crate::PictureFormat::Mosaic`]), which whoever draws the picture tells by its format as
 //! it does for every other picture, and develops as it is uploaded.
 //!
@@ -744,7 +745,9 @@ impl Registry {
     }
 
     /// What reads the file at a path, by its extension: the first source that claims it; else,
-    /// of a format of [`KNOWN_RAW`], the plugin that is not there; else libav.
+    /// of a DNG, [`crate::cinema_dng`], and of the raw file of a camera,
+    /// [`crate::raw_still`]; else, of a format of [`KNOWN_RAW`], the plugin that is not there;
+    /// else libav.
     #[must_use]
     pub fn route(&self, path: &Path) -> Route {
         let Some(extension) = extension_of(path) else {
@@ -757,6 +760,14 @@ impl Registry {
             .find(|source| source.extensions().contains(&extension));
         if let Some(source) = claimed {
             return Route::Raw(Arc::clone(source));
+        }
+        // What LibRaw reads in the engine: a DNG as a frame of CinemaDNG, and the raw files of
+        // cameras as stills.
+        if extension == crate::cinema_dng::EXTENSION {
+            return Route::Raw(crate::cinema_dng::source());
+        }
+        if crate::raw_still::EXTENSIONS.contains(&extension.as_str()) {
+            return Route::Raw(crate::raw_still::source());
         }
         let Some(known) = KNOWN_RAW
             .into_iter()
@@ -791,6 +802,13 @@ impl Registry {
     /// or libav before FFmpeg 9), nothing, with why ([`crate::prores_raw::route`]).
     #[must_use]
     pub fn route_media(&self, path: &Path, codec: Option<&str>) -> Route {
+        // Media read by LibRaw says so by its codec: a DNG taken in as a still is no frame of
+        // CinemaDNG, whatever its name says.
+        match codec {
+            Some(crate::raw_still::CODEC) => return Route::Raw(crate::raw_still::source()),
+            Some(crate::cinema_dng::CODEC) => return Route::Raw(crate::cinema_dng::source()),
+            _ => {}
+        }
         match self.route(path) {
             Route::Libav if codec == Some(crate::prores_raw::CODEC) => crate::prores_raw::route(
                 self.prores_raw_on(),

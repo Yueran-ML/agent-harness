@@ -3630,6 +3630,13 @@ const READ_AT_ONCE: usize = 8;
 struct Import {
     paths: Vec<String>,
     bin: Option<String>,
+    /// The rate of a sequence of `CinemaDNG` whose frames say none (`needs_rate`).
+    #[serde(default)]
+    rate: Option<columbina_model::Rate>,
+    /// Whether the raw files of cameras, DNGs among them, are taken in as stills, never as
+    /// frames of `CinemaDNG`: as the Photo page takes them in.
+    #[serde(default)]
+    stills: bool,
 }
 
 /// Media metadata prepared for a larger transaction, without importing it yet.
@@ -3637,6 +3644,12 @@ struct Import {
 #[serde(deny_unknown_fields)]
 struct Inspect {
     paths: Vec<String>,
+    /// As [`Import::rate`].
+    #[serde(default)]
+    rate: Option<columbina_model::Rate>,
+    /// As [`Import::stills`].
+    #[serde(default)]
+    stills: bool,
 }
 
 async fn media_inspect(
@@ -3647,7 +3660,14 @@ async fn media_inspect(
 ) -> Result<Reply, Reply> {
     let inspect: Inspect = rpc::params("media.inspect", r#"{"paths": ["<file>", ...]}"#, params)?;
     check_paths("media.inspect", &inspect.paths)?;
-    let media = read_all(&engine.reading, engine.read_gate.as_ref(), inspect.paths).await?;
+    let media = read_all(
+        &engine.reading,
+        engine.read_gate.as_ref(),
+        inspect.paths,
+        inspect.rate,
+        inspect.stills,
+    )
+    .await?;
     let line = rpc::result_line(id, &json!({"media":media}));
     Ok(engine.finish(engine.state.lock().await, connection, line))
 }
@@ -3692,7 +3712,14 @@ async fn media_import(
 ) -> Result<Reply, Reply> {
     let import: Import = rpc::params("media.import", r#"{"paths": ["<file>", ...]}"#, params)?;
     check_paths("media.import", &import.paths)?;
-    let media = read_all(&engine.reading, engine.read_gate.as_ref(), import.paths).await?;
+    let media = read_all(
+        &engine.reading,
+        engine.read_gate.as_ref(),
+        import.paths,
+        import.rate,
+        import.stills,
+    )
+    .await?;
     let ops = media
         .into_iter()
         .map(|mut media| {
@@ -3727,12 +3754,21 @@ async fn media_import(
 
 /// Read each file as media, in the order given, at most [`READ_AT_ONCE`] at once of all the
 /// calls; the error of the first in the order given that cannot be read. Once one cannot be
-/// read, no other is begun.
+/// read, no other is begun. Of the frames of one sequence of `CinemaDNG`, only the first given
+/// is read (unless they are `stills`), as the sequence; `rate` is that of a sequence whose
+/// frames say none.
 async fn read_all(
     reading: &Arc<Semaphore>,
     gate: Option<&PathBuf>,
     paths: Vec<String>,
+    rate: Option<columbina_model::Rate>,
+    stills: bool,
 ) -> Result<Vec<Media>, Fault> {
+    let paths = if stills {
+        paths
+    } else {
+        columbina_media::cinema_dng::once_each(paths)
+    };
     let stop = Arc::new(AtomicBool::new(false));
     let mut tasks = Vec::with_capacity(paths.len());
     for path in paths {
@@ -3754,7 +3790,7 @@ async fn read_all(
             if stopped.load(Ordering::Relaxed) {
                 return None;
             }
-            let read = read(&read_path);
+            let read = read_as(&read_path, rate, stills);
             if read.is_err() {
                 stopped.store(true, Ordering::Relaxed);
             }
@@ -3811,17 +3847,46 @@ fn wait_for(gate: &Path) {
 /// A file as media, with no id yet: its path, which is absolute, written as the system writes
 /// it, its identity and what it holds. This blocks.
 fn read(path: &str) -> Result<Media, MediaError> {
+    read_as(path, None, false)
+}
+
+/// As [`read`]; but a DNG, or a folder of them, is the sequence of `CinemaDNG` that it is of,
+/// from its first frame, at `rate` where its frames say none, and shown by the name of the
+/// sequence; and with `stills`, the raw file of a camera (a DNG among them) is a still.
+fn read_as(
+    path: &str,
+    rate: Option<columbina_model::Rate>,
+    stills: bool,
+) -> Result<Media, MediaError> {
+    use columbina_media::{cinema_dng, raw_still};
     let full = std::path::absolute(Path::new(path))?;
-    let identity = columbina_media::identity(&full)?;
-    let facts = columbina_media::probe(&full)?;
+    let sequence = if stills {
+        None
+    } else {
+        cinema_dng::Sequence::of_path(&full)?
+    };
+    let (full, identity, facts, shown) = if let Some(sequence) = sequence {
+        let first = sequence.first_path();
+        let facts = cinema_dng::probe(&first, rate)?.facts;
+        (first, sequence.identity()?, facts, Some(sequence.name()))
+    } else if stills && raw_still::is_raw(&full, true) {
+        let identity = columbina_media::identity(&full)?;
+        (full.clone(), identity, raw_still::probe(&full)?.facts, None)
+    } else {
+        let identity = columbina_media::identity(&full)?;
+        (full.clone(), identity, columbina_media::probe(&full)?, None)
+    };
     let codec = facts.video.as_ref().map(|video| video.codec.as_str());
     let read_by = crate::raw_state::read_by(columbina_media::raw::shared(), &full, codec);
-    let name = full
-        .file_name()
-        .map(|name| name.to_str().ok_or(MediaError::NotUtf8))
-        .transpose()?
-        .unwrap_or_default()
-        .to_owned();
+    let name = match shown {
+        Some(shown) => shown,
+        None => full
+            .file_name()
+            .map(|name| name.to_str().ok_or(MediaError::NotUtf8))
+            .transpose()?
+            .unwrap_or_default()
+            .to_owned(),
+    };
     Ok(Media {
         id: String::new(),
         path: full.to_str().ok_or(MediaError::NotUtf8)?.to_owned(),

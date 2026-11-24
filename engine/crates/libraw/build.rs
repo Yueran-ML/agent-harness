@@ -161,6 +161,11 @@ fn main() {
     for source in SOURCES {
         build.file(dir.join(source));
     }
+    let windows = env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows");
+    if windows {
+        // As `Makefile.msvc` compiles it (`/DWIN32`).
+        build.define("WIN32", None);
+    }
     // The standard of C++ is the compiler's own, as LibRaw's makefiles leave it.
     if build.get_compiler().is_like_msvc() {
         // Exceptions of C++ as LibRaw throws and catches them, and no warnings, as its
@@ -170,7 +175,7 @@ fn main() {
         build.flag("-w");
     }
     build.compile("columbina_libraw");
-    if env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
+    if windows {
         // The data streams of LibRaw name the sockets of Windows (libraw_datastream.h includes
         // winsock2.h and uses ntohs), as its samples link ws2_32.
         println!("cargo:rustc-link-lib=ws2_32");
@@ -185,9 +190,11 @@ fn check_version(dir: &Path) {
     let said = |name: &str| {
         text.lines().find_map(|line| {
             let mut words = line.split_whitespace();
-            (words.next() == Some("#define") && words.next() == Some(name))
-                .then(|| words.next().map(str::to_owned))
-                .flatten()
+            if words.next() == Some("#define") && words.next() == Some(name) {
+                words.next().map(str::to_owned)
+            } else {
+                None
+            }
         })
     };
     let found = (

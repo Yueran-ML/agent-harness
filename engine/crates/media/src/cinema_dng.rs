@@ -204,7 +204,7 @@ impl Sequence {
         }
         let name = path
             .file_name()
-            .and_then(|name| name.to_str())
+            .and_then(std::ffi::OsStr::to_str)
             .ok_or(MediaError::NotUtf8)?;
         let (prefix, _, suffix) = split_name(name).ok_or_else(single)?;
         let folder = path.parent().map(Path::to_path_buf).unwrap_or_default();
@@ -764,7 +764,7 @@ fn facts_of(
         sequence
             .folder
             .file_name()
-            .and_then(|name| name.to_str())
+            .and_then(std::ffi::OsStr::to_str)
             .and_then(reel_of)
     });
     let facts = Facts {

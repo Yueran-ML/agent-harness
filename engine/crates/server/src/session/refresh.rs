@@ -149,9 +149,10 @@ fn ids_of(params: Option<&RawValue>) -> Result<Vec<String>, Fault> {
 }
 
 /// The file of each media item of `ids` read again, where the project says it is now, with the
-/// state let go as it is read.
+/// state let go as it is read: a sequence of `CinemaDNG` at the rate that its media has, and a
+/// raw still as a still.
 async fn read_each(engine: &Engine, ids: &[String]) -> Vec<Read> {
-    let paths: Vec<Option<String>> = {
+    let paths: Vec<Option<Again>> = {
         let state = engine.state.lock().await;
         let project = state.history.project();
         ids.iter()
@@ -160,14 +161,14 @@ async fn read_each(engine: &Engine, ids: &[String]) -> Vec<Read> {
                     .media
                     .iter()
                     .find(|media| media.id == *id)
-                    .map(|media| media.path.clone())
+                    .map(Again::of)
             })
             .collect()
     };
     let mut read = Vec::with_capacity(paths.len());
     for (id, path) in ids.iter().zip(paths) {
         read.push(match path {
-            Some(path) => read_again(engine, id, path).await,
+            Some(again) => read_again(engine, id, again).await,
             None => Read::Failed(Failed::new(
                 id,
                 "missing",
@@ -266,9 +267,30 @@ fn set_timecode(id: &str, now: &Facts, read: &Facts) -> Option<Set> {
     ))
 }
 
-/// Read the file of media `id` at `path` again, as `media.import` reads it, with the state let
-/// go.
-async fn read_again(engine: &Engine, id: &str, path: String) -> Read {
+/// What media is read again as: its path, the rate of a sequence of `CinemaDNG` (which its
+/// frames may not say), and whether it is a raw still (which a DNG is only where it was taken
+/// in as one).
+struct Again {
+    path: String,
+    rate: Option<columbina_model::Rate>,
+    stills: bool,
+}
+
+impl Again {
+    fn of(media: &Media) -> Again {
+        let video = media.facts.video.as_ref();
+        Again {
+            path: media.path.clone(),
+            rate: video
+                .filter(|video| video.codec == columbina_media::cinema_dng::CODEC)
+                .map(|video| video.rate),
+            stills: video.is_some_and(|video| video.codec == columbina_media::raw_still::CODEC),
+        }
+    }
+}
+
+/// Read the file of media `id` again, as `media.import` reads it, with the state let go.
+async fn read_again(engine: &Engine, id: &str, again: Again) -> Read {
     let permit = Arc::clone(&engine.reading)
         .acquire_owned()
         .await
@@ -279,7 +301,7 @@ async fn read_again(engine: &Engine, id: &str, path: String) -> Read {
         if let Some(gate) = gate {
             super::wait_for(&gate);
         }
-        super::read(&path)
+        super::read_as(&again.path, again.rate, again.stills)
     })
     .await;
     match reading {

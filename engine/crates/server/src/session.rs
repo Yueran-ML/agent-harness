@@ -3844,15 +3844,17 @@ fn wait_for(gate: &Path) {
     }
 }
 
-/// A file as media, with no id yet: its path, which is absolute, written as the system writes
-/// it, its identity and what it holds. This blocks.
+/// A file as media, as [`read_as`] reads it without a rate or `stills`: as the files that an
+/// exchanged timeline names are read. This blocks.
 fn read(path: &str) -> Result<Media, MediaError> {
     read_as(path, None, false)
 }
 
-/// As [`read`]; but a DNG, or a folder of them, is the sequence of `CinemaDNG` that it is of,
-/// from its first frame, at `rate` where its frames say none, and shown by the name of the
-/// sequence; and with `stills`, the raw file of a camera (a DNG among them) is a still.
+/// A file as media, with no id yet: its path, which is absolute, written as the system writes
+/// it, its identity and what it holds. This blocks. A DNG, or a folder of them, is the sequence
+/// of `CinemaDNG` that it is of, from its first frame, at `rate` where its frames say none, and
+/// shown by the name of the sequence; with `stills`, the raw file of a camera (a DNG among them)
+/// is a still.
 fn read_as(
     path: &str,
     rate: Option<columbina_model::Rate>,

@@ -11,7 +11,12 @@
 //! 4:4:4 is thrown away. What the codes mean, their matrix and range, is a [`YuvCoding`]: a
 //! picture says its own ([`YuvCoding::of_native`]). Its alpha, if it has any, is taken as it
 //! says ([`Alpha`]), from a plane of its own (Y'CbCr) or from its fourth value (R'G'B'A).
+//!
+//! A picture of a mosaic of camera raw ([`PictureFormat::Mosaic`]) has no planes: it is laid out
+//! as the half floats that it is developed into ([`PictureFormat::drawn`]), and is developed on
+//! the card into the plane of those textures ([`develop_into`]) where another is uploaded.
 
+use columbina_media::columbina_raw::Developer;
 use columbina_media::{Alpha, NativePicture, Picture, PictureFormat, YuvMatrix};
 
 use crate::color::{ColorRange, YuvCoding};
@@ -99,13 +104,14 @@ pub struct Layout {
 }
 
 impl Layout {
-    /// The layout of a picture, as it says it is.
+    /// The layout of a picture, as it says it is: of a mosaic, that of the half floats that it
+    /// is developed into.
     #[must_use]
     pub fn of(picture: &NativePicture) -> Layout {
         Layout {
             width: picture.width,
             height: picture.height,
-            format: picture.format,
+            format: picture.format.drawn(),
             bits: picture.bits,
             chroma_location: picture.chroma_location,
             alpha: picture.alpha,
@@ -278,13 +284,29 @@ pub fn check(picture: &NativePicture) -> Result<Layout, String> {
         PictureFormat::P216 | PictureFormat::P416 | PictureFormat::Rgba64 => {
             (8..=16).contains(&picture.bits)
         }
-        PictureFormat::RgbaF16 => picture.bits == 16,
+        PictureFormat::RgbaF16 | PictureFormat::Mosaic => picture.bits == 16,
     };
     if !bits_held {
         return Err(format!(
             "a picture of {:?} cannot be of {} bits",
             picture.format, picture.bits
         ));
+    }
+    if picture.format == PictureFormat::Mosaic {
+        let raw = picture.mosaic.as_ref().ok_or_else(|| {
+            format!(
+                "a mosaic of {}×{} has no samples",
+                picture.width, picture.height
+            )
+        })?;
+        let developed = raw.developed_size().map_err(|error| error.to_string())?;
+        if developed != (picture.width, picture.height) {
+            return Err(format!(
+                "a mosaic that develops into {}×{} is said to be of {}×{}",
+                developed.0, developed.1, picture.width, picture.height
+            ));
+        }
+        return Ok(layout);
     }
     let bytes = picture.format.bytes();
     let (chroma_width, chroma_rows) = layout.chroma_size();
@@ -433,6 +455,48 @@ pub fn upload(
             size,
         );
     }
+    Ok(())
+}
+
+/// Develop the mosaic of a picture of [`PictureFormat::Mosaic`], which [`check`] passed, into the
+/// textures of its layout (of [`PictureFormat::RgbaF16`]), as [`upload`] uploads another: by
+/// `developer` into a texture of its own, which is copied into the plane of the textures. The
+/// commands are submitted to the queue before this returns; nothing is waited for.
+///
+/// # Errors
+/// The picture has no mosaic, its mosaic cannot be developed (or is larger than the card
+/// takes), or what is developed is not of the size of the textures.
+pub fn develop_into(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    developer: &Developer,
+    textures: &PlaneTextures,
+    picture: &NativePicture,
+) -> Result<(), String> {
+    let raw = picture
+        .mosaic
+        .as_ref()
+        .ok_or("a picture of a mosaic has no samples")?;
+    let developed = developer
+        .develop(device, queue, &raw.mosaic, &raw.sensor, &raw.develop)
+        .map_err(|error| error.to_string())?;
+    let size = developed.size();
+    let plane = textures.luma.size();
+    if size != plane {
+        return Err(format!(
+            "a mosaic developed into {}×{}, for a plane of {}×{}",
+            size.width, size.height, plane.width, plane.height
+        ));
+    }
+    let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+        label: Some("columbina developed"),
+    });
+    encoder.copy_texture_to_texture(
+        developed.as_image_copy(),
+        textures.luma.as_image_copy(),
+        size,
+    );
+    queue.submit([encoder.finish()]);
     Ok(())
 }
 
@@ -996,5 +1060,61 @@ mod tests {
             levels(YuvCoding::default(), 8)
         );
         assert_eq!(native.into_picture().unwrap().luma.len(), 64 * 8);
+    }
+
+    #[test]
+    fn a_mosaic_is_laid_out_as_the_half_floats_that_it_develops_into() {
+        use columbina_media::columbina_raw::colour::IDENTITY;
+        use columbina_media::columbina_raw::{
+            CameraColour, Cfa, Demosaic, Develop, Mosaic, Sensor, SensorLevels,
+        };
+        use columbina_media::RawMosaic;
+        use std::sync::Arc;
+        let sensor = Sensor {
+            levels: SensorLevels::uniform(0.0, 4095.0),
+            linearization: None,
+            area: None,
+            as_shot: [1.0; 3],
+            colour: CameraColour::ToXyzD65(IDENTITY),
+            gain: 1.0,
+        };
+        let develop = Develop::as_shot(&sensor, Demosaic::Superpixel).unwrap();
+        let raw = RawMosaic {
+            mosaic: Arc::new(Mosaic {
+                width: 8,
+                height: 6,
+                cfa: Cfa::Rggb,
+                bits: 12,
+                samples: vec![2048; 48],
+            }),
+            sensor: Arc::new(sensor),
+            develop,
+        };
+        let picture = NativePicture::of_mosaic(3, raw).unwrap();
+        assert_eq!((picture.width, picture.height), (4, 3));
+        let laid = check(&picture).unwrap();
+        assert_eq!(
+            laid,
+            Layout {
+                chroma_location: 0,
+                ..layout(4, 3, PictureFormat::RgbaF16, 16)
+            }
+        );
+        assert_eq!(laid.texel(false), Texel::Float);
+        assert_eq!(
+            texture_formats(laid.format, laid.texel(false))[0],
+            wgpu::TextureFormat::Rgba16Float
+        );
+        // One that says another size than it develops into, or has no samples, is refused.
+        let lying = NativePicture {
+            width: 8,
+            ..picture.clone()
+        };
+        assert!(check(&lying).is_err());
+        let empty = NativePicture {
+            mosaic: None,
+            ..picture
+        };
+        assert!(check(&empty).is_err());
     }
 }

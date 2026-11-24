@@ -12,7 +12,7 @@ license. The package brings it in `resources/engine/`, together with software of
 needs, each under its own license. This file is copied there as well, followed by what only the
 build can tell: the exact build of FFmpeg, the DirectX Shader Compiler of Microsoft that it compiles
 its shaders with, with its terms and version, the versions of OpenColorIO and of the libraries
-linked with it, and the Rust crates in the engine.
+linked with it, the source of LibRaw, and the Rust crates in the engine.
 
 ## FFmpeg
 
@@ -73,6 +73,29 @@ None of them is a file of its own in this folder.
   (https://github.com/AcademySoftwareFoundation/OpenColorIO-Config-ACES).
 - **Source.** https://github.com/AcademySoftwareFoundation/OpenColorIO, and the repository of each
   library at the tag listed below.
+
+## LibRaw
+
+The engine reads the raw files of cameras (CinemaDNG and the raw files of photographs) with LibRaw
+(https://www.libraw.org), copyright (C) 2008-2025 LibRaw LLC. It is compiled from its source and
+linked statically into `columbina-engine.exe`. It is not a file of its own in this folder.
+
+- **Which version.** LibRaw 0.22.3, from the tarball of its release,
+  https://www.libraw.org/data/LibRaw-0.22.3.tar.gz (SHA-256
+  `789f3c33466210a1a0907f747a97c715d21bbf4af712f257fcbbd90111b227e4`), whose files are those of
+  the tag 0.22.3 of https://github.com/LibRaw/LibRaw. The build checks the tarball against that
+  SHA-256, and the packaging checks that the source the engine was built with is of that version.
+- **Unmodified.** No file of LibRaw is changed. The engine calls it through its C interface,
+  through a shim of its own (`engine/crates/libraw/src/shim.cpp` of Columbina's repository), which
+  is part of Columbina, under its MIT license, and contains no part of LibRaw.
+- **License.** LibRaw is offered under the GNU Lesser General Public License version 2.1 or the
+  Common Development and Distribution License (CDDL) version 1.0, at the choice of whoever uses it.
+  The engine uses it under the CDDL 1.0, whose text is `licenses/LibRaw/LICENSE.CDDL`. Its
+  copyright notice, which names the code of others that LibRaw includes (of dcraw by Dave Coffin,
+  DCB and FBDD by Jacek Gozdz, the X3F library by Roland Karlsson, and the Adobe DNG SDK), is
+  `licenses/LibRaw/COPYRIGHT`. It comes with no warranty.
+- **Source.** The source of LibRaw, as it is compiled into the engine, is the tarball and the tag
+  named above, and is available from them under the CDDL 1.0.
 
 ## Signalsmith Stretch
 

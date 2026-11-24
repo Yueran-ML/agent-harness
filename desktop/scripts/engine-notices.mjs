@@ -20,6 +20,11 @@
 // checks with locateOcio() that the OpenColorIO of OCIO_DIR is of their version, and writes them with
 // writeOcioNotices(). tests/engine-ocio-notices.test.ts holds them to engine/crates/ocio/build.rs.
 //
+// The notices of LibRaw, which the engine compiles in from its source, are LIBRAW_FILES below, copied
+// from the folder of that source (LIBRAW_DIR): electron/package.mjs checks with locateLibraw() that
+// it is of LIBRAW_VERSION, and writes them with writeLibrawNotices(). tests/engine-libraw-notices.test.ts
+// holds them to .github/scripts/libraw.sh.
+//
 // The notices of the C++ libraries vendored into the engine's crates (Signalsmith Stretch and Linear,
 // engine/crates/stretch/vendor/) are VENDORED_PARTS below, their license files read from those
 // folders; electron/package.mjs writes them with writeVendoredNotices().
@@ -146,6 +151,62 @@ export async function writeOcioNotices({ out, from = OCIO_LICENSES }) {
     '| Library | Version | License | Source | License files |',
     '| --- | --- | --- | --- | --- |',
     ...rows,
+    '',
+  ].join('\n');
+}
+
+/**
+ * LibRaw, which the crate columbina-libraw compiles from its source into the engine, statically
+ * (engine/crates/libraw/build.rs), from the folder that LIBRAW_DIR names: the tarball of its release,
+ * unpacked unchanged by .github/scripts/libraw.sh, which checks it against LIBRAW_SHA256. LibRaw is
+ * under a choice of the LGPL 2.1 and the CDDL 1.0, and the engine uses it under the CDDL. Its licence
+ * (LICENSE.CDDL) and its COPYRIGHT are shipped as they are in that folder; they are not kept in the
+ * repository.
+ */
+export const LIBRAW_VERSION = '0.22.3';
+export const LIBRAW_SHA256 = '789f3c33466210a1a0907f747a97c715d21bbf4af712f257fcbbd90111b227e4';
+export const LIBRAW_SOURCE = `https://www.libraw.org/data/LibRaw-${LIBRAW_VERSION}.tar.gz`;
+export const LIBRAW_FILES = ['LICENSE.CDDL', 'COPYRIGHT'];
+
+/**
+ * The source of LibRaw that the engine is compiled with: the folder named by --libraw= or
+ * LIBRAW_DIR (as the engine was built), of the version that the notices are of, with its licence
+ * and its COPYRIGHT. Answers { folder, version }, or ends the packaging, saying why.
+ */
+export function locateLibraw({ args = process.argv.slice(2), env = process.env } = {}) {
+  const given = args.find((one) => one.startsWith('--libraw='))?.slice('--libraw='.length) ?? (env.LIBRAW_DIR || undefined);
+  if (!given) {
+    throw new Error(`There is no LibRaw named, whose licence goes with the engine: name the folder that the engine was built with (its LIBRAW_DIR) by LIBRAW_DIR or --libraw=. It is the source of LibRaw ${LIBRAW_VERSION}, ${LIBRAW_SOURCE}, unpacked (as .github/scripts/libraw.sh does).`);
+  }
+  const folder = path.resolve(given);
+  const versionFile = path.join(folder, 'libraw', 'libraw_version.h');
+  if (!existsSync(versionFile)) throw new Error(`${folder} has no libraw/libraw_version.h: it is to be the source of LibRaw that the engine was built with (LIBRAW_DIR).`);
+  const text = readFileSync(versionFile, 'utf8');
+  const said = ['MAJOR', 'MINOR', 'PATCH'].map((part) => new RegExp(`^\\s*#\\s*define\\s+LIBRAW_${part}_VERSION\\s+(\\d+)`, 'm').exec(text)?.[1]);
+  const version = said.every((one) => one !== undefined) ? said.join('.') : undefined;
+  if (version !== LIBRAW_VERSION) {
+    throw new Error(`The LibRaw of ${folder} is ${version ?? 'of no version that it says'}, and the notices of the engine are of LibRaw ${LIBRAW_VERSION} (scripts/engine-notices.mjs).`);
+  }
+  for (const file of LIBRAW_FILES) {
+    if (!existsSync(path.join(folder, file))) throw new Error(`${folder} has no ${file}, which goes with the engine that LibRaw is compiled into: it is to be the source of LibRaw ${LIBRAW_VERSION} as its release unpacks.`);
+  }
+  return { folder, version };
+}
+
+/** Copy the licence and the COPYRIGHT of LibRaw from its source into <out>/licenses/LibRaw/, and answer the Markdown that lists them. */
+export async function writeLibrawNotices({ out, from }) {
+  const folder = path.join(out, 'licenses', 'LibRaw');
+  await rm(folder, { recursive: true, force: true });
+  await mkdir(folder, { recursive: true });
+  for (const file of LIBRAW_FILES) await copyFile(path.join(from, file), path.join(folder, file));
+  return [
+    `The engine is linked statically with LibRaw ${LIBRAW_VERSION}, compiled from the source of its release, unmodified,`,
+    `and used under the CDDL 1.0. The source is ${LIBRAW_SOURCE} (SHA-256 ${LIBRAW_SHA256}).`,
+    'Its licence and its copyright notice are copied unchanged into `licenses/LibRaw/`.',
+    '',
+    '| Library | Version | License | Source | License files |',
+    '| --- | --- | --- | --- | --- |',
+    `| LibRaw | ${LIBRAW_VERSION} | CDDL-1.0 (offered as LGPL-2.1 OR CDDL-1.0) | ${LIBRAW_SOURCE}; https://github.com/LibRaw/LibRaw, tag ${LIBRAW_VERSION} | ${LIBRAW_FILES.map((file) => `\`licenses/LibRaw/${file}\``).join(', ')} |`,
     '',
   ].join('\n');
 }

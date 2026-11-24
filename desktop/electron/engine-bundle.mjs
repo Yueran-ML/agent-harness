@@ -10,6 +10,9 @@
 //                                                 Redist\D3D\x64 of the Windows SDK; `none` for none
 //   --ocio=<dir>          OCIO_DIR                the OpenColorIO that the engine is built with (its
 //                                                 OCIO_DIR), checked to be of the version of its notices
+//   --libraw=<dir>        LIBRAW_DIR              the source of LibRaw that the engine is compiled with
+//                                                 (its LIBRAW_DIR), checked to be of the version of its
+//                                                 notices, whose LICENSE.CDDL and COPYRIGHT are shipped
 // What is missing ends the packaging, saying what.
 //
 // DXC. Microsoft's DirectX Shader Compiler, dxcompiler.dll and dxil.dll of 1.8.2502 or later, goes
@@ -46,7 +49,7 @@ import { spawnSync } from 'node:child_process';
 import { copyFile, mkdir, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
-import { hostTarget, locateOcio, rustCrates, writeCrateNotices, writeOcioNotices, writeVendoredNotices } from '../scripts/engine-notices.mjs';
+import { hostTarget, locateLibraw, locateOcio, rustCrates, writeCrateNotices, writeLibrawNotices, writeOcioNotices, writeVendoredNotices } from '../scripts/engine-notices.mjs';
 
 /** The files of the engine's folder on each system, as far as they are known. */
 export const LAYOUT = {
@@ -373,7 +376,9 @@ export function locateEngine({ desktop, args = process.argv.slice(2), platform =
   const dxc = locateDxc({ args });
   // The OpenColorIO linked into it, of the version that its notices are of.
   const ocio = locateOcio({ args });
-  return { platform, layout, repository, engine, ffmpegBin, ffmpeg, ffmpegLicense, dxc, ocio };
+  // The LibRaw compiled into it, of the version that its notices are of.
+  const libraw = locateLibraw({ args });
+  return { platform, layout, repository, engine, ffmpegBin, ffmpeg, ffmpegLicense, dxc, ocio, libraw };
 }
 
 /** What the notices say of the DXC brought, or of none. */
@@ -434,6 +439,7 @@ export async function bundleEngine({ resources, desktop, located }) {
     dxcTerms = `${(await withoutComments('THIRD_PARTY_DXC.md')).trimEnd()}\n`;
   }
   const ocioList = await writeOcioNotices({ out: folder });
+  const librawList = await writeLibrawNotices({ out: folder, from: located.libraw.folder });
   const vendoredList = await writeVendoredNotices({ out: folder });
   const crates = await rustCrates({ engine: path.join(repository, 'engine'), target: hostTarget(platform) });
   const crateList = await writeCrateNotices({ crates, out: folder });
@@ -445,6 +451,8 @@ export async function bundleEngine({ resources, desktop, located }) {
     ...(dxcTerms ? [dxcTerms, dxcNotice(dxc)] : []),
     '## OpenColorIO and the libraries linked with it', '',
     ocioList,
+    '## The source of LibRaw', '',
+    librawList,
     '## Libraries compiled into the engine from their sources', '',
     vendoredList,
     '## The files of this folder', '',
@@ -455,6 +463,6 @@ export async function bundleEngine({ resources, desktop, located }) {
   ].join('\n'));
 
   const size = (await Promise.all(files.map(([name]) => stat(path.join(folder, name))))).reduce((sum, one) => sum + one.size, 0);
-  console.log(`The engine is in ${folder}: ${files.map(([name]) => name).sort().join(', ')} (${Math.round(size / 1024 / 1024)} MB), and the notices of FFmpeg, of OpenColorIO ${located.ocio.version} and of ${crates.length} crates.`);
-  return { folder, files: files.map(([name]) => name).sort(), libraries: [...brought.keys()].sort(), ofWindows: [...ofWindows].sort(), versionLine, crates: crates.length, dxc: dxc.skipped ? null : dxc.version, ocio: located.ocio.version };
+  console.log(`The engine is in ${folder}: ${files.map(([name]) => name).sort().join(', ')} (${Math.round(size / 1024 / 1024)} MB), and the notices of FFmpeg, of OpenColorIO ${located.ocio.version}, of LibRaw ${located.libraw.version} and of ${crates.length} crates.`);
+  return { folder, files: files.map(([name]) => name).sort(), libraries: [...brought.keys()].sort(), ofWindows: [...ofWindows].sort(), versionLine, crates: crates.length, dxc: dxc.skipped ? null : dxc.version, ocio: located.ocio.version, libraw: located.libraw.version };
 }

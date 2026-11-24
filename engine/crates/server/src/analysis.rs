@@ -451,6 +451,30 @@ fn picture(media: &Media, spec: &ThumbSpec) -> Result<Rgba, Fault> {
             .rgba_scaled(&frame, w, h)
             .and_then(|rgba| upright(rgba, spec.rotation, spec.mirror))
     };
+    // Camera raw read with LibRaw (CinemaDNG, the raw files of cameras) has no proxy, and is
+    // developed on the processor as its file says.
+    let by_libraw = media
+        .facts
+        .video
+        .as_ref()
+        .map(|video| video.codec.as_str())
+        .filter(|codec| columbina_media::cinema_dng::by_libraw(codec));
+    if let Some(codec) = by_libraw {
+        let (w, h) = if spec.rotation % 180 != 0 {
+            (spec.height, spec.width)
+        } else {
+            (spec.width, spec.height)
+        };
+        return columbina_media::cinema_dng::thumbnail(
+            Path::new(&media.path),
+            codec,
+            spec.frame,
+            w,
+            h,
+        )
+        .and_then(|rgba| upright(rgba, spec.rotation, spec.mirror))
+        .map_err(|error| cannot_read(&media.path, error.reason(), &error.to_string()));
+    }
     if let Some(proxy) = proxy::usable(media) {
         if let Ok(picture) = decode(Path::new(&proxy.path), true) {
             return Ok(picture);

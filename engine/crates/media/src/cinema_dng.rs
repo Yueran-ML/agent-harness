@@ -858,6 +858,48 @@ pub fn probe(path: &Path, rate: Option<Rate>) -> Result<RawFacts, MediaError> {
     probed(path, rate).map(|(_, facts, _)| facts)
 }
 
+/// Whether media of the codec `codec` is read with `LibRaw`: a sequence of `CinemaDNG`, or the
+/// raw file of a camera as a still.
+#[must_use]
+pub fn by_libraw(codec: &str) -> bool {
+    codec == CODEC || codec == crate::raw_still::CODEC
+}
+
+/// A frame of media of the codec `codec` read with `LibRaw` ([`by_libraw`]) at `path` (the
+/// first frame of a sequence, or a raw still), developed on the processor as its file says, in
+/// superpixels, and made a small picture of 8 bits of `width` × `height` for a display
+/// ([`crate::prores_raw::rgba_of`]), as it is stored: a thumbnail. Of a sequence ([`CODEC`]),
+/// the frame `frame` (from 0; of a gap, the one before it); of a still, its one picture. This
+/// blocks.
+///
+/// # Errors
+/// There is no such frame; or it cannot be read or developed.
+pub fn thumbnail(
+    path: &Path,
+    codec: &str,
+    frame: i64,
+    width: u32,
+    height: u32,
+) -> Result<crate::Rgba, MediaError> {
+    let file = if codec == CODEC {
+        let sequence = Sequence::of_path(path)?
+            .ok_or_else(|| MediaError::Unsupported("it is not a frame of CinemaDNG".into()))?;
+        let number = sequence.number_of(frame).ok_or(MediaError::OutOfRange {
+            frame,
+            last: Some(sequence.count() - 1),
+        })?;
+        sequence.path_of(number)
+    } else {
+        path.to_path_buf()
+    };
+    let decoded = decode(&file)?;
+    let develop = Develop::as_shot(&decoded.sensor, Demosaic::Superpixel)
+        .map_err(|error| MediaError::Decode(format!("the frame cannot be developed: {error}")))?;
+    let developed = columbina_raw::develop(&decoded.mosaic, &decoded.sensor, &develop)
+        .map_err(|error| MediaError::Decode(format!("the frame cannot be developed: {error}")))?;
+    Ok(crate::prores_raw::rgba_of(&developed, width, height))
+}
+
 /// The source of the process.
 #[must_use]
 pub fn source() -> Arc<dyn RawSource> {

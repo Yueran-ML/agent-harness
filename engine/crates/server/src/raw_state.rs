@@ -14,7 +14,9 @@
 //!   or is installed and cannot be used (its `message` says which, and why). The engine knows
 //!   the plugins of a few formats by itself ([`raw::KNOWN_RAW`]); of any other, the media says
 //!   which source read it when it was taken in (`read_by`, written by [`read_by`]), and it
-//!   needs that plugin where no source claims its file now.
+//!   needs that plugin where no source claims its file now. `ProRes` RAW, which the engine reads
+//!   itself (`prores-raw`), is found by the codec of its picture, and needs its source where that
+//!   is switched off (`raw.configure`) or libav is before FFmpeg 9.
 //! - `plugin_failed`: a plugin claims the file, and failed when the file was last read: it
 //!   could not be started, it ended, or it did not answer in the time that its host lets it.
 //!   Its process is started again when the file is next read.

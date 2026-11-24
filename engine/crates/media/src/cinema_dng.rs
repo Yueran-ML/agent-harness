@@ -483,10 +483,10 @@ pub fn cinema_tags(bytes: &[u8]) -> CinemaTags {
         let start = if length <= 4 {
             entry + 8
         } else {
-            match tiff.u32_at(entry + 8) {
-                Some(at) => at as usize,
-                None => continue,
-            }
+            let Some(at) = tiff.u32_at(entry + 8) else {
+                continue;
+            };
+            at as usize
         };
         let Some(value) = start
             .checked_add(length)
@@ -832,6 +832,12 @@ fn probed(path: &Path, rate: Option<Rate>) -> Result<(Sequence, RawFacts, Decode
         MediaError::Unsupported("it is not a frame or a folder of CinemaDNG".into())
     })?;
     let first_path = sequence.first_path();
+    let size = std::fs::metadata(&first_path)?.len();
+    if size > columbina_libraw::MOST_FILE_BYTES {
+        return Err(MediaError::Unsupported(format!(
+            "its first frame is {size} bytes, more than a frame of CinemaDNG is read with"
+        )));
+    }
     let bytes = std::fs::read(&first_path)?;
     let tags = cinema_tags(&bytes);
     let raw = columbina_libraw::read(bytes).map_err(|error| match error {
@@ -924,8 +930,13 @@ impl RawSource for CinemaDng {
         vec![EXTENSION.to_owned()]
     }
 
+    /// As [`probe`]; of a sequence whose frames say no rate, at a rate of its own (24 frames a
+    /// second), since media of it was given its rate as it was taken in: only the import asks.
     fn probe(&self, path: &Path) -> Result<RawFacts, MediaError> {
-        probe(path, None)
+        match probe(path, None) {
+            Err(MediaError::NeedsRate { .. }) => probe(path, Some(NO_RATE)),
+            other => other,
+        }
     }
 
     fn open(&self, path: &Path) -> Result<Box<dyn RawClip>, MediaError> {

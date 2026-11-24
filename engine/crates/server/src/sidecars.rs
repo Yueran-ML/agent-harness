@@ -121,6 +121,12 @@ pub fn through(registry: &Registry, path: &Path, settings: &CameraRaw) -> Result
         }
         Route::Libav => return Ok(()),
     };
+    // The sources of LibRaw (CinemaDNG, the raw files of cameras) write no sidecars, and their
+    // files are not read for nothing.
+    let id = source.id();
+    if id == columbina_media::cinema_dng::ID || id == columbina_media::raw_still::ID {
+        return Ok(());
+    }
     let facts = source.probe(path)?;
     match source.write_sidecar(path, &sent(settings, &facts.settings)) {
         Err(MediaError::Unsupported(_)) => Ok(()),

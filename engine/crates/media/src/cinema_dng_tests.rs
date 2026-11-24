@@ -105,7 +105,7 @@ fn a_single_dng_and_a_sequence_mostly_missing_are_refused() {
 }
 
 #[test]
-fn a_folder_is_its_one_sequence_and_one_of_two_sequences_is_refused() {
+fn a_folder_is_its_one_sequence_and_one_of_two_sequences_is_refused_and_one_of_none_is_none() {
     let dir = tempfile::tempdir().unwrap();
     write_sequence(dir.path(), &frame(), &[10, 11, 12]);
     let sequence = Sequence::of_path(dir.path()).unwrap().unwrap();
@@ -114,11 +114,9 @@ fn a_folder_is_its_one_sequence_and_one_of_two_sequences_is_refused() {
     std::fs::write(dir.path().join("b_02.dng"), frame().bytes()).unwrap();
     let error = Sequence::of_path(dir.path()).unwrap_err();
     assert!(error.to_string().contains("more than one"), "{error}");
+    // A folder of no sequence is no sequence, and no media either.
     let empty = tempfile::tempdir().unwrap();
-    assert_eq!(
-        Sequence::of_path(empty.path()).unwrap_err().reason(),
-        "unsupported"
-    );
+    assert_eq!(Sequence::of_path(empty.path()).unwrap(), None);
 }
 
 #[test]

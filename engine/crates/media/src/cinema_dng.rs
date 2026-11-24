@@ -193,11 +193,11 @@ impl Sequence {
     ///
     /// # Errors
     /// The folder cannot be read; a DNG that has no number in its name, or is the only one of
-    /// its sequence, is a photograph; a folder holds no sequence or more than one; more than
-    /// half of the frames of the sequence are missing.
+    /// its sequence, is a photograph; a folder holds more than one sequence; more than half of
+    /// the frames of the sequence are missing.
     pub fn of_path(path: &Path) -> Result<Option<Sequence>, MediaError> {
         if path.is_dir() {
-            return Self::of_folder(path).map(Some);
+            return Self::of_folder(path);
         }
         if !is_dng(path) {
             return Ok(None);
@@ -211,8 +211,9 @@ impl Sequence {
         Self::scanned(&folder, prefix, suffix).map(Some)
     }
 
-    /// The one sequence of DNG files in a folder.
-    fn of_folder(folder: &Path) -> Result<Sequence, MediaError> {
+    /// The one sequence of DNG files in a folder; none of a folder that holds none (which is no
+    /// media, as any folder).
+    fn of_folder(folder: &Path) -> Result<Option<Sequence>, MediaError> {
         let mut found: BTreeMap<(String, String), usize> = BTreeMap::new();
         for entry in std::fs::read_dir(folder)? {
             let entry = entry?;
@@ -227,9 +228,7 @@ impl Sequence {
         }
         let mut sequences = found.into_iter().filter(|(_, count)| *count >= 2);
         let Some(((prefix, _), _)) = sequences.next() else {
-            return Err(MediaError::Unsupported(
-                "the folder holds no sequence of DNG files numbered in their names".into(),
-            ));
+            return Ok(None);
         };
         if sequences.next().is_some() {
             return Err(MediaError::Unsupported(
@@ -246,7 +245,7 @@ impl Sequence {
                 (found == prefix).then(|| suffix.to_owned())
             })
             .unwrap_or_else(|| format!(".{EXTENSION}"));
-        Self::scanned(folder, &prefix, &suffix)
+        Self::scanned(folder, &prefix, &suffix).map(Some)
     }
 
     /// The frames of a folder of a prefix and a suffix (whose extension is compared whatever its

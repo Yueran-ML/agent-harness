@@ -464,8 +464,15 @@ struct Job {
 }
 
 impl Job {
-    /// The job of media, if it has a picture.
+    /// The job of media, if it has a picture, and one that is not `ProRes` RAW: the engine
+    /// develops that itself as it is read, with the settings of each clip, and makes no proxy of
+    /// it in this phase (the encoder of a proxy, a process of `ffmpeg`, would read its mosaic as
+    /// it is, undeveloped).
     fn of(media: &Media) -> Option<Job> {
+        let video = media.facts.video.as_ref()?;
+        if video.codec == columbina_media::prores_raw::CODEC {
+            return None;
+        }
         Some(Job {
             media: media.id.clone(),
             source: PathBuf::from(&media.path),

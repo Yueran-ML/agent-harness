@@ -3814,6 +3814,8 @@ fn read(path: &str) -> Result<Media, MediaError> {
     let full = std::path::absolute(Path::new(path))?;
     let identity = columbina_media::identity(&full)?;
     let facts = columbina_media::probe(&full)?;
+    let codec = facts.video.as_ref().map(|video| video.codec.as_str());
+    let read_by = crate::raw_state::read_by(columbina_media::raw::shared(), &full, codec);
     let name = full
         .file_name()
         .map(|name| name.to_str().ok_or(MediaError::NotUtf8))
@@ -3834,6 +3836,6 @@ fn read(path: &str) -> Result<Media, MediaError> {
         audio_config: None,
         slate: columbina_model::Slate::default(),
         raw: None,
-        read_by: crate::raw_state::read_by(columbina_media::raw::shared(), &full),
+        read_by,
     })
 }

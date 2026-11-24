@@ -115,7 +115,7 @@ pub fn exportable_in(
             else {
                 continue;
             };
-            let Route::Needs(known, problem) = registry.route(Path::new(&media.path)) else {
+            let Route::Needs(known, problem) = registry.route_of(media) else {
                 continue;
             };
             let error = needed(known, problem);
@@ -143,10 +143,11 @@ pub fn exportable_in(
     Ok(())
 }
 
-/// The id of the source of `registry` that reads the file at `path`, to be kept with the media
-/// that is made of it (`read_by`); none of a file that the engine reads by itself.
-pub fn read_by(registry: &Registry, path: &Path) -> Option<String> {
-    if let Route::Raw(source) = registry.route(path) {
+/// The id of the source of `registry` that reads the file at `path`, whose picture is of the
+/// codec `codec` (of its facts; `ProRes` RAW is read by a source of its own), to be kept with the
+/// media that is made of it (`read_by`); none of a file that the engine reads by itself.
+pub fn read_by(registry: &Registry, path: &Path, codec: Option<&str>) -> Option<String> {
+    if let Route::Raw(source) = registry.route_media(path, codec) {
         Some(source.id().to_owned())
     } else {
         None
@@ -175,7 +176,7 @@ fn gone(registry: &Registry, media: &Media, plugin: &str) -> Value {
 /// What is told of media that is camera raw, by the sources of `registry` and by what was
 /// noted of it when its picture was last read; none of media that is libav's to read.
 fn state_in(registry: &Registry, media: &Media, noted: &[Unavailable]) -> Option<Value> {
-    match registry.route(Path::new(&media.path)) {
+    match registry.route_of(media) {
         // No source claims it, and the engine knows no plugin of its format: it is camera raw
         // where a source read it when it was taken in, and that source is what it needs.
         Route::Libav => media
@@ -213,7 +214,7 @@ fn state_in(registry: &Registry, media: &Media, noted: &[Unavailable]) -> Option
 /// As [`state_in`], asking the source of the file what it holds now: this blocks, for no longer
 /// than the host of plugins lets a plugin take.
 fn probed_in(registry: &Registry, media: &Media) -> Option<Value> {
-    let Route::Raw(source) = registry.route(Path::new(&media.path)) else {
+    let Route::Raw(source) = registry.route_of(media) else {
         return state_in(registry, media, &[]);
     };
     let plugin = json!({"id": source.id(), "name": source.name()});
@@ -279,7 +280,7 @@ fn said(facts: &RawFacts) -> Value {
 /// The answer to `raw.get`, of `media` as the clip `clip` shows it (as itself, with none).
 fn got_in(registry: &Registry, project: &Project, media: &Media, clip: Option<&str>) -> Value {
     let of_clip = clip.and_then(|clip| columbina_model::raw::clip_of(project, clip));
-    let (source, state, facts) = match registry.route(Path::new(&media.path)) {
+    let (source, state, facts) = match registry.route_of(media) {
         Route::Libav | Route::Needs(..) => (None, state_in(registry, media, &[]), None),
         Route::Raw(source) => {
             let state = probed_in(registry, media);
@@ -355,10 +356,22 @@ fn asked_media<'a>(project: &'a Project, asked: &Get) -> Result<&'a Media, Fault
 struct Configure {
     #[serde(default)]
     sidecars: Option<bool>,
+    /// Whether `ProRes` RAW is read ([`Registry::set_prores_raw`]).
+    #[serde(default)]
+    prores_raw: Option<bool>,
 }
 
-/// `raw.configure`: switch the writing of sidecars on or off, where it is said, and answer
-/// whether they are written.
+/// Switch the reading of `ProRes` RAW of `registry` on or off, where it is said, and answer
+/// whether it is read.
+fn configure_prores_raw(registry: &Registry, on: Option<bool>) -> bool {
+    if let Some(on) = on {
+        registry.set_prores_raw(on);
+    }
+    registry.prores_raw_on()
+}
+
+/// `raw.configure`: switch the writing of sidecars and the reading of `ProRes` RAW on or off,
+/// where it is said, and answer whether they are.
 async fn configure(
     engine: &Engine,
     connection: &Connection,
@@ -367,17 +380,21 @@ async fn configure(
     params: Option<&RawValue>,
 ) -> Result<Reply, Reply> {
     let asked: Configure = if params.is_some_and(|params| params.get().trim() != "null") {
-        rpc::params(method, r#"{"sidecars": true} (optional)"#, params)?
+        rpc::params(
+            method,
+            r#"{"sidecars": true, "prores_raw": true} (each optional)"#,
+            params,
+        )?
     } else {
         Configure::default()
     };
     let on = engine.state.lock().await.configure_sidecars(asked.sidecars);
-    Ok(
-        match connection.queue(rpc::result_line(id, &json!({ "sidecars": on }))) {
-            Ok(()) => Reply::Queued,
-            Err(refused) => Reply::Refused(refused),
-        },
-    )
+    let prores_raw = configure_prores_raw(raw::shared(), asked.prores_raw);
+    let answer = json!({ "sidecars": on, "prores_raw": prores_raw });
+    Ok(match connection.queue(rpc::result_line(id, &answer)) {
+        Ok(()) => Reply::Queued,
+        Err(refused) => Reply::Refused(refused),
+    })
 }
 
 /// `raw.status`, `raw.get` and `raw.configure`.

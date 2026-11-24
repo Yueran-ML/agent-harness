@@ -496,6 +496,8 @@ class Fake:
             ``raw.get`` answers ``raw`` of media that is among them, and what the project sets.
         sidecars: Whether the sidecars of camera raw are written, as ``raw.configure`` last set
             it; on, as the engine starts.
+        prores_raw: Whether ProRes RAW is read, as ``raw.configure`` last set it; on, as the
+            engine starts.
         exchanged: What each ``timeline.export`` and ``timeline.import`` was asked, in order,
             each with the name of its method.
         exchange_notes: The notes that an export and an import answer of what was not carried.
@@ -575,6 +577,7 @@ class Fake:
         self.plugins: list[dict[str, Any]] = []
         self.raw_media: list[dict[str, Any]] = []
         self.sidecars = True
+        self.prores_raw = True
         self.exchanged: list[tuple[str, dict[str, Any]]] = []
         self.exchange_notes: list[dict[str, Any]] = []
         self.exchange_beyond: list[dict[str, Any]] = []
@@ -1565,10 +1568,13 @@ class Fake:
         return {"media": copy.deepcopy(self.raw_media)}
 
     def raw_configure(self, _asking: "Connection", params: dict[str, Any]) -> dict[str, Any]:
-        """Switch the writing of sidecars where ``sidecars`` is said; the fake writes none."""
+        """Switch the writing of sidecars where ``sidecars`` is said, and the reading of ProRes
+        RAW where ``prores_raw`` is; the fake writes and reads none."""
         if "sidecars" in params:
             self.sidecars = bool(params["sidecars"])
-        return {"sidecars": self.sidecars}
+        if "prores_raw" in params:
+            self.prores_raw = bool(params["prores_raw"])
+        return {"sidecars": self.sidecars, "prores_raw": self.prores_raw}
 
     def raw_get(self, _asking: "Connection", params: dict[str, Any]) -> dict[str, Any]:
         """What the project sets of the developing of a clip or of media. No plugin is asked:

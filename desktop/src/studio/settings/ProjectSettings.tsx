@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react';
+import { useContext, useEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react';
 import { FolderOpen, RotateCw } from 'lucide-react';
 import { useWords } from '../../app/locale';
 import { Sheet } from '../../app/Sheet';
@@ -11,6 +11,7 @@ import { hdrOffEverywhere, useViewerHdr } from '../viewerDisplay';
 import { useRawSidecars } from '../rawSidecars';
 import { useRawProRes } from '../rawProRes';
 import { CameraRawSettings } from './CameraRawSettings';
+import { RawStatusContext } from '../media/rawStatus';
 import {
   ACES_VERSIONS, acesVersionPatch, BYPASS, colorFieldsShown, DAVINCI, draftChanges, drafted, DRTS, GAMUT_NAMES, GAMUTS, gammasOf, LOG,
   LUMINANCE_NAMES, LUMINANCES, NODE_LUT_NAMES, ODTS, PRESET_NAMES, PRESETS, presetPatch, PROCESSING_NAMES, processingPatch, RESIZES,
@@ -80,6 +81,7 @@ export function ProjectSettings({ bridge, project, onClose }: {
   const viewer = useViewerHdr(bridge);
   const rawSidecars = useRawSidecars(bridge);
   const rawProRes = useRawProRes(bridge);
+  const { refresh: refreshRaw } = useContext(RawStatusContext);
   const current = project === null ? null : keptColor(project);
   const settings = current === null ? null : drafted(current, draft.color);
   const hdr = draft.hdr ?? viewer.hdr;
@@ -120,7 +122,8 @@ export function ProjectSettings({ bridge, project, onClose }: {
     }
     if (draft.hdr !== null && draft.hdr !== viewer.hdr) viewer.set(draft.hdr);
     if (draft.sidecars !== null && draft.sidecars !== rawSidecars.on) rawSidecars.set(draft.sidecars);
-    if (draft.proresRaw !== null && draft.proresRaw !== rawProRes.on) rawProRes.set(draft.proresRaw);
+    // Media of ProRes RAW is marked as it can be read now, once the engine has the switch.
+    if (draft.proresRaw !== null && draft.proresRaw !== rawProRes.on) void rawProRes.set(draft.proresRaw).then(refreshRaw);
     setDraft(UNCHANGED);
     setElsewhere(false);
     if (!keepOpen) onClose();

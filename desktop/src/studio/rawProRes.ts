@@ -27,14 +27,14 @@ export class RawProRes {
   private readonly listeners = new Set<() => void>();
 
   constructor(private readonly bridge: Pick<EngineBridge, 'call' | 'onEvent'>) {
-    bridge.onEvent((event) => { if (event.kind === 'opened') this.send(); });
+    bridge.onEvent((event) => { if (event.kind === 'opened') void this.send(); });
   }
 
   subscribe = (listener: () => void) => { this.listeners.add(listener); return () => { this.listeners.delete(listener); }; };
   getSnapshot = () => this.on;
 
-  /** Have ProRes RAW read or not, now and by the engines opened after. */
-  set(on: boolean): void {
+  /** Have ProRes RAW read or not, now and by the engines opened after: settled once the engine has it. */
+  set(on: boolean): Promise<void> {
     try {
       localStorage.setItem(KEY, String(on));
     } catch {
@@ -42,12 +42,12 @@ export class RawProRes {
     }
     this.on = on;
     for (const listener of [...this.listeners]) listener();
-    this.send();
+    return this.send();
   }
 
-  private send(): void {
+  private send(): Promise<void> {
     // An engine that does not know the switch reads ProRes RAW as it can: nothing is said of it.
-    callEngine(this.bridge, 'raw.configure', { prores_raw: this.on }).catch(() => {});
+    return callEngine(this.bridge, 'raw.configure', { prores_raw: this.on }).then(() => {}, () => {});
   }
 }
 
@@ -60,7 +60,7 @@ export function rawProResOf(bridge: Pick<EngineBridge, 'call' | 'onEvent'>): Raw
 }
 
 /** The choice, drawn again as it changes, and what changes it. */
-export function useRawProRes(bridge: Pick<EngineBridge, 'call' | 'onEvent'>): { on: boolean; set: (on: boolean) => void } {
+export function useRawProRes(bridge: Pick<EngineBridge, 'call' | 'onEvent'>): { on: boolean; set: (on: boolean) => Promise<void> } {
   const proRes = rawProResOf(bridge);
   const on = useSyncExternalStore(proRes.subscribe, proRes.getSnapshot, proRes.getSnapshot);
   const set = useCallback((next: boolean) => proRes.set(next), [proRes]);

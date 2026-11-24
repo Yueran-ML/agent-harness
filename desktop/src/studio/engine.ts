@@ -2005,6 +2005,8 @@ export interface PluginListed {
 export interface PluginsListed {
   folder: string | null; protocol: number; plugins: PluginListed[];
   known: { extension: string; format: string; plugin: string; name: string; installed: boolean }[];
+  /** The sources of camera raw that the engine has itself (ProRes RAW), with why each cannot be read now; none of an older engine. */
+  builtin?: { id: string; name: string; format: string; problem: string | null; settings: PluginSetting[] }[];
 }
 /** Why work done unasked may not be done now, as `app.presence` names it (PROTOCOL.md, "Render cache"). */
 export type BackgroundWhy = 'not_told' | 'stale' | 'behind' | 'away' | 'busy' | 'paused';

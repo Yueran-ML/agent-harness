@@ -309,7 +309,7 @@ Before `hello`, every other request is refused with `-32600`.
 | `scopes.statistics` | `{"view": "timeline" \| "source", "bins"?: 256}`, or `{"timeline": "t1", "frame": n, "bins"?}`, or `{"photo": "p1", "bins"?}`; each with `"grade": target, "node": "n1", "at"?: "input" \| "output"`, the first two with `"clip"?: "c1"`; the second with `"fusion": {"clip": "c1", "node"?: "n4"}` | the figures of the frame shown, of a frame drawn off screen, of a photo, of the picture at a node, or of the picture of a node of a composition (see Scopes, Drawing photos) |
 | `luts.list` | none, or `{"folder"?: "Film"}` | `{"roots": [...], "luts": [...], "truncated": false}` (see The library of LUTs) |
 | `luts.preview` | `{"luts": ["Film/Look.cube", ...], "height"?: 72, "frame"?: {"timeline": "t1", "frame": 0, "clip"?: "c1", "grade": target, "node": "n1"}, "photo"?: {"photo": "p1", "node": "n1"}}` | `{"previews": [{"lut", "width", "height", "png": "<base64>"} \| {"lut", "error"}, ...]}` (see Previews of LUTs) |
-| `plugins.list` | none, or `{"start"?: false, "rescan"?: false}` | `{"folder": "<dir>" \| null, "protocol": 1, "plugins": [{"id", "name", "version", "vendor"?, "directory", "formats": [{"id", "name", "extensions"}], "state": "installed" \| "starting" \| "running" \| "failed" \| "unusable" \| "stopped", "problem"?, "pids": [n, ...], "said"?: {...}}, ...], "known": [{"extension", "format", "plugin", "name", "installed"}, ...]}`: the plugins that read camera raw, each as it can be used or why not (see Plugins) |
+| `plugins.list` | none, or `{"start"?: false, "rescan"?: false}` | `{"folder": "<dir>" \| null, "protocol": 1, "plugins": [{"id", "name", "version", "vendor"?, "directory", "formats": [{"id", "name", "extensions"}], "state": "installed" \| "starting" \| "running" \| "failed" \| "unusable" \| "stopped", "problem"?, "pids": [n, ...], "said"?: {...}}, ...], "known": [{"extension", "format", "plugin", "name", "installed"}, ...], "builtin": [{"id", "name", "format", "problem", "settings"}, ...]}`: the plugins that read camera raw, each as it can be used or why not, and the sources that the engine has itself (see Plugins) |
 | `raw.status` | none, or `{"probe"?: false}` | `{"media": [{"id": "m3", "state": "available" \| "needs_plugin" \| "plugin_failed" \| "unreadable", "plugin": {"id", "name"}, "format"?, "reason"?, "message"?}, ...]}`: each media of the project that is camera raw, as its plugin is now (see Camera raw) |
 | `raw.get` | `{"clip": "c7"}` or `{"media": "m3"}` | `{"media", "clip": "c7" \| null, "raw": true \| false, "source": "<id>" \| null, "state": {...} \| null, "settings": {"clip", "media", "project", "in_force", "levels"}, "said": {"format", "frames", "sizes", "specs", "camera", "sidecar", "metadata"} \| null}`: what is set of the developing of a clip, and what its source lets be set (see Camera raw) |
 | `raw.configure` | none, or `{"sidecars"?: true, "prores_raw"?: true}` | `{"sidecars": true \| false, "prores_raw": true \| false}`: switch the writing of the sidecars of camera raw, and the reading of ProRes RAW, on or off where it is said, and whether they are on now (both on as the engine starts; see Camera raw) |
@@ -9111,6 +9111,12 @@ headless engine too) answers the plugins that are installed, in the order of the
   which a client makes its controls of. It is there only once the plugin was started.
 - `known` are the formats that the engine knows a plugin to read, each with the `plugin` (its
   id) and the `name` of that plugin, and whether a plugin that can be used claims it.
+- `builtin` are the sources of camera raw that the engine has itself, which no folder holds:
+  `{"id": "prores-raw", "name": "ProRes RAW (FFmpeg decoder)", "format": "ProRes RAW",
+  "problem": null, "settings": [...]}` (see Camera raw), `problem` saying why it cannot be read
+  now (`it is switched off in the settings of camera raw`, or that libav is before FFmpeg 9)
+  and `null` where it can, and `settings` the settings of its developing, as `said.settings`
+  of a plugin, which a client makes the defaults of a project of.
 - With `start`, each plugin that can be used and does not run is started before the answer,
   which then waits for each to greet (20 s at most each), so that `said` is there. Without it
   nothing is started: a plugin is started when a file of it is first read.

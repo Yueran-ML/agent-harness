@@ -2,10 +2,10 @@ import { useContext, useEffect, useRef, useState } from 'react';
 import { RotateCw } from 'lucide-react';
 import { useWords } from '../../app/locale';
 import type { EngineBridge } from '../../bridge';
-import { callEngine, type CameraRaw, type PluginListed, type PluginsListed } from '../engine';
+import { callEngine, type CameraRaw, type PluginListed, type PluginSetting, type PluginsListed } from '../engine';
 import { RawField, type RawFieldEvents } from '../color/CameraRawPalette';
 import { rawControls, rawGroups, withValue } from '../color/cameraRaw';
-import { RawStatusContext } from '../media/rawStatus';
+import { RawStatusContext, rawSourceName } from '../media/rawStatus';
 import '../color/cameraRaw.css';
 
 /**
@@ -106,22 +106,28 @@ export function CameraRawSettings({ bridge, defaults, onDefault, sidecars, onSid
 
     <section aria-label={labels.defaults}>
       <h3 className="overline">{labels.defaults}</h3>
-      {plugins.filter(plugin => plugin.state !== 'unusable').map(plugin => <PluginDefaults key={plugin.id} plugin={plugin}
-        raw={defaults[plugin.id] ?? null} onChange={raw => onDefault(plugin.id, raw)} />)}
+      {(listed?.builtin ?? []).map(source => <PluginDefaults key={source.id} id={source.id} name={rawSourceName(words, source)}
+        specs={source.settings} raw={defaults[source.id] ?? null} onChange={raw => onDefault(source.id, raw)} />)}
+      {plugins.filter(plugin => plugin.state !== 'unusable').map(plugin => <PluginDefaults key={plugin.id} id={plugin.id} name={plugin.name}
+        specs={plugin.said?.settings} raw={defaults[plugin.id] ?? null} onChange={raw => onDefault(plugin.id, raw)} />)}
     </section>
   </div>;
 }
 
-/** The defaults of the project for the files that one plugin reads: a control of each setting that it describes. */
-function PluginDefaults({ plugin, raw, onChange }: { plugin: PluginListed; raw: CameraRaw | null; onChange: (raw: CameraRaw | null) => void }) {
+/**
+ * The defaults of the project for the files that one source reads (a plugin, or ProRes RAW, which the engine reads itself): a
+ * control of each setting that it describes (`specs`; none of a plugin that has not said them yet).
+ */
+function PluginDefaults({ id: source, name, specs, raw, onChange }: {
+  id: string; name: string; specs: PluginSetting[] | undefined; raw: CameraRaw | null; onChange: (raw: CameraRaw | null) => void;
+}) {
   const words = useWords();
   const said = words.hint.studio.cameraRaw;
-  const specs = plugin.said?.settings;
   const controls = specs === undefined ? [] : rawControls(specs, null);
   const set = (id: string, value: number | boolean | string) => onChange(withValue(raw, id, value));
   const events: RawFieldEvents = { begin: () => {}, move: set, end: () => {}, set };
-  return <div className="camera-raw" data-test={`raw-defaults-${plugin.id}`}>
-    <h4 className="overline">{plugin.name}</h4>
+  return <div className="camera-raw" data-test={`raw-defaults-${source}`}>
+    <h4 className="overline">{name}</h4>
     {specs === undefined && <p className="caption">{said.notStarted}</p>}
     {specs !== undefined && controls.length === 0 && <p className="caption">{said.noSettings}</p>}
     {rawGroups(controls).map(({ group, controls: inGroup }) => <div key={group} className="camera-raw-group">

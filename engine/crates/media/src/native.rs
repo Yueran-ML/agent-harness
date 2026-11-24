@@ -580,11 +580,12 @@ pub(crate) fn fill(
     into: &mut NativePicture,
 ) -> Result<(), MediaError> {
     let format = source.format();
-    // The mosaic of camera raw that the engine develops itself (`ProRes` RAW) is developed here
-    // as its file says, on the processor, for whoever reads a frame of it through libav: never
-    // made Y'CbCr by swscale, which knows nothing of its sensor.
+    // The mosaic of camera raw that the engine develops itself (`ProRes` RAW) is given as a
+    // mosaic, to be developed as its file says (on the card as it is drawn, or by whoever reads
+    // its pixels on the processor): never made Y'CbCr by swscale, which knows nothing of its
+    // sensor.
     if crate::prores_raw::is_mosaic(source) {
-        *into = crate::prores_raw::developed_as_shot(source, frame)?;
+        *into = crate::prores_raw::as_shot(source, frame)?;
         return Ok(());
     }
     let (width, height) = (source.width(), source.height());

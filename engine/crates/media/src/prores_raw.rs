@@ -353,29 +353,33 @@ pub(crate) fn undeveloped(frame: &ff::frame::Video) -> Result<Undeveloped, Media
     })
 }
 
-/// A decoded frame developed on the processor as its file says (its white balance, no exposure,
-/// highlights cut, the direction of least change), as half floats of linear light in the
-/// primaries of BT.2020: what a reader of frames through libav on the processor is given of it.
+/// A decoded frame as a picture of its mosaic, to be developed as its file says (its white
+/// balance, no exposure, highlights cut, the direction of least change): what a reader of frames
+/// through libav is given of it ([`crate::Converter::native`]), which the card develops as it is
+/// drawn, and whoever reads its pixels on the processor develops there
+/// ([`NativePicture::developed`]).
 ///
 /// # Errors
 /// As [`undeveloped`]; or it cannot be developed.
-pub(crate) fn developed_as_shot(
-    frame: &ff::frame::Video,
-    number: i64,
-) -> Result<NativePicture, MediaError> {
+pub(crate) fn as_shot(frame: &ff::frame::Video, number: i64) -> Result<NativePicture, MediaError> {
     let undeveloped = undeveloped(frame)?;
     let develop = Develop::as_shot(&undeveloped.sensor, Demosaic::Directional)
         .map_err(|error| refused(&error.to_string()))?;
-    let developed = columbina_raw::develop(&undeveloped.mosaic, &undeveloped.sensor, &develop)
-        .map_err(|error| refused(&error.to_string()))?;
-    crate::native::picture_of_developed(number, &developed)
+    NativePicture::of_mosaic(
+        number,
+        RawMosaic {
+            mosaic: undeveloped.mosaic,
+            sensor: undeveloped.sensor,
+            develop,
+        },
+    )
 }
 
 /// A decoded frame developed on the processor as its file says, in superpixels, made a small
 /// picture of 8 bits for a display ([`rgba_of`]): a thumbnail.
 ///
 /// # Errors
-/// As [`developed_as_shot`].
+/// As [`as_shot`].
 pub(crate) fn thumbnail(
     frame: &ff::frame::Video,
     width: u32,

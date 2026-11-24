@@ -232,8 +232,8 @@ Before `hello`, every other request is refused with `-32600`.
 | `transaction.apply` | `{"ops": [op_or_edit, ...], "revision": n, "gesture": {"id": "g1", "end": false}}` (`revision`, `gesture` and `end` optional) | `{"revision": n, "done": [op, ...], "next_id": k, "names": {"$a": "c7", ...}, "clamped": [i, ...]}` |
 | `history.undo` | none | `{"revision": n, "done": [op, ...], "next_id": k}`, or `{"revision": n, "done": null}` if there is nothing to undo |
 | `history.redo` | none | as `history.undo` |
-| `media.import` | `{"paths": ["<file>", ...], "bin": "<bin id>"}` (`bin` optional) | `{"revision": n, "added": ["m3", ...], "next_id": k}` |
-| `media.inspect` | `{"paths": ["<file>", ...]}` | `{"media": [media, ...]}` (empty ids; no project change) |
+| `media.import` | `{"paths": ["<file>", ...], "bin": "<bin id>", "rate"?: {"num": 24, "den": 1}, "stills"?: true}` (`bin` optional) | `{"revision": n, "added": ["m3", ...], "next_id": k}` |
+| `media.inspect` | `{"paths": ["<file>", ...], "rate"?: {"num": 24, "den": 1}, "stills"?: true}` | `{"media": [media, ...]}` (empty ids; no project change) |
 | `media.refresh` | `{"ids": ["m1", ...]}` | `{"revision": n, "refreshed": [{"id": "m1", "changed": {"rotation": 90, "timecode": {"frame": 90000, "drop_frame": false}, "reel": "A001", ...}}], "failed": [{"id": "m2", "reason": "not_found", "message": "..."}]}` |
 | `media.metadata` | `{"id": "m9"}` | `{"id": "m9", "exif": true, "orientation": 6, "taken": {"date": "2026-11-18T21:30:05.25", "offset": 480, "utc": 1795008605}, "make": "...", "model": "...", "lens": "...", "iso": 400, "exposure": [1, 250], "aperture": 2.8, "focal_length": 35.0, "gps": {"latitude": 31.24, "longitude": 121.47, "altitude": -12.5}}` |
 | `media.make_proxy` | `{"media": "m1"}` | `{}` (see Proxies) |
@@ -509,9 +509,16 @@ Before `hello`, every other request is refused with `-32600`.
   whose size or duration is beyond 2^53 − 1), nothing is added either. At most 8 files are read
   at once, of all the calls together. Other connections are answered while the files are read
   (requests on the same connection are answered in order, after it). A file that is taken in
-  twice is two media, as in an editor. A path is stored as the system writes it
-  (`C:\media\a.mp4` on Windows). Once they are added, the engine makes a **proxy** of each that
-  needs one (see Proxies).
+  twice is two media, as in an editor. A DNG, or a folder of DNGs, is taken in as the sequence
+  of `CinemaDNG` that it is a frame of (see Camera raw): the media's `path` is its first frame,
+  its `name` the sequence's (`A001_[000001-000240].dng`), and several paths of one sequence in
+  one call are one media, so that `added` then has fewer ids than `paths`. Where its frames say
+  no rate, the import is refused with the reason `needs_rate` (`-32002`, `data.path` the path
+  given) unless `rate` is given, the rate of every such sequence of the call; a client asks the
+  user and calls again. With `stills`, the raw files of cameras, DNGs among them, are taken in
+  as stills and never as frames of `CinemaDNG`, as the Photo page takes its files in. A path is
+  stored as the system writes it (`C:\media\a.mp4` on Windows). Once they are added, the
+  engine makes a **proxy** of each that needs one (see Proxies).
   - `identity`: `size`, `modified_us` (microseconds since 1970, UTC) and `digest`: the SHA-256 of
     the size in decimal, the first 64 KiB, and the last 64 KiB from no earlier than byte 65536,
     as the Python editing makes it, in 64 lowercase hex digits (anything else is refused as
@@ -7433,9 +7440,10 @@ the engine fills none of them from the file. They are in every place that media 
 
 - `input`: a space, `bypass` (Bypass Color Management, p. 245) or `null` (the project's default,
   the menu's Project Default). It decides the input space over the file's metadata and the
-  project's default, in the order of p. 228: camera raw (`prores_raw`, `braw`, `r3d`, `arriraw`)
-  is its maker's and cannot be set (`camera_raw`; `prores_raw`, which the engine develops itself,
-  is in `Rec.2020 Linear`, see Camera raw); a space set by hand; the file's metadata; the
+  project's default, in the order of p. 228: camera raw (`prores_raw`, `braw`, `r3d`, `arriraw`,
+  `cinemadng`, `camera_raw`) is its maker's and cannot be set (`camera_raw`; `prores_raw`,
+  `cinemadng` and `camera_raw`, which the engine develops itself, are in `Rec.2020 Linear`, see
+  Camera raw); a space set by hand; the file's metadata; the
   project's `input` (or `Rec.709 Gamma 2.4` under a preset), or `idt` in ACES.
 - `levels`: `auto`, `video`, `full` (Data Levels, pp. 221–222).
 - `lut`: the LUTs of the source clip (Applying LUTs to Source Clips, pp. 3409–3410: the 1D LUT ▸
@@ -7732,7 +7740,8 @@ cannot decode, no duration, a picture with no size or rate), `read` (it cannot b
 opened), or `failed` (the engine failed to read it). `transport.load` gives these too, and
 `decode` (its first frame cannot be decoded) and `seek`; `media.thumbnail` and `media.waveform`
 may also give `no_video`, `no_audio`, `too_large` or `encode`, and the reading of media may give
-`device`, `out_of_range`, `no_encoder` or `write`. Of camera raw (see Plugins): `needs_plugin`
+`device`, `out_of_range`, `no_encoder` or `write`. Of camera raw (see Plugins): `needs_rate` (a sequence of `CinemaDNG` whose frames say no
+rate, taken in without `rate`), `needs_plugin`
 (it is of a format that a plugin reads, and that plugin is not installed or cannot be used;
 `message` names the plugin), `plugin` (the plugin that reads it failed: it could not be
 started, ended, did not answer in time, or answered what it was not asked) and, where what was
@@ -9116,7 +9125,10 @@ headless engine too) answers the plugins that are installed, in the order of the
   "problem": null, "settings": [...]}` (see Camera raw), `problem` saying why it cannot be read
   now (`it is switched off in the settings of camera raw`, or that libav is before FFmpeg 9)
   and `null` where it can, and `settings` the settings of its developing, as `said.settings`
-  of a plugin, which a client makes the defaults of a project of.
+  of a plugin, which a client makes the defaults of a project of. After it come
+  `{"id": "cinema-dng", "name": "CinemaDNG (LibRaw)", "format": "CinemaDNG", "problem": null}`
+  and `{"id": "camera-raw", "name": "Camera raw (LibRaw)", "format": "Camera raw", "problem":
+  null}`, whose settings are those of ProRes RAW.
 - With `start`, each plugin that can be used and does not run is started before the answer,
   which then waits for each to greet (20 s at most each), so that `said` is there. Without it
   nothing is started: a plugin is started when a file of it is first read.
@@ -9240,6 +9252,39 @@ been compared with what Apple's software makes of the same numbers. The develope
 linear light in the primaries of BT.2020: under colour management its input space is
 `Rec.2020 Linear`, decided as camera raw (`basis` `camera_raw`, and not to be set by hand); in a
 project whose colour is not managed it is made Rec.709 Gamma 2.4, what is above its white cut.
+
+**CinemaDNG** is read by the engine itself with LibRaw 0.22.3 (linked into the engine, CDDL-1.0):
+a source of the id `cinema-dng` and the name `CinemaDNG (LibRaw)`. A clip is a folder of DNG
+files whose names are one prefix, a number and `.dng` (any case), from the least number to the
+most; the media's `path` is its first frame, `facts.video.codec` is `cinemadng` and `read_by`
+`cinema-dng`. A number between the first and the last that no file has is a gap, shown as the
+frame before it (`said.metadata` lists the gaps); a sequence of which more than half is missing,
+a single DNG (a photograph, refused with `unsupported`), a folder of more than one sequence, and
+a DNG behind other than a Bayer pattern of red, green and blue (X-Trans), of three colours a
+pixel, of floats, or whose samples are compressed as lossy JPEG, Deflate, JPEG XL or VC-5 (the
+engine's LibRaw has no libjpeg or zlib) are refused (`unsupported`); uncompressed DNGs and those
+of lossless JPEG are read. Its rate is the `FrameRate` of its first frame (or the `rate` given
+to `media.import`, see `needs_rate`), its timecode the first of its `TimeCodes`, its reel its
+`ReelName` or else the name of its folder; it has no sound (a WAV beside the frames is media of
+its own), no sidecar and no proxy. Its identity is its own: `size` the bytes of all its frames,
+`modified_us` the later of its first and its last frame, and `digest` the SHA-256 of
+`cinemadng <frames> <first> <last> <digest of the first> <digest of the last>` (each frame's
+digest as of any file), so that a frame added or taken away at an end makes it another file.
+Its tiers, its settings and its developing are those of ProRes RAW, but that a `temperature`
+and a `tint` are made gains the way of DNG: the white is taken through the `ColorMatrix` (with
+`AnalogBalance` and `CameraCalibration`) that lies between the file's two calibration
+illuminants by the reciprocal of the white's colour temperature, and the matrix to the working
+space is that of the white that the gains make neutral (its `ForwardMatrix` where it has one).
+Frames are decoded ahead of the one asked for, on threads of their own.
+
+**Raw stills.** The raw files of cameras (`.3fr .arw .cr2 .cr3 .crw .dcr .erf .iiq .kdc .mef
+.mos .mrw .nef .nrw .orf .pef .raf .raw .rw2 .rwl .sr2 .srf .srw .x3f`, and a `.dng` taken in
+with `stills`) are read with the same LibRaw by a source of the id `camera-raw`: a still of the
+codec `camera_raw`, of the size of the picture that is developed (its default crop), turned as
+its camera says, developed on the graphics card on a timeline with the settings of its clip as
+CinemaDNG is, and on the Photo page developed as its file says with the method of Menon,
+Andriani and Calvagno into linear light of BT.2020. The same patterns and compressions as of
+CinemaDNG are refused.
 
 **How frames are read.** The timeline monitor and an export read camera raw through the same
 readers as every other media. A developed frame is kept by its media, the number of the frame,

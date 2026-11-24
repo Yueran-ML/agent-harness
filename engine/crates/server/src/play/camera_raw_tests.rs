@@ -3,6 +3,7 @@
 //! and fails when it is told to, as a plugin whose process has ended does.
 
 use std::collections::BTreeMap;
+use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 

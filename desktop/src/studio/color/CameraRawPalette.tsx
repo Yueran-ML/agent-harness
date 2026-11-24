@@ -3,7 +3,7 @@ import { RotateCcw } from 'lucide-react';
 import { useWords } from '../../app/locale';
 import type { EngineBridge } from '../../bridge';
 import { callEngine, type CameraRaw, type Clip, type Media, type PluginSettingValue, type RawGot, type RawLevel, type Timeline } from '../engine';
-import { RawStatusContext } from '../media/rawStatus';
+import { RawStatusContext, rawSourceName } from '../media/rawStatus';
 import { useAudioGesture } from '../timeline/useAudioGesture';
 import {
   forceOf, fromOf, mediaOfClip, numberOf, placeOp, placesOf, rawControls, rawGroups, resetOp, setOp, settableNow, settingsForClips,
@@ -160,7 +160,7 @@ export function CameraRawPalette({ bridge, session, revision, timeline, clip, ch
         ? <p className="caption" role="status" data-test="raw-asking">{said.asking}</p>
         : <>
           <p className="caption" role="status">{said.unavailable}</p>
-          {state.message !== undefined && <p className="caption camera-raw-why" data-test="raw-why">{`${state.plugin.name} · ${state.message}`}</p>}
+          {state.message !== undefined && <p className="caption camera-raw-why" data-test="raw-why">{`${rawSourceName(words, state.plugin)} · ${state.message}`}</p>}
         </>}
       <h4 className="overline">{labels.stored}</h4>
       <dl className="camera-raw-stored" data-test="raw-stored">

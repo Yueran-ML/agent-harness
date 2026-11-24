@@ -2041,6 +2041,9 @@ pub struct Compositor {
     /// The canvas that the next frame rendered is drawn from in place of its layers
     /// ([`Compositor::put_canvas`]).
     canvas_in: Option<Arc<Ready>>,
+    /// What develops the mosaics of camera raw as they are uploaded
+    /// ([`columbina_media::PictureFormat::Mosaic`]): made as the first is.
+    developer: OnceLock<columbina_media::columbina_raw::Developer>,
 }
 
 impl std::fmt::Debug for Compositor {
@@ -2261,6 +2264,7 @@ impl Compositor {
             asked: ReadBack::default(),
             readings: Vec::new(),
             canvas_in: None,
+            developer: OnceLock::new(),
             gpu,
         }
     }
@@ -4370,12 +4374,12 @@ impl Compositor {
                     let shape = Shape {
                         width: picture.width,
                         height: picture.height,
-                        format: picture.format,
+                        format: layout.format,
                         alpha: layout.alpha_plane(),
                         texel: layout.texel(self.gpu.has_sixteen_norm()),
                     };
                     let planes = self.take_planes(shape);
-                    let uploaded = yuv::upload(self.gpu.queue(), &planes.textures, picture);
+                    let uploaded = self.upload(&planes.textures, picture);
                     // The second picture of two that are mixed, into planes of its own, of the
                     // shape of the first: the one uniform says how either is read.
                     let (other, mixed) = match second {
@@ -4383,7 +4387,7 @@ impl Compositor {
                             let other = self.take_planes(shape);
                             let uploaded = yuv::check(second).and_then(|second_layout| {
                                 if second_layout == layout {
-                                    yuv::upload(self.gpu.queue(), &other.textures, second)
+                                    self.upload(&other.textures, second)
                                 } else {
                                     Err(format!(
                                         "a picture of {}×{} of {:?} in {} bits is mixed with one \
@@ -5173,19 +5177,19 @@ impl Compositor {
                 let shape = Shape {
                     width: picture.width,
                     height: picture.height,
-                    format: picture.format,
+                    format: layout.format,
                     alpha: layout.alpha_plane(),
                     texel: layout.texel(self.gpu.has_sixteen_norm()),
                 };
                 let planes = self.take_planes(shape);
-                let uploaded = yuv::upload(self.gpu.queue(), &planes.textures, picture);
+                let uploaded = self.upload(&planes.textures, picture);
                 // The second picture of two that are mixed, into planes of its own.
                 let (other, mixed) = match second {
                     Some((second, weight)) => {
                         let other = self.take_planes(shape);
                         let uploaded = yuv::check(second).and_then(|second_layout| {
                             if second_layout == layout {
-                                yuv::upload(self.gpu.queue(), &other.textures, second)
+                                self.upload(&other.textures, second)
                             } else {
                                 Err("the two pictures that it mixes are not laid out alike".into())
                             }
@@ -5293,6 +5297,19 @@ impl Compositor {
             target: None,
         });
         Ok(Some(laid.sources.len() - 1))
+    }
+
+    /// Put a picture that [`yuv::check`] passed into planes of its shape: its planes uploaded,
+    /// or its mosaic developed into them ([`yuv::develop_into`]).
+    fn upload(&self, textures: &yuv::PlaneTextures, picture: &NativePicture) -> Result<(), String> {
+        if picture.format != PictureFormat::Mosaic {
+            return yuv::upload(self.gpu.queue(), textures, picture);
+        }
+        let device = self.gpu.device();
+        let developer = self
+            .developer
+            .get_or_init(|| columbina_media::columbina_raw::Developer::new(device));
+        yuv::develop_into(device, self.gpu.queue(), developer, textures, picture)
     }
 
     /// Planes for a picture of `shape`: some of those kept, or new ones.

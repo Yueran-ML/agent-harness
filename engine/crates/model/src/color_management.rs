@@ -48,7 +48,9 @@ use std::sync::OnceLock;
 
 use serde::{Deserialize, Serialize};
 
-use crate::color::{input_space, Basis, Gamma, Gamut, InputSpace, CAMERA_RAW_CODECS};
+use crate::color::{
+    input_space, Basis, Gamma, Gamut, InputSpace, CAMERA_RAW_CODECS, DEVELOPED_RAW_CODECS,
+};
 use crate::grade::LONGEST_PATH;
 use crate::ops::OpError;
 use crate::project::Media;
@@ -1261,6 +1263,11 @@ pub fn media_input(settings: &ColorSettings, media: &Media) -> Option<(MediaInpu
         Pipeline::Aces(aces) => aces.idt,
     };
     let video = media.facts.video.as_ref()?;
+    // Camera raw that the engine develops itself comes in as linear light of BT.2020.
+    if DEVELOPED_RAW_CODECS.contains(&video.codec.as_str()) {
+        let space = InputSpace::DEVELOPED_RAW.name();
+        return Some((MediaInput::Space(space), Basis::CameraRaw));
+    }
     if CAMERA_RAW_CODECS.contains(&video.codec.as_str()) {
         return Some((MediaInput::CameraRaw, Basis::CameraRaw));
     }

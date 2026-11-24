@@ -2,6 +2,7 @@
 //! sample of chroma, in 16 bits, where a [`Picture`] halves them down to 4:2:0.
 
 use std::fmt;
+use std::sync::Arc;
 
 use columbina_model::ColorRange;
 use ff::format::Pixel;
@@ -42,6 +43,15 @@ pub enum PictureFormat {
     /// `rgbaf16le`; values beyond 0..1, as of scene-linear light, are kept. Alpha is 1 where the
     /// file has none.
     RgbaF16,
+    /// The mosaic of a sensor, not yet developed: camera raw that the engine develops itself
+    /// (`ProRes` RAW, [`crate::prores_raw`]). It has no planes: its samples, what its file says of
+    /// its sensor and how it is to be developed are its [`NativePicture::mosaic`], and its width
+    /// and height are those of the picture that it develops into, R, G, B and A of half floats of
+    /// linear light in the primaries of BT.2020 ([`columbina_raw::WORKING`]), as
+    /// [`PictureFormat::RgbaF16`] holds them ([`PictureFormat::drawn`]). The graphics card
+    /// develops it as it is uploaded; on the processor it is developed by
+    /// [`NativePicture::developed`].
+    Mosaic,
 }
 
 impl PictureFormat {
@@ -52,7 +62,7 @@ impl PictureFormat {
         match self {
             Self::Nv12 | Self::P010 => (1, 1),
             Self::P216 => (1, 0),
-            Self::P416 | Self::Rgba64 | Self::RgbaF16 => (0, 0),
+            Self::P416 | Self::Rgba64 | Self::RgbaF16 | Self::Mosaic => (0, 0),
         }
     }
 
@@ -83,6 +93,17 @@ impl PictureFormat {
         matches!(self, Self::Rgba64 | Self::RgbaF16)
     }
 
+    /// The format of what is drawn of a picture of it: of a [`PictureFormat::Mosaic`], the half
+    /// floats that it is developed into; of any other, itself.
+    #[must_use]
+    pub fn drawn(self) -> PictureFormat {
+        if self == Self::Mosaic {
+            Self::RgbaF16
+        } else {
+            self
+        }
+    }
+
     /// The format of libav that is laid out so.
     fn pixel(self) -> Pixel {
         match self {
@@ -92,6 +113,7 @@ impl PictureFormat {
             Self::P416 => Pixel::P416LE,
             Self::Rgba64 => Pixel::RGBA64LE,
             Self::RgbaF16 => Pixel::RGBAF16LE,
+            Self::Mosaic => Pixel::BAYER_RGGB16LE,
         }
     }
 }
@@ -178,6 +200,90 @@ pub struct NativePicture {
     /// ([`crate::VideoDecoder::set_mirrored`]) marks each of its pictures, and whoever draws a
     /// picture mirrors it where it is marked, as it turns it by the rotation of the same facts.
     pub mirrored: bool,
+    /// The mosaic of a picture of [`PictureFormat::Mosaic`], and how it is developed; none of
+    /// any other.
+    pub mosaic: Option<RawMosaic>,
+}
+
+/// The mosaic of a picture of camera raw that the engine develops itself, what its file says of
+/// its sensor, and how it is to be developed: the settings of a clip in force, made gains, a
+/// matrix and a way of demosaicing ([`columbina_raw::Develop`]). The samples and the sensor are
+/// shared: a frame that is decoded once is developed with the settings of each clip that shows
+/// it, a picture for each, and only the developing differs.
+#[derive(Clone, Debug, PartialEq)]
+pub struct RawMosaic {
+    /// The samples of the sensor.
+    pub mosaic: Arc<columbina_raw::Mosaic>,
+    /// What the file says of the sensor.
+    pub sensor: Arc<columbina_raw::Sensor>,
+    /// How it is developed.
+    pub develop: columbina_raw::Develop,
+}
+
+// Its floats are those of a file and of settings, made where they are checked to be numbers, so
+// that one is always equal to itself.
+impl Eq for RawMosaic {}
+
+impl RawMosaic {
+    /// The width and the height of the picture that it develops into: of the area of its mosaic
+    /// that holds the picture, or half of it of [`columbina_raw::Demosaic::Superpixel`].
+    ///
+    /// # Errors
+    /// The mosaic, or its area, cannot be developed ([`columbina_raw::develop::area_of`]).
+    pub fn developed_size(&self) -> Result<(u32, u32), MediaError> {
+        let area = columbina_raw::develop::area_of(&self.mosaic, &self.sensor)
+            .map_err(|error| MediaError::Decode(error.to_string()))?;
+        let (width, height) = self
+            .develop
+            .demosaic
+            .size(area.width as usize, area.height as usize);
+        let side = |size: usize| {
+            u32::try_from(size).map_err(|_| MediaError::Decode("a mosaic too large".into()))
+        };
+        Ok((side(width)?, side(height)?))
+    }
+
+    /// It developed on the processor: the picture of linear light in [`columbina_raw::WORKING`],
+    /// as floats.
+    ///
+    /// # Errors
+    /// As [`columbina_raw::develop()`].
+    pub fn developed(&self) -> Result<columbina_raw::Developed, columbina_raw::RawError> {
+        columbina_raw::develop(&self.mosaic, &self.sensor, &self.develop)
+    }
+}
+
+/// A picture developed on the processor as a picture of half floats ([`PictureFormat::RgbaF16`]),
+/// alpha 1, of full range: what the graphics card makes of a mosaic.
+///
+/// # Errors
+/// It is larger than a picture may be.
+pub(crate) fn picture_of_developed(
+    frame: i64,
+    developed: &columbina_raw::Developed,
+) -> Result<NativePicture, MediaError> {
+    let side = |size: usize| {
+        u32::try_from(size).map_err(|_| MediaError::Decode("a picture too large".into()))
+    };
+    let (width, height) = (side(developed.width)?, side(developed.height)?);
+    let mut picture = NativePicture::default();
+    let planes = picture.shape(frame, width, height, PictureFormat::RgbaF16, 16);
+    let stride = planes.luma_stride.max(1);
+    let plane = planes.luma;
+    let one = half_of(1.0).to_le_bytes();
+    if developed.width > 0 {
+        let rows = plane.chunks_mut(stride);
+        for (row, pixels) in rows.zip(developed.pixels.chunks(developed.width)) {
+            for (into, pixel) in row.as_chunks_mut::<8>().0.iter_mut().zip(pixels) {
+                let [red, green, blue] = pixel.map(|value| half_of(value).to_le_bytes());
+                *into = [
+                    red[0], red[1], green[0], green[1], blue[0], blue[1], one[0], one[1],
+                ];
+            }
+        }
+    }
+    picture.range = ColorRange::Full;
+    Ok(picture)
 }
 
 impl fmt::Debug for NativePicture {
@@ -206,7 +312,7 @@ impl NativePicture {
     /// R'G'B'A.
     #[must_use]
     pub fn chroma_size(&self) -> (u32, u32) {
-        if self.format.is_rgb() {
+        if self.format.is_rgb() || self.format == PictureFormat::Mosaic {
             return (0, 0);
         }
         let (across, down) = self.format.chroma_shift();
@@ -219,7 +325,11 @@ impl NativePicture {
     /// The bytes of its planes, all together.
     #[must_use]
     pub fn bytes(&self) -> usize {
-        self.luma.len() + self.chroma.len() + self.alpha_plane.len()
+        let mosaic = self
+            .mosaic
+            .as_ref()
+            .map_or(0, |raw| raw.mosaic.samples.len() * 2);
+        self.luma.len() + self.chroma.len() + self.alpha_plane.len() + mosaic
     }
 
     /// The four words of R', G', B' and A at the pixel `(x, y)` of a picture of R'G'B'A: codes
@@ -251,6 +361,8 @@ impl NativePicture {
         match self.format {
             PictureFormat::Rgba64 => f64::from(self.rgba(x, y)[3]) / 65535.0,
             PictureFormat::RgbaF16 => f64::from(float_of_half(self.rgba(x, y)[3])),
+            // A mosaic is developed opaque.
+            PictureFormat::Mosaic => 1.0,
             PictureFormat::Nv12 => {
                 f64::from(self.alpha_plane[y as usize * self.luma_stride + x as usize]) / 255.0
             }
@@ -312,6 +424,46 @@ impl NativePicture {
             luma_stride: self.luma_stride,
             chroma_stride: self.chroma_stride,
         })
+    }
+
+    /// A picture of a mosaic ([`PictureFormat::Mosaic`]), of the number `frame`: of the size that
+    /// it develops into, opaque, of full range, with no planes.
+    ///
+    /// # Errors
+    /// The mosaic, or its area, cannot be developed.
+    pub fn of_mosaic(frame: i64, raw: RawMosaic) -> Result<NativePicture, MediaError> {
+        let (width, height) = raw.developed_size()?;
+        Ok(NativePicture {
+            frame,
+            width,
+            height,
+            format: PictureFormat::Mosaic,
+            bits: 16,
+            range: ColorRange::Full,
+            mosaic: Some(raw),
+            ..NativePicture::default()
+        })
+    }
+
+    /// A picture of a mosaic developed on the processor ([`columbina_raw::develop()`]), as it
+    /// is developed on the graphics card: R, G, B and A of half floats of linear light in the
+    /// primaries of BT.2020 ([`PictureFormat::RgbaF16`]), alpha 1, of its number and its mark of
+    /// a mirror. None of a picture of any other format, which is what it is already. This is for
+    /// whoever reads the pixels of a picture on the processor: a mosaic of 6K takes it some
+    /// hundreds of milliseconds, beyond a second without optimizing.
+    ///
+    /// # Errors
+    /// The mosaic cannot be developed.
+    pub fn developed(&self) -> Result<Option<NativePicture>, MediaError> {
+        let Some(raw) = &self.mosaic else {
+            return Ok(None);
+        };
+        let developed = raw
+            .developed()
+            .map_err(|error| MediaError::Decode(error.to_string()))?;
+        let mut picture = picture_of_developed(self.frame, &developed)?;
+        picture.mirrored = self.mirrored;
+        Ok(Some(picture))
     }
 
     /// Shape the picture for a frame of `width` × `height` in `format`, without alpha, and give
@@ -428,6 +580,14 @@ pub(crate) fn fill(
     into: &mut NativePicture,
 ) -> Result<(), MediaError> {
     let format = source.format();
+    // The mosaic of camera raw that the engine develops itself (`ProRes` RAW) is given as a
+    // mosaic, to be developed as its file says (on the card as it is drawn, or by whoever reads
+    // its pixels on the processor): never made Y'CbCr by swscale, which knows nothing of its
+    // sensor.
+    if crate::prores_raw::is_mosaic(source) {
+        *into = crate::prores_raw::as_shot(source, frame)?;
+        return Ok(());
+    }
     let (width, height) = (source.width(), source.height());
     let layout = ffi::layout(format).ok_or_else(|| {
         MediaError::Decode("a frame of a format that libav does not describe".into())
@@ -480,13 +640,16 @@ pub(crate) fn fill(
         && match target {
             PictureFormat::Nv12 => layout.depth == 8,
             PictureFormat::P216 | PictureFormat::P416 => true,
-            PictureFormat::P010 | PictureFormat::Rgba64 | PictureFormat::RgbaF16 => false,
+            PictureFormat::P010
+            | PictureFormat::Rgba64
+            | PictureFormat::RgbaF16
+            | PictureFormat::Mosaic => false,
         };
     let bits = match target {
         PictureFormat::Nv12 => 8,
         PictureFormat::P010 => 10,
         PictureFormat::P216 | PictureFormat::P416 => bits_of(layout.depth, stream),
-        PictureFormat::Rgba64 | PictureFormat::RgbaF16 => 16,
+        PictureFormat::Rgba64 | PictureFormat::RgbaF16 | PictureFormat::Mosaic => 16,
     };
     let mut planes = into.shape(frame, width, height, target, bits);
     if exact {

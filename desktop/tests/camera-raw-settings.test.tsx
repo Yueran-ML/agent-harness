@@ -35,12 +35,14 @@ const broken: PluginListed = {
   id: 'acme-raw', name: 'Acme RAW', version: '0.1', directory: 'C:/plugins/acme-raw', formats: [], state: 'unusable', pids: [],
   problem: 'its manifest is of format 2, and this engine reads format 1',
 };
-const listing = (plugins: PluginListed[]): PluginsListed => ({ folder: 'C:/plugins', protocol: 1, plugins, known: [] });
+const listing = (plugins: PluginListed[], builtin?: PluginsListed['builtin']): PluginsListed => ({
+  folder: 'C:/plugins', protocol: 1, plugins, known: [], ...(builtin === undefined ? {} : { builtin }),
+});
 const project: Project = { schema: 6, next_id: 10, bins: [], groups: [], media: [], timelines: [] };
 
-function settingsWith(plugins: PluginListed[]) {
+function settingsWith(plugins: PluginListed[], builtin?: PluginsListed['builtin']) {
   const call = vi.fn(async (method: string, _params?: Record<string, unknown>) => {
-    if (method === 'plugins.list') return { ok: true, result: listing(plugins) };
+    if (method === 'plugins.list') return { ok: true, result: listing(plugins, builtin) };
     if (method === 'luts.list') return { ok: true, result: { roots: [], luts: [], truncated: false } };
     if (method === 'transaction.apply') return { ok: true, result: { revision: 2, done: [], next_id: 10 } };
     return { ok: true, result: {} };
@@ -97,5 +99,37 @@ describe('the Camera Raw panel of the Project Settings', () => {
     expect(call).toHaveBeenCalledWith('raw.configure', { sidecars: false });
     expect(localStorage.getItem('columbina-studio-raw-sidecars')).toBe('false');
     expect(onClose).toHaveBeenCalled();
+  });
+
+  it('sends the switch of ProRes RAW to the engine with Save, keeps it on this computer, and asks again which media can be read', async () => {
+    const { call, refresh } = settingsWith([]);
+    fireEvent.click(screen.getByTestId('settings-panel-raw'));
+    await settle();
+    const proRes = screen.getByTestId('raw-prores') as HTMLInputElement;
+    expect(proRes.checked).toBe(true);
+    fireEvent.click(proRes);
+    expect(call.mock.calls.filter(([method, params]) => method === 'raw.configure' && params?.prores_raw === false)).toEqual([]);
+
+    fireEvent.click(screen.getByTestId('settings-save'));
+    await settle();
+    expect(call).toHaveBeenCalledWith('raw.configure', { prores_raw: false });
+    expect(localStorage.getItem('columbina-studio-raw-prores')).toBe('false');
+    expect(refresh).toHaveBeenCalledTimes(1);
+  });
+
+  it('makes the defaults of ProRes RAW, which the engine reads itself, of the settings that it lists beside the plugins', async () => {
+    const { call } = settingsWith([], [{
+      id: 'prores-raw', name: 'ProRes RAW (FFmpeg decoder)', format: 'ProRes RAW', problem: null,
+      settings: [{ id: 'highlight_recovery', type: 'toggle', label: 'Highlight Recovery', default: false }],
+    }]);
+    fireEvent.click(screen.getByTestId('settings-panel-raw'));
+    await settle();
+    expect(screen.getByTestId('raw-defaults-prores-raw').textContent).toContain('ProRes RAW (FFmpeg decoder)');
+    fireEvent.click(screen.getByTestId('raw-check-highlight_recovery'));
+    fireEvent.click(screen.getByTestId('settings-save'));
+    await settle();
+    expect(call).toHaveBeenCalledWith('transaction.apply', {
+      ops: [{ op: 'set_raw_default', source: 'prores-raw', raw: { highlight_recovery: true } }],
+    });
   });
 });

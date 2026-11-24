@@ -90,6 +90,7 @@ fn whole(frame: i64, settings: &RawSettings) -> RawRequest<'_> {
         settings,
         target: None,
         cancel: None,
+        best: false,
     }
 }
 

@@ -461,6 +461,7 @@ impl Plugins {
             "protocol": MAJORS[0],
             "plugins": listed,
             "known": known,
+            "builtin": builtin(raw::shared()),
         })
     }
 
@@ -473,6 +474,26 @@ impl Plugins {
             }
         }
     }
+}
+
+/// The sources of camera raw that the engine has itself, as `plugins.list` lists them beside the
+/// plugins: `ProRes` RAW, with why it cannot be read now (switched off in `registry`, or a libav
+/// before FFmpeg 9), and the settings of its developing, which the defaults of a project are
+/// made of.
+fn builtin(registry: &raw::Registry) -> Value {
+    use columbina_media::prores_raw;
+    let problem = prores_raw::problem(
+        registry.prores_raw_on(),
+        prores_raw::avcodec_major(),
+        prores_raw::has_decoder(),
+    );
+    json!([{
+        "id": prores_raw::ID,
+        "name": prores_raw::NAME,
+        "format": prores_raw::FORMAT,
+        "problem": problem,
+        "settings": prores_raw::specs(0),
+    }])
 }
 
 /// A plugin, as `plugins.list` lists it.
@@ -907,11 +928,29 @@ mod tests {
             json!({"folder": null, "protocol": 1, "plugins": [], "known": [{
                 "extension": "braw", "format": "Blackmagic RAW", "plugin": "blackmagic-raw",
                 "name": "Blackmagic RAW", "installed": false,
-            }]})
+            }], "builtin": builtin(raw::shared())})
         );
         let root = tempfile::tempdir().unwrap();
         let gone = Plugins::of(Some(root.path().join("plugins")), true);
         assert_eq!(states(&gone), [] as [(String, String, String); 0]);
+    }
+
+    #[test]
+    fn prores_raw_is_listed_beside_the_plugins_with_its_settings_and_why_it_cannot_be_read() {
+        let registry = raw::Registry::new();
+        registry.set_prores_raw(false);
+        let listed = builtin(&registry);
+        let prores = &listed[0];
+        assert_eq!(prores["id"], "prores-raw");
+        assert_eq!(prores["name"], "ProRes RAW (FFmpeg decoder)");
+        assert_eq!(prores["format"], "ProRes RAW");
+        assert_eq!(
+            prores["problem"],
+            "it is switched off in the settings of camera raw"
+        );
+        let settings = prores["settings"].as_array().map_or(0, Vec::len);
+        assert_eq!(settings, 6);
+        assert_eq!(prores["settings"][0]["id"], "white_balance");
     }
 
     #[test]

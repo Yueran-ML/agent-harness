@@ -2,31 +2,35 @@ import { useContext, useEffect, useRef, useState } from 'react';
 import { RotateCw } from 'lucide-react';
 import { useWords } from '../../app/locale';
 import type { EngineBridge } from '../../bridge';
-import { callEngine, type CameraRaw, type PluginListed, type PluginsListed } from '../engine';
+import { callEngine, type CameraRaw, type PluginListed, type PluginSetting, type PluginsListed } from '../engine';
 import { RawField, type RawFieldEvents } from '../color/CameraRawPalette';
 import { rawControls, rawGroups, withValue } from '../color/cameraRaw';
-import { RawStatusContext } from '../media/rawStatus';
+import { RawStatusContext, rawSourceName } from '../media/rawStatus';
 import '../color/cameraRaw.css';
 
 /**
  * The Camera Raw panel of the Project Settings (Reference Manual 20, p. 166; plan of phase 6, R7):
  * the defaults that the project sets for each source of camera raw, made of the settings that its
- * plugin describes, as the palette's are; whether the engine writes sidecars beside the files; and
- * the plugins installed, as `plugins.list` lists them, with Rescan, which reads their folder again
- * and asks the engine again which media can be read (`raw.status`).
+ * plugin describes, as the palette's are; whether the engine writes sidecars beside the files;
+ * whether it reads ProRes RAW, which it decodes through FFmpeg's decoder (`rawProRes.ts`); and the
+ * plugins installed, as `plugins.list` lists them, with Rescan, which reads their folder again and
+ * asks the engine again which media can be read (`raw.status`).
  *
  * The defaults and the switch are edits of the window's draft, sent when Save is clicked: the
  * defaults as `set_raw_default` in the one transaction of Save, the switch as a preference of this
  * computer. A plugin that was not started yet has said nothing of its settings: Load plugin
  * settings starts those that can be used (`plugins.list` with `start`), which may take a while.
  */
-export function CameraRawSettings({ bridge, defaults, onDefault, sidecars, onSidecars }: {
+export function CameraRawSettings({ bridge, defaults, onDefault, sidecars, onSidecars, proresRaw, onProResRaw }: {
   bridge: Pick<EngineBridge, 'call'>;
   /** What the project sets for each source, as the draft has it. */
   defaults: Readonly<Record<string, CameraRaw>>;
   onDefault: (source: string, raw: CameraRaw | null) => void;
   sidecars: boolean;
   onSidecars: (on: boolean) => void;
+  /** Whether ProRes RAW is read, as the draft has it; the switch is shown where it is given. */
+  proresRaw?: boolean;
+  onProResRaw?: (on: boolean) => void;
 }) {
   const words = useWords();
   const labels = words.label.studio.cameraRaw;
@@ -66,6 +70,13 @@ export function CameraRawSettings({ bridge, defaults, onDefault, sidecars, onSid
         <span>{labels.sidecars}</span>
       </label>
       <p className="caption project-setting-hint">{said.sidecars}</p>
+      {proresRaw !== undefined && onProResRaw !== undefined && <>
+        <label className="project-setting project-check" data-test="setting-raw-prores">
+          <input type="checkbox" checked={proresRaw} onChange={event => onProResRaw(event.target.checked)} data-test="raw-prores" />
+          <span>{labels.proresRaw}</span>
+        </label>
+        <p className="caption project-setting-hint">{said.proresRaw}</p>
+      </>}
     </section>
 
     <section aria-label={labels.plugins}>
@@ -95,22 +106,28 @@ export function CameraRawSettings({ bridge, defaults, onDefault, sidecars, onSid
 
     <section aria-label={labels.defaults}>
       <h3 className="overline">{labels.defaults}</h3>
-      {plugins.filter(plugin => plugin.state !== 'unusable').map(plugin => <PluginDefaults key={plugin.id} plugin={plugin}
-        raw={defaults[plugin.id] ?? null} onChange={raw => onDefault(plugin.id, raw)} />)}
+      {(listed?.builtin ?? []).map(source => <PluginDefaults key={source.id} id={source.id} name={rawSourceName(words, source)}
+        specs={source.settings} raw={defaults[source.id] ?? null} onChange={raw => onDefault(source.id, raw)} />)}
+      {plugins.filter(plugin => plugin.state !== 'unusable').map(plugin => <PluginDefaults key={plugin.id} id={plugin.id} name={plugin.name}
+        specs={plugin.said?.settings} raw={defaults[plugin.id] ?? null} onChange={raw => onDefault(plugin.id, raw)} />)}
     </section>
   </div>;
 }
 
-/** The defaults of the project for the files that one plugin reads: a control of each setting that it describes. */
-function PluginDefaults({ plugin, raw, onChange }: { plugin: PluginListed; raw: CameraRaw | null; onChange: (raw: CameraRaw | null) => void }) {
+/**
+ * The defaults of the project for the files that one source reads (a plugin, or ProRes RAW, which the engine reads itself): a
+ * control of each setting that it describes (`specs`; none of a plugin that has not said them yet).
+ */
+function PluginDefaults({ id: source, name, specs, raw, onChange }: {
+  id: string; name: string; specs: PluginSetting[] | undefined; raw: CameraRaw | null; onChange: (raw: CameraRaw | null) => void;
+}) {
   const words = useWords();
   const said = words.hint.studio.cameraRaw;
-  const specs = plugin.said?.settings;
   const controls = specs === undefined ? [] : rawControls(specs, null);
   const set = (id: string, value: number | boolean | string) => onChange(withValue(raw, id, value));
   const events: RawFieldEvents = { begin: () => {}, move: set, end: () => {}, set };
-  return <div className="camera-raw" data-test={`raw-defaults-${plugin.id}`}>
-    <h4 className="overline">{plugin.name}</h4>
+  return <div className="camera-raw" data-test={`raw-defaults-${source}`}>
+    <h4 className="overline">{name}</h4>
     {specs === undefined && <p className="caption">{said.notStarted}</p>}
     {specs !== undefined && controls.length === 0 && <p className="caption">{said.noSettings}</p>}
     {rawGroups(controls).map(({ group, controls: inGroup }) => <div key={group} className="camera-raw-group">

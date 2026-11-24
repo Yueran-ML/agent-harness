@@ -309,10 +309,10 @@ Before `hello`, every other request is refused with `-32600`.
 | `scopes.statistics` | `{"view": "timeline" \| "source", "bins"?: 256}`, or `{"timeline": "t1", "frame": n, "bins"?}`, or `{"photo": "p1", "bins"?}`; each with `"grade": target, "node": "n1", "at"?: "input" \| "output"`, the first two with `"clip"?: "c1"`; the second with `"fusion": {"clip": "c1", "node"?: "n4"}` | the figures of the frame shown, of a frame drawn off screen, of a photo, of the picture at a node, or of the picture of a node of a composition (see Scopes, Drawing photos) |
 | `luts.list` | none, or `{"folder"?: "Film"}` | `{"roots": [...], "luts": [...], "truncated": false}` (see The library of LUTs) |
 | `luts.preview` | `{"luts": ["Film/Look.cube", ...], "height"?: 72, "frame"?: {"timeline": "t1", "frame": 0, "clip"?: "c1", "grade": target, "node": "n1"}, "photo"?: {"photo": "p1", "node": "n1"}}` | `{"previews": [{"lut", "width", "height", "png": "<base64>"} \| {"lut", "error"}, ...]}` (see Previews of LUTs) |
-| `plugins.list` | none, or `{"start"?: false, "rescan"?: false}` | `{"folder": "<dir>" \| null, "protocol": 1, "plugins": [{"id", "name", "version", "vendor"?, "directory", "formats": [{"id", "name", "extensions"}], "state": "installed" \| "starting" \| "running" \| "failed" \| "unusable" \| "stopped", "problem"?, "pids": [n, ...], "said"?: {...}}, ...], "known": [{"extension", "format", "plugin", "name", "installed"}, ...]}`: the plugins that read camera raw, each as it can be used or why not (see Plugins) |
+| `plugins.list` | none, or `{"start"?: false, "rescan"?: false}` | `{"folder": "<dir>" \| null, "protocol": 1, "plugins": [{"id", "name", "version", "vendor"?, "directory", "formats": [{"id", "name", "extensions"}], "state": "installed" \| "starting" \| "running" \| "failed" \| "unusable" \| "stopped", "problem"?, "pids": [n, ...], "said"?: {...}}, ...], "known": [{"extension", "format", "plugin", "name", "installed"}, ...], "builtin": [{"id", "name", "format", "problem", "settings"}, ...]}`: the plugins that read camera raw, each as it can be used or why not, and the sources that the engine has itself (see Plugins) |
 | `raw.status` | none, or `{"probe"?: false}` | `{"media": [{"id": "m3", "state": "available" \| "needs_plugin" \| "plugin_failed" \| "unreadable", "plugin": {"id", "name"}, "format"?, "reason"?, "message"?}, ...]}`: each media of the project that is camera raw, as its plugin is now (see Camera raw) |
 | `raw.get` | `{"clip": "c7"}` or `{"media": "m3"}` | `{"media", "clip": "c7" \| null, "raw": true \| false, "source": "<id>" \| null, "state": {...} \| null, "settings": {"clip", "media", "project", "in_force", "levels"}, "said": {"format", "frames", "sizes", "specs", "camera", "sidecar", "metadata"} \| null}`: what is set of the developing of a clip, and what its source lets be set (see Camera raw) |
-| `raw.configure` | none, or `{"sidecars"?: true}` | `{"sidecars": true \| false}`: switch the writing of the sidecars of camera raw on or off where it is said, and whether they are written now (on as the engine starts; see Camera raw) |
+| `raw.configure` | none, or `{"sidecars"?: true, "prores_raw"?: true}` | `{"sidecars": true \| false, "prores_raw": true \| false}`: switch the writing of the sidecars of camera raw, and the reading of ProRes RAW, on or off where it is said, and whether they are on now (both on as the engine starts; see Camera raw) |
 | `grade.export_lut` | `{"grade": target, "node"?: "n1", "size": 17 \| 33 \| 65, "path": "<name or file>.cube", "frame"?: n, "replace"?: false}` | `{"path", "name", "size", "nodes": [...], "ignored": [{"node", "why"}]}` (see Generate LUT) |
 | `viewer.wipe` | `{"on"?: true, "style"?: "horizontal", "position"?: 0.5, ..., "reference": {"kind": "still", "path": "..."}}`, or `{"on": false}` | what the timeline monitor compares with (see Comparisons in the viewer) |
 | `viewer.split` | `{"on"?: true, "items": [{"kind": "current"}, ...], "selected"?: 0, "outline"?: true}`, or `{"on": false}` | as `viewer.wipe` |
@@ -7434,7 +7434,8 @@ the engine fills none of them from the file. They are in every place that media 
 - `input`: a space, `bypass` (Bypass Color Management, p. 245) or `null` (the project's default,
   the menu's Project Default). It decides the input space over the file's metadata and the
   project's default, in the order of p. 228: camera raw (`prores_raw`, `braw`, `r3d`, `arriraw`)
-  is its maker's and cannot be set (`camera_raw`); a space set by hand; the file's metadata; the
+  is its maker's and cannot be set (`camera_raw`; `prores_raw`, which the engine develops itself,
+  is in `Rec.2020 Linear`, see Camera raw); a space set by hand; the file's metadata; the
   project's `input` (or `Rec.709 Gamma 2.4` under a preset), or `idt` in ACES.
 - `levels`: `auto`, `video`, `full` (Data Levels, pp. 221–222).
 - `lut`: the LUTs of the source clip (Applying LUTs to Source Clips, pp. 3409–3410: the 1D LUT ▸
@@ -9110,6 +9111,12 @@ headless engine too) answers the plugins that are installed, in the order of the
   which a client makes its controls of. It is there only once the plugin was started.
 - `known` are the formats that the engine knows a plugin to read, each with the `plugin` (its
   id) and the `name` of that plugin, and whether a plugin that can be used claims it.
+- `builtin` are the sources of camera raw that the engine has itself, which no folder holds:
+  `{"id": "prores-raw", "name": "ProRes RAW (FFmpeg decoder)", "format": "ProRes RAW",
+  "problem": null, "settings": [...]}` (see Camera raw), `problem` saying why it cannot be read
+  now (`it is switched off in the settings of camera raw`, or that libav is before FFmpeg 9)
+  and `null` where it can, and `settings` the settings of its developing, as `said.settings`
+  of a plugin, which a client makes the defaults of a project of.
 - With `start`, each plugin that can be used and does not run is started before the answer,
   which then waits for each to greet (20 s at most each), so that `said` is there. Without it
   nothing is started: a plugin is started when a file of it is first read.
@@ -9190,11 +9197,49 @@ its options), are sent to it; any other is kept in the project and not sent.
   has no notion yet of the folders that the agent may write to, so a change asked for by the
   agent, or by the command line (which the agent runs), is kept in the project alone and
   writes no sidecar.
-- **`raw.configure`** (`{"sidecars"?: true}`, or no params; any client) switches the writing of
-  sidecars on or off for as long as the engine runs, and answers `{"sidecars": true}` or
-  `false`, whether they are written now. It is on as the engine starts: the desktop keeps the
-  switch among its settings and sends it after `hello`. Switched off, what was to be written
-  and was not yet is let go.
+- **`raw.configure`** (`{"sidecars"?: true, "prores_raw"?: true}`, or no params; any client)
+  switches the writing of sidecars, and the reading of ProRes RAW (below), on or off for as
+  long as the engine runs, and answers `{"sidecars": true, "prores_raw": true}` (each `true` or
+  `false`), whether they are on now. Both are on as the engine starts: the desktop keeps the
+  switches among its settings and sends them after `hello`. Switched off, what was to be
+  written and was not yet is let go.
+
+**ProRes RAW** is read by the engine itself, not by a plugin: a source of the id `prores-raw`
+and the name `ProRes RAW (FFmpeg decoder)`, which decodes the picture through libav's own
+decoder (`prores_raw`) and develops it on the graphics card (on the processor for what reads
+pixels there, as thumbnails do). It is found by what a file holds, not by its name: a `.mov` (or
+any file that libav opens) whose picture is of the codec `prores_raw` (the tags `aprn` and
+`aprh`). Its media keeps `facts.video.codec` `prores_raw` and `read_by` `prores-raw`; its sound
+and its timecode are those of any QuickTime file, read as they are (not through the source:
+`raw.status` tells no `sound` of it). It is read only where the libav of the engine is FFmpeg 9
+or later (libavcodec 63), whose decoder makes the samples linear and says their colours, and
+the switch `prores_raw` is on; else a file of it is refused as `media.import` refuses a file
+whose plugin cannot be used (`needs_plugin`, the message saying why: `it is switched off in the
+settings of camera raw`, or `it needs FFmpeg 9 (libavcodec 63 or later), …`), its media is
+`needs_plugin` in `raw.status` by the id and the name above, nothing of the file is read (its
+picture, its thumbnails, its sound), as nothing of a file whose plugin is not installed is, and
+an export of it is refused as above. Nothing ever writes ProRes RAW, no sidecar of it is read or written, and no proxy of it
+is made (an export reads it at its whole size). Its tiers are `full` and `half` (libav decodes
+it at no smaller size, so a tier is a way of developing: `half` takes each 2 × 2 of the mosaic
+as a pixel; `full` interpolates along the direction of least change while a timeline plays and
+by the method of Menon, Andriani and Calvagno for an export). Its settings (`said.specs`):
+
+| id | kind | what |
+|---|---|---|
+| `white_balance` | choice `as_shot` \| `custom` | the gains of the file, or those of `temperature` and `tint` |
+| `temperature` | number, 2000 to 25000 (K), of the file by default | the white made neutral, on the locus of Planck, with `custom` |
+| `tint` | number, -150 to 150 | the white moved across the locus, toward green where positive (150 is a Δuv of 0.05), with `custom` |
+| `exposure` | number, -5 to 5 (stops) | the developed light times 2 to its power |
+| `highlight_recovery` | toggle | what the sensor could not measure made up from the sites about it, not cut to white |
+| `debayer` | choice `auto` \| `directional` \| `menon` | how `full` interpolates: `auto` as above, or one of the two always |
+
+A frame says one matrix, for the white that it was taken under: a temperature and a tint are made
+gains by the engine's own reckoning (the white adapted as the file's white is, taken back through
+that matrix), which gives the gains of the file at its own temperature and no tint, and has not
+been compared with what Apple's software makes of the same numbers. The developed picture is
+linear light in the primaries of BT.2020: under colour management its input space is
+`Rec.2020 Linear`, decided as camera raw (`basis` `camera_raw`, and not to be set by hand); in a
+project whose colour is not managed it is made Rec.709 Gamma 2.4, what is above its white cut.
 
 **How frames are read.** The timeline monitor and an export read camera raw through the same
 readers as every other media. A developed frame is kept by its media, the number of the frame,

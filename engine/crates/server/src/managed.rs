@@ -132,7 +132,9 @@ impl Key {
                 (
                     media.id.clone(),
                     MediaKey {
-                        input: cm::media_input(&settings, media).map(|(input, _)| input),
+                        input: cm::media_input(&settings, media)
+                            .map(|(input, _)| input)
+                            .or_else(|| unmanaged_input(&settings, media)),
                         levels: media.color_override.levels,
                         peak: mastered_peak(media),
                         lut: media.color_override.lut.clone(),
@@ -156,6 +158,25 @@ impl Key {
         self.settings.pipeline() != Pipeline::Unmanaged
     }
 }
+
+/// The input of media in a project whose colour is not managed: of camera raw that the engine
+/// develops itself (`ProRes` RAW), which is linear light of BT.2020, that space, which it is made
+/// Rec.709 Gamma 2.4 from ([`UNMANAGED_RAW`]); none of any other media, whose codes are drawn as
+/// they are.
+fn unmanaged_input(settings: &ColorSettings, media: &Media) -> Option<MediaInput> {
+    if settings.pipeline() != Pipeline::Unmanaged {
+        return None;
+    }
+    let video = media.facts.video.as_ref()?;
+    columbina_model::color::DEVELOPED_RAW_CODECS
+        .contains(&video.codec.as_str())
+        .then(|| MediaInput::Space(InputSpace::DEVELOPED_RAW.name()))
+}
+
+/// The space, by the name of the catalogue, that a project whose colour is not managed shows
+/// camera raw that the engine develops itself in: the Rec.709 Gamma 2.4 of a timeline of
+/// `DaVinci YRGB`, what is above its white cut.
+const UNMANAGED_RAW: &str = cm::REC709;
 
 /// The most luminance, in nits, of the display that the file of `media` says it was mastered on.
 fn mastered_peak(media: &Media) -> Option<u32> {
@@ -410,6 +431,29 @@ impl Colour {
         let settings = key.settings.clone();
         let made = match settings.pipeline() {
             Pipeline::Unmanaged => {
+                // Camera raw that the engine develops itself, from its linear light into the
+                // codes of the timeline; nothing else is converted, and the configuration of
+                // OCIO is read only where there is such media.
+                let mut maker: Option<Maker<'_>> = None;
+                for (id, own) in &key.media {
+                    let Some(MediaInput::Space(name)) = &own.input else {
+                        continue;
+                    };
+                    if maker.is_none() {
+                        let config = ocio::config().map_err(|e| e.to_string())?;
+                        maker = Some(Maker { ops, config });
+                    }
+                    let Some(made) = &maker else {
+                        continue;
+                    };
+                    let shown = space_of(UNMANAGED_RAW).ocio;
+                    let op = made
+                        .between(&space_of(name).ocio, &shown)
+                        .map_err(|error| error.to_string())?;
+                    let mut input = Vec::new();
+                    Maker::push(&mut input, op);
+                    levels.entry(id.clone()).or_default().input = input;
+                }
                 let mut colour = Colour::unmanaged();
                 colour.media = levels;
                 colour.key = key;
@@ -1707,6 +1751,31 @@ mod tests {
         let mut scene = layers(2);
         colour.apply(&mut scene, &[Some("m1"), Some("m2"), None]);
         assert!(scene.layers[1].color.input.ops.is_empty());
+    }
+
+    #[test]
+    fn prores_raw_is_made_rec_709_from_its_linear_light_where_colour_is_not_managed() {
+        let mut project = two_media();
+        if let Some(video) = &mut project.media[1].facts.video {
+            "prores_raw".clone_into(&mut video.codec);
+        }
+        let key = Key::of(&project);
+        assert_eq!(
+            key.media["m2"].input,
+            Some(MediaInput::Space("Rec.2020 Linear".into()))
+        );
+        assert_eq!(key.media["m1"].input, None, "drawn as its codes are");
+        let Some(gpu) = columbina_compose::gpu_for_tests() else {
+            return;
+        };
+        let ops = CardOps::new(Arc::clone(&gpu));
+        let dir = tempfile::tempdir().unwrap();
+        let places = LutPlaces::with_library(dir.path(), vec![]);
+        let colour = Colour::make(&ops, &places, key).unwrap();
+        let mut scene = layers(2);
+        colour.apply(&mut scene, &[Some("m1"), Some("m2"), None]);
+        assert_eq!(scene.layers[0].color.input.ops.len(), 0);
+        assert_ne!(scene.layers[1].color.input.ops.len(), 0);
     }
 
     #[test]

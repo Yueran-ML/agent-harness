@@ -213,6 +213,9 @@ pub(crate) struct Painter {
     rgb_frame: Option<RgbFrame>,
     rgb_sampler: Option<wgpu::Sampler>,
     viewport_uniform: wgpu::Buffer,
+    /// What develops the mosaics of camera raw as they are uploaded
+    /// ([`columbina_media::PictureFormat::Mosaic`]): made as the first is.
+    developer: Option<columbina_media::columbina_raw::Developer>,
 }
 
 impl Painter {
@@ -252,6 +255,7 @@ impl Painter {
             rgb_pipeline: None,
             rgb_frame: None,
             rgb_sampler: None,
+            developer: None,
         }
     }
 
@@ -294,7 +298,20 @@ impl Painter {
         let planes = self.planes.as_mut().expect("made above");
         planes.layout = layout;
         planes.coding = YuvCoding::of_native(picture);
-        yuv::upload(&self.queue, &planes.textures, picture)?;
+        if picture.format == columbina_media::PictureFormat::Mosaic {
+            let developer = self.developer.get_or_insert_with(|| {
+                columbina_media::columbina_raw::Developer::new(&self.device)
+            });
+            yuv::develop_into(
+                &self.device,
+                &self.queue,
+                developer,
+                &planes.textures,
+                picture,
+            )?;
+        } else {
+            yuv::upload(&self.queue, &planes.textures, picture)?;
+        }
         self.rgb_frame = None;
         Ok(())
     }

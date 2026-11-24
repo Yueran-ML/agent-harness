@@ -2587,8 +2587,10 @@ class Engine:
         Returns:
             The answer of ``plugins.list`` (``PROTOCOL.md``, Plugins): ``folder``, ``protocol``,
             ``plugins`` (each with its ``id``, ``name``, ``version``, ``formats``, ``state``,
-            and ``problem`` where it failed or cannot be used) and ``known`` (the formats that
-            the engine knows a plugin to read, and whether one is installed for each).
+            and ``problem`` where it failed or cannot be used), ``known`` (the formats that
+            the engine knows a plugin to read, and whether one is installed for each) and
+            ``builtin`` (the sources that the engine has itself, ProRes RAW, each with its
+            ``settings`` and the ``problem`` that keeps it from being read, or none).
 
         Raises:
             EngineError: The engine answered what the protocol does not say.

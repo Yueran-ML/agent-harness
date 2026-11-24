@@ -106,6 +106,7 @@ mod native;
 pub mod photo;
 pub mod plugin;
 mod probe;
+pub mod prores_raw;
 pub mod raw;
 mod raw_audio;
 mod subtitle;
@@ -119,6 +120,9 @@ pub use columbina_model::{
     input_space, AudioFacts, Basis, ColorFacts, ColorRange, Facts, Gamma, Gamut, Identity,
     InputSpace, Rate, Time, VideoFacts,
 };
+/// The developing of camera raw that the engine does itself, whose mosaics, sensors and
+/// developers a [`PictureFormat::Mosaic`] picture carries and is developed by.
+pub use columbina_raw;
 pub use decode::{
     video_start, Converter, Decoded, Hardware, HardwarePath, Picture, Rgba, VideoDecoder,
 };
@@ -130,7 +134,7 @@ pub use encode::{
 };
 pub use error::MediaError;
 pub use identity::identity;
-pub use native::{Alpha, NativePicture, PictureFormat};
+pub use native::{Alpha, NativePicture, PictureFormat, RawMosaic};
 pub use probe::{
     frame_count, frame_numbers, gop, origination, probe, probe_in, sounds, Gop, Origination,
     SoundStream, Sounds, DEMUXERS,

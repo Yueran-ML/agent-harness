@@ -279,7 +279,7 @@ fn shot_of_acme(registry: &Registry) -> (Project, String) {
     let mut project = Project::sample();
     "D:/shots/B002.acme".clone_into(&mut project.media[0].path);
     "B002.acme".clone_into(&mut project.media[0].name);
-    project.media[0].read_by = read_by(registry, Path::new("D:/shots/B002.acme"));
+    project.media[0].read_by = read_by(registry, Path::new("D:/shots/B002.acme"), None);
     let media = project.media[0].id.clone();
     (project, media)
 }
@@ -290,12 +290,36 @@ fn a_file_is_noted_as_read_by_the_source_that_claims_it_and_by_none_where_the_en
     registry.set(vec![Arc::new(Acme)], Vec::new());
 
     assert_eq!(
-        read_by(&registry, Path::new("D:/shots/B002.ACME")).as_deref(),
+        read_by(&registry, Path::new("D:/shots/B002.ACME"), None).as_deref(),
         Some("acme-raw")
     );
-    assert_eq!(read_by(&registry, Path::new("D:/shots/B002.mp4")), None);
+    assert_eq!(
+        read_by(&registry, Path::new("D:/shots/B002.mp4"), Some("h264")),
+        None
+    );
     // A format that the engine knows a plugin of, with no plugin there, was read by none.
-    assert_eq!(read_by(&registry, Path::new("D:/shots/A001.braw")), None);
+    assert_eq!(
+        read_by(&registry, Path::new("D:/shots/A001.braw"), None),
+        None
+    );
+    // A QuickTime file of ProRes RAW, by the codec of its picture, where its source can be used;
+    // switched off, by none.
+    let prores = read_by(
+        &registry,
+        Path::new("D:/shots/C003.mov"),
+        Some("prores_raw"),
+    );
+    let usable = columbina_media::prores_raw::avcodec_major()
+        >= columbina_media::prores_raw::LEAST_AVCODEC
+        && columbina_media::prores_raw::has_decoder();
+    assert_eq!(prores.as_deref(), usable.then_some("prores-raw"));
+    registry.set_prores_raw(false);
+    let off = read_by(
+        &registry,
+        Path::new("D:/shots/C003.mov"),
+        Some("prores_raw"),
+    );
+    assert_eq!(off, None);
 }
 
 #[test]
@@ -361,4 +385,51 @@ fn media_that_the_engine_read_by_itself_is_no_camera_raw_whatever_plugins_come_a
     let got = got_in(&registry, &project, &project.media[0], None);
     assert_eq!(got["raw"], false);
     assert_eq!(got["state"], Value::Null);
+}
+
+#[test]
+fn prores_raw_switched_off_is_told_as_needing_its_source_and_is_not_exported() {
+    let mut project = Project::sample();
+    "D:/shots/C003.mov".clone_into(&mut project.media[0].path);
+    if let Some(video) = &mut project.media[0].facts.video {
+        "prores_raw".clone_into(&mut video.codec);
+    }
+    project.media[0].read_by = Some("prores-raw".to_owned());
+    let media = project.media[0].id.clone();
+    let registry = Registry::new();
+    registry.set_prores_raw(false);
+    let status = status_in(&registry, &project, false);
+    let told = &status["media"][0];
+    assert_eq!(told["id"], json!(media));
+    assert_eq!(told["state"], "needs_plugin");
+    assert_eq!(
+        told["plugin"],
+        json!({"id": "prores-raw", "name": "ProRes RAW (FFmpeg decoder)"})
+    );
+    assert_eq!(told["format"], "ProRes RAW");
+    let message = told["message"].as_str().unwrap_or_default();
+    assert!(
+        message.ends_with("cannot be used: it is switched off in the settings of camera raw"),
+        "{message}"
+    );
+    let timeline = project.timelines[0].id.clone();
+    assert!(exportable_in(&registry, &project, &timeline, None).is_err());
+    // The same file of a picture of another codec is no camera raw, whatever its name.
+    if let Some(video) = &mut project.media[0].facts.video {
+        "prores".clone_into(&mut video.codec);
+    }
+    project.media[0].read_by = None;
+    assert_eq!(status_in(&registry, &project, false), json!({"media": []}));
+}
+
+#[test]
+fn prores_raw_is_switched_off_and_on_by_what_raw_configure_says_and_otherwise_left() {
+    let registry = Registry::new();
+    assert!(
+        configure_prores_raw(&registry, None),
+        "on as the engine starts"
+    );
+    assert!(!configure_prores_raw(&registry, Some(false)));
+    assert!(!configure_prores_raw(&registry, None), "left as it was");
+    assert!(configure_prores_raw(&registry, Some(true)));
 }

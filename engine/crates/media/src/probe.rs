@@ -24,6 +24,11 @@ use crate::{color, ffi, timing, Hardware, MediaError, VideoDecoder};
 ///   opened. The facts of camera raw are those of [`raw::RawFacts::facts`]: its picture at its
 ///   whole size, the codec that its source names (`braw`), and no colours, which are those that
 ///   it is developed to.
+/// - A file whose picture is `ProRes` RAW (`prores_raw`, whatever its name) is opened by libav,
+///   and its facts are those of its source ([`crate::prores_raw`]): the picture of the size left
+///   of the crop of its first frame, in 16 bits, its sound and its timecode as libav reads them.
+///   Where that source cannot be used (switched off, or a libav before FFmpeg 9) it is refused
+///   as a file whose plugin cannot be used is ([`MediaError::NeedsPlugin`]).
 /// - The picture is the best stream of pictures that is not the cover of an album, and the
 ///   sound the best stream of sound that libav can decode, as libav ranks them. The facts of the
 ///   sound name the layout of its channels where the file gives one, and list every stream of
@@ -86,7 +91,7 @@ pub fn probe(path: &Path) -> Result<Facts, MediaError> {
 pub fn probe_in(registry: &Registry, path: &Path) -> Result<Facts, MediaError> {
     let route = registry.route(path);
     if matches!(route, Route::Libav) {
-        return probe_libav(path);
+        return probe_libav(registry, path);
     }
     // What is not there is not there, whatever would read it.
     checked(path)?;
@@ -96,13 +101,37 @@ pub fn probe_in(registry: &Registry, path: &Path) -> Result<Facts, MediaError> {
     match route {
         Route::Raw(source) => Ok(source.probe(path)?.facts),
         Route::Needs(known, problem) => Err(raw::needed(known, problem)),
-        Route::Libav => probe_libav(path),
+        Route::Libav => probe_libav(registry, path),
     }
 }
 
-/// What a file holds, as libav finds it.
-fn probe_libav(path: &Path) -> Result<Facts, MediaError> {
-    let mut input = open(path)?;
+/// What a file that libav opens holds: of `ProRes` RAW ([`crate::prores_raw`]), what its source
+/// says, or the refusal of `registry` where that source cannot be used (switched off, or a libav
+/// before FFmpeg 9, whose decoder cannot be developed from); of any other, as libav finds it.
+fn probe_libav(registry: &Registry, path: &Path) -> Result<Facts, MediaError> {
+    let input = open(path)?;
+    let codec = video_stream(&input)?
+        .and_then(|index| input.stream(index))
+        .map(|stream| stream.parameters().id());
+    if codec == Some(ff::codec::Id::PRORES_RAW) {
+        drop(input);
+        return match registry.route_media(path, Some(crate::prores_raw::CODEC)) {
+            Route::Raw(source) => Ok(source.probe(path)?.facts),
+            Route::Needs(known, problem) => Err(raw::needed(known, problem)),
+            Route::Libav => libav_facts(path),
+        };
+    }
+    facts_of(input, path)
+}
+
+/// What a file holds, as libav finds it, whatever reads its picture: the facts that the source of
+/// `ProRes` RAW starts from.
+pub(crate) fn libav_facts(path: &Path) -> Result<Facts, MediaError> {
+    facts_of(open(path)?, path)
+}
+
+/// What a file that libav opened (`input`, of the file at `path`) holds, as libav finds it.
+fn facts_of(mut input: Input, path: &Path) -> Result<Facts, MediaError> {
     let video = video_stream(&input)?;
     let audio = input
         .streams()
@@ -583,8 +612,28 @@ pub(crate) fn open(path: &Path) -> Result<Input, MediaError> {
     let mut options = ff::Dictionary::new();
     options.set("protocol_whitelist", "file");
     options.set("format_whitelist", &DEMUXERS.join(","));
-    ff::format::input_with_dictionary(&url, options)
-        .map_err(|error| MediaError::Open(error.to_string()))
+    let input = ff::format::input_with_dictionary(&url, options)
+        .map_err(|error| MediaError::Open(error.to_string()))?;
+    refuse_unread_prores_raw(&input, path)?;
+    Ok(input)
+}
+
+/// Refuse a file whose picture is `ProRes` RAW where its source cannot be used (switched off, or
+/// a libav before FFmpeg 9), as a file whose plugin cannot be used is: nothing of it is read
+/// through libav then, its picture or its sound, as nothing of a file of a plugin that is not
+/// installed is. Any other file is let through, whatever its streams are.
+fn refuse_unread_prores_raw(input: &Input, path: &Path) -> Result<(), MediaError> {
+    let prores_raw = input.streams().any(|stream| {
+        let parameters = stream.parameters();
+        parameters.medium() == Type::Video && parameters.id() == ff::codec::Id::PRORES_RAW
+    });
+    if !prores_raw {
+        return Ok(());
+    }
+    match raw::shared().route_media(path, Some(crate::prores_raw::CODEC)) {
+        Route::Needs(known, problem) => Err(raw::needed(known, problem)),
+        Route::Raw(_) | Route::Libav => Ok(()),
+    }
 }
 
 /// The index of the picture of a file, if it has one: the best stream of pictures that is not

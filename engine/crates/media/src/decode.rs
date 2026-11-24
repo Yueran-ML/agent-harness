@@ -202,6 +202,11 @@ impl Decoded {
         color::of_frame(&self.raw)
     }
 
+    /// The frame as libav gave it.
+    pub(crate) fn raw(&self) -> &ff::frame::Video {
+        &self.raw
+    }
+
     /// Another of the same frame, which shares its memory.
     fn again(&self) -> Result<Self, MediaError> {
         Ok(Self {
@@ -276,6 +281,10 @@ impl Converter {
                 "RGBA output exceeds the supported size".into(),
             ));
         }
+        // A mosaic of ProRes RAW is developed as its file says, not interpolated by swscale.
+        if crate::prores_raw::is_mosaic(&decoded.raw) {
+            return crate::prores_raw::thumbnail(&decoded.raw, width, height);
+        }
         let source = if ffi::on_device(decoded.raw.format()) {
             let copied = self.copied.get_or_insert_with(ff::frame::Video::empty);
             ffi::transfer(copied, &decoded.raw).map_err(MediaError::Device)?;
@@ -344,13 +353,21 @@ impl Converter {
     /// is touched for each frame (a picture of 4K in P010 is 25 MB).
     ///
     /// # Errors
-    /// As [`Converter::picture`]; `into` is then written over in part.
+    /// As [`Converter::picture`]; `into` is then written over in part. A frame of `ProRes` RAW
+    /// is refused: it is a mosaic, which is no Y'CbCr until it is developed
+    /// ([`Converter::native`]).
     pub fn picture_into(
         &mut self,
         decoded: &Decoded,
         into: &mut Picture,
     ) -> Result<(), MediaError> {
         let raw = &decoded.raw;
+        if crate::prores_raw::is_mosaic(raw) {
+            return Err(MediaError::Unsupported(
+                "a frame of ProRes RAW is a mosaic, to be developed: it is read as a native picture"
+                    .into(),
+            ));
+        }
         if !ffi::on_device(raw.format()) {
             return convert(&mut self.scaler, raw, decoded.frame, into);
         }
@@ -387,6 +404,9 @@ impl Converter {
     /// Its matrix, range and siting of chroma are what its stream says (the container: MXF,
     /// `QuickTime`, Matroska, or the parameters of the stream itself), and where it says
     /// nothing, what the frame says, as [`crate::probe`] reads the colours of a file.
+    ///
+    /// A frame of `ProRes` RAW is its mosaic ([`crate::PictureFormat::Mosaic`]), to be developed
+    /// as its file says ([`crate::prores_raw`]).
     ///
     /// # Errors
     /// As [`Converter::picture`].
@@ -775,6 +795,18 @@ impl VideoDecoder {
             ))
         };
         let mut decoder_of = ff::decoder::find(codec).ok_or_else(unsupported)?;
+        // The mosaic of ProRes RAW is decoded on the processor and developed on the card: its
+        // decoders of a card (Vulkan, VideoToolbox) are not those that the engine opens. Its
+        // crop is kept in the fields of its frames, to be developed (`prores_raw`). Where its
+        // source cannot be used, the file was refused as it was opened (`probe::open`).
+        if codec == ff::codec::Id::PRORES_RAW {
+            if device.is_some() {
+                return Err(Attempt::Hardware(
+                    "ProRes RAW is decoded on the processor".into(),
+                ));
+            }
+            ffi::keep_crop(&mut context);
+        }
         let hardware = if let Some(device) = device {
             // libdav1d, which libav prefers for AV1, decodes on no card; its own decoder does.
             if codec == ff::codec::Id::AV1 {
@@ -790,10 +822,11 @@ impl VideoDecoder {
             ffi::set_threads(&mut context, 1, false);
             Some((made, format))
         } else {
-            // ProRes frames are independent. Frame threading queues future frames before
-            // returning the one sought, then throws that work away at the next backward
-            // seek. Decode slices of the requested frame in parallel instead.
-            ffi::set_threads(&mut context, 0, codec != ff::codec::Id::PRORES);
+            // ProRes frames are independent, as are those of ProRes RAW. Frame threading queues
+            // future frames before returning the one sought, then throws that work away at the
+            // next backward seek. Decode slices of the requested frame in parallel instead.
+            let independent = matches!(codec, ff::codec::Id::PRORES | ff::codec::Id::PRORES_RAW);
+            ffi::set_threads(&mut context, 0, !independent);
             None
         };
         let opened = context

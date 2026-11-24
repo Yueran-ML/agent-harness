@@ -22,7 +22,7 @@
 //! be read is kept ([`unavailable`]) until it is read again, for whoever tells a client what
 //! cannot be shown ([`crate::raw_state`]).
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 
 use columbina_media::raw::{
@@ -62,6 +62,8 @@ pub struct Key {
     /// The settings that it was developed with, as the text that two settings share only if
     /// they are the same ([`RawSettings::key`]).
     pub settings: String,
+    /// Whether it was developed for a render ([`RawRequest::best`]).
+    pub best: bool,
 }
 
 /// What is told of a picture that was developed from camera raw.
@@ -269,12 +271,13 @@ impl Raws {
         self.shared.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// What reads the file at a path.
-    fn route(&self, path: &Path) -> Route {
+    /// What reads the file of media: by its name, or by the codec of its picture
+    /// ([`Registry::route_of`]: `ProRes` RAW).
+    fn route(&self, media: &Media) -> Route {
         if let Some(registry) = &self.registry {
-            registry.route(path)
+            registry.route_of(media)
         } else {
-            raw::shared().route(path)
+            raw::shared().route_of(media)
         }
     }
 
@@ -396,7 +399,7 @@ impl Raws {
         tick: i64,
         shown: Option<(u32, u32)>,
     ) -> Option<Result<Read, MediaError>> {
-        let source = match self.route(Path::new(&media.path)) {
+        let source = match self.route(media) {
             Route::Libav => return None,
             Route::Needs(known, problem) => {
                 let error = needed(known, problem);
@@ -429,9 +432,13 @@ impl Raws {
             columbina_model::span::media_frame(tick, video.rate, media.facts.duration)
         };
         let tier = tier_of(&facts.sizes, shown);
+        // What is asked at the whole size without saying how large it is shown is a render,
+        // which a source develops at its best (`ProRes` RAW: Menon's demosaic).
+        let best = shown.is_none();
         // Words where the clip is developed in them, as a picture encoded for a display or as
         // log is; what colour management asks for (a target, and half floats for linear light)
         // is to be said here when camera raw is given its place in it.
+        // `ProRes` RAW is developed in half floats on the card, which is all it is developed in.
         let pixels = if facts.pixels.contains(&RawPixels::Rgba16) {
             RawPixels::Rgba16
         } else {
@@ -450,6 +457,7 @@ impl Raws {
             tier,
             pixels,
             settings: settings.key(),
+            best,
         };
         let picture = if let Some(kept) = self.kept(&key) {
             kept
@@ -461,6 +469,7 @@ impl Raws {
                 settings: &settings,
                 target: None,
                 cancel: None,
+                best,
             })?;
             let picture = Arc::new(developed.picture);
             self.keep(key, &picture);

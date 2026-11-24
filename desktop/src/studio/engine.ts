@@ -2005,6 +2005,8 @@ export interface PluginListed {
 export interface PluginsListed {
   folder: string | null; protocol: number; plugins: PluginListed[];
   known: { extension: string; format: string; plugin: string; name: string; installed: boolean }[];
+  /** The sources of camera raw that the engine has itself (ProRes RAW), with why each cannot be read now; none of an older engine. */
+  builtin?: { id: string; name: string; format: string; problem: string | null; settings: PluginSetting[] }[];
 }
 /** Why work done unasked may not be done now, as `app.presence` names it (PROTOCOL.md, "Render cache"). */
 export type BackgroundWhy = 'not_told' | 'stale' | 'behind' | 'away' | 'busy' | 'paused';
@@ -2748,8 +2750,9 @@ export interface PageMethods {
   // set of the developing of a clip with what its source lets be set.
   'raw.status': RawStatus;
   'raw.get': RawGot;
-  // Whether the sidecars of camera raw are written beside their files as the settings of media change (PROTOCOL.md, "Camera raw").
-  'raw.configure': { sidecars: boolean };
+  // Whether the sidecars of camera raw are written beside their files as the settings of media change, and whether ProRes RAW is
+  // read (PROTOCOL.md, "Camera raw"); an engine of before the switch of ProRes RAW answers no `prores_raw`.
+  'raw.configure': { sidecars: boolean; prores_raw?: boolean };
   // Work done unasked and the room of the caches of the project (PROTOCOL.md, "Render cache"): the page tells the engine whether
   // the user is there, pauses that work, and shows and cleans what the caches hold.
   'app.presence': BackgroundState;

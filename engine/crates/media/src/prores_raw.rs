@@ -402,8 +402,9 @@ const REC709: [[f64; 2]; 3] = [[0.64, 0.33], [0.30, 0.60], [0.15, 0.06]];
 #[must_use]
 pub fn rgba_of(developed: &Developed, width: u32, height: u32) -> Rgba {
     let to_709 = colour::inverse(&colour::xyz_from_rgb(REC709, colour::D65))
-        .map(|back| colour::product(&back, &colour::xyz_from_rgb(colour::REC2020, colour::D65)))
-        .unwrap_or(colour::IDENTITY);
+        .map_or(colour::IDENTITY, |back| {
+            colour::product(&back, &colour::xyz_from_rgb(colour::REC2020, colour::D65))
+        });
     let encode = |value: f64| {
         let value = value.clamp(0.0, 1.0);
         let coded = if value <= 0.003_130_8 {
@@ -824,7 +825,7 @@ fn probed(path: &Path) -> Result<Probed, MediaError> {
     video.width = area.width;
     video.height = area.height;
     video.bits = 16;
-    video.codec = CODEC.to_owned();
+    CODEC.clone_into(&mut video.codec);
     let (rate, duration) = (video.rate, facts.duration);
     let frames = if duration.ticks > 0 {
         columbina_model::span::media_frame(duration.ticks - 1, rate, duration) + 1

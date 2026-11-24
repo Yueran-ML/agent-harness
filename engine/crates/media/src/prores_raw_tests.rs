@@ -426,7 +426,7 @@ fn a_mosaic_is_a_picture_of_the_size_that_it_develops_into_and_is_developed_on_t
         as_shot: [1.0; 3],
         ..sensor(4, 4)
     };
-    let half = (read.levels.black + read.levels.white) / 2.0;
+    let half = f32::midpoint(read.levels.black[0], read.levels.white);
     let grey = Mosaic {
         width: 4,
         height: 4,

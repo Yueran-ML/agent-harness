@@ -410,6 +410,10 @@ impl NativePicture {
     ///
     /// # Errors
     /// It is of 4:2:2 or 4:4:4, or of R'G'B'A.
+    #[allow(
+        clippy::result_large_err,
+        reason = "a picture that is not of 4:2:0 is given back whole, as it was taken"
+    )]
     pub fn into_picture(self) -> Result<Picture, Self> {
         if !matches!(self.format, PictureFormat::Nv12 | PictureFormat::P010) {
             return Err(self);

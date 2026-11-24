@@ -340,6 +340,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "columbina-libraw"
+version = "0.1.0"
+dependencies = [
+ "cc",
+ "columbina-raw",
+ "tempfile",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "columbina-lut"
 version = "0.1.0"
 dependencies = [
@@ -355,6 +365,7 @@ dependencies = [
 name = "columbina-media"
 version = "0.1.0"
 dependencies = [
+ "columbina-libraw",
  "columbina-model",
  "columbina-raw",
  "ffmpeg-next",

@@ -1,0 +1,481 @@
+//! The reading of raw files through `LibRaw`, held to DNGs that the tests write
+//! ([`crate::synthetic`]); and what is made of what `LibRaw` says, held to infos made by hand.
+//!
+//! None of these has run yet: they were written without a build (2026-11-24).
+
+use columbina_raw::colour::{self, Matrix};
+use columbina_raw::{Area, CameraColour, Cfa, SensorLevels};
+
+use super::*;
+use crate::ffi::Info;
+use crate::synthetic::Dng;
+
+// ---------------------------------------------------------------------------------------------
+// The bounds of this file. Those marked GUESS were written without the tests having run.
+// ---------------------------------------------------------------------------------------------
+
+/// How far a value of a matrix read back may be from what was written: a rational over 10 000
+/// in the file, a float of 32 bits in `LibRaw`. GUESS.
+const MATRIX: f64 = 2e-4;
+
+/// How far two matrices are apart at most.
+fn apart(a: &Matrix, b: &Matrix) -> f64 {
+    a.iter()
+        .flatten()
+        .zip(b.iter().flatten())
+        .map(|(a, b)| (a - b).abs())
+        .fold(0.0, f64::max)
+}
+
+/// A mosaic of 32 × 24 sites whose samples count up from 100, so that each is told apart.
+fn counting() -> Dng {
+    let mut dng = Dng::plain(32, 24);
+    dng.samples = (0..32 * 24).map(|at| 100 + at as u16).collect();
+    dng
+}
+
+#[test]
+fn a_bayer_dng_is_read_as_its_mosaic_with_its_levels() {
+    let mut dng = counting();
+    dng.black = 64;
+    dng.white = 4000;
+    let raw = read(dng.bytes()).unwrap();
+    assert_eq!((raw.mosaic.width, raw.mosaic.height), (32, 24));
+    assert_eq!(raw.mosaic.cfa, Cfa::Rggb);
+    assert_eq!(raw.mosaic.samples, dng.samples);
+    assert_eq!(raw.sensor.levels, SensorLevels::uniform(64.0, 4000.0));
+    assert_eq!(raw.sensor.linearization, None);
+    assert_eq!(raw.sensor.area, None);
+    assert_eq!(raw.sensor.gain, 1.0);
+    assert_eq!(raw.described.make, "Columbina");
+    assert_eq!(raw.described.model, "Synthetic");
+    assert_eq!(raw.described.size, (32, 24));
+    assert_eq!(raw.described.cfa, Cfa::Rggb);
+    assert_ne!(raw.described.dng_version, 0);
+}
+
+#[test]
+fn each_bayer_pattern_is_read_as_the_pattern_that_its_file_says() {
+    for (written, cfa) in [
+        ([0, 1, 1, 2], Cfa::Rggb),
+        ([2, 1, 1, 0], Cfa::Bggr),
+        ([1, 0, 2, 1], Cfa::Grbg),
+        ([1, 2, 0, 1], Cfa::Gbrg),
+    ] {
+        let mut dng = counting();
+        dng.cfa = written;
+        let raw = read(dng.bytes()).unwrap();
+        assert_eq!(raw.mosaic.cfa, cfa, "{written:?}");
+        assert_eq!(identify(dng.bytes()).unwrap().cfa, cfa, "{written:?}");
+    }
+}
+
+#[test]
+fn two_illuminants_are_read_as_a_calibration_between_their_temperatures() {
+    let first: Matrix = [[0.9, 0.1, -0.05], [-0.2, 1.1, 0.1], [0.05, -0.1, 0.8]];
+    let second: Matrix = [[1.0, -0.1, 0.0], [-0.1, 1.2, 0.05], [0.0, -0.05, 0.9]];
+    let mut dng = counting();
+    dng.matrix_1 = Some((first, 17));
+    dng.matrix_2 = Some((second, 21));
+    let raw = read(dng.bytes()).unwrap();
+    let CameraColour::Calibrated(calibration) = raw.sensor.colour else {
+        panic!("{:?}", raw.sensor.colour);
+    };
+    assert_eq!(calibration.first.temperature, 2850.0);
+    assert!(apart(&calibration.first.from_xyz, &first) < MATRIX);
+    let second_read = calibration.second.unwrap();
+    assert_eq!(second_read.temperature, 6500.0);
+    assert!(apart(&second_read.from_xyz, &second) < MATRIX);
+    assert_eq!(calibration.first.forward, None);
+}
+
+#[test]
+fn a_forward_matrix_is_read_with_its_illuminant() {
+    let forward: Matrix = [[0.6, 0.3, 0.05], [0.25, 0.7, 0.05], [0.0, 0.1, 0.75]];
+    let mut dng = counting();
+    dng.forward_1 = Some(forward);
+    let raw = read(dng.bytes()).unwrap();
+    let CameraColour::Calibrated(calibration) = raw.sensor.colour else {
+        panic!("{:?}", raw.sensor.colour);
+    };
+    assert!(apart(&calibration.first.forward.unwrap(), &forward) < MATRIX);
+}
+
+#[test]
+fn the_neutral_as_shot_is_the_white_balance_and_the_baseline_exposure_the_gain() {
+    let mut dng = counting();
+    dng.neutral = Some([0.5, 1.0, 0.8]);
+    dng.baseline_exposure = Some(1.0);
+    let raw = read(dng.bytes()).unwrap();
+    let [red, green, blue] = raw.sensor.as_shot;
+    assert!((red - 2.0).abs() < 1e-4, "{:?}", raw.sensor.as_shot);
+    assert_eq!(green, 1.0);
+    assert!((blue - 1.25).abs() < 1e-4, "{:?}", raw.sensor.as_shot);
+    assert!((raw.sensor.gain - 2.0).abs() < 1e-4, "{}", raw.sensor.gain);
+}
+
+#[test]
+fn a_default_crop_is_the_area_that_is_developed() {
+    let mut dng = counting();
+    dng.default_crop = Some([2, 3, 26, 18]);
+    let raw = read(dng.bytes()).unwrap();
+    assert_eq!(
+        raw.sensor.area,
+        Some(Area {
+            left: 2,
+            top: 3,
+            width: 26,
+            height: 18
+        })
+    );
+    assert_eq!(raw.described.size, (26, 18));
+}
+
+#[test]
+fn a_table_of_linearization_is_applied_as_the_samples_are_unpacked() {
+    let mut dng = counting();
+    // Each code made twice itself.
+    dng.linearization = Some((0..4096_u16).map(|code| code * 2).collect());
+    dng.white = 8190;
+    let raw = read(dng.bytes()).unwrap();
+    let doubled: Vec<u16> = dng.samples.iter().map(|sample| sample * 2).collect();
+    assert_eq!(raw.mosaic.samples, doubled);
+    assert_eq!(raw.sensor.linearization, None);
+}
+
+#[test]
+fn what_is_no_raw_file_is_refused_with_the_code_of_libraw() {
+    let error = read(b"no raw file at all, but some words".to_vec()).unwrap_err();
+    assert!(
+        matches!(error, LibRawError::Code { what: "open", .. }),
+        "{error:?}"
+    );
+    let error = identify(Vec::new()).unwrap_err();
+    assert!(matches!(error, LibRawError::Code { .. }), "{error:?}");
+}
+
+#[test]
+fn a_sensor_wider_than_a_sensor_is_is_refused_before_it_is_unpacked() {
+    let dng = Dng::plain(MOST_SIDE + 2, 24);
+    let error = identify(dng.bytes()).unwrap_err();
+    assert!(
+        matches!(error, LibRawError::Size { width, .. } if width == MOST_SIDE + 2),
+        "{error:?}"
+    );
+}
+
+#[test]
+fn an_x_trans_dng_is_refused_as_x_trans() {
+    let mut dng = counting();
+    dng.width = 36;
+    dng.samples = vec![1000; 36 * 24];
+    let row = [1, 1, 0, 1, 1, 2];
+    let other = [1, 1, 2, 1, 1, 0];
+    let lines = [
+        [1, 0, 1, 1, 2, 1],
+        row,
+        other,
+        [1, 2, 1, 1, 0, 1],
+        other,
+        row,
+    ];
+    dng.pattern = Some((6, 6, lines.concat()));
+    let error = read(dng.bytes()).unwrap_err();
+    assert!(
+        matches!(&error, LibRawError::Pattern(why) if why.contains("X-Trans")),
+        "{error:?}"
+    );
+}
+
+#[test]
+fn a_file_too_large_is_refused_before_libraw_is_given_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("large.dng");
+    let file = std::fs::File::create(&path).unwrap();
+    file.set_len(MOST_FILE_BYTES + 1).unwrap();
+    drop(file);
+    let error = read_file(&path).unwrap_err();
+    assert!(matches!(error, LibRawError::TooLarge { .. }), "{error:?}");
+}
+
+#[test]
+fn a_dng_is_read_from_its_path_as_from_its_bytes() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("frame_000001.dng");
+    let dng = counting();
+    std::fs::write(&path, dng.bytes()).unwrap();
+    assert_eq!(read_file(&path).unwrap(), read(dng.bytes()).unwrap());
+    assert_eq!(identify_file(&path).unwrap().size, (32, 24));
+    let missing = read_file(&dir.path().join("none.dng")).unwrap_err();
+    assert!(matches!(missing, LibRawError::Io(_)), "{missing:?}");
+}
+
+#[test]
+fn reads_on_many_threads_at_once_each_have_their_own_libraw() {
+    let dng = counting();
+    let bytes = dng.bytes();
+    let threads: Vec<_> = (0..8)
+        .map(|_| {
+            let bytes = bytes.clone();
+            std::thread::spawn(move || read(bytes).unwrap().mosaic)
+        })
+        .collect();
+    for thread in threads {
+        assert_eq!(thread.join().unwrap().samples, dng.samples);
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// What is made of what LibRaw says, of infos made by hand.
+// ---------------------------------------------------------------------------------------------
+
+/// An info of a visible sensor of 40 × 30 sites behind RGGB (green of the second row as the
+/// fourth colour, as `LibRaw` marks it), black 0, white 1000.
+fn made() -> Box<Info> {
+    let mut info = Info::empty();
+    info.raw_width = 40;
+    info.raw_height = 30;
+    info.raw_pitch = 80;
+    info.width = 40;
+    info.height = 30;
+    info.filters = 0x9494_9494;
+    info.colors = 3;
+    for (row, colours) in info.pattern.iter_mut().enumerate() {
+        *colours = if row % 2 == 0 { [0, 1] } else { [3, 2] };
+    }
+    info.cdesc[..4].copy_from_slice(b"RGBG");
+    info.maximum = 1000;
+    info.crop_left = 0xffff;
+    info.crop_top = 0xffff;
+    info
+}
+
+#[test]
+fn the_pattern_of_a_sensor_is_read_by_the_letters_of_its_colours() {
+    assert_eq!(cfa_of(&made()).unwrap(), Cfa::Rggb);
+    let mut shifted = made();
+    for (row, colours) in shifted.pattern.iter_mut().enumerate() {
+        *colours = if row % 2 == 0 { [1, 0] } else { [2, 3] };
+    }
+    assert_eq!(cfa_of(&shifted).unwrap(), Cfa::Grbg);
+}
+
+#[test]
+fn what_is_not_a_bayer_mosaic_of_red_green_and_blue_is_refused_by_what_it_is() {
+    let mut linear = made();
+    linear.filters = 0;
+    assert!(matches!(cfa_of(&linear), Err(LibRawError::NotMosaic(_))));
+    let mut foveon = made();
+    foveon.is_foveon = 1;
+    assert!(matches!(cfa_of(&foveon), Err(LibRawError::NotMosaic(_))));
+    let mut xtrans = made();
+    xtrans.filters = 9;
+    assert!(matches!(cfa_of(&xtrans), Err(LibRawError::Pattern(why)) if why.contains("X-Trans")));
+    let mut leaf = made();
+    leaf.filters = 1;
+    assert!(matches!(cfa_of(&leaf), Err(LibRawError::Pattern(_))));
+    let mut emerald = made();
+    emerald.cdesc[..4].copy_from_slice(b"RGBE");
+    assert!(matches!(cfa_of(&emerald), Err(LibRawError::Pattern(_))));
+    let mut uneven = made();
+    uneven.pattern[4] = [1, 0];
+    assert!(matches!(cfa_of(&uneven), Err(LibRawError::Pattern(_))));
+}
+
+#[test]
+fn the_black_of_a_site_is_the_black_of_all_of_its_colour_and_of_its_place() {
+    let mut info = made();
+    info.black = 100;
+    // A black a colour: red, green, blue, the second green.
+    info.cblack[..4].copy_from_slice(&[1, 2, 3, 4]);
+    let (levels, excess) = levels_of(&info);
+    assert_eq!(levels.black, [101.0, 102.0, 104.0, 103.0]);
+    assert_eq!(levels.white, 1000.0);
+    assert_eq!(excess, None);
+    // A pattern of two by two: added to the four.
+    info.cblack[4] = 2;
+    info.cblack[5] = 2;
+    info.cblack[6..10].copy_from_slice(&[10, 20, 30, 40]);
+    let (levels, excess) = levels_of(&info);
+    assert_eq!(levels.black, [111.0, 122.0, 134.0, 143.0]);
+    assert_eq!(excess, None);
+    // A pattern of one row of four: its least to the four, the rest from the samples.
+    info.cblack[4] = 1;
+    info.cblack[5] = 4;
+    info.cblack[6..10].copy_from_slice(&[5, 7, 6, 9]);
+    let (levels, excess) = levels_of(&info);
+    assert_eq!(levels.black, [106.0, 107.0, 109.0, 108.0]);
+    let excess = excess.unwrap();
+    assert_eq!((excess.rows, excess.columns), (1, 4));
+    assert_eq!(excess.values, [0, 2, 1, 4]);
+    let mut samples = vec![200_u16, 200, 200, 200, 200, 3, 200, 200];
+    excess.take_from(&mut samples, 4);
+    assert_eq!(samples, [200, 198, 199, 196, 200, 1, 199, 196]);
+}
+
+#[test]
+fn a_crop_is_the_area_where_it_is_within_the_visible_area_and_not_all_of_it() {
+    let mut info = made();
+    info.left_margin = 4;
+    info.top_margin = 2;
+    info.raw_width = 44;
+    info.raw_height = 32;
+    assert_eq!(area_of(&info), None);
+    info.crop_left = 6;
+    info.crop_top = 3;
+    info.crop_width = 30;
+    info.crop_height = 20;
+    assert_eq!(
+        area_of(&info),
+        Some(Area {
+            left: 2,
+            top: 1,
+            width: 30,
+            height: 20
+        })
+    );
+    // Beyond the visible area, or before it, or all of it: none.
+    info.crop_width = 40;
+    assert_eq!(area_of(&info), None);
+    info.crop_left = 2;
+    info.crop_width = 30;
+    assert_eq!(area_of(&info), None);
+    info.crop_left = 4;
+    info.crop_top = 2;
+    info.crop_width = 40;
+    info.crop_height = 30;
+    assert_eq!(area_of(&info), None);
+}
+
+#[test]
+fn the_white_balance_as_shot_is_the_neutral_of_dng_else_the_multipliers_of_the_camera() {
+    let mut info = made();
+    assert_eq!(as_shot_of(&info), [1.0, 1.0, 1.0]);
+    info.pre_mul = [2.0, 1.0, 1.5, 0.0];
+    assert_eq!(as_shot_of(&info), [2.0, 1.0, 1.5]);
+    info.cam_mul = [1000.0, 500.0, 800.0, 500.0];
+    assert_eq!(as_shot_of(&info), [2.0, 1.0, 1.6]);
+    info.asshotneutral = [0.5, 1.0, 0.25, 0.0];
+    assert_eq!(as_shot_of(&info), [2.0, 1.0, 1.6], "not marked as parsed");
+    info.dng_level_fields = 1 << 12;
+    assert_eq!(as_shot_of(&info), [2.0, 1.0, 4.0]);
+}
+
+#[test]
+fn the_illuminants_of_exif_are_of_their_temperatures_and_others_of_none() {
+    assert_eq!(temperature_of_illuminant(17), Some(2850.0));
+    assert_eq!(temperature_of_illuminant(21), Some(6500.0));
+    assert_eq!(temperature_of_illuminant(23), Some(5000.0));
+    assert_eq!(temperature_of_illuminant(0), None);
+    assert_eq!(temperature_of_illuminant(255), None);
+}
+
+#[test]
+fn a_camera_of_no_dng_is_calibrated_under_d65_by_the_matrix_of_libraw() {
+    let mut info = made();
+    assert!(matches!(
+        colour_of(&info),
+        Err(LibRawError::Sensor(RawError::Singular))
+    ));
+    info.cam_xyz = [[0.8, 0.1, 0.1], [0.1, 0.9, 0.0], [0.0, 0.2, 0.8], [0.0; 3]];
+    let CameraColour::Calibrated(calibration) = colour_of(&info).unwrap() else {
+        panic!("not calibrated");
+    };
+    assert_eq!(calibration.first.temperature, 6504.0);
+    assert_eq!(calibration.second, None);
+    assert!(
+        apart(
+            &calibration.first.from_xyz,
+            &[[0.8, 0.1, 0.1], [0.1, 0.9, 0.0], [0.0, 0.2, 0.8]]
+        ) < 1e-6
+    );
+}
+
+#[test]
+fn the_matrix_from_xyz_of_dng_has_its_analog_balance_and_calibration_in_it() {
+    let mut info = made();
+    info.dng_color_fields = [(1 << 2) | (1 << 1) | (1 << 3), 0];
+    info.illuminant = [21, 0];
+    info.colormatrix[0] = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0], [0.0; 3]];
+    info.calibration[0] = [
+        [2.0, 0.0, 0.0, 0.0],
+        [0.0, 1.0, 0.0, 0.0],
+        [0.0, 0.0, 0.5, 0.0],
+        [0.0; 4],
+    ];
+    info.dng_level_fields = 1 << 4;
+    info.analogbalance = [1.0, 2.0, 1.0, 0.0];
+    let CameraColour::Calibrated(calibration) = colour_of(&info).unwrap() else {
+        panic!("not calibrated");
+    };
+    assert!(
+        apart(
+            &calibration.first.from_xyz,
+            &colour::diagonal([2.0, 2.0, 0.5])
+        ) < 1e-9
+    );
+    assert_eq!(calibration.first.temperature, 6500.0);
+}
+
+#[test]
+fn of_two_illuminants_one_that_says_no_temperature_is_left_out() {
+    let mut info = made();
+    info.dng_color_fields = [(1 << 2) | (1 << 1), (1 << 2) | (1 << 1)];
+    info.illuminant = [0, 21];
+    info.colormatrix[0] = [[2.0, 0.0, 0.0], [0.0, 2.0, 0.0], [0.0, 0.0, 2.0], [0.0; 3]];
+    info.colormatrix[1] = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0], [0.0; 3]];
+    let CameraColour::Calibrated(calibration) = colour_of(&info).unwrap() else {
+        panic!("not calibrated");
+    };
+    assert_eq!(calibration.second, None);
+    assert_eq!(calibration.first.temperature, 6500.0);
+    assert!(apart(&calibration.first.from_xyz, &colour::IDENTITY) < 1e-9);
+}
+
+#[test]
+fn a_sensor_is_refused_where_it_is_too_large_or_its_visible_area_is_beyond_it() {
+    let mut info = made();
+    assert!(check_size(&info).is_ok());
+    info.raw_width = MOST_SIDE + 1;
+    assert!(matches!(check_size(&info), Err(LibRawError::Size { .. })));
+    let mut many = made();
+    many.raw_width = 20_000;
+    many.raw_height = 20_000;
+    assert!(matches!(check_size(&many), Err(LibRawError::Size { .. })));
+    let mut beyond = made();
+    beyond.left_margin = 2;
+    assert!(matches!(check_size(&beyond), Err(LibRawError::Size { .. })));
+}
+
+#[test]
+fn a_decoder_that_this_build_cannot_use_is_refused_by_its_compression() {
+    let mut info = made();
+    assert!(check_decoder(&info).is_ok());
+    for (decoder, said) in [
+        ("lossy_dng_load_raw()", "lossy JPEG"),
+        ("deflate_dng_load_raw()", "Deflate"),
+        ("jxl_dng_load_raw_placeholder()", "JPEG XL"),
+    ] {
+        info.decoder = [0; 64];
+        info.decoder[..decoder.len()].copy_from_slice(decoder.as_bytes());
+        assert!(
+            matches!(check_decoder(&info), Err(LibRawError::Compression(why)) if why == said),
+            "{decoder}"
+        );
+    }
+}
+
+#[test]
+#[ignore = "needs raw files of cameras (a CR2, a CR3, a NEF, an ARW), named by COLUMBINA_RAW_SAMPLES"]
+fn the_raw_files_of_cameras_are_read_as_mosaics_behind_bayer_patterns() {
+    let folder = std::env::var_os("COLUMBINA_RAW_SAMPLES").expect("COLUMBINA_RAW_SAMPLES");
+    for entry in std::fs::read_dir(folder).unwrap() {
+        let path = entry.unwrap().path();
+        let raw = read_file(&path).unwrap_or_else(|error| panic!("{}: {error}", path.display()));
+        assert_eq!(
+            raw.mosaic.samples.len(),
+            raw.mosaic.width as usize * raw.mosaic.height as usize
+        );
+        assert!(raw.sensor.levels.white > raw.sensor.levels.black[0]);
+    }
+}

@@ -35,8 +35,10 @@
     clippy::cast_possible_truncation,
     clippy::cast_sign_loss,
     clippy::cast_possible_wrap,
+    clippy::float_cmp,
     reason = "sizes of sensors are counted in the integers that LibRaw gives them in and in \
-              floats, and the matrices that it gives in floats of 32 bits are worked out in 64"
+              floats, the matrices that it gives in floats of 32 bits are worked out in 64, and \
+              the tests tell values that floats hold exactly to the bit"
 )]
 
 #[allow(unsafe_code)]

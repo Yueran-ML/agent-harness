@@ -353,7 +353,7 @@ pub(crate) fn lay_out(spec: &Spec) -> Laid {
     clippy::cast_precision_loss,
     clippy::many_single_char_names,
     clippy::too_many_lines,
-    reason = "pixels of a block of text, far within the range of each; R, G, B; a part drawn               step by step"
+    reason = "pixels of a block of text, far within the range of each; R, G, B; a part drawn step by step"
 )]
 pub(crate) fn draw(laid: &mut Laid, window: [u32; 4]) -> Raster {
     if !laid.spec.dress.is_bare() {

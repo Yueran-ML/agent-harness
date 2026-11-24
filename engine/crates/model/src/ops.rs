@@ -2126,7 +2126,7 @@ pub enum OpError {
     /// A setting of colour management is set that applies neither to the colour management
     /// that the project has nor to the one that the change makes it.
     #[error(
-        "the colour setting {setting} applies neither to the colour management that the          project has nor to the one it is set to"
+        "the colour setting {setting} applies neither to the colour management that the project has nor to the one it is set to"
     )]
     Inapplicable {
         /// The setting.
@@ -2752,14 +2752,14 @@ fn range_message(what: &str) -> String {
         "custom_luminance" | "graphics_white" => {
             format!("the {what} is not a number of nits from 1 to 10000")
         }
-        "input_sat_rolloff" | "output_sat_rolloff" => "the saturation rolloff does not start              below its limit, each a number of nits from 1 to 10000"
+        "input_sat_rolloff" | "output_sat_rolloff" => "the saturation rolloff does not start below its limit, each a number of nits from 1 to 10000"
             .into(),
         "limit_gamut" => "the output gamut cannot be limited to camera native".into(),
-        "lane" => "the lane is not of a setting that a lane may be of, of its kind and scale,                    with points within the range of the setting"
+        "lane" => "the lane is not of a setting that a lane may be of, of its kind and scale, with points within the range of the setting"
             .into(),
         "lane_integer" => "the setting is a whole number, which has no lane".into(),
         "lane_not_wired" => {
-            "the setting is not one that the mix moves as a lane would (Effects In, the pan's              switch, Boom, rotation or spread, a send's place before the fader, the Lookahead              of a Ducker, or a Pitch), so it has no lane"
+            "the setting is not one that the mix moves as a lane would (Effects In, the pan's switch, Boom, rotation or spread, a send's place before the fader, the Lookahead of a Ducker, or a Pitch), so it has no lane"
                 .into()
         }
         "media_lut" => format!(
@@ -2768,7 +2768,7 @@ fn range_message(what: &str) -> String {
              colon"
         ),
         "input_lut" | "output_lut" | "viewer_lut" => format!(
-            "a LUT of the {what} is not a name relative to the folders of LUTs: empty, longer              than {LONGEST_PATH} characters, absolute, going up, or holding a NUL or a colon"
+            "a LUT of the {what} is not a name relative to the folders of LUTs: empty, longer than {LONGEST_PATH} characters, absolute, going up, or holding a NUL or a colon"
         ),
         _ => format!("the {what} is out of its range"),
     }

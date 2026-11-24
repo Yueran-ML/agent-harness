@@ -40,7 +40,7 @@ use columbina_model::project::{Clip, Project, Source as ClipSource, Timeline, Tr
 use columbina_model::resolve;
 use serde_json::json;
 
-use super::{lock, read_entry, try_lock, Lookup, Mode, Side, Table};
+use super::{lock, lock_within_patience, read_entry, try_lock, Lookup, Mode, Side, Table};
 use crate::log::log;
 use crate::presentation::Origin;
 
@@ -318,9 +318,9 @@ impl Side {
     /// which is then deleted (the readers of the tracks may have been told not to read the
     /// frame: they are to be told again, and then read it).
     ///
-    /// A `patient` look, of a frame drawn still, waits for the store while another holds it (a
-    /// write of an entry is short); one while playing does not, and the frame is then drawn
-    /// from its layers.
+    /// A `patient` look, of a frame drawn still, waits a little for the store while another holds
+    /// it (a write of an entry is short; [`super::PATIENCE`]); one while playing does not. A
+    /// look that gets no store draws the frame from its layers.
     pub(crate) fn span_hit(
         &self,
         table: &Table,
@@ -338,7 +338,7 @@ impl Side {
             return Lookup::Made(ready);
         }
         let store = if patient {
-            Some(lock(&on.cache.store))
+            lock_within_patience(&on.cache.store)
         } else {
             try_lock(&on.cache.store)
         };
@@ -642,7 +642,10 @@ mod tests {
             .span_skip(Arc::clone(&table))
             .expect("a cache is given");
         assert!(!skip(5));
-        assert!(matches!(side.span_hit(&table, 5, (64, 36), false), Lookup::Absent));
+        assert!(matches!(
+            side.span_hit(&table, 5, (64, 36), false),
+            Lookup::Absent
+        ));
 
         // Written, it is no longer wanted, and the readers of the tracks skip the frame.
         let frames = [key];
@@ -662,9 +665,15 @@ mod tests {
         assert!(skip(5));
         // Its payload is no canvas: the frame is not drawn from it, and it is deleted, so
         // that the readers read the frame again.
-        assert!(matches!(side.span_hit(&table, 5, (64, 36), false), Lookup::Busy));
+        assert!(matches!(
+            side.span_hit(&table, 5, (64, 36), false),
+            Lookup::Busy
+        ));
         assert!(!skip(5));
-        assert!(matches!(side.span_hit(&table, 5, (64, 36), false), Lookup::Absent));
+        assert!(matches!(
+            side.span_hit(&table, 5, (64, 36), false),
+            Lookup::Absent
+        ));
     }
 
     #[test]

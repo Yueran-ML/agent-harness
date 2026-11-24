@@ -397,6 +397,9 @@ impl Converter {
     /// `QuickTime`, Matroska, or the parameters of the stream itself), and where it says
     /// nothing, what the frame says, as [`crate::probe`] reads the colours of a file.
     ///
+    /// A frame of `ProRes` RAW is its mosaic ([`crate::PictureFormat::Mosaic`]), to be developed
+    /// as its file says ([`crate::prores_raw`]).
+    ///
     /// # Errors
     /// As [`Converter::picture`].
     pub fn native(&mut self, decoded: &Decoded) -> Result<NativePicture, MediaError> {

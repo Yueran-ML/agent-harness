@@ -118,13 +118,13 @@ pub mod vivid_check;
 
 pub use audio::{sound_start, AudioDecoder, AudioFormat, AudioStreams, Samples};
 pub use color::{levels, YuvMatrix};
+/// Camera raw read with `LibRaw`, in the engine (`cinema_dng`, `raw_still`), and the small DNGs
+/// that tests write (`columbina_libraw::synthetic`).
+pub use columbina_libraw;
 pub use columbina_model::{
     input_space, AudioFacts, Basis, ColorFacts, ColorRange, Facts, Gamma, Gamut, Identity,
     InputSpace, Rate, Time, VideoFacts,
 };
-/// Camera raw read with `LibRaw`, in the engine (`cinema_dng`, `raw_still`), and the small DNGs
-/// that tests write (`columbina_libraw::synthetic`).
-pub use columbina_libraw;
 /// The developing of camera raw that the engine does itself, whose mosaics, sensors and
 /// developers a [`PictureFormat::Mosaic`] picture carries and is developed by.
 pub use columbina_raw;

@@ -807,11 +807,14 @@ pub fn developed_colour() -> RawColor {
 #[derive(Clone, Copy, Debug, Default)]
 pub struct ProResRaw;
 
+/// What this source says of a file, its first frame, and the decoder that decoded it.
+type Probed = (RawFacts, Undeveloped, VideoDecoder);
+
 /// What a file holds, as this source says it, and its first frame: the facts of libav, the
 /// picture of the size that is left of the crop of its first frame, in 16 bits; its two tiers,
 /// the settings of its developing with the temperature of its first frame, and no sound (which
 /// libav reads, as of any `QuickTime` file).
-fn probed(path: &Path) -> Result<(RawFacts, Undeveloped), MediaError> {
+fn probed(path: &Path) -> Result<Probed, MediaError> {
     let mut facts = crate::probe::libav_facts(path)?;
     let mut decoder = VideoDecoder::open(path, Hardware::Off)?;
     let first = undeveloped(decoder.decoded_at(0)?.raw())?;
@@ -863,7 +866,7 @@ fn probed(path: &Path) -> Result<(RawFacts, Undeveloped), MediaError> {
         sidecar: None,
         targets: Vec::new(),
     };
-    Ok((raw, first))
+    Ok((raw, first, decoder))
 }
 
 impl RawSource for ProResRaw {
@@ -885,11 +888,11 @@ impl RawSource for ProResRaw {
     }
 
     fn open(&self, path: &Path) -> Result<Box<dyn RawClip>, MediaError> {
-        let (facts, first) = probed(path)?;
+        let (facts, first, decoder) = probed(path)?;
         Ok(Box::new(Clip {
             path: path.to_owned(),
             facts,
-            decoder: Mutex::new(None),
+            decoder: Mutex::new(Some(decoder)),
             kept: Mutex::new(vec![(0, first)]),
         }))
     }

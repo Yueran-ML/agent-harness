@@ -1,0 +1,147 @@
+//! `CinemaDNG` and the raw files of cameras through the real engine, read with `LibRaw`, of DNGs
+//! that the tests write (`columbina_libraw::synthetic`): a folder of frames taken in as one
+//! media, a sequence that says no rate taken in only with the rate given, a single DNG refused
+//! as a clip and taken in as a still where stills are asked for, and their sources told of.
+//!
+//! None of these has run yet: they were written without a build (2026-11-24).
+
+use std::path::Path;
+
+use columbina_media::columbina_libraw::synthetic::Dng;
+use serde_json::{json, Value};
+
+use super::{project_dir, start, Engine, Started};
+
+/// An engine on `dir` that makes no proxies.
+async fn engine_on(dir: &Path) -> Engine {
+    match start(dir, &["--no-proxies"]).await {
+        Started::Listening(engine) => *engine,
+        Started::Ended { code, stderr } => panic!("the engine ended with {code}: {stderr}"),
+    }
+}
+
+/// Write the frames `numbers` of a clip of 32 × 24 sites, `A001_` and six digits, in `folder`,
+/// each saying `rate` where it is given.
+fn frames(folder: &Path, rate: Option<(i32, i32)>, numbers: &[u64]) {
+    let mut dng = Dng::plain(32, 24);
+    dng.frame_rate = rate;
+    let bytes = dng.bytes();
+    for number in numbers {
+        std::fs::write(folder.join(format!("A001_{number:06}.dng")), &bytes).unwrap();
+    }
+}
+
+/// The media of the project, by their ids.
+async fn media_of(client: &mut super::Client) -> Vec<Value> {
+    client.result("project.get", None).await["project"]["media"]
+        .as_array()
+        .unwrap()
+        .clone()
+}
+
+#[tokio::test]
+async fn a_folder_of_dng_frames_is_one_media_and_one_that_says_no_rate_needs_the_rate_given() {
+    let dir = project_dir();
+    let engine = engine_on(dir.path()).await;
+    let mut desktop = engine.client("desktop").await;
+    let clip = dir.path().join("A001");
+    std::fs::create_dir(&clip).unwrap();
+    frames(&clip, None, &[1, 2, 3, 4]);
+    let first = clip.join("A001_000001.dng");
+    let refused = desktop
+        .error("media.import", Some(json!({ "paths": [first] })))
+        .await;
+    assert_eq!(refused["code"], -32002, "{refused}");
+    assert_eq!(refused["data"]["reason"], "needs_rate", "{refused}");
+    assert_eq!(media_of(&mut desktop).await, [] as [Value; 0]);
+    // Two frames of one sequence are one media, of the rate given.
+    let added = desktop
+        .result(
+            "media.import",
+            Some(json!({
+                "paths": [clip.join("A001_000003.dng"), first],
+                "rate": {"num": 25, "den": 1},
+            })),
+        )
+        .await;
+    assert_eq!(added["added"], json!(["m1"]));
+    let media = media_of(&mut desktop).await;
+    assert_eq!(media.len(), 1);
+    let one = &media[0];
+    assert_eq!(one["name"], "A001_[000001-000004].dng");
+    assert!(
+        one["path"].as_str().unwrap().ends_with("A001_000001.dng"),
+        "{one}"
+    );
+    assert_eq!(one["read_by"], "cinema-dng");
+    assert_eq!(one["facts"]["video"]["codec"], "cinemadng");
+    assert_eq!(one["facts"]["video"]["rate"], json!({"num": 25, "den": 1}));
+    assert_eq!(one["facts"]["duration"], json!({"ticks": 4, "scale": 25}));
+    assert_eq!(one["facts"]["reel"], "A001");
+    // Its source tells of it as camera raw that can be read.
+    let status = desktop.result("raw.status", None).await;
+    assert_eq!(status["media"][0]["id"], "m1", "{status}");
+    assert_eq!(status["media"][0]["state"], "available", "{status}");
+}
+
+#[tokio::test]
+async fn a_folder_is_its_sequence_and_a_rate_that_the_frames_say_is_kept() {
+    let dir = project_dir();
+    let engine = engine_on(dir.path()).await;
+    let mut desktop = engine.client("desktop").await;
+    let clip = dir.path().join("A002");
+    std::fs::create_dir(&clip).unwrap();
+    frames(&clip, Some((24000, 1001)), &[10, 11, 12]);
+    let inspected = desktop
+        .result("media.inspect", Some(json!({ "paths": [clip] })))
+        .await;
+    let media = &inspected["media"][0];
+    assert_eq!(
+        media["facts"]["video"]["rate"],
+        json!({"num": 24000, "den": 1001}),
+        "{media}"
+    );
+    assert_eq!(media["name"], "A001_[000010-000012].dng");
+    assert_eq!(media["facts"]["video"]["width"], 32);
+}
+
+#[tokio::test]
+async fn a_single_dng_is_no_clip_and_is_a_still_where_stills_are_asked_for() {
+    let dir = project_dir();
+    let engine = engine_on(dir.path()).await;
+    let mut desktop = engine.client("desktop").await;
+    let still = dir.path().join("IMG_0001.dng");
+    std::fs::write(&still, Dng::plain(40, 30).bytes()).unwrap();
+    let refused = desktop
+        .error("media.import", Some(json!({ "paths": [still] })))
+        .await;
+    assert_eq!(refused["data"]["reason"], "unsupported", "{refused}");
+    let added = desktop
+        .result(
+            "media.import",
+            Some(json!({ "paths": [still], "stills": true })),
+        )
+        .await;
+    assert_eq!(added["added"], json!(["m1"]));
+    let media = media_of(&mut desktop).await;
+    assert_eq!(media[0]["read_by"], "camera-raw");
+    assert_eq!(media[0]["facts"]["video"]["still"], true);
+    assert_eq!(media[0]["facts"]["video"]["codec"], "camera_raw");
+    // A thumbnail of it is developed from its mosaic.
+    let thumbnail = desktop
+        .result(
+            "media.thumbnail",
+            Some(json!({ "media": "m1", "height": 30 })),
+        )
+        .await;
+    assert_eq!(thumbnail["height"], 30, "{thumbnail}");
+    // The sources of LibRaw are listed beside the plugins.
+    let listed = desktop.result("plugins.list", None).await;
+    let ids: Vec<&str> = listed["builtin"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|source| source["id"].as_str())
+        .collect();
+    assert_eq!(ids, ["prores-raw", "cinema-dng", "camera-raw"]);
+}

@@ -477,10 +477,10 @@ pub fn develop_into(
         .mosaic
         .as_ref()
         .ok_or("a picture of a mosaic has no samples")?;
-    let developed = developer
+    let made = developer
         .develop(device, queue, &raw.mosaic, &raw.sensor, &raw.develop)
         .map_err(|error| error.to_string())?;
-    let size = developed.size();
+    let size = made.size();
     let plane = textures.luma.size();
     if size != plane {
         return Err(format!(
@@ -492,7 +492,7 @@ pub fn develop_into(
         label: Some("columbina developed"),
     });
     encoder.copy_texture_to_texture(
-        developed.as_image_copy(),
+        made.as_image_copy(),
         textures.luma.as_image_copy(),
         size,
     );

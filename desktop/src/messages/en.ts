@@ -1444,6 +1444,7 @@ export const en = {
         tiers: { full: 'Full', half: 'Half', quarter: 'Quarter', eighth: 'Eighth' },
         stored: 'Stored settings', defaults: 'Project defaults', sidecars: 'Write sidecar files',
         proresRaw: 'Read ProRes RAW', proresRawName: 'ProRes RAW (FFmpeg decoder)',
+        cinemaDngName: 'CinemaDNG (LibRaw decoder)', cameraRawName: 'Camera raw (LibRaw decoder)',
         plugins: 'Plugins', rescan: 'Rescan', start: 'Load plugin settings',
         columns: { id: 'ID', name: 'Name', version: 'Version', state: 'State', problem: 'Problem' },
         states: { installed: 'Installed', starting: 'Starting', running: 'Running', failed: 'Failed', unusable: 'Unusable', stopped: 'Stopped' },

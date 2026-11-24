@@ -1257,6 +1257,7 @@ export const ja: Messages = {
         tiers: { full: 'フル', half: 'ハーフ', quarter: 'クォーター', eighth: 'エイス' },
         stored: '保存された設定', defaults: 'プロジェクトの既定値', sidecars: 'サイドカーファイルを書き込む',
         proresRaw: 'ProRes RAW を読み込む', proresRawName: 'ProRes RAW（FFmpeg デコーダー）',
+        cinemaDngName: 'CinemaDNG（LibRaw デコーダー）', cameraRawName: 'カメラ RAW（LibRaw デコーダー）',
         plugins: 'プラグイン', rescan: '再スキャン', start: 'プラグインの設定を読み込む',
         columns: { id: '識別子', name: '名前', version: 'バージョン', state: '状態', problem: '問題' },
         states: { installed: 'インストール済み', starting: '起動中', running: '実行中', failed: 'エラー', unusable: '使用不可', stopped: '停止' },

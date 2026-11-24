@@ -1205,6 +1205,7 @@ export const zhCN: Messages = {
         tiers: { full: '完整', half: '二分之一', quarter: '四分之一', eighth: '八分之一' },
         stored: '已存的设置', defaults: '项目默认值', sidecars: '写入 sidecar 文件',
         proresRaw: '读取 ProRes RAW', proresRawName: 'ProRes RAW（FFmpeg 解码器）',
+        cinemaDngName: 'CinemaDNG（LibRaw 解码器）', cameraRawName: '相机 RAW（LibRaw 解码器）',
         plugins: '插件', rescan: '重新扫描', start: '读取插件的设置',
         columns: { id: '标识', name: '名称', version: '版本', state: '状态', problem: '问题' },
         states: { installed: '已安装', starting: '正在启动', running: '运行中', failed: '出错', unusable: '不可用', stopped: '已停止' },

@@ -27,10 +27,15 @@ export function rawProblem(states: RawStates, media: string | null | undefined):
 
 /**
  * The name of what reads a medium of camera raw, as it is shown: ProRes RAW, which the engine reads itself through FFmpeg's
- * decoder, in the words of the language, the decoder named (the author's answer of the plan of phase 6); a plugin by its own name.
+ * decoder, and CinemaDNG and the raw files of cameras, which it reads with LibRaw, in the words of the language, the decoder
+ * named (the author's answer of the plan of phase 6); a plugin by its own name.
  */
 export function rawSourceName(words: Messages, plugin: { id: string; name: string }): string {
-  return plugin.id === 'prores-raw' ? words.label.studio.cameraRaw.proresRawName : plugin.name;
+  const said = words.label.studio.cameraRaw;
+  if (plugin.id === 'prores-raw') return said.proresRawName;
+  if (plugin.id === 'cinema-dng') return said.cinemaDngName;
+  if (plugin.id === 'camera-raw') return said.cameraRawName;
+  return plugin.name;
 }
 
 /** What the mark of a medium that cannot be read says when pointed at: its plugin by name, and why, in the engine's words where it gave some. */

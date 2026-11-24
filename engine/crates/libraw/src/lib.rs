@@ -705,8 +705,7 @@ pub(crate) fn colour_of(info: &ffi::Info) -> Result<CameraColour, LibRawError> {
         colour::IDENTITY
     };
     let mut illuminants: Vec<(Option<f64>, Illuminant)> = Vec::new();
-    for which in 0..2 {
-        let marks = info.dng_color_fields[which];
+    for (which, &marks) in info.dng_color_fields.iter().enumerate() {
         if marks & fields::COLOR_MATRIX == 0 {
             continue;
         }

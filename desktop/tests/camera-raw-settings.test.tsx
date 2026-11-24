@@ -106,8 +106,7 @@ describe('the Camera Raw panel of the Project Settings', () => {
     const proRes = screen.getByTestId('raw-prores') as HTMLInputElement;
     expect(proRes.checked).toBe(true);
     fireEvent.click(proRes);
-    expect(call.mock.calls.filter(([method, params]) => method === 'raw.configure'
-      && (params as Record<string, unknown> | undefined)?.prores_raw === false)).toEqual([]);
+    expect(call.mock.calls.filter(([method, params]) => method === 'raw.configure' && params?.prores_raw === false)).toEqual([]);
 
     fireEvent.click(screen.getByTestId('settings-save'));
     await settle();

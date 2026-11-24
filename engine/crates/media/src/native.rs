@@ -268,9 +268,11 @@ pub(crate) fn picture_of_developed(
     let (width, height) = (side(developed.width)?, side(developed.height)?);
     let mut picture = NativePicture::default();
     let planes = picture.shape(frame, width, height, PictureFormat::RgbaF16, 16);
+    let stride = planes.luma_stride.max(1);
+    let plane = planes.luma;
     let one = half_of(1.0).to_le_bytes();
     if developed.width > 0 {
-        let rows = planes.luma.chunks_mut(planes.luma_stride.max(1));
+        let rows = plane.chunks_mut(stride);
         for (row, pixels) in rows.zip(developed.pixels.chunks(developed.width)) {
             for (into, pixel) in row.as_chunks_mut::<8>().0.iter_mut().zip(pixels) {
                 let [red, green, blue] = pixel.map(|value| half_of(value).to_le_bytes());

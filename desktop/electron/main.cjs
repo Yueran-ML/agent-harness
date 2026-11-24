@@ -173,7 +173,8 @@ const WORDS = {
     exportPhotos: 'Choose a folder to export the photos into',
     chooseWatermark: 'Choose a picture for the watermark', replace: 'Replace', cancel: 'Cancel',
     chooseDeliverFolder: 'Choose a folder to render into',
-    replaceFilms: (there, all) => `${there} of the ${all} files of this export are there already. Replace them?` },
+    replaceFilms: (there, all) => `${there} of the ${all} files of this export are there already. Replace them?`,
+    frameRate: 'Frame rate', needsRate: 'This clip of CinemaDNG does not say its frame rate. At what rate was it shot?' },
   ja: { chooseFolder: 'プロジェクトフォルダーを選択', chooseFiles: '添付するファイルを選択', open: 'Columbina を開く', quit: 'Columbina を終了', hidePet: 'ペットをしまう',
     petWaiting: (tool) => (tool ? `${tool} の承認を待っています。` : '承認を待っています。'), petDone: '終わりました。', petFailed: 'うまくいきませんでした。',
     chooseExport: 'タイムラインを書き出す', chooseMedia: '読み込むメディアを選択', media: '動画・音声・画像', allFiles: 'すべてのファイル',
@@ -184,7 +185,8 @@ const WORDS = {
     exportPhotos: '写真を書き出すフォルダーを選択',
     chooseWatermark: '透かしにする画像を選択', replace: '置き換える', cancel: 'キャンセル',
     chooseDeliverFolder: 'レンダリング先のフォルダーを選択',
-    replaceFilms: (there, all) => `この書き出しの ${all} 個のファイルのうち ${there} 個がすでにあります。置き換えますか？` },
+    replaceFilms: (there, all) => `この書き出しの ${all} 個のファイルのうち ${there} 個がすでにあります。置き換えますか？`,
+    frameRate: 'フレームレート', needsRate: 'この CinemaDNG クリップにはフレームレートが記録されていません。何 fps で撮影しましたか？' },
   'zh-CN': { chooseFolder: '选择项目文件夹', chooseFiles: '选择要附上的文件', open: '打开 Columbina', quit: '退出 Columbina', hidePet: '收起桌宠',
     petWaiting: (tool) => (tool ? `等你点头：${tool}。` : '等你点头。'), petDone: '做完了。', petFailed: '遇到点难题。',
     chooseExport: '导出时间线', chooseMedia: '选择要导入的媒体', media: '视频、音频和图片', allFiles: '所有文件',
@@ -195,7 +197,8 @@ const WORDS = {
     exportPhotos: '选择导出照片的文件夹',
     chooseWatermark: '选择用作水印的图片', replace: '替换', cancel: '取消',
     chooseDeliverFolder: '选择渲染到的文件夹',
-    replaceFilms: (there, all) => `这次导出的 ${all} 个文件里已有 ${there} 个。要替换它们吗？` },
+    replaceFilms: (there, all) => `这次导出的 ${all} 个文件里已有 ${there} 个。要替换它们吗？`,
+    frameRate: '帧率', needsRate: '这段 CinemaDNG 素材没有记录帧率。它是用多少帧每秒拍的？' },
 };
 /**
  * The methods of the engine that the page may call. The view is attached and detached by the
@@ -298,7 +301,42 @@ const MEDIA_ENDINGS = [
   'mp4', 'm4v', 'mov', 'mkv', 'webm', 'avi', 'ts', 'm2ts', 'mts', 'mpg', 'mpeg', 'vob',
   'wav', 'mp3', 'flac', 'ogg', 'oga', 'ogv', 'opus', 'aac', 'm4a', 'png', 'jpg', 'jpeg', 'webp',
   'tif', 'tiff', 'heic', 'heif', 'avif',
+  // Camera raw that the engine reads with LibRaw: CinemaDNG (a DNG of a sequence), and the raw
+  // files of cameras as stills.
+  'dng', '3fr', 'arw', 'cr2', 'cr3', 'crw', 'dcr', 'erf', 'iiq', 'kdc', 'mef', 'mos', 'mrw', 'nef',
+  'nrw', 'orf', 'pef', 'raf', 'raw', 'rw2', 'rwl', 'sr2', 'srf', 'srw', 'x3f',
 ];
+/**
+ * The rates that are offered for a clip of CinemaDNG whose frames say none (`needs_rate` of
+ * `media.import`), as the engine writes a rate.
+ */
+const SEQUENCE_RATES = [
+  { label: '23.976', rate: { num: 24000, den: 1001 } }, { label: '24', rate: { num: 24, den: 1 } },
+  { label: '25', rate: { num: 25, den: 1 } }, { label: '29.97', rate: { num: 30000, den: 1001 } },
+  { label: '30', rate: { num: 30, den: 1 } }, { label: '48', rate: { num: 48, den: 1 } },
+  { label: '50', rate: { num: 50, den: 1 } }, { label: '59.94', rate: { num: 60000, den: 1001 } },
+  { label: '60', rate: { num: 60, den: 1 } },
+];
+/** A rate as a page names it, where it is one: whole numbers above 0. */
+function rateAsked(rate) {
+  const whole = (value) => Number.isSafeInteger(value) && value > 0;
+  return rate !== null && typeof rate === 'object' && whole(rate.num) && whole(rate.den) ? { num: rate.num, den: rate.den } : null;
+}
+/**
+ * Ask the user the rate of a clip of CinemaDNG at `file` whose frames say none, in a box of the
+ * system over `window`; the rate of the timeline that the page shows (`preferred`) is offered
+ * first where it is one of them. Null where the user cancels.
+ */
+async function askSequenceRate(window, words, file, preferred) {
+  const labels = SEQUENCE_RATES.map((one) => one.label);
+  const at = preferred === null ? -1
+    : SEQUENCE_RATES.findIndex((one) => one.rate.num * preferred.den === preferred.num * one.rate.den);
+  const answer = await dialog.showMessageBox(window, {
+    type: 'question', buttons: [...labels, words.cancel], defaultId: at >= 0 ? at : 1, cancelId: labels.length, noLink: true,
+    title: words.frameRate, message: words.needsRate, ...(typeof file === 'string' ? { detail: file } : {}),
+  });
+  return SEQUENCE_RATES[answer?.response]?.rate ?? null;
+}
 /** Where the studio keeps its project in a project folder. */
 const STUDIO_FOLDER = ['.columbina', 'studio'];
 /** How long the migration of the old projects of a folder may take, and how much of what it writes is read. */
@@ -3184,6 +3222,8 @@ function installHandlers() {
     if (!open) return { ok: false, error: { code: null, message: 'No project is open in the studio.', data: null } };
     const bin = asked?.bin;
     if (bin !== undefined && (typeof bin !== 'string' || !bin)) throw new Error('Name a bin by its id.');
+    // The Photo page takes raw files in as stills, never as frames of CinemaDNG.
+    const stills = asked?.stills === true;
     // The engine is given only files that the user chose in the dialog of the system.
     const words = WORDS[spoken(asked?.language)];
     const result = await dialog.showOpenDialog(window, {
@@ -3192,8 +3232,16 @@ function installHandlers() {
     });
     const paths = result.canceled ? [] : result.filePaths.filter((chosen) => typeof chosen === 'string' && path.isAbsolute(chosen));
     if (paths.length === 0) return { ok: true, result: null };
-    if (studio !== open) return { ok: false, error: { code: null, message: 'The project of the studio was closed meanwhile.', data: null } };
-    return answered(open.session.call('media.import', { paths, ...(bin === undefined ? {} : { bin }) }));
+    const closed = { ok: false, error: { code: null, message: 'The project of the studio was closed meanwhile.', data: null } };
+    if (studio !== open) return closed;
+    const params = { paths, ...(bin === undefined ? {} : { bin }), ...(stills ? { stills: true } : {}) };
+    const said = await answered(open.session.call('media.import', params));
+    // A clip of CinemaDNG whose frames say no rate: the user is asked it, and the same files are imported again with it.
+    if (said.ok || said.error.data?.reason !== 'needs_rate' || studio !== open) return said;
+    const rate = await askSequenceRate(window, words, said.error.data?.path, rateAsked(asked?.rate ?? null));
+    if (rate === null) return { ok: true, result: null };
+    if (studio !== open) return closed;
+    return answered(open.session.call('media.import', { ...params, rate }));
   });
   ipcMain.handle('columbina:engine-still-import', async (event, asked) => {
     checkSender(event);

@@ -254,7 +254,9 @@ export function Studio({ cwd, engine, language, conversationHidden = false, onTo
     importMedia: async (bin: string | null) => {
       setProblem(null);
       try {
-        const answer = await bridge.importFiles({ language, ...(bin === null ? {} : { bin }) });
+        const answer = await bridge.importFiles({
+          language, ...(bin === null ? {} : { bin }), ...(shownTimeline ? { rate: { num: shownTimeline.rate.num, den: shownTimeline.rate.den } } : {}),
+        });
         if (!answer.ok) fail(words.hint.studio.importFailed)(new Error(answer.error.message));
       } catch (failure) {
         fail(words.hint.studio.importFailed)(failure);

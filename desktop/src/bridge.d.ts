@@ -307,7 +307,11 @@ export interface EngineBridge {
    * Let the user choose media in the dialog of the system, titled in the language that is named,
    * and import it into the project. The result is null where nothing was chosen.
    */
-  importFiles(asked?: { language: string; bin?: string }): Promise<EngineAnswer<Imported | null>>;
+  /**
+   * `stills`: raw files are taken in as stills (the Photo page). `rate`: the rate of the timeline that is shown, offered
+   * first where a clip of CinemaDNG says none and its rate is asked.
+   */
+  importFiles(asked?: { language: string; bin?: string; stills?: boolean; rate?: { num: number; den: number } }): Promise<EngineAnswer<Imported | null>>;
   /**
    * Import (Reference Manual 20, p. 3270): let the user choose pictures in the dialog of the system,
    * titled in the language that is named, and make each a still of the album named (`still.import`).

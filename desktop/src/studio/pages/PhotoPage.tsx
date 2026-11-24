@@ -296,7 +296,7 @@ function PhotoSession({ bridge, native, noticeOf, onRetry, session, revision, me
   const importPhotos = async () => {
     setNote(null);
     try {
-      const answer = await bridge.importFiles({ language });
+      const answer = await bridge.importFiles({ language, stills: true });
       if (!answer.ok) throw new EngineError(answer.error);
       if (live.current && answer.result !== null && answer.result.added.length > 0) {
         setImported({ added: answer.result.added, revision: answer.result.revision, album: shownAlbum });

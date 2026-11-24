@@ -6306,6 +6306,41 @@ describe('the engine of the studio', () => {
     expect(shell.dialog.showOpenDialog).toHaveBeenCalledTimes(asked);
   });
 
+  it('asks the rate of a clip of CinemaDNG that says none and imports the same files again with it', async () => {
+    const shell = await shellHarness();
+    await openIn(shell);
+    const [main] = connections(shell);
+    const chosen = [path.resolve('/media/A001/clip_000001.dng')];
+    const needs = { code: -32002, message: 'a file cannot be read', data: { path: chosen[0], reason: 'needs_rate', message: 'its frames say no rate' } };
+    shell.engines.servers.get(main.address)!.answers.set('media.import', params => (params.rate === undefined
+      ? { error: needs }
+      : { result: { revision: 4, added: ['m9'], next_id: 10 } }));
+    shell.dialog.showOpenDialog.mockResolvedValueOnce({ canceled: false, filePaths: chosen });
+    // The third rate offered is 25; the timeline shown is of 25, which is offered first.
+    shell.dialog.showMessageBox.mockResolvedValueOnce({ response: 2 });
+    expect(await shell.invoke('engine-import', { language: 'zh-CN', rate: { num: 25, den: 1 } }))
+      .toEqual({ ok: true, result: { revision: 4, added: ['m9'], next_id: 10 } });
+    const [over, box] = shell.dialog.showMessageBox.mock.calls.at(-1)!;
+    expect(over).toBe(shell.window);
+    expect(box.title).toBe('帧率');
+    expect(box.detail).toBe(chosen[0]);
+    expect(box.buttons).toEqual(['23.976', '24', '25', '29.97', '30', '48', '50', '59.94', '60', '取消']);
+    expect(box.defaultId).toBe(2);
+    expect(box.cancelId).toBe(9);
+    expect(main.written.filter(message => message.method === 'media.import').map(message => message.params)).toEqual([
+      { paths: chosen },
+      { paths: chosen, rate: { num: 25, den: 1 } },
+    ]);
+    // Cancelled, nothing is imported; and the Photo page takes raw files in as stills.
+    shell.dialog.showOpenDialog.mockResolvedValueOnce({ canceled: false, filePaths: chosen });
+    shell.dialog.showMessageBox.mockResolvedValueOnce({ response: 9 });
+    expect(await shell.invoke('engine-import', { language: 'en' })).toEqual({ ok: true, result: null });
+    shell.dialog.showOpenDialog.mockResolvedValueOnce({ canceled: false, filePaths: chosen });
+    shell.engines.servers.get(main.address)!.answers.set('media.import', () => ({ result: { revision: 5, added: ['m10'], next_id: 11 } }));
+    await shell.invoke('engine-import', { language: 'en', stills: true });
+    expect(main.written.at(-1)).toMatchObject({ method: 'media.import', params: { paths: chosen, stills: true } });
+  });
+
   it('makes the view where the page keeps the viewer, in the window, on a connection of its own', async () => {
     const shell = await shellHarness();
     // Before an engine is open, the viewer is only remembered.

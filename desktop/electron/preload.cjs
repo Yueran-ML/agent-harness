@@ -183,7 +183,10 @@ contextBridge.exposeInMainWorld('columbina', {
     call: (method, params, context) => ipcRenderer.invoke('columbina:engine-call', {
       method, params, ...(context?.expectedSession === undefined ? {} : { expectedSession: context.expectedSession }),
     }),
-    importFiles: (asked) => ipcRenderer.invoke('columbina:engine-import', { language: asked?.language, ...(asked?.bin === undefined ? {} : { bin: asked.bin }) }),
+    importFiles: (asked) => ipcRenderer.invoke('columbina:engine-import', {
+      language: asked?.language, ...(asked?.bin === undefined ? {} : { bin: asked.bin }),
+      ...(asked?.stills === true ? { stills: true } : {}), ...(asked?.rate === undefined ? {} : { rate: asked.rate }),
+    }),
     // Stills of the Gallery come from pictures chosen in the dialog of the system, and go where Save As says.
     importStills: (asked) => ipcRenderer.invoke('columbina:engine-still-import', { language: asked?.language, ...(asked?.album === undefined ? {} : { album: asked.album }) }),
     // Photos come from a library or a folder chosen in the dialog of the system; how far the

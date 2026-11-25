@@ -160,6 +160,7 @@ pub fn message_of(code: i32) -> &'static str {
         -200_002 => "the shim was given what it does not take",
         -200_003 => "no mosaic was unpacked",
         -200_004 => "its visible area is beyond its samples",
+        ffi::LAYOUT => "the shim and the engine lay out what LibRaw read differently",
         code if code > 0 => "the system refused it",
         _ => "an error of an unknown code",
     }

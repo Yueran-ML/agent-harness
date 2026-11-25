@@ -35,6 +35,11 @@ fn counting() -> Dng {
 }
 
 #[test]
+fn the_shim_lays_out_what_libraw_read_as_the_engine_reads_it() {
+    assert!(crate::ffi::info_laid_out_alike());
+}
+
+#[test]
 fn a_bayer_dng_is_read_as_its_mosaic_with_its_levels() {
     let mut dng = counting();
     dng.black = 64;

@@ -16,6 +16,10 @@ pub const CBLACK_SIZE: usize = 4104;
 /// The code of a handle that could not be made (`LibRaw` could not be given its memory).
 pub const NO_HANDLE: i32 = -200_000;
 
+/// The code of a shim whose `struct columbina_libraw_info` is not of the size of [`Info`]: one
+/// of the two was changed without the other, and nothing is read through them.
+pub const LAYOUT: i32 = -200_005;
+
 /// What the shim reads of a file (`struct columbina_libraw_info` of `src/shim.cpp`), field for
 /// field and in the same order.
 #[repr(C)]
@@ -139,6 +143,15 @@ extern "C" {
     fn columbina_libraw_info(raw: *mut Opaque, out: *mut Info) -> c_int;
     fn columbina_libraw_copy(raw: *mut Opaque, out: *mut u16, count: usize) -> c_int;
     fn columbina_libraw_close(raw: *mut Opaque);
+    fn columbina_libraw_info_size() -> usize;
+}
+
+/// Whether the shim lays out `struct columbina_libraw_info` in as many bytes as [`Info`] takes.
+#[must_use]
+pub fn info_laid_out_alike() -> bool {
+    // SAFETY: the function takes nothing and gives a number.
+    let shim = unsafe { columbina_libraw_info_size() };
+    shim == std::mem::size_of::<Info>()
 }
 
 /// A `LibRaw` object opened on the bytes of a file, which it owns: they stay where they are
@@ -189,6 +202,9 @@ impl Handle {
 
     /// What `LibRaw` has read of the file. A code of the shim where it cannot be read.
     pub fn info(&mut self) -> Result<Box<Info>, i32> {
+        if !info_laid_out_alike() {
+            return Err(LAYOUT);
+        }
         let mut info = Info::empty();
         // SAFETY: the handle is live; `info` is a whole `Info`, which the shim writes field for
         // field (`struct columbina_libraw_info` is laid out alike).

@@ -32,6 +32,7 @@ const int REFUSED = -200002;
 const int NO_MOSAIC = -200003;
 // The visible area is not within the samples that were unpacked.
 const int OUTSIDE = -200004;
+// (-200005, LAYOUT, is the Rust side's: the struct below is not laid out as its `Info`.)
 
 struct Handle
 {
@@ -307,6 +308,13 @@ extern "C"
         {
             return CAUGHT;
         }
+    }
+
+    // The size of `struct columbina_libraw_info` as this compiler lays it out, which the Rust
+    // side holds its `Info` to before it lets anything be written into one.
+    size_t columbina_libraw_info_size()
+    {
+        return sizeof(columbina_libraw_info);
     }
 
     // Close a handle and free all that it holds. Nothing of a null handle.

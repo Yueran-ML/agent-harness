@@ -9293,6 +9293,19 @@ was developed otherwise. The timeline monitor develops at the smallest tier whos
 least as large as the timeline; an export develops at the whole size. Where the media has a
 proxy that can be used and proxies are on, the proxy is shown, as of any media.
 
+The other readers of pictures read camera raw through its source too, never by libav. The
+source monitor (`transport.load`) develops it with the settings of its media over those of the
+project (it has no clip), at the smallest tier that covers the first timeline of the project
+(the whole size where there is none), every frame a key frame, and develops the frame shown anew
+when those settings change; it shows a proxy only where the proxy was developed with them. The
+tracker, the trackers of compositions and the stabilizer (`track.start`, `track.stabilize`)
+develop the frames of the clip at the whole size with the clip's settings. A thumbnail
+(`media.thumbnail`) is developed as the file says, at the smallest tier that covers it. A still
+named by its path (a `still` of `viewer.wipe` or `viewer.split`, a `watermark` `image` of
+`burn_in`) is developed as the file and its sidecar say, at the whole size; a DNG named so is a
+still. Media whose plugin cannot be used is refused by its name (`needs_plugin`) by each of them.
+A camera raw file is no still of the Gallery: `still.import` takes PNG, TIFF and `OpenEXR`.
+
 **`raw.status`** (no params, or `{"probe"?: false}`; any client) answers each media of the
 project that is camera raw, in the order of the media:
 

@@ -289,10 +289,12 @@ pub fn rgba_of(picture: &NativePicture, width: u32, height: u32) -> Result<Rgba,
             picture.format
         )));
     }
+    let floats = picture.format == PictureFormat::RgbaF16;
     let byte = |word: u16| -> u8 {
-        match picture.format {
-            PictureFormat::RgbaF16 => encoded(crate::gallery::half_to_f32(word)),
-            _ => u8::try_from((u32::from(word) * 255 + 32_767) / 65_535).unwrap_or(u8::MAX),
+        if floats {
+            encoded(crate::gallery::half_to_f32(word))
+        } else {
+            u8::try_from((u32::from(word) * 255 + 32_767) / 65_535).unwrap_or(u8::MAX)
         }
     };
     let mut data = Vec::with_capacity(width as usize * height as usize * 4);

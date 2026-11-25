@@ -384,10 +384,15 @@ fn a_picture_shown_at_half_the_size_is_developed_at_the_half_tier_and_kept_apart
     assert_eq!(whole.picture.width, 64);
     let quarter = bench.read(2, Some((16, 9))).unwrap();
     assert_eq!(quarter.picture.width, 16);
-    // Larger than the clip is, it is developed whole.
-    assert_eq!(bench.read(2, Some((1920, 1080))).unwrap().picture.width, 64);
+    // Larger than the clip is, it is developed whole: shown, so not at the best that a render
+    // asks (no size), and kept apart from it; shown larger again, it is the same picture.
+    let shown = bench.read(2, Some((1920, 1080))).unwrap();
+    assert_eq!(shown.picture.width, 64);
+    assert!(!Arc::ptr_eq(&shown.picture, &whole.picture));
+    let larger = bench.read(2, Some((3840, 2160))).unwrap();
+    assert!(Arc::ptr_eq(&shown.picture, &larger.picture));
     let tiers: Vec<Tier> = bench.shared.asked().iter().map(|asked| asked.1).collect();
-    assert_eq!(tiers, [Tier::Half, Tier::Full, Tier::Quarter]);
+    assert_eq!(tiers, [Tier::Half, Tier::Full, Tier::Quarter, Tier::Full]);
     assert_eq!(tier_of(&facts().sizes, Some((17, 9))), Tier::Half);
 }
 

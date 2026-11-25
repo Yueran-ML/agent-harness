@@ -480,6 +480,26 @@ fn picture(media: &Media, spec: &ThumbSpec) -> Result<Rgba, Fault> {
             return Ok(picture);
         }
     }
+    // Other camera raw (of a plugin, `ProRes` RAW) is read through its source, never by libav,
+    // at the smallest tier that covers the thumbnail, as its file says, as its cached thumbnail
+    // is named by nothing of its settings.
+    let (w, h) = if spec.rotation % 180 != 0 {
+        (spec.height, spec.width)
+    } else {
+        (spec.width, spec.height)
+    };
+    let as_shot = Media {
+        raw: None,
+        ..media.clone()
+    };
+    if let Some(frames) =
+        crate::raw_frames::RawFrames::of_media(None, &as_shot, "", Some((w, h)), false)
+    {
+        return frames
+            .and_then(|frames| frames.rgba(spec.frame, w, h))
+            .and_then(|rgba| upright(rgba, spec.rotation, spec.mirror))
+            .map_err(|error| cannot_read(&media.path, error.reason(), &error.to_string()));
+    }
     decode(Path::new(&media.path), false)
         .map_err(|error| cannot_read(&media.path, error.reason(), &error.to_string()))
 }

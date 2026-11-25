@@ -78,55 +78,10 @@ impl Info {
     /// An info of nothing: what the shim fills.
     #[must_use]
     pub fn empty() -> Box<Info> {
-        Box::new(Info {
-            raw_width: 0,
-            raw_height: 0,
-            raw_pitch: 0,
-            width: 0,
-            height: 0,
-            top_margin: 0,
-            left_margin: 0,
-            crop_left: 0,
-            crop_top: 0,
-            crop_width: 0,
-            crop_height: 0,
-            flip: 0,
-            filters: 0,
-            colors: 0,
-            is_foveon: 0,
-            dng_version: 0,
-            raw_count: 0,
-            pattern: [[0; 2]; 8],
-            cdesc: [0; 8],
-            has_mosaic: 0,
-            has_other: 0,
-            data_errors: 0,
-            decoder_flags: 0,
-            decoder: [0; 64],
-            black: 0,
-            maximum: 0,
-            cblack: [0; CBLACK_SIZE],
-            cam_mul: [0.0; 4],
-            pre_mul: [0.0; 4],
-            cam_xyz: [[0.0; 3]; 4],
-            dng_color_fields: [0; 2],
-            illuminant: [0; 2],
-            calibration: [[[0.0; 4]; 4]; 2],
-            colormatrix: [[[0.0; 3]; 4]; 2],
-            forwardmatrix: [[[0.0; 4]; 3]; 2],
-            dng_level_fields: 0,
-            analogbalance: [0.0; 4],
-            asshotneutral: [0.0; 4],
-            baseline_exposure: 0.0,
-            raw_bps: 0,
-            iso_speed: 0.0,
-            shutter: 0.0,
-            aperture: 0.0,
-            focal_len: 0.0,
-            timestamp: 0,
-            make: [0; 64],
-            model: [0; 64],
-        })
+        // SAFETY: every field of an `Info` is an integer, a float or an array of them, for each
+        // of which all bits zero is a value (0 or 0.0). It is made on the heap at once, since
+        // `cblack` alone is 16 KiB.
+        unsafe { Box::<Info>::new_zeroed().assume_init() }
     }
 }
 

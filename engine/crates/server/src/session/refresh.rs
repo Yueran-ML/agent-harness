@@ -161,7 +161,7 @@ async fn read_each(engine: &Engine, ids: &[String]) -> Vec<Read> {
                     .media
                     .iter()
                     .find(|media| media.id == *id)
-                    .map(Again::of)
+                    .map(|media| Again::of(media))
             })
             .collect()
     };

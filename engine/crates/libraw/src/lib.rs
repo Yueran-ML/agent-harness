@@ -646,14 +646,12 @@ pub fn temperature_of_illuminant(code: u32) -> Option<f64> {
         11 | 22 => 7500.0,
         // Daylight fluorescent (5700–7100 K).
         12 => 6400.0,
-        // Day white fluorescent (4600–5400 K).
-        13 => 5000.0,
+        // Day white fluorescent (4600–5400 K), D50.
+        13 | 23 => 5000.0,
         // White fluorescent (3200–3700 K).
         15 => 3450.0,
         // Warm white fluorescent (2600–3250 K).
         16 => 2925.0,
-        // D50.
-        23 => 5000.0,
         // ISO studio tungsten.
         24 => 3200.0,
         _ => return None,

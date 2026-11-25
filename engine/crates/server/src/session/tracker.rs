@@ -763,8 +763,8 @@ impl Frames {
         let (width, height) = self.decoded;
         let rgba = match &mut self.reader {
             Reader::Libav(decoder, converter) => {
-                let decoded = decoder.decoded_at(frame).ok()?;
-                converter.rgba_scaled(&decoded, width, height).ok()?
+                let picture = decoder.decoded_at(frame).ok()?;
+                converter.rgba_scaled(&picture, width, height).ok()?
             }
             Reader::Raw(frames) => frames.rgba(frame, width, height).ok()?,
         };

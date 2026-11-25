@@ -314,7 +314,8 @@ extern "C"
     // side holds its `Info` to before it lets anything be written into one.
     size_t columbina_libraw_info_size()
     {
-        return sizeof(columbina_libraw_info);
+        // `struct`: the function of the same name hides the name of the type.
+        return sizeof(struct columbina_libraw_info);
     }
 
     // Close a handle and free all that it holds. Nothing of a null handle.

@@ -82,6 +82,11 @@ pub struct RawReader {
 }
 
 /// What reads the picture of the media loaded.
+#[allow(
+    clippy::large_enum_variant,
+    reason = "one reader of the media loaded, made once a load: libav's decoder is the one \
+              most media have, and is kept where it is"
+)]
 pub enum Reader {
     /// libav's decoder.
     Libav(VideoDecoder),

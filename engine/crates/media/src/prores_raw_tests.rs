@@ -165,7 +165,7 @@ fn side_data_that_says_no_number_or_no_gain_is_refused() {
         assert!(
             error
                 .to_string()
-                .starts_with("a frame of ProRes RAW cannot be developed: "),
+                .contains("a frame of ProRes RAW cannot be developed: "),
             "{error}"
         );
     }

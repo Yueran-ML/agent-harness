@@ -267,7 +267,9 @@ fn line_of(text: &str, what: &str) -> Result<String, Fault> {
     Ok(text.to_owned())
 }
 
-/// The picture of the file at `path`, as a still is read: its first frame, with its alpha.
+/// The picture of the file at `path`, as a still is read: its first frame, with its alpha; of
+/// camera raw, through its source, as the file and its sidecar say
+/// ([`crate::raw_frames::still_of_path`]).
 fn picture_of(path: &Path) -> Result<Arc<NativePicture>, Fault> {
     let unread = |error: columbina_media::MediaError| {
         refused(format!(
@@ -279,6 +281,9 @@ fn picture_of(path: &Path) -> Result<Arc<NativePicture>, Fault> {
         return Err(refused(
             "burn_in: the picture of the watermark is named by an absolute path",
         ));
+    }
+    if let Some(raw) = crate::raw_frames::still_of_path(path) {
+        return raw.map(Arc::new).map_err(unread);
     }
     let mut reader = VideoDecoder::open(path, Hardware::Off).map_err(unread)?;
     let first = reader.decoded_at(0).map_err(unread)?;

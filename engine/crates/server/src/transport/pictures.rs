@@ -265,3 +265,7 @@ impl Reader {
         true
     }
 }
+
+#[cfg(test)]
+#[path = "pictures_tests.rs"]
+mod tests;

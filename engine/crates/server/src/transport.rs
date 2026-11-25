@@ -3180,6 +3180,7 @@ mod tests {
                     mirror,
                 } => format!("turned {media} {rotation} {mirror}"),
                 Command::Proxies { on } => format!("proxies {on}"),
+                Command::Raw { media } => format!("raw {}", media.id),
             })
             .collect()
     }

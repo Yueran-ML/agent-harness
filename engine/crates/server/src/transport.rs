@@ -872,21 +872,7 @@ impl Transport {
             let _ = self.send(turned);
         }
         // The settings of camera raw in force of the media loaded, set anew.
-        let raw = {
-            let mut shared = lock(&self.shared);
-            shared.raw_sent.as_mut().and_then(|(media, sent)| {
-                let found = project.media.iter().find(|item| item.id == *media)?;
-                let now = crate::raw_frames::settings_in_force(project, found, "");
-                if now.is_none() || now == *sent {
-                    return None;
-                }
-                sent.clone_from(&now);
-                Some(Command::Raw {
-                    media: Arc::new(crate::raw_frames::media_in_force(project, found, "")),
-                })
-            })
-        };
-        if let Some(raw) = raw {
+        if let Some(raw) = self.raw_changed(project) {
             let _ = self.send(raw);
         }
         // A proxy made, made again or taken away while its media is loaded: of camera raw, only
@@ -916,6 +902,23 @@ impl Transport {
             media: changed.0,
             proxy: changed.1,
         });
+    }
+
+    /// The command that has the media of the load sent last developed with the settings of
+    /// camera raw now in force of it in `project`, where they are not those sent; none of media
+    /// that is no camera raw, or whose settings are those sent.
+    fn raw_changed(&self, project: &Project) -> Option<Command> {
+        let mut shared = lock(&self.shared);
+        let (media, sent) = shared.raw_sent.as_mut()?;
+        let found = project.media.iter().find(|item| item.id == *media)?;
+        let now = crate::raw_frames::settings_in_force(project, found, "");
+        if now.is_none() || now == *sent {
+            return None;
+        }
+        sent.clone_from(&now);
+        Some(Command::Raw {
+            media: Arc::new(crate::raw_frames::media_in_force(project, found, "")),
+        })
     }
 
     /// The proxy of media was made, or made again: if the media is loaded, its picture is read

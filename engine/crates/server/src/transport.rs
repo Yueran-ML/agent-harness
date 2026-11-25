@@ -87,7 +87,10 @@
 //! the frame shown stays.
 
 pub(crate) mod clock;
+mod pictures;
 mod source_audio;
+
+pub use pictures::RawLoad;
 
 #[cfg(test)]
 use crate::test_media;
@@ -114,6 +117,7 @@ use crate::rpc::{self, Fault};
 use crate::scopes::{Scopes, Shown};
 use crate::view::{Monitor, ViewSlot};
 use clock::{Clock, First, NANOS};
+use pictures::{Frame, RawJob, Reader};
 
 /// The most that the pictures held at once while playing may take.
 pub const POOL_BYTES: u64 = 384 * 1024 * 1024;
@@ -226,6 +230,9 @@ struct Shared {
     turn_sent: Option<(String, i16, bool)>,
     /// The proxies that could not be opened or decoded, and were not made again since.
     failed: HashSet<PathBuf>,
+    /// The media of the load sent last, and the settings of camera raw in force of it that were
+    /// sent with it, or since; none of media that is no camera raw.
+    raw_sent: Option<(String, Option<columbina_model::raw::CameraRaw>)>,
 }
 
 /// What the clients are told of the transport, in `transport.state`.
@@ -335,6 +342,8 @@ enum Command {
         facts: Box<Facts>,
         /// The rate of the first timeline of the project, for media that is sound alone.
         grid: Option<Rate>,
+        /// How it is read where it is camera raw.
+        raw: RawLoad,
         reply: oneshot::Sender<Result<Status, Fault>>,
     },
     /// Unload the media, if it is the one loaded.
@@ -376,11 +385,17 @@ enum Command {
     Proxies {
         on: bool,
     },
+    /// The settings of camera raw in force of media are now those of this copy of it.
+    Raw {
+        media: Arc<columbina_model::Media>,
+    },
 }
 
 /// What the converter is given.
 enum Work {
     Convert(Job),
+    /// A frame of camera raw, to be developed.
+    Develop(Develop),
     /// Let the pictures of the pool that no one holds go, beyond those it may keep.
     Trim,
 }
@@ -389,6 +404,12 @@ enum Work {
 struct Job {
     generation: u64,
     decoded: Decoded,
+}
+
+/// A frame of camera raw for the converter.
+struct Develop {
+    generation: u64,
+    job: RawJob,
 }
 
 /// A picture that the converter made.
@@ -495,6 +516,7 @@ impl Transport {
             proxy_sent: None,
             turn_sent: None,
             failed: HashSet::new(),
+            raw_sent: None,
         }));
         let held = Arc::new(AtomicBool::new(false));
         if headless {
@@ -651,6 +673,8 @@ impl Transport {
     /// project: so that a change that removes it, made after, unloads it after it is loaded
     /// ([`Transport::project_changed`]).
     ///
+    /// Camera raw is read as `raw` says ([`RawLoad`]).
+    ///
     /// # Errors
     /// The transport has stopped.
     pub fn begin_load(
@@ -658,12 +682,19 @@ impl Transport {
         media: &columbina_model::Media,
         proxy: Option<PathBuf>,
         grid: Option<Rate>,
+        raw: RawLoad,
     ) -> Result<Loading, Fault> {
         let (reply, replied) = oneshot::channel();
         {
             let mut shared = lock(&self.shared);
             shared.loading.push(media.id.clone());
             shared.proxy_sent = Some((media.id.clone(), proxy.clone()));
+            shared.raw_sent = Some((
+                media.id.clone(),
+                raw.media
+                    .as_ref()
+                    .map(|media| media.raw.clone().unwrap_or_default()),
+            ));
             shared.turn_sent = media
                 .facts
                 .video
@@ -677,6 +708,7 @@ impl Transport {
             proxy,
             facts: Box::new(media.facts.clone()),
             grid,
+            raw,
             reply,
         });
         if let Err(fault) = sent {
@@ -839,7 +871,26 @@ impl Transport {
         if let Some(turned) = turned {
             let _ = self.send(turned);
         }
-        // A proxy made, made again or taken away while its media is loaded.
+        // The settings of camera raw in force of the media loaded, set anew.
+        let raw = {
+            let mut shared = lock(&self.shared);
+            shared.raw_sent.as_mut().and_then(|(media, sent)| {
+                let found = project.media.iter().find(|item| item.id == *media)?;
+                let now = crate::raw_frames::settings_in_force(project, found, "");
+                if now.is_none() || now == *sent {
+                    return None;
+                }
+                sent.clone_from(&now);
+                Some(Command::Raw {
+                    media: Arc::new(crate::raw_frames::media_in_force(project, found, "")),
+                })
+            })
+        };
+        if let Some(raw) = raw {
+            let _ = self.send(raw);
+        }
+        // A proxy made, made again or taken away while its media is loaded: of camera raw, only
+        // one developed with the settings now in force.
         let changed = {
             let mut shared = lock(&self.shared);
             let Some((media, _)) = &shared.proxy_sent else {
@@ -849,6 +900,7 @@ impl Transport {
                 return;
             };
             let now = crate::proxy::usable(found)
+                .filter(|_| crate::proxy::current(Some(project), found))
                 .map(|proxy| PathBuf::from(&proxy.path))
                 .filter(|path| !shared.failed.contains(path));
             let Some((media, sent)) = &mut shared.proxy_sent else {
@@ -963,6 +1015,22 @@ fn convert_all(
     for work in work {
         let job = match work {
             Work::Convert(job) => job,
+            Work::Develop(develop) => {
+                // Camera raw is developed by its source into a picture of its own: the pool is
+                // of pictures that libav's frames are written into.
+                if develop.generation != current.load(Ordering::Acquire) {
+                    continue;
+                }
+                let made = Converted {
+                    generation: develop.generation,
+                    frame: develop.job.frame(),
+                    picture: develop.job.develop().map(Arc::new),
+                };
+                if inbox.send(Inbox::Converted(made)).is_err() {
+                    return;
+                }
+                continue;
+            }
             Work::Trim => {
                 pool.retain(|kept| Arc::strong_count(kept) > 1);
                 continue;
@@ -1059,11 +1127,15 @@ impl Pipe {
         self.generation.fetch_add(1, Ordering::AcqRel) + 1
     }
 
-    fn send(&self, decoded: Decoded) {
-        let _ = self.work.send(Work::Convert(Job {
-            generation: self.generation(),
-            decoded,
-        }));
+    fn send(&self, frame: Frame) {
+        let generation = self.generation();
+        let _ = self.work.send(match frame {
+            Frame::Decoded(decoded) => Work::Convert(Job {
+                generation,
+                decoded,
+            }),
+            Frame::Raw(job) => Work::Develop(Develop { generation, job }),
+        });
     }
 
     /// Keep at most `pool` pictures from now on, and let those that no one holds go.
@@ -1074,9 +1146,9 @@ impl Pipe {
 
     /// A frame made a picture now, by the converter, while what is at it is let go. Commands
     /// that come meanwhile are kept for later.
-    fn convert_now(&mut self, decoded: Decoded) -> Result<Arc<NativePicture>, MediaError> {
+    fn convert_now(&mut self, frame: Frame) -> Result<Arc<NativePicture>, MediaError> {
         let generation = self.flush();
-        self.send(decoded);
+        self.send(frame);
         loop {
             match self.inbox.recv_timeout(Duration::from_secs(30)) {
                 Ok(Inbox::Converted(converted)) if converted.generation == generation => {
@@ -1233,9 +1305,10 @@ impl SoundSlot {
     }
 }
 
-/// The picture of the media loaded: its decoder, and how far it is turned.
+/// The picture of the media loaded: its decoder (or the source of its camera raw), and how far
+/// it is turned.
 struct Video {
-    decoder: VideoDecoder,
+    decoder: Reader,
     rotation: i16,
     limits: Limits,
     /// The bytes of a picture that the limits were made for.
@@ -1266,6 +1339,8 @@ struct Loaded {
     source: Source,
     /// The file that the picture is read from: the media's, or its proxy's.
     reading: PathBuf,
+    /// How the media is read where it is camera raw.
+    raw: RawLoad,
     /// Whether the proxy read from failed to decode, and is to be let go for the media itself.
     broken: bool,
     /// Its picture; none for sound alone.
@@ -1556,6 +1631,7 @@ impl Worker {
                 proxy,
                 facts,
                 grid,
+                raw,
                 reply,
             } => {
                 self.unload();
@@ -1563,7 +1639,7 @@ impl Worker {
                 if let Some(view) = lock(&self.world.view).as_ref() {
                     view.set_content(crate::managed::content_of_media(&facts));
                 }
-                let opened = self.open(media.clone(), path, proxy, &facts, grid);
+                let opened = self.open(media.clone(), path, proxy, &facts, grid, raw);
                 if let Some(loaded) = &mut self.loaded {
                     loaded.sound_media = sound_media;
                 }
@@ -1645,6 +1721,7 @@ impl Worker {
                 self.settle();
                 self.tell(true);
             }
+            Command::Raw { media } => self.raw_settings(media),
         }
         if self.settle() {
             self.tell(true);
@@ -1678,6 +1755,54 @@ impl Worker {
         }
         let picture = Arc::clone(picture);
         self.world.present(&picture, rotation);
+    }
+
+    /// Develop the camera raw of the media loaded with the settings in force of `media` (a copy
+    /// of it with them as its own) from now on: what was developed with those before is let go,
+    /// and the frame at the playhead is developed anew; playing, it plays on from where it is.
+    /// Where its proxy is read, it is read on until the proxy is let go for one that is no
+    /// longer current ([`Transport::project_changed`]).
+    fn raw_settings(&mut self, media: Arc<columbina_model::Media>) {
+        let speed = {
+            let Some(loaded) = self
+                .loaded
+                .as_mut()
+                .filter(|loaded| loaded.media == media.id)
+            else {
+                return;
+            };
+            let developed = loaded
+                .video
+                .as_mut()
+                .is_some_and(|video| video.decoder.set_raw(&media));
+            loaded.raw.media = Some(media);
+            if !developed {
+                return;
+            }
+            match &loaded.mode {
+                Mode::Playing(playing) => Some(playing.clock.speed()),
+                _ => None,
+            }
+        };
+        if speed.is_some() {
+            self.pause();
+        }
+        self.pipe.flush();
+        let Some(loaded) = &mut self.loaded else {
+            return;
+        };
+        loaded.recent.clear();
+        // The picture shown was developed with the settings before.
+        loaded.picture = None;
+        if let Some(speed) = speed {
+            self.start(speed, None);
+        } else if !matches!(loaded.mode, Mode::Scrubbing { .. }) {
+            let target = loaded.playhead;
+            if let Err(error) = loaded.show_exact(target, &mut self.pipe, &self.world) {
+                loaded.failed(&error);
+            }
+        }
+        self.tell(true);
     }
 
     /// Apply pool audio settings to the loaded source, keeping ordinary metadata changes silent.
@@ -1777,7 +1902,13 @@ impl Worker {
         if proxy.unwrap_or(&loaded.sound_path) == loaded.reading {
             return false;
         }
-        match open_picture(&loaded.media, &loaded.sound_path, proxy, &facts) {
+        match open_picture(
+            &loaded.media,
+            &loaded.sound_path,
+            proxy,
+            &facts,
+            &loaded.raw,
+        ) {
             Ok(opened) => {
                 if let (true, Some(proxy)) = (opened.proxy_failed, proxy) {
                     self.world.forget_proxy(&loaded.media, proxy);
@@ -1816,7 +1947,8 @@ impl Worker {
     }
 
     /// Open the media and show its frame 0: its picture from its proxy where it has one and
-    /// proxies are used, unless the proxy cannot be opened.
+    /// proxies are used, unless the proxy cannot be opened; else, of camera raw, through its
+    /// source as `raw` says.
     fn open(
         &mut self,
         media: String,
@@ -1824,6 +1956,7 @@ impl Worker {
         proxy: Option<PathBuf>,
         facts: &Facts,
         grid: Option<Rate>,
+        raw: RawLoad,
     ) -> Result<(), Fault> {
         let text = path.to_string_lossy().into_owned();
         let cannot = |error: &MediaError| {
@@ -1836,8 +1969,8 @@ impl Worker {
             let wanted = proxy
                 .as_deref()
                 .filter(|proxy| self.proxies && !self.world.failed(proxy));
-            let opened =
-                open_picture(&media, &path, wanted, facts_video).map_err(|error| cannot(&error))?;
+            let opened = open_picture(&media, &path, wanted, facts_video, &raw)
+                .map_err(|error| cannot(&error))?;
             if let (true, Some(wanted)) = (opened.proxy_failed, wanted) {
                 self.world.forget_proxy(&media, wanted);
                 proxy = None;
@@ -1853,7 +1986,8 @@ impl Worker {
                 "transport_loaded",
                 &json!({
                     "media": media,
-                    "decoder": decoder.path_used().name(),
+                    "decoder": decoder.name(),
+                    "tier": decoder.tier(),
                     "fallbacks": fallbacks,
                     "source": opened.source.name(),
                 }),
@@ -1887,6 +2021,7 @@ impl Worker {
             facts_video: facts.video.clone(),
             source,
             reading,
+            raw,
             broken: false,
             video,
             rate,
@@ -2464,15 +2599,17 @@ struct Opened {
 }
 
 /// Open the picture of media: from `proxy`, if it is given and can be opened, its frames
-/// numbered at the rate of the media, else from the media itself (`original`). The pictures held at once are as many
+/// numbered at the rate of the media, else from the media itself (`original`): of camera raw
+/// through its source, as `raw` says, and never by libav. The pictures held at once are as many
 /// as fit of those of the source opened.
 fn open_picture(
     media: &str,
     original: &Path,
     proxy: Option<&Path>,
     facts: &VideoFacts,
+    raw: &RawLoad,
 ) -> Result<Opened, MediaError> {
-    let video_of = |mut decoder: VideoDecoder| {
+    let video_of = |mut decoder: Reader| {
         // Mirrored as the facts say, as it is turned by their rotation.
         decoder.set_mirrored(facts.mirror);
         let (width, height, bits) = decoder.shape();
@@ -2505,7 +2642,7 @@ fn open_picture(
                     decoder.start()
                 });
                 return Ok(Opened {
-                    video: video_of(decoder),
+                    video: video_of(Reader::Libav(decoder)),
                     source: Source::Proxy,
                     path: proxy.to_owned(),
                     start,
@@ -2526,7 +2663,22 @@ fn open_picture(
             }
         }
     }
-    let decoder = VideoDecoder::open(original, Hardware::Auto)?;
+    if let Some(reader) = raw
+        .media
+        .as_deref()
+        .and_then(|of_raw| Reader::of_raw(of_raw, original, raw.shown))
+    {
+        let reader = reader?;
+        let start = reader.start();
+        return Ok(Opened {
+            video: video_of(reader),
+            source: Source::Original,
+            path: original.to_owned(),
+            start,
+            proxy_failed,
+        });
+    }
+    let decoder = Reader::Libav(VideoDecoder::open(original, Hardware::Auto)?);
     let start = decoder.start();
     Ok(Opened {
         video: video_of(decoder),
@@ -2597,7 +2749,7 @@ fn log_played(loaded: &Loaded, playing: &Playing) {
             "media": loaded.media,
             "speed": playing.clock.speed(),
             "clock": if playing.sound { "sound" } else { "system" },
-            "decoder": loaded.video.as_ref().map(|video| video.decoder.path_used().name()),
+            "decoder": loaded.video.as_ref().map(|video| video.decoder.name()),
             "seconds": seconds,
             "presented": stats.presented,
             "skipped": stats.skipped,
@@ -2794,6 +2946,7 @@ mod tests {
             proxy_sent: None,
             turn_sent: None,
             failed: HashSet::new(),
+            raw_sent: None,
         }));
         Some((
             Worker {
@@ -2826,9 +2979,10 @@ mod tests {
                     facts_video: None,
                     source: Source::Original,
                     reading: made.path,
+                    raw: RawLoad::default(),
                     broken: false,
                     video: Some(Video {
-                        decoder,
+                        decoder: Reader::Libav(decoder),
                         rotation: 0,
                         limits,
                         bytes,

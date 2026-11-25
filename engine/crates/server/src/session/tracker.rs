@@ -41,7 +41,7 @@
 use std::collections::{BTreeMap, VecDeque};
 use std::path::Path;
 
-use columbina_media::{Converter, Hardware, VideoDecoder};
+use columbina_media::{Converter, Hardware, MediaError, VideoDecoder};
 use columbina_model::grade::window::tracking::{Mode, WindowTracking};
 use columbina_model::grade::window::{bounds, DEFAULT_EXTENT};
 use columbina_model::grade::{
@@ -494,7 +494,8 @@ fn plan(
         target: request.grade.clone(),
         node: request.node.clone(),
         window: request.window.clone(),
-        media: media.clone(),
+        // Its camera raw is developed with the settings in force of the clip.
+        media: crate::raw_frames::media_in_force(project, media, &clip.id),
         size,
         first,
         last,
@@ -697,11 +698,18 @@ fn outline(shape: &WindowShape, at: f64) -> Vec<[f64; 2]> {
     }
 }
 
+/// What the frames of a media file are read with: libav (of the media, or of its proxy), or,
+/// of camera raw, the source that reads its file ([`crate::raw_frames`]), at the whole size,
+/// with the settings in force that the plan's copy of the media holds as its own.
+enum Reader {
+    Libav(Box<VideoDecoder>, Converter),
+    Raw(crate::raw_frames::RawFrames),
+}
+
 /// Frames of a media file as the tracker reads them: luma of the upright picture, at the
 /// analysis size, at a fixed scale (no frame is normalized on its own).
 struct Frames {
-    decoder: VideoDecoder,
-    converter: Converter,
+    reader: Reader,
     /// The size decoded at, before it is turned upright.
     decoded: (u32, u32),
     rotation: i16,
@@ -719,15 +727,27 @@ impl Frames {
                 VideoDecoder::open(path, Hardware::Off)
             }
         };
-        let decoder = proxy::usable(media)
-            .and_then(|p| open(Path::new(&p.path), true).ok())
-            .map_or_else(|| open(Path::new(&media.path), false), Ok)
-            .map_err(|error| super::cannot_read(&media.path, error.reason(), &error.to_string()))?;
+        let unread =
+            |error: MediaError| super::cannot_read(&media.path, error.reason(), &error.to_string());
+        // A proxy of camera raw is read only where it was developed with the settings in force,
+        // which the media holds as its own here.
+        let proxied = proxy::usable(media)
+            .filter(|_| proxy::current(None, media))
+            .and_then(|p| open(Path::new(&p.path), true).ok());
+        let reader = if let Some(decoder) = proxied {
+            Reader::Libav(Box::new(decoder), Converter::new())
+        } else if let Some(raw) =
+            crate::raw_frames::RawFrames::of_media(None, media, "", None, false)
+        {
+            Reader::Raw(raw.map_err(unread)?)
+        } else {
+            let decoder = open(Path::new(&media.path), false).map_err(unread)?;
+            Reader::Libav(Box::new(decoder), Converter::new())
+        };
         #[allow(clippy::cast_possible_truncation, reason = "within 16384")]
         let (w, h) = (size[0] as u32, size[1] as u32);
         Ok(Self {
-            decoder,
-            converter: Converter::new(),
+            reader,
             decoded: if video.rotation % 180 != 0 {
                 (h, w)
             } else {
@@ -740,11 +760,14 @@ impl Frames {
     }
 
     fn decode(&mut self, frame: i64) -> Option<Luma> {
-        let decoded = self.decoder.decoded_at(frame).ok()?;
-        let rgba = self
-            .converter
-            .rgba_scaled(&decoded, self.decoded.0, self.decoded.1)
-            .ok()?;
+        let (width, height) = self.decoded;
+        let rgba = match &mut self.reader {
+            Reader::Libav(decoder, converter) => {
+                let decoded = decoder.decoded_at(frame).ok()?;
+                converter.rgba_scaled(&decoded, width, height).ok()?
+            }
+            Reader::Raw(frames) => frames.rgba(frame, width, height).ok()?,
+        };
         let (w, h) = (rgba.width as usize, rgba.height as usize);
         let luma: Vec<f32> = rgba
             .data

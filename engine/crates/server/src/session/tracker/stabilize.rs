@@ -137,7 +137,8 @@ pub(super) fn plan(
         kind,
         timeline: timeline.id.clone(),
         clip: clip.id.clone(),
-        media: media.clone(),
+        // Its camera raw is developed with the settings in force of the clip.
+        media: crate::raw_frames::media_in_force(project, media, &clip.id),
         size: analysis_size(video),
         first,
         last,

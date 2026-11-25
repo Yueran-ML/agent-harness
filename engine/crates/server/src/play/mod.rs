@@ -398,11 +398,25 @@ impl Transport {
                         Fault::params(format!("there is no media {media} in the project"))
                             .with_data(json!({"reason":"missing","media":media}))
                     })?;
+                // Camera raw is developed with the settings in force of its media over those of
+                // the project, at the size of the first timeline as the timeline monitor shows
+                // its own; its proxy is read only where it was developed with those settings.
+                let raw = crate::transport::RawLoad {
+                    media: crate::raw_frames::settings_in_force(project, found, "")
+                        .map(|_| Arc::new(crate::raw_frames::media_in_force(project, found, ""))),
+                    shown: project
+                        .timelines
+                        .first()
+                        .map(|timeline| (timeline.width, timeline.height)),
+                };
                 self.source
                     .begin_load(
                         found,
-                        crate::proxy::usable(found).map(|proxy| PathBuf::from(&proxy.path)),
+                        crate::proxy::usable(found)
+                            .filter(|_| crate::proxy::current(Some(project), found))
+                            .map(|proxy| PathBuf::from(&proxy.path)),
                         project.timelines.first().map(|timeline| timeline.rate),
+                        raw,
                     )
                     .map(Loading::Source)
             }

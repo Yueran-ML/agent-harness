@@ -689,8 +689,12 @@ impl Comparison {
     }
 }
 
-/// Read a still: the first picture of the file, as it is stored.
+/// Read a still: the first picture of the file, as it is stored; of camera raw, through its
+/// source, as the file and its sidecar say ([`crate::raw_frames::still_of_path`]).
 fn read_still(path: &Path) -> Result<NativePicture, String> {
+    if let Some(raw) = crate::raw_frames::still_of_path(path) {
+        return raw.map_err(|error| error.to_string());
+    }
     let mut reader = VideoDecoder::open(path, Hardware::Off).map_err(|error| error.to_string())?;
     let first = reader.decoded_at(0).map_err(|error| error.to_string())?;
     Converter::new()

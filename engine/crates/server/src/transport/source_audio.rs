@@ -248,7 +248,12 @@ mod tests {
         );
         let mut media = configured();
         transport
-            .begin_load(&media, None, Some(super::super::GRID))
+            .begin_load(
+                &media,
+                None,
+                Some(super::super::GRID),
+                super::super::RawLoad::default(),
+            )
             .unwrap()
             .done()
             .await

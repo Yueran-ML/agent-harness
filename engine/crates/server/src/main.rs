@@ -69,6 +69,7 @@ mod presentation;
 mod probe;
 mod proxy;
 mod queue;
+mod raw_frames;
 mod raw_state;
 mod render;
 mod render_presets;

@@ -150,6 +150,9 @@ mod cinema_dng;
 #[path = "rpc/raw_sound.rs"]
 mod raw_sound;
 
+#[path = "rpc/raw_readers.rs"]
+mod raw_readers;
+
 #[path = "rpc/overview.rs"]
 mod overview;
 

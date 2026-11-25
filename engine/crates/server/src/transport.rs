@@ -1775,6 +1775,12 @@ impl Worker {
                 .video
                 .as_mut()
                 .is_some_and(|video| video.decoder.set_raw(&media));
+            if developed {
+                log(
+                    "transport_raw",
+                    &json!({ "media": media.id, "raw": media.raw }),
+                );
+            }
             loaded.raw.media = Some(media);
             if !developed {
                 return;

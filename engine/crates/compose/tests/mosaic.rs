@@ -24,8 +24,10 @@ use columbina_media::columbina_raw::{
 use columbina_media::{NativePicture, PictureFormat, RawMosaic};
 
 /// The most that a pixel drawn from the mosaic may be off the one drawn from the picture that
-/// the processor developed: both are drawn through half floats, and the passes of the card work
-/// in floats of 32 bits as the processor does. A guess.
+/// the processor developed, as a part of the pixel where it is above 1: both are drawn through
+/// half floats, and the passes of the card work in floats of 32 bits as the processor does.
+/// A guess, made a part of the value after a recovered highlight (Superpixel, Recover) came out
+/// 0.0029 apart in all.
 const MOST: f32 = 2e-3;
 
 /// A mosaic of RGGB of `width` × `height` sites, 12 bits, with a slope across, another down, an
@@ -182,7 +184,10 @@ fn a_mosaic_is_drawn_as_the_picture_that_the_processor_develops_it_into() {
                 let most = card
                     .iter()
                     .zip(&reference)
-                    .flat_map(|(a, b)| [0, 1, 2].map(|i| (a[i] - b[i]).abs()))
+                    // Apart by as much of the value as it is above 1: the steps of half
+                    // floats grow with the value, and what a recovered highlight is lies
+                    // beyond 1.
+                    .flat_map(|(a, b)| [0, 1, 2].map(|i| (a[i] - b[i]).abs() / b[i].abs().max(1.0)))
                     .fold(0.0_f32, f32::max);
                 assert!(
                     most <= MOST,

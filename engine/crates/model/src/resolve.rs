@@ -270,7 +270,9 @@ pub fn video_of_track_at(t: &Timeline, project: &Project, track: &Track, frame: 
 /// The composition of `clip`, a clip of timeline `t` of `project`, as it is at frame `frame`
 /// of the timeline, made for the picture of its node `node`: what a viewer of that node shows
 /// ([`Composition::at_node`]). With no node, or with its `media_out`, it is what comes out of
-/// the composition, as the layer of a clip without a stabilizer has it ([`Layer::fusion`]).
+/// the composition, as the layer of a clip without a stabilizer has it ([`Layer::fusion`]), but
+/// for the hold that the composition of the layer of a clip drawn through an intermediate
+/// picture of its source ends in ([`Fused::held`]), which the Fusion page does not show.
 ///
 /// It is at the frame of the keys of the clip, as the layer has it. A clip that has no
 /// composition is taken to have the one that a clip has at first, a `media_in` linked to a

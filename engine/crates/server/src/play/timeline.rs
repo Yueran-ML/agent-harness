@@ -3217,6 +3217,10 @@ fn same_track_of_picture(was: &Track, now: &Track) -> bool {
         language,
         cues,
         audio,
+        // The style of the subtitles of a track of subtitles changes how they are drawn.
+        caption_style,
+        // The category of a track of sound is of its sound.
+        category: _,
     } = was;
     let rest = (
         id,
@@ -3229,6 +3233,7 @@ fn same_track_of_picture(was: &Track, now: &Track) -> bool {
         language,
         cues,
         audio,
+        caption_style,
     );
     let other = (
         &now.id,
@@ -3241,6 +3246,7 @@ fn same_track_of_picture(was: &Track, now: &Track) -> bool {
         &now.language,
         &now.cues,
         &now.audio,
+        &now.caption_style,
     );
     rest == other
         && clips.len() == now.clips.len()

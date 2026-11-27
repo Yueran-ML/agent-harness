@@ -159,6 +159,15 @@ extern "C"
         int64_t timestamp;
         char make[64];
         char model[64];
+        // Of the lens (imgdata.lens), appended last: the name that the EXIF gives it (Lens, of
+        // LensModel), its maker (LensMake), the name that the maker's notes give it
+        // (makernotes.Lens), and the focal length in 35 mm film of the EXIF
+        // (FocalLengthIn35mmFormat, of FocalLengthIn35mmFilm) and of the maker's notes.
+        char lens[128];
+        char lens_make[128];
+        char makernotes_lens[128];
+        uint32_t focal_35;
+        float makernotes_focal_35;
     };
 
     // A new handle, whose LibRaw refuses to hold more than `max_raw_memory_mb` megabytes of
@@ -317,6 +326,12 @@ extern "C"
             out->timestamp = int64_t(data->other.timestamp);
             copy_text(out->make, sizeof(out->make), idata.make);
             copy_text(out->model, sizeof(out->model), idata.model);
+            const libraw_lensinfo_t & lens = data->lens;
+            copy_text(out->lens, sizeof(out->lens), lens.Lens);
+            copy_text(out->lens_make, sizeof(out->lens_make), lens.LensMake);
+            copy_text(out->makernotes_lens, sizeof(out->makernotes_lens), lens.makernotes.Lens);
+            out->focal_35 = lens.FocalLengthIn35mmFormat;
+            out->makernotes_focal_35 = lens.makernotes.FocalLengthIn35mmFormat;
             return 0;
         }
         catch (...)

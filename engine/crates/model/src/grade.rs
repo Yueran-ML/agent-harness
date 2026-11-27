@@ -2450,6 +2450,15 @@ pub enum Target {
         /// The photo.
         photo: Id,
     },
+    /// The grade of an adjustment layer of the current version of a photo (see
+    /// [`crate::layers`]), as that of a photo: no keys, no tracked window, and a node of the Photo
+    /// tab may be its first.
+    Layer {
+        /// The photo.
+        photo: Id,
+        /// The adjustment layer.
+        layer: Id,
+    },
 }
 
 /// A group of clips that are graded together, as `DaVinci` groups them (pp. 3301–3306): its

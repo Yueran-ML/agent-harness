@@ -13,6 +13,7 @@ import { sayConfinement, sayPermissions } from '../words';
 import { EffortPicker } from './EffortPicker';
 import { AssistantPanel } from './AssistantPanel';
 import { BalanceLine } from './BalanceLine';
+import { Credits } from './Credits';
 import { GitHubAccount } from './GitHubSignIn';
 import { ModelPicker } from './ModelPicker';
 import { PetSettings } from './PetSettings';
@@ -435,5 +436,8 @@ export function Settings({
       </div>
       {window.columbina && <p className="caption">{words.hint.logKept}</p>}
     </section>
+
+    {/* What the application is made with, after what it is. */}
+    <Credits onOpen={onOpen} />
   </Sheet>;
 }

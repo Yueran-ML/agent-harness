@@ -61,7 +61,7 @@ export function PhotoInspector({ tab, onTab, bridge, session, revision, look, ph
           onApply={onApply} />
         : tab === 'photo'
           ? <><PhotoTab bridge={bridge} session={session} revision={revision} photo={photo} look={look} chosen={chosen} onApply={onApply}
-            onProblem={onProblem} />
+            onProblem={onProblem} layer={layer} onOpenInColor={onOpenInColor} />
             <LensSection bridge={bridge} session={session} revision={revision} photo={photo} chosen={chosen} onProblem={onProblem} /></>
           : tab === 'raw'
             ? <RawTab bridge={bridge} session={session} revision={revision} photo={photo} media={mediaById} onProblem={onProblem} />

@@ -833,6 +833,25 @@ impl View {
         self.present_rgb(texture, gpu, tag, None, Some(region))
     }
 
+    /// As [`View::present_texture_region`], tagged, with the Window controls evaluated for it as
+    /// [`View::present_texture_overlay`] has them: a photo, of which only the part that is seen is
+    /// drawn, with the windows of the Color page over it. The overlay is in pixels of the whole
+    /// picture (`region.picture`), as the viewport and the pointer are; `None` draws none.
+    ///
+    /// # Errors
+    /// As for [`View::present_texture_region`].
+    pub fn present_texture_region_overlay(
+        &self,
+        texture: Arc<wgpu::Texture>,
+        gpu: Arc<Gpu>,
+        tag: u64,
+        region: Region,
+        overlay: Option<Arc<window_overlay::WindowOverlay>>,
+    ) -> Result<(), ViewError> {
+        let region = region.checked()?;
+        self.present_rgb(texture, gpu, Some(tag), overlay, Some(region))
+    }
+
     /// The viewport that the view is asked to show its picture by, and the size that its window
     /// is asked to be, in device pixels: what a producer that draws only the part of a picture
     /// that is seen ([`View::present_texture_region`]) draws for.

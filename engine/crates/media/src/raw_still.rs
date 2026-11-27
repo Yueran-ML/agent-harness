@@ -1,6 +1,6 @@
 //! The raw files of photographs (DNG, CR2, CR3, NEF, ARW, ORF, RW2, PEF and the others that
-//! `LibRaw` opens, behind a Bayer pattern), read with `LibRaw` (`columbina_libraw`) and developed
-//! by the engine (`columbina_raw`): stills.
+//! `LibRaw` opens, behind a Bayer pattern or Fujifilm's X-Trans), read with `LibRaw`
+//! (`columbina_libraw`) and developed by the engine (`columbina_raw`): stills.
 //!
 //! - As media ([`probe`]) a raw file is a still of the codec [`CODEC`], of the size of the
 //!   picture that is developed, turned as its camera says, at the rate of a still (25 frames a
@@ -20,8 +20,9 @@
 //!   is read once into a [`negative::Negative`] and developed with those settings, as large as
 //!   it is drawn ([`negative`]).
 //!
-//! What is not done yet: X-Trans, the corrections of lenses, and the opcodes and profiles that a
-//! DNG holds.
+//! The corrections of lenses, and the opcodes that a DNG holds of them, are done to a photograph
+//! after it is developed, as to any other (`server/src/photo/lens.rs`). What is not done yet: the
+//! profiles that a DNG holds, and its gain maps.
 
 #![allow(
     clippy::cast_possible_truncation,
@@ -183,9 +184,9 @@ pub fn facts_of(described: &Described) -> RawFacts {
 /// What a raw file holds, as a still. Nothing of its samples is decoded. This blocks.
 ///
 /// # Errors
-/// It cannot be read; or `LibRaw` does not open it, or it is not a mosaic behind a Bayer
-/// pattern of red, green and blue (X-Trans among them), or it is compressed in a way that is
-/// not decoded.
+/// It cannot be read; or `LibRaw` does not open it, or it is not a mosaic of red, green and
+/// blue behind a Bayer pattern or an X-Trans one, or it is compressed in a way that is not
+/// decoded.
 pub fn probe(path: &Path) -> Result<RawFacts, MediaError> {
     crate::probe::checked(path)?;
     let described = columbina_libraw::identify_file(path).map_err(failed)?;

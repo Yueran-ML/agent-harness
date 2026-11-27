@@ -22,7 +22,10 @@
 //! sites before the demosaic and the cut of the highlights; and blind to the recovery of
 //! highlights and to the demosaic.
 //!
-//! The pattern is taken as one of two by two sites (Bayer's), as [`columbina_raw::Cfa`] is.
+//! Behind a pattern of X-Trans, six by six sites, the superpixels are its cells of three by
+//! three, a third of each side ([`columbina_raw::Demosaic::size_behind`]), and there is no binned
+//! plane: its sites of a colour are not two periods apart. Levels 1 and 2 of it are its cells
+//! made the size of the level between their pixels ([`resized`]).
 
 #![allow(
     clippy::cast_possible_truncation,
@@ -32,7 +35,7 @@
 use std::path::Path;
 use std::sync::Arc;
 
-use columbina_raw::{demosaic, Develop, Developed, Mosaic, Plane, Sensor};
+use columbina_raw::{demosaic, Cfa, Develop, Developed, Mosaic, Plane, Sensor};
 
 use crate::raw::{RawSettings, SettingSpec, Tier};
 use crate::MediaError;
@@ -141,7 +144,16 @@ impl Negative {
         let linear = columbina_raw::develop::linear(&mosaic, &sensor)
             .map_err(|error| undeveloped(&error))?;
         let size = (linear.width as u32, linear.height as u32);
-        let quarter = binned(&linear);
+        let quarter = if matches!(linear.cfa, Cfa::XTrans(_)) {
+            Plane {
+                width: 0,
+                height: 0,
+                cfa: linear.cfa,
+                values: Vec::new(),
+            }
+        } else {
+            binned(&linear)
+        };
         drop(linear);
         let temperature = crate::cinema_dng::shot_temperature(&sensor);
         Ok(Negative {
@@ -188,8 +200,15 @@ impl Negative {
             picture.transform(&develop.matrix);
             picture
         } else {
-            columbina_raw::develop(&self.mosaic, &self.sensing.sensor, &develop)
-                .map_err(|error| undeveloped(&error))?
+            let picture = columbina_raw::develop(&self.mosaic, &self.sensing.sensor, &develop)
+                .map_err(|error| undeveloped(&error))?;
+            if matches!(self.mosaic.cfa, Cfa::XTrans(_)) && size != Size::Full {
+                let factor = 1_u32 << size.level();
+                let (width, height) = (self.size.0.div_ceil(factor), self.size.1.div_ceil(factor));
+                resized(&picture, width as usize, height as usize)
+            } else {
+                picture
+            }
         };
         Ok((developed, develop))
     }
@@ -234,6 +253,56 @@ pub fn binned(plane: &Plane) -> Plane {
         height,
         cfa: plane.cfa,
         values,
+    }
+}
+
+/// `picture` made `width` × `height` by sampling it between its pixels, bilinearly, at the centres
+/// of the pixels: how the cells of a picture of X-Trans, a third of each side, are made the size of
+/// a level of the pyramid. A picture of no pixels, or of that size already, is as it is.
+#[must_use]
+#[allow(
+    clippy::cast_precision_loss,
+    clippy::cast_sign_loss,
+    reason = "places in pictures far smaller than 2^24, and floors of numbers not below 0"
+)]
+pub fn resized(picture: &Developed, width: usize, height: usize) -> Developed {
+    if picture.width == 0
+        || picture.height == 0
+        || (picture.width, picture.height) == (width, height)
+    {
+        return picture.clone();
+    }
+    let (across, down) = (
+        picture.width as f32 / width as f32,
+        picture.height as f32 / height as f32,
+    );
+    let (last_column, last_row) = (picture.width - 1, picture.height - 1);
+    let at = |column: usize, row: usize| picture.pixels[row * picture.width + column];
+    let mut pixels = Vec::with_capacity(width * height);
+    for y in 0..height {
+        let row = ((y as f32 + 0.5) * down - 0.5).clamp(0.0, last_row as f32);
+        let upper = row.floor() as usize;
+        let lower = (upper + 1).min(last_row);
+        let below = row - upper as f32;
+        for x in 0..width {
+            let column = ((x as f32 + 0.5) * across - 0.5).clamp(0.0, last_column as f32);
+            let left = column.floor() as usize;
+            let right = (left + 1).min(last_column);
+            let beyond = column - left as f32;
+            let (top_left, top_right) = (at(left, upper), at(right, upper));
+            let (bottom_left, bottom_right) = (at(left, lower), at(right, lower));
+            pixels.push(std::array::from_fn(|channel| {
+                let top = top_left[channel] + (top_right[channel] - top_left[channel]) * beyond;
+                let bottom =
+                    bottom_left[channel] + (bottom_right[channel] - bottom_left[channel]) * beyond;
+                top + (bottom - top) * below
+            }));
+        }
+    }
+    Developed {
+        width,
+        height,
+        pixels,
     }
 }
 
@@ -290,7 +359,6 @@ mod tests {
     use std::collections::BTreeMap;
 
     use columbina_libraw::synthetic::Dng;
-    use columbina_raw::Cfa;
 
     use super::*;
     use crate::raw::SettingValue;
@@ -314,6 +382,64 @@ mod tests {
         dng.samples = vec![sample; 64 * 48];
         std::fs::write(&path, dng.bytes()).unwrap();
         read(&path).unwrap().0
+    }
+
+    #[test]
+    fn a_negative_of_x_trans_is_developed_from_its_cells_at_the_sizes_of_its_levels() {
+        // The layout of the X-Trans sensors from a site where a period begins: 0 red, 1 green,
+        // 2 blue, as `CFAPattern` writes them.
+        let letters = ["ggrggb", "ggbggr", "brgrbg", "ggbggr", "ggrggb", "rbgbrg"];
+        let colours: Vec<u8> = letters
+            .iter()
+            .flat_map(|row| row.bytes())
+            .map(|letter| match letter {
+                b'r' => 0,
+                b'g' => 1,
+                _ => 2,
+            })
+            .collect();
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("photo.dng");
+        let mut dng = Dng::plain(36, 30);
+        dng.samples = vec![1024; 36 * 30];
+        dng.pattern = Some((6, 6, colours));
+        std::fs::write(&path, dng.bytes()).unwrap();
+        let negative = read(&path).unwrap().0;
+        assert_eq!(negative.size(), (36, 30));
+        assert_eq!(negative.bytes(), 36 * 30 * 2);
+        for (size, wanted) in [
+            (Size::Full, (36, 30)),
+            (Size::Half, (18, 15)),
+            (Size::Quarter, (9, 8)),
+        ] {
+            let (developed, _) = negative.develop(&RawSettings::default(), size).unwrap();
+            assert_eq!((developed.width, developed.height), wanted, "{size:?}");
+            let first = developed.pixels[0];
+            let off = developed
+                .pixels
+                .iter()
+                .flatten()
+                .zip(first.iter().cycle())
+                .map(|(value, of_first)| (value - of_first).abs())
+                .fold(0.0_f32, f32::max);
+            assert!(off < 1e-4, "{size:?}: a flat field is {off} off flat");
+        }
+    }
+
+    #[test]
+    fn a_picture_is_resized_between_its_pixels_and_one_of_its_size_is_as_it_is() {
+        let picture = Developed {
+            width: 2,
+            height: 1,
+            pixels: vec![[0.0, 0.0, 0.0], [1.0, 2.0, 4.0]],
+        };
+        assert_eq!(resized(&picture, 2, 1), picture);
+        let wider = resized(&picture, 4, 1);
+        assert_eq!((wider.width, wider.height), (4, 1));
+        assert_eq!(wider.pixels[0], [0.0, 0.0, 0.0]);
+        assert_eq!(wider.pixels[3], [1.0, 2.0, 4.0]);
+        assert_eq!(wider.pixels[1], [0.25, 0.5, 1.0]);
+        assert_eq!(wider.pixels[2], [0.75, 1.5, 3.0]);
     }
 
     #[test]

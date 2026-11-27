@@ -3667,6 +3667,47 @@ photo, in any case of its letters. A file is written beside where it goes as
 there only where nothing is there by then (a file made there meanwhile makes it take the next
 name), and a file that is not made whole is taken away.
 
+### The agent's look at photos
+
+The agent sees a photo as the Photo page shows it, at its own pixels where it asks
+(`crates/server/src/photo/look.rs`):
+
+```
+photo.look {"photo", "area"?: {"x", "y", "width", "height"}, "scale"?, "bits"?: 16 | 8, "version"?}
+  → {"photo", "version", "width", "height", "area": {"x", "y", "width", "height"}, "scale", "bits",
+     "png": "<base64>", "stats": {"min": [r, g, b], "mean": [r, g, b], "max": [r, g, b],
+                                   "clipped": {"shadows": [r, g, b], "highlights": [r, g, b]}}}
+```
+
+- The part is drawn apart from the monitors as a view shows it, through the output transform of
+  the project: of the current version, or of the version `version` (its place in `versions`, from
+  0) as it would be drawn were it current. Nothing of the project changes.
+- `area` is in whole pixels of the output, the photo as its version frames it (what a 1:1 view and
+  an export show); the whole photo where it is left out. One that reaches past the photo is cut to
+  it; one of no width or height, or with nothing on the photo, is refused (`-32602`,
+  `{"reason": "area"}`). The answer's `area` is the one drawn.
+- `scale` is pixels drawn to a pixel of the output, more than 0 and at most 8 (`scale`): 1 where
+  an area is asked, else the whole photo fitted to 1024 on its longer side, never made larger.
+  What is drawn is at most 2048 pixels on a side: a scale that would draw more is made smaller
+  until it fits, and the answer says the scale drawn. The pixels drawn are those that the area
+  covers at that scale, from the pixel that its left and top edges fall in to the one that its
+  right and bottom edges fall in: `width` and `height`.
+- The PNG is of R'G'B' with no alpha, of 16 bits a channel (big-endian, as a PNG holds them), or of
+  8 with `"bits": 8` (any other is `bits`): each value held to 0..1 and made the nearest code, in
+  the output space of the project, which the PNG does not name.
+- `stats` are of the values drawn, channel by channel, each held to 0..1: the least, the mean and
+  the most, to a millionth, and the shares of the pixels clipped, to black where a value is
+  written 0 at 16 bits and to white where it is written 65535.
+- A photo that is not there is refused (`missing`), as is a version that it does not have
+  (`version`); a picture that cannot be read is `-32002`, and one that the card cannot draw
+  `-32004` `{"reason": "draw"}`.
+
+`photos.list {"album"?, "offset"?: 0, "limit"?: 100}` (at most 500) lists the albums of the
+project as a tree and its photos by pages, each with its file, its size, its rating, its flag and
+its label, its versions, how many layers it has, whether it was edited and whether it has a
+selection. Neither changes the project. The agent's `photo_look` asks `photo.look` again where its
+PNG is larger than a model takes: at 8 bits, then at half the scale, six times at most.
+
 ## The transport
 
 There are two independent transports: the **source monitor** loads one media item, and the

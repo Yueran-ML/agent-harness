@@ -12,7 +12,8 @@ license. The package brings it in `resources/engine/`, together with software of
 needs, each under its own license. This file is copied there as well, followed by what only the
 build can tell: the exact build of FFmpeg, the DirectX Shader Compiler of Microsoft that it compiles
 its shaders with, with its terms and version, the versions of OpenColorIO and of the libraries
-linked with it, the source of LibRaw, and the Rust crates in the engine.
+linked with it, the source of LibRaw, the database of Lensfun and the build of ONNX Runtime that
+the package brings, and the Rust crates in the engine.
 
 ## FFmpeg
 
@@ -43,6 +44,9 @@ copyright (c) 2000-2026 the FFmpeg developers. FFmpeg is a trademark of Fabrice 
   https://github.com/BtbN/FFmpeg-Builds. Those scripts also fetch the sources of the libraries
   that the build links into the DLLs, one for each `--enable-lib…` option of its configuration.
   These libraries are under their own licenses.
+- **The Independent JPEG Group.** This software is based in part on the work of the Independent
+  JPEG Group: the discrete cosine transforms of libavcodec (`jfdctfst.c`, `jfdctint_template.c`
+  and `jrevdct.c` of FFmpeg) come from libjpeg, as FFmpeg's `LICENSE.md` says.
 
 ## OpenColorIO
 
@@ -112,6 +116,45 @@ sources. Neither is a file of its own in this folder.
 - **License.** Both are under the MIT license, whose texts are
   `licenses/signalsmith-stretch/LICENSE.txt` and `licenses/signalsmith-linear/LICENSE.txt`. They
   come with no warranty.
+
+## Lensfun
+
+The lens corrections of the Photo page find the profile of a lens in the database of the Lensfun
+project (https://lensfun.github.io), made by the Lensfun contributors:
+
+Lens profiles from the Lensfun project's database, CC BY-SA 3.0.
+
+- **What is brought.** The XML files of the database, `data/db/*.xml` of
+  https://github.com/lensfun/lensfun, unchanged, in `resources/lensfun/` of the application, where
+  the package brings them: *The database of Lensfun* below says how many, and of which commit.
+  The engine reads them with a reader of its own (`engine/crates/media/src/lens/lensfun.rs` of
+  Columbina's repository). No code of Lensfun, whose library is under the LGPL, is in the engine
+  or in this folder.
+- **License.** The database is under the Creative Commons Attribution-ShareAlike 3.0 Unported
+  License (CC BY-SA 3.0), whose text is `licenses/Lensfun/cc-by-sa-3.0.txt`. Files of the
+  database that were changed would be released under the same licence. It comes with no
+  warranty.
+- **Source.** https://github.com/lensfun/lensfun, its folder `data/db`.
+
+## ONNX Runtime
+
+The models of the Photo page (the selections of a subject, of people, of an object and of the sky,
+removing, super resolution and the analysis of faces) run with ONNX Runtime
+(https://onnxruntime.ai), copyright (c) Microsoft Corporation.
+
+- **Which build.** `onnxruntime/onnxruntime.dll` is ONNX Runtime 1.32.0 for the processor on
+  Windows x64, the `onnxruntime.dll` of `onnxruntime-win-x64-1.32.0.zip` of its release,
+  unmodified, where the package brings it: *This build of ONNX Runtime* below says whether it
+  does. The engine loads it when a model first runs. ONNX Runtime with DirectML, for the graphics
+  card, is not in the package: it is downloaded when the graphics card is chosen, with its own
+  licence files.
+- **License.** ONNX Runtime is under the MIT License, whose text is
+  `licenses/ONNXRuntime/LICENSE`. The notices of the software of others that it holds are
+  `licenses/ONNXRuntime/ThirdPartyNotices.txt`. It comes with no warranty.
+- **Source.** https://github.com/microsoft/onnxruntime, the tag `v1.32.0`.
+- **The models.** No model is in the package. Each is downloaded, or imported by hand, when its
+  feature is first used, with its own licence files beside it. The application lists them, with
+  their licences, under Settings, *Credits and licences*.
 
 ## Rust crates
 

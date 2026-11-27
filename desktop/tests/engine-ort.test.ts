@@ -107,7 +107,7 @@ it('takes no ONNX Runtime that lacks a file, is of another version or machine, o
   const withoutNotices = await folder({ [ORT_DLL]: pe(), LICENSE: 'MIT' });
   expect(ortIn(withoutNotices)).toEqual({ folder: withoutNotices, why: 'there is no ThirdPartyNotices.txt' });
   const older = await official(pe({ version: [1, 24, 4, 0] }));
-  expect(ortIn(older)).toEqual({ folder: older, why: 'it is ONNX Runtime 1.24.4, and the package brings 1.32.0' });
+  expect(ortIn(older)).toEqual({ folder: older, why: 'it is ONNX Runtime 1.24, and the package brings 1.32.0' });
   const arm = await official(pe({ machine: 0xaa64 }));
   expect(ortIn(arm)).toMatchObject({ why: expect.stringMatching(/machine 0xaa64, and not for x64/) });
   const directml = await official(pe({ imports: ['DirectML.dll', 'KERNEL32.dll'] }));
@@ -116,11 +116,21 @@ it('takes no ONNX Runtime that lacks a file, is of another version or machine, o
   expect(ortIn(broken)).toMatchObject({ why: expect.stringMatching(/is not a PE file that can be read/) });
 });
 
-it('reads the version from VERSION_NUMBER beside a DLL that says none', async () => {
+it('reads the whole version from VERSION_NUMBER, and of the file version only its major and minor version', async () => {
   const unversioned = await official(pe({ version: null }), { VERSION_NUMBER: '1.32.0\n' });
   expect(ortIn(unversioned)).toMatchObject({ version: '1.32.0', needs: [] });
   const silent = await official(pe({ version: null }));
   expect(ortIn(silent)).toEqual({ folder: silent, why: 'onnxruntime.dll says no version, and no VERSION_NUMBER is beside it' });
+  // Microsoft's builds put the date of the build in the other two parts of the file version.
+  const dated = await official(pe({ version: [1, 32, 2611, 1409] }), { VERSION_NUMBER: '1.32.0\n' });
+  expect(ortIn(dated)).toMatchObject({ version: '1.32.0', needs: [] });
+  const datedAlone = await official(pe({ version: [1, 32, 2611, 1409] }));
+  expect(ortIn(datedAlone)).toMatchObject({ version: '1.32.0', needs: [] });
+  // The patch is for VERSION_NUMBER to say, and the DLL beside it is of the same major and minor version.
+  const patched = await official(pe(), { VERSION_NUMBER: '1.32.1\n' });
+  expect(ortIn(patched)).toEqual({ folder: patched, why: 'it is ONNX Runtime 1.32.1, and the package brings 1.32.0' });
+  const mixed = await official(pe({ version: [1, 31, 0, 0] }), { VERSION_NUMBER: '1.32.0\n' });
+  expect(ortIn(mixed)).toEqual({ folder: mixed, why: 'onnxruntime.dll is of ONNX Runtime 1.31, and the VERSION_NUMBER beside it says 1.32.0' });
 });
 
 it('tells what onnxruntime.dll loads that Windows does not bring', async () => {

@@ -426,11 +426,11 @@ function versionNumberIn(folder) {
 }
 
 /**
- * The ONNX Runtime of a folder: onnxruntime.dll made for x64, of ORT_VERSION (its file version, else
- * the VERSION_NUMBER beside it), the build for the processor (it imports no DirectML), with its
- * LICENSE and ThirdPartyNotices.txt. Answers { folder, version, dll, licences, needs } or
- * { folder, why }; `needs` are the libraries that it imports and Windows does not bring (the C runtime
- * of Microsoft, which the official build is linked with), which the notices say.
+ * The ONNX Runtime of a folder: onnxruntime.dll made for x64, of ORT_VERSION (the VERSION_NUMBER
+ * beside it, else the major and the minor version of its file version), the build for the processor
+ * (it imports no DirectML), with its LICENSE and ThirdPartyNotices.txt. Answers { folder, version,
+ * dll, licences, needs } or { folder, why }; `needs` are the libraries that it imports and Windows does
+ * not bring (the C runtime of Microsoft, which the official build is linked with), which the notices say.
  */
 export function ortIn(folder) {
   const missing = [ORT_DLL, ...ORT_LICENCES].find((name) => !existsSync(path.join(folder, name)));
@@ -446,10 +446,17 @@ export function ortIn(folder) {
     return { folder, why: error.message };
   }
   if (machine !== 0x8664) return { folder, why: `onnxruntime.dll is made for the machine 0x${machine.toString(16)}, and not for x64` };
-  const said = peFileVersion(buffer, dll) ?? versionNumberIn(folder);
+  // The file version of Microsoft's builds says the major and the minor version, and the date of
+  // the build in its other two parts (the onnxruntime.dll of 1.17 that Windows brings says
+  // 1.17.2609.1409): the whole version is that of the VERSION_NUMBER of the zip, where it is beside it.
+  const file = peFileVersion(buffer, dll)?.slice(0, 2);
+  const said = versionNumberIn(folder) ?? file;
   if (!said) return { folder, why: 'onnxruntime.dll says no version, and no VERSION_NUMBER is beside it' };
-  if (compareVersions(said.slice(0, 3), ORT_VERSION) !== 0) {
-    return { folder, why: `it is ONNX Runtime ${said.slice(0, 3).join('.')}, and the package brings ${ORT_VERSION.join('.')}` };
+  if (compareVersions(said, ORT_VERSION.slice(0, said.length)) !== 0) {
+    return { folder, why: `it is ONNX Runtime ${said.join('.')}, and the package brings ${ORT_VERSION.join('.')}` };
+  }
+  if (file && compareVersions(file, said.slice(0, 2)) !== 0) {
+    return { folder, why: `onnxruntime.dll is of ONNX Runtime ${file.join('.')}, and the VERSION_NUMBER beside it says ${said.join('.')}` };
   }
   if (imports.some((name) => name.toLowerCase() === 'directml.dll')) {
     return { folder, why: 'onnxruntime.dll imports DirectML.dll: it is the build for DirectML, which is downloaded when the graphics card is chosen, and the package brings the build for the processor' };
@@ -598,9 +605,9 @@ export async function bundleEngine({ resources, desktop, located }) {
   if (ort.skipped) {
     console.warn(`The package has no ONNX Runtime beside the engine: ${ort.skipped}.`);
   } else {
-    // As copied: still of the version that was checked.
+    // As copied: still of the version that was checked (its major and minor version: see ortIn).
     const copied = peFileVersion(await readFile(path.join(folder, ortFile)), ortFile);
-    if (copied && compareVersions(copied.slice(0, 3), ORT_VERSION) !== 0) throw new Error(`The ONNX Runtime copied beside the engine is not as it was checked: it says ${copied.join('.')}.`);
+    if (copied && compareVersions(copied.slice(0, 2), ORT_VERSION.slice(0, 2)) !== 0) throw new Error(`The ONNX Runtime copied beside the engine is not as it was checked: it says ${copied.join('.')}.`);
     if (ort.needs.length > 0) console.warn(`onnxruntime.dll also loads ${ort.needs.join(', ')}, which Windows does not bring by itself and the package does not bring: the notices say so.`);
     console.log(`ONNX Runtime ${ort.version} of ${ort.folder} is beside the engine, in onnxruntime/.`);
   }

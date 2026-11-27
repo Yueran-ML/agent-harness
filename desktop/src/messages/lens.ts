@@ -25,6 +25,19 @@ const entries = {
   'Aspect': ['长宽比', '縦横比'],
   'Scale': ['缩放', '拡大・縮小'],
   'Reset lens corrections': ['重置镜头校正', 'レンズ補正をリセット'],
+  // Constrain Crop and Upright, under the Transform; what the settings of the photo copy of the lens.
+  'Constrain crop': ['限制裁剪', '切り抜きを制限'],
+  'Upright': ['Upright 校正', 'Upright 補正'],
+  'Off': ['关闭', 'オフ'],
+  'Auto': ['自动', '自動'],
+  'Level': ['水平', '水平方向'],
+  'Full': ['完全', 'フル'],
+  'Profile, manual corrections and Transform': ['配置文件、手动校正和变换', 'プロファイル、手動補正、変形'],
+  // What a change of the lens, or a turn of the crop tool, does to the painted layers of a version.
+  'Painted layers, masks and the selection stay where they are while the picture under them moves.': [
+    '绘制的图层、蒙版和选区会留在原处，而它们下方的画面会移动。',
+    '描画したレイヤー、マスク、選択範囲はその場所に残り、その下の画像だけが移動します。',
+  ],
   // What the file of the photo says, which finds the profile.
   'From the file': ['文件信息', 'ファイルの情報'],
   'Camera': ['相机', 'カメラ'],

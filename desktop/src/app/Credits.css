@@ -1,0 +1,40 @@
+/* The credits and licences, at the end of the settings: a row for each piece of the software or
+   the data of others, its name (which opens its page) and its licence on a line, then what it is
+   used for and what its licence asks to be said. */
+.credits {
+  display: flex;
+  flex-direction: column;
+  list-style: none;
+  border: 1px solid var(--line);
+  border-radius: var(--r2);
+}
+
+.credits li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: var(--s1) var(--s3);
+  padding: var(--s2) var(--s4);
+}
+
+.credits li + li {
+  border-top: 1px solid var(--line);
+}
+
+.credit-name {
+  justify-self: start;
+  overflow-wrap: anywhere;
+}
+
+.credit-licence {
+  white-space: nowrap;
+}
+
+.credit-use,
+.credit-notice {
+  grid-column: 1 / -1;
+}
+
+.credits-title {
+  margin-top: var(--s3);
+}

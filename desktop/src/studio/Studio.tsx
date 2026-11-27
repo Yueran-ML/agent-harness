@@ -20,7 +20,7 @@ import { EditPage } from './pages/EditPage';
 import { FairlightPage } from './pages/FairlightPage';
 import { FusionPage } from './pages/FusionPage';
 import { MediaPage } from './pages/MediaPage';
-import { PhotoPage } from './pages/PhotoPage';
+import { PhotoPage, type SettingsPanel } from './pages/PhotoPage';
 import { RenderDialog } from './render/RenderDialog';
 import { ExchangeDialogs, ExchangeProvider } from './exchange/ExchangeDialogs';
 import { ExportProgress } from './render/RenderProgress';
@@ -146,8 +146,12 @@ export function Studio({ cwd, engine, language, conversationHidden = false, onTo
   rawSidecarsOf(bridge);
   // Whether ProRes RAW is read, sent to each engine as it is opened (the author's answer: a switch that turns it off).
   rawProResOf(bridge);
-  // The Project Settings, from the gear at the lower right of every page (p. 19).
-  const [settingsOpen, setSettingsOpen] = useState(false);
+  // The Project Settings, from the gear at the lower right of every page (p. 19), on the panel that a page asks for (the Photo page
+  // asks for its AI models where a job needs a model), else on the one that they open on; each asking opens them anew.
+  const [settingsOpen, setSettingsOpen] = useState<{ panel?: SettingsPanel; asked: number } | null>(null);
+  const openSettings = useCallback((panel?: SettingsPanel) => {
+    setSettingsOpen(old => ({ ...(panel === undefined ? {} : { panel }), asked: (old?.asked ?? 0) + 1 }));
+  }, []);
   const migrated = useSyncExternalStore(migrations.subscribe, migrations.getSnapshot, migrations.getSnapshot);
   const root = useRef<HTMLElement>(null);
   const tabs = useRef<HTMLElement>(null);
@@ -199,10 +203,14 @@ export function Studio({ cwd, engine, language, conversationHidden = false, onTo
   // A timeline chosen in one engine's project is not one of another's.
   useEffect(() => { setChosenTimeline(null); }, [snapshot.session]);
   // What the Color page grades, kept from page to page: the clips of the timeline (null), or the photos of an album, which the
-  // Photo page opens it on (Open in Color page, Resolve 21). Another engine grades clips again.
+  // Photo page opens it on (Open in Color page, Resolve 21), on a photo's own grade or on that of one of its adjustment layers (the
+  // Photo tab of an adjustment layer). Another engine grades clips again.
   const [colorPhotos, setColorPhotos] = useState<PhotoSubject | null>(null);
   useEffect(() => { setColorPhotos(null); }, [snapshot.session]);
-  const openInColor = useCallback((photo: string, album: string | null) => { setColorPhotos({ album, photo }); setPage('color'); }, []);
+  const openInColor = useCallback((photo: string, album: string | null, layer?: string) => {
+    setColorPhotos({ album, photo, ...(layer === undefined ? {} : { layer }) });
+    setPage('color');
+  }, []);
 
   const project = snapshot.project;
   // The Color Viewer LUT on the Color page alone (p. 672), told to each engine as the page changes where the project has one.
@@ -468,6 +476,7 @@ export function Studio({ cwd, engine, language, conversationHidden = false, onTo
       language={language}
       onProblem={(said, failure) => fail(said)(failure)}
       onOpenInColor={pages.includes('color') ? openInColor : undefined}
+      onOpenSettings={openSettings}
     />}
     {page === 'deliver' && pages.includes('deliver') && <DeliverPage bridge={bridge} native={native} session={snapshot.session ?? 0} revision={snapshot.revision ?? 0}
       language={language} media={project?.media ?? NO_MEDIA} timelines={timelines} selected={selected} onSelect={setChosenTimeline} timelineMonitor={timelineMonitor}
@@ -500,8 +509,9 @@ export function Studio({ cwd, engine, language, conversationHidden = false, onTo
       })}
     </nav>
     {studioSupported() && <button type="button" className="icon-btn studio-settings-button" aria-label={words.label.studio.settings.title}
-      title={words.label.studio.settings.title} onClick={() => setSettingsOpen(true)} data-test="project-settings-open"><Settings size={15} /></button>}
-    {settingsOpen && <ProjectSettings bridge={bridge} project={project} onClose={() => setSettingsOpen(false)} />}
+      title={words.label.studio.settings.title} onClick={() => openSettings()} data-test="project-settings-open"><Settings size={15} /></button>}
+    {settingsOpen !== null && <ProjectSettings key={settingsOpen.asked} bridge={bridge} project={project} initialPanel={settingsOpen.panel}
+      onClose={() => setSettingsOpen(null)} />}
   </section>
   </RawStatusContext.Provider></NestedTimelines.Provider>
   </ExchangeProvider>;

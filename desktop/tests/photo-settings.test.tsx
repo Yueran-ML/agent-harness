@@ -2,7 +2,8 @@
 /**
  * Copy, Paste and Sync Settings and Reset Settings of the Photo page (P7 of the photo plan): what is copied of each part of the
  * settings of a photo, what a photo that nobody touched has, when the last preset can come along, the parts kept for the next
- * time, and the dialog that chooses them.
+ * time, and the dialog that chooses them; the lens corrections, the effects, the beauty and the reshaping (its deformation) among
+ * the parts (spec of 2026-11-27 §3.8, §14.2).
  */
 import { act, cleanup, fireEvent, render } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -10,12 +11,13 @@ import { Words } from '../src/app/locale';
 import { en } from '../src/messages/en';
 import { ja } from '../src/messages/ja';
 import {
-  emptyGrade, newPhoto, pastePhotoSettings, presetMix, withoutPhotoNode, type AppliedPreset, type Grade, type GradeNode, type Photo,
+  emptyGrade, newPhoto, newPhotoLens, pastePhotoSettings, presetMix, withoutPhotoNode, type AppliedPreset, type Grade, type GradeNode,
+  type Photo, type PhotoLayer,
 } from '../src/studio/engine';
 import { SettingsDialog } from '../src/studio/photo/SettingsDialog';
 import {
-  ALL_SLIDERS, anyPart, copiedOf, defaultParts, everyPart, keepCopied, keepParts, keptParts, PARTS_KEPT, presetComes, presetCovered,
-  resetSettings, settingsGiven, settingsOf, type SettingsParts,
+  ALL_SLIDERS, anyPart, beautyCopyOf, copiedOf, defaultParts, everyPart, keepCopied, keepParts, keptParts, PARTS_KEPT, presetComes,
+  presetCovered, reshapeCopyOf, resetSettings, settingsGiven, settingsOf, type SettingsParts,
 } from '../src/studio/photo/settings';
 import { likeABrowser } from './mounted';
 
@@ -74,9 +76,11 @@ describe('what is copied of a photo', () => {
     expect(settings.grade!.links).toContainEqual({ from: 'source', to: 'n4', kind: 'rgb', input: 0 });
     expect(settings.preset).toBe(PRESET);
     expect([settings.rating, settings.flag, settings.label, settings.keywords, settings.title, settings.caption]).toEqual([4, 'pick', 'teal', ['Lake'], 'Geneva', '']);
-    // What Lightroom chooses at first: the look alone, with the developing of its camera raw (none set: as its file says).
-    expect(Object.keys(settingsOf(photo(), null, defaultParts()))).toEqual(['basic', 'grade', 'preset', 'raw']);
+    // What Lightroom chooses at first: the look alone, with the developing of its camera raw (none set: as its file says), its lens
+    // corrections and its effects (none).
+    expect(Object.keys(settingsOf(photo(), null, defaultParts()))).toEqual(['basic', 'grade', 'preset', 'raw', 'lens', 'effects']);
     expect(settingsOf(photo(), null, defaultParts()).raw).toBeNull();
+    expect(settingsOf(photo(), null, defaultParts()).lens).toBeNull();
     // Two sliders, and no frame where the size of a cropped picture is not known.
     const some = settingsOf(photo(), null, { ...everyPart(false), sliders: ['saturation', 'tint'], frame: true });
     expect(some).toEqual({ basic: { tint: 0, saturation: 0 } });
@@ -93,6 +97,43 @@ describe('what is copied of a photo', () => {
     expect(settings.raw).not.toBe(raw);
     expect(settingsOf(developed, null, { ...everyPart(false), grade: true })).not.toHaveProperty('raw');
     expect(resetSettings({ ...everyPart(false), raw: true })).toEqual({ raw: null });
+  });
+
+  it('copies the lens corrections and the effects whole, and the beauty and the reshaping without what is of their own picture', () => {
+    const made = photo();
+    const lens = { ...newPhotoLens(), tca: 0.5, constrain: true };
+    const effects = { grain: { amount: 0.2, size: 0.25, roughness: 0.5 } };
+    const beauty: PhotoLayer = {
+      id: 'y1',
+      content: {
+        kind: 'beauty', analysis: 'e'.repeat(64), style: 'natural', smoothing: 0.4, texture: 0.9, brighten: 0.2, eyes: 0.3, teeth: 0.1,
+        blemishes: 'red', faces: [{ face: 'f1', off: true }], spots: [{ x: 10, y: 20, radius: 3 }], rejected: [{ x: 5, y: 5, radius: 2 }],
+      },
+    };
+    const reshape: PhotoLayer = {
+      id: 'y2',
+      content: {
+        kind: 'reshape', analysis: 'e'.repeat(64), eyes: 0.2, face: 0.1, chin: 0, body: 0.3, legs: 0.1, protect: 1, band: [100, 400],
+        person: 'b1', faces: [{ face: 'f1', eyes: 0.5 }],
+      },
+    };
+    const look = { ...made.versions[0], lens, effects, layers: [beauty, reshape, { id: 'grade', content: { kind: 'grade' } } as PhotoLayer] };
+    const given: Photo = { ...made, versions: [look] };
+    const parts: SettingsParts = { ...everyPart(false), lens: true, effects: true, beauty: true, reshape: true };
+    const settings = settingsOf(given, null, parts);
+    expect(Object.keys(settings)).toEqual(['lens', 'effects', 'beauty', 'reshape']);
+    expect(settings.lens).toEqual(lens);
+    expect(settings.lens).not.toBe(lens);
+    expect(settings.effects).toEqual(effects);
+    expect(settings.beauty).toEqual({ style: 'natural', smoothing: 0.4, texture: 0.9, brighten: 0.2, eyes: 0.3, teeth: 0.1, blemishes: 'red' });
+    expect(settings.reshape).toEqual({ eyes: 0.2, face: 0.1, chin: 0, body: 0.3, legs: 0.1, protect: 1 });
+    expect(beautyCopyOf(look)).toEqual(settings.beauty);
+    expect(reshapeCopyOf(look)).toEqual(settings.reshape);
+    // A version that has none of them copies none, and pastes them away.
+    expect(settingsOf(photo(), null, parts)).toEqual({ lens: null, effects: null, beauty: null, reshape: null });
+    expect(settingsGiven({ reshape: null })).toBe(true);
+    expect(resetSettings({ ...everyPart(false), lens: true, beauty: true })).toEqual({ lens: null, beauty: null });
+    expect(pastePhotoSettings(['p2'], settings)).toEqual({ edit: 'paste_photo_settings', photos: ['p2'], settings });
   });
 
   it('lets the last preset come only where it is as it left it, with the sliders that it set and its nodes', () => {
@@ -117,6 +158,7 @@ describe('what is copied of a photo', () => {
     expect(resetSettings(everyPart(true))).toEqual({
       frame: { crop: null, angle: 0, turns: 0, flip_horizontal: false, flip_vertical: false },
       basic: Object.fromEntries(ALL_SLIDERS.map(slider => [slider, 0])), grade: emptyGrade(), preset: null, raw: null,
+      lens: null, effects: null, beauty: null, reshape: null,
       rating: 0, flag: 'none', label: null, keywords: [], title: '', caption: '',
     });
     expect(resetSettings({ ...everyPart(false), sliders: ['exposure'], label: true })).toEqual({ basic: { exposure: 0 }, label: null });
@@ -181,6 +223,19 @@ describe('the dialog of the settings', () => {
     fireEvent.click(box('keywords'));
     fireEvent.click(the('settings-confirm'));
     expect(view.onConfirm).toHaveBeenCalledWith({ ...defaultParts(), frame: true, keywords: true });
+  });
+
+  it('chooses the lens corrections and the effects at first, and the beauty and the deformation only where they are ticked', () => {
+    const view = dialog('copy', photo());
+    expect([box('lens').checked, box('effects').checked, box('beauty').checked, box('reshape').checked]).toEqual([true, true, false, false]);
+    expect(box('lens').closest('label')!.textContent).toBe(en.label.studio.lens['Profile, manual corrections and Transform']);
+    expect(box('reshape').closest('label')!.textContent).toBe(en.label.studio.photoBeauty.Deformation);
+    expect(the('settings-reshape-said').textContent)
+      .toBe(en.hint.studio.photoBeauty['Deformation is copied with the settings of a photo only where it is ticked.']);
+    fireEvent.click(box('reshape'));
+    fireEvent.click(box('effects'));
+    fireEvent.click(the('settings-confirm'));
+    expect(view.onConfirm).toHaveBeenCalledWith({ ...defaultParts(), reshape: true, effects: false });
   });
 
   it('checks every part or none, and confirms nothing where none is chosen', () => {

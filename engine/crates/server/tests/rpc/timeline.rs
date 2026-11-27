@@ -444,7 +444,12 @@ async fn a_clip_that_mixes_two_pictures_shows_them_mixed_at_the_frames_between_t
     }
     // Optical Flow: the same two pictures at the same frames, moved along the flows between
     // them before they are mixed, as the compositor draws them; one picture where Nearest shows
-    // one. From the first frame again: the monitor shows the last one.
+    // one. From the first frame again: the monitor shows the last one. With the render cache of
+    // the project off, so that the clip is drawn directly, as the layers below are, and not
+    // through an intermediate picture of its source (RC16).
+    client
+        .apply(json!([{"op": "set_cache_settings", "settings": {"mode": "off"}}]))
+        .await;
     set_process(&mut client, &timeline, &id, "optical_flow").await;
     for frame in 0..12 {
         let picture = 10 + frame / 2;

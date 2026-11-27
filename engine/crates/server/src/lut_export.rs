@@ -163,6 +163,7 @@ fn described(target: &Target) -> String {
         Target::PostClip { group } => format!("post-clip grade of group {group}"),
         Target::Timeline { timeline } => format!("timeline {timeline}"),
         Target::Photo { photo } => format!("photo {photo}"),
+        Target::Layer { photo, layer } => format!("layer {layer} of photo {photo}"),
     }
 }
 
@@ -240,7 +241,32 @@ fn grade_at<'p>(
                 })?;
             (&look.grade, 0.0)
         }
+        // The grade of an adjustment layer of the current version of a photo, which has no keys
+        // either.
+        Target::Layer { photo, layer } => (
+            columbina_model::layers::adjust_grade(project, photo, layer)
+                .map_err(|error| layer_refused(&error))?,
+            0.0,
+        ),
     })
+}
+
+/// The refusal of the grade of an adjustment layer that the model gives
+/// (`columbina_model::layers::adjust_grade`), in the shape of this method's refusals: a photo or a
+/// layer that is not there is `missing` with its id under its kind (`{"reason": "missing",
+/// "layer": "y3"}`), any other as the model writes it, by its reason and its fields (a layer of
+/// another kind: `out_of_range` `layer_grade`).
+fn layer_refused(error: &columbina_model::OpError) -> Fault {
+    match error {
+        columbina_model::OpError::Missing { what, id } => refused(
+            format!("there is no {what} {id}"),
+            json!({"reason": "missing", (*what): id}),
+        ),
+        other => refused(
+            other.to_string(),
+            serde_json::to_value(other).unwrap_or(Value::Null),
+        ),
+    }
 }
 
 /// Why a corrector cannot be baked, if it cannot: it reads the pixels about each one, or it has a
@@ -965,6 +991,71 @@ mod tests {
             assert!(made.status.success());
             assert_eq!(reason(try_at("out/a.cube", false)), "path");
         }
+    }
+
+    /// A project of one timeline whose clip of colour has `grade`, and a photo `p1` whose current
+    /// version has the adjustment layer `y5` of `grade`, the pixel layer `y6` and the grade layer
+    /// (the photo's media is not read).
+    fn layered(grade: &Grade) -> Project {
+        let mut project = project_with(grade.clone());
+        project
+            .photos
+            .push(columbina_model::Photo::new("p1", "m1").into());
+        project.photos[0].current_mut().unwrap().layers = serde_json::from_value(json!([
+            {"id": "y5", "content": {"kind": "adjust", "grade": grade}},
+            {"id": "y6", "content": {"kind": "pixel", "pixels": "0".repeat(64)}},
+            {"id": "grade", "content": {"kind": "grade"}},
+        ]))
+        .unwrap();
+        project
+    }
+
+    #[test]
+    fn an_adjustment_layer_is_baked_as_its_grade_is_on_a_clip_and_a_pixel_layer_has_no_grade() {
+        let dir = tempfile::tempdir().unwrap();
+        let project = layered(&graded());
+        let of = |layer: &str| Target::Layer {
+            photo: "p1".into(),
+            layer: layer.into(),
+        };
+        // It has no keys: no frame is read.
+        let (found, frame) = grade_at(&project, &of("y5"), Some(12)).unwrap();
+        assert_eq!((found, frame), (&graded(), 0.0));
+        let on_clip = export(
+            &project,
+            dir.path(),
+            &places(dir.path()),
+            &request(&project, "clip.cube", 17),
+        )
+        .unwrap();
+        let asked = Request {
+            grade: of("y5"),
+            ..request(&project, "layer.cube", 17)
+        };
+        let on_layer = export(&project, dir.path(), &places(dir.path()), &asked).unwrap();
+        assert_eq!(on_layer["nodes"], on_clip["nodes"]);
+        let clip = parse_cube(&fs::read(dir.path().join("clip.cube")).unwrap()).unwrap();
+        let layer = parse_cube(&fs::read(dir.path().join("layer.cube")).unwrap()).unwrap();
+        assert_eq!(clip.cube().unwrap().table(), layer.cube().unwrap().table());
+        // Refused in the words of this method.
+        let refusal = |target: &Target| grade_at(&project, target, None).unwrap_err().data.unwrap();
+        let pixel = refusal(&of("y6"));
+        assert_eq!(
+            (pixel["reason"].clone(), pixel["what"].clone()),
+            (json!("out_of_range"), json!("layer_grade"))
+        );
+        assert_eq!(
+            refusal(&of("y9")),
+            json!({"reason": "missing", "layer": "y9"})
+        );
+        let elsewhere = Target::Layer {
+            photo: "p9".into(),
+            layer: "y5".into(),
+        };
+        assert_eq!(
+            refusal(&elsewhere),
+            json!({"reason": "missing", "photo": "p9"})
+        );
     }
 
     #[test]

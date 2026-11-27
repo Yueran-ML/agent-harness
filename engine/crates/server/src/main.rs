@@ -38,6 +38,7 @@
 #![recursion_limit = "256"]
 
 mod address;
+mod ai;
 mod analysis;
 mod audio;
 mod audio_presets;

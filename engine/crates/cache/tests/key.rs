@@ -200,7 +200,8 @@ fn what_decides_no_pixel_of_a_clip_leaves_its_keys_as_they_were() {
         ("/gain_db", json!(-6.0)),
         ("/pan", json!(0.5)),
         ("/pitch_correction", json!(true)),
-        // The marks of the render cache say whether it is cached, not what it is.
+        // The marks of the render cache say whether it is cached, not what it is, of a clip
+        // that is not drawn through an intermediate picture of its source (RC16, `held.rs`).
         (
             "/cache",
             json!({"fusion_output": "on", "color_output": true}),
@@ -215,7 +216,7 @@ fn what_decides_no_pixel_of_a_clip_leaves_its_keys_as_they_were() {
     }
 
     // What a clip is known by is not in the key of the span either.
-    // Nor are the settings of the cache of the project.
+    // Nor are the settings of the cache of the project, where they draw no clip otherwise.
     let mut set_up = Project::sample();
     set_up.cache.mode = columbina_model::CacheMode::User;
     set_up.cache.format = columbina_model::CacheFormat::Lossy;

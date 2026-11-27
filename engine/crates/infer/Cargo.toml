@@ -15,9 +15,9 @@ workspace = true
 ort = { version = "=2.0.0-rc.15", default-features = false, features = ["load-dynamic", "api-24", "directml"] }
 # The planes of pixels that the code of the models takes and gives (src/models).
 columbina-pixels = { path = "../pixels" }
-# The physical cores of the processor, which a session on the CPU runs on: the version that the
-# lock already has.
-num_cpus = "1"
+# The physical cores of the processor, which a session on the CPU runs on (the standard library
+# counts only logical ones): the version that the lock already has.
+num_cpus = "=1.17.0"
 # The registry (src/models.json), the settings (ai.json), the records of imports, and what the
 # engine tells of them.
 serde.workspace = true

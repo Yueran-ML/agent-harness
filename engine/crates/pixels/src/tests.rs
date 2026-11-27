@@ -109,8 +109,8 @@ fn a_digest_is_written_as_64_lowercase_hexadecimal_digits() {
 #[test]
 fn a_tile_comes_back_from_its_file_and_is_named_by_the_sha256_of_its_canonical_bytes() {
     let tile = ramp(Format::Rgba16f, 3);
-    let file = tile.encode();
-    assert_eq!(Tile::decode(&file).unwrap(), tile);
+    let encoded = tile.encode();
+    assert_eq!(Tile::decode(&encoded).unwrap(), tile);
     let canonical = tile.canonical();
     assert_eq!(
         &canonical[..16],
@@ -122,7 +122,7 @@ fn a_tile_comes_back_from_its_file_and_is_named_by_the_sha256_of_its_canonical_b
     assert_eq!(tile.digest(), Digest(sha));
     assert_eq!(tile.digest(), Digest::of(&canonical));
     assert!(matches!(
-        Tile::decode(&file[..file.len() / 2]),
+        Tile::decode(&encoded[..encoded.len() / 2]),
         Err(PixelsError::Corrupt(_))
     ));
     assert!(matches!(
@@ -355,12 +355,12 @@ fn a_write_that_is_not_persisted_stages_the_tiles_that_change() {
     let real = store.persist_set(&digest).unwrap();
     let stored = store.set(&real).unwrap();
     assert!(stored.tiles.iter().all(|placed| !placed.2.is_provisional()));
-    let read = read_r8(&store, &stored, Rect::new(248, 0, 262, 5), 0).unwrap();
-    assert_eq!(read.at(0, 0), 0);
-    assert_eq!(read.at(2, 0), 200);
-    assert_eq!(read.at(11, 3), 200);
-    assert_eq!(read.at(12, 3), 0);
-    assert_eq!(read.at(5, 4), 0);
+    let back = read_r8(&store, &stored, Rect::new(248, 0, 262, 5), 0).unwrap();
+    assert_eq!(back.at(0, 0), 0);
+    assert_eq!(back.at(2, 0), 200);
+    assert_eq!(back.at(11, 3), 200);
+    assert_eq!(back.at(12, 3), 0);
+    assert_eq!(back.at(5, 4), 0);
     let cleared = write_r8(&store, &stored, (250, 0), &Plane::new(10, 4, 0), true).unwrap();
     assert_eq!(cleared.tiles, [] as [Placed; 0]);
 }
@@ -379,6 +379,21 @@ fn touched_holds_what_was_put_read_and_staged() {
     assert!(touched.contains(&read));
     assert!(touched.contains(&staged));
     assert!(!writer.touched().contains(&put));
+    // A set that is read brings its tiles with it, and what `has` is asked of is touched
+    // whether or not it is there.
+    let inner = writer.put_tile(&ramp(Format::R8, 4)).unwrap();
+    let set = writer
+        .put_set(&TileSet::new(Format::R8, 10, 10, 1).with([(0, 0, Some(inner))]))
+        .unwrap();
+    let reader = Store::open(project.path()).unwrap();
+    reader.set(&set).unwrap();
+    let asked = Tile::filled(Format::R8, 6).digest();
+    assert!(!reader.has(Kind::Tile, &asked));
+    let touched = reader.touched();
+    assert!(touched.contains(&set));
+    assert!(touched.contains(&inner));
+    assert!(touched.contains(&asked));
+    assert!(!touched.contains(&put));
 }
 
 #[test]
@@ -468,8 +483,8 @@ fn samples_are_read_and_written_across_the_edges_of_tiles_and_at_levels() {
     let level = read_rgba(&store, &stored, Rect::new(100, 100, 150, 150), 1).unwrap();
     for y in 0..50 {
         for x in 0..50 {
-            let across = (quarters(2 * x) + quarters(2 * x + 1)) / 2.0;
-            let down = (quarters(2 * y) + quarters(2 * y + 1)) / 2.0;
+            let across = f32::midpoint(quarters(2 * x), quarters(2 * x + 1));
+            let down = f32::midpoint(quarters(2 * y), quarters(2 * y + 1));
             assert_eq!(level.at(x, y), [across, down, 0.5, 1.0], "at {x}, {y}");
         }
     }

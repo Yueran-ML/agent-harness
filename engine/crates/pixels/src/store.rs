@@ -21,8 +21,11 @@
 //! writes a staged set and its staged tiles under their real digests. Decoded tiles and their
 //! pyramids are kept in memory up to [`CACHE_BYTES`] together, sets and analyses up to
 //! [`CACHE_COUNT`] each, those used longest ago let go first. Every digest that the store writes,
-//! reads or stages is remembered until it is dropped ([`Store::touched`]), for the garbage, which
-//! keeps them ([`Store::collect`]).
+//! reads or stages is remembered until it is dropped ([`Store::touched`]), with the tiles of each
+//! set that it reads, writes or stages, for the garbage, which keeps them ([`Store::collect`]).
+//! A digest is remembered before its file is looked at, and the garbage deletes a file only
+//! while it holds the lock under which digests are remembered and sees that its digest is not:
+//! so a file that is being used is never taken away, whenever the garbage runs.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::ffi::OsStr;
@@ -220,7 +223,10 @@ struct State {
     staged_bytes: u64,
     /// The count of the last provisional digest given.
     given: u64,
+    /// Every digest written, read or staged since the store was opened.
     touched: HashSet<Digest>,
+    /// The sets whose tiles are in `touched` already.
+    followed: HashSet<Digest>,
     pictures: Lru<Held, Kept>,
     sets: Lru<Digest, Arc<TileSet>>,
     analyses: Lru<Digest, Arc<Vec<u8>>>,
@@ -246,6 +252,15 @@ impl State {
             return Some(Arc::clone(set));
         }
         self.sets.get(digest)
+    }
+
+    /// `set`, whose digest is `digest`, remembered as touched with its tiles (those of each set
+    /// once), so that the garbage keeps its tiles as long as it keeps it.
+    fn touch_set(&mut self, digest: &Digest, set: &TileSet) {
+        self.touched.insert(*digest);
+        if self.followed.insert(*digest) {
+            self.touched.extend(set.tiles.iter().map(|placed| placed.2));
+        }
     }
 }
 
@@ -313,7 +328,8 @@ fn sound(kind: Kind, digest: &Digest, path: &Path) -> bool {
 fn part_name() -> String {
     let nanos = SystemTime::now()
         .duration_since(UNIX_EPOCH)
-        .map_or(0, |since| since.subsec_nanos());
+        .unwrap_or_default()
+        .subsec_nanos();
     let count = PARTS.fetch_add(1, Ordering::Relaxed);
     format!("{}-{nanos}-{count}.part", std::process::id())
 }
@@ -421,6 +437,7 @@ impl Store {
                 staged_bytes: 0,
                 given: 0,
                 touched: HashSet::new(),
+                followed: HashSet::new(),
                 pictures: Lru::new(CACHE_BYTES),
                 sets: Lru::new(CACHE_COUNT),
                 analyses: Lru::new(CACHE_COUNT),
@@ -500,7 +517,8 @@ impl Store {
         PixelsError::Corrupt(message)
     }
 
-    /// `digest` remembered as touched in this session.
+    /// `digest` remembered as touched in this session: before its file is looked at, so that
+    /// the garbage cannot take the file away between the look and its use.
     fn touch(&self, digest: &Digest) {
         self.state().touched.insert(*digest);
     }
@@ -604,11 +622,13 @@ impl Store {
     }
 
     /// Whether `digest` of `kind` is staged, kept in memory or stored (the content of its file
-    /// is checked when it is read, not here).
+    /// is checked when it is read, not here). The digest is touched whether or not it is there:
+    /// what is asked for is about to be named.
     #[must_use]
     pub fn has(&self, kind: Kind, digest: &Digest) -> bool {
         let known = {
-            let state = self.state();
+            let mut state = self.state();
+            state.touched.insert(*digest);
             match kind {
                 Kind::Tile => {
                     state.staged_tiles.contains_key(digest)
@@ -618,11 +638,7 @@ impl Store {
                 Kind::Analysis => state.analyses.contains(digest),
             }
         };
-        let there = known || self.on_disk(kind, digest);
-        if there {
-            self.touch(digest);
-        }
-        there
+        known || self.on_disk(kind, digest)
     }
 
     /// `tile` stored: its file written where it is not there; its digest.
@@ -631,16 +647,20 @@ impl Store {
     /// [`PixelsError::Io`]: the file cannot be written, or a folder of the store is a link.
     pub fn put_tile(&self, tile: &Tile) -> Result<Digest, PixelsError> {
         let digest = tile.digest();
-        let cached = self.state().pictures.contains(&Held::Tile(digest));
+        let cached = {
+            let mut state = self.state();
+            state.touched.insert(digest);
+            state.pictures.contains(&Held::Tile(digest))
+        };
         self.write_file(Kind::Tile, &digest, cached, || tile.encode())?;
-        let mut state = self.state();
         if !cached {
             let cost = tile.bytes().len() as u64;
-            state
-                .pictures
-                .insert(Held::Tile(digest), Kept::Tile(Arc::new(tile.clone())), cost);
+            self.state().pictures.insert(
+                Held::Tile(digest),
+                Kept::Tile(Arc::new(tile.clone())),
+                cost,
+            );
         }
-        state.touched.insert(digest);
         Ok(digest)
     }
 
@@ -652,11 +672,8 @@ impl Store {
     pub fn tile(&self, digest: &Digest) -> Result<Arc<Tile>, PixelsError> {
         let found = {
             let mut state = self.state();
-            let found = state.tile(digest);
-            if found.is_some() {
-                state.touched.insert(*digest);
-            }
-            found
+            state.touched.insert(*digest);
+            state.tile(digest)
         };
         if let Some(tile) = found {
             return Ok(tile);
@@ -667,19 +684,17 @@ impl Store {
             Ok(_) | Err(_) => return Err(self.unsound(Kind::Tile, digest)),
         };
         let cost = tile.bytes().len() as u64;
-        let mut state = self.state();
-        state
+        self.state()
             .pictures
             .insert(Held::Tile(*digest), Kept::Tile(Arc::clone(&tile)), cost);
-        state.touched.insert(*digest);
         Ok(tile)
     }
 
     /// The file of the tile `digest` made sure of: there, or written again from the tile kept
     /// in memory where it was deleted meanwhile.
     fn tile_on_disk(&self, digest: &Digest) -> Result<(), PixelsError> {
+        self.touch(digest);
         if self.on_disk(Kind::Tile, digest) {
-            self.touch(digest);
             return Ok(());
         }
         let kept = {
@@ -690,9 +705,7 @@ impl Store {
             }
         };
         let tile = kept.ok_or(PixelsError::Missing(*digest))?;
-        self.write_file(Kind::Tile, digest, false, || tile.encode())?;
-        self.touch(digest);
-        Ok(())
+        self.write_file(Kind::Tile, digest, false, || tile.encode())
     }
 
     /// `set` stored: checked, each of its tiles on the disk (none staged), its file written
@@ -715,13 +728,15 @@ impl Store {
         }
         let bytes = set.canonical();
         let digest = Digest::of(&bytes);
-        let cached = self.state().sets.contains(&digest);
+        let cached = {
+            let mut state = self.state();
+            state.touch_set(&digest, set);
+            state.sets.contains(&digest)
+        };
         self.write_file(Kind::Set, &digest, cached, || bytes)?;
-        let mut state = self.state();
         if !cached {
-            state.sets.insert(digest, Arc::new(set.clone()), 1);
+            self.state().sets.insert(digest, Arc::new(set.clone()), 1);
         }
-        state.touched.insert(digest);
         Ok(digest)
     }
 
@@ -735,9 +750,10 @@ impl Store {
     pub fn set(&self, digest: &Digest) -> Result<Arc<TileSet>, PixelsError> {
         let found = {
             let mut state = self.state();
+            state.touched.insert(*digest);
             let found = state.set(digest);
-            if found.is_some() {
-                state.touched.insert(*digest);
+            if let Some(set) = &found {
+                state.touch_set(digest, set);
             }
             found
         };
@@ -758,8 +774,8 @@ impl Store {
         }
         let set = Arc::new(set);
         let mut state = self.state();
+        state.touch_set(digest, &set);
         state.sets.insert(*digest, Arc::clone(&set), 1);
-        state.touched.insert(*digest);
         Ok(set)
     }
 
@@ -774,13 +790,17 @@ impl Store {
             return Err(PixelsError::Format(format!("an analysis is JSON: {error}")));
         }
         let digest = Digest::of(json);
-        let cached = self.state().analyses.contains(&digest);
+        let cached = {
+            let mut state = self.state();
+            state.touched.insert(digest);
+            state.analyses.contains(&digest)
+        };
         self.write_file(Kind::Analysis, &digest, cached, || json.to_vec())?;
-        let mut state = self.state();
         if !cached {
-            state.analyses.insert(digest, Arc::new(json.to_vec()), 1);
+            self.state()
+                .analyses
+                .insert(digest, Arc::new(json.to_vec()), 1);
         }
-        state.touched.insert(digest);
         Ok(digest)
     }
 
@@ -792,11 +812,8 @@ impl Store {
     pub fn analysis(&self, digest: &Digest) -> Result<Arc<Vec<u8>>, PixelsError> {
         let found = {
             let mut state = self.state();
-            let found = state.analyses.get(digest);
-            if found.is_some() {
-                state.touched.insert(*digest);
-            }
-            found
+            state.touched.insert(*digest);
+            state.analyses.get(digest)
         };
         if let Some(analysis) = found {
             return Ok(analysis);
@@ -805,9 +822,7 @@ impl Store {
         if Digest::of(&bytes) != *digest {
             return Err(self.unsound(Kind::Analysis, digest));
         }
-        let mut state = self.state();
-        state.analyses.insert(*digest, Arc::clone(&bytes), 1);
-        state.touched.insert(*digest);
+        self.state().analyses.insert(*digest, Arc::clone(&bytes), 1);
         Ok(bytes)
     }
 
@@ -824,15 +839,15 @@ impl Store {
     }
 
     /// `set` staged: kept in memory under a provisional digest, which it returns. Its tiles may
-    /// be staged or stored.
+    /// be staged or stored (those stored are touched with it).
     #[must_use]
     pub fn stage_set(&self, set: TileSet) -> Digest {
         let mut state = self.state();
         state.given += 1;
         let digest = Digest::provisional(self.number, state.given);
         state.staged_bytes += set_cost(&set);
+        state.touch_set(&digest, &set);
         state.staged_sets.insert(digest, Arc::new(set));
-        state.touched.insert(digest);
         digest
     }
 
@@ -921,11 +936,8 @@ impl Store {
         let key = Held::Mips(digest, inside, set.fill);
         let cached = {
             let mut state = self.state();
-            let cached = state.pictures.get(&key);
-            if cached.is_some() {
-                state.touched.insert(digest);
-            }
-            cached
+            state.touched.insert(digest);
+            state.pictures.get(&key)
         };
         if let Some(Kept::Mips(mips)) = cached {
             return Ok(mips);
@@ -946,9 +958,10 @@ impl Store {
         Ok(mips)
     }
 
-    /// Every digest that this store wrote, read or staged since it was opened (photo spec §5.6):
-    /// content addressing makes a file of an older session come back unchanged, its time saying
-    /// nothing, so the garbage keeps these.
+    /// Every digest that this store wrote, read or staged since it was opened (photo spec §5.6),
+    /// with the tiles of every set that it wrote, read or staged and every digest that
+    /// [`Store::has`] was asked of: content addressing makes a file of an older session come
+    /// back unchanged, its time saying nothing, so the garbage keeps these.
     #[must_use]
     pub fn touched(&self) -> HashSet<Digest> {
         self.state().touched.clone()
@@ -1057,24 +1070,37 @@ impl Store {
                 {
                     continue;
                 }
-                if let Some(bytes) = deleted_if_older(&file, before) {
+                if let Some(bytes) = self.deleted_untouched(kind, &digest, &file, before) {
                     collected.files += 1;
                     collected.bytes += bytes;
-                    self.forget(kind, &digest);
                 }
             }
         }
         Ok(())
     }
 
-    /// What is kept in memory of `digest` of `kind` let go, its file being deleted.
-    fn forget(&self, kind: Kind, digest: &Digest) {
+    /// The file of `digest` of `kind` at `path` deleted where it was last written before
+    /// `before` and `digest` is not touched, with what is kept in memory of it; how many bytes
+    /// it held. The look at what is touched and the deletion are made under the lock of the
+    /// state, under which every read and write touches its digest before it looks at a file.
+    fn deleted_untouched(
+        &self,
+        kind: Kind,
+        digest: &Digest,
+        path: &Path,
+        before: SystemTime,
+    ) -> Option<u64> {
         let mut state = self.state();
+        if state.touched.contains(digest) {
+            return None;
+        }
+        let bytes = deleted_if_older(path, before)?;
         match kind {
             Kind::Tile => state.pictures.remove(&Held::Tile(*digest)),
             Kind::Set => state.sets.remove(digest),
             Kind::Analysis => state.analyses.remove(digest),
         }
+        Some(bytes)
     }
 
     /// The index of analyses: the analysis of each picture key.

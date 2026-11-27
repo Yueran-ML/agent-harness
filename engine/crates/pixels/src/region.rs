@@ -225,8 +225,8 @@ fn read<T: Sample>(
         return Ok(plane);
     }
     let side = i64::from(Mips::side(level));
-    let size = T::FORMAT.bytes_per_sample();
-    let wide = i64::from(width);
+    let each = T::FORMAT.bytes_per_sample();
+    let stride = i64::from(width);
     for row in tiles_over(inside.y0, inside.y1, side) {
         for column in tiles_over(inside.x0, inside.x1, side) {
             let Some(digest) = set.get(column, row) else {
@@ -238,9 +238,9 @@ fn read<T: Sample>(
             let block = inside.intersection(Rect::new(left, top, left + side, top + side));
             for y in block.y0..block.y1 {
                 for x in block.x0..block.x1 {
-                    let at = index((y - top) * side + (x - left)) * size;
-                    plane.data[index((y - rect.y0) * wide + (x - rect.x0))] =
-                        T::of_bytes(&bytes[at..at + size]);
+                    let at = index((y - top) * side + (x - left)) * each;
+                    plane.data[index((y - rect.y0) * stride + (x - rect.x0))] =
+                        T::of_bytes(&bytes[at..at + each]);
                 }
             }
         }
@@ -368,10 +368,10 @@ fn write<T: Sample>(
     if area.is_empty() {
         return Ok(base.clone());
     }
-    let size = T::FORMAT.bytes_per_sample();
+    let each = T::FORMAT.bytes_per_sample();
     let filler = fill_of(base.format, base.fill);
     let side = i64::from(TILE);
-    let wide = i64::from(plane.width);
+    let stride = i64::from(plane.width);
     let mut changed = vec![];
     for row in tiles_over(area.y0, area.y1, side) {
         for column in tiles_over(area.x0, area.x1, side) {
@@ -380,7 +380,7 @@ fn write<T: Sample>(
                     let tile = Source::of(store, base, (column, row), &digest, 0)?;
                     tile.bytes(0).to_vec()
                 }
-                None => filler[..size].repeat(SAMPLES),
+                None => filler[..each].repeat(SAMPLES),
             };
             let (left, top) = (i64::from(column) * side, i64::from(row) * side);
             let block = area.intersection(Rect::new(left, top, left + side, top + side));
@@ -388,11 +388,11 @@ fn write<T: Sample>(
             let mut sample = [0u8; 8];
             for y in block.y0..block.y1 {
                 for x in block.x0..block.x1 {
-                    let value = plane.data[index((y - written.y0) * wide + (x - written.x0))];
-                    value.write(&mut sample[..size]);
-                    let at = index((y - top) * side + (x - left)) * size;
-                    if bytes[at..at + size] != sample[..size] {
-                        bytes[at..at + size].copy_from_slice(&sample[..size]);
+                    let value = plane.data[index((y - written.y0) * stride + (x - written.x0))];
+                    value.write(&mut sample[..each]);
+                    let at = index((y - top) * side + (x - left)) * each;
+                    if bytes[at..at + each] != sample[..each] {
+                        bytes[at..at + each].copy_from_slice(&sample[..each]);
                         differs = true;
                     }
                 }
@@ -400,7 +400,7 @@ fn write<T: Sample>(
             if !differs {
                 continue;
             }
-            filled_outside(&mut bytes, base.inside(column, row), &filler[..size]);
+            filled_outside(&mut bytes, base.inside(column, row), &filler[..each]);
             let tile = Tile::new(base.format, bytes)?;
             let placed = if tile.is_uniform(filler[0]) {
                 None

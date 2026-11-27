@@ -516,11 +516,12 @@ mod tests {
 
     use columbina_infer::{Cancel, InferError, Input, Output, OutputData};
     use columbina_model::layers::{Hash, Layer, Selection};
-    use columbina_model::{Frame, Look, Rect as PhotoRect};
+    use columbina_model::{Frame, Look, Op, Rect as PhotoRect};
     use columbina_pixels::Plane;
     use serde_json::json;
 
-    use super::{checked, enlarged, framed, named, version_of, Writing, MEDIA};
+    use super::{checked, enlarged, framed, named, outcome, taken_in, version_of, Writing, MEDIA};
+    use crate::photo::jobs::remove::source_of;
 
     /// How far a sample of the PNG may be from what the fake model made, in codes of 16 bits (a
     /// guess until run).
@@ -831,5 +832,76 @@ mod tests {
         let name = named(&long, 4);
         assert_eq!(name.chars().count(), columbina_model::grade::LONGEST_LABEL);
         assert!(name.ends_with(" ×4"));
+    }
+
+    #[test]
+    fn the_enlarged_still_is_taken_in_as_media_and_its_version_made_current() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut project =
+            crate::photo::tests::project(&dir.path().join("still.png"), (40, 30), 0, false);
+        project.next_id = 100;
+        project.photos[0].current_mut().unwrap().frame.crop = Some(PhotoRect {
+            x: 4.0,
+            y: 6.0,
+            width: 20.0,
+            height: 10.0,
+        });
+        let runs = Cell::new(0);
+        let model = repeating(2, &runs);
+        let into = Writing {
+            folder: dir.path(),
+            stem: "p1",
+            factor: 2,
+            model: "realesrgan_x2plus",
+        };
+        let made = enlarged(&into, &picture(40, 30), &model, &mut |_| {}, &Cancel::new()).unwrap();
+        let source = source_of(&project, "p1").unwrap();
+        let look = version_of(source.look, made.size, 2);
+        let media = taken_in(&made.path).unwrap();
+        let done = outcome(&source, media, &look).unwrap();
+        assert_eq!(done.result, json!({ "version": 1, "media": MEDIA }));
+        assert!((done.check)(&project), "the photo is as the job read it");
+        let kinds: Vec<&str> = done
+            .changes
+            .iter()
+            .map(|change| change["op"].as_str().unwrap())
+            .collect();
+        assert_eq!(kinds, ["add_media", "add_version", "choose_version"]);
+        // The names of the change given ids, as the transaction gives them.
+        let mut applied = project.clone();
+        for change in &done.changes {
+            let named = serde_json::to_string(change).unwrap().replace(MEDIA, "m50");
+            let op: Op = serde_json::from_str(&named).unwrap();
+            columbina_model::apply(&mut applied, op).unwrap();
+        }
+        let photo = &applied.photos[0];
+        assert_eq!((photo.versions.len(), photo.version), (2, 1));
+        let current = photo.current().unwrap();
+        assert_eq!(current.media.as_deref(), Some("m50"));
+        assert!(current.generated);
+        assert_eq!(current.lens, None);
+        assert_eq!(
+            current.frame.crop,
+            Some(PhotoRect {
+                x: 8.0,
+                y: 12.0,
+                width: 40.0,
+                height: 20.0,
+            })
+        );
+        let still = applied
+            .media
+            .iter()
+            .find(|media| media.id == "m50")
+            .unwrap();
+        let video = still.facts.video.as_ref().unwrap();
+        assert!(video.still);
+        assert_eq!((video.width, video.height), (80, 60));
+        let mut renamed = project.clone();
+        renamed.photos[0].current_mut().unwrap().name = "Renamed".to_owned();
+        assert!(
+            !(done.check)(&renamed),
+            "a version changed meanwhile is stale"
+        );
     }
 }

@@ -825,8 +825,9 @@ async def _copied(args: _PhotoCopy, engine: Engine) -> dict[str, Any]:
         photo = _photo_in(project, args.photo)
         for other in args.to:
             _photo_in(project, other)
+        upright = _upright(project, photo) if "frame" in args.parts else None
         settings = edits.photo_settings(
-            photo, upright=_upright(project, photo), parts=args.parts, sliders=args.sliders
+            photo, upright=upright, parts=args.parts, sliders=args.sliders
         )
         return [edits.paste_photo_settings(args.to, settings)]
 

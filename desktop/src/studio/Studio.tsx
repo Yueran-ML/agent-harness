@@ -7,6 +7,7 @@ import type { StudioEngine } from './connection';
 import { callEngine, type Monitor, type PageMethod, type SourceTransportState, type TimelineTransportState } from './engine';
 import { inStudio, useStudioKeys } from './keys';
 import { MediaPool } from './MediaPool';
+import { gapsSaid } from './media/gaps';
 import { mayBeCameraRaw, RawStatusContext, useRawStatus } from './media/rawStatus';
 import { usePresence } from './presence';
 import { MigrationBanner } from './MigrationBanner';
@@ -258,6 +259,8 @@ export function Studio({ cwd, engine, language, conversationHidden = false, onTo
           language, ...(bin === null ? {} : { bin }), ...(shownTimeline ? { rate: { num: shownTimeline.rate.num, den: shownTimeline.rate.den } } : {}),
         });
         if (!answer.ok) fail(words.hint.studio.importFailed)(new Error(answer.error.message));
+        // A sequence of CinemaDNG taken in with frames missing is told of, as its gaps are drawn as the frame before them.
+        else if (answer.result?.gaps?.length) setProblem({ said: gapsSaid(answer.result.gaps, words.hint.studio.framesMissing), detail: '' });
       } catch (failure) {
         fail(words.hint.studio.importFailed)(failure);
       }

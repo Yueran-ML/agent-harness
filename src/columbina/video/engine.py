@@ -2106,11 +2106,13 @@ class AiModel(TypedDict):
         id: What it is known by: ``birefnet_lite``, ``migan`` …
         version: Its version.
         title: What it is shown by.
-        purpose: The kinds of the jobs on photos that need it: ``subject``, ``remove`` …
+        purpose: The kinds of the jobs on photos that need it: ``subject``, ``remove`` …;
+            left out where none does, as the registry leaves it out.
         licence: Its licence.
         notice: What its card asks to be said of it, where it asks something.
-        source: Where its card is.
-        memory: The bytes that it takes while it is loaded, estimated.
+        source: Where its card is, where the registry says.
+        memory: The bytes that it takes while it is loaded, estimated, where the registry
+            says.
         files: Its files, each with its ``name``, ``size`` and ``sha256`` (``None`` until they
             are pinned), ``urls``, ``role`` (``licence`` of a licence that goes with it), where
             it is (``path``) or is being downloaded (``part``), and its ``state``.
@@ -2123,11 +2125,11 @@ class AiModel(TypedDict):
     id: str
     version: str
     title: str
-    purpose: list[str]
+    purpose: NotRequired[list[str]]
     licence: str
     notice: NotRequired[str]
-    source: str
-    memory: int
+    source: NotRequired[str]
+    memory: NotRequired[int]
     files: list[dict[str, Any]]
     state: AiModelState
     loaded: bool
@@ -2391,10 +2393,11 @@ def _ai_models(said: dict[str, Any]) -> AiModels:
         _held(entry, method, id=_is_text, state=_is_state)
         _ = _objects(entry.get("files"), method)
     for model in _objects(said.get("models"), method):
-        _held(model, method, id=_is_text, version=_is_text, title=_is_text, purpose=_is_texts)
+        _held(model, method, id=_is_text, version=_is_text, title=_is_text)
         _held(model, method, state=_is_state, loaded=_is_yes)
         _ = _objects(model.get("files"), method)
-        _maybe(model, method, licence_missing=_is_yes)
+        # The registry leaves out a purpose of none, and a source or a memory that it lacks.
+        _maybe(model, method, purpose=_is_texts, licence_missing=_is_yes)
     return cast("AiModels", said)
 
 

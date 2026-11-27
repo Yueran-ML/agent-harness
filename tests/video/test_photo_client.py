@@ -588,18 +588,21 @@ async def test_the_models_of_inference_are_read_with_how_each_stands_here(
     assert [one["id"] for one in models["runtimes"]] == ["onnxruntime-directml"]
     assert [one["id"] for one in models["models"]] == ["birefnet_lite", "migan"]
     subject, remove = models["models"]
-    assert (subject["state"], subject["loaded"], subject["purpose"]) == (
+    assert (subject["state"], subject["loaded"], subject.get("purpose")) == (
         "unpinned",
         False,
         ["subject"],
     )
-    assert (subject["licence"], subject["memory"]) == ("Apache-2.0", 2 << 30)
+    assert (subject["licence"], subject.get("memory")) == ("Apache-2.0", 2 << 30)
     assert [one.get("role") for one in subject["files"]] == [None, "licence"]
-    assert (remove["purpose"], remove.get("licence_missing")) == (["remove"], None)
+    assert (remove.get("purpose"), remove.get("licence_missing")) == (["remove"], None)
     # A model taken in by hand is told where its licence is not with it.
     fake.ai["models"][1].update(state="imported", licence_missing=True)
     taken = (await engine.ai_models())["models"][1]
     assert (taken["state"], taken.get("licence_missing")) == ("imported", True)
+    # The registry leaves out the purpose of a model that no job needs: it is read all the same.
+    del fake.ai["models"][0]["purpose"]
+    assert "purpose" not in (await engine.ai_models())["models"][0]
 
 
 # What the protocol does not say

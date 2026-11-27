@@ -49,10 +49,7 @@ impl Paths {
     #[must_use]
     pub fn from_env() -> Paths {
         let executable = std::env::current_exe().ok();
-        Paths::from_lookup(
-            &|name| std::env::var_os(name),
-            executable.as_deref().and_then(Path::parent),
-        )
+        Paths::from_lookup(&variable, executable.as_deref().and_then(Path::parent))
     }
 
     /// The paths that an environment read through `lookup` gives, with `executable_dir` the
@@ -172,6 +169,11 @@ pub fn library_name() -> String {
         std::env::consts::DLL_PREFIX,
         std::env::consts::DLL_SUFFIX
     )
+}
+
+/// The variable `name` of this process's environment.
+fn variable(name: &str) -> Option<OsString> {
+    std::env::var_os(name)
 }
 
 /// This user's folder of what every project shares: `%COLUMBINA_HOME%`, else `.columbina` in

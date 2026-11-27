@@ -3931,11 +3931,8 @@ function layersWithout(layers: readonly PhotoLayer[], id: string): PhotoLayer[] 
 function contentSet(before: PhotoLayerContent, content: PhotoLayerContent): PhotoLayerContent {
   if (content.kind !== before.kind) throw new CopyMismatch(`a layer of kind ${before.kind} is not made of kind ${content.kind} in the copy`);
   if ((content.kind !== 'beauty' && content.kind !== 'reshape') || content.analysis != null) return keptContent(content);
-  const own = (before as { analysis?: string }).analysis;
-  const written: Record<string, unknown> = { ...content };
-  delete written.analysis;
-  if (own !== undefined) written.analysis = own;
-  return written as unknown as PhotoLayerContent;
+  const own = before.kind === 'beauty' || before.kind === 'reshape' ? before.analysis : undefined;
+  return keptContent(own === undefined ? content : { ...content, analysis: own });
 }
 
 /** A layer with what `set_layer` gives it: each setting given, `mask: null` taking its mask away, and its content in place whole. */
@@ -4356,8 +4353,12 @@ export function writtenCacheSettings(settings: CacheSettings): CacheSettings | u
 
 /** The effects of a version as the engine keeps them: each group only where it is set, and none where no group is. */
 export function writtenEffects(effects: PhotoEffects): PhotoEffects | undefined {
-  const groups = Object.entries(effects).filter(([, group]) => group != null);
-  return groups.length === 0 ? undefined : Object.fromEntries(groups) as PhotoEffects;
+  const written: PhotoEffects = {};
+  if (effects.sharpen != null) written.sharpen = effects.sharpen;
+  if (effects.noise != null) written.noise = effects.noise;
+  if (effects.vignette != null) written.vignette = effects.vignette;
+  if (effects.grain != null) written.grain = effects.grain;
+  return Object.keys(written).length === 0 ? undefined : written;
 }
 
 /** Mirror only accepted basic operations, preserving all objects outside the changed branch. */

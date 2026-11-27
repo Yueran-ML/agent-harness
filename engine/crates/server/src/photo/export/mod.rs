@@ -506,8 +506,11 @@ impl Teller {
 /// drawing), so that a file that is not there fails the photo as such, whether or not there is
 /// a card.
 fn readable(project: &Project, photo: &str, library: &Library) -> Result<(), Fault> {
-    let (_, media) = draw::photo_of(project, photo)?;
-    library.still(media).map(|_| ())
+    let (found, media) = draw::photo_of(project, photo)?;
+    let raw = found.current().and_then(|look| look.raw.as_ref());
+    library
+        .picture(&super::still::Wanted::any(media, raw))
+        .map(|_| ())
 }
 
 /// The drawer of the export, made where there is none or the card it was of was made again.

@@ -4,7 +4,8 @@
 //!
 //! - [`still`]: the pictures of photos, decoded once (`columbina_media::photo`) into the working
 //!   space of photos, linear BT.2020 in half floats, and kept with a pyramid of each, by their
-//!   media and the stamp of their file, to a budget of bytes.
+//!   media and the stamp of their file, to a budget of bytes; of camera raw, developed with the
+//!   settings of the version drawn (its Raw tab), as large as it is drawn.
 //! - [`geometry`]: where the pixels of a photo come from, worked out without the card: its
 //!   orientation and frame, the size it is drawn at, its tiles, the level of its pyramid that is
 //!   read, and what a view of it draws.
@@ -114,7 +115,10 @@ impl Prober {
     /// # Errors
     /// There is no such photo (`-32602`), or its picture cannot be read (`-32002`).
     pub fn read(&self, project: &columbina_model::Project, photo: &str) -> Result<(), Fault> {
-        let (_, media) = draw::photo_of(project, photo)?;
-        self.library.still(media).map(|_| ())
+        let (found, media) = draw::photo_of(project, photo)?;
+        let raw = found.current().and_then(|look| look.raw.as_ref());
+        self.library
+            .picture(&still::Wanted::any(media, raw))
+            .map(|_| ())
     }
 }

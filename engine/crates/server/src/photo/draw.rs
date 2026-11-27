@@ -34,7 +34,7 @@ use serde::Serialize;
 use serde_json::{json, Value};
 
 use super::geometry::{self, Area, Dihedral, Framing};
-use super::still::{Library, Stamp, Still};
+use super::still::{Library, Stamp, Still, Wanted};
 use super::Colouring;
 use crate::grading::LutPlaces;
 use crate::probe::drawing;
@@ -292,8 +292,10 @@ impl Drawer {
     pub fn output_size(&self, project: &Project, photo: &str) -> Result<(u32, u32), Fault> {
         let (photo, media) = photo_of(project, photo)?;
         let look = current(photo)?;
-        let (still, _) = self.library.still(media)?;
-        Ok(framing_of(media, &still, &look.frame).output)
+        let picture = self
+            .library
+            .picture(&Wanted::any(media, look.raw.as_ref()))?;
+        Ok(framing_of(media, &picture.still, &look.frame).output)
     }
 
     /// Draw what `request` asks of a photo of `project`. This blocks while its picture is read,
@@ -310,7 +312,16 @@ impl Drawer {
     pub fn draw(&mut self, project: &Project, request: &Request) -> Result<Drawn, Fault> {
         let (photo, media) = photo_of(project, &request.photo)?;
         let look = current(photo)?;
-        let (still, _) = self.library.still(media)?;
+        let draft = request.quality == Quality::Draft;
+        // Of camera raw, developed as large as the level drawn needs, with the settings of the
+        // version; a draft of other settings comes with the matrix that corrects it.
+        let picture = self.library.picture(&Wanted {
+            media,
+            raw: look.raw.as_ref(),
+            level: geometry::level(request.scale, draft, u32::MAX),
+            draft,
+        })?;
+        let still = picture.still;
         let framing = framing_of(media, &still, &look.frame);
         if !request.scale.is_finite() || request.scale <= 0.0 {
             return Err(Fault::params(format!(
@@ -357,11 +368,7 @@ impl Drawer {
         let input = Stage {
             ops: self.colouring.input().to_vec(),
         };
-        let level = geometry::level(
-            request.scale,
-            request.quality == Quality::Draft,
-            still.coarsest(),
-        );
+        let level = geometry::level(request.scale, draft, still.coarsest()).max(still.finest());
         let of = still.level(level);
         let pad = pad_of(&[&input, &grade], framing.units(level));
         let placed = geometry::place(
@@ -394,6 +401,16 @@ impl Drawer {
         }
         let colour = Arc::clone(self.colouring.colour());
         colour.apply_photo(&mut scene, &media.id, self.colouring.input());
+        if let Some(correction) = &picture.correction {
+            // In the working space of photos, before anything else.
+            for layer in &mut scene.layers {
+                layer
+                    .color
+                    .input
+                    .ops
+                    .insert(0, columbina_compose::tone::matrix_op(correction));
+            }
+        }
         scene.luma = self.colouring.luma();
         let bw = matches!(&request.showing, Showing::Look(node) if node.show == Show::Matte);
         let signal = colour.output().signal;
@@ -514,7 +531,10 @@ impl Drawer {
         let (found, media) = photo_of(project, photo)?;
         let look = current(found)?.clone();
         let version = found.version;
-        let (still, stamp) = self.library.still(media)?;
+        let picture = self
+            .library
+            .picture(&Wanted::any(media, look.raw.as_ref()))?;
+        let (still, stamp) = (picture.still, picture.stamp);
         self.colouring.update(&self.gpu, project)?;
         let key = Thumbnailed {
             photo: photo.to_owned(),

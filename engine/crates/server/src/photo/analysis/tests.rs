@@ -769,6 +769,16 @@ fn a_pasted_beauty_layer_is_wanted_and_takes_its_analysis_as_a_change_that_is_no
         wanted(&project, &pasted.done),
         [("p1".to_owned(), key.clone())]
     );
+    // The revision of the paste queues the job of the engine's own for it.
+    let hooks = Hooks {
+        jobs: Arc::new(Jobs::new()),
+        pixels: Arc::new(Store::in_memory()),
+    };
+    after(&hooks, &project, &pasted.done);
+    let queued = hooks
+        .jobs
+        .ask_internal("p1", "analyze", json!({ "key": key }));
+    assert_eq!(queued, "pj1");
     let (hash, _) = cache::write(&store, made(&key, (64, 48))).unwrap();
     assert!(needed(&project, "p1", &key, &store));
     let job = outcome(&project, "p1", &key, &hash, false, &store, json!({}));

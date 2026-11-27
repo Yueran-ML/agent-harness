@@ -15,7 +15,7 @@ import type { EngineEvent, Op, PhotoLayer } from '../src/studio/engine';
 import { photoKey } from '../src/studio/photo/library';
 import {
   bindOf, changedOptions, chosenTool, cursorOf, DEFAULT_OPTIONS, defaultColours, defaultOptions, hardened, layerOf, MASK_HARDNESS, MOST_SIZE,
-  needsLayer, nudged, resized, retargeted, takesTarget, TOOL_KINDS, TOOL_NAMES, toolKey, type ChosenLayer,
+  needsLayer, nudged, resized, retargeted, takesTarget, TOOL_KINDS, TOOL_NAMES, toolKey, withOptions, type ChosenLayer,
 } from '../src/studio/photo/tools/tools';
 import { chosenLayerOf, usePhotoTool } from '../src/studio/photo/tools/usePhotoTool';
 
@@ -113,7 +113,8 @@ describe('what the tools work out', () => {
     const brush = chosenTool('brush', {});
     expect(retargeted(brush, 'mask')).toEqual({ ...brush, target: 'mask', options: { ...brush.options, hardness: MASK_HARDNESS } });
     // A hardness set by hand is kept.
-    const set = { ...brush, options: { ...brush.options, hardness: 0.7 } };
+    const set = withOptions(brush, { hardness: 0.7 });
+    expect(set.options).toEqual({ ...DEFAULT_OPTIONS.brush, hardness: 0.7 });
     expect(retargeted(set, 'mask').options).toEqual(set.options);
     expect(retargeted(brush, 'pixels')).toBe(brush);
   });

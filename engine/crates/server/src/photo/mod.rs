@@ -8,6 +8,8 @@
 //! - [`geometry`]: where the pixels of a photo come from, worked out without the card: its
 //!   orientation and frame, the size it is drawn at, its tiles, the level of its pyramid that is
 //!   read, and what a view of it draws.
+//! - [`lens`]: the lens corrections and the Transform of a version, done to its picture before
+//!   its frame, and what `photo.lens` tells of the lens of a photo.
 //! - [`colour`]: the project's colour management and the grades of photos, made ready on a card.
 //! - [`draw`]: an area of a photo drawn ([`Drawer::draw`]) and read back for an export
 //!   ([`Drawer::draw_area`]), and its thumbnail ([`Drawer::thumbnail`]).
@@ -41,6 +43,7 @@ pub mod compare;
 pub mod draw;
 pub mod export;
 pub mod geometry;
+pub mod lens;
 pub mod monitor;
 pub mod still;
 #[cfg(test)]

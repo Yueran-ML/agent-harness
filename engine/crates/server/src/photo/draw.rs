@@ -377,8 +377,18 @@ impl Drawer {
             height: area.height,
             ..Scene::default()
         };
+        let corrected = super::lens::correction(media, &still, look);
         if let Some(placed) = &placed {
-            let picture = Arc::new(still.part(level, placed.source, placed.mirror));
+            let picture = Arc::new(match &corrected {
+                Some(correction) => super::lens::corrected_part(
+                    &still,
+                    level,
+                    placed.source,
+                    placed.mirror,
+                    correction,
+                ),
+                None => still.part(level, placed.source, placed.mirror),
+            });
             scene.layers.push(SceneLayer {
                 color: LayerColor {
                     coding: YuvCoding::of_native(&picture),

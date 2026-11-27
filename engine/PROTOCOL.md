@@ -3471,6 +3471,63 @@ of the photo drawn at that size (`{"reason": "area"}`), an area larger than the 
 once, which is drawn in tiles (`{"reason": "size"}`), and a photo whose current version is not
 one of its versions (`{"reason": "version"}`).
 
+### Lens corrections
+
+A version of a photo may hold `lens`, its lens corrections and the Transform of its perspective,
+as Lightroom's Lens Corrections and Transform panels have them; it is written only where it is
+set, and a version without it (or whose settings change nothing) is drawn to the bit as before.
+`set_photo_lens {"photo", "lens"}` sets it on the current version, whole, or takes it away
+(`null`, or left out); out of its ranges it is refused (`out_of_range`, `lens`).
+
+```
+"lens": {
+  "profile": {"kind": "auto"} | {"kind": "none"} | {"kind": "named", "maker": "Canon", "model": "Canon EF 24-105mm f/4L IS USM"},
+  "distortion": 1.0, "tca": 1.0, "vignetting": 1.0,
+  "manual_distortion": 0.0, "manual_vignetting": 0.0,
+  "transform": {"vertical": 0.0, "horizontal": 0.0, "rotate": 0.0, "scale": 1.0, "aspect": 0.0}
+}
+```
+
+- `profile`: `auto` takes the profile of the database of Lensfun that the photo's file leads to,
+  else what a DNG holds (its `WarpRectilinear` and `FixVignetteRadial` opcodes); `named` the
+  lens of the database of that maker and model (none where it is not installed); `none` none.
+- `distortion`, `tca`, `vignetting`: how much of the profile's corrections is done, 0 to 2 (1 as
+  measured). `manual_distortion` (more than 0 takes out barrel distortion) and
+  `manual_vignetting` (more than 0 lightens the corners): -1 to 1.
+- `transform`: `vertical` and `horizontal` perspective and `aspect` -1 to 1, `rotate` -10 to 10
+  degrees clockwise, `scale` 0.5 to 1.5; about the middle of the picture as it is shown (turned
+  and flipped as its media and its frame say).
+
+The corrections are done to the picture that the version starts from, before its frame (crop,
+straightening, turns): each pixel of the corrected picture is read from where the Transform
+taken back, one's own distortion, the profile's distortion and its TCA of red and blue say it
+comes from, times the gains of the profile's vignetting taken out and one's own; what comes from
+outside the picture is transparent. The picture keeps its size, so the frame is of the same
+pixels. Distortion and TCA are in units of half the shorter side of the picture of the camera
+the lens was measured on, vignetting in half its diagonal; a picture of another crop factor
+(the database's for its camera, else what its focal length in 35 mm film says) or aspect is
+scaled to them.
+
+**The database** is the XML of Lensfun (version 2), every `*.xml` of the folder `lensfun` of the
+app's resources (beside the folder of the engine's program) and then of `lensfun` in
+`COLUMBINA_HOME` (`~/.columbina/lensfun`), whose files win; or of the absolute folders that
+`COLUMBINA_LENSFUN` names. It is read once, when it is first wanted. A camera is found by the
+`Make` and `Model` of the EXIF, without case; a lens by its `LensModel`, by the words of its name
+(the maker's taken out), the numbers of both the same, among the lenses of the camera's mount
+and those it takes (`compat`); a camera with a fixed lens finds it by its own mount. Distortion
+and TCA are interpolated linearly between the focal lengths measured, vignetting in focal length,
+in stops of aperture and in the inverse of the distance.
+
+`photo.lens {"photo"}` tells what is known of the lens of a photo, of the media its current
+version is drawn from: `database` (whether any profile is installed), what its file says
+(`camera`, `lens`, `focal_length`, `aperture`, `distance`, and `missing`, those of `camera`,
+`lens`, `focal_length`, `aperture` and `distance` that it does not say), the profile that `auto`
+takes (`found`), what a DNG holds (`embedded`: `distortion`, `tca` where its warp has a plane for
+each colour, `vignetting`), and `profiles` to choose from, at most 500: the matches first, then the
+calibrated lenses of the camera's mounts, each `{maker, model, distortion, tca, vignetting}`.
+EXIF is read from JPEG, PNG, WebP, HEIF, TIFF and the raw files that are TIFFs (DNG, NEF, CR2,
+ARW, PEF…), ORF and RW2, and the JPEG of a RAF; of a CR3 nothing is read.
+
 ### Exporting photos
 
 `photo.export` writes photos into a folder as files, each drawn whole, graded and framed by its

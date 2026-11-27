@@ -1877,6 +1877,7 @@ async fn dispatch(
         "timeline.thumbnail" => timeline_thumbnail(engine, connection, id, params).await,
         "photo.thumbnail" => photo_thumbnail(engine, connection, id, params).await,
         "photo.preset_thumbnails" => photo_preset_thumbnails(engine, connection, id, params).await,
+        "photo.lens" => photo_lens(engine, connection, id, params).await,
         "photo.export" => photo_export(engine, connection, id, method, params).await,
         "viewer.photo" => {
             let project = engine.state.lock().await.history.snapshot();
@@ -2545,6 +2546,26 @@ async fn photo_preset_thumbnails(
     })
     .await
     .map_err(|error| Fault::new(rpc::CANNOT_READ, error.to_string()))??;
+    Ok(match connection.queue(rpc::result_line(id, &result)) {
+        Ok(()) => Reply::Queued,
+        Err(refused) => Reply::Refused(refused),
+    })
+}
+
+/// `photo.lens`: what is known of the lens of a photo, for its Lens section
+/// (`crate::photo::lens::info`): its file read off the lock.
+async fn photo_lens(
+    engine: &Engine,
+    connection: &Connection,
+    id: &RawValue,
+    params: Option<&RawValue>,
+) -> Result<Reply, Reply> {
+    let asked = crate::photo::lens::Asked::read(params)?;
+    let project = engine.state.lock().await.history.snapshot();
+    let result =
+        tokio::task::spawn_blocking(move || crate::photo::lens::info(&project, &asked))
+            .await
+            .map_err(|error| Fault::new(rpc::CANNOT_READ, error.to_string()))??;
     Ok(match connection.queue(rpc::result_line(id, &result)) {
         Ok(()) => Reply::Queued,
         Err(refused) => Reply::Refused(refused),

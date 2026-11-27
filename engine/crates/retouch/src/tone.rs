@@ -11,7 +11,7 @@
 //! enough (48 pixels), and the masks themselves are the caller's: these take what the analysis
 //! of a face gives, made into planes of the plane's size.
 
-use crate::{channel, filter, oklab, quantile, same_size, smoothstep, weighed, Plane};
+use crate::{channel, filter, oklab, quantile, same_size, smoothstep, unit, weighed, Plane};
 
 /// Brightening raises the skin by the curve of β = 1 + this × v.
 const BETA: f32 = 4.0;
@@ -241,15 +241,6 @@ pub fn catchlights(lab: &mut Plane<[f32; 3]>, eye: &Plane<f32>) {
         let over = l - knee;
         let compressed = knee + over / (1.0 + over / KNEE);
         pixel[0] = (1.0 - m) * l + m * compressed;
-    }
-}
-
-/// A mask's value held to 0..=1, 0 for no number.
-fn unit(m: f32) -> f32 {
-    if m.is_nan() {
-        0.0
-    } else {
-        m.clamp(0.0, 1.0)
     }
 }
 

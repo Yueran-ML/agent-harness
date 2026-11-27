@@ -19,6 +19,8 @@
 //! - [`redeye`]: the red pupil within a box found, grown and made a dark grey.
 //! - [`tone`]: the beauty layer's brighten skin, bright eyes and white teeth, with the sclera
 //!   found by its colour and catchlights compressed.
+//! - [`skin`]: how much of a face the face-skin mask covers, and the mask made of the person's
+//!   own colour of skin where it covers too little.
 //!
 //! # Conventions
 //!
@@ -50,6 +52,7 @@ pub mod heal;
 pub mod inpaint;
 pub mod oklab;
 pub mod redeye;
+pub mod skin;
 pub mod smooth;
 pub mod tone;
 
@@ -70,6 +73,15 @@ pub(crate) fn channel(plane: &Plane<[f32; 3]>, index: usize) -> Plane<f32> {
         width: plane.width,
         height: plane.height,
         data: plane.data.iter().map(|pixel| pixel[index]).collect(),
+    }
+}
+
+/// A mask's value held to 0..=1, 0 for no number.
+pub(crate) fn unit(m: f32) -> f32 {
+    if m.is_nan() {
+        0.0
+    } else {
+        m.clamp(0.0, 1.0)
     }
 }
 
@@ -111,7 +123,7 @@ pub(crate) fn weighed(lab: &Plane<[f32; 3]>, index: usize, mask: &Plane<f32>) ->
     lab.data
         .iter()
         .zip(&mask.data)
-        .map(|(pixel, &m)| (pixel[index], m.clamp(0.0, 1.0)))
+        .map(|(pixel, &m)| (pixel[index], unit(m)))
         .collect()
 }
 

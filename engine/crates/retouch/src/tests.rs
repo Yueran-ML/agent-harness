@@ -698,3 +698,68 @@ fn catchlights_keep_the_order_of_lightness_and_stay_below_one() {
         "the catchlights are still apart"
     );
 }
+
+// ---------------------------------------------------------------------------------------------
+// Skin
+// ---------------------------------------------------------------------------------------------
+
+/// The mean of a plane over the square [from, to) × [from, to).
+fn mean_over(plane: &Plane<f32>, from: u32, to: u32) -> f32 {
+    let (mut sum, mut count) = (0.0, 0.0);
+    for y in from..to {
+        for x in from..to {
+            sum += plane.data[(y * plane.width + x) as usize];
+            count += 1.0;
+        }
+    }
+    sum / count
+}
+
+/// A face of 40 × 40: skin of a = 0.04, b = 0.03 with a little noise, and a far colour (green
+/// and yellow) over the square [20, 26) × [20, 26).
+fn face_of_skin() -> Plane<[f32; 3]> {
+    let mut rng = Rng(5);
+    plane(40, 40, |x, y| {
+        let (a, b) = (rng.range(-0.005, 0.005), rng.range(-0.005, 0.005));
+        if in_square(x, y, 20, 26) {
+            [0.6, -0.08, 0.09]
+        } else {
+            [0.7, 0.04 + a, 0.03 + b]
+        }
+    })
+}
+
+#[test]
+fn the_skin_fallback_weighs_the_persons_own_colour_above_a_far_one() {
+    let lab = face_of_skin();
+    let oval = plane(40, 40, |x, y| f32::from(u8::from(in_square(x, y, 5, 35))));
+    let features = plane(40, 40, |_, _| 0.0_f32);
+    let no_cheeks = plane(40, 40, |_, _| 0.0_f32);
+    // The mask took a strip of 10 × 30 pixels of skin: more than enough to model the colour on.
+    let taken = plane(40, 40, |x, y| {
+        f32::from(u8::from(in_square(x, y, 5, 35) && x < 15))
+    });
+    let mask = skin::fallback(&lab, &oval, &features, &taken, &no_cheeks, 30.0);
+    let own = mean_over(&mask, 27, 33);
+    let far = mean_over(&mask, 21, 25);
+    assert!(own > 0.5, "the person's own colour weighs {own}");
+    assert!(far < 0.05, "the far colour weighs {far}");
+    assert!(mask.data[2 * 40 + 2] < 1e-3, "nothing outside the oval");
+    // A mask that took fewer than 200 pixels, of the far colour: the cheeks are modelled instead.
+    let few = plane(40, 40, |x, y| f32::from(u8::from(in_square(x, y, 21, 25))));
+    let cheeks = plane(40, 40, |x, y| f32::from(u8::from(in_square(x, y, 27, 34))));
+    let mask = skin::fallback(&lab, &oval, &features, &few, &cheeks, 30.0);
+    assert!(mean_over(&mask, 27, 33) > 0.5);
+    assert!(mean_over(&mask, 21, 25) < 0.05);
+}
+
+#[test]
+fn coverage_is_the_share_of_the_oval_without_its_features_that_the_mask_takes() {
+    let oval = plane(20, 10, |_, _| 1.0_f32);
+    let features = plane(20, 10, |x, _| if x < 10 { 1.0 } else { 0.0 });
+    // All the features and 3 rows of the 10 columns left: 30 of the 100 pixels counted.
+    let mask = plane(20, 10, |x, y| if x < 10 || y < 3 { 1.0 } else { 0.0 });
+    assert!((skin::coverage(&mask, &oval, &features) - 0.3).abs() < 1e-6);
+    let no_oval = plane(20, 10, |_, _| 0.0_f32);
+    assert_eq!(skin::coverage(&mask, &no_oval, &features), 0.0);
+}

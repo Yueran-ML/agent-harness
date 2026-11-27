@@ -9,7 +9,8 @@
 //!   library where its own is missing or fails, and the state says so. A library is probed for
 //!   its version before it is loaded (`ort::util::probe`), and one older than 1.24 is refused.
 //!   No other call of `ort` comes before it: any would load `onnxruntime.dll` from the system's
-//!   path and panic where there is none. A panic of the loading is caught and told.
+//!   path and panic where there is none. A panic of the loading, or of a run, is caught and
+//!   told. The environment sends no telemetry.
 //! - `ort` allows one library and one environment for the whole process: the first loaded stays
 //!   until the engine restarts, so a device chosen afterwards takes the next start
 //!   ([`Runtime::set_wanted`] says so).

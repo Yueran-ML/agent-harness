@@ -13,6 +13,10 @@ use crate::rpc::Fault;
 
 /// The field of a reshape layer, and what its checks found (§13.4.4, §13.4.5).
 #[derive(Clone, Debug)]
+#[allow(
+    dead_code,
+    reason = "made and read by the reshape layer's work package, which writes this file whole"
+)]
 pub struct ReshapeField {
     /// The backward map over the whole picture, the corners of cells of `FIELD_CELL` pixels.
     pub field: columbina_warp::Field,

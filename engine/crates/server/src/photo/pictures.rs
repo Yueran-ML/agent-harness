@@ -4,6 +4,16 @@
 //! it, as display sRGB from 0 to 1 (linear Rec.2020 to the primaries of Rec.709, the transfer of
 //! sRGB, clipped), with the affine that takes a pixel of it back to the picture's pixels; and the
 //! colours of display sRGB taken to linear Rec.2020 and back.
+//!
+//! The jobs of inference, the selections and the tools of the next wave call these.
+
+#![cfg_attr(
+    not(test),
+    allow(
+        dead_code,
+        reason = "the jobs and the tools of the next wave call these"
+    )
+)]
 
 use columbina_model::layers::Affine;
 use columbina_pixels::{Plane, Rect};
@@ -130,8 +140,7 @@ fn level_for(picture: (u32, u32), long: u32) -> u32 {
 
 /// The background of the current version of `parts` (no layer, `until` none), or the composite
 /// below layer `until`, upright, at the pyramid level whose long side is nearest `long` and no
-/// larger: the level's own pixels ([`resampled`] makes it `long` exactly, where a model asks for
-/// that).
+/// larger: the level's own pixels, which a model resamples to its own input.
 ///
 /// # Errors
 /// There is no such photo, its picture cannot be read, or a layer cannot be drawn.
@@ -164,42 +173,6 @@ pub fn display_plane(
         to_picture,
         upright,
     })
-}
-
-/// `pictured` made `long` pixels on its longer side, bilinearly, its affine with it.
-#[must_use]
-#[allow(
-    clippy::cast_possible_truncation,
-    clippy::cast_sign_loss,
-    reason = "sides of a picture, from 1"
-)]
-pub fn resampled(pictured: &Pictured, long: u32) -> Pictured {
-    let (width, height) = (pictured.plane.width.max(1), pictured.plane.height.max(1));
-    let ratio = f64::from(long.max(1)) / f64::from(width.max(height));
-    let made = (
-        (f64::from(width) * ratio).round().max(1.0) as u32,
-        (f64::from(height) * ratio).round().max(1.0) as u32,
-    );
-    let (sx, sy) = (
-        f64::from(width) / f64::from(made.0),
-        f64::from(height) / f64::from(made.1),
-    );
-    let mut plane = Plane::new(made.0, made.1, [0.0_f32; 3]);
-    for y in 0..made.1 {
-        for x in 0..made.0 {
-            let at = (
-                (f64::from(x) + 0.5) * sx - 0.5,
-                (f64::from(y) + 0.5) * sy - 0.5,
-            );
-            *plane.at_mut(x, y) = between(&pictured.plane, at);
-        }
-    }
-    let scaled = Affine([sx, 0.0, 0.0, sy, 0.0, 0.0]);
-    Pictured {
-        plane,
-        to_picture: scaled.then(&pictured.to_picture),
-        upright: pictured.upright,
-    }
 }
 
 /// `plane` at `at` of its own pixels (pixel `(i, j)` at `(i, j)`), by the four about it, its edge

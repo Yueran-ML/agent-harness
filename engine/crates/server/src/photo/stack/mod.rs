@@ -278,6 +278,13 @@ impl LegsMap {
     /// The point of the grown picture that shows point `stored` of the picture: the inverse of
     /// [`LegsMap::picture_of_grown`] (its rows are monotonic).
     #[must_use]
+    #[cfg_attr(
+        not(test),
+        allow(
+            dead_code,
+            reason = "the marks of the tools take picture points to the grid by it"
+        )
+    )]
     pub fn grown_of_picture(&self, stored: (f64, f64)) -> (f64, f64) {
         let up = self.upright.apply(stored, self.picture_f());
         let up = (up.0, self.rows.grown_of(up.1));
@@ -744,6 +751,13 @@ pub fn composite_until(
 ///
 /// # Errors
 /// There is no such photo, its picture cannot be read, or an adjustment layer cannot be drawn.
+#[cfg_attr(
+    not(test),
+    allow(
+        dead_code,
+        reason = "the merge of layers (a job of the next wave) calls it"
+    )
+)]
 pub fn apply_layers(
     parts: &mut StackParts<'_>,
     base: Plane<[f32; 4]>,

@@ -371,6 +371,9 @@ _GRADE_EDITS = {
     "paste_value",
     "paste_node",
 }
+_PHOTO_EDITS = {"set_photo_basic", "paste_photo_settings"}
+"""The edits of photos, which the fake works out into nothing: it keeps no node of the Photo tab
+of a grade, and no settings of photos to paste."""
 _PLACING = {
     "insert",
     "overwrite",
@@ -3012,6 +3015,8 @@ class Fake:
         name = edit.get("edit")
         if name in _GRADE_EDITS:
             return self._grade_worked(edit, names, index)
+        if name in _PHOTO_EDITS:
+            return []
         if name not in _EDITS:
             message = f"there is no edit {name}"
             raise RefusedError(-32602, message, {"index": index, "reason": "unknown_edit"})
@@ -3253,6 +3258,8 @@ class Fake:
     def _grade_of(self, target: dict[str, Any], index: int) -> dict[str, Any]:
         """The grade that a target names, in the project."""
         level = target.get("level")
+        if level in ("photo", "layer"):
+            return self._photo_grade(target, index)
         if level in ("pre_clip", "post_clip"):
             group = self._group(target.get("group"), index)
             return cast("dict[str, Any]", group["pre" if level == "pre_clip" else "post"])
@@ -3261,6 +3268,26 @@ class Fake:
             return cast("dict[str, Any]", timeline.setdefault("grade", _empty_grade()))
         clip = self._found_clip(target.get("timeline"), target.get("clip"), index)
         return cast("dict[str, Any]", clip.setdefault("grade", _empty_grade()))
+
+    def _photo_grade(self, target: dict[str, Any], index: int) -> dict[str, Any]:
+        """The grade of the current version of a photo, or of an adjustment layer of it."""
+        photos = cast("list[dict[str, Any]]", self.project.get("photos", []))
+        id = target.get("photo")
+        photo = next((one for one in photos if one["id"] == id), None)
+        if photo is None:
+            raise self._refused(index, "missing", f"there is no photo {id}", what="photo", id=id)
+        look = cast("dict[str, Any]", photo["versions"][photo["version"]])
+        if target.get("level") == "photo":
+            return cast("dict[str, Any]", look.setdefault("grade", _empty_grade()))
+        layers = cast("list[dict[str, Any]]", look.get("layers", []))
+        layer = next((one for one in layers if one["id"] == target.get("layer")), None)
+        if layer is None:
+            message = f"photo {id} has no layer {target.get('layer')}"
+            raise self._refused(index, "missing", message, what="layer", id=target.get("layer"))
+        if layer["content"]["kind"] != "adjust":
+            message = f"layer {layer['id']} is no adjustment layer"
+            raise self._refused(index, "out_of_range", message, what="layer_grade")
+        return cast("dict[str, Any]", layer["content"]["grade"])
 
     def _graded(self, op: dict[str, Any], names: dict[str, str], index: int) -> None:
         """Apply an operation of grades or groups."""

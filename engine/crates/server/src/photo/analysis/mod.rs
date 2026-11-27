@@ -250,10 +250,6 @@ pub fn analyse(
 /// There is no such photo or picture (`missing`), a picture cannot be drawn (`picture`), a model
 /// cannot run (`model`), the job is cancelled (`cancelled`), or the analysis cannot be stored
 /// (`pixels`).
-#[allow(
-    dead_code,
-    reason = "called by the jobs of beauty and skin, which wave 3 writes"
-)]
 pub fn ensure(
     context: &mut JobContext<'_>,
     photo: &str,
@@ -474,7 +470,6 @@ pub(crate) fn outcome(
 
 /// The face outlines (`mesh::OVAL`) of an analysis, in pixels of the picture: what the `faces`
 /// tool draws. A face whose mesh lacks a point of the oval has none.
-#[allow(dead_code, reason = "called by the tool faces, which W3-09 writes")]
 #[must_use]
 pub fn outlines(analysis: &Analysis) -> Vec<Vec<[f64; 2]>> {
     analysis

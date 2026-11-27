@@ -3893,7 +3893,7 @@ fn read(path: &str) -> Result<Media, MediaError> {
 /// of `CinemaDNG` that it is of, from its first frame, at `rate` where its frames say none, and
 /// shown by the name of the sequence; with `stills`, the raw file of a camera (a DNG among them)
 /// is a still.
-fn read_as(
+pub(crate) fn read_as(
     path: &str,
     rate: Option<columbina_model::Rate>,
     stills: bool,

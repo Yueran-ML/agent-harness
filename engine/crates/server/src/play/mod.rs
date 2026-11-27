@@ -225,7 +225,13 @@ impl Transport {
         self.orders.lock().await
     }
 
+    /// The selection of the windows bound on the view of the timeline monitor (`window.bind`):
+    /// told to the timeline's worker, and to the photo monitor, which draws the controls of the
+    /// windows of a photo's grade over the photo that it shows in place of the timeline.
     pub fn window(&self, update: crate::window::Update) {
+        if let Some(photo) = &self.photo {
+            photo.window(update.clone());
+        }
         if let Some(timeline) = &self.timeline {
             timeline.window(update);
         }
@@ -243,6 +249,23 @@ impl Transport {
             .as_ref()
             .ok_or_else(|| crate::window::refused("monitor"))?
             .freeze_at(timeline, revision, frame, capture)
+    }
+
+    /// As [`Transport::freeze_at`], of the photo that the timeline monitor shows in place of its
+    /// timeline: a photo has no playhead, so its picture is presented again, frozen for capture
+    /// `capture`, and the receiver is told once it is handed to the view.
+    ///
+    /// # Errors
+    /// The engine has no photo monitor (headless), or it has stopped (`refused`, `monitor`).
+    pub fn freeze_photo(
+        &self,
+        capture: u64,
+    ) -> Result<tokio::sync::oneshot::Receiver<Result<(), Fault>>, Fault> {
+        self.photo
+            .as_ref()
+            .ok_or_else(|| crate::window::refused("monitor"))?
+            .freeze(capture)
+            .map_err(|_| crate::window::refused("monitor"))
     }
     #[allow(
         clippy::too_many_arguments,
@@ -305,11 +328,25 @@ impl Transport {
                 library: photos,
                 places: luts,
                 view: viewer.slot(Monitor::Timeline),
+                frames: viewer.frames.clone(),
                 held,
                 scopes: scopes.clone(),
                 release: Arc::new(move || shown.redraw()),
             })
         });
+        // A surface or a card lost forgets the frames that the view of the timeline monitor was
+        // handed (`Registry::invalidate`): the timeline's frame and the photo shown in its place
+        // are each handed to it again.
+        if let (Some(shown), Some(photo)) = (&timeline, &photo) {
+            let (shown, photo) = (shown.clone(), photo.clone());
+            viewer.frames.redraw_on_invalidate(
+                Monitor::Timeline,
+                Arc::new(move || {
+                    shown.redraw();
+                    photo.redraw();
+                }),
+            );
+        }
         let multicam = multicam::Shown {
             view: viewer.slot(Monitor::Source),
             held: source.view_held(),

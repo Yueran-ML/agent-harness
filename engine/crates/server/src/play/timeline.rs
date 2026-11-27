@@ -2602,6 +2602,7 @@ impl Worker {
             frozen: self.frozen,
             highlight,
             fusion: fused,
+            photo: None,
         };
         if let Some(canvas) = span {
             self.cache.put_span(canvas);

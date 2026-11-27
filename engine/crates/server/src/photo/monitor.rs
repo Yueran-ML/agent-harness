@@ -29,6 +29,14 @@
 //! Photo page crops it, so that the page draws the crop box over the whole canvas
 //! (`view.overlay`); or compared with a look before it, the two drawn whole and fitted to the
 //! view, which is then handed a picture of its own size, and the scopes the photo alone.
+//!
+//! Each picture of the photo shown as it is is handed to the view tagged with the frame that it
+//! is (`crate::presentation`), as the timeline's worker hands its frames, and with the controls
+//! of the windows of the photo's grade that are bound on the view (`window.bind`) drawn over it
+//! ([`frames`]): the Window controls of the Color page are drawn and edited on photos as on
+//! clips.
+
+mod frames;
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc, Arc, Mutex, MutexGuard, PoisonError};
@@ -127,6 +135,16 @@ enum Order {
     Highlight(Option<Highlight>, oneshot::Sender<Value>),
     Preview(Option<Preview>, oneshot::Sender<Value>),
     Shown(oneshot::Sender<Result<Shown, Fault>>),
+    /// The selection of the windows bound on the view (`window.bind`), or none: the controls
+    /// drawn over the photo follow it, handed to the view again without a new picture of the
+    /// photo where the selection alone changed.
+    Window(crate::window::Update),
+    /// Hand the view the picture shown again, frozen for capture `capture` of a window control
+    /// (a photo has no playhead to freeze), and say so once it is handed.
+    Freeze {
+        capture: u64,
+        reply: oneshot::Sender<Result<(), Fault>>,
+    },
     Stop,
 }
 
@@ -162,6 +180,9 @@ pub struct Parts {
     pub places: LutPlaces,
     /// The view of the timeline monitor.
     pub view: ViewSlot,
+    /// Where the frames handed to that view are registered, shared with the timeline's worker
+    /// (`viewer.frames`).
+    pub frames: crate::presentation::Registry,
     /// Shared with the timeline's worker: set while a photo is shown, when it hands its view
     /// nothing and tells its scopes nothing.
     pub held: Arc<AtomicBool>,
@@ -189,6 +210,7 @@ impl Monitor {
             library: parts.library,
             places: parts.places,
             view: parts.view,
+            windows: frames::Windows::new(parts.frames),
             held: parts.held,
             scopes: parts.scopes,
             release: parts.release,
@@ -330,6 +352,24 @@ impl Monitor {
         receiver.await.map_err(|_| stopped())?
     }
 
+    /// The selection of the windows bound on the view changed (`window.bind`, a drag, a project
+    /// change, `window.unbind`): the controls drawn over the photo follow it. It never blocks.
+    pub fn window(&self, update: crate::window::Update) {
+        let _ = self.send(Order::Window(update));
+    }
+
+    /// Hand the view the picture of the photo shown again, frozen for capture `capture` of a
+    /// window control (`window.input` down on a photo arms so); the receiver is told once it is
+    /// handed to the view, or why it is not. It never blocks.
+    ///
+    /// # Errors
+    /// The monitor has stopped.
+    pub fn freeze(&self, capture: u64) -> Result<oneshot::Receiver<Result<(), Fault>>, Fault> {
+        let (reply, receiver) = oneshot::channel();
+        self.send(Order::Freeze { capture, reply })?;
+        Ok(receiver)
+    }
+
     /// End its thread.
     pub fn stop(&self) {
         let _ = self.send(Order::Stop);
@@ -343,6 +383,8 @@ struct Worker {
     library: Library,
     places: LutPlaces,
     view: ViewSlot,
+    /// The frames handed to the view and the controls of the windows drawn over them.
+    windows: frames::Windows,
     held: Arc<AtomicBool>,
     scopes: Scopes,
     release: Arc<dyn Fn() + Send + Sync>,
@@ -398,6 +440,9 @@ impl Worker {
             };
             let mut orders: Vec<Order> = first.into_iter().collect();
             orders.extend(self.inbox.try_iter());
+            // The controls of the windows to be handed to the view again, and the freezes asked.
+            let mut overlaid = false;
+            let mut frozen = Vec::new();
             let mut draw: Option<Quality> = None;
             let want = |draw: &mut Option<Quality>, quality: Quality| {
                 *draw = Some(match (*draw, quality) {
@@ -477,11 +522,17 @@ impl Worker {
                     Order::Shown(reply) => {
                         let _ = reply.send(self.shown());
                     }
+                    Order::Window(update) => overlaid |= self.take_window(update),
+                    Order::Freeze { capture, reply } => {
+                        self.windows.freeze(capture);
+                        frozen.push(reply);
+                    }
                 }
             }
             if draw.is_none() && self.sharp_at.is_some_and(|at| Instant::now() >= at) {
                 draw = Some(Quality::Sharp);
             }
+            let presents = self.windows.presents();
             if let Some(quality) = draw {
                 if self.photo.is_some() {
                     if let Err(error) = self.draw(quality) {
@@ -495,6 +546,7 @@ impl Worker {
                     self.sharp_at = None;
                 }
             }
+            self.answer_window(presents, overlaid, frozen);
         }
     }
 
@@ -567,6 +619,7 @@ impl Worker {
         self.sharp_at = None;
         self.current = None;
         self.shown_photo = None;
+        self.windows.forget();
         self.viewed.clear();
         self.shows = Shows::default();
         self.compared.clear();
@@ -625,6 +678,9 @@ impl Worker {
         let (Some(photo), Some(project)) = (self.photo.clone(), self.project.clone()) else {
             return Ok(());
         };
+        // The project as the session holds it, which the frame presented is of, before a Live
+        // Preview, the crop tool or a preset tried changes what is drawn.
+        let kept = Arc::clone(&project);
         let gpu = self
             .graphics
             .gpu()
@@ -738,29 +794,30 @@ impl Worker {
             let slot = lock(&self.view);
             if let Some(view) = slot.as_ref() {
                 view.set_content(crate::managed::content(&output_colour));
-                let area = drawn.area;
-                let per = seen.scale;
-                let region = Region {
-                    picture,
-                    rect: [
-                        f64::from(area.x) / per,
-                        f64::from(area.y) / per,
-                        f64::from(area.width) / per,
-                        f64::from(area.height) / per,
-                    ],
-                };
-                if let Err(error) = view.present_texture_region(
-                    Arc::clone(viewed.texture()),
-                    Arc::clone(&gpu),
-                    None,
-                    region,
-                ) {
-                    log(
-                        "transport_error",
-                        &json!({"monitor": "photo", "message": error.to_string()}),
-                    );
-                }
             }
+        }
+        let area = drawn.area;
+        let per = seen.scale;
+        let region = Region {
+            picture,
+            rect: [
+                f64::from(area.x) / per,
+                f64::from(area.y) / per,
+                f64::from(area.width) / per,
+                f64::from(area.height) / per,
+            ],
+        };
+        // Tagged with the frame that it is, where the photo is shown as it is, and with the
+        // controls of the windows bound drawn over it.
+        let frame = self.photo_frame(&kept, &photo, picture, scale, region.rect);
+        if let Err(error) = self
+            .windows
+            .present(&self.view, &gpu, &viewed, region, frame)
+        {
+            log(
+                "transport_error",
+                &json!({"monitor": "photo", "message": error.message}),
+            );
         }
         self.scopes.signal(ViewMonitor::Timeline, drawn.signal);
         self.scopes.shown(
@@ -877,6 +934,9 @@ impl Worker {
             out
         };
         let output_colour = colour.output();
+        // A comparison is no frame of the photo: it is handed to the view untagged, and no window
+        // is drawn or edited on it.
+        self.windows.forget();
         {
             let slot = lock(&self.view);
             if let Some(view) = slot.as_ref() {

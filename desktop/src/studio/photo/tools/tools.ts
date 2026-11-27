@@ -84,15 +84,15 @@ export function hasOption(kind: ToolKind, name: string): boolean {
 }
 
 /** The brush, the eraser, the fill and the gradient paint into the pixels of a layer or into its mask (`target`). */
-const TARGETED: ReadonlySet<ToolKind> = new Set(['brush', 'eraser', 'fill', 'gradient']);
+const TARGETED: ReadonlySet<ToolKind> = new Set<ToolKind>(['brush', 'eraser', 'fill', 'gradient']);
 /** The tools that work on the layer chosen in the Layers panel, and cannot be bound without one (§7.7). */
-const ON_A_LAYER: ReadonlySet<ToolKind> = new Set(['brush', 'eraser', 'fill', 'gradient', 'move', 'transform']);
+const ON_A_LAYER: ReadonlySet<ToolKind> = new Set<ToolKind>(['brush', 'eraser', 'fill', 'gradient', 'move', 'transform']);
 /** The tools that paint into the Retouch layer: the one chosen where it is a pixel layer, else the engine's (§7.7). */
-const RETOUCHING: ReadonlySet<ToolKind> = new Set(['heal', 'spot_heal', 'clone', 'patch', 'red_eye', 'remove']);
+const RETOUCHING: ReadonlySet<ToolKind> = new Set<ToolKind>(['heal', 'spot_heal', 'clone', 'patch', 'red_eye', 'remove']);
 /** The tools that select. */
-const SELECTING: ReadonlySet<ToolKind> = new Set(['marquee', 'lasso', 'wand', 'ai_select']);
+const SELECTING: ReadonlySet<ToolKind> = new Set<ToolKind>(['marquee', 'lasso', 'wand', 'ai_select']);
 /** The tools whose options have colours, which D sets back. */
-const COLOURED: ReadonlySet<ToolKind> = new Set(['brush', 'fill', 'gradient']);
+const COLOURED: ReadonlySet<ToolKind> = new Set<ToolKind>(['brush', 'fill', 'gradient']);
 
 /** Whether a tool paints into the pixels of a layer or into its mask, as `target` says. */
 export function takesTarget(kind: ToolKind): boolean {

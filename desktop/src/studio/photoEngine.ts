@@ -7,7 +7,7 @@
  * Coordinates that a client gives are pixels of the photo as it is framed (output pixels), as the agent sees it; a layer, a set
  * of the pixel store, a job and a tool's binding are named by their ids, never by a file.
  */
-import type { PhotoLayer, Qualifier } from './engine';
+import type { PhotoFlag, PhotoLabel, PhotoLayer, Qualifier } from './engine';
 
 /** A colour of a tool, display sRGB 0..1 (the engine takes it to linear Rec.2020); on a mask, black hides and white shows. */
 export type ToolColour = [red: number, green: number, blue: number];
@@ -350,3 +350,36 @@ export interface AiModels { runtime: AiRuntimeState; runtimes: AiRuntimeEntry[];
 export interface AiConfigured { device: AiDevice; restart: boolean }
 /** What `ai.import`, `ai.remove` and `ai.verify` answer: how the model (or runtime) stands now. */
 export interface AiModelStood { state: AiModelState }
+/** What `ai.import` is asked, by the main process alone: the model (or runtime) and the file chosen in the dialog of the system. */
+export interface AiImportParams { model: string; path: string }
+
+// --- What the agent sees of photos (spec §15): methods of the agent's, which the desktop does not call.
+
+/** A rectangle in output pixels, as `photo.look` takes and gives it. */
+export interface OutputArea { x: number; y: number; width: number; height: number }
+/** What `photo.look` is asked: a part of a photo as it is shown (all of it where none is given), its scale, bits and version. */
+export interface PhotoLookParams { photo: string; area?: OutputArea; scale?: number; bits?: 16 | 8; version?: number }
+/** What `photo.look` answers: the part drawn as a PNG (base64), and its figures by channel with the shares clipped. */
+export interface PhotoLooked {
+  photo: string;
+  version: number;
+  width: number;
+  height: number;
+  area: OutputArea;
+  scale: number;
+  bits: 16 | 8;
+  png: string;
+  stats: { min: number[]; mean: number[]; max: number[]; clipped: { shadows: number; highlights: number } };
+}
+/** What `photos.list` is asked: the photos of an album (all where none is named), a page of them. */
+export interface PhotosListParams { album?: string | null; offset?: number; limit?: number }
+/** What `photos.list` answers: the albums, and a page of the photos with what the agent tells of each. */
+export interface PhotosListed {
+  albums: { id: string; name: string; parent?: string; photos: string[] }[];
+  photos: {
+    id: string; media: string; file: string; width: number; height: number; rating: number; flag: PhotoFlag; label: PhotoLabel | null;
+    version: number; versions: number; layers: number; edited: boolean; selection: boolean;
+  }[];
+  total: number;
+  offset: number;
+}

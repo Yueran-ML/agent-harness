@@ -955,3 +955,594 @@ pub fn make(spec: &ToolSpec, _context: &mut ToolContext<'_>) -> Result<Box<dyn T
         drag: None,
     }))
 }
+
+#[cfg(test)]
+pub(crate) mod tests {
+    //! The marquee, and what the selection tools share, held to what they are: the keys held at a
+    //! press choose the mode over the option, and a key that the press held shapes the drag only
+    //! once it is let go and pressed again; Alt draws a drag from its centre and an aspect keeps
+    //! its ratio; the sides of a rectangle lie on whole pixels and an ellipse lies where it is
+    //! dragged; a click drops the selection where it replaces it and asks nothing else; an outline
+    //! is drawn through its corners taken back through the frame, and where the legs bend the
+    //! lines of the output, through points along them taken back through the legs; a line of too
+    //! many points is thinned; the options merge and are refused out of their bounds; and, on a
+    //! card, a marquee dragged on a straightened photo selects the polygon of the picture under
+    //! it, the same selection again asks nothing, and the marquee bound draws its outline while it
+    //! is dragged and commits as it is let go.
+    //!
+    //! The fixtures that the tests of the lasso and the magic wand use are here too ([`event`],
+    //! [`begun`], [`Fixture`]).
+    //!
+    //! The tests that draw need a graphics card (or the software adapter of the system): without
+    //! one they are skipped, as the photos' are (`columbina_compose::gpu_for_tests`).
+    //!
+    //! Bounds of this file that are guesses until the tests run:
+    //!
+    //! | bound | test | why it is a guess |
+    //! |---|---|---|
+    //! | 1e-6 of a pixel between a corner taken to the picture by `select` and by the frame | `a_marquee_dragged_on_a_straightened_photo_selects_the_polygon_of_the_picture_under_it` | the two ways back through the frame differ in their last bits |
+    //! | 1e-9 of a pixel about the box dragged, for the points of an ellipse drawn | `the_marquee_bound_draws_its_outline_while_it_is_dragged_and_commits_as_it_is_let_go` | a frame that changes nothing takes a point there and back in floats |
+
+    use columbina_model::beauty::{Reshape, Style};
+    use columbina_model::grade::Composite;
+    use columbina_model::layers::{self, Hash, Layer, Selection};
+    use columbina_pixels::{raster, read_r8, Digest, Plane, Rect};
+    use serde_json::json;
+
+    use super::*;
+    use crate::photo::geometry::Dihedral;
+    use crate::photo::stack;
+    use crate::photo::tests as photos;
+    use crate::photo::tools::Paint;
+
+    /// What the pointer did at `output` (output pixels), with Shift and Alt held or not: of the
+    /// left button where it pressed or let go, one click where it pressed.
+    pub(crate) fn event(kind: PointerKind, output: [f64; 2], shift: bool, alt: bool) -> ToolEvent {
+        let button = matches!(kind, PointerKind::Down | PointerKind::Up).then_some(Button::Left);
+        ToolEvent {
+            kind,
+            output,
+            at: output,
+            at_target: output,
+            on_layer: output,
+            pressure: 1.0,
+            tilt: [0.0; 2],
+            button,
+            shift,
+            ctrl: false,
+            alt,
+            clicks: u8::from(kind == PointerKind::Down),
+        }
+    }
+
+    /// A press at `output`, no key held.
+    pub(crate) fn down(output: [f64; 2]) -> ToolEvent {
+        event(PointerKind::Down, output, false, false)
+    }
+
+    /// A move to `output`, no key held.
+    pub(crate) fn moved(output: [f64; 2]) -> ToolEvent {
+        event(PointerKind::Move, output, false, false)
+    }
+
+    /// A release at `output`, no key held.
+    pub(crate) fn up(output: [f64; 2]) -> ToolEvent {
+        event(PointerKind::Up, output, false, false)
+    }
+
+    /// The photo `p1` as a gesture begins on it: its first version, whose selection is the set
+    /// `selection` names, or none.
+    pub(crate) fn begun(selection: Option<String>) -> Begun {
+        Begun {
+            photo: "p1".into(),
+            version: 0,
+            look: Look {
+                selection: selection.map(|mask| Selection { mask: Hash(mask) }),
+                ..Look::new("Original")
+            },
+        }
+    }
+
+    /// A hash of the pixel store: the byte `n` written 32 times.
+    pub(crate) fn hash(n: u8) -> String {
+        format!("{n:02x}").repeat(32)
+    }
+
+    /// A marquee of `settings`, no drag under way.
+    fn marquee(settings: Settings) -> Marquee {
+        Marquee {
+            settings,
+            drag: None,
+        }
+    }
+
+    /// A layer `id` of `content`, with nothing else set.
+    fn layer(id: &str, content: LayerContent) -> Layer {
+        Layer {
+            id: id.to_owned(),
+            name: String::new(),
+            content,
+            opacity: 1.0,
+            blend: Composite::Normal,
+            visible: true,
+            locked: false,
+            mask: None,
+        }
+    }
+
+    /// A photo `p1` on the card of the tests, and what a tool works with on it.
+    pub(crate) struct Fixture {
+        /// The folder of its still, kept as long as it is.
+        _dir: tempfile::TempDir,
+        pub(crate) project: Arc<Project>,
+        pub(crate) store: Arc<Store>,
+        pub(crate) drawer: Drawer,
+        pub(crate) framing: Framing,
+        serial: u64,
+    }
+
+    impl Fixture {
+        /// A photo `p1` of `size` pixels, each what `pixel` gives, framed by `frame`; none where
+        /// there is no card.
+        pub(crate) fn new(
+            size: (u32, u32),
+            frame: &Frame,
+            pixel: impl Fn(u32, u32) -> [u8; 3],
+        ) -> Option<Fixture> {
+            let gpu = columbina_compose::gpu_for_tests()?;
+            let dir = tempfile::tempdir().unwrap();
+            let path = dir.path().join("still.png");
+            photos::png(&path, size.0, size.1, pixel);
+            let project = photos::framed(&photos::project(&path, size, 0, false), frame.clone());
+            let drawer = photos::drawer(gpu, dir.path());
+            Some(Fixture {
+                _dir: dir,
+                project: Arc::new(project),
+                store: Arc::new(Store::in_memory()),
+                drawer,
+                framing: Framing::new(size, Dihedral::IDENTITY, frame),
+                serial: 0,
+            })
+        }
+
+        /// The photo as a gesture begins on it now.
+        pub(crate) fn begun(&self) -> Begun {
+            let photo = &self.project.photos[0];
+            Begun {
+                photo: "p1".into(),
+                version: photo.version,
+                look: photo.current().expect("a version").clone(),
+            }
+        }
+
+        /// The selection of the current version set to the set `mask`.
+        pub(crate) fn select(&mut self, mask: Hash) {
+            let mut project = Project::clone(&self.project);
+            project.photos[0]
+                .current_mut()
+                .expect("a version")
+                .selection = Some(Selection { mask });
+            self.project = Arc::new(project);
+        }
+
+        /// What a tool works with on the photo, as the monitor gives it.
+        pub(crate) fn context(&mut self) -> ToolContext<'_> {
+            ToolContext {
+                photo: "p1",
+                project: &self.project,
+                revision: 0,
+                look: self.project.photos[0].current().expect("a version"),
+                store: &self.store,
+                drawer: &mut self.drawer,
+                framing: &self.framing,
+                legs: None,
+                device_per_picture: 1.0,
+                serial: &mut self.serial,
+            }
+        }
+
+        /// The ops of what `asked` asks, as the `finish` of its commit works them out, on the
+        /// photo as it is now.
+        pub(crate) fn ops_of(&mut self, asked: &Selecting) -> Vec<Value> {
+            let shape = asked.picked.shape().expect("a shape");
+            selection_ops(
+                &self.store,
+                &mut self.drawer,
+                &self.project,
+                "p1",
+                &shape,
+                &asked.options(),
+            )
+            .unwrap()
+        }
+
+        /// The mask that the `set_photo_selection` op `op` sets, over the picture.
+        pub(crate) fn mask_of(&self, op: &Value) -> Plane<u8> {
+            let hash = op["selection"]["mask"].as_str().expect("a mask");
+            let set = self
+                .store
+                .set(&Digest::parse(hash).expect("a hash"))
+                .unwrap();
+            let (width, height) = self.framing.stored;
+            let whole = Rect {
+                x0: 0,
+                y0: 0,
+                x1: i64::from(width),
+                y1: i64::from(height),
+            };
+            read_r8(&self.store, &set, whole, 0).unwrap()
+        }
+    }
+
+    #[test]
+    fn the_keys_held_at_a_press_choose_how_its_shape_is_laid_on_the_selection_over_the_option() {
+        for option in [Mode::Replace, Mode::Add, Mode::Subtract, Mode::Intersect] {
+            assert_eq!(Mode::held(false, false, option), option);
+            assert_eq!(Mode::held(true, false, option), Mode::Add);
+            assert_eq!(Mode::held(false, true, option), Mode::Subtract);
+            assert_eq!(Mode::held(true, true, option), Mode::Intersect);
+        }
+        assert!(matches!(Mode::Replace.combine(), Combine::Replace));
+        assert!(matches!(Mode::Add.combine(), Combine::Add));
+        assert!(matches!(Mode::Subtract.combine(), Combine::Subtract));
+        assert!(matches!(Mode::Intersect.combine(), Combine::Intersect));
+        // A drag pressed with Shift adds, over an option that intersects; one pressed with no key
+        // is laid as the option says.
+        let mut tool = marquee(Settings {
+            mode: Mode::Intersect,
+            ..Settings::default()
+        });
+        tool.press(
+            begun(None),
+            &event(PointerKind::Down, [10.0, 10.0], true, false),
+        );
+        let added = tool
+            .release(&event(PointerKind::Up, [40.0, 30.0], true, false), 1.0)
+            .unwrap();
+        assert_eq!(added.mode, Mode::Add);
+        tool.press(begun(None), &down([10.0, 10.0]));
+        assert_eq!(
+            tool.release(&up([40.0, 30.0]), 1.0).unwrap().mode,
+            Mode::Intersect
+        );
+    }
+
+    #[test]
+    fn shift_held_from_the_press_squares_the_drag_only_once_it_is_let_go_and_pressed_again() {
+        let mut tool = marquee(Settings::default());
+        tool.press(
+            begun(None),
+            &event(PointerKind::Down, [10.0, 10.0], true, false),
+        );
+        assert!(tool.follow(&event(PointerKind::Move, [50.0, 30.0], true, false), 1.0));
+        // Held since the press, Shift chose the mode: the drag is as it is.
+        assert_eq!(tool.outline(1.0).unwrap()[2], [50.0, 30.0]);
+        // Let go and pressed again, it makes a square as large as the farther side.
+        tool.follow(&moved([50.0, 30.0]), 1.0);
+        tool.follow(&event(PointerKind::Move, [50.0, 30.0], true, false), 1.0);
+        assert_eq!(tool.outline(1.0).unwrap()[2], [50.0, 50.0]);
+        let asked = tool
+            .release(&event(PointerKind::Up, [50.0, 30.0], true, false), 1.0)
+            .unwrap();
+        assert_eq!(asked.mode, Mode::Add);
+        assert_eq!(asked.picked, Picked::Rect([10.0, 10.0, 40.0, 40.0]));
+        // Pressed only while dragging, Shift squares it at once, and the option lays it.
+        tool.press(begun(None), &down([10.0, 10.0]));
+        let squared = tool
+            .release(&event(PointerKind::Up, [20.0, 40.0], true, false), 1.0)
+            .unwrap();
+        assert_eq!(squared.mode, Mode::Replace);
+        assert_eq!(squared.picked, Picked::Rect([10.0, 10.0, 30.0, 30.0]));
+    }
+
+    #[test]
+    fn alt_pressed_while_dragging_draws_from_the_centre_and_an_aspect_keeps_its_ratio() {
+        let mut tool = marquee(Settings::default());
+        tool.press(begun(None), &down([50.0, 50.0]));
+        let centred = tool
+            .release(&event(PointerKind::Up, [60.0, 55.0], false, true), 1.0)
+            .unwrap();
+        assert_eq!(centred.picked, Picked::Rect([40.0, 45.0, 20.0, 10.0]));
+        assert_eq!(centred.mode, Mode::Replace);
+        // Dragged up and to the left, it lies up and to the left of the press.
+        tool.press(begun(None), &down([30.0, 30.0]));
+        assert_eq!(
+            tool.release(&up([10.0, 25.0]), 1.0).unwrap().picked,
+            Picked::Rect([10.0, 25.0, 20.0, 5.0])
+        );
+        // An aspect of 2 to 1 is kept with no key held, as large as the farther side asks.
+        let mut ellipse = marquee(Settings {
+            shape: Outline::Ellipse,
+            aspect: Some([2.0, 1.0]),
+            ..Settings::default()
+        });
+        ellipse.press(begun(None), &down([10.0, 10.0]));
+        assert_eq!(
+            ellipse.release(&up([30.0, 12.0]), 1.0).unwrap().picked,
+            Picked::Ellipse([10.0, 10.0, 20.0, 10.0])
+        );
+        ellipse.press(begun(None), &down([10.0, 10.0]));
+        assert_eq!(
+            ellipse.release(&up([12.0, 30.0]), 1.0).unwrap().picked,
+            Picked::Ellipse([10.0, 10.0, 40.0, 20.0])
+        );
+    }
+
+    #[test]
+    fn the_sides_of_a_rectangle_lie_on_whole_pixels_and_an_ellipse_lies_where_it_is_dragged() {
+        let mut rect = marquee(Settings::default());
+        rect.press(begun(None), &down([10.25, 20.75]));
+        assert_eq!(
+            rect.release(&up([50.25, 40.25]), 1.0).unwrap().picked,
+            Picked::Rect([10.0, 21.0, 40.0, 19.0])
+        );
+        let mut ellipse = marquee(Settings {
+            shape: Outline::Ellipse,
+            ..Settings::default()
+        });
+        ellipse.press(begun(None), &down([10.25, 20.75]));
+        assert_eq!(
+            ellipse.release(&up([50.25, 40.25]), 1.0).unwrap().picked,
+            Picked::Ellipse([10.25, 20.75, 40.0, 19.5])
+        );
+    }
+
+    #[test]
+    fn a_click_of_the_marquee_drops_the_selection_where_it_replaces_it_and_asks_nothing_else() {
+        let click = |selection: Option<String>, shift: bool| {
+            let mut tool = marquee(Settings::default());
+            tool.press(
+                begun(selection),
+                &event(PointerKind::Down, [10.0, 10.0], shift, false),
+            );
+            // Two device pixels from the press is still a click.
+            tool.release(&event(PointerKind::Up, [11.0, 10.0], shift, false), 2.0)
+        };
+        let dropped = click(Some(hash(7)), false).expect("a click in place of the selection");
+        assert_eq!(dropped.picked, Picked::Nothing);
+        assert_eq!(dropped.mode, Mode::Replace);
+        assert_eq!(click(None, false), None);
+        assert_eq!(click(Some(hash(7)), true), None);
+        // Three device pixels from it is a drag, and it is drawn.
+        let mut tool = marquee(Settings::default());
+        tool.press(begun(None), &down([10.0, 10.0]));
+        assert_eq!(tool.outline(2.0), None);
+        assert!(tool.follow(&moved([11.5, 10.0]), 2.0));
+        assert_ne!(tool.outline(2.0), None);
+    }
+
+    #[test]
+    fn the_outline_of_a_drag_is_drawn_through_its_corners_taken_back_through_the_frame() {
+        let frame = Frame {
+            angle: 10.0,
+            ..Frame::default()
+        };
+        let framing = Framing::new((120, 80), Dihedral::IDENTITY, &frame);
+        let mut tool = marquee(Settings::default());
+        tool.press(begun(None), &down([30.0, 20.0]));
+        tool.follow(&moved([90.0, 60.0]), 1.0);
+        let outline = tool.outline(1.0).unwrap();
+        assert_eq!(
+            outline,
+            [
+                [30.0, 20.0],
+                [90.0, 20.0],
+                [90.0, 60.0],
+                [30.0, 60.0],
+                [30.0, 20.0]
+            ]
+        );
+        let drawn = on_picture(&outline, &framing, None);
+        let back: Vec<[f64; 2]> = outline
+            .iter()
+            .map(|point| {
+                let (x, y) = framing.stored_of_output((point[0], point[1]));
+                [x, y]
+            })
+            .collect();
+        assert_eq!(drawn, back);
+        // Its sides are turned on the picture: its top corners are not on one row of it.
+        assert!((drawn[0][1] - drawn[1][1]).abs() > 1.0);
+        // An ellipse is closed on its first point, of more points the larger it is drawn.
+        let ellipse = outline_of(Outline::Ellipse, [30.0, 20.0, 60.0, 40.0], 1.0);
+        assert_eq!(ellipse.first(), ellipse.last());
+        assert!(outline_of(Outline::Ellipse, [30.0, 20.0, 60.0, 40.0], 4.0).len() > ellipse.len());
+    }
+
+    #[test]
+    fn where_the_legs_bend_the_lines_of_the_output_an_outline_is_drawn_through_points_along_them() {
+        let reshape = Reshape {
+            legs: 1.0,
+            band: Some([100.0, 300.0]),
+            ..Reshape::styled(Style::Natural, 1.0)
+        };
+        let look = Look {
+            layers: vec![
+                layer("y1", LayerContent::Reshape(Box::new(reshape))),
+                layer(layers::GRADE_LAYER, LayerContent::Grade),
+            ],
+            ..Look::new("Original")
+        };
+        let grown = stack::legs(&look, (200, 400), Dihedral::IDENTITY).expect("the legs grow it");
+        let legs: &LegsMap = &grown;
+        let framing = Framing::new(legs.grown(), Dihedral::IDENTITY, &Frame::default());
+        let line = [[20.0, 50.0], [180.0, 410.0]];
+        let drawn = on_picture(&line, &framing, Some(legs));
+        assert!(drawn.len() > line.len(), "{drawn:?}");
+        // Its ends are where the frame and the legs take them back.
+        let back = |point: [f64; 2]| {
+            let (x, y) = legs.picture_of_grown(framing.stored_of_output((point[0], point[1])));
+            [x, y]
+        };
+        assert_eq!(drawn.first().copied(), Some(back(line[0])));
+        assert_eq!(drawn.last().copied(), Some(back(line[1])));
+    }
+
+    #[test]
+    fn a_line_of_more_points_than_are_taken_is_thinned_to_them_its_ends_kept() {
+        let many: Vec<[f64; 2]> = (0..250_001_u32)
+            .map(|at| [f64::from(at % 1000), f64::from(at / 1000)])
+            .collect();
+        for most in [100_000, MOST_MARKED] {
+            let kept = thinned(&many, most);
+            assert!(kept.len() <= most, "{} of {most}", kept.len());
+            assert_eq!(kept.first(), many.first());
+            assert_eq!(kept.last(), many.last());
+        }
+        assert_eq!(thinned(&many[..10], MOST_MARKED), many[..10].to_vec());
+    }
+
+    #[test]
+    fn the_options_of_the_marquee_are_merged_over_its_own_and_refused_out_of_their_bounds() {
+        let settings = Settings::default()
+            .merged(&json!({"shape": "ellipse", "feather": 4, "aspect": [16, 9]}))
+            .unwrap();
+        assert_eq!(
+            settings,
+            Settings {
+                shape: Outline::Ellipse,
+                mode: Mode::Replace,
+                feather: 4.0,
+                aspect: Some([16.0, 9.0]),
+            }
+        );
+        // Only what is given changes; an aspect of null is taken away.
+        assert_eq!(
+            settings
+                .merged(&json!({"mode": "intersect", "aspect": null}))
+                .unwrap(),
+            Settings {
+                mode: Mode::Intersect,
+                aspect: None,
+                ..settings
+            }
+        );
+        assert_eq!(settings.merged(&Value::Null).unwrap(), settings);
+        for wrong in [
+            json!({"shape": "star"}),
+            json!({"feather": -1}),
+            json!({"feather": 1001}),
+            json!({"aspect": [0, 1]}),
+            json!({"aspect": [1, -2]}),
+            json!({"aspect": [2000, 1]}),
+            json!({"mode": "xor"}),
+            json!({"size": 40}),
+            json!("marquee"),
+        ] {
+            assert_eq!(
+                settings.merged(&wrong).unwrap_err().reason,
+                "options",
+                "{wrong}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_marquee_dragged_on_a_straightened_photo_selects_the_polygon_of_the_picture_under_it() {
+        let frame = Frame {
+            angle: 10.0,
+            ..Frame::default()
+        };
+        let Some(mut fixture) = Fixture::new((120, 80), &frame, |_, _| [128, 128, 128]) else {
+            return;
+        };
+        let mut tool = marquee(Settings::default());
+        tool.press(fixture.begun(), &down([30.2, 20.4]));
+        let asked = tool.release(&up([90.6, 60.3]), 1.0).expect("a drag");
+        // The sides of the rectangle lie on whole output pixels.
+        let rect = [30.0, 20.0, 61.0, 40.0];
+        assert_eq!(asked.picked, Picked::Rect(rect));
+        let ops = fixture.ops_of(&asked);
+        assert_eq!(ops.len(), 1);
+        assert_eq!(ops[0]["op"], "set_photo_selection");
+        let corners = [[30.0, 20.0], [91.0, 20.0], [91.0, 60.0], [30.0, 60.0]];
+        let under: Vec<[f64; 2]> = corners
+            .iter()
+            .map(|corner| {
+                select::picture_of_output(&fixture.project, &fixture.drawer, "p1", *corner).unwrap()
+            })
+            .collect();
+        // Each corner is where the frame takes it back.
+        for (corner, at) in corners.iter().zip(&under) {
+            let stored = fixture.framing.stored_of_output((corner[0], corner[1]));
+            assert!(
+                (stored.0 - at[0]).abs() < 1e-6 && (stored.1 - at[1]).abs() < 1e-6,
+                "{corner:?} is at {at:?}, not {stored:?}"
+            );
+        }
+        // The rectangle of the output is the polygon of the picture under it, turned against
+        // its rows.
+        let mask = fixture.mask_of(&ops[0]);
+        assert_eq!(mask, raster::polygon(120, 80, &under));
+        assert_ne!(mask, raster::rect(120, 80, rect));
+        // The same drag on the selection that it made asks nothing more.
+        let made = ops[0]["selection"]["mask"].as_str().unwrap().to_owned();
+        fixture.select(Hash(made));
+        let again = Selecting {
+            begun: fixture.begun(),
+            ..asked
+        };
+        assert_eq!(fixture.ops_of(&again), [] as [Value; 0]);
+    }
+
+    #[test]
+    fn the_marquee_bound_draws_its_outline_while_it_is_dragged_and_commits_as_it_is_let_go() {
+        let Some(mut fixture) = Fixture::new((120, 80), &Frame::default(), |_, _| [90, 90, 90])
+        else {
+            return;
+        };
+        let spec = ToolSpec {
+            kind: "marquee".into(),
+            layer: None,
+            paint: Paint::Pixels,
+            name: None,
+            options: json!({"shape": "ellipse"}),
+        };
+        let mut tool = make(&spec, &mut fixture.context()).unwrap();
+        assert_eq!(tool.cursor(), Cursor::Crosshair);
+        let pressed = tool
+            .pointer(&mut fixture.context(), &down([10.0, 10.0]))
+            .unwrap();
+        assert!(matches!(pressed, Changed::Nothing));
+        assert_eq!(tool.marks(&fixture.context()), ToolMarks::default());
+        let dragged = tool
+            .pointer(&mut fixture.context(), &moved([50.0, 30.0]))
+            .unwrap();
+        assert!(matches!(dragged, Changed::Marks));
+        let marks = tool.marks(&fixture.context());
+        assert_eq!(marks.lines.len(), 1);
+        let line = &marks.lines[0];
+        assert_eq!(line.first(), line.last());
+        let inside = |value: f64, low: f64, high: f64| (low - 1e-9..=high + 1e-9).contains(&value);
+        assert!(
+            line.iter()
+                .all(|point| inside(point[0], 10.0, 50.0) && inside(point[1], 10.0, 30.0)),
+            "{line:?}"
+        );
+        let released = tool
+            .pointer(&mut fixture.context(), &up([50.0, 30.0]))
+            .unwrap();
+        let Changed::Commit(commit) = released else {
+            panic!("a drag let go commits");
+        };
+        assert_eq!(commit.staged, [] as [Digest; 0]);
+        let project: &Project = &fixture.project;
+        assert!(
+            !(commit.check)(project),
+            "nothing is held before the finish of the commit has read the project"
+        );
+        assert_eq!(tool.marks(&fixture.context()), ToolMarks::default());
+        // Esc drops a drag under way.
+        tool.pointer(&mut fixture.context(), &down([10.0, 10.0]))
+            .unwrap();
+        tool.pointer(&mut fixture.context(), &moved([60.0, 40.0]))
+            .unwrap();
+        let cancelled = tool.action(&mut fixture.context(), Action::Cancel).unwrap();
+        assert!(matches!(cancelled, Changed::Marks));
+        let after = tool
+            .pointer(&mut fixture.context(), &up([60.0, 40.0]))
+            .unwrap();
+        assert!(matches!(after, Changed::Marks));
+        assert_eq!(tool.marks(&fixture.context()), ToolMarks::default());
+    }
+}

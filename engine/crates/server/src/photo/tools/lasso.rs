@@ -330,3 +330,278 @@ pub fn make(spec: &ToolSpec, _context: &mut ToolContext<'_>) -> Result<Box<dyn T
         trace: None,
     }))
 }
+
+#[cfg(test)]
+mod tests {
+    //! The lasso held to what it is: a polygon closes on a click on its first point, or by a
+    //! double click or Enter, laid on the selection by the keys of its first press, its line drawn
+    //! from its points on to the pointer and its first point marked; Esc drops it; a freehand
+    //! lasso selects the polygon of the points dragged through, each a device pixel from the last;
+    //! a click drops the selection where it replaces it, and a polygon closed on fewer than three
+    //! points is one; the options merge and are refused out of their bounds; and, on a card, the
+    //! polygon lasso bound marks its first point, commits as Enter closes it, and is dropped where
+    //! it is made freehand.
+    //!
+    //! The test that binds the lasso needs a graphics card (or the software adapter of the
+    //! system): without one it is skipped (`columbina_compose::gpu_for_tests`).
+    //!
+    //! No bound of this file is a guess: its points are whole or halves, which the frame of no
+    //! change takes back as they are.
+
+    use columbina_model::Frame;
+    use columbina_pixels::Digest;
+    use serde_json::json;
+
+    use super::*;
+    use crate::photo::tools::marquee::tests::{begun, down, event, hash, moved, up, Fixture};
+    use crate::photo::tools::Paint;
+
+    /// A polygon lasso, none under way.
+    fn polygon() -> Lasso {
+        Lasso {
+            settings: Settings {
+                polygon: true,
+                ..Settings::default()
+            },
+            trace: None,
+        }
+    }
+
+    /// A freehand lasso, none under way.
+    fn freehand() -> Lasso {
+        Lasso {
+            settings: Settings::default(),
+            trace: None,
+        }
+    }
+
+    #[test]
+    fn a_polygon_lasso_closes_on_its_first_point() {
+        let mut lasso = polygon();
+        let device = 2.0;
+        assert_eq!(lasso.press(begun(None), &down([10.0, 10.0]), device), None);
+        assert!(lasso.follow(&moved([40.0, 12.0]), device));
+        // Its line runs from its points on to the pointer, and its first point is marked.
+        assert_eq!(
+            lasso.line(),
+            Some((vec![[10.0, 10.0], [40.0, 12.0]], Some([10.0, 10.0])))
+        );
+        assert_eq!(lasso.press(begun(None), &down([60.0, 12.0]), device), None);
+        assert_eq!(lasso.press(begun(None), &down([40.0, 50.0]), device), None);
+        assert_eq!(
+            lasso.line(),
+            Some((
+                vec![[10.0, 10.0], [60.0, 12.0], [40.0, 50.0]],
+                Some([10.0, 10.0])
+            ))
+        );
+        // A click under three device pixels from its first point closes it, and is no point of
+        // its own.
+        let asked = lasso
+            .press(begun(None), &down([11.0, 11.0]), device)
+            .expect("closed");
+        assert_eq!(
+            asked.picked,
+            Picked::Polygon(vec![[10.0, 10.0], [60.0, 12.0], [40.0, 50.0]])
+        );
+        assert_eq!(asked.mode, Mode::Replace);
+        assert_eq!(lasso.line(), None);
+        // A click farther from it is a point of the polygon.
+        lasso.press(begun(None), &down([10.0, 10.0]), device);
+        lasso.press(begun(None), &down([60.0, 12.0]), device);
+        assert_eq!(lasso.press(begun(None), &down([14.0, 10.0]), device), None);
+        assert_eq!(
+            lasso.line(),
+            Some((
+                vec![[10.0, 10.0], [60.0, 12.0], [14.0, 10.0]],
+                Some([10.0, 10.0])
+            ))
+        );
+    }
+
+    #[test]
+    fn a_double_click_or_enter_closes_a_polygon_lasso_laid_by_the_keys_of_its_first_press() {
+        let mut lasso = polygon();
+        lasso.press(
+            begun(None),
+            &event(PointerKind::Down, [10.0, 10.0], true, false),
+            1.0,
+        );
+        // The keys of a later click do not change how it is laid.
+        lasso.press(
+            begun(None),
+            &event(PointerKind::Down, [80.0, 10.0], false, true),
+            1.0,
+        );
+        lasso.press(begun(None), &down([80.0, 60.0]), 1.0);
+        let double = ToolEvent {
+            clicks: 2,
+            ..down([80.0, 60.0])
+        };
+        let asked = lasso.press(begun(None), &double, 1.0).expect("closed");
+        assert_eq!(
+            asked.picked,
+            Picked::Polygon(vec![[10.0, 10.0], [80.0, 10.0], [80.0, 60.0]])
+        );
+        assert_eq!(asked.mode, Mode::Add);
+        assert_eq!(lasso.line(), None);
+        // Enter closes one as well; with no polygon under way, there is nothing to close.
+        for at in [[10.0, 10.0], [80.0, 10.0], [80.0, 60.0]] {
+            lasso.press(begun(None), &down(at), 1.0);
+        }
+        assert_eq!(
+            lasso.close().expect("closed").picked,
+            Picked::Polygon(vec![[10.0, 10.0], [80.0, 10.0], [80.0, 60.0]])
+        );
+        assert_eq!(lasso.close(), None);
+    }
+
+    #[test]
+    fn esc_drops_a_lasso_under_way_and_a_click_drops_the_selection_where_it_replaces_it() {
+        let mut lasso = polygon();
+        lasso.press(begun(None), &down([10.0, 10.0]), 1.0);
+        lasso.press(begun(None), &down([80.0, 10.0]), 1.0);
+        assert!(lasso.dropped());
+        assert!(!lasso.dropped());
+        assert_eq!(lasso.line(), None);
+        // A polygon closed on fewer than three points is a click: it drops the selection.
+        lasso.press(begun(Some(hash(3))), &down([10.0, 10.0]), 1.0);
+        lasso.press(begun(Some(hash(3))), &down([80.0, 10.0]), 1.0);
+        let dropped = lasso
+            .press(begun(Some(hash(3))), &down([10.5, 10.0]), 1.0)
+            .expect("closed");
+        assert_eq!(dropped.picked, Picked::Nothing);
+        // So is a freehand press let go before it went three device pixels; where it would take
+        // from the selection, it asks nothing.
+        let mut lasso = freehand();
+        lasso.press(begun(Some(hash(3))), &down([10.0, 10.0]), 1.0);
+        assert_eq!(
+            lasso
+                .release(&up([11.0, 10.0]), 1.0)
+                .expect("dropped")
+                .picked,
+            Picked::Nothing
+        );
+        lasso.press(
+            begun(Some(hash(3))),
+            &event(PointerKind::Down, [10.0, 10.0], false, true),
+            1.0,
+        );
+        assert_eq!(
+            lasso.release(&event(PointerKind::Up, [10.0, 10.0], false, true), 1.0),
+            None
+        );
+        // With no selection, a click asks nothing either.
+        lasso.press(begun(None), &down([10.0, 10.0]), 1.0);
+        assert_eq!(lasso.release(&up([10.0, 10.0]), 1.0), None);
+    }
+
+    #[test]
+    fn a_freehand_lasso_selects_the_polygon_of_the_points_dragged_through() {
+        let mut lasso = freehand();
+        assert_eq!(lasso.press(begun(None), &down([10.0, 10.0]), 1.0), None);
+        for at in [[10.5, 10.0], [30.0, 10.0], [30.0, 30.0], [10.0, 30.0]] {
+            assert!(lasso.follow(&moved(at), 1.0));
+        }
+        // A point half a device pixel from the last is not taken; the line runs on to the pointer.
+        assert_eq!(
+            lasso.line(),
+            Some((
+                vec![[10.0, 10.0], [30.0, 10.0], [30.0, 30.0], [10.0, 30.0]],
+                None
+            ))
+        );
+        let asked = lasso
+            .release(&up([10.0, 30.0]), 1.0)
+            .expect("a drag selects");
+        assert_eq!(
+            asked.picked,
+            Picked::Polygon(vec![[10.0, 10.0], [30.0, 10.0], [30.0, 30.0], [10.0, 30.0]])
+        );
+        assert_eq!(asked.mode, Mode::Replace);
+        assert_eq!(lasso.line(), None);
+        // At two device pixels to an output pixel, half an output pixel is a device pixel.
+        lasso.press(begun(None), &down([10.0, 10.0]), 2.0);
+        lasso.follow(&moved([10.5, 10.0]), 2.0);
+        assert_eq!(lasso.line(), Some((vec![[10.0, 10.0], [10.5, 10.0]], None)));
+    }
+
+    #[test]
+    fn the_options_of_the_lasso_are_merged_over_its_own_and_refused_out_of_their_bounds() {
+        let settings = Settings::default()
+            .merged(&json!({"polygon": true, "feather": 2.5}))
+            .unwrap();
+        assert_eq!(
+            settings,
+            Settings {
+                polygon: true,
+                mode: Mode::Replace,
+                feather: 2.5,
+            }
+        );
+        assert_eq!(
+            settings.merged(&json!({"mode": "add"})).unwrap(),
+            Settings {
+                mode: Mode::Add,
+                ..settings
+            }
+        );
+        assert_eq!(settings.merged(&Value::Null).unwrap(), settings);
+        for wrong in [
+            json!({"polygon": "yes"}),
+            json!({"feather": -0.5}),
+            json!({"mode": "or"}),
+            json!({"shape": "rect"}),
+        ] {
+            assert_eq!(
+                settings.merged(&wrong).unwrap_err().reason,
+                "options",
+                "{wrong}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_polygon_lasso_bound_marks_its_first_point_and_commits_as_enter_closes_it() {
+        let Some(mut fixture) = Fixture::new((120, 80), &Frame::default(), |_, _| [90, 90, 90])
+        else {
+            return;
+        };
+        let spec = ToolSpec {
+            kind: "lasso".into(),
+            layer: None,
+            paint: Paint::Pixels,
+            name: None,
+            options: json!({"polygon": true}),
+        };
+        let mut tool = make(&spec, &mut fixture.context()).unwrap();
+        assert_eq!(tool.cursor(), Cursor::Crosshair);
+        for at in [[10.0, 10.0], [80.0, 10.0], [80.0, 60.0]] {
+            let pressed = tool.pointer(&mut fixture.context(), &down(at)).unwrap();
+            assert!(matches!(pressed, Changed::Marks));
+            tool.pointer(&mut fixture.context(), &up(at)).unwrap();
+        }
+        tool.pointer(&mut fixture.context(), &moved([40.0, 70.0]))
+            .unwrap();
+        let marks = tool.marks(&fixture.context());
+        assert_eq!(
+            marks.lines,
+            [vec![[10.0, 10.0], [80.0, 10.0], [80.0, 60.0], [40.0, 70.0]]]
+        );
+        assert_eq!(marks.dots, [[10.0, 10.0]]);
+        let entered = tool.action(&mut fixture.context(), Action::Commit).unwrap();
+        let Changed::Commit(commit) = entered else {
+            panic!("Enter closes the polygon");
+        };
+        assert_eq!(commit.staged, [] as [Digest; 0]);
+        assert_eq!(tool.marks(&fixture.context()), ToolMarks::default());
+        // A polygon under way is dropped where the lasso is made freehand.
+        tool.pointer(&mut fixture.context(), &down([10.0, 10.0]))
+            .unwrap();
+        let changed = tool
+            .options(&mut fixture.context(), &json!({"polygon": false}))
+            .unwrap();
+        assert!(matches!(changed, Changed::Marks));
+        assert_eq!(tool.marks(&fixture.context()), ToolMarks::default());
+    }
+}

@@ -30,6 +30,8 @@ pub mod detect;
 pub mod faces;
 pub mod parts;
 pub mod people;
+#[cfg(test)]
+mod tests;
 
 use std::collections::BTreeSet;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};

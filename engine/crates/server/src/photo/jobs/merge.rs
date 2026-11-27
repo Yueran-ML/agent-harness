@@ -1420,7 +1420,7 @@ mod tests {
             .collect();
         for layer in &mut stack {
             if layer.id == plan.lower.id {
-                layer.content = content.clone();
+                layer.content.clone_from(&content);
             }
         }
         with_layers(project, stack)

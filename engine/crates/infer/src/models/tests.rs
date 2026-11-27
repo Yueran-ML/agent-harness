@@ -11,6 +11,7 @@
 //! | the rows of two eyes in a crop turned by their roll | 1e-3 px |
 //! | a point through a crop's affine and back | 1e-3 px |
 //! | a crop of a gradient, against the gradient | 1e-5 |
+//! | a crop of a white picture past its edge, against white | 1e-6 |
 //! | the middle of a mesh mapped back from the middle of its crops | 1e-2 px |
 //! | the slope of the corners of the eyes of a mesh, against the eyes' | 1e-3 |
 //! | a point of a pose mapped back from the middle of its crop | 5e-2 px |
@@ -398,6 +399,25 @@ fn a_crop_that_is_not_turned_samples_the_picture_at_its_own_pixels() {
             "{pixel:?} at {u}, {v}"
         );
     }
+}
+
+#[test]
+fn a_crop_past_the_picture_holds_its_edge_or_nothing_as_its_border_says() {
+    let white = picture(10, 10, |_, _| [1.0; 3]);
+    // About the middle of the left edge: the crop's left half lies off the picture.
+    let crop = Crop {
+        centre: [0.0, 5.0],
+        side: 10.0,
+        angle: 0.0,
+    };
+    let edge = affine::cropped(&white, crop, 10, letterbox::Border::Edge);
+    assert!(edge
+        .data
+        .iter()
+        .all(|pixel| pixel.iter().all(|value| (value - 1.0).abs() < 1e-6)));
+    let zero = affine::cropped(&white, crop, 10, letterbox::Border::Zero);
+    assert_eq!(zero.data[at(10, 0, 5)], [0.0; 3]);
+    assert!((zero.data[at(10, 9, 5)][0] - 1.0).abs() < 1e-6);
 }
 
 #[test]

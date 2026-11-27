@@ -1,0 +1,922 @@
+//! The runtime of inference (§12.3 of the photo tiers spec): ONNX Runtime loaded when a model
+//! first runs, never before, and the sessions of the models' files on it.
+//!
+//! - [`Runtime::new`] loads nothing: the engine starts as ever with no library of ONNX Runtime,
+//!   and [`Runtime::state`] says why models cannot run.
+//! - [`Runtime::environment`] loads the library of the device wanted the first time it is asked
+//!   for: for the GPU, `DirectML.dll` first (`ort::util::preload_dylib`, since the library of ONNX
+//!   Runtime beside it would not find it), then that library; the GPU falls back to the CPU
+//!   library where its own is missing or fails, and the state says so. A library is probed for
+//!   its version before it is loaded (`ort::util::probe`), and one older than 1.24 is refused.
+//!   No other call of `ort` comes before it: any would load `onnxruntime.dll` from the system's
+//!   path and panic where there is none. A panic of the loading is caught and told.
+//! - `ort` allows one library and one environment for the whole process: the first loaded stays
+//!   until the engine restarts, so a device chosen afterwards takes the next start
+//!   ([`Runtime::set_wanted`] says so).
+
+use std::collections::{BTreeMap, VecDeque};
+use std::ffi::OsStr;
+use std::fmt;
+use std::panic::{catch_unwind, AssertUnwindSafe};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+use std::time::SystemTime;
+
+use ort::environment::Environment;
+use ort::session::Session;
+use serde::{Deserialize, Serialize};
+
+use crate::memory::{self, Memory};
+use crate::paths::{self, Paths, IMPORTED};
+use crate::registry::{Entry, File, Kind, Registry};
+use crate::session::{self, Cancel, Checks, EntryStatus, FileStatus, Imported, Sessions, State};
+use crate::tensor::{Input, Output};
+use crate::{lock, InferError};
+
+/// The oldest minor version of ONNX Runtime that the engine takes (`ort`'s `api-24`).
+pub const NEEDED_MINOR: u32 = 24;
+
+/// The library of ONNX Runtime in the GPU runtime's folder.
+pub const GPU_LIBRARY: &str = "onnxruntime.dll";
+
+/// The library of `DirectML` in the GPU runtime's folder, loaded before ONNX Runtime.
+pub const DIRECTML_LIBRARY: &str = "DirectML.dll";
+
+/// The most notes kept ([`Runtime::notes`]).
+const NOTES: usize = 32;
+
+/// Why models do not run as wanted, as [`RuntimeState::problem`] says it.
+pub mod problem {
+    /// There is no library of ONNX Runtime where the CPU runtime is looked for.
+    pub const NO_RUNTIME: &str = "no_runtime";
+    /// The library of ONNX Runtime is older than 1.24.
+    pub const OLD_RUNTIME: &str = "old_runtime";
+    /// The library of ONNX Runtime failed to load.
+    pub const RUNTIME_FAILED: &str = "runtime_failed";
+    /// The GPU is wanted, but its runtime is not installed: models run on the CPU.
+    pub const GPU_MISSING: &str = "gpu_missing";
+    /// The GPU is wanted, but its runtime or `DirectML` failed: models run on the CPU.
+    pub const GPU_FAILED: &str = "gpu_failed";
+    /// The device wanted is not the one loaded: it takes the next start of the engine.
+    pub const RESTART: &str = "restart";
+}
+
+/// Where models run.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Device {
+    /// The processor, with the library of ONNX Runtime shipped beside the engine.
+    #[default]
+    Cpu,
+    /// The graphics card through `DirectML`, with the GPU runtime downloaded on demand.
+    Gpu,
+}
+
+/// `ai.json`: the device wanted.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Settings {
+    device: Device,
+}
+
+/// What this process loaded of ONNX Runtime: the library that `ort` took (one for the whole
+/// process, whichever runtime asked first) and the environment made on it.
+struct Process {
+    taken: Option<Taken>,
+    environment: Option<Environment>,
+}
+
+/// A library of ONNX Runtime that `ort` took.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Taken {
+    library: PathBuf,
+    device: Device,
+    minor: u32,
+}
+
+static PROCESS: Mutex<Process> = Mutex::new(Process {
+    taken: None,
+    environment: None,
+});
+
+/// The minor version that a library of ONNX Runtime was probed for, at its size and time of
+/// change.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Probed {
+    size: u64,
+    modified: Option<SystemTime>,
+    minor: Option<u32>,
+}
+
+/// A reason of [`problem`] and what happened.
+type Trouble = (&'static str, String);
+
+/// What is installed and loaded of the runtime, and why models cannot run where they cannot.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct RuntimeState {
+    /// Whether a model can run: a library is loaded, or one of the device wanted (or of the CPU)
+    /// is there and of a version taken.
+    pub available: bool,
+    /// The device that models run on: the one loaded, else the one that would be.
+    pub device: Device,
+    pub wanted: Device,
+    /// The library loaded in this process, where one is.
+    pub loaded: Option<Loaded>,
+    /// The library of the CPU runtime, where it is there.
+    pub cpu: Option<CpuRuntime>,
+    pub gpu: GpuRuntime,
+    /// Why models do not run as wanted: a reason of [`problem`].
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub problem: Option<String>,
+    /// What happened, in words (the paths and versions concerned).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub detail: Option<String>,
+}
+
+/// The library of ONNX Runtime loaded in this process.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Loaded {
+    /// Its version, `1.<minor>`.
+    pub version: String,
+    pub device: Device,
+}
+
+/// The library of the CPU runtime.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct CpuRuntime {
+    pub path: PathBuf,
+    /// Its version, `1.<minor>`, where it could be probed.
+    pub version: Option<String>,
+}
+
+/// The GPU runtime.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct GpuRuntime {
+    /// Whether its libraries are there and checked.
+    pub installed: bool,
+    /// The version that the registry names.
+    pub version: Option<String>,
+}
+
+/// The runtime of inference: where its files are, the registry, the device wanted, the sessions
+/// made. It is shared between the engine's threads (`Arc<Runtime>`).
+pub struct Runtime {
+    paths: Paths,
+    registry: Registry,
+    wanted: Mutex<Device>,
+    sessions: Sessions,
+    checks: Checks,
+    probes: Mutex<BTreeMap<PathBuf, Probed>>,
+    /// Why the GPU wanted is not what models run on.
+    fallback: Mutex<Option<Trouble>>,
+    /// Why the last loading failed, where it did and none succeeded since.
+    failure: Mutex<Option<Trouble>>,
+    notes: Mutex<VecDeque<String>>,
+}
+
+impl fmt::Debug for Runtime {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("Runtime")
+            .field("paths", &self.paths)
+            .field("wanted", &self.wanted())
+            .finish_non_exhaustive()
+    }
+}
+
+impl Runtime {
+    /// The runtime of the registry that the engine is built with. Loads nothing.
+    #[must_use]
+    pub fn new(paths: Paths) -> Runtime {
+        Runtime::with_registry(paths, Registry::builtin().clone())
+    }
+
+    /// The runtime of another registry (tests). Loads nothing.
+    #[must_use]
+    pub fn with_registry(paths: Paths, registry: Registry) -> Runtime {
+        let wanted = wanted_in(&paths.settings());
+        Runtime {
+            paths,
+            registry,
+            wanted: Mutex::new(wanted),
+            sessions: Sessions::default(),
+            checks: Checks::default(),
+            probes: Mutex::default(),
+            fallback: Mutex::default(),
+            failure: Mutex::default(),
+            notes: Mutex::default(),
+        }
+    }
+
+    /// Where its files are.
+    #[must_use]
+    pub fn paths(&self) -> &Paths {
+        &self.paths
+    }
+
+    /// The registry it runs models of.
+    #[must_use]
+    pub fn registry(&self) -> &Registry {
+        &self.registry
+    }
+
+    /// The device wanted: `ai.json`'s, the CPU unless set.
+    #[must_use]
+    pub fn wanted(&self) -> Device {
+        *lock(&self.wanted)
+    }
+
+    /// Save the device wanted into `ai.json`; true where a library of another device is loaded
+    /// already in this process (the device takes the next start).
+    ///
+    /// # Errors
+    /// `ai.json` cannot be written.
+    pub fn set_wanted(&self, device: Device) -> Result<bool, InferError> {
+        let bytes = serde_json::to_vec(&Settings { device })
+            .map_err(|error| InferError::Io(error.to_string()))?;
+        paths::write_atomically(&self.paths.settings(), &bytes)?;
+        *lock(&self.wanted) = device;
+        Ok(loaded_device().is_some_and(|loaded| loaded != device))
+    }
+
+    /// What is installed and loaded, and why models cannot run where they cannot. It loads
+    /// nothing: the library of the CPU runtime is probed for its version (once for each size and
+    /// time of change, and not while another library is loaded), that of the GPU is not.
+    #[must_use]
+    pub fn state(&self) -> RuntimeState {
+        let wanted = self.wanted();
+        let (taken, built) = {
+            let process = lock(&PROCESS);
+            (process.taken.clone(), process.environment.is_some())
+        };
+        let cpu_library = self
+            .paths
+            .cpu_library()
+            .filter(|library| library.is_file())
+            .map(Path::to_owned);
+        let cpu_minor = cpu_library.as_deref().and_then(|library| match &taken {
+            Some(taken) if taken.library == library => Some(taken.minor),
+            Some(_) => self.probed_already(library),
+            None => self.probed(library).ok().flatten(),
+        });
+        let cpu = cpu_library.map(|path| CpuRuntime {
+            path,
+            version: cpu_minor.map(version_text),
+        });
+        let gpu = GpuRuntime {
+            installed: self.gpu_libraries().is_ok(),
+            version: self.registry.gpu().map(|entry| entry.version.clone()),
+        };
+        let loaded = taken.filter(|_| built).map(|taken| Loaded {
+            version: version_text(taken.minor),
+            device: taken.device,
+        });
+        let cpu_usable = cpu_minor.is_some_and(|minor| minor >= NEEDED_MINOR);
+        let gpu_usable = wanted == Device::Gpu && gpu.installed;
+        let (available, device) = match &loaded {
+            Some(loaded) => (true, loaded.device),
+            None if gpu_usable => (true, Device::Gpu),
+            None => (cpu_usable, Device::Cpu),
+        };
+        let trouble = self.trouble(wanted, loaded.as_ref(), &gpu, cpu.as_ref(), cpu_minor);
+        let (reason, detail) = trouble.map_or((None, None), |(reason, detail)| {
+            (Some(reason.to_owned()), Some(detail))
+        });
+        RuntimeState {
+            available,
+            device,
+            wanted,
+            loaded,
+            cpu,
+            gpu,
+            problem: reason,
+            detail,
+        }
+    }
+
+    /// Why models do not run as wanted, where they do not.
+    fn trouble(
+        &self,
+        wanted: Device,
+        loaded: Option<&Loaded>,
+        gpu: &GpuRuntime,
+        cpu: Option<&CpuRuntime>,
+        cpu_minor: Option<u32>,
+    ) -> Option<Trouble> {
+        if let Some(loaded) = loaded {
+            if let Some(fallback) = lock(&self.fallback).clone() {
+                return Some(fallback);
+            }
+            return (loaded.device != wanted).then(|| {
+                let detail = format!(
+                    "models run on the {} until the engine restarts",
+                    device_name(loaded.device)
+                );
+                (problem::RESTART, detail)
+            });
+        }
+        if let Some(failure) = lock(&self.failure).clone() {
+            return Some(failure);
+        }
+        let cpu_trouble = match (cpu, cpu_minor) {
+            (None, _) => Some((problem::NO_RUNTIME, self.no_cpu_library())),
+            (Some(cpu), None) => Some((problem::RUNTIME_FAILED, not_loadable(&cpu.path))),
+            (Some(_), Some(found)) if found < NEEDED_MINOR => {
+                let error = InferError::Version {
+                    found,
+                    needed: NEEDED_MINOR,
+                };
+                Some((problem::OLD_RUNTIME, error.to_string()))
+            }
+            (Some(_), Some(_)) => None,
+        };
+        match wanted {
+            Device::Gpu if gpu.installed => None,
+            Device::Gpu => cpu_trouble.or_else(|| {
+                let detail = "the GPU runtime is not installed: models run on the CPU".to_owned();
+                Some((problem::GPU_MISSING, detail))
+            }),
+            Device::Cpu => cpu_trouble,
+        }
+    }
+
+    fn no_cpu_library(&self) -> String {
+        match self.paths.cpu_library() {
+            Some(library) => format!("there is no ONNX Runtime at {}", library.display()),
+            None => "there is no folder to look for ONNX Runtime in".to_owned(),
+        }
+    }
+
+    /// The environment of ONNX Runtime, the library of the device wanted loaded the first time
+    /// (the GPU's falling back to the CPU's where it is missing or fails); the same afterwards,
+    /// whatever device is wanted then.
+    ///
+    /// # Errors
+    /// [`InferError::Missing`] where there is no library to load, [`InferError::Version`] where
+    /// it is older than 1.24, [`InferError::Load`] where it fails to load (or panics, or another
+    /// library was loaded in this process before an environment could be made on it).
+    pub fn environment(&self) -> Result<Environment, InferError> {
+        let mut process = lock(&PROCESS);
+        if let Some(environment) = &process.environment {
+            return Ok(environment.clone());
+        }
+        if self.wanted() == Device::Gpu {
+            match self.load_gpu(&mut process) {
+                Ok(environment) => {
+                    *lock(&self.failure) = None;
+                    return Ok(environment);
+                }
+                Err((reason, error)) => {
+                    let detail = format!("{error}: models run on the CPU");
+                    *lock(&self.fallback) = Some((reason, detail));
+                }
+            }
+        }
+        let loaded = self.load_cpu(&mut process);
+        *lock(&self.failure) = match &loaded {
+            Ok(_) => None,
+            Err(error) => Some((reason_of_load(error), error.to_string())),
+        };
+        loaded
+    }
+
+    fn load_cpu(&self, process: &mut Process) -> Result<Environment, InferError> {
+        let library = self
+            .paths
+            .cpu_library()
+            .ok_or_else(|| InferError::Missing(self.no_cpu_library()))?;
+        self.load(process, library, Device::Cpu)
+    }
+
+    fn load_gpu(&self, process: &mut Process) -> Result<Environment, GpuTrouble> {
+        let (library, directml) = self
+            .gpu_libraries()
+            .map_err(|error| (problem::GPU_MISSING, error))?;
+        guarded(|| {
+            ort::util::preload_dylib(directml.as_path())
+                .map_err(|error| InferError::Load(format!("{} ({error})", directml.display())))
+        })
+        .map_err(|error| (problem::GPU_FAILED, error))?;
+        self.load(process, &library, Device::Gpu)
+            .map_err(|error| (problem::GPU_FAILED, error))
+    }
+
+    /// Load `library` for `device` and make the environment on it: probed first (missing, not
+    /// loadable or too old is refused before `ort` touches it), then `ort::init_from`, which
+    /// takes it for the process, then the environment.
+    fn load(
+        &self,
+        process: &mut Process,
+        library: &Path,
+        device: Device,
+    ) -> Result<Environment, InferError> {
+        if let Some(taken) = process
+            .taken
+            .as_ref()
+            .filter(|taken| taken.library != library)
+        {
+            return Err(InferError::Load(format!(
+                "{} is loaded in this process already; another library takes the next start",
+                taken.library.display()
+            )));
+        }
+        let minor = self.probe(library)?;
+        let builder = guarded(|| {
+            ort::init_from(library).map_err(|error| InferError::Load(error.to_string()))
+        })?;
+        process.taken = Some(Taken {
+            library: library.to_owned(),
+            device,
+            minor,
+        });
+        let environment = guarded(|| {
+            builder
+                .with_name("columbina")
+                .build()
+                .map_err(|error| InferError::Load(error.to_string()))
+        })?;
+        process.environment = Some(environment.clone());
+        Ok(environment)
+    }
+
+    /// The minor version of `library`, where it is one of ONNX Runtime that is taken.
+    fn probe(&self, library: &Path) -> Result<u32, InferError> {
+        match self.probed(library)? {
+            Some(found) if found >= NEEDED_MINOR => Ok(found),
+            Some(found) => Err(InferError::Version {
+                found,
+                needed: NEEDED_MINOR,
+            }),
+            None => Err(InferError::Load(not_loadable(library))),
+        }
+    }
+
+    /// The minor version of the library at `library` (`ort::util::probe`, which loads it for a
+    /// moment and lets it go), probed once for each size and time of change; none where it is
+    /// not a library of ONNX Runtime that loads here.
+    fn probed(&self, library: &Path) -> Result<Option<u32>, InferError> {
+        let metadata = std::fs::metadata(library)
+            .ok()
+            .filter(std::fs::Metadata::is_file)
+            .ok_or_else(|| InferError::Missing(format!("ONNX Runtime at {}", library.display())))?;
+        let (size, modified) = (metadata.len(), metadata.modified().ok());
+        if let Some(probed) = self.cached_probe(library, size, modified) {
+            return Ok(probed.minor);
+        }
+        let minor = catch_unwind(AssertUnwindSafe(|| ort::util::probe(library)))
+            .ok()
+            .flatten();
+        let probed = Probed {
+            size,
+            modified,
+            minor,
+        };
+        lock(&self.probes).insert(library.to_owned(), probed);
+        Ok(minor)
+    }
+
+    /// The probe of `library` at this size and time of change, where one was made (and the
+    /// system tells the time).
+    fn cached_probe(
+        &self,
+        library: &Path,
+        size: u64,
+        modified: Option<SystemTime>,
+    ) -> Option<Probed> {
+        lock(&self.probes).get(library).copied().filter(|probed| {
+            probed.size == size && probed.modified == modified && modified.is_some()
+        })
+    }
+
+    /// What the last probe of `library` found, without probing it again.
+    fn probed_already(&self, library: &Path) -> Option<u32> {
+        lock(&self.probes)
+            .get(library)
+            .and_then(|probed| probed.minor)
+    }
+
+    /// The libraries of the GPU runtime, ONNX Runtime's and `DirectML`'s, where both are there
+    /// and checked.
+    fn gpu_libraries(&self) -> Result<(PathBuf, PathBuf), InferError> {
+        let entry = self
+            .registry
+            .gpu()
+            .ok_or_else(|| InferError::Missing("the GPU runtime".to_owned()))?;
+        let files = self.files_of(Kind::Runtime, entry);
+        let present = |name: &str| {
+            files
+                .iter()
+                .find(|file| file.name == name && file.state.is_present())
+                .map(|file| file.path.clone())
+        };
+        match (present(GPU_LIBRARY), present(DIRECTML_LIBRARY)) {
+            (Some(library), Some(directml)) => Ok((library, directml)),
+            _ => Err(InferError::Missing(entry.title.clone())),
+        }
+    }
+
+    /// The session of a model's file, made once (its file checked first, the runtime loaded
+    /// where it is not) and kept: on the CPU with the threads of its physical cores (at most 8)
+    /// and every optimisation of the graph; on the GPU with `DirectML`, which falls back to the
+    /// CPU where it cannot start (the state says so).
+    ///
+    /// # Errors
+    /// [`InferError::Missing`] where the model or the file is not in the registry or not on this
+    /// computer, [`InferError::Corrupt`] or [`InferError::Unpinned`] where the file cannot be
+    /// trusted, those of [`Runtime::environment`], and [`InferError::Run`] where the session
+    /// cannot be made of the file.
+    pub fn session(&self, model: &str, file: &str) -> Result<Arc<Mutex<Session>>, InferError> {
+        if let Some(session) = self.sessions.get(model, file) {
+            return Ok(session);
+        }
+        let (entry, spec) = self.model_file(model, file)?;
+        let path = self.paths.file(Kind::Model, entry, &spec.name);
+        self.check(entry, spec, &path)?;
+        let environment = self.environment()?;
+        let device = loaded_device().unwrap_or_default();
+        let made = match guarded(|| session::make(&environment, device, &path)) {
+            Ok(made) => made,
+            Err(error) if device == Device::Gpu => {
+                let detail =
+                    format!("DirectML could not run {model} ({error}): it runs on the CPU");
+                *lock(&self.fallback) = Some((problem::GPU_FAILED, detail));
+                guarded(|| session::make(&environment, Device::Cpu, &path))?
+            }
+            Err(error) => return Err(error),
+        };
+        if let Some(note) = session::names_differ(&made, &spec.inputs, &spec.outputs) {
+            self.note(format!("{model}/{file}: {note}"));
+        }
+        Ok(self.sessions.keep(model, file, made))
+    }
+
+    /// Run a model's file on `inputs`, bound by position in the order of the registry's inputs;
+    /// the outputs copied out in the order of its outputs. A run whose `cancel` is set, before
+    /// or while it runs, is terminated.
+    ///
+    /// # Errors
+    /// [`InferError::Cancelled`] where `cancel` is set, those of [`Runtime::session`], and
+    /// [`InferError::Run`] where the run fails.
+    pub fn run(
+        &self,
+        model: &str,
+        file: &str,
+        inputs: Vec<Input>,
+        cancel: &Cancel,
+    ) -> Result<Vec<Output>, InferError> {
+        if cancel.is_cancelled() {
+            return Err(InferError::Cancelled);
+        }
+        let (_, spec) = self.model_file(model, file)?;
+        if !spec.inputs.is_empty() && spec.inputs.len() != inputs.len() {
+            self.note(format!(
+                "{model}/{file}: given {} inputs, of the {} that the registry declares",
+                inputs.len(),
+                spec.inputs.len()
+            ));
+        }
+        let shared = self.session(model, file)?;
+        if cancel.is_cancelled() {
+            return Err(InferError::Cancelled);
+        }
+        let mut held = lock(&shared);
+        session::run(&mut held, inputs, &spec.outputs, cancel)
+    }
+
+    /// Let go of the sessions of a model, or of every model (their memory goes once the runs
+    /// that hold them end).
+    pub fn unload(&self, model: Option<&str>) {
+        self.sessions.unload(model);
+    }
+
+    /// Whether a session of `model` is made.
+    #[must_use]
+    pub fn is_loaded(&self, model: &str) -> bool {
+        self.sessions.models().contains(model)
+    }
+
+    /// The memory that inference holds: the registry's estimates of the models that a session is
+    /// made of, and the graphics card's.
+    #[must_use]
+    pub fn memory(&self) -> Memory {
+        let loaded = self.sessions.models();
+        let models = self
+            .registry
+            .models
+            .iter()
+            .filter(|entry| loaded.contains(&entry.id))
+            .filter_map(|entry| entry.memory)
+            .sum();
+        Memory {
+            models,
+            card: memory::card(),
+        }
+    }
+
+    /// What the entry `id` (a model or a runtime) is on this computer, each file checked (hashed
+    /// once for each size and time of change).
+    #[must_use]
+    pub fn status(&self, id: &str) -> Option<EntryStatus> {
+        let (kind, entry) = self.registry.entry(id)?;
+        Some(self.status_of(kind, entry))
+    }
+
+    /// What every entry is on this computer, the runtimes first.
+    #[must_use]
+    pub fn statuses(&self) -> Vec<EntryStatus> {
+        self.registry
+            .entries()
+            .map(|(kind, entry)| self.status_of(kind, entry))
+            .collect()
+    }
+
+    /// What the entry `id` is now, its files hashed again: after a download was put in place.
+    #[must_use]
+    pub fn verify(&self, id: &str) -> Option<EntryStatus> {
+        let (kind, entry) = self.registry.entry(id)?;
+        self.checks
+            .forget_under(&self.paths.entry_folder(kind, entry));
+        Some(self.status_of(kind, entry))
+    }
+
+    /// Take `source`, a file that the user chose, as the file of entry `id` of its name (any
+    /// name, for an entry of one file that runs): copied into the entry's folder through its
+    /// part, checked against the SHA-256 that the registry pins (one that differs is deleted and
+    /// refused), or its SHA-256 recorded in `imported.json` where the registry pins none. An
+    /// entry imported without its licence texts is told so in its state, not refused.
+    ///
+    /// # Errors
+    /// [`InferError::Missing`] where `id` is not in the registry, `source` is not a file or no
+    /// file of the entry is of its name; [`InferError::Corrupt`] where its SHA-256 is not the
+    /// one pinned; [`InferError::Load`] where it would replace the library loaded in this
+    /// process; [`InferError::Io`] where it cannot be read or written.
+    pub fn import(&self, id: &str, source: &Path) -> Result<EntryStatus, InferError> {
+        let (kind, entry) = self.known(id)?;
+        if !source.is_file() {
+            return Err(InferError::Missing(format!(
+                "the file {}",
+                source.display()
+            )));
+        }
+        let file = chosen(entry, source)?;
+        self.refuse_loaded(kind, entry)?;
+        let folder = self.paths.entry_folder(kind, entry);
+        std::fs::create_dir_all(&folder)?;
+        let path = folder.join(&file.name);
+        let part = Paths::part(&path);
+        std::fs::copy(source, &part)?;
+        let found = session::sha256_file(&part).inspect_err(|_| {
+            let _ = std::fs::remove_file(&part);
+        })?;
+        if let Some(pinned) = file
+            .sha256
+            .as_deref()
+            .filter(|pinned| !pinned.eq_ignore_ascii_case(&found))
+        {
+            let _ = std::fs::remove_file(&part);
+            return Err(InferError::Corrupt(format!(
+                "{} of {} (it is {found}, the registry pins {pinned})",
+                file.name, entry.id
+            )));
+        }
+        if let Err(error) = std::fs::rename(&part, &path) {
+            let _ = std::fs::remove_file(&part);
+            return Err(error.into());
+        }
+        if file.sha256.is_none() {
+            let record = folder.join(IMPORTED);
+            let mut imported = Imported::read(&record);
+            imported.files.insert(file.name.clone(), found);
+            imported.write(&record)?;
+        }
+        if kind == Kind::Model {
+            self.sessions.unload(Some(id));
+        }
+        self.checks.forget_under(&folder);
+        Ok(self.status_of(kind, entry))
+    }
+
+    /// Let go of the sessions of entry `id` and delete its files, their parts and its
+    /// `imported.json` (its folder too, where it is then empty).
+    ///
+    /// # Errors
+    /// [`InferError::Missing`] where `id` is not in the registry; [`InferError::Load`] where it
+    /// is the runtime loaded in this process; [`InferError::Io`] where a file cannot be deleted.
+    pub fn remove(&self, id: &str) -> Result<EntryStatus, InferError> {
+        let (kind, entry) = self.known(id)?;
+        self.refuse_loaded(kind, entry)?;
+        if kind == Kind::Model {
+            self.sessions.unload(Some(id));
+        }
+        let folder = self.paths.entry_folder(kind, entry);
+        for file in &entry.files {
+            let path = folder.join(&file.name);
+            remove_if_there(&path)?;
+            remove_if_there(&Paths::part(&path))?;
+        }
+        remove_if_there(&folder.join(IMPORTED))?;
+        let _ = std::fs::remove_dir(&folder);
+        self.checks.forget_under(&folder);
+        Ok(self.status_of(kind, entry))
+    }
+
+    /// What the runtime noted and did not refuse (a file whose inputs are named otherwise than
+    /// the registry assumes), the latest last.
+    #[must_use]
+    pub fn notes(&self) -> Vec<String> {
+        lock(&self.notes).iter().cloned().collect()
+    }
+
+    fn note(&self, text: String) {
+        let mut notes = lock(&self.notes);
+        if notes.contains(&text) {
+            return;
+        }
+        if notes.len() == NOTES {
+            notes.pop_front();
+        }
+        notes.push_back(text);
+    }
+
+    fn known(&self, id: &str) -> Result<(Kind, &Entry), InferError> {
+        self.registry
+            .entry(id)
+            .ok_or_else(|| InferError::Missing(format!("{id}, which the registry does not know")))
+    }
+
+    /// A model of the registry and one of its files that run.
+    fn model_file(&self, model: &str, file: &str) -> Result<(&Entry, &File), InferError> {
+        let entry = self
+            .registry
+            .model(model)
+            .ok_or_else(|| InferError::Missing(format!("the model {model}")))?;
+        let spec = entry
+            .file(file)
+            .filter(|spec| !spec.is_licence())
+            .ok_or_else(|| InferError::Missing(format!("{file} of {model}")))?;
+        Ok((entry, spec))
+    }
+
+    /// Whether the file `file` of `entry`, kept at `path`, may be loaded: there, and of the
+    /// SHA-256 that it is known by.
+    fn check(&self, entry: &Entry, file: &File, path: &Path) -> Result<(), InferError> {
+        let imported = Imported::read(&self.paths.imported(Kind::Model, entry));
+        let what = format!("{} of {}", file.name, entry.id);
+        match session::file_state(&self.checks, path, file, &imported) {
+            State::Installed | State::Imported => Ok(()),
+            State::Corrupt => Err(InferError::Corrupt(what)),
+            State::Unpinned => Err(InferError::Unpinned(what)),
+            State::Missing | State::Partial => Err(InferError::Missing(what)),
+        }
+    }
+
+    /// Each file of an entry, where it is and what it is.
+    fn files_of(&self, kind: Kind, entry: &Entry) -> Vec<FileStatus> {
+        let folder = self.paths.entry_folder(kind, entry);
+        let imported = Imported::read(&folder.join(IMPORTED));
+        entry
+            .files
+            .iter()
+            .map(|file| {
+                let path = folder.join(&file.name);
+                let part = Paths::part(&path);
+                let state = session::file_state(&self.checks, &path, file, &imported);
+                FileStatus {
+                    name: file.name.clone(),
+                    path,
+                    part,
+                    state,
+                }
+            })
+            .collect()
+    }
+
+    fn status_of(&self, kind: Kind, entry: &Entry) -> EntryStatus {
+        let files = self.files_of(kind, entry);
+        let states: Vec<State> = files.iter().map(|file| file.state).collect();
+        let licence_missing = entry
+            .files
+            .iter()
+            .zip(&files)
+            .any(|(file, status)| file.is_licence() && !status.state.is_present());
+        let loaded = match kind {
+            Kind::Model => self.is_loaded(&entry.id),
+            Kind::Runtime => self.runtime_loaded(entry),
+        };
+        EntryStatus {
+            id: entry.id.clone(),
+            kind,
+            state: session::entry_state(entry, &states),
+            loaded,
+            licence_missing,
+            files,
+        }
+    }
+
+    /// Whether the library that this process loaded is one of the runtime `entry`.
+    fn runtime_loaded(&self, entry: &Entry) -> bool {
+        let folder = self.paths.entry_folder(Kind::Runtime, entry);
+        lock(&PROCESS)
+            .taken
+            .as_ref()
+            .is_some_and(|taken| taken.library.starts_with(&folder))
+    }
+
+    fn refuse_loaded(&self, kind: Kind, entry: &Entry) -> Result<(), InferError> {
+        if kind == Kind::Runtime && self.runtime_loaded(entry) {
+            return Err(InferError::Load(format!(
+                "{} is loaded in this process: it can be changed after the engine restarts",
+                entry.title
+            )));
+        }
+        Ok(())
+    }
+}
+
+/// A reason of [`problem`] with the error of the GPU runtime that it is about.
+type GpuTrouble = (&'static str, InferError);
+
+/// The device of the library loaded in this process, where one is.
+fn loaded_device() -> Option<Device> {
+    lock(&PROCESS).taken.as_ref().map(|taken| taken.device)
+}
+
+/// The device wanted in the settings at `path`: the CPU where there are none or they cannot be
+/// read.
+fn wanted_in(path: &Path) -> Device {
+    std::fs::read(path)
+        .ok()
+        .and_then(|bytes| serde_json::from_slice::<Settings>(&bytes).ok())
+        .map_or(Device::Cpu, |settings| settings.device)
+}
+
+/// The reason of [`problem`] that a failed loading of the CPU library is told by.
+fn reason_of_load(error: &InferError) -> &'static str {
+    match error {
+        InferError::Missing(_) => problem::NO_RUNTIME,
+        InferError::Version { .. } => problem::OLD_RUNTIME,
+        _ => problem::RUNTIME_FAILED,
+    }
+}
+
+fn not_loadable(library: &Path) -> String {
+    format!(
+        "{} is not a library of ONNX Runtime that loads here",
+        library.display()
+    )
+}
+
+fn version_text(minor: u32) -> String {
+    format!("1.{minor}")
+}
+
+fn device_name(device: Device) -> &'static str {
+    match device {
+        Device::Cpu => "CPU",
+        Device::Gpu => "GPU",
+    }
+}
+
+/// `work` with a panic of it caught and told as [`InferError::Load`]: the loading of a library
+/// and the calls into it must not take the engine down.
+fn guarded<T>(work: impl FnOnce() -> Result<T, InferError>) -> Result<T, InferError> {
+    catch_unwind(AssertUnwindSafe(work)).unwrap_or_else(|panic| {
+        let said = panic
+            .downcast_ref::<&str>()
+            .map(|text| (*text).to_owned())
+            .or_else(|| panic.downcast_ref::<String>().cloned())
+            .unwrap_or_else(|| "with nothing said".to_owned());
+        Err(InferError::Load(format!("ONNX Runtime panicked: {said}")))
+    })
+}
+
+/// The file of `entry` that `source` is imported as: the one of its name (letter case aside),
+/// else, for an entry of one file that runs, that one.
+fn chosen<'a>(entry: &'a Entry, source: &Path) -> Result<&'a File, InferError> {
+    let name = source
+        .file_name()
+        .and_then(OsStr::to_str)
+        .unwrap_or_default();
+    if let Some(file) = entry
+        .files
+        .iter()
+        .find(|file| file.name.eq_ignore_ascii_case(name))
+    {
+        return Ok(file);
+    }
+    let mut running = entry.running_files();
+    match (running.next(), running.next()) {
+        (Some(file), None) => Ok(file),
+        _ => Err(InferError::Missing(format!(
+            "a file of {} named {name}",
+            entry.id
+        ))),
+    }
+}
+
+fn remove_if_there(path: &Path) -> Result<(), InferError> {
+    match std::fs::remove_file(path) {
+        Err(error) if error.kind() != std::io::ErrorKind::NotFound => Err(error.into()),
+        _ => Ok(()),
+    }
+}

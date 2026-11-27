@@ -1,0 +1,204 @@
+//! Where inference keeps what it uses (§12.2 of the photo tiers spec):
+//!
+//! - the data root `<ai>`: `%LOCALAPPDATA%\Columbina` on Windows, the folder that the desktop's
+//!   main process downloads into (it computes the same path), else `ai` in this user's folder of
+//!   Columbina (`%COLUMBINA_HOME%`, else `.columbina` in the home folder); `COLUMBINA_AI_HOME`
+//!   names another, for tests and development;
+//! - the CPU runtime, shipped beside the engine as `onnxruntime/onnxruntime.dll` in the folder of
+//!   its executable; `COLUMBINA_ORT` names another in development, as the library itself or the
+//!   folder that holds it;
+//! - the runtimes downloaded on demand: `<ai>/runtime/<id>/<version>/<file>` (the GPU runtime,
+//!   ONNX Runtime with `DirectML`);
+//! - the models: `<ai>/models/<id>/<version>/<file>`, each with its part `<file>.part` while it is
+//!   downloaded, and `imported.json` beside them where files were imported by hand;
+//! - the settings: `<ai>/ai.json`, the device wanted.
+
+use std::ffi::OsString;
+use std::path::{Path, PathBuf};
+
+use crate::registry::{Entry, Kind};
+use crate::InferError;
+
+/// The variable of the environment that names the data root.
+pub const AI_HOME_VARIABLE: &str = "COLUMBINA_AI_HOME";
+
+/// The variable of the environment that names the CPU runtime: its library, or the folder that
+/// holds it.
+pub const ORT_VARIABLE: &str = "COLUMBINA_ORT";
+
+/// The name of the file in an entry's folder that records the SHA-256 of each file imported by
+/// hand (`{"files": {"<name>": "<sha256>"}}`).
+pub const IMPORTED: &str = "imported.json";
+
+/// The name of the settings' file in the data root.
+pub const SETTINGS: &str = "ai.json";
+
+/// The folder beside the engine's executable that the CPU runtime is shipped in.
+const SHIPPED_FOLDER: &str = "onnxruntime";
+
+/// Where inference keeps what it uses: the data root, and the library of the CPU runtime.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Paths {
+    root: PathBuf,
+    cpu: Option<PathBuf>,
+}
+
+impl Paths {
+    /// The paths of this process: its environment (`COLUMBINA_AI_HOME`, `LOCALAPPDATA`,
+    /// `COLUMBINA_HOME`, the home folder, `COLUMBINA_ORT`) and the folder of its executable.
+    #[must_use]
+    pub fn from_env() -> Paths {
+        let executable = std::env::current_exe().ok();
+        Paths::from_lookup(
+            &|name| std::env::var_os(name),
+            executable.as_deref().and_then(Path::parent),
+        )
+    }
+
+    /// The paths that an environment read through `lookup` gives, with `executable_dir` the
+    /// folder of the engine's executable, where it is known.
+    #[must_use]
+    pub fn from_lookup(
+        lookup: &dyn Fn(&str) -> Option<OsString>,
+        executable_dir: Option<&Path>,
+    ) -> Paths {
+        let named = |name: &str| {
+            lookup(name)
+                .filter(|value| !value.is_empty())
+                .map(PathBuf::from)
+        };
+        let local = if cfg!(windows) {
+            named("LOCALAPPDATA").map(|dir| dir.join("Columbina"))
+        } else {
+            None
+        };
+        let root = named(AI_HOME_VARIABLE)
+            .or(local)
+            .or_else(|| columbina_home(lookup).map(|home| home.join("ai")))
+            .unwrap_or_else(|| std::env::temp_dir().join("Columbina"));
+        let cpu = named(ORT_VARIABLE)
+            .map(|given| {
+                if given.is_dir() {
+                    given.join(library_name())
+                } else {
+                    given
+                }
+            })
+            .or_else(|| executable_dir.map(|dir| dir.join(SHIPPED_FOLDER).join(library_name())));
+        Paths::new(root, cpu)
+    }
+
+    /// The paths of a data root and of the library of the CPU runtime (none: there is none),
+    /// each made absolute.
+    #[must_use]
+    pub fn new(root: PathBuf, cpu: Option<PathBuf>) -> Paths {
+        Paths {
+            root: absolute(root),
+            cpu: cpu.map(absolute),
+        }
+    }
+
+    /// The data root, `<ai>`.
+    #[must_use]
+    pub fn root(&self) -> &Path {
+        &self.root
+    }
+
+    /// The library of the CPU runtime, where one is named or shipped (it may not be there).
+    #[must_use]
+    pub fn cpu_library(&self) -> Option<&Path> {
+        self.cpu.as_deref()
+    }
+
+    /// `<ai>/ai.json`.
+    #[must_use]
+    pub fn settings(&self) -> PathBuf {
+        self.root.join(SETTINGS)
+    }
+
+    /// The folder of an entry of the registry and version: `<ai>/runtime/<id>/<version>` for a
+    /// runtime, `<ai>/models/<id>/<version>` for a model.
+    #[must_use]
+    pub fn folder(&self, kind: Kind, id: &str, version: &str) -> PathBuf {
+        let under = match kind {
+            Kind::Runtime => "runtime",
+            Kind::Model => "models",
+        };
+        self.root.join(under).join(id).join(version)
+    }
+
+    /// The folder of an entry of the registry.
+    #[must_use]
+    pub fn entry_folder(&self, kind: Kind, entry: &Entry) -> PathBuf {
+        self.folder(kind, &entry.id, &entry.version)
+    }
+
+    /// Where the file `name` of an entry is.
+    #[must_use]
+    pub fn file(&self, kind: Kind, entry: &Entry, name: &str) -> PathBuf {
+        self.entry_folder(kind, entry).join(name)
+    }
+
+    /// The `imported.json` of an entry.
+    #[must_use]
+    pub fn imported(&self, kind: Kind, entry: &Entry) -> PathBuf {
+        self.entry_folder(kind, entry).join(IMPORTED)
+    }
+
+    /// The part of a file: where it is written before it is renamed into place (`<path>.part`).
+    #[must_use]
+    pub fn part(path: &Path) -> PathBuf {
+        let mut name = path.as_os_str().to_owned();
+        name.push(".part");
+        PathBuf::from(name)
+    }
+}
+
+/// The name of the library of ONNX Runtime here: `onnxruntime.dll`, `libonnxruntime.so`,
+/// `libonnxruntime.dylib`.
+#[must_use]
+pub fn library_name() -> String {
+    format!(
+        "{}onnxruntime{}",
+        std::env::consts::DLL_PREFIX,
+        std::env::consts::DLL_SUFFIX
+    )
+}
+
+/// This user's folder of what every project shares: `%COLUMBINA_HOME%`, else `.columbina` in
+/// the home folder (as the server's galleries find it).
+fn columbina_home(lookup: &dyn Fn(&str) -> Option<OsString>) -> Option<PathBuf> {
+    let home = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
+    lookup("COLUMBINA_HOME")
+        .filter(|value| !value.is_empty())
+        .map(PathBuf::from)
+        .or_else(|| {
+            lookup(home)
+                .filter(|value| !value.is_empty())
+                .map(|home| PathBuf::from(home).join(".columbina"))
+        })
+}
+
+/// A path made absolute against the folder the engine runs in (as it was, where that cannot be
+/// told), so that no library is ever looked for along the system's search path.
+fn absolute(path: PathBuf) -> PathBuf {
+    std::path::absolute(&path).unwrap_or(path)
+}
+
+/// Write `bytes` into `path` whole or not at all: into its part, then renamed over it; its
+/// folder is made where it is not there.
+///
+/// # Errors
+/// The folder, the part or the renaming fail (the system's reason).
+pub fn write_atomically(path: &Path, bytes: &[u8]) -> Result<(), InferError> {
+    if let Some(folder) = path.parent() {
+        std::fs::create_dir_all(folder)?;
+    }
+    let part = Paths::part(path);
+    std::fs::write(&part, bytes)?;
+    if let Err(error) = std::fs::rename(&part, path) {
+        let _ = std::fs::remove_file(&part);
+        return Err(error.into());
+    }
+    Ok(())
+}

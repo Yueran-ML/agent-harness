@@ -1,0 +1,302 @@
+{
+  "version": 1,
+  "mirror": "https://github.com/Yueran-ML/agent-harness/releases/download/ai-models-1/",
+  "runtimes": [
+    {
+      "id": "onnxruntime-directml",
+      "version": "1.24.4",
+      "title": "ONNX Runtime with DirectML",
+      "licence": "MIT (ONNX Runtime); Microsoft DirectML redistributable licence",
+      "source": "https://www.nuget.org/packages/Microsoft.ML.OnnxRuntime.DirectML/1.24.4",
+      "files": [
+        {"name": "onnxruntime.dll", "size": null, "sha256": null, "urls": ["<mirror>onnxruntime-directml-1.24.4-onnxruntime.dll"]},
+        {"name": "DirectML.dll", "size": null, "sha256": null, "urls": ["<mirror>onnxruntime-directml-1.24.4-DirectML.dll"]},
+        {"name": "LICENSE.txt", "size": null, "sha256": null, "urls": ["<mirror>onnxruntime-directml-1.24.4-LICENSE.txt"], "role": "licence"},
+        {"name": "ThirdPartyNotices.txt", "size": null, "sha256": null, "urls": ["<mirror>onnxruntime-directml-1.24.4-ThirdPartyNotices.txt"], "role": "licence"},
+        {"name": "DirectML-LICENSE.txt", "size": null, "sha256": null, "urls": ["<mirror>onnxruntime-directml-1.24.4-DirectML-LICENSE.txt"], "role": "licence"}
+      ]
+    }
+  ],
+  "models": [
+    {
+      "id": "blazeface_full",
+      "version": "1",
+      "title": "BlazeFace (full range)",
+      "purpose": ["analyze", "beauty", "skin", "blemishes"],
+      "licence": "Apache-2.0",
+      "notice": "Converted to ONNX from MediaPipe's BlazeFace full range (blaze_face_full_range.tflite, float16, version 1) by the Columbina project.",
+      "source": "https://storage.googleapis.com/mediapipe-assets/MediaPipe%20BlazeFace%20Model%20Card%20(Full%20Range).pdf",
+      "memory": 33554432,
+      "files": [
+        {
+          "name": "blaze_face_full_range.onnx", "size": null, "sha256": null,
+          "urls": ["<mirror>blazeface_full-1-blaze_face_full_range.onnx"],
+          "inputs": [
+            {"name": "input", "type": "f32", "shape": [1, 192, 192, 3], "layout": "nhwc", "range": [-1, 1]}
+          ],
+          "outputs": [
+            {"name": "regressors", "type": "f32", "shape": [1, 2304, 16]},
+            {"name": "classificators", "type": "f32", "shape": [1, 2304, 1]}
+          ]
+        },
+        {"name": "LICENSE", "size": null, "sha256": null, "urls": ["<mirror>blazeface_full-1-LICENSE"], "role": "licence"},
+        {"name": "NOTICE", "size": null, "sha256": null, "urls": ["<mirror>blazeface_full-1-NOTICE"], "role": "licence"},
+        {"name": "MODEL_CARD.pdf", "size": null, "sha256": null, "urls": ["<mirror>blazeface_full-1-MODEL_CARD.pdf"], "role": "licence"}
+      ]
+    },
+    {
+      "id": "face_mesh",
+      "version": "1",
+      "title": "Face Mesh V2",
+      "purpose": ["analyze", "beauty", "skin", "blemishes"],
+      "licence": "Apache-2.0",
+      "notice": "Converted to ONNX from the face landmarks model of MediaPipe's Face Landmarker (face_landmarker.task, float16, version 1) by the Columbina project.",
+      "source": "https://storage.googleapis.com/mediapipe-assets/Model%20Card%20MediaPipe%20Face%20Mesh%20V2.pdf",
+      "memory": 50331648,
+      "files": [
+        {
+          "name": "face_landmarks_detector.onnx", "size": null, "sha256": null,
+          "urls": ["<mirror>face_mesh-1-face_landmarks_detector.onnx"],
+          "inputs": [
+            {"name": "input", "type": "f32", "shape": [1, 256, 256, 3], "layout": "nhwc", "range": [0, 1]}
+          ],
+          "outputs": [
+            {"name": "landmarks", "type": "f32", "shape": [1, 1, 1, 1434]},
+            {"name": "face_flag", "type": "f32", "shape": [1, 1, 1, 1]}
+          ]
+        },
+        {"name": "LICENSE", "size": null, "sha256": null, "urls": ["<mirror>face_mesh-1-LICENSE"], "role": "licence"},
+        {"name": "NOTICE", "size": null, "sha256": null, "urls": ["<mirror>face_mesh-1-NOTICE"], "role": "licence"},
+        {"name": "MODEL_CARD.pdf", "size": null, "sha256": null, "urls": ["<mirror>face_mesh-1-MODEL_CARD.pdf"], "role": "licence"}
+      ]
+    },
+    {
+      "id": "pose_full",
+      "version": "1",
+      "title": "BlazePose GHUM 3D (full)",
+      "purpose": ["analyze", "beauty", "skin", "blemishes"],
+      "licence": "Apache-2.0",
+      "notice": "Converted to ONNX from the pose detector and the full pose landmarks model of MediaPipe's Pose Landmarker (pose_landmarker_full.task, float16, version 1) by the Columbina project.",
+      "source": "https://storage.googleapis.com/mediapipe-assets/Model%20Card%20BlazePose%20GHUM%203D.pdf",
+      "memory": 167772160,
+      "files": [
+        {
+          "name": "pose_detector.onnx", "size": null, "sha256": null,
+          "urls": ["<mirror>pose_full-1-pose_detector.onnx"],
+          "inputs": [
+            {"name": "input", "type": "f32", "shape": [1, 224, 224, 3], "layout": "nhwc", "range": [-1, 1]}
+          ],
+          "outputs": [
+            {"name": "regressors", "type": "f32", "shape": [1, 2254, 12]},
+            {"name": "classificators", "type": "f32", "shape": [1, 2254, 1]}
+          ]
+        },
+        {
+          "name": "pose_landmarks_detector.onnx", "size": null, "sha256": null,
+          "urls": ["<mirror>pose_full-1-pose_landmarks_detector.onnx"],
+          "inputs": [
+            {"name": "input", "type": "f32", "shape": [1, 256, 256, 3], "layout": "nhwc", "range": [0, 1]}
+          ],
+          "outputs": [
+            {"name": "landmarks", "type": "f32", "shape": [1, 195]},
+            {"name": "presence", "type": "f32", "shape": [1, 1]},
+            {"name": "segmentation", "type": "f32", "shape": [1, 256, 256, 1], "layout": "nhwc"},
+            {"name": "heatmap", "type": "f32", "shape": [1, 64, 64, 39], "layout": "nhwc"},
+            {"name": "world_landmarks", "type": "f32", "shape": [1, 117]}
+          ]
+        },
+        {"name": "LICENSE", "size": null, "sha256": null, "urls": ["<mirror>pose_full-1-LICENSE"], "role": "licence"},
+        {"name": "NOTICE", "size": null, "sha256": null, "urls": ["<mirror>pose_full-1-NOTICE"], "role": "licence"},
+        {"name": "MODEL_CARD.pdf", "size": null, "sha256": null, "urls": ["<mirror>pose_full-1-MODEL_CARD.pdf"], "role": "licence"}
+      ]
+    },
+    {
+      "id": "selfie_multiclass",
+      "version": "1",
+      "title": "Selfie Multiclass 256",
+      "purpose": ["people", "analyze", "beauty", "skin", "blemishes"],
+      "licence": "Apache-2.0",
+      "notice": "Converted to ONNX from MediaPipe's Selfie Multiclass (selfie_multiclass_256x256.tflite, float32, version 1) by the Columbina project.",
+      "source": "https://storage.googleapis.com/mediapipe-assets/Model%20Card%20Multiclass%20Segmentation.pdf",
+      "memory": 134217728,
+      "files": [
+        {
+          "name": "selfie_multiclass_256x256.onnx", "size": null, "sha256": null,
+          "urls": ["<mirror>selfie_multiclass-1-selfie_multiclass_256x256.onnx"],
+          "inputs": [
+            {"name": "input", "type": "f32", "shape": [1, 256, 256, 3], "layout": "nhwc", "range": [0, 1]}
+          ],
+          "outputs": [
+            {"name": "scores", "type": "f32", "shape": [1, 256, 256, 6], "layout": "nhwc"}
+          ]
+        },
+        {"name": "LICENSE", "size": null, "sha256": null, "urls": ["<mirror>selfie_multiclass-1-LICENSE"], "role": "licence"},
+        {"name": "NOTICE", "size": null, "sha256": null, "urls": ["<mirror>selfie_multiclass-1-NOTICE"], "role": "licence"},
+        {"name": "MODEL_CARD.pdf", "size": null, "sha256": null, "urls": ["<mirror>selfie_multiclass-1-MODEL_CARD.pdf"], "role": "licence"}
+      ]
+    },
+    {
+      "id": "migan",
+      "version": "1",
+      "title": "MI-GAN",
+      "purpose": ["remove"],
+      "licence": "MIT (code and weights)",
+      "notice": "Its weights were trained on Places2, whose images may be used for non-commercial research and education only.",
+      "source": "https://github.com/Picsart-AI-Research/MI-GAN",
+      "memory": 536870912,
+      "files": [
+        {
+          "name": "migan_pipeline_v2.onnx", "size": null, "sha256": null,
+          "urls": [
+            "<mirror>migan-1-migan_pipeline_v2.onnx",
+            "https://huggingface.co/andraniksargsyan/migan/resolve/main/migan_pipeline_v2.onnx"
+          ],
+          "inputs": [
+            {"name": "image", "type": "u8", "shape": [1, 3, -1, -1], "layout": "nchw", "range": [0, 255]},
+            {"name": "mask", "type": "u8", "shape": [1, 1, -1, -1], "layout": "nchw", "range": [0, 255]}
+          ],
+          "outputs": [
+            {"name": "result", "type": "u8", "shape": [1, 3, -1, -1], "layout": "nchw", "range": [0, 255]}
+          ]
+        },
+        {"name": "LICENSE", "size": null, "sha256": null, "urls": ["<mirror>migan-1-LICENSE"], "role": "licence"},
+        {"name": "LICENSE-WEIGHTS", "size": null, "sha256": null, "urls": ["<mirror>migan-1-LICENSE-WEIGHTS"], "role": "licence"}
+      ]
+    },
+    {
+      "id": "efficientsam_ti",
+      "version": "1",
+      "title": "EfficientSAM-Ti",
+      "purpose": ["object", "sky", "remove"],
+      "licence": "Apache-2.0",
+      "source": "https://github.com/yformer/EfficientSAM",
+      "memory": 805306368,
+      "files": [
+        {
+          "name": "efficient_sam_vitt_encoder.onnx", "size": null, "sha256": null,
+          "urls": [
+            "<mirror>efficientsam_ti-1-efficient_sam_vitt_encoder.onnx",
+            "https://huggingface.co/spaces/yunyangx/EfficientSAM/resolve/main/efficientsam_ti_encoder.onnx"
+          ],
+          "inputs": [
+            {"name": "batched_images", "type": "f32", "shape": [1, 3, -1, -1], "layout": "nchw", "range": [0, 1]}
+          ],
+          "outputs": [
+            {"name": "image_embeddings", "type": "f32", "shape": [1, 256, 64, 64], "layout": "nchw"}
+          ]
+        },
+        {
+          "name": "efficient_sam_vitt_decoder.onnx", "size": null, "sha256": null,
+          "urls": [
+            "<mirror>efficientsam_ti-1-efficient_sam_vitt_decoder.onnx",
+            "https://huggingface.co/spaces/yunyangx/EfficientSAM/resolve/main/efficientsam_ti_decoder.onnx"
+          ],
+          "inputs": [
+            {"name": "image_embeddings", "type": "f32", "shape": [1, 256, 64, 64], "layout": "nchw"},
+            {"name": "batched_point_coords", "type": "f32", "shape": [1, 1, -1, 2]},
+            {"name": "batched_point_labels", "type": "f32", "shape": [1, 1, -1], "range": [-1, 3]},
+            {"name": "orig_im_size", "type": "i64", "shape": [2]}
+          ],
+          "outputs": [
+            {"name": "output_masks", "type": "f32", "shape": [1, 1, 3, -1, -1]},
+            {"name": "iou_predictions", "type": "f32", "shape": [1, 1, 3]}
+          ]
+        },
+        {"name": "LICENSE", "size": null, "sha256": null, "urls": ["<mirror>efficientsam_ti-1-LICENSE"], "role": "licence"}
+      ]
+    },
+    {
+      "id": "birefnet_lite",
+      "version": "1",
+      "title": "BiRefNet_lite",
+      "purpose": ["subject"],
+      "licence": "MIT",
+      "source": "https://huggingface.co/onnx-community/BiRefNet_lite-ONNX",
+      "memory": 2147483648,
+      "files": [
+        {
+          "name": "birefnet_lite.onnx", "size": null, "sha256": null,
+          "urls": [
+            "<mirror>birefnet_lite-1-birefnet_lite.onnx",
+            "https://huggingface.co/onnx-community/BiRefNet_lite-ONNX/resolve/main/onnx/model.onnx"
+          ],
+          "inputs": [
+            {"name": "input_image", "type": "f32", "shape": [1, 3, 1024, 1024], "layout": "nchw", "range": [-2.1179, 2.64]}
+          ],
+          "outputs": [
+            {"name": "output_image", "type": "f32", "shape": [1, 1, 1024, 1024], "layout": "nchw"}
+          ]
+        },
+        {"name": "LICENSE", "size": null, "sha256": null, "urls": ["<mirror>birefnet_lite-1-LICENSE"], "role": "licence"}
+      ]
+    },
+    {
+      "id": "modnet",
+      "version": "1",
+      "title": "MODNet",
+      "purpose": ["people"],
+      "licence": "Apache-2.0",
+      "source": "https://github.com/ZHKKKe/MODNet",
+      "memory": 536870912,
+      "files": [
+        {
+          "name": "modnet_photographic_portrait_matting.onnx", "size": null, "sha256": null,
+          "urls": ["<mirror>modnet-1-modnet_photographic_portrait_matting.onnx"],
+          "inputs": [
+            {"name": "input", "type": "f32", "shape": [1, 3, -1, -1], "layout": "nchw", "range": [-1, 1]}
+          ],
+          "outputs": [
+            {"name": "output", "type": "f32", "shape": [1, 1, -1, -1], "layout": "nchw", "range": [0, 1]}
+          ]
+        },
+        {"name": "LICENSE", "size": null, "sha256": null, "urls": ["<mirror>modnet-1-LICENSE"], "role": "licence"}
+      ]
+    },
+    {
+      "id": "realesrgan_x4plus",
+      "version": "1",
+      "title": "Real-ESRGAN x4plus",
+      "purpose": ["upscale"],
+      "licence": "BSD-3-Clause",
+      "notice": "Converted to ONNX from RealESRGAN_x4plus.pth of Real-ESRGAN v0.1.0 by the Columbina project.",
+      "source": "https://github.com/xinntao/Real-ESRGAN",
+      "memory": 1073741824,
+      "files": [
+        {
+          "name": "realesrgan_x4plus.onnx", "size": null, "sha256": null,
+          "urls": ["<mirror>realesrgan_x4plus-1-realesrgan_x4plus.onnx"],
+          "inputs": [
+            {"name": "input", "type": "f32", "shape": [1, 3, -1, -1], "layout": "nchw", "range": [0, 1]}
+          ],
+          "outputs": [
+            {"name": "output", "type": "f32", "shape": [1, 3, -1, -1], "layout": "nchw", "range": [0, 1]}
+          ]
+        },
+        {"name": "LICENSE", "size": null, "sha256": null, "urls": ["<mirror>realesrgan_x4plus-1-LICENSE"], "role": "licence"}
+      ]
+    },
+    {
+      "id": "realesrgan_x2plus",
+      "version": "1",
+      "title": "Real-ESRGAN x2plus",
+      "purpose": ["upscale"],
+      "licence": "BSD-3-Clause",
+      "notice": "Converted to ONNX from RealESRGAN_x2plus.pth of Real-ESRGAN v0.2.1 by the Columbina project.",
+      "source": "https://github.com/xinntao/Real-ESRGAN",
+      "memory": 536870912,
+      "files": [
+        {
+          "name": "realesrgan_x2plus.onnx", "size": null, "sha256": null,
+          "urls": ["<mirror>realesrgan_x2plus-1-realesrgan_x2plus.onnx"],
+          "inputs": [
+            {"name": "input", "type": "f32", "shape": [1, 3, -1, -1], "layout": "nchw", "range": [0, 1]}
+          ],
+          "outputs": [
+            {"name": "output", "type": "f32", "shape": [1, 3, -1, -1], "layout": "nchw", "range": [0, 1]}
+          ]
+        },
+        {"name": "LICENSE", "size": null, "sha256": null, "urls": ["<mirror>realesrgan_x2plus-1-LICENSE"], "role": "licence"}
+      ]
+    }
+  ]
+}

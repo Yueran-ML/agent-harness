@@ -1154,10 +1154,14 @@ impl Work {
         self.stage(false)?;
         let field_changed = self.field_set.changed();
         let freeze_changed = self.mask_set.changed();
-        let freeze = if freeze_changed && self.mask_set.working.tiles.is_empty() {
+        // A freeze mask that the stroke changed or staged and that now holds nothing (no tile,
+        // and a fill of 0: one of a fill of 255 without tiles holds the whole field) is none.
+        let mask = &self.mask_set;
+        let thawed = mask.working.tiles.is_empty() && mask.working.fill == 0;
+        let freeze = if thawed && (freeze_changed || mask.staged) {
             None
         } else {
-            self.mask_set.shown
+            mask.shown
         };
         let field = self
             .field_set

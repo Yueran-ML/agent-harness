@@ -201,6 +201,8 @@ enum Place {
     Album,
     /// A marker that is added to a timeline or to a clip.
     Marker,
+    /// A smart bin that is added to the project.
+    SmartBin,
     Output(Output),
 }
 
@@ -987,6 +989,10 @@ fn id_at<'a>(op: &'a Op, place: &Place) -> Option<&'a str> {
             Op::AddMarker { marker, .. } => Some(&marker.id),
             _ => None,
         },
+        Place::SmartBin => match op {
+            Op::AddSmartBin { bin, .. } => Some(&bin.id),
+            _ => None,
+        },
         Place::Output(_) => None,
     }
 }
@@ -1069,11 +1075,17 @@ fn visit<E>(op: &mut Op, f: &mut impl FnMut(&mut Id, Role) -> Result<(), E>) -> 
         | Op::RemoveBin { id }
         | Op::RemoveGroup { id }
         | Op::SetGroup { id, .. }
-        | Op::RemoveAlbum { id } => f(id, Role::Names),
+        | Op::RemoveAlbum { id }
+        | Op::SetMediaAi { id, .. }
+        | Op::SetSpeaker { id, .. }
+        | Op::SetPerson { id, .. }
+        | Op::RemoveSmartBin { id }
+        | Op::SetSmartBin { id, .. } => f(id, Role::Names),
         Op::SetProxy { media, .. } => f(media, Role::Names),
-        Op::SetColorSettings { .. } | Op::SetRawDefault { .. } | Op::SetCacheSettings { .. } => {
-            Ok(())
-        }
+        Op::SetColorSettings { .. }
+        | Op::SetRawDefault { .. }
+        | Op::SetCacheSettings { .. }
+        | Op::SetProjectAi { .. } => Ok(()),
         Op::AddTimeline { timeline, .. } => {
             let of = Some(timeline.id.clone()).filter(|id| !id.is_empty());
             f(&mut timeline.id, Role::Gives(Place::Timeline))?;
@@ -1091,7 +1103,12 @@ fn visit<E>(op: &mut Op, f: &mut impl FnMut(&mut Id, Role) -> Result<(), E>) -> 
         }
         Op::RemoveTrack { timeline, id }
         | Op::MoveTrack { timeline, id, .. }
-        | Op::SetTrack { timeline, id, .. } => {
+        | Op::SetTrack { timeline, id, .. }
+        | Op::SetTrackAi {
+            timeline,
+            track: id,
+            ..
+        } => {
             let of = timeline.clone();
             f(timeline, Role::Names)?;
             f(id, Role::NamesTrack(of))
@@ -1164,6 +1181,9 @@ fn visit<E>(op: &mut Op, f: &mut impl FnMut(&mut Id, Role) -> Result<(), E>) -> 
             }
             f(&mut bin.id, Role::Gives(Place::Bin))
         }
+        // A smart bin that is added may be given a name, which `set_smart_bin` and
+        // `remove_smart_bin` name it by after it; its rules name nothing of the project.
+        Op::AddSmartBin { bin, .. } => f(&mut bin.id, Role::Gives(Place::SmartBin)),
         Op::SetClip {
             timeline,
             id,
@@ -1412,7 +1432,8 @@ fn visit<E>(op: &mut Op, f: &mut impl FnMut(&mut Id, Role) -> Result<(), E>) -> 
         Op::SetStabilize { timeline, clip, .. }
         | Op::SetStabilizeSettings { timeline, clip, .. }
         | Op::SetClipRaw { timeline, clip, .. }
-        | Op::SetClipCache { timeline, clip, .. } => visit_clip(timeline, clip, f),
+        | Op::SetClipCache { timeline, clip, .. }
+        | Op::SetClipAi { timeline, clip, .. } => visit_clip(timeline, clip, f),
         Op::AddGroup { group, .. } => {
             visit_grade(&mut group.pre, f)?;
             visit_grade(&mut group.post, f)?;
@@ -2421,6 +2442,89 @@ mod tests {
                 "settings": {"exposure": 1.0}}),
             json!({"op": "set_node", "grade": of_layer, "id": "n1", "label": "Skin"}),
             json!({"op": "set_node", "grade": of_photo, "id": "n1", "label": "Skin"}),
+        ] {
+            let error = prepare(&mut ops(json!([change]))).unwrap_err();
+            assert_eq!(
+                (error.index, error.name.as_str(), error.reason),
+                (0, "$gone", "unknown_name"),
+                "{change}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_smart_bin_named_in_a_transaction_is_set_and_taken_away_by_its_name() {
+        let mut history = History::new(Project::sample());
+        let bin = |id: &str, name: &str| {
+            json!({"id": id, "name": name,
+                "rules": [{"field": "name", "test": "contains", "value": "talk"}]})
+        };
+        let (done, ids) = apply(
+            &mut history,
+            ops(json!([
+                {"op": "add_smart_bin", "bin": bin("$talk", "Talk")},
+                {"op": "add_smart_bin", "bin": bin("$gone", "Gone")},
+                {"op": "set_smart_bin", "id": "$talk", "name": "Interviews"},
+                {"op": "remove_smart_bin", "id": "$gone"},
+            ])),
+        )
+        .unwrap();
+        let talk = &ids["$talk"];
+        // The engine gives a smart bin `f` and a number of `next_id`.
+        assert!(talk.starts_with('f'), "{talk}");
+        assert_ne!(talk, &ids["$gone"]);
+        let Op::SetSmartBin { id, .. } = &done[2] else {
+            panic!("{done:?}")
+        };
+        assert_eq!(id, talk);
+        let bins: Vec<(&str, &str)> = history
+            .project()
+            .ai
+            .smart_bins
+            .iter()
+            .map(|kept| (kept.id.as_str(), kept.name.as_str()))
+            .collect();
+        assert_eq!(bins, [(talk.as_str(), "Interviews")]);
+        assert!(!serde_json::to_string(history.project())
+            .unwrap()
+            .contains('$'));
+    }
+
+    #[test]
+    fn a_track_named_in_a_transaction_is_given_its_category_by_its_name() {
+        let mut history = History::new(Project::sample());
+        let track = json!({"id": "$voice", "kind": "audio", "name": "", "enabled": true,
+            "locked": false, "transitions": [], "clips": []});
+        let (_, ids) = apply(
+            &mut history,
+            ops(json!([
+                {"op": "add_track", "timeline": "t1", "track": track},
+                {"op": "set_track_ai", "timeline": "t1", "track": "$voice", "category": "dialogue"},
+            ])),
+        )
+        .unwrap();
+        let category = history.project().timelines[0]
+            .tracks
+            .iter()
+            .find(|found| found.id == ids["$voice"])
+            .and_then(|found| found.category.as_ref());
+        assert_eq!(
+            category,
+            Some(&columbina_model::audio::sound_ai::TrackCategory::Dialogue)
+        );
+    }
+
+    #[test]
+    fn the_operations_of_video_ai_name_their_things_only_after_they_are_given() {
+        for change in [
+            json!({"op": "set_media_ai", "id": "$gone", "sound": null}),
+            json!({"op": "set_clip_ai", "timeline": "t1", "clip": "$gone", "motion": null}),
+            json!({"op": "set_clip_ai", "timeline": "$gone", "clip": "c1", "motion": null}),
+            json!({"op": "set_track_ai", "timeline": "t1", "track": "$gone", "category": null}),
+            json!({"op": "set_speaker", "id": "$gone", "name": "Ann"}),
+            json!({"op": "set_person", "id": "$gone", "name": "Ann"}),
+            json!({"op": "set_smart_bin", "id": "$gone", "name": "Talk"}),
+            json!({"op": "remove_smart_bin", "id": "$gone"}),
         ] {
             let error = prepare(&mut ops(json!([change]))).unwrap_err();
             assert_eq!(

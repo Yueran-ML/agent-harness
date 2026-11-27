@@ -3492,6 +3492,7 @@ mod tests {
             monitor: Monitor::Timeline,
             revision: 0,
             timeline: "t1".into(),
+            photo: None,
             target: columbina_model::grade::Target::Timeline {
                 timeline: "t1".into(),
             },

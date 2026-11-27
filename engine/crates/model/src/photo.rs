@@ -222,11 +222,28 @@ pub struct Look {
     /// left out, as none: the picture as it is.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub lens: Option<crate::lens::Lens>,
+    /// Its layers, from the bottom (just above the picture that it starts from) to the top
+    /// ([`crate::layers`]): none, and then not written, for a version without layers; else
+    /// exactly one of them is the grade layer, where its grade is done.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub layers: Vec<crate::layers::Layer>,
+    /// What is selected of its picture ([`crate::layers::Selection`]), or none. Written only where
+    /// there is something, and may be left out, as none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub selection: Option<crate::layers::Selection>,
+    /// Its effects and its detail ([`crate::photo_effects`]), or none. Written only where they are
+    /// set, and may be left out, as none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub effects: Option<crate::photo_effects::Effects>,
+    /// Whether its picture holds pixels that a generative model made (as the version that Super
+    /// Resolution makes does); false, and not written, unless set. A copy of the look keeps it.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub generated: bool,
 }
 
 impl Look {
     /// A look named `name` of the photo's own picture that changes nothing: a grade with no
-    /// node, and the whole picture.
+    /// node, the whole picture, and no layer, selection or effect.
     #[must_use]
     pub fn new(name: impl Into<String>) -> Self {
         Self {
@@ -238,8 +255,20 @@ impl Look {
             preset: None,
             raw: None,
             lens: None,
+            layers: vec![],
+            selection: None,
+            effects: None,
+            generated: false,
         }
     }
+}
+
+#[allow(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "serde's skip_serializing_if passes the field by reference"
+)]
+fn is_false(value: &bool) -> bool {
+    !*value
 }
 
 /// When a photo was taken: a second of UTC, and how far the clock of the place was off UTC,

@@ -3329,6 +3329,9 @@ mod tests {
         let Some(mut project) = slowed(RetimeProcess::OpticalFlow) else {
             return;
         };
+        // With the render cache off, as a clip of Optical Flow is drawn directly: else its
+        // pictures are the source of the composition that holds them (RC16).
+        project.cache.mode = columbina_model::render_cache::CacheMode::Off;
         let sources = Sources::new(Hardware::Off, Arc::new(|_, _| {}));
         let source_at = |project: &Project, frame: i64| {
             let (mut shown, _) = scene(project, &project.timelines[0], frame, &sources).unwrap();
@@ -3423,6 +3426,10 @@ mod tests {
         let Some(mut project) = slowed(RetimeProcess::Nearest) else {
             return;
         };
+        // With the render cache off, as a clip of Optical Flow is drawn directly and its frames
+        // on a picture are those of Nearest to the bit: else it is drawn through an intermediate
+        // picture of its source (RC16).
+        project.cache.mode = columbina_model::render_cache::CacheMode::Off;
         let (width, height) = (1920, 1080);
         let nearest = exported(&project, 12, width, height);
         project.timelines[0].tracks[0].clips[0].retime_process = RetimeProcess::OpticalFlow;

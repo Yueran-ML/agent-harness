@@ -12,7 +12,7 @@ import {
 export type LensSetting = ProfileSetting | TransformSetting;
 /** The sliders that are fields of the lens itself, and those of its Transform. */
 export type ProfileSetting = 'distortion' | 'tca' | 'vignetting' | 'manual_distortion' | 'manual_vignetting';
-export type TransformSetting = keyof PhotoTransform;
+export type TransformSetting = Exclude<keyof PhotoTransform, 'upright'>;
 
 /**
  * How a slider is shown: its bounds and where it starts, in what it shows (the engine's value times `factor`), how many decimals

@@ -28,6 +28,11 @@
 // The notices of the C++ libraries vendored into the engine's crates (Signalsmith Stretch and Linear,
 // engine/crates/stretch/vendor/) are VENDORED_PARTS below, their license files read from those
 // folders; electron/package.mjs writes them with writeVendoredNotices().
+//
+// The notices of the database of Lensfun and of ONNX Runtime, which the package brings beside the
+// engine where electron/engine-bundle.mjs finds them (locateLensfun(), locateOrt()), are written by
+// writeLensfunNotices() and writeOrtNotices(): their licence files, copied unchanged from the
+// checkout of Lensfun and the zip of ONNX Runtime, and what of them is brought.
 import { spawnSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { copyFile, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
@@ -207,6 +212,82 @@ export async function writeLibrawNotices({ out, from }) {
     '| Library | Version | License | Source | License files |',
     '| --- | --- | --- | --- | --- |',
     `| LibRaw | ${LIBRAW_VERSION} | CDDL-1.0 (offered as LGPL-2.1 OR CDDL-1.0) | ${LIBRAW_SOURCE}; https://github.com/LibRaw/LibRaw, tag ${LIBRAW_VERSION} | ${LIBRAW_FILES.map((file) => `\`licenses/LibRaw/${file}\``).join(', ')} |`,
+    '',
+  ].join('\n');
+}
+
+/**
+ * The database of Lensfun (https://lensfun.github.io): the XML files of data/db of its repository,
+ * which the package brings unchanged in resources/lensfun and the engine reads with a reader of its
+ * own (engine/crates/media/src/lens/lensfun.rs; no code of Lensfun is in the engine). It is under
+ * CC BY-SA 3.0, whose text, docs/cc-by-sa-3.0.txt of the checkout, is shipped in licenses/Lensfun/,
+ * with the attribution that the licence asks for.
+ */
+export const LENSFUN_SOURCE = 'https://github.com/lensfun/lensfun';
+export const LENSFUN_LICENCE_FILE = 'cc-by-sa-3.0.txt';
+export const LENSFUN_ATTRIBUTION = "Lens profiles from the Lensfun project's database, CC BY-SA 3.0";
+
+/**
+ * Copy the licence of the database of Lensfun (`licence`, its docs/cc-by-sa-3.0.txt) into
+ * <out>/licenses/Lensfun/, and answer the Markdown that says what of the database is brought: its
+ * `files` in resources/lensfun, from the commit `revision` of its repository where it is known.
+ */
+export async function writeLensfunNotices({ out, licence, files, revision }) {
+  const folder = path.join(out, 'licenses', 'Lensfun');
+  await rm(folder, { recursive: true, force: true });
+  await mkdir(folder, { recursive: true });
+  await copyFile(licence, path.join(folder, LENSFUN_LICENCE_FILE));
+  const at = revision ? `, at the commit \`${revision}\` (${LENSFUN_SOURCE}/tree/${revision}/data/db)` : '';
+  return [
+    `${LENSFUN_ATTRIBUTION}. The package brings ${files.length} files of that database, unchanged, in \`resources/lensfun/\`:`,
+    `the XML files of \`data/db/\` of ${LENSFUN_SOURCE}${at}. Its licence, the Creative Commons`,
+    `Attribution-ShareAlike 3.0 Unported License, is copied unchanged into \`licenses/Lensfun/${LENSFUN_LICENCE_FILE}\`.`,
+    'Files of the database that were changed would be released under the same licence.',
+    '',
+    '| Data | Files | License | Source | License files |',
+    '| --- | --- | --- | --- | --- |',
+    `| The database of Lensfun | ${files.length} | CC-BY-SA-3.0 | ${LENSFUN_SOURCE}${revision ? `, commit ${revision}` : ''} | \`licenses/Lensfun/${LENSFUN_LICENCE_FILE}\` |`,
+    '',
+  ].join('\n');
+}
+
+/**
+ * ONNX Runtime (https://onnxruntime.ai), copyright (c) Microsoft Corporation, under the MIT License:
+ * the onnxruntime.dll of its official build for the processor on Windows x64, which the package
+ * brings in resources/engine/onnxruntime/ and the engine loads when a model first runs
+ * (engine/crates/infer). Its LICENSE and its ThirdPartyNotices.txt, of the same zip, are shipped
+ * unchanged in licenses/ONNXRuntime/.
+ */
+export const ORT_SOURCE = 'https://github.com/microsoft/onnxruntime';
+
+/**
+ * Copy the LICENSE and the ThirdPartyNotices.txt of ONNX Runtime (`ort.licences`: their names and
+ * the files they are copied from, as electron/engine-bundle.mjs found them with locateOrt()) into
+ * <out>/licenses/ONNXRuntime/, and answer the Markdown that says which build is brought, and what
+ * it loads that Windows does not bring (`ort.needs`).
+ */
+export async function writeOrtNotices({ out, ort }) {
+  const folder = path.join(out, 'licenses', 'ONNXRuntime');
+  await rm(folder, { recursive: true, force: true });
+  await mkdir(folder, { recursive: true });
+  for (const [name, from] of ort.licences) await copyFile(from, path.join(folder, name));
+  // The libraries of the C runtime of Microsoft, which the official build is linked with.
+  const runtime = ort.needs.filter((name) => /^(vcruntime|msvcp|concrt|vcomp)\d/i.test(name));
+  const needs = ort.needs.length === 0 ? [] : [
+    `It loads besides ${ort.needs.join(', ')}, which Windows does not bring by itself and this package does not bring:`,
+    'where they are missing, the models do not run, and the engine says why.',
+    ...(runtime.length > 0 ? [`${runtime.join(', ')} ${runtime.length === 1 ? 'is' : 'are'} of the Visual C++ Redistributable of Microsoft.`] : []),
+    '',
+  ];
+  return [
+    `\`onnxruntime/onnxruntime.dll\` is ONNX Runtime ${ort.version} for the processor, of \`onnxruntime-win-x64-${ort.version}.zip\``,
+    `of its release (${ORT_SOURCE}/releases/tag/v${ort.version}), unmodified. Its licence and the notices of the`,
+    'software of others that it holds are copied unchanged into `licenses/ONNXRuntime/`.',
+    '',
+    ...needs,
+    '| Library | Version | License | Source | License files |',
+    '| --- | --- | --- | --- | --- |',
+    `| ONNX Runtime | ${ort.version} | MIT | ${ORT_SOURCE}, tag v${ort.version} | ${ort.licences.map(([name]) => `\`licenses/ONNXRuntime/${name}\``).join(', ')} |`,
     '',
   ].join('\n');
 }

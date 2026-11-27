@@ -398,14 +398,22 @@ fn at_node(project: &Project, photo: &str, node: &NodeAt) -> Result<(Project, Sh
 }
 
 /// The photo that a node of the grade of a photo is of, where it is one; refused where it is the
-/// grade of another photo than `photo`.
+/// grade of another photo than `photo`, or of an adjustment layer.
 ///
 /// # Errors
-/// The node is of the grade of a timeline or a clip, or of another photo (`-32602`, `node`).
+/// The node is of the grade of a timeline or a clip, or of another photo (`-32602`, `node`); or
+/// of the grade of an adjustment layer of a photo (`-32602`, `layer`).
 pub fn node_of_photo(node: Option<&NodeAt>, photo: &str) -> Result<(), Fault> {
     match node.map(|node| &node.grade) {
         None => Ok(()),
         Some(GradeTarget::Photo { photo: of }) if of == photo => Ok(()),
+        // What goes into a node of the grade of an adjustment layer is drawn by the stack of the
+        // photo's layers, which is not cut at a node as the grade of its version is.
+        Some(GradeTarget::Layer { .. }) => Err(Fault::params(
+            "a node of a photo's picture is measured in the grade of its version, not of an \
+             adjustment layer",
+        )
+        .with_data(json!({"reason": "layer"}))),
         Some(_) => Err(Fault::params(format!(
             "a node of a photo's picture is of the grade of photo {photo}"
         ))
@@ -772,5 +780,21 @@ mod tests {
             let fault = node_of_photo(Some(&node(wrong)), "p1").unwrap_err();
             assert_eq!(fault.data.unwrap()["reason"], "node");
         }
+    }
+
+    #[test]
+    fn a_node_of_the_grade_of_an_adjustment_layer_is_refused_with_the_reason_layer() {
+        let node = NodeAt {
+            grade: GradeTarget::Layer {
+                photo: "p1".into(),
+                layer: "y5".into(),
+            },
+            node: "n1".into(),
+            place: Place::Output,
+            clip: None,
+        };
+        let fault = node_of_photo(Some(&node), "p1").unwrap_err();
+        assert_eq!(fault.code, rpc::INVALID_PARAMS);
+        assert_eq!(fault.data.unwrap()["reason"], "layer");
     }
 }

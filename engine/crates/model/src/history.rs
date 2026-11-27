@@ -327,6 +327,16 @@ impl History {
         !self.redo.is_empty()
     }
 
+    /// The operations of every step that can be undone or redone, each as it was done and its
+    /// inverse: all that an undo or a redo may put back into the project, which what the project
+    /// names in its side files keeps.
+    pub fn steps(&self) -> impl Iterator<Item = &Op> {
+        self.undo
+            .iter()
+            .chain(&self.redo)
+            .flat_map(|kept| kept.step.done.iter().chain(&kept.step.inverse))
+    }
+
     /// Apply a transaction that `by` sent: its operations in order, all of them or none.
     ///
     /// A transaction that is applied makes a new revision and a step that can be undone, and

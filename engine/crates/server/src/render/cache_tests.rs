@@ -30,8 +30,9 @@ use columbina_model::project::{
     Clip, Source as ClipSource, TextAlign, TitleStyle, Track, TrackKind,
 };
 use columbina_model::shared::shared;
-use columbina_model::stabilize::Stabilize;
+use columbina_model::stabilize::{numbers_of, Analysis, Method, Stabilize};
 use columbina_model::{resolve, Project, Rgba, Time};
+use columbina_track::Motion;
 use serde_json::Value;
 
 use super::{Plan, Renders, Request, Shot, VideoCodec, VideoQuality, Worker};
@@ -512,10 +513,53 @@ fn under_colour_management_an_export_that_reads_the_pictures_of_media_gives_the_
     assert_eq!(read, 6);
 }
 
+/// A camera that drifts right and shakes over the frames 0 to 9 of a source of 640 × 360: a
+/// shift, a small turn and a breath of zoom.
+fn shaking() -> std::collections::BTreeMap<i64, [f64; 8]> {
+    (0..10)
+        .map(|frame| {
+            let t = f64::from(i32::try_from(frame).unwrap());
+            let motion = Motion {
+                pan: 1.5 * t + 5.0 * (t * 1.7).sin(),
+                tilt: 3.0 * (t * 2.3).cos() - 3.0,
+                zoom: 1.0 + 0.008 * (t * 0.9).sin(),
+                rotate: 0.006 * (t * 1.3).sin(),
+                ..Motion::IDENTITY
+            };
+            (frame, numbers_of(&motion))
+        })
+        .collect()
+}
+
 #[test]
-fn an_export_never_draws_a_stabilized_clip_from_the_cache_and_gives_the_same_frames() {
-    // The cache keeps the picture of a clip that is stabilized; an export reads only the
-    // pictures of compositions, so even a wrong one under the right key is not drawn.
+fn an_export_that_reads_the_pictures_of_a_stabilized_clip_of_media_gives_the_same_frames() {
+    // A stabilizer with its analysis draws a picture of its own, after the composition that the
+    // clip has at first: the cache keeps it, and an export reads it.
+    if !card() {
+        return;
+    }
+    let Some(mut project) = media_composed(columbina_model::ColorSettings::default()) else {
+        return;
+    };
+    let clip = clip_mut(&mut project, "c1");
+    clip.fusion = None;
+    clip.stabilize = Some(Stabilize {
+        method: Method::Similarity,
+        smooth: 0.5,
+        analysis: Some(Analysis::new(Method::Similarity, [640, 360], shaking())),
+        ..Stabilize::default()
+    });
+    let exports = Exports::new();
+    assert_eq!(exports.fill(&project, 0..6, Fill::Clips), 6);
+    let (differ, read) = exports.compared(&project);
+    assert_eq!(differ, SAME);
+    assert_eq!(read, 6);
+}
+
+#[test]
+fn a_stabilizer_that_measured_nothing_draws_no_picture_of_its_own_and_none_is_read() {
+    // The keys of such a clip are made (it has a stabilizer), but its layer comes out of no
+    // composition: not even a wrong picture under its keys is drawn.
     if !card() {
         return;
     }
@@ -549,6 +593,7 @@ fn an_export_never_draws_a_stabilized_clip_from_the_cache_and_gives_the_same_fra
         let key = exports.clip_key(&project, "c3", frame);
         put(&exports.store, key, (Kind::User, Format::Lossless), &bytes);
     }
+    // c1 and c2 are composed and are not in the cache: nothing is read.
     let (differ, read) = exports.compared(&project);
     assert_eq!(differ, SAME);
     assert_eq!(read, 0);

@@ -1824,7 +1824,11 @@ class Fake:
         look = _current_look(photo)
         whole = self._whole_photo(photo, look)
         old = self._bounds_of(look, whole)
-        new = _shape_bounds(cast("dict[str, Any]", shape), old, whole)
+        try:
+            new = _shape_bounds(cast("dict[str, Any]", shape), old, whole)
+        except (KeyError, IndexError, TypeError, ValueError) as error:
+            message = f"the shape {kind} cannot be read: {error!r}"
+            raise RefusedError(-32602, message, {"reason": "shape"}) from error
         bounds = _combined(old, new, str(mode))
         self._select(str(asking.client), photo, bounds)
         return {"revision": self.revision, "empty": bounds is None, "bounds": bounds}

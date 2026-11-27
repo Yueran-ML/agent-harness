@@ -291,12 +291,15 @@ async def test_a_selection_is_one_step_told_with_its_bounds_and_none_where_nothi
     assert "selection" not in fake.project["photos"][0]["versions"][0]
     assert len(fake.steps) == steps + 3
 
-    # At a revision that the project is no longer at, it is refused.
+    # At a revision that the project is no longer at, it is refused, as a shape that is not one.
     with pytest.raises(EngineError) as stale:
         await engine.photo_select("p1", {"kind": "all"}, revision=fake.revision - 1)
     assert stale.value.code == -32001
     assert stale.value.data is not None
     assert stale.value.data["reason"] == "stale_revision"
+    with pytest.raises(EngineError) as unread:
+        await engine.photo_select("p1", {"kind": "polygon", "points": [[0, 0], [10, 10]]})
+    assert (unread.value.code, unread.value.data) == (-32602, {"reason": "shape"})
     assert len(fake.steps) == steps + 3
 
 

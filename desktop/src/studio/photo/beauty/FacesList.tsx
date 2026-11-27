@@ -35,11 +35,11 @@ function FaceThumb({ face, source, name }: { face: AnalysedFace; source: FaceSou
   if (source === null || crop === null) {
     return <span className="photo-beauty-face-thumb" aria-hidden="true" data-test="beauty-face-icon"><User size={18} /></span>;
   }
-  return <span className="photo-beauty-face-thumb" role="img" aria-label={name} data-test="beauty-face-thumb" style={{
-    backgroundImage: `url("${source.picture.src}")`,
-    backgroundSize: `${crop.width.toFixed(2)}px ${crop.height.toFixed(2)}px`,
-    backgroundPosition: `${crop.x.toFixed(2)}px ${crop.y.toFixed(2)}px`,
-  }} />;
+  return <span className="photo-beauty-face-thumb" data-test="beauty-face-thumb">
+    <img src={source.picture.src} alt={name} draggable={false} style={{
+      width: `${crop.width.toFixed(2)}px`, height: `${crop.height.toFixed(2)}px`, left: `${crop.x.toFixed(2)}px`, top: `${crop.y.toFixed(2)}px`,
+    }} />
+  </span>;
 }
 
 /**

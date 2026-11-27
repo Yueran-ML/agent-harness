@@ -509,8 +509,8 @@ export const FACE_MARGIN = 1.3;
 
 /**
  * How the thumbnail of a face is cut from the photo's, in a square box `box` pixels wide: the photo's thumbnail made `width` ×
- * `height` and placed at `x`, `y` behind the box, so that the face (its rectangle `rect` in output pixels, with a margin) fills the
- * box at its middle. None where the sizes say nothing.
+ * `height` and placed at `x`, `y` in the box (which shows only what is within it), so that the face (its rectangle `rect` in output
+ * pixels, with a margin) fills the box at its middle. None where the sizes say nothing.
  */
 export function faceCrop(rect: OutputRect, source: FaceSource, box: number): { width: number; height: number; x: number; y: number } | null {
   const { output, picture } = source;

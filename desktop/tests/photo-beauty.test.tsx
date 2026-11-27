@@ -308,7 +308,11 @@ describe('the Beauty tab', () => {
     expect(all('beauty-face-name').map(each => each.textContent)).toEqual(['Face 1', 'Face 2']);
     expect(tab.calledWith('photo.thumbnail')).toEqual([{ photos: ['p1'], height: FACE_SOURCE_HEIGHT }]);
     expect(tab.calledWith('viewer.photo')).toEqual([{}]);
-    expect(all('beauty-face-thumb').map(each => each.style.backgroundImage.includes('base64,AAAA'))).toEqual([true, true]);
+    expect(all('beauty-face-thumb').map(each => each.querySelector('img')?.getAttribute('src'))).toEqual([
+      'data:image/png;base64,AAAA', 'data:image/png;base64,AAAA',
+    ]);
+    // Face 1 fills its box of 40: the thumbnail is 0.64 of the photo, the face 96 high in it with a margin of 1.3.
+    expect(inFace('f1', 'beauty-face-thumb').querySelector('img')!.style.width).toBe(`${(384 * 40 / (96 * 1.3)).toFixed(2)}px`);
     fireEvent.click(inFace('f2', 'beauty-face-on'));
     expect(tab.onApply).toHaveBeenLastCalledWith([
       { op: 'set_layer', photo: 'p1', layer: 'y2', content: { ...BEAUTY_SENT, faces: [{ face: 'f2', off: true }] } },

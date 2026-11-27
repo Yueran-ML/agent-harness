@@ -168,6 +168,7 @@
 }
 
 .photo-beauty-face-thumb {
+  position: relative;
   flex: none;
   display: inline-grid;
   place-items: center;
@@ -176,6 +177,12 @@
   overflow: hidden;
   border-radius: var(--r1);
   background-color: var(--ink-0);
-  background-repeat: no-repeat;
   color: var(--moon-3);
+}
+
+/* The photo's thumbnail, made larger and moved so that the face fills the box. */
+.photo-beauty-face-thumb img {
+  position: absolute;
+  max-width: none;
+  max-height: none;
 }

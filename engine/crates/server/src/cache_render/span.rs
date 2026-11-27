@@ -6,7 +6,9 @@
 //! - **What.** In Smart and in User mode alike, the frames that the clips marked Render Cache
 //!   Color Output lie over and whose spans the store lacks, none where a clip of camera raw may
 //!   be seen: after the pictures of clips, the nearest the playhead first. A job asked for
-//!   (`cache.render`) makes the pictures of clips alone.
+//!   (`cache.render`) makes the pictures of clips; asked with `span`, the spans of the frames
+//!   between its In and its Out, or of the whole timeline, whatever the mode and the marks
+//!   ([`asked`]).
 //! - **How.** The whole frame as an export draws it (`crate::render::scene`), with the
 //!   renderer's own compositor, which waits for its pipelines: a picture cut from another
 //!   timeline is so drawn as it should be, inside too, where the monitor does not write it. Its
@@ -25,9 +27,11 @@ use std::time::Instant;
 
 use columbina_cache::{gate, Index, Key, Kind, Reader};
 use columbina_compose::{Read as Given, ReadBack};
+use columbina_model::project::TrackKind;
 use columbina_model::Project;
 
 use super::bands::Band;
+use super::job::Ask;
 use super::{Drawn, Due, Halt, Maker};
 use crate::play::cache::span::key_of;
 use crate::play::cache::{Made, Marks, Mode, Table};
@@ -68,6 +72,48 @@ pub(crate) fn plan(
             span: Some(key),
         })
         .collect()
+}
+
+/// The frames of the spans of the timeline of `table`, of `project`, that a job asked with
+/// `span` makes, and `index` lacks: those from the frame `ask.from` to the one before `ask.to`
+/// (from the first frame and to the last where either is not given) that a clip of picture lies
+/// over, of a track that is on, and over which no clip of camera raw may be seen; in the order of
+/// the timeline. Each is a [`Due`] of no layers and of the key of its span. The mode of the cache
+/// and the marks of the clips have no say: the user asked for them.
+#[must_use]
+pub(crate) fn asked(table: &Table, project: &Project, index: &Index, ask: &Ask) -> Vec<Due> {
+    let Some(timeline) = project.timelines.get(table.timeline()) else {
+        return Vec::new();
+    };
+    let mut runs: Vec<(i64, i64)> = timeline
+        .tracks
+        .iter()
+        .filter(|track| track.kind == TrackKind::Video && track.enabled)
+        .flat_map(|track| &track.clips)
+        .filter(|clip| clip.enabled)
+        .map(|clip| (clip.start, clip.start.saturating_add(clip.length)))
+        .collect();
+    runs.sort_unstable();
+    let mut due = Vec::new();
+    // The first frame not looked at yet: runs that lie over one another are looked at once.
+    let mut next = ask.from.unwrap_or(0).max(0);
+    for (start, end) in runs {
+        let end = ask.to.map_or(end, |to| end.min(to));
+        for frame in start.max(next)..end {
+            let Some(key) = key_of(table, frame) else {
+                continue;
+            };
+            if !gate::cached(index, key, Reader::Player) {
+                due.push(Due {
+                    frame,
+                    layers: Vec::new(),
+                    span: Some(key),
+                });
+            }
+        }
+        next = next.max(end);
+    }
+    due
 }
 
 /// The keys of the spans of the timeline of `table` that the clips marked Render Cache Color
@@ -766,6 +812,161 @@ mod tests {
         written.sort_unstable();
         wanted.sort_unstable();
         assert_eq!(written, wanted);
+        render.stop();
+    }
+
+    /// What a job asked with `span` plans of `project` with `store`: the frames of its spans.
+    fn asked_of(project: &Project, store: &Mutex<Store>, ask: &Ask) -> Vec<Due> {
+        let made = made_of(project);
+        let store = store.lock().unwrap();
+        plan_all(
+            &made.table,
+            &made.project,
+            &ProjectMarks,
+            store.index(),
+            0,
+            &Wanting::Asked(ask),
+        )
+    }
+
+    /// The frames of `due`, in their order.
+    fn frames_of(due: &[Due]) -> Vec<i64> {
+        due.iter().map(|due| due.frame).collect()
+    }
+
+    /// A job that asks for the spans of the frames from `from` to the one before `to`.
+    fn spans_between(from: Option<i64>, to: Option<i64>) -> Ask {
+        Ask {
+            clips: None,
+            from,
+            to,
+            span: true,
+        }
+    }
+
+    #[test]
+    fn a_job_asked_for_spans_plans_the_frames_between_in_and_out_that_a_clip_lies_over_in_order() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = store_in(dir.path());
+        // The cache off, and no clip marked: what the user asks for is made all the same.
+        let mut project = project_of();
+        project.cache.mode = CacheMode::Off;
+        clip_mut(&mut project, "c2").cache.color_output = false;
+        // c2 from 45 on: nothing lies over the frames 30 to 44.
+        clip_mut(&mut project, "c2").start = 45;
+        let made = made_of(&project);
+
+        let due = asked_of(&project, &store, &spans_between(Some(5), Some(50)));
+        let wanted: Vec<i64> = (5..30).chain(45..50).collect();
+        assert_eq!(frames_of(&due), wanted);
+        assert!(due
+            .iter()
+            .all(|due| due.layers.is_empty() && due.span == Some(span_of(&made, due.frame))));
+
+        // Neither In nor Out: the whole timeline; an In alone: from it to the end.
+        let whole: Vec<i64> = (0..30).chain(45..65).collect();
+        assert_eq!(
+            frames_of(&asked_of(&project, &store, &spans_between(None, None))),
+            whole
+        );
+        let from_in: Vec<i64> = (50..65).collect();
+        assert_eq!(
+            frames_of(&asked_of(&project, &store, &spans_between(Some(50), None))),
+            from_in
+        );
+
+        // What the store has is not made again.
+        put(&store, span_of(&made, 6));
+        let due = asked_of(&project, &store, &spans_between(Some(5), Some(10)));
+        assert_eq!(frames_of(&due), [5, 7, 8, 9]);
+
+        // A track that is off shows nothing: the frames that only its clips lie over are left.
+        project.timelines[0].tracks[1].enabled = false;
+        let due = asked_of(&project, &store, &spans_between(Some(15), Some(30)));
+        assert_eq!(frames_of(&due), [15, 16, 17, 18, 19]);
+    }
+
+    #[test]
+    fn a_job_asked_for_spans_leaves_out_the_frames_where_camera_raw_may_be_seen() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = store_in(dir.path());
+        let mut project = project_of();
+        project.media[0].read_by = Some("fake".into());
+        let start = Time {
+            ticks: 0,
+            scale: project.media[0].facts.duration.scale,
+        };
+        project.timelines[0].tracks[0]
+            .clips
+            .push(Clip::of_media("c4", "m1", start, 40, 10).into());
+        let due = asked_of(&project, &store, &spans_between(Some(35), None));
+        assert_eq!(frames_of(&due), [35, 36, 37, 38, 39]);
+    }
+
+    #[test]
+    fn a_job_asked_for_spans_writes_them_lossless_as_the_users_while_the_user_works() {
+        if columbina_compose::gpu_for_tests().is_none() {
+            return;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let store = store_in(&dir.path().join("cache"));
+        let told: Arc<Mutex<Vec<Value>>> = Arc::default();
+        let hub = Hub::new(Arc::new(ProjectMarks), {
+            let told = Arc::clone(&told);
+            Arc::new(move |method: &str, params: &Value| {
+                if method == "cache.progress" {
+                    told.lock().unwrap().push(params.clone());
+                }
+            })
+        });
+        // The window is in front and the user works: work unasked would wait, a job does not.
+        let permit = Permit::new();
+        permit.told(Instant::now(), true, Duration::ZERO);
+        let render = Renderer::start(Setup {
+            hub: Arc::clone(&hub),
+            store: Arc::clone(&store),
+            volume: Arc::new(Roomy),
+            permit: permit.clone(),
+            graphics: Graphics::new(),
+            luts: LutPlaces::with_library(dir.path(), vec![]),
+            looks: Looks {
+                playhead: Box::new(|| Some(0)),
+                busy: Box::new(|| false),
+            },
+        });
+        let mut project = project_of();
+        project.cache.mode = CacheMode::Off;
+        let made = made_of(&project);
+        hub.made(made.clone());
+        hub.ask(spans_between(Some(15), Some(25))).unwrap();
+        let until = Instant::now() + WAITED;
+        while hub.job().is_some_and(|job| !job.state.ended()) {
+            assert!(Instant::now() < until, "the job ends");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        let job = hub.job().unwrap();
+        assert_eq!(
+            (job.state, job.done, job.total),
+            (super::super::job::State::Done, 10, Some(10))
+        );
+        let held = store.lock().unwrap();
+        assert!(held
+            .index()
+            .records()
+            .all(|record| record.kind == Kind::User && record.format == Format::Lossless));
+        let mut written: Vec<Key> = held.index().records().map(|record| record.key).collect();
+        drop(held);
+        let mut wanted: Vec<Key> = (15..25).map(|frame| span_of(&made, frame)).collect();
+        written.sort_unstable();
+        wanted.sort_unstable();
+        assert_eq!(written, wanted);
+        let last = told.lock().unwrap().last().cloned();
+        assert_eq!(
+            last,
+            Some(
+                serde_json::json!({"job": "cache-1", "state": "done", "done": 10, "total": 10, "message": null})
+            )
+        );
         render.stop();
     }
 }

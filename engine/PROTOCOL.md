@@ -9524,7 +9524,12 @@ the mode is not `off`). The bands are told whole, and only when they changed, at
 and Out) makes the frames that it names of every clip that has a composition and is not marked
 `off`, whatever the mode, as the user's (deleted for room last); it does not wait for the user to
 stop working nor for the pause, but waits while the window of the studio is not in front
-(`paused`). One runs at a time.
+(`paused`). One runs at a time. Asked with `span` (Render Sequence Cache between In and Out, or
+of the whole timeline), it makes instead the spans of the frames from `from` to the one before
+`to` (from the first frame or to the last where either is left out, of the whole timeline where
+neither is given) that a clip of picture of a track that is on lies over, in their order, whatever
+the mode and the marks: as the background makes those of the clips marked `color_output`,
+always lossless, and as the user's; not of a frame over which a clip of camera raw may be seen.
 
 | method | params |
 |---|---|
@@ -9534,7 +9539,7 @@ stop working nor for the pause, but waits while the window of the studio is not 
 | method | params | result |
 |---|---|---|
 | `cache.bands` | none | what `cache.changed` told last, or `null` |
-| `cache.render` | `{"clips"?: ["c1"], "from"?: 0, "to"?: 100}` (the clips, the frames from `from` to the one before `to`, or both; every clip that has a composition where neither is given) | what `cache.progress` tells of the render started; refused (`-32001`) while one asked for before is not over, or where the cache of the project could not be opened; `-32602` where `to` is not after `from` |
+| `cache.render` | `{"clips"?: ["c1"], "from"?: 0, "to"?: 100, "span"?: false}` (the clips, the frames from `from` to the one before `to`, or both; every clip that has a composition where neither is given; with `span`, the spans of the frames, and no `clips`) | what `cache.progress` tells of the render started; refused (`-32001`) while one asked for before is not over, or where the cache of the project could not be opened; `-32602` where `to` is not after `from`, or of `span` with `clips` |
 | `cache.cancel` | `{"job": "cache-1"}` | as `cache.progress`, `cancelled`; the frame being made is dropped. `-32602` of a render not known |
 
 ## The protocol of plugins

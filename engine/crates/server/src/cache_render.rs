@@ -31,7 +31,8 @@
 //!   project asks for, so that `cache.clean` (`render_unused`) and the room deletes what none
 //!   asks for.
 //! - **Asked for** ([`job`]): `cache.render`, the clips chosen or the frames between two, made
-//!   at once and told as `cache.progress`; `cache.cancel` ends it.
+//!   at once and told as `cache.progress`; `cache.cancel` ends it. Asked with `span`, the spans
+//!   of the frames between two, or of the whole timeline ([`span::asked`]).
 //! - **Spans** ([`span`], RC11): after the pictures of clips, the work done unasked makes the
 //!   frames that the clips marked Render Cache Color Output lie over, each the canvas of its
 //!   frame once every layer is on it.
@@ -392,6 +393,12 @@ pub(crate) fn plan(
     playhead: i64,
     wanting: &Wanting<'_>,
 ) -> Vec<Due> {
+    // A job asked for spans makes spans alone.
+    if let Wanting::Asked(ask) = wanting {
+        if ask.span {
+            return span::asked(table, project, index, ask);
+        }
+    }
     let clips = clips_of(project, table);
     let keys = table.keys();
     let mut kept: Vec<&str> = table.kept().collect();
@@ -960,9 +967,11 @@ impl Worker {
                 continue;
             };
             let frames = [drawn.key];
+            // What a job asked for is the user's, its spans too: deleted for room last.
+            let kind = if asked { Kind::User } else { drawn.kind };
             let entry = Entry {
                 key: drawn.key,
-                kind: drawn.kind,
+                kind,
                 format,
                 frames: &frames,
                 payload: &payload,
@@ -1208,13 +1217,18 @@ fn answer(hub: &Hub, runs: bool, method: &str, params: Option<&RawValue>) -> Res
         "cache.render" => {
             let ask: Ask = rpc::params(
                 method,
-                r#"{"clips"?: ["c1"], "from"?: 0, "to"?: 100}"#,
+                r#"{"clips"?: ["c1"], "from"?: 0, "to"?: 100, "span"?: false}"#,
                 params,
             )?;
             if let (Some(from), Some(to)) = (ask.from, ask.to) {
                 if to <= from {
                     return Err(Fault::params("cache.render takes a to after its from"));
                 }
+            }
+            if ask.span && ask.clips.is_some() {
+                return Err(Fault::params(
+                    "cache.render takes clips or span, not both: spans are of frames",
+                ));
             }
             if !runs {
                 return Err(Fault::new(

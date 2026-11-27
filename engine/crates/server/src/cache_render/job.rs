@@ -1,6 +1,7 @@
 //! The render cache made now, as the user asks for it (plan of phase 6, RC19; Resolve's Render
 //! Cache for selected clips): of the clips chosen, or of the frames between the In and the Out
-//! of the timeline, with its progress told and a cancel.
+//! of the timeline, with its progress told and a cancel; or the spans of the frames between the
+//! In and the Out, of the whole timeline where neither is set (`crate::cache_render::span::asked`).
 //!
 //! It is asked for, so it does not wait for the user to stop working (the permit's rule of work
 //! done unasked), and it is not paused by the switch of the background work. Like a proxy that
@@ -16,7 +17,8 @@ use crate::background::{Allowed, Why};
 
 /// What `cache.render` is asked: the clips, or the frames of the timeline from `from` to the
 /// one before `to`, or both (the frames of those clips between them); every clip that the cache
-/// can keep where neither is given.
+/// can keep where neither is given. With `span`, the spans of the frames from `from` to the one
+/// before `to` instead (of every frame of the timeline where neither is given), and no clips.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Ask {
@@ -29,6 +31,10 @@ pub(crate) struct Ask {
     /// The frame after the last.
     #[serde(default)]
     pub(crate) to: Option<i64>,
+    /// Whether the frames are cached as spans, the picture of the timeline once every layer is
+    /// on it, in place of the pictures of clips.
+    #[serde(default)]
+    pub(crate) span: bool,
 }
 
 impl Ask {
@@ -131,6 +137,7 @@ mod tests {
             clips: Some(vec!["c1".into()]),
             from: Some(10),
             to: Some(20),
+            span: false,
         };
         assert!(some.covers("c1", 10));
         assert!(some.covers("c1", 19));

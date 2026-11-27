@@ -534,7 +534,10 @@ fn outcome(read: ai::Read, hash: Option<&Hash>) -> JobOutcome {
 #[cfg(test)]
 #[allow(
     clippy::needless_pass_by_value,
-    reason = "the fake runs of the models take their inputs whole, as a run does"
+    clippy::unnecessary_wraps,
+    clippy::float_cmp,
+    reason = "the fake runs of the models take their inputs whole and answer a Result, as a run \
+              does; the prompts compared are worked out to the bit"
 )]
 mod tests {
     //! The bounds below are guesses until the tests run:
@@ -559,6 +562,12 @@ mod tests {
 
     /// The size of the picture of the tests; the model is shown it at half its size.
     const SIZE: (u32, u32) = (64, 48);
+
+    /// The colour of a pixel of the picture.
+    type Colour = fn(u32, u32) -> [f32; 3];
+
+    /// Whether a pixel `(x, y)` of a picture of `width` × `height` is in the decoder's mask.
+    type Inside = fn(usize, usize, usize, usize) -> bool;
 
     fn plane<T: Copy>(width: u32, height: u32, value: impl Fn(u32, u32) -> T) -> Plane<T> {
         let mut data = Vec::with_capacity(width as usize * height as usize);
@@ -602,7 +611,7 @@ mod tests {
     /// A picture of [`SIZE`] whose pixel `(x, y)` is `colour(x, y)`, shown to a model at half its
     /// size; a point of the photo as framed is the point of the picture `shift` away from it.
     struct Drawn {
-        colour: fn(u32, u32) -> [f32; 3],
+        colour: Colour,
         shift: [f64; 2],
     }
 
@@ -696,10 +705,10 @@ mod tests {
 
     /// The decoder of `EfficientSAM`, its prompts kept in `asked`: its best mask is the half of
     /// the picture that `inside` says.
-    fn decoder<'a>(
-        asked: &'a RefCell<Vec<(Vec<f32>, Vec<f32>)>>,
-        inside: fn(usize, usize, usize, usize) -> bool,
-    ) -> impl Fn(Vec<Input>) -> Result<Vec<Output>, InferError> + 'a {
+    fn decoder(
+        asked: &RefCell<Vec<(Vec<f32>, Vec<f32>)>>,
+        inside: Inside,
+    ) -> impl Fn(Vec<Input>) -> Result<Vec<Output>, InferError> + '_ {
         move |inputs: Vec<Input>| {
             let floats_of = |input: &Input| match input {
                 Input::F32 { data, .. } => data.clone(),
@@ -743,7 +752,7 @@ mod tests {
     }
 
     /// The mask that `request` makes of a picture that `colour` paints, with `runs`.
-    fn mask_of(request: &Value, colour: fn(u32, u32) -> [f32; 3], runs: &Runs<'_>) -> Plane<u8> {
+    fn mask_of(request: &Value, colour: Colour, runs: &Runs<'_>) -> Plane<u8> {
         let request = done(Request::of(request));
         let mut drawn = Drawn {
             colour,

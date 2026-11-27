@@ -177,6 +177,7 @@ pub fn unmapped() -> JobFailure {
 
 /// A run of `file` through `runtime`, given `cancel`, so that a run under way is terminated once
 /// it is set (§12.3): what `columbina_infer::models` runs a model through (`models::Run`).
+#[must_use]
 pub fn runner<'a>(
     runtime: &'a Runtime,
     file: ModelFile,

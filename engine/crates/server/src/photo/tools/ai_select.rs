@@ -356,6 +356,10 @@ impl Tool for Select {
 }
 
 #[cfg(test)]
+#[allow(
+    clippy::float_cmp,
+    reason = "the points of the box are corners given, compared to the bit"
+)]
 mod tests {
     use columbina_view::{Button, PointerKind};
     use serde_json::{json, Value};

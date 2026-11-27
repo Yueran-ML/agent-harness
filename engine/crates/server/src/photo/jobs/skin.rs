@@ -502,6 +502,10 @@ mod tests {
     }
 
     /// A guide of the luma of a flat grey.
+    #[allow(
+        clippy::unnecessary_wraps,
+        reason = "a guide answers a Result, as the drawing of the picture does"
+    )]
     fn grey(rect: Rect) -> Result<Plane<f32>, JobFailure> {
         let width = u32::try_from(rect.x1 - rect.x0).unwrap();
         let height = u32::try_from(rect.y1 - rect.y0).unwrap();

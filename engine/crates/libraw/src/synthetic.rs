@@ -1,8 +1,8 @@
 //! Small DNGs written in Rust, for the tests of this crate and of those that read raw files
 //! through it (the frames of `CinemaDNG`, the raw files of photographs): a mosaic behind a Bayer
-//! pattern, uncompressed, in 16 bits, in the first directory of a TIFF of Intel's order, with
-//! the tags of DNG that a test asks for. No camera wrote them, and they hold nothing that is not
-//! said here.
+//! pattern (or another that a test writes in `pattern`, as X-Trans of six by six),
+//! uncompressed, in 16 bits, in the first directory of a TIFF of Intel's order, with the tags of
+//! DNG that a test asks for. No camera wrote them, and they hold nothing that is not said here.
 //!
 //! `LibRaw` refuses a picture of less than 22 sites either way, so that a test's mosaic is at
 //! least that.

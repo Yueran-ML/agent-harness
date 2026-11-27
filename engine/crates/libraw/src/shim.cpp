@@ -126,6 +126,10 @@ extern "C"
         // The colour of each site of the first eight rows and two columns of the visible area,
         // as LibRaw's COLOR says it (an index into cdesc).
         int32_t pattern[8][2];
+        // Of an X-Trans sensor (filters 9), the colour of each site of the first six rows and
+        // six columns of the visible area, as LibRaw's COLOR says it (its xtrans, which it keeps
+        // from the first site of the visible area); -1 of any other.
+        int32_t xtrans[6][6];
         char cdesc[8];
         uint32_t has_mosaic;
         uint32_t has_other;
@@ -261,6 +265,10 @@ extern "C"
                 for (int row = 0; row < 8; row++)
                     for (int col = 0; col < 2; col++)
                         out->pattern[row][col] = -1;
+            for (int row = 0; row < 6; row++)
+                for (int col = 0; col < 6; col++)
+                    out->xtrans[row][col] =
+                        idata.filters == 9 ? libraw_COLOR(handle->data, row, col) : -1;
             copy_text(out->cdesc, sizeof(out->cdesc), idata.cdesc);
             out->has_mosaic = data->rawdata.raw_image != nullptr ? 1 : 0;
             out->has_other = (data->rawdata.color3_image != nullptr ||

@@ -1,0 +1,258 @@
+/* The tool bar, the options bar, the AI actions, the Select menu's dialogs and the photo menu of the Photo page. Theme tokens only. */
+
+/* --- The tool bar, at the left of the view. */
+.tool-bar {
+  gap: var(--s1);
+  padding: var(--s1);
+  border-right: 1px solid var(--line);
+  overflow-y: auto;
+}
+
+.tool-bar-group {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.tool-bar-group + .tool-bar-group {
+  padding-top: var(--s1);
+  border-top: 1px solid var(--line);
+}
+
+.tool-bar-button {
+  width: 28px;
+  height: 28px;
+  border-radius: var(--r1);
+  color: var(--moon-2);
+}
+
+.tool-bar-button:hover:not(:disabled) {
+  background: var(--hover);
+  color: var(--moon-0);
+}
+
+.tool-bar-button[aria-pressed='true'] {
+  background: var(--accent-wash);
+  color: var(--accent-text);
+}
+
+.tool-bar-button:disabled {
+  opacity: 0.45;
+}
+
+/* --- The options bar, above the view. */
+.tool-options {
+  flex-wrap: wrap;
+  min-height: 32px;
+  padding: var(--s1) var(--s2);
+  border-bottom: 1px solid var(--line);
+  font-size: var(--text-caption);
+  color: var(--moon-1);
+}
+
+.tool-options-name {
+  font-weight: 600;
+  color: var(--moon-0);
+  white-space: nowrap;
+}
+
+.tool-option {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s1);
+  white-space: nowrap;
+}
+
+.tool-option-name {
+  color: var(--moon-2);
+}
+
+.tool-slider {
+  width: 96px;
+  accent-color: var(--accent);
+}
+
+.tool-option-box {
+  width: 52px;
+  padding: 2px var(--s1);
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.tool-option-box[aria-invalid='true'] {
+  border-color: var(--bad);
+}
+
+.tool-option-unit {
+  color: var(--moon-3);
+}
+
+.tool-option-choice {
+  padding: 2px var(--s1);
+  font-size: var(--text-caption);
+}
+
+.tool-toggle,
+.tool-segment > button {
+  height: 24px;
+  padding: 0 var(--s2);
+  border: 1px solid var(--line);
+  border-radius: var(--r1);
+  background: var(--ink-2);
+  color: var(--moon-1);
+  font-size: var(--text-caption);
+  white-space: nowrap;
+}
+
+.tool-toggle:hover,
+.tool-segment > button:hover {
+  background: var(--hover);
+}
+
+.tool-toggle[aria-pressed='true'],
+.tool-segment > button[aria-checked='true'] {
+  border-color: var(--accent);
+  background: var(--accent-wash);
+  color: var(--accent-text);
+}
+
+.tool-segment {
+  display: inline-flex;
+}
+
+.tool-segment > button:not(:first-child) {
+  border-left: none;
+  border-top-left-radius: 0;
+  border-bottom-left-radius: 0;
+}
+
+.tool-segment > button:not(:last-child) {
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
+}
+
+.tool-colour {
+  gap: var(--s1);
+}
+
+.tool-swatch {
+  width: 24px;
+  height: 20px;
+  padding: 0;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r1);
+  background: transparent;
+}
+
+.tool-swatch[data-none] {
+  opacity: 0.4;
+}
+
+.tool-ratio {
+  gap: var(--s1);
+}
+
+.tool-ratio .tool-option-box {
+  width: 44px;
+}
+
+.tool-brushes {
+  display: inline-flex;
+  gap: 2px;
+}
+
+.tool-brush {
+  width: 24px;
+  height: 24px;
+  border-radius: var(--r1);
+  color: var(--moon-2);
+}
+
+.tool-brush[aria-checked='true'] {
+  background: var(--accent-wash);
+  color: var(--accent-text);
+}
+
+.tool-actions {
+  display: inline-flex;
+  gap: var(--s1);
+}
+
+/* --- The AI selections of the selection tools, Content-Aware Fill and Remove (AI). */
+.tool-ai {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px;
+  padding-left: var(--s2);
+  border-left: 1px solid var(--line);
+}
+
+.tool-ai-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 24px;
+  padding: 0 var(--s1);
+  font-size: var(--text-caption);
+  white-space: nowrap;
+}
+
+.tool-ai-button[aria-pressed='true'] {
+  background: var(--accent-wash);
+  color: var(--accent-text);
+}
+
+.tool-separator {
+  width: 1px;
+  height: 16px;
+  margin: 0 var(--s1);
+  background: var(--line);
+}
+
+/* What the photo menu says of Super Resolution. */
+.tool-note {
+  max-width: 320px;
+}
+
+/* --- The dialog of Select ▸ Modify. */
+.tool-modify {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+}
+
+.tool-modify-pixels {
+  width: 88px;
+  text-align: right;
+}
+
+/* --- Select ▸ Color Range, above the view while it is open. */
+.tool-range {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: var(--s1);
+  max-height: 45%;
+  overflow-y: auto;
+  padding: var(--s1) var(--s2);
+  border-bottom: 1px solid var(--line);
+  background: var(--ink-1);
+  font-size: var(--text-caption);
+  color: var(--moon-1);
+}
+
+.tool-range-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s2);
+}
+
+.tool-range-hint {
+  color: var(--moon-2);
+}
+
+.tool-range-gap {
+  flex: 1;
+}

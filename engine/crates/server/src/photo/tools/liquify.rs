@@ -25,6 +25,12 @@
 //! step, refused as stale where the version or the layer changed meanwhile. Esc drops the stroke
 //! and unstages what it staged. What a stroke staged stays staged while the look shown may name
 //! it, until the monitor draws the project with the stroke applied.
+//!
+//! A stroke begun while the one before is applied (the monitor gives it to the tool at once, its
+//! look still the one before's) is laid on that one's result: it begins on the sets that one left,
+//! holds what that one staged as long as it holds its own, and its commit expects the layer as
+//! that one's commit leaves it, and sets its content on the layer that the project then has (the
+//! layer that one made, where it made one: the commits of a binding are applied in order).
 
 use std::collections::hash_map::Entry;
 use std::collections::{BTreeSet, HashMap};
@@ -311,42 +317,132 @@ pub fn made_layer(name: &str, content: LayerContent) -> Layer {
     }
 }
 
-/// What a stroke works on: the topmost liquify layer below the grade layer, as the stroke found
-/// it, or one that its commit makes.
+/// What a stroke works on, as it found it in the project: the topmost liquify layer below the
+/// grade layer, or none (its commit makes one).
 #[derive(Clone, Debug, PartialEq)]
 pub enum Target {
     Layer { id: String, content: LayerContent },
     Made,
 }
 
-/// Whether `project` still has photo `photo` at version `version` and the target of a stroke as
-/// the stroke found it: the same topmost liquify layer below the grade layer, of the same content
-/// and not locked; or, where the stroke makes its layer, none. A stroke's commit checks this under
-/// the lock of the engine's state before it applies anything (else `stale`).
+/// What the commit of a stroke leaves of the topmost liquify layer below the grade layer: a layer
+/// of this content (with the id it has, or that the engine gives it), or no such layer (a stroke
+/// that would have made one changed nothing).
+#[derive(Clone, Debug, PartialEq)]
+pub enum Leaves {
+    Content(LayerContent),
+    Nothing,
+}
+
+/// What the commit of a stroke leaves, told once its `finish` has run: what a stroke laid on it
+/// before it landed expects to find.
+#[derive(Debug, Default)]
+pub struct Landing(Mutex<Option<Leaves>>);
+
+impl Landing {
+    /// Its commit leaves `leaves`.
+    fn put(&self, leaves: Leaves) {
+        *lock(&self.0) = Some(leaves);
+    }
+
+    /// What its commit leaves, once its `finish` has run.
+    #[must_use]
+    pub fn get(&self) -> Option<Leaves> {
+        lock(&self.0).clone()
+    }
+}
+
+/// What the commit of a stroke expects of the topmost liquify layer below the grade layer of the
+/// photo's version, checked under the lock of the engine's state before anything is applied
+/// ([`holds`], else `stale`).
+#[derive(Debug)]
+pub enum Expected {
+    /// As the stroke found it in the project.
+    Was(Target),
+    /// As the commit of the stroke before leaves it: the stroke was laid on that one's result
+    /// before it landed.
+    After(Arc<Landing>),
+}
+
+impl Expected {
+    /// What it expects, as far as it is known now: none where the commit of the stroke before has
+    /// not run its `finish`.
+    #[must_use]
+    pub fn leaves(&self) -> Option<Leaves> {
+        match self {
+            Expected::Was(Target::Layer { content, .. }) => Some(Leaves::Content(content.clone())),
+            Expected::Was(Target::Made) => Some(Leaves::Nothing),
+            Expected::After(landing) => landing.get(),
+        }
+    }
+
+    /// Where its commit puts its content, where that is known from the stroke alone: on the layer
+    /// it found, or on one to make; none of a stroke laid on the one before, whose layer is found
+    /// in the project once that one is applied ([`onto_now`]).
+    #[must_use]
+    pub fn onto_known(&self) -> Option<Onto> {
+        match self {
+            Expected::Was(Target::Layer { id, .. }) => Some(Onto::Layer(id.clone())),
+            Expected::Was(Target::Made) => Some(Onto::Made),
+            Expected::After(_) => None,
+        }
+    }
+}
+
+/// What the commit of a stroke puts its content on: the layer of this id, or a layer it makes.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Onto {
+    Layer(String),
+    Made,
+}
+
+/// The version of photo `photo` of `project`, and its current look.
+fn version_of<'p>(project: &'p Project, photo: &str) -> Option<(usize, &'p Look)> {
+    let found = project.photos.iter().find(|found| found.id == photo)?;
+    Some((found.version, found.current()?))
+}
+
+/// What the commit of a stroke laid on the one before puts its content on, of `project` as it is
+/// once that one is applied: the topmost liquify layer below the grade layer of the current
+/// version of `photo`, or a layer to make where there is none.
 #[must_use]
-pub fn holds(project: &Project, photo: &str, version: usize, target: &Target) -> bool {
-    let Some(found) = project.photos.iter().find(|found| found.id == photo) else {
+pub fn onto_now(project: &Project, photo: &str) -> Onto {
+    version_of(project, photo)
+        .and_then(|(_, look)| topmost(&look.layers))
+        .map_or(Onto::Made, |(_, layer)| Onto::Layer(layer.id.clone()))
+}
+
+/// Whether `project` still has photo `photo` at version `version` and the topmost liquify layer
+/// below the grade layer of it as a stroke's commit expects: of the content expected and not
+/// locked (and the same layer, where the stroke found it in the project), or none where the commit
+/// makes one.
+#[must_use]
+pub fn holds(project: &Project, photo: &str, version: usize, expected: &Expected) -> bool {
+    let Some((now, look)) = version_of(project, photo) else {
         return false;
     };
-    if found.version != version {
+    if now != version {
         return false;
     }
-    let Some(look) = found.current() else {
-        return false;
+    let found = topmost(&look.layers).map(|(_, layer)| layer);
+    let same = match expected {
+        Expected::Was(Target::Layer { id, .. }) => found.is_some_and(|layer| layer.id == *id),
+        _ => true,
     };
-    match (target, topmost(&look.layers)) {
-        (Target::Made, None) => true,
-        (Target::Layer { id, content }, Some((_, layer))) => {
-            layer.id == *id && layer.content == *content && !layer.locked
-        }
+    if !same {
+        return false;
+    }
+    match (expected.leaves(), found) {
+        (Some(Leaves::Nothing), None) => true,
+        (Some(Leaves::Content(content)), Some(layer)) => layer.content == content && !layer.locked,
         _ => false,
     }
 }
 
 /// What a stroke leaves for its commit: the set of the field that it names (staged where the
-/// stroke changed it; else the layer's own, or, of a layer to make, the empty set staged as the
-/// stroke began) and whether the stroke changed it; and its freeze mask likewise, none where there
-/// is none, or where the stroke thawed it all.
+/// stroke changed it; else the one it began on: the layer's own, the one the stroke before left,
+/// or, of a layer to make, the empty set staged as the stroke began) and whether the stroke
+/// changed it; and its freeze mask likewise, none where there is none, or where it is thawed all.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Left {
     pub field: Digest,
@@ -357,8 +453,9 @@ pub struct Left {
 
 /// The `finish` of a stroke's commit, off the monitor's thread: the sets that `left` names
 /// persisted (so that every file the op names is on the disk before it is applied), and the one op
-/// that puts them on the target: `set_layer` of the layer's content, or the `add_layer` of the
-/// layer made, named `name`, where spec §3.11 puts it. No op where the stroke changed nothing.
+/// that puts them `onto` the target: `set_layer` of the layer's content, or the `add_layer` of the
+/// layer made, named `name`, where spec §3.11 puts it; and what the commit leaves of the target.
+/// No op where the stroke changed nothing: it leaves the target as it found it, `before`.
 ///
 /// # Errors
 /// A set, or a tile of it, cannot be persisted (`missing_pixels`).
@@ -366,11 +463,12 @@ pub fn finish_stroke(
     store: &Store,
     photo: &str,
     name: &str,
-    target: &Target,
+    onto: &Onto,
     left: &Left,
-) -> Result<Vec<Value>, ToolRefusal> {
+    before: Leaves,
+) -> Result<(Vec<Value>, Leaves), ToolRefusal> {
     if !left.field_changed && !left.freeze_changed {
-        return Ok(Vec::new());
+        return Ok((Vec::new(), before));
     }
     let persisted = |digest: &Digest| {
         store
@@ -381,10 +479,11 @@ pub fn finish_stroke(
     let field = persisted(&left.field)?;
     let freeze = left.freeze.as_ref().map(persisted).transpose()?;
     let content = LayerContent::Liquify { field, freeze };
-    Ok(vec![match target {
-        Target::Layer { id, .. } => ops::set_content_json(photo, id, &content),
-        Target::Made => ops::add_layer_json(photo, &made_layer(name, content), None),
-    }])
+    let op = match onto {
+        Onto::Layer(id) => ops::set_content_json(photo, id, &content),
+        Onto::Made => ops::add_layer_json(photo, &made_layer(name, content.clone()), None),
+    };
+    Ok((vec![op], Leaves::Content(content)))
 }
 
 /// The size of the picture (spec §2: the still's stored size): what the framing of `context`
@@ -405,18 +504,21 @@ fn picture_of(context: &ToolContext<'_>) -> (u32, u32) {
 
 /// What strokes staged in the pixel store: let go of (unstaged) once nothing holds it any more:
 /// the stroke while it goes on, its commit until its sets are persisted, and the tool while the
-/// look shown may still name them.
+/// look shown may still name them; and what the stroke before staged, where this one was laid on
+/// it before it landed (its sets name that one's tiles), held as long as this is.
 pub struct Held {
     store: Arc<Store>,
     digests: Mutex<Vec<Digest>>,
+    _before: Option<Arc<Held>>,
 }
 
 impl Held {
-    /// What a stroke stages into `store`.
-    fn new(store: Arc<Store>) -> Arc<Held> {
+    /// What a stroke stages into `store`, laid on what `before` holds (a stroke not landed yet).
+    fn new(store: Arc<Store>, before: Option<Arc<Held>>) -> Arc<Held> {
         Arc::new(Held {
             store,
             digests: Mutex::new(Vec::new()),
+            _before: before,
         })
     }
 
@@ -451,15 +553,20 @@ impl Drop for Held {
     }
 }
 
+/// Whether `content`, of a liquify layer, names a set that `held` holds.
+fn names(content: &LayerContent, held: &Held) -> bool {
+    let LayerContent::Liquify { field, freeze } = content else {
+        return false;
+    };
+    std::iter::once(field)
+        .chain(freeze)
+        .filter_map(|hash| Digest::parse(&hash.0))
+        .any(|digest| held.holds(&digest))
+}
+
 /// Whether a liquify layer of `look` names a set that `held` holds.
 fn named_by(look: &Look, held: &Held) -> bool {
-    look.layers.iter().any(|layer| match &layer.content {
-        LayerContent::Liquify { field, freeze } => std::iter::once(field)
-            .chain(freeze)
-            .filter_map(|hash| Digest::parse(&hash.0))
-            .any(|digest| held.holds(&digest)),
-        _ => false,
-    })
+    look.layers.iter().any(|layer| names(&layer.content, held))
 }
 
 /// Corner samples of a field (or of its freeze mask), from column `i0` to `i1` and from row `j0`
@@ -855,10 +962,11 @@ struct Work {
 }
 
 impl Work {
-    /// The work of a stroke on `base`, its tiles in `store`. The empty field of a layer to make is
+    /// The work of a stroke on `base`, its tiles in `store`, laid on what `before` holds where
+    /// `base` is the result of a stroke not landed yet. The empty field of a layer to make is
     /// staged at once, for the look shown to name it.
-    fn begin(store: Arc<Store>, base: Base) -> Work {
-        let held = Held::new(Arc::clone(&store));
+    fn begin(store: Arc<Store>, base: Base, before: Option<Arc<Held>>) -> Work {
+        let held = Held::new(Arc::clone(&store), before);
         let Base {
             field,
             field_digest,
@@ -1032,12 +1140,11 @@ impl Work {
     }
 
     /// The stroke ended: what changed since the last staging staged, what that replaces kept held
-    /// (the look shown names it until the commit lands), and what the commit names, with what
-    /// holds it staged.
+    /// (the look shown names it until the commit lands), and what the stroke leaves.
     ///
     /// # Errors
     /// As [`Work::stage`].
-    fn finish(mut self) -> Result<(Left, Arc<Held>), PixelsError> {
+    fn finish(mut self) -> Result<Finished, PixelsError> {
         self.stage(false)?;
         let field_changed = self.field_set.changed();
         let freeze_changed = self.mask_set.changed();
@@ -1050,13 +1157,47 @@ impl Work {
             .field_set
             .shown
             .unwrap_or_else(|| self.field_set.base.digest());
-        let left = Left {
-            field,
-            field_changed,
-            freeze,
-            freeze_changed,
-        };
-        Ok((left, self.held))
+        Ok(Finished {
+            left: Left {
+                field,
+                field_changed,
+                freeze,
+                freeze_changed,
+            },
+            held: self.held,
+            field: self.field_set.working,
+            freeze: self.mask_set.working,
+        })
+    }
+}
+
+/// What a stroke left as it ended: what its commit names, what holds what it staged, and its
+/// field and freeze mask as it left them (what a stroke laid on it before it lands begins on).
+struct Finished {
+    left: Left,
+    held: Arc<Held>,
+    field: TileSet,
+    freeze: TileSet,
+}
+
+/// The last stroke of the tool, kept while the look shown may name what it staged: what a stroke
+/// begun before it lands is laid on.
+struct Last {
+    held: Arc<Held>,
+    landing: Arc<Landing>,
+    left: Left,
+    field: TileSet,
+    freeze: TileSet,
+}
+
+impl Last {
+    /// The sets that a stroke laid on it begins on: the field and the freeze mask as it left them.
+    fn base(&self) -> Base {
+        Base {
+            field: self.field.clone(),
+            field_digest: Some(self.left.field),
+            freeze: self.left.freeze.map(|digest| (self.freeze.clone(), digest)),
+        }
     }
 }
 
@@ -1167,11 +1308,15 @@ impl<'a> Seen<'a> {
 
 /// A stroke under way.
 struct Going {
-    target: Target,
+    /// What its commit expects of its target, and whether the look shown puts in the layer that
+    /// the stroke makes (not where it is laid on a stroke that made it, whose look has it).
+    expected: Expected,
+    insert: bool,
     /// The options of the tool as they were at the down.
     options: Options,
-    /// The version of the photo at the down, its look then (what the pending look is made from),
-    /// and the target's place in the pending look.
+    /// The version of the photo at the down, the look that the pending look is made from (the
+    /// current version's, or the look of the stroke it is laid on), and the target's place in the
+    /// pending look.
     version: usize,
     look: Look,
     index: usize,
@@ -1219,18 +1364,15 @@ impl Going {
         }
     }
 
-    /// The look shown while the stroke goes on: the look at the down, its target's content (or
+    /// The look shown while the stroke goes on: the look it began on, its target's content (or
     /// the layer that the stroke makes, in its place) as the stroke has it.
     fn showing(&self) -> Look {
         let mut look = self.look.clone();
         let content = self.content();
-        match &self.target {
-            Target::Layer { .. } => {
-                if let Some(layer) = look.layers.get_mut(self.index) {
-                    layer.content = content;
-                }
-            }
-            Target::Made => with_made(&mut look.layers, made_layer(&self.name, content)),
+        if self.insert {
+            with_made(&mut look.layers, made_layer(&self.name, content));
+        } else if let Some(layer) = look.layers.get_mut(self.index) {
+            layer.content = content;
         }
         look
     }
@@ -1291,37 +1433,51 @@ impl Going {
     }
 }
 
-/// A stroke ended: what its commit checks, persists and applies.
+/// A stroke ended: what its commit checks, persists and applies, and what it tells of what it
+/// leaves.
 struct Ended {
     photo: String,
     name: String,
     version: usize,
-    target: Target,
+    expected: Expected,
+    landing: Arc<Landing>,
     left: Left,
     held: Arc<Held>,
 }
 
 impl Ended {
-    /// Its commit (spec §7.6 step 3): its sets persisted and its one op built off the monitor's
-    /// thread ([`finish_stroke`]), after the photo's version and its target are checked against the
-    /// project under the lock ([`holds`]). It holds what the stroke staged until it is persisted.
+    /// Its commit (spec §7.6 step 3): off the monitor's thread its sets persisted and its one op
+    /// built ([`finish_stroke`]), onto the layer it found, or, laid on a stroke not landed when it
+    /// began, onto the layer that the project has once that one is applied (the commits of a
+    /// binding are applied one after another), what it leaves told to its landing; then the
+    /// photo's version and its target checked against the project under the lock ([`holds`]). It
+    /// holds what the stroke staged until it is persisted.
     fn commit(self) -> Commit {
         let Ended {
             photo,
             name,
             version,
-            target,
+            expected,
+            landing,
             left,
             held,
         } = self;
-        let (checked_photo, checked_target) = (photo.clone(), target.clone());
-        let check =
-            move |project: &Project| holds(project, &checked_photo, version, &checked_target);
+        let expected = Arc::new(expected);
+        let (checked_photo, checked) = (photo.clone(), Arc::clone(&expected));
+        let check = move |project: &Project| holds(project, &checked_photo, version, &checked);
         let finish = move |parts: &EngineParts| {
-            let ops = finish_stroke(&parts.pixels, &photo, &name, &target, &left);
+            let onto = expected.onto_known().unwrap_or_else(|| {
+                let project = parts.state.blocking_lock().snapshot();
+                onto_now(&project, &photo)
+            });
+            let before = expected.leaves().unwrap_or(Leaves::Nothing);
+            let done = finish_stroke(&parts.pixels, &photo, &name, &onto, &left, before);
+            if let Ok((_, leaves)) = &done {
+                landing.put(leaves.clone());
+            }
             // What it staged is let go of once it is persisted, where nothing else holds it.
             drop(held);
-            ops
+            done.map(|(ops, _)| ops)
         };
         Commit {
             finish: Box::new(finish),
@@ -1338,8 +1494,8 @@ pub struct Liquifier {
     name: String,
     options: Options,
     going: Option<Going>,
-    /// What the last stroke staged, held while the look shown may still name it.
-    last: Option<Arc<Held>>,
+    /// The last stroke, kept while the look shown may still name what it staged.
+    last: Option<Last>,
     /// Where the pointer was last on the picture: where the ring is drawn.
     ring: Option<[f64; 2]>,
 }
@@ -1363,6 +1519,45 @@ pub fn make(spec: &ToolSpec, context: &mut ToolContext<'_>) -> Result<Box<dyn To
         spec.name.as_deref(),
         options,
     )))
+}
+
+/// The target of a stroke begun on `current`, the current version as the project has it, with its
+/// place and the sets that the stroke begins on: the topmost liquify layer below the grade layer
+/// and its sets; or, where there is none, the place where the layer that the stroke makes goes
+/// and the empty field over the picture of `seen`.
+///
+/// # Errors
+/// The target is locked (`layer_locked`); its sets cannot be read, or are not of a liquify layer's
+/// format and size.
+fn fresh(current: &Look, seen: &Seen<'_>) -> Result<(Target, usize, Base), ToolRefusal> {
+    let Some((index, layer)) = topmost(&current.layers) else {
+        return Ok((
+            Target::Made,
+            made_place(&current.layers),
+            Base::made(seen.picture),
+        ));
+    };
+    if layer.locked {
+        return Err(refusal(
+            "layer_locked",
+            format!(
+                "the liquify layer {} is locked: unlock it to liquify",
+                layer.id
+            ),
+        ));
+    }
+    let LayerContent::Liquify { field, freeze } = &layer.content else {
+        return Err(refusal(
+            "layer_kind",
+            format!("layer {} is not a liquify layer", layer.id),
+        ));
+    };
+    let base = Base::of_layer(seen.store, field, freeze.as_ref())?;
+    let target = Target::Layer {
+        id: layer.id.clone(),
+        content: layer.content.clone(),
+    };
+    Ok((target, index, base))
 }
 
 impl Liquifier {
@@ -1416,77 +1611,70 @@ impl Liquifier {
         done
     }
 
-    /// What the last stroke staged let go of where `look`, the look shown, names none of it.
+    /// The last stroke let go of where `look`, the look shown, names none of what it staged: it
+    /// has landed and been drawn, or was refused.
     fn prune(&mut self, look: &Look) {
-        if self.last.as_ref().is_some_and(|held| !named_by(look, held)) {
+        if self
+            .last
+            .as_ref()
+            .is_some_and(|last| !named_by(look, &last.held))
+        {
             self.last = None;
         }
     }
 
-    /// A stroke begun on the current version of the photo as the project has it (not on the look
-    /// shown, which may still be the pending look of the stroke before): its target the topmost
-    /// liquify layer below the grade layer, or one to make.
+    /// A stroke begun where the look shown has its target: laid on the last stroke, where the
+    /// look shown is that one's and it has not landed (the topmost liquify layer below the grade
+    /// layer of the look shown names what it staged); else on the current version of the photo as
+    /// the project has it, its target the topmost liquify layer below the grade layer, or one to
+    /// make (a look shown of another tool's stroke is not taken).
     ///
     /// # Errors
     /// The photo or its version is not there (`photo`); the target is locked (`layer_locked`);
     /// its sets cannot be read, or are not of a liquify layer's format and size.
     fn begin(&self, seen: &Seen<'_>) -> Result<Going, ToolRefusal> {
-        let Some(photo) = seen
-            .project
-            .photos
-            .iter()
-            .find(|found| found.id == self.photo)
-        else {
+        let Some((version, current)) = version_of(seen.project, &self.photo) else {
             return Err(refusal(
                 "photo",
-                format!("the project has no photo {}", self.photo),
+                format!("the project has no current version of photo {}", self.photo),
             ));
         };
-        let Some(look) = photo.current() else {
-            return Err(refusal(
-                "photo",
-                format!("photo {} has no current version", self.photo),
-            ));
-        };
-        let (target, index, base) = if let Some((index, layer)) = topmost(&look.layers) {
-            if layer.locked {
-                return Err(refusal(
-                    "layer_locked",
-                    format!(
-                        "the liquify layer {} is locked: unlock it to liquify",
-                        layer.id
-                    ),
-                ));
-            }
-            let LayerContent::Liquify { field, freeze } = &layer.content else {
-                return Err(refusal(
-                    "layer_kind",
-                    format!("layer {} is not a liquify layer", layer.id),
-                ));
-            };
-            let base = Base::of_layer(seen.store, field, freeze.as_ref())?;
-            let target = Target::Layer {
-                id: layer.id.clone(),
-                content: layer.content.clone(),
-            };
-            (target, index, base)
-        } else {
+        let chained = self.last.as_ref().and_then(|last| {
+            let (index, layer) = topmost(&seen.look.layers)?;
+            names(&layer.content, &last.held).then_some((last, index))
+        });
+        let (expected, insert, look, index, base, before) = if let Some((last, index)) = chained {
             (
-                Target::Made,
-                made_place(&look.layers),
-                Base::made(seen.picture),
+                Expected::After(Arc::clone(&last.landing)),
+                false,
+                seen.look.clone(),
+                index,
+                last.base(),
+                Some(Arc::clone(&last.held)),
+            )
+        } else {
+            let (target, index, base) = fresh(current, seen)?;
+            let insert = target == Target::Made;
+            (
+                Expected::Was(target),
+                insert,
+                current.clone(),
+                index,
+                base,
+                None,
             )
         };
         let options = self.options;
         Ok(Going {
-            target,
+            expected,
+            insert,
             options,
-            version: photo.version,
-            look: look.clone(),
+            version,
+            look,
             index,
             name: self.name.clone(),
             trail: Trail::new(SPACING * options.size / 2.0),
-            work: Work::begin(Arc::clone(seen.store), base),
+            work: Work::begin(Arc::clone(seen.store), base, before),
             staged_at: None,
             tinted: false,
         })
@@ -1501,7 +1689,8 @@ impl Liquifier {
         let changed = going
             .shown(seen.serial, true)
             .map_err(|error| pixels(&error))?;
-        // The look shown is this stroke's now: what the last one staged is let go of.
+        // The look shown is this stroke's now: the last one is held only by this one, where it
+        // is laid on it.
         self.last = None;
         self.going = Some(going);
         Ok(changed)
@@ -1530,8 +1719,9 @@ impl Liquifier {
             .map_or(Changed::Nothing, |ended| Changed::Commit(ended.commit())))
     }
 
-    /// The stroke under way ended: what it staged held while the look shown names it, and what
-    /// its commit needs; none where no stroke is under way.
+    /// The stroke under way ended: kept as the last stroke while the look shown names what it
+    /// staged (what a stroke begun before it lands is laid on), and what its commit needs; none
+    /// where no stroke is under way.
     ///
     /// # Errors
     /// What it changed last cannot be staged.
@@ -1540,19 +1730,32 @@ impl Liquifier {
             return Ok(None);
         };
         let Going {
-            target,
+            expected,
             version,
             name,
             work,
             ..
         } = going;
-        let (left, held) = work.finish().map_err(|error| pixels(&error))?;
-        self.last = Some(Arc::clone(&held));
+        let Finished {
+            left,
+            held,
+            field,
+            freeze,
+        } = work.finish().map_err(|error| pixels(&error))?;
+        let landing = Arc::new(Landing::default());
+        self.last = Some(Last {
+            held: Arc::clone(&held),
+            landing: Arc::clone(&landing),
+            left: left.clone(),
+            field,
+            freeze,
+        });
         Ok(Some(Ended {
             photo: self.photo.clone(),
             name,
             version,
-            target,
+            expected,
+            landing,
             left,
             held,
         }))

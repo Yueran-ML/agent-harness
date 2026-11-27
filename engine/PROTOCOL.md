@@ -3471,11 +3471,11 @@ media that a photo is of, plays as a live video, or starts a version from.
 | `photo_time` | a time before the year 1 or after 9999, or a clock more than 18 hours off UTC |
 | `photo_place` | a latitude or a longitude out of its range, an altitude more than 1000 km off the sea, or a number that is not finite |
 
-**What is not drawn yet.** The on-screen controls of the windows of a photo's grade are not
-drawn in the viewer: `window.bind` of a photo's grade is refused as `-32602` `{"reason":
-"photo_not_drawn"}`, as is the grade of a photo named where a frame of a timeline is drawn (a
+**What is not drawn yet.** The grade of a photo named where a frame of a timeline is drawn (a
 `frame` of `luts.preview`, a `timeline` and `frame` of `view.sample` or `scopes.statistics`, a
-node of a timeline's frame drawn off screen). Tracking a window of a photo is refused as
+node of a timeline's frame drawn off screen) is refused as `-32602` `{"reason":
+"photo_not_drawn"}`; the on-screen controls of the windows of a photo's grade are drawn on the
+photo shown (`window.bind`, Of a photo in Circular and Gradient Window controls). Tracking a window of a photo is refused as
 `untrackable` (it has no frames). The grade of an adjustment layer of a photo is refused alike,
 and where a node of it would be shown or measured (`viewer.highlight`, `viewer.preview`,
 `view.sample`, `scopes.statistics`) as `{"reason": "layer"}` (see Grades). `grade.export_lut`
@@ -5746,9 +5746,9 @@ or a layer that is not an adjustment layer as `-32602` with the model's `out_of_
 data; the others refuse as the operations do (`-32001`). The monitor's Highlight and Live
 Preview, and `view.sample` and `scopes.statistics` at one of its nodes, which show and measure
 the grade of the version itself, refuse it (`-32602`, `{"reason": "layer"}`); tracking a window
-of its grade is `untrackable`, and `window.bind`, a `frame` of `luts.preview` and a node of a
-timeline's frame drawn off screen are `photo_not_drawn`, as for the grade of a photo (see Photos,
-Refusals).
+of its grade is `untrackable`, its windows are bound and drawn on the photo as a photo's are
+(`window.bind`), and a `frame` of `luts.preview` and a node of a timeline's frame drawn off
+screen are `photo_not_drawn`, as for the grade of a photo (see Photos, Refusals).
 
 A **group** is `{id, name, pre, post}` (`pre`/`post` are grades; `name` at most 100
 characters). A clip is in at most one group, named by its `group`; a group that a clip is in

@@ -1449,6 +1449,7 @@ export const en = {
         columns: { id: 'ID', name: 'Name', version: 'Version', state: 'State', problem: 'Problem' },
         states: { installed: 'Installed', starting: 'Starting', running: 'Running', failed: 'Failed', unusable: 'Unusable', stopped: 'Stopped' },
         camera: 'Camera', metadata: 'Camera metadata', fromCamera: 'As the camera wrote it', fromSidecar: 'From the sidecar',
+        missingFrames: 'Missing frames', soundFile: 'Sound file',
       },
       makeAgain: 'Make again',
       makeProxyAgain: 'Make the proxy again',
@@ -2410,6 +2411,8 @@ export const en = {
       load: 'Double-click media on the Media page to see it here.',
       inexact: 'A frame near the playhead is shown until the frame itself is ready.',
       importFailed: 'The media could not be imported.',
+      framesMissing: (name: string, missing: number, runs: string) =>
+        `${missing === 1 ? '1 frame is' : `${missing} frames are`} missing from ${name} (${runs}). Each is shown as the frame before it.`,
       loadFailed: 'This media could not be opened.',
       failed: 'The engine did not do what was asked.',
       engineError: 'The engine of the studio reported a problem.',

@@ -159,6 +159,7 @@ const samples: Record<string, unknown[][]> = {
   'label.studio.colorPage.trackerPalette.crosshair': [[1], [12]],
   'hint.studio.colorPage.tracker.tracking': [[20, 9, 88], [0, 1, 1]],
   'hint.studio.colorPage.tracker.done': [[1], [240]],
+  'hint.studio.framesMissing': [['clip_[000001-000240].dng', 1, '120'], ['clip_[000010-000400].dng', 4, '12-14, 20, …']],
   'label.themeEditor.copyOf': [['Moonveil'], ['樱花']],
   'hint.themeEditor.removeAsk': [['Sakura'], ['樱花']],
   'hint.themeEditor.imported': [['Sakura'], ['樱花']],

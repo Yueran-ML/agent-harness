@@ -62,6 +62,7 @@ mod clipboard;
 #[cfg(test)]
 mod counts;
 mod facts;
+mod gaps;
 mod got;
 mod hdr_preview;
 mod interchange;
@@ -3695,6 +3696,10 @@ struct Imported<'a> {
     revision: u64,
     added: &'a [String],
     next_id: u64,
+    /// The sequences of `CinemaDNG` taken in with frames missing (`gaps.rs`); left out where
+    /// there are none.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    gaps: Vec<gaps::Gaps>,
 }
 
 /// `media.import`: take files in as media, each as it is found to be, in one transaction; or,
@@ -3720,6 +3725,15 @@ async fn media_import(
         import.stills,
     )
     .await?;
+    // The sequences among them with frames missing, told in the answer.
+    let found = if gaps::any_sequence(&media) {
+        let read = media.clone();
+        tokio::task::spawn_blocking(move || gaps::found(&read))
+            .await
+            .unwrap_or_default()
+    } else {
+        Vec::new()
+    };
     let ops = media
         .into_iter()
         .map(|mut media| {
@@ -3747,6 +3761,7 @@ async fn media_import(
             revision: applied.revision,
             added: &added,
             next_id: applied.next_id,
+            gaps: gaps::told(found, &added),
         },
     );
     Ok(engine.finish(state, connection, line))

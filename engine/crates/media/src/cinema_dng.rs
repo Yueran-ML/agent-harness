@@ -28,9 +28,19 @@
 //! first frame: `FrameRate` (the rate of the media), `TimeCodes` (the timecode of its first
 //! frame) and `ReelName` (its reel; the name of its folder where it says none). A sequence that
 //! says no rate cannot be taken in by itself: [`probe`] refuses it with
-//! [`MediaError::NeedsRate`] unless a rate is given, which the import asks the user for. The
-//! sound of a clip of `CinemaDNG`, a WAV beside its frames, is not read with it: it is media of
-//! its own.
+//! [`MediaError::NeedsRate`] unless a rate is given, which the import asks the user for.
+//!
+//! # Its sound
+//!
+//! The sound of a clip of `CinemaDNG` is the WAV that the camera writes beside its frames, which
+//! is heard as the sound of the media ([`sound`]): its facts say the sound of the WAV, as one
+//! stream numbered 0, and its clip gives the samples of the WAV as those of camera raw are given.
+//!
+//! # Gaps
+//!
+//! What frames are missing is told by the metadata of the clip (`missing_count`, and the first
+//! [`TOLD_RANGES`] runs of them in `missing_frames`), and by [`Sequence::gaps`] to whoever takes
+//! it in.
 //!
 //! # Frames decoded ahead
 //!
@@ -79,6 +89,9 @@ use crate::raw::{
 };
 use crate::{MediaError, NativePicture, RawMosaic};
 
+#[path = "cinema_dng_sound.rs"]
+pub mod sound;
+
 /// What the source is known by: the `read_by` of the media that it reads.
 pub const ID: &str = "cinema-dng";
 
@@ -99,6 +112,9 @@ pub const AHEAD: i64 = 4;
 
 /// How many decoded frames a clip keeps.
 pub const KEPT: usize = 10;
+
+/// How many runs of missing frames are told: the first few.
+pub const TOLD_RANGES: usize = 5;
 
 /// The rate of a clip that is opened while its file says none: what its frames are numbered
 /// by does not depend on it, and the media's own rate is what the user gave as it was taken in.
@@ -339,6 +355,19 @@ impl Sequence {
     #[must_use]
     pub fn first_path(&self) -> PathBuf {
         self.path_of(self.first)
+    }
+
+    /// Its gaps: each run of numbers that no file has, from its first to its last, in order.
+    #[must_use]
+    pub fn gaps(&self) -> Vec<(u64, u64)> {
+        let mut gaps: Vec<(u64, u64)> = Vec::new();
+        for &number in &self.missing {
+            match gaps.last_mut() {
+                Some((_, last)) if last.checked_add(1) == Some(number) => *last = number,
+                _ => gaps.push((number, number)),
+            }
+        }
+        gaps
     }
 
     /// The number of the file that the frame `frame` (from 0) is read from: its own, or, of a
@@ -741,8 +770,30 @@ pub fn develop_of(
     })
 }
 
+/// The first [`TOLD_RANGES`] runs of missing numbers, as they are told: `3-4, 9`, and an
+/// ellipsis after them where there are more.
+#[must_use]
+pub fn told_gaps(gaps: &[(u64, u64)]) -> String {
+    let mut told: Vec<String> = gaps
+        .iter()
+        .take(TOLD_RANGES)
+        .map(|&(first, last)| {
+            if first == last {
+                first.to_string()
+            } else {
+                format!("{first}-{last}")
+            }
+        })
+        .collect();
+    if gaps.len() > TOLD_RANGES {
+        told.push("\u{2026}".to_owned());
+    }
+    told.join(", ")
+}
+
 /// What a sequence holds, as this source says it, from its first frame (`first`, decoded) and
-/// the tags of that frame; at `rate`, where its file says none.
+/// the tags of that frame, and the WAV beside it as its sound is heard; at `rate`, where its
+/// file says none.
 ///
 /// # Errors
 /// [`MediaError::NeedsRate`]: the file says no rate, and none is given.
@@ -751,7 +802,7 @@ fn facts_of(
     first: &Decoded,
     tags: &CinemaTags,
     rate: Option<Rate>,
-) -> Result<RawFacts, MediaError> {
+) -> Result<(RawFacts, Option<sound::Beside>), MediaError> {
     let said = tags.frame_rate.and_then(|(num, den)| rate_of(num, den));
     let rate = said.or(rate).ok_or_else(|| MediaError::NeedsRate {
         path: sequence.first_path().to_string_lossy().into_owned(),
@@ -767,6 +818,8 @@ fn facts_of(
             .and_then(std::ffi::OsStr::to_str)
             .and_then(reel_of)
     });
+    let timecode = tags.time_code.and_then(|code| timecode_of(code, rate));
+    let beside = sound::beside(sequence, frames, rate, timecode);
     let facts = Facts {
         duration: Time {
             ticks: frames.saturating_mul(i64::from(rate.den)),
@@ -783,8 +836,8 @@ fn facts_of(
             mirror: false,
             color: None,
         }),
-        audio: None,
-        timecode: tags.time_code.and_then(|code| timecode_of(code, rate)),
+        audio: beside.as_ref().map(|beside| beside.audio.clone()),
+        timecode,
         reel,
         time_reference: None,
     };
@@ -795,17 +848,22 @@ fn facts_of(
     metadata.insert("first_frame".to_owned(), sequence.first.to_string());
     metadata.insert("last_frame".to_owned(), sequence.last.to_string());
     if !sequence.missing.is_empty() {
-        let listed: Vec<String> = sequence
-            .missing
-            .iter()
-            .take(100)
-            .map(u64::to_string)
-            .collect();
-        metadata.insert("missing_frames".to_owned(), listed.join(", "));
+        metadata.insert("missing_frames".to_owned(), told_gaps(&sequence.gaps()));
         metadata.insert(
             "missing_count".to_owned(),
             sequence.missing.len().to_string(),
         );
+    }
+    if let Some(beside) = &beside {
+        let name = beside
+            .path
+            .file_name()
+            .map(|name| name.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        metadata.insert("sound_file".to_owned(), name);
+        if beside.placed == sound::Placed::Clock {
+            metadata.insert("sound_offset_samples".to_owned(), beside.lead.to_string());
+        }
     }
     if first.temperature > 0 {
         metadata.insert(
@@ -816,7 +874,7 @@ fn facts_of(
     if said.is_none() {
         metadata.insert("frame_rate".to_owned(), "given at import".to_owned());
     }
-    Ok(RawFacts {
+    let raw = RawFacts {
         facts,
         source: ID.to_owned(),
         format: CODEC.to_owned(),
@@ -826,17 +884,26 @@ fn facts_of(
             (Tier::Half, half_width as u32, half_height as u32),
         ],
         pixels: vec![RawPixels::RgbaF16],
-        sound: None,
+        sound: beside.as_ref().map(sound::Beside::sound),
         metadata,
         settings: specs(first.temperature),
         camera: crate::prores_raw::camera(first.temperature),
         sidecar: None,
         targets: Vec::new(),
-    })
+    };
+    Ok((raw, beside))
+}
+
+/// A sequence, what it holds, its first frame and its sound, as they are found as it is opened.
+struct Probed {
+    sequence: Sequence,
+    facts: RawFacts,
+    first: Decoded,
+    beside: Option<sound::Beside>,
 }
 
 /// The sequence of a path and what it holds, from its first frame read whole.
-fn probed(path: &Path, rate: Option<Rate>) -> Result<(Sequence, RawFacts, Decoded), MediaError> {
+fn probed(path: &Path, rate: Option<Rate>) -> Result<Probed, MediaError> {
     crate::probe::checked(path)?;
     let sequence = Sequence::of_path(path)?.ok_or_else(|| {
         MediaError::Unsupported("it is not a frame or a folder of CinemaDNG".into())
@@ -859,19 +926,97 @@ fn probed(path: &Path, rate: Option<Rate>) -> Result<(Sequence, RawFacts, Decode
         mosaic: Arc::new(raw.mosaic),
         sensor: Arc::new(raw.sensor),
     };
-    let facts = facts_of(&sequence, &first, &tags, rate)?;
-    Ok((sequence, facts, first))
+    let (facts, beside) = facts_of(&sequence, &first, &tags, rate)?;
+    Ok(Probed {
+        sequence,
+        facts,
+        first,
+        beside,
+    })
+}
+
+/// How many bytes of the head of a frame are read first for its tags, for its sound alone.
+const HEAD_BYTES: u64 = 1 << 20;
+
+/// The tags of `CinemaDNG` of the frame at `path`, of `size` bytes, read from its head where both
+/// the rate and the timecode are found there, else from the whole of it.
+fn head_tags(path: &Path, size: u64) -> Result<CinemaTags, MediaError> {
+    use std::io::Read as _;
+    if size > HEAD_BYTES {
+        let mut head = Vec::new();
+        std::fs::File::open(path)?
+            .take(HEAD_BYTES)
+            .read_to_end(&mut head)?;
+        let tags = cinema_tags(&head);
+        if tags.frame_rate.is_some() && tags.time_code.is_some() {
+            return Ok(tags);
+        }
+    }
+    Ok(cinema_tags(&std::fs::read(path)?))
+}
+
+/// What a sequence holds for its sound alone, from the tags of its first frame and not from its
+/// samples, which are not decoded: its frames at the rate that the tags say (that of [`NO_RATE`]
+/// where they say none, as [`RawSource::probe`] of the source takes it), its timecode, and the WAV
+/// beside it as it is heard ([`sound::beside`]). Its picture is told of by no size: a clip opened
+/// so gives no frame. This blocks.
+fn heard(path: &Path) -> Result<(RawFacts, Option<sound::Beside>), MediaError> {
+    crate::probe::checked(path)?;
+    let sequence = Sequence::of_path(path)?.ok_or_else(|| {
+        MediaError::Unsupported("it is not a frame or a folder of CinemaDNG".into())
+    })?;
+    let first_path = sequence.first_path();
+    let size = std::fs::metadata(&first_path)?.len();
+    if size > columbina_libraw::MOST_FILE_BYTES {
+        return Err(MediaError::Unsupported(format!(
+            "its first frame is {size} bytes, more than a frame of CinemaDNG is read with"
+        )));
+    }
+    let tags = head_tags(&first_path, size)?;
+    let rate = tags
+        .frame_rate
+        .and_then(|(num, den)| rate_of(num, den))
+        .unwrap_or(NO_RATE);
+    let frames = sequence.count();
+    let timecode = tags.time_code.and_then(|code| timecode_of(code, rate));
+    let beside = sound::beside(&sequence, frames, rate, timecode);
+    let facts = RawFacts {
+        facts: Facts {
+            duration: Time {
+                ticks: frames.saturating_mul(i64::from(rate.den)),
+                scale: rate.num,
+            },
+            video: None,
+            audio: beside.as_ref().map(|beside| beside.audio.clone()),
+            timecode: None,
+            reel: None,
+            time_reference: None,
+        },
+        source: ID.to_owned(),
+        format: CODEC.to_owned(),
+        frames,
+        sizes: Vec::new(),
+        pixels: Vec::new(),
+        sound: beside.as_ref().map(sound::Beside::sound),
+        metadata: BTreeMap::new(),
+        settings: Vec::new(),
+        camera: RawSettings::default(),
+        sidecar: None,
+        targets: Vec::new(),
+    };
+    Ok((facts, beside))
 }
 
 /// What a sequence of `CinemaDNG` holds, at `rate` where its first frame says none: the
 /// sequence that `path` names (a frame of it, or its folder), its picture of the size of the
-/// area of its first frame, its frames, its timecode and its reel. This blocks.
+/// area of its first frame, its frames, its timecode, its reel, and the sound of the WAV beside
+/// its frames ([`sound`]). This blocks.
 ///
 /// # Errors
 /// [`MediaError::NeedsRate`]: its first frame says no rate, and none is given. As
 /// [`Sequence::of_path`]; or its first frame cannot be read or developed.
 pub fn probe(path: &Path, rate: Option<Rate>) -> Result<RawFacts, MediaError> {
-    probed(path, rate).map(|(_, facts, _)| facts)
+    probed(path, rate).map(|probed| probed.facts)
 }
 
 /// Whether media of the codec `codec` is read with `LibRaw`: a sequence of `CinemaDNG`, or the
@@ -949,8 +1094,27 @@ impl RawSource for CinemaDng {
         }
     }
 
+    /// What [`heard`] finds: no frame is decoded for the sound.
+    fn probe_sound(&self, path: &Path) -> Result<RawFacts, MediaError> {
+        heard(path).map(|(facts, _)| facts)
+    }
+
+    /// A clip of the sound of [`heard`] alone, which gives no frame.
+    fn open_sound(&self, path: &Path) -> Result<Box<dyn RawClip>, MediaError> {
+        let (facts, beside) = heard(path)?;
+        Ok(Box::new(SoundClip {
+            facts,
+            sound: beside.map(sound::Heard::new),
+        }))
+    }
+
     fn open(&self, path: &Path) -> Result<Box<dyn RawClip>, MediaError> {
-        let (sequence, facts, first) = match probed(path, None) {
+        let Probed {
+            sequence,
+            facts,
+            first,
+            beside,
+        } = match probed(path, None) {
             Err(MediaError::NeedsRate { .. }) => probed(path, Some(NO_RATE))?,
             other => other?,
         };
@@ -964,7 +1128,11 @@ impl RawSource for CinemaDng {
             }),
             ready: Condvar::new(),
         });
-        Ok(Box::new(Clip { facts, frames }))
+        Ok(Box::new(Clip {
+            facts,
+            frames,
+            sound: beside.map(sound::Heard::new),
+        }))
     }
 }
 
@@ -1102,6 +1270,8 @@ impl Frames {
 struct Clip {
     facts: RawFacts,
     frames: Arc<Frames>,
+    /// The WAV beside its frames, where it has one.
+    sound: Option<sound::Heard>,
 }
 
 impl RawClip for Clip {
@@ -1172,10 +1342,42 @@ impl RawClip for Clip {
         frames: u32,
         cancel: Option<&Cancel>,
     ) -> Result<RawAudio, MediaError> {
-        let _ = (start, frames, cancel);
-        Err(MediaError::Unsupported(
-            "the sound of CinemaDNG is a WAV beside its frames, which is media of its own".into(),
-        ))
+        let Some(sound) = &self.sound else {
+            return Err(MediaError::NoStreams);
+        };
+        sound.read(start, frames, cancel)
+    }
+}
+
+/// A sequence of `CinemaDNG` opened for its sound alone ([`RawSource::open_sound`]).
+struct SoundClip {
+    facts: RawFacts,
+    /// The WAV beside its frames, where it has one.
+    sound: Option<sound::Heard>,
+}
+
+impl RawClip for SoundClip {
+    fn facts(&self) -> &RawFacts {
+        &self.facts
+    }
+
+    fn frame(&self, request: &RawRequest<'_>) -> Result<RawFrame, MediaError> {
+        Err(MediaError::Unsupported(format!(
+            "the clip was opened for its sound, and gives no frame ({} was asked for)",
+            request.frame
+        )))
+    }
+
+    fn audio(
+        &self,
+        start: i64,
+        frames: u32,
+        cancel: Option<&Cancel>,
+    ) -> Result<RawAudio, MediaError> {
+        let Some(sound) = &self.sound else {
+            return Err(MediaError::NoStreams);
+        };
+        sound.read(start, frames, cancel)
     }
 }
 

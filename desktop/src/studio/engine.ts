@@ -2143,6 +2143,16 @@ export interface Imported {
   revision: number;
   added: string[];
   next_id: number;
+  /** The sequences of CinemaDNG taken in with frames missing; left out where there are none. */
+  gaps?: ImportGaps[];
+}
+
+/** A sequence of CinemaDNG taken in with frames missing: how many, and the first five runs of them, `[first, last]` by the numbers of the files. */
+export interface ImportGaps {
+  media: string;
+  name: string;
+  missing: number;
+  ranges: [number, number][];
 }
 
 /** The codec of the picture of an export. */

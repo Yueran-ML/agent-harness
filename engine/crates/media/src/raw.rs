@@ -620,6 +620,25 @@ pub trait RawSource: Send + Sync {
     /// As [`RawSource::probe`].
     fn open(&self, path: &Path) -> Result<Box<dyn RawClip>, MediaError>;
 
+    /// What a file holds, for its sound alone ([`crate::sounds`]): as [`RawSource::probe`]
+    /// says it, which a source may find with less (`CinemaDNG` decodes no frame for it). This
+    /// blocks.
+    ///
+    /// # Errors
+    /// As [`RawSource::probe`].
+    fn probe_sound(&self, path: &Path) -> Result<RawFacts, MediaError> {
+        self.probe(path)
+    }
+
+    /// Open a file for its sound alone ([`RawClip::audio`]), whose frames are not asked for: as
+    /// [`RawSource::open`], which a source may do with less. This blocks.
+    ///
+    /// # Errors
+    /// As [`RawSource::open`].
+    fn open_sound(&self, path: &Path) -> Result<Box<dyn RawClip>, MediaError> {
+        self.open(path)
+    }
+
     /// The settings that the sidecar of a file says, if it has one. This blocks.
     ///
     /// # Errors

@@ -1210,6 +1210,7 @@ export const zhCN: Messages = {
         columns: { id: '标识', name: '名称', version: '版本', state: '状态', problem: '问题' },
         states: { installed: '已安装', starting: '正在启动', running: '运行中', failed: '出错', unusable: '不可用', stopped: '已停止' },
         camera: '相机', metadata: '相机元数据', fromCamera: '相机记录的值', fromSidecar: '来自 sidecar',
+        missingFrames: '缺失的帧', soundFile: '声音文件',
       },
       makeAgain: '重新生成',
       makeProxyAgain: '重新生成 Proxy',
@@ -2068,6 +2069,8 @@ export const zhCN: Messages = {
       load: '在媒体页双击素材，就能在这里看到。',
       inexact: '精确的那一帧准备好之前，先显示播放头附近的一帧。',
       importFailed: '素材没能导入。',
+      framesMissing: (name: string, missing: number, runs: string) =>
+        `${name} 缺少 ${missing} 帧（${runs}），每个缺口都显示为它前面的那一帧。`,
       loadFailed: '这个素材打不开。',
       failed: '引擎没有完成这个操作。',
       engineError: '工作室的引擎报告了一个问题。',

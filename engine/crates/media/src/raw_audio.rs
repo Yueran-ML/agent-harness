@@ -120,12 +120,18 @@ pub(crate) fn sounds_of(facts: &RawFacts) -> Sounds {
         .audio
         .as_ref()
         .map_or_else(|| "pcm".to_owned(), |audio| audio.codec.clone());
+    // The layout that the facts say (the WAV's, of `CinemaDNG`; none, of a plugin's sound).
+    let layout = facts
+        .facts
+        .audio
+        .as_ref()
+        .and_then(|audio| audio.layout.clone());
     Sounds {
         best: Some(0),
         streams: vec![SoundStream {
             index: 0,
             channels: sound.channels,
-            layout: None,
+            layout,
             rate: sound.rate,
             codec,
         }],
@@ -206,7 +212,7 @@ impl RawDecoder {
         unmixed: bool,
     ) -> Result<RawDecoder, MediaError> {
         let opened = source
-            .open(path)
+            .open_sound(path)
             .and_then(|clip| RawDecoder::open(clip, format, unmixed));
         // A file that opens is not yet one whose sound is heard: what its samples did last stays
         // noted until samples are read (a plugin may open a file and die as its sound is read,

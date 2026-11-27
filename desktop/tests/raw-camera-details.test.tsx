@@ -32,8 +32,8 @@ const answer: RawGot = {
   },
 };
 
-function shown(state: RawMediaState) {
-  const call = vi.fn(async (_method: string, _params?: Record<string, unknown>, _context?: unknown) => ({ ok: true, result: answer }));
+function shown(state: RawMediaState, got: RawGot = answer) {
+  const call = vi.fn(async (_method: string, _params?: Record<string, unknown>, _context?: unknown) => ({ ok: true, result: got }));
   const bridge = { call } as unknown as Pick<EngineBridge, 'call'>;
   render(<RawStatusContext.Provider value={{ states: new Map([[state.id, state]]), refresh: () => {} }}>
     <RawCamera media={braw} bridge={bridge} session={1} />
@@ -51,6 +51,22 @@ describe('the camera metadata of a medium of camera raw', () => {
     expect(screen.getByTestId('raw-metadata-camera_type').textContent).toContain('Pocket Cinema Camera 6K');
     // Read-only: nothing to change it with.
     expect(document.querySelectorAll('input, select, button').length).toBe(0);
+  });
+
+  it('of a sequence of CinemaDNG tells the frames missing from it and the WAV that is its sound, in words', async () => {
+    const said = {
+      ...answer.said!, format: 'cinemadng',
+      metadata: { decoder: 'LibRaw 0.22.3', missing_count: '3', missing_frames: '3, 7-8', sound_file: 'A001_C002.wav' },
+    };
+    shown({ id: 'm4', state: 'available', plugin }, { ...answer, source: 'cinema-dng', said });
+    await settle();
+    expect(screen.getByTestId('raw-missing-frames').textContent).toBe('Missing frames3 (3, 7-8)');
+    expect(screen.getByTestId('raw-sound-file').textContent).toBe('Sound fileA001_C002.wav');
+    // Told in words, and not again by the engine's own names.
+    expect(screen.queryByTestId('raw-metadata-missing_count')).toBeNull();
+    expect(screen.queryByTestId('raw-metadata-missing_frames')).toBeNull();
+    expect(screen.queryByTestId('raw-metadata-sound_file')).toBeNull();
+    expect(screen.getByTestId('raw-metadata-decoder').textContent).toContain('LibRaw');
   });
 
   it('is not shown, nor asked for, of a medium whose plugin cannot be used', async () => {

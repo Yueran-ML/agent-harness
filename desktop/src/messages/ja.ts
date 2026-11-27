@@ -1262,6 +1262,7 @@ export const ja: Messages = {
         columns: { id: '識別子', name: '名前', version: 'バージョン', state: '状態', problem: '問題' },
         states: { installed: 'インストール済み', starting: '起動中', running: '実行中', failed: 'エラー', unusable: '使用不可', stopped: '停止' },
         camera: 'カメラ', metadata: 'カメラのメタデータ', fromCamera: 'カメラが記録した値', fromSidecar: 'サイドカーの値',
+        missingFrames: '欠けているフレーム', soundFile: '音声ファイル',
       },
       makeAgain: '再作成',
       makeProxyAgain: 'プロキシを再作成',
@@ -2148,6 +2149,8 @@ export const ja: Messages = {
       load: 'メディアページでメディアをダブルクリックすると、ここに表示されます。',
       inexact: '正確なフレームの準備ができるまで、再生ヘッド付近のフレームを表示します。',
       importFailed: 'メディアを読み込めませんでした。',
+      framesMissing: (name: string, missing: number, runs: string) =>
+        `${name} のフレームが ${missing} 枚欠けています（${runs}）。欠けたフレームは直前のフレームで表示します。`,
       loadFailed: 'このメディアを開けませんでした。',
       failed: 'エンジンが操作を実行できませんでした。',
       engineError: 'スタジオのエンジンが問題を報告しました。',

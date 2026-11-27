@@ -612,8 +612,8 @@ pub fn colour_noise(params: &[[f32; 4]], x: Rgb, near: Rgb, wide: Rgb) -> Rgb {
     let edge = ramp(EDGE_LOW, EDGE_HIGH, luma_of(weights, to_near).abs());
     let mixed = [0, 1, 2].map(|c| mix(to_near[c], to_wide[c], shape[2]));
     let grey = luma_of(weights, mixed);
-    let share = shape[0] * (1.0 - shape[1] * edge);
-    [0, 1, 2].map(|c| x[c] + (mixed[c] - grey) * share)
+    let replaced = shape[0] * (1.0 - shape[1] * edge);
+    [0, 1, 2].map(|c| x[c] + (mixed[c] - grey) * replaced)
 }
 
 /// Where the point `at` of the upright picture is on the crop, by the rows of an affine.
@@ -1030,8 +1030,9 @@ mod tests {
 
     #[test]
     fn a_neighbourhood_read_after_an_operation_that_reads_where_the_pixel_is_is_wgsl_too() {
-        // The vignette, then sharpening: the program of the neighbourhood of the sharpening is the
-        // vignette whole and the input of the sharpening, as the compositor draws it.
+        // The vignette and grain, then sharpening: the program of the neighbourhood of the
+        // sharpening is the vignette and grain whole and the input of the sharpening, as the
+        // compositor draws it.
         let mut ops = finish_ops(&finished(HIGHLIGHT_PRIORITY), &whole());
         ops.extend(detail_ops(&Detail {
             sharpen: Some([1.0, 1.0, 0.5, 0.0]),
@@ -1043,8 +1044,9 @@ mod tests {
         assert!(made.code.contains("rgb = photo_effects_vignette("));
         assert!(!made.code.contains("rgb = photo_effects_sharpen("));
         assert!(!made.code.contains('$'));
-        // The base of each operation, then the parameters of the vignette and of the sharpening.
-        assert_eq!(inputs.params.len(), 2 + 4 + 2);
+        // The base of each operation, then the parameters of the vignette, of the grain and of
+        // the sharpening.
+        assert_eq!(inputs.params.len(), 3 + 4 + 4 + 2);
         for host in hosts() {
             validated(&with_program(host, &made)).unwrap_or_else(|why| panic!("{why}"));
         }

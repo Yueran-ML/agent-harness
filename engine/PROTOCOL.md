@@ -9530,6 +9530,9 @@ of the whole timeline), it makes instead the spans of the frames from `from` to 
 neither is given) that a clip of picture of a track that is on lies over, in their order, whatever
 the mode and the marks: as the background makes those of the clips marked `color_output`,
 always lossless, and as the user's; not of a frame over which a clip of camera raw may be seen.
+The frames so asked for are wanted for the session as those of the clips marked `color_output`
+are: they are banded in `span`, made again in the background where an edit changed them (where
+the mode is not `off`), and not deleted as unused.
 
 | method | params |
 |---|---|

@@ -123,6 +123,8 @@ pub(crate) struct Hub {
     heavy: Mutex<Heavy>,
     /// The frames that the monitor drew late while playing ([`span::Slow`]).
     slow: Mutex<span::Slow>,
+    /// The frames that jobs asked to cache as spans ([`span::Asked`]).
+    asked: Mutex<span::Asked>,
 }
 
 /// What the hub holds.
@@ -163,7 +165,20 @@ impl Hub {
             wake: Condvar::new(),
             heavy: Mutex::default(),
             slow: Mutex::default(),
+            asked: Mutex::default(),
         })
+    }
+
+    /// The frames that jobs asked to cache as spans, of the timeline of `table` of `project`
+    /// ([`span::Asked::runs`]), and what changes with them.
+    pub(crate) fn asked_runs(&self, table: &Table, project: &Project) -> (Vec<(i64, i64)>, u64) {
+        let asked = lock(&self.asked);
+        (asked.runs(table, project), asked.version())
+    }
+
+    /// What changes whenever a job asks for spans anew.
+    pub(crate) fn asked_version(&self) -> u64 {
+        lock(&self.asked).version()
     }
 
     /// The slow runs of the timeline of `table` ([`span::Slow::runs`]), and what changes with
@@ -212,11 +227,21 @@ impl Hub {
             ));
         }
         shared.jobs += 1;
+        // Spans asked for are wanted for the session, of the timeline shown.
+        let spans = shared
+            .made
+            .as_ref()
+            .filter(|_| ask.span)
+            .and_then(|made| made.project.timelines.get(made.table.timeline()))
+            .map(|timeline| (timeline.id.clone(), ask.from, ask.to));
         let job = Job::new(shared.jobs, ask);
         let note = job.note();
         shared.job = Some(job);
         shared.poked = true;
         drop(shared);
+        if let Some((timeline, from, to)) = spans {
+            lock(&self.asked).add(&timeline, from, to);
+        }
         self.wake.notify_all();
         Ok(note)
     }
@@ -297,6 +322,8 @@ impl Hub {
         let mut live = live_of(&made, &Arc::new(project.clone()));
         let (runs, _) = self.slow_runs(&made.table);
         live.extend(span::keys_of_runs(&made.table, &runs));
+        let (asked, _) = self.asked_runs(&made.table, &made.project);
+        live.extend(span::keys_of_runs(&made.table, &asked));
         Some(live)
     }
 }
@@ -483,6 +510,20 @@ pub(crate) fn bands_of(
     index: &Index,
     slow: &[(i64, i64)],
 ) -> Bands {
+    bands_asked(made, marks, heavy, index, slow, &[])
+}
+
+/// The bands of [`bands_of`], and in the band of spans, where the mode is not off, the frames of
+/// `asked`, those that jobs asked to cache as spans ([`span::Asked::runs`]).
+#[must_use]
+pub(crate) fn bands_asked(
+    made: &Made,
+    marks: &dyn Marks,
+    heavy: &Heavy,
+    index: &Index,
+    slow: &[(i64, i64)],
+    asked: &[(i64, i64)],
+) -> Bands {
     let project = &made.project;
     let table = &made.table;
     let Some(timeline) = project.timelines.get(table.timeline()) else {
@@ -512,7 +553,9 @@ pub(crate) fn bands_of(
     } else {
         &[]
     };
-    let mut bands = bands::bands(&timeline.id, keys, index, &wanted, &spans, slow);
+    let asked = if on { asked } else { &[] };
+    let runs: Vec<(i64, i64)> = slow.iter().chain(asked).copied().collect();
+    let mut bands = bands::bands(&timeline.id, keys, index, &wanted, &spans, &runs);
     bands.span = span::without_raw(bands.span, table);
     bands
 }
@@ -816,7 +859,11 @@ impl Worker {
             return;
         }
         let bytes = lock(&self.setup.store).index().bytes();
-        let slowed = self.setup.hub.slow_version();
+        let slowed = self
+            .setup
+            .hub
+            .slow_version()
+            .wrapping_add(self.setup.hub.asked_version());
         let version = self.setup.hub.verdicts().version().wrapping_add(slowed);
         let looked = (generation, bytes, version);
         if self.looked == Some(looked) {
@@ -826,9 +873,11 @@ impl Worker {
         self.banded = Some(now);
         let bands = {
             let (slow, _) = self.setup.hub.slow_runs(&made.table);
+            let (asked, _) = self.setup.hub.asked_runs(&made.table, &made.project);
             let heavy = self.setup.hub.verdicts();
             let store = lock(&self.setup.store);
-            bands_of(made, &*self.setup.hub.marks, &heavy, store.index(), &slow)
+            let marks = &*self.setup.hub.marks;
+            bands_asked(made, marks, &heavy, store.index(), &slow, &asked)
         };
         if self.told.as_ref() == Some(&bands) {
             return;
@@ -871,9 +920,11 @@ impl Worker {
                 &wanting,
             )
         };
-        // And in Smart mode the slow runs, after all the rest.
+        // And in Smart mode the slow runs, after all the rest; then what jobs asked for as spans
+        // and an edit changed since.
         if !asked {
             let (runs, _) = self.setup.hub.slow_runs(&made.table);
+            let (wanted, _) = self.setup.hub.asked_runs(&made.table, &made.project);
             let store = lock(&self.setup.store);
             let marks = &*self.setup.hub.marks;
             let index = store.index();
@@ -885,6 +936,15 @@ impl Worker {
                 index,
                 playhead,
                 &runs,
+            );
+            span::add_asked(
+                &mut due,
+                &made.table,
+                &made.project,
+                marks,
+                index,
+                playhead,
+                &wanted,
             );
         }
         let failed = &self.failed.1;
@@ -920,7 +980,11 @@ impl Worker {
     /// The keys that the timelines of the project of `made` ask for, and those of the slow runs
     /// of its timeline shown: made once for a table and its slow runs.
     fn live(&mut self, made: &Made, generation: u64) -> Arc<HashSet<Key>> {
-        let made_for = (generation, self.setup.hub.slow_version());
+        let hub = &self.setup.hub;
+        let made_for = (
+            generation,
+            hub.slow_version().wrapping_add(hub.asked_version()),
+        );
         if let Some((table, live)) = &self.live {
             if *table == made_for {
                 return Arc::clone(live);
@@ -929,6 +993,8 @@ impl Worker {
         let mut live = live_of(made, &made.project);
         let (runs, _) = self.setup.hub.slow_runs(&made.table);
         live.extend(span::keys_of_runs(&made.table, &runs));
+        let (asked, _) = self.setup.hub.asked_runs(&made.table, &made.project);
+        live.extend(span::keys_of_runs(&made.table, &asked));
         let live = Arc::new(live);
         self.live = Some((made_for, Arc::clone(&live)));
         live

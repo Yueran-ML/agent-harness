@@ -263,13 +263,14 @@ fn a_job_asks_for_its_frames_of_every_clip_not_marked_off_as_the_users() {
 
 #[test]
 fn smart_keeps_only_the_source_sides_whose_frames_are_slow_to_make() {
+    let project = Project::sample();
     let clip = composed("c1", 0, 0.5);
-    assert!(smart::candidate(&clip));
+    assert!(smart::candidate(&project, &clip));
     let mut plain = clip.clone();
     plain.fusion = Some(Composition::default());
-    assert!(!smart::candidate(&plain));
+    assert!(!smart::candidate(&project, &plain));
     plain.fusion = None;
-    assert!(!smart::candidate(&plain));
+    assert!(!smart::candidate(&project, &plain));
 
     let frame = Duration::from_millis(40);
     let slow = Key::from_bytes([1; 16]);
@@ -295,6 +296,32 @@ fn smart_keeps_only_the_source_sides_whose_frames_are_slow_to_make() {
     assert!(heavy.keeps(true, Some(fast)));
     assert!(heavy.measured(fast, Duration::from_millis(1), frame));
     assert_ne!(heavy.version(), version);
+}
+
+#[test]
+fn a_clip_of_optical_flow_without_a_composition_is_a_candidate_whose_frames_are_planned() {
+    // c1 of the sample, of media, retimed by Optical Flow: in Smart mode, as a project is at
+    // first, it is drawn through an intermediate picture of its source (RC16), and kept.
+    let dir = tempfile::tempdir().unwrap();
+    let store = store_in(dir.path());
+    let mut project = Project::sample();
+    project.timelines[0].tracks[0].clips[0].retime_process =
+        columbina_model::retime::RetimeProcess::OpticalFlow;
+    let clip = project.timelines[0].tracks[0].clips[0].clone();
+    assert!(smart::candidate(&project, &clip));
+    let due = planned(&project, &Heavy::default(), &store, 0);
+    assert_eq!(due.len(), 100);
+    let made = made_of(&project);
+    assert!(due
+        .iter()
+        .all(|due| due.layers == [("c1".to_owned(), key_of(&made, "c1", due.frame), Kind::Smart)]));
+    // With the cache off it is drawn directly, and nothing of it is kept.
+    project.cache.mode = CacheMode::Off;
+    assert!(!smart::candidate(&project, &clip));
+    assert_eq!(
+        planned(&project, &Heavy::default(), &store, 0),
+        [] as [Due; 0]
+    );
 }
 
 /// The bands of `project`, whose clips are both marked On in User mode, with `store`.

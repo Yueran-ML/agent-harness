@@ -5,11 +5,17 @@
  */
 import {
   frameCanvas, PHOTO_BASIC, photoBasicOf, presetIsLive, withoutPhotoNode, emptyGrade, wholeFrame,
-  type AppliedPreset, type Photo, type PhotoBasic, type PhotoBasicSetting, type PhotoLook, type PastedSettings,
+  type AppliedPreset, type BeautyCopy, type Photo, type PhotoBasic, type PhotoBasicSetting, type PhotoLook, type PastedSettings,
+  type ReshapeCopy,
 } from '../engine';
 
-/** The parts of the settings of a photo besides its sliders, in the order that the dialog shows them. */
-export const SETTING_PARTS = ['frame', 'grade', 'preset', 'raw', 'rating', 'flag', 'label', 'keywords', 'title', 'caption'] as const;
+/**
+ * The parts of the settings of a photo besides its sliders, in the order that the dialog shows them: its lens corrections, its
+ * effects, its beauty and its reshaping (its deformation) after how its camera raw is developed (spec of 2026-11-27 §3.8, §14.2).
+ */
+export const SETTING_PARTS = [
+  'frame', 'grade', 'preset', 'raw', 'lens', 'effects', 'beauty', 'reshape', 'rating', 'flag', 'label', 'keywords', 'title', 'caption',
+] as const;
 export type SettingPart = (typeof SETTING_PARTS)[number];
 /** What is written of a photo, of the parts: the metadata of the dialog. */
 export const WRITTEN_PARTS: readonly SettingPart[] = ['rating', 'flag', 'label', 'keywords', 'title', 'caption'];
@@ -26,11 +32,12 @@ export const ALL_SLIDERS: readonly PhotoBasicSetting[] = PHOTO_BASIC.map(slider 
 
 /**
  * What the dialogs choose at first, as Lightroom's Copy Settings does: the settings of the look (every slider, the nodes, the last
- * preset and the developing of its camera raw), not the crop or what is written of the photo.
+ * preset, the developing of its camera raw, its lens corrections and its effects), not the crop or what is written of the photo; nor
+ * its beauty and its reshaping, which come only where they are ticked (the deformation of a body above all).
  */
 export function defaultParts(): SettingsParts {
   return {
-    sliders: [...ALL_SLIDERS], frame: false, grade: true, preset: true, raw: true,
+    sliders: [...ALL_SLIDERS], frame: false, grade: true, preset: true, raw: true, lens: true, effects: true, beauty: false, reshape: false,
     rating: false, flag: false, label: false, keywords: false, title: false, caption: false,
   };
 }
@@ -69,6 +76,25 @@ export function presetCovered(applied: AppliedPreset, parts: SettingsParts): boo
 }
 
 /**
+ * What copied settings carry of the beauty layer of `look` (PROTOCOL.md, "Copying the settings of photos"): its settings, without its
+ * analysis, its faces and its spots, which are of its own picture; null where it has no beauty layer.
+ */
+export function beautyCopyOf(look: PhotoLook): BeautyCopy | null {
+  const content = (look.layers ?? []).find(layer => layer.content.kind === 'beauty')?.content;
+  if (content?.kind !== 'beauty') return null;
+  const { kind: _kind, analysis: _analysis, faces: _faces, spots: _spots, rejected: _rejected, ...copy } = content;
+  return structuredClone(copy);
+}
+
+/** What copied settings carry of the reshape layer of `look`: its settings, without its analysis, its faces, its band and its person. */
+export function reshapeCopyOf(look: PhotoLook): ReshapeCopy | null {
+  const content = (look.layers ?? []).find(layer => layer.content.kind === 'reshape')?.content;
+  if (content?.kind !== 'reshape') return null;
+  const { kind: _kind, analysis: _analysis, faces: _faces, band: _band, person: _person, ...copy } = content;
+  return structuredClone(copy);
+}
+
+/**
  * The settings of the parts chosen of the current version of `photo`, whose picture is `upright` (its size upright, as its media
  * is shown, where it is known): what Copy Settings keeps. The last preset comes only where it can (`presetComes`).
  */
@@ -89,6 +115,11 @@ export function settingsOf(photo: Photo, upright: { width: number; height: numbe
   if (parts.preset && presetComes(photo, parts) && look.preset !== undefined) settings.preset = look.preset;
   // How its camera raw is developed, whole: none where the version sets nothing, as its file says.
   if (parts.raw) settings.raw = look.raw === undefined || Object.keys(look.raw).length === 0 ? null : { ...look.raw };
+  // Its lens corrections and its effects, whole, and the settings of its beauty and reshape layers: none where it has none.
+  if (parts.lens) settings.lens = look.lens === undefined ? null : structuredClone(look.lens);
+  if (parts.effects) settings.effects = look.effects === undefined ? null : structuredClone(look.effects);
+  if (parts.beauty) settings.beauty = beautyCopyOf(look);
+  if (parts.reshape) settings.reshape = reshapeCopyOf(look);
   if (parts.rating) settings.rating = photo.rating;
   if (parts.flag) settings.flag = photo.flag;
   if (parts.label) settings.label = photo.label;
@@ -101,7 +132,8 @@ export function settingsOf(photo: Photo, upright: { width: number; height: numbe
 /**
  * The settings of the parts chosen of a photo that nobody touched: what Reset Settings pastes. The whole picture, every slider
  * chosen at 0, no node after the node of the Photo tab, the last preset taken away (its parts put back where it is as it left
- * them), its camera raw developed as its file says, no rating, flag or label, and no keywords, title or caption.
+ * them), its camera raw developed as its file says, no lens corrections, effects, beauty or reshaping, no rating, flag or label, and
+ * no keywords, title or caption.
  */
 export function resetSettings(parts: SettingsParts): PastedSettings {
   const settings: PastedSettings = {};
@@ -112,6 +144,10 @@ export function resetSettings(parts: SettingsParts): PastedSettings {
   if (parts.grade) settings.grade = emptyGrade();
   if (parts.preset) settings.preset = null;
   if (parts.raw) settings.raw = null;
+  if (parts.lens) settings.lens = null;
+  if (parts.effects) settings.effects = null;
+  if (parts.beauty) settings.beauty = null;
+  if (parts.reshape) settings.reshape = null;
   if (parts.rating) settings.rating = 0;
   if (parts.flag) settings.flag = 'none';
   if (parts.label) settings.label = null;
@@ -121,7 +157,7 @@ export function resetSettings(parts: SettingsParts): PastedSettings {
   return settings;
 }
 
-/** Whether settings give any part: none is pasted otherwise. */
+/** Whether settings give any part (the lens corrections, the effects, the beauty and the reshaping among them): none is pasted otherwise. */
 export function settingsGiven(settings: PastedSettings): boolean {
   return Object.keys(settings).length > 0;
 }

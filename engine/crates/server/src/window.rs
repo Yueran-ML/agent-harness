@@ -179,7 +179,9 @@ impl Selection {
         if self.revision != revision {
             return Err(refused("stale_revision"));
         }
-        if matches!(self.target, Target::Photo { .. }) {
+        // The controls of the windows of a photo's grade, and of the grade of an adjustment layer
+        // of it, are not drawn yet.
+        if matches!(self.target, Target::Photo { .. } | Target::Layer { .. }) {
             return Err(Fault::photo_not_drawn());
         }
         let c = self.corrector(project).ok_or_else(|| refused("target"))?;
@@ -1413,5 +1415,39 @@ impl Movement {
     }
     pub fn op(selection: &Selection, windows: &[Window]) -> Value {
         json!({"op":"set_node","grade":selection.target,"id":selection.node,"params":{"windows":windows}})
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_windows_of_the_grade_of_a_photo_or_of_an_adjustment_layer_of_one_are_not_drawn_yet() {
+        for target in [
+            Target::Photo { photo: "p1".into() },
+            Target::Layer {
+                photo: "p1".into(),
+                layer: "y5".into(),
+            },
+        ] {
+            let selection = Selection {
+                monitor: Monitor::Timeline,
+                revision: 0,
+                timeline: "t1".into(),
+                target,
+                clip: None,
+                node: "n1".into(),
+                selected: None,
+                visible: true,
+                outline: true,
+                tool: Tool::Window,
+                binding: 0,
+                chosen: None,
+                band: None,
+            };
+            let refused = selection.validate(&Project::sample(), 0).unwrap_err();
+            assert_eq!(refused, Fault::photo_not_drawn());
+        }
     }
 }

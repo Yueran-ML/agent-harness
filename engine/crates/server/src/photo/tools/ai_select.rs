@@ -222,6 +222,14 @@ impl Select {
         }
     }
 
+    /// The tool as it was bound (`reset`): its options at their defaults, the object replacing,
+    /// and a press let go of as Esc lets it go.
+    fn reset(&mut self) -> Changed {
+        self.what = What::default();
+        self.mode = Mode::default();
+        self.cancel()
+    }
+
     /// The box of a drag as lines of picture pixels (`picture_of` taking a point of the photo as
     /// framed to the picture), held to the photo of `output`: one closed line, or none.
     fn lines(
@@ -335,10 +343,10 @@ impl Tool for Select {
         _context: &mut ToolContext<'_>,
         action: Action,
     ) -> Result<Changed, ToolRefusal> {
-        Ok(if action == Action::Cancel {
-            self.cancel()
-        } else {
-            Changed::Nothing
+        Ok(match action {
+            Action::Cancel => self.cancel(),
+            Action::Reset => self.reset(),
+            Action::Commit | Action::ClearSource => Changed::Nothing,
         })
     }
 
@@ -556,6 +564,32 @@ mod tests {
         );
         assert!(matches!(up, Changed::Nothing));
         assert!(matches!(tool.cancel(), Changed::Nothing));
+    }
+
+    #[test]
+    fn a_reset_takes_the_options_back_to_the_object_replacing_and_drops_a_drag() {
+        let mut tool = Select::of(&json!({"what": "sky", "mode": "add"})).unwrap();
+        assert!(matches!(tool.reset(), Changed::Nothing));
+        let (kind, params) = job(click(&mut tool, [10.0, 5.0], false, false));
+        assert_eq!(kind, "object");
+        assert_eq!(params["mode"], json!("replace"));
+        tool.handle(
+            &event(PointerKind::Down, [10.0, 10.0], false, false),
+            1.0,
+            OUTPUT,
+        );
+        tool.handle(
+            &event(PointerKind::Move, [60.0, 40.0], false, false),
+            1.0,
+            OUTPUT,
+        );
+        assert!(matches!(tool.reset(), Changed::Marks));
+        let up = tool.handle(
+            &event(PointerKind::Up, [60.0, 40.0], false, false),
+            1.0,
+            OUTPUT,
+        );
+        assert!(matches!(up, Changed::Nothing));
     }
 
     #[test]

@@ -319,8 +319,8 @@ mod tests {
         assert_eq!(facts.maker.as_deref(), Some("Olympus"));
     }
 
-    /// A TIFF of Intel's order whose first directory holds `fields`, and its directory of EXIF
-    /// those of EXIF.
+    /// A TIFF of Intel's order that holds `fields`: those of TIFF in its first directory, those
+    /// of EXIF in its directory of EXIF.
     fn tiff_of(fields: &[Field]) -> Vec<u8> {
         let mut writer = Writer::new();
         for field in fields {

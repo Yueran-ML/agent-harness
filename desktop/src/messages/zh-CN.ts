@@ -28,6 +28,18 @@ import { photoAiHintsZh, photoAiLabelsZh } from './photoAi';
 import { photoBeautyHintsZh, photoBeautyLabelsZh } from './photoBeauty';
 import { photoEffectsHintsZh, photoEffectsLabelsZh } from './photoEffects';
 import { photoJobsHintsZh, photoJobsLabelsZh } from './photoJobs';
+import { videoAiHintsZh, videoAiLabelsZh } from './videoAi';
+import { transcriptHintsZh, transcriptLabelsZh } from './transcript';
+import { subtitlesHintsZh, subtitlesLabelsZh } from './subtitles';
+import { scenesHintsZh, scenesLabelsZh } from './scenes';
+import { peopleHintsZh, peopleLabelsZh } from './people';
+import { editAiHintsZh, editAiLabelsZh } from './editAi';
+import { pictureAiHintsZh, pictureAiLabelsZh } from './pictureAi';
+import { magicMaskHintsZh, magicMaskLabelsZh } from './magicMask';
+import { colorAiHintsZh, colorAiLabelsZh } from './colorAi';
+import { soundAiHintsZh, soundAiLabelsZh } from './soundAi';
+import { fusionAiHintsZh, fusionAiLabelsZh } from './fusionAi';
+import { panAiHintsZh, panAiLabelsZh } from './panAi';
 import { creditsHintsZh, creditsLabelsZh } from './credits';
 import { splitDuration } from './duration';
 import type { Messages, Weekday } from './en';
@@ -745,6 +757,18 @@ export const zhCN: Messages = {
       photoBeauty: photoBeautyLabelsZh,
       photoEffects: photoEffectsLabelsZh,
       photoJobs: photoJobsLabelsZh,
+      videoAi: videoAiLabelsZh,
+      transcript: transcriptLabelsZh,
+      subtitles: subtitlesLabelsZh,
+      scenes: scenesLabelsZh,
+      people: peopleLabelsZh,
+      editAi: editAiLabelsZh,
+      pictureAi: pictureAiLabelsZh,
+      magicMask: magicMaskLabelsZh,
+      colorAi: colorAiLabelsZh,
+      soundAi: soundAiLabelsZh,
+      fusionAi: fusionAiLabelsZh,
+      panAi: panAiLabelsZh,
       exchange: exchangeZh,
       // The search, the filters and the columns of the media pool.
       mediaPool: poolZh,
@@ -756,7 +780,7 @@ export const zhCN: Messages = {
         zoomIn: '放大', zoomOut: '缩小', fit: '适应整条时间线', follow: '跟随播放头',
         lock: '锁定', unlock: '解锁', mute: '静音', unmute: '取消静音', hide: '隐藏轨道', show: '显示轨道', height: '轨道高度',
         color: '纯色', wavePending: '正在生成波形…', waveFailed: '波形不可用',
-        dissolve: '叠化', dip_black: '淡入淡出至黑场', dip_white: '淡入淡出至白场', crossfade: '音频交叉淡变',
+        dissolve: '叠化', dip_black: '淡入淡出至黑场', dip_white: '淡入淡出至白场', crossfade: '音频交叉淡变', smooth_cut: '平滑剪接',
         addTrack: '添加轨道', addSubtitleTrack: '添加字幕轨道', addCue: '添加字幕', trackMenu: '轨道菜单', language: '语言', noLanguage: '未指定',
         hideSubtitles: '在检视器中隐藏', showSubtitles: '在检视器中显示，替换正在显示的字幕轨', newCue: '字幕',
         items: (count: number, chosen: number) => (chosen > 0 ? `共 ${count} 项，已选择 ${chosen} 项` : `共 ${count} 项`),
@@ -925,10 +949,12 @@ export const zhCN: Messages = {
           media_in: '媒体输入', media_out: '媒体输出', merge: '合并', transform: '变换', background: '背景',
           rectangle: '矩形', ellipse: '椭圆', polygon: '多边形', blur: '模糊', mosaic: '马赛克', delta_keyer: 'Delta 键控器', tracker: '跟踪器',
           planar_tracker: '平面跟踪器', text_plus: '文本+',
+          magic_mask: '魔法遮罩', depth_map: '深度图', relight: '重新照明', object_removal: '对象移除',
         },
         inputs: {
           input: '输入', background: '背景', foreground: '前景', mask: '效果遮罩',
           garbage_matte: '垃圾蒙版', solid_matte: '实心蒙版',
+          normals: '法线', clean_plate: '干净背景板', matte: '移除遮罩',
         },
         output: '输出', passThrough: '直通', passedThrough: '已直通', rename: '重命名',
         resetComposition: '重置 Fusion 合成', removeComposition: '移除合成', nodeName: '名称',
@@ -1054,6 +1080,7 @@ export const zhCN: Messages = {
         palette: {
           raw: '相机 RAW', primaries: '一级校色', curves: '曲线', qualifier: '限定器', window: '窗口', tracker: '跟踪器', blur: '模糊', key: '键',
           keyframes: '关键帧', scopes: '示波器',
+          motion_effects: '运动特效', magic_mask: '魔法遮罩', effects: '效果',
         },
         keyframesPanel: {
           title: '关键帧编辑器', tools: '关键帧工具', lanes: '关键帧轨道', master: '主控',
@@ -1732,6 +1759,18 @@ export const zhCN: Messages = {
       photoBeauty: photoBeautyHintsZh,
       photoEffects: photoEffectsHintsZh,
       photoJobs: photoJobsHintsZh,
+      videoAi: videoAiHintsZh,
+      transcript: transcriptHintsZh,
+      subtitles: subtitlesHintsZh,
+      scenes: scenesHintsZh,
+      people: peopleHintsZh,
+      editAi: editAiHintsZh,
+      pictureAi: pictureAiHintsZh,
+      magicMask: magicMaskHintsZh,
+      colorAi: colorAiHintsZh,
+      soundAi: soundAiHintsZh,
+      fusionAi: fusionAiHintsZh,
+      panAi: panAiHintsZh,
       // 相机 RAW 调板与面板。
       cameraRaw: {
         noClip: '播放头处没有片段。',

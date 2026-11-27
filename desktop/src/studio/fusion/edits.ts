@@ -172,7 +172,8 @@ export function newNode(kind: FusionKind, pos: NodePos | null = null, id = ''): 
     case 'tracker': return { ...base, kind, params: newTracker() };
     case 'planar_tracker': return { ...base, kind, params: newPlanarTracker() };
     case 'text_plus': return { ...base, kind, params: newTextPlus() };
-    default: return { ...base, kind, params: {} };
+    // A MediaIn and a MediaOut have no settings; the nodes whose planes models make are not made here yet.
+    default: return { ...base, kind, params: {} } as FusionNode;
   }
 }
 

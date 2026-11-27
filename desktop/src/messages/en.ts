@@ -31,6 +31,18 @@ import { photoAiHintsEn, photoAiLabelsEn } from './photoAi';
 import { photoBeautyHintsEn, photoBeautyLabelsEn } from './photoBeauty';
 import { photoEffectsHintsEn, photoEffectsLabelsEn } from './photoEffects';
 import { photoJobsHintsEn, photoJobsLabelsEn } from './photoJobs';
+import { videoAiHintsEn, videoAiLabelsEn } from './videoAi';
+import { transcriptHintsEn, transcriptLabelsEn } from './transcript';
+import { subtitlesHintsEn, subtitlesLabelsEn } from './subtitles';
+import { scenesHintsEn, scenesLabelsEn } from './scenes';
+import { peopleHintsEn, peopleLabelsEn } from './people';
+import { editAiHintsEn, editAiLabelsEn } from './editAi';
+import { pictureAiHintsEn, pictureAiLabelsEn } from './pictureAi';
+import { magicMaskHintsEn, magicMaskLabelsEn } from './magicMask';
+import { colorAiHintsEn, colorAiLabelsEn } from './colorAi';
+import { soundAiHintsEn, soundAiLabelsEn } from './soundAi';
+import { fusionAiHintsEn, fusionAiLabelsEn } from './fusionAi';
+import { panAiHintsEn, panAiLabelsEn } from './panAi';
 import { creditsHintsEn, creditsLabelsEn } from './credits';
 import { splitDuration } from './duration';
 
@@ -860,6 +872,20 @@ export const en = {
       photoBeauty: photoBeautyLabelsEn,
       photoEffects: photoEffectsLabelsEn,
       photoJobs: photoJobsLabelsEn,
+      // The AI features of video: the jobs and the menus of AI Tools, and the words of each feature's windows, palettes and sections;
+      // their labels here, and their sentences among the hints.
+      videoAi: videoAiLabelsEn,
+      transcript: transcriptLabelsEn,
+      subtitles: subtitlesLabelsEn,
+      scenes: scenesLabelsEn,
+      people: peopleLabelsEn,
+      editAi: editAiLabelsEn,
+      pictureAi: pictureAiLabelsEn,
+      magicMask: magicMaskLabelsEn,
+      colorAi: colorAiLabelsEn,
+      soundAi: soundAiLabelsEn,
+      fusionAi: fusionAiLabelsEn,
+      panAi: panAiLabelsEn,
       // The exchange of a timeline with other editors: its dialogs, and the kinds of what is not carried.
       exchange: exchangeEn,
       // The search, the filters and the columns of the media pool.
@@ -872,7 +898,7 @@ export const en = {
         zoomIn: 'Zoom in', zoomOut: 'Zoom out', fit: 'Fit timeline', follow: 'Follow playhead',
         lock: 'Lock', unlock: 'Unlock', mute: 'Mute', unmute: 'Unmute', hide: 'Hide track', show: 'Show track', height: 'Track height',
         color: 'Solid color', wavePending: 'Preparing waveform…', waveFailed: 'Waveform unavailable',
-        dissolve: 'Dissolve', dip_black: 'Dip to black', dip_white: 'Dip to white', crossfade: 'Crossfade',
+        dissolve: 'Dissolve', dip_black: 'Dip to black', dip_white: 'Dip to white', crossfade: 'Crossfade', smooth_cut: 'Smooth Cut',
         addTrack: 'Add track', addSubtitleTrack: 'Add subtitle track', addCue: 'Add subtitle', trackMenu: 'Track menu', language: 'Language', noLanguage: 'Unspecified',
         hideSubtitles: 'Hide in the viewer', showSubtitles: 'Show in the viewer, in place of the subtitle track shown', newCue: 'Subtitle',
         /** What a track says of its clips or subtitles where they are drawn too small to be told apart: how many, and how many of them are chosen. */
@@ -1068,11 +1094,15 @@ export const en = {
           media_in: 'MediaIn', media_out: 'MediaOut', merge: 'Merge', transform: 'Transform', background: 'Background',
           rectangle: 'Rectangle', ellipse: 'Ellipse', polygon: 'Polygon', blur: 'Blur', mosaic: 'Mosaic', delta_keyer: 'Delta Keyer', tracker: 'Tracker',
           planar_tracker: 'Planar Tracker', text_plus: 'Text+',
+          /** The nodes whose planes models make (PROTOCOL.md, "Fusion's AI nodes"). */
+          magic_mask: 'Magic Mask', depth_map: 'Depth Map', relight: 'Relight', object_removal: 'Object Removal',
         },
         inputs: {
           input: 'Input', background: 'Background', foreground: 'Foreground', mask: 'Effect Mask',
           /** The two mattes of a Delta Keyer (Reference Manual 20, p. 2441). */
           garbage_matte: 'Garbage Matte', solid_matte: 'Solid Matte',
+          /** Relight's Use Normals Input, and Object Removal's clean plate and the matte of what it removes. */
+          normals: 'Normals', clean_plate: 'Clean Plate', matte: 'Matte',
         },
         output: 'Output', passThrough: 'Pass Through', passedThrough: 'Passed through', rename: 'Rename',
         resetComposition: 'Reset Fusion Composition', removeComposition: 'Remove Composition', nodeName: 'Name',
@@ -1260,6 +1290,8 @@ export const en = {
         palette: {
           raw: 'Camera Raw', primaries: 'Primaries', curves: 'Curves', qualifier: 'Qualifier', window: 'Window', tracker: 'Tracker', blur: 'Blur', key: 'Key',
           keyframes: 'Keyframes', scopes: 'Scopes',
+          /** The palettes of the AI features: UltraNR's, Magic Mask's, and the Effects Library of the effects of nodes. */
+          motion_effects: 'Motion Effects', magic_mask: 'Magic Mask', effects: 'Effects',
         },
         /** The Keyframe Editor (Reference Manual 20, Ch. 148, pp. 3380–3394), in DaVinci Resolve's words. */
         keyframesPanel: {
@@ -2036,6 +2068,19 @@ export const en = {
       photoBeauty: photoBeautyHintsEn,
       photoEffects: photoEffectsHintsEn,
       photoJobs: photoJobsHintsEn,
+      // The sentences of the AI features of video: of the jobs, and of each feature's windows, palettes and sections.
+      videoAi: videoAiHintsEn,
+      transcript: transcriptHintsEn,
+      subtitles: subtitlesHintsEn,
+      scenes: scenesHintsEn,
+      people: peopleHintsEn,
+      editAi: editAiHintsEn,
+      pictureAi: pictureAiHintsEn,
+      magicMask: magicMaskHintsEn,
+      colorAi: colorAiHintsEn,
+      soundAi: soundAiHintsEn,
+      fusionAi: fusionAiHintsEn,
+      panAi: panAiHintsEn,
       // The Camera Raw palette of the Color page and the Camera Raw panel of the Project Settings.
       cameraRaw: {
         noClip: 'There is no clip at the playhead.',

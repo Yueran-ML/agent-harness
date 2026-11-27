@@ -220,7 +220,8 @@ describe('the layout of a composition', () => {
     const kinds = {
       media_in: 'MediaIn', media_out: 'MediaOut', merge: 'Merge', transform: 'Transform', background: 'Background',
       rectangle: 'Rectangle', ellipse: 'Ellipse', polygon: 'Polygon', blur: 'Blur', mosaic: 'Mosaic', delta_keyer: 'Delta Keyer', tracker: 'Tracker',
-      planar_tracker: 'Planar Tracker', text_plus: 'Text+',
+      planar_tracker: 'Planar Tracker', text_plus: 'Text+', magic_mask: 'Magic Mask', depth_map: 'Depth Map', relight: 'Relight',
+      object_removal: 'Object Removal',
     };
     const labelled: Composition = { ...comp(), nodes: [...comp().nodes.map(node => (node.id === 'n4' ? { ...node, label: 'Over the sky' } : node)), transform('n6')] };
     expect([...namesOf(labelled, kinds)]).toEqual([
@@ -720,8 +721,9 @@ describe('a Delta Keyer', () => {
     expect((['input', 'background', 'foreground', 'mask', 'garbage_matte', 'solid_matte'] as const).map(input => [isMatteInput(input), isPictureInput(input)]))
       .toEqual([[false, true], [false, true], [false, true], [false, false], [true, false], [true, false]]);
     expect(isMatteInput(null)).toBe(false);
-    // No other kind has a matte, and the pictures of the other kinds are what they were.
-    expect((Object.keys(INPUTS) as (keyof typeof INPUTS)[]).filter(kind => matteInputs(kind).length > 0)).toEqual(['delta_keyer']);
+    // No other kind has a matte but Fusion's Magic Mask, which takes them as the Delta Keyer does, and the pictures of the other kinds
+    // are what they were.
+    expect((Object.keys(INPUTS) as (keyof typeof INPUTS)[]).filter(kind => matteInputs(kind).length > 0)).toEqual(['delta_keyer', 'magic_mask']);
     expect([pictureInputs('merge'), pictureInputs('blur'), pictureInputs('rectangle'), pictureInputs('media_out')]).toEqual([['background', 'foreground'], ['input'], [], ['input']]);
   });
 

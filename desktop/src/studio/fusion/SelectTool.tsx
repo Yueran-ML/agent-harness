@@ -3,11 +3,15 @@ import { Blend, Circle, Contrast, Crosshair, Droplet, Grid3x3, ImagePlus, Move, 
 import { keyOf, pickerKey } from '../../app/keys';
 import { useWords } from '../../app/locale';
 import type { FusionKind } from '../engine';
+import type { FusionAiKind } from '../videoAiModel';
 import { ADDABLE, ADDABLE_EFFECTS, ADDABLE_MASKS } from './edits';
 import { isMaskKind } from './graph';
 
-/** A kind of node that the editor adds: every kind but the MediaOut, of which a composition has exactly one. */
-export type AddableKind = Exclude<FusionKind, 'media_out'>;
+/**
+ * A kind of node that the editor adds: every kind but the MediaOut, of which a composition has exactly one, and the nodes whose planes
+ * models make (PROTOCOL.md, "Fusion's AI nodes"), which the editor does not add yet.
+ */
+export type AddableKind = Exclude<FusionKind, 'media_out' | FusionAiKind>;
 
 /** The face of the button that adds a node of each kind, in the tool bar and in Select Tool. */
 export const ADD_ICONS = {

@@ -160,7 +160,8 @@ describe('the AI models panel', () => {
     const shown = listing();
     panelWith({ ...shown, runtime: { ...shown.runtime, problem: 'a problem of tomorrow' } });
     await settle();
-    expect(screen.getByTestId('ai-runtime-problem').textContent).toBe('a problem of tomorrow');
+    // The row holds its name (Problem) beside what it says.
+    expect(screen.getByTestId('ai-runtime-problem').textContent).toContain('a problem of tomorrow');
     expect(screen.queryByTestId('ai-runtime-detail')).toBeNull();
   });
 

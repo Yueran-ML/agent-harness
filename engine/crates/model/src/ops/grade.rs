@@ -96,13 +96,19 @@ fn grade_mut<'a>(project: &'a mut Project, target: &Target) -> Result<&'a mut Gr
 }
 
 /// Check what a grade becomes: where it is the grade of a photo or of an adjustment layer of one,
-/// which have no frames, no setting of it has keys, no window of it is tracked, and its node of
-/// the Photo tab is first (see [`photo::check_grade`]); where it is any other, it has no node of
-/// the Photo tab ([`crate::grade::check_off_photos`]).
+/// which have no frames, no setting of it has keys, no window of it is tracked, its node of the
+/// Photo tab is first, and it holds nothing of the AI features of the picture of a clip (see
+/// [`photo::check_grade`], which refuses those as `photo`); where it is any other, it has no node
+/// of the Photo tab ([`crate::grade::check_off_photos`]), and the grade of a timeline or of a group
+/// holds none of them either ([`crate::grade::ai::check_none`], `clip_only`).
 fn fits(target: &Target, grade: &Grade) -> Result<(), OpError> {
     match target {
         Target::Photo { .. } | Target::Layer { .. } => photo::check_grade(grade),
-        _ => crate::grade::check_off_photos(grade),
+        Target::Timeline { .. } | Target::PreClip { .. } | Target::PostClip { .. } => {
+            crate::grade::check_off_photos(grade)?;
+            crate::grade::ai::check_none(grade, "clip_only")
+        }
+        Target::Clip { .. } => crate::grade::check_off_photos(grade),
     }
 }
 
@@ -133,13 +139,15 @@ pub(super) fn check_ids(counter: &Counter, grade: &Grade) -> Result<(), OpError>
 }
 
 /// Check a group but for its id: its name and its grades, whose links are in order, and which
-/// have no node of the Photo tab.
+/// have no node of the Photo tab and nothing of the AI features of the picture of a clip.
 pub(super) fn check_group(group: &Group) -> Result<(), OpError> {
     check_label(&group.name)?;
     group.pre.check()?;
     group.post.check()?;
     crate::grade::check_off_photos(&group.pre)?;
-    crate::grade::check_off_photos(&group.post)
+    crate::grade::check_off_photos(&group.post)?;
+    crate::grade::ai::check_none(&group.pre, "clip_only")?;
+    crate::grade::ai::check_none(&group.post, "clip_only")
 }
 
 /// Whether a node of a grade that is put in whole may keep `id` in `project`: it is the id of

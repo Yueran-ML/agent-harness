@@ -446,9 +446,12 @@ fn framed(frame: &Frame, factor: f64, picture: (u32, u32)) -> Frame {
 ///
 /// # Errors
 /// The media or the look cannot be written (`failed`).
-fn outcome(source: &Source<'_>, mut media: Media, look: &Look) -> Result<JobOutcome, JobFailure> {
+fn outcome(source: &Source<'_>, media: Media, look: &Look) -> Result<JobOutcome, JobFailure> {
     let versions = source.photo.versions.len();
-    media.id = MEDIA.to_owned();
+    let media = Media {
+        id: MEDIA.to_owned(),
+        ..media
+    };
     let media =
         serde_json::to_value(&media).map_err(|error| failure("failed", error.to_string()))?;
     let look = serde_json::to_value(look).map_err(|error| failure("failed", error.to_string()))?;
@@ -669,7 +672,7 @@ mod tests {
         assert_eq!(name.len(), "p1-x2-".len() + 16 + ".png".len());
         assert_eq!(files(dir.path()), [name]);
         let decoder = png::Decoder::new(std::io::BufReader::new(
-            std::fs::File::open(&made.path).unwrap(),
+            std::fs::File::open(made.path.as_path()).unwrap(),
         ));
         let mut reader = decoder.read_info().unwrap();
         let info = reader.info();

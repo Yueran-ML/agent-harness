@@ -648,7 +648,8 @@ mod tests {
         assert_eq!(pending, look);
         assert_ne!(dirty, [] as [[f64; 4]; 0]);
         let tint = tint.unwrap();
-        assert_eq!(tint.colour, [1.0, 0.0, 0.0]);
+        let mut red = tint.colour.iter().zip([1.0, 0.0, 0.0]);
+        assert!(red.all(|(got, wanted)| (got - wanted).abs() < 1e-6), "red");
         assert!((tint.alpha - 0.5).abs() < 1e-6);
         let digest = Digest::parse(&tint.mask.0).unwrap();
         assert!(digest.is_provisional(), "the tint is of a staged set");

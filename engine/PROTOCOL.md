@@ -3667,6 +3667,45 @@ photo, in any case of its letters. A file is written beside where it goes as
 there only where nothing is there by then (a file made there meanwhile makes it take the next
 name), and a file that is not made whole is taken away.
 
+**The pixel store, as the engine checks it.** A refusal of the pixels that a transaction names
+also gives the place of the operation in it (`index`) and the `hash`; `pixels_format` the
+`format` and the `cell` of the set, `pixels_size` its `width` and `height` and the size `wanted`.
+A hash that a stroke under way holds in memory (its first 16 digits 0) is `missing_pixels`: it
+never reaches the disk. The picture that a mask, a selection, a field or a freeze mask is held to
+is that of the version that the operation puts it in, as the transaction leaves it so far (a
+photo or a version added, a version chosen, the still of a version set earlier in the same
+transaction count): the size of its still as it is stored, read once of each file, or what the
+facts of its media say where the still cannot be read; where its media is not in the project
+yet, only the format and the cell are checked. A `pixels` folder that is a link or a junction is
+not used: the engine then keeps the pixels of the session in memory alone, and logs it. The
+analysis of a picture is kept by the **key** of the picture: the SHA-256, in hexadecimal, of the
+compact JSON `{"media", "raw", "lens", "upright", "shown", "models"}` of the version, in that
+order: the digest of the identity of the media that it starts from, its camera raw settings and
+its lens corrections (or `null`), how the media puts the picture upright (`[quarters, mirror]`,
+quarter turns clockwise and 1 for a mirror), how the Transform of the lens is turned (the media's
+turns, then the frame's turns and flips, as `[quarters, mirror]`) where the lens has a Transform
+that is not the identity (else `null`), and the versions of the models of an analysis by their
+ids. Whatever moves the pixels of the picture gives it another key.
+
+**Jobs on photos, as the engine runs them.** A job is named `pj` and a number, of the session of
+the engine, never of the project. `photo.job` refuses a `photo` that is not there (`-32602`
+`missing`), a `revision` that the project is no longer at (`stale_revision`), and a job of no kind
+of the table, or whose fields are no object (`-32602` `{"reason": "job_kind"}`); it answers every
+other at once, before anything is told of the job. A kind is given the fields of its job as they
+were asked, `kind` among them. A `result` may name a layer that the changes of its job add by the
+`$name` that they give it (see Names of a transaction): the id that the engine gave the layer is
+told in its place. A job whose changes change nothing ends `done` with no `revision`; one whose
+changes the project refuses ends `failed` with the reason `refused` and the refusal in `result`;
+one that breaks down ends `failed` with the reason `failed`; a kind that is not built yet fails
+with the reason `not_yet`, as a method that is not built yet is refused (`-32601`, `{"reason":
+"not_yet"}`). A job that ends `cancelled` has the reason `cancelled`, and nothing of it is
+applied. `photo.job.cancel` ends a job that waits at once; of a job that ended already it answers
+`{}`, and a job that was never asked is refused (`-32602` `missing`). As a connection ends, the
+job that it asked that runs is cancelled and those that wait are let go, told to nobody. The
+engine's own jobs are asked by none and told to nobody, one of a photo and its fields at a time,
+what they change the engine's own; and no job starts while the garbage of the pixel store is
+collected.
+
 ## The transport
 
 There are two independent transports: the **source monitor** loads one media item, and the

@@ -4102,12 +4102,12 @@ changes the project refuses ends `failed` with the reason `refused` and the refu
 one that breaks down ends `failed` with the reason `failed`; a kind that is not built yet fails
 with the reason `not_yet`, as a method that is not built yet is refused
 (`-32601`, `{"reason": "not_yet"}`). A job that ends `cancelled` has the reason `cancelled`, and
-nothing of it is applied. `photo.job.cancel` ends a job that waits at once; of a job that ended already it answers
-`{}`, and a job that was never asked is refused (`-32602` `missing`). As a connection ends, the
-job that it asked that runs is cancelled and those that wait are let go, told to nobody. The
-engine's own jobs are asked by none and told to nobody, one of a photo and its fields at a time,
-what they change the engine's own; and no job starts while the garbage of the pixel store is
-collected.
+nothing of it is applied. `photo.job.cancel` ends a job that waits at once; of a job that ended
+already it answers `{}`, and a job that was never asked is refused (`-32602` `missing`). As a
+connection ends, the job that it asked that runs is cancelled and those that wait are let go,
+told to nobody. The engine's own jobs are asked by none and told to nobody, one of a photo and
+its fields at a time, what they change the engine's own; and no job starts while the garbage of
+the pixel store is collected.
 
 ### Effects of photos
 

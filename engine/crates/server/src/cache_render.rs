@@ -337,8 +337,9 @@ impl crate::play::cache::Hub for Hub {
         self.wake.notify_all();
     }
 
-    fn heavy(&self, _project: &Project, clip: &Clip, source: Option<Key>) -> bool {
-        self.verdicts().keeps(smart::candidate(clip), source)
+    fn heavy(&self, project: &Project, clip: &Clip, source: Option<Key>) -> bool {
+        self.verdicts()
+            .keeps(smart::candidate(project, clip), source)
     }
 
     fn slow(&self, sources: &[Key]) {
@@ -352,8 +353,10 @@ impl crate::play::cache::Hub for Hub {
 
 /// As what kind of entry the source side of `clip` of `project`, whose digest is `source`, is
 /// written, as the monitor writes it (`play::cache::Side::wanted`): the mode and the mark of the
-/// clip, and in Smart mode, of a clip left Auto, Smart's rule; none of a clip without a
-/// composition, which the monitor never draws from the cache.
+/// clip, and in Smart mode, of a clip left Auto, Smart's rule; none of a clip whose layer comes
+/// out of no composition, which the monitor never draws from the cache: one that has none and
+/// is not drawn through an intermediate picture of its source (RC16). Of camera raw too, which
+/// the monitor does not write and the renderer does, at the whole size.
 #[must_use]
 pub(crate) fn kind_of(
     marks: &dyn Marks,
@@ -362,11 +365,13 @@ pub(crate) fn kind_of(
     clip: &Clip,
     source: Option<Key>,
 ) -> Option<Kind> {
-    clip.fusion.as_ref()?;
+    if clip.fusion.is_none() && !columbina_model::render_cache::held(project, clip) {
+        return None;
+    }
     let (mode, mark) = (marks.mode(project), marks.mark(project, clip));
     let kind = kept_as(mode, mark, marks.compositions_in_user_mode(project))?;
     let smart = (mode, mark) == (Mode::Smart, Mark::Auto);
-    (!smart || heavy.keeps(smart::candidate(clip), source)).then_some(kind)
+    (!smart || heavy.keeps(smart::candidate(project, clip), source)).then_some(kind)
 }
 
 /// The clips of picture of the timeline of `table`, by their ids.
@@ -438,8 +443,13 @@ pub(crate) fn plan(
         let source = keys.clip(id).map(ClipDigest::source);
         let kind = match wanting {
             Wanting::Background(heavy) => kind_of(marks, heavy, project, clip, source),
-            Wanting::Asked(_) => (clip.fusion.is_some() && marks.mark(project, clip) != Mark::Off)
-                .then_some(Kind::User),
+            // Of every clip that comes out of a composition, its own or the one of a clip drawn
+            // through an intermediate picture of its source (RC16), and is not marked Off.
+            Wanting::Asked(_) => {
+                let composed =
+                    clip.fusion.is_some() || columbina_model::render_cache::held(project, clip);
+                (composed && marks.mark(project, clip) != Mark::Off).then_some(Kind::User)
+            }
         };
         let (Some(kind), Some((from, to))) = (kind, keys.frames_of_clip(id)) else {
             continue;

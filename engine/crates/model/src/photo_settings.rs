@@ -25,16 +25,25 @@
 //!   taken away before another is applied where its parts are as it left them.
 //! - **how its camera raw is developed** (`raw`): the settings of the Raw tab of the current
 //!   version, whole, as `set_photo_raw` sets them; or, `null`, none, as the file says.
+//! - **its lens corrections** (`lens`): whole, as `set_photo_lens` sets them; or, `null`, none.
+//! - **its effects** (`effects`): whole, as `set_photo_effects` sets them; or, `null`, none.
+//! - **its beauty layer** (`beauty`) and **its reshape layer** (`reshape`): their settings
+//!   ([`BeautyCopy`], [`ReshapeCopy`]), which each photo's own layer of the kind takes, keeping what
+//!   is of its own picture (the analysis and the faces; of the reshaping, the band and the person
+//!   too), or a new layer is added of; or, `null`, the photo's layer of the kind is taken away.
 //! - **what is written of it**: its rating, flag and label, its keywords, title and caption.
 
 use serde::{Deserialize, Serialize};
 
+use crate::beauty::{Beauty, BeautyCopy, Reshape, ReshapeCopy};
 use crate::grade::{check_off_photos, Basic, BasicChange, Grade, Link, Port, SOURCE};
+use crate::lens::Lens;
 use crate::ops::OpError;
 use crate::photo::{
     check_caption, check_grade, check_keywords, check_title, Flag, Frame, Label, Rect, CROP_SLACK,
     MOST_ANGLE, MOST_STARS,
 };
+use crate::photo_effects::Effects;
 use crate::photo_preset::AppliedPreset;
 use crate::project::present;
 use crate::raw::CameraRaw;
@@ -233,6 +242,38 @@ pub struct Settings {
     )]
     #[allow(clippy::option_option, reason = "left out and null are told apart")]
     pub raw: Option<Option<CameraRaw>>,
+    /// Its lens corrections, whole; or `null` for none.
+    #[serde(
+        default,
+        deserialize_with = "nullable",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[allow(clippy::option_option, reason = "left out and null are told apart")]
+    pub lens: Option<Option<Lens>>,
+    /// Its effects, whole; or `null` for none.
+    #[serde(
+        default,
+        deserialize_with = "nullable",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[allow(clippy::option_option, reason = "left out and null are told apart")]
+    pub effects: Option<Option<Effects>>,
+    /// The settings of its beauty layer; or `null` for none.
+    #[serde(
+        default,
+        deserialize_with = "nullable",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[allow(clippy::option_option, reason = "left out and null are told apart")]
+    pub beauty: Option<Option<BeautyCopy>>,
+    /// The settings of its reshape layer; or `null` for none.
+    #[serde(
+        default,
+        deserialize_with = "nullable",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[allow(clippy::option_option, reason = "left out and null are told apart")]
+    pub reshape: Option<Option<ReshapeCopy>>,
     /// Its rating, from 0 to 5 stars.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rating: Option<u8>,
@@ -268,14 +309,16 @@ impl Settings {
     /// Check it, the links of its grade and of the grade of its preset put in order first: one
     /// part at least; its frame ([`CopiedFrame::check`]); one slider at least, each within its
     /// bounds; a grade of nodes that a grade has, with no node of the Photo tab, no keys and no
-    /// tracked window; a preset as a version keeps it; a rating of 5 stars at most; keywords, a
-    /// title and a caption as a photo has them.
+    /// tracked window; a preset as a version keeps it; lens corrections, effects and the settings
+    /// of a beauty and of a reshape layer within their bounds; a rating of 5 stars at most;
+    /// keywords, a title and a caption as a photo has them.
     ///
     /// # Errors
     /// It gives no part, or no slider where it gives sliders (`out_of_range`, `settings`); a part
     /// is not as it is to be (`out_of_range`: `photo_frame`, the name of a slider, `photo_node`,
-    /// `photo_keys`, `photo_tracking`, those of [`AppliedPreset::check`], `raw`, `rating`,
-    /// `keywords`, `title`, `caption`; or as a grade refuses a node).
+    /// `photo_keys`, `photo_tracking`, those of [`AppliedPreset::check`], `raw`, `lens`,
+    /// `effects`, `beauty`, `reshape`, `rating`, `keywords`, `title`, `caption`; or as a grade
+    /// refuses a node).
     pub fn check(&mut self) -> Result<(), OpError> {
         if self.is_empty() {
             return Err(OpError::OutOfRange { what: "settings" });
@@ -303,6 +346,18 @@ impl Settings {
             if !raw.valid() {
                 return Err(OpError::OutOfRange { what: "raw" });
             }
+        }
+        if let Some(Some(lens)) = &self.lens {
+            lens.check()?;
+        }
+        if let Some(Some(effects)) = &self.effects {
+            effects.check()?;
+        }
+        if let Some(Some(beauty)) = &self.beauty {
+            Beauty::from_copy(beauty).check()?;
+        }
+        if let Some(Some(reshape)) = &self.reshape {
+            Reshape::from_copy(reshape).check()?;
         }
         if self.rating.is_some_and(|rating| rating > MOST_STARS) {
             return Err(OpError::OutOfRange { what: "rating" });

@@ -37,12 +37,21 @@ columbina-audio = { path = "../audio" }
 # reads and writes, and the room that it keeps to (`cache_room`).
 columbina-cache = { path = "../cache" }
 columbina-compose = { path = "../compose" }
+# The models of the AI tools of photos run on the processor or the card (photo spec §12): the
+# runtime of ONNX loaded at its first use, the registry of the models and their sessions.
+columbina-infer = { path = "../infer" }
 # The files that other editors exchange a timeline by (`timeline.export`, `timeline.import`).
 columbina-interchange = { path = "../interchange" }
 # The reader of .cube files, which luts.list parses each file with for its kind.
 columbina-lut = { path = "../lut" }
 columbina-media = { path = "../media" }
 columbina-model = { path = "../model" }
+# The pixel store of a project (photo spec §5): the tiles and sets of the layers, masks and
+# selections of photos, and the analyses of their pictures.
+columbina-pixels = { path = "../pixels" }
+# Retouching on the processor (photo spec §9, §13.5): filters, frequency separation, inpainting,
+# healing, red eye and the items of beauty.
+columbina-retouch = { path = "../retouch" }
 columbina-store = { path = "../store" }
 # Laying the media of a multicam clip on one clock, by timecode, marks or sound
 # (`multicam.create`).
@@ -50,6 +59,9 @@ columbina-sync = { path = "../sync" }
 # Window tracking (T24): the tracker run on the frames of a clip.
 columbina-track = { path = "../track" }
 columbina-view = { path = "../view" }
+# Warping (photo spec §10, §13.4): the fields and brushes of liquify, the reshapers of beauty and
+# the rows that long legs stretch.
+columbina-warp = { path = "../warp" }
 cpal.workspace = true
 interprocess.workspace = true
 memchr.workspace = true

@@ -1149,6 +1149,8 @@ fn the_nodes_that_are_not_drawn_are_told_of() {
             mask: Some(5),
             settings: put_by(TrackerMerge::FgOverBg, [0.625, 0.375]),
         },
+        // The hold of a clip drawn through an intermediate picture of its source (RC16).
+        FusedKind::Hold { input: Some(10) },
     ]);
     let Source::Fused(fusion) = fused(Source::Color([1.0; 4]), nodes, output) else {
         panic!("a composition");

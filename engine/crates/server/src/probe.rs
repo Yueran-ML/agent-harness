@@ -555,8 +555,10 @@ fn cut_at(
             *grade = cut(grade, &node.node, node.place)?;
             None
         }
-        // A photo is on no timeline, and is not drawn yet.
-        GradeTarget::Photo { .. } => return Err(Fault::photo_not_drawn()),
+        // A photo, and an adjustment layer of one, is on no timeline: not drawn on its frames.
+        GradeTarget::Photo { .. } | GradeTarget::Layer { .. } => {
+            return Err(Fault::photo_not_drawn())
+        }
     };
     if only.is_some() {
         project.timelines[index].grade = Grade::default();
@@ -751,6 +753,26 @@ mod tests {
         // At n1 there is no such node, and the mixer's picture is all of it.
         assert_eq!(ids(&cut(&grade, "n2", Place::Input).unwrap()), ["n1"]);
         assert_eq!(cut(&grade, "m", Place::Output).unwrap().nodes.len(), 4);
+    }
+
+    #[test]
+    fn a_node_of_a_photo_or_of_an_adjustment_layer_of_one_is_not_drawn_on_a_frame_of_a_timeline() {
+        for grade in [
+            GradeTarget::Photo { photo: "p1".into() },
+            GradeTarget::Layer {
+                photo: "p1".into(),
+                layer: "y5".into(),
+            },
+        ] {
+            let node = NodeAt {
+                grade,
+                node: "n1".into(),
+                place: Place::Output,
+                clip: None,
+            };
+            let refused = cut_at(&Project::sample(), 0, 0, &node).unwrap_err();
+            assert_eq!(refused, Fault::photo_not_drawn());
+        }
     }
 
     #[test]

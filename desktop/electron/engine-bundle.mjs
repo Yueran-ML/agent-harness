@@ -13,7 +13,27 @@
 //   --libraw=<dir>        LIBRAW_DIR              the source of LibRaw that the engine is compiled with
 //                                                 (its LIBRAW_DIR), checked to be of the version of its
 //                                                 notices, whose LICENSE.CDDL and COPYRIGHT are shipped
-// What is missing ends the packaging, saying what.
+//   --lensfun=<dir>       COLUMBINA_LENSFUN_DB    a checkout of Lensfun (the folder that holds data/db and
+//                                                 docs/cc-by-sa-3.0.txt); `none` for none
+//   --ort=<dir>           COLUMBINA_ORT           onnxruntime.dll, LICENSE and ThirdPartyNotices.txt of
+//                                                 ONNX Runtime 1.32.0 for the processor, win-x64 (the lib/
+//                                                 and the root of its official zip, laid flat); `none` for none
+// What is missing ends the packaging, saying what. No folder of a machine is taken by default for
+// Lensfun or ONNX Runtime: each is named, or packaged without by `none`.
+//
+// Lensfun. The lens corrections of the Photo page find their profiles in the database of Lensfun:
+// the XML files of data/db of a checkout of https://github.com/lensfun/lensfun are copied unchanged
+// into resources/lensfun/, which the engine reads (lensfun::folders of engine/crates/media), and its
+// licence, CC BY-SA 3.0 (docs/cc-by-sa-3.0.txt), into licenses/Lensfun/ of the engine's notices. No
+// code of Lensfun is shipped (its library is under the LGPL): the engine reads the XML itself. The
+// database is never kept in git.
+//
+// ONNX Runtime. The models of the Photo page run on the processor with onnxruntime.dll of ONNX
+// Runtime 1.32.0 (its CPU build of Windows on x64), in resources/engine/onnxruntime/, which the engine
+// loads itself when a model first runs: it is in no table of imports of the engine, and is copied
+// as DXC is. Its LICENSE (MIT) and ThirdPartyNotices.txt go into licenses/ONNXRuntime/. The build of
+// DirectML, for the graphics card, is not shipped: it is downloaded when the graphics card is chosen.
+// The DLL is never kept in git.
 //
 // DXC. Microsoft's DirectX Shader Compiler, dxcompiler.dll and dxil.dll of 1.8.2502 or later, goes
 // beside the engine, which compiles its shaders with it where it finds both there (and with FXC of
@@ -49,7 +69,10 @@ import { spawnSync } from 'node:child_process';
 import { copyFile, mkdir, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
-import { hostTarget, locateLibraw, locateOcio, rustCrates, writeCrateNotices, writeLibrawNotices, writeOcioNotices, writeVendoredNotices } from '../scripts/engine-notices.mjs';
+import {
+  hostTarget, locateLibraw, locateOcio, rustCrates, writeCrateNotices, writeLensfunNotices, writeLibrawNotices, writeOcioNotices,
+  writeOrtNotices, writeVendoredNotices,
+} from '../scripts/engine-notices.mjs';
 
 /** The files of the engine's folder on each system, as far as they are known. */
 export const LAYOUT = {
@@ -332,6 +355,143 @@ export function locateDxc({ args = process.argv.slice(2), env = process.env } = 
   throw new Error(`There is no DXC of ${DXC_LEAST.slice(0, 3).join('.')} or later (dxcompiler.dll and dxil.dll) to bring beside the engine (${why}). Install the Windows SDK 10.0.26100, whose Redist\\D3D\\x64 has them, or name a folder that holds both with --dxc= or COLUMBINA_DXC; --dxc=none packages the engine without them, and it compiles its shaders with FXC.`);
 }
 
+/** The database of Lensfun in a checkout of its repository, and its licence there. */
+export const LENSFUN_DB = ['data', 'db'];
+export const LENSFUN_LICENCE = ['docs', 'cc-by-sa-3.0.txt'];
+
+/** The commit that a checkout of git is at, where git can tell it of the checkout itself; undefined else. */
+export function gitRevision(folder) {
+  if (!existsSync(path.join(folder, '.git'))) return undefined;
+  const result = spawnSync('git', ['-C', folder, 'rev-parse', 'HEAD'], { encoding: 'utf8', timeout: 30_000, shell: false });
+  const said = result.status === 0 ? result.stdout.trim() : '';
+  return /^[0-9a-f]{40}$/.test(said) ? said : undefined;
+}
+
+/**
+ * The database of Lensfun to bring: the XML files of data/db of the checkout of Lensfun that
+ * --lensfun= or COLUMBINA_LENSFUN_DB names, with its licence (docs/cc-by-sa-3.0.txt); { skipped }
+ * with --lensfun=none. None named, or one without its files, ends the packaging, so that no package
+ * loses its lens profiles unnoticed. Answers { folder, db, files, licence, revision }.
+ */
+export function locateLensfun({ args = process.argv.slice(2), env = process.env } = {}) {
+  const given = args.find((one) => one.startsWith('--lensfun='))?.slice('--lensfun='.length) ?? (env.COLUMBINA_LENSFUN_DB || undefined);
+  if (given?.toLowerCase() === 'none') {
+    return { skipped: 'it was asked for none (--lensfun=none or COLUMBINA_LENSFUN_DB=none): the lens corrections find no profile until the XML files of the database of Lensfun are put in the folder lensfun of the Columbina of the user' };
+  }
+  if (!given) {
+    throw new Error('There is no database of Lensfun named, whose lens profiles the package brings: name a checkout of https://github.com/lensfun/lensfun (the folder that holds data/db and docs/cc-by-sa-3.0.txt) with --lensfun= or COLUMBINA_LENSFUN_DB, or package without it with --lensfun=none.');
+  }
+  const folder = path.resolve(given);
+  const db = path.join(folder, ...LENSFUN_DB);
+  const licence = path.join(folder, ...LENSFUN_LICENCE);
+  if (!existsSync(db)) throw new Error(`${folder} has no data/db: it is to be a checkout of Lensfun, whose database is the XML files of data/db.`);
+  if (!existsSync(licence)) throw new Error(`${folder} has no docs/cc-by-sa-3.0.txt, the licence of the database of Lensfun, which goes with it.`);
+  const files = readdirSync(db).filter((name) => /\.xml$/i.test(name)).sort();
+  if (files.length === 0) throw new Error(`${db} holds no XML file of the database of Lensfun.`);
+  return { folder, db, files, licence, revision: gitRevision(folder) };
+}
+
+/**
+ * Put the XML files of the database of Lensfun into `<resources>/lensfun`, which the engine reads
+ * from beside its own folder, in place of what was there. Answers the names of the files brought.
+ */
+export async function bundleLensfun({ resources, lensfun }) {
+  const folder = path.join(resources, 'lensfun');
+  await rm(folder, { recursive: true, force: true });
+  if (lensfun.skipped) return [];
+  await mkdir(folder, { recursive: true });
+  for (const name of lensfun.files) await copyFile(path.join(lensfun.db, name), path.join(folder, name));
+  return lensfun.files;
+}
+
+/** The files of ONNX Runtime that the package brings, as its official zip for Windows on x64 has them, and its version. */
+export const ORT_DLL = 'onnxruntime.dll';
+export const ORT_LICENCES = ['LICENSE', 'ThirdPartyNotices.txt'];
+export const ORT_VERSION = [1, 32, 0];
+
+/** The machine that a PE file is made for (its IMAGE_FILE_MACHINE: 0x8664 of x64). */
+export function peMachine(buffer, file = 'the file') {
+  if (buffer.length < 0x40 || buffer.readUInt16LE(0) !== 0x5a4d) throw new Error(`${file} is not a PE file that can be read: no MZ`);
+  const pe = buffer.readUInt32LE(0x3c);
+  if (pe + 6 > buffer.length || buffer.readUInt32LE(pe) !== 0x4550) throw new Error(`${file} is not a PE file that can be read: no PE signature`);
+  return buffer.readUInt16LE(pe + 4);
+}
+
+/** The version that the VERSION_NUMBER of the official zip of ONNX Runtime says, as numbers; undefined where it says none. */
+function versionNumberIn(folder) {
+  const file = path.join(folder, 'VERSION_NUMBER');
+  if (!existsSync(file)) return undefined;
+  const said = /^(\d+)\.(\d+)\.(\d+)/.exec(readFileSync(file, 'utf8').trim());
+  return said ? said.slice(1, 4).map(Number) : undefined;
+}
+
+/**
+ * The ONNX Runtime of a folder: onnxruntime.dll made for x64, of ORT_VERSION (the VERSION_NUMBER
+ * beside it, else the major and the minor version of its file version), the build for the processor
+ * (it imports no DirectML), with its LICENSE and ThirdPartyNotices.txt. Answers { folder, version,
+ * dll, licences, needs } or { folder, why }; `needs` are the libraries that it imports and Windows does
+ * not bring (the C runtime of Microsoft, which the official build is linked with), which the notices say.
+ */
+export function ortIn(folder) {
+  const missing = [ORT_DLL, ...ORT_LICENCES].find((name) => !existsSync(path.join(folder, name)));
+  if (missing) return { folder, why: `there is no ${missing}` };
+  const dll = path.join(folder, ORT_DLL);
+  const buffer = readFileSync(dll);
+  let machine;
+  let imports;
+  try {
+    machine = peMachine(buffer, dll);
+    imports = peImports(buffer, dll);
+  } catch (error) {
+    return { folder, why: error.message };
+  }
+  if (machine !== 0x8664) return { folder, why: `onnxruntime.dll is made for the machine 0x${machine.toString(16)}, and not for x64` };
+  // The file version of Microsoft's builds says the major and the minor version, and the date of
+  // the build in its other two parts (the onnxruntime.dll of 1.17 that Windows brings says
+  // 1.17.2609.1409): the whole version is that of the VERSION_NUMBER of the zip, where it is beside it.
+  const file = peFileVersion(buffer, dll)?.slice(0, 2);
+  const said = versionNumberIn(folder) ?? file;
+  if (!said) return { folder, why: 'onnxruntime.dll says no version, and no VERSION_NUMBER is beside it' };
+  if (compareVersions(said, ORT_VERSION.slice(0, said.length)) !== 0) {
+    return { folder, why: `it is ONNX Runtime ${said.join('.')}, and the package brings ${ORT_VERSION.join('.')}` };
+  }
+  if (file && compareVersions(file, said.slice(0, 2)) !== 0) {
+    return { folder, why: `onnxruntime.dll is of ONNX Runtime ${file.join('.')}, and the VERSION_NUMBER beside it says ${said.join('.')}` };
+  }
+  if (imports.some((name) => name.toLowerCase() === 'directml.dll')) {
+    return { folder, why: 'onnxruntime.dll imports DirectML.dll: it is the build for DirectML, which is downloaded when the graphics card is chosen, and the package brings the build for the processor' };
+  }
+  const needs = imports.filter((name) => {
+    const lower = name.toLowerCase();
+    return !(lower.startsWith('api-ms-win-') || WINDOWS_LIBRARIES.has(lower));
+  });
+  return { folder, version: ORT_VERSION.join('.'), dll, licences: ORT_LICENCES.map((name) => [name, path.join(folder, name)]), needs };
+}
+
+/**
+ * The ONNX Runtime to bring beside the engine: that of the folder (or of the onnxruntime.dll) that
+ * --ort= or COLUMBINA_ORT names; { skipped } with --ort=none. None named, or one that will not do,
+ * ends the packaging, so that no package loses the models unnoticed.
+ */
+export function locateOrt({ args = process.argv.slice(2), env = process.env } = {}) {
+  const given = args.find((one) => one.startsWith('--ort='))?.slice('--ort='.length) ?? (env.COLUMBINA_ORT || undefined);
+  if (given?.toLowerCase() === 'none') {
+    return { skipped: 'it was asked for none (--ort=none or COLUMBINA_ORT=none): the models of the Photo page do not run until ONNX Runtime is put beside the engine' };
+  }
+  const version = ORT_VERSION.join('.');
+  if (!given) {
+    throw new Error(`There is no ONNX Runtime named to bring beside the engine: name the folder that holds onnxruntime.dll, LICENSE and ThirdPartyNotices.txt of ONNX Runtime ${version} for the processor (the lib/ and the root of onnxruntime-win-x64-${version}.zip of its release, laid flat) with --ort= or COLUMBINA_ORT, or package without it with --ort=none.`);
+  }
+  const named = path.resolve(given);
+  // A development names the DLL itself, as the engine takes COLUMBINA_ORT: its folder is meant.
+  const folder = /\.dll$/i.test(named) ? path.dirname(named) : named;
+  const found = ortIn(folder);
+  if (found.why) {
+    throw new Error(`The ONNX Runtime of ${folder} will not do: ${found.why}. Name a folder that holds onnxruntime.dll, LICENSE and ThirdPartyNotices.txt of ONNX Runtime ${version} for the processor with --ort= or COLUMBINA_ORT, or package without it with --ort=none.`);
+  }
+  return found;
+}
+
 /**
  * Where the engine and the FFmpeg to bring with it are, checked before anything is packaged: both
  * are there, and the FFmpeg is an LGPL build. Answers them, or why no engine is brought.
@@ -378,7 +538,26 @@ export function locateEngine({ desktop, args = process.argv.slice(2), platform =
   const ocio = locateOcio({ args });
   // The LibRaw compiled into it, of the version that its notices are of.
   const libraw = locateLibraw({ args });
-  return { platform, layout, repository, engine, ffmpegBin, ffmpeg, ffmpegLicense, dxc, ocio, libraw };
+  // The database of Lensfun that its lens corrections read, and the ONNX Runtime that its models run with.
+  const lensfun = locateLensfun({ args });
+  const ort = locateOrt({ args });
+  return { platform, layout, repository, engine, ffmpegBin, ffmpeg, ffmpegLicense, dxc, ocio, libraw, lensfun, ort };
+}
+
+/** What the notices of `folder` say of the database of Lensfun brought (its licence copied there), or that none is. */
+async function lensfunNotice(lensfun, folder) {
+  if (lensfun.skipped) {
+    return 'The package brings no database of Lensfun. The lens corrections find their profiles in the XML files of that database that are put in the folder `lensfun` of the Columbina of the user (`~/.columbina/lensfun`).\n';
+  }
+  return writeLensfunNotices({ out: folder, licence: lensfun.licence, files: lensfun.files, revision: lensfun.revision });
+}
+
+/** What the notices of `folder` say of the ONNX Runtime brought (its licences copied there), or that none is. */
+async function ortNotice(ort, folder) {
+  if (ort.skipped) {
+    return 'The package brings no ONNX Runtime: the models of the Photo page do not run until `onnxruntime/onnxruntime.dll` of ONNX Runtime is put beside the engine.\n';
+  }
+  return writeOrtNotices({ out: folder, ort });
 }
 
 /** What the notices say of the DXC brought, or of none. */
@@ -401,15 +580,19 @@ export async function bundleEngine({ resources, desktop, located }) {
     console.warn(`The package has no engine of the studio: ${located.skipped}`);
     return located;
   }
-  const { platform, layout, repository, engine, ffmpegBin, ffmpeg, ffmpegLicense, dxc } = located;
+  const { platform, layout, repository, engine, ffmpegBin, ffmpeg, ffmpegLicense, dxc, lensfun, ort } = located;
   const { brought, ofWindows } = await windowsLibraries([engine, ffmpeg], ffmpegBin);
   const folder = path.join(resources, 'engine');
   await rm(folder, { recursive: true, force: true });
   await mkdir(folder, { recursive: true });
+  // ONNX Runtime, which the engine loads from onnxruntime/ beside itself, and imports nowhere.
+  const ortFile = `onnxruntime/${ORT_DLL}`;
   const files = [
     [layout.engine, engine], [layout.ffmpeg, ffmpeg], ...[...brought.values()].map((from) => [path.basename(from), from]),
     ...(dxc.skipped ? [] : dxc.files),
+    ...(ort.skipped ? [] : [[ortFile, ort.dll]]),
   ];
+  if (!ort.skipped) await mkdir(path.join(folder, 'onnxruntime'), { recursive: true });
   for (const [name, from] of files) await copyFile(from, path.join(folder, name));
   if (dxc.skipped) {
     console.warn(`The package has no DXC beside the engine: ${dxc.skipped}.`);
@@ -419,6 +602,19 @@ export async function bundleEngine({ resources, desktop, located }) {
     if (copied.why || copied.version !== dxc.version) throw new Error(`The DXC copied beside the engine is not as it was checked: ${copied.why ?? copied.version}.`);
     console.log(`DXC ${dxc.version} of ${dxc.folder} is beside the engine.`);
   }
+  if (ort.skipped) {
+    console.warn(`The package has no ONNX Runtime beside the engine: ${ort.skipped}.`);
+  } else {
+    // As copied: still of the version that was checked (its major and minor version: see ortIn).
+    const copied = peFileVersion(await readFile(path.join(folder, ortFile)), ortFile);
+    if (copied && compareVersions(copied.slice(0, 2), ORT_VERSION.slice(0, 2)) !== 0) throw new Error(`The ONNX Runtime copied beside the engine is not as it was checked: it says ${copied.join('.')}.`);
+    if (ort.needs.length > 0) console.warn(`onnxruntime.dll also loads ${ort.needs.join(', ')}, which Windows does not bring by itself and the package does not bring: the notices say so.`);
+    console.log(`ONNX Runtime ${ort.version} of ${ort.folder} is beside the engine, in onnxruntime/.`);
+  }
+  // The database of Lensfun, beside the engine's folder, where the engine looks for it.
+  const lenses = await bundleLensfun({ resources, lensfun });
+  if (lensfun.skipped) console.warn(`The package has no database of Lensfun: ${lensfun.skipped}.`);
+  else console.log(`${lenses.length} files of the database of Lensfun of ${lensfun.folder} are in ${path.join(resources, 'lensfun')}.`);
 
   // The ffmpeg of the package, run with nothing but Windows on PATH: it must start with the
   // libraries beside it, and be of the LGPL.
@@ -440,6 +636,8 @@ export async function bundleEngine({ resources, desktop, located }) {
   }
   const ocioList = await writeOcioNotices({ out: folder });
   const librawList = await writeLibrawNotices({ out: folder, from: located.libraw.folder });
+  const lensfunList = await lensfunNotice(lensfun, folder);
+  const ortList = await ortNotice(ort, folder);
   const vendoredList = await writeVendoredNotices({ out: folder });
   const crates = await rustCrates({ engine: path.join(repository, 'engine'), target: hostTarget(platform) });
   const crateList = await writeCrateNotices({ crates, out: folder });
@@ -453,6 +651,10 @@ export async function bundleEngine({ resources, desktop, located }) {
     ocioList,
     '## The source of LibRaw', '',
     librawList,
+    '## The database of Lensfun', '',
+    lensfunList,
+    '## This build of ONNX Runtime', '',
+    ortList,
     '## Libraries compiled into the engine from their sources', '',
     vendoredList,
     '## The files of this folder', '',
@@ -464,5 +666,9 @@ export async function bundleEngine({ resources, desktop, located }) {
 
   const size = (await Promise.all(files.map(([name]) => stat(path.join(folder, name))))).reduce((sum, one) => sum + one.size, 0);
   console.log(`The engine is in ${folder}: ${files.map(([name]) => name).sort().join(', ')} (${Math.round(size / 1024 / 1024)} MB), and the notices of FFmpeg, of OpenColorIO ${located.ocio.version}, of LibRaw ${located.libraw.version} and of ${crates.length} crates.`);
-  return { folder, files: files.map(([name]) => name).sort(), libraries: [...brought.keys()].sort(), ofWindows: [...ofWindows].sort(), versionLine, crates: crates.length, dxc: dxc.skipped ? null : dxc.version, ocio: located.ocio.version, libraw: located.libraw.version };
+  return {
+    folder, files: files.map(([name]) => name).sort(), libraries: [...brought.keys()].sort(), ofWindows: [...ofWindows].sort(), versionLine,
+    crates: crates.length, dxc: dxc.skipped ? null : dxc.version, ocio: located.ocio.version, libraw: located.libraw.version,
+    lensfun: lenses.length, ort: ort.skipped ? null : ort.version,
+  };
 }

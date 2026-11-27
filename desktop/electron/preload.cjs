@@ -261,6 +261,12 @@ contextBridge.exposeInMainWorld('columbina', {
     reveal: (job) => ipcRenderer.invoke('columbina:engine-reveal', { job }),
     // A root of LUTs that `luts.list` gave, which the shell opens only if the engine lists it.
     openLutFolder: (folder) => ipcRenderer.invoke('columbina:engine-open-lut-folder', { path: folder }),
+    // The AI models: a model or a runtime named by its id, and no file, no address and no folder. How a download goes is told among
+    // the events of the engine (`model-download`); a file is imported from the dialog of the system.
+    downloadModel: (model) => ipcRenderer.invoke('columbina:models-download', { model }),
+    cancelModelDownload: (model) => ipcRenderer.invoke('columbina:models-cancel', { model }),
+    importModel: (model) => ipcRenderer.invoke('columbina:models-import', { model }),
+    openModelLicence: (model) => ipcRenderer.invoke('columbina:models-licence', { model }),
     viewRect: (rect, monitor) => ipcRenderer.invoke('columbina:engine-view-rect', {
       monitor, x: rect?.x, y: rect?.y, width: rect?.width, height: rect?.height,
     }),

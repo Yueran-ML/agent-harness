@@ -5,6 +5,7 @@ use std::collections::HashSet;
 use super::work::{fit_fades, most, Work};
 use super::{Created, CueItem, Edge, EditError};
 use crate::audio::CrossfadeLevel;
+use crate::captions::CueWord;
 use crate::ops::{Op, OpError};
 use crate::project::{Alignment, Clip, Cue, Id, Track, TrackKind, Transition, TransitionKind};
 use crate::span::{frames_for_span, source_span};
@@ -48,6 +49,7 @@ pub(super) fn check_fits(
             align,
             fade_in_level_db: CrossfadeLevel::default(),
             fade_out_level_db: CrossfadeLevel::default(),
+            smooth: None,
         }
         .handles()
     };
@@ -186,6 +188,7 @@ fn add_crossfade(
             align,
             fade_in_level_db: CrossfadeLevel::default(),
             fade_out_level_db: CrossfadeLevel::default(),
+            smooth: None,
         },
     })?;
     Ok(())
@@ -240,6 +243,7 @@ pub(super) fn add_transition(
             align,
             fade_in_level_db: CrossfadeLevel::default(),
             fade_out_level_db: CrossfadeLevel::default(),
+            smooth: None,
         },
     })?;
     if let Op::AddTransition { transition, .. } = done {
@@ -273,11 +277,13 @@ pub(super) fn remove_transition(work: &mut Work, id: &str) -> Result<(), EditErr
     Ok(())
 }
 
+#[allow(clippy::option_option, reason = "left out and null are told apart")]
 pub(super) fn set_transition(
     work: &mut Work,
     id: &str,
     (kind, length, align): (Option<TransitionKind>, Option<i64>, Option<Alignment>),
     (fade_in_level_db, fade_out_level_db): (Option<CrossfadeLevel>, Option<CrossfadeLevel>),
+    smooth: Option<Option<crate::motion::SmoothCut>>,
 ) -> Result<(), EditError> {
     let (track, x) = transition(work, id)?;
     let track = work.open(&track.id)?;
@@ -306,6 +312,7 @@ pub(super) fn set_transition(
         align,
         fade_in_level_db,
         fade_out_level_db,
+        smooth,
     })?;
     Ok(())
 }
@@ -500,6 +507,7 @@ pub(super) fn add_cue(
             start,
             length,
             text,
+            words: Vec::new(),
         },
     })?;
     if let Op::AddCue { cue, .. } = done {
@@ -511,9 +519,8 @@ pub(super) fn add_cue(
 pub(super) fn set_cue(
     work: &mut Work,
     id: &str,
-    start: Option<i64>,
-    length: Option<i64>,
-    text: Option<String>,
+    (start, length, text): (Option<i64>, Option<i64>, Option<String>),
+    words: Option<Vec<CueWord>>,
 ) -> Result<(), EditError> {
     track_of_cue(work, id)?;
     work.op(Op::SetCue {
@@ -522,6 +529,7 @@ pub(super) fn set_cue(
         start,
         length,
         text,
+        words,
     })?;
     Ok(())
 }
@@ -562,6 +570,7 @@ pub(super) fn cues_from(
                 start: item.start,
                 length: item.length,
                 text: item.text,
+                words: item.words,
             },
         })?;
     }
@@ -783,6 +792,7 @@ mod tests {
             align: None,
             fade_in_level_db: None,
             fade_out_level_db: None,
+            smooth: None,
         };
         edit(&mut project, set(20));
         assert_eq!(
@@ -1013,6 +1023,7 @@ mod tests {
                     start: Some(start),
                     length: Some(length),
                     text: None,
+                    words: None,
                 }],
             )
         };
@@ -1132,6 +1143,7 @@ mod tests {
                 start: Some(60),
                 length: None,
                 text: None,
+                words: None,
             },
         );
         edit(
@@ -1149,6 +1161,7 @@ mod tests {
             start,
             length: 5,
             text: text.into(),
+            words: Vec::new(),
         };
         edit(
             &mut project,
@@ -1237,6 +1250,7 @@ mod tests {
                 align: None,
                 fade_in_level_db: None,
                 fade_out_level_db: None,
+                smooth: None,
             },
         );
         assert_eq!(
@@ -1254,6 +1268,7 @@ mod tests {
             start,
             length: 10,
             text: "line".into(),
+            words: Vec::new(),
         };
         let edit_ = Edit::CuesFrom {
             timeline: "t1".into(),
@@ -1403,6 +1418,7 @@ mod tests {
             align: None,
             fade_in_level_db: None,
             fade_out_level_db: None,
+            smooth: None,
         };
         edit(&mut project.clone(), set(1));
         for length in [0, -1] {

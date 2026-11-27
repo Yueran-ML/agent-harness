@@ -785,6 +785,7 @@ fn transition_op_of(project: &Project, spec: &Spec, kind: u8) -> Op {
         // Now and then a level on a transition of picture, which is refused.
         fade_in_level_db: bit(spec, 3).then(|| LEVELS[spec.c % 3]),
         fade_out_level_db: bit(spec, 4).then(|| LEVELS[spec.a % 3]),
+        smooth: None,
     }
 }
 
@@ -848,6 +849,7 @@ fn cue_op_of(project: &Project, spec: &Spec, kind: u8) -> Op {
         start: bit(spec, 0).then_some(spec.start),
         length: bit(spec, 1).then_some(spec.length % 60),
         text: bit(spec, 2).then(|| ["再见", ""][spec.c % 2].into()),
+        words: None,
     }
 }
 

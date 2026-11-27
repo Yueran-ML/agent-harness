@@ -993,6 +993,7 @@ pub fn edit_of(project: &Project, making: &Making) -> Edit {
                 .then_some([Alignment::Center, Alignment::Start, Alignment::End][m.b % 3]),
             fade_in_level_db: m.flag(4).then_some(columbina_model::CrossfadeLevel::Plus3),
             fade_out_level_db: m.flag(5).then_some(columbina_model::CrossfadeLevel::Minus3),
+            smooth: None,
         },
         21 => Edit::SetSpeed {
             timeline,
@@ -1015,6 +1016,7 @@ pub fn edit_of(project: &Project, making: &Making) -> Edit {
             start: m.flag(1).then_some(frame),
             length: m.flag(2).then_some(delta.abs()),
             text: None,
+            words: None,
         },
         24 => Edit::RemoveCue {
             timeline,
@@ -1028,6 +1030,7 @@ pub fn edit_of(project: &Project, making: &Making) -> Edit {
                     start: frame + i64::try_from(k).unwrap() * 30,
                     length: delta.abs() % 40 + 1,
                     text: format!("item {k}"),
+                    words: Vec::new(),
                 })
                 .collect(),
         },

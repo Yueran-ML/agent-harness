@@ -1,6 +1,7 @@
 //! Check integer inputs before an edit does arithmetic with them.
 
 use super::{CueItem, Edit, Material};
+use crate::captions::CueWord;
 use crate::ops::{within, OpError};
 
 #[allow(
@@ -48,9 +49,15 @@ pub(super) fn check(edit: &Edit) -> Result<(), OpError> {
             within("start", i128::from(*start))?;
             within("length", i128::from(*length))
         }
-        Edit::SetCue { start, length, .. } => {
+        Edit::SetCue {
+            start,
+            length,
+            words,
+            ..
+        } => {
             optional("start", *start)?;
-            optional("length", *length)
+            optional("length", *length)?;
+            words.as_deref().map_or(Ok(()), word_frames)
         }
         Edit::CuesFrom { items, .. } => cues(items),
         Edit::PlaceCopies { copies, .. } => {
@@ -149,6 +156,17 @@ fn cues(items: &[CueItem]) -> Result<(), OpError> {
     for cue in items {
         within("start", i128::from(cue.start))?;
         within("length", i128::from(cue.length))?;
+        word_frames(&cue.words)?;
+    }
+    Ok(())
+}
+
+/// Check the frames of the words of a subtitle, which the subtitle keeps: where each is said, and
+/// for how long.
+fn word_frames(words: &[CueWord]) -> Result<(), OpError> {
+    for word in words {
+        within("words", i128::from(word.at))?;
+        within("words", i128::from(word.length))?;
     }
     Ok(())
 }

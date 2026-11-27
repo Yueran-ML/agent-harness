@@ -3411,8 +3411,8 @@ export interface ViewSample {
   node?: { grade: Target; node: string; input: [number, number, number]; output: [number, number, number]; key: number };
 }
 
-/** The cursor that a view that takes the pointer shows. */
-export type PointerCursor = 'arrow' | 'crosshair' | 'move' | 'resize_ew' | 'resize_ns';
+/** The cursor that a view that takes the pointer shows: `none` hides the system's, where a tool of the engine draws its own ring. */
+export type PointerCursor = 'arrow' | 'crosshair' | 'move' | 'resize_ew' | 'resize_ns' | 'none';
 
 /**
  * The notification `view.pointer`: what the pointer did on a view that takes it (`view.pointer`

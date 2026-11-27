@@ -3996,6 +3996,64 @@ answers it, `{"layer": layer}`, not added: a client adds it (Layer via Copy) or 
 another photo; `cut` also clears them from `layer`, one step. A selection is made the mask of a
 layer by `set_layer` with `{"mask": {"pixels": <the selection's mask>}}`.
 
+A rectangle, an ellipse and a polygon are drawn on the picture with 4 × 4 samples a pixel, each of
+their points taken to the picture where the output shows it (an ellipse through as many points as
+half its length in pixels, 64 to 4096; where the legs bend the lines of the output, its edges
+through points 2 pixels apart), so that a rectangle of a straightened photo is a polygon of the
+picture; `"antialias": false` makes their edges, and the wand's, hard at 128. `all` is the whole
+picture. `none` is a mask of nothing, laid as the others are: `replace` and `intersect` leave no
+selection, `add` and `subtract` the selection as it is. `invert` is the inverse of the selection
+(of none, the whole picture), and `modify` the selection changed by `px` pixels: `expand` and
+`contract` by the exact distance from its edge at 128, with an edge of a pixel; `feather` by a
+Gaussian of σ = px / 2; `smooth` by that Gaussian, then cut again at 128 with an edge of a pixel
+(no selection stays none). These two take the selection's place whatever `mode` says, and are
+feathered by `feather` too. `layer` is the mask of a layer (`"of": "mask"`), or the alpha of a
+pixel layer on the picture, through its transform (`"of": "alpha"`).
+
+The wand compares the photo as it is shown, in display values of 8 bits; with `"all_layers":
+false`, the pixels of the pixel layer `layer` alone (of the background where it names none) as they
+lie under the output, made display values. Their alpha is a fourth value, so that what is
+transparent is not like what is black. It compares the output at its own size where it has at most
+64 000 000 pixels, else at the largest power of 2 under that: a pixel is like the one at `x`, `y`
+where none of its values is more than `tolerance` from that one's, `contiguous` keeps the pixels
+joined to it side by side, and `antialias` makes the edge a ramp of a pixel; a point off the photo
+finds nothing. `range` keys the picture below the grade layer as a grade sees it: the photo is
+drawn with one corrector holding `qualifier` in place of the version's grade (the layers above the
+grade layer and the effects left out, the grade layer shown), as Highlight BW shows its key, at the
+size of the output, and the key is the mask. What the wand and the range find in the output is
+taken to the picture: each pixel of the picture takes what the output pixel that it is drawn at
+has, and one that the crop leaves out takes nothing.
+
+The answer's `revision` is the project's after the step, or as it is where nothing changed; `empty`
+says that nothing is selected, and `bounds` is the box, in output pixels within the photo, of what
+is selected (`null` where nothing is, or nothing on the photo). `revision` in the params must be
+the project's revision as the request begins, a change that the engine made of its own since
+counting too (`-32001` `stale_revision`), and a photo whose current version changes while the
+selection is made is refused as `-32001` `stale`, nothing applied.
+Refused as `-32602`: a shape that is none of these (`shape`), a polygon of fewer than 3 or more
+than 100 000 points (`points`), a `feather` or a `px` that is not from 0 to 1000 (`feather`,
+`px`), a layer that is not there (`missing`), the alpha of a layer, or a wand of the pixels of a
+layer, that is not of pixels (`layer`), the mask of a layer that has none (`mask`), and a selection
+or a layer whose pixels are not in the store (`missing_pixels`) or not of their kind
+(`pixels_format`). It draws on the graphics card (`-32004` without one).
+
+`photo.selection.copy` copies a layer in its own pixels, none of them resampled: each is the
+layer's premultiplied colour and alpha times the selection where the layer's transform puts it on
+the picture, and the new layer keeps that transform. A merged copy is the picture below the grade
+layer (everything below it put together; the background where the version has no layers) times
+the selection, with no transform. With no selection the whole is copied. The new layer has no id
+(`add_layer` gives it one) and no name, is Normal, opaque, shown and not locked, has no mask, and
+is `generated` where what it was copied from was (the layer; of a merged copy, the version or a
+shown layer below the grade layer). `cut` sets the layer's pixels to each times what is not
+selected, by one `set_layer`, one step, and the answer then has its `revision`. Refused as
+`-32602`: a copy that names no layer and is not merged, or is merged and names a layer (`layer`),
+a merged copy that is cut (`cut`), a layer that is not of pixels (`layer`), a locked layer cut
+(`layer_locked`), and a copy of nothing (`empty`); `revision` binds it as it binds `photo.select`.
+
+`photo.empty` answers `width` and `height` in the set's own samples (of cell 4, its corners), and
+refuses as `-32602` a `cell` that the format does not take (`rgba16f` 1, `rg16f` 4, `r8` 1 or 4:
+`cell`) and a `fill` other than 0, but 255 of `r8` (`fill`).
+
 ### Tools on photos
 
 The tools of the Photo page (brush, eraser, fill, gradient, move, free transform, the selection

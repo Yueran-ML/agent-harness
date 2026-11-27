@@ -70,10 +70,14 @@ function useLayerThumbnails(bridge: Pick<EngineBridge, 'call'>, session: number,
   return drawn !== null && drawn.photo === photo ? drawn.pictures : NO_PICTURES;
 }
 
-/** Whether the pointer of a drag is in the upper half of the row it is over: what is dropped there goes above that row's layer. */
+/**
+ * Whether the pointer of a drag is in the upper half of the row it is over: what is dropped there goes above that row's layer. A row
+ * of no height, or a drag that tells no place, counts as its upper half.
+ */
 function upperHalf(event: DragEvent<HTMLElement>): boolean {
   const box = event.currentTarget.getBoundingClientRect();
-  return box.height <= 0 || event.clientY < box.top + box.height / 2;
+  const y: unknown = event.clientY;
+  return box.height <= 0 || typeof y !== 'number' || !Number.isFinite(y) || y < box.top + box.height / 2;
 }
 
 /**

@@ -624,9 +624,10 @@ mod tests {
                 radius: 10.0,
             },
         ];
-        let marks = photo(rings, vec![], 0.0);
-        let over = marks.primitives(map(), false);
-        let under = marks.primitives(map(), true);
+        // Not named `marks`: that would hide the function `marks`, which is called below.
+        let ringed = photo(rings, vec![], 0.0);
+        let over = ringed.primitives(map(), false);
+        let under = ringed.primitives(map(), true);
         // Each an ellipse outline about the centre, twice as large as in the picture, the dark one
         // as large as the light one (the painter draws it wider).
         assert_eq!(over.len(), 2);

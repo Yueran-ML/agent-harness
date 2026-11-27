@@ -181,7 +181,7 @@ impl Remover {
             .painted
             .get_or_insert_with(|| Painted::started(picture, down, size));
         painted.along(to, size);
-        if !painted.due() {
+        if !painted.due() || painted.is_blank() {
             return Ok(Changed::Marks);
         }
         let mask = painted.staged(store).map_err(|error| refused(&error))?;
@@ -407,6 +407,12 @@ impl Painted {
     /// Whether the hole is to be shown again: not yet shown, or not for [`EVERY`].
     fn due(&self) -> bool {
         self.shown.is_none_or(|(_, at)| at.elapsed() >= EVERY)
+    }
+
+    /// Whether nothing of the picture is painted yet (a stroke beside it), so that no tint is
+    /// shown: a look shown then would stay after the stroke, which starts no job.
+    fn is_blank(&self) -> bool {
+        self.shown.is_none() && self.changed.is_empty()
     }
 
     /// The rectangles of the picture painted since the hole was last shown (x, y, width and
@@ -685,6 +691,12 @@ mod tests {
             &[[-100.0, -100.0], [-60.0, -100.0], [-20.0, -90.0]],
         );
         assert_eq!(jobs(&changes), [] as [Value; 0]);
+        assert!(
+            !changes
+                .iter()
+                .any(|changed| matches!(changed, Changed::Pending { .. })),
+            "nothing of the picture is tinted"
+        );
         assert!(!store.staging());
     }
 

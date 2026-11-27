@@ -1062,6 +1062,16 @@ pub(crate) fn grade_of<'a>(project: &'a Project, target: &Target) -> Result<&'a 
             .and_then(|found| found.current())
             .map(|look| &look.grade)
             .ok_or_else(|| missing("photo", photo)),
+        // The grade of an adjustment layer of the current version of a photo, refused as the
+        // model refuses it, which writes its refusals as this module does: a photo or a layer
+        // that is not there `missing` with its `what` and `id`, a version that is not there or a
+        // layer of another kind `out_of_range` (`versions`, `layer_grade`).
+        Target::Layer { photo, layer } => {
+            columbina_model::layers::adjust_grade(project, photo, layer).map_err(|error| {
+                let data = serde_json::to_value(&error).unwrap_or(Value::Null);
+                Fault::new(rpc::REFUSED, error.to_string()).with_data(data)
+            })
+        }
     }
 }
 
@@ -1877,5 +1887,59 @@ mod tests {
         assert!(kept.is_complete());
         let whole = applied_to_photo(&project, &photo_still, asked(false), "p1");
         assert!((exposure_of(&whole) - 2.0).abs() < 1e-12);
+    }
+
+    /// The sample with a photo `p1` whose current version has the adjustment layer `y5` of
+    /// `grade`, the pixel layer `y6` and the grade layer (the photo's media is not read).
+    fn layered(grade: &Grade) -> Project {
+        let mut project = Project::sample();
+        project
+            .photos
+            .push(columbina_model::photo::Photo::new("p1", "m1").into());
+        project.photos[0].current_mut().unwrap().layers = serde_json::from_value(json!([
+            {"id": "y5", "content": {"kind": "adjust", "grade": grade}},
+            {"id": "y6", "content": {"kind": "pixel", "pixels": "0".repeat(64)}},
+            {"id": "grade", "content": {"kind": "grade"}},
+        ]))
+        .unwrap();
+        project
+    }
+
+    #[test]
+    fn a_grade_of_a_layer_is_the_grade_of_its_adjustment_layer_and_a_pixel_layer_has_none() {
+        let mut grade = Grade::default();
+        grade
+            .nodes
+            .push(columbina_model::grade::Node::corrector("n1"));
+        grade.links = vec![Link::rgb(SOURCE, "n1"), Link::rgb("n1", OUTPUT)];
+        let project = layered(&grade);
+        let of = |photo: &str, layer: &str| Target::Layer {
+            photo: photo.into(),
+            layer: layer.into(),
+        };
+        assert_eq!(grade_of(&project, &of("p1", "y5")).unwrap(), &grade);
+        // Refused as the model refuses it: reason, what and id.
+        let refusal = |target: &Target| {
+            let fault = grade_of(&project, target).unwrap_err();
+            assert_eq!(fault.code, rpc::REFUSED, "{target:?}");
+            let data = fault.data.unwrap();
+            (
+                data["reason"].clone(),
+                data["what"].clone(),
+                data["id"].clone(),
+            )
+        };
+        assert_eq!(
+            refusal(&of("p1", "y6")),
+            (json!("out_of_range"), json!("layer_grade"), Value::Null)
+        );
+        assert_eq!(
+            refusal(&of("p1", "y9")),
+            (json!("missing"), json!("layer"), json!("y9"))
+        );
+        assert_eq!(
+            refusal(&of("p9", "y5")),
+            (json!("missing"), json!("photo"), json!("p9"))
+        );
     }
 }

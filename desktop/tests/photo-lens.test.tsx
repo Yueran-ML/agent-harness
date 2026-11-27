@@ -4,17 +4,23 @@
  * values and keep their own; what it says of the profile in use by what `photo.lens` tells (the profile found, the corrections of a
  * DNG, no database, none found) and what the file says; a drag as one gesture of `set_photo_lens` with the whole lens; a value
  * typed, a double click, a profile chosen, each one step; a change to every photo chosen; and Reset, which takes the lens away.
+ * Constrain crop and Upright (a job of each photo chosen; Off sets the Transform back to rest), and the hint that painted layers,
+ * masks and the selection stay where they are while a change of the lens, or a turn of the crop tool, moves the picture under them.
  */
 import { act, cleanup, fireEvent, render } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Words } from '../src/app/locale';
 import { en } from '../src/messages/en';
 import { zhCN } from '../src/messages/zh-CN';
-import { newPhoto, newPhotoLens, type Op, type Photo, type PhotoLens, type PhotoLensInfo, type PhotoLensProfile } from '../src/studio/engine';
+import {
+  emptyGrade, newPhoto, newPhotoLens, type Op, type Photo, type PhotoLayer, type PhotoLens, type PhotoLensInfo, type PhotoLensProfile,
+  type PhotoLook,
+} from '../src/studio/engine';
+import { CropPanel, type CropTool } from '../src/studio/photo/CropTool';
 import { LensSection } from '../src/studio/photo/LensSection';
 import {
-  factText, isLensInfo, keptShown, keyedShown, lensStatus, profileChoices, profileKey, profileName, profileOfKey, readShown, shownOf,
-  shownText, withShown,
+  factText, holdsBitmaps, isLensInfo, keptShown, keyedShown, lensStatus, profileChoices, profileKey, profileName, profileOfKey, readShown,
+  restingTransform, shownOf, shownText, transformAtRest, turnsMoveBitmaps, withConstrain, withoutUpright, withShown,
 } from '../src/studio/photo/lens';
 import { likeABrowser } from './mounted';
 
@@ -66,6 +72,7 @@ function engine(info: PhotoLensInfo | 'refused') {
       if (info === 'refused') return { ok: false, error: { code: -32602, message: 'there is no photo', data: { reason: 'missing', photo: params?.photo } } };
       return { ok: true, result: { ...info, photo: params?.photo } };
     }
+    if (method === 'photo.job') return { ok: true, result: { job: 'pj1' } };
     return { ok: true, result: {} };
   });
   return {
@@ -324,5 +331,158 @@ describe('the Lens section', () => {
     fireEvent.click(the('lens-reset'));
     await settle();
     expect(last(given)).toEqual([{ op: 'set_photo_lens', photo: 'p1', lens: null }]);
+  });
+});
+
+/** A pixel layer, which lies on the picture of its version. */
+const PIXELS: PhotoLayer = { id: 'y1', content: { kind: 'pixel', pixels: 'a'.repeat(64) } };
+/** The grade layer of a stack. */
+const GRADE: PhotoLayer = { id: 'grade', content: { kind: 'grade' } };
+/** The current version of photo p1 of `look`'s layers and selection, and of `lens`. */
+function versionWith(look: Partial<PhotoLook>, lens?: PhotoLens): Photo {
+  const photo = photoWith('p1', lens);
+  photo.versions = [{ ...photo.versions[0], ...look }];
+  return photo;
+}
+/** A lens of no profile whose Transform is turned 2°, as Level set it. */
+const LEVELLED: PhotoLens = { ...newPhotoLens(), profile: { kind: 'none' }, transform: { ...restingTransform(), rotate: 2, upright: 'level' } };
+
+describe('Constrain crop, Upright and what a change of the lens moves', () => {
+  it('constrain the crop of a lens whole and take it back as the engine writes it, and set the Transform at rest for Off', () => {
+    const lens = newPhotoLens();
+    expect(withConstrain(lens, true)).toEqual({ ...lens, constrain: true });
+    expect(Object.keys(withConstrain({ ...lens, constrain: true }, false))).not.toContain('constrain');
+    expect(transformAtRest(lens.transform)).toBe(true);
+    expect(transformAtRest({ ...lens.transform, upright: 'auto' })).toBe(true);
+    expect(transformAtRest(LEVELLED.transform)).toBe(false);
+    expect(withoutUpright(LEVELLED)).toEqual({ ...LEVELLED, transform: restingTransform() });
+    expect(withoutUpright({ ...lens, transform: { ...lens.transform, upright: 'auto' } })).toEqual(lens);
+    expect(withoutUpright(lens)).toBeNull();
+  });
+
+  it('tell where a version holds a bitmap, and where a turn of its frame moves the picture under it', () => {
+    const look = (given: Partial<PhotoLook>, lens?: PhotoLens) => versionWith(given, lens).versions[0];
+    expect(holdsBitmaps(look({}))).toBe(false);
+    expect(holdsBitmaps(look({ layers: [PIXELS, GRADE] }))).toBe(true);
+    expect(holdsBitmaps(look({ selection: { mask: 'b'.repeat(64) } }))).toBe(true);
+    expect(holdsBitmaps(look({ layers: [{ id: 'y2', content: { kind: 'liquify', field: 'c'.repeat(64) } }, GRADE] }))).toBe(true);
+    const adjust: PhotoLayer = { id: 'y3', content: { kind: 'adjust', grade: emptyGrade() } };
+    expect(holdsBitmaps(look({ layers: [adjust, GRADE] }))).toBe(false);
+    expect(holdsBitmaps(look({ layers: [{ ...adjust, mask: { pixels: 'd'.repeat(64) } }, GRADE] }))).toBe(true);
+    expect(holdsBitmaps(undefined)).toBe(false);
+    // A turn moves the picture under the layers only where the Transform, made as the picture is shown, is not at rest.
+    expect(turnsMoveBitmaps(look({ layers: [PIXELS, GRADE] }, LEVELLED))).toBe(true);
+    expect(turnsMoveBitmaps(look({ layers: [PIXELS, GRADE] }, newPhotoLens()))).toBe(false);
+    expect(turnsMoveBitmaps(look({ layers: [PIXELS, GRADE] }))).toBe(false);
+    expect(turnsMoveBitmaps(look({}, LEVELLED))).toBe(false);
+  });
+
+  it('shows Constrain crop under the Transform, and sets it with the rest of the lens as it was', async () => {
+    const given = engine(NOTHING);
+    const lens: PhotoLens = { ...newPhotoLens(), tca: 0.5 };
+    const view = mount(given, photoWith('p1', lens));
+    await settle();
+    const box = the('lens-constrain') as HTMLInputElement;
+    expect(the('lens-group-transform').contains(box)).toBe(true);
+    expect(box.checked).toBe(false);
+    fireEvent.click(box);
+    await settle();
+    expect(last(given)).toEqual([{ op: 'set_photo_lens', photo: 'p1', lens: { ...lens, constrain: true } }]);
+    view.unmount();
+    const constrained = engine(NOTHING);
+    mount(constrained, photoWith('p1', { ...lens, constrain: true }));
+    await settle();
+    expect((the('lens-constrain') as HTMLInputElement).checked).toBe(true);
+    fireEvent.click(the('lens-constrain'));
+    await settle();
+    const sent = last(constrained);
+    expect(sent).toEqual([{ op: 'set_photo_lens', photo: 'p1', lens }]);
+    // As the engine writes it: no `constrain` where the crop is not constrained.
+    expect(JSON.stringify(sent)).not.toContain('constrain');
+  });
+
+  it('constrains the crop of a photo with no lens corrections with those that a first change makes', async () => {
+    const given = engine(NOTHING);
+    mount(given, photoWith('p1'));
+    await settle();
+    fireEvent.click(the('lens-constrain'));
+    await settle();
+    expect(last(given)).toEqual([{ op: 'set_photo_lens', photo: 'p1', lens: { ...newPhotoLens(), constrain: true } }]);
+  });
+
+  it('asks for Upright as a job of each photo chosen, and shows the mode that set the Transform last', async () => {
+    const given = engine(NOTHING);
+    const first = photoWith('p1', LEVELLED);
+    const second = photoWith('p2');
+    mount(given, first, [first, second]);
+    await settle();
+    expect(the('lens-group-transform').contains(the('lens-upright'))).toBe(true);
+    expect(the('lens-upright-level').getAttribute('aria-pressed')).toBe('true');
+    expect(the('lens-upright-auto').getAttribute('aria-pressed')).toBe('false');
+    expect(the('lens-upright-off').getAttribute('aria-pressed')).toBe('false');
+    expect(the('lens-upright-full').textContent).toBe(en.label.studio.lens.Full);
+    fireEvent.click(the('lens-upright-vertical'));
+    await settle();
+    expect(given.calls('photo.job')).toEqual([
+      { photo: 'p1', job: { kind: 'upright', mode: 'vertical' } },
+      { photo: 'p2', job: { kind: 'upright', mode: 'vertical' } },
+    ]);
+    // The job sets the Transform: the section sends nothing of its own.
+    expect(given.calls('transaction.apply')).toEqual([]);
+  });
+
+  it('sets the Transform back to rest and no mode on Off, of the photos chosen whose Transform is not so', async () => {
+    const given = engine(NOTHING);
+    const first = photoWith('p1', LEVELLED);
+    const second = photoWith('p2', newPhotoLens());
+    const view = mount(given, first, [first, second]);
+    await settle();
+    fireEvent.click(the('lens-upright-off'));
+    await settle();
+    expect(last(given)).toEqual([{ op: 'set_photo_lens', photo: 'p1', lens: { ...LEVELLED, transform: restingTransform() } }]);
+    view.unmount();
+    // Nothing to set back: Off is pressed, and cannot be pressed again.
+    mount(engine(NOTHING), second);
+    await settle();
+    expect(the('lens-upright-off').getAttribute('aria-pressed')).toBe('true');
+    expect((the('lens-upright-off') as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it('says that painted layers, masks and the selection stay where they are where a version holds them, and nothing where it does not', async () => {
+    const sentence = en.hint.studio.lens['Painted layers, masks and the selection stay where they are while the picture under them moves.'];
+    const view = mount(engine(NOTHING), versionWith({ layers: [PIXELS, GRADE] }));
+    await settle();
+    expect(the('lens-moved-hint').textContent).toBe(sentence);
+    view.unmount();
+    const plain = mount(engine(NOTHING), photoWith('p1', newPhotoLens()));
+    await settle();
+    expect(all('lens-moved-hint')).toEqual([]);
+    plain.unmount();
+    mount(engine(NOTHING), versionWith({ selection: { mask: 'b'.repeat(64) } }), [], zhCN);
+    await settle();
+    expect(the('lens-moved-hint').textContent)
+      .toBe(zhCN.hint.studio.lens['Painted layers, masks and the selection stay where they are while the picture under them moves.']);
+  });
+});
+
+/** A crop tool on a photo of 600 × 400, uncropped, whose turns move the picture under painted pixels where `moves` says. */
+function cropTool(moves: boolean): CropTool {
+  return {
+    frame: { crop: null, angle: 0, turns: 0, flip_horizontal: false, flip_vertical: false }, canvas: { width: 600, height: 400 },
+    box: { x: 0, y: 0, width: 600, height: 400 }, aspect: 'free', custom: [5, 7], swapped: false, straightening: false, angle: 0,
+    setAspect: vi.fn(), setCustom: vi.fn(), swap: vi.fn(), setStraightening: vi.fn(), slide: vi.fn(), slideEnd: vi.fn(), turn: vi.fn(),
+    flip: vi.fn(), reset: vi.fn(), apply: vi.fn(), cancel: vi.fn(), moves,
+  };
+}
+
+describe('the crop tool', () => {
+  it('says beside its turns and flips that painted pixels stay where they are where they move the picture under them', () => {
+    const view = render(<Words.Provider value={en}><CropPanel tool={cropTool(true)} /></Words.Provider>);
+    const hint = the('crop-moved-hint');
+    expect(hint.title).toBe(en.hint.studio.lens['Painted layers, masks and the selection stay where they are while the picture under them moves.']);
+    expect(hint.textContent).toBe(hint.title);
+    view.unmount();
+    render(<Words.Provider value={en}><CropPanel tool={cropTool(false)} /></Words.Provider>);
+    expect(all('crop-moved-hint')).toEqual([]);
   });
 });

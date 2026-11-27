@@ -3,13 +3,15 @@ import { RotateCcw } from 'lucide-react';
 import { useWords } from '../../app/locale';
 import type { EngineBridge } from '../../bridge';
 import type { LensText } from '../../messages/lens';
-import { callEngine, type Photo, type PhotoLensFact, type PhotoLensInfo } from '../engine';
+import { callEngine, type Photo, type PhotoLensFact, type PhotoLensInfo, type PhotoUpright } from '../engine';
+import type { PhotoJobSpec } from '../photoEngine';
 import { setPhotoLens } from '../photos';
 import type { Change } from '../timeline/commands';
 import { useAudioGesture } from '../timeline/useAudioGesture';
 import {
-  factText, isLensInfo, keptShown, keyedShown, LENS_FACTS, LENS_GROUPS, LENS_SLIDERS, lensOf, lensStatus, profileChoices, profileKey,
-  profileName, profileOfKey, readShown, shownOf, shownText, withShown, type LensGroup, type LensSetting, type LensStatus,
+  factText, holdsBitmaps, isLensInfo, keptShown, keyedShown, LENS_FACTS, LENS_GROUPS, LENS_SLIDERS, lensOf, lensStatus, profileChoices,
+  profileKey, profileName, profileOfKey, readShown, shownOf, shownText, UPRIGHT_MODES, withConstrain, withoutUpright, withShown,
+  type LensGroup, type LensSetting, type LensStatus,
 } from './lens';
 
 /** How much finer a drag or an arrow key goes with Shift held, as the sliders of the Basic panel go. */
@@ -29,6 +31,9 @@ const STATUS_WORDS: Readonly<Record<Exclude<LensStatus['kind'], 'found' | 'none'
   'not-found': 'No profile was found for this lens.',
   failed: 'What the file says of the lens could not be read.',
 };
+const UPRIGHT_WORDS: Readonly<Record<PhotoUpright, LensText>> = { auto: 'Auto', level: 'Level', vertical: 'Vertical', full: 'Full' };
+/** What the section says where a change of it moves the picture under painted layers, masks or the selection (spec §14.4.3). */
+const MOVED: LensText = 'Painted layers, masks and the selection stay where they are while the picture under them moves.';
 
 /** The words of the section in the language in use: its labels and its sentences, as one. */
 function useLensText() {
@@ -187,6 +192,12 @@ function LensSliderView({ name, label, value, onStart, onPreview, onEnd, onCance
  * shown small. The settings shown are those of the current version of the current photo, or those that a first change makes; a
  * change goes to every photo chosen, each with its own lens otherwise as it was, by `set_photo_lens` with the whole lens: a drag, or
  * a run of keys, is one gesture and one step to undo. Reset takes the lens corrections of the photos chosen away.
+ *
+ * Under the Transform's heading are Lightroom's Upright buttons: Auto, Level, Vertical and Full each ask the engine for the job
+ * `upright` of each photo chosen, which finds the lines of its own picture and sets its Transform from them (the page's jobs show
+ * it), the mode pressed being the one that set the Transform last; Off sets the Transform back to rest. Under its sliders is
+ * Constrain crop, which enlarges the corrected picture until no edge of nothing shows. Where a version chosen holds painted layers,
+ * masks or a selection, the section says that they stay where they are while the picture under them moves (spec §14.4.3).
  */
 export function LensSection({ bridge, session, revision, photo, chosen, onProblem }: {
   bridge: Pick<EngineBridge, 'call'>;
@@ -229,8 +240,32 @@ export function LensSection({ bridge, session, revision, photo, chosen, onProble
     setLive({});
     gesture.commit(withLens.map(each => setPhotoLens(each.id, null) as unknown as Change));
   };
+  // Upright: a job of each photo chosen, which finds the lines of its own picture (the page's jobs show it); Off sets the Transform
+  // back to rest at once, with no mode.
+  const upright = (mode: PhotoUpright) => {
+    const job: PhotoJobSpec = { kind: 'upright', mode };
+    for (const each of targets) void callEngine(bridge, 'photo.job', { photo: each.id, job }, { expectedSession: session }).catch(onProblem);
+  };
+  const resting = targets.flatMap((each) => {
+    const was = each.versions[each.version]?.lens;
+    const next = was === undefined ? null : withoutUpright(was);
+    return next === null ? [] : [setPhotoLens(each.id, next) as unknown as Change];
+  });
+  const off = () => {
+    setLive({});
+    gesture.commit(resting);
+  };
+  // Constrain Crop, sent where it is not as asked: a photo with no lens corrections gets those that a first change makes.
+  const constrain = (on: boolean) => {
+    gesture.commit(targets.filter(each => (lensOfPhoto(each).constrain === true) !== on)
+      .map(each => setPhotoLens(each.id, withConstrain(lensOfPhoto(each), on)) as unknown as Change));
+  };
+  // A change here moves the picture under the painted layers, the masks and the selection of a version that has some.
+  const moved = targets.some(each => holdsBitmaps(each.versions[each.version]));
+  const mode = lens.transform.upright;
   return <section className="photo-lens" aria-labelledby={`${id}-title`} data-test="lens-section">
     <h3 id={`${id}-title`} className="overline">{text('Lens corrections')}</h3>
+    {moved && <p className="caption photo-lens-status" role="note" data-test="lens-moved-hint">{text(MOVED)}</p>}
     <p id={`${id}-keys`} className="sr-only">
       {text('Drag a slider, with Shift held for finer steps, or use the arrow keys. Double-click a slider or its name to set it back to where it starts.')}
     </p>
@@ -254,6 +289,13 @@ export function LensSection({ bridge, session, revision, photo, chosen, onProble
     {LENS_GROUPS.map(group => <section key={group.id} className="photo-basic-group" aria-labelledby={`${id}-${group.id}`}
       aria-describedby={`${id}-keys`} data-test={`lens-group-${group.id}`}>
       <h4 id={`${id}-${group.id}`} className="overline">{text(GROUP_WORDS[group.id])}</h4>
+      {group.id === 'transform' && <div className="photo-choices" role="group" aria-label={text('Upright')} data-test="lens-upright">
+        <span className="caption">{text('Upright')}</span>
+        <button type="button" className="photo-tool" aria-pressed={mode === undefined} disabled={resting.length === 0} onClick={off}
+          data-test="lens-upright-off">{text('Off')}</button>
+        {UPRIGHT_MODES.map(each => <button key={each} type="button" className="photo-tool" aria-pressed={mode === each}
+          onClick={() => upright(each)} data-test={`lens-upright-${each}`}>{text(UPRIGHT_WORDS[each])}</button>)}
+      </div>}
       {group.sliders.map((name) => {
         const value = live[name] ?? shownOf(lens, name);
         return <LensSliderView key={name} name={name} label={text(SLIDER_WORDS[name])} value={value}
@@ -267,6 +309,10 @@ export function LensSection({ bridge, session, revision, photo, chosen, onProble
           onCancel={() => { holding.current = false; gesture.cancel(); setLive((old) => { const rest = { ...old }; delete rest[name]; return rest; }); }}
           onCommit={(next) => { setLive(old => ({ ...old, [name]: next })); gesture.commit(edits(name, next)); }} />;
       })}
+      {group.id === 'transform' && <label className="photo-check" data-test="lens-constrain-row">
+        <input type="checkbox" checked={lens.constrain === true} onChange={event => constrain(event.target.checked)} data-test="lens-constrain" />
+        <span>{text('Constrain crop')}</span>
+      </label>}
     </section>)}
     <button type="button" className="btn photo-lens-reset" disabled={withLens.length === 0} onClick={reset} data-test="lens-reset">
       <RotateCcw size={14} aria-hidden="true" /><span>{text('Reset lens corrections')}</span>

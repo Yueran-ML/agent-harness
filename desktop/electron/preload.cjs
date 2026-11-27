@@ -261,9 +261,18 @@ contextBridge.exposeInMainWorld('columbina', {
     reveal: (job) => ipcRenderer.invoke('columbina:engine-reveal', { job }),
     // A root of LUTs that `luts.list` gave, which the shell opens only if the engine lists it.
     openLutFolder: (folder) => ipcRenderer.invoke('columbina:engine-open-lut-folder', { path: folder }),
-    // The AI models: a model or a runtime named by its id, and no file, no address and no folder. How a download goes is told among
-    // the events of the engine (`model-download`); a file is imported from the dialog of the system.
-    downloadModel: (model) => ipcRenderer.invoke('columbina:models-download', { model }),
+    // The text files of the AI tools: read from a file chosen in the dialog of the system, and written where Save As says. The page
+    // names the kind, and to write the name that Save As offers and the text; no path either way.
+    chooseTextFile: (asked) => ipcRenderer.invoke('columbina:engine-choose-text-file', { language: asked?.language, kind: asked?.kind }),
+    saveTextFile: (asked) => ipcRenderer.invoke('columbina:engine-save-text-file', {
+      language: asked?.language, kind: asked?.kind, name: asked?.name, text: asked?.text,
+    }),
+    // The AI models: a model or a runtime named by its id, and the device whose files are fetched; no file, no address and no
+    // folder. How a download goes is told among the events of the engine (`model-download`); a file is imported from the dialog of
+    // the system.
+    downloadModel: (model, options) => ipcRenderer.invoke('columbina:models-download', {
+      model, ...(options?.device === undefined ? {} : { device: options.device }),
+    }),
     cancelModelDownload: (model) => ipcRenderer.invoke('columbina:models-cancel', { model }),
     importModel: (model) => ipcRenderer.invoke('columbina:models-import', { model }),
     openModelLicence: (model) => ipcRenderer.invoke('columbina:models-licence', { model }),

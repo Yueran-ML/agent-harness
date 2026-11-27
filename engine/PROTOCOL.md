@@ -3567,7 +3567,12 @@ takes (`found`), what a DNG holds (`embedded`: `distortion`, `tca` where its war
 each colour, `vignetting`), and `profiles` to choose from, at most 500: the matches first, then the
 calibrated lenses of the camera's mounts, each `{maker, model, distortion, tca, vignetting}`.
 EXIF is read from JPEG, PNG, WebP, HEIF, TIFF and the raw files that are TIFFs (DNG, NEF, CR2,
-ARW, PEF…), ORF and RW2, and the JPEG of a RAF; of a CR3 nothing is read.
+ARW, PEF…), ORF and RW2, and the JPEG of a RAF. Of a raw file of a camera (a DNG too) whose EXIF
+does not say its camera or its lens, as of a CR3, which is no TIFF, what it lacks is read with
+LibRaw: the camera's maker and model (as LibRaw names them, the model with the maker's name in
+front where LibRaw leaves it off), the lens and its maker, the focal length, the focal length in
+35 mm film and the aperture; the distance only ever from EXIF. Of an X3F nothing is read (this
+build of LibRaw does not open it).
 
 ### Exporting photos
 

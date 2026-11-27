@@ -852,6 +852,17 @@ function engineEnvironment(program) {
       env.COLUMBINA_PROXY_FFMPEG = path.join(libraries, process.platform === 'win32' ? 'ffmpeg.exe' : 'ffmpeg');
     }
   }
+  // The database of Lensfun: a package's engine reads the one that it brings (resources/lensfun) and
+  // the user's, and is told of no other. In development the engine has none beside it: it reads the
+  // folders that COLUMBINA_LENSFUN names where the environment of development sets it, else the
+  // data/db of the checkout of Lensfun that COLUMBINA_LENSFUN_DB names for the packaging. No folder
+  // is taken by default.
+  if (app.isPackaged) {
+    delete env.COLUMBINA_LENSFUN;
+  } else if (!env.COLUMBINA_LENSFUN && env.COLUMBINA_LENSFUN_DB && env.COLUMBINA_LENSFUN_DB.toLowerCase() !== 'none') {
+    const database = path.resolve(env.COLUMBINA_LENSFUN_DB, 'data', 'db');
+    if (existsSync(database)) env.COLUMBINA_LENSFUN = database;
+  }
   return env;
 }
 /** What the service is told of the engine: the program of the window's, and in development the FFmpeg it is built with. */

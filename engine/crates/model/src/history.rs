@@ -748,10 +748,12 @@ fn same_but_next_id(one: &Project, other: &Project) -> bool {
         albums,
         raw,
         cache,
+        ai,
     } = one;
     // What a gesture changes is looked at first: its timelines. Each list compares its things
     // by pointer first (see `crate::shared`), so what the gesture did not touch is not looked
-    // into: a timeline, track or clip that it left alone is the same in memory as before.
+    // into: a timeline, track or clip that it left alone is the same in memory as before. A
+    // track is compared whole, the style of its subtitles and its category among the rest.
     *timelines == other.timelines
         && *schema == other.schema
         && *color == other.color
@@ -760,6 +762,7 @@ fn same_but_next_id(one: &Project, other: &Project) -> bool {
         && *albums == other.albums
         && *raw == other.raw
         && *cache == other.cache
+        && *ai == other.ai
         && *bins == other.bins
         && *media == other.media
 }

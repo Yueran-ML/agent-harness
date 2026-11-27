@@ -55,6 +55,13 @@
 //! And so came what media of sound alone says of where it lies on the clock, the time reference
 //! of a Broadcast Wave file (`time_reference` in its facts), by which the sound of a recorder is
 //! laid against the picture of a camera: written only where the file says one.
+//!
+//! And so came what the features of the Neural Engine hold (see [`crate::ai`]): an `ai` of
+//! media, of a clip and of the project, the style of the subtitles of a track of subtitles
+//! (`caption_style`), the category of a track of sound (`category`), the words of a subtitle
+//! (`words`), and the Smooth Cut, a kind of transition of its own (`smooth_cut`) with its
+//! settings (`smooth`). Each is written only where it is there, and may be left out: so a
+//! project that uses none of them is written as it was, to the byte, and read as it was.
 
 use std::collections::BTreeMap;
 
@@ -151,6 +158,12 @@ pub struct Project {
     /// and may be left out, as the defaults.
     #[serde(default, skip_serializing_if = "CacheSettings::is_default")]
     pub cache: CacheSettings,
+    /// What it holds of the features of the Neural Engine (see [`crate::ai`]): its speakers,
+    /// its people, its smart bins, and its settings of subtitles and transcription, of frame
+    /// interpolation and of the Super Scale of its output. It is written only where something
+    /// is there, and may be left out, as nothing.
+    #[serde(default, skip_serializing_if = "crate::ai::ProjectAi::is_empty")]
+    pub ai: crate::ai::ProjectAi,
 }
 
 #[cfg(feature = "count")]
@@ -169,6 +182,7 @@ impl Clone for Project {
             albums: self.albums.clone(),
             raw: self.raw.clone(),
             cache: self.cache,
+            ai: self.ai.clone(),
         }
     }
 }
@@ -194,6 +208,8 @@ struct RawProject {
     raw: BTreeMap<String, CameraRaw>,
     #[serde(default)]
     cache: CacheSettings,
+    #[serde(default)]
+    ai: crate::ai::ProjectAi,
 }
 
 impl TryFrom<RawProject> for Project {
@@ -223,6 +239,7 @@ fn unchecked(raw: RawProject) -> Project {
         albums: raw.albums,
         raw: raw.raw,
         cache: raw.cache,
+        ai: raw.ai,
     }
 }
 
@@ -305,6 +322,12 @@ pub struct Media {
     /// it now. It is written only where it is there, and may be left out, as none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub read_by: Option<String>,
+    /// What it holds of the features of the Neural Engine (see [`crate::ai`]): its transcript,
+    /// the people seen in it, the class of its sound, its beats, its Super Scale and the file
+    /// that Super Scale made of it. It is written only where something is there, and may be
+    /// left out, as nothing.
+    #[serde(default, skip_serializing_if = "crate::ai::MediaAi::is_empty")]
+    pub ai: crate::ai::MediaAi,
 }
 
 /// A copy of the picture of media whose every frame is a key frame, smaller where the picture is
@@ -539,9 +562,11 @@ pub enum TrackKind {
 /// written with `language` and `cues`. A track of sound is written with what it has of sound too
 /// (see [`TrackAudio`]): `format`, `channels`, `order`, `mute`, `solo`, `solo_safe`, `adc`,
 /// `automation_arm`, `strip` and `lanes`, each of which may be left out where it is read (the
-/// `channels` of an adaptive track excepted). A track is written with the fields of its kind
-/// only, and one that is read with the fields of another kind is refused. The fields of the other
-/// kinds are empty here, and `audio` is the default.
+/// `channels` of an adaptive track excepted). A track of subtitles is written with the style of
+/// its subtitles after `cues`, and a track of sound with its category after `lanes`, each only
+/// where it has one. A track is written with the fields of its kind only, and one that is read
+/// with the fields of another kind is refused. The fields of the other kinds are empty here (or
+/// none), and `audio` is the default.
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(try_from = "RawTrack")]
 pub struct Track {
@@ -569,6 +594,14 @@ pub struct Track {
     pub cues: Vec<Cue>,
     /// What it has of sound, if it is a track of sound.
     pub audio: TrackAudio,
+    /// The style that its subtitles are drawn and burned in with (see
+    /// [`crate::captions::CaptionStyle`]), of a track of subtitles only; none for subtitles drawn
+    /// plainly, as they always were.
+    pub caption_style: Option<crate::captions::CaptionStyle>,
+    /// What its sound is, as the Track Category of its header sets it for the Audio Assistant
+    /// (see [`crate::audio::sound_ai::TrackCategory`]), of a track of sound only; none where it
+    /// is not set.
+    pub category: Option<crate::audio::sound_ai::TrackCategory>,
 }
 
 /// A track as it is written, before the fields of its kind are looked at.
@@ -595,6 +628,8 @@ struct RawTrack {
     automation_arm: Option<crate::audio::AutomationArm>,
     strip: Option<Strip>,
     lanes: Option<Lanes>,
+    caption_style: Option<crate::captions::CaptionStyle>,
+    category: Option<crate::audio::sound_ai::TrackCategory>,
 }
 
 impl TryFrom<RawTrack> for Track {
@@ -622,6 +657,9 @@ impl TryFrom<RawTrack> for Track {
                 return Err(format!("missing field `{field}` of a {name} track"));
             }
         }
+        if raw.caption_style.is_some() && !subtitles {
+            return Err(format!("a {name} track has no `caption_style`"));
+        }
         let sound = [
             ("format", raw.format.is_some()),
             ("channels", raw.channels.is_some()),
@@ -633,6 +671,7 @@ impl TryFrom<RawTrack> for Track {
             ("automation_arm", raw.automation_arm.is_some()),
             ("strip", raw.strip.is_some()),
             ("lanes", raw.lanes.is_some()),
+            ("category", raw.category.is_some()),
         ];
         if kind != TrackKind::Audio {
             if let Some((field, _)) = sound.iter().find(|(_, there)| *there) {
@@ -672,6 +711,8 @@ impl TryFrom<RawTrack> for Track {
             language: raw.language.unwrap_or_default(),
             cues: raw.cues.unwrap_or_default(),
             audio,
+            caption_style: raw.caption_style,
+            category: raw.category,
         })
     }
 }
@@ -690,6 +731,9 @@ impl Serialize for Track {
         if self.kind == TrackKind::Subtitle {
             track.serialize_field("language", &self.language)?;
             track.serialize_field("cues", &self.cues)?;
+            if let Some(style) = &self.caption_style {
+                track.serialize_field("caption_style", style)?;
+            }
         } else {
             track.serialize_field("clips", &self.clips)?;
             track.serialize_field("transitions", &self.transitions)?;
@@ -706,6 +750,9 @@ impl Serialize for Track {
             track.serialize_field("automation_arm", &audio.automation_arm)?;
             track.serialize_field("strip", &audio.strip)?;
             track.serialize_field("lanes", &audio.lanes)?;
+            if let Some(category) = &self.category {
+                track.serialize_field("category", category)?;
+            }
         }
         track.end()
     }
@@ -855,6 +902,11 @@ pub struct Clip {
     /// are written only where one is set, and may be left out, as neither.
     #[serde(default, skip_serializing_if = "ClipCache::is_unmarked")]
     pub cache: ClipCache,
+    /// What it sets of the features of the Neural Engine (see [`crate::ai`]): its motion
+    /// estimation, of a clip of a track of picture, and its sound by models. It is copied with
+    /// the clip. It is written only where something is set, and may be left out, as nothing.
+    #[serde(default, skip_serializing_if = "crate::ai::ClipAi::is_empty")]
+    pub ai: crate::ai::ClipAi,
 }
 
 impl Clip {
@@ -1717,6 +1769,12 @@ pub struct Transition {
     /// How the clip that ends at the cut falls, on a crossfade. It may be left out, as 0 dB.
     #[serde(default)]
     pub fade_out_level_db: CrossfadeLevel,
+    /// The settings of a Smooth Cut (see [`crate::motion::SmoothCut`]), of a transition of that
+    /// kind only; one of that kind that has none is drawn as
+    /// [`crate::motion::SmoothCut::DEFAULT`] says. It is written only where it is there, and may
+    /// be left out, as none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub smooth: Option<crate::motion::SmoothCut>,
 }
 
 impl Transition {
@@ -1734,6 +1792,19 @@ impl Transition {
             Alignment::End => (0, length),
         }
     }
+
+    /// Check its settings of a Smooth Cut: only a transition of that kind has them, else they
+    /// are refused as `smooth`; and they are within their bounds
+    /// ([`crate::motion::SmoothCut::check`]).
+    pub(crate) fn check_smooth(&self) -> Result<(), crate::ops::OpError> {
+        let Some(smooth) = &self.smooth else {
+            return Ok(());
+        };
+        if self.kind != TransitionKind::SmoothCut {
+            return Err(crate::ops::OpError::OutOfRange { what: "smooth" });
+        }
+        smooth.check()
+    }
 }
 
 /// How one clip gives way to another.
@@ -1749,6 +1820,11 @@ pub enum TransitionKind {
     /// The sounds are mixed, the one falling as the other rises, at the levels of the transition.
     /// On tracks of sound.
     Crossfade,
+    /// The picture of the one is morphed into the picture of the other along the motion between
+    /// them, so that a jump cut in a talk is not seen (pp. 619–622): by optical flow, or by
+    /// Speed Warp, as its settings say (`smooth`). On tracks of picture. It is exported and
+    /// exchanged with other editors as a dissolve, and drawn as one where no morph is drawn.
+    SmoothCut,
 }
 
 /// Where a transition lies about the cut that it is at.
@@ -1775,6 +1851,11 @@ pub struct Cue {
     pub length: i64,
     /// What it says: from 1 to 1000 characters.
     pub text: String,
+    /// Its words, where it was made from a transcript (see [`crate::captions::CueWord`]): the
+    /// characters of its text that each is, and when it is said, in frames after its first. It
+    /// is written only where it has some, and may be left out, as none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub words: Vec<crate::captions::CueWord>,
 }
 
 /// Why a project cannot be read.
@@ -1813,6 +1894,7 @@ impl Project {
             albums: vec![],
             raw: BTreeMap::new(),
             cache: CacheSettings::default(),
+            ai: crate::ai::ProjectAi::default(),
         }
     }
 
@@ -1980,6 +2062,8 @@ impl Track {
             language: String::new(),
             cues: vec![],
             audio: TrackAudio::default(),
+            caption_style: None,
+            category: None,
         }
     }
 
@@ -1988,6 +2072,29 @@ impl Track {
     pub fn with_clips(mut self, clips: Vec<Clip>) -> Self {
         self.clips = crate::shared::shared(clips);
         self
+    }
+
+    /// Check what it holds of the features of the Neural Engine: a style of its subtitles only
+    /// where it is a track of subtitles, and one within its bounds
+    /// ([`crate::captions::CaptionStyle::check`]); a category only where it is a track of
+    /// sound. Of a track of another kind each is refused as `track_ai`, as
+    /// `set_track_ai` refuses it.
+    pub(crate) fn check_ai(&self) -> Result<(), crate::ops::OpError> {
+        let of_kind = |kind: TrackKind| {
+            if self.kind == kind {
+                Ok(())
+            } else {
+                Err(crate::ops::OpError::OutOfRange { what: "track_ai" })
+            }
+        };
+        if let Some(style) = &self.caption_style {
+            of_kind(TrackKind::Subtitle)?;
+            style.check()?;
+        }
+        if self.category.is_some() {
+            of_kind(TrackKind::Audio)?;
+        }
+        Ok(())
     }
 }
 
@@ -2030,6 +2137,7 @@ impl Clip {
             markers: vec![],
             raw: None,
             cache: ClipCache::default(),
+            ai: crate::ai::ClipAi::default(),
         }
     }
 
@@ -2207,6 +2315,7 @@ impl Project {
                 slate: crate::Slate::default(),
                 raw: None,
                 read_by: None,
+                ai: crate::ai::MediaAi::default(),
             })],
             timelines: vec![Shared::new(timeline)],
             groups: vec![],
@@ -2215,6 +2324,7 @@ impl Project {
             albums: vec![],
             raw: BTreeMap::new(),
             cache: CacheSettings::default(),
+            ai: crate::ai::ProjectAi::default(),
         }
     }
 }
@@ -2481,6 +2591,7 @@ mod tests {
             start: 100,
             length: 50,
             text: "你好".into(),
+            words: Vec::new(),
         }];
         let written = serde_json::to_value(&subtitles).unwrap();
         assert_eq!(

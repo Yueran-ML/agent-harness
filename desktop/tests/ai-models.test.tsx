@@ -140,14 +140,28 @@ describe('the AI models panel', () => {
 
   it('says why models cannot run, and that the runtime of the graphics card is missing where the graphics card is wanted', async () => {
     const shown = listing();
-    panelWith({ ...shown, runtime: { ...shown.runtime, available: false, device: null, wanted: 'gpu', cpu: null, problem: 'onnxruntime.dll is not there' } });
+    // The engine names the problem, and says it in words of its own beside it.
+    const runtime = {
+      ...shown.runtime, available: false, device: null, wanted: 'gpu', cpu: null, problem: 'no_runtime',
+      detail: 'C:\\Columbina\\resources\\engine\\onnxruntime\\onnxruntime.dll is not there',
+    } as AiListed['runtime'];
+    panelWith({ ...shown, runtime });
     await settle();
     expect(screen.getByTestId('ai-device-now').textContent).toBe('Cannot run models');
-    expect(screen.getByTestId('ai-runtime-problem').textContent).toContain('onnxruntime.dll is not there');
+    expect(screen.getByTestId('ai-runtime-problem').textContent).toContain('The runtime for the processor is not in this installation of Columbina.');
+    expect(screen.getByTestId('ai-runtime-detail').textContent).toContain('onnxruntime.dll is not there');
     expect(screen.getByTestId('ai-cannot-run').textContent).toBe('The engine cannot run models now.');
     expect(screen.getByTestId('ai-gpu-missing').textContent)
       .toBe('The runtime for the graphics card is not installed: download it to run models on the graphics card.');
     expect((screen.getByTestId('ai-device') as HTMLSelectElement).value).toBe('gpu');
+  });
+
+  it('shows a problem of the runtime that it has no words for as the engine tells it', async () => {
+    const shown = listing();
+    panelWith({ ...shown, runtime: { ...shown.runtime, problem: 'a problem of tomorrow' } });
+    await settle();
+    expect(screen.getByTestId('ai-runtime-problem').textContent).toBe('a problem of tomorrow');
+    expect(screen.queryByTestId('ai-runtime-detail')).toBeNull();
   });
 
   it('downloads a model, follows how far it has come from the events of the shell, and asks again what is installed once it is done', async () => {
@@ -224,6 +238,13 @@ describe('the AI models panel', () => {
     fireEvent.click(within(rowOf('migan')).getByTestId('ai-open-licence'));
     await settle();
     expect(screen.getByTestId('ai-problem').textContent).toBe('The licence could not be opened.');
+    // What the engine refuses of an import is said by its reason.
+    importModel.mockResolvedValueOnce({
+      ok: false, error: { code: -32602, message: 'pose.onnx is named as none of the files of birefnet_lite', data: { reason: 'file_name' } },
+    });
+    fireEvent.click(within(rowOf('birefnet_lite')).getByTestId('ai-import'));
+    await settle();
+    expect(screen.getByTestId('ai-problem').textContent).toBe('The file is named as none of the files of this model.');
   });
 
   it('says what a model in place lacks of its licence, and offers a download only of what is published', async () => {

@@ -71,6 +71,43 @@ const entries = {
     'ファイルがまだ公開されていないため、ダウンロードできません。代わりにファイルをインポートしてください。',
   ],
   'The licence could not be opened.': ['无法打开许可证。', 'ライセンスを開けませんでした。'],
+  // Why models do not run as wanted: one sentence for each problem that the engine tells of its runtime.
+  'The runtime for the processor is not in this installation of Columbina.': [
+    '这个 Columbina 安装里没有处理器运行库。',
+    'この Columbina のインストールには、プロセッサー用ランタイムがありません。',
+  ],
+  'The runtime for the processor is older than the engine takes.': [
+    '处理器运行库的版本比引擎要求的旧。',
+    'プロセッサー用ランタイムが、エンジンが対応するバージョンより古いです。',
+  ],
+  'The runtime could not be loaded.': ['无法加载运行库。', 'ランタイムを読み込めませんでした。'],
+  'The graphics card is wanted, but its runtime is not installed: models run on the processor.': [
+    '已选择显卡，但显卡运行库还没有安装：模型会在处理器上运行。',
+    'グラフィックカードが選択されていますが、そのランタイムがインストールされていません。モデルはプロセッサーで実行します。',
+  ],
+  'The runtime for the graphics card failed: models run on the processor.': [
+    '显卡运行库出错了：模型会在处理器上运行。',
+    'グラフィックカード用ランタイムでエラーが起きました。モデルはプロセッサーで実行します。',
+  ],
+  'Another device than the one wanted is loaded: the one wanted takes effect when the engine starts again.': [
+    '当前加载的不是所选设备：所选设备会在引擎下次启动时生效。',
+    '選択したものとは別のデバイスが読み込まれています。選択したデバイスは、次にエンジンを起動したときに有効になります。',
+  ],
+  // Why the engine did not take in or remove a file: one sentence for each reason of its own.
+  'The file is named as none of the files of this model.': [
+    '这个文件的名字与这个模型的任何文件都不同。',
+    'このファイルの名前は、このモデルのどのファイルとも一致しません。',
+  ],
+  'The file is not the one that was published, so it was not taken in.': [
+    '这个文件与发布的不一致，所以没有导入。',
+    'このファイルは公開されたものと一致しないため、取り込みませんでした。',
+  ],
+  'It is loaded in the engine: it can be changed after the engine starts again.': [
+    '它已经加载到引擎中：要等引擎重新启动后才能更改。',
+    'エンジンに読み込まれています。エンジンを再起動したあとで変更できます。',
+  ],
+  'A file of the folder of AI could not be read or written.': ['无法读写 AI 文件夹里的文件。', 'AI フォルダーのファイルを読み書きできませんでした。'],
+  'What was chosen is not a file.': ['选择的不是文件。', '選択したものはファイルではありません。'],
   // Why a download did not end well: one sentence for each reason that the shell gives.
   'The download was cancelled.': ['下载已取消。', 'ダウンロードをキャンセルしました。'],
   'The download failed.': ['下载失败了。', 'ダウンロードできませんでした。'],

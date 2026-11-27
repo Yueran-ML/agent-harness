@@ -45,6 +45,25 @@ const REASONS: Readonly<Record<string, PhotoAiSentence>> = {
   unpinned: 'Its files are not published yet, so it cannot be downloaded: import its files instead.',
 };
 
+/** Why the engine did not take in or remove a file, by its reason (PROTOCOL.md, "Inference"); any other is said as the engine says it. */
+const REFUSALS: Readonly<Record<string, PhotoAiSentence>> = {
+  file_name: 'The file is named as none of the files of this model.',
+  sha256: 'The file is not the one that was published, so it was not taken in.',
+  loaded: 'It is loaded in the engine: it can be changed after the engine starts again.',
+  ai_folder: 'A file of the folder of AI could not be read or written.',
+  not_a_file: 'What was chosen is not a file.',
+};
+
+/** Why models do not run as wanted, by the problem that the engine tells of its runtime; any other is shown as it is told. */
+const PROBLEMS: Readonly<Record<string, PhotoAiSentence>> = {
+  no_runtime: 'The runtime for the processor is not in this installation of Columbina.',
+  old_runtime: 'The runtime for the processor is older than the engine takes.',
+  runtime_failed: 'The runtime could not be loaded.',
+  gpu_missing: 'The graphics card is wanted, but its runtime is not installed: models run on the processor.',
+  gpu_failed: 'The runtime for the graphics card failed: models run on the processor.',
+  restart: 'Another device than the one wanted is loaded: the one wanted takes effect when the engine starts again.',
+};
+
 /** What a model is used for (its `purpose`, the kinds of the jobs that run it), by the names of those jobs. */
 const PURPOSES: Readonly<Record<string, JobLabel>> = {
   subject: 'Select Subject', people: 'Select People', object: 'Select Object', sky: 'Select Sky', remove: 'Remove',
@@ -137,7 +156,8 @@ export function AiModels({ bridge }: { bridge: Bridge }) {
   const [problem, setProblem] = useState<string | null>(null);
   const [downloads, setDownloads] = useState<Record<string, ModelDownload>>({});
   const [restart, setRestart] = useState(false);
-  const refused = (error: unknown) => setProblem(refusalOf(error, words.hint.studio).text);
+  const refusals = Object.fromEntries(Object.entries(REFUSALS).map(([reason, sentence]) => [reason, said[sentence]]));
+  const refused = (error: unknown) => setProblem(refusalOf(error, words.hint.studio, refusals).text);
 
   const refresh = useCallback(() => {
     setAsking(true);
@@ -258,14 +278,19 @@ function RuntimeState({ runtime, restart, onDevice }: { runtime: AiRuntimeState;
   const device = (of: AiDevice) => (of === 'gpu' ? labels['Graphics card (GPU)'] : labels['Processor (CPU)']);
   const version = runtime.loaded?.version ?? (runtime.device === 'gpu' ? runtime.gpu.version : runtime.cpu?.version) ?? null;
   const card = runtime.memory.card;
+  // The engine tells a problem by its name, and says it in words of its own beside it (`detail`).
+  const problem = runtime.problem === undefined || runtime.problem === '' ? null
+    : Object.hasOwn(PROBLEMS, runtime.problem) ? said[PROBLEMS[runtime.problem]] : runtime.problem;
+  const detail = 'detail' in runtime && typeof runtime.detail === 'string' && runtime.detail !== '' ? runtime.detail : null;
   return <>
     <dl className="project-settings-used" data-test="ai-runtime">
       <Fact label={labels['Runs on']} test="ai-runs-on">
         <span data-test="ai-device-now">{runtime.available && runtime.device !== null ? device(runtime.device) : labels['Cannot run models']}</span>
         {runtime.available && version !== null && <span className="caption" lang="en" data-test="ai-runtime-version">{version}</span>}
       </Fact>
-      {runtime.problem !== undefined && runtime.problem !== '' && <Fact label={labels.Problem} test="ai-runtime-problem">
-        <span lang="en">{runtime.problem}</span>
+      {problem !== null && <Fact label={labels.Problem} test="ai-runtime-problem">
+        <span lang={problem === runtime.problem ? 'en' : undefined}>{problem}</span>
+        {detail !== null && <span className="caption" lang="en" data-test="ai-runtime-detail">{detail}</span>}
       </Fact>}
       <Fact label={labels.Loaded} test="ai-runtime-loaded">
         {runtime.loaded === null ? labels['Not loaded yet'] : <>{device(runtime.loaded.device)} <span lang="en">{runtime.loaded.version}</span></>}

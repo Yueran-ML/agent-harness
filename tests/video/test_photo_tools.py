@@ -257,22 +257,33 @@ async def test_the_photos_are_listed_by_pages_with_their_albums(
     studio: tuple[Desk, Fake],
 ) -> None:
     desk, fake = studio
-    listed = {
+
+    def listed(id: str, layers: int) -> dict[str, Any]:
+        return {
+            "id": id, "media": "m1", "file": "a.jpg", "width": 300, "height": 200, "rating": 0,
+            "flag": "none", "label": None, "version": 0, "versions": 1, "layers": layers,
+            "edited": layers > 0, "selection": layers > 0,
+        }  # fmt: skip
+
+    page = {
         "albums": [{"id": "l1", "name": "Trip", "photos": ["p1", "p2"]}],
-        "photos": [{"id": "p2", "media": "m1", "layers": 0, "edited": False, "selection": False}],
+        "photos": [listed("p2", 0)],
         "total": 2,
         "offset": 1,
     }
-    asked = answering(fake, "photos.list", lambda params: listed)
+    asked = answering(fake, "photos.list", lambda params: page)
     told = result(await desk.call("photo_list", offset=1, limit=1))
     assert asked[-1].get("offset") == 1
     assert asked[-1].get("limit") == 1
-    assert told["albums"] == listed["albums"]
+    assert told["albums"][0]["id"] == "l1"
+    assert told["albums"][0]["photos"] == ["p1", "p2"]
     assert told["photos"][0]["id"] == "p2"
     assert told["next"] is None
-    first = {**listed, "photos": [{"id": "p1"}], "offset": 0}
+    first = {**page, "photos": [listed("p1", 5)], "offset": 0}
     answering(fake, "photos.list", lambda params: first)
-    assert result(await desk.call("photo_list", limit=1))["next"] == {"offset": 1}
+    told = result(await desk.call("photo_list", limit=1))
+    assert told["next"] == {"offset": 1}
+    assert (told["photos"][0]["layers"], told["photos"][0]["selection"]) == (5, True)
 
 
 async def test_the_sliders_and_the_effects_of_a_photo_are_set_in_one_step(

@@ -2721,6 +2721,7 @@ fn sliders(photo: &str, change: BasicChange) -> Edit {
     Edit::SetPhotoBasic {
         photo: photo.into(),
         settings: change,
+        layer: None,
     }
 }
 

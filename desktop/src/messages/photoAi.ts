@@ -45,6 +45,11 @@ const entries = {
   'Partly downloaded': ['未下载完', 'ダウンロード途中'],
   'Downloading': ['正在下载', 'ダウンロード中'],
   'Downloaded': ['已下载', 'ダウンロード済み'],
+  // Of the models of video too: the graphics adapter that the card's models use, what they take of the card, and a model that runs
+  // on the processor whatever the device.
+  'Graphics adapter': ['图形适配器', 'グラフィックアダプター'],
+  'Models on the graphics card': ['显卡上的模型', 'グラフィックカード上のモデル'],
+  'Processor only': ['仅限处理器', 'プロセッサーのみ'],
   'Models are downloaded from the places that the registry names into the folder of AI on this computer, each file checked as it comes.': [
     '模型从注册表指定的地址下载到这台电脑的 AI 文件夹，每个文件都会边下载边校验。',
     'モデルは登録された場所から、このコンピューターの AI フォルダーにダウンロードします。各ファイルはダウンロードしながら検証します。',
@@ -93,6 +98,10 @@ const entries = {
     '当前加载的不是所选设备：所选设备会在引擎下次启动时生效。',
     '選択したものとは別のデバイスが読み込まれています。選択したデバイスは、次にエンジンを起動したときに有効になります。',
   ],
+  'The memory of the graphics card is full: some models run on the processor.': [
+    '显存已满：部分模型改在处理器上运行。',
+    'グラフィックカードのメモリーがいっぱいのため、一部のモデルはプロセッサーで実行します。',
+  ],
   // Why the engine did not take in or remove a file: one sentence for each reason of its own.
   'The file is named as none of the files of this model.': [
     '这个文件的名字与这个模型的任何文件都不同。',
@@ -125,6 +134,7 @@ const entries = {
     'ファイルをダウンロードできませんでした。ネットワークの接続を確認してください。',
   ],
   'The file could not be written to the disk.': ['无法把文件写入磁盘。', 'ファイルをディスクに書き込めませんでした。'],
+  'There is not enough room on the disk for its files.': ['磁盘空间不够，放不下它的文件。', 'ディスクの空き容量が足りないため、ファイルを保存できません。'],
   'It names a place to download from that is not allowed.': ['它的下载地址不在允许的范围内。', 'ダウンロード元が許可されていない場所です。'],
   'It would be written outside the folder of AI, which is not allowed.': [
     '它会写到 AI 文件夹之外，这是不允许的。',

@@ -46,6 +46,10 @@ pub struct Bindings {
 
 /// A tool bound: by which connection, to which photo, of which kind.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[allow(
+    dead_code,
+    reason = "its photo and kind are kept for what reads the registry"
+)]
 pub struct Bound {
     pub connection: u64,
     pub photo: String,
@@ -179,7 +183,7 @@ struct SetOptions {
 }
 
 /// `photo.tool.action`.
-#[derive(Deserialize)]
+#[derive(Clone, Copy, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Acted {
     binding: u64,
@@ -251,9 +255,10 @@ fn spec_of(asked: AskedTool) -> Result<ToolSpec, Fault> {
     Ok(ToolSpec {
         kind: asked.kind,
         layer: asked.layer,
-        paint: match asked.target {
-            Some(Painting::Mask) => Paint::Mask,
-            Some(Painting::Pixels) | None => Paint::Pixels,
+        paint: if matches!(asked.target, Some(Painting::Mask)) {
+            Paint::Mask
+        } else {
+            Paint::Pixels
         },
         name: asked.name,
         options: asked.options.unwrap_or_else(|| json!({})),
@@ -295,11 +300,10 @@ pub async fn call(
                 r#"{"photo": "p1", "tool": {"kind": "brush", "layer": "y1", "target"?: "pixels" | "mask", "name"?, "options"?} | null, "revision"?}"#,
                 params,
             )?;
-            match asked.tool {
-                Some(tool) => {
-                    bind(engine, connection, kind, asked.photo, tool, asked.revision).await?
-                }
-                None => unbind(engine, connection, kind).await?,
+            if let Some(tool) = asked.tool {
+                bind(engine, connection, kind, asked.photo, tool, asked.revision).await?
+            } else {
+                unbind(engine, connection, kind).await?
             }
         }
         "photo.tool.set" => {
@@ -330,6 +334,10 @@ pub async fn call(
 }
 
 /// Bind `asked` to the pointer of the timeline monitor for `connection` (see the module).
+#[allow(
+    clippy::too_many_lines,
+    reason = "the checks, the tool before, the pointer, the monitor and the tap, in their order"
+)]
 async fn bind(
     engine: &Engine,
     connection: &Connection,
@@ -387,18 +395,22 @@ async fn bind(
         Arc::clone(&bindings),
     );
     let (reply, answer) = oneshot::channel();
-    let made = match monitor.tool(ToolOrder::Bind {
+    let sent = monitor.tool(ToolOrder::Bind {
         binding,
         photo: photo.clone(),
         spec: spec.clone(),
         sink,
         parts,
         reply,
-    }) {
-        Ok(()) => answer.await.map_err(|_| stopped()),
-        Err(fault) => Err(fault),
+    });
+    let made = if let Err(fault) = sent {
+        Err(fault)
+    } else {
+        answer
+            .await
+            .map_err(|_| stopped())
+            .and_then(|made| made.map_err(|refusal| fault_of(&refusal)))
     };
-    let made = made.and_then(|made| made.map_err(|refusal| fault_of(&refusal)));
     if let Err(fault) = made {
         lock(&bindings).let_go(connection.id);
         let _ = release_pointer(engine, connection, kind).await;
@@ -543,10 +555,13 @@ async fn release_pointer(
 /// The binding `binding`, refused where it is not `connection`'s.
 fn own(engine: &Engine, connection: u64, binding: u64) -> Result<(), Fault> {
     let bindings = registry(engine);
-    let bindings = lock(&bindings);
-    match bindings.get(binding) {
-        Some(bound) if bound.connection == connection => Ok(()),
-        _ => Err(not_bound(binding)),
+    let owned = lock(&bindings)
+        .get(binding)
+        .is_some_and(|bound| bound.connection == connection);
+    if owned {
+        Ok(())
+    } else {
+        Err(not_bound(binding))
     }
 }
 
@@ -630,13 +645,12 @@ pub(super) struct Teller {
 impl Teller {
     /// `value` (an object) of `binding`, with the binding, the photo and the kind.
     pub(super) fn stated(&self, binding: u64, value: Value) -> Value {
-        let mut told = match value {
-            Value::Object(told) => told,
-            other => {
-                let mut told = Map::new();
-                told.insert("value".into(), other);
-                told
-            }
+        let mut told = if let Value::Object(told) = value {
+            told
+        } else {
+            let mut told = Map::new();
+            told.insert("value".into(), value);
+            told
         };
         told.insert("binding".into(), json!(binding));
         told.insert("photo".into(), json!(self.photo));
@@ -792,9 +806,10 @@ fn ask_job(
     params: Value,
     name: Option<String>,
 ) -> Result<String, Fault> {
-    let mut job = match params {
-        Value::Object(job) => job,
-        _ => Map::new(),
+    let mut job = if let Value::Object(job) = params {
+        job
+    } else {
+        Map::new()
     };
     job.insert("kind".into(), json!(kind));
     parts.jobs.ask(

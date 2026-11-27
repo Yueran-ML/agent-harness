@@ -33,6 +33,7 @@ pub fn set_mask_json(photo: &str, layer: &str, mask: Option<&Mask>) -> Value {
 /// `set_photo_selection` of the current version of `photo`: what `mask` selects, or nothing
 /// (`null`).
 #[must_use]
+#[allow(dead_code, reason = "applied by the selection tools of wave 3")]
 pub fn set_selection_json(photo: &str, mask: Option<&Hash>) -> Value {
     json!({
         "op": "set_photo_selection",

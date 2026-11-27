@@ -5,6 +5,11 @@
 //! up to the target, ungraded. `current` samples the target layer alone; `all`, the composite of
 //! zone L whole. The stack draws them (`stack::composite_until`, `stack::apply_layers`).
 
+#![allow(
+    dead_code,
+    reason = "what the retouching tools of wave 3 and the AI remove job sample, written in wave 2"
+)]
+
 use columbina_model::layers;
 use columbina_pixels::{Plane, Rect};
 

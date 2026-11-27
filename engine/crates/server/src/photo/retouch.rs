@@ -19,6 +19,12 @@
 //! a layer whose set does not reach the patch is grown to hold it (by whole tiles to its left and
 //! top, its transform moved with them, so that nothing it holds moves on the picture).
 
+#![allow(
+    dead_code,
+    reason = "the helpers of the retouching tools of wave 3 and of the AI remove job, written in \
+              wave 2"
+)]
+
 use std::sync::{Arc, Mutex, OnceLock, PoisonError, Weak};
 
 use columbina_compose::poisson::{harmonic_cpu, PoissonPass, Problem, CYCLES};
@@ -153,21 +159,24 @@ pub fn write_patch(
         )));
     }
     let found = target::retouch_layer_of(look, spec_layer);
-    let (base, transform, retouch, was_generated) =
-        match found.layer.as_ref().map(|layer| &layer.content) {
-            Some(LayerContent::Pixel {
-                pixels,
-                transform,
-                retouch,
-                generated,
-            }) => (set_of(store, pixels)?, *transform, *retouch, *generated),
-            _ => (
-                TileSet::new(Format::Rgba16f, 1, 1, 1),
-                Affine::IDENTITY,
-                true,
-                false,
-            ),
-        };
+    let content = found.layer.as_ref().map(|layer| &layer.content);
+    let (base, transform, retouch, was_generated) = if let Some(LayerContent::Pixel {
+        pixels,
+        transform,
+        retouch,
+        generated,
+    }) = content
+    {
+        (set_of(store, pixels)?, *transform, *retouch, *generated)
+    } else {
+        // A new one: a set that grows to hold what is written into it.
+        (
+            TileSet::new(Format::Rgba16f, 1, 1, 1),
+            Affine::IDENTITY,
+            true,
+            false,
+        )
+    };
     let Some(mut on) = on_layer(patch, mask, origin, &transform) else {
         return Err(Fault::params(
             "the Retouch layer's transform has no inverse: a patch cannot be written into it",
@@ -195,11 +204,11 @@ pub fn write_patch(
         x1: at.0 + i64::from(on.patch.width),
         y1: at.1 + i64::from(on.patch.height),
     };
-    let old = read_rgba(store, &base, rect, 0).map_err(pixels_fault)?;
+    let old = read_rgba(store, &base, rect, 0).map_err(|error| pixels_fault(&error))?;
     let laid = lay(&old, &on.patch, &on.mask);
-    let set = write_rgba(store, &base, at, &laid, persist).map_err(pixels_fault)?;
+    let set = write_rgba(store, &base, at, &laid, persist).map_err(|error| pixels_fault(&error))?;
     let digest = if persist {
-        store.put_set(&set).map_err(pixels_fault)?
+        store.put_set(&set).map_err(|error| pixels_fault(&error))?
     } else {
         store.stage_set(set)
     };
@@ -209,15 +218,14 @@ pub fn write_patch(
         retouch,
         generated: was_generated || generated,
     };
-    let (layer, op) = match &found.layer {
-        Some(layer) => (
+    let (layer, op) = if let Some(layer) = &found.layer {
+        (
             Some(layer.id.clone()),
             ops::set_content_json(photo, &layer.id, &content),
-        ),
-        None => (
-            None,
-            ops::add_layer_json(photo, &target::made_layer(name, content.clone()), None),
-        ),
+        )
+    } else {
+        let made = target::made_layer(name, content.clone());
+        (None, ops::add_layer_json(photo, &made, None))
     };
     Ok(RetouchWrite { layer, content, op })
 }
@@ -228,14 +236,19 @@ fn set_of(store: &Store, pixels: &Hash) -> Result<TileSet, Fault> {
         Fault::new(rpc::CANNOT_READ, format!("{} names no set", pixels.0))
             .with_data(json!({"reason": "missing_pixels", "hash": pixels.0}))
     })?;
-    Ok(store.set(&digest).map_err(pixels_fault)?.as_ref().clone())
+    Ok(store
+        .set(&digest)
+        .map_err(|error| pixels_fault(&error))?
+        .as_ref()
+        .clone())
 }
 
 /// The fault of what the pixel store cannot do.
-fn pixels_fault(error: PixelsError) -> Fault {
-    let reason = match &error {
-        PixelsError::Format(_) => "pixels_format",
-        _ => "missing_pixels",
+fn pixels_fault(error: &PixelsError) -> Fault {
+    let reason = if matches!(error, PixelsError::Format(_)) {
+        "pixels_format"
+    } else {
+        "missing_pixels"
     };
     Fault::new(rpc::CANNOT_READ, error.to_string()).with_data(json!({"reason": reason}))
 }

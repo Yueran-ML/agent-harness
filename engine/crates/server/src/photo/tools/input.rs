@@ -149,6 +149,10 @@ pub fn event_of(pointer: &Pointer, context: &ToolContext<'_>, target: Option<&st
 
 /// The grid point of a picture point (for the marks), through the legs map and the framing.
 #[must_use]
+#[allow(
+    dead_code,
+    reason = "called by the photo monitor and the tools of wave 3"
+)]
 pub fn grid_of(point: [f64; 2], context: &ToolContext<'_>, shown_scale: f64) -> [f64; 2] {
     Mapping::of(context).grid_point(point, shown_scale)
 }
@@ -158,6 +162,7 @@ pub fn grid_of(point: [f64; 2], context: &ToolContext<'_>, shown_scale: f64) -> 
 /// a layer that it is yet to make (the first stroke of the Retouch layer), `place` is where that
 /// layer goes.
 #[must_use]
+#[allow(dead_code, reason = "called by the retouching tools of wave 3")]
 pub fn at_place(context: &ToolContext<'_>, at: [f64; 2], place: usize) -> [f64; 2] {
     Mapping::of(context).through_warps(at, place)
 }
@@ -167,19 +172,21 @@ pub fn at_place(context: &ToolContext<'_>, at: [f64; 2], place: usize) -> [f64; 
 #[must_use]
 pub fn mapped(pointer: &Pointer, mapping: &Mapping<'_>, target: Option<&str>) -> ToolEvent {
     let nowhere = [f64::NAN; 2];
-    let (output, at, at_target, on_layer) = match pointer.picture {
-        Some((x, y)) if x.is_finite() && y.is_finite() => {
-            let scale = mapping.shown_scale();
-            let output = [x / scale, y / scale];
-            let at = mapping.picture_of_output(output);
-            let found = target.and_then(|id| layers::find(&mapping.look.layers, id));
-            let at_target = found.map_or(at, |(index, _)| mapping.through_warps(at, index + 1));
-            let on_layer = found
-                .and_then(|(_, layer)| on_pixels(layer, at_target))
-                .unwrap_or(at_target);
-            (output, at, at_target, on_layer)
-        }
-        _ => (nowhere, nowhere, nowhere, nowhere),
+    let placed = pointer
+        .picture
+        .filter(|(x, y)| x.is_finite() && y.is_finite());
+    let (output, at, at_target, on_layer) = if let Some((x, y)) = placed {
+        let scale = mapping.shown_scale();
+        let output = [x / scale, y / scale];
+        let at = mapping.picture_of_output(output);
+        let found = target.and_then(|id| layers::find(&mapping.look.layers, id));
+        let at_target = found.map_or(at, |(index, _)| mapping.through_warps(at, index + 1));
+        let on_layer = found
+            .and_then(|(_, layer)| on_pixels(layer, at_target))
+            .unwrap_or(at_target);
+        (output, at, at_target, on_layer)
+    } else {
+        (nowhere, nowhere, nowhere, nowhere)
     };
     let pen = pointer.pen;
     ToolEvent {

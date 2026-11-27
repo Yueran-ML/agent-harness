@@ -20,6 +20,7 @@ use columbina_pixels::{Format, TileSet};
 use super::{ToolRefusal, ToolSpec};
 
 /// The name of a Retouch layer that a tool makes where the page gives none.
+#[allow(dead_code, reason = "named by the retouching tools of wave 3")]
 pub const RETOUCH: &str = "Retouch";
 
 /// A layer that a tool paints into: one of the look, or one that the tool makes with its first
@@ -42,18 +43,26 @@ impl TargetLayer {
 
     /// Its pixels and where they lie on the picture; none for a layer to be made.
     #[must_use]
+    #[allow(dead_code, reason = "read by the retouching tools of wave 3")]
     pub fn pixels(&self) -> Option<(&Hash, &Affine)> {
-        match self.layer.as_ref().map(|layer| &layer.content) {
-            Some(LayerContent::Pixel {
-                pixels, transform, ..
-            }) => Some((pixels, transform)),
-            _ => None,
+        let content = self.layer.as_ref().map(|layer| &layer.content);
+        if let Some(LayerContent::Pixel {
+            pixels, transform, ..
+        }) = content
+        {
+            Some((pixels, transform))
+        } else {
+            None
         }
     }
 }
 
 /// The layer whose mask a tool paints, and the mask it starts from.
 #[derive(Clone, Debug, PartialEq)]
+#[allow(
+    dead_code,
+    reason = "the mask is read by the fill and gradient tools of wave 3"
+)]
 pub struct MaskTarget {
     /// The layer, as it is.
     pub layer: Layer,
@@ -66,6 +75,7 @@ pub struct MaskTarget {
 
 /// The Retouch layer of `look` for the tool `spec` (spec §7.7): see the module.
 #[must_use]
+#[allow(dead_code, reason = "called by the retouching tools of wave 3")]
 pub fn retouch_layer(look: &Look, spec: &ToolSpec) -> TargetLayer {
     retouch_layer_of(look, spec.layer.as_deref())
 }

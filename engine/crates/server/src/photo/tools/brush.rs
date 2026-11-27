@@ -321,7 +321,7 @@ pub fn finish_stroke(
         }
         return Ok(Vec::new());
     };
-    let real = store.persist_set(&set).map_err(pixels)?;
+    let real = store.persist_set(&set).map_err(|error| pixels(&error))?;
     let value = shape.named(Hash(real.hex()));
     landing.put(value.clone());
     if expected.value().as_ref() == Some(&value) {
@@ -331,7 +331,7 @@ pub fn finish_stroke(
 }
 
 /// The refusal of what the pixel store cannot do.
-fn pixels(error: PixelsError) -> ToolRefusal {
+fn pixels(error: &PixelsError) -> ToolRefusal {
     ToolRefusal::new("missing_pixels", error.to_string())
 }
 
@@ -504,7 +504,11 @@ impl Brush {
             let digest = Digest::parse(&hash.0).ok_or_else(|| {
                 ToolRefusal::new("missing_pixels", format!("{} names no set", hash.0))
             })?;
-            Ok(store.set(&digest).map_err(pixels)?.as_ref().clone())
+            Ok(store
+                .set(&digest)
+                .map_err(|error| pixels(&error))?
+                .as_ref()
+                .clone())
         };
         match value {
             Painted::Content(LayerContent::Pixel {
@@ -548,17 +552,16 @@ impl Brush {
             value = Painted::of(&self.target_in(look)?.1, self.paint);
         }
         let picture = Mapping::of(context).picture_size();
-        let (base, transform, before, expected) = match chained {
-            Some(last) => (
+        let (base, transform, before, expected) = if let Some(last) = chained {
+            (
                 last.working.clone(),
                 last.transform,
                 Some(Arc::clone(&last.staged)),
                 Expected::After(Arc::clone(&last.landing)),
-            ),
-            None => {
-                let (set, transform) = self.base_of(context.store, &value, picture)?;
-                (set, transform, None, Expected::Was(value.clone()))
-            }
+            )
+        } else {
+            let (set, transform) = self.base_of(context.store, &value, picture)?;
+            (set, transform, None, Expected::Was(value.clone()))
         };
         let shape = match (&value, &layer.content) {
             (
@@ -626,7 +629,7 @@ impl Brush {
         let Some(going) = self.going.as_mut() else {
             return Ok(Changed::Marks);
         };
-        let staged = going.stroke.stage().map_err(pixels)?;
+        let staged = going.stroke.stage().map_err(|error| pixels(&error))?;
         going.staged_at = Some(Instant::now());
         let Some(staging) = staged else {
             return Ok(Changed::Marks);
@@ -682,7 +685,7 @@ impl Brush {
             version,
             ..
         } = going;
-        let finished = stroke.finish().map_err(pixels)?;
+        let finished = stroke.finish().map_err(|error| pixels(&error))?;
         let landing = Arc::new(Landing::default());
         self.last = finished.set.map(|_| Last {
             staged: Arc::clone(&finished.staged),

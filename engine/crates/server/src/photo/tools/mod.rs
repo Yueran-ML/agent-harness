@@ -50,7 +50,7 @@ pub mod wand;
 
 use crate::photo::jobs::EngineParts;
 
-pub use session::{call, is_method, left};
+pub use session::{call, is_method};
 
 /// The kinds of tools that `photo.tool` binds (spec §7.7), as the page names them.
 pub const KINDS: [&str; 19] = [
@@ -86,6 +86,10 @@ pub enum Paint {
 /// layer's pixels or its mask, the name of a layer it makes (in the page's language), and its
 /// options as the page sent them.
 #[derive(Clone, Debug)]
+#[allow(
+    dead_code,
+    reason = "the name of a layer that a tool makes is read by the tools of wave 3"
+)]
 pub struct ToolSpec {
     pub kind: String,
     pub layer: Option<String>,
@@ -96,6 +100,10 @@ pub struct ToolSpec {
 
 /// A pointer of the view, mapped by the monitor (spec §7.4, [`input::event_of`]).
 #[derive(Clone, Copy, Debug)]
+#[allow(
+    dead_code,
+    reason = "its output point, the tilt, the keys and the clicks are read by the tools of wave 3"
+)]
 pub struct ToolEvent {
     pub kind: columbina_view::PointerKind,
     /// Output pixels; picture pixels; picture pixels at the target's place (through the warps
@@ -130,6 +138,10 @@ pub enum Action {
 }
 
 /// What a tool works with while it runs on the monitor's thread.
+#[allow(
+    dead_code,
+    reason = "the revision and the device pixels per picture pixel are read by the tools of wave 3"
+)]
 pub struct ToolContext<'a> {
     pub photo: &'a str,
     /// The project as the monitor has it, and its revision.
@@ -168,6 +180,7 @@ pub enum Changed {
     Commit(Commit),
     /// Start a job of spec §11 for the binder (the `remove` tool, `ai_select`); the stroke ends
     /// with it.
+    #[allow(dead_code, reason = "made by the remove and ai_select tools of wave 3")]
     Job {
         kind: String,
         params: serde_json::Value,

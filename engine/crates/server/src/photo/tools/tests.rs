@@ -287,7 +287,14 @@ fn a_pointer_is_mapped_from_the_grid_to_the_picture_through_turns_flips_straight
             );
         }
     }
-    // Turned a quarter: the top left of the photo, 200 wide, is the picture's bottom left.
+}
+
+#[test]
+fn a_pointer_on_a_photo_turned_or_shown_at_half_is_where_the_picture_is_and_carries_its_pen() {
+    let store = store();
+    let look = Look::new("Original");
+    let stored = (400, 200);
+    // Turned a quarter: the top right of the photo, 200 wide, is the picture's top left.
     let turned = Framing::new(
         stored,
         Dihedral::IDENTITY,

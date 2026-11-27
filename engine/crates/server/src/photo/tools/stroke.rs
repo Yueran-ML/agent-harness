@@ -245,12 +245,6 @@ impl Staged {
         lock(&self.digests).retain(|held| *held != digest);
         self.store.unstage(&[digest]);
     }
-
-    /// What it holds now.
-    #[must_use]
-    pub fn digests(&self) -> Vec<Digest> {
-        lock(&self.digests).clone()
-    }
 }
 
 impl Drop for Staged {
@@ -534,18 +528,6 @@ impl Stroke {
             set: None,
             sets: Vec::new(),
         }
-    }
-
-    /// Where the target's pixels lie on the picture.
-    #[must_use]
-    pub fn transform(&self) -> &Affine {
-        &self.transform
-    }
-
-    /// What it staged, held.
-    #[must_use]
-    pub fn staged(&self) -> &Arc<Staged> {
-        &self.staged
     }
 
     /// A dab centred at `centre` (the target's pixels) of `radius`, `alpha` and `hardness`

@@ -23,6 +23,7 @@ import { fullCorrector } from '../src/studio/color/corrector';
 import { qualifierAfter } from '../src/studio/color/qualifierPick';
 import { emptyGrade, newQualifier, type EngineEvent, type Grade, type Media, type Photo, type PhotoLayer, type ViewPointer } from '../src/studio/engine';
 import { useJobs } from '../src/studio/photo/jobs/useJobs';
+import { copiedLayersOf } from '../src/studio/photo/layers/clipboard';
 import {
   modelMissing, peopleJob, PEOPLE_PARTS, PhotoMenu, selectionJob, tooLargeHint, upscaleJob, useModelPrompt,
 } from '../src/studio/photo/tools/AiActions';
@@ -157,7 +158,8 @@ function Page({ bridge, layer = null, enabled = true, picture, onOpenSettings }:
   useModelPrompt(jobs.jobs, onOpenSettings);
   const [ranging, setRanging] = useState(false);
   return <>
-    <SelectMenu control={tool} photo={PHOTO} layers={LAYERS} layer={layer} onColorRange={() => setRanging(true)} />
+    <SelectMenu bridge={bridge} session={1} control={tool} photo={PHOTO} picture={picture} layers={LAYERS} layer={layer}
+      onColorRange={() => setRanging(true)} onFailure={() => {}} />
     <PhotoMenu photo="p1" picture={picture} jobs={jobs} />
     {ranging && <ColorRangeDialog bridge={bridge} session={1} photo={PHOTO} control={tool} onClose={() => setRanging(false)} onFailure={() => {}} />}
     <ToolOptions tool={tool.chosen?.kind ?? null} options={tool.chosen?.options ?? null} onOptions={tool.setOptions}
@@ -288,18 +290,18 @@ describe('what the AI actions and the menus ask', () => {
   it('keep the items of the Select menu off where they have nothing to work on, each with its key', () => {
     const run: SelectRun = { select: () => {}, modify: () => {}, range: () => {}, copy: () => {} };
     const labels = en.label.studio.photoTools;
-    const bare = selectItems({ photo: true, selected: false, layer: null, shown: false, clipboard: false }, labels, run);
+    const bare = selectItems({ photo: true, selected: false, layer: null, shown: false }, labels, run);
     expect(bare.map(each => [each.id, each.disabled === true, each.keys ?? null])).toEqual([
       ['select-all', false, 'Ctrl+A'], ['select-none', true, 'Ctrl+D'], ['select-invert', false, 'Ctrl+Shift+I'], ['select-modify', true, null],
       ['select-range', true, null], ['select-layer', true, null], ['layer-copy', false, 'Ctrl+J'], ['layer-cut', true, 'Ctrl+Shift+J'],
-      ['copy-merged', true, 'Ctrl+Shift+C'],
+      ['copy-merged', false, 'Ctrl+Shift+C'],
     ]);
-    const locked = selectItems({ photo: true, selected: true, layer: stackLayer('y4', 'pixel', { locked: true }), shown: true, clipboard: true }, labels, run);
+    const locked = selectItems({ photo: true, selected: true, layer: stackLayer('y4', 'pixel', { locked: true }), shown: true }, labels, run);
     expect(locked.filter(each => each.disabled === true).map(each => each.id)).toEqual(['layer-cut']);
     expect(locked.find(each => each.id === 'select-layer')?.items?.map(each => [each.id, each.disabled === true])).toEqual([['layer-mask', true], ['layer-alpha', false]]);
-    const adjust = selectItems({ photo: true, selected: true, layer: LAYERS[1], shown: true, clipboard: false }, labels, run);
+    const adjust = selectItems({ photo: true, selected: true, layer: LAYERS[1], shown: true }, labels, run);
     expect(adjust.find(each => each.id === 'select-layer')?.items?.map(each => each.disabled === true)).toEqual([true, true]);
-    expect(selectItems({ photo: false, selected: false, layer: null, shown: false, clipboard: false }, labels, run).every(each => each.disabled === true)).toBe(true);
+    expect(selectItems({ photo: false, selected: false, layer: null, shown: false }, labels, run).every(each => each.disabled === true)).toBe(true);
   });
 });
 
@@ -498,7 +500,7 @@ describe('the AI actions of the selection tools', () => {
 });
 
 describe('the Select menu', () => {
-  it('selects all, none and the inverse, loads the mask of the layer chosen, and makes a layer of the selection by copying it', async () => {
+  it('selects all, none and the inverse, loads the mask of the layer chosen, makes a layer of the selection by copying it, and copies it merged', async () => {
     const given = fakeBridge();
     render(<Page bridge={given.bridge} layer="y1" />);
     fireEvent.click(one('select-menu'));
@@ -517,11 +519,15 @@ describe('the Select menu', () => {
       { photo: 'p1', shape: { kind: 'layer', layer: 'y1', of: 'mask' } },
     ]);
     fireEvent.click(one('select-menu'));
-    // The page gives the tool no clipboard of layers here: Copy Merged is off.
-    expect(off('menu-copy-merged')).toBe(true);
     fireEvent.click(one('menu-layer-copy'));
     await settle();
-    expect(calls(given.call, 'photo.selection.copy')).toEqual([{ photo: 'p1', layer: 'y1' }]);
+    // Copy Merged: what the layers below the grade layer make of the selection, into the clipboard of layers of the page.
+    expect(copiedLayersOf(given.bridge, 1)).toBeNull();
+    fireEvent.click(one('select-menu'));
+    fireEvent.click(one('menu-copy-merged'));
+    await settle();
+    expect(calls(given.call, 'photo.selection.copy')).toEqual([{ photo: 'p1', layer: 'y1' }, { photo: 'p1', merged: true }]);
+    expect(copiedLayersOf(given.bridge, 1)).toMatchObject({ from: 'p1', layers: [{ layer: stackLayer('', 'pixel'), above: false }], session: 1 });
   });
 
   it('modifies the selection by the pixels of its dialog, which takes nothing beyond its bounds', async () => {

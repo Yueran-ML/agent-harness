@@ -1,25 +1,26 @@
 import { useRef, useState } from 'react';
 import { ChevronDown, SquareDashed } from 'lucide-react';
 import { useWords } from '../../../app/locale';
+import type { EngineBridge } from '../../../bridge';
 import type { Messages } from '../../../messages/en';
 import type { Menu, MenuItem } from '../../color/ColorMenu';
 import { CoveringMenu } from '../../color/CoveringMenu';
-import type { Photo, PhotoLayer } from '../../engine';
+import { callEngine, type Media, type Photo, type PhotoLayer } from '../../engine';
 import type { SelectShape } from '../../photoEngine';
+import { keepMergedLayer } from '../layers/clipboard';
 import { MODIFY_KINDS, MODIFY_WORDS, ModifyDialog, type ModifyKind } from './ModifyDialog';
 import type { PhotoTool } from './usePhotoTool';
 import './tools.css';
 
-/** What the items of the Select menu go by: the photo and its selection, the layer chosen, and what the tools can do now. */
+/** What the items of the Select menu go by: the photo and its selection, the layer chosen, and whether the photo is shown. */
 export interface SelectState {
   /** Whether there is a current photo, and whether its current version has a selection. */
   photo: boolean;
   selected: boolean;
   /** The layer chosen in the Layers panel, where it is one of the current version. */
   layer: PhotoLayer | null;
-  /** Whether the photo is shown as it is (Color Range samples it there), and whether Copy Merged has a clipboard of layers. */
+  /** Whether the photo is shown as it is: Color Range samples it there. */
   shown: boolean;
-  clipboard: boolean;
 }
 
 /** What the items of the Select menu do. */
@@ -35,7 +36,7 @@ export interface SelectRun {
  * Feather and Smooth (a dialog of pixels each), Color Range (a dialog of the qualifier), Load Selection from Layer ▸ its mask or
  * its transparency, Layer via Copy, Layer via Cut and Copy Merged, each with its key. Deselect and Modify need a selection; Load
  * Selection from Layer the layer chosen, with a mask for its mask and of pixels for its transparency; Layer via Cut a pixel layer
- * that is not locked; Copy Merged the page's clipboard of layers; Color Range the photo shown as it is.
+ * that is not locked; Color Range the photo shown as it is.
  */
 export function selectItems(state: SelectState, labels: Messages['label']['studio']['photoTools'], run: SelectRun): MenuItem[] {
   const layer = state.layer;
@@ -59,26 +60,32 @@ export function selectItems(state: SelectState, labels: Messages['label']['studi
     },
     { id: 'layer-copy', label: labels['Layer via Copy'], keys: 'Ctrl+J', disabled: off, run: () => run.copy('copy') },
     { id: 'layer-cut', label: labels['Layer via Cut'], keys: 'Ctrl+Shift+J', disabled: off || !pixels || layer?.locked === true, run: () => run.copy('cut') },
-    { id: 'copy-merged', label: labels['Copy Merged'], keys: 'Ctrl+Shift+C', disabled: off || !state.clipboard, run: () => run.copy('merged') },
+    { id: 'copy-merged', label: labels['Copy Merged'], keys: 'Ctrl+Shift+C', disabled: off, run: () => run.copy('merged') },
   ];
 }
 
 /**
  * The Select menu of the Photo page's bar (spec of 2026-11-27 §17.4), so that every part of the selections is at hand and not
- * only the agent's: what it selects goes through `photo.select` of the current photo, one step each; Layer via Copy, Layer via
- * Cut and Copy Merged through `photo.selection.copy` with the tool of the page (the new layer added above the one copied, or Copy
- * Merged into the page's clipboard of layers); Color Range puts the tool away, for its picker takes the pointer of the view, and
- * the page shows its dialog above the view (`onColorRange`).
+ * only the agent's: what it selects goes through `photo.select` of the current photo, one step each; Layer via Copy and Layer via
+ * Cut through `photo.selection.copy` with the tool of the page (the new layer added above the one copied); Copy Merged copies what
+ * the layers below the grade layer make of the selection into the page's clipboard of layers (`keepMergedLayer`), to be pasted
+ * into this photo or another; Color Range puts the tool away, for its picker takes the pointer of the view, and the page shows its
+ * dialog above the view (`onColorRange`).
  */
-export function SelectMenu({ control, photo, layers, layer, onColorRange }: {
+export function SelectMenu({ bridge, session, control, photo, picture, layers, layer, onColorRange, onFailure }: {
+  bridge: Pick<EngineBridge, 'call'>;
+  session: number;
   control: PhotoTool;
-  /** The current photo. */
+  /** The current photo, and the still that its current version starts from (whose size goes with a layer copied). */
   photo: Photo | null;
+  picture: Media | undefined;
   /** The layers of its current version, and the one chosen in the Layers panel. */
   layers: readonly PhotoLayer[];
   layer: string | null;
   /** Show the Color Range dialog. */
   onColorRange: () => void;
+  /** Say that the engine refused Copy Merged. */
+  onFailure: (failure: unknown) => void;
 }) {
   const words = useWords();
   const labels = words.label.studio.photoTools;
@@ -87,15 +94,22 @@ export function SelectMenu({ control, photo, layers, layer, onColorRange }: {
   const [modify, setModify] = useState<ModifyKind | null>(null);
   const look = photo === null ? undefined : photo.versions[photo.version];
   const chosen = layer === null ? undefined : layers.find(each => each.id === layer);
-  const state: SelectState = {
-    photo: photo !== null, selected: look?.selection !== undefined, layer: chosen ?? null, shown: control.available,
-    clipboard: control.keys?.clipboard === true,
+  const state: SelectState = { photo: photo !== null, selected: look?.selection !== undefined, layer: chosen ?? null, shown: control.available };
+  const copyMerged = async () => {
+    if (photo === null) return;
+    const from = photo;
+    try {
+      const copied = await callEngine(bridge, 'photo.selection.copy', { photo: from.id, merged: true }, { expectedSession: session });
+      keepMergedLayer(bridge, session, from, picture, copied.layer);
+    } catch (failure) {
+      onFailure(failure);
+    }
   };
   const run: SelectRun = {
     select: (shape) => { void control.select(shape); },
     modify: setModify,
     range: () => { control.pick(null); onColorRange(); },
-    copy: (how) => { void control.copy(how); },
+    copy: (how) => { if (how === 'merged') void copyMerged(); else void control.copy(how); },
   };
   const open = () => {
     const box = button.current?.getBoundingClientRect();

@@ -493,7 +493,8 @@ function PhotoSession({ bridge, native, noticeOf, onRetry, session, revision, me
       </span>}
       <PhotoExportStatus exports={exports} mediaById={mediaById} photos={photos} />
       <span className="photo-gap" />
-      <SelectMenu control={tool} photo={currentPhoto} layers={layers} layer={chosenLayer} onColorRange={() => setRanging(true)} />
+      <SelectMenu bridge={bridge} session={session} control={tool} photo={currentPhoto} picture={currentPicture} layers={layers} layer={chosenLayer}
+        onColorRange={() => setRanging(true)} onFailure={refused} />
       <PhotoMenu photo={currentPhoto?.id ?? null} picture={currentPicture} jobs={jobs} />
       <span className="photo-tool-group" role="group" aria-label={settingsLabels.copyTitle}>
         <button type="button" className="photo-tool" disabled={currentPhoto === null} aria-label={settingsLabels.copy}

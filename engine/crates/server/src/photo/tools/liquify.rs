@@ -989,15 +989,17 @@ impl Work {
             || Kept::new(TileSet::new(Format::R8, columns, rows, cell), None),
             |(set, digest)| Kept::new(set, Some(digest)),
         );
-        let empty = Field {
+        // Each made apart: a plane of zeros is had of the system as zeros, its pages taken only as
+        // the tiles under the dabs are read into it.
+        let empty = || Field {
             cell: cell_size(cell),
             data: Plane::new(columns, rows, [0.0_f32; 2]),
         };
         Work {
             store,
             held,
-            before: empty.clone(),
-            field: empty,
+            before: empty(),
+            field: empty(),
             freeze: Plane::new(columns, rows, 0_u8),
             found: HashMap::new(),
             field_set,

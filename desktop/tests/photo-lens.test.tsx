@@ -14,7 +14,7 @@ import { en } from '../src/messages/en';
 import { zhCN } from '../src/messages/zh-CN';
 import {
   emptyGrade, newPhoto, newPhotoLens, type Op, type Photo, type PhotoLayer, type PhotoLens, type PhotoLensInfo, type PhotoLensProfile,
-  type PhotoLook,
+  type PhotoLook, type PhotoSelection,
 } from '../src/studio/engine';
 import { CropPanel, type CropTool } from '../src/studio/photo/CropTool';
 import { LensSection } from '../src/studio/photo/LensSection';
@@ -338,8 +338,8 @@ describe('the Lens section', () => {
 const PIXELS: PhotoLayer = { id: 'y1', content: { kind: 'pixel', pixels: 'a'.repeat(64) } };
 /** The grade layer of a stack. */
 const GRADE: PhotoLayer = { id: 'grade', content: { kind: 'grade' } };
-/** The current version of photo p1 of `look`'s layers and selection, and of `lens`. */
-function versionWith(look: Partial<PhotoLook>, lens?: PhotoLens): Photo {
+/** Photo p1 whose current version has the layers and the selection of `look`, and `lens`. */
+function versionWith(look: { layers?: PhotoLayer[]; selection?: PhotoSelection }, lens?: PhotoLens): Photo {
   const photo = photoWith('p1', lens);
   photo.versions = [{ ...photo.versions[0], ...look }];
   return photo;
@@ -361,7 +361,8 @@ describe('Constrain crop, Upright and what a change of the lens moves', () => {
   });
 
   it('tell where a version holds a bitmap, and where a turn of its frame moves the picture under it', () => {
-    const look = (given: Partial<PhotoLook>, lens?: PhotoLens) => versionWith(given, lens).versions[0];
+    const look = (given: { layers?: PhotoLayer[]; selection?: PhotoSelection }, lens?: PhotoLens): PhotoLook =>
+      versionWith(given, lens).versions[0];
     expect(holdsBitmaps(look({}))).toBe(false);
     expect(holdsBitmaps(look({ layers: [PIXELS, GRADE] }))).toBe(true);
     expect(holdsBitmaps(look({ selection: { mask: 'b'.repeat(64) } }))).toBe(true);

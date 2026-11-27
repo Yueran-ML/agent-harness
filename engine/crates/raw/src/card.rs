@@ -11,6 +11,8 @@
 //!   [`crate::develop::balanced`]), a float of 32 bits a site;
 //! - the demosaic: one pass of the superpixels, two of the direction of least change, seven of
 //!   Menon's, between textures of floats of 32 bits, so that nothing is rounded between them;
+//!   behind X-Trans, one pass of its cells, or two of its whole size (its green, then its red
+//!   and blue: [`crate::demosaic::xtrans`]);
 //! - the matrix, in the last pass of each demosaic, into the developed picture ([`OUTPUT`]:
 //!   half floats, as the compositor's pictures of linear light are).
 //!
@@ -38,8 +40,8 @@ const PLANE: wgpu::TextureFormat = wgpu::TextureFormat::R32Float;
 /// The format of what the passes of Menon's demosaicing hand on.
 const WORK: wgpu::TextureFormat = wgpu::TextureFormat::Rgba32Float;
 
-/// The bytes of the uniform of `develop.wgsl`: five vectors of floats and three of words.
-const UNIFORM: usize = 128;
+/// The bytes of the uniform of `develop.wgsl`: five vectors of floats and four of words.
+const UNIFORM: usize = 144;
 
 /// A pass of `develop.wgsl`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -55,11 +57,14 @@ enum Pass {
     RefineGreen,
     RefineSites,
     RefineOthers,
+    XTransCells,
+    XTransGreen,
+    XTrans,
 }
 
 impl Pass {
     /// Every pass, in the order of their declaration.
-    const ALL: [Pass; 11] = [
+    const ALL: [Pass; 14] = [
         Pass::Balance,
         Pass::Superpixel,
         Pass::Green,
@@ -71,6 +76,9 @@ impl Pass {
         Pass::RefineGreen,
         Pass::RefineSites,
         Pass::RefineOthers,
+        Pass::XTransCells,
+        Pass::XTransGreen,
+        Pass::XTrans,
     ];
 
     /// The fragment shader of the pass.
@@ -87,14 +95,21 @@ impl Pass {
             Self::RefineGreen => "fs_refine_green",
             Self::RefineSites => "fs_refine_sites",
             Self::RefineOthers => "fs_refine_others",
+            Self::XTransCells => "fs_xtrans_cells",
+            Self::XTransGreen => "fs_xtrans_green",
+            Self::XTrans => "fs_xtrans",
         }
     }
 
     /// The format of what the pass draws into.
     const fn target(self) -> wgpu::TextureFormat {
         match self {
-            Self::Balance | Self::Green => PLANE,
-            Self::Superpixel | Self::Directional | Self::RefineOthers => OUTPUT,
+            Self::Balance | Self::Green | Self::XTransGreen => PLANE,
+            Self::Superpixel
+            | Self::Directional
+            | Self::RefineOthers
+            | Self::XTransCells
+            | Self::XTrans => OUTPUT,
             Self::MenonGreens
             | Self::MenonDecide
             | Self::MenonSites
@@ -104,10 +119,12 @@ impl Pass {
         }
     }
 
-    /// The passes of a demosaic after the plane is made, the last of which draws the
-    /// developed picture.
-    const fn of(demosaic: Demosaic) -> &'static [Pass] {
+    /// The passes of a demosaic after the plane is made, behind a Bayer pattern or behind
+    /// X-Trans, the last of which draws the developed picture.
+    const fn of(demosaic: Demosaic, xtrans: bool) -> &'static [Pass] {
         match demosaic {
+            Demosaic::Superpixel if xtrans => &[Pass::XTransCells],
+            Demosaic::Directional | Demosaic::Menon if xtrans => &[Pass::XTransGreen, Pass::XTrans],
             Demosaic::Superpixel => &[Pass::Superpixel],
             Demosaic::Directional => &[Pass::Green, Pass::Directional],
             Demosaic::Menon => &[
@@ -124,11 +141,11 @@ impl Pass {
 
     /// The formats of the textures that the passes of a demosaic hand on between them, each
     /// pass drawing into the one that it does not read.
-    const fn between(demosaic: Demosaic) -> &'static [wgpu::TextureFormat] {
+    const fn between(demosaic: Demosaic, xtrans: bool) -> &'static [wgpu::TextureFormat] {
         match demosaic {
             Demosaic::Superpixel => &[],
-            Demosaic::Directional => &[PLANE],
-            Demosaic::Menon => &[WORK, WORK],
+            Demosaic::Menon if !xtrans => &[WORK, WORK],
+            Demosaic::Directional | Demosaic::Menon => &[PLANE],
         }
     }
 }
@@ -150,7 +167,7 @@ struct Inputs<'a> {
 pub struct Developer {
     layout: wgpu::BindGroupLayout,
     /// The pipeline of each pass, in the order of `Pass::ALL`.
-    pipelines: [wgpu::RenderPipeline; 11],
+    pipelines: [wgpu::RenderPipeline; 14],
     /// A texel that is bound where a pass reads nothing.
     nothing: wgpu::TextureView,
 }
@@ -245,13 +262,17 @@ impl Developer {
     }
 
     /// A mosaic developed on the card, as [`crate::develop()`] develops it on the processor:
-    /// a texture of [`OUTPUT`], of the size of the area of the mosaic or of half of it
-    /// ([`Demosaic::size`]), which can be bound, drawn into and copied from. The passes are
-    /// submitted to the queue before this returns; nothing is waited for.
+    /// a texture of [`OUTPUT`], of the size of the area of the mosaic or of half of it (a third
+    /// behind X-Trans, [`Demosaic::size_behind`]), which can be bound, drawn into and copied
+    /// from. The passes are submitted to the queue before this returns; nothing is waited for.
     ///
     /// # Errors
     /// As [`crate::develop::linear`]; and [`RawError::TooLarge`]: the mosaic is wider or
     /// higher than the textures of the device may be.
+    #[allow(
+        clippy::too_many_lines,
+        reason = "the textures of a developing and its passes, made and drawn together"
+    )]
     pub fn develop(
         &self,
         device: &wgpu::Device,
@@ -270,6 +291,7 @@ impl Developer {
             });
         }
         let cfa = mosaic.cfa.shifted(area.left as usize, area.top as usize);
+        let xtrans = cfa.xtrans().is_some();
         let source = uploaded(device, queue, mosaic, sensor);
         let params = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("columbina develop"),
@@ -290,7 +312,7 @@ impl Developer {
             PLANE,
             drawn,
         ));
-        let between: Vec<wgpu::TextureView> = Pass::between(develop.demosaic)
+        let between: Vec<wgpu::TextureView> = Pass::between(develop.demosaic, xtrans)
             .iter()
             .map(|format| {
                 view(&texture_of(
@@ -302,9 +324,10 @@ impl Developer {
                 ))
             })
             .collect();
-        let (width, height) = develop
-            .demosaic
-            .size(area.width as usize, area.height as usize);
+        let (width, height) =
+            develop
+                .demosaic
+                .size_behind(cfa, area.width as usize, area.height as usize);
         let output = texture_of(
             device,
             "columbina developed",
@@ -325,7 +348,7 @@ impl Developer {
             work: None,
         };
         self.run(device, &mut encoder, Pass::Balance, &first, &plane);
-        let passes = Pass::of(develop.demosaic);
+        let passes = Pass::of(develop.demosaic, xtrans);
         // Which of the textures between the passes the pass before drew into.
         let mut read: Option<usize> = None;
         for (at, pass) in passes.iter().enumerate() {
@@ -471,7 +494,9 @@ fn uploaded(
     texture
 }
 
-/// The uniform of `develop.wgsl` (its `Develop`), in the bytes of the card.
+/// The uniform of `develop.wgsl` (its `Develop`), in the bytes of the card. Behind X-Trans its
+/// `sites` are the first four sites of the pattern, which the shader does not read, and its
+/// `xtrans` the whole pattern ([`packed`]).
 fn uniform(sensor: &Sensor, develop: &Develop, cfa: Cfa, area: Area) -> Vec<u8> {
     let mut bytes = Vec::with_capacity(UNIFORM);
     let [red, green, blue] = develop.gains;
@@ -486,8 +511,23 @@ fn uniform(sensor: &Sensor, develop: &Develop, cfa: Cfa, area: Area) -> Vec<u8> 
     );
     let recover = u32::from(develop.highlights == Highlights::Recover);
     words(&mut bytes, [area.left, area.top, recover, 0]);
-    words(&mut bytes, [area.width, area.height, 0, 0]);
+    let xtrans = u32::from(cfa.xtrans().is_some());
+    words(&mut bytes, [area.width, area.height, xtrans, 0]);
+    words(&mut bytes, packed(cfa));
     bytes
+}
+
+/// The colours of the 36 sites of an X-Trans pattern, row after row, two bits a site (0 red,
+/// 1 green, 2 blue) from the lowest, sixteen sites a word; nothing of a Bayer pattern.
+fn packed(cfa: Cfa) -> [u32; 4] {
+    let mut words = [0_u32; 4];
+    if let Some(pattern) = cfa.xtrans() {
+        for site in 0..36 {
+            let colour = pattern.channel(site % 6, site / 6).index() as u32;
+            words[site / 16] |= colour << ((site % 16) * 2);
+        }
+    }
+    words
 }
 
 /// A vector of four floats, in the bytes of the card.
@@ -508,7 +548,7 @@ fn words(bytes: &mut Vec<u8>, values: [u32; 4]) {
 mod tests {
     use super::*;
     use crate::colour::IDENTITY;
-    use crate::mosaic::SensorLevels;
+    use crate::mosaic::{Channel, SensorLevels, XTrans};
     use crate::CameraColour;
 
     #[test]
@@ -552,7 +592,59 @@ mod tests {
         // Green, red, blue, green.
         assert_eq!([80, 84, 88, 92].map(word), [1, 0, 2, 1]);
         assert_eq!([96, 100, 104].map(word), [1, 3, 1]);
-        assert_eq!([112, 116].map(word), [20, 10]);
+        assert_eq!([112, 116, 120].map(word), [20, 10, 0]);
+        assert_eq!([128, 132, 136, 140].map(word), [0; 4]);
+    }
+
+    #[test]
+    fn an_xtrans_pattern_is_handed_to_the_shader_two_bits_a_site() {
+        let letters = ["ggrggb", "ggbggr", "brgrbg", "ggbggr", "ggrggb", "rbgbrg"];
+        let rows: [[Channel; 6]; 6] = letters.map(|row| {
+            let bytes = row.as_bytes();
+            std::array::from_fn(|at| match bytes[at] {
+                b'r' => Channel::Red,
+                b'g' => Channel::Green,
+                _ => Channel::Blue,
+            })
+        });
+        let cfa = Cfa::XTrans(XTrans::new(rows).unwrap());
+        let words = packed(cfa);
+        for site in 0..36_usize {
+            let colour = (words[site / 16] >> ((site % 16) * 2)) & 3;
+            assert_eq!(
+                colour as usize,
+                cfa.channel(site % 6, site / 6).index(),
+                "{site}"
+            );
+        }
+        assert_eq!(words[2] >> 8, 0);
+        assert_eq!(words[3], 0);
+        let sensor = Sensor {
+            levels: SensorLevels::uniform(0.0, 1.0),
+            linearization: None,
+            area: None,
+            as_shot: [1.0; 3],
+            colour: CameraColour::ToXyzD65(IDENTITY),
+            gain: 1.0,
+        };
+        let develop = Develop {
+            gains: [1.0; 3],
+            highlights: Highlights::Clip,
+            demosaic: Demosaic::Menon,
+            matrix: [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]],
+        };
+        let area = Area {
+            left: 0,
+            top: 0,
+            width: 12,
+            height: 12,
+        };
+        let bytes = uniform(&sensor, &develop, cfa, area);
+        let word = |at: usize| {
+            u32::from_le_bytes([bytes[at], bytes[at + 1], bytes[at + 2], bytes[at + 3]])
+        };
+        assert_eq!([112, 116, 120].map(word), [12, 12, 1]);
+        assert_eq!([128, 132, 136, 140].map(word), words);
     }
 
     /// `code` parsed and validated by naga, as wgpu would.
@@ -581,12 +673,14 @@ mod tests {
             assert!(SHADER.contains(&entry), "{entry}");
         }
         for demosaic in Demosaic::ALL {
-            let passes = Pass::of(demosaic);
-            assert_eq!(passes.last().copied().map(Pass::target), Some(OUTPUT));
-            // Each pass but the last draws into a texture between them, of its format.
-            for (at, pass) in passes.iter().enumerate().take(passes.len() - 1) {
-                let between = Pass::between(demosaic);
-                assert_eq!(pass.target(), between[at % between.len()], "{pass:?}");
+            for xtrans in [false, true] {
+                let passes = Pass::of(demosaic, xtrans);
+                assert_eq!(passes.last().copied().map(Pass::target), Some(OUTPUT));
+                // Each pass but the last draws into a texture between them, of its format.
+                for (at, pass) in passes.iter().enumerate().take(passes.len() - 1) {
+                    let between = Pass::between(demosaic, xtrans);
+                    assert_eq!(pass.target(), between[at % between.len()], "{pass:?}");
+                }
             }
         }
     }

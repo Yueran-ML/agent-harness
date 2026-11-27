@@ -10,13 +10,20 @@
 //! - [`menon`]: the demosaicing of Menon, Andriani and Calvagno (2007), for what is rendered
 //!   and for photographs.
 //!
+//! Behind the six by six pattern of X-Trans, two ways of the engine's own ([`xtrans`]'s
+//! module): [`cells`], a pixel of each three by three sites, at a third of the size, in place
+//! of the superpixels; and [`xtrans`], green weighed over four directions and red and blue by
+//! their differences from it, at the whole size, in place of the other two.
+//!
 //! The filter of five by five of Malvar, He and Cutler is not among them: its patent
 //! (US 7502505) runs until 2027.
 
 mod directional;
 mod menon;
 mod superpixel;
+mod xtrans;
 
 pub use directional::directional;
 pub use menon::menon;
 pub use superpixel::superpixel;
+pub use xtrans::{cells, xtrans};

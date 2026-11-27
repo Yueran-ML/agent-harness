@@ -139,7 +139,9 @@ pub fn facts_of(described: &Described) -> RawFacts {
         reel: None,
         time_reference: None,
     };
-    let (half_width, half_height) = Demosaic::Superpixel.size(width as usize, height as usize);
+    // The half tier is the superpixels: a third of the size behind X-Trans.
+    let (half_width, half_height) =
+        Demosaic::Superpixel.size_behind(described.cfa, width as usize, height as usize);
     let temperature = temperature_of(described);
     let mut metadata = BTreeMap::new();
     metadata.insert("decoder".to_owned(), "LibRaw 0.22.3".to_owned());

@@ -4,10 +4,12 @@
 //! developing (`dcraw_process`) is never called.
 //!
 //! It reads the frames of `CinemaDNG` and the raw files of photographs (DNG, CR2, CR3, NEF, ARW,
-//! ORF, RW2, PEF, and the other formats that `LibRaw` opens) whose sensor is behind a Bayer
-//! pattern of red, green and blue repeating every two sites. X-Trans and the other patterns, the
-//! pictures of three colours a site (a linear DNG, Foveon), of floats, and of four colours are
-//! refused, each with what it is ([`LibRawError`]).
+//! ORF, RW2, PEF, RAF, and the other formats that `LibRaw` opens) whose sensor is behind a Bayer
+//! pattern of red, green and blue repeating every two sites, or behind Fujifilm's X-Trans
+//! pattern of six by six ([`Cfa::XTrans`]: the colours of the 36 sites from the first of the
+//! visible area, as `LibRaw` says them, which a crop of the file then shifts). The other
+//! patterns, the pictures of three colours a site (a linear DNG, Foveon), of floats, and of four
+//! colours are refused, each with what it is ([`LibRawError`]).
 //!
 //! # Untrusted files, in the engine's process
 //!
@@ -49,7 +51,9 @@ use std::path::Path;
 
 use columbina_raw::colour::{self, Calibration, Illuminant, Matrix};
 use columbina_raw::develop::gains_of_neutral;
-use columbina_raw::{Area, CameraColour, Cfa, Channel, Mosaic, RawError, Sensor, SensorLevels};
+use columbina_raw::{
+    Area, CameraColour, Cfa, Channel, Mosaic, RawError, Sensor, SensorLevels, XTrans,
+};
 use thiserror::Error;
 
 pub use ffi::CBLACK_SIZE;
@@ -123,7 +127,7 @@ pub enum LibRawError {
     /// Its sensor is not behind a pattern that the engine develops.
     #[error(
         "its sensor is {0}, which is not developed yet: only a Bayer pattern of red, green \
-             and blue that repeats every two sites is"
+             and blue that repeats every two sites and the X-Trans pattern of six by six are"
     )]
     Pattern(&'static str),
     /// Its picture is not a mosaic of one sample a site.
@@ -284,7 +288,8 @@ pub fn identify(bytes: Vec<u8>) -> Result<Described, LibRawError> {
 /// - [`LibRawError::Code`]: `LibRaw` cannot open it (it is no raw file that `LibRaw` knows, or
 ///   it is broken) or cannot unpack it.
 /// - [`LibRawError::Pattern`], [`LibRawError::NotMosaic`]: it is not a mosaic behind a Bayer
-///   pattern of red, green and blue (X-Trans, a linear DNG, Foveon, floats).
+///   pattern of red, green and blue or behind X-Trans (a linear DNG, Foveon, floats, other
+///   patterns).
 /// - [`LibRawError::Compression`]: its samples are compressed in a way that is not decoded.
 /// - [`LibRawError::Data`]: its data has errors.
 /// - [`LibRawError::Sensor`]: what it says of its sensor cannot be developed.
@@ -402,8 +407,49 @@ fn text_of(field: &[u8]) -> String {
     String::from_utf8_lossy(&field[..end]).trim().to_owned()
 }
 
+/// The colour of a filter, of its index into the letters of the colours of a sensor (`cdesc`).
+///
+/// # Errors
+/// [`LibRawError::Pattern`]: it is of none of red, green and blue.
+fn channel_of(info: &ffi::Info, index: i32) -> Result<Channel, LibRawError> {
+    let letter = usize::try_from(index)
+        .ok()
+        .and_then(|at| info.cdesc.get(at).copied())
+        .unwrap_or(0);
+    match letter {
+        b'R' => Ok(Channel::Red),
+        b'G' => Ok(Channel::Green),
+        b'B' => Ok(Channel::Blue),
+        _ => Err(LibRawError::Pattern(
+            "behind filters of other colours than red, green and blue",
+        )),
+    }
+}
+
+/// The X-Trans pattern of the visible area of a sensor whose `filters` say X-Trans: its 36
+/// sites as `LibRaw` gives their colours from the first site of the visible area (`xtrans` of
+/// the info, `COLOR` of `LibRaw`, which reads its `xtrans` there).
+///
+/// # Errors
+/// [`LibRawError::Pattern`]: a colour is of none of red, green and blue, or some three by
+/// three sites of it lack one of them ([`XTrans::new`]).
+fn xtrans_of(info: &ffi::Info) -> Result<Cfa, LibRawError> {
+    let mut rows = [[Channel::Green; 6]; 6];
+    for (row, colours) in rows.iter_mut().enumerate() {
+        for (column, colour) in colours.iter_mut().enumerate() {
+            *colour = channel_of(info, info.xtrans[row][column])?;
+        }
+    }
+    XTrans::new(rows)
+        .map(Cfa::XTrans)
+        .ok_or(LibRawError::Pattern(
+            "behind a pattern of six by six sites that is not X-Trans: some three by three \
+             sites of it lack a colour",
+        ))
+}
+
 /// The pattern of the filters of the visible area of a sensor: refused where it is not one of
-/// the four Bayer patterns of red, green and blue.
+/// the four Bayer patterns of red, green and blue, or an X-Trans pattern ([`xtrans_of`]).
 ///
 /// # Errors
 /// [`LibRawError::Pattern`], [`LibRawError::NotMosaic`].
@@ -419,29 +465,14 @@ pub(crate) fn cfa_of(info: &ffi::Info) -> Result<Cfa, LibRawError> {
         ));
     }
     if info.filters == XTRANS {
-        return Err(LibRawError::Pattern(
-            "behind an X-Trans pattern of six by six sites",
-        ));
+        return xtrans_of(info);
     }
     if info.filters < 1000 {
         return Err(LibRawError::Pattern(
             "behind a pattern of more than two by two sites",
         ));
     }
-    let colour = |index: i32| -> Result<Channel, LibRawError> {
-        let letter = usize::try_from(index)
-            .ok()
-            .and_then(|at| info.cdesc.get(at).copied())
-            .unwrap_or(0);
-        match letter {
-            b'R' => Ok(Channel::Red),
-            b'G' => Ok(Channel::Green),
-            b'B' => Ok(Channel::Blue),
-            _ => Err(LibRawError::Pattern(
-                "behind filters of other colours than red, green and blue",
-            )),
-        }
-    };
+    let colour = |index: i32| channel_of(info, index);
     for (row, colours) in info.pattern.iter().enumerate().skip(2) {
         for (column, index) in colours.iter().enumerate() {
             if colour(*index)? != colour(info.pattern[row % 2][column])? {
@@ -499,6 +530,9 @@ impl Excess {
 /// the samples themselves ([`Excess`]).
 #[must_use]
 pub(crate) fn levels_of(info: &ffi::Info) -> (SensorLevels, Option<Excess>) {
+    if info.filters == XTRANS {
+        return xtrans_levels_of(info);
+    }
     let cblack = &info.cblack;
     let colour_of_site = |row: usize, column: usize| -> usize {
         usize::try_from(info.pattern[row][column])
@@ -552,6 +586,56 @@ pub(crate) fn levels_of(info: &ffi::Info) -> (SensorLevels, Option<Excess>) {
         },
         excess,
     )
+}
+
+/// The greatest common divisor of two counts.
+fn gcd(mut a: usize, mut b: usize) -> usize {
+    while b != 0 {
+        (a, b) = (b, a % b);
+    }
+    a
+}
+
+/// The black of a sensor behind X-Trans, whose colours do not keep to the period of two by two
+/// sites that [`SensorLevels`] holds: the black of each site is `black`, and the black of its
+/// colour in the X-Trans pattern (`cblack[0..4]`), and that of its place in a pattern of
+/// `cblack[4]` rows and `cblack[5]` columns from `cblack[6]`, which together repeat every six
+/// sites (or every so many as both do). Their least is in the levels, the same for the four
+/// sites; what each place is above it is taken from the samples ([`Excess`]), where any is.
+#[must_use]
+pub(crate) fn xtrans_levels_of(info: &ffi::Info) -> (SensorLevels, Option<Excess>) {
+    let cblack = &info.cblack;
+    let (rows, columns) = (cblack[4] as usize, cblack[5] as usize);
+    let patterned = rows > 0 && columns > 0 && rows * columns <= CBLACK_SIZE - 6;
+    let (period_rows, period_columns) = if patterned {
+        (6 / gcd(6, rows) * rows, 6 / gcd(6, columns) * columns)
+    } else {
+        (6, 6)
+    };
+    let colour_of_site = |row: usize, column: usize| -> usize {
+        usize::try_from(info.xtrans[row % 6][column % 6])
+            .ok()
+            .filter(|index| *index < 4)
+            .unwrap_or(0)
+    };
+    let mut values = Vec::with_capacity(period_rows * period_columns);
+    for row in 0..period_rows {
+        for column in 0..period_columns {
+            let mut black = cblack[colour_of_site(row, column)];
+            if patterned {
+                black = black.saturating_add(cblack[6 + (row % rows) * columns + column % columns]);
+            }
+            values.push(black);
+        }
+    }
+    let least = values.iter().copied().min().unwrap_or(0);
+    let levels = SensorLevels::uniform(info.black as f32 + least as f32, info.maximum as f32);
+    let excess = values.iter().any(|value| *value > least).then(|| Excess {
+        rows: period_rows,
+        columns: period_columns,
+        values: values.iter().map(|value| value - least).collect(),
+    });
+    (levels, excess)
 }
 
 /// The bits of the samples of a sensor, as `LibRaw` says them (`raw_bps`); 16 where it says

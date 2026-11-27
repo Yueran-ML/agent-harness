@@ -226,17 +226,19 @@ impl Eq for RawMosaic {}
 
 impl RawMosaic {
     /// The width and the height of the picture that it develops into: of the area of its mosaic
-    /// that holds the picture, or half of it of [`columbina_raw::Demosaic::Superpixel`].
+    /// that holds the picture, or half of it of [`columbina_raw::Demosaic::Superpixel`] (a third
+    /// of it behind X-Trans, [`columbina_raw::Demosaic::size_behind`]).
     ///
     /// # Errors
     /// The mosaic, or its area, cannot be developed ([`columbina_raw::develop::area_of`]).
     pub fn developed_size(&self) -> Result<(u32, u32), MediaError> {
         let area = columbina_raw::develop::area_of(&self.mosaic, &self.sensor)
             .map_err(|error| MediaError::Decode(error.to_string()))?;
-        let (width, height) = self
-            .develop
-            .demosaic
-            .size(area.width as usize, area.height as usize);
+        let (width, height) = self.develop.demosaic.size_behind(
+            self.mosaic.cfa,
+            area.width as usize,
+            area.height as usize,
+        );
         let side = |size: usize| {
             u32::try_from(size).map_err(|_| MediaError::Decode("a mosaic too large".into()))
         };

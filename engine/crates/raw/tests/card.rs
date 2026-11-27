@@ -15,8 +15,8 @@ use columbina_compose::{card_for_tests, Gpu};
 use columbina_raw::card::{Developer, OUTPUT};
 use columbina_raw::colour::{xyz_from_rgb, D65, REC2020};
 use columbina_raw::{
-    develop, Area, CameraColour, Cfa, Demosaic, Develop, Highlights, Linearization, Mosaic, Sensor,
-    SensorLevels,
+    develop, Area, CameraColour, Cfa, Channel, Demosaic, Develop, Highlights, Linearization,
+    Mosaic, Sensor, SensorLevels, XTrans,
 };
 
 // ---------------------------------------------------------------------------------------------
@@ -270,4 +270,63 @@ fn the_card_refuses_what_the_processor_refuses() {
             .err(),
         develop(&mosaic, &sensor, &how).err()
     );
+}
+
+/// The layout of the X-Trans sensors from a site where a period begins.
+fn xtrans() -> Cfa {
+    let letters = ["ggrggb", "ggbggr", "brgrbg", "ggbggr", "ggrggb", "rbgbrg"];
+    let rows: [[Channel; 6]; 6] = letters.map(|row| {
+        let bytes = row.as_bytes();
+        std::array::from_fn(|at| match bytes[at] {
+            b'r' => Channel::Red,
+            b'g' => Channel::Green,
+            _ => Channel::Blue,
+        })
+    });
+    Cfa::XTrans(XTrans::new(rows).unwrap())
+}
+
+#[test]
+fn the_card_develops_a_mosaic_behind_xtrans_as_the_processor_does_in_each_way() {
+    let Some(gpu) = card_for_tests() else {
+        return;
+    };
+    let developer = Developer::new(gpu.device());
+    let sensor = sensor();
+    // Half as much light again: some of the scene is more than the sensor measures.
+    for cfa in [xtrans(), xtrans().shifted(1, 4)] {
+        let mosaic = seen(66, 48, cfa, 1.5);
+        for highlights in [Highlights::Clip, Highlights::Recover] {
+            for demosaic in Demosaic::ALL {
+                let how =
+                    Develop::with(&sensor, sensor.as_shot, 0.0, highlights, demosaic).unwrap();
+                let far = apart(&gpu, &developer, &mosaic, &sensor, &how);
+                assert!(far < CARD, "{demosaic:?} {highlights:?} {cfa:?}: {far}");
+            }
+        }
+    }
+}
+
+#[test]
+fn the_card_cuts_out_an_area_of_a_mosaic_behind_xtrans_as_the_processor_does() {
+    let Some(gpu) = card_for_tests() else {
+        return;
+    };
+    let developer = Developer::new(gpu.device());
+    // An area that begins within a period, of sizes that are not of whole cells.
+    let sensor = Sensor {
+        area: Some(Area {
+            left: 4,
+            top: 1,
+            width: 50,
+            height: 41,
+        }),
+        ..sensor()
+    };
+    let mosaic = seen(64, 48, xtrans(), 1.0);
+    for demosaic in Demosaic::ALL {
+        let how = Develop::as_shot(&sensor, demosaic).unwrap();
+        let far = apart(&gpu, &developer, &mosaic, &sensor, &how);
+        assert!(far < CARD, "{demosaic:?}: {far}");
+    }
 }

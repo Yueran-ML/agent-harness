@@ -9300,8 +9300,14 @@ with `stills`) are read with the same LibRaw by a source of the id `camera-raw`:
 codec `camera_raw`, of the size of the picture that is developed (its default crop), turned as
 its camera says, developed on the graphics card on a timeline with the settings of its clip as
 CinemaDNG is, and on the Photo page developed as its file says with the method of Menon,
-Andriani and Calvagno into linear light of BT.2020. The same patterns and compressions as of
-CinemaDNG are refused.
+Andriani and Calvagno into linear light of BT.2020. The same compressions as of CinemaDNG are
+refused, and the same patterns but X-Trans: a still behind Fujifilm's X-Trans pattern of six by
+six (a `.raf`, or a DNG of one) is read, and developed in two ways of the engine's own, on the
+card and on the processor alike: its `half` tier is a pixel of each three by three sites, a
+third of its width and of its height (as its `sizes` say), and its whole size (on the Photo
+page, and at `full` whatever the setting `debayer` says) is green weighed over four directions,
+then red and blue by their differences from it. A frame of CinemaDNG behind X-Trans is refused
+(`unsupported`).
 
 **How frames are read.** The timeline monitor and an export read camera raw through the same
 readers as every other media. A developed frame is kept by its media, the number of the frame,

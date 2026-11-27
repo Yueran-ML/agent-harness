@@ -27,7 +27,10 @@ pub enum Highlights {
     Recover,
 }
 
-/// How the two colours that a site lacks are made.
+/// How the two colours that a site lacks are made. Behind an X-Trans pattern the three are
+/// two: [`Demosaic::Superpixel`] is a pixel of each three by three sites, at a third of the
+/// width and of the height ([`demosaic::cells`]), and [`Demosaic::Directional`] and
+/// [`Demosaic::Menon`] are both [`demosaic::xtrans`], at the whole size.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Demosaic {
     /// A pixel of each period of the pattern, at half the width and half the height
@@ -45,12 +48,22 @@ impl Demosaic {
     /// The three, the fastest first.
     pub const ALL: [Demosaic; 3] = [Demosaic::Superpixel, Demosaic::Directional, Demosaic::Menon];
 
-    /// The width and the height of what it makes of a plane of a width and a height.
+    /// The width and the height of what it makes of a plane of a width and a height behind a
+    /// Bayer pattern.
     #[must_use]
     pub const fn size(self, width: usize, height: usize) -> (usize, usize) {
-        match self {
-            Self::Superpixel => (width / 2, height / 2),
-            Self::Directional | Self::Menon => (width, height),
+        self.size_behind(Cfa::Rggb, width, height)
+    }
+
+    /// The width and the height of what it makes of a plane of a width and a height behind a
+    /// pattern: of the superpixels, a half of each behind a Bayer pattern and a third behind
+    /// X-Trans (rounded down).
+    #[must_use]
+    pub const fn size_behind(self, cfa: Cfa, width: usize, height: usize) -> (usize, usize) {
+        match (self, cfa) {
+            (Self::Superpixel, Cfa::XTrans(_)) => (width / 3, height / 3),
+            (Self::Superpixel, _) => (width / 2, height / 2),
+            (Self::Directional | Self::Menon, _) => (width, height),
         }
     }
 }
@@ -204,7 +217,8 @@ pub fn area_of(mosaic: &Mosaic, sensor: &Sensor) -> Result<Area, RawError> {
             height: mosaic.height,
         });
     }
-    if area.width < 2 || area.height < 2 {
+    let period = mosaic.cfa.period();
+    if area.width < period || area.height < period {
         return Err(RawError::TooSmall {
             width: area.width,
             height: area.height,
@@ -263,15 +277,20 @@ fn about(plane: &Plane, gains: [f32; 3], x: usize, y: usize) -> Option<f32> {
     (count > 0).then(|| sum / f32::from(count))
 }
 
-/// A mosaic developed: [`linear`], [`balanced`], the demosaic that `develop` names, and its
-/// matrix. The picture is linear light in [`crate::WORKING`]: of the size of the area of the
-/// mosaic, or of half of it (the halves rounded down) by [`Demosaic::Superpixel`].
+/// A mosaic developed: [`linear`], [`balanced`], the demosaic that `develop` names (behind
+/// X-Trans, the one of [`Demosaic`] that stands for it), and its matrix. The picture is linear
+/// light in [`crate::WORKING`]: of the size of the area of the mosaic, or of half of it (the
+/// halves rounded down) by [`Demosaic::Superpixel`], of a third of it behind X-Trans
+/// ([`Demosaic::size_behind`]).
 ///
 /// # Errors
 /// As [`linear`].
 pub fn develop(mosaic: &Mosaic, sensor: &Sensor, develop: &Develop) -> Result<Developed, RawError> {
     let plane = balanced(&linear(mosaic, sensor)?, develop.gains, develop.highlights);
+    let xtrans = plane.cfa.xtrans().is_some();
     let mut picture = match develop.demosaic {
+        Demosaic::Superpixel if xtrans => demosaic::cells(&plane),
+        Demosaic::Directional | Demosaic::Menon if xtrans => demosaic::xtrans(&plane),
         Demosaic::Superpixel => demosaic::superpixel(&plane),
         Demosaic::Directional => demosaic::directional(&plane),
         Demosaic::Menon => demosaic::menon(&plane),

@@ -43,6 +43,7 @@ pub struct Info {
     pub dng_version: u32,
     pub raw_count: u32,
     pub pattern: [[i32; 2]; 8],
+    pub xtrans: [[i32; 6]; 6],
     pub cdesc: [u8; 8],
     pub has_mosaic: u32,
     pub has_other: u32,

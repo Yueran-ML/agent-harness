@@ -4,7 +4,7 @@
 //! None of these has run yet: they were written without a build (2026-11-24).
 
 use columbina_raw::colour::{self, Matrix};
-use columbina_raw::{Area, CameraColour, Cfa, SensorLevels};
+use columbina_raw::{Area, CameraColour, Cfa, Channel, SensorLevels, XTrans};
 
 use super::*;
 use crate::ffi::Info;
@@ -189,27 +189,89 @@ fn a_sensor_wider_than_a_sensor_is_is_refused_before_it_is_unpacked() {
     );
 }
 
+/// The layout of the X-Trans sensors from a site where a period begins, as the engine names
+/// it.
+fn xtrans() -> Cfa {
+    let letters = ["ggrggb", "ggbggr", "brgrbg", "ggbggr", "ggrggb", "rbgbrg"];
+    let rows: [[Channel; 6]; 6] = letters.map(|row| {
+        let bytes = row.as_bytes();
+        std::array::from_fn(|at| match bytes[at] {
+            b'r' => Channel::Red,
+            b'g' => Channel::Green,
+            _ => Channel::Blue,
+        })
+    });
+    Cfa::XTrans(XTrans::new(rows).unwrap())
+}
+
+/// The colours of the 36 sites of a pattern, row after row, as `CFAPattern` writes them and as
+/// `LibRaw`'s `COLOR` gives them of a sensor whose letters are `RGBG`: 0 red, 1 green, 2 blue.
+fn indices(cfa: Cfa) -> [[u8; 6]; 6] {
+    std::array::from_fn(|row| std::array::from_fn(|column| cfa.channel(column, row).index() as u8))
+}
+
+/// A DNG of 36 × 30 sites behind a pattern of X-Trans, whose samples count up from 100.
+fn counting_xtrans(cfa: Cfa) -> Dng {
+    let mut dng = Dng::plain(36, 30);
+    dng.samples = (0..36 * 30).map(|at| 100 + at as u16).collect();
+    dng.pattern = Some((6, 6, indices(cfa).concat()));
+    dng
+}
+
 #[test]
-fn an_x_trans_dng_is_refused_as_x_trans() {
-    let mut dng = counting();
-    dng.width = 36;
-    dng.samples = vec![1000; 36 * 24];
-    let row = [1, 1, 0, 1, 1, 2];
-    let other = [1, 1, 2, 1, 1, 0];
-    let lines = [
-        [1, 0, 1, 1, 2, 1],
-        row,
-        other,
-        [1, 2, 1, 1, 0, 1],
-        other,
-        row,
-    ];
-    dng.pattern = Some((6, 6, lines.concat()));
-    let error = read(dng.bytes()).unwrap_err();
-    assert!(
-        matches!(&error, LibRawError::Pattern(why) if why.contains("X-Trans")),
-        "{error:?}"
+fn an_x_trans_dng_is_read_as_its_mosaic_behind_the_pattern_that_it_says() {
+    for cfa in [xtrans(), xtrans().shifted(2, 3), xtrans().shifted(5, 0)] {
+        let dng = counting_xtrans(cfa);
+        let raw = read(dng.bytes()).unwrap();
+        assert_eq!((raw.mosaic.width, raw.mosaic.height), (36, 30));
+        assert_eq!(raw.mosaic.cfa, cfa);
+        assert_eq!(raw.mosaic.samples, dng.samples);
+        assert_eq!(raw.sensor.levels, SensorLevels::uniform(0.0, 4095.0));
+        assert_eq!(raw.sensor.area, None);
+        assert_eq!(raw.described.cfa, cfa);
+        assert_eq!(identify(dng.bytes()).unwrap().cfa, cfa);
+    }
+}
+
+#[test]
+fn the_pattern_of_an_x_trans_dng_within_its_crop_is_the_pattern_that_begins_at_the_crop() {
+    // Of a camera that is not Fujifilm's, LibRaw leaves a crop where the file says it: the
+    // pattern of the mosaic is from the first site of the visible area, and the developing
+    // shifts it to the first site of the crop.
+    let cfa = xtrans();
+    let mut dng = counting_xtrans(cfa);
+    dng.default_crop = Some([1, 4, 30, 24]);
+    let raw = read(dng.bytes()).unwrap();
+    assert_eq!(
+        raw.sensor.area,
+        Some(Area {
+            left: 1,
+            top: 4,
+            width: 30,
+            height: 24
+        })
     );
+    assert_eq!(raw.mosaic.cfa, cfa);
+    let plane = columbina_raw::develop::linear(&raw.mosaic, &raw.sensor).unwrap();
+    assert_eq!(plane.cfa, cfa.shifted(1, 4));
+    assert_ne!(plane.cfa, cfa);
+    assert_eq!(plane.values.len(), 30 * 24);
+    // Of Fujifilm's, LibRaw moves an edge of the crop that is not on a period of six to the
+    // next one, keeping the far edge (`adjust_margins`): the pattern within the crop begins
+    // as that of the whole.
+    dng.make = "FUJIFILM".to_owned();
+    let raw = read(dng.bytes()).unwrap();
+    assert_eq!(
+        raw.sensor.area,
+        Some(Area {
+            left: 6,
+            top: 6,
+            width: 25,
+            height: 22
+        })
+    );
+    let plane = columbina_raw::develop::linear(&raw.mosaic, &raw.sensor).unwrap();
+    assert_eq!(plane.cfa, cfa);
 }
 
 #[test]
@@ -305,6 +367,56 @@ fn what_is_not_a_bayer_mosaic_of_red_green_and_blue_is_refused_by_what_it_is() {
     let mut uneven = made();
     uneven.pattern[4] = [1, 0];
     assert!(matches!(cfa_of(&uneven), Err(LibRawError::Pattern(_))));
+}
+
+#[test]
+fn an_x_trans_pattern_is_read_by_the_letters_of_its_colours() {
+    let mut info = made();
+    info.filters = 9;
+    let cfa = xtrans().shifted(1, 2);
+    info.xtrans = indices(cfa).map(|row| row.map(i32::from));
+    assert_eq!(cfa_of(&info).unwrap(), cfa);
+    // A colour of no letter of red, green or blue.
+    info.xtrans[3][3] = 7;
+    assert!(matches!(cfa_of(&info), Err(LibRawError::Pattern(_))));
+}
+
+#[test]
+fn a_black_behind_x_trans_is_its_least_in_the_levels_and_the_rest_from_the_samples() {
+    let mut info = made();
+    info.filters = 9;
+    let cfa = xtrans();
+    info.xtrans = indices(cfa).map(|row| row.map(i32::from));
+    info.black = 100;
+    // One black for all: nothing is taken from the samples.
+    let (levels, excess) = levels_of(&info);
+    assert_eq!(levels, SensorLevels::uniform(100.0, 1000.0));
+    assert_eq!(excess, None);
+    // A black a colour: red, green, blue (the second green is not among the colours of X-Trans).
+    info.cblack[..4].copy_from_slice(&[1, 2, 3, 4]);
+    let (levels, excess) = levels_of(&info);
+    assert_eq!(levels, SensorLevels::uniform(101.0, 1000.0));
+    let excess = excess.unwrap();
+    assert_eq!((excess.rows, excess.columns), (6, 6));
+    for row in 0..6 {
+        for column in 0..6 {
+            let wanted = cfa.channel(column, row).index() as u32;
+            assert_eq!(excess.values[row * 6 + column], wanted, "{column} {row}");
+        }
+    }
+    // A pattern of four rows of one column besides: the two repeat together every twelve rows.
+    info.cblack[4] = 4;
+    info.cblack[5] = 1;
+    info.cblack[6..10].copy_from_slice(&[0, 5, 0, 5]);
+    let (levels, excess) = levels_of(&info);
+    assert_eq!(levels, SensorLevels::uniform(101.0, 1000.0));
+    let excess = excess.unwrap();
+    assert_eq!((excess.rows, excess.columns), (12, 6));
+    assert_eq!(excess.values[6 + 2], cfa.channel(2, 1).index() as u32 + 5);
+    assert_eq!(
+        excess.values[7 * 6 + 2],
+        cfa.channel(2, 1).index() as u32 + 5
+    );
 }
 
 #[test]

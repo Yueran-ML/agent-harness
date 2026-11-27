@@ -2,6 +2,8 @@ import { memo, useMemo, type DragEvent, type MouseEvent } from 'react';
 import { Flag, FlagOff } from 'lucide-react';
 import { useWords } from '../../app/locale';
 import type { Media, Photo, PhotoLabel } from '../engine';
+import { deformed } from './beauty/beauty';
+import './beauty/beauty.css';
 import { PHOTO_DRAG } from './library';
 import { PhotoPicture, type PhotoThumbnails } from './PhotoPicture';
 
@@ -15,6 +17,14 @@ export function LabelSwatch({ label, title }: { label: PhotoLabel; title: string
 function LiveMark() {
   const labels = useWords().label.studio.photoPage;
   return <span className="photo-live" title={labels.livePhoto} data-test="photo-live">{labels.live}</span>;
+}
+
+/** The mark of a deformed photo: its current version shows a reshape or a liquify layer (spec of 2026-11-27 §13.6.5). */
+function DeformedMark() {
+  const words = useWords();
+  const said = words.hint.studio.photoBeauty['Its faces or its body are reshaped, or it is liquified.'];
+  return <span className="photo-deformed" title={said} data-test="photo-deformed">
+    {words.label.studio.photoBeauty.Deformed}</span>;
 }
 
 /** What is marked on a photo: its flag, its stars and its colour label, each where it has one. */
@@ -64,6 +74,7 @@ export const PhotoCard = memo(function PhotoCard({ photo, media, picture, thumbn
       <span className="photo-card-name" title={name}>{name}</span>
       {versions > 1 && <span className="photo-card-versions" data-test="photo-versions">{`V${photo.version + 1}/${versions}`}</span>}
       {photo.live_video !== undefined && <LiveMark />}
+      {deformed(photo.versions[photo.version]) && <DeformedMark />}
       <PhotoMarks photo={photo} />
     </span>
   </li>;

@@ -465,6 +465,8 @@ impl Drawn {
                     at: dots.at,
                 })
                 .collect(),
+            // The rings and the ants are the engine's own, never a page's.
+            ..Marks::default()
         })
     }
 }

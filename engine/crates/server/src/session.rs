@@ -425,8 +425,10 @@ impl Engine {
         ));
         let scopes = Scopes::new(headless, Arc::clone(&graphics));
         let probe = Arc::new(Probe::new(Arc::clone(&graphics), luts.clone()));
-        // The pictures of photos, read once for the photo monitor and for what draws them apart.
+        // The pictures of photos, read once for the photo monitor and for what draws them apart;
+        // every drawer made with it reads the layers of photos from the project's pixel store.
         let library = crate::photo::Library::default();
+        library.use_pixels(Arc::clone(&pixels));
         let photos = Arc::new(crate::photo::Prober::new(
             Arc::clone(&graphics),
             library.clone(),

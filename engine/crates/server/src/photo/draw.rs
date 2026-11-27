@@ -185,8 +185,8 @@ pub struct Drawer {
     /// The pipeline of lens corrections, made the first time that a photo has them.
     lens: Option<columbina_compose::lens::LensPass>,
     /// The pixel store of the project whose photos it draws, which the layers of their versions
-    /// read ([`Drawer::set_pixels`]): until it is given one, an empty store of its own, of which
-    /// every layer is missing.
+    /// read (its library's, or [`Drawer::set_pixels`]): until it is given one, an empty store of
+    /// its own, of which every layer is missing.
     pixels: Arc<Store>,
     /// What the stacks of the versions drawn keep between draws.
     stack: StackCache,
@@ -413,9 +413,13 @@ pub fn pad_of(stages: &[&Stage], units: f32) -> u32 {
 
 impl Drawer {
     /// What draws photos on `gpu`, their pictures read through `library`, their LUTs from
-    /// `places`.
+    /// `places`, and the layers of their versions from the pixel store that `library` was given
+    /// (`Library::use_pixels`), else from an empty store of its own.
     #[must_use]
     pub fn new(gpu: Arc<Gpu>, library: Library, places: LutPlaces) -> Drawer {
+        let pixels = library
+            .pixels()
+            .unwrap_or_else(|| Arc::new(Store::in_memory()));
         Drawer {
             compositor: Compositor::new(Arc::clone(&gpu)),
             gpu,
@@ -423,7 +427,7 @@ impl Drawer {
             library,
             thumbnails: Vec::new(),
             lens: None,
-            pixels: Arc::new(Store::in_memory()),
+            pixels,
             stack: StackCache::default(),
             #[cfg(test)]
             drawn: 0,

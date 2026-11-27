@@ -284,11 +284,11 @@ fn on_layer(
     let (x, y) = (float(origin.0), float(origin.1));
     let [left, top, wide, high] = stroke::on_picture([x, y, x + width, y + height], &inverse);
     let first = (left.floor(), top.floor());
-    let side = |length: f64, from: f64, start: f64| {
+    let count_of = |length: f64, from: f64, start: f64| {
         let end = (start + length).ceil();
         u32::try_from(end_minus(end, from)).unwrap_or(0).min(16_384)
     };
-    let (columns, rows) = (side(wide, first.0, left), side(high, first.1, top));
+    let (columns, rows) = (count_of(wide, first.0, left), count_of(high, first.1, top));
     let mut samples = Plane::new(columns, rows, [0.0_f32; 4]);
     let mut shares = Plane::new(columns, rows, 0_u8);
     for row in 0..rows {

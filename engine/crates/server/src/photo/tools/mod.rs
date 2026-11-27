@@ -164,6 +164,10 @@ pub struct ToolContext<'a> {
 
 /// What a tool's answer changed.
 #[derive(Debug)]
+#[allow(
+    clippy::large_enum_variant,
+    reason = "a tool's answer is taken apart by the monitor as it is given, never kept"
+)]
 pub enum Changed {
     Nothing,
     /// Only what it draws changed.
@@ -188,13 +192,18 @@ pub enum Changed {
     },
 }
 
+/// What a commit works out off the monitor's thread ([`Commit::finish`]): a named type, as
+/// clippy's `type_complexity` counts the whole of it as too much for a field.
+pub type Finish =
+    Box<dyn FnOnce(&EngineParts) -> Result<Vec<serde_json::Value>, ToolRefusal> + Send>;
+
 /// What a finished stroke applies, worked out off the monitor's thread.
 pub struct Commit {
     /// Worked out off the monitor's thread: the ops (JSON) of the one transaction. It captures
     /// what it needs (staged digests, planes, `Arc<Gpu>` from `context.drawer.gpu()`);
     /// `EngineParts` gives the store, the prober (`parts.prober.with(|drawer| …)` for a draw or a
     /// card of its own), the AI runtime, the project's folder.
-    pub finish: Box<dyn FnOnce(&EngineParts) -> Result<Vec<serde_json::Value>, ToolRefusal> + Send>,
+    pub finish: Finish,
     /// What the stroke read, checked under the lock before the ops are applied (else `stale`).
     pub check: Box<dyn Fn(&columbina_model::Project) -> bool + Send>,
     /// What it staged, unstaged once the commit is applied or refused.

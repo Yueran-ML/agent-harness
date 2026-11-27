@@ -637,11 +637,11 @@ impl Stroke {
         Ok(Some(Staging { set, dirty }))
     }
 
-    /// The tile at `(column, row)` is `now` in the set: of those this stroke staged, the one it
-    /// replaced let go of, and `now` held where it is one this stroke staged.
-    fn owned(&mut self, column: u32, row: u32, now: Option<Digest>) {
+    /// The tile at `(column, row)` is `placed` in the set: of those this stroke staged, the one
+    /// it replaced let go of, and `placed` held where it is one this stroke staged.
+    fn owned(&mut self, column: u32, row: u32, placed: Option<Digest>) {
         let before = self.own.get(&(column, row)).copied();
-        if before == now {
+        if before == placed {
             return;
         }
         if let Some(old) = before {
@@ -649,10 +649,11 @@ impl Stroke {
             self.staged.release(old);
         }
         let of_base = self.base.get(column, row);
-        if let Some(new) = now.filter(|digest| digest.is_provisional() && Some(*digest) != of_base)
+        if let Some(fresh) =
+            placed.filter(|digest| digest.is_provisional() && Some(*digest) != of_base)
         {
-            self.own.insert((column, row), new);
-            self.staged.add(new);
+            self.own.insert((column, row), fresh);
+            self.staged.add(fresh);
         }
     }
 

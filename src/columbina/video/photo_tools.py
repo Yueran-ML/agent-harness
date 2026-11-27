@@ -131,7 +131,8 @@ _HINTS = {
     "stale": "the photo changed while the job ran, so nothing was applied: ask again",
     "not_yet": "this engine does not do it yet",
 }
-"""What a model can do about a refusal, by its reason, where there is more to say."""
+"""What a model can do about a refusal, by its reason or by what it names (the ``what`` of an
+``out_of_range`` of the engine), where there is more to say."""
 
 
 class PhotoError(Exception):
@@ -163,16 +164,23 @@ _FAILURES = (
 
 
 def _failing(error: Exception) -> ToolFailure:
-    """The failure that a tool tells of ``error``, with what to do about it where there is more."""
+    """The failure that a tool tells of ``error``, with what to do about it where there is more.
+
+    A refusal of the engine is told by its reason, and helped by what it names where that has
+    more to say: ``out_of_range`` names ``layer_locked``, ``layer_unique`` and the like.
+    """
+    hint: str | None = None
     if isinstance(error, EngineError):
-        reason = str((error.data or {}).get("reason", "engine"))
+        data = error.data or {}
+        reason = str(data.get("reason", "engine"))
+        hint = _HINTS.get(str(data.get("what")))
     elif isinstance(error, JobError):
         reason = error.reason
     elif isinstance(error, ValueError):
         reason = "photo"
     else:
         reason = type(error).__name__.removesuffix("Error") or "photo"
-    hint = _HINTS.get(reason)
+    hint = hint or _HINTS.get(reason)
     message = str(error) if hint is None else f"{error}; {hint}"
     return ToolFailure(message, code=f"VIDEO_{reason.upper()}")
 

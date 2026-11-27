@@ -469,7 +469,7 @@ fn healing_lays_the_corrected_source_in_by_the_mask() {
     let dest = plane(4, 1, |_, _| [0.5_f32, 0.5, 0.5, 1.0]);
     let source = plane(4, 1, |_, _| [0.25_f32, 0.25, 0.25, 1.0]);
     let mask = plane(4, 1, |x, _| [0_u8, 255, 255, 0][x as usize]);
-    let correction = vec![[0.125_f32, 0.125, 0.125, 0.0]; 4];
+    let correction = [[0.125_f32, 0.125, 0.125, 0.0]; 4];
     let out = heal::laid(&dest, &source, &correction, &mask);
     assert_eq!(out.data[0], dest.data[0], "nothing where the mask is 0");
     assert_eq!(out.data[3], dest.data[3]);

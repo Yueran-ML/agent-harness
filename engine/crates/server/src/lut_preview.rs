@@ -126,12 +126,14 @@ impl Request {
                 format!("{name:?} is not a LUT named relative to the folders of LUTs"),
             ));
         }
-        // A photo is on no timeline: its LUTs are previewed with `photo`.
-        if request
-            .frame
-            .as_ref()
-            .is_some_and(|on| matches!(on.grade, GradeTarget::Photo { .. }))
-        {
+        // A photo, and an adjustment layer of one, is on no timeline: the LUTs of a photo are
+        // previewed with `photo`.
+        if request.frame.as_ref().is_some_and(|on| {
+            matches!(
+                on.grade,
+                GradeTarget::Photo { .. } | GradeTarget::Layer { .. }
+            )
+        }) {
             return Err(Fault::photo_not_drawn());
         }
         if request.frame.is_some() && request.photo.is_some() {
@@ -402,6 +404,17 @@ mod tests {
         assert_eq!(
             reason(r#"{"luts": ["a.cube"], "photo": {"photo": "p1"}}"#),
             None
+        );
+    }
+
+    #[test]
+    fn a_preview_on_a_frame_of_the_grade_of_an_adjustment_layer_is_refused_as_one_of_a_photo() {
+        assert_eq!(
+            reason(
+                r#"{"luts": ["a.cube"], "frame": {"timeline": "t1", "frame": 0,
+                    "grade": {"level": "layer", "photo": "p1", "layer": "y5"}, "node": "n1"}}"#
+            ),
+            Some(json!("photo_not_drawn"))
         );
     }
 

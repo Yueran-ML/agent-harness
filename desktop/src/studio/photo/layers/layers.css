@@ -1,0 +1,260 @@
+/* --- The Layers panel of the Photo page, beside the albums and the presets (photo plan P17). Theme tokens only. */
+.photo-layers {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--s1);
+  padding: var(--s2);
+  background: var(--ink-1);
+}
+
+/* The blend mode and the opacity of the layer chosen, and Copy and Paste of layers. */
+.photo-layers-head {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s1);
+}
+
+.photo-layers-blend {
+  width: auto;
+  min-width: 0;
+  max-width: 128px;
+  min-height: 26px;
+  padding: 0 var(--s1);
+  font-size: var(--text-caption);
+}
+
+.photo-layers-opacity {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+.photo-layers-opacity input[type='range'] {
+  width: 84px;
+  accent-color: var(--accent);
+}
+
+.photo-layers-percent {
+  min-width: 3.5em;
+  font-size: var(--text-caption);
+  font-variant-numeric: tabular-nums;
+  color: var(--moon-1);
+  text-align: right;
+}
+
+.photo-layers-note, .photo-layers-empty {
+  flex: none;
+  margin: 0;
+  color: var(--moon-2);
+}
+
+.photo-layers-note {
+  padding: 4px var(--s2);
+  border-radius: var(--r1);
+  background: var(--warn-wash);
+  color: var(--moon-0);
+}
+
+/* The layers from the top down. */
+.photo-layers-list {
+  flex: 1;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  overflow: auto;
+}
+
+.photo-layer-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 34px;
+  padding: 2px 4px 2px 0;
+  border-radius: var(--r1);
+  font-size: var(--text-caption);
+  color: var(--moon-1);
+  cursor: default;
+}
+
+.photo-layer-row:hover {
+  background: var(--ink-2);
+}
+
+.photo-layer-row[aria-selected='true'] {
+  background: var(--accent-soft);
+  color: var(--moon-0);
+}
+
+.photo-layer-row:focus-visible {
+  outline: 1px solid var(--accent);
+  outline-offset: -1px;
+}
+
+.photo-layer-row[data-hidden] .photo-layer-thumb, .photo-layer-row[data-hidden] .photo-layer-words {
+  opacity: 0.5;
+}
+
+/* Where a layer dragged over a row goes: a line at its top or at its bottom. */
+.photo-layer-row[data-drop]::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 2px;
+  background: var(--accent);
+  pointer-events: none;
+}
+
+.photo-layer-row[data-drop='above']::after {
+  top: -1px;
+}
+
+.photo-layer-row[data-drop='below']::after {
+  bottom: -1px;
+}
+
+.photo-layer-row[data-kind='grade'] {
+  font-weight: 600;
+}
+
+.photo-layer-toggle {
+  flex: none;
+  width: 22px;
+  height: 22px;
+}
+
+.photo-layer-toggle[aria-pressed='false'] {
+  color: var(--moon-3);
+}
+
+.photo-layer-row[data-locked] .photo-layer-lock {
+  color: var(--accent-text);
+}
+
+/* The thumbnail of a layer, the icon of its kind where the engine draws none, and that of its mask. */
+.photo-layer-thumb, .photo-layer-mask {
+  flex: none;
+  width: 32px;
+  height: 24px;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  border-radius: 2px;
+  border: 1px solid var(--line);
+  background: var(--ink-0);
+  color: var(--moon-2);
+}
+
+.photo-layer-thumb img, .photo-layer-mask img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.photo-layer-mask {
+  width: 24px;
+}
+
+.photo-layer-mask[data-off] {
+  opacity: 0.5;
+  border-color: var(--bad);
+}
+
+.photo-layer-words {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  line-height: 1.2;
+}
+
+.photo-layer-name, .photo-layer-kind {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.photo-layer-kind {
+  color: var(--moon-2);
+  font-weight: 400;
+}
+
+.photo-layer-name-field {
+  min-height: 22px;
+  padding: 0 var(--s1);
+  font-size: var(--text-caption);
+}
+
+/* The buttons that make, mask, duplicate, merge, flatten and delete layers. */
+.photo-layers-tools {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px;
+  padding-top: var(--s1);
+  box-shadow: inset 0 1px 0 var(--line);
+}
+
+.photo-layers-split {
+  width: 1px;
+  height: 18px;
+  margin: 0 2px;
+  background: var(--line-strong);
+}
+
+/* The Photo tab on the node of an adjustment layer: the line that names the layer, and Open in Color page. */
+.photo-basic-layer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s1) var(--s2);
+  margin: 0 0 var(--s2);
+  padding: var(--s1) var(--s2);
+  border-radius: var(--r1);
+  background: var(--accent-wash);
+  color: var(--moon-0);
+  font-size: var(--text-caption);
+}
+
+.photo-basic-layer p {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+}
+
+/* The Color page on the grade of an adjustment layer: the line above the node editor that names the layer (clear of the button
+   that enlarges the editor, at its top right). */
+.color-layer-line {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  margin: 0;
+  padding: 4px 40px 4px var(--s3);
+  background: var(--accent-wash);
+  color: var(--moon-0);
+  box-shadow: inset 0 -1px 0 var(--line);
+}
+
+.color-layer-line span {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.color-layer-line .btn {
+  flex: none;
+  min-height: 22px;
+  padding: 0 var(--s2);
+  font-size: var(--text-caption);
+}

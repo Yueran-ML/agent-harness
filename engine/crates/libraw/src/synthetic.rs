@@ -1,8 +1,10 @@
 //! Small DNGs written in Rust, for the tests of this crate and of those that read raw files
 //! through it (the frames of `CinemaDNG`, the raw files of photographs): a mosaic behind a Bayer
-//! pattern (or another that a test writes in `pattern`, as X-Trans of six by six),
-//! uncompressed, in 16 bits, in the first directory of a TIFF of Intel's order, with the tags of
-//! DNG that a test asks for. No camera wrote them, and they hold nothing that is not said here.
+//! pattern (or another that a test writes in `pattern`, as X-Trans of six by six; or, where a
+//! test asks for a linear DNG, three samples a pixel), uncompressed, in 16 bits, in the first
+//! directory of a TIFF of Intel's order, with the tags of DNG that a test asks for, and a
+//! directory of EXIF after the samples where a test says what it holds ([`Exif`]). No camera
+//! wrote them, and they hold nothing that is not said here.
 //!
 //! `LibRaw` refuses a picture of less than 22 sites either way, so that a test's mosaic is at
 //! least that.
@@ -25,6 +27,25 @@ const SRATIONAL: u16 = 10;
 
 /// What a rational of a test is written over.
 const DENOMINATOR: i32 = 10_000;
+
+/// The tag of the first directory that points to the directory of EXIF (`ExifIFD`).
+const EXIF_IFD: u16 = 34665;
+
+/// What the directory of EXIF of a DNG says of the lens and of the shot, each where it is some;
+/// no such directory is written where all are none.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Exif {
+    /// `LensModel` (42036).
+    pub lens: Option<String>,
+    /// `LensMake` (42035).
+    pub lens_make: Option<String>,
+    /// `FocalLength` (37386), in millimetres.
+    pub focal_length: Option<f64>,
+    /// `FocalLengthIn35mmFilm` (41989), in millimetres.
+    pub focal_35: Option<u16>,
+    /// `FNumber` (33437).
+    pub aperture: Option<f64>,
+}
 
 /// A DNG to be written: its mosaic and the tags that it says.
 #[derive(Clone, Debug, PartialEq)]
@@ -71,6 +92,12 @@ pub struct Dng {
     pub make: String,
     /// `Model`.
     pub model: String,
+    /// Written as a linear DNG (`PhotometricInterpretation` 34892): three samples a pixel, red,
+    /// green and blue, so `3 · width · height` samples, and no pattern (`cfa` and `pattern` are
+    /// not written).
+    pub linear: bool,
+    /// What its directory of EXIF says.
+    pub exif: Exif,
 }
 
 impl Dng {
@@ -100,21 +127,25 @@ impl Dng {
             reel: None,
             make: "Columbina".to_owned(),
             model: "Synthetic".to_owned(),
+            linear: false,
+            exif: Exif::default(),
         }
     }
 
-    /// Its bytes: a TIFF of Intel's order whose one directory holds the tags and points to one
-    /// strip of the samples.
+    /// Its bytes: a TIFF of Intel's order whose first directory holds the tags and points to one
+    /// strip of the samples, and, where its EXIF says anything, to a directory of EXIF after them.
     #[must_use]
     pub fn bytes(&self) -> Vec<u8> {
         let mut tags = self.tags();
         tags.sort_by_key(|tag| tag.number);
-        // The header, the directory, then the values of more than four bytes, then the strip.
+        // The header, the directory, then the values of more than four bytes, then the strip,
+        // then the directory of EXIF and its values.
         let directory = 8_u32;
         let after = directory + 2 + 12 * tags.len() as u32 + 4;
         let mut values = Vec::new();
         let mut entries = Vec::new();
         let mut strip_entry = None;
+        let mut exif_entry = None;
         for (at, tag) in tags.iter().enumerate() {
             let mut entry = Vec::with_capacity(12);
             entry.extend_from_slice(&tag.number.to_le_bytes());
@@ -123,6 +154,10 @@ impl Dng {
             if tag.number == 273 {
                 // StripOffsets: filled once the strip's place is known.
                 strip_entry = Some(at);
+                entry.extend_from_slice(&[0; 4]);
+            } else if tag.number == EXIF_IFD {
+                // Filled once the place of the directory of EXIF is known.
+                exif_entry = Some(at);
                 entry.extend_from_slice(&[0; 4]);
             } else if tag.bytes.len() <= 4 {
                 let mut inline = tag.bytes.clone();
@@ -142,6 +177,11 @@ impl Dng {
         if let Some(at) = strip_entry {
             entries[at][8..12].copy_from_slice(&strip.to_le_bytes());
         }
+        // After the samples, which are of two bytes each: on a word, as TIFF wants a directory.
+        let exif = strip + self.samples.len() as u32 * 2;
+        if let Some(at) = exif_entry {
+            entries[at][8..12].copy_from_slice(&exif.to_le_bytes());
+        }
         let mut out = Vec::new();
         out.extend_from_slice(b"II");
         out.extend_from_slice(&42_u16.to_le_bytes());
@@ -155,24 +195,53 @@ impl Dng {
         for sample in &self.samples {
             out.extend_from_slice(&sample.to_le_bytes());
         }
+        if exif_entry.is_some() {
+            out.extend_from_slice(&directory_of(&self.exif_tags(), exif));
+        }
         out
+    }
+
+    /// The tags of its directory of EXIF, in their order; none where its EXIF says nothing.
+    fn exif_tags(&self) -> Vec<Tag> {
+        let exif = &self.exif;
+        let mut tags = Vec::new();
+        if let Some(number) = exif.aperture {
+            tags.push(rational(33437, &[number]));
+        }
+        if let Some(millimetres) = exif.focal_length {
+            tags.push(rational(37386, &[millimetres]));
+        }
+        if let Some(film) = exif.focal_35 {
+            tags.push(short(41989, &[film]));
+        }
+        if let Some(maker) = &exif.lens_make {
+            tags.push(ascii(42035, maker));
+        }
+        if let Some(lens) = &exif.lens {
+            tags.push(ascii(42036, lens));
+        }
+        tags.sort_by_key(|tag| tag.number);
+        tags
     }
 
     /// The tags that it says, in no order.
     fn tags(&self) -> Vec<Tag> {
         let strip_bytes = self.samples.len() as u32 * 2;
+        // A linear DNG: red, green and blue at each pixel; else a mosaic, one sample a site.
+        let bits: &[u16] = if self.linear { &[16, 16, 16] } else { &[16] };
+        let (photometric, samples): (u16, u16) = if self.linear { (34892, 3) } else { (32803, 1) };
         let mut tags = vec![
             long(254, &[0]),
             long(256, &[self.width]),
             long(257, &[self.height]),
-            short(258, &[16]),
+            short(258, bits),
             short(259, &[1]),
-            short(262, &[32803]),
+            short(262, &[photometric]),
             ascii(271, &self.make),
             ascii(272, &self.model),
             long(273, &[0]),
             short(274, &[self.orientation]),
-            short(277, &[1]),
+            short(277, &[samples]),
             long(278, &[self.height]),
             long(279, &[strip_bytes]),
             short(284, &[1]),
@@ -182,12 +251,18 @@ impl Dng {
             long(50714, &[self.black]),
             long(50717, &[self.white]),
         ];
-        if let Some((rows, columns, colours)) = &self.pattern {
-            tags.push(short(33421, &[*rows, *columns]));
-            tags.push(byte(33422, colours));
-        } else {
-            tags.push(short(33421, &[2, 2]));
-            tags.push(byte(33422, &self.cfa));
+        // A linear DNG has no pattern of filters.
+        if !self.linear {
+            if let Some((rows, columns, colours)) = &self.pattern {
+                tags.push(short(33421, &[*rows, *columns]));
+                tags.push(byte(33422, colours));
+            } else {
+                tags.push(short(33421, &[2, 2]));
+                tags.push(byte(33422, &self.cfa));
+            }
+        }
+        if self.exif != Exif::default() {
+            tags.push(long(EXIF_IFD, &[0]));
         }
         if let Some((matrix, illuminant)) = &self.matrix_1 {
             tags.push(srational(50721, &matrix.concat()));
@@ -232,6 +307,36 @@ impl Dng {
         }
         tags
     }
+}
+
+/// A directory of TIFF that begins at `at` of the file: its count, its entries in the order given,
+/// the offset of no next one, then the values of more than four bytes that its entries point to,
+/// each begun on a word.
+fn directory_of(tags: &[Tag], at: u32) -> Vec<u8> {
+    let after = at + 2 + 12 * tags.len() as u32 + 4;
+    let mut values = Vec::new();
+    let mut out = Vec::new();
+    out.extend_from_slice(&(tags.len() as u16).to_le_bytes());
+    for tag in tags {
+        out.extend_from_slice(&tag.number.to_le_bytes());
+        out.extend_from_slice(&tag.kind.to_le_bytes());
+        out.extend_from_slice(&tag.count.to_le_bytes());
+        if tag.bytes.len() <= 4 {
+            let mut inline = tag.bytes.clone();
+            inline.resize(4, 0);
+            out.extend_from_slice(&inline);
+        } else {
+            let offset = after + values.len() as u32;
+            out.extend_from_slice(&offset.to_le_bytes());
+            values.extend_from_slice(&tag.bytes);
+            if values.len() % 2 == 1 {
+                values.push(0);
+            }
+        }
+    }
+    out.extend_from_slice(&0_u32.to_le_bytes());
+    out.extend_from_slice(&values);
+    out
 }
 
 fn byte(number: u16, values: &[u8]) -> Tag {

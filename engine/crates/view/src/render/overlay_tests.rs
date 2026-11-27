@@ -1,7 +1,15 @@
+// Values of these tests that are guesses until they are run:
+//
+// | test                                               | guessed                                |
+// |----------------------------------------------------|----------------------------------------|
+// | the_rings_and_the_ants_of_a_tool_are_drawn_on_...  | the pixels looked at: x 80, 82, 84 of  |
+// |                                                    | row 60 (the ring), x 12, 16, 20 of row |
+// |                                                    | 90 and x 12 of row 93 (the ants)       |
+
 use super::tests::{draw_using, gpu, halves_using, near_mapped};
 use super::Painter;
 use crate::display::{mapping, Content, HdrTransfer, Output};
-use crate::marks::{DotKind, Dots, Marks};
+use crate::marks::{DotKind, Dots, Marks, Ring};
 use crate::window_overlay::render::OverlayPainter;
 use crate::window_overlay::{Affine, Bezier, Shape, ShapeKind, Style, WindowOverlay};
 use crate::Viewport;
@@ -1037,6 +1045,7 @@ fn the_marks_of_a_page_are_drawn_light_over_dark_on_the_picture_and_not_on_its_b
             },
         ],
         shade: None,
+        ..Marks::default()
     };
     assert!(marks.fits(map));
     let overlay_painter = OverlayPainter::new(&gpu.device, wgpu::TextureFormat::Bgra8Unorm);
@@ -1066,5 +1075,62 @@ fn the_marks_of_a_page_are_drawn_light_over_dark_on_the_picture_and_not_on_its_b
         before,
         draw_using(&gpu, size, |v| painter.draw_mapped(v, size, 0, Some(map))),
         "sampling the composed texture again contains no marks"
+    );
+}
+
+#[test]
+fn the_rings_and_the_ants_of_a_tool_are_drawn_on_the_picture() {
+    let Some(gpu) = gpu() else { return };
+    let frame = source(&gpu);
+    let size = (120, 120);
+    // The picture of 120 by 80 lies 20 pixels down, a pixel of it a pixel of the view.
+    let map = Viewport::Fit.map(size, (120, 80), 0).unwrap();
+    let mut painter = Painter::new(&gpu.device, &gpu.queue, wgpu::TextureFormat::Bgra8Unorm);
+    painter.use_texture(&frame).unwrap();
+    let before = draw_using(&gpu, size, |v| painter.draw_mapped(v, size, 0, Some(map)));
+    let marks = Marks {
+        picture: (120, 80),
+        rings: vec![Ring {
+            centre: [60.5, 40.5],
+            radius: 20.0,
+        }],
+        ants: vec![vec![
+            [10.0, 70.5],
+            [110.0, 70.5],
+            [110.0, 75.5],
+            [10.0, 75.5],
+        ]],
+        ..Marks::default()
+    };
+    assert!(marks.fits(map));
+    let overlay_painter = OverlayPainter::new(&gpu.device, wgpu::TextureFormat::Bgra8Unorm);
+    let drawn = draw_using(&gpu, size, |target| {
+        painter.draw_mapped_with(target, size, 0, Some(map), |encoder| {
+            overlay_painter.encode_marks(&gpu.device, encoder, target, &marks, map, Output::Sdr);
+        })
+    });
+    let at = |x: usize, y: usize| y * 120 + x;
+    // The ring about the centre of the pixel (60, 60): white where it runs, darkened just beside
+    // it, and the picture within it and beyond.
+    assert_eq!(drawn[at(80, 60)], [255; 3], "the ring is white");
+    assert!(
+        drawn[at(82, 60)][2] < before[at(82, 60)][2],
+        "the ring has a dark edge"
+    );
+    assert_eq!(
+        drawn[at(60, 60)],
+        before[at(60, 60)],
+        "within it is the image"
+    );
+    assert_eq!(drawn[at(84, 60)], before[at(84, 60)], "beyond is the image");
+    // The ants along the row 90 from its tenth pixel: four pixels light, four dark, and so on;
+    // and nothing dark beside them.
+    assert_eq!(drawn[at(12, 90)], [255; 3], "the first dash is light");
+    assert_eq!(drawn[at(16, 90)], [0; 3], "the next is dark");
+    assert_eq!(drawn[at(20, 90)], [255; 3], "and the next light again");
+    assert_eq!(
+        drawn[at(12, 93)],
+        before[at(12, 93)],
+        "beside them is the image"
     );
 }

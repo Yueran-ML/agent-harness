@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Check, FlipHorizontal2, FlipVertical2, Keyboard, RectangleHorizontal, RotateCcw, RotateCcwSquare, RotateCwSquare, Ruler } from 'lucide-react';
+import {
+  Check, FlipHorizontal2, FlipVertical2, Keyboard, RectangleHorizontal, RotateCcw, RotateCcwSquare, RotateCwSquare, Ruler, TriangleAlert,
+} from 'lucide-react';
 import { useWords } from '../../app/locale';
 import type { EngineBridge } from '../../bridge';
 import {
@@ -12,6 +14,7 @@ import {
   ASPECTS, boxOf, clampAngle, cropOf, cropOverlay, cursorOf, fittedBox, flippedFrame, GRIP_PX, gripOf, inscribedBox, levelledAngle,
   movedBox, pictureOf, ratioOf, resizedBox, shownScale, swappedFor, turnedFrame, type Aspect, type Handle, type Point, type Size,
 } from './crop';
+import { turnsMoveBitmaps } from './lens';
 import { uprightSize } from './library';
 
 /** A drag on the picture while the crop tool is on: of the box, by a handle or whole, or of a line along a horizon. */
@@ -40,6 +43,11 @@ export interface CropTool {
   /** Leave the tool keeping what was done, or giving the photo back the frame that it had as the tool was opened on it. */
   apply: () => void;
   cancel: () => void;
+  /**
+   * Whether its turns and flips move the picture under the painted layers, masks or selection of the current version, which stay
+   * where they are (spec §14.4.3): it holds some, and its lens Transform, made in the orientation shown, is not at rest.
+   */
+  moves: boolean;
 }
 
 const sameFrame = (a: PhotoFrame, b: PhotoFrame) => JSON.stringify(a) === JSON.stringify(b);
@@ -345,6 +353,7 @@ export function useCropTool({ bridge, session, revision, native, on, photo, pict
     flip: axis => change((from, shape) => flippedFrame(from, shape, axis)),
     reset: () => change(() => wholeFrame()),
     apply, cancel,
+    moves: photo !== null && turnsMoveBitmaps(photo.versions[photo.version]),
   };
 }
 
@@ -366,6 +375,8 @@ export function CropPanel({ tool }: { tool: CropTool }) {
   const words = useWords();
   const labels = words.label.studio.photoPage.crop;
   const said = words.hint.studio.photoPage;
+  // Where a turn or a flip moves the picture under painted layers, masks or the selection, which stay where they are.
+  const moved = words.hint.studio.lens['Painted layers, masks and the selection stay where they are while the picture under them moves.'];
   const [width, setWidth] = useState(String(tool.custom[0]));
   const [height, setHeight] = useState(String(tool.custom[1]));
   useEffect(() => { setWidth(String(tool.custom[0])); setHeight(String(tool.custom[1])); }, [tool.custom[0], tool.custom[1]]);
@@ -417,6 +428,9 @@ export function CropPanel({ tool }: { tool: CropTool }) {
       onClick={() => tool.flip('horizontal')} data-test="crop-flip-horizontal"><FlipHorizontal2 size={14} aria-hidden="true" /></button>
     <button type="button" className="icon-btn" aria-label={labels.flipVertical} title={labels.flipVertical} disabled={disabled}
       onClick={() => tool.flip('vertical')} data-test="crop-flip-vertical"><FlipVertical2 size={14} aria-hidden="true" /></button>
+    {tool.moves && <span className="photo-keys" title={moved} data-test="crop-moved-hint">
+      <TriangleAlert size={14} aria-hidden="true" /><span className="sr-only">{moved}</span>
+    </span>}
     <button type="button" className="icon-btn" aria-label={labels.reset} title={labels.reset} disabled={disabled} onClick={tool.reset}
       data-test="crop-reset"><RotateCcw size={14} aria-hidden="true" /></button>
     <span className="photo-gap" />

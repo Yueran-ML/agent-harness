@@ -18,6 +18,12 @@ import type { GradeLevel } from './clips';
 import { applyPrior, collapseGroups, defaultNodeOf, pageKey, pasteGrade, targetOf, withDefaultNode, type DefaultNode } from './nodeEdits';
 import { useGradeEditing, type GradeEditing } from './useGradeEditing';
 
+/** The grade that the page shows of a photo: that of its adjustment layer `layer` where one is named, else that of its current version. */
+function photosTarget(photo: string | null, layer: string | null): Target | null {
+  if (photo === null) return null;
+  return layer === null ? { level: 'photo', photo } : { level: 'layer', photo, layer };
+}
+
 export interface ColorPageGrades {
   /** The grade that the node editor shows, as the engine names it; null where there is none. */
   target: Target | null;
@@ -60,13 +66,13 @@ export function useColorPageGrades({ bridge, revision, session, area, level, tim
   /**
    * Where the page grades photos (Resolve 21): the photo whose grade is shown, and those chosen in the strip, in place of the clips.
    * Its grade is the one shown; = and - do nothing, and Ctrl+C and Ctrl+V copy and paste grades between photos, each photo keeping
-   * its own node of the Photo tab (`keep_photo_node`).
+   * its own node of the Photo tab (`keep_photo_node`). Where `layer` names an adjustment layer of the current photo, the grade shown is
+   * that layer's (`{"level": "layer"}`): it is the one copied, and the one that the current photo's paste goes to.
    */
-  photos?: { current: string | null; chosen: ReadonlySet<string> } | null;
+  photos?: { current: string | null; chosen: ReadonlySet<string>; layer?: string | null } | null;
 }): ColorPageGrades {
   const labels = useWords().label.studio.colorPage.nodeMenu;
-  const target: Target | null = photos !== null ? (photos.current === null ? null : { level: 'photo', photo: photos.current })
-    : targetOf(level, timeline, current);
+  const target: Target | null = photos !== null ? photosTarget(photos.current, photos.layer ?? null) : targetOf(level, timeline, current);
   const stable = useMemo(() => target, [JSON.stringify(target)]);
   const found = defaultNodeOf(grade, stable, nextId);
   const defaultNode = useMemo(() => found, [JSON.stringify(found)]);
@@ -97,13 +103,16 @@ export function useColorPageGrades({ bridge, revision, session, area, level, tim
       if (state.photos !== null) {
         // Of photos: whole grades copied from the current photo and pasted onto those chosen, where the strip has the focus.
         const shown = state.photos.current;
+        const layer = state.photos.layer ?? null;
         if (command.kind === 'prior' || state.area !== 'thumbnails' || shown === null) return;
         event.preventDefault();
-        if (command.kind === 'copy') { copied.current = { level: 'photo', photo: shown }; return; }
+        if (command.kind === 'copy') { copied.current = photosTarget(shown, layer); return; }
         if (copied.current === null) return;
         const onto = state.photos.chosen.has(shown) ? [...state.photos.chosen] : [shown];
-        // The Color page never changes the node of the Photo tab (Resolve 21): each photo keeps its own sliders.
-        state.editing.run(pasteGrade(copied.current, onto.map((photo): Target => ({ level: 'photo', photo })), true));
+        // The Color page never changes the node of the Photo tab (Resolve 21): each photo keeps its own sliders. The current photo
+        // takes the paste on the grade shown of it, its adjustment layer's where that is shown.
+        state.editing.run(pasteGrade(copied.current, onto.map((photo): Target => (photo === shown && layer !== null
+          ? { level: 'layer', photo, layer } : { level: 'photo', photo })), true));
         return;
       }
       if (state.timeline === null) return;

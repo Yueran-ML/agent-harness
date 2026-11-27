@@ -64,6 +64,25 @@ pub struct Transform {
     pub scale: f64,
     /// How much wider (more than 0) or higher the picture is made: from -1 to 1.
     pub aspect: f64,
+    /// Which mode of Upright set its numbers last, or none: told, not used. Written only where
+    /// there is one, and may be left out, as none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub upright: Option<Upright>,
+}
+
+/// A mode of Upright, as Lightroom's Transform panel has them: the picture levelled, its upright
+/// lines made upright, both, or as much of either as looks balanced.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Upright {
+    /// Level and upright, each held to half its range: a balanced look.
+    Auto,
+    /// Turned so that its level lines are level.
+    Level,
+    /// Turned and corrected so that its upright lines are upright.
+    Vertical,
+    /// Its upright and its level lines both corrected.
+    Full,
 }
 
 impl Default for Transform {
@@ -75,15 +94,20 @@ impl Default for Transform {
             rotate: 0.0,
             scale: 1.0,
             aspect: 0.0,
+            upright: None,
         }
     }
 }
 
 impl Transform {
-    /// Whether it leaves the picture as it is.
+    /// Whether it leaves the picture as it is: its five numbers, whichever mode of Upright set
+    /// them.
     #[must_use]
     pub fn is_identity(&self) -> bool {
-        *self == Transform::default()
+        Transform {
+            upright: None,
+            ..*self
+        } == Transform::default()
     }
 }
 
@@ -109,6 +133,10 @@ pub struct Lens {
     pub manual_vignetting: f64,
     /// The Transform of the perspective.
     pub transform: Transform,
+    /// Constrain Crop: the corrected picture made as large as it must be that no edge of nothing
+    /// shows. False unless set; a lens written before it was known is read so.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub constrain: bool,
 }
 
 impl Default for Lens {
@@ -122,13 +150,22 @@ impl Default for Lens {
             manual_distortion: 0.0,
             manual_vignetting: 0.0,
             transform: Transform::default(),
+            constrain: false,
         }
     }
 }
 
+#[allow(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "serde's skip_serializing_if passes the field by reference"
+)]
+fn is_false(value: &bool) -> bool {
+    !*value
+}
+
 impl Lens {
     /// Whether it changes no pixel whatever profile is found: no profile, or amounts of 0, and
-    /// nothing of one's own.
+    /// nothing of one's own (whether it constrains the crop or not).
     #[must_use]
     pub fn is_identity(&self) -> bool {
         let unprofiled = self.profile == LensProfile::None

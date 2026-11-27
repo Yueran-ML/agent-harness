@@ -58,6 +58,7 @@ fn studio() -> Project {
                     exposure: Some(0.25),
                     ..BasicChange::default()
                 },
+                layer: None,
             }],
             "test",
         )
@@ -193,6 +194,10 @@ fn copied(project: &Project, id: &str) -> Settings {
         grade: Some(look.grade.without_photo_node()),
         preset: Some(look.preset.clone()),
         raw: Some(look.raw.clone()),
+        lens: None,
+        effects: None,
+        beauty: None,
+        reshape: None,
         rating: Some(photo.rating),
         flag: Some(photo.flag),
         label: Some(photo.label),
@@ -398,6 +403,10 @@ fn reset_settings_take_the_photo_back_to_where_nobody_touched_it_but_its_node_of
         grade: Some(Grade::default()),
         preset: Some(None),
         raw: Some(None),
+        lens: None,
+        effects: None,
+        beauty: None,
+        reshape: None,
         rating: Some(0),
         flag: Some(Flag::None),
         label: Some(None),
@@ -455,6 +464,7 @@ fn the_last_preset_taken_away_alone_puts_back_what_it_changed() {
                 temperature: Some(1.0),
                 ..BasicChange::default()
             },
+            layer: None,
         },
     )
     .unwrap();

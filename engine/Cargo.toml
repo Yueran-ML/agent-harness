@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/model", "crates/store", "crates/server", "crates/media", "crates/view", "crates/compose", "crates/lut", "crates/ocio", "crates/track", "crates/audio", "crates/stretch", "crates/interchange", "crates/sync", "crates/cache", "crates/raw", "crates/libraw"]
+members = ["crates/model", "crates/store", "crates/server", "crates/media", "crates/view", "crates/compose", "crates/lut", "crates/ocio", "crates/track", "crates/audio", "crates/stretch", "crates/interchange", "crates/sync", "crates/cache", "crates/raw", "crates/libraw", "crates/pixels", "crates/infer", "crates/retouch", "crates/warp"]
 
 [workspace.package]
 edition = "2021"
@@ -55,12 +55,18 @@ cosmic-text = "=0.19.0"
 wgpu = { version = "=30.0.1", default-features = false, features = ["std", "parking_lot", "wgsl"] }
 raw-window-handle = "=0.6.2"
 pollster = "=0.4.0"
+# The window of the view (crates/view) and what it is told of the mouse, of a pen and of a touch
+# (`Input_Pointer`); and DXGI, which says how much memory of the card inference may take
+# (crates/infer).
 windows = { version = "=0.62.2", features = [
     "Win32_Foundation",
+    "Win32_Graphics_Dxgi",
+    "Win32_Graphics_Dxgi_Common",
     "Win32_Graphics_Gdi",
     "Win32_System_LibraryLoader",
     "Win32_UI_HiDpi",
     "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_UI_Input_Pointer",
     "Win32_UI_WindowsAndMessaging",
 ] }
 # The XML of the files that are exchanged with other editors, read (crates/interchange): a tree

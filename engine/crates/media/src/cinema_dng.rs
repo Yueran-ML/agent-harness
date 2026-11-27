@@ -644,14 +644,34 @@ pub fn decode(path: &Path) -> Result<Decoded, MediaError> {
 }
 
 /// As [`decode`], with a panic of the decoding made an error: a frame that is being decoded is
-/// waited for by whoever else asks for it, and is to be let go of whatever happens.
+/// waited for by whoever else asks for it, and is to be let go of whatever happens. A frame
+/// behind X-Trans is refused ([`bayer_only`]).
 fn decode_caught(path: &Path) -> Result<Decoded, MediaError> {
-    std::panic::catch_unwind(|| decode(path)).unwrap_or_else(|_| {
+    let decoded = std::panic::catch_unwind(|| decode(path)).unwrap_or_else(|_| {
         Err(MediaError::Decode(format!(
             "decoding the frame {} failed",
             path.display()
         )))
-    })
+    })?;
+    bayer_only(&decoded.mosaic)?;
+    Ok(decoded)
+}
+
+/// The refusal of a frame of a sequence that is behind an X-Trans pattern: `CinemaDNG` is read
+/// behind Bayer patterns only, as `ProRes` RAW is. (A single DNG of X-Trans taken in as a still
+/// is a raw still, [`crate::raw_still`], which [`decode`] reads for it.)
+///
+/// # Errors
+/// [`MediaError::Unsupported`].
+fn bayer_only(mosaic: &columbina_raw::Mosaic) -> Result<(), MediaError> {
+    if mosaic.cfa.xtrans().is_some() {
+        return Err(MediaError::Unsupported(
+            "a frame of CinemaDNG behind an X-Trans pattern is not read: CinemaDNG is read \
+             behind a Bayer pattern of red, green and blue only"
+                .into(),
+        ));
+    }
+    Ok(())
 }
 
 /// The settings of the developing of a clip whose white balance is of `temperature` kelvins:
@@ -854,6 +874,7 @@ fn probed(path: &Path, rate: Option<Rate>) -> Result<(Sequence, RawFacts, Decode
         LibRawError::Io(error) => MediaError::Io(error),
         other => MediaError::Unsupported(format!("its first frame cannot be read: {other}")),
     })?;
+    bayer_only(&raw.mosaic)?;
     let first = Decoded {
         temperature: shot_temperature(&raw.sensor),
         mosaic: Arc::new(raw.mosaic),

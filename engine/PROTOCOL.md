@@ -4038,9 +4038,10 @@ not installed fails at once with the reason `model` and `"result": {"model": id}
 
 A version of a photo may hold `effects`, its effects and detail, as Lightroom's Detail panel
 (sharpening and noise reduction) and its Effects panel (the vignetting after the crop, and the
-grain) have them (`crates/model/src/photo_effects.rs`; drawn by `crates/compose/src/photo_effects`).
-It is written only where it is set, each group only where it is set, and a version without it is
-drawn to the bit as before, one of camera raw too (no default of its own is applied).
+grain) have them (`crates/model/src/photo_effects.rs`; drawn by
+`crates/compose/src/photo_effects.rs`). It is written only where it is set, each group only where
+it is set, and a version without it is drawn to the bit as before, one of camera raw too (no
+default of its own is applied).
 `set_photo_effects {"photo", "effects"}` sets it on the current version, whole, or takes it away
 (`null`, or effects of no group); out of its ranges it is refused (`out_of_range` `effects`).
 

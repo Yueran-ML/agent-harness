@@ -732,13 +732,13 @@ fn taps(centre: usize, size: usize) -> impl Iterator<Item = (usize, f32)> {
 fn coarse_at(values: &[[f32; 4]], coarse: Level, (column, row): (usize, usize)) -> [f32; 4] {
     let width = coarse.width as usize;
     let value = |x: usize, y: usize| values[coarse.at + y * width + x];
-    let low = (column / 2, row / 2);
-    let high = (
+    let lower = (column / 2, row / 2);
+    let upper = (
         column.div_ceil(2).min(width - 1),
         row.div_ceil(2).min(coarse.height as usize - 1),
     );
-    let top = times(plus(value(low.0, low.1), value(high.0, low.1)), 0.5);
-    let bottom = times(plus(value(low.0, high.1), value(high.0, high.1)), 0.5);
+    let top = times(plus(value(lower.0, lower.1), value(upper.0, lower.1)), 0.5);
+    let bottom = times(plus(value(lower.0, upper.1), value(upper.0, upper.1)), 0.5);
     times(plus(top, bottom), 0.5)
 }
 

@@ -410,10 +410,18 @@ fn placed_as_begun<'p>(project: &'p Project, begun: &Begun) -> Result<&'p Look, 
         .ok_or_else(stale)
 }
 
+/// The legs of a reshape layer as they place the output on the picture: whether the layer is
+/// shown, how much longer it makes the legs, and over which rows.
+type Legs = (bool, f64, Option<[f64; 2]>);
+
+/// What places the output of a look on its picture: a named type, as clippy's `type_complexity`
+/// counts the whole of it as too much for a return type.
+type Placing<'l> = (Option<&'l str>, &'l Frame, Vec<Legs>);
+
 /// What places the output of `look` on its picture (spec §2, §6.7): the still that it starts
 /// from, its frame, and the legs of its reshape layers (whether each is shown, how much longer it
 /// makes the legs, and over which rows).
-fn placing(look: &Look) -> (Option<&str>, &Frame, Vec<(bool, f64, Option<[f64; 2]>)>) {
+fn placing(look: &Look) -> Placing<'_> {
     let legs = look
         .layers
         .iter()
@@ -592,7 +600,7 @@ pub(super) fn thinned(points: &[[f64; 2]], most: usize) -> Vec<[f64; 2]> {
     }
     let every = points.len().div_ceil(most.saturating_sub(1).max(1));
     let mut kept: Vec<[f64; 2]> = points.iter().copied().step_by(every).collect();
-    if (points.len() - 1) % every != 0 {
+    if !(points.len() - 1).is_multiple_of(every) {
         kept.extend(points.last().copied());
     }
     kept
@@ -961,7 +969,7 @@ pub fn make(spec: &ToolSpec, _context: &mut ToolContext<'_>) -> Result<Box<dyn T
 }
 
 #[cfg(test)]
-pub(crate) mod tests {
+pub(super) mod tests {
     //! The marquee, and what the selection tools share, held to what they are: the keys held at a
     //! press choose the mode over the option, and a key that the press held shapes the drag only
     //! once it is let go and pressed again; Alt draws a drag from its centre and an aspect keeps

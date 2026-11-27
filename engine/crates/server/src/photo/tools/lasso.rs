@@ -42,6 +42,11 @@ const ONE: f64 = 1e-3;
 /// The most points of a polygon of `photo.select`.
 const MOST_POINTS: usize = 100_000;
 
+/// What a lasso under way draws, in output pixels: its line, and the first point of a polygon
+/// (a named type, as clippy's `type_complexity` counts the whole of it as too much for a return
+/// type).
+type Drawn = (Vec<[f64; 2]>, Option<[f64; 2]>);
+
 /// The options of the lasso (spec §7.7): click by click or freehand, how it lays what it closes on
 /// the selection, and how many pixels it feathers it by.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -210,7 +215,7 @@ impl Lasso {
 
     /// What it draws, in output pixels: its line, through its points on to the pointer, and the
     /// first point of a polygon, where a click closes it.
-    fn line(&self) -> Option<(Vec<[f64; 2]>, Option<[f64; 2]>)> {
+    fn line(&self) -> Option<Drawn> {
         let trace = self.trace.as_ref()?;
         let mut line = trace.points.clone();
         if line.last().is_some_and(|last| far(*last, trace.at) > ONE) {

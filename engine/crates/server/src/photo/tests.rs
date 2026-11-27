@@ -608,6 +608,7 @@ async fn the_monitor_shows_a_photo_in_place_of_its_timeline_and_lets_it_go() {
                 released.fetch_add(1, Ordering::SeqCst);
             }
         }),
+        page_marks: Arc::new(|| None::<Arc<columbina_view::marks::Marks>>),
     });
     assert_eq!(
         monitor.told(),
@@ -651,7 +652,7 @@ async fn the_monitor_shows_a_photo_in_place_of_its_timeline_and_lets_it_go() {
         .unwrap();
     let mut without = (*project).clone();
     without.photos.clear();
-    monitor.project_changed(Arc::new(without));
+    monitor.project_changed(Arc::new(without), 1);
     let until = Instant::now() + Duration::from_secs(10);
     while monitor.showing().is_some() {
         assert!(
@@ -700,6 +701,7 @@ async fn the_monitor_shows_a_photo_uncropped_and_compared_with_a_look_before_it(
         held: Arc::new(AtomicBool::new(false)),
         scopes: Scopes::new(false, graphics),
         release: Arc::new(|| {}),
+        page_marks: Arc::new(|| None::<Arc<columbina_view::marks::Marks>>),
     });
     let size = |told: &serde_json::Value| (told["width"].clone(), told["height"].clone());
     let told = monitor
@@ -802,7 +804,7 @@ async fn the_monitor_shows_a_photo_uncropped_and_compared_with_a_look_before_it(
         .await
         .unwrap();
     other.photos[0].versions.truncate(1);
-    monitor.project_changed(Arc::new(other));
+    monitor.project_changed(Arc::new(other), 1);
     let until = Instant::now() + Duration::from_secs(10);
     while monitor.told().get("compare").is_some() {
         assert!(Instant::now() < until, "the comparison is still shown");

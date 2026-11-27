@@ -108,7 +108,8 @@ pub struct Viewer {
     viewports: std::sync::Mutex<[Viewport; 2]>,
     /// What a page has the view of each monitor draw over its picture, and the connection
     /// that asked: retained when a native window is replaced, until that connection closes.
-    overlays: std::sync::Mutex<[Option<Asked>; 2]>,
+    /// Shared with the photo monitor, which gives it back to the view ([`Viewer::page_marks`]).
+    overlays: Arc<std::sync::Mutex<[Option<Asked>; 2]>>,
 }
 
 /// The marks that a page has a view draw over its picture, with the connection that asked.
@@ -511,7 +512,7 @@ impl Viewer {
             frames,
             next_instance: AtomicU64::new(0),
             viewports: std::sync::Mutex::new([Viewport::Fit; 2]),
-            overlays: std::sync::Mutex::new([None, None]),
+            overlays: Arc::new(std::sync::Mutex::new([None, None])),
         }
     }
 
@@ -555,6 +556,26 @@ impl Viewer {
         let answer = overlay_written(monitor, marks.as_deref());
         overlays[monitor.index()] = marks.map(|marks| (connection, marks));
         Ok(answer)
+    }
+
+    /// What reads the marks that a page has the view of `monitor` draw over its picture
+    /// (`view.overlay`), as the viewer keeps them for a view made in its place: called whenever
+    /// marks of the engine's own were drawn there in their place and are done (the photo
+    /// monitor's, once a tool of the Photo page is let go and no selection is shown, photo spec
+    /// §7.5), it gives those that a page asked for last, or none. It locks what they are kept
+    /// in, which [`Viewer::overlay`] locks before the view's slot: it is never to be called while
+    /// the slot is locked.
+    #[must_use]
+    pub fn page_marks(
+        &self,
+        monitor: Monitor,
+    ) -> Arc<dyn Fn() -> Option<Arc<Marks>> + Send + Sync> {
+        let overlays = Arc::clone(&self.overlays);
+        Arc::new(move || {
+            overlays.lock().unwrap_or_else(PoisonError::into_inner)[monitor.index()]
+                .as_ref()
+                .map(|(_, marks)| Arc::clone(marks))
+        })
     }
 
     /// `view.pointer`, of the connection `connection` of the desktop: have the view of a monitor

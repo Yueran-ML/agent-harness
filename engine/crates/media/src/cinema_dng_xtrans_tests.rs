@@ -9,7 +9,7 @@ use columbina_libraw::synthetic::Dng;
 use columbina_raw::Demosaic;
 
 use super::*;
-use crate::raw::{RawPixels, RawRequest, RawSettings, RawSource, Tier};
+use crate::raw::{RawPixels, RawRequest, RawSettings, Tier};
 
 /// A DNG of `width` × `height` sites behind the layout of the X-Trans sensors from a site where
 /// a period begins (0 red, 1 green, 2 blue, as `CFAPattern` writes them), every sample at the

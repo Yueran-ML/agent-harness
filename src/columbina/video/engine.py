@@ -5097,7 +5097,7 @@ class Engine:
         Raises:
             EngineError: ``session`` is given, and the engine was greeted again since.
         """
-        if session is not None and session != self._session:
+        if session not in (None, self._session):
             raise EngineError(
                 "the engine was started again since the project was read; read it again",
                 code=-32001,

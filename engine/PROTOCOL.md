@@ -3411,8 +3411,11 @@ drawn in the viewer: `window.bind` of a photo's grade is refused as `-32602` `{"
 "photo_not_drawn"}`, as is the grade of a photo named where a frame of a timeline is drawn (a
 `frame` of `luts.preview`, a `timeline` and `frame` of `view.sample` or `scopes.statistics`, a
 node of a timeline's frame drawn off screen). Tracking a window of a photo is refused as
-`untrackable` (it has no frames). `grade.export_lut` bakes the grade of its current version, and
-window presets are saved from it and recalled into it. A still grabbed (`still.grab`) is of the
+`untrackable` (it has no frames). The grade of an adjustment layer of a photo is refused alike,
+and where a node of it would be shown or measured (`viewer.highlight`, `viewer.preview`,
+`view.sample`, `scopes.statistics`) as `{"reason": "layer"}` (see Grades). `grade.export_lut`
+bakes the grade of a photo's current version, and window presets are saved from it and recalled
+into it. A still grabbed (`still.grab`) is of the
 timeline's frame, never of a photo shown in its place, unless it names the photo (`"photo"`, see
 Grabbing): it is then of the photo drawn apart, with the grade of its current version.
 
@@ -5407,10 +5410,16 @@ edit takes it as it takes the `photo` level, with what a photo's grade has and h
 photo that is not there is `missing` `photo`, a current version that is not one of its versions
 `out_of_range` `versions`, a layer that is not there `missing` `layer`, one that is not an
 adjustment layer `out_of_range` `layer_grade`, and a locked one refuses every change of its grade
-(`layer_locked`). The monitor's Highlight and Live Preview, which show a node of the grade of the
-version itself, refuse it (`-32602`, `{"reason": "layer"}`); tracking a window of its grade, a
-`luts.preview` of a `frame` and `window.bind` refuse it as they refuse the grade of a photo (see
-Photos, Refusals).
+(`layer_locked`). `grade.export_lut`, `still.apply`, `grade.append_node` and the window presets
+read it as they read a photo's: `grade.export_lut` refuses a photo or a layer that is not there
+as `-32602` `{"reason": "missing", "photo" | "layer"}`, and a current version that is not there
+or a layer that is not an adjustment layer as `-32602` with the model's `out_of_range` as its
+data; the others refuse as the operations do (`-32001`). The monitor's Highlight and Live
+Preview, and `view.sample` and `scopes.statistics` at one of its nodes, which show and measure
+the grade of the version itself, refuse it (`-32602`, `{"reason": "layer"}`); tracking a window
+of its grade is `untrackable`, and `window.bind`, a `frame` of `luts.preview` and a node of a
+timeline's frame drawn off screen are `photo_not_drawn`, as for the grade of a photo (see Photos,
+Refusals).
 
 A **group** is `{id, name, pre, post}` (`pre`/`post` are grades; `name` at most 100
 characters). A clip is in at most one group, named by its `group`; a group that a clip is in
@@ -8175,8 +8184,10 @@ real ids. For example:
 → in a new project, `"names": {"$c": "c2", "$t": "t1", "$v": "V1"}`.
 
 - Names may bind media, bins, timelines, tracks, clips, transitions, cues, nodes and groups (see
-  Grades), the nodes of a composition (see Compositions), photos (each of `add_photos`) and
-  albums (`add_album`, see Photos), including those
+  Grades), the nodes of a composition (see Compositions), photos (each of `add_photos`),
+  albums (`add_album`, see Photos) and the layers of a photo (`add_layer`, named by the `layer`
+  of `remove_layer`, `set_layer`, `move_layer`, a `layer` target of a grade and
+  `set_photo_basic`; see Layers of photos), including those
   inside an added timeline or track. A name can be referenced only by a **later input entry**,
   not elsewhere inside the same added object.
 - A clip's `link` (including `set_clip.link`) may declare a new `$group` on its first use. Later

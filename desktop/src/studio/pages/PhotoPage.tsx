@@ -36,6 +36,9 @@ import { PhotoThumbnails, StillPictures } from '../photo/PhotoPicture';
 import { PhotoViewer, type Comparing, type ShownPhoto } from '../photo/PhotoViewer';
 import { PresetsPanel } from '../photo/PresetsPanel';
 import { CropPanel, useCropTool } from '../photo/CropTool';
+import { PhotoMenu, useModelPrompt } from '../photo/tools/AiActions';
+import { ColorRangeDialog } from '../photo/tools/ColorRangeDialog';
+import { SelectMenu } from '../photo/tools/SelectMenu';
 import type { ViewerNotice } from '../Viewer';
 import { StillsList } from '../photo/StillsList';
 import '../photo/photo.css';
@@ -103,7 +106,7 @@ export function PhotoPage(props: Props) {
   return <PhotoSession key={props.session} {...props} />;
 }
 
-function PhotoSession({ bridge, native, noticeOf, onRetry, session, revision, media, photos, albums, color, language, onProblem, onOpenInColor }: Props) {
+function PhotoSession({ bridge, native, noticeOf, onRetry, session, revision, media, photos, albums, color, language, onProblem, onOpenInColor, onOpenSettings }: Props) {
   const words = useWords();
   const labels = words.label.studio.photoPage;
   const said = words.hint.studio.photoPage;
@@ -272,6 +275,13 @@ function PhotoSession({ bridge, native, noticeOf, onRetry, session, revision, me
     setAlbum(id);
     setSelection(EMPTY_SELECTION);
   };
+  // Select ▸ Color Range, above the view where the crop panel goes, while the photo is shown as it is (its picker samples it there);
+  // and a job that lacks the model it needs opens the AI models of the settings.
+  const [ranging, setRanging] = useState(false);
+  useEffect(() => { if (!tool.available) setRanging(false); }, [tool.available]);
+  useModelPrompt(jobs.jobs, onOpenSettings);
+  const rangePanel = ranging && currentPhoto !== null ? <ColorRangeDialog bridge={bridge} session={session} photo={currentPhoto} control={tool}
+    onClose={() => setRanging(false)} onFailure={refused} /> : null;
   // What the cards are given stays the same from one moment to the next: they read what is shown now.
   const now = useRef({ shownIds, chosenIds });
   now.current = { shownIds, chosenIds };
@@ -483,6 +493,8 @@ function PhotoSession({ bridge, native, noticeOf, onRetry, session, revision, me
       </span>}
       <PhotoExportStatus exports={exports} mediaById={mediaById} photos={photos} />
       <span className="photo-gap" />
+      <SelectMenu control={tool} photo={currentPhoto} layers={layers} layer={chosenLayer} onColorRange={() => setRanging(true)} />
+      <PhotoMenu photo={currentPhoto?.id ?? null} picture={currentPicture} jobs={jobs} />
       <span className="photo-tool-group" role="group" aria-label={settingsLabels.copyTitle}>
         <button type="button" className="photo-tool" disabled={currentPhoto === null} aria-label={settingsLabels.copy}
           title={`${settingsLabels.copy} (Ctrl+Shift+C)`} onClick={() => run.current({ kind: 'copySettings' })} data-test="settings-copy">
@@ -558,7 +570,7 @@ function PhotoSession({ bridge, native, noticeOf, onRetry, session, revision, me
           active={shown.state === 'shown' || (shown.state === 'showing' && everShown.current)} notice={noticeOf('timeline')} onRetry={onRetry}
           fallback={fallback} empty={empty} onFit={() => viewport({ mode: 'fit' })}
           onActualSize={() => viewport({ mode: 'scale', scale: 1, center: { x: 0.5, y: 0.5 } })}
-          cropping={croppingNow} onCrop={() => run.current({ kind: 'crop' })} cropPanel={croppingNow ? <CropPanel tool={crop} /> : null}
+          cropping={croppingNow} onCrop={() => run.current({ kind: 'crop' })} cropPanel={croppingNow ? <CropPanel tool={crop} /> : rangePanel}
           comparing={{ ...comparing, before }} onCompare={setComparing}
           status={status !== null && status.photo === current ? status : null} />}
     </section>

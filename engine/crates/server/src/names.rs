@@ -1545,6 +1545,7 @@ fn visit<E>(op: &mut Op, f: &mut impl FnMut(&mut Id, Role) -> Result<(), E>) -> 
             Ok(())
         }
         Op::SetPhotoFrame { photo, .. }
+        | Op::SetPhotoLens { photo, .. }
         | Op::RemoveVersion { photo, .. }
         | Op::ChooseVersion { photo, .. }
         | Op::SetPhotoRaw { photo, .. } => f(photo, Role::Names),

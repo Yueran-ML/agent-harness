@@ -1465,6 +1465,15 @@ pub enum Op {
         /// What its frame becomes.
         frame: Frame,
     },
+    /// Set the lens corrections of the current version of a photo, whole, or take them away
+    /// (`null`, which may be left out) ([`crate::lens`]). Its inverse sets them back.
+    SetPhotoLens {
+        /// The photo.
+        photo: Id,
+        /// What its lens corrections become.
+        #[serde(default)]
+        lens: Option<crate::lens::Lens>,
+    },
     /// Add a version to a photo, at `index` in its versions or at the end: the look given, or a
     /// copy of its current one named after the count of its versions (`Version 2`). Its current
     /// version stays the current one. Its inverse takes it away.
@@ -3348,6 +3357,7 @@ pub fn apply(project: &mut Project, op: Op) -> Result<Op, OpError> {
         Op::RemovePhotos { photos } => photo::remove_photos(project, &photos),
         Op::SetPhotos { photos } => photo::set_photos(project, photos),
         Op::SetPhotoFrame { photo, frame } => photo::set_photo_frame(project, &photo, frame),
+        Op::SetPhotoLens { photo, lens } => photo::set_photo_lens(project, &photo, lens),
         Op::AddVersion { photo, look, index } => photo::add_version(project, &photo, look, index),
         Op::RemoveVersion { photo, index } => photo::remove_version(project, &photo, index),
         Op::SetVersion {

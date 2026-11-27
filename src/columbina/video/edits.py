@@ -139,6 +139,7 @@ __all__ = [
     "paste_attributes",
     "paste_photo_settings",
     "photo_grade",
+    "photo_lens",
     "photo_settings",
     "place_on_top",
     "preset_look",
@@ -182,6 +183,7 @@ __all__ = [
     "set_markers",
     "set_media",
     "set_photo_frame",
+    "set_photo_lens",
     "set_photo_preset_amount",
     "set_photo_raw",
     "set_photos",
@@ -2927,6 +2929,101 @@ def set_photo_frame(
         x, y, width, height = crop
         frame["crop"] = {"x": x, "y": y, "width": width, "height": height}
     return {"op": "set_photo_frame", "photo": photo, "frame": frame}
+
+
+LENS_BOUNDS: Final[dict[str, tuple[float, float]]] = {
+    "distortion": (0.0, 2.0),
+    "tca": (0.0, 2.0),
+    "vignetting": (0.0, 2.0),
+    "manual_distortion": (-1.0, 1.0),
+    "manual_vignetting": (-1.0, 1.0),
+    "vertical": (-1.0, 1.0),
+    "horizontal": (-1.0, 1.0),
+    "rotate": (-10.0, 10.0),
+    "scale": (0.5, 1.5),
+    "aspect": (-1.0, 1.0),
+}
+"""The bounds of the settings of the lens corrections of a photo, as the engine checks them: the
+amounts of the profile from 0 to 2 (1 as measured), one's own and the Transform from -1 to 1, its
+Rotate in degrees and its Scale a factor."""
+
+
+def photo_lens(
+    *,
+    profile: str | tuple[str, str] = "auto",
+    distortion: float = 1.0,
+    tca: float = 1.0,
+    vignetting: float = 1.0,
+    manual_distortion: float = 0.0,
+    manual_vignetting: float = 0.0,
+    vertical: float = 0.0,
+    horizontal: float = 0.0,
+    rotate: float = 0.0,
+    scale: float = 1.0,
+    aspect: float = 0.0,
+) -> dict[str, Any]:
+    """The whole lens corrections of a version of a photo, as Lightroom sets them.
+
+    ``profile`` is ``"auto"`` (the profile that the file leads to: of the Lensfun database that is
+    installed, else what a DNG holds), ``"none"``, or the maker and the model of a lens of the
+    database, as ``photo.lens`` lists them. ``distortion``, ``tca`` (lateral chromatic aberration)
+    and ``vignetting`` are how much of the profile's corrections are taken out; the manual ones are
+    one's own (more than 0 takes out barrel distortion, lightens the corners); the rest is the
+    Transform of the perspective.
+
+    Raises:
+        ValueError: The profile is none of these, or a setting is out of its bounds.
+    """
+    given = {
+        "distortion": distortion,
+        "tca": tca,
+        "vignetting": vignetting,
+        "manual_distortion": manual_distortion,
+        "manual_vignetting": manual_vignetting,
+        "vertical": vertical,
+        "horizontal": horizontal,
+        "rotate": rotate,
+        "scale": scale,
+        "aspect": aspect,
+    }
+    checked: dict[str, float] = {}
+    for name, value in given.items():
+        low, high = LENS_BOUNDS[name]
+        if not low <= float(value) <= high:
+            raise ValueError(f"{name} is from {low:g} to {high:g}, not {float(value):g}")
+        checked[name] = float(value)
+    if isinstance(profile, tuple):
+        maker, model = profile
+        if not model.strip():
+            raise ValueError(
+                "a profile named is a maker and a model, such as ('Canon', 'Canon EF 50mm f/1.8')"
+            )
+        named: dict[str, str] = {"kind": "named", "maker": maker, "model": model}
+    elif profile in ("auto", "none"):
+        named = {"kind": profile}
+    else:
+        raise ValueError(f"the profile is 'auto', 'none' or (maker, model), not {profile!r}")
+    transform = {
+        name: checked[name] for name in ("vertical", "horizontal", "rotate", "scale", "aspect")
+    }
+    return {
+        "profile": named,
+        "distortion": checked["distortion"],
+        "tca": checked["tca"],
+        "vignetting": checked["vignetting"],
+        "manual_distortion": checked["manual_distortion"],
+        "manual_vignetting": checked["manual_vignetting"],
+        "transform": transform,
+    }
+
+
+def set_photo_lens(photo: str, lens: Mapping[str, Any] | None) -> dict[str, Any]:
+    """The lens corrections of the current version of a photo, whole, or none.
+
+    The lens is one of :func:`photo_lens`; with ``None`` the photo is drawn as it was before any
+    was set.
+    """
+    return {"op": "set_photo_lens", "photo": photo, "lens": None if lens is None else dict(lens)}
 
 
 def add_version(

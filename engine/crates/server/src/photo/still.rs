@@ -84,6 +84,12 @@ pub struct Level {
 }
 
 impl Level {
+    /// Its half floats: R, G, B and alpha of each pixel, row after row.
+    #[must_use]
+    pub fn halves(&self) -> &[u16] {
+        &self.halves
+    }
+
     /// The half floats of the pixel at `(x, y)`.
     #[cfg(test)]
     #[must_use]

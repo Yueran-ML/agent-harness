@@ -34,6 +34,7 @@ pub mod geometry;
 mod gpu;
 pub mod grade;
 pub mod keyer;
+pub mod lens;
 pub mod mask;
 pub mod merge;
 pub mod mosaic;

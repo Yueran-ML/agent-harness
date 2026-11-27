@@ -1,12 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import {
   albumSiblingIndex, albumSubtreeEnd, applyOp, currentLook, emptyGrade, FIRST_VERSION, frameCanvas, newLook, newPhoto,
-  newPhotoBasic, newVersionName, orderAlbums, PHOTO_BASIC, PHOTO_LABELS, photoBasicNode, photoBasicOf, setPhotoBasic,
-  type GradeNode, type Media, type Op, type Photo, type PhotoAlbum, type Project,
+  newPhotoBasic, newPhotoLens, newVersionName, orderAlbums, PHOTO_BASIC, PHOTO_LABELS, photoBasicNode, photoBasicOf, setPhotoBasic,
+  type GradeNode, type Media, type Op, type Photo, type PhotoAlbum, type PhotoLens, type Project,
 } from '../src/studio/engine';
 import {
   addAlbum, addPhotos, addVersion, chooseVersion, moveAlbum, movePhotos, photoGrade, putPhotos, removeAlbum, removePhotos,
-  removeVersion, renameAlbum, renameVersion, setEachPhoto, setPhotoFrame, setPhotos, setVersionMedia, takePhotos, withKeywords,
+  removeVersion, renameAlbum, renameVersion, setEachPhoto, setPhotoFrame, setPhotoLens, setPhotos, setVersionMedia, takePhotos,
+  withKeywords,
 } from '../src/studio/photos';
 
 const still = (id: string): Media => ({
@@ -121,6 +122,36 @@ describe('the photos of the copy of the project', () => {
     copy = applyOp(copy, renameVersion('p11', 0, 'Final'));
     expect(currentLook(copy.photos![0]).name).toBe('Final');
     expect(() => applyOp(copy, removeVersion('p11', 0))).toThrow(/current/);
+  });
+
+  it('sets the lens corrections of the current version whole, replaces them, and takes them away so that the version has no lens', () => {
+    const lens: PhotoLens = {
+      ...newPhotoLens(), profile: { kind: 'named', maker: 'Canon', model: 'Canon EF 24-105mm f/4L IS USM' }, tca: 0.5,
+      transform: { ...newPhotoLens().transform, rotate: 1.5 },
+    };
+    expect(setPhotoLens('p11', lens)).toEqual({ op: 'set_photo_lens', photo: 'p11', lens });
+    expect(setPhotoLens('p11', null)).toEqual({ op: 'set_photo_lens', photo: 'p11', lens: null });
+    expect(newPhotoLens()).toEqual({
+      profile: { kind: 'auto' }, distortion: 1, tca: 1, vignetting: 1, manual_distortion: 0, manual_vignetting: 0,
+      transform: { vertical: 0, horizontal: 0, rotate: 0, scale: 1, aspect: 0 },
+    });
+    // A second version, then the lens of the current one: the other version and the other photo have none, and no key of it.
+    let copy = applyOp(library(), addVersion('p11'));
+    copy = applyOp(copy, setPhotoLens('p11', lens));
+    expect(currentLook(copy.photos![0]).lens).toEqual(lens);
+    expect('lens' in copy.photos![0].versions[1]).toBe(false);
+    expect('lens' in currentLook(copy.photos![1])).toBe(false);
+    // A copy of the current version keeps its lens, as the engine copies a version.
+    expect(applyOp(copy, addVersion('p11')).photos![0].versions[2].lens).toEqual(lens);
+    // Replaced whole.
+    copy = applyOp(copy, setPhotoLens('p11', newPhotoLens()));
+    expect(currentLook(copy.photos![0]).lens).toEqual(newPhotoLens());
+    // Taken away, by null or by leaving it out: the version is written as it was before it had one.
+    const without = applyOp(copy, setPhotoLens('p11', null));
+    expect('lens' in currentLook(without.photos![0])).toBe(false);
+    expect(without).toStrictEqual(applyOp(library(), addVersion('p11')));
+    expect(applyOp(copy, { op: 'set_photo_lens', photo: 'p11' })).toStrictEqual(without);
+    expect(() => applyOp(copy, setPhotoLens('p99', lens))).toThrow();
   });
 
   it('changes the grade of the current version of a photo by the operations of grades', () => {

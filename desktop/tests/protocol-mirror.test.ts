@@ -95,6 +95,10 @@ describe('the TS mirror of the protocol', () => {
       expect(keysOf('PageMethods').has(method), method).toBe(true);
       expect(electron, method).toContain(`'${method}'`);
     }
+    // What the file of a photo says of its lens, which the Lens section of the Photo tab calls and the shell lets through.
+    expect(methods).toContain('photo.lens');
+    expect(keysOf('PageMethods').has('photo.lens')).toBe(true);
+    expect(electron).toContain(`'photo.lens'`);
     expect(notifications).toContain('cache.changed');
     expect(notifications).toContain('cache.progress');
     expect(notifications).toContain('automation.written');

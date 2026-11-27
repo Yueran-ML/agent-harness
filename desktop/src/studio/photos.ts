@@ -3,7 +3,7 @@
  * the engine reads them. A function here only writes an operation; the engine checks it and gives back what it did.
  */
 import {
-  newPhoto, type AlbumPlace, type Op, type PhotoChange, type PhotoFlag, type PhotoFrame, type PhotoLabel, type PhotoLook,
+  newPhoto, type AlbumPlace, type Op, type PhotoChange, type PhotoFlag, type PhotoFrame, type PhotoLabel, type PhotoLens, type PhotoLook,
   type PhotoLocation, type PhotoPlace, type PhotoTime, type Target,
 } from './engine';
 
@@ -58,6 +58,11 @@ export function withKeywords(keywords: readonly string[] | undefined, added: rea
 /** Set the frame of the current version of a photo, whole. */
 export function setPhotoFrame(photo: string, frame: PhotoFrame): Op {
   return { op: 'set_photo_frame', photo, frame };
+}
+
+/** Set the lens corrections of the current version of a photo, whole, or take them away (`null`). */
+export function setPhotoLens(photo: string, lens: PhotoLens | null): Op {
+  return { op: 'set_photo_lens', photo, lens };
 }
 
 /** Add a version of a photo at `index` (the end where none): `look`, or a copy of its current one where none is given. */

@@ -22,6 +22,7 @@ import { exchangeJa } from './exchange';
 import { poolJa } from './pool';
 import { multicamJa } from './multicam';
 import { vividHintsJa, vividLabelsJa } from './vivid';
+import { lensHintsJa, lensLabelsJa } from './lens';
 import { splitDuration } from './duration';
 import type { Messages, Weekday } from './en';
 import { afterWord, beforeWord, between } from './spacing';
@@ -773,6 +774,8 @@ export const ja: Messages = {
       deliver: deliverJa,
       // The panel of HDR Vivid of the Deliver page: its labels here, and its sentences among the hints.
       vivid: vividLabelsJa,
+      // The lens corrections of the Photo tab of the Photo page: their labels here, and their sentences among the hints.
+      lens: lensLabelsJa,
       exchange: exchangeJa,
       // The search, the filters and the columns of the media pool.
       mediaPool: poolJa,
@@ -1779,6 +1782,8 @@ export const ja: Messages = {
     studio: {
       // The sentences of the panel of HDR Vivid of the Deliver page.
       vivid: vividHintsJa,
+      // The sentences of the lens corrections of the Photo tab.
+      lens: lensHintsJa,
       // カメラ RAW パレットとパネル。
       cameraRaw: {
         noClip: '再生ヘッドの位置にクリップがありません。',

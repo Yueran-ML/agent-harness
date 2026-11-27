@@ -341,6 +341,7 @@ Before `hello`, every other request is refused with `-32600`.
 | `viewer.photo` | `{"photo": "p1"}` to show a photo on the timeline monitor in place of its timeline, `{"photo": null}` for the timeline again, `{}` to ask; `"monitor"?: "timeline"`; with a photo, `"uncropped"?: true` (the crop tool), `"compare"?: {"before": "original" \| {"version": n}, "layout": "split" \| "side_by_side"}` or `"preset"?: {"preset": "builtin:film_warm", "amount"?: 100}` (a preset tried on it), one at a time | `{"monitor": "timeline", "photo": "p1" \| null, "version"?, "width"?, "height"?, "scale"?, "draft"?, "missing_luts"?, "uncropped"?, "compare"?, "preset"?}` (see Drawing photos, Presets of the Photo page) |
 | `photo.thumbnail` | `{"photos": ["p1", ...], "height"?: 90, "width"?: 160}` | `{"thumbnails": [{"photo", "version", "width", "height", "png": "<base64>"} \| {"photo", "error": {"code", "message", "data"?}}, ...]}` (see Drawing photos) |
 | `photo.preset_thumbnails` | `{"photo": "p1", "presets": ["builtin:film_warm", ...], "amount"?: 100, "height"?: 90, "width"?: 160}` | `{"thumbnails": [{"preset", "photo", "version", "width", "height", "png"} \| {"preset", "error"}, ...]}` (see Presets of the Photo page) |
+| `photo.lens` | `{"photo": "p1"}` | `{"photo", "database", "camera": {"maker", "model"} \| null, "lens": "…" \| null, "focal_length", "aperture", "distance" (each a number or `null`), "missing": [...], "found": {"maker", "model"} \| null, "embedded": {"distortion", "tca", "vignetting"} \| null, "profiles": [{"maker", "model", "distortion", "tca", "vignetting"}, ...]}` (see Lens corrections) |
 | `photo_presets.list` | none, or `{}` | `{"presets": [{"id", "name", "builtin", "category", "look"}, ...]}` (see Presets of the Photo page) |
 | `photo_presets.save` | `{"name", "photo", "parts": {"sliders", "grade"}}` | the preset |
 | `photo_presets.duplicate` | `{"preset", "name"}` | the copy |
@@ -2906,6 +2907,7 @@ tree is, which is what lets the inverses below put it back exactly.
 | `remove_photos` | `photos: [id, ...]` | `add_photos` of each where it was, the last first |
 | `set_photos` | `photos: [{id, rating?, flag?, label?, keywords?, title?, caption?, time?, place?, live_video?}, ...]` | `set_photos` of the values given as they were |
 | `set_photo_frame` | `photo`, `frame` (whole) | `set_photo_frame` of the frame as it was |
+| `set_photo_lens` | `photo`, `lens?` (whole, or `null` or left out for none: see Lens corrections) | `set_photo_lens` of the lens as it was |
 | `add_version` | `photo`, `look?` (`{name, grade, frame}`, or `null` or left out for a copy of the current one), `index?` | `remove_version` |
 | `remove_version` | `photo`, `index` | `add_version` of the look where it was |
 | `set_version` | `photo`, `index`, `name?`, `media?` (a still, or `null` for the photo's own), `live_video?` (a video, or `null` for the photo's), `preset?` (the last preset applied, whole, or `null` for none) | `set_version` of the values given as they were |
@@ -3478,6 +3480,63 @@ refuses, as `-32602`, a size that is not more than 0 (`{"reason": "scale"}`), an
 of the photo drawn at that size (`{"reason": "area"}`), an area larger than the card draws at
 once, which is drawn in tiles (`{"reason": "size"}`), and a photo whose current version is not
 one of its versions (`{"reason": "version"}`).
+
+### Lens corrections
+
+A version of a photo may hold `lens`, its lens corrections and the Transform of its perspective,
+as Lightroom's Lens Corrections and Transform panels have them; it is written only where it is
+set, and a version without it (or whose settings change nothing) is drawn to the bit as before.
+`set_photo_lens {"photo", "lens"}` sets it on the current version, whole, or takes it away
+(`null`, or left out); out of its ranges it is refused (`out_of_range`, `lens`).
+
+```
+"lens": {
+  "profile": {"kind": "auto"} | {"kind": "none"} | {"kind": "named", "maker": "Canon", "model": "Canon EF 24-105mm f/4L IS USM"},
+  "distortion": 1.0, "tca": 1.0, "vignetting": 1.0,
+  "manual_distortion": 0.0, "manual_vignetting": 0.0,
+  "transform": {"vertical": 0.0, "horizontal": 0.0, "rotate": 0.0, "scale": 1.0, "aspect": 0.0}
+}
+```
+
+- `profile`: `auto` takes the profile of the database of Lensfun that the photo's file leads to,
+  else what a DNG holds (its `WarpRectilinear` and `FixVignetteRadial` opcodes); `named` the
+  lens of the database of that maker and model (none where it is not installed); `none` none.
+- `distortion`, `tca`, `vignetting`: how much of the profile's corrections is done, 0 to 2 (1 as
+  measured). `manual_distortion` (more than 0 takes out barrel distortion) and
+  `manual_vignetting` (more than 0 lightens the corners): -1 to 1.
+- `transform`: `vertical` and `horizontal` perspective and `aspect` -1 to 1, `rotate` -10 to 10
+  degrees clockwise, `scale` 0.5 to 1.5; about the middle of the picture as it is shown (turned
+  and flipped as its media and its frame say).
+
+The corrections are done to the picture that the version starts from, before its frame (crop,
+straightening, turns): each pixel of the corrected picture is read from where the Transform
+taken back, one's own distortion, the profile's distortion and its TCA of red and blue say it
+comes from, times the gains of the profile's vignetting taken out and one's own; what comes from
+outside the picture is transparent. The picture keeps its size, so the frame is of the same
+pixels. Distortion and TCA are in units of half the shorter side of the picture of the camera
+the lens was measured on, vignetting in half its diagonal; a picture of another crop factor
+(the database's for its camera, else what its focal length in 35 mm film says) or aspect is
+scaled to them.
+
+**The database** is the XML of Lensfun (version 2), every `*.xml` of the folder `lensfun` of the
+app's resources (beside the folder of the engine's program) and then of `lensfun` in
+`COLUMBINA_HOME` (`~/.columbina/lensfun`), whose files win; or of the absolute folders that
+`COLUMBINA_LENSFUN` names. It is read once, when it is first wanted. A camera is found by the
+`Make` and `Model` of the EXIF, without case; a lens by its `LensModel`, by the words of its name
+(the maker's taken out), the numbers of both the same, among the lenses of the camera's mount
+and those it takes (`compat`); a camera with a fixed lens finds it by its own mount. Distortion
+and TCA are interpolated linearly between the focal lengths measured, vignetting in focal length,
+in stops of aperture and in the inverse of the distance.
+
+`photo.lens {"photo"}` tells what is known of the lens of a photo, of the media its current
+version is drawn from: `database` (whether any profile is installed), what its file says
+(`camera`, `lens`, `focal_length`, `aperture`, `distance`, and `missing`, those of `camera`,
+`lens`, `focal_length`, `aperture` and `distance` that it does not say), the profile that `auto`
+takes (`found`), what a DNG holds (`embedded`: `distortion`, `tca` where its warp has a plane for
+each colour, `vignetting`), and `profiles` to choose from, at most 500: the matches first, then the
+calibrated lenses of the camera's mounts, each `{maker, model, distortion, tca, vignetting}`.
+EXIF is read from JPEG, PNG, WebP, HEIF, TIFF and the raw files that are TIFFs (DNG, NEF, CR2,
+ARW, PEF…), ORF and RW2, and the JPEG of a RAF; of a CR3 nothing is read.
 
 ### Exporting photos
 

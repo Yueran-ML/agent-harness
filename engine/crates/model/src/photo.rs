@@ -217,6 +217,11 @@ pub struct Look {
     /// them. Written only where something is set, and may be left out, as none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub raw: Option<CameraRaw>,
+    /// Its lens corrections and the Transform of its perspective ([`crate::lens`]), done to the
+    /// picture that it starts from before its frame. Written only where they are set, and may be
+    /// left out, as none: the picture as it is.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lens: Option<crate::lens::Lens>,
 }
 
 impl Look {
@@ -232,6 +237,7 @@ impl Look {
             live_video: None,
             preset: None,
             raw: None,
+            lens: None,
         }
     }
 }

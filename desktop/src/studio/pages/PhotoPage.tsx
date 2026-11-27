@@ -41,6 +41,7 @@ import { CropPanel, useCropTool } from '../photo/CropTool';
 import { PhotoMenu, useModelPrompt } from '../photo/tools/AiActions';
 import { ColorRangeDialog } from '../photo/tools/ColorRangeDialog';
 import { SelectMenu } from '../photo/tools/SelectMenu';
+import { keepMergedLayer } from '../photo/layers/clipboard';
 import type { ViewerNotice } from '../Viewer';
 import { StillsList } from '../photo/StillsList';
 import { JobBar } from '../photo/jobs/JobBar';
@@ -322,6 +323,11 @@ function PhotoSession({
   const bindable = native && !lightbox && !croppingNow && compare === null && shown.state === 'shown' && shown.photo === current;
   const tool = usePhotoTool({
     bridge, session, photo: current, enabled: bindable, layers, layer: chosenLayer, words: toolWords, jobs, onApply: apply, onFailure: refused,
+    // Copy Merged by its key while a tool is bound (Ctrl+Shift+C), as by the Select menu: into the page's clipboard of layers.
+    onCopied: (copied, from) => {
+      const source = photos.find(each => each.id === from);
+      if (source !== undefined) keepMergedLayer(bridge, session, source, mediaById.get(pictureOf(source)), copied);
+    },
   });
   const toolTakes = useRef(tool.takes);
   toolTakes.current = tool.takes;

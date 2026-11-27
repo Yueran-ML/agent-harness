@@ -37,7 +37,7 @@ fn grade(project: &Project, target: &Target) -> Grade {
             .iter()
             .find(|k| k.id == *group)
             .map(|k| k.post.clone()),
-        Target::Photo { .. } => unreachable!("no photo is graded here"),
+        Target::Photo { .. } | Target::Layer { .. } => unreachable!("no photo is graded here"),
     };
     found.expect("the grade is there")
 }

@@ -739,12 +739,13 @@ impl Transport {
             ));
         };
         let highlight = crate::highlight::Highlight::read(params)?;
-        // A mode of a node of a photo's grade is the photo monitor's; turned off, it is off of
-        // both.
+        // A mode of a node of a photo's grade, or of the grade of an adjustment layer of it, is
+        // the photo monitor's; turned off, it is off of both.
         let of_photo = highlight.as_ref().is_some_and(|highlight| {
             matches!(
                 highlight.grade,
                 columbina_model::grade::Target::Photo { .. }
+                    | columbina_model::grade::Target::Layer { .. }
             )
         });
         match (&self.photo, of_photo) {
@@ -838,10 +839,14 @@ impl Transport {
             return timeline.viewer_lut(on).await;
         }
         let preview = crate::viewer_preview::Preview::read(params)?;
-        // A preview on a node of a photo's grade is the photo monitor's; turned off, it is off
-        // of both.
+        // A preview on a node of a photo's grade, or of the grade of an adjustment layer of it, is
+        // the photo monitor's; turned off, it is off of both.
         let of_photo = preview.as_ref().is_some_and(|preview| {
-            matches!(preview.grade, columbina_model::grade::Target::Photo { .. })
+            matches!(
+                preview.grade,
+                columbina_model::grade::Target::Photo { .. }
+                    | columbina_model::grade::Target::Layer { .. }
+            )
         });
         match (&self.photo, of_photo) {
             (Some(photo), true) => photo.preview(preview).await,

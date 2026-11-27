@@ -160,9 +160,14 @@ jobs:
       # Windows 11 SDK 10.0.26100 of Visual Studio 2022 puts there), of 1.8.2502 or later, the
       # newest found. Without one the packaging ends and says so, so that no package loses DXC
       # unnoticed: set COLUMBINA_DXC to a folder with both files, or to none to package with FXC
-      # alone (and try the package with the same COLUMBINA_DXC).
+      # alone (and try the package with the same COLUMBINA_DXC). The database of Lensfun and ONNX
+      # Runtime for the processor are not fetched here yet: the package is made without them
+      # (COLUMBINA_LENSFUN_DB and COLUMBINA_ORT none, see electron/engine-bundle.mjs).
       - name: Package
         run: npm run package
+        env:
+          COLUMBINA_LENSFUN_DB: none
+          COLUMBINA_ORT: none
 
       - name: Try the package
         run: npm run package:try

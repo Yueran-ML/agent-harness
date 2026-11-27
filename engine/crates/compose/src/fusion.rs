@@ -343,6 +343,20 @@
 //! uniform, which are 0 of every other pass). Where a pixel is made of several points, they lie
 //! as the affine part puts them. A matrix that moves no point is no pass, and so is one that
 //! cannot be undone: the node is then its input.
+//!
+//! # The hold
+//!
+//! A clip of Optical Flow or of camera raw that has no composition is drawn through an
+//! intermediate picture of its source where the render cache may keep it
+//! ([`columbina_model::render_cache::held`]): the model gives its layer the composition that a
+//! clip has at first, with a last node that holds what comes out of it
+//! ([`FusedKind::Hold`], see [`columbina_model::fusion::Fused::held`]). The hold is always a
+//! pass, the plain over of its input laid as it lies over nothing, which copies it to the bit; so
+//! what comes out of the composition is never the source itself, which the compositor would draw
+//! directly as a layer of no composition, and the source is drawn alone into a texture of its
+//! own (its two pictures and their flows, or its camera raw developed), as the source of every
+//! composition is, then laid as what comes out of a composition is. Only where it is given no
+//! picture is it none.
 
 use columbina_model::fusion::{
     self as model, Blurred, DeltaKeyed, Fused, FusedKind, Merged, Mosaicked, PlanarTracked,
@@ -518,6 +532,7 @@ fn is_drawn(kind: &FusedKind) -> bool {
             | FusedKind::PlanarTracker { .. }
             | FusedKind::TextPlus { .. }
             | FusedKind::Stabilize { .. }
+            | FusedKind::Hold { .. }
     )
 }
 
@@ -1080,6 +1095,9 @@ pub(crate) fn plan(
             node @ FusedKind::PlanarTracker { .. } => planar(node, read, size, luma, &mut passes),
             text @ FusedKind::TextPlus { .. } => lettered(text, read, size, luma, &mut passes),
             kind @ FusedKind::Stabilize { .. } => stabilized(kind, read, size, luma, &mut passes),
+            // Before the arm of the kinds not known here, which would hand its input on, and so
+            // draw the source of a clip that is held directly.
+            FusedKind::Hold { input } => copied(read(*input), size, luma, &mut passes),
             other => match mask::of_node(other) {
                 // A mask node: a pass whatever its settings are, as a mask of nothing is a
                 // picture too, which limits what reads it to nothing.
@@ -1425,6 +1443,28 @@ fn stabilized(
             foreground: input,
             mask: Reads::Nothing,
             uniform: params,
+        },
+    )
+}
+
+/// The picture of the hold of a clip that is drawn through an intermediate picture of its
+/// source ([`FusedKind::Hold`]): `input`, what comes out of its composition, drawn `size` pixels
+/// large, copied into a texture of its own by a pass that lays it as it lies over nothing, as a
+/// Merge as it is at first lays its foreground, to the bit. So it is always a pass, and never the
+/// source itself, which the layer would then draw directly. None where its input gives no
+/// picture.
+fn copied(input: Reads, size: (u32, u32), luma: [f32; 3], passes: &mut Vec<Pass>) -> Reads {
+    if input == Reads::Nothing {
+        return Reads::Nothing;
+    }
+    let as_it_lies = reading(size, [0.5, 0.5], 1.0, 0.0, (false, false));
+    drawn(
+        passes,
+        Pass::Lay {
+            background: Reads::Nothing,
+            foreground: input,
+            mask: Reads::Nothing,
+            uniform: uniform(&as_it_lies, 1.0, &Settings::default(), luma),
         },
     )
 }
@@ -4960,6 +5000,67 @@ mod tests {
             false,
         );
         assert_eq!(nothing, Plan::default());
+    }
+
+    #[test]
+    fn a_composition_held_is_a_pass_that_copies_what_comes_out_of_it_and_never_the_source_itself() {
+        // The composition that a clip has at first is its source, with no pass; held, it is one
+        // pass that lays the source as it lies over nothing, as a Merge as it is at first lays
+        // its foreground.
+        let first = Fused {
+            nodes: vec![node("in", FusedKind::MediaIn)],
+            output: Some(0),
+        };
+        let held = plan(&first.held(), SIZE, SIZE, REC709_LUMA, true);
+        assert_eq!(held.output, Reads::Pass(0));
+        assert!(held.reads_source() && held.lays());
+        let [Pass::Lay {
+            background,
+            foreground,
+            mask,
+            uniform,
+        }] = held.passes.as_slice()
+        else {
+            panic!("one pass that lays: {held:?}")
+        };
+        assert_eq!(
+            [*background, *foreground, *mask],
+            [Reads::Nothing, Reads::Source, Reads::Nothing]
+        );
+        assert_eq!(
+            *uniform,
+            merge_uniform(SIZE, &Settings::default(), REC709_LUMA)
+        );
+        // What a node makes is copied as it is, by one more pass, the last.
+        let flipped = Fused {
+            nodes: vec![
+                node("in", FusedKind::MediaIn),
+                node(
+                    "flip",
+                    FusedKind::Transform {
+                        input: Some(0),
+                        mask: None,
+                        settings: Transformed {
+                            flip_horizontal: true,
+                            ..transform()
+                        },
+                    },
+                ),
+            ],
+            output: Some(1),
+        };
+        let alone = plan(&flipped, SIZE, SIZE, REC709_LUMA, true);
+        let both = plan(&flipped.held(), SIZE, SIZE, REC709_LUMA, true);
+        assert_eq!(both.passes.len(), 2);
+        assert_eq!(both.passes[0], alone.passes[0]);
+        assert_eq!(both.output, Reads::Pass(1));
+        let Pass::Lay { foreground, .. } = &both.passes[1] else {
+            panic!("a pass that lays: {both:?}")
+        };
+        assert_eq!(*foreground, Reads::Pass(0));
+        // Of a source that gives no picture, no picture.
+        let unseen = plan(&first.held(), SIZE, SIZE, REC709_LUMA, false);
+        assert_eq!(unseen, Plan::default());
     }
 
     #[test]

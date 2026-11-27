@@ -3,9 +3,11 @@
 // COLUMBINA_ENGINE or COLUMBINA_PROXY_FFMPEG.
 //   - resources/engine holds exactly the engine, the libraries of FFmpeg, its ffmpeg, Microsoft's DXC
 //     (dxcompiler.dll and dxil.dll of one version, 1.8.2502 or later, unless the package was made with
-//     COLUMBINA_DXC=none, which is then set here too) and the notices;
+//     COLUMBINA_DXC=none, which is then set here too), onnxruntime/ where the package brings ONNX
+//     Runtime, and the notices;
 //   - the notices hold the license files of FFmpeg, of the DXC, of OpenColorIO and the libraries linked
-//     with it, of LibRaw, and of each crate, which THIRD_PARTY_ENGINE.md lists;
+//     with it, of LibRaw, of ONNX Runtime and of the database of Lensfun where the package brings
+//     them, and of each crate, which THIRD_PARTY_ENGINE.md lists;
 //   - the engine needs no C runtime beside it (it is linked with it statically);
 //   - each library says that it is of the LGPL, and that ffmpeg starts and is an LGPL build;
 //   - a headless engine starts with the libraries beside it, says that it will compile its shaders
@@ -27,8 +29,8 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
-import { cleanEnvironment, DXC_FILES, dxcIn, lgplConfiguration, libraryLicense, runtimeImports } from '../electron/engine-bundle.mjs';
-import { LIBRAW_FILES, LIBRAW_VERSION, OCIO_PARTS, OCIO_VERSION } from './engine-notices.mjs';
+import { cleanEnvironment, DXC_FILES, dxcIn, lgplConfiguration, libraryLicense, ORT_DLL, ORT_LICENCES, runtimeImports } from '../electron/engine-bundle.mjs';
+import { LENSFUN_LICENCE_FILE, LIBRAW_FILES, LIBRAW_VERSION, OCIO_PARTS, OCIO_VERSION } from './engine-notices.mjs';
 
 if (process.platform !== 'win32') {
   console.log('Packages bring an engine only on Windows, for now: there is nothing to try here.');
@@ -45,13 +47,25 @@ function fail(why) {
 
 // What the folder holds: no more, no less.
 const withDxc = process.env.COLUMBINA_DXC?.toLowerCase() !== 'none';
+// ONNX Runtime and the database of Lensfun are brought where the packaging was given them.
+const withOrt = existsSync(path.join(folder, 'onnxruntime'));
+const withLensfun = existsSync(path.join(folder, '..', 'lensfun'));
 const expected = [
   'THIRD_PARTY_ENGINE.md', 'avcodec-63.dll', 'avdevice-63.dll', 'avfilter-12.dll', 'avformat-63.dll', 'avutil-61.dll',
   'columbina-engine.exe', 'ffmpeg.exe', 'licenses', 'swresample-7.dll', 'swscale-10.dll', ...(withDxc ? DXC_FILES : []),
+  ...(withOrt ? ['onnxruntime'] : []),
 ].sort();
 const found = (await readdir(folder).catch(() => fail(`there is no ${folder}`))).sort();
 if (JSON.stringify(found) !== JSON.stringify(expected)) fail(`it holds ${found.join(', ')}, and not ${expected.join(', ')}`);
-const notices = ['licenses/FFmpeg/LICENSE.txt', 'licenses/FFmpeg/GPL-3.0.txt', ...(withDxc ? ['licenses/DirectXShaderCompiler/THIRD-PARTY-NOTICES.txt'] : [])];
+if (withOrt) {
+  const ort = (await readdir(path.join(folder, 'onnxruntime'))).sort();
+  if (JSON.stringify(ort) !== JSON.stringify([ORT_DLL])) fail(`its onnxruntime/ holds ${ort.join(', ')}, and not ${ORT_DLL} alone`);
+}
+const notices = [
+  'licenses/FFmpeg/LICENSE.txt', 'licenses/FFmpeg/GPL-3.0.txt', ...(withDxc ? ['licenses/DirectXShaderCompiler/THIRD-PARTY-NOTICES.txt'] : []),
+  ...(withOrt ? ORT_LICENCES.map((file) => `licenses/ONNXRuntime/${file}`) : []),
+  ...(withLensfun ? [`licenses/Lensfun/${LENSFUN_LICENCE_FILE}`] : []),
+];
 for (const notice of notices) {
   if (!existsSync(path.join(folder, notice))) fail(`it has no ${notice}`);
 }

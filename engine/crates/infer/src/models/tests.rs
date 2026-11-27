@@ -7,17 +7,24 @@
 //! |---|---|
 //! | the centre of a face found on tiles, against the square drawn | 1.5 px |
 //! | the side of a face found on tiles, against the square drawn | 3 px |
+//! | the box and the point of two boxes made one, against their weighed mean | 1e-6 px |
 //! | a corner of a picture through its letterbox and back | 1e-3 px |
-//! | the rows of two eyes in a crop turned by their roll | 1e-3 px |
+//! | the rows of two eyes in a crop turned by their roll, and their distance | 1e-3 px |
 //! | a point through a crop's affine and back | 1e-3 px |
 //! | a crop of a gradient, against the gradient | 1e-5 |
 //! | a crop of a white picture past its edge, against white | 1e-6 |
 //! | the middle of a mesh mapped back from the middle of its crops | 1e-2 px |
 //! | the slope of the corners of the eyes of a mesh, against the eyes' | 1e-3 |
+//! | the side of the crop of a person, and the point at the top of it | 1e-3 px |
+//! | the angle of the crop of a person, against 0 and a quarter turn | 1e-6 |
 //! | a point of a pose mapped back from the middle of its crop | 5e-2 px |
-//! | a share of softmax, and the sum of the shares | 1e-5 |
+//! | the mask of a person inside and outside the square of its logits | 0.99, 0.01 |
+//! | a share of softmax, the sum of the shares, and the parts resized | 1e-5 |
+//! | the share of a part in the crop of a small person and about them | 0.99 |
+//! | the inputs of `MODNet` and `BiRefNet`, against their normalised values | 1e-5 |
 //! | a mask of logistic logits resized, against the logistic | 1e-4 |
 //! | a matte resized, against the matte | 1e-5 |
+//! | the sky above its horizon, below it, and at its feathered edge | 0.99, 0.01, 0.01..0.99 |
 
 use std::cell::{Cell, RefCell};
 use std::f32::consts::FRAC_PI_2;
@@ -107,7 +114,7 @@ fn bright_faces() -> impl Fn(Vec<Input>) -> Ran {
         let (mut sum, mut across, mut down) = (0.0_f32, 0.0_f32, 0.0_f32);
         for (index, pixel) in data.as_chunks::<3>().0.iter().enumerate() {
             // −1 is black, 1 white.
-            let weight = (pixel[0] + 1.0) / 2.0;
+            let weight = f32::midpoint(pixel[0], 1.0);
             sum += weight;
             across += weight * ((index % 192) as f32 + 0.5);
             down += weight * ((index / 192) as f32 + 0.5);

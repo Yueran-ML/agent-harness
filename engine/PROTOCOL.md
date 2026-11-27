@@ -9523,7 +9523,8 @@ does not use them is written as it was, to the byte:
   engine finds the clip heavy; in User mode where it has a composition and
   `user_fusion_effects` is on). Render Cache Color Output (default `false`): the frames that
   the clip lies over are cached as the timeline shows them after every layer, before the grade
-  of the timeline. The marks decide no pixel and are in no key of the cache.
+  of the timeline. The marks decide no pixel, and are in no key of the cache, but where they
+  turn a clip's intermediate picture on or off (below).
 - `cache` of the project: `{"mode"?: "off" | "smart" | "user", "format"?: "lossless" |
   "lossy", "user_transitions"?: false, "user_composites"?: false, "user_fusion_effects"?:
   true}`, the defaults shown (`smart`, `lossless`). `lossy` entries are of the player only: an
@@ -9537,11 +9538,31 @@ does not use them is written as it was, to the byte:
 A client that applies one to its copy writes `cache` as the engine does: without the marks and
 the settings that are their defaults, and not at all where nothing is left.
 
+**Drawn through an intermediate picture.** A clip of media retimed by Optical Flow
+(`retime_process` `optical_flow`), or of camera raw (its media has `read_by`, or the codec of
+its picture is `prores_raw`, `cinemadng` or `camera_raw`, which the engine develops itself:
+what the project holds, whatever plugins are installed), that has no composition and no
+stabilizer with its analysis, has no picture of its source drawn by itself for the cache to
+keep. Where the mode is not `off` and the clip's `fusion_output` asks for it to be cached
+(`on`, or `auto` in `smart` mode), it is drawn through one: its source is drawn alone, as the
+source of a composition is (its two pictures moved along their flows, or its camera raw
+developed), and laid as what comes out of a composition is. The route is the project's alone,
+so that the timeline monitor and an export draw such a clip alike, whether a picture of it is
+cached or not; its pixels are a little apart from those of the same clip drawn directly, which
+it is where it is marked `off` or the mode is `off`, as before. Whether a clip is drawn so is in
+its keys: a change of the mode or of a mark that turns it on or off asks for other entries
+(Frame Blend is never drawn so). The entries of a clip of camera raw are of its whole size,
+developed as an export develops it, with the settings in force (the clip's, over its media's,
+over the project's for the source that reads it) in their keys; the timeline monitor, which
+develops camera raw at the size that it shows, draws from them and never writes them: they
+are made in the background, or by `cache.render` (below).
+
 **An export** reads the cache only where `render.start` asks for it (`use_render_cache`,
 Use render cached images of the Deliver page; default `false`), and never writes it. It is of
 the picture: an export of the sound alone (`video: null`) that asks for it is refused. It reads
-the pictures of clips that come out of a composition, of entries kept lossless (never `lossy`
-ones) whose keys are those of its frames, and only of a film at the rate of its timeline; it
+the pictures of clips that come out of a composition (their own, or that of a clip drawn
+through an intermediate picture), of entries kept lossless (never `lossy` ones) whose keys are
+those of its frames, and only of a film at the rate of its timeline; it
 does not read spans. An entry that cannot be read is drawn as if it were not there, and goes.
 What it reads is what it would draw: its frames are those of the same export that does not
 read the cache, to the bit.
@@ -9592,11 +9613,13 @@ below 1 GiB or a `free_bytes` above 1 TiB is refused (`-32602`).
 **Filled in the background.** While work done unasked is allowed (above), neither monitor plays
 and no job of the render queue runs, the engine makes the pictures that the cache wants of the
 timeline that the timeline monitor has loaded and that the cache lacks, the nearest the playhead
-first, then outward. It makes them of the clips that have a composition, as the monitor writes
-the frame where playback stops: in `user` mode those marked `on`, and the others where
-`user_fusion_effects` is on; in `smart` mode those marked `on`, and those left `auto` that are
-heavy: whose composition draws a picture of its own (its `MediaOut` does not take its picture
-straight from a `MediaIn`) or whose stabilizer has its analysis, and whose frames take at least
+first, then outward. It makes them of the clips that have a composition, or are drawn through
+an intermediate picture, as the monitor writes the frame where playback stops (and those of
+camera raw, which the monitor does not write): in `user` mode those marked `on`, and the others
+that have a composition where `user_fusion_effects` is on; in `smart` mode those marked `on`,
+and those left `auto` that are heavy: whose composition draws a picture of its own (its
+`MediaOut` does not take its picture straight from a `MediaIn`), whose stabilizer has its
+analysis, or that are drawn through an intermediate picture, and whose frames take at least
 half the length of a frame of the timeline to make (a frame is stored only where it did; a clip
 is judged on its first 3 frames, and taken as heavy at once where the timeline monitor drew a
 frame of it late while playing); never those marked `off`. It draws with a compositor and
@@ -9626,18 +9649,19 @@ clips that the cache wants, as above (a frame of two such clips is red where eit
 picture); `span` is of the frames of the clips marked `color_output`, after every layer (where
 the mode is not `off`). The bands are told whole, and only when they changed, at most every
 250 ms. A render asked for (`cache.render`, Render Cache for the selected clips or between In
-and Out) makes the frames that it names of every clip that has a composition and is not marked
-`off`, whatever the mode, as the user's (deleted for room last); it does not wait for the user to
-stop working nor for the pause, but waits while the window of the studio is not in front
-(`paused`). One runs at a time. Asked with `span` (Render Sequence Cache between In and Out, or
-of the whole timeline), it makes instead the spans of the frames from `from` to the one before
-`to` (from the first frame or to the last where either is left out, of the whole timeline where
-neither is given) that a clip of picture of a track that is on lies over, in their order, whatever
-the mode and the marks: as the background makes those of the clips marked `color_output`,
-always lossless, and as the user's; not of a frame over which a clip of camera raw may be seen.
-The frames so asked for are wanted for the session as those of the clips marked `color_output`
-are: they are banded in `span`, made again in the background where an edit changed them (where
-the mode is not `off`), and not deleted as unused.
+and Out) makes the frames that it names of every clip that comes out of a composition (its
+own, or the one of a clip drawn through an intermediate picture, as the mode and its mark say)
+and is not marked `off`, whatever the mode, as the user's (deleted for room last); it does not
+wait for the user to stop working nor for the pause, but waits while the window of the studio
+is not in front (`paused`). One runs at a time. Asked with `span` (Render Sequence Cache
+between In and Out, or of the whole timeline), it makes instead the spans of the frames from
+`from` to the one before `to` (from the first frame or to the last where either is left out, of
+the whole timeline where neither is given) that a clip of picture of a track that is on lies
+over, in their order, whatever the mode and the marks: as the background makes those of the
+clips marked `color_output`, always lossless, and as the user's; not of a frame over which a
+clip of camera raw may be seen. The frames so asked for are wanted for the session as those of
+the clips marked `color_output` are: they are banded in `span`, made again in the background
+where an edit changed them (where the mode is not `off`), and not deleted as unused.
 
 | method | params |
 |---|---|
@@ -9647,7 +9671,7 @@ the mode is not `off`), and not deleted as unused.
 | method | params | result |
 |---|---|---|
 | `cache.bands` | none | what `cache.changed` told last, or `null` |
-| `cache.render` | `{"clips"?: ["c1"], "from"?: 0, "to"?: 100, "span"?: false}` (the clips, the frames from `from` to the one before `to`, or both; every clip that has a composition where neither is given; with `span`, the spans of the frames, and no `clips`) | what `cache.progress` tells of the render started; refused (`-32001`) while one asked for before is not over, or where the cache of the project could not be opened; `-32602` where `to` is not after `from`, or of `span` with `clips` |
+| `cache.render` | `{"clips"?: ["c1"], "from"?: 0, "to"?: 100, "span"?: false}` (the clips, the frames from `from` to the one before `to`, or both; every clip that comes out of a composition where neither is given; with `span`, the spans of the frames, and no `clips`) | what `cache.progress` tells of the render started; refused (`-32001`) while one asked for before is not over, or where the cache of the project could not be opened; `-32602` where `to` is not after `from`, or of `span` with `clips` |
 | `cache.cancel` | `{"job": "cache-1"}` | as `cache.progress`, `cancelled`; the frame being made is dropped. `-32602` of a render not known |
 
 ## The protocol of plugins

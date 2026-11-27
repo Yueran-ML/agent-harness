@@ -456,15 +456,11 @@ fn an_export_that_reads_the_pictures_of_compositions_gives_the_frames_that_it_wo
     assert_eq!(read, 40);
 }
 
-#[test]
-fn an_export_of_a_clip_of_media_composed_reads_its_pictures_and_gives_the_same_frames() {
-    if !card() {
-        return;
-    }
-    let Some(sample) = test_media::media(Sample::Fhd) else {
-        return;
-    };
-    let exports = Exports::new();
+/// t1 of [`project_of`] with c1 alone, 6 frames of the sample of 1080p from its first, made
+/// smaller and composed over blue, the colour of the project as `color` says; none without the
+/// sample.
+fn media_composed(color: columbina_model::ColorSettings) -> Option<Project> {
+    let sample = test_media::media(Sample::Fhd)?;
     let mut project = project_of();
     let facts = columbina_media::probe(&sample.path).unwrap();
     let scale = facts.duration.scale;
@@ -476,6 +472,40 @@ fn an_export_of_a_clip_of_media_composed_reads_its_pictures_and_gives_the_same_f
     project.timelines[0].tracks = shared(vec![
         Track::new("V1", TrackKind::Video).with_clips(vec![clip])
     ]);
+    project.color = color;
+    Some(project)
+}
+
+#[test]
+fn an_export_of_a_clip_of_media_composed_reads_its_pictures_and_gives_the_same_frames() {
+    if !card() {
+        return;
+    }
+    let Some(project) = media_composed(columbina_model::ColorSettings::default()) else {
+        return;
+    };
+    let exports = Exports::new();
+    assert_eq!(exports.fill(&project, 0..6, Fill::Clips), 6);
+    let (differ, read) = exports.compared(&project);
+    assert_eq!(differ, SAME);
+    assert_eq!(read, 6);
+}
+
+#[test]
+fn under_colour_management_an_export_that_reads_the_pictures_of_media_gives_the_same_frames() {
+    // The input transform of the media is done before its composition, so the picture kept is
+    // laid with the grade alone, as the composition is.
+    if !card() {
+        return;
+    }
+    let managed = columbina_model::ColorSettings {
+        science: columbina_model::Science::YrgbManaged,
+        ..columbina_model::ColorSettings::default()
+    };
+    let Some(project) = media_composed(managed) else {
+        return;
+    };
+    let exports = Exports::new();
     assert_eq!(exports.fill(&project, 0..6, Fill::Clips), 6);
     let (differ, read) = exports.compared(&project);
     assert_eq!(differ, SAME);

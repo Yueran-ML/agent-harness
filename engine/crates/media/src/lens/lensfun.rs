@@ -342,7 +342,7 @@ fn word_set(text: &str) -> Vec<String> {
 }
 
 /// The words of a name: runs of letters, and runs of digits with the points between them,
-/// without case; `EF24-105mm f/4L` is `ef 24 105 mm f 4 l`.
+/// without case; `EF24-105mm f/4L` is `ef 24 105 mm f 4 l`, and `24.0` is `24`.
 #[must_use]
 pub fn words(text: &str) -> Vec<String> {
     let mut words = Vec::new();
@@ -353,7 +353,7 @@ pub fn words(text: &str) -> Vec<String> {
         let letter = c.is_alphabetic();
         let parts = (digit && !digits) || (letter && digits) || !(digit || letter);
         if parts && !word.is_empty() {
-            words.push(std::mem::take(&mut word).trim_end_matches('.').to_owned());
+            words.push(tidy(&std::mem::take(&mut word)));
         }
         if digit || letter {
             word.push(c);
@@ -361,10 +361,21 @@ pub fn words(text: &str) -> Vec<String> {
         }
     }
     if !word.is_empty() {
-        words.push(word.trim_end_matches('.').to_owned());
+        words.push(tidy(&word));
     }
     words.retain(|word| !word.is_empty());
     words
+}
+
+/// A word without a point at its end, and a number without the zeros after its point that say
+/// nothing (`24.0` is `24`, as Nikon writes its focal lengths).
+fn tidy(word: &str) -> String {
+    let word = word.trim_end_matches('.');
+    if numeric(word) && word.contains('.') {
+        word.trim_end_matches('0').trim_end_matches('.').to_owned()
+    } else {
+        word.to_owned()
+    }
 }
 
 /// Whether a word is a number.
@@ -940,6 +951,7 @@ mod tests {
         );
         assert_eq!(words("f/2.8"), ["f", "2.8"]);
         assert_eq!(words("1.4x."), ["1.4", "x"]);
+        assert_eq!(words("24.0-70.0 mm f/2.80"), ["24", "70", "mm", "f", "2.8"]);
     }
 
     #[test]

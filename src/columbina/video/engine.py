@@ -4628,7 +4628,7 @@ class Engine:
         *,
         area: Mapping[str, int] | None = None,
         scale: float | None = None,
-        bits: Literal[16, 8] | None = None,
+        bits: int | None = None,
         version: int | None = None,
     ) -> PhotoLook:
         """Return a part of a photo as the Photo page shows it, drawn for the agent to look at.
@@ -4646,7 +4646,8 @@ class Engine:
                 given.
             scale: How many pixels of the picture an output pixel is drawn as: 1 with an area,
                 else the whole photo fitted to 1024, where none is given.
-            bits: The bits of a channel of the PNG: 16 or 8; 16 where none is given.
+            bits: The bits of a channel of the PNG: 16 or 8 (the engine refuses others, as
+                ``bits``); 16 where none is given.
             version: The place of the version drawn among the versions of the photo; the
                 current one where none is given.
 

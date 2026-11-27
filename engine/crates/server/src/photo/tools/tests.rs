@@ -19,6 +19,7 @@
 //! | `LEGS` | a point through the legs map (guessed) | 1e-3 |
 //! | `HALF` | a sample written as a half float and read back (guessed) | 1e-3 |
 //! | `SEAM` | the Laplace correction of two ramps after `CYCLES` V-cycles (guessed) | 1e-3 |
+//! | `ANTS` | an ant of a rectangle from its corner, in samples traced (as `outline`'s test) | 0.5 |
 
 use std::path::Path;
 use std::sync::{Arc, Mutex};
@@ -49,6 +50,7 @@ const NEAR: f64 = 1e-6;
 const LEGS: f64 = 1e-3;
 const HALF: f32 = 1e-3;
 const SEAM: f32 = 1e-3;
+const ANTS: f64 = 0.5;
 
 fn near(a: [f64; 2], b: [f64; 2], within: f64) -> bool {
     (a[0] - b[0]).abs() < within && (a[1] - b[1]).abs() < within
@@ -874,21 +876,23 @@ fn the_ants_of_a_rectangle_selection_are_its_outline_on_the_grid() {
         store: &store,
     };
     // The rectangle (10, 8) to (30, 20) of the picture, turned a quarter on a grid of 48 × 64:
-    // (x, y) is drawn at (48 − y, x).
+    // (x, y) is drawn at (48 − y, x). Marching squares cut each corner by half a sample of the
+    // level traced, so a point of the ants is that near a corner.
     let corners = [[40.0, 10.0], [40.0, 30.0], [28.0, 30.0], [28.0, 10.0]];
     for level in [0, 1] {
         let ants = marks::ants_of(&store, &selection, level, &|point| {
             mapping.grid_point(point, 1.0)
         });
+        let within = ANTS * f64::from(1_u32 << level) + NEAR;
         assert_eq!(ants.len(), 1, "at level {level}: {ants:?}");
         for point in &ants[0] {
             assert!(
-                corners.iter().any(|corner| near(*corner, *point, NEAR)),
+                corners.iter().any(|corner| near(*corner, *point, within)),
                 "at level {level}: {point:?}"
             );
         }
         for corner in corners {
-            assert!(ants[0].iter().any(|point| near(corner, *point, NEAR)));
+            assert!(ants[0].iter().any(|point| near(corner, *point, within)));
         }
     }
     // With the ring of a tool, the view's marks of the grid.

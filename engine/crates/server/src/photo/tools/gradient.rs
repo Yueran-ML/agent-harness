@@ -18,7 +18,7 @@ use columbina_view::{Cursor, PointerKind};
 use serde_json::Value;
 
 use super::fill::{
-    colour_of, entries, finite, is_left, luma, refused, set_of, share_of, unchanged, version_of,
+    bad_option, colour_of, entries, finite, is_left, luma, set_of, share_of, unchanged, version_of,
     within_of, Laying, Painted,
 };
 use super::input::Mapping;
@@ -202,7 +202,7 @@ impl Settings {
                     };
                 }
                 "opacity" => self.opacity = share_of(value, name)?,
-                _ => {}
+                _ => return Err(bad_option(name)),
             }
         }
         Ok(self)
@@ -227,10 +227,7 @@ fn form_of(value: &Value, name: &str) -> Result<Form, ToolRefusal> {
     match value.as_str() {
         Some("linear") => Ok(Form::Linear),
         Some("radial") => Ok(Form::Radial),
-        _ => Err(refused(
-            "options",
-            format!("the option {name} of the gradient is linear or radial"),
-        )),
+        _ => Err(bad_option(name)),
     }
 }
 

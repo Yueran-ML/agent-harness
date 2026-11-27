@@ -11,7 +11,7 @@ use columbina_model::layers::{Affine, LayerContent};
 use columbina_view::{Cursor, PointerKind};
 use serde_json::Value;
 
-use super::fill::{entries, finite, flag_of, is_left, picture_box, refused};
+use super::fill::{bad_option, entries, finite, flag_of, is_left, picture_box, refused};
 use super::move_layer::{
     along_axis, dirty_of, pending_look, shown_layer, transform_of, with_transform, Boxes, Planned,
     Seen, Step,
@@ -307,9 +307,10 @@ fn based(seen: &Seen<'_>, layer: &str, boxes: &mut Boxes) -> Result<Base, ToolRe
 fn keep_of(options: &Value, held: bool) -> Result<bool, ToolRefusal> {
     let mut keep = held;
     for (name, value) in entries(options)?.into_iter().flatten() {
-        if name == "keep_aspect" {
-            keep = flag_of(value, name)?;
+        if name != "keep_aspect" {
+            return Err(bad_option(name));
         }
+        keep = flag_of(value, name)?;
     }
     Ok(keep)
 }
@@ -632,6 +633,15 @@ mod tests {
             same(flat, Affine([1.0e-2, 0.0, 0.0, 1.0e-2, 0.0, 0.0])),
             "{flat:?}"
         );
+    }
+
+    #[test]
+    fn keep_aspect_is_the_one_option_of_free_transform() {
+        let kept = super::keep_of(&serde_json::json!({"keep_aspect": true}), false);
+        assert_eq!(kept, Ok(true));
+        assert_eq!(super::keep_of(&serde_json::Value::Null, true), Ok(true));
+        let refused = super::keep_of(&serde_json::json!({"size": 40}), false).unwrap_err();
+        assert_eq!(refused.reason, "options");
     }
 
     #[test]

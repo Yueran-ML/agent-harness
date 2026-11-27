@@ -179,7 +179,7 @@ impl Settings {
                 "contiguous" => self.contiguous = flag_of(value, name)?,
                 "all_layers" => self.all_layers = flag_of(value, name)?,
                 "opacity" => self.opacity = share_of(value, name)?,
-                _ => {}
+                _ => return Err(bad_option(name)),
             }
         }
         Ok(self)
@@ -1014,11 +1014,11 @@ pub(super) fn no_layer(layer: &str) -> ToolRefusal {
     )
 }
 
-/// The refusal of an option that is not one the tool takes (`options`).
-fn bad_option(name: &str) -> ToolRefusal {
+/// The refusal of an option that the tool does not take, or not of that value (`options`).
+pub(super) fn bad_option(name: &str) -> ToolRefusal {
     refused(
         "options",
-        format!("the option {name} is not of a value that the tool takes"),
+        format!("the tool takes no option {name} of that value"),
     )
 }
 
@@ -1515,7 +1515,7 @@ pub(super) mod tests {
     #[test]
     fn the_options_of_the_fill_are_merged_and_those_out_of_bounds_refused() {
         let merged = Settings::default()
-            .merged(&serde_json::json!({"tolerance": 10, "contiguous": false, "size": 40}))
+            .merged(&serde_json::json!({"tolerance": 10, "contiguous": false}))
             .unwrap();
         assert_eq!(
             (merged.tolerance, merged.contiguous, merged.all_layers),
@@ -1525,6 +1525,7 @@ pub(super) mod tests {
             serde_json::json!({"opacity": 2}),
             serde_json::json!({"colour": [1, 0]}),
             serde_json::json!({"tolerance": 300}),
+            serde_json::json!({"size": 40}),
             serde_json::json!([1]),
         ] {
             let refusal = Settings::default().merged(&wrong).unwrap_err();

@@ -22,8 +22,8 @@ use columbina_view::{Cursor, PointerKind};
 use serde_json::Value;
 
 use super::fill::{
-    finite, float, grown, is_left, joined, no_layer, picture_box, refused, set_of, store_refused,
-    tile_rect, version_of, whole, Check,
+    bad_option, entries, finite, float, grown, is_left, joined, no_layer, picture_box, refused,
+    set_of, store_refused, tile_rect, version_of, whole, Check,
 };
 use super::{
     ops, target, Action, Changed, Commit, Tool, ToolContext, ToolEvent, ToolMarks, ToolRefusal,
@@ -184,9 +184,12 @@ impl Tool for Move {
     fn options(
         &mut self,
         _context: &mut ToolContext<'_>,
-        _options: &Value,
+        options: &Value,
     ) -> Result<Changed, ToolRefusal> {
-        Ok(Changed::Nothing)
+        match entries(options)?.and_then(|given| given.keys().next()) {
+            Some(name) => Err(bad_option(name)),
+            None => Ok(Changed::Nothing),
+        }
     }
 
     fn action(

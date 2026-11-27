@@ -702,9 +702,13 @@ fn copy_span<T: Copy>(from: &Plane<T>, to: &mut Plane<T>, span: Span) {
     }
 }
 
+/// The tiles of a field that a stroke read, by their place `(column, row)`, each its samples as the
+/// stroke found them.
+type Found = HashMap<(u32, u32), Plane<[f32; 2]>>;
+
 /// The displacement at corner `(column, row)` as the stroke found it, of the tiles `found` read;
 /// none of a tile not read.
-fn found_at(found: &HashMap<(u32, u32), Plane<[f32; 2]>>, column: u32, row: u32) -> [f32; 2] {
+fn found_at(found: &Found, column: u32, row: u32) -> [f32; 2] {
     found
         .get(&(column / TILE, row / TILE))
         .and_then(|tile| tile.get(i64::from(column % TILE), i64::from(row % TILE)))
@@ -954,7 +958,7 @@ struct Work {
     freeze: Plane<u8>,
     /// The samples of each tile read, as the stroke found them: what reconstruct and smooth go
     /// from.
-    found: HashMap<(u32, u32), Plane<[f32; 2]>>,
+    found: Found,
     field_set: Kept,
     mask_set: Kept,
     /// The rectangle of the picture changed since the last staging, `[x0, y0, x1, y1]`.

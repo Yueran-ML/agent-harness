@@ -3,7 +3,7 @@
 //! the tensors made of pictures. None of these needs a library of ONNX Runtime, and none calls
 //! `ort`; the one that would is ignored.
 //!
-//! None of these has run yet: they were written without a build (2026-11-27).
+//! None of these has run yet: they were written without a build (2026-11-27 and 11-28).
 
 #![allow(
     clippy::float_cmp,
@@ -22,7 +22,7 @@ use sha2::{Digest as _, Sha256};
 use crate::paths::{library_name, Paths, IMPORTED};
 use crate::registry::{Element, Kind, Layout, Registry, ANALYSIS_MODELS};
 use crate::runtime::{problem, Device, Runtime};
-use crate::session::{in_order, Cancel, State, Watcher};
+use crate::session::{entry_state, in_order, Cancel, Imported, State, Watcher};
 use crate::tensor::{self, Input, Output, OutputData};
 use crate::InferError;
 
@@ -36,7 +36,8 @@ const WATCHER_SEES: Duration = Duration::from_secs(5);
 /// How long a watcher that was stopped is given to show that it terminates nothing. GUESS.
 const WATCHER_STOPPED: Duration = Duration::from_millis(50);
 
-/// How far a resampled or letterboxed value may be from the one worked out by hand. GUESS.
+/// How far a resampled or letterboxed value may be from the one worked out by hand, relative to
+/// the larger of the two (and to 1 below it). GUESS.
 const CLOSE: f32 = 1e-5;
 
 // ---------------------------------------------------------------------------------------------
@@ -85,8 +86,16 @@ const MODELS: [(&str, &[&str], &[&str]); 10] = [
         &["modnet_photographic_portrait_matting.onnx"],
         &["LICENSE"],
     ),
-    ("realesrgan_x4plus", &["realesrgan_x4plus.onnx"], &["LICENSE"]),
-    ("realesrgan_x2plus", &["realesrgan_x2plus.onnx"], &["LICENSE"]),
+    (
+        "realesrgan_x4plus",
+        &["realesrgan_x4plus.onnx"],
+        &["LICENSE"],
+    ),
+    (
+        "realesrgan_x2plus",
+        &["realesrgan_x2plus.onnx"],
+        &["LICENSE"],
+    ),
 ];
 
 /// The models that the author converts to ONNX himself.
@@ -189,7 +198,7 @@ fn plane<T: Copy>(width: u32, height: u32, data: Vec<T>) -> Plane<T> {
 }
 
 fn close(a: f32, b: f32) -> bool {
-    (a - b).abs() <= CLOSE
+    (a - b).abs() <= CLOSE * a.abs().max(b.abs()).max(1.0)
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -228,7 +237,13 @@ fn every_model_file_declares_its_inputs_and_outputs() {
             assert_ne!(file.outputs.len(), 0, "{} {}", entry.id, file.name);
         }
         for file in entry.licence_files() {
-            assert_eq!(file.inputs.len() + file.outputs.len(), 0, "{} {}", entry.id, file.name);
+            assert_eq!(
+                file.inputs.len() + file.outputs.len(),
+                0,
+                "{} {}",
+                entry.id,
+                file.name
+            );
         }
     }
 }
@@ -236,13 +251,17 @@ fn every_model_file_declares_its_inputs_and_outputs() {
 #[test]
 fn the_inputs_of_the_registry_are_those_the_spec_assumes() {
     let registry = Registry::builtin();
-    let input = |id: &str, file: &str| {
-        registry.model(id).unwrap().file(file).unwrap().inputs[0].clone()
-    };
+    let input =
+        |id: &str, file: &str| registry.model(id).unwrap().file(file).unwrap().inputs[0].clone();
     let face = input("blazeface_full", "blaze_face_full_range.onnx");
     assert_eq!(
         (face.element, face.shape, face.layout, face.range),
-        (Element::F32, vec![1, 192, 192, 3], Some(Layout::Nhwc), Some([-1.0, 1.0]))
+        (
+            Element::F32,
+            vec![1, 192, 192, 3],
+            Some(Layout::Nhwc),
+            Some([-1.0, 1.0])
+        )
     );
     let fill = input("migan", "migan_pipeline_v2.onnx");
     assert_eq!(
@@ -286,7 +305,12 @@ fn every_file_of_the_registry_is_downloaded_from_the_mirror_first_and_is_not_pin
             let first = file.urls.first().unwrap_or_else(|| panic!("{}", file.name));
             let asset = format!("{MIRROR}{}-{}-{}", entry.id, entry.version, file.name);
             assert_eq!(*first, asset);
-            assert_eq!((file.size, file.sha256.as_deref()), (None, None), "{}", file.name);
+            assert_eq!(
+                (file.size, file.sha256.as_deref()),
+                (None, None),
+                "{}",
+                file.name
+            );
         }
         assert!(!entry.pinned(), "{}", entry.id);
     }
@@ -296,17 +320,29 @@ fn every_file_of_the_registry_is_downloaded_from_the_mirror_first_and_is_not_pin
 fn the_official_files_of_hugging_face_follow_the_mirror_where_they_are_published() {
     let registry = Registry::builtin();
     let second = |id: &str, file: &str| {
-        registry.model(id).unwrap().file(file).unwrap().urls.get(1).cloned()
+        registry
+            .model(id)
+            .unwrap()
+            .file(file)
+            .unwrap()
+            .urls
+            .get(1)
+            .cloned()
     };
     assert_eq!(
         second("birefnet_lite", "birefnet_lite.onnx").as_deref(),
-        Some("https://huggingface.co/onnx-community/BiRefNet_lite-ONNX/resolve/main/onnx/model.onnx")
+        Some(
+            "https://huggingface.co/onnx-community/BiRefNet_lite-ONNX/resolve/main/onnx/model.onnx"
+        )
     );
     assert_eq!(
         second("migan", "migan_pipeline_v2.onnx").as_deref(),
         Some("https://huggingface.co/andraniksargsyan/migan/resolve/main/migan_pipeline_v2.onnx")
     );
-    assert_eq!(second("modnet", "modnet_photographic_portrait_matting.onnx"), None);
+    assert_eq!(
+        second("modnet", "modnet_photographic_portrait_matting.onnx"),
+        None
+    );
 }
 
 #[test]
@@ -318,23 +354,41 @@ fn the_models_converted_by_the_author_say_so_in_their_notice() {
             .and_then(|entry| entry.notice.clone())
             .unwrap_or_default()
             .to_lowercase();
-        assert!(notice.starts_with("converted to onnx from "), "{id}: {notice}");
-        assert!(notice.ends_with(" by the columbina project."), "{id}: {notice}");
+        assert!(
+            notice.starts_with("converted to onnx from "),
+            "{id}: {notice}"
+        );
+        assert!(
+            notice.ends_with(" by the columbina project."),
+            "{id}: {notice}"
+        );
     }
-    let migan = registry.model("migan").unwrap().notice.clone().unwrap_or_default();
+    let migan = registry
+        .model("migan")
+        .unwrap()
+        .notice
+        .clone()
+        .unwrap_or_default();
     assert!(migan.contains("Places2"), "{migan}");
 }
 
 #[test]
 fn the_gpu_runtime_is_onnx_runtime_with_directml_and_its_licence_texts() {
     let gpu = Registry::builtin().gpu().unwrap();
-    assert_eq!((gpu.id.as_str(), gpu.version.as_str()), ("onnxruntime-directml", "1.24.4"));
+    assert_eq!(
+        (gpu.id.as_str(), gpu.version.as_str()),
+        ("onnxruntime-directml", "1.24.4")
+    );
     let running: Vec<&str> = gpu.running_files().map(|file| file.name.as_str()).collect();
     assert_eq!(running, ["onnxruntime.dll", "DirectML.dll"]);
     let licences: Vec<&str> = gpu.licence_files().map(|file| file.name.as_str()).collect();
     assert_eq!(
         licences,
-        ["LICENSE.txt", "ThirdPartyNotices.txt", "DirectML-LICENSE.txt"]
+        [
+            "LICENSE.txt",
+            "ThirdPartyNotices.txt",
+            "DirectML-LICENSE.txt"
+        ]
     );
 }
 
@@ -471,10 +525,16 @@ fn the_files_of_models_and_runtimes_have_their_folders_and_parts_under_the_data_
     let registry = fake_registry();
     let entry = registry.model("fake").unwrap();
     let file = found.file(Kind::Model, entry, "fake.onnx");
-    assert_eq!(file, root.join("models").join("fake").join("2").join("fake.onnx"));
+    assert_eq!(
+        file,
+        root.join("models").join("fake").join("2").join("fake.onnx")
+    );
     assert_eq!(
         Paths::part(&file),
-        root.join("models").join("fake").join("2").join("fake.onnx.part")
+        root.join("models")
+            .join("fake")
+            .join("2")
+            .join("fake.onnx.part")
     );
     assert_eq!(
         found.imported(Kind::Model, entry),
@@ -482,7 +542,9 @@ fn the_files_of_models_and_runtimes_have_their_folders_and_parts_under_the_data_
     );
     assert_eq!(
         found.folder(Kind::Runtime, "onnxruntime-directml", "1.24.4"),
-        root.join("runtime").join("onnxruntime-directml").join("1.24.4")
+        root.join("runtime")
+            .join("onnxruntime-directml")
+            .join("1.24.4")
     );
 }
 
@@ -541,7 +603,7 @@ fn the_device_wanted_is_written_into_ai_json_and_read_by_the_next_runtime() {
     assert_eq!(runtime.set_wanted(Device::Gpu), Ok(false));
     let settings = dir.path().join("ai").join("ai.json");
     assert_eq!(
-        std::fs::read_to_string(&settings).unwrap(),
+        std::fs::read_to_string(settings).unwrap(),
         r#"{"device":"gpu"}"#
     );
     assert_eq!(runtime.wanted(), Device::Gpu);
@@ -553,7 +615,10 @@ fn the_device_wanted_is_written_into_ai_json_and_read_by_the_next_runtime() {
 #[test]
 fn settings_that_cannot_be_read_leave_the_cpu_wanted() {
     let dir = tempfile::tempdir().unwrap();
-    write(&dir.path().join("ai").join("ai.json"), b"{\"device\": \"card\"}");
+    write(
+        &dir.path().join("ai").join("ai.json"),
+        b"{\"device\": \"card\"}",
+    );
     assert_eq!(Runtime::new(paths_in(dir.path())).wanted(), Device::Cpu);
 }
 
@@ -569,7 +634,11 @@ fn every_entry_of_the_registry_as_built_reports_unpinned_until_the_author_pins_i
         assert!(status.licence_missing, "{}", status.id);
         for file in &status.files {
             assert_eq!(file.state, State::Missing, "{} {}", status.id, file.name);
-            assert!(file.path.starts_with(runtime.paths().root()), "{}", file.name);
+            assert!(
+                file.path.starts_with(runtime.paths().root()),
+                "{}",
+                file.name
+            );
         }
     }
 }
@@ -616,6 +685,41 @@ fn an_entry_that_is_not_pinned_reports_unpinned_even_with_its_file_put_in_place_
 }
 
 #[test]
+fn an_entry_is_judged_by_its_files_that_run_and_its_licence_texts_are_told_apart() {
+    let registry = fake_registry();
+    let pinned = registry.model("fake").unwrap();
+    let loose = registry.model("loose").unwrap();
+    // The states are of the file that runs, then of the licence text.
+    for (states, expected) in [
+        ([State::Installed, State::Missing], State::Installed),
+        ([State::Imported, State::Installed], State::Imported),
+        ([State::Corrupt, State::Installed], State::Corrupt),
+        ([State::Partial, State::Installed], State::Partial),
+        ([State::Missing, State::Installed], State::Missing),
+    ] {
+        assert_eq!(entry_state(pinned, &states), expected, "{states:?}");
+    }
+    for (states, expected) in [
+        ([State::Missing, State::Missing], State::Unpinned),
+        ([State::Unpinned, State::Imported], State::Unpinned),
+        ([State::Imported, State::Missing], State::Imported),
+    ] {
+        assert_eq!(entry_state(loose, &states), expected, "{states:?}");
+    }
+}
+
+#[test]
+fn a_record_of_imports_that_is_not_there_or_not_one_is_taken_as_empty() {
+    let dir = tempfile::tempdir().unwrap();
+    let record = dir.path().join(IMPORTED);
+    assert_eq!(Imported::read(&record), Imported::default());
+    write(&record, b"{\"files\": [1, 2]}");
+    assert_eq!(Imported::read(&record), Imported::default());
+    write(&record, b"{\"files\": {\"a.onnx\": \"00\"}}");
+    assert_eq!(Imported::read(&record).files.len(), 1);
+}
+
+#[test]
 fn an_import_of_a_pinned_file_of_its_digest_installs_it_and_one_of_another_is_refused() {
     let dir = tempfile::tempdir().unwrap();
     let runtime = Runtime::with_registry(paths_in(dir.path()), fake_registry());
@@ -642,14 +746,20 @@ fn an_import_of_a_file_that_is_not_pinned_records_its_digest_and_tells_the_licen
     let dir = tempfile::tempdir().unwrap();
     let runtime = Runtime::with_registry(paths_in(dir.path()), fake_registry());
     // The entry has one file that runs: the file chosen is taken as it, whatever its name.
-    let chosen = dir.path().join("downloads").join("model-from-elsewhere.onnx");
+    let chosen = dir
+        .path()
+        .join("downloads")
+        .join("model-from-elsewhere.onnx");
     write(&chosen, MODEL_BYTES);
     let status = runtime.import("loose", &chosen).unwrap();
     assert_eq!(status.state, State::Imported);
     assert!(status.licence_missing);
     let entry = runtime.registry().model("loose").unwrap();
     let record = std::fs::read_to_string(runtime.paths().imported(Kind::Model, entry)).unwrap();
-    let expected = format!(r#"{{"files":{{"loose.onnx":"{}"}}}}"#, sha256_of(MODEL_BYTES));
+    let expected = format!(
+        r#"{{"files":{{"loose.onnx":"{}"}}}}"#,
+        sha256_of(MODEL_BYTES)
+    );
     assert_eq!(record, expected);
     let licence = dir.path().join("downloads").join("LICENSE");
     write(&licence, LICENCE_BYTES);
@@ -657,7 +767,10 @@ fn an_import_of_a_file_that_is_not_pinned_records_its_digest_and_tells_the_licen
     assert_eq!(status.state, State::Imported);
     assert!(!status.licence_missing);
     // A file changed by hand after its import no longer passes.
-    write(&runtime.paths().file(Kind::Model, entry, "loose.onnx"), b"changed");
+    write(
+        &runtime.paths().file(Kind::Model, entry, "loose.onnx"),
+        b"changed",
+    );
     assert_eq!(runtime.status("loose").unwrap().state, State::Corrupt);
 }
 
@@ -706,9 +819,16 @@ fn a_session_of_a_model_whose_file_is_missing_is_refused_before_anything_is_load
     let runtime = Runtime::with_registry(paths_in(dir.path()), fake_registry());
     let refused = runtime.session("fake", "fake.onnx").unwrap_err();
     assert!(matches!(refused, InferError::Missing(_)), "{refused:?}");
-    for (model, file) in [("nothing", "fake.onnx"), ("fake", "other.onnx"), ("fake", "LICENSE")] {
+    for (model, file) in [
+        ("nothing", "fake.onnx"),
+        ("fake", "other.onnx"),
+        ("fake", "LICENSE"),
+    ] {
         let refused = runtime.session(model, file).unwrap_err();
-        assert!(matches!(refused, InferError::Missing(_)), "{model} {file}: {refused:?}");
+        assert!(
+            matches!(refused, InferError::Missing(_)),
+            "{model} {file}: {refused:?}"
+        );
     }
     assert_eq!(runtime.state().loaded, None);
     assert!(!runtime.is_loaded("fake"));
@@ -719,7 +839,10 @@ fn a_session_of_a_file_of_another_digest_is_refused_as_corrupt() {
     let dir = tempfile::tempdir().unwrap();
     let runtime = Runtime::with_registry(paths_in(dir.path()), fake_registry());
     let entry = runtime.registry().model("fake").unwrap();
-    write(&runtime.paths().file(Kind::Model, entry, "fake.onnx"), b"tampered");
+    write(
+        &runtime.paths().file(Kind::Model, entry, "fake.onnx"),
+        b"tampered",
+    );
     let refused = runtime.session("fake", "fake.onnx").unwrap_err();
     assert!(matches!(refused, InferError::Corrupt(_)), "{refused:?}");
 }
@@ -916,7 +1039,10 @@ fn an_output_that_is_a_picture_is_unpacked_from_either_layout() {
         shape: vec![1, 3, 1, 2],
         data: OutputData::F32(data),
     };
-    assert_eq!(tensor::output_picture(&first, Layout::Nchw), Ok(two_pixels()));
+    assert_eq!(
+        tensor::output_picture(&first, Layout::Nchw),
+        Ok(two_pixels())
+    );
     let green = tensor::output_channel(&first, Layout::Nchw, 1).unwrap();
     assert_eq!(green, plane(2, 1, vec![0.2, 0.5]));
     let Input::F32 { data, .. } = tensor::nhwc(&two_pixels()) else {
@@ -927,7 +1053,10 @@ fn an_output_that_is_a_picture_is_unpacked_from_either_layout() {
         shape: vec![1, 1, 2, 3],
         data: OutputData::F32(data),
     };
-    assert_eq!(tensor::output_picture(&together, Layout::Nhwc), Ok(two_pixels()));
+    assert_eq!(
+        tensor::output_picture(&together, Layout::Nhwc),
+        Ok(two_pixels())
+    );
     let blue = tensor::output_channel(&together, Layout::Nhwc, 2).unwrap();
     assert_eq!(blue, plane(2, 1, vec![0.3, 0.6]));
     assert!(tensor::output_channel(&together, Layout::Nhwc, 3).is_err());
@@ -939,7 +1068,10 @@ fn an_output_that_is_a_picture_is_unpacked_from_either_layout() {
         shape: vec![1, 3, 1, 1],
         data: OutputData::U8(data),
     };
-    assert_eq!(tensor::output_picture_u8(&bytes), Ok(plane(1, 1, vec![[7, 8, 9]])));
+    assert_eq!(
+        tensor::output_picture_u8(&bytes),
+        Ok(plane(1, 1, vec![[7, 8, 9]]))
+    );
 }
 
 #[test]
@@ -975,10 +1107,16 @@ fn a_letterbox_scales_a_picture_to_fit_centres_it_and_maps_its_corners_back() {
     assert_eq!(place.offset, [0.0, 48.0]);
     for corner in [[0.0, 0.0], [400.0, 0.0], [0.0, 200.0], [400.0, 200.0]] {
         let back = place.to_picture(place.to_input(corner));
-        assert!(close(back[0], corner[0]) && close(back[1], corner[1]), "{corner:?} {back:?}");
+        assert!(
+            close(back[0], corner[0]) && close(back[1], corner[1]),
+            "{corner:?} {back:?}"
+        );
     }
     let [right, bottom] = place.to_input([400.0, 200.0]);
-    assert!(close(right, 192.0) && close(bottom, 144.0), "{right} {bottom}");
+    assert!(
+        close(right, 192.0) && close(bottom, 144.0),
+        "{right} {bottom}"
+    );
 }
 
 #[test]
@@ -1012,7 +1150,11 @@ fn a_picture_resampled_keeps_a_constant_averages_where_it_shrinks_and_blends_whe
     }
     let row = plane(4, 1, vec![0.0_f32, 1.0, 2.0, 3.0]);
     let shrunk = tensor::resized_plane(&row, 2, 1);
-    assert!(close(shrunk.data[0], 0.5) && close(shrunk.data[1], 2.5), "{:?}", shrunk.data);
+    assert!(
+        close(shrunk.data[0], 0.5) && close(shrunk.data[1], 2.5),
+        "{:?}",
+        shrunk.data
+    );
     let pair = plane(2, 1, vec![0.0_f32, 4.0]);
     let grown = tensor::resized_plane(&pair, 4, 1);
     let expected = [0.0, 1.0, 3.0, 4.0];

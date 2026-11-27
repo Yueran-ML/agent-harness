@@ -68,6 +68,10 @@ pub(crate) fn card() -> Option<CardMemory> {
 
 /// Elsewhere the card is not asked.
 #[cfg(not(windows))]
+#[allow(
+    clippy::unnecessary_wraps,
+    reason = "the card's memory is told on Windows alone; elsewhere it is always none"
+)]
 pub(crate) fn card() -> Option<CardMemory> {
     None
 }

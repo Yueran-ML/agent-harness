@@ -164,7 +164,7 @@ impl Letterbox {
 
     /// A point of the picture (pixels) in the input's samples.
     #[must_use]
-    pub fn to_input(&self, point: [f32; 2]) -> [f32; 2] {
+    pub fn to_input(self, point: [f32; 2]) -> [f32; 2] {
         [
             point[0] * self.scale[0] + self.offset[0],
             point[1] * self.scale[1] + self.offset[1],
@@ -173,7 +173,7 @@ impl Letterbox {
 
     /// A point of the input (samples) in the picture's pixels.
     #[must_use]
-    pub fn to_picture(&self, point: [f32; 2]) -> [f32; 2] {
+    pub fn to_picture(self, point: [f32; 2]) -> [f32; 2] {
         [
             (point[0] - self.offset[0]) / self.scale[0],
             (point[1] - self.offset[1]) / self.scale[1],

@@ -37,6 +37,10 @@ const MOST_THREADS: usize = 8;
 /// The bytes read at a time from a file that is hashed.
 const HASHED_AT_A_TIME: usize = 1 << 20;
 
+/// A session of a model's file, shared between the runs that hold it and the cache that keeps
+/// it.
+pub(crate) type SharedSession = Arc<Mutex<Session>>;
+
 /// Shared between a job, its watcher thread and whoever cancels it.
 #[derive(Clone, Debug, Default)]
 pub struct Cancel(Arc<AtomicBool>);
@@ -80,29 +84,35 @@ impl Watcher {
         Watcher { done, thread }
     }
 
-    /// Stop watching, and say whether the run was terminated.
+    /// Stop watching (the thread is woken, so that the run's end does not wait for its next
+    /// look), and say whether the run was terminated.
     pub(crate) fn stop(mut self) -> bool {
         self.done.store(true, Ordering::SeqCst);
-        self.thread
-            .take()
-            .is_some_and(|thread| thread.join().unwrap_or(false))
+        self.thread.take().is_some_and(|thread| {
+            thread.thread().unpark();
+            thread.join().unwrap_or(false)
+        })
     }
 }
 
 impl Drop for Watcher {
     fn drop(&mut self) {
         self.done.store(true, Ordering::SeqCst);
+        if let Some(thread) = &self.thread {
+            thread.thread().unpark();
+        }
     }
 }
 
-/// Look at `cancel` every [`WATCH`] until `done`; once it is set, `terminate` and say so.
+/// Look at `cancel` every [`WATCH`] (or when woken) until `done`; once it is set, `terminate`
+/// and say so.
 fn watch(cancel: &Cancel, done: &AtomicBool, terminate: impl FnOnce()) -> bool {
     while !done.load(Ordering::SeqCst) {
         if cancel.is_cancelled() {
             terminate();
             return true;
         }
-        std::thread::sleep(WATCH);
+        std::thread::park_timeout(WATCH);
     }
     false
 }
@@ -335,12 +345,12 @@ pub(crate) fn entry_state(entry: &Entry, states: &[State]) -> State {
 /// while it runs, so that one let go meanwhile ends with that run.
 #[derive(Default)]
 pub(crate) struct Sessions {
-    made: Mutex<BTreeMap<(String, String), Arc<Mutex<Session>>>>,
+    made: Mutex<BTreeMap<(String, String), SharedSession>>,
 }
 
 impl Sessions {
     /// The session of a model's file, where one is made.
-    pub(crate) fn get(&self, model: &str, file: &str) -> Option<Arc<Mutex<Session>>> {
+    pub(crate) fn get(&self, model: &str, file: &str) -> Option<SharedSession> {
         lock(&self.made)
             .get(&(model.to_owned(), file.to_owned()))
             .cloned()
@@ -348,7 +358,7 @@ impl Sessions {
 
     /// Keep `session` as the session of a model's file, and answer it; where another was kept
     /// meanwhile, that one, and `session` is let go.
-    pub(crate) fn keep(&self, model: &str, file: &str, session: Session) -> Arc<Mutex<Session>> {
+    pub(crate) fn keep(&self, model: &str, file: &str, session: Session) -> SharedSession {
         let mut made = lock(&self.made);
         let kept = made
             .entry((model.to_owned(), file.to_owned()))

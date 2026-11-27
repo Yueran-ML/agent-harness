@@ -36,7 +36,7 @@
           ],
           "outputs": [
             {"name": "regressors", "type": "f32", "shape": [1, 2304, 16]},
-            {"name": "classificators", "type": "f32", "shape": [1, 2304, 1]}
+            {"name": "scores", "type": "f32", "shape": [1, 2304, 1]}
           ]
         },
         {"name": "LICENSE", "size": null, "sha256": null, "urls": ["<mirror>blazeface_full-1-LICENSE"], "role": "licence"},
@@ -88,7 +88,7 @@
           ],
           "outputs": [
             {"name": "regressors", "type": "f32", "shape": [1, 2254, 12]},
-            {"name": "classificators", "type": "f32", "shape": [1, 2254, 1]}
+            {"name": "scores", "type": "f32", "shape": [1, 2254, 1]}
           ]
         },
         {

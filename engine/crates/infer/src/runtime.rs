@@ -267,44 +267,52 @@ impl Runtime {
             installed: self.gpu_libraries().is_ok(),
             version: self.registry.gpu().map(|entry| entry.version.clone()),
         };
+        // A library taken for the process with no environment made on it: nothing runs until
+        // the engine restarts.
+        let stuck = taken.as_ref().filter(|_| !built).map(|taken| taken.device);
         let loaded = taken.filter(|_| built).map(|taken| Loaded {
             version: version_text(taken.minor),
             device: taken.device,
         });
         let cpu_usable = cpu_minor.is_some_and(|minor| minor >= NEEDED_MINOR);
         let gpu_usable = wanted == Device::Gpu && gpu.installed;
-        let (available, device) = match &loaded {
-            Some(loaded) => (true, loaded.device),
-            None if gpu_usable => (true, Device::Gpu),
-            None => (cpu_usable, Device::Cpu),
+        let (available, device) = match (&loaded, stuck) {
+            (Some(loaded), _) => (true, loaded.device),
+            (None, Some(device)) => (false, device),
+            (None, None) if gpu_usable => (true, Device::Gpu),
+            (None, None) => (cpu_usable, Device::Cpu),
         };
-        let trouble = self.trouble(wanted, loaded.as_ref(), &gpu, cpu.as_ref(), cpu_minor);
-        let (reason, detail) = trouble.map_or((None, None), |(reason, detail)| {
-            (Some(reason.to_owned()), Some(detail))
-        });
-        RuntimeState {
+        let mut state = RuntimeState {
             available,
             device,
             wanted,
             loaded,
             cpu,
             gpu,
-            problem: reason,
-            detail,
+            problem: None,
+            detail: None,
+        };
+        if let Some((reason, detail)) = self.trouble(&state, cpu_minor, stuck.is_some()) {
+            state.problem = Some(reason.to_owned());
+            state.detail = Some(detail);
         }
+        state
     }
 
-    /// Why models do not run as wanted, where they do not.
+    /// Why models do not run as wanted, where they do not: of `state` as it is made so far, the
+    /// minor version of the CPU's library where it was probed, and whether a library was taken
+    /// with no environment made on it.
     fn trouble(
         &self,
-        wanted: Device,
-        loaded: Option<&Loaded>,
-        gpu: &GpuRuntime,
-        cpu: Option<&CpuRuntime>,
+        state: &RuntimeState,
         cpu_minor: Option<u32>,
+        stuck: bool,
     ) -> Option<Trouble> {
-        if let Some(loaded) = loaded {
-            if let Some(fallback) = lock(&self.fallback).clone() {
+        let wanted = state.wanted;
+        let fallback = lock(&self.fallback).clone();
+        if let Some(loaded) = &state.loaded {
+            // Why the GPU is not what models run on matters only while the GPU is wanted.
+            if let Some(fallback) = fallback.filter(|_| wanted == Device::Gpu) {
                 return Some(fallback);
             }
             return (loaded.device != wanted).then(|| {
@@ -315,10 +323,37 @@ impl Runtime {
                 (problem::RESTART, detail)
             });
         }
-        if let Some(failure) = lock(&self.failure).clone() {
-            return Some(failure);
+        // A loading that failed although the library was there and new enough: what its file
+        // does not show (a missing or old library is seen in the file as it is now).
+        let failed = lock(&self.failure)
+            .clone()
+            .filter(|(reason, _)| *reason == problem::RUNTIME_FAILED);
+        if stuck {
+            return failed.or_else(|| {
+                let detail = "ONNX Runtime was loaded, but no environment could be made on it: \
+                              models run after the engine restarts"
+                    .to_owned();
+                Some((problem::RUNTIME_FAILED, detail))
+            });
         }
-        let cpu_trouble = match (cpu, cpu_minor) {
+        let cpu_trouble = self.cpu_trouble(state.cpu.as_ref(), cpu_minor).or(failed);
+        match wanted {
+            // The GPU's runtime is there: nothing runs only where it failed, and the CPU's too.
+            Device::Gpu if state.gpu.installed => {
+                fallback.map(|gpu_trouble| cpu_trouble.unwrap_or(gpu_trouble))
+            }
+            Device::Gpu => cpu_trouble.or_else(|| {
+                let detail = "the GPU runtime is not installed: models run on the CPU".to_owned();
+                Some((problem::GPU_MISSING, detail))
+            }),
+            Device::Cpu => cpu_trouble,
+        }
+    }
+
+    /// What keeps the library of the CPU runtime from loading, as its file shows it: none there,
+    /// none that loads here, or one too old.
+    fn cpu_trouble(&self, cpu: Option<&CpuRuntime>, cpu_minor: Option<u32>) -> Option<Trouble> {
+        match (cpu, cpu_minor) {
             (None, _) => Some((problem::NO_RUNTIME, self.no_cpu_library())),
             (Some(cpu), None) => Some((problem::RUNTIME_FAILED, not_loadable(&cpu.path))),
             (Some(_), Some(found)) if found < NEEDED_MINOR => {
@@ -329,14 +364,6 @@ impl Runtime {
                 Some((problem::OLD_RUNTIME, error.to_string()))
             }
             (Some(_), Some(_)) => None,
-        };
-        match wanted {
-            Device::Gpu if gpu.installed => None,
-            Device::Gpu => cpu_trouble.or_else(|| {
-                let detail = "the GPU runtime is not installed: models run on the CPU".to_owned();
-                Some((problem::GPU_MISSING, detail))
-            }),
-            Device::Cpu => cpu_trouble,
         }
     }
 
@@ -364,6 +391,7 @@ impl Runtime {
             match self.load_gpu(&mut process) {
                 Ok(environment) => {
                     *lock(&self.failure) = None;
+                    *lock(&self.fallback) = None;
                     return Ok(environment);
                 }
                 Err((reason, error)) => {
@@ -403,7 +431,8 @@ impl Runtime {
 
     /// Load `library` for `device` and make the environment on it: probed first (missing, not
     /// loadable or too old is refused before `ort` touches it), then `ort::init_from`, which
-    /// takes it for the process, then the environment.
+    /// takes it for the process, then the environment, which sends no telemetry (Microsoft's
+    /// builds of ONNX Runtime send it unless told not to).
     fn load(
         &self,
         process: &mut Process,
@@ -432,6 +461,7 @@ impl Runtime {
         let environment = guarded(|| {
             builder
                 .with_name("columbina")
+                .with_telemetry(false)
                 .build()
                 .map_err(|error| InferError::Load(error.to_string()))
         })?;
@@ -580,7 +610,10 @@ impl Runtime {
             return Err(InferError::Cancelled);
         }
         let mut held = lock(&shared);
-        session::run(&mut held, inputs, &spec.outputs, cancel)
+        caught(
+            || session::run(&mut held, inputs, &spec.outputs, cancel),
+            InferError::Run,
+        )
     }
 
     /// Let go of the sessions of a model, or of every model (their memory goes once the runs
@@ -600,7 +633,7 @@ impl Runtime {
     #[must_use]
     pub fn memory(&self) -> Memory {
         let loaded = self.sessions.models();
-        let models = self
+        let models: u64 = self
             .registry
             .models
             .iter()
@@ -679,6 +712,10 @@ impl Runtime {
                 file.name, entry.id
             )));
         }
+        // The sessions made of the file that is replaced are let go before it is.
+        if kind == Kind::Model {
+            self.sessions.unload(Some(id));
+        }
         if let Err(error) = std::fs::rename(&part, &path) {
             let _ = std::fs::remove_file(&part);
             return Err(error.into());
@@ -688,9 +725,6 @@ impl Runtime {
             let mut imported = Imported::read(&record);
             imported.files.insert(file.name.clone(), found);
             imported.write(&record)?;
-        }
-        if kind == Kind::Model {
-            self.sessions.unload(Some(id));
         }
         self.checks.forget_under(&folder);
         Ok(self.status_of(kind, entry))
@@ -727,11 +761,14 @@ impl Runtime {
         lock(&self.notes).iter().cloned().collect()
     }
 
+    /// Note `text`, once: kept for [`Runtime::notes`] and written into the engine's log (its
+    /// standard error, which the desktop keeps).
     fn note(&self, text: String) {
         let mut notes = lock(&self.notes);
         if notes.contains(&text) {
             return;
         }
+        eprintln!("columbina-infer: {text}");
         if notes.len() == NOTES {
             notes.pop_front();
         }
@@ -819,7 +856,7 @@ impl Runtime {
         lock(&PROCESS)
             .taken
             .as_ref()
-            .is_some_and(|taken| taken.library.starts_with(&folder))
+            .is_some_and(|taken| taken.library.starts_with(folder.as_path()))
     }
 
     fn refuse_loaded(&self, kind: Kind, entry: &Entry) -> Result<(), InferError> {
@@ -880,13 +917,22 @@ fn device_name(device: Device) -> &'static str {
 /// `work` with a panic of it caught and told as [`InferError::Load`]: the loading of a library
 /// and the calls into it must not take the engine down.
 fn guarded<T>(work: impl FnOnce() -> Result<T, InferError>) -> Result<T, InferError> {
+    caught(work, InferError::Load)
+}
+
+/// `work` with a panic of it caught and told as the error that `told` makes of what it said: a
+/// run that panics fails as a run, and the job that asked for it with it.
+fn caught<T>(
+    work: impl FnOnce() -> Result<T, InferError>,
+    told: fn(String) -> InferError,
+) -> Result<T, InferError> {
     catch_unwind(AssertUnwindSafe(work)).unwrap_or_else(|panic| {
         let said = panic
             .downcast_ref::<&str>()
             .map(|text| (*text).to_owned())
             .or_else(|| panic.downcast_ref::<String>().cloned())
             .unwrap_or_else(|| "with nothing said".to_owned());
-        Err(InferError::Load(format!("ONNX Runtime panicked: {said}")))
+        Err(told(format!("ONNX Runtime panicked: {said}")))
     })
 }
 

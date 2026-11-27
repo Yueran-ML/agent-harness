@@ -1830,3 +1830,939 @@ impl Tool for Liquifier {
         Cursor::None
     }
 }
+
+#[cfg(test)]
+mod tests {
+    //! The liquify tool held to what it is: its options; its dabs a tenth of the radius apart along
+    //! the drag; a forward stroke moving the content along the drag and folding nowhere, dragged
+    //! back and forth as often as it goes; reconstruct taking the field towards no displacement,
+    //! and smooth towards its blur, by the strength of one dab however many pass; the freeze mask
+    //! holding a region, and thaw letting it go; the first stroke showing a new layer directly
+    //! below the grade layer, naming its staged sets, its freeze mask tinted red while it is shown;
+    //! one stroke one step, of `add_layer` and then of `set_layer`; a stroke begun before the one
+    //! before lands laid on it and set on the layer that one made; the dirty rectangle covering
+    //! the dab; a stroke refused as stale where its target changed meanwhile; the target found;
+    //! Esc unstaging what a stroke staged; and the tool bound through its context, which needs a
+    //! graphics card for its drawer: without one that test is skipped, as the compositor's are
+    //! (`columbina_compose::gpu_for_tests`).
+    //!
+    //! Bounds of these tests, guessed until they have run:
+    //!
+    //! | bound | of | value |
+    //! |---|---|---|
+    //! | `FOLD` | the least determinant of a field after a stroke below `LEAST` (guessed) | 1e-3 |
+    //! | `MOVED` | pixels that a forward drag moves the content near its end (guessed) | 1.0 |
+    //! | `FREE` | pixels that a drag moves the content beside a frozen region (guessed) | 0.1 |
+    //! | `PEAK` | pixels that smoothing lowers the peak of a bump of 4 (guessed) | 0.1 |
+
+    use std::path::Path;
+    use std::sync::Arc;
+
+    use columbina_model::grade::Composite;
+    use columbina_model::layers::{Affine, Hash, Layer, LayerContent, FIELD_CELL};
+    use columbina_model::{History, Look, Op, Project};
+    use columbina_pixels::{
+        read_field, write_field, Digest, Format, Kind as Stored, Plane, Rect, Store, TileSet,
+    };
+    use columbina_view::{Button, Cursor, PointerKind};
+    use columbina_warp::brush::{Brush, Dab};
+    use columbina_warp::jacobian;
+    use serde_json::{json, Value};
+
+    use super::{
+        brush_named, finish_stroke, holds, onto_now, samples_over, Base, Ended, Expected, Landing,
+        Leaves, Liquifier, Onto, Options, Seen, Step, Target, Trail, Work, LEAST, LIQUIFY, SPACING,
+    };
+    use crate::photo::geometry::{Dihedral, Framing};
+    use crate::photo::tools::{
+        Action, Changed, Paint, ToolContext, ToolEvent, ToolRefusal, ToolSpec,
+    };
+
+    const FOLD: f64 = 1e-3;
+    const MOVED: f32 = 1.0;
+    const FREE: f32 = 0.1;
+    const PEAK: f32 = 0.1;
+
+    fn store() -> Arc<Store> {
+        Arc::new(Store::in_memory())
+    }
+
+    fn digest(hash: &Hash) -> Digest {
+        Digest::parse(&hash.0).expect("a digest")
+    }
+
+    /// A hash of the store's shape, made of `digit`, that names nothing.
+    fn hash(digit: char) -> Hash {
+        Hash(digit.to_string().repeat(64))
+    }
+
+    /// A place among samples as a float.
+    #[allow(clippy::cast_precision_loss, reason = "a place among 17 samples")]
+    fn float(place: u32) -> f32 {
+        place as f32
+    }
+
+    /// A field over a picture of 64 × 64, its corner sample `(column, row)` displaced by `by`,
+    /// stored.
+    fn field_set(store: &Store, by: &dyn Fn(u32, u32) -> [f32; 2]) -> Hash {
+        let (columns, rows) = samples_over((64, 64));
+        let mut plane = Plane::new(columns, rows, [0.0_f32; 2]);
+        for row in 0..rows {
+            for column in 0..columns {
+                *plane.at_mut(column, row) = by(column, row);
+            }
+        }
+        let set = write_field(
+            store,
+            &TileSet::new(Format::Rg16f, columns, rows, FIELD_CELL),
+            (0, 0),
+            &plane,
+            true,
+        )
+        .unwrap();
+        Hash(store.put_set(&set).unwrap().hex())
+    }
+
+    /// The displacement of the field that `hash` names at its corner sample `(column, row)`.
+    fn sample_of(store: &Store, hash: &Hash, (column, row): (i64, i64)) -> [f32; 2] {
+        let set = store.set(&digest(hash)).unwrap();
+        let rect = Rect {
+            x0: column,
+            y0: row,
+            x1: column + 1,
+            y1: row + 1,
+        };
+        read_field(store, &set, rect).unwrap().data[0]
+    }
+
+    fn layer(id: &str, content: LayerContent) -> Layer {
+        Layer {
+            id: id.into(),
+            name: String::new(),
+            content,
+            opacity: 1.0,
+            blend: Composite::Normal,
+            visible: true,
+            locked: false,
+            mask: None,
+        }
+    }
+
+    fn grade() -> Layer {
+        layer("grade", LayerContent::Grade)
+    }
+
+    fn liquify(field: &Hash) -> LayerContent {
+        LayerContent::Liquify {
+            field: field.clone(),
+            freeze: None,
+        }
+    }
+
+    fn look_of(layers: Vec<Layer>) -> Look {
+        Look {
+            layers,
+            ..Look::new("Original")
+        }
+    }
+
+    /// A project whose photo `p1`, of a still of 64 × 64, has `look` as its current version.
+    fn project_of(look: Look) -> Project {
+        let mut project = crate::photo::tests::project(Path::new("unused.png"), (64, 64), 0, false);
+        let photo = project
+            .photos
+            .iter_mut()
+            .find(|photo| photo.id == "p1")
+            .expect("the photo");
+        *photo.current_mut().expect("a version") = look;
+        project
+    }
+
+    /// The current version of photo `p1` of `project`.
+    fn current(project: &Project) -> &Look {
+        let photo = project
+            .photos
+            .iter()
+            .find(|photo| photo.id == "p1")
+            .expect("the photo");
+        photo.current().expect("a version")
+    }
+
+    /// A pointer of `kind` at `at`, of the left button where it presses or lets go, at every place
+    /// of the picture alike.
+    fn event(kind: PointerKind, at: [f64; 2]) -> ToolEvent {
+        ToolEvent {
+            kind,
+            output: at,
+            at,
+            at_target: at,
+            on_layer: at,
+            pressure: 1.0,
+            tilt: [0.0; 2],
+            button: matches!(kind, PointerKind::Down | PointerKind::Up).then_some(Button::Left),
+            shift: false,
+            ctrl: false,
+            alt: false,
+            clicks: u8::from(kind == PointerKind::Down),
+        }
+    }
+
+    /// A dab at `centre` that moves nothing, of `radius`, `strength` and `density`.
+    fn still(centre: [f64; 2], radius: f64, strength: f64, density: f64) -> Dab {
+        Dab {
+            centre,
+            delta: [0.0; 2],
+            radius,
+            strength,
+            density,
+        }
+    }
+
+    /// The dabs of `brush` along `points`, a tenth of `radius` apart, each of `strength` and
+    /// `density`, done to `work`.
+    fn stroke(
+        work: &mut Work,
+        brush: Brush,
+        points: &[[f64; 2]],
+        radius: f64,
+        strength: f64,
+        density: f64,
+    ) {
+        let mut trail = Trail::new(SPACING * radius);
+        for point in points {
+            for step in trail.to(*point, 1.0) {
+                let dab = Dab {
+                    centre: step.centre,
+                    delta: step.delta,
+                    radius,
+                    strength,
+                    density,
+                };
+                work.dab(brush, &dab).unwrap();
+            }
+        }
+    }
+
+    /// The target of a stroke that `tool` begins on photo `p1` of a project whose current version
+    /// is `look`, the target's place, and the look that the stroke shows first.
+    fn begun(
+        tool: &Liquifier,
+        store: &Arc<Store>,
+        look: Look,
+    ) -> Result<(Target, usize, Look), ToolRefusal> {
+        let project = project_of(look);
+        let look = current(&project).clone();
+        let mut serial = 0;
+        let seen = Seen {
+            project: &project,
+            store,
+            look: &look,
+            picture: (64, 64),
+            serial: &mut serial,
+        };
+        let going = tool.begin(&seen)?;
+        let shown = going.showing();
+        let Expected::Was(target) = going.expected else {
+            panic!("a stroke begun on the project");
+        };
+        Ok((target, going.index, shown))
+    }
+
+    /// What the commit of `ended` applies, as its `finish` works it out where the engine's project
+    /// is `project` (in which the layer of a stroke laid on the one before is found): its ops,
+    /// what it leaves told to its landing.
+    fn landed(store: &Store, ended: &Ended, project: &Project) -> Vec<Value> {
+        let onto = ended
+            .expected
+            .onto_known()
+            .unwrap_or_else(|| onto_now(project, "p1"));
+        let before = ended
+            .expected
+            .leaves()
+            .expect("the stroke before has landed");
+        let (ops, leaves) =
+            finish_stroke(store, "p1", &ended.name, &onto, &ended.left, before).unwrap();
+        ended.landing.put(leaves);
+        ops
+    }
+
+    #[test]
+    fn options_merge_what_is_given_and_refuse_what_is_not_an_option_or_out_of_its_bounds() {
+        let defaults = Options::default();
+        assert_eq!(defaults.brush, Brush::Forward);
+        assert!((defaults.size - 100.0).abs() < 1e-12 && (defaults.rate - 0.8).abs() < 1e-12);
+        assert!((defaults.density - 0.5).abs() < 1e-12 && (defaults.pressure - 0.5).abs() < 1e-12);
+        assert!(defaults.show_freeze);
+        let merged = defaults
+            .merged(&json!({"brush": "twirl_ccw", "size": 40, "show_freeze": false}))
+            .unwrap();
+        assert_eq!(merged.brush, Brush::TwirlCcw);
+        assert!((merged.size - 40.0).abs() < 1e-12 && !merged.show_freeze);
+        assert!((merged.density - 0.5).abs() < 1e-12);
+        assert_eq!(defaults.merged(&Value::Null).unwrap(), defaults);
+        for wrong in [
+            json!({"brush": "smudge"}),
+            json!({"size": 0}),
+            json!({"size": 6000}),
+            json!({"density": 1.5}),
+            json!({"pressure": -0.1}),
+            json!({"rate": "fast"}),
+            json!({"hardness": 0.5}),
+            json!([1]),
+        ] {
+            assert_eq!(
+                defaults.merged(&wrong).map_err(|refusal| refusal.reason),
+                Err("options"),
+                "{wrong}"
+            );
+        }
+        for name in [
+            "forward",
+            "reconstruct",
+            "smooth",
+            "twirl_cw",
+            "twirl_ccw",
+            "pucker",
+            "bloat",
+            "push_left",
+            "freeze",
+            "thaw",
+        ] {
+            assert!(brush_named(name).is_some(), "{name}");
+        }
+        assert_eq!(brush_named("Forward"), None);
+    }
+
+    #[test]
+    fn a_field_has_a_corner_sample_every_four_pixels_and_one_more_each_way() {
+        assert_eq!(samples_over((64, 48)), (17, 13));
+        assert_eq!(samples_over((65, 1)), (18, 2));
+    }
+
+    #[test]
+    fn dabs_are_placed_a_tenth_of_the_radius_apart_along_the_drag_each_with_its_movement() {
+        let mut trail = Trail::new(SPACING * 50.0);
+        let first = Step {
+            centre: [10.0, 10.0],
+            delta: [0.0; 2],
+            pressure: 1.0,
+        };
+        assert_eq!(trail.to([10.0, 10.0], 1.0), vec![first]);
+        let next = trail.to([22.0, 10.0], 0.5);
+        assert_eq!(next.len(), 2, "{next:?}");
+        assert!(
+            (next[0].centre[0] - 15.0).abs() < 1e-9 && (next[1].centre[0] - 20.0).abs() < 1e-9,
+            "{next:?}"
+        );
+        assert!(
+            (next[0].delta[0] - 5.0).abs() < 1e-9 && next[0].delta[1].abs() < 1e-9,
+            "{next:?}"
+        );
+        assert!(next[1].pressure < next[0].pressure && next[0].pressure < 1.0);
+        // The spacing goes on across points: the next dab five pixels past the last.
+        let last = trail.to([26.0, 10.0], 0.5);
+        assert_eq!(last.len(), 1, "{last:?}");
+        assert!((last[0].centre[0] - 25.0).abs() < 1e-9, "{last:?}");
+        // A point of no number places none; a tiny brush keeps a quarter of a pixel between dabs.
+        assert_eq!(trail.to([f64::NAN, 0.0], 1.0), Vec::<Step>::new());
+        let mut tiny = Trail::new(SPACING * 0.5);
+        tiny.to([0.0, 0.0], 1.0);
+        assert_eq!(tiny.to([1.0, 0.0], 1.0).len(), 4);
+    }
+
+    #[test]
+    fn a_forward_stroke_moves_content_along_the_drag_and_never_folds() {
+        let store = store();
+        let mut work = Work::begin(Arc::clone(&store), Base::made((64, 64)), None);
+        stroke(
+            &mut work,
+            Brush::Forward,
+            &[[20.0, 32.0], [44.0, 32.0]],
+            8.0,
+            1.0,
+            1.0,
+        );
+        // Near the end of the drag the layer shows what was behind it along the drag: the content
+        // followed the brush to the right, and neither up nor down.
+        let moved = work.field.data.at(10, 8);
+        assert!(moved[0] < -MOVED, "{moved:?}");
+        assert!(moved[1].abs() < 1e-3, "{moved:?}");
+        // Ahead of the brush and above its path, nothing moved.
+        assert_eq!(work.field.data.at(15, 8), [0.0, 0.0]);
+        assert_eq!(work.field.data.at(10, 2), [0.0, 0.0]);
+        let least = jacobian::least(&work.field);
+        assert!(least >= LEAST - FOLD, "{least}");
+        // Dragged back and forth at full strength, again and again, it folds nowhere either.
+        let zigzag: Vec<[f64; 2]> = (0..12)
+            .map(|turn| {
+                if turn % 2 == 0 {
+                    [8.0, 32.0]
+                } else {
+                    [56.0, 32.0]
+                }
+            })
+            .collect();
+        stroke(&mut work, Brush::Forward, &zigzag, 12.0, 1.0, 1.0);
+        let least = jacobian::least(&work.field);
+        assert!(least >= LEAST - FOLD, "{least}");
+    }
+
+    #[test]
+    fn reconstruct_takes_the_field_towards_zero_by_its_strength_once_a_stroke_however_many_dabs() {
+        let store = store();
+        let field = field_set(&store, &|_, _| [6.0, -4.0]);
+        let mut work = Work::begin(
+            Arc::clone(&store),
+            Base::of_layer(&store, &field, None).unwrap(),
+            None,
+        );
+        // Ten dabs at one place, at half strength: its centre half way to no displacement, as one
+        // dab takes it.
+        for _ in 0..10 {
+            work.dab(Brush::Reconstruct, &still([32.0, 32.0], 16.0, 0.5, 1.0))
+                .unwrap();
+        }
+        assert_eq!(work.field.data.at(8, 8), [3.0, -2.0]);
+        // At the edge of its disc and beyond, as it was.
+        assert_eq!(work.field.data.at(12, 8), [6.0, -4.0]);
+        assert_eq!(work.field.data.at(0, 0), [6.0, -4.0]);
+        // The next stroke goes on from there, half way again.
+        let finished = work.finish().unwrap();
+        let left = &finished.left;
+        assert!(left.field_changed && !left.freeze_changed);
+        let real = store.persist_set(&left.field).unwrap();
+        let mut again = Work::begin(
+            Arc::clone(&store),
+            Base::of_layer(&store, &Hash(real.hex()), None).unwrap(),
+            None,
+        );
+        again
+            .dab(Brush::Reconstruct, &still([32.0, 32.0], 16.0, 0.5, 1.0))
+            .unwrap();
+        assert_eq!(again.field.data.at(8, 8), [1.5, -1.0]);
+    }
+
+    #[test]
+    fn smooth_takes_the_field_towards_its_blur_as_the_stroke_found_it_however_many_dabs() {
+        let store = store();
+        let bump = |column: u32, row: u32| {
+            let (across, down) = (float(column) - 8.0, float(row) - 8.0);
+            [4.0 * (-(across * across + down * down) / 8.0).exp(), 0.0]
+        };
+        let field = field_set(&store, &bump);
+        let dab = still([32.0, 32.0], 20.0, 1.0, 0.0);
+        let mut once = Work::begin(
+            Arc::clone(&store),
+            Base::of_layer(&store, &field, None).unwrap(),
+            None,
+        );
+        once.dab(Brush::Smooth, &dab).unwrap();
+        let mut often = Work::begin(
+            Arc::clone(&store),
+            Base::of_layer(&store, &field, None).unwrap(),
+            None,
+        );
+        for _ in 0..8 {
+            often.dab(Brush::Smooth, &dab).unwrap();
+        }
+        let peak = once.field.data.at(8, 8)[0];
+        assert!(peak < 4.0 - PEAK && peak > 0.0, "{peak}");
+        assert_eq!(once.field.data, often.field.data);
+    }
+
+    #[test]
+    fn freeze_holds_a_region_against_a_forward_stroke() {
+        let store = store();
+        let mut work = Work::begin(Arc::clone(&store), Base::made((64, 64)), None);
+        work.dab(Brush::Freeze, &still([32.0, 32.0], 12.0, 1.0, 0.0))
+            .unwrap();
+        assert_eq!(work.freeze.at(8, 8), 255);
+        assert_eq!(work.freeze.at(10, 8), 255);
+        assert_eq!(work.freeze.at(3, 8), 0);
+        stroke(
+            &mut work,
+            Brush::Forward,
+            &[[4.0, 32.0], [60.0, 32.0]],
+            8.0,
+            1.0,
+            1.0,
+        );
+        // Frozen, the field is held where it was; beside the freeze mask the content followed the
+        // brush.
+        assert_eq!(work.field.data.at(8, 8), [0.0, 0.0]);
+        assert_eq!(work.field.data.at(7, 8), [0.0, 0.0]);
+        let free = work.field.data.at(3, 8);
+        assert!(free[0] < -FREE, "{free:?}");
+        let least = jacobian::least(&work.field);
+        assert!(least >= LEAST - FOLD, "{least}");
+    }
+
+    #[test]
+    fn thaw_releases_a_frozen_region() {
+        let store = store();
+        let mut work = Work::begin(Arc::clone(&store), Base::made((64, 64)), None);
+        let disc = still([32.0, 32.0], 12.0, 1.0, 0.0);
+        work.dab(Brush::Freeze, &disc).unwrap();
+        work.dab(Brush::Thaw, &disc).unwrap();
+        assert_eq!(work.freeze.at(8, 8), 0);
+        stroke(
+            &mut work,
+            Brush::Forward,
+            &[[16.0, 32.0], [44.0, 32.0]],
+            8.0,
+            1.0,
+            1.0,
+        );
+        let moved = work.field.data.at(8, 8);
+        assert!(moved[0] < -FREE, "{moved:?}");
+        // Frozen and thawed in one stroke, the layer still has no freeze mask.
+        let finished = work.finish().unwrap();
+        assert!(finished.left.field_changed && !finished.left.freeze_changed);
+        assert_eq!(finished.left.freeze, None);
+    }
+
+    #[test]
+    fn a_first_stroke_shows_a_layer_made_below_the_grade_layer_its_sets_staged_and_its_freeze_mask_tinted(
+    ) {
+        let store = store();
+        let project = project_of(Look::new("Original"));
+        let look = current(&project).clone();
+        let options = Options {
+            brush: Brush::Freeze,
+            size: 24.0,
+            ..Options::default()
+        };
+        let mut tool = Liquifier::new("p1", None, options);
+        let mut serial = 0;
+        let mut seen = Seen {
+            project: &project,
+            store: &store,
+            look: &look,
+            picture: (64, 64),
+            serial: &mut serial,
+        };
+        let down = event(PointerKind::Down, [32.0, 32.0]);
+        let Changed::Pending {
+            look: shown,
+            dirty,
+            tint,
+        } = tool.event(&mut seen, &down).unwrap()
+        else {
+            panic!("a pending look");
+        };
+        // The stack shown: the layer made, then the grade layer.
+        assert_eq!(shown.layers.len(), 2);
+        assert_eq!(shown.layers[1].content, LayerContent::Grade);
+        assert_eq!(shown.layers[0].name, LIQUIFY);
+        assert_eq!(shown.layers[0].id, "");
+        let LayerContent::Liquify { field, freeze } = &shown.layers[0].content else {
+            panic!("a liquify layer");
+        };
+        assert!(digest(field).is_provisional());
+        let freeze = freeze.as_ref().expect("the freeze mask painted");
+        assert!(digest(freeze).is_provisional());
+        let tint = tint.expect("the freeze mask tinted");
+        assert_eq!(&tint.mask, freeze);
+        assert_eq!((tint.colour, tint.alpha), ([1.0, 0.0, 0.0], 0.5));
+        // A tint shown for the first time is drawn over the whole picture.
+        assert!(
+            dirty.iter().any(|rect| rect[2] >= 64.0 && rect[3] >= 64.0),
+            "{dirty:?}"
+        );
+        // Without show_freeze, no tint; a name given names the layer made.
+        let hidden = Options {
+            show_freeze: false,
+            ..options
+        };
+        let mut plain = Liquifier::new("p1", Some("Verflüssigen"), hidden);
+        let Changed::Pending {
+            look: shown, tint, ..
+        } = plain.event(&mut seen, &down).unwrap()
+        else {
+            panic!("a pending look");
+        };
+        assert_eq!(tint, None);
+        assert_eq!(shown.layers[0].name, "Verflüssigen");
+        assert!(serial >= 2);
+    }
+
+    #[test]
+    fn one_stroke_is_one_step_of_one_add_layer_and_the_next_one_of_one_set_layer() {
+        let store = store();
+        let project = project_of(Look::new("Original"));
+        let mut history = History::new(project.clone());
+        let options = Options {
+            brush: Brush::TwirlCw,
+            size: 20.0,
+            ..Options::default()
+        };
+        let mut tool = Liquifier::new("p1", None, options);
+        let look = current(&project).clone();
+        let mut serial = 0;
+        let mut seen = Seen {
+            project: &project,
+            store: &store,
+            look: &look,
+            picture: (64, 64),
+            serial: &mut serial,
+        };
+        tool.event(&mut seen, &event(PointerKind::Down, [30.0, 30.0]))
+            .unwrap();
+        tool.event(&mut seen, &event(PointerKind::Move, [36.0, 30.0]))
+            .unwrap();
+        let ended = tool.end().unwrap().expect("a stroke");
+        assert!(holds(&project, "p1", 0, &ended.expected));
+        let ops = landed(&store, &ended, &project);
+        assert_eq!(ops.len(), 1, "{ops:?}");
+        assert_eq!(ops[0]["op"], "add_layer");
+        let op: Op = serde_json::from_value(ops[0].clone()).unwrap();
+        history.apply(vec![op], "desktop").unwrap();
+        let made = current(history.project()).clone();
+        assert_eq!(made.layers.len(), 2);
+        assert_eq!(made.layers[0].name, LIQUIFY);
+        let LayerContent::Liquify { field, freeze } = &made.layers[0].content else {
+            panic!("a liquify layer");
+        };
+        assert_eq!(*freeze, None);
+        assert!(!digest(field).is_provisional() && store.has(Stored::Set, &digest(field)));
+        // Undone, the version is as it was, with no layers; redone, it has the layer again.
+        history.undo("desktop").expect("a step").unwrap();
+        assert_eq!(current(history.project()).layers, Vec::<Layer>::new());
+        assert!(!history.can_undo());
+        history.redo("desktop").expect("a step").unwrap();
+        // The next stroke, on the layer made, is one set_layer of its content.
+        let now = history.project().clone();
+        let look = current(&now).clone();
+        let mut seen = Seen {
+            project: &now,
+            store: &store,
+            look: &look,
+            picture: (64, 64),
+            serial: &mut serial,
+        };
+        tool.event(&mut seen, &event(PointerKind::Down, [30.0, 30.0]))
+            .unwrap();
+        let ended = tool.end().unwrap().expect("a stroke");
+        assert!(matches!(
+            ended.expected,
+            Expected::Was(Target::Layer { .. })
+        ));
+        let ops = landed(&store, &ended, &now);
+        assert_eq!(ops.len(), 1, "{ops:?}");
+        assert_eq!(ops[0]["op"], "set_layer");
+        assert_eq!(ops[0]["layer"], json!(made.layers[0].id));
+        let op: Op = serde_json::from_value(ops[0].clone()).unwrap();
+        history.apply(vec![op], "desktop").unwrap();
+        assert_ne!(
+            current(history.project()).layers[0].content,
+            made.layers[0].content
+        );
+        history.undo("desktop").expect("a step").unwrap();
+        assert_eq!(
+            current(history.project()).layers[0].content,
+            made.layers[0].content
+        );
+    }
+
+    #[test]
+    fn a_stroke_begun_before_the_one_before_lands_is_laid_on_it_and_set_on_the_layer_it_makes() {
+        let store = store();
+        let project = project_of(Look::new("Original"));
+        let mut history = History::new(project.clone());
+        let look = current(&project).clone();
+        let options = Options {
+            brush: Brush::TwirlCw,
+            size: 20.0,
+            ..Options::default()
+        };
+        let mut tool = Liquifier::new("p1", None, options);
+        let mut serial = 0;
+        // The first stroke makes the layer; the monitor shows its look while it is applied.
+        let mut seen = Seen {
+            project: &project,
+            store: &store,
+            look: &look,
+            picture: (64, 64),
+            serial: &mut serial,
+        };
+        let down = event(PointerKind::Down, [24.0, 24.0]);
+        let Changed::Pending { look: first, .. } = tool.event(&mut seen, &down).unwrap() else {
+            panic!("a pending look");
+        };
+        let ended = tool.end().unwrap().expect("a stroke");
+        // The second begins on that look before the first lands: laid on it, in the layer made.
+        let mut seen = Seen {
+            project: &project,
+            store: &store,
+            look: &first,
+            picture: (64, 64),
+            serial: &mut serial,
+        };
+        let down = event(PointerKind::Down, [40.0, 40.0]);
+        let Changed::Pending { look: second, .. } = tool.event(&mut seen, &down).unwrap() else {
+            panic!("a pending look");
+        };
+        assert_eq!(second.layers.len(), 2);
+        let LayerContent::Liquify { field, .. } = &second.layers[0].content else {
+            panic!("a liquify layer");
+        };
+        assert!(
+            sample_of(&store, field, (7, 6))[1].abs() > 0.01,
+            "the first twirl"
+        );
+        assert!(
+            sample_of(&store, field, (11, 10))[1].abs() > 0.01,
+            "the second"
+        );
+        let laid = tool.end().unwrap().expect("a stroke");
+        assert!(matches!(laid.expected, Expected::After(_)));
+        // Until the first has landed, the second holds against nothing.
+        assert!(!holds(&project, "p1", 0, &laid.expected));
+        let ops = landed(&store, &ended, &project);
+        let op: Op = serde_json::from_value(ops[0].clone()).unwrap();
+        history.apply(vec![op], "desktop").unwrap();
+        drop(ended);
+        // Then it is one set_layer on the layer that the first made, as the project has it now.
+        let now = history.project().clone();
+        assert!(holds(&now, "p1", 0, &laid.expected));
+        let made = current(&now).layers[0].id.clone();
+        assert_eq!(onto_now(&now, "p1"), Onto::Layer(made.clone()));
+        let ops = landed(&store, &laid, &now);
+        assert_eq!(ops.len(), 1, "{ops:?}");
+        assert_eq!(ops[0]["op"], "set_layer");
+        assert_eq!(ops[0]["layer"], json!(made));
+        let op: Op = serde_json::from_value(ops[0].clone()).unwrap();
+        history.apply(vec![op], "desktop").unwrap();
+        let LayerContent::Liquify { field, .. } = &current(history.project()).layers[0].content
+        else {
+            panic!("a liquify layer");
+        };
+        assert!(!digest(field).is_provisional());
+        assert!(sample_of(&store, field, (7, 6))[1].abs() > 0.01);
+        assert!(sample_of(&store, field, (11, 10))[1].abs() > 0.01);
+    }
+
+    #[test]
+    fn the_dirty_rectangle_of_a_staging_covers_the_dab_and_nothing_new_stages_nothing() {
+        let store = store();
+        let mut work = Work::begin(Arc::clone(&store), Base::made((64, 64)), None);
+        work.dab(Brush::TwirlCw, &still([30.0, 26.0], 10.0, 1.0, 0.5))
+            .unwrap();
+        let dirty = work.stage(true).unwrap();
+        assert_eq!(dirty.len(), 1, "{dirty:?}");
+        let [x, y, width, height] = dirty[0];
+        assert!(
+            x <= 20.0 && y <= 16.0 && x + width >= 40.0 && y + height >= 36.0,
+            "{dirty:?}"
+        );
+        assert!(work.field_set.staged && work.field_set.changed());
+        let shown = work.field_set.shown;
+        assert_eq!(work.stage(true).unwrap(), Vec::<[f64; 4]>::new());
+        assert_eq!(work.field_set.shown, shown);
+    }
+
+    #[test]
+    fn a_stroke_whose_target_changed_meanwhile_is_stale() {
+        let store = store();
+        let field = field_set(&store, &|_, _| [0.0; 2]);
+        let content = liquify(&field);
+        let target = Expected::Was(Target::Layer {
+            id: "y1".into(),
+            content: content.clone(),
+        });
+        let project = project_of(look_of(vec![layer("y1", content.clone()), grade()]));
+        assert!(holds(&project, "p1", 0, &target));
+        // Another version current, or another photo.
+        assert!(!holds(&project, "p1", 1, &target));
+        assert!(!holds(&project, "p9", 0, &target));
+        // Its field changed by another, the layer locked, another liquify layer above it, or none.
+        let changed = project_of(look_of(vec![layer("y1", liquify(&hash('b'))), grade()]));
+        assert!(!holds(&changed, "p1", 0, &target));
+        let locked = project_of(look_of(vec![
+            Layer {
+                locked: true,
+                ..layer("y1", content.clone())
+            },
+            grade(),
+        ]));
+        assert!(!holds(&locked, "p1", 0, &target));
+        let above = project_of(look_of(vec![
+            layer("y1", content.clone()),
+            layer("y2", content.clone()),
+            grade(),
+        ]));
+        assert!(!holds(&above, "p1", 0, &target));
+        let empty = project_of(Look::new("Original"));
+        assert!(!holds(&empty, "p1", 0, &target));
+        // A layer to make: stale where one is there now.
+        let made = Expected::Was(Target::Made);
+        assert!(holds(&empty, "p1", 0, &made));
+        assert!(!holds(&project, "p1", 0, &made));
+        // Laid on a stroke not landed: stale until that one's commit has run, then as it leaves
+        // the layer, whatever its id.
+        let landing = Arc::new(Landing::default());
+        let after = Expected::After(Arc::clone(&landing));
+        assert!(!holds(&project, "p1", 0, &after));
+        landing.put(Leaves::Content(content));
+        assert!(holds(&project, "p1", 0, &after) && holds(&above, "p1", 0, &after));
+        assert!(!holds(&changed, "p1", 0, &after) && !holds(&empty, "p1", 0, &after));
+        landing.put(Leaves::Nothing);
+        assert!(holds(&empty, "p1", 0, &after) && !holds(&project, "p1", 0, &after));
+    }
+
+    #[test]
+    fn the_target_is_the_topmost_liquify_layer_below_the_grade_layer_and_one_made_goes_directly_below_it(
+    ) {
+        let store = store();
+        let field = field_set(&store, &|_, _| [0.0; 2]);
+        let pixels = LayerContent::Pixel {
+            pixels: hash('3'),
+            transform: Affine::IDENTITY,
+            retouch: false,
+            generated: false,
+        };
+        let tool = Liquifier::new("p1", None, Options::default());
+        // Of two below the grade layer, the upper.
+        let lower = layer("y1", liquify(&field));
+        let upper = layer("y2", liquify(&field));
+        let stack = vec![
+            lower.clone(),
+            upper.clone(),
+            grade(),
+            layer("y3", pixels.clone()),
+        ];
+        let (target, index, _) = begun(&tool, &store, look_of(stack)).unwrap();
+        let wanted = Target::Layer {
+            id: "y2".into(),
+            content: upper.content.clone(),
+        };
+        assert_eq!((target, index), (wanted, 1));
+        // None: one made directly below the grade layer, above what is below it.
+        let (target, index, shown) =
+            begun(&tool, &store, look_of(vec![layer("y4", pixels), grade()])).unwrap();
+        assert_eq!((target, index), (Target::Made, 1));
+        assert_eq!(shown.layers.len(), 3);
+        assert!(matches!(
+            shown.layers[1].content,
+            LayerContent::Liquify { .. }
+        ));
+        assert_eq!(shown.layers[2].content, LayerContent::Grade);
+        // An empty stack: the layer made, and the grade layer above it.
+        let (target, index, shown) = begun(&tool, &store, Look::new("Original")).unwrap();
+        assert_eq!((target, index), (Target::Made, 0));
+        assert_eq!(shown.layers.len(), 2);
+        assert!(matches!(
+            shown.layers[0].content,
+            LayerContent::Liquify { .. }
+        ));
+        assert_eq!(shown.layers[1].content, LayerContent::Grade);
+        // The topmost locked: refused, nothing made.
+        let locked = Layer {
+            locked: true,
+            ..upper
+        };
+        let refused = begun(&tool, &store, look_of(vec![lower, locked, grade()]));
+        assert_eq!(
+            refused.err().map(|refusal| refusal.reason),
+            Some("layer_locked")
+        );
+    }
+
+    #[test]
+    fn esc_drops_the_stroke_and_unstages_what_it_staged() {
+        let store = store();
+        let project = project_of(Look::new("Original"));
+        let look = current(&project).clone();
+        let mut serial = 0;
+        let mut seen = Seen {
+            project: &project,
+            store: &store,
+            look: &look,
+            picture: (64, 64),
+            serial: &mut serial,
+        };
+        let options = Options {
+            brush: Brush::Bloat,
+            ..Options::default()
+        };
+        let mut tool = Liquifier::new("p1", None, options);
+        let down = tool
+            .event(&mut seen, &event(PointerKind::Down, [30.0, 30.0]))
+            .unwrap();
+        assert!(matches!(down, Changed::Pending { .. }));
+        tool.event(&mut seen, &event(PointerKind::Move, [40.0, 30.0]))
+            .unwrap();
+        assert!(store.staging());
+        assert!(matches!(tool.act(Action::Cancel).unwrap(), Changed::Marks));
+        assert!(!store.staging());
+        // Nothing to drop now, and the release that follows commits nothing.
+        assert!(matches!(
+            tool.act(Action::Cancel).unwrap(),
+            Changed::Nothing
+        ));
+        let up = tool
+            .event(&mut seen, &event(PointerKind::Up, [40.0, 30.0]))
+            .unwrap();
+        assert!(matches!(up, Changed::Marks));
+        // The ring follows the pointer, of the brush's radius.
+        assert_eq!(tool.ring_marks().rings, vec![([40.0, 30.0], 50.0)]);
+    }
+
+    #[test]
+    fn the_tool_bound_through_its_context_shows_a_pending_look_and_commits_once() {
+        let Some(gpu) = columbina_compose::gpu_for_tests() else {
+            return;
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let store = store();
+        let look = Look::new("Original");
+        let project = Arc::new(project_of(look.clone()));
+        let mut drawer = crate::photo::tests::drawer(gpu, dir.path());
+        let framing = Framing::new((64, 64), Dihedral::IDENTITY, &look.frame);
+        let mut serial = 0;
+        let mut context = ToolContext {
+            photo: "p1",
+            project: &project,
+            revision: 1,
+            look: &look,
+            store: &store,
+            drawer: &mut drawer,
+            framing: &framing,
+            legs: None,
+            device_per_picture: 1.0,
+            serial: &mut serial,
+        };
+        let spec = ToolSpec {
+            kind: "liquify".into(),
+            layer: None,
+            paint: Paint::Pixels,
+            name: None,
+            options: json!({"brush": "pucker", "size": 24}),
+        };
+        let mut tool = crate::photo::tools::make(&spec, &mut context).unwrap();
+        assert_eq!(tool.cursor(), Cursor::None);
+        let down = event(PointerKind::Down, [32.0, 32.0]);
+        assert!(matches!(
+            tool.pointer(&mut context, &down).unwrap(),
+            Changed::Pending { .. }
+        ));
+        assert_eq!(tool.marks(&context).rings, vec![([32.0, 32.0], 12.0)]);
+        let up = event(PointerKind::Up, [32.0, 32.0]);
+        let Changed::Commit(commit) = tool.pointer(&mut context, &up).unwrap() else {
+            panic!("a commit");
+        };
+        assert_eq!(commit.staged, Vec::<Digest>::new());
+        assert!((commit.check)(project.as_ref()));
+        // Another kind is not this tool.
+        let other = ToolSpec {
+            kind: "smudge".into(),
+            ..spec
+        };
+        assert_eq!(
+            super::make(&other, &mut context)
+                .err()
+                .map(|refusal| refusal.reason),
+            Some("kind")
+        );
+    }
+}

@@ -440,9 +440,11 @@ describe('the rules of the Layers panel', () => {
     ] });
   });
 
-  it('read the thumbnails that the engine draws, and nothing of what is not one', () => {
-    const drawn = thumbnailsOf({ photo: 'p1', version: 0, layers: [{ layer: 'y4', width: 72, height: 48, png: 'AAA', mask: 'BBB' }, { layer: 'y6', png: '' }, 'junk'] });
-    expect([...drawn]).toEqual([['y4', { png: 'AAA', mask: 'BBB' }]]);
+  it('read the thumbnails that the engine draws, the mask alone of a layer of no pixels of its own, and nothing of what is not one', () => {
+    const drawn = thumbnailsOf({ photo: 'p1', version: 0, layers: [
+      { layer: 'y4', width: 72, height: 48, png: 'AAA', mask: 'BBB' }, { layer: 'y5', width: 72, height: 48, png: '', mask: 'CCC' }, { layer: 'y6', png: '' }, 'junk',
+    ] });
+    expect([...drawn]).toEqual([['y4', { png: 'AAA', mask: 'BBB' }], ['y5', { mask: 'CCC' }]]);
     expect(thumbnailsOf({}).size).toBe(0);
     expect(thumbnailsOf(null).size).toBe(0);
   });

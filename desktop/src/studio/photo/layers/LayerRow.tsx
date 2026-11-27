@@ -100,8 +100,8 @@ export function LayerRow({
       {hidden ? <EyeOff size={14} aria-hidden="true" /> : <Eye size={14} aria-hidden="true" />}
     </button>
     <span className="photo-layer-thumb" title={labels[KIND_NAMES[layer.content.kind]]} data-test="layer-thumb"
-      data-drawn={picture !== undefined || undefined}>
-      {picture !== undefined ? <img src={pictureUrl(picture.png)} alt="" draggable={false} /> : <Icon size={16} aria-hidden="true" />}
+      data-drawn={picture?.png !== undefined || undefined}>
+      {picture?.png !== undefined ? <img src={pictureUrl(picture.png)} alt="" draggable={false} /> : <Icon size={16} aria-hidden="true" />}
     </span>
     {mask !== undefined && <span className="photo-layer-mask" title={maskOff ? labels['Mask disabled'] : labels.Mask} data-off={maskOff || undefined}
       data-test="layer-mask">

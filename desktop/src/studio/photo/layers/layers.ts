@@ -291,10 +291,14 @@ export function pasteOps(photo: string, target: readonly PhotoLayer[], copied: r
   return { ops, left };
 }
 
-/** A thumbnail of a layer as the engine draws it (`photo.layer_thumbnails`): a PNG of it, and of its mask where it has one, in base64. */
-export interface LayerPicture { png: string; mask?: string }
+/**
+ * A thumbnail of a layer as the engine draws it (`photo.layer_thumbnails`): a PNG of it, and of its mask where it has one, in base64.
+ * A layer of no pixels of its own (an adjustment, smoothing, liquify, beauty or reshape layer) has its mask's alone, and its row the
+ * icon of its kind.
+ */
+export interface LayerPicture { png?: string; mask?: string }
 
-/** The thumbnails that `photo.layer_thumbnails` answered, by the layer they are of; none of what is not one. */
+/** The thumbnails that `photo.layer_thumbnails` answered, by the layer they are of; none of what is not one, or draws nothing. */
 export function thumbnailsOf(answer: unknown): Map<string, LayerPicture> {
   const pictures = new Map<string, LayerPicture>();
   const layers = answer !== null && typeof answer === 'object' ? (answer as { layers?: unknown }).layers : undefined;
@@ -302,8 +306,11 @@ export function thumbnailsOf(answer: unknown): Map<string, LayerPicture> {
   for (const each of layers as unknown[]) {
     if (each === null || typeof each !== 'object') continue;
     const { layer, png, mask } = each as { layer?: unknown; png?: unknown; mask?: unknown };
-    if (typeof layer !== 'string' || typeof png !== 'string' || png === '') continue;
-    pictures.set(layer, typeof mask === 'string' && mask !== '' ? { png, mask } : { png });
+    // The engine answers an empty `png` for a layer of no pixels of its own, with its mask where it has one.
+    const drawn = typeof png === 'string' && png !== '' ? png : undefined;
+    const masked = typeof mask === 'string' && mask !== '' ? mask : undefined;
+    if (typeof layer !== 'string' || (drawn === undefined && masked === undefined)) continue;
+    pictures.set(layer, { ...(drawn === undefined ? {} : { png: drawn }), ...(masked === undefined ? {} : { mask: masked }) });
   }
   return pictures;
 }

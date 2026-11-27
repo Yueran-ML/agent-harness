@@ -783,7 +783,7 @@ fn a_pasted_beauty_layer_is_wanted_and_takes_its_analysis_as_a_change_that_is_no
     assert!(needed(&project, "p1", &key, &store));
     let job = outcome(&project, "p1", &key, &hash, false, &store, json!({}));
     assert!(job.unrecorded);
-    assert!((job.check)(&*project));
+    assert!((job.check)(project.as_ref()));
     let filled_in = history
         .apply_unrecorded(operations(&job.changes), "engine")
         .unwrap();

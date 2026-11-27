@@ -205,8 +205,8 @@ pub struct KeyBase {
 
 impl KeyBase {
     /// The frames that the keys of the grade `target` count, of none where it is the grade of a
-    /// group, which is of no one clip, or of a photo, which has no frames and no keys. None too
-    /// where the clip or timeline is not there.
+    /// group, which is of no one clip, or of a photo or of an adjustment layer of one, which have
+    /// no frames and no keys. None too where the clip or timeline is not there.
     #[must_use]
     pub fn of(project: &Project, target: &Target) -> Option<KeyBase> {
         match target {
@@ -227,7 +227,10 @@ impl KeyBase {
                     last: None,
                 })
             }
-            Target::PreClip { .. } | Target::PostClip { .. } | Target::Photo { .. } => None,
+            Target::PreClip { .. }
+            | Target::PostClip { .. }
+            | Target::Photo { .. }
+            | Target::Layer { .. } => None,
         }
     }
 

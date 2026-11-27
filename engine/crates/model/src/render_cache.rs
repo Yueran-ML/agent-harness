@@ -232,7 +232,8 @@ pub fn held(project: &Project, clip: &Clip) -> bool {
 #[must_use]
 pub fn held_with(settings: CacheSettings, clip: &Clip, media: &Media) -> bool {
     // As the mode and the mark have a clip cached that has no composition and that Smart mode
-    // finds heavy.
+    // finds heavy. Were only the clips marked On to be routed (the photo tiers spec, Q5), this
+    // is the line that would say so.
     let asked = settings.caches_fusion_output(clip.cache.fusion_output, false, true);
     let unmoved = clip
         .stabilize

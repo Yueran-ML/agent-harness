@@ -105,9 +105,11 @@ pub const CLIP_AFTER_SOURCE: &[&str] = &[
 /// marks, its proxy (the cache is made of originals only; another tier comes in through
 /// [`Beside::tier`]), what the slate says of it (camera, angle, scene, shot and take), its
 /// sound, its timecode and its reel, and which source of camera raw read it when it was taken
-/// in (`read_by`: it is what is told of the media when that plugin is gone, and chooses
-/// nothing; the source that reads the file is whichever claims it when it is read, and what
-/// that source develops comes in through [`Beside::raw`] and the version of the engine).
+/// in (`read_by`: it is what is told of the media when that plugin is gone, and chooses no
+/// source; the source that reads the file is whichever claims it when it is read, and what
+/// that source develops comes in through [`Beside::raw`] and the version of the engine; that it
+/// makes a clip of the media one of camera raw, which may be drawn through an intermediate
+/// picture of its source, is in the one bit of RC16 that the digest of the clip has).
 pub const MEDIA_NEVER: &[&str] = &[
     "id",
     "path",

@@ -2200,21 +2200,14 @@ impl Worker {
             );
             overlay::copy_part(&gpu, &seen, (0, 0), &into, at, seen.size()).map_err(copied)?;
         }
-        {
-            let slot = lock(&self.view);
-            if let Some(view) = slot.as_ref() {
-                if let Err(error) = view.present_texture_region(
-                    Arc::clone(into.texture()),
-                    Arc::clone(&gpu),
-                    None,
-                    region,
-                ) {
-                    log(
-                        "transport_error",
-                        &json!({"monitor": "photo", "message": error.to_string()}),
-                    );
-                }
-            }
+        // The frame that the picture copied was, of the same project, revision and placement:
+        // tagged with it, and with the controls of the windows bound drawn over it.
+        let frame = self.windows.last_frame();
+        if let Err(error) = self.windows.present(&self.view, &gpu, &into, region, frame) {
+            log(
+                "transport_error",
+                &json!({"monitor": "photo", "message": error.message}),
+            );
         }
         if let Some(shown) = &mut self.presented {
             shown.target = into;

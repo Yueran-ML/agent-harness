@@ -92,6 +92,16 @@ impl Windows {
         self.presented = None;
     }
 
+    /// The frame that the picture handed last was, frozen for the capture asked last: what a
+    /// copy of that picture that a stroke draws over in part is too (of the same project,
+    /// revision and placement); none where the picture handed last was no frame.
+    pub(super) fn last_frame(&self) -> Option<FrameSnapshot> {
+        self.presented.as_ref().map(|last| FrameSnapshot {
+            frozen: self.frozen,
+            ..(*last.frame).clone()
+        })
+    }
+
     /// Take `update` where it is newer than the one held; whether the controls are to be handed
     /// to the view again now, without a new picture of the photo: where a frame of the photo is
     /// shown and the selection is of the revision `drawn` that the photo is drawn at. A drag

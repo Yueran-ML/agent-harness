@@ -2,12 +2,12 @@ import { describe, expect, it } from 'vitest';
 import {
   albumSiblingIndex, albumSubtreeEnd, applyOp, currentLook, emptyGrade, FIRST_VERSION, frameCanvas, newLook, newPhoto,
   newPhotoBasic, newPhotoLens, newVersionName, orderAlbums, PHOTO_BASIC, PHOTO_LABELS, photoBasicNode, photoBasicOf, setPhotoBasic,
-  type GradeNode, type Media, type Op, type Photo, type PhotoAlbum, type PhotoLens, type Project,
+  type GradeNode, type Media, type Op, type Photo, type PhotoAlbum, type PhotoLayer, type PhotoLayerContent, type PhotoLens, type Project,
 } from '../src/studio/engine';
 import {
-  addAlbum, addPhotos, addVersion, chooseVersion, moveAlbum, movePhotos, photoGrade, putPhotos, removeAlbum, removePhotos,
-  removeVersion, renameAlbum, renameVersion, setEachPhoto, setPhotoFrame, setPhotoLens, setPhotos, setVersionMedia, takePhotos,
-  withKeywords,
+  addAlbum, addLayer, addPhotos, addVersion, chooseVersion, layerGrade, moveAlbum, moveLayer, movePhotos, photoGrade, putPhotos, removeAlbum,
+  removeLayer, removePhotos, removeVersion, renameAlbum, renameVersion, setEachPhoto, setLayer, setPhotoBasic as setPhotoBasicOfPhotos,
+  setPhotoEffects, setPhotoFrame, setPhotoLens, setPhotos, setPhotoSelection, setVersionMedia, takePhotos, withKeywords,
 } from '../src/studio/photos';
 
 const still = (id: string): Media => ({
@@ -325,5 +325,45 @@ describe('the sliders of the Photo tab in the copy of the project', () => {
     // And of the next: the settings given, the others kept.
     copy = applyOp(copy, { op: 'set_node', grade, id: 'n12', params: { contrast: -10, exposure: 1 } });
     expect(photoBasicOf(currentLook(copy.photos![0]).grade)).toEqual({ ...newPhotoBasic(), exposure: 1, shadows: 20, contrast: -10 });
+  });
+
+  it('writes the edit of the Photo tab of an adjustment layer with the layer, and photos.ts gives the same edit', () => {
+    expect(setPhotoBasic('p11', { exposure: 0.5 }, 'y30')).toEqual({ edit: 'set_photo_basic', photo: 'p11', settings: { exposure: 0.5 }, layer: 'y30' });
+    expect('layer' in setPhotoBasic('p11', { exposure: 0.5 })).toBe(false);
+    expect(setPhotoBasicOfPhotos).toBe(setPhotoBasic);
+  });
+});
+
+describe('the operations on the layers, the selection and the effects of a photo that the desktop writes', () => {
+  const hash = 'a'.repeat(64);
+  const pixel: PhotoLayer = { id: '', content: { kind: 'pixel', pixels: hash } };
+
+  it('adds a layer with an empty id where its kind goes, or at an index, and takes one away', () => {
+    expect(addLayer('p1', pixel)).toEqual({ op: 'add_layer', photo: 'p1', layer: pixel });
+    expect(addLayer('p1', pixel, 0)).toEqual({ op: 'add_layer', photo: 'p1', layer: pixel, index: 0 });
+    expect(addLayer('p1', pixel, null)).toEqual({ op: 'add_layer', photo: 'p1', layer: pixel });
+    expect(removeLayer('p1', 'y20')).toEqual({ op: 'remove_layer', photo: 'p1', layer: 'y20' });
+    expect(moveLayer('p1', 'y20', 2)).toEqual({ op: 'move_layer', photo: 'p1', layer: 'y20', index: 2 });
+  });
+
+  it('sets the settings given of a layer, its mask taken away by null, and its content whole', () => {
+    expect(setLayer('p1', 'y20', { opacity: 0.5, blend: 'screen' })).toEqual({ op: 'set_layer', photo: 'p1', layer: 'y20', opacity: 0.5, blend: 'screen' });
+    expect(setLayer('p1', 'grade', { visible: false })).toEqual({ op: 'set_layer', photo: 'p1', layer: 'grade', visible: false });
+    expect(setLayer('p1', 'y20', { mask: null })).toEqual({ op: 'set_layer', photo: 'p1', layer: 'y20', mask: null });
+    expect(setLayer('p1', 'y20', { mask: { pixels: hash, enabled: false } })).toEqual({
+      op: 'set_layer', photo: 'p1', layer: 'y20', mask: { pixels: hash, enabled: false },
+    });
+    const content: PhotoLayerContent = { kind: 'liquify', field: hash };
+    expect(setLayer('p1', 'y21', { content, name: 'Liquify' })).toEqual({ op: 'set_layer', photo: 'p1', layer: 'y21', content, name: 'Liquify' });
+  });
+
+  it('sets the selection and the effects whole, or takes them away, and names the grade of an adjustment layer', () => {
+    expect(setPhotoSelection('p1', { mask: hash })).toEqual({ op: 'set_photo_selection', photo: 'p1', selection: { mask: hash } });
+    expect(setPhotoSelection('p1', null)).toEqual({ op: 'set_photo_selection', photo: 'p1', selection: null });
+    const grain = { amount: 0.3, size: 0.25, roughness: 0.5 };
+    expect(setPhotoEffects('p1', { grain })).toEqual({ op: 'set_photo_effects', photo: 'p1', effects: { grain } });
+    expect(setPhotoEffects('p1', null)).toEqual({ op: 'set_photo_effects', photo: 'p1', effects: null });
+    expect(layerGrade('p1', 'y21')).toEqual({ level: 'layer', photo: 'p1', layer: 'y21' });
+    expect(photoGrade('p1')).toEqual({ level: 'photo', photo: 'p1' });
   });
 });

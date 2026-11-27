@@ -3177,12 +3177,26 @@ pub enum FusedKind {
         /// row by row ([`crate::stabilize::Stabilize::transform_at`]).
         matrix: Matrix,
     },
+    /// What comes out of the composition held as a picture of its own, a copy of it: no node of
+    /// the composition, but what [`Fused::held`] puts after its last node, between the node that
+    /// the `MediaOut` read and the `MediaOut`, of a clip that is drawn through an intermediate
+    /// picture of its source ([`crate::render_cache::held`]), so that what comes out is always
+    /// drawn by itself, whatever the nodes before it are.
+    Hold {
+        /// The picture that comes out of the composition: that of the node that the `MediaOut`
+        /// read.
+        input: Option<usize>,
+    },
 }
 
 /// The id of the node that [`Fused::stabilized`] puts before the `MediaOut` of a composition:
 /// it has a dot in it, which the id of no node of a composition has, so that it is never that
 /// of one.
 pub const STABILIZER: &str = "media_out.stabilized";
+
+/// The id of the node that [`Fused::held`] puts before the `MediaOut` of a composition: with a
+/// dot in it, as [`STABILIZER`] has, so that it is never that of a node of a composition.
+pub const HELD: &str = "media_out.held";
 
 impl Fused {
     /// It with what comes out of it drawn through the stabilizer of its clip, `matrix`
@@ -3203,6 +3217,29 @@ impl Fused {
             kind: FusedKind::Stabilize {
                 input: Some(output),
                 matrix,
+            },
+        });
+        Fused {
+            output: Some(nodes.len() - 1),
+            nodes,
+        }
+    }
+
+    /// It with what comes out of it held as a picture of its own ([`FusedKind::Hold`]): a node
+    /// that copies it is put after its last node, reading the node that `output` named, and
+    /// `output` is that node. The nodes before it are as they were, and none of them reads it. A
+    /// composition out of which no picture comes is left as it is.
+    #[must_use]
+    pub fn held(&self) -> Fused {
+        let Some(output) = self.output else {
+            return self.clone();
+        };
+        let mut nodes = Vec::with_capacity(self.nodes.len() + 1);
+        nodes.extend_from_slice(&self.nodes);
+        nodes.push(FusedNode {
+            id: HELD.into(),
+            kind: FusedKind::Hold {
+                input: Some(output),
             },
         });
         Fused {
@@ -3255,7 +3292,7 @@ impl FusedKind {
             Self::Transform { input, mask, .. }
             | Self::Blur { input, mask, .. }
             | Self::Mosaic { input, mask, .. } => vec![input, mask],
-            Self::Stabilize { input, .. } => vec![input],
+            Self::Stabilize { input, .. } | Self::Hold { input } => vec![input],
             Self::DeltaKeyer {
                 input,
                 garbage_matte,
@@ -3268,12 +3305,11 @@ impl FusedKind {
 
     /// The picture that the first input of a node of the kind reads, by its place in
     /// [`Fused::nodes`]: of a Merge its background, of a Transform, a Blur, a Mosaic, a Delta
-    /// Keyer, a Tracker and a Planar Tracker their picture, of the stabilizer what comes out of
-    /// the composition,
-    /// and of a mask node the mask that comes into it. None of a kind that has no such input
-    /// (a `MediaIn`, a Background and a Text+), and where the input reads no picture. It is the
-    /// picture that a node that is passed through hands on ([`Kind::through`]), and that what
-    /// cannot draw a kind may hand on in its place.
+    /// Keyer, a Tracker and a Planar Tracker their picture, of the stabilizer and of the hold
+    /// what comes out of the composition, and of a mask node the mask that comes into it. None
+    /// of a kind that has no such input (a `MediaIn`, a Background and a Text+), and where the
+    /// input reads no picture. It is the picture that a node that is passed through hands on
+    /// ([`Kind::through`]), and that what cannot draw a kind may hand on in its place.
     #[must_use]
     pub fn first_input(&self) -> Option<usize> {
         match self {
@@ -3285,7 +3321,8 @@ impl FusedKind {
             | Self::DeltaKeyer { input, .. }
             | Self::Tracker { input, .. }
             | Self::PlanarTracker { input, .. }
-            | Self::Stabilize { input, .. } => *input,
+            | Self::Stabilize { input, .. }
+            | Self::Hold { input } => *input,
             Self::Rectangle { mask, .. }
             | Self::Ellipse { mask, .. }
             | Self::Polygon { mask, .. } => *mask,
@@ -3295,12 +3332,13 @@ impl FusedKind {
     /// The mask that the `mask` input of a node of the kind reads, by its place in
     /// [`Fused::nodes`]: the effect mask of a Merge, of a Transform, of a Background, of a
     /// Blur, of a Mosaic, of a Delta Keyer, of a Tracker, of a Planar Tracker and of a Text+,
-    /// and the mask that comes into a mask node. None of a `MediaIn` and of the stabilizer,
-    /// which have no such input, and where the input is not linked or brings no picture.
+    /// and the mask that comes into a mask node. None of a `MediaIn`, of the stabilizer and of
+    /// the hold, which have no such input, and where the input is not linked or brings no
+    /// picture.
     #[must_use]
     pub fn mask(&self) -> Option<usize> {
         match self {
-            Self::MediaIn | Self::Stabilize { .. } => None,
+            Self::MediaIn | Self::Stabilize { .. } | Self::Hold { .. } => None,
             Self::Background { mask, .. }
             | Self::TextPlus { mask, .. }
             | Self::Merge { mask, .. }
@@ -3352,7 +3390,7 @@ impl FusedKind {
             Self::Transform { input, mask, .. }
             | Self::Blur { input, mask, .. }
             | Self::Mosaic { input, mask, .. } => vec![*input, *mask],
-            Self::Stabilize { input, .. } => vec![*input],
+            Self::Stabilize { input, .. } | Self::Hold { input } => vec![*input],
             Self::DeltaKeyer {
                 input,
                 garbage_matte,
@@ -5882,5 +5920,29 @@ mod tests {
         follow(&mut composition, "e", None);
         assert_eq!(center_of(&composition.at_size(8.0, TRACKED), "e"), own);
         assert_eq!(composition.check(), Ok(()));
+    }
+
+    #[test]
+    fn a_composition_held_ends_in_a_copy_of_what_came_out_of_it_which_nothing_else_reads() {
+        let first = Composition::default().at(0.0);
+        let held = first.held();
+        assert_eq!(held.nodes.len(), 2);
+        assert_eq!(held.nodes[..1], first.nodes[..]);
+        assert_eq!(
+            held.nodes[1],
+            FusedNode {
+                id: HELD.into(),
+                kind: FusedKind::Hold { input: Some(0) },
+            }
+        );
+        assert_eq!(held.output, Some(1));
+        let last = &held.nodes[1].kind;
+        assert_eq!(last.reads(), [0]);
+        assert_eq!(last.first_input(), Some(0));
+        assert_eq!(last.mask(), None);
+        assert_eq!(last.with_reads(&|at| at + 3).reads(), [3]);
+        // A composition out of which no picture comes is left as it is.
+        let nothing = Fused::default();
+        assert_eq!(nothing.held(), nothing);
     }
 }

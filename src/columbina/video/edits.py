@@ -42,6 +42,7 @@ from columbina.data import Data
 
 __all__ = [
     "FIRST_VERSION",
+    "GRADE_LAYER",
     "LEFT_OUT",
     "MARKER_COLORS",
     "PHOTO_LABELS",
@@ -88,6 +89,7 @@ __all__ = [
     "add_cue",
     "add_fusion_node",
     "add_insert",
+    "add_layer",
     "add_marker",
     "add_photos",
     "add_speed_point",
@@ -97,6 +99,7 @@ __all__ = [
     "add_transition",
     "add_vca",
     "add_version",
+    "adjust_layer",
     "append",
     "apply_photo_preset",
     "blade",
@@ -121,12 +124,16 @@ __all__ = [
     "lane_draw",
     "lane_points",
     "lane_range",
+    "layer_grade",
+    "layer_mask",
     "lift",
+    "liquify_layer",
     "location",
     "marker",
     "move",
     "move_album",
     "move_insert",
+    "move_layer",
     "move_photos",
     "move_track",
     "new_look",
@@ -142,6 +149,7 @@ __all__ = [
     "photo_grade",
     "photo_lens",
     "photo_settings",
+    "pixel_layer",
     "place_on_top",
     "preset_look",
     "put_photos",
@@ -151,6 +159,7 @@ __all__ = [
     "remove_bus",
     "remove_cue",
     "remove_fusion_node",
+    "remove_layer",
     "remove_marker",
     "remove_media",
     "remove_photos",
@@ -180,13 +189,16 @@ __all__ = [
     "set_fusion_node",
     "set_insert",
     "set_lane",
+    "set_layer",
     "set_marker",
     "set_markers",
     "set_media",
+    "set_photo_effects",
     "set_photo_frame",
     "set_photo_lens",
     "set_photo_preset_amount",
     "set_photo_raw",
+    "set_photo_selection",
     "set_photos",
     "set_retime",
     "set_segment_speed",
@@ -205,6 +217,7 @@ __all__ = [
     "slide",
     "slip",
     "smart_insert",
+    "smooth_layer",
     "splice_clip_keys",
     "splice_fusion_keys",
     "switch_angle",
@@ -2485,6 +2498,15 @@ def photo_grade(photo: str) -> dict[str, str]:
     return {"level": "photo", "photo": photo}
 
 
+def layer_grade(photo: str, layer: str) -> dict[str, str]:
+    """The ``grade`` target of adjustment layer ``layer`` of the current version of a photo.
+
+    The operations and edits of grades change its grade as they change a photo's: it takes no keys,
+    and its first node may be the node of the Photo tab (:func:`set_photo_basic` with ``layer``).
+    """
+    return {"level": "layer", "photo": photo, "layer": layer}
+
+
 PHOTO_BASIC: Final[tuple[tuple[str, float, float], ...]] = (
     ("temperature", -100.0, 100.0),
     ("tint", -100.0, 100.0),
@@ -2537,12 +2559,13 @@ def photo_basic(**settings: float) -> dict[str, float]:
     return {name: 0.0 for name, _, _ in PHOTO_BASIC} | _sliders(settings)
 
 
-def set_photo_basic(photo: str, **settings: float) -> dict[str, Any]:
+def set_photo_basic(photo: str, *, layer: str | None = None, **settings: float) -> dict[str, Any]:
     """The edit that the Photo tab sends: the sliders given of a photo, the others kept.
 
-    They are set on the node of the Photo tab of the grade of the current version of ``photo``;
-    where the grade has none, the engine adds it, first, fed by the source, with those sliders and
-    the others at 0. It is worked out into one ``add_node`` or one ``set_node``. A drag of a slider
+    They are set on the node of the Photo tab of the grade of the current version of ``photo``,
+    or, with ``layer``, of the grade of that adjustment layer of it (:func:`layer_grade`); where
+    the grade has none, the engine adds it, first, fed by the source, with those sliders and the
+    others at 0. It is worked out into one ``add_node`` or one ``set_node``. A drag of a slider
     sends it again and again in a gesture.
 
     Raises:
@@ -2552,7 +2575,7 @@ def set_photo_basic(photo: str, **settings: float) -> dict[str, Any]:
     given = _sliders(settings)
     if not given:
         raise ValueError("give one slider of the Photo tab at least, such as exposure=0.5")
-    return {"edit": "set_photo_basic", "photo": photo, "settings": given}
+    return _set({"edit": "set_photo_basic", "photo": photo, "settings": given}, layer=layer)
 
 
 PRESET_FULL: Final = 100.0
@@ -3182,3 +3205,217 @@ def take_photos(album: str, photos: Sequence[str]) -> dict[str, Any]:
 def move_photos(album: str, photos: Sequence[str], at: int) -> dict[str, Any]:
     """Photos of an album moved, in their order, to ``at`` of its list as it is without them."""
     return {"op": "move_photos", "album": album, "photos": list(photos), "at": at}
+
+
+# The layers, the selection and the effects of a version of a photo (PROTOCOL.md, "Layers of
+# photos")
+#
+# A version may hold a stack of layers above its picture: pixel layers, adjustment layers (a grade
+# done to what is below them), skin smoothing, liquify, beauty and reshape layers, and the grade
+# layer, where the version's own grade is done; the layers below the grade layer are graded with
+# the picture, and only pixel layers lie above it. A version may also hold what is selected of its
+# picture and its effects. A bitmap (the pixels of a pixel layer, a mask, a selection, the field
+# of a liquify layer) is a set of tiles of the project's pixel store, named by its hash of 64
+# hexadecimal digits; the engine's ``photo.empty`` makes the empty one that a new pixel or liquify
+# layer, or a mask, starts from.
+
+GRADE_LAYER: Final = "grade"
+"""The id of the grade layer of every stack of layers."""
+
+IDENTITY_TRANSFORM: Final[tuple[float, ...]] = (1.0, 0.0, 0.0, 1.0, 0.0, 0.0)
+"""The affine map ``[a, b, c, d, e, f]`` that leaves a pixel layer where it is: not written."""
+
+SMOOTH_BOUNDS: Final[dict[str, tuple[float, float]]] = {
+    "strength": (0.0, 1.0),
+    "texture": (0.0, 1.0),
+    "radius": (0.5, 500.0),
+}
+"""The bounds of the settings of a layer of skin smoothing, as the engine checks them: its
+strength and how much of the fine texture it keeps as shares, and its radius in pixels of the
+picture."""
+
+
+def _no_node() -> dict[str, Any]:
+    return {"nodes": [], "links": [{"from": "source", "to": "output", "kind": "rgb", "input": 0}]}
+
+
+def _layer(content: dict[str, Any], name: str) -> dict[str, Any]:
+    """A layer of ``content`` with an empty id, which the engine fills in, named ``name``."""
+    layer: dict[str, Any] = {"id": "", "content": content}
+    if name:
+        layer["name"] = name
+    return layer
+
+
+def pixel_layer(
+    pixels: str,
+    *,
+    name: str = "",
+    transform: Sequence[float] | None = None,
+    retouch: bool = False,
+) -> dict[str, Any]:
+    """A pixel layer of the set ``pixels`` (tiles of ``rgba16f``, of any size), to be added.
+
+    ``transform`` is the affine map ``[a, b, c, d, e, f]`` of its pixels to the picture's
+    (x' = a*x + c*y + e, y' = b*x + d*y + f), the identity where it is none; ``retouch`` marks the
+    layer that the retouching tools paint into.
+
+    Raises:
+        ValueError: The transform is not six numbers.
+    """
+    content: dict[str, Any] = {"kind": "pixel", "pixels": pixels}
+    if transform is not None:
+        placed = tuple(float(value) for value in transform)
+        if len(placed) != len(IDENTITY_TRANSFORM):
+            raise ValueError(f"a transform is six numbers [a, b, c, d, e, f], not {len(placed)}")
+        if placed != IDENTITY_TRANSFORM:
+            content["transform"] = list(placed)
+    if retouch:
+        content["retouch"] = True
+    return _layer(content, name)
+
+
+def adjust_layer(grade: Mapping[str, Any] | None = None, *, name: str = "") -> dict[str, Any]:
+    """An adjustment layer, to be added: ``grade`` done to what is below it (none: no node).
+
+    Its grade is changed afterwards by the operations and edits of grades with the target
+    :func:`layer_grade`, as a photo's is; its first node may be the node of the Photo tab.
+    """
+    return _layer({"kind": "adjust", "grade": _no_node() if grade is None else dict(grade)}, name)
+
+
+def smooth_layer(
+    *, strength: float = 0.35, texture: float = 1.0, radius: float = 20.0, name: str = ""
+) -> dict[str, Any]:
+    """A layer of skin smoothing by frequency separation, done to what is below it, to be added.
+
+    ``strength`` is how much of the middle frequencies it takes away and ``texture`` how much of
+    the fine texture it keeps (1: all of it), each from 0 to 1; ``radius`` is the scale of its low
+    pass in pixels of the picture (0.5 to 500). A mask keeps it to the skin.
+
+    Raises:
+        ValueError: A setting is out of its bounds.
+    """
+    given = {"strength": strength, "texture": texture, "radius": radius}
+    checked: dict[str, float] = {}
+    for key, value in given.items():
+        low, high = SMOOTH_BOUNDS[key]
+        if not low <= float(value) <= high:
+            raise ValueError(f"{key} is from {low:g} to {high:g}, not {float(value):g}")
+        checked[key] = float(value)
+    return _layer({"kind": "smooth", **checked}, name)
+
+
+def liquify_layer(field: str, *, freeze: str | None = None, name: str = "") -> dict[str, Any]:
+    """A liquify layer, to be added: the field ``field`` warps what is below it.
+
+    The field is a set of ``rg16f`` of cells of 4 pixels of the picture, and ``freeze`` one of
+    ``r8`` of the same cells: what the tools of liquify may not move.
+    """
+    content: dict[str, Any] = {"kind": "liquify", "field": field}
+    if freeze is not None:
+        content["freeze"] = freeze
+    return _layer(content, name)
+
+
+def layer_mask(pixels: str, *, enabled: bool = True) -> dict[str, Any]:
+    """The mask of a layer: the set ``pixels`` (``r8`` of the picture's size, 255 showing it).
+
+    One that is not ``enabled`` draws the layer as if it had none. A selection is a mask as it is:
+    ``layer_mask(selection["mask"])``.
+    """
+    return {"pixels": pixels} if enabled else {"pixels": pixels, "enabled": False}
+
+
+def add_layer(photo: str, layer: Mapping[str, Any], *, index: int | None = None) -> dict[str, Any]:
+    """A layer added to the current version of a photo.
+
+    It goes at ``index`` of the layers as they are once it is in, or, where none is given, where
+    the engine puts a layer of its kind: a beauty layer at the bottom, a reshape layer right above
+    it, the layer of the retouching tools right below the lowest liquify or reshape layer, and any
+    other right below the grade layer. A version of no layer gets the grade layer with it. A layer
+    of :func:`pixel_layer`, :func:`adjust_layer`, :func:`smooth_layer` or :func:`liquify_layer` has
+    an empty id, which the engine fills in; a copy of a layer is added so.
+    """
+    return _set({"op": "add_layer", "photo": photo, "layer": dict(layer)}, index=index)
+
+
+def remove_layer(photo: str, layer: str) -> dict[str, Any]:
+    """A layer that is not the grade layer, taken away from the current version of a photo.
+
+    Where the grade layer is then left alone and shown, the version has no layers again.
+    """
+    return {"op": "remove_layer", "photo": photo, "layer": layer}
+
+
+def set_layer(
+    photo: str,
+    layer: str,
+    *,
+    name: str | None = None,
+    opacity: float | None = None,
+    blend: Composite | None = None,
+    visible: bool | None = None,
+    locked: bool | None = None,
+    mask: Mapping[str, Any] | _Kept | None = LEFT_OUT,
+    content: Mapping[str, Any] | None = None,
+) -> dict[str, Any]:
+    """The settings given of a layer of the current version of a photo, the others kept.
+
+    They are its ``name`` (``""`` for none), its ``opacity`` (0 to 1), how it is laid over what is
+    below it (``blend``), whether it is ``visible`` and ``locked``, its ``mask`` (one of
+    :func:`layer_mask`; ``None`` takes it away), and its ``content``, whole, of its own kind (one
+    of a beauty or reshape layer with no analysis keeps the layer's own). The grade layer takes
+    ``visible`` alone, and a locked layer no mask, opacity, blend or content. A drag of the opacity
+    sends it again and again in a gesture.
+
+    Raises:
+        ValueError: The opacity is not from 0 to 1.
+    """
+    if opacity is not None and not 0.0 <= float(opacity) <= 1.0:
+        raise ValueError(f"opacity is from 0 to 1, not {float(opacity):g}")
+    written = _set(
+        {"op": "set_layer", "photo": photo, "layer": layer},
+        name=name,
+        opacity=None if opacity is None else float(opacity),
+        blend=blend,
+        visible=visible,
+        locked=locked,
+        content=None if content is None else dict(content),
+    )
+    return _given(written, mask=dict(mask) if isinstance(mask, Mapping) else mask)
+
+
+def move_layer(photo: str, layer: str, index: int) -> dict[str, Any]:
+    """A layer of the current version of a photo moved to ``index`` of its layers without it.
+
+    The grade layer moves as any other, so long as only pixel layers are then above it.
+    """
+    return {"op": "move_layer", "photo": photo, "layer": layer, "index": index}
+
+
+def set_photo_selection(photo: str, mask: str | None) -> dict[str, Any]:
+    """What is selected of the current version of a photo, whole: the set ``mask``, or nothing.
+
+    The set is of ``r8``, of the size of the picture, 255 selected; ``None`` selects nothing. The
+    engine's ``photo.select`` makes one of shapes, of a colour or of a layer.
+    """
+    selection = None if mask is None else {"mask": mask}
+    return {"op": "set_photo_selection", "photo": photo, "selection": selection}
+
+
+def set_photo_effects(photo: str, effects: Mapping[str, Any] | None) -> dict[str, Any]:
+    """The effects and detail of the current version of a photo, whole, or none.
+
+    ``effects`` holds the groups that are set, each whole: ``sharpen`` (``amount`` 0 to 1.5,
+    ``radius`` 0.5 to 3 pixels of the output, ``detail`` and ``masking`` 0 to 1), ``noise``
+    (``luminance``, ``luminance_detail``, ``luminance_contrast``, ``color``, ``color_detail`` and
+    ``color_smoothness``, each 0 to 1), ``vignette`` (``style`` ``highlight_priority``,
+    ``color_priority`` or ``paint_overlay``, ``amount`` and ``roundness`` -1 to 1, ``midpoint``,
+    ``feather`` and ``highlights`` 0 to 1) and ``grain`` (``amount``, ``size`` and ``roughness`` 0
+    to 1). A group that is ``None`` is not set, and effects of no group are none.
+    """
+    groups: dict[str, Any] = {}
+    if effects is not None:
+        groups = {key: value for key, value in effects.items() if value is not None}
+    return {"op": "set_photo_effects", "photo": photo, "effects": groups or None}

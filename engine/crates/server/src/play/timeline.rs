@@ -1755,11 +1755,15 @@ impl Worker {
                         let frame = clock.frame(self.clock_now()).saturating_sub(1).max(0);
                         resolve::samples_at(frame, was.rate, was.sample_rate)
                     });
+                    // The settings of the render cache are taken with the grades: they decide
+                    // whether a clip is drawn through an intermediate picture of its source
+                    // (RC16), and so a change of them draws the frame anew, reading nothing anew.
                     (
                         same_picture(before, was, &project, timeline),
                         same_sound(before, was, &project, timeline, from),
                         same_grades(before, was, &project, timeline)
-                            && same_colour(before, &project),
+                            && same_colour(before, &project)
+                            && before.cache == project.cache,
                     )
                 });
         let last = (resolve::duration(timeline) - 1).max(0);
@@ -3641,6 +3645,27 @@ mod tests {
         assert_eq!(worker.generation, read_ahead);
         // The same composition again changes nothing.
         assert!(!worker.replace(0, Arc::new(another)));
+        assert_eq!(worker.generation, read_ahead);
+    }
+
+    #[test]
+    fn a_change_of_the_mode_of_the_render_cache_is_drawn_and_keeps_what_was_read_ahead() {
+        // The mode decides whether a clip of Optical Flow is drawn through an intermediate
+        // picture of its source (RC16): the frame is to be drawn again, of the pictures that
+        // were read, since the route changes no place in the media.
+        let mut worker = worker();
+        worker.status.timeline = Some("t1".into());
+        let mut project = Project::sample();
+        project.timelines[0].tracks[0].clips[0].retime_process =
+            columbina_model::retime::RetimeProcess::OpticalFlow;
+        assert!(worker.replace(0, Arc::new(project.clone())));
+        let read_ahead = worker.generation;
+        let mut off = project;
+        off.cache.mode = columbina_model::render_cache::CacheMode::Off;
+        assert!(worker.replace(0, Arc::new(off.clone())));
+        assert_eq!(worker.generation, read_ahead);
+        // The same settings again change nothing.
+        assert!(!worker.replace(0, Arc::new(off)));
         assert_eq!(worker.generation, read_ahead);
     }
 

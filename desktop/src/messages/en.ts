@@ -25,6 +25,13 @@ import { poolEn } from './pool';
 import { multicamEn } from './multicam';
 import { vividHintsEn, vividLabelsEn } from './vivid';
 import { lensHintsEn, lensLabelsEn } from './lens';
+import { photoToolsHintsEn, photoToolsLabelsEn } from './photoTools';
+import { photoLayersHintsEn, photoLayersLabelsEn } from './photoLayers';
+import { photoAiHintsEn, photoAiLabelsEn } from './photoAi';
+import { photoBeautyHintsEn, photoBeautyLabelsEn } from './photoBeauty';
+import { photoEffectsHintsEn, photoEffectsLabelsEn } from './photoEffects';
+import { photoJobsHintsEn, photoJobsLabelsEn } from './photoJobs';
+import { creditsHintsEn, creditsLabelsEn } from './credits';
 import { splitDuration } from './duration';
 
 function duration(seconds: number): string {
@@ -828,6 +835,9 @@ export const en = {
       mine: 'yours',
     },
 
+    /** The application as a whole: the credits and licences of what it is made with, their labels here and their sentences among the hints. */
+    app: { credits: creditsLabelsEn },
+
     /** The studio: a workspace for editing the media of the project. */
     studio: {
       fairlightPage: fairlightEn,
@@ -842,6 +852,14 @@ export const en = {
       vivid: vividLabelsEn,
       // The lens corrections of the Photo tab of the Photo page: their labels here, and their sentences among the hints.
       lens: lensLabelsEn,
+      // The tools, the layers, the AI, the beauty, the effects and the jobs of the Photo page: their labels here, and their
+      // sentences among the hints.
+      photoTools: photoToolsLabelsEn,
+      photoLayers: photoLayersLabelsEn,
+      photoAi: photoAiLabelsEn,
+      photoBeauty: photoBeautyLabelsEn,
+      photoEffects: photoEffectsLabelsEn,
+      photoJobs: photoJobsLabelsEn,
       // The exchange of a timeline with other editors: its dialogs, and the kinds of what is not carried.
       exchange: exchangeEn,
       // The search, the filters and the columns of the media pool.
@@ -2002,12 +2020,22 @@ export const en = {
       },
     },
 
+    /** What the application says of the credits and licences of what it is made with. */
+    app: { credits: creditsHintsEn },
+
     /** What the studio says: in its viewer, under its tools, and when something did not work. */
     studio: {
       // The sentences of the panel of HDR Vivid of the Deliver page.
       vivid: vividHintsEn,
       // The sentences of the lens corrections of the Photo tab.
       lens: lensHintsEn,
+      // The sentences of the tools, the layers, the AI, the beauty, the effects and the jobs of the Photo page.
+      photoTools: photoToolsHintsEn,
+      photoLayers: photoLayersHintsEn,
+      photoAi: photoAiHintsEn,
+      photoBeauty: photoBeautyHintsEn,
+      photoEffects: photoEffectsHintsEn,
+      photoJobs: photoJobsHintsEn,
       // The Camera Raw palette of the Color page and the Camera Raw panel of the Project Settings.
       cameraRaw: {
         noClip: 'There is no clip at the playhead.',

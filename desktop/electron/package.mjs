@@ -11,7 +11,12 @@
 // (--dxc=none for none: the engine then compiles its shaders with FXC). The OpenColorIO that the
 // engine is linked with is named by OCIO_DIR, as for its build, or --ocio=<dir>: its notices go
 // with it; so does the licence of LibRaw, from the source that LIBRAW_DIR names, as for its build, or
-// --libraw=<dir>. On macOS it is left out, for now.
+// --libraw=<dir>. The database of Lensfun goes into resources/lensfun from the checkout of Lensfun
+// that --lensfun=<dir> or COLUMBINA_LENSFUN_DB names, and ONNX Runtime 1.32.0 for the processor into
+// resources/engine/onnxruntime from the folder that --ort=<dir> or COLUMBINA_ORT names (--lensfun=none
+// and --ort=none package without them), as in `npm run package -- --lensfun=<checkout> --ort=none`;
+// each argument of this program is passed on to engine-bundle.mjs as it is. On macOS it is left
+// out, for now.
 import { packager } from '@electron/packager';
 import { spawnSync } from 'node:child_process';
 import { cp, readdir, readFile, realpath, rm, stat } from 'node:fs/promises';

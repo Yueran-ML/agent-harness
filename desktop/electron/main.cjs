@@ -224,6 +224,12 @@ const PAGE_METHODS = new Set([
   // A file of presets is read or written only where the dialog of the system chose it (`engine-photo-presets-import`, `-export`).
   'photo_presets.list', 'photo_presets.save', 'photo_presets.duplicate', 'photo_presets.rename', 'photo_presets.delete',
   'photo_presets.apply', 'photo.preset_thumbnails',
+  // The tools of the Photo page on the photo shown, its selections and the empty sets of its layers, its jobs, its analysis and
+  // the thumbnails of its layers: photos, layers, sets of the pixel store and jobs by their ids, and no file (a job's result is
+  // written where the engine says, inside the project). The AI models: what is installed, the device, a model removed or checked
+  // again by its id; a model is imported from a file only where the dialog of the system chose it (`ai.import`, the shell's).
+  'photo.tool', 'photo.tool.set', 'photo.tool.action', 'photo.select', 'photo.selection.copy', 'photo.empty', 'photo.job',
+  'photo.job.cancel', 'photo.analysis', 'photo.layer_thumbnails', 'ai.models', 'ai.configure', 'ai.remove', 'ai.verify',
   // The LUTs of the folders that a node's LUT is looked for in (names only, nothing outside them),
   // and Display HDR On Viewers If Available, which the page sends again at each connect.
   'luts.list', 'view.display', 'view.viewport',
@@ -855,6 +861,17 @@ function engineEnvironment(program) {
     if (!app.isPackaged && !env.COLUMBINA_PROXY_FFMPEG) {
       env.COLUMBINA_PROXY_FFMPEG = path.join(libraries, process.platform === 'win32' ? 'ffmpeg.exe' : 'ffmpeg');
     }
+  }
+  // The database of Lensfun: a package's engine reads the one that it brings (resources/lensfun) and
+  // the user's, and is told of no other. In development the engine has none beside it: it reads the
+  // folders that COLUMBINA_LENSFUN names where the environment of development sets it, else the
+  // data/db of the checkout of Lensfun that COLUMBINA_LENSFUN_DB names for the packaging. No folder
+  // is taken by default.
+  if (app.isPackaged) {
+    delete env.COLUMBINA_LENSFUN;
+  } else if (!env.COLUMBINA_LENSFUN && env.COLUMBINA_LENSFUN_DB && env.COLUMBINA_LENSFUN_DB.toLowerCase() !== 'none') {
+    const database = path.resolve(env.COLUMBINA_LENSFUN_DB, 'data', 'db');
+    if (existsSync(database)) env.COLUMBINA_LENSFUN = database;
   }
   return env;
 }

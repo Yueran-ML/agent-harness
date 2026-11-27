@@ -429,17 +429,16 @@ impl Kept {
                 .enumerate()
                 .min_by_key(|(_, held)| held.used)
                 .map(|(at, held)| (at, held.used));
-            match (picture, negative) {
-                (Some((at, used)), Some((_, older))) if used <= older => {
-                    self.entries.remove(at);
-                }
-                (_, Some((at, _))) => {
-                    self.negatives.remove(at);
-                }
-                (Some((at, _)), None) => {
-                    self.entries.remove(at);
-                }
+            // The one used longer ago goes first.
+            let picture_first = match (picture, negative) {
                 (None, None) => break,
+                (Some((_, used)), Some((_, older))) => used <= older,
+                (one, _) => one.is_some(),
+            };
+            if let (true, Some((at, _))) = (picture_first, picture) {
+                self.entries.remove(at);
+            } else if let Some((at, _)) = negative {
+                self.negatives.remove(at);
             }
         }
     }

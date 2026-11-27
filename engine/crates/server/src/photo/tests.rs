@@ -981,24 +981,32 @@ fn the_presets_of_the_studio_are_drawn_on_a_chart_where_they_are_asked_for() {
 
 /// Photos with layers drawn (spec §6): a version of no layers or of its grade layer alone is
 /// drawn as before to the bit, as is one whose layers change nothing; a stack drawn in tiles is
-/// the stack drawn whole; the layers above the grade layer are not graded; a pending look is drawn
-/// and never kept as a thumbnail; the legs grow the picture; the zone-L composite stops below the
-/// layer given; a picture for a model is upright, its affine taking it back to the picture; an
-/// adjustment layer grades as the grade of its version would, its media turned or not; and the
-/// effects of a version change it alike in tiles.
+/// the stack drawn whole; the layers above the grade layer are not graded, nor corrected by the
+/// matrix of a draft of camera raw; a photo with a stack and its thumbnail agree; a pending look
+/// is drawn and never kept as a thumbnail; the legs grow the picture; the zone-L composite stops
+/// below the layer given; a picture for a model is upright, its affine taking it back to the
+/// picture; an adjustment layer grades as the grade of its version would, its media turned or
+/// not; and the effects of a version change it alike in tiles.
 ///
 /// The bounds that are guesses until the tests are run: `4e-3` between a tile and the whole (the
 /// tolerance of the tiles of photos), `0.9` and `0.1` for a colour seen as red or blue and `0.02`
 /// for a grey, `0.05` for what a vignette darkens, `1e-2` between an adjustment layer and the
-/// grade of its version (half floats through the working space and back).
+/// grade of its version (half floats through the working space and back), `1e-3` between a layer
+/// above the grade layer of a draft and of the sharp picture, `0.02` between a draft of camera raw
+/// and the picture developed, `0.05` for how much brighter a stop makes it, and `200`, `60` and
+/// `8` for the bytes of a thumbnail seen as red or as a grey.
 mod layers {
+    use std::collections::BTreeMap;
     use std::sync::Arc;
 
+    use base64::{engine::general_purpose::STANDARD, Engine as _};
+    use columbina_media::columbina_libraw::synthetic::Dng;
     use columbina_model::beauty::{Reshape, Style};
     use columbina_model::grade::{Composite, Grade, Kind, Link, Node, NodeKind, Param};
     use columbina_model::layers::{Affine, Hash, Layer, LayerContent, Mask, Smooth, GRADE_LAYER};
     use columbina_model::photo::{Frame, Rect as Crop};
     use columbina_model::photo_effects::{Effects, Sharpen, Vignette, VignetteStyle};
+    use columbina_model::raw::{CameraRaw, RawValue};
     use columbina_model::Project;
     use columbina_pixels::{
         write_field, write_r8, write_rgba, Format, Plane, Rect, Store, TileSet,
@@ -1008,7 +1016,7 @@ mod layers {
         drawer, floats, framed, graded, grey_window_blurred, pixel, png, project, same_bits,
         sliders_of_the_photo_tab,
     };
-    use crate::photo::draw::{Output, Request};
+    use crate::photo::draw::{Output, Quality, Request};
     use crate::photo::pending::{Pending, Tint};
     use crate::photo::stack::{self, StackParts};
 
@@ -1355,6 +1363,102 @@ mod layers {
         );
         assert!(red(over), "{over:?}");
         assert!(grey(under), "{under:?}");
+    }
+
+    #[test]
+    fn a_layer_above_the_grade_layer_of_a_draft_of_camera_raw_is_not_corrected_by_its_matrix() {
+        let Some(gpu) = columbina_compose::gpu_for_tests() else {
+            return;
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("photo.dng");
+        let mut dng = Dng::plain(64, 48);
+        dng.samples = vec![1024; 64 * 48];
+        std::fs::write(&path, dng.bytes()).unwrap();
+        let store = Arc::new(Store::in_memory());
+        let left = pixels_of(&store, &Plane::new(32, 48, [0.25, 0.25, 0.25, 1.0]));
+        let plain = project(&path, (64, 48), 0, false);
+        // A stop brighter, with a grey layer over its left half above the grade layer.
+        let mut brighter = layered(
+            &plain,
+            vec![grade_layer(), pixel_layer("y1", left, Affine::IDENTITY)],
+        );
+        brighter.photos[0].current_mut().unwrap().raw = Some(CameraRaw(BTreeMap::from([(
+            "exposure".to_owned(),
+            RawValue::Number(1.0),
+        )])));
+        let mut drawer = drawer(gpu, dir.path());
+        drawer.set_pixels(Arc::clone(&store));
+        let sharp = Request::whole("p1", 0.5);
+        // The picture as shot is kept, so that the draft of a stop brighter is drawn from it and
+        // the matrix that corrects it; then the picture developed a stop brighter.
+        let (as_shot, (width, _)) = floats(&mut drawer, &plain, &sharp);
+        let (draft, _) = floats(
+            &mut drawer,
+            &brighter,
+            &Request {
+                quality: Quality::Draft,
+                ..sharp.clone()
+            },
+        );
+        let (developed, _) = floats(&mut drawer, &brighter, &sharp);
+        let luma = |rgb: [f32; 3]| rgb[0] + rgb[1] + rgb[2];
+        // The photo's own pixels: the draft corrected by the matrix, as bright as developed.
+        let (shot, drafted, made) = (
+            pixel(&as_shot, width, (24, 12)),
+            pixel(&draft, width, (24, 12)),
+            pixel(&developed, width, (24, 12)),
+        );
+        assert!(
+            luma(drafted) > luma(shot) + 0.05,
+            "{shot:?} then {drafted:?}"
+        );
+        for (drafted, made) in drafted.iter().zip(made) {
+            assert!((drafted - made).abs() < 0.02, "{drafted} against {made}");
+        }
+        // The layer's: the same in the draft as in the picture developed, the matrix not done to
+        // them.
+        let (drafted, made) = (
+            pixel(&draft, width, (4, 12)),
+            pixel(&developed, width, (4, 12)),
+        );
+        for (drafted, made) in drafted.iter().zip(made) {
+            assert!((drafted - made).abs() < 1e-3, "{drafted} against {made}");
+        }
+    }
+
+    #[test]
+    fn a_photo_with_a_stack_and_its_thumbnail_agree() {
+        let Some(gpu) = columbina_compose::gpu_for_tests() else {
+            return;
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("still.png");
+        png(&path, 40, 20, |_, _| [128, 128, 128]);
+        let store = Arc::new(Store::in_memory());
+        let left = pixels_of(&store, &Plane::new(20, 20, [1.0, 0.0, 0.0, 1.0]));
+        let plain = project(&path, (40, 20), 0, false);
+        let stacked = layered(
+            &plain,
+            vec![pixel_layer("y1", left, Affine::IDENTITY), grade_layer()],
+        );
+        let mut drawer = drawer(gpu, dir.path());
+        drawer.set_pixels(Arc::clone(&store));
+        let (drawn, (width, _)) = floats(&mut drawer, &stacked, &Request::whole("p1", 1.0));
+        assert!(red(pixel(&drawn, width, (5, 10))));
+        assert!(grey(pixel(&drawn, width, (30, 10))));
+        // Its thumbnail shows the layer where the photo drawn shows it.
+        let thumbnail = drawer.thumbnail(&stacked, "p1", None, 10).unwrap();
+        let bytes = STANDARD.decode(thumbnail["png"].as_str().unwrap()).unwrap();
+        let small = image::load_from_memory(&bytes).unwrap().to_rgb8();
+        assert_eq!((small.width(), small.height()), (20, 10));
+        let [r, g, b] = small.get_pixel(2, 5).0;
+        assert!(r > 200 && g < 60 && b < 60, "{:?}", [r, g, b]);
+        let [r, g, b] = small.get_pixel(17, 5).0;
+        assert!(r.abs_diff(g) < 8 && g.abs_diff(b) < 8, "{:?}", [r, g, b]);
+        // The version without its layer has a thumbnail of its own.
+        let unlayered = drawer.thumbnail(&plain, "p1", None, 10).unwrap();
+        assert_ne!(unlayered["png"], thumbnail["png"]);
     }
 
     #[test]

@@ -86,7 +86,12 @@ export function LayerRow({
   return <li role="option" aria-selected={selected} tabIndex={focusable ? 0 : -1} className="photo-layer-row" data-layer={layer.id}
     data-kind={layer.content.kind} data-hidden={hidden || undefined} data-locked={locked || undefined} data-drop={drop ?? undefined}
     draggable={!virtual && !renaming} onClick={onSelect}
-    onDoubleClick={(event) => { if (!grade && !virtual) { event.preventDefault(); onStartRename(); } }}
+    onDoubleClick={(event) => {
+      // A double click on its eye, its lock or its menu is two clicks of that button, not a rename.
+      if (grade || virtual || (event.target instanceof Element && event.target.closest('button') !== null)) return;
+      event.preventDefault();
+      onStartRename();
+    }}
     onContextMenu={(event) => { if (grade || virtual) return; event.preventDefault(); onMenu({ x: event.clientX, y: event.clientY }); }}
     onDragStart={onDragStart} onDragOver={onDragOver} onDragLeave={onDragLeave} onDrop={onDrop} data-test="layer-row">
     <button type="button" className="icon-btn photo-layer-toggle" aria-pressed={!hidden} disabled={virtual}

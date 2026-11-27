@@ -852,7 +852,7 @@ impl Side {
 /// [`Reader::Export`], which takes nothing unless its switch is on, and then only what is kept
 /// to the bit; only of a film of the rate of its timeline, whose frames are frames of the
 /// timeline. An export never writes the cache. Nothing is read at first ([`Exporting::default`]):
-/// whoever starts an export gives the store and the switch.
+/// whoever starts an export gives the store and the switch ([`Exporting::new`]).
 #[derive(Default)]
 pub(crate) struct Exporting {
     /// The store of the project, where there is one.
@@ -861,9 +861,27 @@ pub(crate) struct Exporting {
     pub(crate) use_cache: bool,
     /// The keys of the timeline exported, made at its first frame.
     table: Option<Arc<Table>>,
+    /// How many pictures of layers were drawn from the cache.
+    read: AtomicUsize,
 }
 
 impl Exporting {
+    /// What an export whose switch "use render cached images" is `use_cache` reads of `store`,
+    /// the store of the project where there is one: nothing where the switch is off.
+    pub(crate) fn new(store: Option<Arc<Mutex<Store>>>, use_cache: bool) -> Self {
+        Self {
+            store: store.filter(|_| use_cache),
+            use_cache,
+            table: None,
+            read: AtomicUsize::new(0),
+        }
+    }
+
+    /// How many pictures of layers the export drew from the cache so far.
+    pub(crate) fn read(&self) -> usize {
+        self.read.load(Ordering::Relaxed)
+    }
+
     /// Whether the export reads the cache at all.
     pub(crate) const fn reads(&self) -> bool {
         self.use_cache && self.store.is_some()
@@ -909,8 +927,11 @@ impl Exporting {
         let mut store = lock(store);
         let found = gate::found(store.index(), key, reader).filter(|found| found.at == 0)?;
         let ready = read_entry(&mut store, found.entry, found.format)?;
-        ((ready.width, ready.height) == kept.drawn && ready.nominal == kept.nominal)
-            .then_some(ready)
+        let fits = (ready.width, ready.height) == kept.drawn && ready.nominal == kept.nominal;
+        if fits {
+            self.read.fetch_add(1, Ordering::Relaxed);
+        }
+        fits.then_some(ready)
     }
 }
 
@@ -1126,18 +1147,13 @@ mod tests {
         let opened = Store::open(dir.path(), columbina_cache::Budget::default()).unwrap();
         let store = Arc::new(Mutex::new(opened));
         assert!(!Exporting::default().reads());
-        let off = Exporting {
-            store: Some(Arc::clone(&store)),
-            use_cache: false,
-            table: None,
-        };
+        let off = Exporting::new(Some(Arc::clone(&store)), false);
         assert!(!off.reads());
-        let on = Exporting {
-            store: Some(store),
-            use_cache: true,
-            table: None,
-        };
+        assert!(off.store.is_none());
+        assert!(!Exporting::new(None, true).reads());
+        let on = Exporting::new(Some(store), true);
         assert!(on.reads());
+        assert_eq!(on.read(), 0);
     }
 
     #[test]

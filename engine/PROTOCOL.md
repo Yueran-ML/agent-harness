@@ -9434,7 +9434,12 @@ the settings that are their defaults, and not at all where nothing is left.
 
 **An export** reads the cache only where `render.start` asks for it (`use_render_cache`,
 Use render cached images of the Deliver page; default `false`), and never writes it. It is of
-the picture: an export of the sound alone (`video: null`) that asks for it is refused.
+the picture: an export of the sound alone (`video: null`) that asks for it is refused. It reads
+the pictures of clips that come out of a composition, of entries kept lossless (never `lossy`
+ones) whose keys are those of its frames, and only of a film at the rate of its timeline; it
+does not read spans. An entry that cannot be read is drawn as if it were not there, and goes.
+What it reads is what it would draw: its frames are those of the same export that does not
+read the cache, to the bit.
 
 **Work done unasked.** Proxies are made, and the cache will be filled, only while the user is
 at the desktop and has stopped working for a moment: the desktop tells the engine of it

@@ -1969,7 +1969,8 @@ describe('the Photo tab, the settings and the export of the page', () => {
     const [paste] = last(engine.bridge)! as unknown as { edit: string; photos: string[]; settings: Record<string, unknown> }[];
     expect(paste.edit).toBe('paste_photo_settings');
     expect(paste.photos).toEqual(['p2', 'p3']);
-    expect(Object.keys(paste.settings)).toEqual(['basic', 'grade', 'rating']);
+    // What the dialog chooses at first (the camera raw, the lens corrections and the effects among it, none set), and the rating.
+    expect(Object.keys(paste.settings)).toEqual(['basic', 'grade', 'raw', 'lens', 'effects', 'rating']);
     expect(paste.settings.rating).toBe(3);
     // The button pastes them too.
     fireEvent.click(button('settings-paste'));

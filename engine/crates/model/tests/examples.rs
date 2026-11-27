@@ -1559,7 +1559,129 @@ fn photo_examples() -> Vec<(&'static str, Vec<Op>, Op)> {
                 "op": "set_version", "photo": "p12", "index": 0, "preset": null,
             })),
         ),
+        (
+            "add_layer of a pixel layer to a version of no layers, which makes its stack with \
+             the grade layer",
+            photos_in_albums(),
+            pixel_layer(),
+        ),
+        (
+            "add_layer of an adjustment layer of a corrector below the grade layer, its links put \
+             in order",
+            photos_then(pixel_layer()),
+            written_op(serde_json::json!({
+                "op": "add_layer", "photo": "p12",
+                "layer": {
+                    "id": "", "name": "Warm",
+                    "content": {"kind": "adjust", "grade": {
+                        "nodes": [corrector("n7", "Warm")],
+                        "links": [
+                            {"from": "n7", "to": "output", "kind": "rgb", "input": 0},
+                            {"from": "source", "to": "n7", "kind": "rgb", "input": 0},
+                        ],
+                    }},
+                },
+            })),
+        ),
+        (
+            "remove_layer of the last layer beside the grade layer, which empties the stack",
+            photos_then(pixel_layer()),
+            written_op(serde_json::json!({"op": "remove_layer", "photo": "p12", "layer": "y15"})),
+        ),
+        (
+            "set_layer of the name, the opacity, the blend and the mask of a layer",
+            photos_then(pixel_layer()),
+            written_op(serde_json::json!({
+                "op": "set_layer", "photo": "p12", "layer": "y15", "name": "Sky",
+                "opacity": 0.5, "blend": "multiply", "mask": {"pixels": set_hash("b2")},
+            })),
+        ),
+        (
+            "set_layer of the content of a beauty layer with no analysis, which keeps its own",
+            photos_then(beauty_layer()),
+            written_op(serde_json::json!({
+                "op": "set_layer", "photo": "p12", "layer": "y15",
+                "content": {
+                    "kind": "beauty", "smoothing": 0.5, "texture": 1.0, "brighten": 0.15,
+                    "eyes": 0.25, "teeth": 0.3, "blemishes": "red",
+                },
+            })),
+        ),
+        (
+            "move_layer of the grade layer below a pixel layer",
+            photos_then(pixel_layer()),
+            written_op(serde_json::json!({
+                "op": "move_layer", "photo": "p12", "layer": "grade", "index": 0,
+            })),
+        ),
+        (
+            "set_photo_selection of a mask of the picture",
+            photos_in_albums(),
+            written_op(serde_json::json!({
+                "op": "set_photo_selection", "photo": "p12",
+                "selection": {"mask": set_hash("c3")},
+            })),
+        ),
+        (
+            "set_photo_effects of sharpening and grain",
+            photos_in_albums(),
+            written_op(serde_json::json!({
+                "op": "set_photo_effects", "photo": "p13",
+                "effects": {
+                    "sharpen": {"amount": 0.4, "radius": 1.0, "detail": 0.25, "masking": 0.0},
+                    "grain": {"amount": 0.2, "size": 0.25, "roughness": 0.5},
+                },
+            })),
+        ),
+        (
+            "add_node to the grade of an adjustment layer",
+            photos_then(adjust_layer()),
+            written_op(serde_json::json!({
+                "op": "add_node", "grade": {"level": "layer", "photo": "p12", "layer": "y15"},
+                "node": corrector("", ""),
+                "links": [
+                    {"from": "source", "to": "", "kind": "rgb", "input": 0},
+                    {"from": "", "to": "output", "kind": "rgb", "input": 0},
+                ],
+            })),
+        ),
     ]
+}
+
+/// A hash of the pixel store: the two hexadecimal digits `byte`, 32 times.
+fn set_hash(byte: &str) -> String {
+    byte.repeat(32)
+}
+
+/// `add_layer` to p12 of a pixel layer, y15, which makes its stack with the grade layer.
+fn pixel_layer() -> Op {
+    written_op(serde_json::json!({
+        "op": "add_layer", "photo": "p12",
+        "layer": {"id": "", "content": {"kind": "pixel", "pixels": set_hash("a1")}},
+    }))
+}
+
+/// `add_layer` to p12 of a beauty layer, y15, of the analysis `d4…`, as Natural sets it.
+fn beauty_layer() -> Op {
+    written_op(serde_json::json!({
+        "op": "add_layer", "photo": "p12",
+        "layer": {"id": "", "content": {
+            "kind": "beauty", "analysis": set_hash("d4"), "style": "natural",
+            "smoothing": 0.35, "texture": 1.0, "brighten": 0.15, "eyes": 0.25, "teeth": 0.3,
+            "blemishes": "red",
+        }},
+    }))
+}
+
+/// `add_layer` to p12 of an adjustment layer, y15, whose grade has no node.
+fn adjust_layer() -> Op {
+    written_op(serde_json::json!({
+        "op": "add_layer", "photo": "p12",
+        "layer": {"id": "", "content": {"kind": "adjust", "grade": {
+            "nodes": [],
+            "links": [{"from": "source", "to": "output", "kind": "rgb", "input": 0}],
+        }}},
+    }))
 }
 
 /// `set_version` of p12 to the last preset applied to it being Warm Film at 60: Exposure from 0
@@ -3696,6 +3818,12 @@ fn the_examples_of_the_operations_are_as_the_engine_applies_them() {
         "set_photo_raw",
         "set_clip_cache",
         "set_cache_settings",
+        "add_layer",
+        "remove_layer",
+        "set_layer",
+        "move_layer",
+        "set_photo_selection",
+        "set_photo_effects",
     ] {
         assert!(names.iter().any(|name| name == op), "no example of {op}");
     }

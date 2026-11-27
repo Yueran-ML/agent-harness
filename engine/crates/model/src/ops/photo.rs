@@ -142,8 +142,12 @@ pub(super) fn check_look(project: &Project, look: &Look, media: &str) -> Result<
 
 /// Put the links of the grade of `look`, of the grade of the look of its last preset, and of the
 /// grades of its adjustment layers in the order of their inputs, and check the ids of the nodes
-/// of each (see [`check_ids`]); and keep effects of no group as none.
+/// of each (see [`check_ids`]) and of its layers, as ids given are; and keep effects of no group
+/// as none.
 fn sort_and_check_ids(counter: &Counter, look: &mut Look) -> Result<(), OpError> {
+    for layer in &look.layers {
+        counter.check(&layer.id)?;
+    }
     look.grade.sort_links();
     check_ids(counter, &look.grade)?;
     if let Some(preset) = &mut look.preset {

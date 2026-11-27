@@ -80,10 +80,11 @@ fn a_raw_still_behind_xtrans_on_a_timeline_develops_at_a_third_of_its_size_at_it
         assert_eq!(mosaic.develop.demosaic, demosaic);
         assert_eq!(mosaic.developed_size().unwrap(), size);
         let developed = mosaic.developed().unwrap();
-        assert_eq!(
-            (developed.width, developed.height),
-            (size.0 as usize, size.1 as usize)
+        let developed_size = (
+            u32::try_from(developed.width).unwrap(),
+            u32::try_from(developed.height).unwrap(),
         );
+        assert_eq!(developed_size, size);
     }
 }
 

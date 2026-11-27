@@ -427,7 +427,7 @@ fn nearest_green(at: vec2<i32>, toward: vec2<i32>) -> vec2<f32> {
     return vec2<f32>(0.0, 0.0);
 }
 
-// `xtrans::texture`, as `xtrans_texture`: the mean of the differences between the neighbouring sites along a step
+// `xtrans::texture`: the mean of the differences between the neighbouring sites along a step
 // that are of one colour, both within two sites of a site.
 fn xtrans_texture(at: vec2<i32>, toward: vec2<i32>) -> f32 {
     var sum = 0.0;

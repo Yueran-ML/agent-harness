@@ -652,8 +652,7 @@ mod tests {
     }
 
     #[test]
-    fn an_xtrans_pattern_repeats_every_six_sites_and_a_third_of_it_holds_two_reds_five_greens_and_two_blues(
-    ) {
+    fn an_xtrans_pattern_repeats_every_six_sites_and_a_third_of_it_holds_each_colour() {
         let pattern = xtrans();
         let cfa = Cfa::XTrans(pattern);
         assert_eq!(cfa.period(), 6);

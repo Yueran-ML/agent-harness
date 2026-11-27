@@ -382,8 +382,7 @@ fn an_x_trans_pattern_is_read_by_the_letters_of_its_colours() {
 }
 
 #[test]
-fn the_black_of_a_site_behind_x_trans_is_that_of_its_colour_and_place_and_its_least_is_the_black_of_the_levels(
-) {
+fn a_black_behind_x_trans_is_its_least_in_the_levels_and_the_rest_from_the_samples() {
     let mut info = made();
     info.filters = 9;
     let cfa = xtrans();

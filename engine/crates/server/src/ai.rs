@@ -466,7 +466,7 @@ mod tests {
         Runtime::with_registry(Paths::from_lookup(&lookup, None), registry())
     }
 
-    /// The folder of AI of [`runtime_in`], as the runtime makes it absolute.
+    /// The folder of AI of `runtime_in`, as the runtime makes it absolute.
     fn root_in(dir: &Path) -> PathBuf {
         std::path::absolute(dir.join("ai")).unwrap()
     }

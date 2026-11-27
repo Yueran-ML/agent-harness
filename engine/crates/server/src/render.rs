@@ -4,6 +4,8 @@
 //! each clip may be a film of its own (`"mode": "clips"`).
 
 mod burn;
+#[cfg(test)]
+mod cache_tests;
 mod clips;
 #[cfg(test)]
 mod colour;

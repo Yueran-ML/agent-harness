@@ -1,6 +1,7 @@
 //! The render cache through the real engine: the marks of a clip and the settings of the
 //! project set and undone, the permit of work done unasked as the desktop tells of the user,
-//! and the room of the cache folder of a project, counted and cleaned.
+//! the room of the cache folder of a project, counted and cleaned, and a render of the sequence
+//! cache asked for.
 
 use columbina_model::Project;
 use serde_json::json;
@@ -113,4 +114,36 @@ async fn the_cache_folder_is_counted_by_kind_and_the_thumbnails_and_waveforms_ar
         )
         .await;
     assert_eq!(set["project_bytes"], 5_u64 * 1024 * 1024 * 1024);
+}
+
+#[tokio::test]
+async fn a_render_of_the_sequence_cache_is_asked_for_by_its_frames_and_never_with_clips() {
+    let dir = project_dir();
+    std::fs::write(
+        dir.path().join("project.json"),
+        serde_json::to_vec_pretty(&Project::sample()).unwrap(),
+    )
+    .unwrap();
+    let engine = engine(dir.path(), &["--headless", "--idle-seconds", "1"]).await;
+    let mut client = Client::connect(&engine.address).await;
+    client.hello("desktop").await;
+    let both = client
+        .error("cache.render", Some(json!({"span": true, "clips": ["c1"]})))
+        .await;
+    assert_eq!(both["code"], -32602);
+    let backwards = client
+        .error(
+            "cache.render",
+            Some(json!({"span": true, "from": 10, "to": 10})),
+        )
+        .await;
+    assert_eq!(backwards["code"], -32602);
+    let asked = client
+        .result(
+            "cache.render",
+            Some(json!({"span": true, "from": 0, "to": 10})),
+        )
+        .await;
+    assert_eq!(asked["job"], "cache-1");
+    assert_eq!(asked["state"], "running");
 }

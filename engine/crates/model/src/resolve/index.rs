@@ -844,4 +844,25 @@ mod tests {
         assert!(!snapshot.is_of(&changed, 0));
         assert_eq!(snapshot.timeline().tracks[0].clips.len(), 12);
     }
+
+    #[test]
+    fn an_index_gives_the_morphs_of_smooth_cuts_as_its_timeline_gives_them() {
+        use crate::motion::{SmoothCut, SmoothMode};
+        let mut project = long(12);
+        let track = &mut project.timelines[0].tracks[0];
+        for (at, transition) in track.transitions.iter_mut().enumerate() {
+            transition.kind = TransitionKind::SmoothCut;
+            if at % 2 == 1 {
+                transition.smooth = Some(SmoothCut {
+                    mode: SmoothMode::Faster,
+                    speed_warp: false,
+                });
+            }
+        }
+        agree(&project, -3..60);
+        // A frame of a Smooth Cut has its two layers, each morphed with the other's picture.
+        let layers = Indexed::of(&project.timelines[0]).video_at(&project, 3);
+        assert_eq!(layers.len(), 2);
+        assert!(layers.iter().all(|layer| layer.morph.is_some()));
+    }
 }

@@ -74,6 +74,15 @@
 //! and then the right clip with the colour over it going away; the colour is a layer of its own,
 //! named by the transition. So a track shows two layers at most, at a transition.
 //!
+//! A Smooth Cut shows the two layers of a dissolve, of its opacities and handles, but for their
+//! pictures: each shows one morph, from the picture of the left clip to that of the right one,
+//! as far of the way as the transition is through ([`Morph`]), each graded by its own clip; so
+//! where the two grades are the same, the frame is that morph graded. Its mode says which
+//! pictures are morphed: of Faster, the last picture of the left clip before the cut and the
+//! first of the right clip after it, at every frame of it; of Better, those that the dissolve
+//! shows. Whoever draws the layers morphs only two pictures laid out and coded alike, and
+//! dissolves the two as they are otherwise.
+//!
 //! # Sound
 //!
 //! Each clip of a track of sound that is heard, if it is on, sounds from the sample that its
@@ -119,6 +128,7 @@ use crate::footage::DEEPEST;
 use crate::fusion::{size_of, Composition, Fused};
 use crate::grade::Composite;
 use crate::keyframes::KeyClock;
+use crate::motion::{SmoothCut, SmoothMode};
 use crate::project::{
     Clip, Cropped, Cue, Id, Media, Placed, Project, Rgba, Source, Styled, Timeline, Track,
     TrackKind, Transition, TransitionKind,
@@ -222,6 +232,9 @@ pub struct Layer {
     /// no stabilizer or no analysis, of a title, a colour and a still, and of the colour of a
     /// transition.
     pub stabilize: Option<Matrix>,
+    /// Of a layer of a Smooth Cut, the picture of the other clip that its own is morphed with;
+    /// none of any other layer. A layer with one has no [`Layer::blend`].
+    pub morph: Option<Morph>,
 }
 
 /// The second picture of a layer of media whose clip is retimed by Frame Blend
@@ -240,6 +253,28 @@ pub struct Blend {
     /// moved to where it would be at the place, `weight` of the way from the first to the
     /// second, before they are mixed. Else they are mixed as they are (Frame Blend).
     pub flow: bool,
+}
+
+/// Of a layer of a Smooth Cut: the picture of the other clip that it is morphed with. The two
+/// layers of the transition show one morph, from the picture of the left clip to that of the
+/// right one, `weight` of the way, made of the picture of the layer's content and this one.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Morph {
+    /// The other clip, by its id.
+    pub clip: Id,
+    /// The media of the other side's picture.
+    pub media: Id,
+    /// The place of the other side's picture in its media, in ticks of the scale of its
+    /// duration.
+    pub tick: i64,
+    /// How far from the left clip's picture to the right's the morph is at this frame:
+    /// `(k + 1) / (n + 1)` at frame `k` of a Smooth Cut of `n` frames.
+    pub weight: f32,
+    /// Whether this layer is the left clip's.
+    pub left: bool,
+    /// The settings of the Smooth Cut: its mode, and whether its in-betweens are made by Speed
+    /// Warp.
+    pub settings: SmoothCut,
 }
 
 /// What is seen at frame `frame` of a timeline of `project`: the layers of its tracks of picture
@@ -375,6 +410,11 @@ fn across(
             layers.extend(layer(t, project, track, right, frame, (through, depth)));
             return;
         }
+        TransitionKind::SmoothCut => {
+            let ends = (transition, left, right);
+            smooth_cut(t, project, track, ends, (frame, through, depth), layers);
+            return;
+        }
     };
     let (shown, dipped) = if through < 0.5 {
         (left, through * 2.0)
@@ -393,7 +433,93 @@ fn across(
         blend: None,
         fusion: None,
         stabilize: None,
+        morph: None,
     });
+}
+
+/// The layers of a Smooth Cut at `frame`, `through` of the way through it, on a timeline come
+/// to `depth` timelines deep: those of a dissolve, of its opacities, handles and all, but for
+/// their pictures. Each shows the same morph ([`Morph`]), from the picture of the left clip to
+/// that of the right clip: with [`SmoothMode::Faster`], the left clip's last picture before the
+/// cut and the right clip's first after it, at every frame of it; with [`SmoothMode::Better`],
+/// the pictures that the dissolve shows. Neither has a second picture to mix: a clip retimed by
+/// Frame Blend or Optical Flow shows the picture that the place is in. Where either clip is off,
+/// or does not show a picture of media there, they are the layers of a dissolve.
+fn smooth_cut(
+    t: &Timeline,
+    project: &Project,
+    track: &Track,
+    (transition, left, right): (&Transition, &Clip, &Clip),
+    (frame, through, depth): (i64, f64, u8),
+    layers: &mut Vec<Layer>,
+) {
+    let (mut first, mut second) = match (
+        layer(t, project, track, left, frame, (1.0, depth)),
+        layer(t, project, track, right, frame, (through, depth)),
+    ) {
+        (Some(first), Some(second)) => (first, second),
+        (first, second) => {
+            layers.extend(first);
+            layers.extend(second);
+            return;
+        }
+    };
+    let settings = transition.smooth.unwrap_or(SmoothCut::DEFAULT);
+    if settings.mode == SmoothMode::Faster {
+        let cut = right.start;
+        first.content = picture_at(t, left, cut - 1).unwrap_or(first.content);
+        second.content = picture_at(t, right, cut).unwrap_or(second.content);
+    }
+    let ends = match (&first.content, &second.content) {
+        (
+            Content::Media {
+                media: of_left,
+                tick: at_left,
+            },
+            Content::Media {
+                media: of_right,
+                tick: at_right,
+            },
+        ) => Some(((of_left.clone(), *at_left), (of_right.clone(), *at_right))),
+        _ => None,
+    };
+    if let Some(((of_left, at_left), (of_right, at_right))) = ends {
+        let weight = unit(through);
+        first.morph = Some(Morph {
+            clip: right.id.clone(),
+            media: of_right,
+            tick: at_right,
+            weight,
+            left: true,
+            settings,
+        });
+        second.morph = Some(Morph {
+            clip: left.id.clone(),
+            media: of_left,
+            tick: at_left,
+            weight,
+            left: false,
+            settings,
+        });
+        first.blend = None;
+        second.blend = None;
+    }
+    layers.push(first);
+    layers.push(second);
+}
+
+/// The picture of media that `clip`, a clip of timeline `t`, shows at `frame`: the one that the
+/// place of the frame is in, as Nearest shows it, beyond the ends of the clip too. None of a
+/// clip that is not of media.
+fn picture_at(t: &Timeline, clip: &Clip, frame: i64) -> Option<Content> {
+    let Source::Media { media, source_in } = &clip.source else {
+        return None;
+    };
+    let tick = Reading::of(clip).tick(frame - clip.start, t.rate, source_in.scale);
+    Some(Content::Media {
+        media: media.clone(),
+        tick,
+    })
 }
 
 /// A clip as it is seen at a frame, which may be beyond its ends at a transition, at `share` of
@@ -486,6 +612,7 @@ fn layer(
         blend,
         fusion: composed(clip, (at, size_of(clip, project, t)), stabilize, held),
         stabilize,
+        morph: None,
     })
 }
 
@@ -2714,5 +2841,133 @@ mod tests {
             sources_between(&project.timelines[0], &project, 192_000, 400_000),
             [] as [AudioPiece; 0]
         );
+    }
+
+    /// [`project`] with its dissolve x4, of 10 frames over [45, 55), made a Smooth Cut of
+    /// `settings` (none: the settings of a new one).
+    fn smoothed(settings: Option<SmoothCut>) -> Project {
+        let mut project = project();
+        let x4 = &mut project.timelines[0].tracks[0].transitions[0];
+        x4.kind = TransitionKind::SmoothCut;
+        x4.smooth = settings;
+        project
+    }
+
+    /// The place in its media of the picture that the layer of `clip` shows at `frame` of t1.
+    fn tick_of(project: &Project, frame: i64, clip: &str) -> i64 {
+        let layers = video_at(&project.timelines[0], project, frame);
+        let found = layers.into_iter().find(|layer| layer.clip == clip);
+        match found.map(|layer| layer.content) {
+            Some(Content::Media { tick, .. }) => tick,
+            other => panic!("{clip} at {frame}: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn a_smooth_cut_shows_one_morph_on_the_two_layers_of_a_dissolve() {
+        let dissolved = project();
+        let smooth = smoothed(None);
+        for frame in 45..55 {
+            let was = video_at(&dissolved.timelines[0], &dissolved, frame);
+            let now = video_at(&smooth.timelines[0], &smooth, frame);
+            // The layers of the dissolve, of its opacities, pictures and all, but for the morph.
+            let bare: Vec<Layer> = now
+                .iter()
+                .map(|layer| Layer {
+                    morph: None,
+                    ..layer.clone()
+                })
+                .collect();
+            assert_eq!(bare, was, "frame {frame}");
+            // Frame k of the 10 is (k + 1) / 11 of the way from c1's picture to c2's.
+            let weight = single(ratio(i128::from(frame - 45) + 1, 11));
+            let (left, right) = (tick_of(&smooth, frame, "c1"), tick_of(&smooth, frame, "c2"));
+            let morph = |clip: &str, tick: i64, of_left: bool| Morph {
+                clip: clip.into(),
+                media: "m1".into(),
+                tick,
+                weight,
+                left: of_left,
+                settings: SmoothCut::DEFAULT,
+            };
+            assert_eq!(
+                now[0].morph,
+                Some(morph("c2", right, true)),
+                "frame {frame}"
+            );
+            assert_eq!(
+                now[1].morph,
+                Some(morph("c1", left, false)),
+                "frame {frame}"
+            );
+        }
+        // Before it and after it, one layer, of no morph.
+        for frame in [44, 55] {
+            assert_eq!(
+                video_at(&smooth.timelines[0], &smooth, frame),
+                video_at(&dissolved.timelines[0], &dissolved, frame),
+                "frame {frame}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_faster_smooth_cut_morphs_the_last_picture_before_the_cut_with_the_first_after_it() {
+        let dissolved = project();
+        let settings = SmoothCut {
+            mode: SmoothMode::Faster,
+            speed_warp: false,
+        };
+        let smooth = smoothed(Some(settings));
+        // The cut is at frame 50: c1's last picture is the one at 49, c2's first the one at 50.
+        let (last, first) = (tick_of(&dissolved, 49, "c1"), tick_of(&dissolved, 50, "c2"));
+        for frame in 45..55 {
+            let now = video_at(&smooth.timelines[0], &smooth, frame);
+            let was = video_at(&dissolved.timelines[0], &dissolved, frame);
+            let shown = |tick: i64| Content::Media {
+                media: "m1".into(),
+                tick,
+            };
+            assert_eq!(
+                (&now[0].content, &now[1].content),
+                (&shown(last), &shown(first)),
+                "frame {frame}"
+            );
+            let other = |layer: &Layer| layer.morph.as_ref().map(|morph| (morph.tick, morph.left));
+            assert_eq!(
+                (other(&now[0]), other(&now[1])),
+                (Some((first, true)), Some((last, false))),
+                "frame {frame}"
+            );
+            // Of the opacities of the dissolve.
+            assert_eq!(
+                (now[0].opacity, now[1].opacity),
+                (was[0].opacity, was[1].opacity),
+                "frame {frame}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_smooth_cut_of_a_side_that_is_no_picture_of_media_is_a_dissolve() {
+        let mut smooth = smoothed(None);
+        let mut dissolved = project();
+        for each in [&mut smooth, &mut dissolved] {
+            let c2 = &mut each.timelines[0].tracks[0].clips[1];
+            c2.source = Source::Color {
+                color: Rgba([10, 20, 30, 255]),
+            };
+        }
+        for frame in 45..55 {
+            let now = video_at(&smooth.timelines[0], &smooth, frame);
+            assert!(now.iter().all(|layer| layer.morph.is_none()), "{frame}");
+            assert_eq!(now, video_at(&dissolved.timelines[0], &dissolved, frame));
+        }
+        // A side that is off: the other alone, as a dissolve shows it.
+        let mut off = smoothed(None);
+        off.timelines[0].tracks[0].clips[1].enabled = false;
+        let now = video_at(&off.timelines[0], &off, 50);
+        assert_eq!(now.len(), 1);
+        assert_eq!(now[0].morph, None);
     }
 }

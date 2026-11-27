@@ -585,6 +585,7 @@ async def test_layers_are_set_moved_duplicated_removed_merged_and_flattened(
     sent = len(fake.transactions)
     for given, said in [
         ({"action": "add"}, "add takes kind"),
+        ({"action": "add", "kind": "adjust", "mask": "selection"}, "set gives them"),
         ({"action": "remove"}, "remove takes layer"),
         ({"action": "move", "layer": "y3"}, "move takes index"),
         ({"action": "set", "layer": "y3"}, "set takes name"),

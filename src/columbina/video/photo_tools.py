@@ -1064,6 +1064,30 @@ def _layer_set(
     )
 
 
+def _add_checked(args: _PhotoLayers) -> None:
+    """Refuse an ``add`` given what ``set`` alone gives a layer, once it is there.
+
+    Raises:
+        PhotoError: Its opacity, blend, visibility, lock or mask is given.
+    """
+    given = [
+        name
+        for name, value in (
+            ("opacity", args.opacity),
+            ("blend", args.blend),
+            ("visible", args.visible),
+            ("locked", args.locked),
+            ("mask", args.mask),
+        )
+        if value is not None
+    ]
+    if given:
+        raise PhotoError(
+            f"add takes kind, name, index and the settings of smoothing, not {', '.join(given)}: "
+            "set gives them once the layer is added"
+        )
+
+
 def _layer_op(args: _PhotoLayers, project: Mapping[str, Any], empty: str | None) -> dict[str, Any]:
     """The operation that ``add``, ``remove``, ``move``, ``set`` or ``duplicate`` sends.
 
@@ -1107,6 +1131,8 @@ async def _layered(args: _PhotoLayers, engine: Engine) -> dict[str, Any]:
         finished = await _job(engine, args.photo, job)
         _, project = await engine.project()
         return {**_ended(finished), **_stack_told(project, args.photo)}
+    if args.action == "add":
+        _add_checked(args)
     empty = await _empty_of(args, engine)
 
     def build(project: Mapping[str, Any]) -> list[dict[str, Any]]:

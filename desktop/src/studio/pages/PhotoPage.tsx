@@ -9,7 +9,7 @@ import type { EngineBridge } from '../../bridge';
 import type { Messages } from '../../messages/en';
 import {
   callEngine, EngineError, pastePhotoSettings, type Applied, type ColorSettings, type Media, type MissingLut, type Op, type PastedSettings,
-  type Photo, type PhotoAlbum, type PhotoBefore, type PhotoCompare,
+  type Photo, type PhotoAlbum, type PhotoBefore, type PhotoCompare, type PhotoLayer,
 } from '../engine';
 import { refusalOf } from '../inspector/refusal';
 import { editingAllowed, inStudio } from '../keys';
@@ -38,6 +38,13 @@ import { PresetsPanel } from '../photo/PresetsPanel';
 import { CropPanel, useCropTool } from '../photo/CropTool';
 import type { ViewerNotice } from '../Viewer';
 import { StillsList } from '../photo/StillsList';
+import { JobBar } from '../photo/jobs/JobBar';
+import { reasonHint } from '../photo/jobs/reasons';
+import { useJobs } from '../photo/jobs/useJobs';
+import { LayersPanel } from '../photo/layers/LayersPanel';
+import { ToolBar } from '../photo/tools/ToolBar';
+import { ToolOptions } from '../photo/tools/ToolOptions';
+import { usePhotoTool } from '../photo/tools/usePhotoTool';
 import '../photo/photo.css';
 
 /**
@@ -51,6 +58,10 @@ export const VIEWER_HEIGHT = 512;
 export const STILL_HEIGHT = 270;
 /** How long after a change the page asks again what the viewer shows: once the engine has drawn the sharp picture after a draft. */
 export const SETTLED_MS = 400;
+/** The panels at the left of the page: the albums and the stills, the presets, and the layers of the current photo. */
+export const SIDES = ['albums', 'presets', 'layers'] as const;
+type Side = (typeof SIDES)[number];
+const NO_LAYERS: readonly PhotoLayer[] = [];
 
 /** The refusals of the operations on photos and albums, as this page says them (`refusalOf`, by the reason and its `what`). */
 function photoRefusals(words: Messages): Partial<Record<string, string>> {
@@ -86,8 +97,8 @@ interface Props {
 
 /**
  * The Photo page, laid out as the Photo page of DaVinci Resolve 21 (the author's choice, Q1): the albums and the stills of the
- * project at the left, the viewer in the middle, which the LightBox replaces, the inspector with its tabs Raw, Photo, Effects and
- * File at the right, and the filmstrip of the album at the foot, in the place of a timeline.
+ * project at the left, the viewer in the middle, which the LightBox replaces, the inspector with its tabs Raw, Photo, Beauty,
+ * Effects and File at the right, and the filmstrip of the album at the foot, in the place of a timeline.
  *
  * What it changes goes through the operations of photos (`photos.ts`), each gesture one transaction, so the one undo of the
  * engine takes it back. The engine draws the photos: the current one on the timeline monitor in place of its timeline
@@ -98,6 +109,11 @@ interface Props {
  * and pasted onto the photos chosen, synced onto the others chosen, or reset, each part chosen in a dialog (`paste_photo_settings`,
  * one step to undo); and the photos chosen, or those of the album, are exported into a folder that the shell asks for (`photo.export`,
  * where the shell offers it: not in a browser). A new engine is a new page.
+ *
+ * The tools of the photo tiers (spec of 2026-11-27 §17.1): the layers of the current version are a panel beside the albums and the
+ * presets, and the layer chosen there is the page's (for the tools and the Photo tab); while the photo is edited the viewer has the
+ * tool bar at its left and the options of the tool above it, and the tool chosen is bound on the photo shown as it is
+ * (`usePhotoTool`), its keys winning over the page's while it is; the jobs on photos run beneath the viewer (`JobBar`).
  */
 export function PhotoPage(props: Props) {
   return <PhotoSession key={props.session} {...props} />;
@@ -114,8 +130,8 @@ function PhotoSession({ bridge, native, noticeOf, onRetry, session, revision, me
   const [lightbox, setLightbox] = useState(false);
   const [filter, setFilter] = useState<LightBoxFilter>(NO_FILTER);
   const [tab, setTab] = useState<InspectorTab>('file');
-  // What the left of the page shows: the albums and the stills, or the presets.
-  const [side, setSide] = useState<'albums' | 'presets'>('albums');
+  // What the left of the page shows: the albums and the stills, the presets, or the layers.
+  const [side, setSide] = useState<Side>('albums');
   // The preset that the pointer rests on in the Presets panel, which the viewer shows on the photo meanwhile.
   const [trying, setTrying] = useState<string | null>(null);
   // What is said of the last import, until it is put away; the photos that removing from the project asks about.
@@ -163,6 +179,12 @@ function PhotoSession({ bridge, native, noticeOf, onRetry, session, revision, me
   const fallback = useMemo(() => (currentPhoto === null ? null : viewerThumbnails.request(currentPhoto, currentPicture)), [viewerThumbnails, currentLook]);
   // What the keys and the File tab change: the photos chosen, or the current one.
   const targets = chosenIds.length > 0 ? inAlbum.filter(photo => chosenSet.has(photo.id)) : currentPhoto === null ? [] : [currentPhoto];
+  // The layer chosen in the Layers panel, of the current version of the current photo: none where it is gone, or another photo is
+  // current.
+  const [layer, setLayer] = useState<string | null>(null);
+  useEffect(() => { setLayer(null); }, [current]);
+  const layers = (currentPhoto === null ? undefined : currentPhoto.versions[currentPhoto.version]?.layers) ?? NO_LAYERS;
+  const chosenLayer = layer !== null && layers.some(each => each.id === layer) ? layer : null;
 
   // An album opened, or the photo shown gone: the first photo of the album is chosen.
   useEffect(() => {
@@ -222,11 +244,15 @@ function PhotoSession({ bridge, native, noticeOf, onRetry, session, revision, me
   };
   // A comparison is a picture of the view's own size: it is seen fitted.
   useEffect(() => { if (compareKey !== '') viewport({ mode: 'fit' }); }, [compareKey !== '']);
-  // Whether the picture shown is a draft, and the LUTs that it lacks: asked again as the project changes, and once the sharp
-  // picture has followed.
-  const [status, setStatus] = useState<{ photo: string; draft: boolean; missing: MissingLut[] } | null>(null);
+  // Whether the picture shown is a draft, the LUTs that it lacks, and whether pixels of its layers cannot be read: asked again as
+  // the project changes, and once the sharp picture has followed.
+  const [status, setStatus] = useState<{ photo: string; draft: boolean; missing: MissingLut[]; missingPixels: boolean } | null>(null);
   useEffect(() => {
-    if (shown.state === 'shown') setStatus({ photo: shown.photo, draft: shown.answer.draft === true, missing: shown.answer.missing_luts ?? [] });
+    if (shown.state === 'shown') {
+      setStatus({
+        photo: shown.photo, draft: shown.answer.draft === true, missing: shown.answer.missing_luts ?? [], missingPixels: shown.answer.missing_pixels === true,
+      });
+    }
   }, [shown]);
   const shownPhoto = shown.state === 'shown' ? shown.photo : null;
   useEffect(() => {
@@ -234,7 +260,7 @@ function PhotoSession({ bridge, native, noticeOf, onRetry, session, revision, me
     let over = false;
     const ask = () => callEngine(bridge, 'viewer.photo', {}, { expectedSession: session }).then((answer) => {
       if (!over && live.current && answer.photo === shownPhoto) {
-        setStatus({ photo: shownPhoto, draft: answer.draft === true, missing: answer.missing_luts ?? [] });
+        setStatus({ photo: shownPhoto, draft: answer.draft === true, missing: answer.missing_luts ?? [], missingPixels: answer.missing_pixels === true });
       }
     }, () => {});
     void ask();
@@ -266,6 +292,17 @@ function PhotoSession({ bridge, native, noticeOf, onRetry, session, revision, me
   const history = useCallback((method: 'history.undo' | 'history.redo') => {
     void callEngine(bridge, method, undefined, { expectedSession: session }).catch(refused);
   }, [bridge, session, refused]);
+
+  // The jobs on photos of this connection, beneath the viewer; and the tool of the page, bound on the current photo while the
+  // timeline monitor shows it as it is (not the LightBox, the crop tool or a comparison).
+  const jobs = useJobs({ bridge, session, onFailure: refused });
+  const toolWords = words.label.studio.photoTools;
+  const bindable = native && !lightbox && !croppingNow && compare === null && shown.state === 'shown' && shown.photo === current;
+  const tool = usePhotoTool({
+    bridge, session, photo: current, enabled: bindable, layers, layer: chosenLayer, words: toolWords, jobs, onApply: apply, onFailure: refused,
+  });
+  const toolTakes = useRef(tool.takes);
+  toolTakes.current = tool.takes;
 
   const openAlbum = (id: string | null) => {
     if (id === shownAlbum) return;
@@ -448,7 +485,8 @@ function PhotoSession({ bridge, native, noticeOf, onRetry, session, revision, me
       if (event.defaultPrevented || !inStudio(event.target)) return;
       const key = keyOf(event);
       if (!editingAllowed(event.target, key)) return;
-      const command = photoKey(key);
+      // The keys that a tool bound on the photo takes are its own: the page's yield to them.
+      const command = photoKey(key, each => toolTakes.current(event.target, each));
       if (command !== null && run.current(command)) event.preventDefault();
     };
     window.addEventListener('keydown', down);
@@ -466,6 +504,17 @@ function PhotoSession({ bridge, native, noticeOf, onRetry, session, revision, me
     answer: shown.state === 'shown' && shown.photo === current ? shown.answer : null,
     onEdit: send, onFailure: refused, onDone: () => setCropping(false),
   });
+  // While the photo is edited (the viewer shows it, the crop tool is off), the tool bar at the left of the view and the options of
+  // the tool above it, with why the tool was refused or let go, or that it needs a layer.
+  const editing = !lightbox && currentPhoto !== null && !croppingNow;
+  const toolNote = tool.stopped !== null ? words.hint.studio.photoJobs[reasonHint(tool.stopped.reason)]
+    : tool.needsLayer ? words.hint.studio.photoTools['Choose a layer in the Layers panel for this tool.'] : null;
+  const toolBar = editing ? <ToolBar tool={tool.chosen?.kind ?? null} onTool={kind => tool.pick(kind)} disabled={!tool.available} /> : null;
+  const toolOptions = editing ? <>
+    <ToolOptions tool={tool.chosen?.kind ?? null} options={tool.chosen?.options ?? null} onOptions={tool.setOptions}
+      onAction={(action) => { void tool.action(action); }} control={tool} jobs={jobs} />
+    {toolNote !== null && <p className="caption photo-tool-note" role="status" data-test="tool-note">{toolNote}</p>}
+  </> : null;
   const empty = photos.length === 0 ? said.noPhotos : shownAlbum !== null && inAlbum.length === 0 ? said.emptyAlbum : said.noPhoto;
   const settingsLabels = labels.settings;
   const removeWords = shownAlbum !== null ? labels.removeFromAlbum : labels.removePhotos;
@@ -525,17 +574,18 @@ function PhotoSession({ bridge, native, noticeOf, onRetry, session, revision, me
       </button>}
     </div>
     <div className="photo-side">
-      <div className="photo-tabs photo-side-tabs" role="tablist" aria-label={`${labels.albums}, ${labels.presets.tab}`} onKeyDown={(event) => {
-        if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
-        event.preventDefault();
-        const next = side === 'albums' ? 'presets' : 'albums';
-        setSide(next);
-        root.current?.querySelector<HTMLElement>(`[data-side="${next}"]`)?.focus();
-      }}>
-        {(['albums', 'presets'] as const).map(each => <button key={each} type="button" role="tab" id={`${keysHint}-side-${each}`}
+      <div className="photo-tabs photo-side-tabs" role="tablist" aria-label={`${labels.albums}, ${labels.presets.tab}, ${toolWords.Layers}`}
+        onKeyDown={(event) => {
+          if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+          event.preventDefault();
+          const next = SIDES[(SIDES.indexOf(side) + (event.key === 'ArrowRight' ? 1 : SIDES.length - 1)) % SIDES.length];
+          setSide(next);
+          root.current?.querySelector<HTMLElement>(`[data-side="${next}"]`)?.focus();
+        }}>
+        {SIDES.map(each => <button key={each} type="button" role="tab" id={`${keysHint}-side-${each}`}
           aria-selected={side === each} aria-controls={`${keysHint}-side-panel`} tabIndex={side === each ? 0 : -1} data-side={each}
-          onClick={() => { setSide(each); if (each === 'albums') setTrying(null); }} data-test={`side-tab-${each}`}>
-          {each === 'albums' ? labels.albums : labels.presets.tab}
+          onClick={() => { setSide(each); if (each !== 'presets') setTrying(null); }} data-test={`side-tab-${each}`}>
+          {each === 'albums' ? labels.albums : each === 'presets' ? labels.presets.tab : toolWords.Layers}
         </button>)}
       </div>
       <div className="photo-side-panel" role="tabpanel" id={`${keysHint}-side-panel`} aria-labelledby={`${keysHint}-side-${side}`}>
@@ -545,8 +595,10 @@ function PhotoSession({ bridge, native, noticeOf, onRetry, session, revision, me
           <PhotoImport bridge={bridge} session={session} language={language} onProblem={onProblem} />
           <StillsList media={media} photos={photos} cache={thumbnails} session={session} album={albumName}
             onAdd={ids => addStills(shownAlbum, ids)} onImport={() => void importPhotos()} />
-        </> : <PresetsPanel bridge={bridge} session={session} revision={revision} language={language} photo={currentPhoto}
-          picture={currentPicture} colour={colour} targets={targets} onTry={setTrying} onProblem={onProblem} />}
+        </> : side === 'presets' ? <PresetsPanel bridge={bridge} session={session} revision={revision} language={language} photo={currentPhoto}
+          picture={currentPicture} colour={colour} targets={targets} onTry={setTrying} onProblem={onProblem} />
+          : <LayersPanel bridge={bridge} session={session} revision={revision} photo={currentPhoto} look={currentLook} media={currentPicture}
+            selected={chosenLayer} onSelected={setLayer} onEdit={send} onApply={apply} onProblem={refused} tool={tool} jobs={jobs} />}
       </div>
     </div>
     <section className="photo-center" aria-label={lightbox ? labels.lightbox : labels.viewer}>
@@ -560,11 +612,12 @@ function PhotoSession({ bridge, native, noticeOf, onRetry, session, revision, me
           onActualSize={() => viewport({ mode: 'scale', scale: 1, center: { x: 0.5, y: 0.5 } })}
           cropping={croppingNow} onCrop={() => run.current({ kind: 'crop' })} cropPanel={croppingNow ? <CropPanel tool={crop} /> : null}
           comparing={{ ...comparing, before }} onCompare={setComparing}
-          status={status !== null && status.photo === current ? status : null} />}
+          status={status !== null && status.photo === current ? status : null} toolBar={toolBar} toolOptions={toolOptions} />}
+      <JobBar jobs={jobs.jobs} onCancel={jobs.cancel} onDismiss={jobs.dismiss} />
     </section>
     <PhotoInspector tab={tab} onTab={setTab} bridge={bridge} session={session} revision={revision} look={currentLook} photo={currentPhoto}
       media={currentMedia} picture={currentPicture} mediaById={mediaById} chosen={targets} reader={reader} onEdit={send} onApply={apply}
-      onProblem={refused} />
+      onProblem={refused} layer={chosenLayer} onOpenInColor={onOpenInColor} tool={tool} jobs={jobs} />
     <Filmstrip photos={inAlbum} media={mediaById} thumbnails={stripThumbnails} chosen={chosenSet} current={current} session={session}
       dragged={dragged} onPick={pick} onOpen={openPhoto} onDropPhotos={shownAlbumOf === null ? undefined : dropOnStrip} describedBy={keysHint} />
     {partsDialog !== null && <SettingsDialog kind={partsDialog.kind} parts={partsDialog.parts}

@@ -42,6 +42,15 @@
 //! stabilizer moves nothing, as at every frame of a clip at no Strength, the composition of the
 //! layer is as it would be without it.
 //!
+//! A clip of Optical Flow or of camera raw that has no composition, and that its stabilizer
+//! does not move, is drawn through an intermediate picture of its source where its mark and the
+//! mode of the render cache ask for it to be cached ([`crate::render_cache::held`], RC16): its
+//! layer has the composition that a clip has at first, with what comes out of it held as a
+//! picture of its own ([`Fused::held`]), so that its source is drawn by itself, as the source of
+//! a composition is, and the cache keeps what it draws. The route is the model's, as every part
+//! of a layer is, so that preview and export draw such a clip alike, whether a picture of it is
+//! in the cache or not.
+//!
 //! A clip that is cut from a track of another timeline ([`Source::Nested`]) shows what that
 //! track shows, as a picture of its own ([`Nested`]): the frame of that timeline that its frame
 //! shows is found as the place in media is, from where it begins and at its speed or along its
@@ -202,7 +211,10 @@ pub struct Layer {
     /// layer is then what comes out of it, made of its content. Where the stabilizer moves the
     /// picture ([`Layer::stabilize`]) it is that composition, or the one that a clip has at
     /// first, with what comes out of it drawn through the stabilizer ([`Fused::stabilized`]).
-    /// None of a clip that has neither, and of the colour of a transition.
+    /// Of a clip that is drawn through an intermediate picture of its source
+    /// ([`crate::render_cache::held`]), the one that a clip has at first, with what comes out of
+    /// it held as a picture of its own ([`Fused::held`]). None of a clip that has none of these,
+    /// and of the colour of a transition.
     pub fusion: Option<Fused>,
     /// Where the stabilizer of its clip puts each point of the picture that its composition
     /// makes (of its content, where it has none) at the frame
@@ -258,7 +270,9 @@ pub fn video_of_track_at(t: &Timeline, project: &Project, track: &Track, frame: 
 /// The composition of `clip`, a clip of timeline `t` of `project`, as it is at frame `frame`
 /// of the timeline, made for the picture of its node `node`: what a viewer of that node shows
 /// ([`Composition::at_node`]). With no node, or with its `media_out`, it is what comes out of
-/// the composition, as the layer of a clip without a stabilizer has it ([`Layer::fusion`]).
+/// the composition, as the layer of a clip without a stabilizer has it ([`Layer::fusion`]), but
+/// for the hold that the composition of the layer of a clip drawn through an intermediate
+/// picture of its source ends in ([`Fused::held`]), which the Fusion page does not show.
 ///
 /// It is at the frame of the keys of the clip, as the layer has it. A clip that has no
 /// composition is taken to have the one that a clip has at first, a `media_in` linked to a
@@ -414,12 +428,16 @@ fn layer(
         reason = "a frame of keys is within 2^53 of 0"
     )]
     let at = at as f64;
+    // Whether it is drawn through an intermediate picture of its source, which only a clip of
+    // media may be (RC16).
+    let mut held = false;
     let content = match &clip.source {
         Source::Media { media, source_in } => {
             let found = project.media.iter().find(|m| {
                 crate::count::looked();
                 m.id == *media
             })?;
+            held = crate::render_cache::held_with(project.cache, clip, found);
             // The place that the frame shows, as `span::source_tick` counts it.
             let reading = Reading::of(clip);
             let mut tick = reading.tick(k, t.rate, source_in.scale);
@@ -466,7 +484,7 @@ fn layer(
         composite: clip.composite,
         opacity: unit(placed.opacity * faded(clip, k) * share),
         blend,
-        fusion: composed(clip, at, size_of(clip, project, t), stabilize),
+        fusion: composed(clip, (at, size_of(clip, project, t)), stabilize, held),
         stabilize,
     })
 }
@@ -519,13 +537,21 @@ fn frame_of(tick: i64, rate: Rate, scale: u32) -> i64 {
 /// The composition of `clip` at `at`, a frame of its keys, its pictures of `size` pixels:
 /// the clip's own, or, where `stabilize` moves the picture and the clip has none, the one that
 /// a clip has at first; and in either, what comes out of it drawn through `stabilize`
-/// ([`Fused::stabilized`]). None of a clip that has no composition and is not moved.
-fn composed(clip: &Clip, at: f64, size: (u32, u32), stabilize: Option<Matrix>) -> Option<Fused> {
+/// ([`Fused::stabilized`]). Of a clip that has none and is not moved, where it is `held`
+/// ([`crate::render_cache::held`]), the one that a clip has at first, what comes out of it held
+/// as a picture of its own ([`Fused::held`]); and else none.
+fn composed(
+    clip: &Clip,
+    (at, size): (f64, (u32, u32)),
+    stabilize: Option<Matrix>,
+    held: bool,
+) -> Option<Fused> {
     let moved = stabilize.filter(stabilize::moves);
     let first = Composition::default();
     let composition = match (&clip.fusion, moved) {
         (Some(composition), _) => composition,
         (None, Some(_)) => &first,
+        (None, None) if held => return Some(first.at_size(at, size).held()),
         (None, None) => return None,
     };
     let fused = composition.at_size(at, size);
@@ -2279,6 +2305,9 @@ mod tests {
             let (_, mixed) = nearest_and_mixed(change);
             let mut flowing = mixed.clone();
             flowing.timelines[0].tracks[0].clips[2].retime_process = RetimeProcess::OpticalFlow;
+            // With the render cache off, as a clip of Optical Flow is drawn directly: else it
+            // is drawn through an intermediate picture (RC16), which is its composition alone.
+            flowing.cache.mode = crate::render_cache::CacheMode::Off;
             flowing.validate().unwrap();
             let c3 = &mixed.timelines[0].tracks[0].clips[2];
             for frame in c3.start..c3.end() {
@@ -2299,6 +2328,42 @@ mod tests {
         still.media[0].facts.video.as_mut().unwrap().still = true;
         for frame in 100..150 {
             assert_eq!(one_layer(&still, frame).blend, None, "frame {frame}");
+        }
+    }
+
+    #[test]
+    fn a_clip_of_optical_flow_comes_out_of_the_composition_of_a_clip_at_first_held_as_it_is() {
+        use crate::time::Speed;
+        // c3 at half its speed, retimed by Optical Flow, in a project whose cache is as it is at
+        // first (Smart mode, the clip marked Auto).
+        let (_, mixed) = nearest_and_mixed(|c3| c3.speed = Speed { num: 1, den: 2 });
+        let mut flowing = mixed.clone();
+        flowing.timelines[0].tracks[0].clips[2].retime_process = RetimeProcess::OpticalFlow;
+        let size = size_of(
+            &flowing.timelines[0].tracks[0].clips[2],
+            &flowing,
+            &flowing.timelines[0],
+        );
+        let held = Composition::default().at_size(0.0, size).held();
+        let mut direct = flowing.clone();
+        direct.cache.mode = crate::render_cache::CacheMode::Off;
+        for frame in 100..150 {
+            let (routed, alone) = (one_layer(&flowing, frame), one_layer(&direct, frame));
+            assert_eq!(routed.fusion.as_ref(), Some(&held), "frame {frame}");
+            // Its source is what it shows drawn directly, with the cache off.
+            assert_eq!(alone.fusion, None, "frame {frame}");
+            assert_eq!(
+                Layer {
+                    fusion: None,
+                    ..routed
+                },
+                alone,
+                "frame {frame}"
+            );
+        }
+        // Frame Blend is drawn directly, whatever the cache.
+        for frame in 100..150 {
+            assert_eq!(one_layer(&mixed, frame).fusion, None, "frame {frame}");
         }
     }
 

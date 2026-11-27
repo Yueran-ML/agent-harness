@@ -195,6 +195,8 @@ enum Place {
     Group,
     /// A photo that is added: the one at this place among those of `add_photos`.
     Photo(usize),
+    /// A layer that is added to the stack of the current version of a photo.
+    Layer,
     /// An album that is added.
     Album,
     /// A marker that is added to a timeline or to a clip.
@@ -390,8 +392,15 @@ fn visit_edit<E>(
             return f(node, Role::Names);
         }
         Edit::AppendNode { grade } => return visit_target(grade, f),
-        // The sliders of the Photo tab name the photo whose grade they set.
-        Edit::SetPhotoBasic { photo, .. } => return f(photo, Role::Names),
+        // The sliders of the Photo tab name the photo whose grade they set, and the adjustment
+        // layer of it whose grade they set in place of the version's, where they name one.
+        Edit::SetPhotoBasic { photo, layer, .. } => {
+            f(photo, Role::Names)?;
+            return match layer {
+                Some(layer) => f(layer, Role::Names),
+                None => Ok(()),
+            };
+        }
         // A preset of the Photo page names the photos that it is applied to, and settings pasted
         // the photos that they are pasted onto; the nodes of a look or of a grade given are of
         // their own grade, not of the project.
@@ -793,7 +802,8 @@ fn visit_strip<E>(
     Ok(())
 }
 
-/// Call `f` on the ids of the timeline, the clip or the group that a grade is of.
+/// Call `f` on the ids of the timeline, the clip, the group, the photo or the layer of a photo
+/// that a grade is of.
 fn visit_target<E>(
     target: &mut Target,
     f: &mut impl FnMut(&mut Id, Role) -> Result<(), E>,
@@ -806,6 +816,10 @@ fn visit_target<E>(
         Target::PreClip { group } | Target::PostClip { group } => f(group, Role::Names),
         Target::Timeline { timeline } => f(timeline, Role::Names),
         Target::Photo { photo } => f(photo, Role::Names),
+        Target::Layer { photo, layer } => {
+            f(photo, Role::Names)?;
+            f(layer, Role::Names)
+        }
     }
 }
 
@@ -959,6 +973,10 @@ fn id_at<'a>(op: &'a Op, place: &Place) -> Option<&'a str> {
         },
         Place::Photo(at) => match op {
             Op::AddPhotos { photos } => Some(&photos.get(*at)?.photo.id),
+            _ => None,
+        },
+        Place::Layer => match op {
+            Op::AddLayer { layer, .. } => Some(&layer.id),
             _ => None,
         },
         Place::Album => match op {
@@ -1548,7 +1566,23 @@ fn visit<E>(op: &mut Op, f: &mut impl FnMut(&mut Id, Role) -> Result<(), E>) -> 
         | Op::SetPhotoLens { photo, .. }
         | Op::RemoveVersion { photo, .. }
         | Op::ChooseVersion { photo, .. }
-        | Op::SetPhotoRaw { photo, .. } => f(photo, Role::Names),
+        | Op::SetPhotoRaw { photo, .. }
+        | Op::SetPhotoSelection { photo, .. }
+        | Op::SetPhotoEffects { photo, .. } => f(photo, Role::Names),
+        // A layer of the current version of a photo that `add_layer` adds may be given a name,
+        // which the operations after it name it by, with its photo. Its content names nothing of
+        // the project: the nodes of the grade of an adjustment layer are of that grade, as those
+        // of the grade of a look are.
+        Op::AddLayer { photo, layer, .. } => {
+            f(photo, Role::Names)?;
+            f(&mut layer.id, Role::Gives(Place::Layer))
+        }
+        Op::RemoveLayer { photo, layer, .. }
+        | Op::SetLayer { photo, layer, .. }
+        | Op::MoveLayer { photo, layer, .. } => {
+            f(photo, Role::Names)?;
+            f(layer, Role::Names)
+        }
         // The album that an album goes into is one that is there, or one that an operation
         // before it adds; so are those inside an album that is put back, which have their ids.
         Op::AddAlbum {
@@ -2311,5 +2345,89 @@ mod tests {
             ..Stabilize::default()
         };
         assert_eq!(steady.stabilize, Some(wanted));
+    }
+
+    /// The sample with a still `m2` and a photo `p1` of it.
+    fn with_photo() -> Project {
+        let mut project = Project::sample();
+        let mut still = columbina_model::Media::clone(&project.media[0]);
+        still.id = "m2".into();
+        still.name = "still.png".into();
+        still.facts.video.as_mut().unwrap().still = true;
+        project.media.push(still.into());
+        project
+            .photos
+            .push(columbina_model::Photo::new("p1", "m2").into());
+        project
+    }
+
+    #[test]
+    fn a_layer_named_in_a_transaction_is_set_and_graded_by_its_name() {
+        let mut history = History::new(with_photo());
+        let adjust = json!({"kind": "adjust", "grade": Grade::default()});
+        let corrector = serde_json::to_value(columbina_model::Node::corrector("$n")).unwrap();
+        let graded = json!({"level": "layer", "photo": "p1", "layer": "$warm"});
+        let (done, ids) = apply(
+            &mut history,
+            ops(json!([
+                {"op": "add_layer", "photo": "p1", "layer": {"id": "$warm", "content": adjust}},
+                {"op": "set_layer", "photo": "p1", "layer": "$warm", "name": "Warm"},
+                {"edit": "set_photo_basic", "photo": "p1", "layer": "$warm",
+                    "settings": {"exposure": 0.5}},
+                {"op": "add_node", "grade": graded, "node": corrector},
+                {"op": "set_node", "grade": graded, "id": "$n", "label": "Skin"},
+            ])),
+        )
+        .unwrap();
+        // next_id is 3: the layer is y3, and the nodes are made after it.
+        assert_eq!(ids["$warm"], "y3");
+        let warm = &ids["$warm"];
+        let Op::SetLayer { layer, .. } = &done[1] else {
+            panic!("{done:?}")
+        };
+        assert_eq!(layer, warm);
+        let look = history.project().photos[0].current().unwrap();
+        let found = look.layers.iter().find(|found| found.id == *warm).unwrap();
+        assert_eq!(found.name, "Warm");
+        let columbina_model::layers::LayerContent::Adjust { grade } = &found.content else {
+            panic!("{found:?}")
+        };
+        // The sliders of the Photo tab set the node of the layer's grade, made first.
+        let columbina_model::grade::NodeKind::Photo(basic) =
+            &grade.photo_node().expect("a node of the Photo tab").kind
+        else {
+            panic!("{grade:?}")
+        };
+        assert!((basic.exposure - 0.5).abs() < 1e-12);
+        assert_eq!(grade.node(&ids["$n"]).unwrap().label, "Skin");
+        assert!(!serde_json::to_string(history.project())
+            .unwrap()
+            .contains('$'));
+    }
+
+    #[test]
+    fn a_layer_and_its_photo_are_named_only_after_they_are_given() {
+        let adjust = json!({"kind": "adjust", "grade": Grade::default()});
+        let of_layer = json!({"level": "layer", "photo": "p1", "layer": "$gone"});
+        let of_photo = json!({"level": "layer", "photo": "$gone", "layer": "y5"});
+        for change in [
+            json!({"op": "add_layer", "photo": "$gone", "layer": {"id": "", "content": adjust}}),
+            json!({"op": "remove_layer", "photo": "p1", "layer": "$gone"}),
+            json!({"op": "set_layer", "photo": "p1", "layer": "$gone", "visible": false}),
+            json!({"op": "move_layer", "photo": "p1", "layer": "$gone", "index": 0}),
+            json!({"op": "set_photo_selection", "photo": "$gone", "selection": null}),
+            json!({"op": "set_photo_effects", "photo": "$gone", "effects": null}),
+            json!({"edit": "set_photo_basic", "photo": "p1", "layer": "$gone",
+                "settings": {"exposure": 1.0}}),
+            json!({"op": "set_node", "grade": of_layer, "id": "n1", "label": "Skin"}),
+            json!({"op": "set_node", "grade": of_photo, "id": "n1", "label": "Skin"}),
+        ] {
+            let error = prepare(&mut ops(json!([change]))).unwrap_err();
+            assert_eq!(
+                (error.index, error.name.as_str(), error.reason),
+                (0, "$gone", "unknown_name"),
+                "{change}"
+            );
+        }
     }
 }

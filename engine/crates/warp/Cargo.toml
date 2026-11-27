@@ -1,0 +1,13 @@
+[package]
+name = "columbina-warp"
+edition.workspace = true
+license.workspace = true
+version.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+# The planes of samples that the stack, the retouching and the warping share, in which the
+# fields, the freeze masks and the masks of an analysis come in and go out (src/field.rs).
+columbina-pixels = { path = "../pixels" }

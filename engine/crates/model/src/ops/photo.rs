@@ -49,10 +49,12 @@ use super::{
     missing, place, range, taken, AlbumPlace, Counter, Op, OpError, PhotoChange, PhotoPlace,
 };
 use crate::grade::check_label;
+use crate::layers;
 use crate::photo::{
     self, album_depth, album_sibling_index, album_subtree_end, order_albums, Album, Frame, Look,
     Photo, MOST_ALBUM_DEPTH, MOST_STARS,
 };
+use crate::photo_effects::Effects;
 use crate::photo_preset::AppliedPreset;
 use crate::project::{Id, Project};
 use crate::Shared;
@@ -100,15 +102,18 @@ fn moving_picture(project: &Project, id: &str) -> Result<(), OpError> {
 }
 
 /// The size of the upright picture that a look of a photo of the still `media` starts from:
-/// that of its own media, where it has one.
+/// that of its own media, where it has one; grown by the rows that the legs of its reshape layer
+/// add at its bottom ([`layers::growth`]), which its frame may reach into.
 fn picture_of_look(project: &Project, look: &Look, media: &str) -> Result<(u32, u32), OpError> {
-    picture_of(project, look.media.as_deref().unwrap_or(media))
+    let (width, height) = picture_of(project, look.media.as_deref().unwrap_or(media))?;
+    Ok((width, height.saturating_add(layers::growth(look))))
 }
 
 /// Check a look of a photo of the still `media`: its name, the still that it starts from where
-/// it has one, its live video where it has one, its grade, whose links are in order, and its
-/// frame, of its picture.
-fn check_look(project: &Project, look: &Look, media: &str) -> Result<(), OpError> {
+/// it has one, its live video where it has one, its grade, whose links are in order, its stack of
+/// layers ([`layers::check_stack`]), the hash of its selection, its effects, and its frame, of its
+/// picture as the legs grow it.
+pub(super) fn check_look(project: &Project, look: &Look, media: &str) -> Result<(), OpError> {
     check_label(&look.name)?;
     let (width, height) = picture_of_look(project, look, media)?;
     if let Some(live) = &look.live_video {
@@ -125,12 +130,24 @@ fn check_look(project: &Project, look: &Look, media: &str) -> Result<(), OpError
     if let Some(lens) = &look.lens {
         lens.check()?;
     }
+    layers::check_stack(&look.layers)?;
+    if let Some(selection) = &look.selection {
+        selection.mask.check()?;
+    }
+    if let Some(effects) = &look.effects {
+        effects.check()?;
+    }
     look.frame.check(width, height)
 }
 
-/// Put the links of the grade of `look`, and of the grade of the look of its last preset, in the
-/// order of their inputs, and check the ids of the nodes of both (see [`check_ids`]).
+/// Put the links of the grade of `look`, of the grade of the look of its last preset, and of the
+/// grades of its adjustment layers in the order of their inputs, and check the ids of the nodes
+/// of each (see [`check_ids`]) and of its layers, as ids given are; and keep effects of no group
+/// as none.
 fn sort_and_check_ids(counter: &Counter, look: &mut Look) -> Result<(), OpError> {
+    for layer in &look.layers {
+        counter.check(&layer.id)?;
+    }
     look.grade.sort_links();
     check_ids(counter, &look.grade)?;
     if let Some(preset) = &mut look.preset {
@@ -138,6 +155,13 @@ fn sort_and_check_ids(counter: &Counter, look: &mut Look) -> Result<(), OpError>
         if let Some(grade) = &preset.look.grade {
             check_ids(counter, grade)?;
         }
+    }
+    for grade in layers::adjust_grades_mut(look) {
+        grade.sort_links();
+        check_ids(counter, grade)?;
+    }
+    if look.effects.as_ref().is_some_and(Effects::is_empty) {
+        look.effects = None;
     }
     Ok(())
 }
@@ -510,8 +534,9 @@ pub(super) struct VersionChange {
 }
 
 /// Set what is given of a version: its name, the still that it starts from (its frame is
-/// checked to be one of that picture), the live video that it plays, and the last preset applied
-/// to it (checked, the ids of the nodes of its look as the ids of a grade put in whole are).
+/// checked to be one of that picture, and a version with a layer beside the grade layer or a
+/// selection keeps its own), the live video that it plays, and the last preset applied to it
+/// (checked, the ids of the nodes of its look as the ids of a grade put in whole are).
 pub(super) fn set_version(
     project: &mut Project,
     id: &str,
@@ -538,6 +563,10 @@ pub(super) fn set_version(
     let photo = &project.photos[p];
     let mut look = photo.versions[index].clone();
     if let Some(media) = &media {
+        // Its layers and its selection are of the size of the still that it starts from.
+        if look.media != *media && layers::tied_to_picture(&look) {
+            return Err(range("layer_media"));
+        }
         look.media.clone_from(media);
         let (width, height) = picture_of_look(project, &look, &photo.media)?;
         look.frame.check(width, height)?;

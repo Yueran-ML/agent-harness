@@ -769,10 +769,14 @@ async def test_legs_set_write_the_band_of_the_person_from_the_analysis(
     # The protection of the background at its first level is written, at its second not.
     result(await desk.call("photo_beauty", photo="p1", action="set", reshape={"protect": 1}))
     assert fake.transactions[-1][0]["content"]["protect"] == 1
+    # A reshape layer that p2 does not have is added doing nothing but the person and the band.
     result(await desk.call("photo_beauty", photo="p2", action="set", reshape={"person": "b1"}))
     (added,) = fake.transactions[-1]
     assert added["op"] == "add_layer"
-    assert added["layer"]["content"] == {**RESHAPE, "person": "b1", "band": [300.0, 380.0]}
+    assert added["layer"]["content"] == {
+        "kind": "reshape", "eyes": 0.0, "face": 0.0, "chin": 0.0, "body": 0.0, "legs": 0.0,
+        "person": "b1", "band": [300.0, 380.0],
+    }  # fmt: skip
     refused = await desk.call("photo_beauty", photo="p1", action="set", reshape={"person": "b7"})
     assert refused.error is not None
     assert "there is no person b7" in refused.text

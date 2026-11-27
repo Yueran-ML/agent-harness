@@ -6,13 +6,19 @@
 //! EXIF is read by `kamadak-exif` from a JPEG, a PNG, a WebP, a HEIF or AVIF, and from a TIFF and
 //! the raw files that are TIFFs (DNG, NEF, NRW, CR2, ARW, SR2, PEF, 3FR, ERF, MEF, IIQ…); and
 //! here from the raw files that are a TIFF but for the first word of their header (Olympus's
-//! ORF, Panasonic's RW2, read as TIFFs), and from the JPEG that Fujifilm's RAF holds. Of the
-//! others (Canon's CR3, which is not a TIFF, Sigma's X3F) nothing is read, and everything is
-//! missing.
+//! ORF, Panasonic's RW2, read as TIFFs), and from the JPEG that Fujifilm's RAF holds.
+//!
+//! Of a raw file of a camera (every one that [`crate::raw_still::is_raw`] takes, a DNG too) whose
+//! EXIF does not say its camera or its lens, as of Canon's CR3, which is not a TIFF, what it lacks
+//! is taken from what `LibRaw` reads of the file ([`columbina_libraw::metadata`]): the camera's
+//! maker and model, the lens and its maker, the focal length, the focal length in 35 mm film and
+//! the aperture. The distance is EXIF's alone. Of Sigma's X3F nothing is read, and everything is
+//! missing: `LibRaw` is built without its library of X3F (`USE_X3FTOOLS`) and does not open it.
 
 use std::io::{BufReader, Cursor, Read};
 use std::path::Path;
 
+use columbina_libraw::Metadata;
 use exif::{In, Tag, Value};
 
 /// What the file of a photograph says of its camera and its lens; each none where it does not
@@ -129,18 +135,18 @@ pub fn facts_of_exif(read: &exif::Exif) -> Facts {
 }
 
 /// The EXIF of `bytes`, the head of a file, as the kinds of files above hold it.
-fn exif_of(bytes: Vec<u8>) -> Option<exif::Exif> {
+fn exif_of(bytes: &[u8]) -> Option<exif::Exif> {
     let reader = exif::Reader::new();
     let head: Option<[u8; 4]> = bytes.get(..4).and_then(|head| head.try_into().ok());
     match head.as_ref() {
         // ORF and RW2: a TIFF but for their word after the order of bytes.
         Some(b"IIRO" | b"IIRS" | b"IIU\0") => {
-            let mut bytes = bytes;
+            let mut bytes = bytes.to_vec();
             bytes[2..4].copy_from_slice(&[0x2A, 0x00]);
             reader.read_raw(bytes).ok()
         }
         Some(b"MMOR") => {
-            let mut bytes = bytes;
+            let mut bytes = bytes.to_vec();
             bytes[2..4].copy_from_slice(&[0x00, 0x2A]);
             reader.read_raw(bytes).ok()
         }
@@ -159,7 +165,8 @@ fn exif_of(bytes: Vec<u8>) -> Option<exif::Exif> {
 }
 
 /// What the file at `path` says of its camera and its lens; nothing where it cannot be read or
-/// holds no EXIF that is read (see the head of this module).
+/// holds nothing that is read (see the head of this module): its EXIF, and of a raw file of a
+/// camera what `LibRaw` reads of it where its EXIF does not say its camera or its lens.
 #[must_use]
 pub fn facts_of_file(path: &Path) -> Facts {
     let Ok(file) = std::fs::File::open(path) else {
@@ -169,11 +176,86 @@ pub fn facts_of_file(path: &Path) -> Facts {
     if BufReader::new(file).read_to_end(&mut bytes).is_err() {
         return Facts::default();
     }
-    exif_of(bytes).map_or_else(Facts::default, |read| facts_of_exif(&read))
+    facts_of_bytes(path, bytes, |bytes| columbina_libraw::metadata(bytes).ok())
+}
+
+/// What `bytes`, the whole of the file at `path`, say of its camera and its lens: their EXIF,
+/// and, of a raw file of a camera whose EXIF does not say its camera or its lens, what `libraw`
+/// reads of the bytes ([`columbina_libraw::metadata`]; a fake in the tests) in place of what the
+/// EXIF lacks ([`completed`]).
+fn facts_of_bytes(
+    path: &Path,
+    bytes: Vec<u8>,
+    libraw: impl FnOnce(Vec<u8>) -> Option<Metadata>,
+) -> Facts {
+    let facts = exif_of(&bytes).map_or_else(Facts::default, |read| facts_of_exif(&read));
+    let asked = (facts.maker.is_none() || facts.model.is_none() || facts.lens.is_none())
+        && crate::raw_still::is_raw(path, true);
+    if !asked {
+        return facts;
+    }
+    if let Some(metadata) = libraw(bytes) {
+        completed(facts, &metadata)
+    } else {
+        facts
+    }
+}
+
+/// `facts` of EXIF, with what `LibRaw` read of the same file in place of what they lack: the
+/// camera's maker and model (the model as its EXIF would write it, [`model_as_exif`]), the lens
+/// and its maker, the focal length, the focal length in 35 mm film and the aperture. Nothing of
+/// what the EXIF says is replaced, and the distance is EXIF's alone (`LibRaw` gives none).
+fn completed(facts: Facts, metadata: &Metadata) -> Facts {
+    let named = |text: &str| Some(text.trim().to_owned()).filter(|text| !text.is_empty());
+    let positive = |value: Option<f32>| {
+        value
+            .map(f64::from)
+            .filter(|value| value.is_finite() && *value > 0.0)
+    };
+    let maker = named(metadata.make.as_str());
+    let model = named(metadata.model.as_str()).map(|model| model_as_exif(maker.as_deref(), model));
+    Facts {
+        maker: facts.maker.or(maker),
+        model: facts.model.or(model),
+        lens: facts.lens.or_else(|| metadata.lens.clone()),
+        lens_maker: facts.lens_maker.or_else(|| metadata.lens_maker.clone()),
+        focal_length: facts
+            .focal_length
+            .or_else(|| positive(metadata.focal_length)),
+        focal_35: facts.focal_35.or_else(|| positive(metadata.focal_35)),
+        aperture: facts.aperture.or_else(|| positive(metadata.aperture)),
+        distance: facts.distance,
+    }
+}
+
+/// The model of a camera as `LibRaw` names it, as its EXIF writes it, by which the database of
+/// Lensfun knows it: `LibRaw` takes the name of the maker off the front of a model that begins
+/// with it (`EOS R5` of a Canon whose EXIF says `Canon EOS R5`), so it is put back in front where
+/// the model does not begin with it. Of a maker whose EXIF writes no such name (Sony's
+/// `ILCE-7RM3`) the model is then not as its EXIF writes it; such files say their camera in an
+/// EXIF that is read, and are not asked of `LibRaw` for it.
+fn model_as_exif(maker: Option<&str>, model: String) -> String {
+    let Some(maker) = maker else {
+        return model;
+    };
+    let (lower, maker_lower) = (model.to_lowercase(), maker.to_lowercase());
+    let begins = lower
+        .strip_prefix(maker_lower.as_str())
+        .is_some_and(|rest| rest.is_empty() || rest.starts_with(' '));
+    if begins {
+        model
+    } else {
+        format!("{maker} {model}")
+    }
 }
 
 #[cfg(test)]
 mod tests {
+    use std::cell::Cell;
+
+    use exif::experimental::Writer;
+    use exif::{Field, Rational};
+
     use super::*;
 
     /// A TIFF of one directory, little-endian, of the entries given (tag, type, count, value or
@@ -225,13 +307,163 @@ mod tests {
             (0x0110, 2, 4, u32::from_le_bytes(model)),
         ];
         let bytes = tiff(&entries, b"Olympus\0");
-        let facts = exif_of(bytes.clone()).map(|read| facts_of_exif(&read));
+        let facts = exif_of(&bytes).map(|read| facts_of_exif(&read));
         let facts = facts.expect("read");
         assert_eq!(facts.maker.as_deref(), Some("Olympus"));
         assert_eq!(facts.model.as_deref(), Some("E-M1"));
         let mut orf = bytes;
         orf[2..4].copy_from_slice(b"RO");
-        let facts = exif_of(orf).map(|read| facts_of_exif(&read)).expect("read");
+        let facts = exif_of(&orf)
+            .map(|read| facts_of_exif(&read))
+            .expect("read");
         assert_eq!(facts.maker.as_deref(), Some("Olympus"));
+    }
+
+    /// A TIFF of Intel's order that holds `fields`: those of TIFF in its first directory, those
+    /// of EXIF in its directory of EXIF.
+    fn tiff_of(fields: &[Field]) -> Vec<u8> {
+        let mut writer = Writer::new();
+        for field in fields {
+            writer.push_field(field);
+        }
+        let mut written = Cursor::new(Vec::new());
+        writer.write(&mut written, true).expect("written");
+        written.into_inner()
+    }
+
+    /// A field of the primary picture.
+    fn field(tag: Tag, value: Value) -> Field {
+        Field {
+            tag,
+            ifd_num: In::PRIMARY,
+            value,
+        }
+    }
+
+    /// A field of ASCII of the primary picture.
+    fn text(tag: Tag, value: &str) -> Field {
+        field(tag, Value::Ascii(vec![value.as_bytes().to_vec()]))
+    }
+
+    /// What a fake `LibRaw` reads of a CR3 of a Canon: its camera as `LibRaw` names it, its lens,
+    /// its focal length and its aperture.
+    fn canon() -> Metadata {
+        Metadata {
+            make: "Canon".to_owned(),
+            model: "EOS R5".to_owned(),
+            lens: Some("RF24-105mm F4 L IS USM".to_owned()),
+            lens_maker: None,
+            focal_length: Some(50.0),
+            focal_35: None,
+            aperture: Some(4.0),
+        }
+    }
+
+    #[test]
+    fn a_raw_file_whose_exif_is_not_read_says_what_libraw_reads_of_its_camera_and_its_lens() {
+        let asked = Cell::new(0);
+        let cr3 = b"\0\0\0\x18ftypcrx \0\0\0\x01crx isom".to_vec();
+        let facts = facts_of_bytes(Path::new("IMG_0001.CR3"), cr3, |_| {
+            asked.set(asked.get() + 1);
+            Some(canon())
+        });
+        assert_eq!(asked.get(), 1);
+        assert_eq!(
+            facts,
+            Facts {
+                maker: Some("Canon".to_owned()),
+                // As its EXIF would write it, and as the database of Lensfun names it.
+                model: Some("Canon EOS R5".to_owned()),
+                lens: Some("RF24-105mm F4 L IS USM".to_owned()),
+                lens_maker: None,
+                focal_length: Some(50.0),
+                focal_35: None,
+                aperture: Some(4.0),
+                distance: None,
+            }
+        );
+        // Nothing, where LibRaw cannot read it either.
+        let unread = facts_of_bytes(Path::new("IMG_0002.cr3"), Vec::new(), |_| None);
+        assert_eq!(unread, Facts::default());
+    }
+
+    #[test]
+    fn what_the_exif_of_a_raw_file_says_is_kept_and_what_it_lacks_is_taken_from_libraw() {
+        let bytes = tiff_of(&[
+            text(Tag::Make, "NIKON CORPORATION"),
+            text(Tag::Model, "NIKON D850"),
+            field(
+                Tag::FocalLength,
+                Value::Rational(vec![Rational { num: 35, denom: 1 }]),
+            ),
+        ]);
+        let nikon = Metadata {
+            make: "Nikon".to_owned(),
+            model: "D850".to_owned(),
+            lens: Some("AF-S Nikkor 35mm f/1.8G ED".to_owned()),
+            lens_maker: Some("Nikon".to_owned()),
+            focal_length: Some(36.0),
+            focal_35: Some(52.0),
+            aperture: Some(2.0),
+        };
+        let facts = facts_of_bytes(Path::new("DSC_0001.NEF"), bytes, |_| Some(nikon));
+        assert_eq!(
+            facts,
+            Facts {
+                maker: Some("NIKON CORPORATION".to_owned()),
+                model: Some("NIKON D850".to_owned()),
+                lens: Some("AF-S Nikkor 35mm f/1.8G ED".to_owned()),
+                lens_maker: Some("Nikon".to_owned()),
+                focal_length: Some(35.0),
+                focal_35: Some(52.0),
+                aperture: Some(2.0),
+                distance: None,
+            }
+        );
+    }
+
+    #[test]
+    fn libraw_is_not_asked_where_the_exif_says_the_camera_and_the_lens_or_of_what_is_no_raw_file() {
+        let asked = Cell::new(false);
+        let bytes = tiff_of(&[
+            text(Tag::Make, "Canon"),
+            text(Tag::Model, "Canon EOS 5D Mark IV"),
+            text(Tag::LensModel, "EF24-105mm f/4L IS USM"),
+        ]);
+        let facts = facts_of_bytes(Path::new("IMG_0001.CR2"), bytes, |_| {
+            asked.set(true);
+            Some(canon())
+        });
+        assert!(!asked.get());
+        assert_eq!(facts.model.as_deref(), Some("Canon EOS 5D Mark IV"));
+        assert_eq!(facts.lens.as_deref(), Some("EF24-105mm f/4L IS USM"));
+        // A JPEG says what its EXIF says, whatever that lacks.
+        let facts = facts_of_bytes(Path::new("photo.jpg"), b"no EXIF at all".to_vec(), |_| {
+            asked.set(true);
+            Some(canon())
+        });
+        assert!(!asked.get());
+        assert_eq!(facts, Facts::default());
+    }
+
+    #[test]
+    fn a_model_that_libraw_names_without_its_maker_is_given_with_it_as_the_exif_writes_it() {
+        assert_eq!(
+            model_as_exif(Some("Canon"), "EOS R5".to_owned()),
+            "Canon EOS R5"
+        );
+        assert_eq!(
+            model_as_exif(Some("Canon"), "Canon EOS R5".to_owned()),
+            "Canon EOS R5"
+        );
+        assert_eq!(
+            model_as_exif(Some("LEICA"), "Leica M10".to_owned()),
+            "Leica M10"
+        );
+        assert_eq!(
+            model_as_exif(Some("Canon"), "Canonet QL17".to_owned()),
+            "Canon Canonet QL17"
+        );
+        assert_eq!(model_as_exif(None, "EOS R5".to_owned()), "EOS R5");
     }
 }

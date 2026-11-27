@@ -293,7 +293,10 @@ fn corrector<'a>(
         Target::Timeline { timeline } => {
             &project.timelines.iter().find(|t| &t.id == timeline)?.grade
         }
-        Target::PreClip { .. } | Target::PostClip { .. } | Target::Photo { .. } => return None,
+        Target::PreClip { .. }
+        | Target::PostClip { .. }
+        | Target::Photo { .. }
+        | Target::Layer { .. } => return None,
     };
     match &grade.nodes.iter().find(|n| n.id == node)?.kind {
         NodeKind::Corrector(c) => Some(c),
@@ -324,10 +327,11 @@ fn set_tracking(
     window: &str,
     change: impl FnOnce(&mut Window, &[Window]) -> Result<(), Fault>,
 ) -> Result<Value, Fault> {
-    if matches!(target, Target::Photo { .. }) {
+    if matches!(target, Target::Photo { .. } | Target::Layer { .. }) {
         return Err(refused(
             "untrackable",
-            "a photo has no frames: no window of its grade is tracked",
+            "a photo has no frames: no window of its grade, or of the grade of an adjustment layer \
+             of it, is tracked",
         ));
     }
     let c = corrector(project, target, node).ok_or_else(|| refused("target", "no such node"))?;
@@ -1372,6 +1376,22 @@ mod tests {
         c.windows = vec![window];
         let fault = edited(&project, &json!({"kind":"add_key","frame":12})).unwrap_err();
         assert_eq!(reason(&fault), "untracked");
+    }
+
+    #[test]
+    fn a_window_of_the_grade_of_a_photo_or_of_an_adjustment_layer_of_one_is_untrackable() {
+        let project = project(Window::new("w1", WindowShape::circular()));
+        for grade in [
+            json!({"level": "photo", "photo": "p1"}),
+            json!({"level": "layer", "photo": "p1", "layer": "y5"}),
+        ] {
+            let request: EditRequest = serde_json::from_value(
+                json!({"grade": grade, "node": "n1", "window": "w1", "edit": {"kind": "reset"}}),
+            )
+            .unwrap();
+            let fault = super::edit(&project, &request).unwrap_err();
+            assert_eq!(reason(&fault), "untrackable", "{grade}");
+        }
     }
 
     fn start(window: &str) -> Start {

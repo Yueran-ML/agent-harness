@@ -246,7 +246,7 @@ Before `hello`, every other request is refused with `-32600`.
 | `view.detach` | `{"monitor":"source" \| "timeline"}` | `{"detached": true \| false}` |
 | `view.display` | `{"hdr"?: true \| false}` | `{"hdr": true, "source": {"hdr_on": true, "hdr_shown": true, "peak_nits": 400.0, "sdr_white_nits": 148.0} \| null, "timeline": ... \| null}` (see The view) |
 | `view.sample` | `{"monitor": m}` or `{"timeline": "t1", "frame": n}` or `{"photo": "p1"}`, `"x": 960.5, "y": 540.5, "size"?: 1, "grade"?: target, "node"?: "n1", "clip"?: "c1"`; with a timeline and a frame, `"fusion"?: {"clip": "c1", "node"?: "n4"}` | `{"frame", "x", "y", "size", "width", "height", "region", "rgb": [r, g, b], "node"?: {"grade", "node", "input", "output", "key"}, "fusion"?: {...}}`; of a photo `"photo"` in place of `"frame"` (see Samples and the pointer, Drawing photos) |
-| `view.pointer` | `{"monitor": m, "on": true \| false, "cursor"?: "arrow" \| "crosshair" \| "move" \| "resize_ew" \| "resize_ns"}` | `{"monitor", "on", "cursor"}`, then `view.pointer` notifications (see Samples and the pointer) |
+| `view.pointer` | `{"monitor": m, "on": true \| false, "cursor"?: "arrow" \| "crosshair" \| "move" \| "resize_ew" \| "resize_ns" \| "none"}` | `{"monitor", "on", "cursor"}`, then `view.pointer` notifications (see Samples and the pointer) |
 | `view.overlay` | `{"monitor": "timeline", "overlay": {"canvas": [w, h], "lines"?: [[[x, y], ...], ...], "dots"?: [{"kind": "tick" \| "key" \| "active" \| "current", "at": [[x, y], ...]}, ...], "shade"?: [x, y, w, h]} \| null}` to draw or to clear; `{"monitor": "timeline"}` to ask | `{"monitor": "timeline", "lines": n, "dots": m, "shade"?: true}`: how many lines and dots the view draws over its picture from now on, and whether it shades it (see Marks over the picture) |
 | `window.bind` | `{monitor:"timeline",revision,timeline,target,clip?,node,selected,visible,outline,tool}` | `{binding,sequence}`; existing Window controls of every shape (see Circular and Gradient Window controls, Linear and Polygon Window controls, Curve Window controls) |
 | `window.input` | `{binding,kind:"down"\|"move"\|"up"\|"cancel"\|"delete"\|"clear_points"\|"delete_points",event?,capture?}` | Down returns `arming` immediately; `window.state` reports the asynchronous result. `delete` names a native middle-button down and answers `{binding,phase:"deleted",selected,point,revision}`; `clear_points` and `delete_points` (Esc and Backspace on a Curve's point selection) answer `{binding,phase:"cleared",cleared}` and `{binding,phase:"deleted",selected,points,revision}` (see Curve Window controls) |
@@ -338,7 +338,7 @@ Before `hello`, every other request is refused with `-32600`.
 | `viewer.preview` | `{"grade": target, "node": "n1", "lut": "Film/Look.cube", "frame"?: n, "monitor"?: "timeline"}`, or `{"on": false}` | `{"monitor": "timeline", "preview": {...} \| null}` (see Live Preview and the Color Viewer LUT) |
 | `viewer.lut` | `{"on": true \| false, "monitor"?: "timeline"}` | `{"monitor": "timeline", "on"}` (see Live Preview and the Color Viewer LUT) |
 | `timeline.thumbnail` | `{"timeline": "t1", "frame": 0, "clip"?: "c1", "height"?: 90}` | `{"width": 160, "height": 90, "png": "<base64>", "frame"}` (see Thumbnails of the Color page) |
-| `viewer.photo` | `{"photo": "p1"}` to show a photo on the timeline monitor in place of its timeline, `{"photo": null}` for the timeline again, `{}` to ask; `"monitor"?: "timeline"`; with a photo, `"uncropped"?: true` (the crop tool), `"compare"?: {"before": "original" \| {"version": n}, "layout": "split" \| "side_by_side"}` or `"preset"?: {"preset": "builtin:film_warm", "amount"?: 100}` (a preset tried on it), one at a time | `{"monitor": "timeline", "photo": "p1" \| null, "version"?, "width"?, "height"?, "scale"?, "draft"?, "missing_luts"?, "uncropped"?, "compare"?, "preset"?}` (see Drawing photos, Presets of the Photo page) |
+| `viewer.photo` | `{"photo": "p1"}` to show a photo on the timeline monitor in place of its timeline, `{"photo": null}` for the timeline again, `{}` to ask; `"monitor"?: "timeline"`; with a photo, `"uncropped"?: true` (the crop tool), `"compare"?: {"before": "original" \| {"version": n}, "layout": "split" \| "side_by_side"}` or `"preset"?: {"preset": "builtin:film_warm", "amount"?: 100}` (a preset tried on it), one at a time | `{"monitor": "timeline", "photo": "p1" \| null, "version"?, "width"?, "height"?, "scale"?, "draft"?, "missing_luts"?, "uncropped"?, "compare"?, "preset"?, "missing_pixels"?}` (see Drawing photos, Presets of the Photo page; `"missing_pixels": true` where a tile or a set of the layers of the photo shown could not be read and is drawn empty, see Layers of photos) |
 | `photo.thumbnail` | `{"photos": ["p1", ...], "height"?: 90, "width"?: 160}` | `{"thumbnails": [{"photo", "version", "width", "height", "png": "<base64>"} \| {"photo", "error": {"code", "message", "data"?}}, ...]}` (see Drawing photos) |
 | `photo.preset_thumbnails` | `{"photo": "p1", "presets": ["builtin:film_warm", ...], "amount"?: 100, "height"?: 90, "width"?: 160}` | `{"thumbnails": [{"preset", "photo", "version", "width", "height", "png"} \| {"preset", "error"}, ...]}` (see Presets of the Photo page) |
 | `photo.lens` | `{"photo": "p1"}` | `{"photo", "database", "camera": {"maker", "model"} \| null, "lens": "…" \| null, "focal_length", "aperture", "distance" (each a number or `null`), "missing": [...], "found": {"maker", "model"} \| null, "embedded": {"distortion", "tca", "vignetting"} \| null, "profiles": [{"maker", "model", "distortion", "tca", "vignetting"}, ...]}` (see Lens corrections) |
@@ -350,7 +350,24 @@ Before `hello`, every other request is refused with `-32600`.
 | `photo_presets.apply` | `{"preset", "photos": [id, ...], "amount"?: 100, "revision"?: n}` | as `transaction.apply` |
 | `photo_presets.export` | `{"presets": [id, ...], "path": "<file>", "overwrite"?: false}` | `{"path", "presets": n}` |
 | `photo_presets.import` | `{"path": "<file>"}` | `{"imported": [preset, ...]}` |
-| `photo.export` | `{"photos": ["p1", ...], "folder": "<directory>", "format": "jpeg" \| "png" \| "tiff", "quality"?: 90, "bits"?: 8 \| 16, "space"?: "srgb" \| "display_p3" \| "adobe_rgb", "size"?: {"mode", ...}, "enlarge"?: false, "strip_gps"?: false, "name"?: "{name}", "suffix"?: "", "overwrite"?: false, "revision"?: n}` | `{"job": "render-1"}` (see Exporting photos) |
+| `photo.export` | `{"photos": ["p1", ...], "folder": "<directory>", "format": "jpeg" \| "png" \| "tiff", "quality"?: 90, "bits"?: 8 \| 16, "space"?: "srgb" \| "display_p3" \| "adobe_rgb", "size"?: {"mode", ...}, "enlarge"?: false, "strip_gps"?: false, "name"?: "{name}", "suffix"?: "", "overwrite"?: false, "retouched_flag"?: false, "revision"?: n}` | `{"job": "render-1"}` (see Exporting photos) |
+| `photo.tool` | `{"photo": "p1", "tool": {"kind": "brush", "layer"?: "y20", "target"?: "pixels" \| "mask", "name"?: "Retouch", "options"?: {...}} \| null, "revision"?: n}` (desktop only) | `{"binding": n \| null, "kind": "brush" \| null}`: a tool of the Photo page bound to the pointer of the timeline monitor, or none bound (`tool: null`); then `photo.tool.state` (see Tools on photos) |
+| `photo.tool.set` | `{"binding": n, "options": {...}}` (desktop only) | `{}`: the options given changed, the others kept |
+| `photo.tool.action` | `{"binding": n, "action": "cancel" \| "commit" \| "clear_source" \| "reset"}` (desktop only) | `{"phase": "idle" \| "stroke" \| "committing" \| "done" \| "refused" \| "ended"}` |
+| `photo.select` | `{"photo": "p1", "shape": {"kind": "rect" \| "ellipse" \| "polygon" \| "wand" \| "range" \| "all" \| "none" \| "invert" \| "layer" \| "modify", ...}, "mode"?: "replace" \| "add" \| "subtract" \| "intersect", "feather"?: 0, "antialias"?: true, "revision"?: n}` | `{"revision": n, "empty": true \| false, "bounds": [x, y, width, height] \| null}`: the selection of the current version made of a shape and the selection that it had, one step (see Selections of photos) |
+| `photo.selection.copy` | `{"photo": "p1", "layer"?: "y20", "merged"?: false, "cut"?: false, "revision"?: n}` | `{"layer": layer, "revision"?: n}`: the pixels selected as a new pixel layer, not added (see Selections of photos) |
+| `photo.empty` | `{"photo": "p1", "format": "rgba16f" \| "r8" \| "rg16f", "cell"?: 1 \| 4, "fill"?: 0 \| 255}` | `{"hash", "width", "height", "cell"}`: the empty set that a new pixel or liquify layer, or a mask, starts from (see The pixel store of a project) |
+| `photo.job` | `{"photo": "p1", "job": {"kind": "subject", ...}, "revision"?: n, "name"?: "Layer"}` | `{"job": "pj3"}` at once, then `photo.job.progress` and `photo.job.finished` (see Jobs on photos) |
+| `photo.job.cancel` | `{"job": "pj3"}` | `{}`; the job ends `cancelled`, and nothing of it is applied |
+| `photo.analysis` | `{"photo": "p1"}` | `{"photo", "analysed": true \| false, "faces": [{"id", "rect", "width", "score", "subject", "yaw", "pitch", "roll"}, ...], "people": [{"id", "rect", "score", "band"?: [y0, y1]}, ...], "reshape"?: {"bent", "legs_faces"}}`: the analysis of the faces and people of the current version, as it is kept; none is made (see Beauty of photos) |
+| `photo.layer_thumbnails` | `{"photo": "p1", "height"?: 64, "layers"?: ["y20", ...]}` | `{"photo", "version", "layers": [{"layer", "width", "height", "png": "<base64>", "mask"?: "<base64>"}, ...]}`: small pictures of the layers of the current version, and of their masks (see Layers of photos) |
+| `photo.look` | `{"photo": "p1", "area"?: {"x", "y", "width", "height"}, "scale"?: 1, "bits"?: 16 \| 8, "version"?: n}` | `{"photo", "version", "width", "height", "area", "scale", "bits", "png": "<base64>", "stats": {"min", "mean", "max", "clipped": {"shadows", "highlights"}}}`: a part of the photo as it is shown, for the agent (see The agent's look at photos) |
+| `photos.list` | none, or `{"album"?: "l1" \| null, "offset"?: 0, "limit"?: 100}` | `{"albums": [{"id", "name", "parent"?, "photos"}, ...], "photos": [{"id", "media", "file", "width", "height", "rating", "flag", "label", "version", "versions", "layers", "edited", "selection"}, ...], "total", "offset"}`: the photos of the project in pages, for the agent (see The agent's look at photos) |
+| `ai.models` | none, or `{}` | `{"runtime": {"available", "device", "wanted", "loaded", "cpu", "gpu", "problem"?, "memory"}, "runtimes": [...], "models": [...]}`: the runtime of inference and the models, each with its state (see Inference) |
+| `ai.configure` | `{"device": "cpu" \| "gpu"}` | `{"device", "restart": true \| false}`: the device wanted, which takes the next start where another is loaded |
+| `ai.import` | `{"model": "migan", "path": "<file>"}` (the main process only) | `{"state"}`: a model's files taken in by hand from where the system's dialog chose |
+| `ai.remove` | `{"model": "migan"}` | `{"state"}`: a model's files deleted, its sessions let go |
+| `ai.verify` | `{"model": "migan"}` | `{"state"}`: a download that the main process put in place checked |
 | `window_presets.list` | none, or `{}` | `{"presets": [{"id": "wp1", "name": "Face", "windows": [window, ...]}, ...]}` (see Window presets) |
 | `audio_presets.list` | none, or `{}` | `{presets:[{id,name,payload}, ...]}`; see Audio user presets |
 | `audio_presets.save` | `{name,payload}` | `{id,name,payload}`; see Audio user presets |
@@ -1946,17 +1963,18 @@ linked, a grade that cannot be cut there because a node leads to the node only b
 
 **`view.pointer`** `{"monitor": m, "on": true, "cursor"?: "arrow"}` has the view of that monitor
 take the pointer, showing that cursor over itself (`crosshair` for a picker, `move`,
-`resize_ew`, `resize_ns` for the handles of a wipe or a window), and tell what the pointer does
-there to this connection alone; `{"monitor": m, "on": false}` lets it go. Only the desktop may
-call it (`-32600` from another client; `-32601` in a headless engine), and only with a view
-attached (`-32003` `no_view`); a view attached again in place of one takes the pointer as the one
-before did. A connection that asks takes it from one that asked before; one that closes lets it
-go. While a view does not take the pointer (as at first), the mouse goes through it to the page,
-as it always did, and nothing is told.
+`resize_ew`, `resize_ns` for the handles of a wipe or a window, `none` to hide the system's
+cursor where a tool of the engine draws its own, the ring of a brush, over the picture), and
+tell what the pointer does there to this connection alone; `{"monitor": m, "on": false}` lets it
+go. Only the desktop may call it (`-32600` from another client; `-32601` in a headless engine),
+and only with a view attached (`-32003` `no_view`); a view attached again in place of one takes
+the pointer as the one before did. A connection that asks takes it from one that asked before;
+one that closes lets it go. While a view does not take the pointer (as at first), the mouse goes
+through it to the page, as it always did, and nothing is told.
 
 While it takes it, the view is the target of the mouse over the picture, and the engine tells
 `view.pointer` `{"monitor", "kind", "button", "buttons", "x", "y", "inside", "window", "shift",
-"ctrl", "alt", "delta", "clicks", "middle_moved"}` for each press (`down`), move (`move`),
+"ctrl", "alt", "delta", "clicks", "middle_moved", "pen"}` for each press (`down`), move (`move`),
 wheel (`wheel`) and release (`up`) of a button: `button` the
 one pressed or released (`"left"`, `"right"`, `"middle"`, null for a move), `buttons` those held
 after it, `x` and `y` where it is on the frame drawn (as `view.sample` takes them; null where no
@@ -1974,6 +1992,22 @@ second down (all three buttons), and 0 otherwise. `middle_moved` latches any dev
 movement from middle down before move coalescing, remains true when the pointer returns to
 the origin, and is included on Up/Cancel before clearing. The view never takes
 the keyboard: keys stay the page's.
+
+**A pen or a touch** on a view that takes the pointer is told as the mouse is, its contact the
+left button: `down` as it touches, `move`s while it touches (`buttons` `["left"]`) and, for a
+pen, while it hovers within reach above the view (`buttons` `[]`), `up` as it is lifted, and
+`cancel` where the system ends the contact otherwise or another window takes the pen. Each is
+told with `"pen": {"pressure", "tilt", "eraser", "barrel"}`: `pressure` from 0 to 1 (1 where
+the pen tells none, and for a finger), `tilt` `[x, y]` in degrees from -90 to 90 (leaning to the
+right, and toward the user; 0 where the pen tells none), `eraser` whether the pen is turned over
+or its eraser button held, `barrel` whether its barrel button is held. `pen` is `null` for the
+mouse. A move of a pen reports every place that the system put together into one message
+(`GetPointerPenInfoHistory`), oldest first: the notifications still merge moves as above, but a
+tool of the engine that reads the pointer itself (Tools on photos) is given each of them. A
+second finger, while one touches, is not told. The mouse stays the mouse's messages (the engine
+never calls `EnableMouseInPointer`); the messages of a pen and of a touch are the view's
+alone, so that the system makes no message of the mouse of them, and they never activate it.
+`clicks` of the `down` of a pen or a finger is 1: a double tap is not told as a double click.
 
 Pointer off relinquishes capture but remembers which formerly captured buttons still need a
 release. On re-enable, one physical snapshot (mapped to logical left/right) synchronizes any
@@ -2097,6 +2131,20 @@ that are drawn after it (0 and 0 for none), with `"shade": true` where the pictu
   must be, and `snapshot.timeline` which timeline the picture is of. What a drag changes it sends
   as an ordinary transaction (a gesture of `set_clip_keys`), which is checked against the
   revision as every transaction is.
+
+**The engine's own marks.** The tools of the Photo page run in the engine (Tools on photos), and
+the engine draws what they show over the photo itself, with the marks of the view of the timeline
+monitor, in the same pixels of the picture: beside lines and dots, **rings**, circles drawn as
+outlines (the brush of a tool and the ring of its hardness within it), each light over a dark one
+as the lines are; and **marching ants**, the outlines of a selection, each closed, drawn as dashes
+of 4 device pixels light and dark in turn with no dark beneath them, the dashes moved along their
+outline as the engine draws them again (every 120 ms). The ants lie under the lines, the rings
+over them, the dots over all. Only what may be seen is drawn; outlines that would take more than
+40 000 strokes are simplified, more each time, until they fit (the smallest specks are left out
+first). None of this is asked for with `view.overlay`, which says nothing of it: while the engine
+draws its own marks, what the page sent is kept, and drawn again once the engine no longer draws
+over the photo. A tool that draws its ring hides the system's cursor (`view.pointer` with
+`cursor: "none"`).
 
 How the desktop uses it (`desktop/src/studio/motionPath`): with the on-screen Transform controls
 of the Edit page's timeline viewer on, the one clip of picture that is chosen, where
@@ -2853,8 +2901,8 @@ draws them at their own size (Drawing photos, below).
 | `id` | `p` + a number where the engine made it |
 | `media` | media of the project whose `facts.video.still` is `true` (`out_of_range` `photo_media` otherwise); it cannot be taken away while a photo is of it (`in_use`, `by` the photo), nor `set_media` to no still |
 | `live_video` | the video that plays as the live part of a live photo: media whose picture moves, not a still (`out_of_range` `live_video` otherwise). Written only where there is one |
-| `versions` | its looks, one at least, in the order of the version list: each `{name, media?, grade, frame, live_video?}`. `name` at most 100 characters; `media` the still that the version starts from in place of the photo's own (Apple's render of an edit, the JPEG of a pair of RAW and JPEG; `photo_media` where it is no still), whose picture its frame is of; `grade` a grade as a clip's (see Grades), with no keys and no tracked window, which may begin with the node of the Photo tab (below); `frame` below; `live_video` the video that it plays in place of the photo's (Apple's render of the edit of a live photo; `live_video` where its picture does not move). `media` and `live_video` are written only where they are there; `preset` the last preset of the Photo page applied to it (see Presets of the Photo page), written only where there is one |
-| `version` | the place of the current version in `versions`, from 0: the look that the photo shows and that the `photo` level of a grade target names |
+| `versions` | its looks, one at least, in the order of the version list: each `{name, media?, grade, frame, live_video?, preset?, raw?, lens?, layers?, selection?, effects?, generated?}`. `name` at most 100 characters; `media` the still that the version starts from in place of the photo's own (Apple's render of an edit, the JPEG of a pair of RAW and JPEG; `photo_media` where it is no still), whose picture its frame is of; `grade` a grade as a clip's (see Grades), with no keys and no tracked window, which may begin with the node of the Photo tab (below); `frame` below; `live_video` the video that it plays in place of the photo's (Apple's render of the edit of a live photo; `live_video` where its picture does not move). `media` and `live_video` are written only where they are there; `preset` the last preset of the Photo page applied to it (see Presets of the Photo page), written only where there is one; `raw` how the camera raw that it starts from is developed (see Camera raw) and `lens` its lens corrections (see Lens corrections), each written only where something is set; `layers` its stack of layers, from the bottom to the top, exactly one of them the grade layer (see Layers of photos), written only where it has some; `selection` what is selected of its picture, `{"mask": hash}` (see Selections of photos), and `effects` its effects and detail (see Effects of photos), each written only where there is one; `generated` `true` where its picture holds pixels that a generative model made (the version that Super Resolution makes, see Jobs on photos), written only then. A copy of the look keeps them all |
+| `version` | the place of the current version in `versions`, from 0: the look that the photo shows and that the `photo` and `layer` levels of a grade target name |
 | `rating` | stars, 0 (unrated) to 5 |
 | `flag` | `none`, `pick` or `reject` |
 | `label` | a colour label, or `null`: `orange`, `apricot`, `yellow`, `lime`, `olive`, `green`, `teal`, `navy`, `blue`, `purple`, `violet`, `pink`, `tan`, `beige`, `brown` or `chocolate`, the sixteen clip colours of Resolve (Reference Manual 20, p. 756). It must be written, as `null` where there is none |
@@ -2913,6 +2961,12 @@ tree is, which is what lets the inverses below put it back exactly.
 | `set_version` | `photo`, `index`, `name?`, `media?` (a still, or `null` for the photo's own), `live_video?` (a video, or `null` for the photo's), `preset?` (the last preset applied, whole, or `null` for none) | `set_version` of the values given as they were |
 | `choose_version` | `photo`, `index` | `choose_version` of the one before |
 | `set_photo_raw` | `photo`, `raw` (an object of values by ids, or `null` for as its file says) | `set_photo_raw` with the settings as they were |
+| `add_layer` | `photo`, `layer` (a layer, see Layers of photos; an empty `id` for `y` + `next_id`), `index?` (its place in `layers` as it is once it is in; where it is left out, where a layer of its kind goes) | `remove_layer` of it |
+| `remove_layer` | `photo`, `layer` (an id; not `grade`) | `add_layer` of the layer whole at its place |
+| `set_layer` | `photo`, `layer`, `name?`, `opacity?`, `blend?`, `visible?`, `locked?`, `mask?` (a mask, or `null` for none), `content?` (whole, of the same kind) | `set_layer` of the values given as they were |
+| `move_layer` | `photo`, `layer`, `index` (its place in `layers` without it) | `move_layer` back |
+| `set_photo_selection` | `photo`, `selection` (`{"mask": hash}`, or `null` for none; it must be written) | `set_photo_selection` of the selection as it was |
+| `set_photo_effects` | `photo`, `effects` (whole, or `null` for none; it must be written; effects of no group are `null`) | `set_photo_effects` of the effects as they were |
 | `add_album` | `album` (empty `id` for `l` + `next_id`; its `parent?`), `index?`: its place among the albums inside its parent, at the end where left out, `descendants?` | `remove_album` |
 | `remove_album` | `id` | `add_album` where it was, with `descendants` |
 | `set_album` | `id`, `name?`, `photos?` (whole, in order) | `set_album` of the values given as they were |
@@ -2953,6 +3007,43 @@ tree is, which is what lets the inverses below put it back exactly.
   (the Raw tab of the Photo page; see Camera raw), whole, as a drag of a slider may send it
   again and again in a gesture. Its settings are kept as `raw` of the look, written only where
   something is set; a copy of the look keeps them.
+- `add_layer`, `remove_layer`, `set_layer` and `move_layer` change the stack of layers of the
+  current version (see Layers of photos), and `set_photo_selection` and `set_photo_effects` its
+  selection and its effects, each of the current version of `photo`, as `set_photo_frame` is.
+  Everything is checked before anything is changed, the stack as it would be (the rules of
+  Layers of photos).
+- `add_layer` puts a layer at `index`, or, where it is left out, where a layer of its kind goes
+  (the table of Layers of photos). A version with no layer is given the grade layer with it:
+  `[layer, grade]`, or `[grade, layer]` with `index` 1, which only a pixel layer may be. The grade
+  layer itself is never added (`out_of_range` `layer_kind`). A layer with an empty `id` is given
+  `y` and a number; one with an id keeps it, unless a layer of the stack holds it (`taken`
+  `layer`), it is `grade` (`layer_kind`), or it is of the engine's shape with a number not made
+  yet (`reserved`). The nodes of the grade of an adjustment layer have ids as those of a grade put
+  in whole do, and its links are put in their order. Its `done` has the layer as the version
+  holds it, with its id, and its `index`.
+- `remove_layer` takes a layer away, never the grade layer (`layer_kind`) nor a locked one
+  (`layer_locked`); its inverse adds it back, whole, at its place. Where the grade layer is then
+  left alone and is shown, the stack is emptied, so that the version is written as it was before
+  it had layers, and the inverse's `index` makes `[layer, grade]` or `[grade, layer]` again;
+  where the grade layer is hidden, it stays alone, and the inverse fills the stack again about it.
+- `set_layer` sets the settings given of a layer: its `name` (at most 100 characters, `label`
+  otherwise; `""` for none), `opacity` (0 to 1, `layer_opacity`), `blend` (one of the composite
+  modes of a layer mixer, see Grades), `visible`, `locked`, `mask` (`null` takes it away) and
+  `content`, whole and of the kind that it is (`layer_kind`). Of the grade layer only `visible`
+  may be given (`layer_kind`). A `content` of a beauty or reshape layer whose `analysis` is
+  `null` or left out keeps the layer's own analysis, the one that the engine put in (see Beauty
+  of photos), and the `done` names it, so that a client whose copy is behind never takes it
+  away. A locked layer refuses a `mask`, an `opacity`, a `blend` and a `content` that differs
+  from its own in more than the analysis of a beauty or reshape layer (`layer_locked`), so that
+  the engine puts the analyses of locked layers in too; its `locked`, `visible` and `name` may
+  change. Its inverse sets the fields given back as they were. A drag of the opacity of a layer,
+  or of a setting of a beauty or reshape layer, sends it again and again with a `gesture`, one
+  step to undo (see Gestures); a stroke of a tool is one transaction, never a gesture.
+- `move_layer` moves a layer, the grade layer too, to `index` of the layers as they are without
+  it (`out_of_list` past their end); no layer but a pixel layer may then be above the grade layer
+  (`layer_above_grade`). Moved to where it is, its `done` is its inverse.
+- `set_photo_selection` sets the selection whole, or takes it away (`null`), and
+  `set_photo_effects` the effects whole; effects of no group are kept as none, `null`.
 - `add_version` without a `look` copies the current version, named `Version N`, N the count of
   versions after it is added (or the first number after it that no version has). The current
   version stays the current one where a version is added or taken away before it; the current
@@ -2984,14 +3075,18 @@ tree is, which is what lets the inverses below put it back exactly.
   out of or moved in one that does not, is `out_of_range` `album_photos`, as is an album list
   that holds a photo twice.
 - An operation names photos that are there (`missing` `photo`), albums that are there
-  (`missing` `album`), and lists one photo at least, each once (`out_of_range` `photos`).
-- `set_photos`, `set_photo_frame`, `set_photo_raw`, `set_version`, `choose_version` and
-  `set_album` (and so `put_photos`, `take_photos` and `move_photos`) that change nothing make no
-  step; alone in a transaction they are refused as `empty`.
+  (`missing` `album`), layers of the current version that are there (`missing` `layer`), and
+  lists one photo at least, each once (`out_of_range` `photos`).
+- `set_photos`, `set_photo_frame`, `set_photo_raw`, `set_version`, `choose_version`,
+  `set_layer`, `move_layer`, `set_photo_selection`, `set_photo_effects` and `set_album` (and so
+  `put_photos`, `take_photos` and `move_photos`) that change nothing make no step; alone in a
+  transaction they are refused as `empty`.
 
-`$names` may be given to photos by `add_photos` and to an album by `add_album`; later
-operations name them where they name a photo (`photo`, `photos`, the `id` of `set_photos`, a
-`photo` target of a grade) or an album (the `parent` of an album that is added or moved too).
+`$names` may be given to photos by `add_photos`, to an album by `add_album` and to a layer by
+`add_layer`; later operations name them where they name a photo (`photo`, `photos`, the `id` of
+`set_photos`, a `photo` target of a grade), an album (the `parent` of an album that is added or
+moved too) or a layer (the `layer` of `remove_layer`, `set_layer` and `move_layer`, the `layer` of
+a `layer` target of a grade, and the `layer` of `set_photo_basic`).
 The media that a photo is of, its `live_video`, and the `media` and `live_video` of its versions
 (in `add_photos`, `add_version`, `set_photos` and `set_version`) may name media that an
 `add_media` before them gave a `$name`, as an import of a live photo does. An
@@ -3021,7 +3116,8 @@ with its name, `exposure`, `dehaze`, …); the White Balance of a photo that is 
 relative, as Lightroom shows it for a JPEG. Curves, wheels, windows and qualifiers stay on the
 Color page, in the nodes after it.
 
-It has one RGB input and an RGB output, no key. It is in the grade of a photo alone
+It has one RGB input and an RGB output, no key. It is in the grade of a photo alone, or of an
+adjustment layer of a photo, whose grade is a photo's in this (see Layers of photos)
 (`out_of_range` `photo_node` in any other grade: of a clip, a group or a timeline, whether by an
 operation, an edit or a project read), once, as the first of the grade's nodes, and where its
 input takes the picture it takes it from the source, and no other input of the grade does: so
@@ -3036,7 +3132,7 @@ The edit that the Photo tab sends:
 
 | edit | fields | behavior |
 |---|---|---|
-| `set_photo_basic` | `photo`, `settings: {temperature?, tint?, exposure?, contrast?, highlights?, shadows?, whites?, blacks?, texture?, clarity?, dehaze?, vibrance?, saturation?}` | Set the settings given of the node of the Photo tab of the grade of the photo's current version, the others kept: one `set_node` of them. A grade that has none is given one, made with those settings and the others at 0, as one `add_node` at `index` 0 whose links take the picture from the source and give it to every input that the source fed; so a photo that nobody adjusted keeps a grade of no node, and undoing the first move of a slider takes the node away again. `settings` names one setting at least (`out_of_range` `settings`); a setting out of its bounds is refused as `set_node` refuses it; a node that is locked is `node_locked`; a photo that is not there `missing` `photo`. A drag of a slider sends it again and again with a `gesture`, one step to undo. |
+| `set_photo_basic` | `photo`, `settings: {temperature?, tint?, exposure?, contrast?, highlights?, shadows?, whites?, blacks?, texture?, clarity?, dehaze?, vibrance?, saturation?}`, `layer?` (an adjustment layer of the current version) | Set the settings given of the node of the Photo tab of the grade of the photo's current version, the others kept: one `set_node` of them. With `layer`, of the grade of that adjustment layer instead, through the target `{"level": "layer", "photo", "layer"}` (see Grades): a layer that is not there is `missing` `layer`, one that is no adjustment layer `out_of_range` `layer_grade`, and a locked one `layer_locked`; its grade is given the node, first, as the version's is. A grade that has none is given one, made with those settings and the others at 0, as one `add_node` at `index` 0 whose links take the picture from the source and give it to every input that the source fed; so a photo that nobody adjusted keeps a grade of no node, and undoing the first move of a slider takes the node away again. `settings` names one setting at least (`out_of_range` `settings`); a setting out of its bounds is refused as `set_node` refuses it; a node that is locked is `node_locked`; a photo that is not there `missing` `photo`. A drag of a slider sends it again and again with a `gesture`, one step to undo. |
 
 Copies keep it first: `add_version` without a `look` copies the current grade, node and all;
 `copy_grade` to a photo puts the copied grade in place whole, node of the Photo tab and all (a
@@ -3259,7 +3355,7 @@ chooses the parts and gives their values; the one edit pastes them:
 
 | edit | fields | behavior |
 |---|---|---|
-| `paste_photo_settings` | `photos: [id, ...]`, `settings: {frame?, basic?, grade?, preset?, raw?, rating?, flag?, label?, keywords?, title?, caption?}` | Paste the parts given of `settings` onto the current version of each photo, each part whole, the others as they are: for each photo a `set_grade`, a `set_version` of its `preset`, a `set_photo_raw` and a `set_photo_frame` where they change something, and one `set_photos` of what is written of the photos that it changes, the whole one step to undo, however many photos. `photos` names one at least, each once (`out_of_range` `photos`), each there (`missing` `photo`); `settings` gives one part at least (`out_of_range` `settings`). A locked node whose settings it would change is `node_locked`, the node of the Photo tab included. Settings that a photo has already change nothing of it; where no photo changes, nothing is done (`empty` alone). |
+| `paste_photo_settings` | `photos: [id, ...]`, `settings: {frame?, basic?, grade?, preset?, raw?, lens?, effects?, beauty?, reshape?, rating?, flag?, label?, keywords?, title?, caption?}` | Paste the parts given of `settings` onto the current version of each photo, each part whole, the others as they are: for each photo a `set_grade`, a `set_version` of its `preset`, a `set_photo_raw`, a `set_photo_lens`, a `set_photo_effects`, the `set_layer`, `add_layer` or `remove_layer` of its beauty and of its reshape layer, and a `set_photo_frame` where they change something, and one `set_photos` of what is written of the photos that it changes, the whole one step to undo, however many photos. `photos` names one at least, each once (`out_of_range` `photos`), each there (`missing` `photo`); `settings` gives one part at least (`out_of_range` `settings`). A locked node whose settings it would change is `node_locked`, the node of the Photo tab included. Settings that a photo has already change nothing of it; where no photo changes, nothing is done (`empty` alone). |
 
 | part | is | pasted |
 |---|---|---|
@@ -3268,16 +3364,23 @@ chooses the parts and gives their values; the one edit pastes them:
 | `grade` | the nodes after the node of the Photo tab: a grade from the source to the output, with no node of the Photo tab (`photo_node`), no keys (`photo_keys`) and no tracked window (`photo_tracking`); of no node to take them away | in place of the nodes after the photo's own node of the Photo tab, which stays first, takes the picture from the source and gives it to what the source fed in `grade`. A node keeps its id where the project can take it and the photo's node of the Photo tab does not hold it; else it is given one of the engine's |
 | `preset` | the last preset applied, as a version keeps it (see Presets of the Photo page), or `null` | kept by the version as it is given, its nodes named as those of `grade` were named: its amount can be moved there where its parts are as it left them, which they are where the sliders that it sets and its nodes are pasted with it, from a photo where it was as it left it. `null` takes the version's last preset away, its sliders put back and its nodes taken away first where its parts are as it left them, as applying another preset does |
 | `raw` | how the camera raw of the current version is developed, as `set_photo_raw` takes it (`out_of_range` `raw` where it cannot be kept), or `null` | as `set_photo_raw` sets it, whole: `null`, and settings of nothing, as the file says. A photo that is not camera raw keeps them and shows nothing of them |
+| `lens` | the lens corrections of the current version, as `set_photo_lens` takes them (see Lens corrections; `out_of_range` `lens`), or `null` | as `set_photo_lens` sets them, whole: `null` none |
+| `effects` | its effects and detail, as `set_photo_effects` takes them (see Effects of photos; `out_of_range` `effects`), or `null` | as `set_photo_effects` sets them, whole: `null`, and effects of no group, none |
+| `beauty` | the settings of a beauty layer without its analysis, its faces and its spots, `{style?, strength?, smoothing, texture, brighten, eyes, teeth, blemishes, moles?, edited?}` (see Beauty of photos; `out_of_range` `beauty`), or `null` | the photo's own beauty layer takes them, its analysis and its faces kept and its spots and rejected spots dropped (one `set_layer`); a photo with none is given one where a layer of its kind goes, of no analysis, which the engine then puts in (one `add_layer`); `null` takes the photo's beauty layer away (one `remove_layer`) |
+| `reshape` | the settings of a reshape layer without its analysis, its faces, its band and its person, `{style?, strength?, eyes, face, chin, body, legs, protect?, all_faces?, edited?}` (`out_of_range` `reshape`), or `null` | likewise: the photo's own reshape layer takes them, its analysis, its faces, its band and its person kept; a new one has none of them, so that its legs stretch nothing until a band is written; `null` takes it away |
 | `rating`, `flag`, `label`, `keywords`, `title`, `caption` | as `set_photos` takes them | as `set_photos` sets them |
 
 A client copies the settings of the current version of a photo as they are (the desktop's
 `settingsOf`): the frame with the size of its canvas, the sliders chosen (each, 0 where there is no
 node of the Photo tab), the grade without its node of the Photo tab (`Grade::without_photo_node`), the
 last preset where it is as it left it and its sliders and nodes are chosen too, how its camera raw is
-developed (`null` where the version sets nothing), and what is written of the photo. Reset Settings
-pastes the whole picture (`crop` `null`, no turn, flip or angle), the sliders chosen at 0, a grade of
-no node, `preset` `null`, `raw` `null`, no rating, flag or label, and no keywords, title or
-caption.
+developed (`null` where the version sets nothing), its lens corrections and its effects (`null` where
+it has none), the settings of its beauty and its reshape layer (`null` where it has none), and what is
+written of the photo. The dialog of the desktop chooses the lens corrections and the effects at first,
+and the beauty and the reshaping (its deformation) only where they are ticked. Reset Settings pastes
+the whole picture (`crop` `null`, no turn, flip or angle), the sliders chosen at 0, a grade of no node,
+`preset` `null`, `raw` `null`, `lens`, `effects`, `beauty` and `reshape` `null`, no rating, flag or
+label, and no keywords, title or caption.
 
 ### Refusals
 
@@ -3307,9 +3410,23 @@ The operations refuse as the others do (see Errors), with these of `out_of_range
 | `album_cycle` | an album inside itself, or moved into one inside it |
 | `album_depth` | an album more than 16 levels down |
 | `album_descendants` | the `descendants` of an `add_album` that are not a tree under the album: one without an id, or not inside the album or inside one before it |
+| `hash` | a hash of the pixel store that is not 64 lowercase hexadecimal digits (see The pixel store of a project) |
+| `layers` | more than 100 layers in a stack, the grade layer not counted |
+| `layer_kind` | a stack without exactly one grade layer, a grade layer that is not `grade` or whose opacity, blend, mask or lock is not as at first, another layer named `grade`, the grade layer added or taken away, a setting of it but `visible` given, or a `content` of another kind than its layer's |
+| `layer_opacity` | an opacity of a layer that is not from 0 to 1 |
+| `layer_transform` | the transform of a pixel layer that is not finite, has a coefficient beyond 1000000 either way, or turns the layer to nothing (a determinant below 0.000001) |
+| `layer_above_grade` | a layer that is not a pixel layer above the grade layer |
+| `layer_unique` | a second beauty layer, or a second reshape layer, in one stack |
+| `layer_locked` | a locked layer taken away, or given a mask, an opacity, a blend or a content that differs in more than its analysis, and an operation of grades on the grade of a locked adjustment layer |
+| `layer_grade` | the grade of a layer that is not an adjustment layer named by a `layer` target or by `set_photo_basic` |
+| `layer_media` | the still that a version starts from changed (`set_version` with `media`) where the version has a layer that is not the grade layer, or a selection: their bitmaps are of the size of its picture |
+| `smooth` | the settings of a layer of skin smoothing out of their bounds (see Layers of photos) |
+| `beauty` | the settings of a beauty layer out of their bounds (see Beauty of photos) |
+| `reshape` | the settings of a reshape layer out of their bounds (see Beauty of photos) |
+| `effects` | effects of a photo out of their bounds (see Effects of photos) |
 
-`missing` also names `photo` and `album`; `taken` `photo` and `album`; `in_use` media that a
-photo is of, plays as a live video, or starts a version from.
+`missing` also names `photo`, `album` and `layer`; `taken` `photo`, `album` and `layer`; `in_use`
+media that a photo is of, plays as a live video, or starts a version from.
 
 | `what` | meaning |
 |---|---|
@@ -3325,8 +3442,11 @@ drawn in the viewer: `window.bind` of a photo's grade is refused as `-32602` `{"
 "photo_not_drawn"}`, as is the grade of a photo named where a frame of a timeline is drawn (a
 `frame` of `luts.preview`, a `timeline` and `frame` of `view.sample` or `scopes.statistics`, a
 node of a timeline's frame drawn off screen). Tracking a window of a photo is refused as
-`untrackable` (it has no frames). `grade.export_lut` bakes the grade of its current version, and
-window presets are saved from it and recalled into it. A still grabbed (`still.grab`) is of the
+`untrackable` (it has no frames). The grade of an adjustment layer of a photo is refused alike,
+and where a node of it would be shown or measured (`viewer.highlight`, `viewer.preview`,
+`view.sample`, `scopes.statistics`) as `{"reason": "layer"}` (see Grades). `grade.export_lut`
+bakes the grade of a photo's current version, and window presets are saved from it and recalled
+into it. A still grabbed (`still.grab`) is of the
 timeline's frame, never of a photo shown in its place, unless it names the photo (`"photo"`, see
 Grabbing): it is then of the photo drawn apart, with the grade of its current version.
 
@@ -3518,6 +3638,47 @@ the lens was measured on, vignetting in half its diagonal; a picture of another 
 (the database's for its camera, else what its focal length in 35 mm film says) or aspect is
 scaled to them.
 
+**Constrain Crop.** `"constrain": true` (written only where it is set; a lens without it does
+not constrain) makes the corrected picture as large as it must be that no edge of nothing shows:
+it is enlarged about its middle by the least factor of at least 1 at which each of 256 points
+along each side of it, its corners among them, reads its red, green and blue from inside the
+picture taken (found by halving to 1e-4; 1 where none up to 64 does), as a scale folded into the
+Transform's, whose own `scale` stays as it is given. A lens whose settings change nothing is
+drawn as before whether or not it constrains. Taking out a pincushion, a turn, a perspective or a
+`scale` below 1 leave edges of nothing; taking out a barrel reads every point from nearer the
+middle, and needs none.
+
+**Upright.** `transform.upright` (`"auto"`, `"level"`, `"vertical"` or `"full"`, written only
+where there is one) tells which mode of Upright set the values of the Transform last; it is told,
+not used: a Transform is at rest by its five values alone. The job `upright`
+(`photo.job {"photo", "job": {"kind": "upright", "mode"}}`, see Jobs on photos) finds the lines of
+the picture that the current version starts from, its lens corrected and its Transform at rest, at the
+level of its pyramid at most 1024 pixels long: lines at least 5 % of its long side, none along an
+edge of nothing, taken in the orientation that the Transform is made in. A line within 20° of
+upright is a vertical, within 20° of level a horizontal. `level` sets `rotate` so that the median
+of the angles of the horizontals is level (of the verticals, where there are more of them), each
+weighed by its length; `vertical` sets `rotate` and `vertical` so that the verticals are parallel
+and upright, by the least squares of their angles after the Transform (as `level` where there are
+no verticals); `full` sets `horizontal` too, the horizontals counted; `auto` is `full` with
+`vertical` and `horizontal` each held to half its range, and `aspect` 0. Each value is held to its
+bounds, and what no line tells is 0; `scale`, and `aspect` but by `auto`, are kept. Its change is
+one `set_photo_lens` of the version's lens with that Transform, one step (none where the lens is so
+already; a version without lens corrections is given those that a first change makes, the
+profile found whole); it fails as `stale` where the photo, its version, its still, its camera raw,
+its lens or the turns and flips of its frame changed while it ran. Its result is
+`{"transform"}`. The Transform stays editable: the Lens section's Off sets its five values back to
+rest, with no `upright`.
+
+**What moves under painted pixels.** The lens corrections and the Transform are of the picture
+that the layers of a version lie on (see Layers of photos), and the Transform is made in the
+orientation shown. A change of the geometry of its camera raw, of its lens corrections or of its
+Transform, and a change of the turns or flips of its frame while its Transform is not at rest,
+moves that picture under the version's pixel layers, masks, liquify fields and selection, which
+stay where they are, as Photoshop leaves painted pixels where they are when a filter below them
+changes: nothing is remapped and nothing refused, and the Lens section and the crop tool say so.
+The analyses of beauty are kept by all of it, so beauty and reshape layers follow by themselves.
+A change of the media's EXIF orientation moves nothing.
+
 **The database** is the XML of Lensfun (version 2), every `*.xml` of the folder `lensfun` of the
 app's resources (beside the folder of the engine's program) and then of `lensfun` in
 `COLUMBINA_HOME` (`~/.columbina/lensfun`), whose files win; or of the absolute folders that
@@ -3536,7 +3697,12 @@ takes (`found`), what a DNG holds (`embedded`: `distortion`, `tca` where its war
 each colour, `vignetting`), and `profiles` to choose from, at most 500: the matches first, then the
 calibrated lenses of the camera's mounts, each `{maker, model, distortion, tca, vignetting}`.
 EXIF is read from JPEG, PNG, WebP, HEIF, TIFF and the raw files that are TIFFs (DNG, NEF, CR2,
-ARW, PEF…), ORF and RW2, and the JPEG of a RAF; of a CR3 nothing is read.
+ARW, PEF…), ORF and RW2, and the JPEG of a RAF. Of a raw file of a camera (a DNG too) whose EXIF
+does not say its camera or its lens, as of a CR3, which is no TIFF, what it lacks is read with
+LibRaw: the camera's maker and model (as LibRaw names them, the model with the maker's name in
+front where LibRaw leaves it off), the lens and its maker, the focal length, the focal length in
+35 mm film and the aperture; the distance only ever from EXIF. Of an X3F nothing is read (this
+build of LibRaw does not open it).
 
 ### Exporting photos
 
@@ -3666,6 +3832,634 @@ photo, in any case of its letters. A file is written beside where it goes as
 `.columbina-photo-*.part` and put in its place once it is whole; without `overwrite` it is put
 there only where nothing is there by then (a file made there meanwhile makes it take the next
 name), and a file that is not made whole is taken away.
+
+### Layers of photos
+
+A version of a photo may hold a stack of layers above its picture, as Photoshop holds them
+(`crates/model/src/layers.rs`; drawn by `crates/server/src/photo/stack`): pixels painted or
+pasted, adjustments, skin smoothing, liquify, the beauty items and the automatic reshaping, and
+the **grade layer**, where the version's own `grade` is done (the Photo tab and the Color page).
+`layers` lists them from the bottom, right above the picture, to the top; a version without
+layers writes none, and is drawn to the bit as before. Every bitmap of a stack (the pixels of a
+pixel layer, a mask, a selection, the field of a liquify layer and its freeze mask) is a set of
+tiles of the project's pixel store, named by its hash (see The pixel store of a project), in
+pixels of the **picture**: the still that the version starts from as it is stored (before the
+rotation of its media), at its whole size, its camera raw developed and the version's lens
+corrections done. A mask, a selection and a field are of the size of that picture; a pixel layer
+is of any size, placed on it by its transform.
+
+```json
+{"id": "y30", "name": "Paint", "content": {"kind": "pixel", "pixels": "<hash>", "transform": [1.0, 0.0, 0.0, 1.0, 12.0, -4.0]},
+ "opacity": 0.5, "blend": "multiply", "visible": false, "locked": true, "mask": {"pixels": "<hash>", "enabled": false}}
+```
+
+| field | is |
+|---|---|
+| `id` | `y` + a number where the engine made it; `grade` for the grade layer |
+| `name` | the name shown, at most 100 characters; written only where there is one |
+| `content` | what it is, by its `kind` (below) |
+| `opacity` | how opaque it is, 0 to 1; written only where it is not 1 |
+| `blend` | how it is laid over what is below it: one of the 27 composite modes of a layer mixer (see Grades); written only where it is not `normal` |
+| `visible` | whether it is drawn; written only where it is `false` |
+| `locked` | whether its content, its mask, its opacity and its blend are kept from changes; written only where it is `true` |
+| `mask` | `{"pixels": hash, "enabled"?: false}`: a set of `r8` of the picture's size, 255 showing the layer, not moved with a pixel layer's transform; `enabled: false` draws the layer as if it had none. Any layer but the grade layer may have one; of a liquify or a reshape layer it scales the displacement. Written only where there is one |
+
+| kind | content | does |
+|---|---|---|
+| `grade` | `{"kind": "grade"}` | the version's grade, at its place in the stack: what is below it is graded, what is above it is not |
+| `pixel` | `{"kind": "pixel", "pixels": hash, "transform"?: [a, b, c, d, e, f], "retouch"?: true, "generated"?: true}` | pixels painted or pasted: a set of `rgba16f` tiles, premultiplied, linear BT.2020, of any size, placed on the picture by `transform` (x' = a·x + c·y + e, y' = b·x + d·y + f; the identity where it is not written); `retouch` marks the layer that the retouching tools paint into, and `generated` one that a generative model painted into (AI remove), which merge and flatten keep |
+| `adjust` | `{"kind": "adjust", "grade": grade}` | a grade done to what is below it, edited as the grade of `{"level": "layer", "photo", "layer"}` (see Grades): no keys, no tracked window, and a node of the Photo tab first where it has one |
+| `smooth` | `{"kind": "smooth", "strength", "texture", "radius"}` | skin smoothing by frequency separation of what is below it: `strength` 0 to 1, `texture` 0 to 1 (1 keeps all the fine texture), `radius` 0.5 to 500 pixels of the picture (`out_of_range` `smooth` otherwise) |
+| `liquify` | `{"kind": "liquify", "field": hash, "freeze"?: hash}` | a displacement field (`rg16f`, a sample on each corner of cells of 4 pixels of the picture) that warps what is below it, and the mask (`r8`, of the same cells) of what its tools may not move |
+| `beauty` | the beauty items (see Beauty of photos) | smoothing, brighter skin, bright eyes, white teeth and the blemishes of the faces of the picture healed |
+| `reshape` | the automatic reshaping (see Beauty of photos) | the eyes, the face, the chin, the body and the legs reshaped |
+
+A stack is checked whole, as an operation would leave it: it is empty, or it holds exactly one
+grade layer, whose id is `grade`, of opacity 1, blend `normal`, no mask and not locked
+(`out_of_range` `layer_kind`), and at most 100 other layers (`layers`); its ids are unique
+(`taken` `layer`) and no other is `grade` (`layer_kind`); a name is at most 100 characters
+(`label`), an opacity from 0 to 1 (`layer_opacity`), a hash 64 lowercase hexadecimal digits
+(`hash`), a transform finite, each of its numbers within 1000000 either way and its determinant
+at least 0.000001 either way (`layer_transform`), the grade of an adjustment layer a grade as a
+photo's, and smoothing, beauty and reshaping within their bounds (`smooth`, `beauty`, `reshape`);
+only pixel layers lie above the grade layer (`layer_above_grade`), and a stack holds one beauty
+layer and one reshape layer at most (`layer_unique`). The model checks only the form of a hash:
+what it names is checked against the pixel store as a client's transaction is applied (see The
+pixel store of a project). A frame is checked against the picture grown by the rows that the
+legs of the version's reshape layer add (see Beauty of photos), whether that layer is shown or
+not.
+
+A layer that `add_layer` is given no `index` for goes, in a stack that has layers:
+
+| layer | goes |
+|---|---|
+| `pixel` with `retouch` (the Retouch layer) | right below the lowest liquify or reshape layer below the grade layer, so that what it repairs is warped with the picture; right below the grade layer where there is none |
+| `pixel`, `adjust`, `smooth`, `liquify` | right below the grade layer |
+| `beauty` | at the bottom (0, right above the picture) |
+| `reshape` | right above the beauty layer, or at the bottom where there is none |
+
+Added to a version with no layer, a layer comes with the grade layer: `[layer, grade]`, or
+`[grade, layer]` with `index` 1, which only a pixel layer may be. Taking away the last layer
+but the grade layer leaves the version with no layers where the grade layer is shown, so that it
+is written as it was before it had any; a hidden grade layer stays, alone, and the version is
+then drawn without its grade. A version whose stack is the grade layer alone and shown is drawn
+as one of no layers.
+
+**How a stack is drawn.** The picture and the layers below the grade layer are put together on
+the processor, in linear light of BT.2020 (1.0 the white of SDR), premultiplied, in pixels of the
+picture, from the bottom up, each layer that is shown as far as its opacity times its mask lets
+it: a pixel layer laid over what is below it by its blend; an adjustment, a smoothing and a
+beauty layer done to what is below it and mixed into it so; a liquify and a reshape layer
+warping what is below it by its displacement, scaled so. The legs of a shown reshape layer then
+stretch the whole of it, and the layers above the grade layer alike (see Beauty of photos). The
+grade of the version is done to that (none where the grade layer is hidden), with its effects
+(see Effects of photos), and the pixel layers above the grade layer are laid over the graded
+picture, not graded, each by its blend, its mask and its opacity. A tile or a set that cannot be
+read (taken away by hand, or unreadable) is drawn as its fill (transparent, showing everything,
+moving nothing), said once in the log, and `viewer.photo` answers `"missing_pixels": true` while
+such a photo is shown. Thumbnails, comparisons, the scopes and exports draw the stack alike.
+
+The bitmaps of a version are of the size of the still that it starts from: `set_version` with
+`media` is refused where the version has a layer that is not the grade layer, or a selection
+(`out_of_range` `layer_media`). They stay where they are on the picture while its raw geometry,
+its lens corrections or its Transform change (or its frame is turned or flipped while its
+Transform is not the identity, whose perspective is made in the orientation shown): the picture
+moves under them, as it does under painted pixels in Photoshop when a filter below them changes.
+An orientation of EXIF read again (`media.refresh`) moves nothing.
+
+**Layers copied between photos.** Within one project a client copies layers as they are, with
+their hashes, and pastes them with `add_layer` (their ids empty) in one transaction, leaving out
+the masks and the liquify layers whose picture is not of the size of the photo's that they go to
+(pixel layers are kept, placed by their transform), and the analysis, faces, spots, band and
+person of beauty and reshape layers (`analysis` `null`), which the engine puts in again. Across
+projects their hashes are not in the store, and the paste is refused (`missing_pixels`).
+`photo.layer_thumbnails` draws small pictures of the layers of the current version (`height` 64
+where it is left out, at most 256; `layers` the ones asked for, every one where it is left out),
+each a PNG, with one of its mask where it has one (`mask`), for the Layers panel of the desktop,
+which shows the icon of a layer's kind where it has no thumbnail.
+
+### The pixel store of a project
+
+The bitmaps of the layers and the selections of photos, and the analyses of the faces and the
+people in them, are side files of the project, kept by their content (`crates/pixels`): the
+project names them by their hashes alone, so that its file and its journal stay small and an undo
+swaps hashes. A **tile** is 256 × 256 samples of one format, row after row, little-endian:
+`rgba16f` (four half floats a pixel, premultiplied RGBA, linear BT.2020), `r8` (a byte a pixel) or
+`rg16f` (two half floats a cell, a displacement in pixels of the picture). A **set** is the compact
+JSON of `{"format", "width", "height", "cell", "fill"?, "tiles": [[column, row, "hash"], ...]}`,
+its tiles sorted by row and then column, each once, and a tile all of its fill (0, or the `fill`
+of a set of `r8`) left out; a set of `cell` 1 has a sample centred on each pixel, and one of cell 4
+a sample on each corner of its cells (`ceil(W/4) + 1` × `ceil(H/4) + 1` samples over a picture
+of W × H). An **analysis** is the compact JSON of what was found of the faces and the people of a
+picture (see Beauty of photos). Each is named by the SHA-256 of its bytes (a tile's are
+`CLMBTILE`, the version 1, the code of its format, two bytes of nothing, its width and its height
+and its samples), 64 lowercase hexadecimal digits, and is kept in the project's folder as
+`pixels/tiles/<hh>/<hash>.tile` (zlib of those bytes), `pixels/sets/<hh>/<hash>.json` or
+`pixels/analyses/<hh>/<hash>.json`, `<hh>` the first two digits of its hash: written beside its
+place first, made read-only there, and never written again. A file whose bytes do not hash to its
+name is taken as missing. A tool's stroke under way holds what it paints in memory under hashes
+of its own (their first 16 digits 0), which never reach the disk: each file that an operation
+names is written before the operation is applied.
+
+Every hash that the operations of a client's transaction name (the pixels and the masks of the
+layers of `add_layer` and `set_layer`, the selection of `set_photo_selection`, the fields and the
+freeze masks of liquify layers, the analyses of beauty and reshape layers, and the layers and the
+selection of every look that `add_version` and `add_photos` carry) is checked against the store
+before it is applied: one that is not there is refused as `-32602` `{"reason": "missing_pixels",
+"hash"}`, a set of another format or cell than its place needs (pixels `rgba16f` of cell 1, a mask
+and a selection `r8` of cell 1, a field `rg16f` of cell 4, a freeze mask `r8` of cell 4) as
+`{"reason": "pixels_format"}`, and a mask, a selection, a field or a freeze mask that is not of
+the size of the picture of the version that it goes into as `{"reason": "pixels_size"}`. An
+analysis is checked only to be there. Undo, redo and the engine's own changes are not checked
+again: they name only what is there.
+
+`photo.empty {"photo", "format": "rgba16f" | "r8" | "rg16f", "cell"?: 1 | 4, "fill"?: 0 | 255}`
+writes the empty set that a new pixel layer, a liquify layer or a mask starts from, of the
+picture of the current version (of a pixel layer and of a mask of the picture's size, cell 1; of
+a field and of a freeze mask of the corner samples of cell 4; `fill` of `r8` only, 255 for a mask
+that shows everything), and answers its `hash`, `width`, `height` and `cell`; the client then
+sends `add_layer` or `set_layer` with it. Files that nothing names any more are deleted once a
+start of the engine, a minute after the project is opened, while no job runs and no stroke is
+under way: kept are the hashes that the project names as it was opened and as it is then, those
+of every step that can be undone or redone, and those that the store wrote, read or held in this
+session, with the sets and the analyses that they name; no file is deleted that is younger than
+the start.
+
+**The pixel store, as the engine checks it.** A refusal of the pixels that a transaction names
+also gives the place of the operation in it (`index`) and the `hash`; `pixels_format` the
+`format` and the `cell` of the set, `pixels_size` its `width` and `height` and the size `wanted`.
+A hash that a stroke under way holds in memory (its first 16 digits 0) is `missing_pixels`: it
+never reaches the disk. The picture that a mask, a selection, a field or a freeze mask is held to
+is that of the version that the operation puts it in, as the transaction leaves it so far (a
+photo or a version added, a version chosen, the still of a version set earlier in the same
+transaction count): the size of its still as it is stored, read once of each file, or what the
+facts of its media say where the still cannot be read; where its media is not in the project
+yet, only the format and the cell are checked. A `pixels` folder that is a link or a junction is
+not used: the engine then keeps the pixels of the session in memory alone, and logs it. The
+analysis of a picture is kept by the **key** of the picture: the SHA-256, in hexadecimal, of the
+compact JSON `{"media", "raw", "lens", "upright", "shown", "models"}` of the version, in that
+order: the digest of the identity of the media that it starts from, its camera raw settings and
+its lens corrections (or `null`), how the media puts the picture upright (`[quarters, mirror]`,
+quarter turns clockwise and 1 for a mirror), how the Transform of the lens is turned (the media's
+turns, then the frame's turns and flips, as `[quarters, mirror]`) where the lens has a Transform
+that is not the identity (else `null`), and the versions of the models of an analysis by their
+ids. Whatever moves the pixels of the picture gives it another key.
+
+### Selections of photos
+
+What is selected of the picture of a version is its `selection`, `{"mask": hash}`: a set of `r8`
+of the picture's size, 255 selected, in pixels of the picture (see Layers of photos), or none.
+`photo.select` makes a new one of a shape and of the selection that the version has, as the
+selection tools of Photoshop do, and sets it with one `set_photo_selection`, one step (none where
+nothing changes); a selection of nothing is none (`null`):
+
+```
+photo.select {"photo", "shape", "mode"?: "replace" | "add" | "subtract" | "intersect" (replace), "feather"?: 0, "antialias"?: true, "revision"?}
+  → {"revision", "empty": true | false, "bounds": [x, y, width, height] | null}       (output pixels)
+shape (by "kind"):
+  {"kind": "rect", "x", "y", "width", "height"}        output pixels
+  {"kind": "ellipse", "x", "y", "width", "height"}     output pixels
+  {"kind": "polygon", "points": [[x, y], ...]}          output pixels, 3 to 100 000 points
+  {"kind": "wand", "x", "y", "tolerance"?: 32, "contiguous"?: true, "all_layers"?: true, "layer"?: id}
+  {"kind": "range", "qualifier": qualifier}            the qualifier of a corrector, on the photo shown
+  {"kind": "all"} | {"kind": "none"} | {"kind": "invert"}
+  {"kind": "layer", "layer": id, "of": "mask" | "alpha"}
+  {"kind": "modify", "by": "expand" | "contract" | "feather" | "smooth", "px"}
+```
+
+A shape is in pixels of the output (the photo as its frame shows it), taken to the picture
+through the frame and the legs of the reshape layer, made at the picture's size, feathered by
+`feather`, and put together with the selection that the version has: `add` the more of either,
+`subtract` the old where the new leaves it, `intersect` the less. `photo.selection.copy {"photo",
+"layer"?, "merged"?: false, "cut"?: false, "revision"?}` makes the pixels selected of a pixel layer
+(or, `merged`, of everything below the grade layer) a new pixel layer, its tiles written, and
+answers it, `{"layer": layer}`, not added: a client adds it (Layer via Copy) or pastes it into
+another photo; `cut` also clears them from `layer`, one step. A selection is made the mask of a
+layer by `set_layer` with `{"mask": {"pixels": <the selection's mask>}}`.
+
+A rectangle, an ellipse and a polygon are drawn on the picture with 4 × 4 samples a pixel, each of
+their points taken to the picture where the output shows it (an ellipse through as many points as
+half its length in pixels, 64 to 4096; where the legs bend the lines of the output, its edges
+through points 2 pixels apart), so that a rectangle of a straightened photo is a polygon of the
+picture; `"antialias": false` makes their edges, and the wand's, hard at 128. `all` is the whole
+picture. `none` is a mask of nothing, laid as the others are: `replace` and `intersect` leave no
+selection, `add` and `subtract` the selection as it is. `invert` is the inverse of the selection
+(of none, the whole picture), and `modify` the selection changed by `px` pixels: `expand` and
+`contract` by the exact distance from its edge at 128, with an edge of a pixel; `feather` by a
+Gaussian of σ = px / 2; `smooth` by that Gaussian, then cut again at 128 with an edge of a pixel
+(no selection stays none). These two take the selection's place whatever `mode` says, and are
+feathered by `feather` too. `layer` is the mask of a layer (`"of": "mask"`), or the alpha of a
+pixel layer on the picture, through its transform (`"of": "alpha"`).
+
+The wand compares the photo as it is shown, in display values of 8 bits; with `"all_layers":
+false`, the pixels of the pixel layer `layer` alone (of the background where it names none) as they
+lie under the output, made display values. Their alpha is a fourth value, so that what is
+transparent is not like what is black. It compares the output at its own size where it has at most
+64 000 000 pixels, else at the largest power of 2 under that: a pixel is like the one at `x`, `y`
+where none of its values is more than `tolerance` from that one's, `contiguous` keeps the pixels
+joined to it side by side, and `antialias` makes the edge a ramp of a pixel; a point off the photo
+finds nothing. `range` keys the picture below the grade layer as a grade sees it: the photo is
+drawn with one corrector holding `qualifier` in place of the version's grade (the layers above the
+grade layer and the effects left out, the grade layer shown), as Highlight BW shows its key, at the
+size of the output, and the key is the mask. What the wand and the range find in the output is
+taken to the picture: each pixel of the picture takes what the output pixel that it is drawn at
+has, and one that the crop leaves out takes nothing.
+
+The answer's `revision` is the project's after the step, or as it is where nothing changed; `empty`
+says that nothing is selected, and `bounds` is the box, in output pixels within the photo, of what
+is selected (`null` where nothing is, or nothing on the photo). `revision` in the params must be
+the project's revision as the request begins, a change that the engine made of its own since
+counting too (`-32001` `stale_revision`), and a photo whose current version changes while the
+selection is made is refused as `-32001` `stale`, nothing applied.
+Refused as `-32602`: a shape that is none of these (`shape`), a polygon of fewer than 3 or more
+than 100 000 points (`points`), a `feather` or a `px` that is not from 0 to 1000 (`feather`,
+`px`), a layer that is not there (`missing`), the alpha of a layer, or a wand of the pixels of a
+layer, that is not of pixels (`layer`), the mask of a layer that has none (`mask`), and a selection
+or a layer whose pixels are not in the store (`missing_pixels`) or not of their kind
+(`pixels_format`). It draws on the graphics card (`-32004` without one).
+
+`photo.selection.copy` copies a layer in its own pixels, none of them resampled: each is the
+layer's premultiplied colour and alpha times the selection where the layer's transform puts it on
+the picture, and the new layer keeps that transform. A merged copy is the picture below the grade
+layer (everything below it put together; the background where the version has no layers) times
+the selection, with no transform. With no selection the whole is copied. The new layer has no id
+(`add_layer` gives it one) and no name, is Normal, opaque, shown and not locked, has no mask, and
+is `generated` where what it was copied from was (the layer; of a merged copy, the version or a
+shown layer below the grade layer). `cut` sets the layer's pixels to each times what is not
+selected, by one `set_layer`, one step, and the answer then has its `revision`. Refused as
+`-32602`: a copy that names no layer and is not merged, or is merged and names a layer (`layer`),
+a merged copy that is cut (`cut`), a layer that is not of pixels (`layer`), a locked layer cut
+(`layer_locked`), and a copy of nothing (`empty`); `revision` binds it as it binds `photo.select`.
+
+`photo.empty` answers `width` and `height` in the set's own samples (of cell 4, its corners), and
+refuses as `-32602` a `cell` that the format does not take (`rgba16f` 1, `rg16f` 4, `r8` 1 or 4:
+`cell`) and a `fill` other than 0, but 255 of `r8` (`fill`).
+
+### Tools on photos
+
+The tools of the Photo page (brush, eraser, fill, gradient, move, free transform, the selection
+tools, the retouching tools, liquify, AI remove and the tools of beauty) run in the engine, on the
+photo that the timeline monitor shows, so that a stroke follows the pen with no round trip to the
+page: the desktop binds a tool to the pointer of the timeline monitor with `photo.tool`; the
+engine reads the pointer from the view itself (with the pressure and the tilt of a pen), draws
+the brush and its previews as marks over the picture, shows the stroke as it goes from a look
+that it holds aside, and applies the stroke when it ends as one transaction, one step. Only the
+desktop binds a tool, as only it binds a window (`window.bind`).
+
+```
+photo.tool {"photo", "tool": {"kind", "layer"?, "target"?: "pixels" | "mask", "name"?, "options"?}, "revision"?} | {"photo", "tool": null}
+  → {"binding": n | null, "kind": string | null}
+photo.tool.set {"binding", "options"}                 → {}       (the options given changed, the others kept)
+photo.tool.action {"binding", "action": "cancel" | "commit" | "clear_source" | "reset"}  → {"phase"}
+notification photo.tool.state {"binding", "photo", "kind", "phase": "idle" | "stroke" | "committing" | "done" | "refused" | "ended",
+  "revision"?, "reason"?, "layer"?, "source"?: [x, y], "selection"?: true | false, "face"?: id, "job"?: id}
+```
+
+`layer` is the layer that a tool works on, `target` its pixels or its mask for the brush, the
+eraser, the fill and the gradient, and `name` the name of a layer that the tool makes, in the
+language of the page (else `Retouch`, `Liquify` or `Layer`). A tool is let go with `tool: null`,
+when the connection that bound it ends, when another photo is shown (`ended`, reason `photo`),
+and when its pointer is taken (by `view.pointer`, `window.bind` or the view going: reason
+`pointer`); a stroke under way is then cancelled. A commit that finds the version, or the layer
+that it changes, no longer as its stroke began is refused (`refused`, reason `stale`), and nothing
+is applied. `job` names a job that a tool started (see Jobs on photos).
+
+| kind | works on | does |
+|---|---|---|
+| `brush` | the pixels of a pixel layer, or the mask of a layer that is not the grade layer | paints dabs of a round brush, by its size, hardness, flow and opacity and the pressure of the pen; on a layer without a mask, the first stroke starts from one that shows everything |
+| `eraser` | as the brush | lowers the alpha, or paints the mask black |
+| `fill` | as the brush | fills the region like the point clicked, within the selection |
+| `gradient` | as the brush | paints a linear or a radial gradient, within the selection |
+| `move` | a pixel layer | moves it, by its transform |
+| `transform` | a pixel layer | scales, turns and moves it by its handles |
+| `marquee` | the selection | a rectangle or an ellipse |
+| `lasso` | the selection | a freehand or a polygonal outline |
+| `wand` | the selection | the region like the point clicked |
+| `heal` | the Retouch layer | paints what is sampled from a source, blended into its place |
+| `spot_heal` | the Retouch layer | fills what it is painted over from what is about it |
+| `clone` | the Retouch layer | paints what is sampled from a source as it is |
+| `patch` | the Retouch layer | moves a region over another, blended |
+| `red_eye` | the Retouch layer | takes the red out of pupils |
+| `remove` | the Retouch layer | paints what is to be removed, which the job `remove` fills by AI |
+| `liquify` | the topmost liquify layer, made where there is none | pushes, twirls, puckers, bloats, smooths and reconstructs the field, and freezes and thaws it |
+| `blemish` | the beauty layer, made where there is none | adds a spot to heal, or takes one away |
+| `ai_select` | the selection | the object or the sky at the point clicked, or the object in the box dragged, selected by AI (the jobs `object` and `sky`) |
+| `faces` | nothing: it shows | draws the faces found and the spots of the beauty layer, and tells the face clicked (`face`) |
+
+The Retouch layer is the layer given where it is a pixel layer that is not locked; else the
+topmost pixel layer marked `retouch` below the grade layer; else a new one, made with the first
+stroke where a layer of its kind goes (see Layers of photos).
+
+**Binding a tool.** `photo.tool` answers `{"binding", "kind"}`: the binding is a number that the
+engine gives (counted from 1 while it runs), kept with the connection that bound it, its photo and
+its kind. The photo must be the one that the timeline monitor shows, and the project at
+`revision` where it is given (else `-32001`, reason `photo` or `stale`). The pointer of the
+timeline monitor is taken for the connection as `view.pointer` takes it, with the cursor `none`
+for the tools that draw a ring (`brush`, `eraser`, `heal`, `spot_heal`, `clone`, `remove`,
+`liquify`, `blemish`), `move` for `move` and `transform`, and `crosshair` for the others. A
+connection binds one tool at a time: binding again ends the one before (`ended`, reason
+`binding`). `{"tool": null}` answers `{"binding": null, "kind": null}`, ends the connection's tool
+(reason `unbound`) and lets go of the pointer that the engine took for it, where it is still the
+connection's; a tool whose connection ends is unbound too (reason `connection`). `photo.tool.set`
+and `photo.tool.action` name a binding of the connection (else `-32001`, reason `binding`);
+`photo.tool.action` answers the tool's phase. Refusals are `-32001` with `data.reason`: `desktop`
+(a client that is not the desktop, or an engine that draws in no window), `photo`, `stale`,
+`binding`, `pointer` (the pointer was taken by another as the tool was bound), `failed` (the
+photo monitor has stopped), `draw` (the photo shown cannot be read, or there is no card),
+`not_yet` (a tool that is not there yet), and the tool's own reasons (`layer`: no layer given, or
+none of that id; `layer_kind`; `layer_locked`; `options`: an option that the tool does not take,
+or out of its bounds; `missing_pixels`); a kind that is no tool is `-32602`, reason `kind`.
+
+**The state of a tool.** Beside what the photo monitor tells (`idle`, `stroke`, `ended`), the
+engine tells `committing` as a stroke's commit begins; `done` with `revision` once its transaction
+is applied (the revision as it was, where the stroke changed nothing); `refused` with `reason`
+and `message` where nothing is applied (`stale`, `missing_pixels`, `pixels_format`,
+`pixels_size`, `layer_locked`, `layer_media`, `apply` for any other refusal of the transaction,
+`failed`); and `idle` with `job` once a job that a tool asks for is queued for the connection
+(`refused`, its reason, where it is not). The commits of a binding are applied one after another,
+in the order of their strokes.
+
+**The brush and the eraser.** Their options, each changed alone by `photo.tool.set`:
+
+| option | default | bounds |
+|---|---|---|
+| `size` | 40 | 1 to 5000 pixels of the picture: the diameter |
+| `hardness` | 0.8; 0.5 on a mask | 0 to 1: the share of the radius covered wholly |
+| `opacity` | 1 | 0 to 1: the most that a stroke covers |
+| `flow` | 1 | 0 to 1: what each dab adds |
+| `spacing` | 0.25 | 0.01 to 10: the distance between dabs, as a share of the size |
+| `pressure_size` | `true` | the pressure of a pen makes the dabs smaller (to a twentieth of the radius) |
+| `pressure_opacity` | `false` | the pressure of a pen makes the dabs lighter |
+| `colour` | `[0, 0, 0]` | sRGB, each 0 to 1; of a mask, its luma (black hides, white shows); the eraser has none |
+| `smoothing` | 0.1 | 0 to 1: how much the points of the pointer are smoothed |
+
+The points of a stroke are smoothed by a moving average of weight `1 − smoothing`, and dabs are
+put along the smoothed line every `spacing · size` pixels (at least half a pixel), the first where
+the stroke begins, each with the pressure there. A dab covers a pixel wholly within `hardness` of
+its radius, nothing beyond its radius, and between them by a smoothstep; its alpha is the flow
+times what it covers, which a stroke buffer accumulates (`S ← S + a·(1 − S)`), and the stroke is
+laid once, at `opacity · S`, over the layer as it was when the stroke began: the brush's colour
+(linear Rec.2020) laid Normal over the pixels, the eraser lowering them, or on a mask the colour's
+luma, or 0 for the eraser, laid on its value. A pixel layer that does not hold the whole picture
+is grown to hold it as its first stroke begins, by whole tiles to its left and top (its
+`transform` moved with them, so that nothing moves on the picture). The first stroke on the mask
+of a layer that has none starts from a mask of 255 of the picture's size (Reveal All), and its
+commit sets it. Each stroke is one `set_layer` of the layer's content or mask, applied as one
+transaction once the stroke ends (one step to undo); Esc (`cancel`) drops it and applies nothing.
+A stroke begun before the one before it has been applied is laid on that one, and is applied
+after it. The ring of the brush, and the ring of its hardness within it, are drawn about the
+pointer.
+
+### Jobs on photos
+
+Heavy work on a photo (merging and flattening layers, content-aware fill, selections and removal
+by AI, Super Resolution, the analysis of faces, one-click beauty, Upright) is a job: asked with
+`photo.job`, run one at a time in the order asked, told by `photo.job.progress` and
+`photo.job.finished` to the connection that asked, and cancelled by `photo.job.cancel` or when that
+connection ends, which stops a running inference too. What a job changes is applied at its end as
+one transaction, one step to undo (none where it changes nothing or fails), once it has checked
+that what it read (the version, the selection, the layer that it changes) is as it was; else it
+fails with the reason `stale`, and nothing is applied.
+
+```
+photo.job {"photo", "job": {"kind", ...}, "revision"?, "name"?} → {"job": "pj3"}
+photo.job.cancel {"job"} → {}
+notification photo.job.progress {"job", "photo", "kind", "stage", "share"}
+notification photo.job.finished {"job", "photo", "kind", "outcome": "done" | "cancelled" | "failed", "revision"?, "reason"?, "message"?, "result"?}
+```
+
+`progress` begins with the stage `queued`, and `share` goes from 0 to 1. `name` is the name of a
+layer that the job makes, in the language of the one who asked. A kind that needs a model that is
+not installed fails at once with the reason `model` and `"result": {"model": id}` (see Inference).
+
+| kind | fields | does | result |
+|---|---|---|---|
+| `merge` | `layer` | merges `layer` into the layer below it, a pixel layer that is not locked on the same side of the grade layer: the lower's pixels become those of the upper done to them, and the upper is taken away | `{layer}` |
+| `flatten` | `discard_hidden?` (true) | the layers shown below the grade layer become one pixel layer, `Flattened`, at the bottom; those above it are kept | `{layer}` |
+| `fill` | — | content-aware fill of the selection, into the Retouch layer | `{layer}` |
+| `subject` | `mode?` | selects the subject | `{empty}` |
+| `people` | `parts?: ["person", "face_skin", "body_skin", "hair", "clothes", "others", "background"]` (`person`), `mode?` | selects people, or those parts of them | `{empty}` |
+| `object` | `points: [[x, y], ...]` (output pixels), `box?: [x, y, width, height]`, `mode?` | selects the object at the points or in the box | `{empty}` |
+| `sky` | `point?: [x, y]`, `mode?` | selects the sky | `{empty}` |
+| `remove` | `mask?: hash` (the selection where it is left out), or `point?: [x, y]` (output pixels: the object there) | fills what is removed by AI into the Retouch layer, marked `generated`, its seams blended | `{layer}` |
+| `upscale` | `factor: 2 \| 4` | Super Resolution: a new still of the picture of the version made larger by AI, new media, and a new version that starts from it, marked `generated`, made the current one; a side longer than 16384 pixels is refused before anything runs (`too_large`, `"result": {"most_factor"}`) | `{version, media}` |
+| `analyze` | `force?` | the analysis of the faces and the people of the current version (see Beauty of photos), kept by its picture unless `force` | `{analysis, faces, people}` |
+| `beauty` | `style`, `strength?` (1), `deform?` (true), `faces?` | one-click beauty (see Beauty of photos) | `{layers, faces: [{face, items}]}` |
+| `skin` | `strength?` (0.35) | AI skin smoothing: a smoothing layer masked to the skin of the faces and the bodies found | `{layer}` |
+| `blemishes` | — | finds the blemishes of the faces, into the beauty layer, made where there is none | `{spots}` |
+| `upright` | `mode: "auto" \| "level" \| "vertical" \| "full"` | the Transform of the lens corrections set from the lines found (see Lens corrections) | `{transform}` |
+
+**Jobs on photos, as the engine runs them.** A job is named `pj` and a number, of the session of
+the engine, never of the project. `photo.job` refuses a `photo` that is not there (`-32602`
+`missing`), a `revision` that the project is no longer at (`stale_revision`), and a job of no kind
+of the table, or whose fields are no object (`-32602` `{"reason": "job_kind"}`); it answers every
+other at once, before anything is told of the job. A kind is given the fields of its job as they
+were asked, `kind` among them. A `result` may name a layer that the changes of its job add by the
+`$name` that they give it (see Names of a transaction): the id that the engine gave the layer is
+told in its place. A job whose changes change nothing ends `done` with no `revision`; one whose
+changes the project refuses ends `failed` with the reason `refused` and the refusal in `result`;
+one that breaks down ends `failed` with the reason `failed`; a kind that is not built yet fails
+with the reason `not_yet`, as a method that is not built yet is refused
+(`-32601`, `{"reason": "not_yet"}`). A job that ends `cancelled` has the reason `cancelled`, and
+nothing of it is applied. `photo.job.cancel` ends a job that waits at once; of a job that ended
+already it answers `{}`, and a job that was never asked is refused (`-32602` `missing`). As a
+connection ends, the job that it asked that runs is cancelled and those that wait are let go,
+told to nobody. The engine's own jobs are asked by none and told to nobody, one of a photo and
+its fields at a time, what they change the engine's own; and no job starts while the garbage of
+the pixel store is collected.
+
+### Effects of photos
+
+A version of a photo may hold `effects`, its effects and detail, as Lightroom's Detail panel
+(sharpening and noise reduction) and its Effects panel (the vignetting after the crop, and the
+grain) have them (`crates/model/src/photo_effects.rs`; drawn by
+`crates/compose/src/photo_effects.rs`). It is written only where it is set, each group only where
+it is set, and a version without it is drawn to the bit as before, one of camera raw too (no
+default of its own is applied).
+`set_photo_effects {"photo", "effects"}` sets it on the current version, whole, or takes it away
+(`null`, or effects of no group); out of its ranges it is refused (`out_of_range` `effects`).
+
+```
+"effects": {
+  "sharpen": {"amount": 0.4, "radius": 1.0, "detail": 0.25, "masking": 0.0},
+  "noise": {"luminance": 0.0, "luminance_detail": 0.5, "luminance_contrast": 0.0, "color": 0.25, "color_detail": 0.5, "color_smoothness": 0.5},
+  "vignette": {"style": "highlight_priority", "amount": 0.0, "midpoint": 0.5, "roundness": 0.0, "feather": 0.5, "highlights": 0.0},
+  "grain": {"amount": 0.0, "size": 0.25, "roughness": 0.5}
+}
+```
+
+- `sharpen`: `amount` 0 to 1.5 (Lightroom's 0 to 150), `radius` 0.5 to 3 pixels of the output,
+  `detail` and `masking` 0 to 1.
+- `noise`: each 0 to 1 (Lightroom's 0 to 100).
+- `vignette`: `style` `highlight_priority`, `color_priority` or `paint_overlay`; `amount` −1 to 1
+  (darker below 0), `midpoint`, `feather` and `highlights` 0 to 1, `roundness` −1 to 1.
+- `grain`: `amount`, `size` and `roughness` 0 to 1.
+
+The values above are those that a group starts from when the Effects tab first sets it,
+Lightroom's. Sharpening and noise reduction are done before the grade, and the vignette (after
+the crop) and the grain after it, as Lightroom orders its panels.
+
+The Effects tab of the Photo page shows Sharpening (Amount 0 to 150, Radius 0.5 to 3, Detail and
+Masking), Noise Reduction (Luminance with its Detail and Contrast, Color with its Detail and
+Smoothness), Post-Crop Vignetting (its Style; Amount and Roundness −100 to 100, Midpoint, Feather
+and Highlights) and Grain (Amount, Size and Roughness), the others 0 to 100: Lightroom's values
+over the engine's. A group that a version does not set shows the values that it starts from, and
+the first change of one of its sliders sets it from them. Each change is `set_photo_effects` of
+the effects whole, to each photo chosen with its own effects otherwise as they were; a drag, or a
+run of keys, sends it again and again in a gesture, one step to undo. Reset sets the effects of
+the photos chosen that have some to `null`.
+
+### Beauty of photos
+
+The beauty of a photo is two layers of its stack (see Layers of photos), below any liquify layer
+of one's own: a **beauty layer** (`"kind": "beauty"`: smoothing, brighter skin, bright eyes, white
+teeth and blemishes healed) at the bottom, and a **reshape layer** (`"kind": "reshape"`: the eyes,
+the face, the chin, the body and the legs) right above it; one of each at most (`layer_unique`).
+Both work from an **analysis** of the picture of the version (`crates/model/src/photo_analysis.rs`):
+the faces found (`f1` the widest), each with the 478 points of its mesh, its pose and its width,
+the people (`b1` the largest) with the 33 points of their pose and their masks, and the parts of
+the picture (skin, hair, clothes, background), kept as a side file of the pixel store by the key
+of the picture (its media, how its camera raw is developed, its lens corrections and how they
+are turned), so that another version of the same picture uses it again.
+
+```
+{"kind": "beauty", "analysis"?: hash, "style"?: "natural" | "refined", "strength"?: 1.0,
+ "smoothing": 0.35, "texture": 1.0, "brighten": 0.15, "eyes": 0.25, "teeth": 0.3, "blemishes": "off" | "red" | "red_and_dark", "moles"?: true,
+ "edited"?: ["smoothing", "texture", "brighten", "eyes", "teeth", "blemishes"],
+ "faces"?: [{"face": "f1", "off"?: true, "smoothing"?, "brighten"?, "eyes"?, "teeth"?}, ...],
+ "spots"?: [{"x", "y", "radius"}, ...], "rejected"?: [{"x", "y", "radius"}, ...]}
+{"kind": "reshape", "analysis"?: hash, "style"?, "strength"?: 1.0, "eyes": 0.2, "face": 0.2, "chin": 0.0, "body": 0.0, "legs": 0.0,
+ "protect"?: 1, "all_faces"?: true, "person"?: "b1", "band"?: [y0, y1], "edited"?: ["eyes", "face", "chin", "body", "legs"],
+ "faces"?: [{"face": "f1", "off"?: true, "eyes"?, "face_slim"?, "chin"?}, ...]}
+```
+
+Of a beauty layer, `smoothing` is 0 to 0.85, `texture` 0.8 to 1, `brighten` 0 to 0.6, `eyes` and
+`teeth` 0 to 0.8 (`out_of_range` `beauty`); of a reshape layer, `eyes`, `face`, `body` and `legs`
+0 to 1 and `chin` −1 to 1, `protect` the protection of the background of the body, 1 or 2 (2,
+which is not written) (`out_of_range` `reshape`). `strength` is the strength of the style, 1 where
+it is not written; the items in `edited` were set by hand, and a change of the style or of the
+strength keeps them; a face of `faces` has its own values, or none (`off`); `all_faces` reshapes
+every face, not only the subjects (at least 0.4 as wide as the widest). The legs of a shown
+reshape layer stretch the rows of its `band` of the upright picture and so make the picture
+taller, by `round(0.12 × legs × (y1 − y0))` rows at its bottom, after the layers below the grade
+layer; `band` and `person` are written by whoever sets `legs` or `person`, from the `band` of
+`photo.analysis`'s `people`, never by the engine on its own, so that what a frame is checked
+against is the same at every undo and redo.
+
+A beauty or reshape layer whose analysis is none, or of another picture, draws nothing of its own
+(the legs stretch on). The engine then analyses the picture itself (the job `analyze`, asked by
+none and told to nobody) and puts the analysis into those layers as a change of its own that is
+no step, as it fills in the streams of media; a client never takes an analysis away (`set_layer`
+of a content without one keeps the layer's). `photo.analysis {"photo"}` answers the analysis of
+the current version as it is kept, and makes none (`"analysed": false` where there is none): its
+`faces` (`id`, `rect` in output pixels, `width`, `score`, `subject`, `yaw`, `pitch`, `roll`), its
+`people` (`id`, `rect`, `score`, and `band`, the rows that the legs of that person are stretched
+over), and, of the reshape layer, `reshape.bent` (the straight lines of the background that the
+reshaping of the body bends) and `reshape.legs_faces` (the faces of other people inside the band
+of the legs). The job `beauty` (see Jobs on photos) sets the beauty layer and, where `deform`,
+the reshape layer of the face, of a style (`natural` or `refined`) at a strength, the items set
+by hand kept: it touches the faces alone, never the body or the legs. Copied settings carry the
+beauty and the reshaping only where they are chosen (see Copying the settings of photos); presets
+carry neither.
+
+### The agent's look at photos
+
+The agent sees a photo as the Photo page shows it, at its own pixels where it asks:
+`photo.look {"photo", "area"?: {"x", "y", "width", "height"}, "scale"?, "bits"?: 16 | 8, "version"?}`
+draws a part of the current version (or of the version `version`) as it is shown, `area` in pixels
+of the output (the whole where it is left out), at `scale` (1 with an area, else the whole fitted
+to 1024), at most 2048 × 2048, and answers it as a PNG of R'G'B' of 16 bits a channel (8 with
+`"bits": 8`), base64, with its `width` and `height`, the `area` and the `scale` drawn, and for
+each channel the least, the mean and the most of its values and the shares clipped to black and
+to white (`stats`). `photos.list {"album"?, "offset"?: 0, "limit"?: 100}` (at most 500) lists the
+albums of the project as a tree and its photos by pages, each with its file, its size, its
+rating, its flag and its label, its versions, how many layers it has, whether it was edited and
+whether it has a selection. Neither changes the project.
+
+## Inference
+
+The selections, the removal and Super Resolution by AI, and the analysis of faces and people run
+models with ONNX Runtime in the engine (`crates/infer`), loaded as a library when it is first
+wanted: the runtime of the processor that the app ships (`onnxruntime/onnxruntime.dll` beside
+the engine), or that of DirectML for the graphics card, which is downloaded when it is asked for.
+The device wanted is kept for the user, and takes the next start where another runtime is loaded
+already.
+The engine starts as ever with no runtime: what needs one says why it cannot run, and `ai.models`
+tells it. The models, and the licence files that go with each, are downloaded when a feature first
+needs them, by the desktop's main process, from the hosts that the registry names, each file
+checked by its SHA-256, into the user's folder of AI (`%LOCALAPPDATA%\Columbina` on Windows,
+`COLUMBINA_AI_HOME` for tests), or taken in by hand; the engine has no client of the web, and only
+names files and paths. An entry of the registry that holds a file of no SHA-256 cannot be
+downloaded (its state is `unpinned`), only imported.
+
+```
+ai.models {} → {"runtime": {"available", "device", "wanted", "loaded": {"version", "device"} | null, "cpu": {"path", "version"} | null,
+                "gpu": {"installed", "version"}, "problem"?, "memory": {"models", "card"?: {"used", "budget"}}},
+                "runtimes": [entry + {"state", "files": [{..., "path", "part", "state"}]}],
+                "models": [entry + {"state": "missing" | "installed" | "imported" | "corrupt" | "unpinned" | "partial", "loaded", "files": [...]}]}
+ai.configure {"device": "cpu" | "gpu"} → {"device", "restart"}
+ai.import {"model", "path"} → {"state"}        (the main process only: the path chosen in the system's dialog)
+ai.remove {"model"} → {"state"}                 (its files deleted, its sessions let go)
+ai.verify {"model"} → {"state"}                 (after the main process put a download in place)
+notification ai.changed {}
+```
+
+`model` names a model or a runtime by its id; `path` and `part` are absolute paths under the
+folder of AI, the only place where the main process writes. An entry of the registry has its
+`id`, `version`, `title`, `purpose`, `licence`, `notice` (what the model's card asks to be said),
+`source`, `memory` (what it takes when it is loaded) and `files` (each with its `name`, `size`,
+`sha256`, `urls` and `role`, the licence files `"role": "licence"`); a model imported without its
+licence files is told `licence_missing`, and not refused.
+
+**What `ai.models` tells.** It loads nothing: of the processor's library it reads the version
+alone, without keeping it loaded, and it checks each file that is there by its SHA-256, again only
+where the file's size or time of change is not what it was (so the first answer after a model of
+hundreds of megabytes was put in place may take a second or two). A file's `state` is `missing`;
+`partial`, where only its part is there (a download that runs, or one that was let go);
+`installed`, of the SHA-256 that the registry pins; `imported`, of the SHA-256 that its import
+recorded, where the registry pins none; `corrupt`, of another SHA-256, or of another size than the
+registry pins; or `unpinned`, there with nothing to check it against. An entry's `state` is that of
+its files that run, its licence files aside: `corrupt` where one is, `installed` where all are,
+`imported` where all are there and one at least was imported, `partial` where one is a part, else
+`missing`, or `unpinned` where the entry does not pin all its files. An entry whose files that run
+are there and one of whose licence files is not says `"licence_missing": true`; a model says
+whether a session of it is `loaded`. Of `runtime`, `available` is whether a model can run (a library
+is loaded; or the graphics card is wanted and its runtime is installed; or the processor's library
+is there and of 1.24 or later); `device` is where models run, the device loaded or else the one
+that would be; `loaded` is the library that this engine loaded, which it keeps until it ends; `cpu`
+is the processor's library, where it is there; `gpu.installed` is whether the two libraries of the
+DirectML runtime are there and checked. `problem` says why models do not run as wanted:
+`no_runtime` (there is no library of the processor), `old_runtime` (it is older than 1.24),
+`runtime_failed` (it did not load), `gpu_missing` and `gpu_failed` (the graphics card is wanted,
+but its runtime is not installed, or it or DirectML failed: models run on the processor),
+`restart` (another device than the one wanted is loaded); `detail` says it in words, with the
+paths and versions concerned. `memory.models` is what the models loaded are estimated to take,
+`memory.card` what this engine uses of the memory of the graphics card and what the system lets
+it use, where the system tells it.
+
+**Changes.** `ai.configure` keeps the device in `ai.json` of the folder of AI (`{"device": "gpu"}`)
+and answers `"restart": true` where a library of the other device is loaded in this engine already
+(ONNX Runtime is loaded once in a process). `ai.import` takes the file at `path` as the entry's file
+of its name, the case of its letters aside, or, where the entry has one file that runs, as that
+file; it is copied into the entry's folder through its part and checked against the SHA-256 that
+the registry pins, or, where none is pinned, its SHA-256 is recorded in `imported.json` of the
+entry's folder. A file taken in without the entry's licence files is taken in all the same, and its
+answer says `"licence_missing": true`. `ai.remove` lets go of the sessions of a model and deletes
+its files, their parts and its `imported.json`, and its folder where that is then empty.
+`ai.verify` checks the files of an entry again as they are now; a file that is not right is left as
+it is, told `corrupt`, for the desktop to show and remove. Each change is told to every client as
+`ai.changed` before it is answered; `ai.models` changes nothing and tells nothing.
+
+| refused | when |
+|---|---|
+| `-32602` `missing` (`"what": "model"`, `model`) | `model` names nothing of the registry |
+| `-32602` `relative` (`path`) | `ai.import` of a path that is not absolute |
+| `-32602` `not_a_file` (`path`) | `ai.import` of what is not a file |
+| `-32602` `file_name` (`model`, `path`) | `ai.import` of a file named as none of the entry's, where the entry has more than one file that runs |
+| `-32001` `desktop` | `ai.import` of a client that is not the desktop, whose main process calls it with the file chosen in the dialog of the system |
+| `-32001` `sha256` (`model`) | `ai.import` of a file of another SHA-256 than the one pinned: it is deleted, and nothing is kept |
+| `-32001` `loaded` (`model`) | `ai.import` or `ai.remove` of the runtime that this engine loaded: it is changed after the engine restarts |
+| `-32002` `ai_folder` (`model` or `path`) | a file of the folder of AI cannot be read or written, as the system's `message` says |
 
 ## The transport
 
@@ -4894,6 +5688,7 @@ each of its versions, apart from any timeline. An operation names one with a `gr
 {"level": "post_clip", "group": "k7"}
 {"level": "timeline", "timeline": "t1"}
 {"level": "photo", "photo": "p12"}
+{"level": "layer", "photo": "p12", "layer": "y30"}
 ```
 
 The `photo` level is the grade of the current version of the photo. Every operation and edit
@@ -4901,6 +5696,25 @@ of grades takes it as it takes the others (`copy_grade`, `append_node_graph`, `p
 `still.apply`, window presets and `grade.export_lut` too), but for what a photo cannot have: it
 has no frames, so a setting of its grade takes no keys and none of its windows is tracked (see
 Photos, Refusals).
+
+The `layer` level is the grade of the adjustment layer `layer` of the current version of the
+photo (see Layers of photos), which is done to what is below that layer. Every operation of
+grades (`add_node`, `remove_node`, `set_node`, `set_grade`, `connect`, `disconnect`, …) and every
+edit takes it as it takes the `photo` level, with what a photo's grade has and has not: no keys
+(`photo_keys`), no tracked window, and a node of the Photo tab that keeps its place first. A
+photo that is not there is `missing` `photo`, a current version that is not one of its versions
+`out_of_range` `versions`, a layer that is not there `missing` `layer`, one that is not an
+adjustment layer `out_of_range` `layer_grade`, and a locked one refuses every change of its grade
+(`layer_locked`). `grade.export_lut`, `still.apply`, `grade.append_node` and the window presets
+read it as they read a photo's: `grade.export_lut` refuses a photo or a layer that is not there
+as `-32602` `{"reason": "missing", "photo" | "layer"}`, and a current version that is not there
+or a layer that is not an adjustment layer as `-32602` with the model's `out_of_range` as its
+data; the others refuse as the operations do (`-32001`). The monitor's Highlight and Live
+Preview, and `view.sample` and `scopes.statistics` at one of its nodes, which show and measure
+the grade of the version itself, refuse it (`-32602`, `{"reason": "layer"}`); tracking a window
+of its grade is `untrackable`, and `window.bind`, a `frame` of `luts.preview` and a node of a
+timeline's frame drawn off screen are `photo_not_drawn`, as for the grade of a photo (see Photos,
+Refusals).
 
 A **group** is `{id, name, pre, post}` (`pre`/`post` are grades; `name` at most 100
 characters). A clip is in at most one group, named by its `group`; a group that a clip is in
@@ -7665,8 +8479,10 @@ real ids. For example:
 → in a new project, `"names": {"$c": "c2", "$t": "t1", "$v": "V1"}`.
 
 - Names may bind media, bins, timelines, tracks, clips, transitions, cues, nodes and groups (see
-  Grades), the nodes of a composition (see Compositions), photos (each of `add_photos`) and
-  albums (`add_album`, see Photos), including those
+  Grades), the nodes of a composition (see Compositions), photos (each of `add_photos`),
+  albums (`add_album`, see Photos) and the layers of a photo (`add_layer`, named by the `layer`
+  of `remove_layer`, `set_layer`, `move_layer`, a `layer` target of a grade and
+  `set_photo_basic`; see Layers of photos), including those
   inside an added timeline or track. A name can be referenced only by a **later input entry**,
   not elsewhere inside the same added object.
 - A clip's `link` (including `set_clip.link`) may declare a new `$group` on its first use. Later
@@ -7720,7 +8536,7 @@ real ids. For example:
 | `window_presets.changed` | `{}`: the window presets were changed; call `window_presets.list` again (see Window presets) |
 | `photo_presets.changed` | `{}`: the presets of the Photo page were changed; call `photo_presets.list` again (see Presets of the Photo page) |
 | `audio_presets.changed` | `{}`: the audio presets were changed; call `audio_presets.list` again (see Audio user presets) |
-| `view.pointer` | `{"monitor", "kind": "down" \| "move" \| "wheel" \| "up" \| "cancel", "button", "buttons", "delta", "clicks", "middle_moved", "x", "y", "inside", "window": {"x", "y"}, "shift", "ctrl", "alt"}`: what the pointer did on a view that takes it, to the connection that asked only (see Samples and the pointer) |
+| `view.pointer` | `{"monitor", "kind": "down" \| "move" \| "wheel" \| "up" \| "cancel", "button", "buttons", "delta", "clicks", "middle_moved", "x", "y", "inside", "window": {"x", "y"}, "shift", "ctrl", "alt", "pen": {"pressure", "tilt", "eraser", "barrel"} \| null}`: what the pointer did on a view that takes it, to the connection that asked only (see Samples and the pointer) |
 | `window.state` | `{binding,capture,sequence,phase,reason,selected,event,revision,keys,selected_points}`: owner-only arming, armed, refused and ended states (see Circular and Gradient Window controls) |
 | `window.unbound` | `{binding,sequence,revision,reason:"project_changed"}`: original-owner-only retirement when a project change invalidates the binding, even without capture |
 | `window.points` | `{binding,sequence,revision,selected_points:[]}`: owner-only, when a project change drops the selected Curve's point selection (see Curve Window controls) |
@@ -7729,6 +8545,10 @@ real ids. For example:
 | `automation.written` | `{"timeline", "punch", "lanes", "revision", "failed": [...]}`: a pass of the recording of automation, or a Punch In, written, to every connection (see Recording automation) |
 | `audio.analysis` | `{job, state: "running", done, total}` (seconds of sound measured, at most 4 a second), then `{job, state: "done", method, ...}`, `{job, state: "failed", message}` or `{job, state: "cancelled"}`: how an `audio.analyze`, `audio.normalize`, `audio.level_profile`, `audio.level_match` or `audio.noise_learn` goes and ends, to every connection (see Meters, loudness and the analysis of sound) |
 | `sync.analysis` | `{job, state: "running", read, files, matched, pairs, done, total}` (at most 4 a second), then `{job, state: "done", method, ...}`, `{job, state: "failed", message, ...}` or `{job, state: "cancelled"}`: how a sync by sound of `multicam.create`, `timeline.auto_align` or `media.auto_sync_audio` goes and ends, to every connection (see Sync by sound as a job) |
+| `photo.tool.state` | `{"binding", "photo", "kind", "phase": "idle" \| "stroke" \| "committing" \| "done" \| "refused" \| "ended", "revision"?, "reason"?, "layer"?, "source"?: [x, y], "selection"?: true \| false, "face"?: "f1", "job"?: "pj3"}`: how a tool of the Photo page that is bound stands, to the connection that bound it only (see Tools on photos) |
+| `photo.job.progress` | `{"job", "photo", "kind", "stage", "share"}`: how a job on a photo goes, from its stage `queued`, `share` 0 to 1, to the connection that asked it (see Jobs on photos) |
+| `photo.job.finished` | `{"job", "photo", "kind", "outcome": "done" \| "cancelled" \| "failed", "revision"?, "reason"?, "message"?, "result"?}`: how a job on a photo ended, to the connection that asked it (see Jobs on photos) |
+| `ai.changed` | `{}`: what `ai.models` answers has changed; call it again (see Inference) |
 
 - `by` is the kind of the client that asked (for an undo or a redo, the one that asked for
   that); `made_by` is the kind of the client that made the transaction (for an undo or a redo,
@@ -9523,7 +10343,8 @@ does not use them is written as it was, to the byte:
   engine finds the clip heavy; in User mode where it has a composition and
   `user_fusion_effects` is on). Render Cache Color Output (default `false`): the frames that
   the clip lies over are cached as the timeline shows them after every layer, before the grade
-  of the timeline. The marks decide no pixel and are in no key of the cache.
+  of the timeline. The marks decide no pixel, and are in no key of the cache, but where they
+  turn a clip's intermediate picture on or off (below).
 - `cache` of the project: `{"mode"?: "off" | "smart" | "user", "format"?: "lossless" |
   "lossy", "user_transitions"?: false, "user_composites"?: false, "user_fusion_effects"?:
   true}`, the defaults shown (`smart`, `lossless`). `lossy` entries are of the player only: an
@@ -9537,11 +10358,31 @@ does not use them is written as it was, to the byte:
 A client that applies one to its copy writes `cache` as the engine does: without the marks and
 the settings that are their defaults, and not at all where nothing is left.
 
+**Drawn through an intermediate picture.** A clip of media retimed by Optical Flow
+(`retime_process` `optical_flow`), or of camera raw (its media has `read_by`, or the codec of
+its picture is `prores_raw`, `cinemadng` or `camera_raw`, which the engine develops itself:
+what the project holds, whatever plugins are installed), that has no composition and no
+stabilizer with its analysis, has no picture of its source drawn by itself for the cache to
+keep. Where the mode is not `off` and the clip's `fusion_output` asks for it to be cached
+(`on`, or `auto` in `smart` mode), it is drawn through one: its source is drawn alone, as the
+source of a composition is (its two pictures moved along their flows, or its camera raw
+developed), and laid as what comes out of a composition is. The route is the project's alone,
+so that the timeline monitor and an export draw such a clip alike, whether a picture of it is
+cached or not; its pixels are a little apart from those of the same clip drawn directly, which
+it is where it is marked `off` or the mode is `off`, as before. Whether a clip is drawn so is in
+its keys: a change of the mode or of a mark that turns it on or off asks for other entries
+(Frame Blend is never drawn so). The entries of a clip of camera raw are of its whole size,
+developed as an export develops it, with the settings in force (the clip's, over its media's,
+over the project's for the source that reads it) in their keys; the timeline monitor, which
+develops camera raw at the size that it shows, draws from them and never writes them: they
+are made in the background, or by `cache.render` (below).
+
 **An export** reads the cache only where `render.start` asks for it (`use_render_cache`,
 Use render cached images of the Deliver page; default `false`), and never writes it. It is of
 the picture: an export of the sound alone (`video: null`) that asks for it is refused. It reads
-the pictures of clips that come out of a composition, of entries kept lossless (never `lossy`
-ones) whose keys are those of its frames, and only of a film at the rate of its timeline; it
+the pictures of clips that come out of a composition (their own, or that of a clip drawn
+through an intermediate picture), of entries kept lossless (never `lossy` ones) whose keys are
+those of its frames, and only of a film at the rate of its timeline; it
 does not read spans. An entry that cannot be read is drawn as if it were not there, and goes.
 What it reads is what it would draw: its frames are those of the same export that does not
 read the cache, to the bit.
@@ -9592,11 +10433,13 @@ below 1 GiB or a `free_bytes` above 1 TiB is refused (`-32602`).
 **Filled in the background.** While work done unasked is allowed (above), neither monitor plays
 and no job of the render queue runs, the engine makes the pictures that the cache wants of the
 timeline that the timeline monitor has loaded and that the cache lacks, the nearest the playhead
-first, then outward. It makes them of the clips that have a composition, as the monitor writes
-the frame where playback stops: in `user` mode those marked `on`, and the others where
-`user_fusion_effects` is on; in `smart` mode those marked `on`, and those left `auto` that are
-heavy: whose composition draws a picture of its own (its `MediaOut` does not take its picture
-straight from a `MediaIn`) or whose stabilizer has its analysis, and whose frames take at least
+first, then outward. It makes them of the clips that have a composition, or are drawn through
+an intermediate picture, as the monitor writes the frame where playback stops (and those of
+camera raw, which the monitor does not write): in `user` mode those marked `on`, and the others
+that have a composition where `user_fusion_effects` is on; in `smart` mode those marked `on`,
+and those left `auto` that are heavy: whose composition draws a picture of its own (its
+`MediaOut` does not take its picture straight from a `MediaIn`), whose stabilizer has its
+analysis, or that are drawn through an intermediate picture, and whose frames take at least
 half the length of a frame of the timeline to make (a frame is stored only where it did; a clip
 is judged on its first 3 frames, and taken as heavy at once where the timeline monitor drew a
 frame of it late while playing); never those marked `off`. It draws with a compositor and
@@ -9626,18 +10469,19 @@ clips that the cache wants, as above (a frame of two such clips is red where eit
 picture); `span` is of the frames of the clips marked `color_output`, after every layer (where
 the mode is not `off`). The bands are told whole, and only when they changed, at most every
 250 ms. A render asked for (`cache.render`, Render Cache for the selected clips or between In
-and Out) makes the frames that it names of every clip that has a composition and is not marked
-`off`, whatever the mode, as the user's (deleted for room last); it does not wait for the user to
-stop working nor for the pause, but waits while the window of the studio is not in front
-(`paused`). One runs at a time. Asked with `span` (Render Sequence Cache between In and Out, or
-of the whole timeline), it makes instead the spans of the frames from `from` to the one before
-`to` (from the first frame or to the last where either is left out, of the whole timeline where
-neither is given) that a clip of picture of a track that is on lies over, in their order, whatever
-the mode and the marks: as the background makes those of the clips marked `color_output`,
-always lossless, and as the user's; not of a frame over which a clip of camera raw may be seen.
-The frames so asked for are wanted for the session as those of the clips marked `color_output`
-are: they are banded in `span`, made again in the background where an edit changed them (where
-the mode is not `off`), and not deleted as unused.
+and Out) makes the frames that it names of every clip that comes out of a composition (its
+own, or the one of a clip drawn through an intermediate picture, as the mode and its mark say)
+and is not marked `off`, whatever the mode, as the user's (deleted for room last); it does not
+wait for the user to stop working nor for the pause, but waits while the window of the studio
+is not in front (`paused`). One runs at a time. Asked with `span` (Render Sequence Cache
+between In and Out, or of the whole timeline), it makes instead the spans of the frames from
+`from` to the one before `to` (from the first frame or to the last where either is left out, of
+the whole timeline where neither is given) that a clip of picture of a track that is on lies
+over, in their order, whatever the mode and the marks: as the background makes those of the
+clips marked `color_output`, always lossless, and as the user's; not of a frame over which a
+clip of camera raw may be seen. The frames so asked for are wanted for the session as those of
+the clips marked `color_output` are: they are banded in `span`, made again in the background
+where an edit changed them (where the mode is not `off`), and not deleted as unused.
 
 | method | params |
 |---|---|
@@ -9647,7 +10491,7 @@ the mode is not `off`), and not deleted as unused.
 | method | params | result |
 |---|---|---|
 | `cache.bands` | none | what `cache.changed` told last, or `null` |
-| `cache.render` | `{"clips"?: ["c1"], "from"?: 0, "to"?: 100, "span"?: false}` (the clips, the frames from `from` to the one before `to`, or both; every clip that has a composition where neither is given; with `span`, the spans of the frames, and no `clips`) | what `cache.progress` tells of the render started; refused (`-32001`) while one asked for before is not over, or where the cache of the project could not be opened; `-32602` where `to` is not after `from`, or of `span` with `clips` |
+| `cache.render` | `{"clips"?: ["c1"], "from"?: 0, "to"?: 100, "span"?: false}` (the clips, the frames from `from` to the one before `to`, or both; every clip that comes out of a composition where neither is given; with `span`, the spans of the frames, and no `clips`) | what `cache.progress` tells of the render started; refused (`-32001`) while one asked for before is not over, or where the cache of the project could not be opened; `-32602` where `to` is not after `from`, or of `span` with `clips` |
 | `cache.cancel` | `{"job": "cache-1"}` | as `cache.progress`, `cancelled`; the frame being made is dropped. `-32602` of a render not known |
 
 ## The protocol of plugins

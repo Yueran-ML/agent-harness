@@ -1,0 +1,35 @@
+[package]
+name = "columbina-infer"
+edition.workspace = true
+license.workspace = true
+version.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+# ONNX Runtime, loaded when a model first runs and never before (`load-dynamic`): the CPU
+# library shipped beside the engine, or the DirectML one downloaded on demand, so that the engine
+# starts as ever without either. `api-24` lets one build take both (ONNX Runtime 1.24 and later);
+# nothing is downloaded or linked at build time (`download-binaries` is off with the defaults).
+ort = { version = "=2.0.0-rc.15", default-features = false, features = ["load-dynamic", "api-24", "directml"] }
+# The planes of pixels that the code of the models takes and gives (src/models).
+columbina-pixels = { path = "../pixels" }
+# The physical cores of the processor, which a session on the CPU runs on (the standard library
+# counts only logical ones): the version that the lock already has.
+num_cpus = "=1.17.0"
+# The registry (src/models.json), the settings (ai.json), the records of imports, and what the
+# engine tells of them.
+serde.workspace = true
+serde_json.workspace = true
+# The digest that a model's file is checked by before it is loaded.
+sha2.workspace = true
+thiserror.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+# What this process uses of the memory of the graphics card, as DXGI tells it (src/memory.rs).
+windows = { workspace = true, features = ["Win32_Graphics_Dxgi", "Win32_Graphics_Dxgi_Common"] }
+
+[dev-dependencies]
+# The folders that the tests keep a data root, models and settings in.
+tempfile.workspace = true

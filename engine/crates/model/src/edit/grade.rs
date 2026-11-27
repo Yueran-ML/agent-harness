@@ -1,21 +1,26 @@
 //! The edits of grades: adding nodes as the keys of the Color page add them (Reference Manual
 //! 20, p. 3318), taking a node out of its tree, resetting one, copying grades, nodes and single
 //! settings from one grade to others (pp. 3285–3297), putting the grades of a clip's group
-//! into its own (pp. 3306–3307), setting the sliders of the Photo tab of a photo, applying
-//! a preset of the Photo page to photos and moving its amount, and pasting the settings of a
-//! photo onto others.
+//! into its own (pp. 3306–3307), setting the sliders of the Photo tab of a photo (or of an
+//! adjustment layer of one), applying a preset of the Photo page to photos and moving its amount,
+//! and pasting the settings of a photo onto others.
 
 use std::collections::{HashMap, HashSet};
 
 use super::{EditError, Expansion, MOST_PRESERVED_NODES};
+use crate::beauty::{Beauty, BeautyCopy, Reshape, ReshapeCopy};
 use crate::grade::{
     at_path, patch_at, Basic, BasicChange, Grade, Kind, Link, Node, NodeKind, Port, Target, Window,
     OUTPUT, SOURCE,
 };
 use crate::keyframes::{aligned, Align, KeyBase};
+use crate::layers::{self, Layer, LayerContent};
+use crate::lens::Lens;
 use crate::ops::{
     apply_done, grade_at, group_of_clip, keeps_node_id, reserve_node_ids, Op, OpError, PhotoChange,
 };
+use crate::photo::Look;
+use crate::photo_effects::Effects;
 use crate::photo_preset::{self, AppliedPreset, Preset};
 use crate::photo_settings::{self, Settings as PhotoSettings};
 use crate::project::{Id, Project};
@@ -356,14 +361,16 @@ pub(super) fn copy_given(
     for target in to {
         let had = grade_at(project, target)?.clone();
         let mut copied = for_target(target, given.to(project, target));
-        // A photo that keeps its node of the Photo tab: set aside, the copy without its own, and
-        // the nodes preserved counted after it; put back first at the end.
-        let tab = if keep_photo_node && matches!(target, Target::Photo { .. }) {
-            copied = copied.without_photo_node();
-            Some(had.photo_node().cloned())
-        } else {
-            None
-        };
+        // A photo (or an adjustment layer of one) that keeps its node of the Photo tab: set
+        // aside, the copy without its own, and the nodes preserved counted after it; put back
+        // first at the end.
+        let tab =
+            if keep_photo_node && matches!(target, Target::Photo { .. } | Target::Layer { .. }) {
+                copied = copied.without_photo_node();
+                Some(had.photo_node().cloned())
+            } else {
+                None
+            };
         let had = if tab.is_some() {
             had.without_photo_node()
         } else {
@@ -388,12 +395,13 @@ pub(super) fn copy_given(
     Ok(steps.finish())
 }
 
-/// A grade copied whole to `target`: as it is to a photo, whose node of the Photo tab it keeps
-/// first; without its node of the Photo tab to any other grade, which has none (only a photo
-/// has the Photo tab), what came into that node linked into what it went into.
+/// A grade copied whole to `target`: as it is to a photo or to an adjustment layer of one, whose
+/// node of the Photo tab it keeps first; without its node of the Photo tab to any other grade,
+/// which has none (only a photo has the Photo tab), what came into that node linked into what it
+/// went into.
 fn for_target(target: &Target, grade: Grade) -> Grade {
     match target {
-        Target::Photo { .. } => grade,
+        Target::Photo { .. } | Target::Layer { .. } => grade,
         _ => grade.without_photo_node(),
     }
 }
@@ -404,17 +412,25 @@ fn for_target(target: &Target, grade: Grade) -> Grade {
 /// given one, as its first node, with those settings and the others at 0: it takes the picture
 /// from the source, and gives it to every input that the source fed, in the one `add_node` that
 /// adds it. So a photo that nobody adjusted has a grade of no node, and undoing the first move
-/// of a slider takes the node away again.
+/// of a slider takes the node away again. With a `layer`, the same is done to the grade of that
+/// adjustment layer of the current version ([`Target::Layer`]).
 pub(super) fn set_photo_basic(
     project: &mut Project,
     photo: &str,
+    layer: Option<&str>,
     change: &BasicChange,
 ) -> Result<Expansion, EditError> {
     if change.is_empty() {
         return Err(OpError::OutOfRange { what: "settings" }.into());
     }
-    let target = Target::Photo {
-        photo: photo.into(),
+    let target = match layer {
+        Some(layer) => Target::Layer {
+            photo: photo.into(),
+            layer: layer.into(),
+        },
+        None => Target::Photo {
+            photo: photo.into(),
+        },
     };
     let g = grade_at(project, &target)?.clone();
     let mut steps = Steps::default();
@@ -596,8 +612,10 @@ pub(super) fn set_photo_preset_amount(
 
 /// Paste `settings` onto the current version of each of `photos` (see
 /// [`crate::photo_settings`]): its frame, sliders of the Photo tab, the nodes after the node of the
-/// Photo tab, the last preset applied, how its camera raw is developed, and what is written of it,
-/// each part that is given. Each photo is a `set_grade`, a `set_version`, a `set_photo_raw` and a
+/// Photo tab, the last preset applied, how its camera raw is developed, its lens corrections, its
+/// effects, its beauty and reshape layers, and what is written of it, each part that is given.
+/// Each photo is a `set_grade`, a `set_version`, a `set_photo_raw`, a `set_photo_lens`, a
+/// `set_photo_effects`, an `add_layer`, `set_layer` or `remove_layer` of each layer and a
 /// `set_photo_frame` where they change something, and the rating, flag, label, keywords, title and
 /// caption of all of them one `set_photos`, all one step.
 pub(super) fn paste_photo_settings(
@@ -700,24 +718,234 @@ fn paste_onto(
     if let Some(given) = &settings.raw {
         paste_raw(project, steps, photo, given.as_ref())?;
     }
-    if let Some(copied) = &settings.frame {
-        let (width, height) = picture_of_photo(project, photo)?;
-        let frame = copied.on(width, height);
-        let had = project
-            .photos
-            .iter()
-            .find(|each| each.id == photo)
-            .and_then(|found| found.current())
-            .map(|look| &look.frame);
-        if had != Some(&frame) {
-            let set = Op::SetPhotoFrame {
-                photo: photo.into(),
-                frame,
-            };
-            steps.apply(project, set)?;
+    paste_parts(project, steps, photo, settings)
+}
+
+/// Paste the lens corrections, the effects, the beauty and reshape layers and the frame of
+/// `settings` onto the current version of photo `photo`, each where it changes something.
+fn paste_parts(
+    project: &mut Project,
+    steps: &mut Steps,
+    photo: &str,
+    settings: &PhotoSettings,
+) -> Result<(), EditError> {
+    if let Some(given) = &settings.lens {
+        paste_lens(project, steps, photo, given.as_ref())?;
+    }
+    if let Some(given) = &settings.effects {
+        paste_effects(project, steps, photo, given.as_ref())?;
+    }
+    if let Some(given) = &settings.beauty {
+        if let Some(op) = beauty_paste(project, photo, given.as_ref())? {
+            steps.apply(project, op)?;
         }
     }
+    // The frame is put on the picture as the legs of the reshape layer pasted grow it; and it is
+    // pasted before that layer where the legs grow the picture less than now, so that the crop
+    // lies within the picture after each step.
+    let now = layers::growth(look_of(project, photo)?);
+    let reshape = match &settings.reshape {
+        Some(given) => reshape_paste(project, photo, given.as_ref())?,
+        None => None,
+    };
+    let grown = reshape.as_ref().map_or(now, |(_, grown)| *grown);
+    let frame = match &settings.frame {
+        Some(copied) => frame_paste(project, photo, copied, grown)?,
+        None => None,
+    };
+    let mut tail: Vec<Op> = reshape.map(|(op, _)| op).into_iter().chain(frame).collect();
+    if grown < now {
+        tail.reverse();
+    }
+    for op in tail {
+        steps.apply(project, op)?;
+    }
     Ok(())
+}
+
+/// The current version of photo `photo`.
+fn look_of<'a>(project: &'a Project, photo: &str) -> Result<&'a Look, EditError> {
+    project
+        .photos
+        .iter()
+        .find(|each| each.id == photo)
+        .ok_or_else(|| OpError::Missing {
+            what: "photo",
+            id: photo.into(),
+        })?
+        .current()
+        .ok_or_else(|| OpError::OutOfRange { what: "versions" }.into())
+}
+
+/// Set the lens corrections of the current version of photo `photo` to `given`, where that
+/// changes them.
+fn paste_lens(
+    project: &mut Project,
+    steps: &mut Steps,
+    photo: &str,
+    given: Option<&Lens>,
+) -> Result<(), EditError> {
+    if look_of(project, photo)?.lens.as_ref() != given {
+        let set = Op::SetPhotoLens {
+            photo: photo.into(),
+            lens: given.cloned(),
+        };
+        steps.apply(project, set)?;
+    }
+    Ok(())
+}
+
+/// Set the effects of the current version of photo `photo` to `given`, where that changes them:
+/// effects of no group are none, as the version keeps them.
+fn paste_effects(
+    project: &mut Project,
+    steps: &mut Steps,
+    photo: &str,
+    given: Option<&Effects>,
+) -> Result<(), EditError> {
+    let given = given.filter(|effects| !effects.is_empty());
+    if look_of(project, photo)?.effects.as_ref() != given {
+        let set = Op::SetPhotoEffects {
+            photo: photo.into(),
+            effects: given.cloned(),
+        };
+        steps.apply(project, set)?;
+    }
+    Ok(())
+}
+
+/// The `add_layer` of a new layer of `content` of photo `photo`, given an id by the engine and put
+/// where a layer of its kind goes.
+fn added_layer(photo: &str, content: LayerContent) -> Op {
+    Op::AddLayer {
+        photo: photo.into(),
+        layer: Layer::new("", content),
+        index: None,
+    }
+}
+
+/// The `set_layer` of the content of layer `layer` of photo `photo` alone.
+fn layer_content(photo: &str, layer: &str, content: LayerContent) -> Op {
+    Op::SetLayer {
+        photo: photo.into(),
+        layer: layer.into(),
+        name: None,
+        opacity: None,
+        blend: None,
+        visible: None,
+        locked: None,
+        mask: None,
+        content: Some(content),
+    }
+}
+
+/// What pastes `given` as the beauty layer of the current version of photo `photo`, where it
+/// changes something: the photo's own beauty layer set to those settings, its analysis and its
+/// faces kept and its spots dropped; a new one of them, of no analysis; or, for none, its own taken
+/// away.
+fn beauty_paste(
+    project: &Project,
+    photo: &str,
+    given: Option<&BeautyCopy>,
+) -> Result<Option<Op>, EditError> {
+    let own = look_of(project, photo)?
+        .layers
+        .iter()
+        .find_map(|layer| match &layer.content {
+            LayerContent::Beauty(beauty) => Some((layer.id.as_str(), beauty)),
+            _ => None,
+        });
+    Ok(match (given, own) {
+        (None, None) => None,
+        (None, Some((id, _))) => Some(Op::RemoveLayer {
+            photo: photo.into(),
+            layer: id.into(),
+        }),
+        (Some(copy), None) => Some(added_layer(
+            photo,
+            LayerContent::Beauty(Box::new(Beauty::from_copy(copy))),
+        )),
+        (Some(copy), Some((id, beauty))) => {
+            let made = Beauty {
+                analysis: beauty.analysis.clone(),
+                faces: beauty.faces.clone(),
+                ..Beauty::from_copy(copy)
+            };
+            (made != **beauty)
+                .then(|| layer_content(photo, id, LayerContent::Beauty(Box::new(made))))
+        }
+    })
+}
+
+/// What pastes `given` as the reshape layer of the current version of photo `photo`, where it
+/// changes something, with the rows that the legs grow its picture by after it: the photo's own
+/// reshape layer set to those settings, its analysis, faces, band and person kept; a new one of
+/// them, of no analysis, band or person; or, for none, its own taken away.
+fn reshape_paste(
+    project: &Project,
+    photo: &str,
+    given: Option<&ReshapeCopy>,
+) -> Result<Option<(Op, u32)>, EditError> {
+    let own = look_of(project, photo)?
+        .layers
+        .iter()
+        .find_map(|layer| match &layer.content {
+            LayerContent::Reshape(reshape) => Some((layer.id.as_str(), reshape)),
+            _ => None,
+        });
+    Ok(match (given, own) {
+        (None, None) => None,
+        (None, Some((id, _))) => Some((
+            Op::RemoveLayer {
+                photo: photo.into(),
+                layer: id.into(),
+            },
+            0,
+        )),
+        (Some(copy), None) => {
+            let made = Reshape::from_copy(copy);
+            let grown = made.grow();
+            Some((
+                added_layer(photo, LayerContent::Reshape(Box::new(made))),
+                grown,
+            ))
+        }
+        (Some(copy), Some((id, reshape))) => {
+            let made = Reshape {
+                analysis: reshape.analysis.clone(),
+                person: reshape.person.clone(),
+                band: reshape.band,
+                faces: reshape.faces.clone(),
+                ..Reshape::from_copy(copy)
+            };
+            if made == **reshape {
+                None
+            } else {
+                let grown = made.grow();
+                Some((
+                    layer_content(photo, id, LayerContent::Reshape(Box::new(made))),
+                    grown,
+                ))
+            }
+        }
+    })
+}
+
+/// The `set_photo_frame` that pastes the frame `copied` onto the current version of photo `photo`,
+/// where it changes it: on its picture grown by `grown` rows at the bottom.
+fn frame_paste(
+    project: &Project,
+    photo: &str,
+    copied: &photo_settings::CopiedFrame,
+    grown: u32,
+) -> Result<Option<Op>, EditError> {
+    let (width, height) = picture_of_photo(project, photo)?;
+    let frame = copied.on(width, height.saturating_add(grown));
+    let had = &look_of(project, photo)?.frame;
+    Ok((*had != frame).then(|| Op::SetPhotoFrame {
+        photo: photo.into(),
+        frame,
+    }))
 }
 
 /// Set how the current version of photo `photo` develops its camera raw to `given`, where that

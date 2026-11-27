@@ -525,10 +525,6 @@ impl Transport {
     /// The pixel store of the project, which the photo monitor reads the marching ants of a
     /// selection from whether a tool is bound or not (photo spec §7.5): given once, as the
     /// engine opens the store.
-    #[allow(
-        dead_code,
-        reason = "called by the engine as it opens the pixel store of the project (Engine::new)"
-    )]
     pub(crate) fn use_pixels(&self, store: &Arc<columbina_pixels::Store>) {
         if let Some(photo) = &self.photo {
             photo.use_store(Arc::clone(store));

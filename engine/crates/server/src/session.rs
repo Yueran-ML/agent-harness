@@ -451,6 +451,9 @@ impl Engine {
             &scopes,
             library,
         );
+        // The photo monitor reads the ants of a selection from the project's pixel store, whether
+        // a tool is bound or not (photo spec §7.5).
+        transport.use_pixels(&pixels);
         // A pass of the recording of automation (T16) is written as one transaction.
         transport.on_record(passes_written(&state, limits));
         let project_now = {

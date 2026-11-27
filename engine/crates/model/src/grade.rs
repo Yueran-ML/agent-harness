@@ -39,6 +39,7 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use crate::ops::{OpError, LARGEST};
 use crate::project::Id;
 
+pub mod ai;
 pub mod basic;
 pub mod blur;
 pub mod ease;
@@ -754,7 +755,9 @@ impl Node {
 /// Within the node they are applied in the order of p. 3331: Shadows and Highlights, Midtone
 /// Detail, Color Boost, Temp and Tint, Lift, Gamma and Gain, Contrast and Pivot, the custom
 /// curves, the Log wheels, Hue and Saturation, the LUT, the HSL curves and Soft Clip; and last
-/// the adjustment of Shot Match, which no palette shows (p. 3048).
+/// the adjustment of Shot Match, which no palette shows (p. 3048). The node's effect is done
+/// before all of them (p. 3421), and its Motion Effects to the source of the clip, before the
+/// grade (see [`ai`]).
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Corrector {
@@ -790,6 +793,19 @@ pub struct Corrector {
     /// as an empty list. A preset copies this whole list into the project.
     #[serde(default)]
     pub windows: Vec<Window>,
+    /// Motion Effects (pp. 3446–3451): `UltraNR`, honoured only on the node that the grade's
+    /// source goes into first ([`ai::source_node`]); kept and drawn nowhere else. It is written
+    /// only where it is set, and read as none where it is left out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub motion: Option<ai::MotionEffects>,
+    /// Magic Mask (pp. 3201–3228): its matte multiplies the node's key. It is written only where
+    /// it is set, and read as none where it is left out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub magic_mask: Option<ai::MagicMask>,
+    /// The one effect of the node (p. 3421): done first in the node. It is written only where it
+    /// is set, and read as none where it is left out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub effect: Option<ai::NodeEffect>,
 }
 
 /// The Qualifier palette of a corrector: which pixels of the picture that comes into the node it
@@ -1602,10 +1618,13 @@ impl KeyOutput {
 
 impl Corrector {
     /// Check that each setting is within its bounds, the curves are in order and the path of
-    /// the LUT is one.
+    /// the LUT is one; and the settings of its Motion Effects, its Magic Mask and its effect
+    /// ([`ai`]), each by its name. Which grades may hold those is not told here
+    /// ([`ai::check_none`]).
     pub(crate) fn check(&self) -> Result<(), OpError> {
         self.check_primaries()?;
-        self.check_rest()
+        self.check_rest()?;
+        ai::check_corrector(self)
     }
 
     fn check_primaries(&self) -> Result<(), OpError> {

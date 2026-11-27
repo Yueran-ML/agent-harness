@@ -63,10 +63,6 @@ struct Sink {
 /// What a tool of the engine is given of the pointer of a view while it is bound to it: every
 /// pointer, and word once the pointer is no longer its own.
 #[derive(Clone)]
-#[allow(
-    dead_code,
-    reason = "made by the tool session of photos when it binds a tool; only the tests make one yet"
-)]
 pub struct Tap {
     /// Every pointer of the view while the sink is this one: moves not merged; never blocks.
     pub pointer: Handed,

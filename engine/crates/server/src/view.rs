@@ -615,10 +615,6 @@ impl Viewer {
     /// pointer is told to no one or to another connection, and nothing is put; none takes the tap
     /// off without its `lost`. Once that sink is replaced, stopped or forgotten, the tap's `lost`
     /// is called.
-    #[allow(
-        dead_code,
-        reason = "called by the tool session of photos as it binds a tool; only the tests put one yet"
-    )]
     pub fn tap(&self, monitor: Monitor, connection: u64, tap: Option<Tap>) -> bool {
         self.pointers.tap(monitor, connection, tap)
     }

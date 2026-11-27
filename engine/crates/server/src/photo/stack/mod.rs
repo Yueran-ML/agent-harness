@@ -278,13 +278,6 @@ impl LegsMap {
     /// The point of the grown picture that shows point `stored` of the picture: the inverse of
     /// [`LegsMap::picture_of_grown`] (its rows are monotonic).
     #[must_use]
-    #[cfg_attr(
-        not(test),
-        allow(
-            dead_code,
-            reason = "the marks of the tools take picture points to the grid by it"
-        )
-    )]
     pub fn grown_of_picture(&self, stored: (f64, f64)) -> (f64, f64) {
         let up = self.upright.apply(stored, self.picture_f());
         let up = (up.0, self.rows.grown_of(up.1));

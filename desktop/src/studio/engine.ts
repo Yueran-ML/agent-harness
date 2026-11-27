@@ -1989,6 +1989,12 @@ export interface PhotoExportParams {
   name?: string;
   suffix?: string;
   overwrite?: boolean;
+  /**
+   * Whether the XMP of each file says how its version was made, as the IPTC's digital source type (false): edited with generative
+   * AI where its picture or a pixel layer that it shows was made by a generative model, by hand where it shows another layer than
+   * the grade layer, and nothing where it shows none.
+   */
+  retouched_flag?: boolean;
   revision?: number;
 }
 

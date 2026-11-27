@@ -294,21 +294,31 @@ export interface LayerThumbnails { photo: string; version: number; layers: Layer
 
 /** Where inference runs: on the processor, or on the card through DirectML. */
 export type AiDevice = 'cpu' | 'gpu';
+/** Where the sessions of a model may run (video spec §8.1): on either device, on the processor only, or on the card only. */
+export type AiDevices = 'any' | 'cpu' | 'gpu';
 /** What is on this machine of a model or a runtime. */
 export type AiModelState = 'missing' | 'installed' | 'imported' | 'corrupt' | 'unpinned' | 'partial';
 /** An input or an output of a model's file, as the registry says it. */
 export interface AiTensor {
   name: string;
-  type: 'f32' | 'u8' | 'i64';
+  type: 'f32' | 'u8' | 'i64' | 'i32' | 'bool';
   /** −1 where a side is not fixed. */
   shape: number[];
+  /** The name of each dimension that a session may fix (`batch`, `frames`, `height`), "" for a fixed one; none where none is named. */
+  dims?: string[];
   layout?: 'nchw' | 'nhwc';
   range?: [low: number, high: number];
 }
+/** One entry of the key-value cache of a decoder graph: the input that takes it, the output that gives it anew, its shape (−1 its length, along `axis`), and whether it is given at the first step and kept (a cross-attention's). */
+export interface AiCacheEntry { past: string; present: string; shape: number[]; axis: number; fixed?: boolean }
+/** The key-value cache of a decoder graph run step by step: `{layer}` in the names of its entries runs over its layers. */
+export interface AiCacheSpec { layers: number; entries: AiCacheEntry[] }
 /**
  * A file of a model or of a runtime: its size and SHA-256 once the author pinned them (null before), where it is fetched from,
- * what it is (`role: "licence"` for a licence that goes with it), its inputs and outputs, and where it is (or is being
- * downloaded) under the folder of AI, and how it stands.
+ * what it is (`role: "licence"` for a licence that goes with it; `data`, `vocabulary` and `config` for files that are read and not
+ * run), its inputs and outputs, and where it is (or is being downloaded) under the folder of AI, and how it stands. Of a graph that
+ * has a file per device (video spec §8.1): the device it is for (none: both), the graph it is, the files that go with it and are
+ * downloaded with it (`with`: its external data), and the key-value cache of a decoder.
  */
 export interface AiFile {
   name: string;
@@ -318,6 +328,10 @@ export interface AiFile {
   role?: string;
   inputs?: AiTensor[];
   outputs?: AiTensor[];
+  device?: AiDevice;
+  graph?: string;
+  with?: string[];
+  cache?: AiCacheSpec;
   path: string;
   part: string;
   state: string;
@@ -329,25 +343,37 @@ export interface AiFile {
 export interface AiRuntimeEntry {
   id: string; version: string; title: string; licence: string; files: AiFile[]; state: AiModelState; licence_missing?: boolean;
 }
-/** A model of the registry, with how it stands on this machine, whether its sessions are loaded, and whether a licence file is missing. */
+/**
+ * A model of the registry, with how it stands on this machine, whether its sessions are loaded, and whether a licence file is
+ * missing. Its `state` is that of the device in force (the runtime loaded, else the one wanted); an entry whose files name devices
+ * tells the state of each beside it (`by_device`, video spec §8.1).
+ */
 export interface AiModelEntry {
   id: string;
   version: string;
   title: string;
+  /** The kinds of the jobs that run it: a photo job's (`subject`), or a video job's written `video:<kind>`. */
   purpose: string[];
   licence: string;
   notice?: string;
   source: string;
   /** Estimated bytes while it is loaded. */
   memory: number;
+  /** Estimated bytes on the graphics card while its sessions are made there. */
+  vram?: number;
+  /** Where its sessions may run; any device where none is told. */
+  devices?: AiDevices;
   files: AiFile[];
   state: AiModelState;
+  by_device?: { cpu: AiModelState; gpu: AiModelState };
   loaded: boolean;
   licence_missing?: boolean;
 }
 /**
  * The runtime of inference: whether it can run, on what, what is loaded, what is installed (the processor's library with its version
- * where it could be probed), why not (`problem`, and `detail` in words), and the memory it holds.
+ * where it could be probed), why not (`problem`, and `detail` in words), the graphics adapter that the card's sessions use and whose
+ * memory is read (the high-performance one, by its description), and the memory it holds (`gpu_models`: of the sessions made on the
+ * card).
  */
 export interface AiRuntimeState {
   available: boolean;
@@ -358,7 +384,8 @@ export interface AiRuntimeState {
   gpu: { installed: boolean; version: string | null };
   problem?: string;
   detail?: string;
-  memory: { models: number; card?: { used: number; budget: number } };
+  adapter?: string | null;
+  memory: { models: number; gpu_models?: number; card?: { used: number; budget: number } };
 }
 /** What `ai.models` is asked: nothing. */
 export type AiModelsParams = Record<string, never>;

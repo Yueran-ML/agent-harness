@@ -43,7 +43,7 @@ use crate::play::sources::Sources;
 use crate::test_media::{self, Sample};
 
 /// How long an export through [`Renders`] is waited for (a guess until run).
-const WAITED: Duration = Duration::from_secs(60);
+const WAITED: Duration = Duration::from_mins(1);
 
 /// The value of a half float of 1: a picture of halves all of it is white and opaque.
 const ONE: u16 = 0x3C00;
@@ -586,7 +586,7 @@ fn after_a_ripple_edit_an_export_reads_the_pictures_that_moved_and_gives_the_sam
     // A clip of five frames put in at the start, and the rest moved on by as much.
     let mut rippled = project.clone();
     let track = &mut rippled.timelines[0].tracks[0];
-    for clip in track.clips.iter_mut() {
+    for clip in &mut track.clips {
         clip.start += 5;
     }
     let first = Clip::new(

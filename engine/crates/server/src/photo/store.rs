@@ -63,14 +63,15 @@ const SIZES_KEPT: usize = 1024;
 
 /// The pixel store of the project in `project`: in its folder (`pixels/`, made at its first
 /// write); in memory where there is no such folder (as in the tests), or where its `pixels`
-/// cannot be used (a link that leads out of the project), which is logged.
+/// cannot be used (a link that leads out of the project), which is logged. What the store tells
+/// goes to the log of the engine, which never waits for stderr.
 #[must_use]
 pub fn open(project: &Path) -> Store {
     if !project.is_dir() {
-        return Store::in_memory();
+        return Store::in_memory().with_log(log);
     }
     match Store::open(project) {
-        Ok(store) => store,
+        Ok(store) => store.with_log(log),
         Err(error) => {
             log(
                 "pixels_refused",
@@ -79,7 +80,7 @@ pub fn open(project: &Path) -> Store {
                     "message": error.to_string(),
                 }),
             );
-            Store::in_memory()
+            Store::in_memory().with_log(log)
         }
     }
 }
@@ -490,9 +491,12 @@ pub fn check_named(
     Ok(())
 }
 
+/// The sizes of stills as they are stored, by their files as they are.
+type Sizes = Mutex<HashMap<(PathBuf, Stamp), (u32, u32)>>;
+
 /// The sizes of stills as they are stored, by their files as they are, read for the checks.
-fn sizes() -> &'static Mutex<HashMap<(PathBuf, Stamp), (u32, u32)>> {
-    static SIZES: OnceLock<Mutex<HashMap<(PathBuf, Stamp), (u32, u32)>>> = OnceLock::new();
+fn sizes() -> &'static Sizes {
+    static SIZES: OnceLock<Sizes> = OnceLock::new();
     SIZES.get_or_init(Mutex::default)
 }
 

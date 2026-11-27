@@ -503,7 +503,7 @@ fn run_one(run: &Runner, parts: &Arc<EngineParts>, job: &Queued, notes: &Sender<
         progress: &mut tell,
         cancel: job.cancel.clone(),
     };
-    let ran = std::panic::catch_unwind(AssertUnwindSafe(|| {
+    let returned = std::panic::catch_unwind(AssertUnwindSafe(|| {
         run(&mut context, &job.photo, &job.params)
     }));
     let cancelled = context.cancelled();
@@ -511,7 +511,7 @@ fn run_one(run: &Runner, parts: &Arc<EngineParts>, job: &Queued, notes: &Sender<
     if cancelled {
         return Ended::Cancelled;
     }
-    match ran {
+    match returned {
         Err(panic) => Ended::Failed(JobFailure::new(
             "failed",
             format!("the job {} failed: {}", job.kind, panicked(panic.as_ref())),

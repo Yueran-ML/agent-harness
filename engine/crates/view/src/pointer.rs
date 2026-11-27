@@ -7,6 +7,11 @@
 //! mouse until the button is released) is reported ([`crate::Event::Pointer`]), with the place on
 //! the picture that it is over and the keys held, for the tools of the page that are used on the
 //! picture: the pickers of colour, the line of a wipe, the windows.
+//!
+//! A pen or a touch on it is reported as the mouse is, its contact the left button, with what the
+//! pen tells of itself at each place ([`Pen`]): every place that the system put together into one
+//! message of a move, oldest first, so that a tool of the engine that paints follows the pen as
+//! closely as it was read.
 
 /// Current logical mouse buttons, sampled once. Unsupported platforms have no snapshot.
 /// The bits match [`Pointer::buttons`]; this neither captures nor dispatches input.
@@ -72,6 +77,32 @@ impl Button {
     }
 }
 
+/// What a pen tells of itself at a place, beside the place: how hard it presses, how it leans,
+/// and which of its ends and buttons are used. A touch is a pen that presses fully and stands
+/// upright ([`Pen::TOUCH`]).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Pen {
+    /// How hard it presses, from 0 to 1; 1 where the pen tells no pressure.
+    pub pressure: f32,
+    /// How far it leans from upright, in degrees from -90 to 90: to the right along x, toward
+    /// the user along y; 0 where the pen tells none.
+    pub tilt: [f32; 2],
+    /// Whether it is the eraser that is used: the pen turned over, or its eraser button held.
+    pub eraser: bool,
+    /// Whether its barrel button is held.
+    pub barrel: bool,
+}
+
+impl Pen {
+    /// A finger: pressed fully, upright, with no eraser and no button.
+    pub const TOUCH: Pen = Pen {
+        pressure: 1.0,
+        tilt: [0.0; 2],
+        eraser: false,
+        barrel: false,
+    };
+}
+
 /// What the pointer did on a view, where, and with what held.
 #[derive(Clone, Copy, Debug, PartialEq)]
 #[allow(
@@ -104,6 +135,9 @@ pub struct Pointer {
     pub shift: bool,
     pub ctrl: bool,
     pub alt: bool,
+    /// What the pen told, where a pen did it (or a touch, as a pen that presses fully): its
+    /// contact is the left button. None for the mouse.
+    pub pen: Option<Pen>,
 }
 
 /// Where a point of a window of `window` pixels is on a frame of `frame` pixels (as it is shown,

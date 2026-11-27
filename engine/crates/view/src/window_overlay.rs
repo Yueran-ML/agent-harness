@@ -420,6 +420,28 @@ impl Primitive {
         }
     }
 
+    /// A circle of `radius` device pixels about a device point, drawn as an outline (an ellipse
+    /// of kind 0, as a Circular window's edge is), which nothing hits: a ring of the marks
+    /// ([`crate::marks::Marks::rings`]), the brush of a tool. None for one of no size, or with a
+    /// centre or a radius that is no number, which the shader could not draw.
+    pub(crate) fn ring(centre: [f32; 2], radius: f32, colour: [f32; 3]) -> Option<Self> {
+        (radius.is_finite() && radius > 0.0 && centre.iter().all(|v| v.is_finite())).then_some(
+            Self {
+                geometry: DeviceCircle {
+                    inverse: [1.0, 0.0, 0.0, 1.0],
+                    centre,
+                    scale: radius,
+                },
+                kind: 0.0,
+                colour,
+                control: None,
+                anchor: centre,
+                edge: false,
+                guide: true,
+            },
+        )
+    }
+
     /// A stroke from one device point to another, which nothing hits: a piece of a line of the
     /// marks that the page draws. None for one too short to have a direction, or with an end
     /// that is no number, which the shader could not draw.

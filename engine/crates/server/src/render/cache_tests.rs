@@ -11,8 +11,15 @@
 //! Without a card the tests are skipped, unless `COLUMBINA_REQUIRE_GPU` is 1; the one of a clip
 //! of media also without ffmpeg (`COLUMBINA_REQUIRE_FFMPEG`).
 //!
+//! The clips of Optical Flow and of camera raw that have no composition are drawn through an
+//! intermediate picture of their source where the cache may keep them (RC16), and their exports
+//! too read what they would draw; one marked Off is drawn directly, as before. How far that
+//! route moves their pixels from the same drawn directly is measured and printed, for the
+//! author (studio6 plan §9 Q35).
+//!
 //! Bounds that are guesses until run, in one place: how long an export through [`Renders`] is
-//! waited for ([`WAITED`]).
+//! waited for ([`WAITED`]); how far apart a clip drawn through an intermediate picture may be
+//! from the same drawn directly, in any channel of any pixel ([`MOST_APART`]).
 
 use std::collections::BTreeSet;
 use std::path::Path;
@@ -22,6 +29,8 @@ use std::time::{Duration, Instant};
 use columbina_cache::key::Memo;
 use columbina_cache::payload::{self, Picture as Payload};
 use columbina_cache::{gate, Budget, Engine, Entry, Format, Key, Kind, Reader, Store, Volume};
+use columbina_compose::{Compositor, Target};
+use columbina_media::columbina_libraw::synthetic::Dng;
 use columbina_media::Hardware;
 use columbina_model::fusion::{
     Composition, Input, Kind as NodeKind, Link, Node, NodeKind as Params,
@@ -29,6 +38,8 @@ use columbina_model::fusion::{
 use columbina_model::project::{
     Clip, Source as ClipSource, TextAlign, TitleStyle, Track, TrackKind,
 };
+use columbina_model::render_cache::{CacheMode, Mark};
+use columbina_model::retime::RetimeProcess;
 use columbina_model::shared::shared;
 use columbina_model::stabilize::{numbers_of, Analysis, Method, Stabilize};
 use columbina_model::{resolve, Project, Rgba, Time};
@@ -37,14 +48,20 @@ use serde_json::Value;
 
 use super::{Plan, Renders, Request, Shot, VideoCodec, VideoQuality, Worker};
 use crate::cache_render::{Due, Maker};
+use crate::gallery::half_to_f32;
 use crate::gpu::Graphics;
-use crate::grading::LutPlaces;
+use crate::grading::{Grading, LutPlaces};
 use crate::play::cache::{picture_of, span, Exporting, Made, Table};
 use crate::play::sources::Sources;
 use crate::test_media::{self, Sample};
 
 /// How long an export through [`Renders`] is waited for (a guess until run).
 const WAITED: Duration = Duration::from_mins(1);
+
+/// How far apart, in any channel of any pixel of its canvas, a clip drawn through an
+/// intermediate picture of its source may be from the same clip drawn directly (a guess until
+/// run: the test prints what it measures).
+const MOST_APART: f32 = 2.0 / 1024.0;
 
 /// The value of a half float of 1: a picture of halves all of it is white and opaque.
 const ONE: u16 = 0x3C00;
@@ -969,4 +986,227 @@ fn an_export_reads_the_cache_without_writing_into_it_or_taking_from_it() {
     let (differ, read) = exports.compared(&project);
     assert_eq!((differ, read), (SAME.to_vec(), 40));
     assert_eq!(exports.entries(), before);
+}
+
+/// t1 of [`project_of`] with c1 alone, 6 frames of the sample of 1080p from its first picture at
+/// half its speed, retimed by Optical Flow, made smaller and with no composition: a frame
+/// between two pictures at every second. The cache is as it is at first (Smart mode, no mark),
+/// so that the clip is drawn through an intermediate picture of its source. None without the
+/// sample.
+fn flowing() -> Option<Project> {
+    let mut project = media_composed(columbina_model::ColorSettings::default())?;
+    let clip = clip_mut(&mut project, "c1");
+    clip.fusion = None;
+    clip.speed = columbina_model::Speed { num: 1, den: 2 };
+    clip.retime_process = RetimeProcess::OpticalFlow;
+    Some(project)
+}
+
+/// The sample of 12 bits of the site at `x`, `y` of the mosaic of [`camera_raw`]: a ramp across
+/// and down, and a bright block in the middle, so that its pictures have edges.
+fn site(x: u32, y: u32) -> u16 {
+    let bright = (24..40).contains(&x) && (12..24).contains(&y);
+    let sample = if bright { 3900 } else { 40 * x + 30 * y };
+    u16::try_from(sample).unwrap_or(4095)
+}
+
+/// t1 of [`project_of`] with c1 alone, its 3 frames those of a sequence of `CinemaDNG` of
+/// 64 × 36 sites that the test writes into `folder` ([`site`]), as its source says them: camera
+/// raw that `LibRaw` develops, drawn through an intermediate picture of its source as the cache
+/// is at first.
+fn camera_raw(folder: &Path) -> Project {
+    let (width, height) = (64_u32, 36_u32);
+    let mut dng = Dng::plain(width, height);
+    dng.frame_rate = Some((25, 1));
+    dng.samples = (0..height)
+        .flat_map(|y| (0..width).map(move |x| site(x, y)))
+        .collect();
+    let bytes = dng.bytes();
+    for number in 1..=3 {
+        std::fs::write(folder.join(format!("A001_{number:06}.dng")), &bytes).unwrap();
+    }
+    let first = folder.join("A001_000001.dng");
+    let probed = columbina_media::cinema_dng::probe(&first, None).unwrap();
+    let mut project = project_of();
+    let media = &mut project.media[0];
+    media.path = first.to_string_lossy().into_owned();
+    media.facts = probed.facts;
+    media.read_by = Some(columbina_media::cinema_dng::ID.into());
+    let scale = media.facts.duration.scale;
+    let clip = Clip::of_media("c1", "m1", Time { ticks: 0, scale }, 0, 3);
+    project.timelines[0].tracks = shared(vec![
+        Track::new("V1", TrackKind::Video).with_clips(vec![clip])
+    ]);
+    project
+}
+
+/// The layer of t1 of `project` at `frame`: the one that it shows there.
+fn layer_at(project: &Project, frame: i64) -> resolve::Layer {
+    let mut layers = resolve::video_at(&project.timelines[0], project, frame);
+    assert_eq!(layers.len(), 1, "{layers:?}");
+    layers.remove(0)
+}
+
+/// The clips of the tests of the route, held as the cache of their projects is at first, and the
+/// frames of each: of camera raw, written into `folder`; and of Optical Flow, where there is the
+/// sample.
+fn routed(folder: &Path) -> Vec<(&'static str, Project, std::ops::Range<i64>)> {
+    let mut cases = vec![("camera raw", camera_raw(folder), 0..3)];
+    if let Some(flow) = flowing() {
+        cases.push(("Optical Flow", flow, 0..6));
+    }
+    cases
+}
+
+#[test]
+fn with_the_route_an_export_that_reads_the_pictures_of_optical_flow_and_camera_raw_is_the_same() {
+    if !card() {
+        return;
+    }
+    let folder = tempfile::tempdir().unwrap();
+    for (what, project, frames) in routed(folder.path()) {
+        assert!(layer_at(&project, 0).fusion.is_some(), "{what}");
+        let exports = Exports::new();
+        let count = usize::try_from(frames.end - frames.start).unwrap();
+        assert_eq!(exports.fill(&project, frames, Fill::Clips), count, "{what}");
+        let (differ, read) = exports.compared(&project);
+        assert_eq!(differ, SAME, "{what}");
+        assert_eq!(read, count, "{what}");
+    }
+}
+
+#[test]
+fn a_clip_marked_off_is_drawn_directly_as_before_and_nothing_of_it_is_read() {
+    if !card() {
+        return;
+    }
+    let folder = tempfile::tempdir().unwrap();
+    for (what, routed, frames) in routed(folder.path()) {
+        let exports = Exports::new();
+        // Wrong pictures under the keys of the clip as it is drawn through the route.
+        let count = usize::try_from(frames.end - frames.start).unwrap();
+        assert_eq!(
+            exports.fill(&routed, frames.clone(), Fill::WrongClips),
+            count,
+            "{what}"
+        );
+        let mut marked = routed.clone();
+        clip_mut(&mut marked, "c1").cache.fusion_output = Mark::Off;
+        let mut off = routed.clone();
+        off.cache.mode = CacheMode::Off;
+        // Marked Off, it comes out of no composition, as with the cache off.
+        for frame in frames {
+            let (kept, direct) = (layer_at(&marked, frame), layer_at(&off, frame));
+            assert_eq!(kept.fusion, None, "{what} at {frame}");
+            assert_eq!(kept, direct, "{what} at {frame}");
+        }
+        let dir = exports.dir.path();
+        let (direct, _) = exports.frames(&off, request(dir, false), false);
+        let (kept, read) = exports.frames(&marked, request(dir, true), true);
+        assert_eq!(read, 0, "{what}");
+        assert_eq!(differing(&direct, &kept), SAME, "{what}");
+    }
+}
+
+/// The canvases of the frames `frames` of t1 of `project`, on the card of `graphics`, its LUTs
+/// found in `luts`: drawn and graded as an export draws a frame, before its output transform,
+/// as half floats, four to a pixel.
+fn canvases_of(
+    (graphics, luts): (&Arc<Graphics>, &LutPlaces),
+    project: &Project,
+    frames: std::ops::Range<i64>,
+) -> Vec<Vec<u16>> {
+    let gpu = graphics.gpu().unwrap();
+    let project = Arc::new(project.clone());
+    let timeline = &project.timelines[0];
+    let sources = Sources::new(Hardware::Auto, Arc::new(|_, _| {}));
+    let mut grading = Grading::new(luts.clone());
+    grading.update(&gpu, &project, 0);
+    let mut compositor = Compositor::new(Arc::clone(&gpu));
+    let target = Target::preview(&gpu, timeline.width, timeline.height).unwrap();
+    frames
+        .map(|frame| {
+            let (mut scene, clips) = super::scene(&project, timeline, frame, &sources).unwrap();
+            grading.grade(&mut scene, &clips, frame);
+            compositor.render(&scene, &target).unwrap();
+            target.read_halves().unwrap()
+        })
+        .collect()
+}
+
+/// How far apart two sets of canvases are in each channel (R, G, B and A), over all their
+/// pixels: the largest difference of the values of a channel, and the mean.
+#[derive(Clone, Copy, Debug)]
+struct Apart {
+    largest: [f32; 4],
+    mean: [f64; 4],
+}
+
+/// How far apart the canvases `one` and `other` are, each to the one at its place.
+fn apart_of(one: &[Vec<u16>], other: &[Vec<u16>]) -> Apart {
+    let mut largest = [0.0_f32; 4];
+    let mut sums = [0.0_f64; 4];
+    let mut pixels = 0.0_f64;
+    for (one, other) in one.iter().zip(other) {
+        assert_eq!(one.len(), other.len());
+        let pairs = one.as_chunks::<4>().0.iter().zip(other.as_chunks::<4>().0);
+        for (this_pixel, that_pixel) in pairs {
+            for (channel, (this, that)) in this_pixel.iter().zip(that_pixel).enumerate() {
+                let distance = (half_to_f32(*this) - half_to_f32(*that)).abs();
+                largest[channel] = largest[channel].max(distance);
+                sums[channel] += f64::from(distance);
+            }
+            pixels += 1.0;
+        }
+    }
+    Apart {
+        largest,
+        mean: sums.map(|sum| sum / pixels.max(1.0)),
+    }
+}
+
+#[test]
+fn the_route_through_an_intermediate_picture_moves_the_pixels_of_a_clip_little_as_measured() {
+    // What the author asked to be measured (studio6 plan §9 Q35): a clip of Optical Flow and one
+    // of camera raw, each drawn through an intermediate picture of its source and directly (the
+    // cache off), their canvases compared channel by channel. The numbers are printed for the
+    // report of the verification; the bound is a guess ([`MOST_APART`]).
+    if !card() {
+        return;
+    }
+    let exports = Exports::new();
+    let folder = tempfile::tempdir().unwrap();
+    for (what, routed, frames) in routed(folder.path()) {
+        let mut direct = routed.clone();
+        direct.cache.mode = CacheMode::Off;
+        assert!(layer_at(&routed, frames.start).fusion.is_some(), "{what}");
+        assert_eq!(layer_at(&direct, frames.start).fusion, None, "{what}");
+        let drawn_as = (&exports.graphics, &exports.luts);
+        let through = canvases_of(drawn_as, &routed, frames.clone());
+        let alone = canvases_of(drawn_as, &direct, frames);
+        let measured = apart_of(&through, &alone);
+        let Apart { largest, mean } = measured;
+        println!(
+            "{what}: drawn through an intermediate picture and directly, the largest difference \
+             of R, G, B and A is {largest:?}, the mean {mean:?}"
+        );
+        assert!(
+            largest.iter().all(|channel| *channel <= MOST_APART),
+            "{what}: {measured:?}, beyond {MOST_APART}"
+        );
+    }
+}
+
+#[test]
+fn the_codecs_that_tell_camera_raw_are_those_of_the_formats_that_the_engine_develops() {
+    // The model tells camera raw by what the project holds alone, never by the sources there are
+    // (`columbina_model::render_cache::is_camera_raw`): its list is the codecs of these.
+    assert_eq!(
+        columbina_model::color::DEVELOPED_RAW_CODECS,
+        [
+            columbina_media::prores_raw::CODEC,
+            columbina_media::cinema_dng::CODEC,
+            columbina_media::raw_still::CODEC,
+        ]
+    );
 }

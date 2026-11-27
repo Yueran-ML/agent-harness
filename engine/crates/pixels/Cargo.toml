@@ -1,0 +1,25 @@
+[package]
+name = "columbina-pixels"
+edition.workspace = true
+license.workspace = true
+version.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+# The file of a tile: its canonical bytes deflated (zlib), the version that the lock already has
+# for the readers of PNG and TIFF.
+flate2 = "=1.1.10"
+# The samples of the tiles of pixel layers and of liquify fields, in half floats.
+half = "2"
+# A set (the tiles of a bitmap in their places) and the index of analyses, written as JSON.
+serde.workspace = true
+serde_json.workspace = true
+# The digests that name tiles, sets and analyses.
+sha2.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+# The folders of projects that the tests write their pixels into.
+tempfile.workspace = true

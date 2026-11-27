@@ -1348,16 +1348,22 @@ async def _faces_told(engine: Engine, photo: str) -> dict[str, Any]:
     return told
 
 
+_Beautified = tuple[list[dict[str, Any]], dict[str, Any], dict[str, Any]]
+"""The operations that ``photo_beauty`` sends, the look as they leave it, and what is told of
+the legs."""
+
+
 def _beauty_ops(
     args: _PhotoBeauty, look: Mapping[str, Any], analysis: Mapping[str, Any]
-) -> tuple[list[dict[str, Any]], dict[str, Any]]:
-    """The operations that ``set`` sends, and what is told of the legs where they are set.
+) -> _Beautified:
+    """The operations that ``set`` sends, the look as they leave it, and what is told of the legs.
 
     Raises:
         PhotoError: Items that are none of a layer's.
     """
     ops: list[dict[str, Any]] = []
     told: dict[str, Any] = {}
+    layers = _layers(look)
     for kind, items in (("beauty", args.beauty), ("reshape", args.reshape)):
         layer = _of_kind(look, kind)
         if items is None and layer is None:
@@ -1372,9 +1378,13 @@ def _beauty_ops(
             told = _legs(content, analysis, None if person is None else str(person))
         if layer is None:
             ops.append(edits.add_layer(args.photo, {"id": "", "content": content}))
+            layers.append({"id": "", "content": content})
         elif content != _content(layer):
             ops.append(edits.set_layer(args.photo, str(layer["id"]), content=content))
-    return ops, told
+            for one in layers:
+                if one.get("id") == layer.get("id"):
+                    one["content"] = content
+    return ops, {**look, "layers": layers}, told
 
 
 async def _beautified(args: _PhotoBeauty, engine: Engine) -> dict[str, Any]:
@@ -1405,34 +1415,34 @@ async def _beautified(args: _PhotoBeauty, engine: Engine) -> dict[str, Any]:
     if args.beauty is None and args.reshape is None and not (args.off or args.on):
         raise PhotoError("set takes beauty or reshape items, or faces off or on")
     analysis = await engine.photo_analysis(args.photo)
-    before: list[dict[str, Any]] = []
-    legs: list[dict[str, Any]] = []
+    built: list[_Beautified] = []
+    looks: list[dict[str, Any]] = []
 
     def build(project: Mapping[str, Any]) -> list[dict[str, Any]]:
         look = _look_of(_photo_in(project, args.photo))
-        ops, told = _beauty_ops(args, look, analysis)
-        before[:], legs[:] = [look], [told]
-        if not ops and all(_of_kind(look, kind) is None for kind in ("beauty", "reshape")):
+        made = _beauty_ops(args, look, analysis)
+        built[:], looks[:] = [made], [look]
+        if not made[0] and all(_of_kind(look, kind) is None for kind in ("beauty", "reshape")):
             raise PhotoError(
                 f"photo {args.photo} has no beauty or reshape layer to turn faces off or on in: "
                 "set items first, or auto"
             )
-        if not ops:
+        if not made[0]:
             raise PhotoError("that is set already: nothing changes")
-        return ops
+        return made[0]
 
-    done, project = await grading.applied(engine, build)
-    after = _look_of(_photo_in(project, args.photo))
+    done, _ = await grading.applied(engine, build)
+    _, after, legs = built[0]
     faces = _faces_of(analysis)
     named = [*(args.faces or []), *(args.off or []), *(args.on or [])]
     faces += [face for face in named if face not in faces]
     told: dict[str, Any] = {
         "revision": done.revision,
         "photo": args.photo,
-        "faces": _changed(before[0], after, faces),
+        "faces": _changed(looks[0], after, faces),
     }
-    if legs and legs[0]:
-        told["legs"] = legs[0]
+    if legs:
+        told["legs"] = legs
     if not analysis.get("analysed"):
         told["note"] = "no face is analysed yet: the engine analyses the photo and then draws it"
     return told

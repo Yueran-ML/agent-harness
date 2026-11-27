@@ -122,18 +122,38 @@ fn the_neutral_as_shot_is_the_white_balance_and_the_baseline_exposure_the_gain()
 #[test]
 fn a_default_crop_is_the_area_that_is_developed() {
     let mut dng = counting();
-    dng.default_crop = Some([2, 3, 26, 18]);
+    dng.default_crop = Some([2, 4, 26, 18]);
     let raw = read(dng.bytes()).unwrap();
     assert_eq!(
         raw.sensor.area,
         Some(Area {
             left: 2,
-            top: 3,
+            top: 4,
             width: 26,
             height: 18
         })
     );
     assert_eq!(raw.described.size, (26, 18));
+}
+
+#[test]
+fn a_default_crop_that_begins_within_a_period_of_the_pattern_begins_at_the_next() {
+    // LibRaw moves an edge of the crop that is not on a period of the pattern (2 of Bayer, 6 of
+    // X-Trans) to the next one, keeping the far edge, so that the pattern is the same within it
+    // (`open_datastream`, `adjust_margins`).
+    let mut dng = counting();
+    dng.default_crop = Some([3, 3, 26, 18]);
+    let raw = read(dng.bytes()).unwrap();
+    assert_eq!(
+        raw.sensor.area,
+        Some(Area {
+            left: 4,
+            top: 4,
+            width: 25,
+            height: 17
+        })
+    );
+    assert_eq!(raw.mosaic.cfa, Cfa::Rggb);
 }
 
 #[test]

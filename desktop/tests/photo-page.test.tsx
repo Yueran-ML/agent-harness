@@ -552,7 +552,8 @@ describe('the stills and the photos', () => {
     engine.willImport([still('m30', 'reef.jpg'), film('m31')]);
     fireEvent.click(one('import-photos'));
     await settle();
-    expect(engine.bridge.importFiles).toHaveBeenCalledWith({ language: 'en' });
+    // Raw files of cameras among them are taken in as stills.
+    expect(engine.bridge.importFiles).toHaveBeenCalledWith({ language: 'en', stills: true });
     expect(last(engine.bridge)).toEqual([{ op: 'add_photos', photos: [{ photo: newPhoto('m30'), albums: [{ album: 'l5' }] }] }]);
     expect(shown()).toEqual(['p1', 'p2', 'p20']);
     // The film stays in the media pool, and the page says so.

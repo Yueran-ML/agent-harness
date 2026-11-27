@@ -56,6 +56,48 @@ void copy_text(char * into, std::size_t size, const char * from)
     if (from)
         std::strncpy(into, from, size - 1);
 }
+
+// Whether any of `count` floats is other than `nothing`.
+bool any_but(const float * values, std::size_t count, float nothing)
+{
+    for (std::size_t at = 0; at < count; at++)
+        if (values[at] != nothing)
+            return true;
+    return false;
+}
+
+// What LibRaw parsed of the colour of a DNG, as the marks of LibRaw_dng_fields_mark. LibRaw 0.22
+// marks it only in the copies that it keeps of each IFD, which its C interface does not show:
+// the copies in libraw_data_t that it fills from them keep parsedfields at 0. So the marks are
+// told by the values, against what LibRaw leaves where nothing was parsed (recycle(): all zero,
+// but the illuminants LIBRAW_WBI_None), together with any that LibRaw marks itself.
+unsigned color_fields(const libraw_dng_color_t & dng)
+{
+    unsigned marks = dng.parsedfields;
+    if (any_but(&dng.colormatrix[0][0], 4 * 3, 0.0f))
+        marks |= LIBRAW_DNGFM_COLORMATRIX;
+    if (any_but(&dng.calibration[0][0], 4 * 4, 0.0f))
+        marks |= LIBRAW_DNGFM_CALIBRATION;
+    if (any_but(&dng.forwardmatrix[0][0], 3 * 4, 0.0f))
+        marks |= LIBRAW_DNGFM_FORWARDMATRIX;
+    if (dng.illuminant != LIBRAW_WBI_None)
+        marks |= LIBRAW_DNGFM_ILLUMINANT;
+    return marks;
+}
+
+// The same of its levels: where nothing was parsed, the analog balance is 1, the neutral as shot
+// 0 and the baseline exposure -999.
+unsigned level_fields(const libraw_dng_levels_t & levels)
+{
+    unsigned marks = levels.parsedfields;
+    if (any_but(levels.analogbalance, 4, 1.0f))
+        marks |= LIBRAW_DNGFM_ANALOGBALANCE;
+    if (any_but(levels.asshotneutral, 4, 0.0f))
+        marks |= LIBRAW_DNGFM_ASSHOTNEUTRAL;
+    if (levels.baseline_exposure != -999.0f)
+        marks |= LIBRAW_DNGFM_BASELINEEXPOSURE;
+    return marks;
+}
 } // namespace
 
 extern "C"
@@ -245,7 +287,7 @@ extern "C"
             for (int which = 0; which < 2; which++)
             {
                 const libraw_dng_color_t & dng = color.dng_color[which];
-                out->dng_color_fields[which] = dng.parsedfields;
+                out->dng_color_fields[which] = color_fields(dng);
                 out->illuminant[which] = dng.illuminant;
                 std::memcpy(out->calibration[which], dng.calibration,
                             sizeof(out->calibration[which]));
@@ -255,7 +297,7 @@ extern "C"
                             sizeof(out->forwardmatrix[which]));
             }
             const libraw_dng_levels_t & levels = color.dng_levels;
-            out->dng_level_fields = levels.parsedfields;
+            out->dng_level_fields = level_fields(levels);
             std::memcpy(out->analogbalance, levels.analogbalance, sizeof(out->analogbalance));
             std::memcpy(out->asshotneutral, levels.asshotneutral, sizeof(out->asshotneutral));
             out->baseline_exposure = levels.baseline_exposure;

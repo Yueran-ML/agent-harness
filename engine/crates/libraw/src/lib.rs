@@ -69,7 +69,9 @@ pub const MOST_SIDE: u32 = 32_000;
 pub const MOST_SITES: u64 = 250_000_000;
 
 /// The bits of the flags of what a DNG says of a colour or of its levels, as `LibRaw` marks
-/// what it parsed (`LibRaw_dng_fields_mark` of `libraw_const.h`).
+/// what it parsed (`LibRaw_dng_fields_mark` of `libraw_const.h`). `LibRaw` marks them only
+/// where its C interface does not show them, and the shim tells them by the values
+/// (`color_fields` and `level_fields` of `shim.cpp`).
 mod fields {
     pub const FORWARD_MATRIX: u32 = 1;
     pub const ILLUMINANT: u32 = 1 << 1;

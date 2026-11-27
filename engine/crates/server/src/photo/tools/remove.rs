@@ -90,9 +90,9 @@ fn picture_of(context: &ToolContext<'_>) -> (u32, u32) {
     }
     let grow = layers::growth(context.look);
     if context.framing.upright.swaps() {
-        (width.saturating_sub(grow), height)
+        (width.saturating_sub(grow).max(1), height)
     } else {
-        (width, height.saturating_sub(grow))
+        (width, height.saturating_sub(grow).max(1))
     }
 }
 

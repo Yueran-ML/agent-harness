@@ -4,8 +4,8 @@ The photos and albums of a project by pages, a look at a photo as a PNG of the b
 asked, selections and the pixels that they copy into a layer, the empty sets that new layers and
 masks start from, jobs on photos followed to their end, cancelled by their id or by the wait given
 up on, the analysis of the faces and the people of a photo, and the models of inference; each
-answer read into its type, and one that the protocol does not say refused (``PROTOCOL.md``,
-Photos, Inference).
+answer kept as the engine wrote it, and one that the protocol does not say refused
+(``PROTOCOL.md``, Photos, Inference).
 """
 
 import asyncio
@@ -19,20 +19,7 @@ from typing import Any
 import pytest
 
 from columbina import pictures
-from columbina.video.engine import (
-    UNEXPECTED,
-    AnalysedFace,
-    AnalysedPerson,
-    Engine,
-    EngineError,
-    ListedPhoto,
-    LookStats,
-    PhotoAlbum,
-    PhotoAnalysis,
-    PhotoJobProgress,
-    PhotoSelected,
-    ReshapeHints,
-)
+from columbina.video.engine import UNEXPECTED, Engine, EngineError, PhotoJobProgress, PhotoLook
 from support import fake_engine
 from support.fake_engine import Fake, served
 
@@ -57,9 +44,16 @@ NOT_A_PNG: dict[str, Any] = {
     "scale": 1.0,
     "bits": 8,
     "png": "bm90IGEgUE5H",
-    "stats": {"min": [0], "mean": [0], "max": [0], "clipped": {"shadows": 0, "highlights": 0}},
+    "stats": {
+        "min": [0, 0, 0],
+        "mean": [0, 0, 0],
+        "max": [0, 0, 0],
+        "clipped": {"shadows": [0, 0, 0], "highlights": [0, 0, 0]},
+    },
 }
 """An answer of ``photo.look`` whose base64 holds no PNG: it says ``not a PNG``."""
+A_PNG = base64.b64encode(fake_engine.png_of_grey(1, 1, 128)).decode()
+"""A PNG of one grey pixel, in base64."""
 
 
 def still(id: str, path: str, width: int, height: int, rotation: int = 0) -> dict[str, Any]:
@@ -148,6 +142,11 @@ async def until(done: Callable[[], bool], seconds: float = SECONDS) -> None:
         await asyncio.sleep(0.01)
 
 
+def png_of(said: PhotoLook) -> bytes:
+    """The PNG of what ``photo.look`` answered, out of its base64."""
+    return base64.b64decode(said["png"], validate=True)
+
+
 def depth_of(png: bytes) -> int:
     """The bits of a channel of a PNG, as its header says them."""
     return png[24]
@@ -162,41 +161,43 @@ async def test_the_photos_are_listed_by_pages_with_every_album(
     engine, fake = studio
     page = await engine.photos_list()
     assert fake.photo_calls[-1] == ("photos.list", {})
-    assert [one.id for one in page.photos] == ["p1", "p2", "p3"]
-    assert (page.total, page.offset) == (3, 0)
-    assert page.albums == (
-        PhotoAlbum(id="l1", name="Trip", parent=None, photos=("p2", "p1")),
-        PhotoAlbum(id="l2", name="Day one", parent="l1", photos=("p3",)),
-    )
-    first, second, third = page.photos
-    assert first == ListedPhoto(
-        id="p1",
-        media="m1",
-        file="/photos/IMG_0001.JPG",
-        width=2048,
-        height=1536,
-        rating=4,
-        flag="pick",
-        label="teal",
-        version=0,
-        versions=1,
-        layers=0,
-        edited=False,
-        selection=False,
-    )
+    assert [one["id"] for one in page["photos"]] == ["p1", "p2", "p3"]
+    assert (page["total"], page["offset"]) == (3, 0)
+    assert page["albums"] == [
+        {"id": "l1", "name": "Trip", "photos": ["p2", "p1"]},
+        {"id": "l2", "name": "Day one", "parent": "l1", "photos": ["p3"]},
+    ]
+    first, second, third = page["photos"]
+    assert first == {
+        "id": "p1",
+        "media": "m1",
+        "file": "/photos/IMG_0001.JPG",
+        "width": 2048,
+        "height": 1536,
+        "rating": 4,
+        "flag": "pick",
+        "label": "teal",
+        "version": 0,
+        "versions": 1,
+        "layers": 0,
+        "edited": False,
+        "selection": False,
+    }
     # The current version of p2 is its second: cropped, of two layers but the grade layer, and
     # with a selection.
-    assert (second.width, second.height, second.version, second.versions) == (1200, 800, 1, 2)
-    assert (second.layers, second.edited, second.selection) == (2, True, True)
+    assert (second["width"], second["height"]) == (1200, 800)
+    assert (second["version"], second["versions"], second["layers"]) == (1, 2, 2)
+    assert (second["edited"], second["selection"]) == (True, True)
     # p3 is as its still is shown, turned upright by its EXIF.
-    assert (third.width, third.height, third.flag, third.label) == (2000, 3000, "reject", None)
+    assert (third["width"], third["height"]) == (2000, 3000)
+    assert (third["flag"], third["label"]) == ("reject", None)
 
     # A page of an album, in the order of the album.
     paged = await engine.photos_list(album="l1", offset=1, limit=1)
     assert fake.photo_calls[-1] == ("photos.list", {"album": "l1", "offset": 1, "limit": 1})
-    assert [one.id for one in paged.photos] == ["p1"]
-    assert (paged.total, paged.offset) == (2, 1)
-    assert paged.albums == page.albums
+    assert [one["id"] for one in paged["photos"]] == ["p1"]
+    assert (paged["total"], paged["offset"]) == (2, 1)
+    assert paged["albums"] == page["albums"]
     with pytest.raises(EngineError) as missing:
         await engine.photos_list(album="l9")
     assert missing.value.code == -32602
@@ -213,45 +214,36 @@ async def test_a_look_at_a_photo_is_a_png_of_the_bits_and_the_scale_asked(
     whole = await engine.photo_look("p1")
     assert fake.photo_calls[-1] == ("photo.look", {"photo": "p1"})
     # The whole photo, fitted to 1024, at 16 bits a channel.
-    assert (whole.photo, whole.version, whole.bits) == ("p1", 0, 16)
-    assert (whole.width, whole.height, whole.scale) == (1024, 768, 0.5)
-    assert whole.area == (0, 0, 2048, 1536)
-    assert pictures.size_of(whole.png) == (1024, 768)
-    assert depth_of(whole.png) == 16
-    assert whole.png == fake_engine.png_of_grey(1024, 768, 128, bits=16)
-    unclipped = (0.0,) * 3
-    assert whole.stats == LookStats(
-        min=(GREY,) * 3,
-        mean=(GREY,) * 3,
-        max=(GREY,) * 3,
-        shadows=unclipped,
-        highlights=unclipped,
-    )
+    assert (whole["photo"], whole["version"], whole["bits"]) == ("p1", 0, 16)
+    assert (whole["width"], whole["height"], whole["scale"]) == (1024, 768, 0.5)
+    assert whole["area"] == {"x": 0, "y": 0, "width": 2048, "height": 1536}
+    png = png_of(whole)
+    assert pictures.size_of(png) == (1024, 768)
+    assert depth_of(png) == 16
+    assert png == fake_engine.png_of_grey(1024, 768, 128, bits=16)
+    unclipped = [0.0] * 3
+    assert whole["stats"] == {
+        "min": [GREY] * 3,
+        "mean": [GREY] * 3,
+        "max": [GREY] * 3,
+        "clipped": {"shadows": unclipped, "highlights": unclipped},
+    }
 
     # A part of another version, at a scale and bits asked: what the agent's tool asks again
     # where a picture is too large for a model.
-    part = await engine.photo_look("p2", area=(100, 50, 400, 300), scale=0.5, bits=8, version=0)
-    asked = {"x": 100, "y": 50, "width": 400, "height": 300}
+    area = {"x": 100, "y": 50, "width": 400, "height": 300}
+    part = await engine.photo_look("p2", area=area, scale=0.5, bits=8, version=0)
     assert fake.photo_calls[-1] == (
         "photo.look",
-        {"photo": "p2", "area": asked, "scale": 0.5, "bits": 8, "version": 0},
+        {"photo": "p2", "area": area, "scale": 0.5, "bits": 8, "version": 0},
     )
-    assert (part.version, part.width, part.height, part.scale, part.bits) == (0, 200, 150, 0.5, 8)
-    assert part.area == (100, 50, 400, 300)
-    assert depth_of(part.png) == 8
-    assert len(part.png) < len(fake_engine.png_of_grey(200, 150, 128, bits=16))
+    assert (part["version"], part["width"], part["height"]) == (0, 200, 150)
+    assert (part["scale"], part["bits"], part["area"]) == (0.5, 8, area)
+    assert depth_of(png_of(part)) == 8
+    assert len(png_of(part)) < len(fake_engine.png_of_grey(200, 150, 128, bits=16))
     with pytest.raises(EngineError) as refused:
         await engine.photo_look("p1", version=3)
     assert refused.value.code == -32602
-
-    # An engine that tells one share clipped of all the channels is read as one share.
-    fake.results["photo.look"] = {
-        **NOT_A_PNG,
-        "png": base64.b64encode(fake_engine.png_of_grey(1, 1, 128)).decode(),
-        "stats": {**NOT_A_PNG["stats"], "clipped": {"shadows": 0.25, "highlights": 0}},
-    }
-    shared = await engine.photo_look("p1")
-    assert (shared.stats.shadows, shared.stats.highlights) == ((0.25,), (0.0,))
 
 
 # Selections
@@ -265,9 +257,7 @@ async def test_a_selection_is_one_step_told_with_its_bounds_and_none_where_nothi
     rect = {"kind": "rect", "x": 10, "y": 20, "width": 100, "height": 50}
     made = await engine.photo_select("p1", rect)
     assert fake.photo_calls[-1] == ("photo.select", {"photo": "p1", "shape": rect})
-    assert made == PhotoSelected(
-        revision=fake.revision, empty=False, bounds=(10.0, 20.0, 100.0, 50.0)
-    )
+    assert made == {"revision": fake.revision, "empty": False, "bounds": [10.0, 20.0, 100.0, 50.0]}
     assert len(fake.steps) == steps + 1
     assert fake.steps[-1].done[0]["op"] == "set_photo_selection"
     # The same again changes nothing, and makes no step.
@@ -285,9 +275,9 @@ async def test_a_selection_is_one_step_told_with_its_bounds_and_none_where_nothi
         "feather": 2.0,
         "antialias": False,
     }
-    assert grown.bounds == (10.0, 20.0, 240.0, 50.0)
+    assert grown["bounds"] == [10.0, 20.0, 240.0, 50.0]
     cleared = await engine.photo_select("p1", {"kind": "none"}, revision=fake.revision)
-    assert (cleared.empty, cleared.bounds, cleared.revision) == (True, None, fake.revision)
+    assert cleared == {"revision": fake.revision, "empty": True, "bounds": None}
     assert "selection" not in fake.project["photos"][0]["versions"][0]
     assert len(fake.steps) == steps + 3
 
@@ -310,24 +300,24 @@ async def test_the_pixels_selected_are_copied_into_a_layer_that_is_not_added(
     steps = len(fake.steps)
     copied = await engine.photo_selection_copy("p2", layer="y21")
     assert fake.photo_calls[-1] == ("photo.selection.copy", {"photo": "p2", "layer": "y21"})
-    assert copied.revision is None
-    assert (copied.layer["id"], copied.layer["content"]["kind"]) == ("", "pixel")
-    assert copied.layer["content"]["pixels"] != PIXELS
+    assert "revision" not in copied
+    assert (copied["layer"]["id"], copied["layer"]["content"]["kind"]) == ("", "pixel")
+    assert copied["layer"]["content"]["pixels"] != PIXELS
     assert len(fake.steps) == steps
 
     # Cut, they are cleared from their layer as one step.
     cut = await engine.photo_selection_copy("p2", layer="y21", cut=True)
     assert fake.photo_calls[-1][1] == {"photo": "p2", "layer": "y21", "cut": True}
-    assert cut.revision == fake.revision
+    assert cut.get("revision") == fake.revision
     assert len(fake.steps) == steps + 1
     painted = fake.project["photos"][1]["versions"][1]["layers"][1]
     assert painted["id"] == "y21"
-    assert painted["content"]["pixels"] not in (PIXELS, cut.layer["content"]["pixels"])
+    assert painted["content"]["pixels"] not in (PIXELS, cut["layer"]["content"]["pixels"])
 
     # Merged, they are of all below the grade layer.
     merged = await engine.photo_selection_copy("p2", merged=True)
     assert fake.photo_calls[-1][1] == {"photo": "p2", "merged": True}
-    assert merged.layer["content"]["pixels"] != copied.layer["content"]["pixels"]
+    assert merged["layer"]["content"]["pixels"] != copied["layer"]["content"]["pixels"]
     # A photo with nothing selected has nothing to copy.
     with pytest.raises(EngineError) as nothing:
         await engine.photo_selection_copy("p1", merged=True)
@@ -344,22 +334,22 @@ async def test_the_empty_set_of_a_new_layer_or_mask_is_of_the_picture_and_of_its
     engine, fake = studio
     pixels = await engine.photo_empty("p1", "rgba16f")
     assert fake.photo_calls[-1] == ("photo.empty", {"photo": "p1", "format": "rgba16f"})
-    assert (pixels.width, pixels.height, pixels.cell) == (2048, 1536, 1)
-    assert len(pixels.hash) == 64
+    assert (pixels["width"], pixels["height"], pixels["cell"]) == (2048, 1536, 1)
+    assert len(pixels["hash"]) == 64
     # A field, and a freeze mask, have a sample on each corner of cells of 4 pixels.
     field = await engine.photo_empty("p1", "rg16f")
-    assert (field.width, field.height, field.cell) == (513, 385, 4)
+    assert (field["width"], field["height"], field["cell"]) == (513, 385, 4)
     freeze = await engine.photo_empty("p1", "r8", cell=4)
     assert fake.photo_calls[-1][1] == {"photo": "p1", "format": "r8", "cell": 4}
-    assert (freeze.width, freeze.height, freeze.cell) == (513, 385, 4)
+    assert (freeze["width"], freeze["height"], freeze["cell"]) == (513, 385, 4)
     # A mask that shows the whole layer is another set than one that hides it, and one of a
     # size is one set.
     shown = await engine.photo_empty("p1", "r8", fill=255)
     assert fake.photo_calls[-1][1] == {"photo": "p1", "format": "r8", "fill": 255}
     hidden = await engine.photo_empty("p1", "r8")
-    assert shown.hash != hidden.hash
-    assert (await engine.photo_empty("p1", "r8")).hash == hidden.hash
-    assert (await engine.photo_empty("p3", "r8")).hash != hidden.hash
+    assert shown["hash"] != hidden["hash"]
+    assert (await engine.photo_empty("p1", "r8"))["hash"] == hidden["hash"]
+    assert (await engine.photo_empty("p3", "r8"))["hash"] != hidden["hash"]
     with pytest.raises(EngineError) as filled:
         await engine.photo_empty("p1", "rgba16f", fill=255)
     assert filled.value.code == -32602
@@ -385,17 +375,13 @@ async def test_a_job_is_followed_through_its_progress_until_it_is_done(
         "photo.job",
         {"photo": "p1", "job": {"kind": "subject", "mode": "add"}, "name": "Subject"},
     )
-    assert [(one.stage, one.share) for one in told] == [("queued", 0.0), ("reading", 0.5)]
-    assert {(one.job, one.photo, one.kind) for one in told} == {(finished.job, "p1", "subject")}
-    assert (finished.photo, finished.kind, finished.outcome, finished.done) == (
-        "p1",
-        "subject",
-        "done",
-        True,
-    )
-    assert finished.result == {"empty": False}
+    assert [(one["stage"], one["share"]) for one in told] == [("queued", 0.0), ("reading", 0.5)]
+    job = finished["job"]
+    assert {(one["job"], one["photo"], one["kind"]) for one in told} == {(job, "p1", "subject")}
+    assert (finished["photo"], finished["kind"], finished["outcome"]) == ("p1", "subject", "done")
+    assert finished.get("result") == {"empty": False}
     # A selection by AI is one step, whose revision it tells.
-    assert finished.revision == fake.revision
+    assert finished.get("revision") == fake.revision
     assert len(fake.steps) == steps + 1
     assert fake.steps[-1].done[0]["op"] == "set_photo_selection"
     # It ended, and what was heard of it was heard by a reader that is closed with it.
@@ -411,23 +397,25 @@ async def test_a_job_of_each_kind_tells_what_it_made(studio: tuple[Engine, Fake]
     merged = await asyncio.wait_for(
         engine.photo_job("p2", {"kind": "merge", "layer": "y21"}), SECONDS
     )
-    assert (merged.outcome, merged.result, merged.revision) == ("done", {"layer": "y20"}, None)
+    assert (merged["outcome"], merged.get("result")) == ("done", {"layer": "y20"})
+    assert "revision" not in merged
     beautified = await asyncio.wait_for(
         engine.photo_job("p2", {"kind": "beauty", "style": "natural"}), SECONDS
     )
-    assert beautified.result is not None
-    assert beautified.result["faces"] == [
-        {"face": "f1", "items": ["smoothing", "brighten", "eyes", "teeth"]}
-    ]
+    assert beautified.get("result") == {
+        "layers": ["y30"],
+        "faces": [{"face": "f1", "items": ["smoothing", "brighten", "eyes", "teeth"]}],
+    }
     analysed = await asyncio.wait_for(engine.photo_job("p2", {"kind": "analyze"}), SECONDS)
-    assert analysed.result is not None
-    assert (analysed.result["faces"], analysed.result["people"]) == (2, 0)
+    result = analysed.get("result")
+    assert result is not None
+    assert (result["faces"], result["people"]) == (2, 0)
     # What a test says a kind makes is told in place of the fake's own.
     fake.photo_job_results["upright"] = {"transform": {"vertical": 12.5}}
     upright = await asyncio.wait_for(
         engine.photo_job("p1", {"kind": "upright", "mode": "auto"}), SECONDS
     )
-    assert upright.result == {"transform": {"vertical": 12.5}}
+    assert upright.get("result") == {"transform": {"vertical": 12.5}}
     assert [one["kind"] for one in fake.photo_job_plans.values()] == [
         "merge",
         "beauty",
@@ -453,14 +441,13 @@ async def test_a_job_that_fails_is_returned_with_why_and_nothing_is_applied(
     }
     steps = len(fake.steps)
     failed = await asyncio.wait_for(engine.photo_job("p1", {"kind": "subject"}), SECONDS)
-    assert (failed.outcome, failed.done, failed.reason, failed.revision) == (
+    assert (failed["outcome"], failed.get("reason"), failed.get("revision")) == (
         "failed",
-        False,
         "model",
         None,
     )
-    assert failed.message == "BiRefNet lite is not installed"
-    assert failed.result == {"model": "birefnet_lite"}
+    assert failed.get("message") == "BiRefNet lite is not installed"
+    assert failed.get("result") == {"model": "birefnet_lite"}
     assert len(fake.steps) == steps
     assert engine.photo_jobs == {}
 
@@ -474,10 +461,10 @@ async def test_a_wait_given_up_on_cancels_the_job_and_nothing_is_applied(
     told: list[PhotoJobProgress] = []
     waiting = asyncio.create_task(engine.photo_job("p1", {"kind": "sky"}, told=told.append))
     await until(lambda: len(told) == 2)
-    job = told[0].job
+    job = told[0]["job"]
     # While it runs, the client knows it by what it told last.
     assert list(engine.photo_jobs) == [job]
-    assert engine.photo_jobs[job].stage == "reading"
+    assert engine.photo_jobs[job]["stage"] == "reading"
     waiting.cancel()
     with pytest.raises(asyncio.CancelledError):
         await waiting
@@ -497,13 +484,15 @@ async def test_a_job_cancelled_by_its_id_ends_cancelled_for_whoever_waits_on_it(
     points = {"kind": "object", "points": [[100.0, 200.0]]}
     waiting = asyncio.create_task(engine.photo_job("p1", points, told=told.append))
     await until(lambda: len(told) == 2)
-    await engine.photo_job_cancel(told[0].job)
+    job = told[0]["job"]
+    await engine.photo_job_cancel(job)
     ended = await asyncio.wait_for(waiting, SECONDS)
-    assert (ended.job, ended.outcome, ended.done) == (told[0].job, "cancelled", False)
-    assert (ended.reason, ended.revision, ended.result) == ("cancelled", None, None)
+    assert (ended["job"], ended["outcome"], ended.get("reason")) == (job, "cancelled", "cancelled")
+    assert "revision" not in ended
+    assert "result" not in ended
     # A job that ended is not cancelled again, and one that never was is refused.
-    await engine.photo_job_cancel(ended.job)
-    assert fake.jobs[ended.job] == "cancelled"
+    await engine.photo_job_cancel(job)
+    assert fake.jobs[job] == "cancelled"
     with pytest.raises(EngineError) as unknown:
         await engine.photo_job_cancel("pj99")
     assert unknown.value.data == {"reason": "missing", "job": "pj99"}
@@ -555,8 +544,8 @@ async def test_the_analysis_of_a_photo_is_read_as_it_is_kept_and_none_is_made(
     engine, fake = studio
     none = await engine.photo_analysis("p1")
     assert fake.photo_calls[-1] == ("photo.analysis", {"photo": "p1"})
-    assert none == PhotoAnalysis(photo="p1", analysed=False, faces=(), people=())
-    fake.analyses["p2"] = {
+    assert none == {"photo": "p1", "analysed": False, "faces": [], "people": []}
+    planted: dict[str, Any] = {
         "faces": [
             {"id": "f1", "rect": [100, 80, 60, 70], "width": 58.5, "score": 0.98,
              "subject": True, "yaw": -4.0, "pitch": 2.5, "roll": 0.5}
@@ -567,25 +556,11 @@ async def test_the_analysis_of_a_photo_is_read_as_it_is_kept_and_none_is_made(
         ],
         "reshape": {"bent": 2, "legs_faces": 1},
     }  # fmt: skip
+    fake.analyses["p2"] = planted
     told = await engine.photo_analysis("p2")
-    assert told.analysed
-    assert told.faces == (
-        AnalysedFace(
-            id="f1",
-            rect=(100.0, 80.0, 60.0, 70.0),
-            width=58.5,
-            score=0.98,
-            subject=True,
-            yaw=-4.0,
-            pitch=2.5,
-            roll=0.5,
-        ),
-    )
-    assert told.people == (
-        AnalysedPerson(id="b1", rect=(40.0, 60.0, 300.0, 700.0), score=0.9, band=(420.0, 690.0)),
-        AnalysedPerson(id="b2", rect=(500.0, 60.0, 100.0, 300.0), score=0.6),
-    )
-    assert told.reshape == ReshapeHints(bent=2, legs_faces=1)
+    assert told == {"photo": "p2", "analysed": True, **planted}
+    assert told["people"][0].get("band") == [420.0, 690.0]
+    assert told.get("reshape") == {"bent": 2, "legs_faces": 1}
     with pytest.raises(EngineError) as missing:
         await engine.photo_analysis("p9")
     assert missing.value.data == {"reason": "missing", "photo": "p9"}
@@ -597,33 +572,29 @@ async def test_the_models_of_inference_are_read_with_how_each_stands_here(
     engine, fake = studio
     models = await engine.ai_models()
     assert fake.photo_calls[-1] == ("ai.models", {})
-    runtime = models.runtime
-    assert (runtime.available, runtime.device, runtime.wanted) == (False, "cpu", "cpu")
-    assert (runtime.problem, runtime.detail) == (
+    runtime = models["runtime"]
+    assert (runtime["available"], runtime["device"], runtime["wanted"]) == (False, "cpu", "cpu")
+    assert (runtime.get("problem"), runtime.get("detail")) == (
         "no_runtime",
         "there is no onnxruntime.dll beside the engine",
     )
-    assert (runtime.loaded, runtime.cpu, runtime.memory) == (None, None, {"models": 0})
-    assert runtime.gpu == {"installed": False, "version": "1.24.4"}
-    assert [one["id"] for one in models.runtimes] == ["onnxruntime-directml"]
-    assert [one.id for one in models.models] == ["birefnet_lite", "migan"]
-    subject = models.model("birefnet_lite")
-    assert subject is not None
-    assert (subject.state, subject.installed, subject.loaded) == ("unpinned", False, False)
-    assert (subject.purpose, subject.licence, subject.memory) == (
-        ("subject",),
-        "Apache-2.0",
-        2 << 30,
+    assert (runtime["loaded"], runtime["cpu"], runtime["memory"]) == (None, None, {"models": 0})
+    assert runtime["gpu"] == {"installed": False, "version": "1.24.4"}
+    assert [one["id"] for one in models["runtimes"]] == ["onnxruntime-directml"]
+    assert [one["id"] for one in models["models"]] == ["birefnet_lite", "migan"]
+    subject, remove = models["models"]
+    assert (subject["state"], subject["loaded"], subject["purpose"]) == (
+        "unpinned",
+        False,
+        ["subject"],
     )
-    assert [one.get("role") for one in subject.files] == [None, "licence"]
-    assert models.needed_by("remove") == (models.models[1],)
-    assert models.needed_by("upscale") == ()
-    assert models.model("modnet") is None
-    assert not subject.licence_missing
-    # A model taken in by hand can be run, and is told where its licence is not with it.
+    assert (subject["licence"], subject["memory"]) == ("Apache-2.0", 2 << 30)
+    assert [one.get("role") for one in subject["files"]] == [None, "licence"]
+    assert (remove["purpose"], remove.get("licence_missing")) == (["remove"], None)
+    # A model taken in by hand is told where its licence is not with it.
     fake.ai["models"][1].update(state="imported", licence_missing=True)
-    (remove,) = (await engine.ai_models()).needed_by("remove")
-    assert (remove.installed, remove.licence_missing) == (True, True)
+    taken = (await engine.ai_models())["models"][1]
+    assert (taken["state"], taken.get("licence_missing")) == ("imported", True)
 
 
 # What the protocol does not say
@@ -640,6 +611,11 @@ async def test_an_answer_that_the_protocol_does_not_say_is_refused_as_unexpected
             lambda: engine.photos_list(),
         ),
         ("photo.look", NOT_A_PNG, lambda: engine.photo_look("p1")),
+        (
+            "photo.look",
+            {**NOT_A_PNG, "png": A_PNG, "area": {"x": 0.5, "y": 0, "width": 1, "height": 1}},
+            lambda: engine.photo_look("p1"),
+        ),
         (
             "photo.select",
             {"revision": 1, "empty": "no", "bounds": None},

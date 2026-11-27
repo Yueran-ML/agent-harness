@@ -56,7 +56,7 @@ from collections.abc import AsyncIterator, Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import IO, Any, Literal, Self, cast
+from typing import IO, Any, Literal, NotRequired, Self, TypedDict, cast
 
 from columbina import programs
 
@@ -89,6 +89,8 @@ __all__ = [
     "ExchangeSource",
     "KeyAlign",
     "ListedPhoto",
+    "LookArea",
+    "LookClipped",
     "LookStats",
     "Lut",
     "LutKind",
@@ -1717,7 +1719,8 @@ class Tracking:
 
 
 # Photos, as the agent reaches them (PROTOCOL.md, "The agent's look at photos", "Selections of
-# photos", "The pixel store of a project", "Jobs on photos", "Beauty of photos", "Inference")
+# photos", "The pixel store of a project", "Jobs on photos", "Beauty of photos", "Inference").
+# Each answer is kept as the engine wrote it, checked against what the protocol says, and typed.
 
 SelectMode = Literal["replace", "add", "subtract", "intersect"]
 """How what ``photo.select`` selects is put together with the selection that the version has: in
@@ -1759,41 +1762,23 @@ _HASH = re.compile(r"[0-9a-f]{64}")
 """The form of the hash of a set of the pixel store: 64 lowercase hexadecimal digits."""
 
 
-@dataclass(frozen=True)
-class PhotoAlbum:
+class PhotoAlbum(TypedDict):
     """An album of photos of the project, as ``photos.list`` tells it.
 
     Attributes:
         id: ``l`` and a number.
         name: What it is shown by.
-        parent: The album that it is inside; ``None`` at the top level.
+        parent: The album that it is inside; left out (or ``None``) at the top level.
         photos: Its photos, in the order of its filmstrip.
     """
 
     id: str
     name: str
-    parent: str | None
-    photos: tuple[str, ...]
-
-    @classmethod
-    def of(cls, said: Mapping[str, Any]) -> "PhotoAlbum":
-        """Read an album as ``photos.list`` tells it.
-
-        Raises:
-            EngineError: It is not what the protocol says.
-        """
-        method = "photos.list"
-        id, name, parent = said.get("id"), said.get("name"), said.get("parent")
-        if not isinstance(id, str) or not isinstance(name, str):
-            raise _unexpected(method)
-        if parent is not None and not isinstance(parent, str):
-            raise _unexpected(method)
-        photos = tuple(_strings(said.get("photos"), method))
-        return cls(id=id, name=name, parent=parent, photos=photos)
+    parent: NotRequired[str | None]
+    photos: list[str]
 
 
-@dataclass(frozen=True)
-class ListedPhoto:
+class ListedPhoto(TypedDict):
     """A photo of the project, as ``photos.list`` tells it.
 
     Attributes:
@@ -1808,7 +1793,7 @@ class ListedPhoto:
         label: Its colour label, or ``None``.
         version: The place of its current version among its versions, from 0, of
         versions: how many it has.
-        layers: How many layers its current version has.
+        layers: How many layers its current version has, its grade layer not counted.
         edited: Whether its current version is edited.
         selection: Whether its current version has a selection.
     """
@@ -1827,39 +1812,8 @@ class ListedPhoto:
     edited: bool
     selection: bool
 
-    @classmethod
-    def of(cls, said: Mapping[str, Any]) -> "ListedPhoto":
-        """Read a photo as ``photos.list`` tells it.
 
-        Raises:
-            EngineError: It is not what the protocol says.
-        """
-        method = "photos.list"
-        id, media, file = said.get("id"), said.get("media"), said.get("file")
-        flag, label = said.get("flag"), said.get("label")
-        if not (isinstance(id, str) and isinstance(media, str) and isinstance(file, str)):
-            raise _unexpected(method)
-        if flag not in _PHOTO_FLAGS or not (label is None or isinstance(label, str)):
-            raise _unexpected(method)
-        return cls(
-            id=id,
-            media=media,
-            file=file,
-            width=_whole_of(said, "width", method),
-            height=_whole_of(said, "height", method),
-            rating=_whole_of(said, "rating", method),
-            flag=flag,
-            label=label,
-            version=_whole_of(said, "version", method),
-            versions=_whole_of(said, "versions", method),
-            layers=_whole_of(said, "layers", method),
-            edited=_yes_of(said, "edited", method),
-            selection=_yes_of(said, "selection", method),
-        )
-
-
-@dataclass(frozen=True)
-class PhotosPage:
+class PhotosPage(TypedDict):
     """The albums of the project and a page of its photos, as ``photos.list`` answers them.
 
     Attributes:
@@ -1870,29 +1824,34 @@ class PhotosPage:
         offset: How many were skipped before the first of the page.
     """
 
-    albums: tuple[PhotoAlbum, ...]
-    photos: tuple[ListedPhoto, ...]
+    albums: list[PhotoAlbum]
+    photos: list[ListedPhoto]
     total: int
     offset: int
 
-    @classmethod
-    def of(cls, said: Mapping[str, Any]) -> "PhotosPage":
-        """Read the answer of ``photos.list``.
 
-        Raises:
-            EngineError: It is not what the protocol says.
-        """
-        method = "photos.list"
-        return cls(
-            albums=tuple(PhotoAlbum.of(one) for one in _objects(said.get("albums"), method)),
-            photos=tuple(ListedPhoto.of(one) for one in _objects(said.get("photos"), method)),
-            total=_whole_of(said, "total", method),
-            offset=_whole_of(said, "offset", method),
-        )
+class LookArea(TypedDict):
+    """A part of a photo in whole output pixels, the photo as its frame shows it."""
+
+    x: int
+    y: int
+    width: int
+    height: int
 
 
-@dataclass(frozen=True)
-class LookStats:
+class LookClipped(TypedDict):
+    """The shares of the pixels of each channel of a look that are clipped.
+
+    Attributes:
+        shadows: To black, of red, green and blue, and
+        highlights: to white.
+    """
+
+    shadows: list[float]
+    highlights: list[float]
+
+
+class LookStats(TypedDict):
     """The figures of a picture that ``photo.look`` drew, by channel: red, green, then blue.
 
     Values are from 0 to 1, as the PNG holds them.
@@ -1901,20 +1860,16 @@ class LookStats:
         min: The least value of each channel,
         mean: the mean value of each, and
         max: the most.
-        shadows: The share of the pixels of each channel that are clipped to black, and
-        highlights: of those clipped to white. An engine that tells one share of the whole
-            picture is read as one share.
+        clipped: The shares of each that are clipped.
     """
 
-    min: tuple[float, ...]
-    mean: tuple[float, ...]
-    max: tuple[float, ...]
-    shadows: tuple[float, ...]
-    highlights: tuple[float, ...]
+    min: list[float]
+    mean: list[float]
+    max: list[float]
+    clipped: LookClipped
 
 
-@dataclass(frozen=True)
-class PhotoLook:
+class PhotoLook(TypedDict):
     """A part of a photo as the Photo page shows it, as ``photo.look`` drew it for the agent.
 
     Attributes:
@@ -1922,10 +1877,10 @@ class PhotoLook:
         version: The place of the version drawn among its versions.
         width: How wide the picture is, in its own pixels, and
         height: how high.
-        area: What of the photo it shows: ``(x, y, width, height)`` in whole output pixels.
+        area: What of the photo it shows.
         scale: How many of its pixels an output pixel was drawn as.
         bits: The bits of a channel of the PNG.
-        png: The picture: a PNG of R'G'B'.
+        png: The picture, a PNG of R'G'B', in base64 (it is checked to be one).
         stats: Its figures.
     """
 
@@ -1933,78 +1888,30 @@ class PhotoLook:
     version: int
     width: int
     height: int
-    area: tuple[int, int, int, int]
+    area: LookArea
     scale: float
     bits: Literal[16, 8]
-    png: bytes
+    png: str
     stats: LookStats
 
-    @classmethod
-    def of(cls, said: Mapping[str, Any]) -> "PhotoLook":
-        """Read the answer of ``photo.look``.
 
-        Raises:
-            EngineError: It is not what the protocol says, or its PNG is none.
-        """
-        method = "photo.look"
-        photo, bits = said.get("photo"), said.get("bits")
-        if not isinstance(photo, str) or type(bits) is not int or bits not in (8, 16):
-            raise _unexpected(method)
-        stats = _object(said.get("stats"), method)
-        clipped = _object(stats.get("clipped"), method)
-        return cls(
-            photo=photo,
-            version=_whole_of(said, "version", method),
-            width=_whole_of(said, "width", method),
-            height=_whole_of(said, "height", method),
-            area=_area(said.get("area"), method),
-            scale=_real_of(said, "scale", method),
-            bits=bits,
-            png=_png(said.get("png"), method),
-            stats=LookStats(
-                min=_reals(stats.get("min"), method),
-                mean=_reals(stats.get("mean"), method),
-                max=_reals(stats.get("max"), method),
-                shadows=_shares(clipped.get("shadows"), method),
-                highlights=_shares(clipped.get("highlights"), method),
-            ),
-        )
-
-
-@dataclass(frozen=True)
-class PhotoSelected:
+class PhotoSelected(TypedDict):
     """What ``photo.select`` answers.
 
     Attributes:
         revision: The revision of the project after it: of its one step, or the revision that
             was where nothing changed.
         empty: Whether nothing is selected now: the version then has no selection.
-        bounds: What is selected now lies within: ``(x, y, width, height)`` in output pixels;
+        bounds: What is selected now lies within: ``[x, y, width, height]`` in output pixels;
             ``None`` where nothing is.
     """
 
     revision: int
     empty: bool
-    bounds: tuple[float, float, float, float] | None
-
-    @classmethod
-    def of(cls, said: Mapping[str, Any]) -> "PhotoSelected":
-        """Read the answer of ``photo.select``.
-
-        Raises:
-            EngineError: It is not what the protocol says.
-        """
-        method = "photo.select"
-        bounds = said.get("bounds")
-        return cls(
-            revision=_whole_of(said, "revision", method),
-            empty=_yes_of(said, "empty", method),
-            bounds=None if bounds is None else _rect(bounds, method),
-        )
+    bounds: list[float] | None
 
 
-@dataclass(frozen=True)
-class SelectionCopied:
+class SelectionCopied(TypedDict):
     """What ``photo.selection.copy`` answers.
 
     Attributes:
@@ -2014,29 +1921,10 @@ class SelectionCopied:
     """
 
     layer: dict[str, Any]
-    revision: int | None = None
-
-    @classmethod
-    def of(cls, said: Mapping[str, Any]) -> "SelectionCopied":
-        """Read the answer of ``photo.selection.copy``.
-
-        Raises:
-            EngineError: It is not what the protocol says: a pixel layer, and the revision of a
-                cut.
-        """
-        method = "photo.selection.copy"
-        layer = _object(said.get("layer"), method)
-        content = layer.get("content")
-        if not isinstance(content, dict) or cast("dict[str, Any]", content).get("kind") != "pixel":
-            raise _unexpected(method)
-        revision = said.get("revision")
-        if revision is not None and type(revision) is not int:
-            raise _unexpected(method)
-        return cls(layer=layer, revision=revision)
+    revision: NotRequired[int]
 
 
-@dataclass(frozen=True)
-class EmptySet:
+class EmptySet(TypedDict):
     """The empty set of the pixel store that a new pixel or liquify layer, or a mask, starts from.
 
     Attributes:
@@ -2053,23 +1941,8 @@ class EmptySet:
     height: int
     cell: int
 
-    @classmethod
-    def of(cls, said: Mapping[str, Any]) -> "EmptySet":
-        """Read the answer of ``photo.empty``.
 
-        Raises:
-            EngineError: It is not what the protocol says.
-        """
-        method = "photo.empty"
-        digest, cell = said.get("hash"), _whole_of(said, "cell", method)
-        if not isinstance(digest, str) or _HASH.fullmatch(digest) is None or cell not in (1, 4):
-            raise _unexpected(method)
-        width, height = _whole_of(said, "width", method), _whole_of(said, "height", method)
-        return cls(hash=digest, width=width, height=height, cell=cell)
-
-
-@dataclass(frozen=True)
-class PhotoJobProgress:
+class PhotoJobProgress(TypedDict):
     """How far a job on a photo has come, as ``photo.job.progress`` tells it.
 
     Attributes:
@@ -2088,20 +1961,8 @@ class PhotoJobProgress:
     stage: str
     share: float
 
-    @classmethod
-    def of(cls, params: Mapping[str, Any]) -> "PhotoJobProgress | None":
-        """Read ``photo.job.progress``; ``None`` where it is not what the protocol says."""
-        job, photo, kind = params.get("job"), params.get("photo"), params.get("kind")
-        stage, share = params.get("stage"), params.get("share")
-        if not all(isinstance(one, str) for one in (job, photo, kind, stage)):
-            return None
-        if not isinstance(share, (int, float)) or isinstance(share, bool):
-            return None
-        return cls(job=job, photo=photo, kind=kind, stage=stage, share=float(share))
 
-
-@dataclass(frozen=True)
-class PhotoJobFinished:
+class PhotoJobFinished(TypedDict):
     """How a job on a photo ended, as ``photo.job.finished`` tells it.
 
     Attributes:
@@ -2124,44 +1985,18 @@ class PhotoJobFinished:
     photo: str
     kind: str
     outcome: PhotoJobOutcome
-    revision: int | None = None
-    reason: str | None = None
-    message: str | None = None
-    result: dict[str, Any] | None = None
-
-    @property
-    def done(self) -> bool:
-        """Whether it was done: what it made is in the project."""
-        return self.outcome == "done"
-
-    @classmethod
-    def of(cls, params: Mapping[str, Any]) -> "PhotoJobFinished | None":
-        """Read ``photo.job.finished``; ``None`` where it is not what the protocol says."""
-        job, photo, kind = params.get("job"), params.get("photo"), params.get("kind")
-        outcome, revision = params.get("outcome"), params.get("revision")
-        if not all(isinstance(one, str) for one in (job, photo, kind)):
-            return None
-        if outcome not in _OUTCOMES or not (revision is None or type(revision) is int):
-            return None
-        return cls(
-            job=job,
-            photo=photo,
-            kind=kind,
-            outcome=outcome,
-            revision=revision,
-            reason=_text(params, "reason"),
-            message=_text(params, "message"),
-            result=_told(params, "result"),
-        )
+    revision: NotRequired[int]
+    reason: NotRequired[str]
+    message: NotRequired[str]
+    result: NotRequired[dict[str, Any] | None]
 
 
-@dataclass(frozen=True)
-class AnalysedFace:
+class AnalysedFace(TypedDict):
     """A face of the analysis of a photo, as ``photo.analysis`` tells it.
 
     Attributes:
         id: ``f1`` (the widest), ``f2`` …
-        rect: Where it is: ``(x, y, width, height)`` in output pixels.
+        rect: Where it is: ``[x, y, width, height]`` in output pixels.
         width: How wide the face is from one side to the other (its F).
         score: How sure its finding is, from 0 to 1.
         subject: Whether it is of a subject: at least 0.4 times as wide as the widest face.
@@ -2171,7 +2006,7 @@ class AnalysedFace:
     """
 
     id: str
-    rect: tuple[float, float, float, float]
+    rect: list[float]
     width: float
     score: float
     subject: bool
@@ -2179,71 +2014,27 @@ class AnalysedFace:
     pitch: float
     roll: float
 
-    @classmethod
-    def of(cls, said: Mapping[str, Any]) -> "AnalysedFace":
-        """Read a face as ``photo.analysis`` tells it.
 
-        Raises:
-            EngineError: It is not what the protocol says.
-        """
-        method = "photo.analysis"
-        id = said.get("id")
-        if not isinstance(id, str):
-            raise _unexpected(method)
-        return cls(
-            id=id,
-            rect=_rect(said.get("rect"), method),
-            width=_real_of(said, "width", method),
-            score=_real_of(said, "score", method),
-            subject=_yes_of(said, "subject", method),
-            yaw=_real_of(said, "yaw", method),
-            pitch=_real_of(said, "pitch", method),
-            roll=_real_of(said, "roll", method),
-        )
-
-
-@dataclass(frozen=True)
-class AnalysedPerson:
+class AnalysedPerson(TypedDict):
     """A person of the analysis of a photo, as ``photo.analysis`` tells it.
 
     Attributes:
         id: ``b1`` (the largest), ``b2`` …
-        rect: Where the person is: ``(x, y, width, height)`` in output pixels.
+        rect: Where the person is: ``[x, y, width, height]`` in output pixels.
         score: How sure the finding is, from 0 to 1.
         band: The rows of the upright picture that the legs of the person are stretched over,
-            ``(y0, y1)``: what a reshape layer that sets ``legs`` or ``person`` writes as its
-            ``band``. ``None`` where the legs are not seen.
+            ``[y0, y1]``: what a reshape layer that sets ``legs`` or ``person`` writes as its
+            ``band``. Left out (or ``None``) where the legs are not seen.
     """
 
     id: str
-    rect: tuple[float, float, float, float]
+    rect: list[float]
     score: float
-    band: tuple[float, float] | None = None
-
-    @classmethod
-    def of(cls, said: Mapping[str, Any]) -> "AnalysedPerson":
-        """Read a person as ``photo.analysis`` tells it.
-
-        Raises:
-            EngineError: It is not what the protocol says.
-        """
-        method = "photo.analysis"
-        id, band = said.get("id"), said.get("band")
-        if not isinstance(id, str):
-            raise _unexpected(method)
-        return cls(
-            id=id,
-            rect=_rect(said.get("rect"), method),
-            score=_real_of(said, "score", method),
-            band=None if band is None else _pair(band, method),
-        )
+    band: NotRequired[list[float] | None]
 
 
-@dataclass(frozen=True)
-class ReshapeHints:
+class ReshapeHints(TypedDict):
     """What the reshape layer of a version bends and stretches that a user may not want.
-
-    It is as ``photo.analysis`` tells it.
 
     Attributes:
         bent: How many straight lines of the background the reshaping of the body bends.
@@ -2255,8 +2046,7 @@ class ReshapeHints:
     legs_faces: int
 
 
-@dataclass(frozen=True)
-class PhotoAnalysis:
+class PhotoAnalysis(TypedDict):
     """The analysis of the faces and the people of a photo, as ``photo.analysis`` answers it.
 
     It is of the current version of the photo.
@@ -2268,44 +2058,17 @@ class PhotoAnalysis:
             by itself).
         faces: The faces found, the widest first.
         people: The people found, the largest first.
-        reshape: Of its reshape layer, what it bends and stretches; ``None`` without one.
+        reshape: Of its reshape layer, what it bends and stretches; left out without one.
     """
 
     photo: str
     analysed: bool
-    faces: tuple[AnalysedFace, ...]
-    people: tuple[AnalysedPerson, ...]
-    reshape: ReshapeHints | None = None
-
-    @classmethod
-    def of(cls, said: Mapping[str, Any]) -> "PhotoAnalysis":
-        """Read the answer of ``photo.analysis``.
-
-        Raises:
-            EngineError: It is not what the protocol says.
-        """
-        method = "photo.analysis"
-        photo, reshape = said.get("photo"), said.get("reshape")
-        if not isinstance(photo, str):
-            raise _unexpected(method)
-        hints = None
-        if reshape is not None:
-            layer = _object(reshape, method)
-            hints = ReshapeHints(
-                bent=_whole_of(layer, "bent", method),
-                legs_faces=_whole_of(layer, "legs_faces", method),
-            )
-        return cls(
-            photo=photo,
-            analysed=_yes_of(said, "analysed", method),
-            faces=tuple(AnalysedFace.of(one) for one in _objects(said.get("faces"), method)),
-            people=tuple(AnalysedPerson.of(one) for one in _objects(said.get("people"), method)),
-            reshape=hints,
-        )
+    faces: list[AnalysedFace]
+    people: list[AnalysedPerson]
+    reshape: NotRequired[ReshapeHints]
 
 
-@dataclass(frozen=True)
-class AiRuntime:
+class AiRuntime(TypedDict):
     """The runtime of inference (ONNX Runtime), as ``ai.models`` tells it.
 
     Attributes:
@@ -2313,54 +2076,30 @@ class AiRuntime:
         device: Where they run: on the device loaded, else the one that they would run on.
         wanted: Where the user wants them run: on the processor unless set. Another runtime
             than the one loaded is taken at the next start of the engine.
-        problem: Why models do not run as wanted, where they do not: ``no_runtime``,
-            ``old_runtime``, ``runtime_failed``, ``gpu_missing``, ``gpu_failed`` or ``restart``.
-        detail: What happened, in words, with the paths and the versions concerned.
         loaded: The runtime loaded, ``{"version", "device"}``; ``None`` before one is.
         cpu: The runtime of the processor that the app ships, ``{"path", "version"}``;
             ``None`` where it is not there.
         gpu: The runtime of the card, ``{"installed", "version"}``, downloaded when it is
             asked for.
+        problem: Why models do not run as wanted, where they do not: ``no_runtime``,
+            ``old_runtime``, ``runtime_failed``, ``gpu_missing``, ``gpu_failed`` or ``restart``.
+        detail: What happened, in words, with the paths and the versions concerned.
         memory: What the models loaded take, ``{"models"}`` in bytes (estimated), and what the
             engine takes of the card, ``card`` (``{"used", "budget"}``), where that is known.
     """
 
     available: bool
-    device: AiDevice | None
+    device: AiDevice
     wanted: AiDevice
-    problem: str | None = None
-    detail: str | None = None
-    loaded: dict[str, Any] | None = None
-    cpu: dict[str, Any] | None = None
-    gpu: dict[str, Any] = field(default_factory=dict[str, Any])
-    memory: dict[str, Any] = field(default_factory=dict[str, Any])
-
-    @classmethod
-    def of(cls, said: Mapping[str, Any]) -> "AiRuntime":
-        """Read the runtime of ``ai.models``.
-
-        Raises:
-            EngineError: It is not what the protocol says.
-        """
-        method = "ai.models"
-        device, wanted = said.get("device"), said.get("wanted")
-        if wanted not in _DEVICES or not (device is None or device in _DEVICES):
-            raise _unexpected(method)
-        return cls(
-            available=_yes_of(said, "available", method),
-            device=device,
-            wanted=wanted,
-            problem=_text(said, "problem"),
-            detail=_text(said, "detail"),
-            loaded=_told(said, "loaded"),
-            cpu=_told(said, "cpu"),
-            gpu=_told(said, "gpu") or {},
-            memory=_told(said, "memory") or {},
-        )
+    loaded: dict[str, Any] | None
+    cpu: dict[str, Any] | None
+    gpu: dict[str, Any]
+    problem: NotRequired[str]
+    detail: NotRequired[str]
+    memory: dict[str, Any]
 
 
-@dataclass(frozen=True)
-class AiModel:
+class AiModel(TypedDict):
     """A model of the registry of inference, as ``ai.models`` tells it with its state here.
 
     Attributes:
@@ -2368,68 +2107,34 @@ class AiModel:
         version: Its version.
         title: What it is shown by.
         purpose: The kinds of the jobs on photos that need it: ``subject``, ``remove`` …
-        state: How its files stand here.
-        loaded: Whether it is loaded now, to be run.
         licence: Its licence.
-        notice: What its card asks to be said of it, if anything.
+        notice: What its card asks to be said of it, where it asks something.
         source: Where its card is.
         memory: The bytes that it takes while it is loaded, estimated.
         files: Its files, each with its ``name``, ``size`` and ``sha256`` (``None`` until they
             are pinned), ``urls``, ``role`` (``licence`` of a licence that goes with it), where
             it is (``path``) or is being downloaded (``part``), and its ``state``.
-        licence_missing: Whether it was taken in by hand without the files of its licence.
+        state: How its files stand here: ``installed`` and ``imported`` can be run.
+        loaded: Whether it is loaded now, to be run.
+        licence_missing: ``True`` where it was taken in by hand without the files of its
+            licence.
     """
 
     id: str
     version: str
     title: str
-    purpose: tuple[str, ...]
+    purpose: list[str]
+    licence: str
+    notice: NotRequired[str]
+    source: str
+    memory: int
+    files: list[dict[str, Any]]
     state: AiModelState
     loaded: bool
-    licence: str | None = None
-    notice: str | None = None
-    source: str | None = None
-    memory: int = 0
-    files: tuple[dict[str, Any], ...] = ()
-    licence_missing: bool = False
-
-    @property
-    def installed(self) -> bool:
-        """Whether it can be run: its files are there, downloaded and checked or taken in."""
-        return self.state in ("installed", "imported")
-
-    @classmethod
-    def of(cls, said: Mapping[str, Any]) -> "AiModel":
-        """Read a model of ``ai.models``.
-
-        Raises:
-            EngineError: It is not what the protocol says.
-        """
-        method = "ai.models"
-        id, version, title = said.get("id"), said.get("version"), said.get("title")
-        state, memory, files = said.get("state"), said.get("memory"), said.get("files")
-        if not (isinstance(id, str) and isinstance(version, str) and isinstance(title, str)):
-            raise _unexpected(method)
-        if state not in _MODEL_STATES:
-            raise _unexpected(method)
-        return cls(
-            id=id,
-            version=version,
-            title=title,
-            purpose=tuple(_strings(said.get("purpose", []), method)),
-            state=state,
-            loaded=_yes_of(said, "loaded", method),
-            licence=_text(said, "licence"),
-            notice=_text(said, "notice"),
-            source=_text(said, "source"),
-            memory=memory if type(memory) is int else 0,
-            files=() if files is None else tuple(_objects(files, method)),
-            licence_missing=said.get("licence_missing") is True,
-        )
+    licence_missing: NotRequired[bool]
 
 
-@dataclass(frozen=True)
-class AiModels:
+class AiModels(TypedDict):
     """The runtime of inference and the models of its registry, as ``ai.models`` answers.
 
     Attributes:
@@ -2440,115 +2145,257 @@ class AiModels:
     """
 
     runtime: AiRuntime
-    runtimes: tuple[dict[str, Any], ...]
-    models: tuple[AiModel, ...]
-
-    def model(self, id: str) -> AiModel | None:
-        """The model ``id``, if the registry has it."""
-        return next((model for model in self.models if model.id == id), None)
-
-    def needed_by(self, kind: str) -> tuple[AiModel, ...]:
-        """The models that a kind of job on a photo needs: those whose purpose names it."""
-        return tuple(model for model in self.models if kind in model.purpose)
-
-    @classmethod
-    def of(cls, said: Mapping[str, Any]) -> "AiModels":
-        """Read the answer of ``ai.models``.
-
-        Raises:
-            EngineError: It is not what the protocol says.
-        """
-        method = "ai.models"
-        return cls(
-            runtime=AiRuntime.of(_object(said.get("runtime"), method)),
-            runtimes=tuple(_objects(said.get("runtimes"), method)),
-            models=tuple(AiModel.of(one) for one in _objects(said.get("models"), method)),
-        )
+    runtimes: list[dict[str, Any]]
+    models: list[AiModel]
 
 
-def _whole_of(said: Mapping[str, Any], key: str, method: str) -> int:
-    """Read a whole number of an answer of ``method``.
-
-    Raises:
-        EngineError: It is not there, or no whole number.
-    """
-    value = said.get(key)
-    if type(value) is not int:
-        raise _unexpected(method)
-    return value
+def _is_text(value: object) -> bool:
+    return isinstance(value, str)
 
 
-def _real_of(said: Mapping[str, Any], key: str, method: str) -> float:
-    """Read a number of an answer of ``method``, ``null`` as NaN as :func:`_real` reads it.
-
-    Raises:
-        EngineError: It is not there, or no number.
-    """
-    if key not in said:
-        raise _unexpected(method)
-    return _real(said[key], method)
+def _is_whole(value: object) -> bool:
+    return type(value) is int
 
 
-def _yes_of(said: Mapping[str, Any], key: str, method: str) -> bool:
-    """Read a ``true`` or ``false`` of an answer of ``method``.
-
-    Raises:
-        EngineError: It is not there, or neither.
-    """
-    value = said.get(key)
-    if type(value) is not bool:
-        raise _unexpected(method)
-    return value
+def _is_number(value: object) -> bool:
+    return isinstance(value, (int, float)) and not isinstance(value, bool)
 
 
-def _reals(value: object, method: str) -> tuple[float, ...]:
-    """Read a list of numbers of an answer of ``method``."""
-    if not isinstance(value, list):
-        raise _unexpected(method)
-    return tuple(_real(one, method) for one in cast("list[object]", value))
+def _is_yes(value: object) -> bool:
+    return type(value) is bool
 
 
-def _shares(value: object, method: str) -> tuple[float, ...]:
-    """Read shares of an answer of ``method``: one of each channel, or one number of them all."""
-    if value is None:
-        raise _unexpected(method)
-    return _reals(value, method) if isinstance(value, list) else (_real(value, method),)
+def _is_texts(value: object) -> bool:
+    return isinstance(value, list) and all(_is_text(one) for one in cast("list[object]", value))
 
 
-def _rect(value: object, method: str) -> tuple[float, float, float, float]:
-    """Read a rectangle ``[x, y, width, height]`` of an answer of ``method``."""
-    if not isinstance(value, list) or len(cast("list[object]", value)) != 4:
-        raise _unexpected(method)
-    x, y, width, height = cast("list[object]", value)
-    return _real(x, method), _real(y, method), _real(width, method), _real(height, method)
+def _is_numbers(value: object) -> bool:
+    return isinstance(value, list) and all(_is_number(one) for one in cast("list[object]", value))
 
 
-def _area(value: object, method: str) -> tuple[int, int, int, int]:
-    """Read an area ``{"x", "y", "width", "height"}`` of whole pixels of an answer of ``method``."""
-    area = _object(value, method)
-    return (
-        _whole_of(area, "x", method),
-        _whole_of(area, "y", method),
-        _whole_of(area, "width", method),
-        _whole_of(area, "height", method),
-    )
+def _is_rect(value: object) -> bool:
+    return _is_numbers(value) and len(cast("list[object]", value)) == 4
 
 
-def _png(value: object, method: str) -> bytes:
-    """Read a PNG of an answer of ``method``, which is written in base64.
+def _is_pair(value: object) -> bool:
+    return _is_numbers(value) and len(cast("list[object]", value)) == 2
 
-    Raises:
-        EngineError: It is no base64, or what it holds is no PNG.
-    """
+
+def _is_object(value: object) -> bool:
+    return isinstance(value, dict)
+
+
+def _is_flag(value: object) -> bool:
+    return value in _PHOTO_FLAGS
+
+
+def _is_device(value: object) -> bool:
+    return value in _DEVICES
+
+
+def _is_bits(value: object) -> bool:
+    return _is_whole(value) and value in (8, 16)
+
+
+def _is_cell(value: object) -> bool:
+    return _is_whole(value) and value in (1, 4)
+
+
+def _is_hash(value: object) -> bool:
+    return isinstance(value, str) and _HASH.fullmatch(value) is not None
+
+
+def _is_state(value: object) -> bool:
+    return value in _MODEL_STATES
+
+
+def _is_outcome(value: object) -> bool:
+    return value in _OUTCOMES
+
+
+def _is_object_or_none(value: object) -> bool:
+    return value is None or isinstance(value, dict)
+
+
+def _is_text_or_none(value: object) -> bool:
+    return value is None or isinstance(value, str)
+
+
+def _is_rect_or_none(value: object) -> bool:
+    return value is None or _is_rect(value)
+
+
+def _is_png(value: object) -> bool:
+    """Whether ``value`` is a PNG in base64."""
     if not isinstance(value, str):
-        raise _unexpected(method)
+        return False
     try:
         data = base64.b64decode(value, validate=True)
-    except ValueError as error:
-        raise _unexpected(method) from error
-    if not data.startswith(b"\x89PNG\r\n\x1a\n"):
+    except ValueError:
+        return False
+    return data.startswith(b"\x89PNG\r\n\x1a\n")
+
+
+def _held(said: Mapping[str, Any], method: str, **kinds: Callable[[object], bool]) -> None:
+    """Refuse an answer of ``method`` where a key of ``kinds`` is not there, or is not of its kind.
+
+    Raises:
+        EngineError: It is not what the protocol says.
+    """
+    for key, kind in kinds.items():
+        if key not in said or not kind(said[key]):
+            raise _unexpected(method)
+
+
+def _maybe(said: Mapping[str, Any], method: str, **kinds: Callable[[object], bool]) -> None:
+    """Refuse an answer of ``method`` where a key of ``kinds`` that it writes is not of its kind.
+
+    A key that is left out, or written ``null``, is taken.
+
+    Raises:
+        EngineError: It is not what the protocol says.
+    """
+    for key, kind in kinds.items():
+        if said.get(key) is not None and not kind(said[key]):
+            raise _unexpected(method)
+
+
+def _photos_page(said: dict[str, Any]) -> PhotosPage:
+    """Check the answer of ``photos.list``.
+
+    Raises:
+        EngineError: It is not what the protocol says.
+    """
+    method = "photos.list"
+    _held(said, method, total=_is_whole, offset=_is_whole)
+    for album in _objects(said.get("albums"), method):
+        _held(album, method, id=_is_text, name=_is_text, photos=_is_texts)
+        _maybe(album, method, parent=_is_text)
+    for row in _objects(said.get("photos"), method):
+        _held(row, method, id=_is_text, media=_is_text, file=_is_text, flag=_is_flag)
+        _held(row, method, label=_is_text_or_none, edited=_is_yes, selection=_is_yes)
+        _held(row, method, width=_is_whole, height=_is_whole, rating=_is_whole)
+        _held(row, method, version=_is_whole, versions=_is_whole, layers=_is_whole)
+    return cast("PhotosPage", said)
+
+
+def _photo_look(said: dict[str, Any]) -> PhotoLook:
+    """Check the answer of ``photo.look``.
+
+    Raises:
+        EngineError: It is not what the protocol says, or its PNG is none.
+    """
+    method = "photo.look"
+    _held(said, method, photo=_is_text, version=_is_whole, width=_is_whole, height=_is_whole)
+    _held(said, method, scale=_is_number, bits=_is_bits, png=_is_png, area=_is_object)
+    _held(said["area"], method, x=_is_whole, y=_is_whole, width=_is_whole, height=_is_whole)
+    stats = _object(said.get("stats"), method)
+    _held(stats, method, min=_is_numbers, mean=_is_numbers, max=_is_numbers)
+    clipped = _object(stats.get("clipped"), method)
+    _held(clipped, method, shadows=_is_numbers, highlights=_is_numbers)
+    return cast("PhotoLook", said)
+
+
+def _photo_selected(said: dict[str, Any]) -> PhotoSelected:
+    """Check the answer of ``photo.select``.
+
+    Raises:
+        EngineError: It is not what the protocol says.
+    """
+    _held(said, "photo.select", revision=_is_whole, empty=_is_yes, bounds=_is_rect_or_none)
+    return cast("PhotoSelected", said)
+
+
+def _selection_copied(said: dict[str, Any]) -> SelectionCopied:
+    """Check the answer of ``photo.selection.copy``: a pixel layer, and the revision of a cut.
+
+    Raises:
+        EngineError: It is not what the protocol says.
+    """
+    method = "photo.selection.copy"
+    content = _object(_object(said.get("layer"), method).get("content"), method)
+    if content.get("kind") != "pixel":
         raise _unexpected(method)
-    return data
+    _maybe(said, method, revision=_is_whole)
+    return cast("SelectionCopied", said)
+
+
+def _empty_set(said: dict[str, Any]) -> EmptySet:
+    """Check the answer of ``photo.empty``.
+
+    Raises:
+        EngineError: It is not what the protocol says.
+    """
+    method = "photo.empty"
+    _held(said, method, hash=_is_hash, width=_is_whole, height=_is_whole, cell=_is_cell)
+    return cast("EmptySet", said)
+
+
+def _job_progress(params: Mapping[str, Any]) -> PhotoJobProgress | None:
+    """Read ``photo.job.progress``; ``None`` where it is not what the protocol says."""
+    texts = all(_is_text(params.get(key)) for key in ("job", "photo", "kind", "stage"))
+    if not texts or not _is_number(params.get("share")):
+        return None
+    return cast("PhotoJobProgress", dict(params))
+
+
+def _job_finished(params: Mapping[str, Any]) -> PhotoJobFinished | None:
+    """Read ``photo.job.finished``; ``None`` where it is not what the protocol says."""
+    texts = all(_is_text(params.get(key)) for key in ("job", "photo", "kind"))
+    if not texts or not _is_outcome(params.get("outcome")):
+        return None
+    for key, kind in (
+        ("revision", _is_whole),
+        ("reason", _is_text),
+        ("message", _is_text),
+        ("result", _is_object),
+    ):
+        if params.get(key) is not None and not kind(params[key]):
+            return None
+    return cast("PhotoJobFinished", dict(params))
+
+
+def _photo_analysis(said: dict[str, Any]) -> PhotoAnalysis:
+    """Check the answer of ``photo.analysis``.
+
+    Raises:
+        EngineError: It is not what the protocol says.
+    """
+    method = "photo.analysis"
+    _held(said, method, photo=_is_text, analysed=_is_yes)
+    for face in _objects(said.get("faces"), method):
+        _held(face, method, id=_is_text, rect=_is_rect, subject=_is_yes)
+        _held(face, method, width=_is_number, score=_is_number)
+        _held(face, method, yaw=_is_number, pitch=_is_number, roll=_is_number)
+    for person in _objects(said.get("people"), method):
+        _held(person, method, id=_is_text, rect=_is_rect, score=_is_number)
+        _maybe(person, method, band=_is_pair)
+    if said.get("reshape") is not None:
+        _held(_object(said["reshape"], method), method, bent=_is_whole, legs_faces=_is_whole)
+    return cast("PhotoAnalysis", said)
+
+
+def _ai_models(said: dict[str, Any]) -> AiModels:
+    """Check the answer of ``ai.models``.
+
+    Raises:
+        EngineError: It is not what the protocol says.
+    """
+    method = "ai.models"
+    runtime = _object(said.get("runtime"), method)
+    _held(runtime, method, available=_is_yes, device=_is_device, wanted=_is_device)
+    _held(runtime, method, loaded=_is_object_or_none, cpu=_is_object_or_none)
+    _held(runtime, method, gpu=_is_object, memory=_is_object)
+    _maybe(runtime, method, problem=_is_text, detail=_is_text)
+    for entry in _objects(said.get("runtimes"), method):
+        _held(entry, method, id=_is_text, state=_is_state)
+        _ = _objects(entry.get("files"), method)
+    for model in _objects(said.get("models"), method):
+        _held(model, method, id=_is_text, version=_is_text, title=_is_text, purpose=_is_texts)
+        _held(model, method, state=_is_state, loaded=_is_yes)
+        _ = _objects(model.get("files"), method)
+        _maybe(model, method, licence_missing=_is_yes)
+    return cast("AiModels", said)
 
 
 def program_of(configured: str | None, search: str, outside: Sequence[Path]) -> str | None:
@@ -4773,13 +4620,13 @@ class Engine:
             params["offset"] = offset
         if limit is not None:
             params["limit"] = limit
-        return PhotosPage.of(await self._call(method, params or None))
+        return _photos_page(await self._call(method, params or None))
 
     async def photo_look(
         self,
         photo: str,
         *,
-        area: tuple[int, int, int, int] | None = None,
+        area: Mapping[str, int] | None = None,
         scale: float | None = None,
         bits: Literal[16, 8] | None = None,
         version: int | None = None,
@@ -4794,8 +4641,9 @@ class Engine:
 
         Args:
             photo: The photo.
-            area: What of it is drawn: ``(x, y, width, height)`` in whole output pixels, the
-                photo as its frame shows it; all of it where none is given.
+            area: What of it is drawn: ``{"x", "y", "width", "height"}`` in whole output pixels,
+                the photo as its frame shows it (:class:`LookArea`); all of it where none is
+                given.
             scale: How many pixels of the picture an output pixel is drawn as: 1 with an area,
                 else the whole photo fitted to 1024, where none is given.
             bits: The bits of a channel of the PNG: 16 or 8; 16 where none is given.
@@ -4810,15 +4658,14 @@ class Engine:
         method = "photo.look"
         params: dict[str, Any] = {"photo": photo}
         if area is not None:
-            x, y, width, height = area
-            params["area"] = {"x": x, "y": y, "width": width, "height": height}
+            params["area"] = dict(area)
         if scale is not None:
             params["scale"] = scale
         if bits is not None:
             params["bits"] = bits
         if version is not None:
             params["version"] = version
-        return PhotoLook.of(await self._call(method, params))
+        return _photo_look(await self._call(method, params))
 
     async def photo_select(
         self,
@@ -4869,7 +4716,7 @@ class Engine:
             params["antialias"] = antialias
         if revision is not None:
             params["revision"] = revision
-        return PhotoSelected.of(await self._photo_call(method, params, session))
+        return _photo_selected(await self._photo_call(method, params, session))
 
     async def photo_selection_copy(
         self,
@@ -4913,7 +4760,7 @@ class Engine:
             params["cut"] = True
         if revision is not None:
             params["revision"] = revision
-        return SelectionCopied.of(await self._photo_call(method, params, session))
+        return _selection_copied(await self._photo_call(method, params, session))
 
     async def photo_empty(
         self,
@@ -4950,7 +4797,7 @@ class Engine:
             params["cell"] = cell
         if fill is not None:
             params["fill"] = fill
-        return EmptySet.of(await self._call(method, params))
+        return _empty_set(await self._call(method, params))
 
     async def photo_job(
         self,
@@ -5040,7 +4887,7 @@ class Engine:
                 protocol does not say.
         """
         method = "photo.analysis"
-        return PhotoAnalysis.of(await self._call(method, {"photo": photo}))
+        return _photo_analysis(await self._call(method, {"photo": photo}))
 
     async def ai_models(self) -> AiModels:
         """Return the runtime of inference and the models of its registry, as they stand here.
@@ -5049,7 +4896,7 @@ class Engine:
             EngineError: The engine answered what the protocol does not say.
         """
         method = "ai.models"
-        return AiModels.of(await self._call(method))
+        return _ai_models(await self._call(method))
 
     async def _photo_job_ended(
         self, heard: Changes, job: str, told: Callable[[PhotoJobProgress], object] | None
@@ -5065,11 +4912,11 @@ class Engine:
                 if news.params.get("job") != job:
                     continue
                 if news.method == "photo.job.progress":
-                    progress = PhotoJobProgress.of(news.params)
+                    progress = _job_progress(news.params)
                     if progress is not None and told is not None:
                         told(progress)
                 elif news.method == "photo.job.finished":
-                    finished = PhotoJobFinished.of(news.params)
+                    finished = _job_finished(news.params)
                     if finished is None:
                         raise _unexpected("photo.job.finished")
                     return finished
@@ -5441,9 +5288,9 @@ class Engine:
                 self._next_id = next_id
         elif method == "photo.job.progress":
             # A job on a photo that this client asked: the engine tells one to its asker alone.
-            progress = PhotoJobProgress.of(params)
+            progress = _job_progress(params)
             if progress is not None:
-                self._photo_jobs[progress.job] = progress
+                self._photo_jobs[progress["job"]] = progress
         elif method == "photo.job.finished":
             self._photo_jobs.pop(str(params.get("job")), None)
         sound_order = 0

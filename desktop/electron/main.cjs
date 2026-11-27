@@ -220,6 +220,12 @@ const PAGE_METHODS = new Set([
   // A file of presets is read or written only where the dialog of the system chose it (`engine-photo-presets-import`, `-export`).
   'photo_presets.list', 'photo_presets.save', 'photo_presets.duplicate', 'photo_presets.rename', 'photo_presets.delete',
   'photo_presets.apply', 'photo.preset_thumbnails',
+  // The tools of the Photo page on the photo shown, its selections and the empty sets of its layers, its jobs, its analysis and
+  // the thumbnails of its layers: photos, layers, sets of the pixel store and jobs by their ids, and no file (a job's result is
+  // written where the engine says, inside the project). The AI models: what is installed, the device, a model removed or checked
+  // again by its id; a model is imported from a file only where the dialog of the system chose it (`ai.import`, the shell's).
+  'photo.tool', 'photo.tool.set', 'photo.tool.action', 'photo.select', 'photo.selection.copy', 'photo.empty', 'photo.job',
+  'photo.job.cancel', 'photo.analysis', 'photo.layer_thumbnails', 'ai.models', 'ai.configure', 'ai.remove', 'ai.verify',
   // The LUTs of the folders that a node's LUT is looked for in (names only, nothing outside them),
   // and Display HDR On Viewers If Available, which the page sends again at each connect.
   'luts.list', 'view.display', 'view.viewport',

@@ -231,7 +231,7 @@ fn pointer(kind: PointerKind, x: f64) -> Pointer {
 
 /// The bits of each float, to compare pictures to the bit.
 fn bits(floats: &[f32]) -> Vec<u32> {
-    floats.iter().map(|value| value.to_bits()).collect()
+    floats.iter().copied().map(f32::to_bits).collect()
 }
 
 #[test]

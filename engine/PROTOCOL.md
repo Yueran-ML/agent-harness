@@ -3565,6 +3565,7 @@ main process calls it with a folder chosen in its dialog, as it calls `render.st
 | `name` | the pattern of the names of the files: text, and `{name}` (the name of the photo's own file, without its extension), `{photo}` (its id), `{version}` (the name of its current version), `{index}` (its place in `photos`, from 1, with as many figures as the last), `{title}` (its title), `{date}` (the day it was taken, `YYYY-MM-DD`: of the time given by hand, else of `DateTimeOriginal`, else nothing) | `{name}` |
 | `suffix` | text put after the name made, before its number and its extension: at most 64 characters, none of `<>:"/\\|?*` or a control | `""` |
 | `overwrite` | whether a file that is there is replaced | `false` |
+| `retouched_flag` | whether the XMP of each file says how its version was made, as the IPTC's digital source type (see Metadata, below): the export dialog's Mark as retouched | `false` |
 | `revision` | as that of `render.start`: refused as `stale_revision` where the project is at another | none |
 
 Unknown fields, formats, spaces and modes are refused (`-32602`). Before a job is made, the
@@ -3654,6 +3655,16 @@ its time as `DateTimeOriginal` (the clock of the place; UTC where its offset is 
 (version 2.3, degrees, minutes and thousandths of seconds, the altitude to a centimetre). The
 XMP, written where the photo has a title, a caption, keywords or a time, has `dc:title`,
 `dc:description`, `dc:subject`, `photoshop:DateCreated` and `xmp:CreatorTool`; it holds no GPS.
+With `retouched_flag`, it also says how the version exported was made, as the vocabulary of
+digital source types of the IPTC names it (`Iptc4xmpExt:DigitalSourceType`, of the namespace
+`http://iptc.org/std/Iptc4xmpExt/2008-02-29/`):
+`http://cv.iptc.org/newscodes/digitalsourcetype/compositeWithTrainedAlgorithmicMedia` ("Edited
+using Generative AI") where the version is `generated` (Super Resolution made its picture) or
+shows a pixel layer that is `generated` (AI remove painted it), else
+`http://cv.iptc.org/newscodes/digitalsourcetype/humanEdits` where it shows any layer that is not
+the grade layer, else nothing (a version of no layers, or of the grade layer alone, is graded and
+framed, not retouched). The XMP is written then even where the photo was given nothing by hand;
+without `retouched_flag` it is as above, to the byte.
 
 **Names.** A file is named by `name`, made safe (each of `<>:"/\|?*` and the controls made `_`,
 white space at the ends and dots at the end taken away, a name of a device of Windows given a

@@ -1,7 +1,9 @@
 """The layers, the selection and the effects of a version of a photo are written as the engine
 reads them: each operation with the fields that its row of the protocol names, the rows read as
-``test_protocol`` reads them, and each layer as the engine writes a new one."""
+``test_protocol`` reads them, each layer as the engine writes a new one, and the operations of
+the engine's examples as the builders write them."""
 
+import json
 import re
 from pathlib import Path
 from typing import Any
@@ -12,6 +14,7 @@ from columbina.video import edits
 
 ROOT = Path(__file__).resolve().parents[2]
 PROTOCOL = (ROOT / "engine" / "PROTOCOL.md").read_text(encoding="utf-8")
+EXAMPLES = ROOT / "engine" / "crates" / "model" / "tests" / "data" / "ops-examples.json"
 HASH = "a" * 64
 FIELD = "b" * 64
 
@@ -215,6 +218,47 @@ def test_the_selection_and_the_effects_are_set_whole_or_taken_away() -> None:
     assert edits.set_photo_effects("p1", {})["effects"] is None
     assert edits.set_photo_effects("p1", {"noise": None})["effects"] is None
     assert edits.set_photo_effects("p1", None)["effects"] is None
+
+
+def test_the_operations_of_the_examples_of_the_engine_are_those_that_the_builders_write() -> None:
+    examples = json.loads(EXAMPLES.read_text(encoding="utf-8"))
+    # A pixel layer added with an empty id, and taken away again by the id that it was given. The
+    # engine writes the place that the operation was not given as null.
+    added = next(
+        one
+        for one in examples
+        if one["op"]["op"] == "add_layer" and one["op"]["layer"]["content"]["kind"] == "pixel"
+    )
+    op = added["op"]
+    given = {key: value for key, value in op.items() if value is not None}
+    layer = edits.pixel_layer(op["layer"]["content"]["pixels"])
+    assert edits.add_layer(op["photo"], layer) == given
+    assert added["inverse"] == edits.remove_layer(op["photo"], added["done"]["layer"]["id"])
+    # The settings of a layer, and those that it had before as its inverse sets them.
+    named = next(one for one in examples if one["op"]["op"] == "set_layer" and "mask" in one["op"])
+    op = named["op"]
+    written = edits.set_layer(
+        op["photo"],
+        op["layer"],
+        name=op["name"],
+        opacity=op["opacity"],
+        blend=op["blend"],
+        mask=edits.layer_mask(op["mask"]["pixels"]),
+    )
+    assert written == op
+    before = edits.set_layer(
+        op["photo"], op["layer"], name="", opacity=1.0, blend="normal", mask=None
+    )
+    assert named["inverse"] == before
+    # The selection and the effects set whole on a version that had none, and taken away again.
+    selected = next(one for one in examples if one["op"]["op"] == "set_photo_selection")
+    op = selected["op"]
+    assert edits.set_photo_selection(op["photo"], op["selection"]["mask"]) == op
+    assert selected["inverse"] == edits.set_photo_selection(op["photo"], None)
+    effected = next(one for one in examples if one["op"]["op"] == "set_photo_effects")
+    op = effected["op"]
+    assert edits.set_photo_effects(op["photo"], op["effects"]) == op
+    assert effected["inverse"] == edits.set_photo_effects(op["photo"], None)
 
 
 def test_the_methods_notifications_and_sections_of_the_photo_tiers_are_in_the_protocol() -> None:

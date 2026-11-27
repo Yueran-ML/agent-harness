@@ -172,7 +172,7 @@ export function PhotoMenu({ photo, picture, jobs, disabled = false }: {
       <ImageUpscale size={14} aria-hidden="true" /><span>{title}</span><ChevronDown size={12} aria-hidden="true" />
     </button>
     {menu !== null && <CoveringMenu menu={menu} onClose={() => setMenu(null)} />}
-    {note !== null && <span className="photo-note tool-note" role="status" data-test="upscale-note">
+    {note !== null && <span className="photo-note photo-upscale-note" role="status" data-test="upscale-note">
       <span>{hints[note]}</span>
       <button type="button" className="icon-btn" aria-label={words.label.close} title={words.label.close} onClick={() => setNote(null)}>
         <X size={12} aria-hidden="true" />

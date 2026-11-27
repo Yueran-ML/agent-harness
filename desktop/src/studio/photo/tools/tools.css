@@ -210,8 +210,8 @@
   background: var(--line);
 }
 
-/* What the photo menu says of Super Resolution. */
-.tool-note {
+/* What the photo menu says of Super Resolution (not .tool-note, the note of a tool's row in the conversation). */
+.photo-upscale-note {
   max-width: 320px;
 }
 

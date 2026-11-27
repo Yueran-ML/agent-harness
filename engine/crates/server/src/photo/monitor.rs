@@ -2510,6 +2510,10 @@ fn of_photo(grade: &GradeTarget, photo: &str) -> bool {
 }
 
 #[cfg(test)]
+#[path = "monitor_tests.rs"]
+mod monitor_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
@@ -2556,7 +2560,3 @@ mod tests {
         assert!(!of_photo(&layer, "p2"));
     }
 }
-
-#[cfg(test)]
-#[path = "monitor_tests.rs"]
-mod monitor_tests;

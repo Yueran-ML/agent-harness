@@ -78,14 +78,14 @@ function mountPhoto() {
   let nextBinding = 10;
   const call = vi.fn((method: string, _params: unknown, _context?: unknown) => {
     if (method === 'view.viewport') {
-      return Promise.resolve({ ok: true, result: { monitor: 'timeline', mode: 'fit', instance: 1, geometry: { surface: [256, 144], picture: [128, 72] } } });
+      return Promise.resolve({ ok: true as const, result: { monitor: 'timeline', mode: 'fit', instance: 1, geometry: { surface: [256, 144], picture: [128, 72] } } });
     }
     if (method === 'window.bind') {
       const binding = nextBinding++;
-      return Promise.resolve({ ok: true, result: { binding, sequence: (binding - 9) * 10 } });
+      return Promise.resolve({ ok: true as const, result: { binding, sequence: (binding - 9) * 10 } });
     }
     if (method === 'window.input' || method === 'window.unbind') return new Promise<never>(() => {});
-    return Promise.resolve({ ok: true, result: {} });
+    return Promise.resolve({ ok: true as const, result: {} });
   });
   const element = document.createElement('section'); element.tabIndex = -1; document.body.append(element);
   const props: Parameters<typeof useViewerInput>[0] = {

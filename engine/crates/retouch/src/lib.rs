@@ -11,6 +11,7 @@
 //!   items work in.
 //! - [`filter`]: the separable Gaussian, the box mean by summed areas, the guided filter, and
 //!   bicubic resampling.
+//! - [`smooth`]: frequency separation, of a smoothing layer and of the beauty layer's skin.
 //!
 //! # Conventions
 //!
@@ -39,10 +40,20 @@ pub use columbina_pixels::Plane;
 
 pub mod filter;
 pub mod oklab;
+pub mod smooth;
 
 /// Whether two planes are of one size.
 pub(crate) fn same_size<A, B>(a: &Plane<A>, b: &Plane<B>) -> bool {
     a.width == b.width && a.height == b.height
+}
+
+/// Channel `index` of a plane of three channels (L, a or b of `OKLab`), as a plane of its own.
+pub(crate) fn channel(plane: &Plane<[f32; 3]>, index: usize) -> Plane<f32> {
+    Plane {
+        width: plane.width,
+        height: plane.height,
+        data: plane.data.iter().map(|pixel| pixel[index]).collect(),
+    }
 }
 
 #[cfg(test)]

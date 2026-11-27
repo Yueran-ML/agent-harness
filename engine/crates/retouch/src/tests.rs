@@ -36,6 +36,15 @@ const STEP: f32 = 0.05;
 /// How far a ramp resampled bicubically may be from the ramp, inside. GUESS.
 const RAMP: f32 = 1e-4;
 
+/// How far frequency separation that changes nothing may be from its input (the brief's bound).
+const IDENTITY: f32 = 1e-5;
+
+/// The share of a bump of the middle band that full smoothing leaves. GUESS.
+const BUMP_LEFT: f32 = 0.4;
+
+/// The share of the fine texture that smoothing at a texture of 1 keeps. GUESS.
+const TEXTURE_KEPT: f32 = 0.8;
+
 // ---------------------------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------------------------
@@ -253,4 +262,84 @@ fn bicubic_keeps_a_constant_and_a_ramp_and_makes_the_size_asked() {
         let want = (i as f32 + 0.5) / 2.0 - 0.5;
         assert!((got - want).abs() < RAMP, "sample {i}: {got} for {want}");
     }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Smoothing
+// ---------------------------------------------------------------------------------------------
+
+/// A plane of opaque colours of some variety.
+fn colours(width: u32, height: u32, seed: u64) -> Plane<[f32; 4]> {
+    let mut rng = Rng(seed);
+    plane(width, height, |_, _| {
+        [
+            rng.range(0.05, 0.9),
+            rng.range(0.05, 0.9),
+            rng.range(0.05, 0.9),
+            1.0,
+        ]
+    })
+}
+
+#[test]
+fn frequency_separation_at_strength_zero_and_texture_one_returns_its_input() {
+    let rgba = colours(31, 27, 11);
+    let mask = plane(31, 27, |_, _| 1.0_f32);
+    let out = smooth::frequency_separation(&rgba, &mask, 0.0, 1.0, 6.0);
+    for (got, want) in out.data.iter().zip(&rgba.data) {
+        for (g, w) in got.iter().zip(want) {
+            assert!((g - w).abs() < IDENTITY);
+        }
+    }
+    assert_eq!(out, rgba, "and to the bit");
+}
+
+#[test]
+fn frequency_separation_leaves_what_its_mask_leaves_out_to_the_bit() {
+    let rgba = colours(32, 20, 12);
+    let mask = plane(32, 20, |x, _| if x < 16 { 0.0 } else { 1.0 });
+    let out = smooth::frequency_separation(&rgba, &mask, 0.8, 0.9, 4.0);
+    for (i, (got, want)) in out.data.iter().zip(&rgba.data).enumerate() {
+        if i % 32 < 16 {
+            assert_eq!(got, want, "pixel {i}");
+        }
+    }
+    assert_ne!(out, rgba, "the other half is smoothed");
+}
+
+#[test]
+fn smoothing_takes_the_middle_band_away_and_keeps_the_fine_one() {
+    let bump = |x: u32, y: u32| {
+        let (dx, dy) = (x as f32 - 32.0, y as f32 - 32.0);
+        0.05 * (-(dx * dx + dy * dy) / 32.0).exp()
+    };
+    let checker = |x: u32, y: u32| {
+        if (x + y).is_multiple_of(2) {
+            0.01
+        } else {
+            -0.01
+        }
+    };
+    let mut lab = plane(64, 64, |x, y| {
+        [0.6 + bump(x, y) + checker(x, y), 0.02, 0.02]
+    });
+    let mask = plane(64, 64, |_, _| 1.0_f32);
+    let bands = smooth::Bands {
+        strength: 1.0,
+        texture: 1.0,
+        fine: 1.0,
+        low: smooth::Low::Gaussian(12.0),
+        colour: 12.0,
+    };
+    smooth::separate(&mut lab, &mask, bands);
+    let at = |x: usize, y: usize| lab.data[y * 64 + x][0];
+    // The bump's top: the mean of the four about it (the checkerboard sums to nothing there),
+    // less the ground.
+    let left = 0.25 * (at(31, 31) + at(32, 31) + at(31, 32) + at(32, 32)) - 0.6;
+    assert!(left < BUMP_LEFT * 0.05, "{left} of the bump is left");
+    let kept = 0.5 * (at(8, 8) - at(9, 8));
+    assert!(
+        kept > TEXTURE_KEPT * 0.01,
+        "{kept} of the checkerboard is kept"
+    );
 }

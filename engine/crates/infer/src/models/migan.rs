@@ -34,7 +34,7 @@ const KNOWN: u8 = 255;
 const HOLE: u8 = 0;
 
 /// A part of a hole: the box about it (x0, y0, x1, y1, the ends left out) and its pixels (their
-/// places in the picture, row by row).
+/// places in the picture, row by row in each of the 8-connected components that it joins).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Component {
     pub bounds: [u32; 4],

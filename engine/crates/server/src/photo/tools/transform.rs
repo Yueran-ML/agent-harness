@@ -237,13 +237,13 @@ impl Transform {
             let (across, down) = self.current.apply((point[0], point[1]));
             [across, down]
         };
-        let corners = corners(self.base.bounds).map(laid);
-        let middles = middles(self.base.bounds).map(laid);
-        let mut outline = corners.to_vec();
-        outline.push(corners[0]);
-        let handles = corners
+        let at_corners = corners(self.base.bounds).map(laid);
+        let at_middles = middles(self.base.bounds).map(laid);
+        let mut outline = at_corners.to_vec();
+        outline.push(at_corners[0]);
+        let handles = at_corners
             .iter()
-            .zip(&middles)
+            .zip(&at_middles)
             .flat_map(|(corner, middle)| [*corner, *middle])
             .collect();
         ToolMarks {

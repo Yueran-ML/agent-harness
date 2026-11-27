@@ -492,13 +492,13 @@ impl Laying<'_> {
         transform: &Affine,
         colour: &dyn Fn([f64; 2]) -> [f32; 4],
     ) -> Result<TileSet, ToolRefusal> {
-        let whole = extent(base);
+        let all = extent(base);
         let area = match self.within {
             Some(within) => {
                 let back = transform.inverse().ok_or_else(singular)?;
-                meet(whole, picture_box(&back, grown(within, 1.0)))
+                meet(all, picture_box(&back, grown(within, 1.0)))
             }
-            None => Some(whole),
+            None => Some(all),
         };
         let mut set = base.clone();
         let Some(area) = area else {
@@ -548,10 +548,10 @@ impl Laying<'_> {
         base: &TileSet,
         value: &dyn Fn([f64; 2]) -> [f32; 2],
     ) -> Result<TileSet, ToolRefusal> {
-        let whole = extent(base);
+        let all = extent(base);
         let area = match self.within {
-            Some(within) => meet(whole, within),
-            None => Some(whole),
+            Some(within) => meet(all, within),
+            None => Some(all),
         };
         let mut set = base.clone();
         let Some(area) = area else {
@@ -792,9 +792,9 @@ pub(super) fn joined(one: [f64; 4], other: [f64; 4]) -> [f64; 4] {
 /// The rectangle of the samples of `set` that may not be its fill of 0: its tiles; the whole of it
 /// where its fill is not 0; none where it has no tile and its fill is 0.
 pub(super) fn set_bounds(set: &TileSet) -> Option<[f64; 4]> {
-    let whole = extent(set);
+    let all = extent(set);
     if set.fill != 0 {
-        return Some(whole);
+        return Some(all);
     }
     let side = f64::from(TILE);
     set.tiles
@@ -804,8 +804,8 @@ pub(super) fn set_bounds(set: &TileSet) -> Option<[f64; 4]> {
             [
                 left,
                 top,
-                (left + side).min(whole[2]),
-                (top + side).min(whole[3]),
+                (left + side).min(all[2]),
+                (top + side).min(all[3]),
             ]
         })
         .reduce(joined)
@@ -1465,7 +1465,7 @@ pub(super) mod tests {
             enabled: true,
         };
         let mut masked = pixel_layer("y1", &pixels, Affine::IDENTITY);
-        masked.mask = Some(held.clone());
+        masked.mask = Some(held);
         let project = photo_project(
             Path::new("still.png"),
             (64, 32),

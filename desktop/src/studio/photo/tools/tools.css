@@ -230,6 +230,7 @@
 /* --- Select ▸ Color Range, above the view while it is open. */
 .tool-range {
   flex: none;
+  align-self: stretch;
   display: flex;
   flex-direction: column;
   gap: var(--s1);

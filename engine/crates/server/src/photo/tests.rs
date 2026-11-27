@@ -1009,7 +1009,7 @@ mod layers {
         sliders_of_the_photo_tab,
     };
     use crate::photo::draw::{Output, Request};
-    use crate::photo::pending::Pending;
+    use crate::photo::pending::{Pending, Tint};
     use crate::photo::stack::{self, StackParts};
 
     /// A layer `id` of `content`, opaque, Normal, shown, with no mask.
@@ -1411,6 +1411,32 @@ mod layers {
             },
         );
         assert!(grey(pixel(&other, width, (5, 5))));
+        // A tint over the left half, blue and whole: drawn over the photo as it is shown.
+        let mut left = Plane::new(40, 20, 0_u8);
+        for y in 0..20 {
+            for x in 0..20 {
+                *left.at_mut(x, y) = 255;
+            }
+        }
+        let tinted = Pending {
+            tint: Some(Tint {
+                mask: mask_of(&store, &left),
+                colour: [0.0, 0.0, 1.0],
+                alpha: 1.0,
+            }),
+            ..(*pending).clone()
+        };
+        let (tinted, _) = floats(
+            &mut drawer,
+            &plain,
+            &Request {
+                pending: Some(Arc::new(tinted)),
+                ..Request::whole("p1", 1.0)
+            },
+        );
+        let blue = pixel(&tinted, width, (3, 10));
+        assert!(blue[2] > 0.9 && blue[0] < 0.1, "{blue:?}");
+        assert!(red(pixel(&tinted, width, (35, 10))));
     }
 
     #[test]

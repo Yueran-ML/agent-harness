@@ -25,7 +25,7 @@ import base64
 import copy
 import json
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import asdict, replace
+from dataclasses import replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal, cast
 
@@ -591,26 +591,28 @@ async def _job(
         EngineError: The engine refused it.
     """
     finished = await engine.photo_job(photo, job, name=name)
-    if not finished.done:
-        said = finished.message or f"it ended {finished.outcome}"
+    outcome = finished["outcome"]
+    if outcome != "done":
+        said = finished.get("message") or f"it ended {outcome}"
         raise JobError(
             f"the job {job.get('kind')} of photo {photo} did not finish: {said}",
-            finished.reason or finished.outcome,
+            finished.get("reason") or outcome,
         )
     return finished
 
 
 def _ended(finished: "PhotoJobFinished") -> dict[str, Any]:
     """What a receipt tells of a job that finished: its id, the revision of its commit."""
-    told: dict[str, Any] = {"job": finished.job}
-    if finished.revision is not None:
-        told["revision"] = finished.revision
+    told: dict[str, Any] = {"job": finished["job"]}
+    revision = finished.get("revision")
+    if revision is not None:
+        told["revision"] = revision
     return told
 
 
 def _result(finished: "PhotoJobFinished") -> dict[str, Any]:
     """What a job that finished made, by its kind."""
-    return dict(finished.result or {})
+    return dict(finished.get("result") or {})
 
 
 # ---------------------------------------------------------------------------------------------
@@ -621,8 +623,8 @@ def _result(finished: "PhotoJobFinished") -> dict[str, Any]:
 async def _listed(args: _PhotoList, engine: Engine) -> dict[str, Any]:
     """A page of the photos of the project, with its albums."""
     page = await engine.photos_list(album=args.album, offset=args.offset, limit=args.limit)
-    after = page.offset + len(page.photos)
-    return {**asdict(page), "next": {"offset": after} if after < page.total else None}
+    after = page["offset"] + len(page["photos"])
+    return {**page, "next": {"offset": after} if after < page["total"] else None}
 
 
 def _effects_merged(
@@ -965,7 +967,7 @@ async def _empty_of(args: _PhotoLayers, engine: Engine) -> str | None:
         said = await engine.photo_empty(args.photo, "r8", cell=1, fill=fill)
     else:
         return None
-    return said.hash
+    return said["hash"]
 
 
 def _layer_added(args: _PhotoLayers, empty: str | None) -> dict[str, Any]:
@@ -1133,8 +1135,7 @@ async def _selected(args: _PhotoSelect, engine: Engine) -> dict[str, Any]:
     said = await engine.photo_select(
         args.photo, args.shape, mode=args.mode, feather=args.feather, antialias=args.antialias
     )
-    bounds = None if said.bounds is None else list(said.bounds)
-    return {"photo": args.photo, "revision": said.revision, "empty": said.empty, "bounds": bounds}
+    return {"photo": args.photo, **said}
 
 
 async def _retouched(args: _PhotoRetouch, engine: Engine) -> dict[str, Any]:
@@ -1241,9 +1242,9 @@ def _legs(content: dict[str, Any], analysis: "PhotoAnalysis", person: str | None
     Raises:
         PhotoError: The person named is not in the analysis.
     """
-    people = analysis.people
+    people = analysis["people"]
     wanted = person if person is not None else content.get("person")
-    chosen = next((one for one in people if one.id == wanted), None)
+    chosen = next((one for one in people if one["id"] == wanted), None)
     if chosen is None and person is not None:
         raise PhotoError(f"there is no person {person} in the photo; action faces lists them")
     if chosen is None and people:
@@ -1252,12 +1253,13 @@ def _legs(content: dict[str, Any], analysis: "PhotoAnalysis", person: str | None
         content.pop("person", None)
         content.pop("band", None)
         return {"legs": "no person is found in the photo: the legs stretch nothing"}
-    content["person"] = chosen.id
-    if chosen.band is None:
+    content["person"] = chosen["id"]
+    band = chosen.get("band")
+    if band is None:
         content.pop("band", None)
-        return {"legs": f"the legs of {chosen.id} are not seen whole: they stretch nothing"}
-    content["band"] = list(chosen.band)
-    return {"person": chosen.id, "band": content["band"]}
+        return {"legs": f"the legs of {chosen['id']} are not seen whole: they stretch nothing"}
+    content["band"] = [float(one) for one in band]
+    return {"person": chosen["id"], "band": content["band"]}
 
 
 def _in_force(look: Mapping[str, Any], face: str) -> dict[str, Any]:
@@ -1318,9 +1320,9 @@ async def _faces_told(engine: Engine, photo: str) -> dict[str, Any]:
     look = _look_of(_photo_in(project, photo))
     told: dict[str, Any] = {
         "photo": photo,
-        "analysed": analysis.analysed,
-        "faces": [{**asdict(one), "set": _in_force(look, one.id)} for one in analysis.faces],
-        "people": [asdict(one) for one in analysis.people],
+        "analysed": analysis["analysed"],
+        "faces": [{**one, "set": _in_force(look, one["id"])} for one in analysis["faces"]],
+        "people": list(analysis["people"]),
     }
     for kind in ("beauty", "reshape"):
         layer = _of_kind(look, kind)
@@ -1331,9 +1333,10 @@ async def _faces_told(engine: Engine, photo: str) -> dict[str, Any]:
                 for key, value in content.items()
                 if key not in ("kind", "analysis", "faces", "spots", "rejected")
             }
-    if analysis.reshape is not None:
-        told["hints"] = asdict(analysis.reshape)
-    if not analysis.analysed:
+    hints = analysis.get("reshape")
+    if hints is not None:
+        told["hints"] = hints
+    if not analysis["analysed"]:
         told["note"] = (
             "nothing is analysed yet: action analyze finds the faces and the people (it runs "
             "models)"
@@ -1426,7 +1429,7 @@ async def _beautified(args: _PhotoBeauty, engine: Engine) -> dict[str, Any]:
 
     done, _ = await grading.applied(engine, build)
     _, after, legs = built[0]
-    faces = [one.id for one in analysis.faces]
+    faces = [one["id"] for one in analysis["faces"]]
     named = [*(args.faces or []), *(args.off or []), *(args.on or [])]
     faces += [face for face in named if face not in faces]
     told: dict[str, Any] = {
@@ -1436,7 +1439,7 @@ async def _beautified(args: _PhotoBeauty, engine: Engine) -> dict[str, Any]:
     }
     if legs:
         told["legs"] = legs
-    if not analysis.analysed:
+    if not analysis["analysed"]:
         told["note"] = "no face is analysed yet: the engine analyses the photo and then draws it"
     return told
 
@@ -1512,27 +1515,20 @@ async def _exported(
     return told
 
 
-def _look_told(said: "PhotoLook") -> dict[str, Any]:
+def _look_told(said: "PhotoLook", png: bytes) -> dict[str, Any]:
     """What the receipt of ``photo_look`` tells of the picture that the engine drew."""
-    x, y, width, height = said.area
-    stats = said.stats
     return {
-        "photo": said.photo,
-        "version": said.version,
-        "width": said.width,
-        "height": said.height,
-        "area": {"x": x, "y": y, "width": width, "height": height},
-        "scale": said.scale,
-        "bits": said.bits,
-        "bytes": len(said.png),
-        "stats": {
-            "min": list(stats.min),
-            "mean": list(stats.mean),
-            "max": list(stats.max),
-            "clipped": {"shadows": list(stats.shadows), "highlights": list(stats.highlights)},
-        },
+        "photo": said["photo"],
+        "version": said["version"],
+        "width": said["width"],
+        "height": said["height"],
+        "area": said["area"],
+        "scale": said["scale"],
+        "bits": said["bits"],
+        "bytes": len(png),
+        "stats": said["stats"],
         "shows": (
-            f"the photo as the Photo page shows it, R'G'B' of {said.bits} bits a channel; the "
+            f"the photo as the Photo page shows it, R'G'B' of {said['bits']} bits a channel; the "
             "picture is beside this text"
         ),
     }
@@ -1547,34 +1543,33 @@ async def _looked(args: _PhotoLook, engine: Engine) -> look.Looked:
     Raises:
         LookError: Even the last is larger than a model takes.
     """
-    area = (
-        None if args.area is None else (args.area.x, args.area.y, args.area.width, args.area.height)
-    )
-    bits: Literal[16, 8] = args.bits
+    area = None if args.area is None else args.area.model_dump()
+    bits: int = args.bits
     scale = args.scale
     smaller: list[dict[str, Any]] = []
     for _ in range(MOST_LOOKS):
         said = await engine.photo_look(
             args.photo, area=area, scale=scale, bits=bits, version=args.version
         )
-        if len(said.png) <= pictures.MOST_BYTES:
-            told = _look_told(said)
+        png = base64.b64decode(said["png"])
+        if len(png) <= pictures.MOST_BYTES:
+            told = _look_told(said, png)
             if smaller:
                 told["asked_again"] = smaller
-            data = base64.b64encode(said.png).decode("ascii")
-            return look.Looked(receipt(told), (Picture(media_type="image/png", data=data),))
+            picture = Picture(media_type="image/png", data=said["png"])
+            return look.Looked(receipt(told), (picture,))
         smaller.append(
             {
-                "bits": said.bits,
-                "scale": said.scale,
-                "bytes": len(said.png),
+                "bits": said["bits"],
+                "scale": said["scale"],
+                "bytes": len(png),
                 "why": "larger than a model takes",
             }
         )
-        if said.bits == 16:
+        if said["bits"] == 16:
             bits = 8
         else:
-            scale = said.scale / 2
+            scale = said["scale"] / 2
     last = smaller[-1]
     raise look.LookError(
         f"the picture of photo {args.photo} is larger than a model takes "

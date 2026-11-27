@@ -55,6 +55,12 @@ const SCLERA_KEPT: f32 = 0.8;
 /// The most mean of the sclera's mask over the inside of a light red region beside it. GUESS.
 const SCLERA_DROPPED: f32 = 0.2;
 
+/// How near a planted spot a blemish found is to be, in pixels. GUESS.
+const SPOT_NEAR: f32 = 2.5;
+
+/// The share of a planted spot's depth that its repair leaves. GUESS.
+const SPOT_LEFT: f32 = 0.25;
+
 // ---------------------------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------------------------
@@ -762,4 +768,98 @@ fn coverage_is_the_share_of_the_oval_without_its_features_that_the_mask_takes() 
     assert!((skin::coverage(&mask, &oval, &features) - 0.3).abs() < 1e-6);
     let no_oval = plane(20, 10, |_, _| 0.0_f32);
     assert_eq!(skin::coverage(&mask, &no_oval, &features), 0.0);
+}
+
+// ---------------------------------------------------------------------------------------------
+// Blemishes
+// ---------------------------------------------------------------------------------------------
+
+/// The centres of the red spots planted in [`blemished_face`].
+const PLANTED: [(f32, f32); 3] = [(40.5, 40.5), (110.5, 55.5), (70.5, 130.5)];
+
+/// A face of 160 × 160 (F = 200): skin with a little noise, three red spots of σ 1.5 pixels at
+/// [`PLANTED`], and a dark line two pixels wide across x = 20..140 at y = 99 and 100.
+fn blemished_face() -> Plane<[f32; 3]> {
+    let mut rng = Rng(9);
+    plane(160, 160, |x, y| {
+        let (px, py) = (x as f32 + 0.5, y as f32 + 0.5);
+        let red: f32 = PLANTED
+            .iter()
+            .map(|&(sx, sy)| 0.05 * (-((px - sx).powi(2) + (py - sy).powi(2)) / 4.5).exp())
+            .sum();
+        let line = if (99..101).contains(&y) && (20..140).contains(&x) {
+            -0.12
+        } else {
+            0.0
+        };
+        let (noise_l, noise_a) = (rng.range(-0.003, 0.003), rng.range(-0.002, 0.002));
+        [0.7 + line + noise_l, 0.03 + red + noise_a, 0.04]
+    })
+}
+
+#[test]
+fn blemish_find_detects_planted_spots_and_rejects_an_elongated_line() {
+    let lab = blemished_face();
+    let skin = plane(160, 160, |_, _| 1.0_f32);
+    let found = blemish::find(&lab, &skin, 200.0, true, false);
+    for (sx, sy) in PLANTED {
+        let near = found
+            .iter()
+            .find(|spot| (spot.x - sx).hypot(spot.y - sy) < SPOT_NEAR);
+        let Some(spot) = near else {
+            panic!("the spot at ({sx}, {sy}) is not among {found:?}");
+        };
+        assert!(!spot.dark && !spot.mole, "a red spot: {spot:?}");
+    }
+    for spot in &found {
+        let on_line = (spot.y - 100.0).abs() < 6.0 && (15.0..145.0).contains(&spot.x);
+        assert!(!on_line, "the line is no blemish: {spot:?}");
+    }
+    let none = plane(160, 160, |_, _| 0.0_f32);
+    assert_eq!(
+        blemish::find(&lab, &none, 200.0, true, true),
+        [] as [blemish::Found; 0],
+        "no skin, no blemish"
+    );
+}
+
+/// How far below `ground` the lightness of `lab` is on average within 2 pixels of (48, 48).
+fn dip(lab: &Plane<[f32; 3]>, ground: f32) -> f32 {
+    let (mut sum, mut count) = (0.0, 0.0);
+    for y in 44..52_u32 {
+        for x in 44..52_u32 {
+            if (x as f32 + 0.5 - 48.0).hypot(y as f32 + 0.5 - 48.0) < 2.0 {
+                sum += ground - lab.data[(y * 96 + x) as usize][0];
+                count += 1.0;
+            }
+        }
+    }
+    sum / count
+}
+
+#[test]
+fn repair_takes_most_of_a_planted_spot_away_and_nothing_beyond_it() {
+    let mut rng = Rng(13);
+    let lab = plane(96, 96, |x, y| {
+        let (dx, dy) = (x as f32 + 0.5 - 48.0, y as f32 + 0.5 - 48.0);
+        let spot = -0.1 * (-(dx * dx + dy * dy) / 8.0).exp();
+        [
+            0.7 + spot + rng.range(-0.003, 0.003),
+            0.03 - 0.5 * spot,
+            0.04,
+        ]
+    });
+    let mut repaired = lab.clone();
+    blemish::repair(&mut repaired, (48.0, 48.0, 5.0), 200.0);
+    let (before, after) = (dip(&lab, 0.7), dip(&repaired, 0.7));
+    assert!(
+        after.abs() < SPOT_LEFT * before,
+        "{after} of {before} is left"
+    );
+    for (i, (got, want)) in repaired.data.iter().zip(&lab.data).enumerate() {
+        let (x, y) = ((i % 96) as f32 + 0.5, (i / 96) as f32 + 0.5);
+        if (x - 48.0).hypot(y - 48.0) > 7.5 {
+            assert_eq!(got, want, "pixel {i} is beyond the repair");
+        }
+    }
 }

@@ -21,6 +21,8 @@
 //!   found by its colour and catchlights compressed.
 //! - [`skin`]: how much of a face the face-skin mask covers, and the mask made of the person's
 //!   own colour of skin where it covers too little.
+//! - [`blemish`]: the spots of a face's skin found by band-passes, and each repaired from the
+//!   skin about it.
 //!
 //! # Conventions
 //!
@@ -47,6 +49,7 @@
 
 pub use columbina_pixels::Plane;
 
+pub mod blemish;
 pub mod filter;
 pub mod heal;
 pub mod inpaint;

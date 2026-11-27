@@ -2476,9 +2476,13 @@ fn pooled(
     Ok(made)
 }
 
-/// Whether `grade` is the grade of photo `photo`.
+/// Whether `grade` is a grade of photo `photo`: of its current version, or of an adjustment layer
+/// of it.
 fn of_photo(grade: &GradeTarget, photo: &str) -> bool {
-    matches!(grade, GradeTarget::Photo { photo: of } if of == photo)
+    matches!(
+        grade,
+        GradeTarget::Photo { photo: of } | GradeTarget::Layer { photo: of, .. } if of == photo
+    )
 }
 
 #[cfg(test)]
@@ -2516,6 +2520,16 @@ mod tests {
             },
             "p1"
         ));
+    }
+
+    #[test]
+    fn the_grade_of_an_adjustment_layer_of_a_photo_is_of_that_photo_alone() {
+        let layer = GradeTarget::Layer {
+            photo: "p1".into(),
+            layer: "y5".into(),
+        };
+        assert!(of_photo(&layer, "p1"));
+        assert!(!of_photo(&layer, "p2"));
     }
 }
 

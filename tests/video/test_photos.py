@@ -68,13 +68,19 @@ def _written() -> list[dict[str, Any]]:
         edits.put_photos("l3", ["p1"], at=1),
         edits.take_photos("l3", ["p1"]),
         edits.move_photos("l3", ["p1"], 0),
+        edits.add_layer("p1", edits.pixel_layer("a" * 64), index=0),
+        edits.remove_layer("p1", "y20"),
+        edits.set_layer("p1", "y20", opacity=0.5, mask=None),
+        edits.move_layer("p1", "y20", 1),
+        edits.set_photo_selection("p1", "b" * 64),
+        edits.set_photo_effects("p1", {"grain": {"amount": 0.2, "size": 0.25, "roughness": 0.5}}),
     ]
 
 
 def test_every_operation_on_photos_is_of_the_protocol_with_the_fields_of_its_row() -> None:
     rows = _rows_of_operations()
     written = _written()
-    assert len({one["op"] for one in written}) == 17
+    assert len({one["op"] for one in written}) == 23
     wrong: list[str] = []
     for one in written:
         name = one["op"]

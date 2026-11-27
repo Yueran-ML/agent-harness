@@ -22,6 +22,13 @@ import { poolZh } from './pool';
 import { multicamZh } from './multicam';
 import { vividHintsZh, vividLabelsZh } from './vivid';
 import { lensHintsZh, lensLabelsZh } from './lens';
+import { photoToolsHintsZh, photoToolsLabelsZh } from './photoTools';
+import { photoLayersHintsZh, photoLayersLabelsZh } from './photoLayers';
+import { photoAiHintsZh, photoAiLabelsZh } from './photoAi';
+import { photoBeautyHintsZh, photoBeautyLabelsZh } from './photoBeauty';
+import { photoEffectsHintsZh, photoEffectsLabelsZh } from './photoEffects';
+import { photoJobsHintsZh, photoJobsLabelsZh } from './photoJobs';
+import { creditsHintsZh, creditsLabelsZh } from './credits';
 import { splitDuration } from './duration';
 import type { Messages, Weekday } from './en';
 import { afterWord, beforeWord, between } from './spacing';
@@ -714,6 +721,9 @@ export const zhCN: Messages = {
       mine: '自制',
     },
 
+    // The credits and licences of what the application is made with: their labels here, and their sentences among the hints.
+    app: { credits: creditsLabelsZh },
+
     studio: {
       fairlightPage: fairlightZh,
       // Markers, the timecode that a timeline starts at and the name of a clip.
@@ -727,6 +737,14 @@ export const zhCN: Messages = {
       vivid: vividLabelsZh,
       // The lens corrections of the Photo tab of the Photo page: their labels here, and their sentences among the hints.
       lens: lensLabelsZh,
+      // The tools, the layers, the AI, the beauty, the effects and the jobs of the Photo page: their labels here, and their
+      // sentences among the hints.
+      photoTools: photoToolsLabelsZh,
+      photoLayers: photoLayersLabelsZh,
+      photoAi: photoAiLabelsZh,
+      photoBeauty: photoBeautyLabelsZh,
+      photoEffects: photoEffectsLabelsZh,
+      photoJobs: photoJobsLabelsZh,
       exchange: exchangeZh,
       // The search, the filters and the columns of the media pool.
       mediaPool: poolZh,
@@ -1699,11 +1717,21 @@ export const zhCN: Messages = {
       },
     },
 
+    // What the application says of the credits and licences of what it is made with.
+    app: { credits: creditsHintsZh },
+
     studio: {
       // The sentences of the panel of HDR Vivid of the Deliver page.
       vivid: vividHintsZh,
       // The sentences of the lens corrections of the Photo tab.
       lens: lensHintsZh,
+      // The sentences of the tools, the layers, the AI, the beauty, the effects and the jobs of the Photo page.
+      photoTools: photoToolsHintsZh,
+      photoLayers: photoLayersHintsZh,
+      photoAi: photoAiHintsZh,
+      photoBeauty: photoBeautyHintsZh,
+      photoEffects: photoEffectsHintsZh,
+      photoJobs: photoJobsHintsZh,
       // 相机 RAW 调板与面板。
       cameraRaw: {
         noClip: '播放头处没有片段。',

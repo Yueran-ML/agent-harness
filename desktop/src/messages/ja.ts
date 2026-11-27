@@ -23,6 +23,13 @@ import { poolJa } from './pool';
 import { multicamJa } from './multicam';
 import { vividHintsJa, vividLabelsJa } from './vivid';
 import { lensHintsJa, lensLabelsJa } from './lens';
+import { photoToolsHintsJa, photoToolsLabelsJa } from './photoTools';
+import { photoLayersHintsJa, photoLayersLabelsJa } from './photoLayers';
+import { photoAiHintsJa, photoAiLabelsJa } from './photoAi';
+import { photoBeautyHintsJa, photoBeautyLabelsJa } from './photoBeauty';
+import { photoEffectsHintsJa, photoEffectsLabelsJa } from './photoEffects';
+import { photoJobsHintsJa, photoJobsLabelsJa } from './photoJobs';
+import { creditsHintsJa, creditsLabelsJa } from './credits';
 import { splitDuration } from './duration';
 import type { Messages, Weekday } from './en';
 import { afterWord, beforeWord, between } from './spacing';
@@ -763,6 +770,9 @@ export const ja: Messages = {
       mine: '自作',
     },
 
+    // The credits and licences of what the application is made with: their labels here, and their sentences among the hints.
+    app: { credits: creditsLabelsJa },
+
     studio: {
       fairlightPage: fairlightJa,
       // Markers, the timecode that a timeline starts at and the name of a clip.
@@ -776,6 +786,14 @@ export const ja: Messages = {
       vivid: vividLabelsJa,
       // The lens corrections of the Photo tab of the Photo page: their labels here, and their sentences among the hints.
       lens: lensLabelsJa,
+      // The tools, the layers, the AI, the beauty, the effects and the jobs of the Photo page: their labels here, and their
+      // sentences among the hints.
+      photoTools: photoToolsLabelsJa,
+      photoLayers: photoLayersLabelsJa,
+      photoAi: photoAiLabelsJa,
+      photoBeauty: photoBeautyLabelsJa,
+      photoEffects: photoEffectsLabelsJa,
+      photoJobs: photoJobsLabelsJa,
       exchange: exchangeJa,
       // The search, the filters and the columns of the media pool.
       mediaPool: poolJa,
@@ -1779,11 +1797,21 @@ export const ja: Messages = {
       },
     },
 
+    // What the application says of the credits and licences of what it is made with.
+    app: { credits: creditsHintsJa },
+
     studio: {
       // The sentences of the panel of HDR Vivid of the Deliver page.
       vivid: vividHintsJa,
       // The sentences of the lens corrections of the Photo tab.
       lens: lensHintsJa,
+      // The sentences of the tools, the layers, the AI, the beauty, the effects and the jobs of the Photo page.
+      photoTools: photoToolsHintsJa,
+      photoLayers: photoLayersHintsJa,
+      photoAi: photoAiHintsJa,
+      photoBeauty: photoBeautyHintsJa,
+      photoEffects: photoEffectsHintsJa,
+      photoJobs: photoJobsHintsJa,
       // カメラ RAW パレットとパネル。
       cameraRaw: {
         noClip: '再生ヘッドの位置にクリップがありません。',

@@ -602,7 +602,7 @@ pub fn run(
         let stop = || {
             let count = asked.get().saturating_add(1);
             asked.set(count);
-            if count % TELL_EVERY == 0 {
+            if count.is_multiple_of(TELL_EVERY) {
                 let mut tell = report.borrow_mut();
                 (**tell)("fill", fill_share(count, hole));
             }

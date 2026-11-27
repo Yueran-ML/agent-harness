@@ -49,7 +49,9 @@
 //! On the card ([`PoissonPass`]) the levels are made on the processor as they are for it, and the
 //! values, the right-hand sides and the stencils of every level are storage buffers that the steps
 //! read and write, each step a compute pass of `poisson.wgsl` over a level; the finest level is
-//! read back at the end.
+//! read back at the end. What the card reports of the buffers and the passes it is given (a
+//! buffer it cannot hold, a pass it refuses) is caught, and said as an error, so that the caller
+//! solves on the processor in its place.
 
 use std::sync::Arc;
 
@@ -83,13 +85,19 @@ const GROUP: u32 = 8;
 /// The bytes of the uniform of a level (`Params` of `poisson.wgsl`).
 const PARAMS_SIZE: u64 = 64;
 
-/// How many samples are written to the card at once, so that what is copied for it is a few
-/// megabytes at a time, whatever the size of the problem.
+/// How many samples are written to the card at once, so that what is copied for it is a
+/// megabyte or so at a time, whatever the size of the problem.
 const WRITTEN: usize = 1 << 16;
 
 /// The entry points of the passes: the sweeps of red and of black samples, the restriction of
 /// residuals and the correction.
 const ENTRIES: [&str; 4] = ["red_main", "black_main", "restrict_main", "correct_main"];
+
+/// The places of the passes among [`ENTRIES`].
+const RED: usize = 0;
+const BLACK: usize = 1;
+const RESTRICT: usize = 2;
+const CORRECT: usize = 3;
 
 /// The bits of a stencil ([`Stencil::neighbours`]), as `poisson.wgsl` has them: the neighbours
 /// whose values a sample takes, left, right, up and down; and that it is known.
@@ -957,6 +965,439 @@ impl Solver {
     }
 }
 
+/// The pipelines of the passes on a card, and what binds what they read and write.
+#[derive(Debug)]
+struct Pipelines {
+    layout: wgpu::BindGroupLayout,
+    /// The passes of [`ENTRIES`], in their order.
+    passes: [wgpu::ComputePipeline; 4],
+    /// The bytes of a slot of the uniform of a level: those of `Params`, up to the alignment of
+    /// an offset of a uniform.
+    slot: u32,
+}
+
+impl Pipelines {
+    /// The pipelines of the passes on `gpu`, made side by side, each on a thread of its own: FXC
+    /// takes a while over each.
+    ///
+    /// # Errors
+    /// The shader or a pipeline cannot be made, as where the card does not take it.
+    fn new(gpu: &Gpu) -> Result<Pipelines, String> {
+        let device = gpu.device();
+        let layout = layout(device);
+        let module = module(device)?;
+        let (shader, bindings) = (&module, &layout);
+        let made = std::thread::scope(|scope| {
+            let making =
+                ENTRIES.map(|entry| scope.spawn(move || pipeline(device, shader, bindings, entry)));
+            making.map(|made| {
+                made.join()
+                    .unwrap_or_else(|_| Err("a pipeline of the Poisson pass panicked".to_owned()))
+            })
+        });
+        let [red, black, restrict, correct] = made;
+        let alignment = device.limits().min_uniform_buffer_offset_alignment;
+        let slot = u32::try_from(PARAMS_SIZE)
+            .unwrap_or(256)
+            .next_multiple_of(alignment);
+        Ok(Pipelines {
+            passes: [red?, black?, restrict?, correct?],
+            layout,
+            slot,
+        })
+    }
+
+    /// The values of the finest level of `pyramid` once `steps` are taken on `gpu`, the card that
+    /// the pipelines were made on: the values and the stencils written to it, the steps run, the
+    /// values of the finest level read back.
+    ///
+    /// # Errors
+    /// As [`PoissonPass::harmonic`].
+    fn solve(
+        &self,
+        gpu: &Gpu,
+        pyramid: &Pyramid,
+        steps: &[Step],
+    ) -> Result<Vec<[f32; 4]>, ComposeError> {
+        let device = gpu.device();
+        let sizes = Sizes::of(pyramid, self.slot);
+        if let Some(why) = sizes.beyond(&device.limits(), &pyramid.levels) {
+            return Err(ComposeError::Target(why));
+        }
+        let words = uniforms(&pyramid.levels, self.slot as usize).ok_or_else(|| {
+            ComposeError::Target("the samples of the problem are more than the card counts".into())
+        })?;
+        let first = pyramid.levels.first().copied().map_or(0, Level::samples);
+        let memory = device.push_error_scope(wgpu::ErrorFilter::OutOfMemory);
+        let validation = device.push_error_scope(wgpu::ErrorFilter::Validation);
+        let buffers = Buffers::new(device, sizes);
+        write_in_parts(gpu, &buffers.values, &pyramid.values[..first], value_bytes);
+        write_in_parts(gpu, &buffers.stencils, &pyramid.stencils, stencil_bytes);
+        gpu.queue().write_buffer(&buffers.params, 0, &words);
+        let bound = bind(device, &self.layout, &buffers);
+        let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+            label: Some("columbina poisson"),
+        });
+        self.encode(&mut encoder, &bound, &pyramid.levels, steps);
+        encoder.copy_buffer_to_buffer(&buffers.values, 0, &buffers.read, 0, sizes.finest);
+        gpu.queue().submit([encoder.finish()]);
+        let invalid = pollster::block_on(validation.pop());
+        let short = pollster::block_on(memory.pop());
+        if let Some(error) = invalid.or(short) {
+            return Err(ComposeError::Target(format!(
+                "the card cannot solve the problem: {error}"
+            )));
+        }
+        wait_mapped(gpu, &[&buffers.read])?;
+        let mapped = buffers
+            .read
+            .slice(..)
+            .get_mapped_range()
+            .map_err(|error| ComposeError::Read(error.to_string()))?;
+        let values = floats_of(&mapped);
+        drop(mapped);
+        buffers.read.unmap();
+        Ok(values)
+    }
+
+    /// The passes of `steps` over `levels`, binding what `bound` binds, into `encoder`: one
+    /// compute pass, a dispatch for each pass of each step over the level that it is of, the
+    /// uniform of that level bound at its offset.
+    fn encode(
+        &self,
+        encoder: &mut wgpu::CommandEncoder,
+        bound: &wgpu::BindGroup,
+        levels: &[Level],
+        steps: &[Step],
+    ) {
+        let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
+            label: Some("columbina poisson"),
+            timestamp_writes: None,
+        });
+        for step in steps {
+            let (level, passes) = passes_of(*step);
+            let size = levels[level];
+            let offset = u32::try_from(level).map_or(0, |level| self.slot * level);
+            pass.set_bind_group(0, bound, &[offset]);
+            for &each in passes {
+                pass.set_pipeline(&self.passes[each]);
+                pass.dispatch_workgroups(groups(size.width), groups(size.height), 1);
+            }
+        }
+    }
+}
+
+/// The passes that `step` runs, by their places among [`ENTRIES`], and the level that they run
+/// over: the uniform of that level says which levels they read beside it.
+fn passes_of(step: Step) -> (usize, &'static [usize]) {
+    match step {
+        Step::Sweep(level) => (level, &[RED, BLACK]),
+        Step::Restrict(level) => (level, &[RESTRICT]),
+        Step::Correct(level) => (level, &[CORRECT]),
+    }
+}
+
+/// The groups of a pass over `count` invocations across or down.
+fn groups(count: u32) -> u32 {
+    count.div_ceil(GROUP).max(1)
+}
+
+/// The bytes of the buffers that the card solves a pyramid in.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Sizes {
+    /// The values of every level.
+    values: u64,
+    /// The right-hand sides of every level but the finest; of one sample where there is none, as
+    /// what is bound holds one at least.
+    sides: u64,
+    stencils: u64,
+    /// The values of the finest level, which are read back.
+    finest: u64,
+    /// The uniforms of the levels, a slot each.
+    params: u64,
+}
+
+impl Sizes {
+    /// Those of `pyramid`, the uniform of a level taking a slot of `slot` bytes.
+    fn of(pyramid: &Pyramid, slot: u32) -> Sizes {
+        let all = pyramid.stencils.len() as u64;
+        let first = pyramid.levels.first().copied().map_or(0, Level::samples) as u64;
+        Sizes {
+            values: all.saturating_mul(16),
+            sides: all.saturating_sub(first).max(1).saturating_mul(16),
+            stencils: all.saturating_mul(8),
+            finest: first.saturating_mul(16),
+            params: u64::from(slot).saturating_mul(pyramid.levels.len() as u64),
+        }
+    }
+
+    /// Why a card whose limits are `limits` cannot solve a pyramid of `levels` in them: a buffer
+    /// larger than it holds or binds at once, or a level wider or taller than its dispatches
+    /// reach; none where it can.
+    fn beyond(self, limits: &wgpu::Limits, levels: &[Level]) -> Option<String> {
+        let most = limits
+            .max_storage_buffer_binding_size
+            .min(limits.max_buffer_size);
+        let largest = self.values.max(self.sides).max(self.stencils);
+        if largest > most {
+            return Some(format!(
+                "a buffer of {largest} bytes is more than the card binds at once ({most})"
+            ));
+        }
+        let finest = levels.first()?;
+        let reach = limits.max_compute_workgroups_per_dimension;
+        (groups(finest.width).max(groups(finest.height)) > reach).then(|| {
+            format!(
+                "a level of {}×{} samples is more than a dispatch of the card reaches",
+                finest.width, finest.height
+            )
+        })
+    }
+}
+
+/// The buffers that the card solves a pyramid in.
+struct Buffers {
+    /// The values of every level, which the passes read and write.
+    values: wgpu::Buffer,
+    /// The right-hand sides of every level but the finest.
+    sides: wgpu::Buffer,
+    /// The stencils of every sample of every level.
+    stencils: wgpu::Buffer,
+    /// The uniforms of the levels.
+    params: wgpu::Buffer,
+    /// What the values of the finest level are copied into to be read back.
+    read: wgpu::Buffer,
+}
+
+impl Buffers {
+    /// Buffers of `sizes` on `device`.
+    fn new(device: &wgpu::Device, sizes: Sizes) -> Buffers {
+        let buffer = |label: &str, size: u64, usage: wgpu::BufferUsages| {
+            device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some(label),
+                size,
+                usage,
+                mapped_at_creation: false,
+            })
+        };
+        let storage = wgpu::BufferUsages::STORAGE;
+        let written = wgpu::BufferUsages::COPY_DST;
+        Buffers {
+            values: buffer(
+                "columbina poisson values",
+                sizes.values,
+                storage | written | wgpu::BufferUsages::COPY_SRC,
+            ),
+            sides: buffer("columbina poisson sides", sizes.sides, storage),
+            stencils: buffer(
+                "columbina poisson stencils",
+                sizes.stencils,
+                storage | written,
+            ),
+            params: buffer(
+                "columbina poisson levels",
+                sizes.params,
+                wgpu::BufferUsages::UNIFORM | written,
+            ),
+            read: buffer(
+                "columbina poisson read",
+                sizes.finest,
+                wgpu::BufferUsages::MAP_READ | written,
+            ),
+        }
+    }
+}
+
+/// What binds what every pass reads and writes, as `poisson.wgsl` binds it: the uniform of its
+/// level, at the offset of the level's slot; the values and the right-hand sides of every level,
+/// which it reads and writes; and their stencils, which it reads.
+fn layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
+    let entry = |binding: u32, ty: wgpu::BindingType| wgpu::BindGroupLayoutEntry {
+        binding,
+        visibility: wgpu::ShaderStages::COMPUTE,
+        ty,
+        count: None,
+    };
+    let storage = |read_only: bool| wgpu::BindingType::Buffer {
+        ty: wgpu::BufferBindingType::Storage { read_only },
+        has_dynamic_offset: false,
+        min_binding_size: None,
+    };
+    let uniform = wgpu::BindingType::Buffer {
+        ty: wgpu::BufferBindingType::Uniform,
+        has_dynamic_offset: true,
+        min_binding_size: wgpu::BufferSize::new(PARAMS_SIZE),
+    };
+    device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        label: Some("columbina poisson"),
+        entries: &[
+            entry(0, uniform),
+            entry(1, storage(false)),
+            entry(2, storage(false)),
+            entry(3, storage(true)),
+        ],
+    })
+}
+
+/// What binds `buffers` as [`layout`] lays them out.
+fn bind(
+    device: &wgpu::Device,
+    layout: &wgpu::BindGroupLayout,
+    buffers: &Buffers,
+) -> wgpu::BindGroup {
+    device.create_bind_group(&wgpu::BindGroupDescriptor {
+        label: Some("columbina poisson"),
+        layout,
+        entries: &[
+            wgpu::BindGroupEntry {
+                binding: 0,
+                resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+                    buffer: &buffers.params,
+                    offset: 0,
+                    size: wgpu::BufferSize::new(PARAMS_SIZE),
+                }),
+            },
+            wgpu::BindGroupEntry {
+                binding: 1,
+                resource: buffers.values.as_entire_binding(),
+            },
+            wgpu::BindGroupEntry {
+                binding: 2,
+                resource: buffers.sides.as_entire_binding(),
+            },
+            wgpu::BindGroupEntry {
+                binding: 3,
+                resource: buffers.stencils.as_entire_binding(),
+            },
+        ],
+    })
+}
+
+/// The module of the shader, its errors of validation caught.
+fn module(device: &wgpu::Device) -> Result<wgpu::ShaderModule, String> {
+    let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
+    let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        label: Some("columbina poisson"),
+        source: wgpu::ShaderSource::Wgsl(SHADER.into()),
+    });
+    match pollster::block_on(scope.pop()) {
+        Some(error) => Err(format!("the shader of the Poisson pass: {error}")),
+        None => Ok(module),
+    }
+}
+
+/// The pipeline of the pass `entry` of `module`, binding what `layout` lays out: made on the
+/// thread that calls it, its errors of validation caught in a scope of that thread.
+fn pipeline(
+    device: &wgpu::Device,
+    module: &wgpu::ShaderModule,
+    layout: &wgpu::BindGroupLayout,
+    entry: &str,
+) -> Result<wgpu::ComputePipeline, String> {
+    let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
+    let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+        label: Some("columbina poisson"),
+        bind_group_layouts: &[Some(layout)],
+        immediate_size: 0,
+    });
+    let made = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+        label: Some(entry),
+        layout: Some(&pipeline_layout),
+        module,
+        entry_point: Some(entry),
+        compilation_options: wgpu::PipelineCompilationOptions::default(),
+        cache: None,
+    });
+    match pollster::block_on(scope.pop()) {
+        Some(error) => Err(format!("the pass {entry} of the Poisson pass: {error}")),
+        None => Ok(made),
+    }
+}
+
+/// The words of `level` in its uniform, or in that of a level beside it: its width and height,
+/// where its samples begin among those of every level, and where its right-hand sides begin among
+/// those of every level but the finest, which has `first` samples (0 for the finest itself); none
+/// where a place does not fit in 32 bits.
+fn level_words(level: Level, first: usize) -> Option<[u32; 4]> {
+    Some([
+        level.width,
+        level.height,
+        u32::try_from(level.at).ok()?,
+        u32::try_from(level.at.saturating_sub(first)).ok()?,
+    ])
+}
+
+/// The uniforms of `levels`, a slot of `slot` bytes each, as `Params` of `poisson.wgsl` lays them
+/// out: the words of each level, of the level coarser than it and of the one finer than it
+/// (nothing where there is none), then whether it and the finer one have right-hand sides; none
+/// where a place does not fit in 32 bits.
+fn uniforms(levels: &[Level], slot: usize) -> Option<Vec<u8>> {
+    let first = levels.first()?.samples();
+    let words =
+        |level: Option<&Level>| level.map_or(Some([0; 4]), |level| level_words(*level, first));
+    let mut bytes = vec![0_u8; slot * levels.len()];
+    for (index, room) in bytes.chunks_mut(slot).enumerate() {
+        let finer = index.checked_sub(1).and_then(|at| levels.get(at));
+        let all = [
+            words(levels.get(index))?,
+            words(levels.get(index + 1))?,
+            words(finer)?,
+            [u32::from(index > 0), u32::from(index > 1), 0, 0],
+        ];
+        for (word, at) in all.iter().flatten().zip(room.chunks_mut(4)) {
+            at.copy_from_slice(&word.to_le_bytes());
+        }
+    }
+    Some(bytes)
+}
+
+/// The bytes of `values` as the card holds them: four floats each, little end first.
+fn value_bytes(values: &[[f32; 4]]) -> Vec<u8> {
+    values
+        .iter()
+        .flatten()
+        .flat_map(|channel| channel.to_le_bytes())
+        .collect()
+}
+
+/// The bytes of `stencils` as `Stencil` of `poisson.wgsl` lays them out: its neighbours, then its
+/// diagonal, little end first.
+fn stencil_bytes(stencils: &[Stencil]) -> Vec<u8> {
+    stencils
+        .iter()
+        .flat_map(|stencil| {
+            let mut bytes = [0_u8; 8];
+            bytes[..4].copy_from_slice(&stencil.neighbours.to_le_bytes());
+            bytes[4..].copy_from_slice(&stencil.diagonal.to_le_bytes());
+            bytes
+        })
+        .collect()
+}
+
+/// The values that `bytes` hold, as [`value_bytes`] lays them out.
+fn floats_of(bytes: &[u8]) -> Vec<[f32; 4]> {
+    bytes
+        .as_chunks::<16>()
+        .0
+        .iter()
+        .map(|sample| {
+            let words = sample.as_chunks::<4>().0;
+            [0, 1, 2, 3].map(|channel| f32::from_le_bytes(words[channel]))
+        })
+        .collect()
+}
+
+/// Write `items` into `buffer` from its start, [`WRITTEN`] of them at a time, each part made
+/// bytes by `bytes`: before the commands that are next given to the card.
+fn write_in_parts<T>(gpu: &Gpu, buffer: &wgpu::Buffer, items: &[T], bytes: fn(&[T]) -> Vec<u8>) {
+    let mut offset = 0_u64;
+    for part in items.chunks(WRITTEN) {
+        let written = bytes(part);
+        gpu.queue().write_buffer(buffer, offset, &written);
+        offset += written.len() as u64;
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -987,6 +1428,13 @@ mod tests {
     /// and how far beyond the known values the solved ones may lie. GUESS.
     const LONE: f32 = 0.1;
     const BEYOND: f32 = 1e-4;
+
+    /// How far the card's values may be from the processor's after `CYCLES`. BRIEF.
+    const CARD: f32 = 1e-3;
+
+    /// How far the unknown samples of the problem that the card solves must move from where they
+    /// begin, for the test to say that the card did solve something. GUESS.
+    const MOVED: f32 = 1e-3;
 
     /// A number from 0 to 1, the same for each `seed`: a hash of it.
     fn noise(seed: u32) -> f32 {
@@ -1050,6 +1498,14 @@ mod tests {
                     .zip(wanted)
                     .map(|(found, wanted)| (found - wanted).abs())
             })
+            .fold(0.0, f32::max)
+    }
+
+    /// The farthest that two solves of a problem are apart, in any channel of any sample.
+    fn apart(one: &[[f32; 4]], other: &[[f32; 4]]) -> f32 {
+        one.iter()
+            .zip(other)
+            .flat_map(|(one, other)| one.iter().zip(other).map(|(a, b)| (a - b).abs()))
             .fold(0.0, f32::max)
     }
 
@@ -1388,5 +1844,276 @@ mod tests {
         // A problem of one level is solved by the sweeps of the coarsest alone.
         assert_eq!(schedule(1, 2), many(0, COARSEST * 2));
         assert_eq!(schedule(3, 0), [] as [Step; 0]);
+        // On the card, a sweep is a pass of its red samples, then one of its black ones.
+        assert_eq!(passes_of(Step::Sweep(2)), (2, &[RED, BLACK][..]));
+        assert_eq!(passes_of(Step::Restrict(1)), (1, &[RESTRICT][..]));
+        assert_eq!(passes_of(Step::Correct(0)), (0, &[CORRECT][..]));
+    }
+
+    /// `code` parsed and validated by naga, as wgpu would.
+    fn validated(code: &str) -> Result<(), String> {
+        let module =
+            naga::front::wgsl::parse_str(code).map_err(|error| error.emit_to_string(code))?;
+        naga::valid::Validator::new(
+            naga::valid::ValidationFlags::all(),
+            naga::valid::Capabilities::empty(),
+        )
+        .validate(&module)
+        .map_err(|error| format!("{:?}", error.into_inner()))?;
+        Ok(())
+    }
+
+    #[test]
+    fn the_shader_of_the_passes_is_wgsl_that_the_card_takes_and_reads_what_the_passes_lay_out() {
+        validated(SHADER).unwrap_or_else(|why| panic!("{why}"));
+        let named = [
+            (RED, "red_main"),
+            (BLACK, "black_main"),
+            (RESTRICT, "restrict_main"),
+            (CORRECT, "correct_main"),
+        ];
+        for (place, entry) in named {
+            assert_eq!(ENTRIES[place], entry);
+            assert!(SHADER.contains(&format!("fn {entry}(")), "{entry}");
+        }
+        let bits = [
+            ("LEFT", LEFT),
+            ("RIGHT", RIGHT),
+            ("UP", UP),
+            ("DOWN", DOWN),
+            ("KNOWN", KNOWN),
+        ];
+        for (name, bit) in bits {
+            assert!(
+                SHADER.contains(&format!("const {name}: u32 = {bit}u;")),
+                "{name}"
+            );
+        }
+        let group = format!("@workgroup_size({GROUP}, {GROUP}, 1)");
+        assert_eq!(SHADER.matches(&group).count(), ENTRIES.len());
+        let fields = SHADER.split("struct Params {").nth(1).unwrap();
+        let fields = fields.split("};").next().unwrap();
+        assert_eq!(fields.matches(": vec4<").count() as u64 * 16, PARAMS_SIZE);
+        // A stencil is a word of its neighbours, then its diagonal, as `stencil_bytes` writes it.
+        let stencil = SHADER.split("struct Stencil {").nth(1).unwrap();
+        let stencil = stencil.split("};").next().unwrap();
+        let neighbours = stencil.find("neighbours: u32,").unwrap();
+        let diagonal = stencil.find("diagonal: f32,").unwrap();
+        assert!(neighbours < diagonal);
+    }
+
+    #[test]
+    fn the_uniform_of_a_level_says_where_it_and_the_levels_coarser_and_finer_than_it_lie() {
+        let levels = [
+            Level {
+                width: 9,
+                height: 3,
+                at: 0,
+                spacing: 1,
+            },
+            Level {
+                width: 5,
+                height: 2,
+                at: 27,
+                spacing: 2,
+            },
+            Level {
+                width: 3,
+                height: 1,
+                at: 37,
+                spacing: 4,
+            },
+        ];
+        let bytes = uniforms(&levels, 256).expect("places of 32 bits");
+        assert_eq!(bytes.len(), 256 * 3);
+        let words = |slot: usize| -> Vec<u32> {
+            (0..16)
+                .map(|at| {
+                    let start = slot * 256 + at * 4;
+                    u32::from_le_bytes(bytes[start..start + 4].try_into().unwrap())
+                })
+                .collect()
+        };
+        // The finest: no right-hand sides, nothing finer.
+        assert_eq!(words(0), [9, 3, 0, 0, 5, 2, 27, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+        // The second: its right-hand sides the first of all, the finest without any.
+        assert_eq!(
+            words(1),
+            [5, 2, 27, 0, 3, 1, 37, 10, 9, 3, 0, 0, 1, 0, 0, 0]
+        );
+        // The coarsest: nothing coarser, and the finer one with right-hand sides.
+        assert_eq!(
+            words(2),
+            [3, 1, 37, 10, 0, 0, 0, 0, 5, 2, 27, 0, 1, 1, 0, 0]
+        );
+        // The rest of a slot is nothing.
+        assert_eq!(bytes[64..256], [0_u8; 192]);
+    }
+
+    #[test]
+    fn values_and_stencils_are_written_as_the_shader_reads_them_and_read_back_as_written() {
+        let values = [[0.5, -1.0, 2.25, 1.0], [f32::MAX, 0.0, 1e-30, 3.5]];
+        let bytes = value_bytes(&values);
+        assert_eq!(bytes.len(), 32);
+        assert_eq!(bytes[4..8], (-1.0_f32).to_le_bytes());
+        assert_eq!(bytes[16..20], f32::MAX.to_le_bytes());
+        assert_eq!(floats_of(&bytes), values);
+        let stencils = [
+            Stencil {
+                neighbours: LEFT | DOWN,
+                diagonal: 2.5,
+            },
+            Stencil::FIXED,
+        ];
+        let bytes = stencil_bytes(&stencils);
+        assert_eq!(bytes.len(), 16);
+        assert_eq!(bytes[..4], 9_u32.to_le_bytes());
+        assert_eq!(bytes[4..8], 2.5_f32.to_le_bytes());
+        assert_eq!(bytes[8..12], KNOWN.to_le_bytes());
+        assert_eq!(bytes[12..], 0.0_f32.to_le_bytes());
+    }
+
+    #[test]
+    fn a_pyramid_larger_than_the_card_binds_or_dispatches_is_refused_before_anything_is_made() {
+        let (values, known) = irregular();
+        let problem = Problem {
+            width: 96,
+            height: 80,
+            values: &values,
+            known: &known,
+        };
+        let pyramid = Pyramid::of(&problem).expect("something to solve");
+        let sizes = Sizes::of(&pyramid, 256);
+        assert_eq!(sizes.values, pyramid.values.len() as u64 * 16);
+        assert_eq!(sizes.stencils, pyramid.stencils.len() as u64 * 8);
+        assert_eq!(sizes.finest, 96 * 80 * 16);
+        assert_eq!(sizes.sides, sizes.values - sizes.finest);
+        assert_eq!(sizes.params, 256 * pyramid.levels.len() as u64);
+        let limits = wgpu::Limits::default();
+        assert_eq!(sizes.beyond(&limits, &pyramid.levels), None);
+        let small = wgpu::Limits {
+            max_storage_buffer_binding_size: sizes.values - 16,
+            ..wgpu::Limits::default()
+        };
+        assert!(sizes.beyond(&small, &pyramid.levels).is_some());
+        // 96 samples across are 12 groups of 8.
+        let narrow = wgpu::Limits {
+            max_compute_workgroups_per_dimension: 11,
+            ..wgpu::Limits::default()
+        };
+        assert!(sizes.beyond(&narrow, &pyramid.levels).is_some());
+        // A pyramid of one level has no right-hand sides, but binds one.
+        let line = |column: u16, row: u16| column == 5 && (1..31).contains(&row);
+        let (values, known) = made(12, 32, &line, &|_, _| [0.5; 4], [0.0; 4]);
+        let one = Problem {
+            width: 12,
+            height: 32,
+            values: &values,
+            known: &known,
+        };
+        let pyramid = Pyramid::of(&one).expect("something to solve");
+        assert_eq!(Sizes::of(&pyramid, 256).sides, 16);
+    }
+
+    /// The values and known flags of an irregular problem of 256 × 256 samples: a large disc with
+    /// islands of known samples in it, a smaller disc, a ring, a wavy band, a part of the top edge
+    /// and a corner unknown, the known samples noise in each channel.
+    fn wide() -> (Vec<[f32; 4]>, Vec<u8>) {
+        let hole = |column: u16, row: u16| {
+            let (x, y) = (f32::from(column), f32::from(row));
+            let island = column % 23 == 7 && row % 19 == 5;
+            (in_disc(column, row, (90.0, 100.0), 60.0) && !island)
+                || in_disc(column, row, (200.0, 60.0), 30.0)
+                || ((x - 190.0).hypot(y - 185.0) - 40.0).abs() < 6.0
+                || (y - (232.0 + 8.0 * (x / 17.0).sin())).abs() < 5.0
+                || (row < 12 && (100..180).contains(&column))
+                || (column > 240 && row > 240)
+        };
+        let value = |column: u16, row: u16| {
+            let seed = (u32::from(row) * 256 + u32::from(column)) * 4;
+            [0, 1, 2, 3].map(|channel| noise(seed + channel))
+        };
+        made(256, 256, &hole, &value, [3.0; 4])
+    }
+
+    #[test]
+    fn the_card_solves_a_problem_of_many_levels_as_the_processor_does() {
+        let Some(gpu) = crate::gpu_for_tests() else {
+            return;
+        };
+        let (values, known) = wide();
+        let problem = Problem {
+            width: 256,
+            height: 256,
+            values: &values,
+            known: &known,
+        };
+        let levels = Pyramid::of(&problem)
+            .expect("something to solve")
+            .levels
+            .len();
+        assert!(levels > 4, "{levels}");
+        let pass = PoissonPass::new(&gpu);
+        let card = pass
+            .harmonic(&gpu, &problem, CYCLES)
+            .expect("the card solves it");
+        let processor = harmonic_cpu(&problem, CYCLES);
+        assert_eq!(card.len(), processor.len());
+        assert!(
+            card.iter().flatten().all(|value| value.is_finite()),
+            "a value that is not a number"
+        );
+        let distance = apart(&card, &processor);
+        assert!(distance < CARD, "{distance}");
+        for ((card, value), known) in card.iter().zip(&values).zip(&known) {
+            if *known != 0 {
+                assert_eq!(card.map(f32::to_bits), value.map(f32::to_bits));
+            }
+        }
+        // It solved something: its unknown samples are not where they began.
+        assert!(farthest(&card, &start(&problem), &known) > MOVED);
+        assert_eq!(gpu.uncaught_errors(), (0, None));
+    }
+
+    #[test]
+    fn the_card_solves_a_problem_of_one_level_and_refuses_one_not_of_its_size() {
+        let Some(gpu) = crate::gpu_for_tests() else {
+            return;
+        };
+        let pass = PoissonPass::new(&gpu);
+        // A line of unknown samples one wide, on an odd column: no coarser level has any.
+        let line = |column: u16, row: u16| column == 5 && (1..31).contains(&row);
+        let value = |column: u16, row: u16| [noise(u32::from(row) * 12 + u32::from(column)); 4];
+        let (values, known) = made(12, 32, &line, &value, [0.0; 4]);
+        let problem = Problem {
+            width: 12,
+            height: 32,
+            values: &values,
+            known: &known,
+        };
+        let pyramid = Pyramid::of(&problem).expect("something to solve");
+        assert_eq!(sizes(&pyramid), [(12, 32)]);
+        let card = pass
+            .harmonic(&gpu, &problem, CYCLES)
+            .expect("the card solves it");
+        let distance = apart(&card, &harmonic_cpu(&problem, CYCLES));
+        assert!(distance < CARD, "{distance}");
+        // Nothing unknown: given back as it is, without the card.
+        let all = vec![1_u8; values.len()];
+        let given = Problem {
+            known: &all,
+            ..problem
+        };
+        assert_eq!(pass.harmonic(&gpu, &given, CYCLES), Ok(values.clone()));
+        // Not of its size: refused, for the processor to answer.
+        let short = Problem {
+            values: &values[1..],
+            ..problem
+        };
+        assert!(matches!(
+            pass.harmonic(&gpu, &short, CYCLES),
+            Err(ComposeError::Target(_))
+        ));
+        assert_eq!(gpu.uncaught_errors(), (0, None));
     }
 }

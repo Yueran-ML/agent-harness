@@ -38,6 +38,7 @@ use crate::grade::{Grade, NodeKind};
 use crate::ops::OpError;
 use crate::photo_preset::AppliedPreset;
 use crate::project::{present, Id, Media};
+use crate::raw::CameraRaw;
 
 /// The most stars that a photo is rated.
 pub const MOST_STARS: u8 = 5;
@@ -209,6 +210,13 @@ pub struct Look {
     /// none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub preset: Option<AppliedPreset>,
+    /// How the camera raw that it starts from is developed, where that picture is camera raw
+    /// (`columbina_media::raw_still`): settings by the ids of the settings of that source, as a
+    /// clip's are ([`crate::raw`]), each one that is not there developed as the file says. Each
+    /// version has its own, as the Raw tab of the Photo page sets them; a copy of the look keeps
+    /// them. Written only where something is set, and may be left out, as none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub raw: Option<CameraRaw>,
 }
 
 impl Look {
@@ -223,6 +231,7 @@ impl Look {
             frame: Frame::default(),
             live_video: None,
             preset: None,
+            raw: None,
         }
     }
 }

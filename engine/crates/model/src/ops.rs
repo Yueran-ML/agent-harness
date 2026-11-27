@@ -1527,6 +1527,16 @@ pub enum Op {
         /// The place of the version, from 0.
         index: usize,
     },
+    /// Set how the current version of a photo develops the camera raw that it starts from
+    /// (see [`crate::raw`]): its settings, whole, by the ids of the settings of that source. Its
+    /// inverse sets back those that it had.
+    SetPhotoRaw {
+        /// The photo.
+        photo: Id,
+        /// The settings, or `null` for none, the file's own; settings of nothing are none.
+        #[serde(deserialize_with = "crate::project::present")]
+        raw: Option<crate::raw::CameraRaw>,
+    },
     /// Add an album inside its `parent` (at the top level where it has none), at `index` among
     /// the albums beside it there, or after them; with the albums inside it, `descendants`,
     /// where they are given, as the inverse of [`Op::RemoveAlbum`] puts them back. Its photos
@@ -3359,6 +3369,7 @@ pub fn apply(project: &mut Project, op: Op) -> Result<Op, OpError> {
             },
         ),
         Op::ChooseVersion { photo, index } => photo::choose_version(project, &photo, index),
+        Op::SetPhotoRaw { photo, raw } => camera_raw::set_photo(project, &photo, raw),
         Op::AddAlbum {
             album,
             index,

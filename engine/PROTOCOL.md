@@ -2907,6 +2907,7 @@ tree is, which is what lets the inverses below put it back exactly.
 | `remove_version` | `photo`, `index` | `add_version` of the look where it was |
 | `set_version` | `photo`, `index`, `name?`, `media?` (a still, or `null` for the photo's own), `live_video?` (a video, or `null` for the photo's), `preset?` (the last preset applied, whole, or `null` for none) | `set_version` of the values given as they were |
 | `choose_version` | `photo`, `index` | `choose_version` of the one before |
+| `set_photo_raw` | `photo`, `raw` (an object of values by ids, or `null` for as its file says) | `set_photo_raw` with the settings as they were |
 | `add_album` | `album` (empty `id` for `l` + `next_id`; its `parent?`), `index?`: its place among the albums inside its parent, at the end where left out, `descendants?` | `remove_album` |
 | `remove_album` | `id` | `add_album` where it was, with `descendants` |
 | `set_album` | `id`, `name?`, `photos?` (whole, in order) | `set_album` of the values given as they were |
@@ -2943,6 +2944,10 @@ tree is, which is what lets the inverses below put it back exactly.
   version a frame of the new picture with `add_version`.
 - `set_photo_frame` sets the frame of the current version, whole, as a drag of the crop may
   send it again and again in a gesture.
+- `set_photo_raw` sets how the current version develops the camera raw that it starts from
+  (the Raw tab of the Photo page; see Camera raw), whole, as a drag of a slider may send it
+  again and again in a gesture. Its settings are kept as `raw` of the look, written only where
+  something is set; a copy of the look keeps them.
 - `add_version` without a `look` copies the current version, named `Version N`, N the count of
   versions after it is added (or the first number after it that no version has). The current
   version stays the current one where a version is added or taken away before it; the current
@@ -2975,9 +2980,9 @@ tree is, which is what lets the inverses below put it back exactly.
   that holds a photo twice.
 - An operation names photos that are there (`missing` `photo`), albums that are there
   (`missing` `album`), and lists one photo at least, each once (`out_of_range` `photos`).
-- `set_photos`, `set_photo_frame`, `set_version`, `choose_version` and `set_album` (and so
-  `put_photos`, `take_photos` and `move_photos`) that change nothing make no step; alone in a
-  transaction they are refused as `empty`.
+- `set_photos`, `set_photo_frame`, `set_photo_raw`, `set_version`, `choose_version` and
+  `set_album` (and so `put_photos`, `take_photos` and `move_photos`) that change nothing make no
+  step; alone in a transaction they are refused as `empty`.
 
 `$names` may be given to photos by `add_photos` and to an album by `add_album`; later
 operations name them where they name a photo (`photo`, `photos`, the `id` of `set_photos`, a
@@ -9190,6 +9195,22 @@ its options), are sent to it; any other is kept in the project and not sent.
 - Each sets the settings of its place whole; `raw` is always given, `null` to take them away.
   An object of nothing is none: the project then keeps no `raw` there, and a client that
   applies the operation to its copy does the same.
+- **A photo** keeps its settings in each of its versions (`raw` of a look, `set_photo_raw` of
+  the current one; see Photos), as the Raw tab of the Photo page sets them, and nothing else
+  applies to it: neither what its media nor what the project sets, which are of the clips of
+  timelines. The settings of a raw photograph (`raw.get` of its media, whose source is
+  `camera-raw`, tells them as `said.specs`, and the file's own values as `said.camera`) are
+  those of CinemaDNG and ProRes RAW: `white_balance` (`as_shot` or `custom`), `temperature`
+  and `tint` (of `custom`), `exposure` in stops, `highlight_recovery`, and `debayer` (`auto`,
+  the demosaic of Menon, `directional` or `menon`). A picture of a photo drawn while a setting
+  is dragged (a draft) is the last picture of the file that was developed, its colours made
+  those of the new settings by a matrix in linear light: exact of the exposure, near of the
+  white balance, and blind to `highlight_recovery` and `debayer`, which the sharp picture that
+  follows shows. The sharp picture is developed as large as it is drawn: a quarter of each side
+  (a superpixel of each two by two periods of the pattern) or half of each (a superpixel of
+  each period) where it is drawn at that size or smaller, and whole, with its demosaic, where it
+  is drawn larger, by a view zoomed in and by an export; that last one takes seconds of a large
+  sensor. Thumbnails and the views of the Color page are drawn so too.
 - At most 256 settings at a place; an id is 1 to 64 of `a`-`z`, `0`-`9`, `_` and `-`. Else the
   operation is refused with `out_of_range` and `what` `raw` (or `raw_source`, of the id of a
   source).

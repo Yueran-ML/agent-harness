@@ -59,6 +59,7 @@ def _written() -> list[dict[str, Any]]:
             live_video="m3",
         ),
         edits.choose_version("p1", 1),
+        edits.set_photo_raw("p1", {"white_balance": "custom", "temperature": 4300.0}),
         edits.add_album("Trip", photos=["p1"], parent="l2", id="$t", index=0),
         edits.remove_album("l3"),
         edits.set_album("l3", name="Picks", photos=["p2", "p1"]),
@@ -72,7 +73,7 @@ def _written() -> list[dict[str, Any]]:
 def test_every_operation_on_photos_is_of_the_protocol_with_the_fields_of_its_row() -> None:
     rows = _rows_of_operations()
     written = _written()
-    assert len({one["op"] for one in written}) == 15
+    assert len({one["op"] for one in written}) == 16
     wrong: list[str] = []
     for one in written:
         name = one["op"]
@@ -85,6 +86,23 @@ def test_every_operation_on_photos_is_of_the_protocol_with_the_fields_of_its_row
         "{id, rating?, flag?, label?, keywords?, title?, caption?, time?, place?, live_video?}"
         in rows["set_photos"]
     )
+
+
+def test_how_a_version_develops_its_camera_raw_is_set_whole_as_the_engine_reads_it() -> None:
+    assert edits.set_photo_raw("p1", {"exposure": 1.0, "highlight_recovery": True}) == {
+        "op": "set_photo_raw",
+        "photo": "p1",
+        "raw": {"exposure": 1.0, "highlight_recovery": True},
+    }
+    assert edits.set_photo_raw("p1", None) == {"op": "set_photo_raw", "photo": "p1", "raw": None}
+    # As the engine applies it, in its examples: on the current version, taken back to none.
+    examples = json.loads(EXAMPLES.read_text(encoding="utf-8"))
+    example = next(one for one in examples if one["op"]["op"] == "set_photo_raw")
+    written = edits.set_photo_raw(example["op"]["photo"], example["op"]["raw"])
+    assert written == example["op"]
+    assert example["inverse"] == edits.set_photo_raw(example["op"]["photo"], None)
+    photo = next(one for one in example["after"]["photos"] if one["id"] == written["photo"])
+    assert photo["versions"][photo["version"]]["raw"] == written["raw"]
 
 
 def test_a_photo_is_added_as_the_engine_writes_a_new_one_into_an_album_in_a_row() -> None:

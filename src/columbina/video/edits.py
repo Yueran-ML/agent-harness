@@ -183,6 +183,7 @@ __all__ = [
     "set_media",
     "set_photo_frame",
     "set_photo_preset_amount",
+    "set_photo_raw",
     "set_photos",
     "set_retime",
     "set_segment_speed",
@@ -2970,6 +2971,16 @@ def set_version(
 def choose_version(photo: str, index: int) -> dict[str, Any]:
     """The current version of a photo: the one that it shows and that its grade is."""
     return {"op": "choose_version", "photo": photo, "index": index}
+
+
+def set_photo_raw(photo: str, raw: Mapping[str, float | bool | str] | None) -> dict[str, Any]:
+    """How the current version of a photo develops the camera raw that it starts from, whole.
+
+    ``raw`` holds values by the ids of the settings that ``raw.get`` lists for the photo
+    (``white_balance``, ``temperature``, ``tint``, ``exposure``, ``highlight_recovery``,
+    ``debayer``); none, or no setting, develops it as its file says.
+    """
+    return {"op": "set_photo_raw", "photo": photo, "raw": None if raw is None else dict(raw)}
 
 
 def add_album(

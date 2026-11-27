@@ -117,6 +117,9 @@ fn check_look(project: &Project, look: &Look, media: &str) -> Result<(), OpError
     if let Some(preset) = &look.preset {
         preset.check()?;
     }
+    if look.raw.as_ref().is_some_and(|raw| !raw.valid()) {
+        return Err(range("raw"));
+    }
     look.frame.check(width, height)
 }
 

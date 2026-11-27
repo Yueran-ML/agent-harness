@@ -1,6 +1,7 @@
 //! The operations that set the developing of camera raw (see [`crate::raw`]): of a clip of a
-//! timeline, of media, and of the project for the files that a source reads. Each sets the
-//! settings of its place whole, and its inverse puts back those that were there.
+//! timeline, of media, of the project for the files that a source reads, and of the current
+//! version of a photo. Each sets the settings of its place whole, and its inverse puts back those
+//! that were there.
 
 use super::{clip_at, missing, timeline_at, Op, OpError};
 use crate::project::Project;
@@ -52,6 +53,24 @@ pub(super) fn set_media(
     let old = std::mem::replace(&mut media.raw, raw);
     Ok(Op::SetMediaRaw {
         id: id.into(),
+        raw: old,
+    })
+}
+
+/// Set how the current version of a photo develops the camera raw that it starts from.
+pub(super) fn set_photo(
+    project: &mut Project,
+    id: &str,
+    raw: Option<CameraRaw>,
+) -> Result<Op, OpError> {
+    let raw = kept(raw)?;
+    let at = super::photo::photo_at(project, id)?;
+    let look = project.photos[at]
+        .current_mut()
+        .ok_or(OpError::OutOfRange { what: "versions" })?;
+    let old = std::mem::replace(&mut look.raw, raw);
+    Ok(Op::SetPhotoRaw {
+        photo: id.into(),
         raw: old,
     })
 }

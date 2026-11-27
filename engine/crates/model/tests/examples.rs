@@ -875,7 +875,8 @@ fn examples() -> Vec<(&'static str, Vec<Op>, Op)> {
 }
 
 /// The settings of the developing of camera raw (see `columbina_model::raw`), set on a clip, on
-/// media and in the project for a source, and taken away from a clip again.
+/// media and in the project for a source, and taken away from a clip again; and on the current
+/// version of a photo.
 fn raw_examples() -> Vec<(&'static str, Vec<Op>, Op)> {
     let of_clip = |raw: serde_json::Value| {
         written_op(serde_json::json!({
@@ -905,6 +906,14 @@ fn raw_examples() -> Vec<(&'static str, Vec<Op>, Op)> {
             written_op(serde_json::json!({
                 "op": "set_raw_default", "source": "blackmagic-raw",
                 "raw": {"gamma": "film", "highlight_recovery": true},
+            })),
+        ),
+        (
+            "set_photo_raw of the current version of a photo",
+            photos_in_albums(),
+            written_op(serde_json::json!({
+                "op": "set_photo_raw", "photo": "p13",
+                "raw": {"white_balance": "custom", "temperature": 4300.0, "exposure": 1.0},
             })),
         ),
     ]
@@ -3665,6 +3674,7 @@ fn the_examples_of_the_operations_are_as_the_engine_applies_them() {
         "set_clip_raw",
         "set_media_raw",
         "set_raw_default",
+        "set_photo_raw",
         "set_clip_cache",
         "set_cache_settings",
     ] {

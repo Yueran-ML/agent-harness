@@ -4142,6 +4142,16 @@ The values above are those that a group starts from when the Effects tab first s
 Lightroom's. Sharpening and noise reduction are done before the grade, and the vignette (after
 the crop) and the grain after it, as Lightroom orders its panels.
 
+The Effects tab of the Photo page shows Sharpening (Amount 0 to 150, Radius 0.5 to 3, Detail and
+Masking), Noise Reduction (Luminance with its Detail and Contrast, Color with its Detail and
+Smoothness), Post-Crop Vignetting (its Style; Amount and Roundness −100 to 100, Midpoint, Feather
+and Highlights) and Grain (Amount, Size and Roughness), the others 0 to 100: Lightroom's values
+over the engine's. A group that a version does not set shows the values that it starts from, and
+the first change of one of its sliders sets it from them. Each change is `set_photo_effects` of
+the effects whole, to each photo chosen with its own effects otherwise as they were; a drag, or a
+run of keys, sends it again and again in a gesture, one step to undo. Reset sets the effects of
+the photos chosen that have some to `null`.
+
 ### Beauty of photos
 
 The beauty of a photo is two layers of its stack (see Layers of photos), below any liquify layer

@@ -114,7 +114,7 @@ struct Skin<'a> {
 /// # Errors
 /// The params are not what it takes (`params`); what the analysis fails with (a model that is not
 /// installed, `model`; `cancelled`); the photo changed while it ran (`stale`); the analysis found
-/// no skin (`no_skin`); the picture cannot be drawn or the mask written (`failed`, `pixels`).
+/// no skin (`no_skin`); the picture cannot be drawn (`picture`) or the mask written (`pixels`).
 pub fn run(
     context: &mut JobContext<'_>,
     photo: &str,
@@ -238,13 +238,13 @@ fn smoothing(analysis: &Analysis, size: (u32, u32), strength: f64) -> Smooth {
 /// corner samples, 0..1.
 ///
 /// # Errors
-/// A set cannot be read, or the two are not of one size (`pixels`, `failed`).
+/// A set cannot be read, or the two are not of one size (`pixels`).
 fn skin_of(store: &Store, parts: &Parts) -> Result<ModelMask, JobFailure> {
     let (face, cell) = corners(store, &parts.face_skin)?;
     let (body, _) = corners(store, &parts.body_skin)?;
     if (face.width, face.height) != (body.width, body.height) {
         return Err(JobFailure {
-            reason: "failed",
+            reason: "pixels",
             message: "the skin of the faces and the skin of the bodies of the analysis are of two \
                       sizes"
                 .to_owned(),

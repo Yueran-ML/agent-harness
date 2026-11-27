@@ -268,7 +268,7 @@ enum Asked {
 /// # Errors
 /// The params are not what the kind takes (`params`); a model that it needs is not installed, or
 /// a run of it fails (`model`, with `result: {model}`); the job is cancelled (`cancelled`); the
-/// picture cannot be drawn or the selection written (`failed`, `pixels`).
+/// picture cannot be drawn (`picture`) or the selection read or written (`pixels`).
 pub fn run(
     context: &mut JobContext<'_>,
     photo: &str,
@@ -497,7 +497,7 @@ fn lay_largest(union: &mut Plane<f32>, plane: &Plane<f32>) {
 /// selection, none where nothing is selected.
 ///
 /// # Errors
-/// The selection cannot be read or written (`failed`).
+/// The selection cannot be read or written (`pixels`).
 fn combine(
     store: &Store,
     old: Option<&Hash>,
@@ -509,7 +509,7 @@ fn combine(
         feather: 0.0,
         antialias: true,
     };
-    select::combined(store, old, mask, &options, true).map_err(ai::from_fault)
+    select::combined(store, old, mask, &options, true).map_err(ai::from_store)
 }
 
 /// The outcome of a job that read `read` and made the selection `hash`: `set_photo_selection` of

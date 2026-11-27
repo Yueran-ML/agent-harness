@@ -144,12 +144,23 @@ pub fn params(message: String) -> JobFailure {
     }
 }
 
-/// The failure of a job that the engine could not draw or read for: the fault's words, and its
-/// data (where its own reason is) as the result.
+/// The failure of a job whose photo's picture could not be read or drawn (`picture`, as the
+/// analysis fails then): the fault's words, and its data (where its own reason is) as the result.
 #[must_use]
 pub fn from_fault(fault: Fault) -> JobFailure {
     JobFailure {
-        reason: "failed",
+        reason: "picture",
+        message: fault.message,
+        result: fault.data,
+    }
+}
+
+/// The failure of a job whose selection or mask the pixel store could not read or write
+/// (`pixels`): the fault's words, and its data as the result.
+#[must_use]
+pub fn from_store(fault: Fault) -> JobFailure {
+    JobFailure {
+        reason: "pixels",
         message: fault.message,
         result: fault.data,
     }
@@ -169,7 +180,7 @@ pub fn from_pixels(error: &PixelsError) -> JobFailure {
 #[must_use]
 pub fn unmapped() -> JobFailure {
     JobFailure {
-        reason: "failed",
+        reason: "picture",
         message: "the picture given to the model is not mapped onto the photo's picture".to_owned(),
         result: None,
     }
@@ -189,7 +200,7 @@ pub fn runner<'a>(
 /// The current version of `photo` in `project`.
 ///
 /// # Errors
-/// There is no such photo, or it has no current version (`failed`).
+/// There is no such photo, or it has no current version (`missing`).
 pub fn current<'p>(project: &'p Project, photo: &str) -> Result<&'p Look, JobFailure> {
     project
         .photos
@@ -197,7 +208,7 @@ pub fn current<'p>(project: &'p Project, photo: &str) -> Result<&'p Look, JobFai
         .find(|held| held.id == photo)
         .and_then(|held| held.current())
         .ok_or_else(|| JobFailure {
-            reason: "failed",
+            reason: "missing",
             message: format!("there is no photo {photo} with a current version"),
             result: None,
         })
@@ -207,7 +218,7 @@ pub fn current<'p>(project: &'p Project, photo: &str) -> Result<&'p Look, JobFai
 /// stored, which every mask and selection of it is of).
 ///
 /// # Errors
-/// There is no such photo or media, or its picture cannot be read (`failed`).
+/// There is no such photo or media, or its picture cannot be read (`picture`).
 pub fn picture_size(
     prober: &Prober,
     project: &Project,
@@ -241,7 +252,7 @@ impl Read {
     /// What is read of the current version of `photo` in `project`.
     ///
     /// # Errors
-    /// There is no such photo, or it has no current version (`failed`).
+    /// There is no such photo, or it has no current version (`missing`).
     pub fn of(project: &Project, photo: &str) -> Result<Read, JobFailure> {
         let look = current(project, photo)?;
         let version = project

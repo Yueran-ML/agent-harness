@@ -110,7 +110,7 @@ pub enum Edge {
 ///
 /// # Errors
 /// `cancelled` said so (`cancelled`); the mask's affine has no inverse, or `guide` gives a plane
-/// of another size than it was asked (`failed`); and what `guide` fails with.
+/// of another size than it was asked (`picture`); and what `guide` fails with.
 pub fn refined(
     size: (u32, u32),
     mask: &ModelMask,
@@ -146,7 +146,7 @@ pub fn refined(
             let luma = guide(grown)?;
             if (luma.width, luma.height) != (input.width, input.height) {
                 return Err(JobFailure {
-                    reason: "failed",
+                    reason: "picture",
                     message: format!(
                         "the luma of a tile is {}×{}, not the {}×{} asked",
                         luma.width, luma.height, input.width, input.height

@@ -2,6 +2,7 @@ import { memo, useCallback, useEffect, useRef, useState } from 'react';
 import { X } from 'lucide-react';
 import type { EngineBridge } from '../../bridge';
 import { useWords } from '../../app/locale';
+import type { CacheText } from '../../messages/cache';
 import { callEngine, type CacheBands, type CacheJob, type CacheRun } from '../engine';
 import { HEADER_WIDTH } from './geometry';
 
@@ -94,12 +95,36 @@ export const CacheBandsView = memo(function CacheBandsView({ bands, scale, from,
   </>;
 });
 
+/**
+ * What a render of the cache asks of the engine (`cache.render`): the pictures of these clips, of the frames from `from` to the one before
+ * `to`, or both; with `span`, the frames from `from` to the one before `to` as the timeline shows them once every layer is on them.
+ */
+export type CacheAsk = { clips?: string[]; from?: number; to?: number; span?: boolean };
+
+/** The In and the Out of the timeline, the Out the frame after the last. */
+type InOut = { in: number | null; out: number | null };
+
+/**
+ * Render Sequence Cache (PROTOCOL.md, "Render cache"): the frames between the In and the Out, from the In to the end or from the start to the
+ * Out where only one is set, or the whole timeline where neither is, cached as the timeline shows them once every layer is on them. None where
+ * the Out is not after the In.
+ */
+export function sequenceAsk({ in: from, out: to }: InOut): CacheAsk | null {
+  if (from !== null && to !== null && to <= from) return null;
+  return { span: true, ...(from === null ? {} : { from }), ...(to === null ? {} : { to }) };
+}
+
+/** What Render Sequence Cache is called: between In and Out where either is set, else of the whole timeline. */
+export function sequenceLabel({ in: from, out: to }: InOut): CacheText {
+  return from !== null || to !== null ? 'Render Sequence Cache Between In and Out' : 'Render Sequence Cache for the Whole Timeline';
+}
+
 /** A render of the cache asked for: what is asked of the engine, and how far the last one is. */
 export interface CacheRendering {
   /** The render asked for last, as the engine last told it; none once it is put away. */
   job: CacheJob | null;
-  /** Ask for a render of the cache of these clips, or of these frames. */
-  render: (asked: { clips?: string[]; from?: number; to?: number }) => Promise<void>;
+  /** Ask for a render of the cache of these clips, or of these frames, or of the spans of these frames. */
+  render: (asked: CacheAsk) => Promise<void>;
   /** Stop the render that runs. */
   cancel: () => void;
   /** Put away a render that ended. */
@@ -119,7 +144,7 @@ export function useCacheRendering(bridge: Pick<EngineBridge, 'call' | 'onEvent'>
       if (told) setJob(old => (old === null || old.job === told.job ? told : old));
     });
   }, [bridge, session]);
-  const render = useCallback(async (asked: { clips?: string[]; from?: number; to?: number }) => {
+  const render = useCallback(async (asked: CacheAsk) => {
     const started = jobOf(await callEngine(bridge, 'cache.render', asked));
     if (started) setJob(started);
   }, [bridge]);

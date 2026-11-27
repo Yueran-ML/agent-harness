@@ -47,7 +47,7 @@ import { RenameClip } from './RenameClip';
 import { useMarkers } from './useMarkers';
 import { useFairlightText } from '../fairlight/words';
 import { storeCacheMachine, storedCacheMachine } from '../settings/cacheMachine';
-import { CacheBandsView, CacheJobBar, useCacheBands, useCacheRendering } from './cacheBands';
+import { CacheBandsView, CacheJobBar, sequenceAsk, sequenceLabel, useCacheBands, useCacheRendering, type CacheAsk } from './cacheBands';
 import './timeline.css';
 
 /** A view of the accepted engine project. Scrolling, zoom and track height do not add undo steps. */
@@ -397,7 +397,7 @@ export function Timeline({ timeline, media, bridge, session, revision, frame, pl
   const cacheRendering = useCacheRendering(bridge, session);
   const cacheWords = words.label.studio.cache;
   const cacheBusy = cacheRendering.job?.state === 'running' || cacheRendering.job?.state === 'paused';
-  const renderCache = (asked: { clips?: string[]; from?: number; to?: number }) => {
+  const renderCache = (asked: CacheAsk) => {
     cacheRendering.render(asked).catch((error: unknown) => editing.setProblem(refusalText(error, words.hint.studio)));
   };
   // Render Cache Fusion Output and Render Cache Color Output of a clip of picture, and Render Cache for Selected Clips (p. 204).
@@ -419,7 +419,8 @@ export function Timeline({ timeline, media, bridge, session, revision, frame, pl
     ];
   };
   // The render cache items of the Playback menu (pp. 200-205): the mode of the project, the pause of the work done unasked, and a
-  // render of the cache between In and Out or of the clips chosen. The settings are asked of the engine as the menu opens.
+  // render of the cache between In and Out or of the clips chosen, or of the sequence (after every layer) between In and Out or of
+  // the whole timeline. The settings are asked of the engine as the menu opens.
   const openPlaybackMenu = (anchor: HTMLElement) => {
     const box = anchor.getBoundingClientRect();
     const failed = (error: unknown) => editing.setProblem(refusalText(error, words.hint.studio));
@@ -429,6 +430,7 @@ export function Timeline({ timeline, media, bridge, session, revision, frame, pl
       const paused = status.background.paused;
       const modes = [['off', 'Render Cache: Off'], ['smart', 'Render Cache: Smart'], ['user', 'Render Cache: User']] as const;
       const { in: from, out: to } = editing.marks;
+      const sequence = sequenceAsk(editing.marks);
       const chosen = [...editing.selected];
       setHeaderMenu({ x: box.left, y: box.bottom, label: cacheWords['Playback'], items: [
         ...modes.map(([each, label]) => ({ id: `cache-mode-${each}`, label: cacheWords[label], checked: mode === each, disabled: editing.pending,
@@ -439,6 +441,8 @@ export function Timeline({ timeline, media, bridge, session, revision, frame, pl
         } },
         { id: 'cache-render-in-out', label: cacheWords['Render Cache Between In and Out'], disabled: cacheBusy || from === null || to === null || to <= from,
           run: () => { if (from !== null && to !== null) renderCache({ from, to }); } },
+        { id: 'cache-render-sequence', label: cacheWords[sequenceLabel(editing.marks)], disabled: cacheBusy || sequence === null,
+          run: () => { if (sequence) renderCache(sequence); } },
         { id: 'cache-render-chosen', label: cacheWords['Render Cache for Selected Clips'], disabled: cacheBusy || chosen.length === 0, run: () => renderCache({ clips: chosen }) },
       ] });
     }, failed);

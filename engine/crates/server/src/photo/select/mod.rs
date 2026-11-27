@@ -242,10 +242,11 @@ impl Shape {
     /// # Errors
     /// It is no shape (`-32602`, `shape`), or one out of its bounds (`points`, `px`).
     pub fn read(shape: &Value) -> Result<Shape, Fault> {
+        // The shape is not written into the message: a polygon may have 100 000 points.
         let written = Written::deserialize(shape).map_err(|error| {
             refused(
                 "shape",
-                format!("{shape} is not a shape of photo.select: {error}"),
+                format!("that is not a shape of photo.select: {error}"),
             )
         })?;
         shape_of(written)

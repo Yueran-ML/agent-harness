@@ -1,9 +1,11 @@
 //! `CinemaDNG` and the raw files of cameras through the real engine, read with `LibRaw`, of DNGs
 //! that the tests write (`columbina_libraw::synthetic`): a folder of frames taken in as one
 //! media, a sequence that says no rate taken in only with the rate given, a single DNG refused
-//! as a clip and taken in as a still where stills are asked for, and their sources told of.
+//! as a clip and taken in as a still where stills are asked for, their sources told of, and a
+//! sequence with gaps told of them at import, with the WAV beside its frames as its sound.
 //!
-//! None of these has run yet: they were written without a build (2026-11-24).
+//! None of these has run yet: they were written without a build (2026-11-24, the last
+//! 2026-11-27).
 
 use std::path::Path;
 
@@ -144,4 +146,75 @@ async fn a_single_dng_is_no_clip_and_is_a_still_where_stills_are_asked_for() {
         .filter_map(|source| source["id"].as_str())
         .collect();
     assert_eq!(ids, ["prores-raw", "cinema-dng", "camera-raw"]);
+}
+
+/// Write a WAV of `samples` samples of mono 16-bit PCM at 48 kHz, silent, as `path`.
+fn wav(path: &Path, samples: u32) {
+    let mut format = 1_u16.to_le_bytes().to_vec();
+    format.extend_from_slice(&1_u16.to_le_bytes());
+    format.extend_from_slice(&48000_u32.to_le_bytes());
+    format.extend_from_slice(&96000_u32.to_le_bytes());
+    format.extend_from_slice(&2_u16.to_le_bytes());
+    format.extend_from_slice(&16_u16.to_le_bytes());
+    let data = vec![0_u8; usize::try_from(samples).unwrap() * 2];
+    let chunk = |name: &[u8; 4], bytes: &[u8]| {
+        let mut chunk = name.to_vec();
+        chunk.extend_from_slice(&u32::try_from(bytes.len()).unwrap().to_le_bytes());
+        chunk.extend_from_slice(bytes);
+        chunk
+    };
+    let mut chunks = b"WAVE".to_vec();
+    chunks.extend(chunk(b"fmt ", &format));
+    chunks.extend(chunk(b"data", &data));
+    std::fs::write(path, chunk(b"RIFF", &chunks)).unwrap();
+}
+
+#[tokio::test]
+async fn a_sequence_with_gaps_is_told_at_import_and_the_wav_beside_it_is_its_sound() {
+    let dir = project_dir();
+    let engine = engine_on(dir.path()).await;
+    let mut desktop = engine.client("desktop").await;
+    let clip = dir.path().join("A003");
+    std::fs::create_dir(&clip).unwrap();
+    frames(&clip, Some((24, 1)), &[1, 2, 4, 5, 6, 9, 10]);
+    wav(&clip.join("A001.wav"), 48000);
+    let added = desktop
+        .result("media.import", Some(json!({ "paths": [clip] })))
+        .await;
+    assert_eq!(added["added"], json!(["m1"]));
+    assert_eq!(
+        added["gaps"],
+        json!([{
+            "media": "m1",
+            "name": "A001_[000001-000010].dng",
+            "missing": 3,
+            "ranges": [[3, 3], [7, 8]],
+        }]),
+        "{added}"
+    );
+    let media = media_of(&mut desktop).await;
+    let audio = &media[0]["facts"]["audio"];
+    assert_eq!(audio["rate"], 48000, "{audio}");
+    assert_eq!(audio["channels"], 1, "{audio}");
+    assert_eq!(audio["streams"][0]["index"], 0, "{audio}");
+    assert_eq!(audio["streams"][0]["channels"], 1, "{audio}");
+    let got = desktop
+        .result("raw.get", Some(json!({ "media": "m1" })))
+        .await;
+    let said = &got["said"]["metadata"];
+    assert_eq!(said["missing_count"], "3", "{got}");
+    assert_eq!(said["missing_frames"], "3, 7-8", "{got}");
+    assert_eq!(said["sound_file"], "A001.wav", "{got}");
+    // A sequence without gaps is told nothing of them.
+    let whole = dir.path().join("A004");
+    std::fs::create_dir(&whole).unwrap();
+    frames(&whole, Some((24, 1)), &[1, 2, 3]);
+    let added = desktop
+        .result("media.import", Some(json!({ "paths": [whole] })))
+        .await;
+    assert_eq!(added.get("gaps"), None, "{added}");
+    assert_eq!(
+        media_of(&mut desktop).await[1]["facts"]["audio"],
+        Value::Null
+    );
 }

@@ -1203,3 +1203,7 @@ impl RawClip for Clip {
 #[cfg(test)]
 #[path = "cinema_dng_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "cinema_dng_xtrans_tests.rs"]
+mod xtrans_tests;

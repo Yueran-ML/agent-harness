@@ -2515,7 +2515,14 @@ async fn a_valid_external_seek_before_the_orders_turn_cannot_be_rewound_by_late_
             let state = state.lock().await;
             // Exercise the actual token gate used by Task::arm, without a missing-view check
             // masking an accidental late enqueue. The worker and orders queue are real.
-            let (timeline, revision, frame) = state.window_freeze_request(1)?;
+            let Freeze::Timeline {
+                timeline,
+                revision,
+                frame,
+            } = state.window_freeze_request(1)?
+            else {
+                unreachable!("a capture on a clip freezes its timeline")
+            };
             transport
                 .freeze_at(timeline, revision, frame, 1)
                 .map(|_| ())

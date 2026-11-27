@@ -30,6 +30,8 @@ ffmpeg-next.workspace = true
 image.workspace = true
 kamadak-exif.workspace = true
 moxcms.workspace = true
+# The database of Lensfun read (`lens::lensfun`): its XML, with its DTD.
+roxmltree.workspace = true
 # What a plugin says of itself and of its clips, and what it is asked, written as JSON (`plugin`).
 serde.workspace = true
 serde_json.workspace = true

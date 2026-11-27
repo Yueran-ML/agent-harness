@@ -102,6 +102,7 @@ mod error;
 mod ffi;
 pub mod hevc_sei;
 mod identity;
+pub mod lens;
 pub mod light;
 mod native;
 pub mod photo;

@@ -4109,6 +4109,66 @@ The Retouch layer is the layer given where it is a pixel layer that is not locke
 topmost pixel layer marked `retouch` below the grade layer; else a new one, made with the first
 stroke where a layer of its kind goes (see Layers of photos).
 
+**Binding a tool.** `photo.tool` answers `{"binding", "kind"}`: the binding is a number that the
+engine gives (counted from 1 while it runs), kept with the connection that bound it, its photo and
+its kind. The photo must be the one that the timeline monitor shows, and the project at
+`revision` where it is given (else `-32001`, reason `photo` or `stale`). The pointer of the
+timeline monitor is taken for the connection as `view.pointer` takes it, with the cursor `none`
+for the tools that draw a ring (`brush`, `eraser`, `heal`, `spot_heal`, `clone`, `remove`,
+`liquify`, `blemish`), `move` for `move` and `transform`, and `crosshair` for the others. A
+connection binds one tool at a time: binding again ends the one before (`ended`, reason
+`binding`). `{"tool": null}` answers `{"binding": null, "kind": null}`, ends the connection's tool
+(reason `unbound`) and lets go of the pointer that the engine took for it, where it is still the
+connection's; a tool whose connection ends is unbound too (reason `connection`). `photo.tool.set`
+and `photo.tool.action` name a binding of the connection (else `-32001`, reason `binding`);
+`photo.tool.action` answers the tool's phase. Refusals are `-32001` with `data.reason`: `desktop`
+(a client that is not the desktop, or an engine that draws in no window), `photo`, `stale`,
+`binding`, `pointer` (the pointer was taken by another as the tool was bound), `failed` (the
+photo monitor has stopped), `draw` (the photo shown cannot be read, or there is no card),
+`not_yet` (a tool that is not there yet), and the tool's own reasons (`layer`: no layer given, or
+none of that id; `layer_kind`; `layer_locked`; `options`: an option that the tool does not take,
+or out of its bounds; `missing_pixels`); a kind that is no tool is `-32602`, reason `kind`.
+
+**The state of a tool.** Beside what the photo monitor tells (`idle`, `stroke`, `ended`), the
+engine tells `committing` as a stroke's commit begins; `done` with `revision` once its transaction
+is applied (the revision as it was, where the stroke changed nothing); `refused` with `reason`
+and `message` where nothing is applied (`stale`, `missing_pixels`, `pixels_format`,
+`pixels_size`, `layer_locked`, `layer_media`, `apply` for any other refusal of the transaction,
+`failed`); and `idle` with `job` once a job that a tool asks for is queued for the connection
+(`refused`, its reason, where it is not). The commits of a binding are applied one after another,
+in the order of their strokes.
+
+**The brush and the eraser.** Their options, each changed alone by `photo.tool.set`:
+
+| option | default | bounds |
+|---|---|---|
+| `size` | 40 | 1 to 5000 pixels of the picture: the diameter |
+| `hardness` | 0.8; 0.5 on a mask | 0 to 1: the share of the radius covered wholly |
+| `opacity` | 1 | 0 to 1: the most that a stroke covers |
+| `flow` | 1 | 0 to 1: what each dab adds |
+| `spacing` | 0.25 | 0.01 to 10: the distance between dabs, as a share of the size |
+| `pressure_size` | `true` | the pressure of a pen makes the dabs smaller (to a twentieth of the radius) |
+| `pressure_opacity` | `false` | the pressure of a pen makes the dabs lighter |
+| `colour` | `[0, 0, 0]` | sRGB, each 0 to 1; of a mask, its luma (black hides, white shows); the eraser has none |
+| `smoothing` | 0.1 | 0 to 1: how much the points of the pointer are smoothed |
+
+The points of a stroke are smoothed by a moving average of weight `1 − smoothing`, and dabs are
+put along the smoothed line every `spacing · size` pixels (at least half a pixel), the first where
+the stroke begins, each with the pressure there. A dab covers a pixel wholly within `hardness` of
+its radius, nothing beyond its radius, and between them by a smoothstep; its alpha is the flow
+times what it covers, which a stroke buffer accumulates (`S ← S + a·(1 − S)`), and the stroke is
+laid once, at `opacity · S`, over the layer as it was when the stroke began: the brush's colour
+(linear Rec.2020) laid Normal over the pixels, the eraser lowering them, or on a mask the colour's
+luma, or 0 for the eraser, laid on its value. A pixel layer that does not hold the whole picture
+is grown to hold it as its first stroke begins, by whole tiles to its left and top (its
+`transform` moved with them, so that nothing moves on the picture). The first stroke on the mask
+of a layer that has none starts from a mask of 255 of the picture's size (Reveal All), and its
+commit sets it. Each stroke is one `set_layer` of the layer's content or mask, applied as one
+transaction once the stroke ends (one step to undo); Esc (`cancel`) drops it and applies nothing.
+A stroke begun before the one before it has been applied is laid on that one, and is applied
+after it. The ring of the brush, and the ring of its hardness within it, are drawn about the
+pointer.
+
 ### Jobs on photos
 
 Heavy work on a photo (merging and flattening layers, content-aware fill, selections and removal

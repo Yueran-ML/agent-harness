@@ -54,7 +54,8 @@ pub const MOST_SIDE: u32 = 16_384;
 /// The factors that the job enlarges by, the largest first.
 const FACTORS: [u32; 2] = [4, 2];
 
-/// The name that the change gives the new media for the version to name it by (`$names`).
+/// The name that the change gives the new media for the version to name it by (`$names`), which
+/// the job's result names too: the jobs tell the id that the engine gave it in its place.
 const MEDIA: &str = "$upscaled";
 
 /// The folder of the project that the stills that the job makes are written into.
@@ -440,8 +441,8 @@ fn framed(frame: &Frame, factor: f64, picture: (u32, u32)) -> Frame {
 
 /// The outcome of the job: the media, the version of `look` that starts from it, and the choice
 /// of that version, in one change; what it read held to be so when it is applied; and the
-/// version's place and the id that the engine gives the media (`m` and the project's next id, its
-/// first id made in the change).
+/// version's place and the media by the name that the change gives it ([`MEDIA`]), which the jobs
+/// tell as the id that the engine gave it.
 ///
 /// # Errors
 /// The media or the look cannot be written (`failed`).
@@ -465,7 +466,7 @@ fn outcome(source: &Source<'_>, mut media: Media, look: &Look) -> Result<JobOutc
             json!({ "op": "choose_version", "photo": photo, "index": versions }),
         ],
         check: Box::new(move |project: &Project| read.holds(project)),
-        result: json!({ "version": versions, "media": format!("m{}", source.project.next_id) }),
+        result: json!({ "version": versions, "media": MEDIA }),
         unrecorded: false,
     })
 }

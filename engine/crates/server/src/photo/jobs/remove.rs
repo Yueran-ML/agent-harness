@@ -76,6 +76,10 @@ pub const HALF: u8 = 128;
 /// The name of a Retouch layer that the job makes where the asker gives none (§7.2).
 const RETOUCH: &str = "Retouch";
 
+/// What the change names a Retouch layer that it makes by (`$names`), which the job's result names
+/// too: the jobs tell the id that the engine gave it in its place.
+const MADE: &str = "$removed";
+
 /// The reasons of the engine's faults that the page has words for (§17.3), kept as they are.
 const WORDED: [&str; 6] = [
     "missing_pixels",
@@ -132,7 +136,7 @@ pub fn run(
     drop(composites);
     (context.progress)("writing", 0.0);
     let name = context.name.clone().unwrap_or_else(|| RETOUCH.to_owned());
-    let written = wrote(&context.parts.pixels, source.look, &name, &patches)?;
+    let written = wrote(&context.parts.pixels, photo, source.look, &name, &patches)?;
     (context.progress)("writing", 1.0);
     Ok(outcome(&source, written))
 }
@@ -324,16 +328,17 @@ fn pixels_failure(error: &PixelsError) -> JobFailure {
 }
 
 /// The Retouch layer of `layers` as §7.7 finds it (the topmost pixel layer marked `retouch` below
-/// the grade layer), or none; and how many layers from the bottom what it repairs is made of
+/// the grade layer that is not locked), or none; and how many layers from the bottom what it
+/// repairs is made of
 /// (§9.1, "current and below"): up to and including it, or, where a new one is to be made, those
 /// below the place that §3.11 gives it (directly below the lowest warp below the grade layer,
 /// else directly below the grade layer).
 fn retouch_of(layers: &[Layer]) -> (Option<usize>, usize) {
     let grade = layers::grade_index(layers).unwrap_or(layers.len());
     let below = &layers[..grade];
-    let found = below
-        .iter()
-        .rposition(|layer| matches!(layer.content, LayerContent::Pixel { retouch: true, .. }));
+    let found = below.iter().rposition(|layer| {
+        !layer.locked && matches!(layer.content, LayerContent::Pixel { retouch: true, .. })
+    });
     if let Some(at) = found {
         return (Some(at), at + 1);
     }
@@ -846,13 +851,20 @@ struct Wrote {
     layer: Option<String>,
 }
 
-/// `patches` written into the Retouch layer of `look` (`retouch::write_patch`, their tiles stored,
-/// the layer marked `generated`), one after another into the layer as the one before left it, so
-/// that one op holds them all.
+/// `patches` written into the Retouch layer of `look`, the current version of `photo`
+/// (`retouch::write_patch`, their tiles stored, the layer marked `generated`), one after another
+/// into the layer as the one before left it, so that one op holds them all: a new layer named
+/// [`MADE`] in it.
 ///
 /// # Errors
 /// What writing them fails with; there is no patch (`empty`).
-fn wrote(store: &Store, look: &Look, name: &str, patches: &[Patch]) -> Result<Wrote, JobFailure> {
+fn wrote(
+    store: &Store,
+    photo: &str,
+    look: &Look,
+    name: &str,
+    patches: &[Patch],
+) -> Result<Wrote, JobFailure> {
     let mut running = look.clone();
     let mut target: Option<String> = None;
     let mut first: Option<RetouchWrite> = None;
@@ -884,8 +896,9 @@ fn wrote(store: &Store, look: &Look, name: &str, patches: &[Patch]) -> Result<Wr
     let (Some(first), Some(content)) = (first, content) else {
         return Err(failure("empty", "there is nothing to remove"));
     };
+    let made = first.layer.is_none().then_some(MADE);
     Ok(Wrote {
-        op: with_content(first.op, &content)?,
+        op: finished(first.op, photo, &content, made)?,
         layer: first.layer,
     })
 }
@@ -940,12 +953,17 @@ fn held(running: &mut Look, id: &str, content: &LayerContent) {
     }
 }
 
-/// `op` (the `add_layer` or `set_layer` that the first patch made) with the content that the last
-/// one left.
+/// `op` (the `add_layer` or `set_layer` that the first patch made) of the photo `photo`, with the
+/// content that the last patch left, and a layer that it adds named `made`.
 ///
 /// # Errors
 /// It holds no content (`failed`).
-fn with_content(mut op: Value, content: &LayerContent) -> Result<Value, JobFailure> {
+fn finished(
+    mut op: Value,
+    photo: &str,
+    content: &LayerContent,
+    made: Option<&str>,
+) -> Result<Value, JobFailure> {
     let content =
         serde_json::to_value(content).map_err(|error| failure("failed", error.to_string()))?;
     let path = if op.pointer("/layer/content").is_some() {
@@ -957,22 +975,27 @@ fn with_content(mut op: Value, content: &LayerContent) -> Result<Value, JobFailu
         .pointer_mut(path)
         .ok_or_else(|| failure("failed", "the change of the Retouch layer holds no content"))?;
     *slot = content;
+    if let Some(made) = made {
+        if let Some(layer) = op.get_mut("layer").and_then(Value::as_object_mut) {
+            layer.insert("id".to_owned(), json!(made));
+        }
+    }
+    if let Some(fields) = op.as_object_mut() {
+        fields.insert("photo".to_owned(), json!(photo));
+    }
     Ok(op)
 }
 
 /// The outcome of the job: its one change, what it read held to be so when it is applied, and the
-/// layer that it wrote into: the one there, or the id that the engine gives a new one (`y` and
-/// the project's next id, which must then be the same when the change is applied).
+/// layer that it wrote into: the one there, or a new one by the name that the change gives it
+/// ([`MADE`]), which the jobs tell as the id that the engine gave it.
 fn outcome(source: &Source<'_>, wrote: Wrote) -> JobOutcome {
     let read = Read {
         photo: source.photo.id.clone(),
         version: source.photo.version,
         look: source.look.clone(),
-        next_id: wrote.layer.is_none().then_some(source.project.next_id),
     };
-    let layer = wrote
-        .layer
-        .unwrap_or_else(|| format!("y{}", source.project.next_id));
+    let layer = wrote.layer.unwrap_or_else(|| MADE.to_owned());
     JobOutcome {
         changes: vec![wrote.op],
         check: Box::new(move |project: &Project| read.holds(project)),
@@ -983,12 +1006,11 @@ fn outcome(source: &Source<'_>, wrote: Wrote) -> JobOutcome {
 
 /// What the job read of the version, which must be as it was when its change is applied (§11),
 /// else the job fails `stale`: the version, its layers, its selection and what its picture is
-/// made of; and, where it makes a layer, the project's next id.
+/// made of.
 struct Read {
     photo: String,
     version: usize,
     look: Look,
-    next_id: Option<u64>,
 }
 
 impl Read {
@@ -1010,7 +1032,6 @@ impl Read {
             && look.media == self.look.media
             && look.raw == self.look.raw
             && look.lens == self.look.lens
-            && self.next_id.is_none_or(|next| project.next_id == next)
     }
 }
 
@@ -1031,7 +1052,9 @@ mod tests {
     use columbina_pixels::{read_rgba, write_r8, Digest, Format, Plane, Rect, Store, TileSet};
     use serde_json::{json, Value};
 
-    use super::{asked, hole_of_set, object_hole, retouch_of, wrote, Asked, Patch, Plan, Read};
+    use super::{
+        asked, hole_of_set, object_hole, retouch_of, wrote, Asked, Patch, Plan, Read, MADE,
+    };
     use crate::photo::geometry::Dihedral;
     use crate::photo::pictures::Pictured;
 
@@ -1174,12 +1197,17 @@ mod tests {
         let (patches, runs) = patches(&hole, Dihedral::IDENTITY);
         assert_eq!(runs, 1);
         let store = Store::in_memory();
-        let made = wrote(&store, &Look::new("Version 1"), "Retouch", &patches).unwrap();
+        let made = wrote(&store, "p1", &Look::new("Version 1"), "Retouch", &patches).unwrap();
         assert_eq!(
             made.layer, None,
             "a version with no Retouch layer gets a new one"
         );
         assert_eq!(made.op["op"], "add_layer");
+        assert_eq!(made.op["photo"], "p1");
+        assert_eq!(
+            made.op["layer"]["id"], MADE,
+            "named for the result to name it"
+        );
         assert_eq!(made.op["layer"]["content"]["generated"], true);
         let layer = layer_pixels(&store, &made.op, size);
         let mut seams = 0;
@@ -1221,7 +1249,7 @@ mod tests {
         let hole = discs(size, &[[120.0, 90.0]], 25.0);
         let (patches, _) = patches(&hole, Dihedral::turned(90, false));
         let store = Store::in_memory();
-        let made = wrote(&store, &Look::new("Version 1"), "Retouch", &patches).unwrap();
+        let made = wrote(&store, "p1", &Look::new("Version 1"), "Retouch", &patches).unwrap();
         let layer = layer_pixels(&store, &made.op, size);
         for y in 0..size.1 {
             for x in 0..size.0 {
@@ -1291,7 +1319,7 @@ mod tests {
         let (patches, runs) = patches(&hole, Dihedral::IDENTITY);
         assert_eq!(runs, 1);
         let store = Store::in_memory();
-        let made = wrote(&store, &Look::new("Version 1"), "Retouch", &patches).unwrap();
+        let made = wrote(&store, "p1", &Look::new("Version 1"), "Retouch", &patches).unwrap();
         let layer = layer_pixels(&store, &made.op, size);
         assert!(layer.at(98, 100)[3] > 0.99, "the object's edge is removed");
         assert!(layer.at(90, 100)[3] < 1e-6, "what is beyond it is not");
@@ -1412,7 +1440,7 @@ mod tests {
     }
 
     #[test]
-    fn the_retouch_layer_is_the_topmost_marked_one_or_goes_below_the_lowest_warp() {
+    fn the_retouch_layer_is_the_topmost_unlocked_marked_one_or_goes_below_the_lowest_warp() {
         let grade = json!({ "kind": "grade" });
         let liquify = json!({ "kind": "liquify", "field": "2".repeat(64) });
         assert_eq!(retouch_of(&[]), (None, 0));
@@ -1433,6 +1461,9 @@ mod tests {
             layer("y4", &pixel(true)),
         ];
         assert_eq!(retouch_of(&marked), (Some(1), 2));
+        let mut locked = layer("y1", &pixel(true));
+        locked.locked = true;
+        assert_eq!(retouch_of(&[locked, layer("grade", &grade)]), (None, 1));
     }
 
     #[test]
@@ -1446,7 +1477,6 @@ mod tests {
             photo: "p1".to_owned(),
             version: photo.version,
             look: photo.current().unwrap().clone(),
-            next_id: None,
         };
         assert!(read.holds(&project));
         let mut framed = project.clone();
@@ -1482,13 +1512,11 @@ mod tests {
             layer("grade", &json!({ "kind": "grade" })),
         ];
         assert!(!read.holds(&layered));
-        let counted = Read {
-            next_id: Some(project.next_id),
-            ..read
-        };
-        let mut moved = project.clone();
-        moved.next_id += 1;
-        assert!(counted.holds(&project));
-        assert!(!counted.holds(&moved));
+        let mut counted = project.clone();
+        counted.next_id += 1;
+        assert!(
+            read.holds(&counted),
+            "ids made elsewhere meanwhile change nothing of it"
+        );
     }
 }

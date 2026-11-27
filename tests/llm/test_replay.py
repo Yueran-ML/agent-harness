@@ -38,7 +38,12 @@ CALLING = AssistantMessage(
     content=(
         ReasoningBlock(text="I need the file.", replay_state={"adapter": "deepseek"}),
         TextBlock(text="I will look."),
-        ToolCallBlock(call_id="call-1", name="read", arguments='{"path": "a.txt"}'),
+        ToolCallBlock(
+            call_id="call-1",
+            name="read",
+            arguments='{"path": "a.txt"}',
+            replay_state={"adapter": "google", "fields": {"extra_content": {"google": "signed"}}},
+        ),
         ToolCallBlock(call_id="call-2", name="read", arguments='{"path": "b.txt"}'),
     )
 )

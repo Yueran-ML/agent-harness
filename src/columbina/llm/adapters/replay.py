@@ -79,7 +79,7 @@ def _chunks(message: AssistantMessage, usage: Usage, finish: Finish) -> list[Chu
             chunks += [
                 BlockStart(index=index, kind="tool-call", call_id=block.call_id, name=block.name),
                 ToolCallDelta(index=index, arguments=block.arguments),
-                BlockEnd(index=index),
+                BlockEnd(index=index, replay_state=block.replay_state),
             ]
     return [*chunks, UsageChunk(usage=usage), finish]
 

@@ -107,7 +107,23 @@ def test_the_known_prices_are_dated() -> None:
     assert {(price.provider, price.model) for price in PRICES} >= {
         ("deepseek", "deepseek-flash"),
         ("anthropic", "claude-opus-5-5"),
+        ("google", "gemini-3.8-flash"),
     }
+
+
+def test_the_pro_model_of_google_costs_more_above_two_hundred_thousand_tokens() -> None:
+    # As the price list of Google says on 2026-11-27, for the requests from 2026-12-01.
+    prices = Prices()
+    flash = prices.of("google", "gemini-3.8-flash")
+    pro = prices.of("google", "gemini-3.1-pro-preview")
+    assert flash is not None
+    assert pro is not None
+
+    assert flash.of(Usage(input_tokens=MILLION, output_tokens=MILLION), 0) == pytest.approx(4.50)
+    assert pro.of(Usage(input_tokens=200_000), 0) == pytest.approx(0.40)
+    assert pro.of(Usage(input_tokens=150_000, cache_read_tokens=60_000), 0) == pytest.approx(
+        (150_000 * 4.00 + 60_000 * 0.40) / MILLION
+    )
 
 
 def test_the_prices_of_the_user_go_first(tmp_path: Path) -> None:

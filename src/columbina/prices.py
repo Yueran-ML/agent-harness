@@ -6,9 +6,10 @@ the requests of an open session have cost so far, for a status line.
 A service bills by the token: what was sent and was not kept, what was sent
 and was found kept from an earlier request, what was written to be kept, and
 what the model wrote. :data:`PRICES` holds the prices of the services that
-are known by name, as their price lists said on :data:`AS_OF`, per million
-tokens. A user who pays other prices, or uses another service, writes them
-into ``prices.yml`` in the home of the program, which goes before the list::
+are known by name, as their price lists said on :data:`AS_OF` or on the day
+that a comment beside them names, per million tokens. A user who pays other
+prices, or uses another service, writes them into ``prices.yml`` in the home
+of the program, which goes before the list::
 
     - provider: moonshot
       model: kimi-k3
@@ -72,7 +73,8 @@ name = "prices"
 logger = logging.getLogger("columbina.prices")
 
 AS_OF = "2026-10-26"
-"""The day on which the prices of :data:`PRICES` were read from the price lists."""
+"""The day on which the prices of :data:`PRICES` were read from the price lists, where the
+comment above them names no other."""
 
 FILE = "prices.yml"
 """The file of the prices of the user, in the home of the program."""
@@ -186,8 +188,28 @@ PRICES: tuple[Price, ...] = (
             cache_write=0.625,
         ),
     ),
+    # https://aistudio.google.com/docs/pricing, read on 2026-11-27: the prices in force from
+    # 2026-12-01, when those of Carbon and Argon double. Those of 3.8 and 3.6 Flash double on
+    # 2027-01-01. What is kept is kept by the service on its own, at the price of a read.
+    _price("google", "gemini-4-carbon", input=4.00, output=20.00, cache_read=0.20),
+    _price("google", "gemini-4-argon", input=4.00, output=20.00, cache_read=0.20),
+    _price("google", "gemini-4-neon", input=3.00, output=15.00, cache_read=0.15),
+    _price("google", "gemini-4-hydrogen", input=1.50, output=7.50, cache_read=0.075),
+    _price("google", "gemini-3.8-flash", input=0.75, output=3.75, cache_read=0.075),
+    _price("google", "gemini-3.6-flash", input=0.75, output=3.75, cache_read=0.075),
+    _price("google", "gemini-3.5-flash-lite", input=0.30, output=2.50, cache_read=0.03),
+    _price(
+        "google",
+        "gemini-3.1-pro",
+        input=2.00,
+        output=12.00,
+        cache_read=0.20,
+        above=200_000,
+        beyond=_price("google", "gemini-3.1-pro", input=4.00, output=18.00, cache_read=0.40),
+    ),
 )
-"""The prices of the services that are known by name, as they were on :data:`AS_OF`."""
+"""The prices of the services that are known by name, as they were on :data:`AS_OF`, or on
+the day that the comment above them names."""
 
 
 class PricesError(Exception):

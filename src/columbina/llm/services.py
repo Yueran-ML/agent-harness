@@ -85,6 +85,8 @@ class Service:
             OpenAI. Those of Anthropic all do.
         pictures_only: Which of its models take pictures, where not all of
             them do. Empty where ``pictures`` says it of all.
+        tool_call_fields: Whether what it writes into a tool call besides the
+            fields of the protocol has to come back with that call.
     """
 
     name: str
@@ -104,6 +106,7 @@ class Service:
     drops_unbound_thinking: bool = False
     pictures: bool = False
     pictures_only: tuple[str, ...] = ()
+    tool_call_fields: bool = False
 
 
 PRESETS: tuple[Service, ...] = (
@@ -147,6 +150,22 @@ PRESETS: tuple[Service, ...] = (
         key_page="https://platform.claude.com/settings/keys",
         protocol="anthropic",
         drops_unbound_thinking=True,
+    ),
+    Service(
+        name="google",
+        title="Google (Gemini)",
+        # The address at which the Gemini API speaks Chat Completions.
+        base_url="https://generativelanguage.googleapis.com/v1beta/openai",
+        key_env="GEMINI_API_KEY",
+        # It takes reasoning_effort as the models of OpenAI do. Its models of Gemini 3 and
+        # after cannot be told not to think, and are told nothing where the effort is off.
+        reasoning_style="openai",
+        model="gemini-3.8-flash",
+        context_window=1_048_576,
+        key_page="https://aistudio.google.com/apikey",
+        pictures=True,
+        # A call carries the signature of the thinking that made it, which has to come back.
+        tool_call_fields=True,
     ),
     Service(
         name="openrouter",
@@ -275,6 +294,8 @@ def adapter_config(service: Service, keys: str, env: Mapping[str, str]) -> dict[
         config["pictures"] = True
     if service.pictures_only:
         config["pictures_only"] = list(service.pictures_only)
+    if service.tool_call_fields:
+        config["tool_call_fields"] = True
     # What another address takes, such as one that answers as Anthropic does, is not known.
     if service.drops_unbound_thinking and base_url == service.base_url:
         config["drop_unbound_thinking"] = True

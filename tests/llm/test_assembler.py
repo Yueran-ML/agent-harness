@@ -3,6 +3,7 @@
 from typing import cast
 
 import pytest
+from pydantic import JsonValue
 
 from columbina.llm import (
     Assembler,
@@ -234,6 +235,20 @@ def test_the_replay_state_of_the_end_of_a_block_takes_the_place_of_that_of_its_b
 
     assert assemble(chunks).message().content == (
         ReasoningBlock(text="think", replay_state={"signature": "abc"}),
+    )
+
+
+def test_a_tool_call_keeps_the_replay_state_that_its_end_carries() -> None:
+    state: dict[str, JsonValue] = {"adapter": "google", "fields": {"extra_content": "signed"}}
+    chunks: list[Chunk] = [
+        BlockStart(index=0, kind="tool-call", call_id="call-1", name="read"),
+        ToolCallDelta(index=0, arguments="{}"),
+        BlockEnd(index=0, replay_state=state),
+        Finish(reason="tool-calls"),
+    ]
+
+    assert assemble(chunks).message().content == (
+        ToolCallBlock(call_id="call-1", name="read", arguments="{}", replay_state=state),
     )
 
 

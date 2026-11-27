@@ -462,16 +462,20 @@ export function ColorPage({
     onGo: (clip) => { const entry = numbered.find(each => each.clip.id === clip); if (entry) { setChosen(clip); timelineMonitor.seek(entry.clip.start, false); } },
     onProblem: (failure) => { if (failure instanceof EngineError) grades.editing.setProblem(refusalText(failure, now.current.words.hint.studio)); else failed(failure); },
   });
-  const windows = useWindows({ bridge, session, revision, timeline: selected?.id ?? null, target: grades.target, clip: photoMode ? null : current?.clip.id ?? null,
+  // Of a photo, the windows of its grade (of its current version, or of the adjustment layer that the subject names: `grades.target`)
+  // are bound on the photo that the viewer shows, by the photo and no timeline; the engine draws their controls over it.
+  const shownPhoto = photoMode ? currentPhoto?.id ?? null : null;
+  const windows = useWindows({ bridge, session, revision, timeline: photoMode ? null : selected?.id ?? null, photo: shownPhoto, target: grades.target,
+    clip: photoMode ? null : current?.clip.id ?? null,
     node: editedNode, realNode: grade?.nodes.find(each => each.id === currentNode) ?? null, editing: grades.editing, tool: viewerTool,
     complete: grade !== null && isComplete(grade),
     frame: placed?.frame ?? 0, clock: photoMode ? 'clip' : shownLevel === 'timeline' ? 'timeline' : clockMedia?.facts.video && !clockMedia.facts.video.still ? 'source' : 'clip' });
-  // Of a photo, the viewer takes the pointer for the pickers of colour and for zooming and panning: it binds no window (the engine
-  // draws no on-screen controls of a photo's windows) and drags no wipe.
+  // Of a photo, the viewer takes the pointer for the windows, the pickers of colour and zooming and panning, and drags no wipe.
   const shownComparison = useMemo<Comparison>(() => (photoMode ? { ...comparison, splitting: false, wiping: false, pointerCursor: null } : comparison),
     [photoMode, comparison]);
   const viewerInput = useViewerInput({ bridge, session, native, loaded: shownLoaded,
-    timeline: photoMode ? null : selected?.id ?? null, tool: photoMode && viewerTool === 'image_wipe' ? 'none' : viewerTool, selection: windows.selection,
+    timeline: photoMode ? null : selected?.id ?? null, photo: shownPhoto, tool: photoMode && viewerTool === 'image_wipe' ? 'none' : viewerTool,
+    selection: windows.selection,
     intention: windows.intention, creating: windows.pending, comparison: shownComparison, viewer: viewerElement, onMenu: onPointerMenu,
     onWindowState: windows.onState, onDeleted: windows.onDeleted, onIdleEscape: windows.leaveDraft, picker: pickers.active });
   // The Color › Tracker menu and the track going on are the page's, as in DaVinci (p. 3231): Stop works whichever palette is open.
@@ -629,11 +633,11 @@ export function ColorPage({
           {(['source', 'record', 'sourceFrame', 'recordFrame'] as const).map(each => <option key={each} value={each}>{labels.timecodes[each]}</option>)}
         </select>
       </>}
-    {/* Of a photo, the windows are not drawn on the viewer and nothing is wiped: those controls are not offered. */}
-    <select className="field color-osc" aria-label={labels.windowControls.osc} value={viewerTool} title={photoMode ? said.photos.windows : undefined}
+    {/* Of a photo, its windows are drawn on the viewer as a clip's are; nothing is wiped, so Image Wipe is not offered. */}
+    <select className="field color-osc" aria-label={labels.windowControls.osc} value={viewerTool} title={photoMode ? said.photos.noComparison : undefined}
       onChange={event => setViewerTool(event.target.value as ViewerTool)} data-test="viewer-osc">
       {(['none', 'qualifier', 'window', 'image_wipe'] as const).map(tool => <option key={tool} value={tool}
-        disabled={photoMode && (tool === 'window' || tool === 'image_wipe')}>{labels.windowControls[tool]}</option>)}
+        disabled={photoMode && tool === 'image_wipe'}>{labels.windowControls[tool]}</option>)}
     </select>
     {/* Bypass Color and Fusion (p. 2987): this studio has no Fusion, so it is the one switch; Shift+D. */}
     <BypassButton className="color-tool" bypass={modes.bypass} disabled={photoMode ? !photoMonitor.ready : !timelineMonitor.loaded} label={labels.bypass}
@@ -760,7 +764,7 @@ export function ColorPage({
       <PickerContext.Provider value={pickers.hub}>
       <Palettes merged={merged} left={left} center={center} last={last} right={right} edited={edited} scopes={scopes.docked}
         windows={edit => <WindowPalette edit={edit} controls={windows} capturing={viewerInput.capturing} busy={viewerInput.busy} status={viewerInput.status} notice={viewerInput.notice} points={viewerInput.points}
-          photo={photoMode ? said.photos.windows : null} />}
+          photo={photoMode ? said.photos.noKeyframes : null} />}
         bodies={{ qualifier: edit => <QualifierPalette key={edit.interaction} edit={edit} />, key: edit => <KeyPalette key={edit.interaction} edit={edit} edited={edited} />,
           // Camera Raw, of the current clip where it is camera raw (pp. 3052–3057); Use Settings gives its settings to the clips chosen with it.
           // Of a photo, the Raw tab of the Photo page: how its current version develops its camera raw.

@@ -75,9 +75,9 @@ impl Settings {
     /// # Errors
     /// `given` is not an object of options of the magic wand, or one of them is out of its bounds
     /// (`options`).
-    fn merged(&self, given: &Value) -> Result<Settings, ToolRefusal> {
+    fn merged(self, given: &Value) -> Result<Settings, ToolRefusal> {
         if given.is_null() {
-            return Ok(*self);
+            return Ok(self);
         }
         let given = Given::deserialize(given)
             .map_err(|error| refused_options(format!("the options of the magic wand: {error}")))?;
@@ -118,19 +118,23 @@ impl Wand {
     fn click(&self, begun: Begun, event: &ToolEvent, output: (u32, u32)) -> Option<Selecting> {
         let [x, y] = event.output;
         let on = (0.0..f64::from(output.0)).contains(&x) && (0.0..f64::from(output.1)).contains(&y);
+        if !on {
+            return None;
+        }
         let settings = self.settings;
-        on.then(|| Selecting {
+        let layer = if settings.all_layers {
+            None
+        } else {
+            self.layer.clone()
+        };
+        Some(Selecting {
             begun,
             picked: Picked::Wand {
                 at: event.output,
                 tolerance: settings.tolerance,
                 contiguous: settings.contiguous,
                 all_layers: settings.all_layers,
-                layer: if settings.all_layers {
-                    None
-                } else {
-                    self.layer.clone()
-                },
+                layer,
             },
             mode: Mode::held(event.shift, event.alt, settings.mode),
             feather: 0.0,

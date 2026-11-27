@@ -269,13 +269,17 @@ pub(super) fn ended(
 ) -> Option<Selecting> {
     let asks = !matches!(picked, Picked::Nothing)
         || (mode == Mode::Replace && begun.look.selection.is_some());
-    asks.then(|| Selecting {
-        begun,
-        picked,
-        mode,
-        feather,
-        antialias,
-    })
+    if asks {
+        Some(Selecting {
+            begun,
+            picked,
+            mode,
+            feather,
+            antialias,
+        })
+    } else {
+        None
+    }
 }
 
 /// What a gesture asks, as the change that commits it.

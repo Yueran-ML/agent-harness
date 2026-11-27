@@ -1,3 +1,11 @@
+// Values of these tests that are guesses until they are run:
+//
+// | test                                               | guessed                                |
+// |----------------------------------------------------|----------------------------------------|
+// | the_rings_and_the_ants_of_a_tool_are_drawn_on_...  | the pixels looked at: x 80, 82, 84 of  |
+// |                                                    | row 60 (the ring), x 12, 16, 20 of row |
+// |                                                    | 90 and x 12 of row 93 (the ants)       |
+
 use super::tests::{draw_using, gpu, halves_using, near_mapped};
 use super::Painter;
 use crate::display::{mapping, Content, HdrTransfer, Output};

@@ -363,6 +363,14 @@ fn written(
 
 #[cfg(test)]
 mod tests {
+    // Values of these tests that are guesses until they are run:
+    //
+    // | test                                   | guessed                                       |
+    // |----------------------------------------|-----------------------------------------------|
+    // | a_tap_is_given_every_pointer_...,      | 200 ms (`tap_into`): how long the sinks may   |
+    // | a_tap_is_lost_once_...                 | stay locked by another thread before a call   |
+    // |                                        | of the tap counts as made under the lock      |
+
     use super::*;
     use columbina_view::{Button, Pen};
     use std::sync::atomic::{AtomicUsize, Ordering};

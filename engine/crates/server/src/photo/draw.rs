@@ -155,6 +155,8 @@ pub struct Drawer {
     colouring: Colouring,
     library: Library,
     thumbnails: Vec<(Thumbnailed, Value)>,
+    /// The pipeline of lens corrections, made the first time that a photo has them.
+    lens: Option<columbina_compose::lens::LensPass>,
     /// How many areas it has drawn, for the tests.
     #[cfg(test)]
     pub(crate) drawn: u64,
@@ -262,6 +264,7 @@ impl Drawer {
             colouring: Colouring::new(places),
             library,
             thumbnails: Vec::new(),
+            lens: None,
             #[cfg(test)]
             drawn: 0,
         }
@@ -380,13 +383,29 @@ impl Drawer {
         let corrected = super::lens::correction(media, &still, look);
         if let Some(placed) = &placed {
             let picture = Arc::new(match &corrected {
-                Some(correction) => super::lens::corrected_part(
-                    &still,
-                    level,
-                    placed.source,
-                    placed.mirror,
-                    correction,
-                ),
+                Some(correction) => {
+                    let pass = self
+                        .lens
+                        .get_or_insert_with(|| columbina_compose::lens::LensPass::new(&self.gpu));
+                    super::lens::corrected_on_card(
+                        &self.gpu,
+                        pass,
+                        &still,
+                        level,
+                        placed.source,
+                        placed.mirror,
+                        correction,
+                    )
+                    .unwrap_or_else(|_| {
+                        super::lens::corrected_part(
+                            &still,
+                            level,
+                            placed.source,
+                            placed.mirror,
+                            correction,
+                        )
+                    })
+                }
                 None => still.part(level, placed.source, placed.mirror),
             });
             scene.layers.push(SceneLayer {

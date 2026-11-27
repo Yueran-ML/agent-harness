@@ -171,12 +171,12 @@ pub struct Warp {
 }
 
 impl Warp {
-    /// The plane of channel `channel` (0 red, 1 green, 2 blue).
+    /// The plane of channel `channel` (0 red, 1 green, 2 blue): the last where there are fewer.
     #[must_use]
     pub fn plane(&self, channel: usize) -> Option<WarpPlane> {
         self.planes
             .get(channel)
-            .or_else(|| self.planes.first())
+            .or_else(|| self.planes.last())
             .copied()
     }
 

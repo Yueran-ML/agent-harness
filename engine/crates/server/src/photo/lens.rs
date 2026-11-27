@@ -7,13 +7,17 @@
 //!
 //! A version without lens settings, or whose settings change nothing, is drawn from
 //! [`super::still::Still::part`] as it was before lens settings were known: no pixel of it
-//! changes. One with a correction is drawn from the part corrected: each of its pixels is the
+//! changes. One with a correction is drawn from the part corrected, on the card
+//! ([`corrected_on_card`], `lens.wgsl` of the compositor, from the window of the level that the
+//! part reads), or on the processor where the card cannot ([`corrected_part`], which the tests
+//! hold the card to): each of its pixels is the
 //! point of the corrected picture at its centre, whose red, green and blue are read from the
 //! level by the two by two pixels about where the correction says they come from
 //! ([`columbina_media::lens::Correction::lookup`]), times their gains. The whole level is in
 //! memory, so whatever part of the picture taken a part of the corrected picture comes from is
-//! read, however far the correction moves it; a point that comes from outside the picture taken
-//! is transparent.
+//! read, however far the correction moves it (on the card, the window that it reads is found
+//! by the correction: `columbina_compose::lens::window_of`); a point that comes from outside
+//! the picture taken is transparent.
 //!
 //! The database is read once, from the folders that `columbina_media::lens::lensfun::folders`
 //! names, the first time that it is wanted; what a file says of its lens is kept by its path and
@@ -23,6 +27,8 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
+use columbina_compose::lens::{window_of, LensPass, Part, Window};
+use columbina_compose::{ComposeError, Gpu};
 use columbina_media::lens::{self, lensfun, Correction, Embedded, Facts, Profiled};
 use columbina_media::{photo, Alpha, ColorRange, NativePicture, PictureFormat};
 use columbina_model::lens::LensProfile;
@@ -301,6 +307,73 @@ pub fn corrected_part(
         mirrored,
         ..NativePicture::default()
     }
+}
+
+/// [`corrected_part`] drawn on the card by `pass` (`columbina_compose::lens`): the window of
+/// the level that the part reads uploaded, the part drawn by `lens.wgsl` and read back.
+///
+/// # Errors
+/// The card cannot draw it (a window larger than it takes, a card lost): draw it on the
+/// processor then.
+pub fn corrected_on_card(
+    gpu: &Arc<Gpu>,
+    pass: &LensPass,
+    still: &Still,
+    level: u32,
+    source: [u32; 4],
+    mirrored: bool,
+    correction: &Correction,
+) -> Result<NativePicture, ComposeError> {
+    let of = still.level(level);
+    let x1 = source[2].min(of.width);
+    let y1 = source[3].min(of.height);
+    let x0 = source[0].min(x1.saturating_sub(1));
+    let y0 = source[1].min(y1.saturating_sub(1));
+    let (width, height) = ((x1 - x0).max(1), (y1 - y0).max(1));
+    let full = still.size();
+    let part = Part {
+        level: (of.width, of.height),
+        scale: (
+            f64::from(full.0) / f64::from(of.width),
+            f64::from(full.1) / f64::from(of.height),
+        ),
+        area: [x0, y0, x0 + width, y0 + height],
+    };
+    let [left, top, right, bottom] = window_of(correction, &part);
+    let halves = of.halves();
+    let mut read = Vec::with_capacity((right - left) as usize * (bottom - top) as usize * 4);
+    for y in top..bottom {
+        let first = (y as usize * of.width as usize + left as usize) * 4;
+        read.extend_from_slice(&halves[first..first + (right - left) as usize * 4]);
+    }
+    let window = Window {
+        origin: (left, top),
+        width: right - left,
+        height: bottom - top,
+        halves: read,
+    };
+    let floats = pass.draw(gpu, correction, &part, &window)?;
+    let stride = (width as usize * 8).next_multiple_of(64);
+    let mut luma = vec![0_u8; stride * height as usize];
+    for (row, into) in luma.chunks_exact_mut(stride).enumerate() {
+        let from = &floats[row * width as usize * 4..(row + 1) * width as usize * 4];
+        for (bytes, value) in into.as_chunks_mut::<2>().0.iter_mut().zip(from) {
+            bytes.copy_from_slice(&photo::half(*value).to_le_bytes());
+        }
+    }
+    Ok(NativePicture {
+        frame: 0,
+        width,
+        height,
+        format: PictureFormat::RgbaF16,
+        bits: 16,
+        range: ColorRange::Full,
+        alpha: Alpha::Straight,
+        luma,
+        luma_stride: stride,
+        mirrored,
+        ..NativePicture::default()
+    })
 }
 
 /// The params of `photo.lens`.

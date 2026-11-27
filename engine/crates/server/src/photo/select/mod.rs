@@ -37,6 +37,8 @@ mod copy;
 mod empty;
 mod range;
 mod shapes;
+#[cfg(test)]
+mod tests;
 mod wand;
 
 use std::sync::Arc;

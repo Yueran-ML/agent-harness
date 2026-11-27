@@ -3005,7 +3005,9 @@ tree is, which is what lets the inverses below put it back exactly.
   away. A locked layer refuses a `mask`, an `opacity`, a `blend` and a `content` that differs
   from its own in more than the analysis of a beauty or reshape layer (`layer_locked`), so that
   the engine puts the analyses of locked layers in too; its `locked`, `visible` and `name` may
-  change. Its inverse sets the fields given back as they were.
+  change. Its inverse sets the fields given back as they were. A drag of the opacity of a layer,
+  or of a setting of a beauty or reshape layer, sends it again and again with a `gesture`, one
+  step to undo (see Gestures); a stroke of a tool is one transaction, never a gesture.
 - `move_layer` moves a layer, the grade layer too, to `index` of the layers as they are without
   it (`out_of_list` past their end); no layer but a pixel layer may then be above the grade layer
   (`layer_above_grade`). Moved to where it is, its `done` is its inverse.

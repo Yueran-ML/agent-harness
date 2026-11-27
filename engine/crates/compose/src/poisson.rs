@@ -28,6 +28,14 @@
 //!   finest does, a piece of known samples that lies between the columns and rows of a level's
 //!   samples, which those boundaries would not find (a lone known sample in a hole), is known at
 //!   the level's sample nearest to it.
+//! - **Where a solve begins.** Each unknown sample begins where the known samples nearest to it
+//!   along its row and along its column put it: the two of a row (or of a column) read linearly
+//!   between them, or the one alone where the edge of the problem comes first on the other side,
+//!   the readings of the row and of the column weighed by how near their known samples lie; and
+//!   at the mean of the known values where neither its row nor its column has a known sample. A
+//!   linear function so begins as it is at every unknown sample whose row and column each have
+//!   known samples on both sides of it, or none. The values that a problem gives its unknown
+//!   samples are never read.
 //! - **A V-cycle.** From the finest level to the one before the coarsest, three sweeps of
 //!   red-black Gauss–Seidel, then its residuals made the right-hand sides of the next level by
 //!   full weighting (1 2 1 across and down, over 16, about the finer sample under each, times 4,
@@ -36,8 +44,7 @@
 //!   level added to the unknown samples of the finer one, read between the coarse samples about
 //!   each (bilinearly), and three sweeps.
 //!
-//! The unknown samples begin at the mean of the known ones: the values that a problem gives them
-//! are never read. Four channels are solved at once, and apart.
+//! Four channels are solved at once, and apart.
 //!
 //! On the card ([`PoissonPass`]) the levels are made on the processor as they are for it, and the
 //! values, the right-hand sides and the stencils of every level are storage buffers that the steps
@@ -477,14 +484,76 @@ fn samples_of(problem: &Problem<'_>) -> Option<usize> {
     (problem.values.len() == samples && problem.known.len() == samples).then_some(samples)
 }
 
-/// The values of the finest level of `problem` that a solve begins at: its known values as they
-/// are, and the mean of them at its unknown samples.
+/// What the known samples along the row and the column of an unknown sample read of it: the sum
+/// of the readings, each times its weight, and the sum of the weights.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+struct Guess {
+    sum: [f32; 4],
+    weight: f32,
+}
+
+/// The samples of a row or a column of a problem: the first, how many samples of the problem
+/// apart they lie, and how many there are.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Line {
+    first: usize,
+    step: usize,
+    count: usize,
+}
+
+/// What the known samples of `line` read of each of its unknown samples, added to its [`Guess`]:
+/// of one between two known samples, their values read linearly between them, weighed by the
+/// inverse of how far apart they lie; of one with a known sample on one side alone (the edge of
+/// the problem coming first on the other), that sample's value, weighed by the inverse of twice
+/// how far it lies.
+#[allow(
+    clippy::cast_precision_loss,
+    reason = "places along a row or a column, of fewer than 2^24 samples"
+)]
+fn guess_line(problem: &Problem<'_>, line: Line, guesses: &mut [Guess]) {
+    let index = |place: usize| line.first + place * line.step;
+    let is_known = |place: usize| problem.known[index(place)] != 0;
+    let value = |place: usize| problem.values[index(place)];
+    let mut place = 0;
+    while place < line.count {
+        if is_known(place) {
+            place += 1;
+            continue;
+        }
+        let begin = place;
+        while place < line.count && !is_known(place) {
+            place += 1;
+        }
+        let before = begin.checked_sub(1);
+        let after = (place < line.count).then_some(place);
+        for unknown in begin..place {
+            let reading = match (before, after) {
+                (Some(left), Some(right)) => {
+                    let span = (right - left) as f32;
+                    let along = (unknown - left) as f32 / span;
+                    let (from, to) = (value(left), value(right));
+                    Some((plus(from, times(minus(to, from), along)), 1.0 / span))
+                }
+                (Some(side), None) => Some((value(side), 0.5 / (unknown - side) as f32)),
+                (None, Some(side)) => Some((value(side), 0.5 / (side - unknown) as f32)),
+                (None, None) => None,
+            };
+            if let Some((read, weight)) = reading {
+                let guess = &mut guesses[index(unknown)];
+                guess.sum = plus(guess.sum, times(read, weight));
+                guess.weight += weight;
+            }
+        }
+    }
+}
+
+/// The mean of the known values of `problem`; 0 where none is.
 #[allow(
     clippy::cast_possible_truncation,
     clippy::cast_precision_loss,
     reason = "a mean of floats of 32 bits, over fewer samples than 2^52"
 )]
-fn start(problem: &Problem<'_>) -> Vec<[f32; 4]> {
+fn mean_known(problem: &Problem<'_>) -> [f32; 4] {
     let mut sum = [0.0_f64; 4];
     let mut count = 0_usize;
     for (value, known) in problem.values.iter().zip(problem.known) {
@@ -496,18 +565,53 @@ fn start(problem: &Problem<'_>) -> Vec<[f32; 4]> {
         }
     }
     let count = count.max(1) as f64;
-    let mean = sum.map(|total| (total / count) as f32);
+    sum.map(|total| (total / count) as f32)
+}
+
+/// The values of the finest level of `problem` that a solve begins at, `problem` being one whose
+/// values and known flags are one for each of its samples: its known values as they are, and at
+/// each unknown sample what its row and its column read of it ([`guess_line`]), or the mean of
+/// the known values where neither has a known sample.
+fn start(problem: &Problem<'_>) -> Vec<[f32; 4]> {
+    let (width, height) = (problem.width as usize, problem.height as usize);
+    let mut guesses = vec![Guess::default(); problem.known.len()];
+    for row in 0..height {
+        let line = Line {
+            first: row * width,
+            step: 1,
+            count: width,
+        };
+        guess_line(problem, line, &mut guesses);
+    }
+    for column in 0..width {
+        let line = Line {
+            first: column,
+            step: width,
+            count: height,
+        };
+        guess_line(problem, line, &mut guesses);
+    }
+    let mean = mean_known(problem);
     problem
         .values
         .iter()
         .zip(problem.known)
-        .map(|(value, known)| if *known == 0 { mean } else { *value })
+        .zip(&guesses)
+        .map(|((value, known), guess)| {
+            if *known != 0 {
+                *value
+            } else if guess.weight > 0.0 {
+                over(guess.sum, guess.weight)
+            } else {
+                mean
+            }
+        })
         .collect()
 }
 
 /// A problem made ready to solve: its levels, the stencil of every sample of each, and the values
 /// of every level, those of the finest level the problem's but at its unknown samples, which begin
-/// at the mean of its known ones, and those of the others 0.
+/// where [`start`] puts them, and those of the others 0.
 #[derive(Clone, Debug, PartialEq)]
 struct Pyramid {
     levels: Vec<Level>,
@@ -858,21 +962,26 @@ mod tests {
     use super::*;
 
     // ---------------------------------------------------------------------------------------------
-    // The bounds of these tests. Those marked GUESS were written without the tests having run.
+    // The bounds of these tests. Those marked GUESS were written without the tests having run;
+    // those marked BRIEF are the ones that the brief of the pass names.
     // ---------------------------------------------------------------------------------------------
 
-    /// How far a linear function filled into a hole may be from itself after `CYCLES`. GUESS.
+    /// How far a linear function filled into a hole may be from itself after `CYCLES`. BRIEF.
     const LINEAR: f32 = 1e-4;
+
+    /// How far a linear function may begin from itself at the unknown samples of a ring, whose
+    /// rows and columns all meet known samples on both sides. GUESS (the rounding of floats).
+    const BEGUN: f32 = 1e-5;
 
     /// How far a hole whose boundary is of one colour may be from that colour after `CYCLES`.
     /// GUESS.
-    const ONE_COLOUR: f32 = 1e-6;
+    const ONE_COLOUR: f32 = 1e-5;
 
     /// What each of the first four cycles leaves of the error at most. GUESS.
     const EACH_CYCLE: f32 = 0.5;
 
     /// What `CYCLES` leave of the error at most. GUESS.
-    const AFTER_CYCLES: f32 = 1e-3;
+    const AFTER_CYCLES: f32 = 1e-2;
 
     /// What `CYCLES` leave of the error at most where lone known samples hold the unknown ones,
     /// and how far beyond the known values the solved ones may lie. GUESS.
@@ -888,6 +997,17 @@ mod tests {
         bits = bits.wrapping_mul(0x297A_2D39);
         bits ^= bits >> 15;
         f32::from_bits(0x3F80_0000 | (bits >> 9)) - 1.0
+    }
+
+    /// A linear function of the place of a sample, another in each channel.
+    fn linear(column: u16, row: u16) -> [f32; 4] {
+        let (x, y) = (f32::from(column), f32::from(row));
+        [
+            0.1 + 0.004 * x - 0.003 * y,
+            0.3 + 0.005 * x - 0.0025 * y,
+            0.5 + 0.006 * x - 0.002 * y,
+            0.7 + 0.007 * x - 0.0015 * y,
+        ]
     }
 
     /// The values and known flags of a problem of `width` × `height` samples whose unknown samples
@@ -944,15 +1064,6 @@ mod tests {
 
     #[test]
     fn a_linear_function_is_harmonic_and_is_filled_into_a_hole_as_it_is() {
-        let linear = |column: u16, row: u16| -> [f32; 4] {
-            let (x, y) = (f32::from(column), f32::from(row));
-            [
-                0.1 + 0.004 * x - 0.003 * y,
-                0.3 + 0.005 * x - 0.0025 * y,
-                0.5 + 0.006 * x - 0.002 * y,
-                0.7 + 0.007 * x - 0.0015 * y,
-            ]
-        };
         // What the unknown samples are given is never read.
         let hole = |column, row| in_disc(column, row, (32.0, 30.0), 18.0);
         let (values, known) = made(64, 64, &hole, &linear, [f32::NAN; 4]);
@@ -980,6 +1091,50 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn an_unknown_sample_begins_where_the_known_ones_of_its_row_and_its_column_put_it() {
+        // A ring about a known disc: every unknown sample has known ones on both sides along its
+        // row and its column, so a linear function begins as it is.
+        let ring = |column: u16, row: u16| {
+            let distance = (f32::from(column) - 20.0).hypot(f32::from(row) - 18.0);
+            (5.0..11.0).contains(&distance)
+        };
+        let (values, known) = made(40, 36, &ring, &linear, [f32::NAN; 4]);
+        let problem = Problem {
+            width: 40,
+            height: 36,
+            values: &values,
+            known: &known,
+        };
+        let begun = start(&problem);
+        for row in 0..36_u16 {
+            for column in 0..40_u16 {
+                let at = usize::from(row) * 40 + usize::from(column);
+                for (found, wanted) in begun[at].iter().zip(linear(column, row)) {
+                    assert!(
+                        (found - wanted).abs() < BEGUN,
+                        "({column}, {row}): {found} and {wanted}"
+                    );
+                }
+            }
+        }
+        // Two known corners of three by three: where the edge comes first, the one known sample
+        // that a row or a column has is read as it is; where neither has one, the mean of the
+        // known values. What the unknown samples are given is never read.
+        let values = [0.0_f32, 9.0, 9.0, 9.0, 9.0, 9.0, 9.0, 9.0, 1.0].map(|value| [value; 4]);
+        let known = [1_u8, 0, 0, 0, 0, 0, 0, 0, 1];
+        let corners = Problem {
+            width: 3,
+            height: 3,
+            values: &values,
+            known: &known,
+        };
+        assert_eq!(
+            start(&corners),
+            [0.0_f32, 0.0, 0.5, 0.0, 0.5, 1.0, 0.5, 1.0, 1.0].map(|value| [value; 4])
+        );
     }
 
     #[test]

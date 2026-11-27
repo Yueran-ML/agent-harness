@@ -44,6 +44,14 @@
 //! read and write, each step a compute pass of `poisson.wgsl` over a level; the finest level is
 //! read back at the end.
 
+use std::sync::Arc;
+
+use crate::compose::{wait_mapped, ComposeError};
+use crate::gpu::Gpu;
+
+/// The shader of the passes.
+const SHADER: &str = include_str!("poisson.wgsl");
+
 /// The V-cycles that retouching runs (§9.1).
 pub const CYCLES: u32 = 6;
 
@@ -61,6 +69,20 @@ const LEAST: u32 = 2;
 
 /// The most levels of a problem (one of 65536 samples on a side has sixteen).
 const MOST_LEVELS: usize = 16;
+
+/// The invocations of a group of a pass across and down, as `poisson.wgsl` has them.
+const GROUP: u32 = 8;
+
+/// The bytes of the uniform of a level (`Params` of `poisson.wgsl`).
+const PARAMS_SIZE: u64 = 64;
+
+/// How many samples are written to the card at once, so that what is copied for it is a few
+/// megabytes at a time, whatever the size of the problem.
+const WRITTEN: usize = 1 << 16;
+
+/// The entry points of the passes: the sweeps of red and of black samples, the restriction of
+/// residuals and the correction.
+const ENTRIES: [&str; 4] = ["red_main", "black_main", "restrict_main", "correct_main"];
 
 /// The bits of a stencil ([`Stencil::neighbours`]), as `poisson.wgsl` has them: the neighbours
 /// whose values a sample takes, left, right, up and down; and that it is known.
@@ -94,6 +116,66 @@ pub fn harmonic_cpu(problem: &Problem<'_>, cycles: u32) -> Vec<[f32; 4]> {
         solver.take(step);
     }
     solver.finest()
+}
+
+/// The pipelines of the Poisson pass on a card, made once ([`PoissonPass::new`]) and run on a
+/// problem at a time ([`PoissonPass::harmonic`]).
+#[derive(Debug)]
+pub struct PoissonPass {
+    /// Its pipelines, or why the card did not make them.
+    made: Result<Pipelines, String>,
+}
+
+impl PoissonPass {
+    /// Make the pipelines of the passes on `gpu`, side by side, each on a thread of its own (FXC
+    /// takes a while over each). Where the card does not make them, the pass is made all the
+    /// same, and [`PoissonPass::harmonic`] says why, so that its caller solves on the processor.
+    #[must_use]
+    pub fn new(gpu: &Gpu) -> PoissonPass {
+        PoissonPass {
+            made: Pipelines::new(gpu),
+        }
+    }
+
+    /// The values of `problem` with every unknown sample made harmonic by `cycles` V-cycles on
+    /// `gpu`, the card that the pass was made on: the steps of [`harmonic_cpu`] on the same levels,
+    /// so the values that it makes within the rounding of the card. A problem that has no unknown
+    /// sample or no known one is given back as it is, without the card.
+    ///
+    /// # Errors
+    /// The card did not make the pipelines, the problem's values or known flags are not one for
+    /// each of its samples, or its levels are more than the card holds or binds at once
+    /// ([`ComposeError::Target`]); the card was lost ([`ComposeError::Lost`]); it found an error
+    /// in what it was given or ran out of memory ([`ComposeError::Target`]), or did not give the
+    /// values back ([`ComposeError::Read`]). Its caller then solves on the processor.
+    pub fn harmonic(
+        &self,
+        gpu: &Arc<Gpu>,
+        problem: &Problem<'_>,
+        cycles: u32,
+    ) -> Result<Vec<[f32; 4]>, ComposeError> {
+        let pipelines = self
+            .made
+            .as_ref()
+            .map_err(|why| ComposeError::Target(why.clone()))?;
+        if samples_of(problem).is_none() {
+            return Err(ComposeError::Target(format!(
+                "a problem of {}×{} samples cannot be solved with {} values and {} known flags",
+                problem.width,
+                problem.height,
+                problem.values.len(),
+                problem.known.len()
+            )));
+        }
+        if let Some(why) = gpu.lost_reason() {
+            return Err(ComposeError::Lost(why));
+        }
+        let Some(pyramid) = Pyramid::of(problem) else {
+            return Ok(problem.values.to_vec());
+        };
+        let steps = schedule(pyramid.levels.len(), cycles);
+        pipelines.solve(gpu, &pyramid, &steps)
+    }
 }
 
 /// A level of a problem.

@@ -59,16 +59,29 @@
 //!   The Planar Tracker below).
 //! - `text_plus`, no input but its effect mask, `mask`: lines of text, shaded ([`TextPlus`];
 //!   see Text+ below).
+//! - `magic_mask`, the inputs `input`, `garbage_matte` and `solid_matte`, as a Delta Keyer has
+//!   them, and its effect mask, `mask`: its picture with the matte of what its strokes pick made
+//!   its alpha ([`FusionMagicMask`]; see The nodes of models below).
+//! - `depth_map`, one input, `input`, and its effect mask, `mask`: its picture with how far each
+//!   pixel is made its alpha ([`DepthMap`]).
+//! - `relight`, the inputs `input` and `normals` (a map of its surfaces made elsewhere, Use
+//!   Normals Input), and its effect mask, `mask`: its picture with a light made its alpha
+//!   ([`Relight`]).
+//! - `object_removal`, the inputs `input`, `clean_plate` and `matte` (where the object to take
+//!   away is), and its effect mask, `mask`: its picture with the object taken away
+//!   ([`ObjectRemoval`]).
 //!
 //! An input that is not linked gives no picture: a transparent one of the size of the
 //! composition; but a `mask` that is not linked is no mask at all (see Masks), and a
 //! `garbage_matte` or a `solid_matte` that is not linked is no matte. A node that is
 //! passed through (Fusion's Pass Through, Ctrl-P) hands on the picture of its first input as
 //! it is ([`Kind::through`]): a Merge its background, a Transform, a Blur, a Mosaic, a Delta
-//! Keyer, a Tracker and a Planar Tracker their picture, and a mask node the mask that comes
-//! into it. A node that has no such input, a `media_in`, a `background` or a `text_plus`, then
-//! gives none: the effect mask of a node is not a picture that it hands on, and neither are the
-//! mattes of a Delta Keyer nor the foreground of a Tracker or of a Planar Tracker.
+//! Keyer, a Tracker, a Planar Tracker and the nodes of models their picture, and a mask node the
+//! mask that comes into it. A node that has no such input, a `media_in`, a `background` or a
+//! `text_plus`, then gives none: the effect mask of a node is not a picture that it hands on, and
+//! neither are the mattes of a Delta Keyer or of a Magic Mask, the foreground of a Tracker or of
+//! a Planar Tracker, the normals of a Relight, nor the clean plate and the matte of an Object
+//! Removal.
 //!
 //! # Masks
 //!
@@ -304,6 +317,15 @@
 //! The composition at a frame has its settings as the numbers that they are there, and the
 //! follower's for each character ([`TextPlused`]).
 //!
+//! # The nodes of models
+//!
+//! A Magic Mask, a Depth Map, a Relight and an Object Removal draw what a model made of the
+//! picture of the clip's source (what its `MediaIn` gives), at the source frame that the layer
+//! shows: a plane that the engine makes in a job and gives the compositor by the id of the node,
+//! laid over the node's input as it comes ([`ai`]). Their settings are those of the Color page's
+//! Magic Mask and effects, and take no keys. A node of them whose plane is not made at a frame
+//! hands its input on, as one that is passed through does.
+//!
 //! # Coordinates
 //!
 //! The settings are kept in Fusion's own units, so that a number is what `DaVinci` shows for
@@ -337,15 +359,18 @@ use std::collections::{HashMap, HashSet};
 use serde::ser::SerializeStruct;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
+use crate::grade::ai::{DepthMap, ObjectRemoval, Relight};
 use crate::grade::{check_label, Bounds, Composite, Param, Pos};
 use crate::ops::OpError;
 use crate::project::{Clip, Id, Project, Source, Timeline};
 use crate::stabilize::Matrix;
 
+pub mod ai;
 mod planar;
 mod text_plus;
 mod tracker;
 
+pub use ai::{FusionMagicMask, MatteFilter};
 pub use planar::{
     homography_of, matrix_of, Corners, Homography, PlanarMotion, PlanarOperation, PlanarTracked,
     PlanarTracker, LEAST_REGION_POINTS, MOST_REGION_POINTS, STILL,
@@ -565,6 +590,14 @@ pub enum Kind {
     PlanarTracker,
     /// Lines of text, shaded: Text+.
     TextPlus,
+    /// A picture with the matte of what its strokes pick as its alpha: Fusion's Magic Mask.
+    MagicMask,
+    /// A picture with how far each pixel is as its alpha.
+    DepthMap,
+    /// A picture with a light put into the scene as its alpha.
+    Relight,
+    /// A picture with an object taken away.
+    ObjectRemoval,
 }
 
 impl Kind {
@@ -586,31 +619,40 @@ impl Kind {
             Self::Tracker => "tracker",
             Self::PlanarTracker => "planar_tracker",
             Self::TextPlus => "text_plus",
+            Self::MagicMask => "magic_mask",
+            Self::DepthMap => "depth_map",
+            Self::Relight => "relight",
+            Self::ObjectRemoval => "object_removal",
         }
     }
 
     /// The inputs that a node of the kind has: its pictures, and after them its effect mask,
     /// `mask`, which every kind has but `media_in` and `media_out`. A mask node has that one
     /// alone: the mask that comes into it; and so has a kind that makes its picture of nothing,
-    /// a `background` and a `text_plus`. A Delta Keyer has its two mattes between its picture
-    /// and its mask, and a Tracker and a Planar Tracker their foreground.
+    /// a `background` and a `text_plus`. A Delta Keyer and a Magic Mask have their two mattes
+    /// between their picture and their mask, a Tracker and a Planar Tracker their foreground, a
+    /// Relight its normals, and an Object Removal its clean plate and its matte.
     #[must_use]
     pub fn inputs(self) -> &'static [Input] {
         match self {
             Self::MediaIn => &[],
             Self::MediaOut => &[Input::Input],
-            Self::Transform | Self::Blur | Self::Mosaic => &[Input::Input, Input::Mask],
+            Self::Transform | Self::Blur | Self::Mosaic | Self::DepthMap => {
+                &[Input::Input, Input::Mask]
+            }
             Self::Merge => &[Input::Background, Input::Foreground, Input::Mask],
             Self::Background | Self::TextPlus | Self::Rectangle | Self::Ellipse | Self::Polygon => {
                 &[Input::Mask]
             }
-            Self::DeltaKeyer => &[
+            Self::DeltaKeyer | Self::MagicMask => &[
                 Input::Input,
                 Input::GarbageMatte,
                 Input::SolidMatte,
                 Input::Mask,
             ],
             Self::Tracker | Self::PlanarTracker => &[Input::Input, Input::Foreground, Input::Mask],
+            Self::Relight => &[Input::Input, Input::Normals, Input::Mask],
+            Self::ObjectRemoval => &[Input::Input, Input::CleanPlate, Input::Matte, Input::Mask],
         }
     }
 
@@ -628,7 +670,11 @@ impl Kind {
             | Self::Mosaic
             | Self::DeltaKeyer
             | Self::Tracker
-            | Self::PlanarTracker => Some(Input::Input),
+            | Self::PlanarTracker
+            | Self::MagicMask
+            | Self::DepthMap
+            | Self::Relight
+            | Self::ObjectRemoval => Some(Input::Input),
             Self::Merge => Some(Input::Background),
             Self::Rectangle | Self::Ellipse | Self::Polygon => Some(Input::Mask),
         }
@@ -645,6 +691,17 @@ impl Kind {
     pub fn is_mask(self) -> bool {
         matches!(self, Self::Rectangle | Self::Ellipse | Self::Polygon)
     }
+
+    /// Whether a node of the kind draws what a model made of the picture of the clip's source, a
+    /// plane given by its id (see The nodes of models of the [module](self)): `magic_mask`,
+    /// `depth_map`, `relight` and `object_removal`.
+    #[must_use]
+    pub fn is_ai(self) -> bool {
+        matches!(
+            self,
+            Self::MagicMask | Self::DepthMap | Self::Relight | Self::ObjectRemoval
+        )
+    }
 }
 
 /// An input of a node, by its name.
@@ -653,25 +710,38 @@ impl Kind {
 #[non_exhaustive]
 pub enum Input {
     /// The one input of a node that has one picture: of `media_out`, of `transform`, of
-    /// `blur` and of `mosaic`; the picture that a `delta_keyer` keys; and the picture that a
-    /// `tracker` or a `planar_tracker` was tracked in (Fusion's Background of a Tracker).
+    /// `blur` and of `mosaic`; the picture that a `delta_keyer` keys; the picture that a
+    /// `tracker` or a `planar_tracker` was tracked in (Fusion's Background of a Tracker); and the
+    /// picture of a node of models (its orange input).
     Input,
     /// The background of a Merge (the orange input of an editor).
     Background,
     /// The foreground of a Merge (the green one); the picture that a `tracker` makes follow
     /// its patterns; and the picture that a `planar_tracker` lays on its plane.
     Foreground,
-    /// The garbage matte of a `delta_keyer`: where it is 1 the matte is made transparent. It
-    /// reads the alpha of the picture that is linked to it; not linked, it is not there.
+    /// The garbage matte of a `delta_keyer` or of a `magic_mask`: where it is 1 the matte is
+    /// made transparent. It reads the alpha of the picture that is linked to it; not linked, it
+    /// is not there.
     GarbageMatte,
-    /// The solid matte of a `delta_keyer`: where it is 1 the matte is made solid. It reads
-    /// the alpha of the picture that is linked to it; not linked, it is not there.
+    /// The solid matte of a `delta_keyer` or of a `magic_mask`: where it is 1 the matte is made
+    /// solid. It reads the alpha of the picture that is linked to it; not linked, it is not
+    /// there.
     SolidMatte,
     /// The effect mask of a node (the blue input of an editor): the mask that limits a
     /// `merge`, a `transform`, a `background`, a `blur`, a `mosaic`, a `delta_keyer`, a
-    /// `tracker`, a `planar_tracker` or a `text_plus`, and the mask that comes into a mask
-    /// node. It reads the alpha of the picture that is linked to it; not linked, it is no mask.
+    /// `tracker`, a `planar_tracker`, a `text_plus` or a node of models, and the mask that comes
+    /// into a mask node. It reads the alpha of the picture that is linked to it; not linked, it
+    /// is no mask.
     Mask,
+    /// The map of the surfaces that a `relight` lights (its green input, Use Normals Input), made
+    /// by another Relight's Output Surface Map or elsewhere; not linked, the Relight makes its own.
+    Normals,
+    /// The clean plate of an `object_removal` (its magenta input): what is behind the object, for
+    /// an External clean plate.
+    CleanPlate,
+    /// The matte of an `object_removal` (its green input): its alpha is where the object to take
+    /// away is.
+    Matte,
 }
 
 impl Input {
@@ -685,6 +755,9 @@ impl Input {
             Self::GarbageMatte => "garbage_matte",
             Self::SolidMatte => "solid_matte",
             Self::Mask => "mask",
+            Self::Normals => "normals",
+            Self::CleanPlate => "clean_plate",
+            Self::Matte => "matte",
         }
     }
 }
@@ -2077,6 +2150,14 @@ pub enum NodeKind {
     PlanarTracker(PlanarTracker),
     /// Lines of text, shaded. Its settings are many, and are kept apart.
     TextPlus(Box<TextPlus>),
+    /// Fusion's Magic Mask: the mask of the Color page and the controls of its Matte tab.
+    MagicMask(Box<FusionMagicMask>),
+    /// A Depth Map, set as the effect of a node of the Color page is.
+    DepthMap(Box<DepthMap>),
+    /// A Relight, set as the effect of a node of the Color page is.
+    Relight(Box<Relight>),
+    /// An Object Removal, set as the effect of a node of the Color page is.
+    ObjectRemoval(Box<ObjectRemoval>),
 }
 
 /// The settings of a kind that has none, as they are written: `{}`.
@@ -2103,10 +2184,15 @@ impl NodeKind {
             Self::Tracker(_) => Kind::Tracker,
             Self::PlanarTracker(_) => Kind::PlanarTracker,
             Self::TextPlus(_) => Kind::TextPlus,
+            Self::MagicMask(_) => Kind::MagicMask,
+            Self::DepthMap(_) => Kind::DepthMap,
+            Self::Relight(_) => Kind::Relight,
+            Self::ObjectRemoval(_) => Kind::ObjectRemoval,
         }
     }
 
-    /// A node of `kind` as a new one is set.
+    /// A node of `kind` as a new one is set. A new Magic Mask has no object yet, and a Depth
+    /// Map, a Relight and an Object Removal are as a new effect of a node of the Color page is.
     #[must_use]
     pub fn new(kind: Kind) -> Self {
         match kind {
@@ -2124,6 +2210,10 @@ impl NodeKind {
             Kind::Tracker => Self::Tracker(Tracker::default()),
             Kind::PlanarTracker => Self::PlanarTracker(PlanarTracker::default()),
             Kind::TextPlus => Self::TextPlus(Box::default()),
+            Kind::MagicMask => Self::MagicMask(Box::default()),
+            Kind::DepthMap => Self::DepthMap(Box::default()),
+            Kind::Relight => Self::Relight(Box::default()),
+            Kind::ObjectRemoval => Self::ObjectRemoval(Box::default()),
         }
     }
 
@@ -2153,6 +2243,10 @@ impl NodeKind {
             Kind::Tracker => Self::Tracker(serde_json::from_value(params)?),
             Kind::PlanarTracker => Self::PlanarTracker(serde_json::from_value(params)?),
             Kind::TextPlus => Self::TextPlus(serde_json::from_value(params)?),
+            Kind::MagicMask => Self::MagicMask(serde_json::from_value(params)?),
+            Kind::DepthMap => Self::DepthMap(serde_json::from_value(params)?),
+            Kind::Relight => Self::Relight(serde_json::from_value(params)?),
+            Kind::ObjectRemoval => Self::ObjectRemoval(serde_json::from_value(params)?),
         })
     }
 
@@ -2177,6 +2271,10 @@ impl NodeKind {
             Self::Tracker(params) => serde_json::to_value(params),
             Self::PlanarTracker(params) => serde_json::to_value(params),
             Self::TextPlus(params) => serde_json::to_value(params),
+            Self::MagicMask(params) => serde_json::to_value(params),
+            Self::DepthMap(params) => serde_json::to_value(params),
+            Self::Relight(params) => serde_json::to_value(params),
+            Self::ObjectRemoval(params) => serde_json::to_value(params),
         };
         value.expect("the settings of a node are written as JSON")
     }
@@ -2186,9 +2284,11 @@ impl NodeKind {
     /// order and its screen colour has a channel above its other two, where they have no
     /// keys; of a Tracker, that it has no more patterns than it may, each with its
     /// numbers and the places and frames of its path within their bounds; of a Planar
-    /// Tracker, its region, its corners, its path and its reference; and of a Text+, its text,
-    /// its font and the delay of its follower. That the node which a centre follows is a
-    /// Tracker is checked of the composition, whole.
+    /// Tracker, its region, its corners, its path and its reference; of a Text+, its text,
+    /// its font and the delay of its follower; and of a node of models, its settings as those of
+    /// the Color page are checked, by the name of its kind, but that a Magic Mask may have no
+    /// object. That the node which a centre follows is a Tracker is checked of the composition,
+    /// whole.
     pub(crate) fn check(&self) -> Result<(), OpError> {
         match self {
             Self::MediaIn | Self::MediaOut => Ok(()),
@@ -2204,15 +2304,26 @@ impl NodeKind {
             Self::Tracker(tracker) => tracker.check(),
             Self::PlanarTracker(planar) => planar.check(),
             Self::TextPlus(text) => text.check(),
+            Self::MagicMask(magic) => magic.check(),
+            Self::DepthMap(depth) => depth.check(),
+            Self::Relight(relight) => relight.check(),
+            Self::ObjectRemoval(removal) => removal.check(),
         }
     }
 
-    /// Its settings that take keys, each with its path in `params`. A Tracker and a Planar
-    /// Tracker have none; a Text+ has those of its outline, its border and its follower only
-    /// where it has them.
+    /// Its settings that take keys, each with its path in `params`. A Tracker, a Planar
+    /// Tracker and the nodes of models have none; a Text+ has those of its outline, its border
+    /// and its follower only where it has them.
     fn keyed(&self) -> Vec<(Cow<'static, str>, &Param)> {
         match self {
-            Self::MediaIn | Self::MediaOut | Self::Tracker(_) | Self::PlanarTracker(_) => vec![],
+            Self::MediaIn
+            | Self::MediaOut
+            | Self::Tracker(_)
+            | Self::PlanarTracker(_)
+            | Self::MagicMask(_)
+            | Self::DepthMap(_)
+            | Self::Relight(_)
+            | Self::ObjectRemoval(_) => vec![],
             Self::Merge(merge) => named(merge.settings()),
             Self::Transform(transform) => named(transform.settings()),
             Self::Background(background) => named(background.settings()),
@@ -2229,7 +2340,14 @@ impl NodeKind {
     /// Its settings that take keys, each with its path in `params`, to be changed.
     fn settings_mut(&mut self) -> Vec<(Cow<'static, str>, &mut Param)> {
         match self {
-            Self::MediaIn | Self::MediaOut | Self::Tracker(_) | Self::PlanarTracker(_) => vec![],
+            Self::MediaIn
+            | Self::MediaOut
+            | Self::Tracker(_)
+            | Self::PlanarTracker(_)
+            | Self::MagicMask(_)
+            | Self::DepthMap(_)
+            | Self::Relight(_)
+            | Self::ObjectRemoval(_) => vec![],
             Self::Merge(merge) => named(merge.settings_mut()),
             Self::Transform(transform) => named(transform.settings_mut()),
             Self::Background(background) => named(background.settings_mut()),
@@ -2278,7 +2396,11 @@ impl NodeKind {
             | Self::Mosaic(_)
             | Self::DeltaKeyer(_)
             | Self::Tracker(_)
-            | Self::PlanarTracker(_) => None,
+            | Self::PlanarTracker(_)
+            | Self::MagicMask(_)
+            | Self::DepthMap(_)
+            | Self::Relight(_)
+            | Self::ObjectRemoval(_) => None,
         }
     }
 
@@ -2306,7 +2428,11 @@ impl NodeKind {
             | Self::Mosaic(_)
             | Self::DeltaKeyer(_)
             | Self::Tracker(_)
-            | Self::PlanarTracker(_) => return None,
+            | Self::PlanarTracker(_)
+            | Self::MagicMask(_)
+            | Self::DepthMap(_)
+            | Self::Relight(_)
+            | Self::ObjectRemoval(_) => return None,
         };
         center.follow.as_mut()
     }
@@ -2353,8 +2479,9 @@ impl NodeKind {
 /// It is written `{"id", "kind", "label", "pass_through", "pos", "params"}`, where `params` is
 /// what a node of its kind is set by: a [`Merge`], a [`Transform`], a [`Background`], a
 /// [`Rectangle`], an [`Ellipse`], a [`Polygon`], a [`Blur`], a [`Mosaic`], a [`DeltaKeyer`],
-/// a [`Tracker`], a [`PlanarTracker`] or a [`TextPlus`], and an object with no fields for
-/// `media_in` and `media_out`.
+/// a [`Tracker`], a [`PlanarTracker`], a [`TextPlus`], a [`FusionMagicMask`], a [`DepthMap`], a
+/// [`Relight`] or an [`ObjectRemoval`], and an object with no fields for `media_in` and
+/// `media_out`.
 /// `pass_through` and `pos` are always written, and may be left out where a node is read:
 /// they are then `false` and `null`.
 #[derive(Clone, Debug, PartialEq)]
@@ -2427,6 +2554,10 @@ impl Serialize for Node {
             NodeKind::Tracker(params) => node.serialize_field("params", params)?,
             NodeKind::PlanarTracker(params) => node.serialize_field("params", params)?,
             NodeKind::TextPlus(params) => node.serialize_field("params", params)?,
+            NodeKind::MagicMask(params) => node.serialize_field("params", params)?,
+            NodeKind::DepthMap(params) => node.serialize_field("params", params)?,
+            NodeKind::Relight(params) => node.serialize_field("params", params)?,
+            NodeKind::ObjectRemoval(params) => node.serialize_field("params", params)?,
         }
         node.end()
     }
@@ -2944,6 +3075,32 @@ impl Composition {
                     ..text.at(frame)
                 }),
             },
+            // The settings of the nodes of models take no keys: they are as they are set.
+            NodeKind::MagicMask(magic) => FusedKind::MagicMask {
+                input: read(Input::Input),
+                garbage_matte: read(Input::GarbageMatte),
+                solid_matte: read(Input::SolidMatte),
+                mask: read(Input::Mask),
+                settings: magic.clone(),
+            },
+            NodeKind::DepthMap(depth) => FusedKind::DepthMap {
+                input: read(Input::Input),
+                mask: read(Input::Mask),
+                settings: depth.clone(),
+            },
+            NodeKind::Relight(relight) => FusedKind::Relight {
+                input: read(Input::Input),
+                normals: read(Input::Normals),
+                mask: read(Input::Mask),
+                settings: relight.clone(),
+            },
+            NodeKind::ObjectRemoval(removal) => FusedKind::ObjectRemoval {
+                input: read(Input::Input),
+                clean_plate: read(Input::CleanPlate),
+                matte: read(Input::Matte),
+                mask: read(Input::Mask),
+                settings: removal.clone(),
+            },
         };
         let at = nodes.len();
         nodes.push(FusedNode {
@@ -3164,6 +3321,64 @@ pub enum FusedKind {
         /// follower's for each character.
         settings: Box<TextPlused>,
     },
+    /// Fusion's Magic Mask (see The nodes of models of the [module](self)): its picture with the
+    /// matte of what its strokes pick, by the plane of the node at the frame, as its alpha.
+    MagicMask {
+        /// The picture.
+        input: Option<usize>,
+        /// The picture whose alpha is the garbage matte: where it is 1 the matte is made
+        /// transparent. None where there is none.
+        garbage_matte: Option<usize>,
+        /// The picture whose alpha is the solid matte: where it is 1 the matte is made solid.
+        /// None where there is none.
+        solid_matte: Option<usize>,
+        /// Its effect mask: what the node makes where it is 1, the picture as it came in where it
+        /// is 0. None where it has none.
+        mask: Option<usize>,
+        /// Its settings, which take no keys.
+        settings: Box<FusionMagicMask>,
+    },
+    /// A Depth Map: its picture with how far each pixel is, by the plane of the node at the
+    /// frame, as its alpha.
+    DepthMap {
+        /// The picture.
+        input: Option<usize>,
+        /// Its effect mask: what the node makes where it is 1, the picture as it came in where it
+        /// is 0. None where it has none.
+        mask: Option<usize>,
+        /// Its settings, which take no keys.
+        settings: Box<DepthMap>,
+    },
+    /// A Relight: its picture with a light, on the surfaces of the plane of the node at the
+    /// frame or of the map that comes into its normals, as its alpha.
+    Relight {
+        /// The picture.
+        input: Option<usize>,
+        /// The picture that is the map of the surfaces, Use Normals Input; none where the node
+        /// takes the plane of its own.
+        normals: Option<usize>,
+        /// Its effect mask: what the node makes where it is 1, the picture as it came in where it
+        /// is 0. None where it has none.
+        mask: Option<usize>,
+        /// Its settings, which take no keys.
+        settings: Box<Relight>,
+    },
+    /// An Object Removal: its picture with the fill of the plane of the node at the frame laid
+    /// where the object was.
+    ObjectRemoval {
+        /// The picture.
+        input: Option<usize>,
+        /// The picture of an External clean plate; none where there is none.
+        clean_plate: Option<usize>,
+        /// The picture whose alpha is where the object to take away is; none where there is
+        /// none.
+        matte: Option<usize>,
+        /// Its effect mask: what the node makes where it is 1, the picture as it came in where it
+        /// is 0. None where it has none.
+        mask: Option<usize>,
+        /// Its settings, which take no keys.
+        settings: Box<ObjectRemoval>,
+    },
     /// What comes out of the composition drawn through the stabilizer of its clip
     /// ([`crate::stabilize`]): no node of the composition, but what [`Fused::stabilized`] puts
     /// after its last node, between the node that the `MediaOut` read and the `MediaOut`.
@@ -3291,7 +3506,8 @@ impl FusedKind {
             } => vec![input, foreground, mask],
             Self::Transform { input, mask, .. }
             | Self::Blur { input, mask, .. }
-            | Self::Mosaic { input, mask, .. } => vec![input, mask],
+            | Self::Mosaic { input, mask, .. }
+            | Self::DepthMap { input, mask, .. } => vec![input, mask],
             Self::Stabilize { input, .. } | Self::Hold { input } => vec![input],
             Self::DeltaKeyer {
                 input,
@@ -3299,17 +3515,38 @@ impl FusedKind {
                 solid_matte,
                 mask,
                 ..
+            }
+            | Self::MagicMask {
+                input,
+                garbage_matte,
+                solid_matte,
+                mask,
+                ..
             } => vec![input, garbage_matte, solid_matte, mask],
+            Self::Relight {
+                input,
+                normals,
+                mask,
+                ..
+            } => vec![input, normals, mask],
+            Self::ObjectRemoval {
+                input,
+                clean_plate,
+                matte,
+                mask,
+                ..
+            } => vec![input, clean_plate, matte, mask],
         }
     }
 
     /// The picture that the first input of a node of the kind reads, by its place in
     /// [`Fused::nodes`]: of a Merge its background, of a Transform, a Blur, a Mosaic, a Delta
-    /// Keyer, a Tracker and a Planar Tracker their picture, of the stabilizer and of the hold
-    /// what comes out of the composition, and of a mask node the mask that comes into it. None
-    /// of a kind that has no such input (a `MediaIn`, a Background and a Text+), and where the
-    /// input reads no picture. It is the picture that a node that is passed through hands on
-    /// ([`Kind::through`]), and that what cannot draw a kind may hand on in its place.
+    /// Keyer, a Tracker, a Planar Tracker and the nodes of models their picture, of the
+    /// stabilizer and of the hold what comes out of the composition, and of a mask node the mask
+    /// that comes into it. None of a kind that has no such input (a `MediaIn`, a Background and
+    /// a Text+), and where the input reads no picture. It is the picture that a node that is
+    /// passed through hands on ([`Kind::through`]), and that what cannot draw a kind may hand on
+    /// in its place.
     #[must_use]
     pub fn first_input(&self) -> Option<usize> {
         match self {
@@ -3321,6 +3558,10 @@ impl FusedKind {
             | Self::DeltaKeyer { input, .. }
             | Self::Tracker { input, .. }
             | Self::PlanarTracker { input, .. }
+            | Self::MagicMask { input, .. }
+            | Self::DepthMap { input, .. }
+            | Self::Relight { input, .. }
+            | Self::ObjectRemoval { input, .. }
             | Self::Stabilize { input, .. }
             | Self::Hold { input } => *input,
             Self::Rectangle { mask, .. }
@@ -3331,10 +3572,10 @@ impl FusedKind {
 
     /// The mask that the `mask` input of a node of the kind reads, by its place in
     /// [`Fused::nodes`]: the effect mask of a Merge, of a Transform, of a Background, of a
-    /// Blur, of a Mosaic, of a Delta Keyer, of a Tracker, of a Planar Tracker and of a Text+,
-    /// and the mask that comes into a mask node. None of a `MediaIn`, of the stabilizer and of
-    /// the hold, which have no such input, and where the input is not linked or brings no
-    /// picture.
+    /// Blur, of a Mosaic, of a Delta Keyer, of a Tracker, of a Planar Tracker, of a Text+ and of
+    /// the nodes of models, and the mask that comes into a mask node. None of a `MediaIn`, of the
+    /// stabilizer and of the hold, which have no such input, and where the input is not linked
+    /// or brings no picture.
     #[must_use]
     pub fn mask(&self) -> Option<usize> {
         match self {
@@ -3350,14 +3591,19 @@ impl FusedKind {
             | Self::Mosaic { mask, .. }
             | Self::DeltaKeyer { mask, .. }
             | Self::Tracker { mask, .. }
-            | Self::PlanarTracker { mask, .. } => *mask,
+            | Self::PlanarTracker { mask, .. }
+            | Self::MagicMask { mask, .. }
+            | Self::DepthMap { mask, .. }
+            | Self::Relight { mask, .. }
+            | Self::ObjectRemoval { mask, .. } => *mask,
         }
     }
 
     /// The pictures that the inputs of a node of the kind read, each by its place in
     /// [`Fused::nodes`], in the order of the inputs of the kind ([`Kind::inputs`]): its
-    /// pictures, the two mattes of a Delta Keyer, and its mask last. An input that reads no
-    /// picture is left out. They are the nodes that the node depends on, each of which is
+    /// pictures, the two mattes of a Delta Keyer and of a Magic Mask, the normals of a Relight,
+    /// the clean plate and the matte of an Object Removal, and its mask last. An input that reads
+    /// no picture is left out. They are the nodes that the node depends on, each of which is
     /// before it in the list. A Tracker that a centre follows is not among them: the centre
     /// is its numbers at the frame, and reads no picture.
     #[must_use]
@@ -3389,7 +3635,8 @@ impl FusedKind {
             } => vec![*input, *foreground, *mask],
             Self::Transform { input, mask, .. }
             | Self::Blur { input, mask, .. }
-            | Self::Mosaic { input, mask, .. } => vec![*input, *mask],
+            | Self::Mosaic { input, mask, .. }
+            | Self::DepthMap { input, mask, .. } => vec![*input, *mask],
             Self::Stabilize { input, .. } | Self::Hold { input } => vec![*input],
             Self::DeltaKeyer {
                 input,
@@ -3397,7 +3644,27 @@ impl FusedKind {
                 solid_matte,
                 mask,
                 ..
+            }
+            | Self::MagicMask {
+                input,
+                garbage_matte,
+                solid_matte,
+                mask,
+                ..
             } => vec![*input, *garbage_matte, *solid_matte, *mask],
+            Self::Relight {
+                input,
+                normals,
+                mask,
+                ..
+            } => vec![*input, *normals, *mask],
+            Self::ObjectRemoval {
+                input,
+                clean_plate,
+                matte,
+                mask,
+                ..
+            } => vec![*input, *clean_plate, *matte, *mask],
         };
         inputs.into_iter().flatten().collect()
     }

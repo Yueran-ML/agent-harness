@@ -1835,28 +1835,29 @@ class Fake:
 
     def photo_selection_copy(self, asking: "Connection", params: dict[str, Any]) -> dict[str, Any]:
         """The selected pixels of a pixel layer of the current version of a photo, or of all
-        below its grade layer (``merged``), as a pixel layer of a new hash that is not added;
-        ``cut`` gives the layer that they are cut from a new hash too, as one step."""
+        below its grade layer (``merged``), as a pixel layer of a new hash that is not added (all
+        of them where nothing is selected, as Layer via Copy of Photoshop takes them); ``cut``
+        gives the layer that they are cut from a new hash too, as one step."""
         self.photo_calls.append(("photo.selection.copy", copy.deepcopy(params)))
         photo = self._photo(params)
         self._revision_held(params)
         look = _current_look(photo)
         selection = look.get("selection")
-        if selection is None:
-            message = f"nothing of photo {photo['id']} is selected"
-            raise RefusedError(-32602, message, {"reason": "selection"})
         merged, cut = params.get("merged") is True, params.get("cut") is True
         if merged == ("layer" in params):
-            message = "copy the pixels of a layer, or those merged: one of the two"
+            message = "a copy names the pixel layer whose selected pixels it takes, or is merged"
             raise RefusedError(-32602, message, {"reason": "layer"})
         source: dict[str, Any] | None = None
         if not merged:
             layers: list[dict[str, Any]] = look.get("layers", [])
             wanted = params["layer"]
             source = next((one for one in layers if one["id"] == wanted), None)
-            if source is None or source["content"].get("kind") != "pixel":
-                message = f"there is no pixel layer {wanted} of photo {photo['id']}"
+            if source is None:
+                message = f"there is no layer {wanted} of photo {photo['id']}"
                 raise RefusedError(-32602, message, {"reason": "missing", "layer": wanted})
+            if source["content"].get("kind") != "pixel":
+                message = f"layer {wanted} is no pixel layer: only its pixels are copied"
+                raise RefusedError(-32602, message, {"reason": "layer"})
         pixels = _hash_of("copied", photo["id"], params.get("layer"), selection)
         made = {"id": "", "content": {"kind": "pixel", "pixels": pixels}}
         answer: dict[str, Any] = {"layer": made}

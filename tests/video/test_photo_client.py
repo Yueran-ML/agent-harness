@@ -314,14 +314,19 @@ async def test_the_pixels_selected_are_copied_into_a_layer_that_is_not_added(
     assert painted["id"] == "y21"
     assert painted["content"]["pixels"] not in (PIXELS, cut["layer"]["content"]["pixels"])
 
-    # Merged, they are of all below the grade layer.
+    # Merged, they are of all below the grade layer; of a photo with nothing selected, all of it.
     merged = await engine.photo_selection_copy("p2", merged=True)
     assert fake.photo_calls[-1][1] == {"photo": "p2", "merged": True}
     assert merged["layer"]["content"]["pixels"] != copied["layer"]["content"]["pixels"]
-    # A photo with nothing selected has nothing to copy.
-    with pytest.raises(EngineError) as nothing:
-        await engine.photo_selection_copy("p1", merged=True)
-    assert nothing.value.code == -32602
+    whole = await engine.photo_selection_copy("p1", merged=True)
+    assert whole["layer"]["content"]["kind"] == "pixel"
+    # A layer that is not there, or is no pixel layer, has nothing to copy.
+    with pytest.raises(EngineError) as missing:
+        await engine.photo_selection_copy("p2", layer="y99")
+    assert missing.value.data == {"reason": "missing", "layer": "y99"}
+    with pytest.raises(EngineError) as graded:
+        await engine.photo_selection_copy("p2", layer="grade")
+    assert (graded.value.code, graded.value.data) == (-32602, {"reason": "layer"})
     assert len(fake.steps) == steps + 1
 
 

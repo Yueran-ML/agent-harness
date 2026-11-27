@@ -8,9 +8,9 @@
 //! - `add_layer` puts a layer at `index` in the layers as they are once it is in, or where a layer
 //!   of its kind goes ([`crate::layers::placement`]); the first layer of a version makes its stack
 //!   of it and the grade layer: `[layer, grade]`, or `[grade, layer]` for an `index` of 1. A layer
-//!   added with an empty id is given `y` and a number from `next_id`; the grade layer is not added.
-//!   Its inverse is `remove_layer` of it, and it is given back as done with the id that it was
-//!   given and the place that it was put at.
+//!   added with an empty id is given `y` and a number from `next_id`; neither the grade layer nor
+//!   a locked layer, which its inverse could not take away, is added. Its inverse is `remove_layer`
+//!   of it, and it is given back as done with the id that it was given and the place it was put at.
 //! - `remove_layer` takes a layer away that is neither the grade layer nor locked. Where the grade
 //!   layer is left alone and shown, the stack is emptied, so that the look is as it was before it
 //!   had layers; where it is hidden, it stays. Its inverse adds the layer back whole where it was,
@@ -63,6 +63,11 @@ pub(super) fn add_layer(
     let (at, mut look) = current(project, photo)?;
     if matches!(layer.content, LayerContent::Grade) || layer.id == GRADE_LAYER {
         return Err(range("layer_kind"));
+    }
+    // A layer is added unlocked: the inverse of adding a locked one, which takes it away, would
+    // be refused.
+    if layer.locked {
+        return Err(range("layer_locked"));
     }
     let mut counter = Counter::of(project);
     if let LayerContent::Adjust { grade } = &mut layer.content {

@@ -1314,6 +1314,21 @@ fn a_locked_layer_keeps_its_mask_opacity_blend_and_content_but_takes_an_analysis
         )
     );
     assert_eq!(layer_of(&project, "p10", &id).opacity, 0.5);
+    // A layer is not added locked: its inverse, which takes it away, would be refused.
+    assert_eq!(
+        refused(
+            &mut project,
+            add(
+                "p10",
+                Layer {
+                    locked: true,
+                    ..new_layer(pixels(3))
+                },
+                None,
+            ),
+        ),
+        range("layer_locked")
+    );
 }
 
 #[test]

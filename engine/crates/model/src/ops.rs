@@ -1556,7 +1556,8 @@ pub enum Op {
     AddLayer {
         /// The photo.
         photo: Id,
-        /// The layer, with an empty id for the engine to give it one; not the grade layer.
+        /// The layer, with an empty id for the engine to give it one; not the grade layer, and
+        /// not locked.
         layer: crate::layers::Layer,
         /// Its place in the layers as they are once it is in.
         #[serde(default)]
@@ -2028,10 +2029,10 @@ pub enum OpError {
     /// grade layer added, taken away or set but for whether it is shown, or a content of another
     /// kind), `layer_opacity`, `layer_transform`, `layer_above_grade` (a layer that is not of
     /// pixels above the grade layer), `layer_unique` (a second beauty or reshape layer),
-    /// `layer_locked` (a locked layer changed or taken away, or the grade of a locked adjustment
-    /// layer changed), `layer_grade` (the grade of a layer that is not an adjustment layer),
-    /// `layer_media` (a version with layers or a selection set to start from another still),
-    /// `smooth`, `beauty`, `reshape` (their settings out of their bounds) and `effects`.
+    /// `layer_locked` (a locked layer changed, taken away or added, or the grade of a locked
+    /// adjustment layer changed), `layer_grade` (the grade of a layer that is not an adjustment
+    /// layer), `layer_media` (a version with layers or a selection set to start from another
+    /// still), `smooth`, `beauty`, `reshape` (their settings out of their bounds) and `effects`.
     #[error("{}", range_message(.what))]
     OutOfRange {
         /// The setting.
@@ -2885,7 +2886,8 @@ fn range_message(what: &str) -> String {
                            layer"
             .into(),
         "layer_locked" => "the layer is locked: its content, mask, opacity and blend are not \
-                           changed, and it is not taken away, until it is unlocked"
+                           changed, and it is not taken away, until it is unlocked; and a layer \
+                           is added unlocked"
             .into(),
         "layer_grade" => "only an adjustment layer has a grade".into(),
         "layer_media" => "a version with layers or a selection starts from the still that their \

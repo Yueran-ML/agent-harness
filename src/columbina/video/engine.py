@@ -56,7 +56,7 @@ from collections.abc import AsyncIterator, Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import IO, Any, Literal, Self, cast
+from typing import IO, Any, Literal, NotRequired, Self, TypedDict, cast
 
 from columbina import programs
 
@@ -68,18 +68,30 @@ __all__ = [
     "UNEXPECTED",
     "UNREACHABLE",
     "UNSTARTED",
+    "AiDevice",
+    "AiModel",
+    "AiModelState",
+    "AiModels",
+    "AiRuntime",
     "AlbumKind",
+    "AnalysedFace",
+    "AnalysedPerson",
     "Applied",
     "AudioCodec",
     "Changed",
     "Changes",
     "Channel",
     "Chroma",
+    "EmptySet",
     "Engine",
     "EngineError",
     "ExchangeFormat",
     "ExchangeSource",
     "KeyAlign",
+    "ListedPhoto",
+    "LookArea",
+    "LookClipped",
+    "LookStats",
     "Lut",
     "LutKind",
     "LutLibrary",
@@ -89,6 +101,16 @@ __all__ = [
     "Normalization",
     "NormalizeMode",
     "Paged",
+    "PhotoAlbum",
+    "PhotoAnalysis",
+    "PhotoFlag",
+    "PhotoJobFinished",
+    "PhotoJobOutcome",
+    "PhotoJobProgress",
+    "PhotoLook",
+    "PhotoSelected",
+    "PhotosPage",
+    "PixelFormat",
     "PresetSettings",
     "Progress",
     "QueueRun",
@@ -100,6 +122,9 @@ __all__ = [
     "RenderQueue",
     "RenderState",
     "Rendering",
+    "ReshapeHints",
+    "SelectMode",
+    "SelectionCopied",
     "SoundAnalysis",
     "Statistics",
     "StillFormat",
@@ -1693,6 +1718,689 @@ class Tracking:
         await self._heard.aclose()
 
 
+# Photos, as the agent reaches them (PROTOCOL.md, "The agent's look at photos", "Selections of
+# photos", "The pixel store of a project", "Jobs on photos", "Beauty of photos", "Inference").
+# Each answer is kept as the engine wrote it, checked against what the protocol says, and typed.
+
+SelectMode = Literal["replace", "add", "subtract", "intersect"]
+"""How what ``photo.select`` selects is put together with the selection that the version has: in
+its place, the more of either, the old where the new leaves it, or the less of the two
+(Photoshop's New, Add, Subtract and Intersect)."""
+
+PixelFormat = Literal["rgba16f", "r8", "rg16f"]
+"""A format of the sets of the pixel store of a project: the pixels of a pixel layer (four half
+floats, premultiplied, linear BT.2020), a mask, a selection or a freeze mask (a byte), or the
+field of a liquify layer (two half floats, a displacement)."""
+
+PhotoFlag = Literal["none", "pick", "reject"]
+"""The flag of a photo."""
+
+PhotoJobOutcome = Literal["done", "cancelled", "failed"]
+"""How a job on a photo ended: what it made is applied only where it is ``done``."""
+
+AiDevice = Literal["cpu", "gpu"]
+"""Where inference runs: on the processor, or on the graphics card through DirectML."""
+
+AiModelState = Literal["missing", "installed", "imported", "corrupt", "unpinned", "partial"]
+"""How the files of a model, or of a runtime, stand on this machine: none there, all there and
+checked, taken in by hand, one of them not what the registry says, one whose SHA-256 is not
+pinned yet (it cannot be downloaded, only taken in by hand), or some of them there."""
+
+_PHOTO_FLAGS: tuple[PhotoFlag, ...] = ("none", "pick", "reject")
+_OUTCOMES: tuple[PhotoJobOutcome, ...] = ("done", "cancelled", "failed")
+_DEVICES: tuple[AiDevice, ...] = ("cpu", "gpu")
+_MODEL_STATES: tuple[AiModelState, ...] = (
+    "missing",
+    "installed",
+    "imported",
+    "corrupt",
+    "unpinned",
+    "partial",
+)
+
+_HASH = re.compile(r"[0-9a-f]{64}")
+"""The form of the hash of a set of the pixel store: 64 lowercase hexadecimal digits."""
+
+
+class PhotoAlbum(TypedDict):
+    """An album of photos of the project, as ``photos.list`` tells it.
+
+    Attributes:
+        id: ``l`` and a number.
+        name: What it is shown by.
+        parent: The album that it is inside; left out (or ``None``) at the top level.
+        photos: Its photos, in the order of its filmstrip.
+    """
+
+    id: str
+    name: str
+    parent: NotRequired[str | None]
+    photos: list[str]
+
+
+class ListedPhoto(TypedDict):
+    """A photo of the project, as ``photos.list`` tells it.
+
+    Attributes:
+        id: ``p`` and a number.
+        media: The still that its current version is drawn from: the version's own, or the
+            photo's.
+        file: The file of that still.
+        width: How wide its current version is as its frame shows it, in output pixels, and
+        height: how high.
+        rating: Its stars, 0 (unrated) to 5.
+        flag: Its flag.
+        label: Its colour label, or ``None``.
+        version: The place of its current version among its versions, from 0, of
+        versions: how many it has.
+        layers: How many layers its current version has, its grade layer not counted.
+        edited: Whether its current version is edited.
+        selection: Whether its current version has a selection.
+    """
+
+    id: str
+    media: str
+    file: str
+    width: int
+    height: int
+    rating: int
+    flag: PhotoFlag
+    label: str | None
+    version: int
+    versions: int
+    layers: int
+    edited: bool
+    selection: bool
+
+
+class PhotosPage(TypedDict):
+    """The albums of the project and a page of its photos, as ``photos.list`` answers them.
+
+    Attributes:
+        albums: Every album of the project, in the order of the tree: each album, then the
+            albums inside it, then the next beside it.
+        photos: The photos of the page, in the order of the project, or of the album asked.
+        total: How many photos there are, of every page.
+        offset: How many were skipped before the first of the page.
+    """
+
+    albums: list[PhotoAlbum]
+    photos: list[ListedPhoto]
+    total: int
+    offset: int
+
+
+class LookArea(TypedDict):
+    """A part of a photo in whole output pixels, the photo as its frame shows it."""
+
+    x: int
+    y: int
+    width: int
+    height: int
+
+
+class LookClipped(TypedDict):
+    """The shares of the pixels of each channel of a look that are clipped.
+
+    Attributes:
+        shadows: To black, of red, green and blue, and
+        highlights: to white.
+    """
+
+    shadows: list[float]
+    highlights: list[float]
+
+
+class LookStats(TypedDict):
+    """The figures of a picture that ``photo.look`` drew, by channel: red, green, then blue.
+
+    Values are from 0 to 1, as the PNG holds them.
+
+    Attributes:
+        min: The least value of each channel,
+        mean: the mean value of each, and
+        max: the most.
+        clipped: The shares of each that are clipped.
+    """
+
+    min: list[float]
+    mean: list[float]
+    max: list[float]
+    clipped: LookClipped
+
+
+class PhotoLook(TypedDict):
+    """A part of a photo as the Photo page shows it, as ``photo.look`` drew it for the agent.
+
+    Attributes:
+        photo: The photo.
+        version: The place of the version drawn among its versions.
+        width: How wide the picture is, in its own pixels, and
+        height: how high.
+        area: What of the photo it shows.
+        scale: How many of its pixels an output pixel was drawn as.
+        bits: The bits of a channel of the PNG.
+        png: The picture, a PNG of R'G'B', in base64 (it is checked to be one).
+        stats: Its figures.
+    """
+
+    photo: str
+    version: int
+    width: int
+    height: int
+    area: LookArea
+    scale: float
+    bits: Literal[16, 8]
+    png: str
+    stats: LookStats
+
+
+class PhotoSelected(TypedDict):
+    """What ``photo.select`` answers.
+
+    Attributes:
+        revision: The revision of the project after it: of its one step, or the revision that
+            was where nothing changed.
+        empty: Whether nothing is selected now: the version then has no selection.
+        bounds: What is selected now lies within: ``[x, y, width, height]`` in output pixels;
+            ``None`` where nothing is.
+    """
+
+    revision: int
+    empty: bool
+    bounds: list[float] | None
+
+
+class SelectionCopied(TypedDict):
+    """What ``photo.selection.copy`` answers.
+
+    Attributes:
+        layer: The new pixel layer, as the project writes a layer, its id empty: it is not
+            added. :func:`columbina.video.edits.add_layer` adds it, to this photo or another.
+        revision: Of a cut, the revision of the step that cleared the pixels from their layer.
+    """
+
+    layer: dict[str, Any]
+    revision: NotRequired[int]
+
+
+class EmptySet(TypedDict):
+    """The empty set of the pixel store that a new pixel or liquify layer, or a mask, starts from.
+
+    Attributes:
+        hash: What it is named by: 64 lowercase hexadecimal digits.
+        width: How many samples wide it is, and
+        height: how high.
+        cell: How many pixels of the picture a sample is, each way: 1, a sample centred on each
+            pixel; or 4, a sample on each corner of cells of 4 pixels (a field of a liquify
+            layer, its freeze mask).
+    """
+
+    hash: str
+    width: int
+    height: int
+    cell: int
+
+
+class PhotoJobProgress(TypedDict):
+    """How far a job on a photo has come, as ``photo.job.progress`` tells it.
+
+    Attributes:
+        job: The job: ``pj`` and a number.
+        photo: The photo that it is on.
+        kind: Its kind: ``subject``, ``merge`` …
+        stage: Where it is: ``queued`` first, then ``reading`` (the picture), ``model`` (running
+            a model), ``faces``, ``people``, ``parts`` (of an analysis), ``filling`` or
+            ``writing``.
+        share: How far it is, from 0 to 1.
+    """
+
+    job: str
+    photo: str
+    kind: str
+    stage: str
+    share: float
+
+
+class PhotoJobFinished(TypedDict):
+    """How a job on a photo ended, as ``photo.job.finished`` tells it.
+
+    Attributes:
+        job: The job: ``pj`` and a number.
+        photo: The photo that it was on.
+        kind: Its kind.
+        outcome: How it ended.
+        revision: The revision of the one step that it made, where it changed the project.
+        reason: Why it failed: ``stale`` (what it read changed meanwhile, and nothing was
+            applied), ``model`` (a model that it needs is not installed), ``too_large``,
+            ``refused`` (the project refused what it made), ``not_yet`` …; ``cancelled`` of one
+            that was cancelled.
+        message: What the engine said of why it failed.
+        result: What it made, by its kind (``{"layer"}``, ``{"empty"}``, ``{"version",
+            "media"}`` …), or of a failure what more there is to say of it (``{"model"}`` of the
+            model that is not installed, ``{"most_factor"}``).
+    """
+
+    job: str
+    photo: str
+    kind: str
+    outcome: PhotoJobOutcome
+    revision: NotRequired[int]
+    reason: NotRequired[str]
+    message: NotRequired[str]
+    result: NotRequired[dict[str, Any] | None]
+
+
+class AnalysedFace(TypedDict):
+    """A face of the analysis of a photo, as ``photo.analysis`` tells it.
+
+    Attributes:
+        id: ``f1`` (the widest), ``f2`` …
+        rect: Where it is: ``[x, y, width, height]`` in output pixels.
+        width: How wide the face is from one side to the other (its F).
+        score: How sure its finding is, from 0 to 1.
+        subject: Whether it is of a subject: at least 0.4 times as wide as the widest face.
+        yaw: How it is turned, in degrees: left or right,
+        pitch: up or down, and
+        roll: about the line of sight.
+    """
+
+    id: str
+    rect: list[float]
+    width: float
+    score: float
+    subject: bool
+    yaw: float
+    pitch: float
+    roll: float
+
+
+class AnalysedPerson(TypedDict):
+    """A person of the analysis of a photo, as ``photo.analysis`` tells it.
+
+    Attributes:
+        id: ``b1`` (the largest), ``b2`` …
+        rect: Where the person is: ``[x, y, width, height]`` in output pixels.
+        score: How sure the finding is, from 0 to 1.
+        band: The rows of the upright picture that the legs of the person are stretched over,
+            ``[y0, y1]``: what a reshape layer that sets ``legs`` or ``person`` writes as its
+            ``band``. Left out (or ``None``) where the legs are not seen.
+    """
+
+    id: str
+    rect: list[float]
+    score: float
+    band: NotRequired[list[float] | None]
+
+
+class ReshapeHints(TypedDict):
+    """What the reshape layer of a version bends and stretches that a user may not want.
+
+    Attributes:
+        bent: How many straight lines of the background the reshaping of the body bends.
+        legs_faces: How many faces of other people lie inside the band of the legs, and are
+            stretched with them.
+    """
+
+    bent: int
+    legs_faces: int
+
+
+class PhotoAnalysis(TypedDict):
+    """The analysis of the faces and the people of a photo, as ``photo.analysis`` answers it.
+
+    It is of the current version of the photo.
+
+    Attributes:
+        photo: The photo.
+        analysed: Whether its picture has an analysis: none is made by ``photo.analysis`` (the
+            job ``analyze`` makes one, and the engine makes one for a beauty or a reshape layer
+            by itself).
+        faces: The faces found, the widest first.
+        people: The people found, the largest first.
+        reshape: Of its reshape layer, what it bends and stretches; left out without one.
+    """
+
+    photo: str
+    analysed: bool
+    faces: list[AnalysedFace]
+    people: list[AnalysedPerson]
+    reshape: NotRequired[ReshapeHints]
+
+
+class AiRuntime(TypedDict):
+    """The runtime of inference (ONNX Runtime), as ``ai.models`` tells it.
+
+    Attributes:
+        available: Whether models can be run now.
+        device: Where they run: on the device loaded, else the one that they would run on.
+        wanted: Where the user wants them run: on the processor unless set. Another runtime
+            than the one loaded is taken at the next start of the engine.
+        loaded: The runtime loaded, ``{"version", "device"}``; ``None`` before one is.
+        cpu: The runtime of the processor that the app ships, ``{"path", "version"}``;
+            ``None`` where it is not there.
+        gpu: The runtime of the card, ``{"installed", "version"}``, downloaded when it is
+            asked for.
+        problem: Why models do not run as wanted, where they do not: ``no_runtime``,
+            ``old_runtime``, ``runtime_failed``, ``gpu_missing``, ``gpu_failed`` or ``restart``.
+        detail: What happened, in words, with the paths and the versions concerned.
+        memory: What the models loaded take, ``{"models"}`` in bytes (estimated), and what the
+            engine takes of the card, ``card`` (``{"used", "budget"}``), where that is known.
+    """
+
+    available: bool
+    device: AiDevice
+    wanted: AiDevice
+    loaded: dict[str, Any] | None
+    cpu: dict[str, Any] | None
+    gpu: dict[str, Any]
+    problem: NotRequired[str]
+    detail: NotRequired[str]
+    memory: dict[str, Any]
+
+
+class AiModel(TypedDict):
+    """A model of the registry of inference, as ``ai.models`` tells it with its state here.
+
+    Attributes:
+        id: What it is known by: ``birefnet_lite``, ``migan`` …
+        version: Its version.
+        title: What it is shown by.
+        purpose: The kinds of the jobs on photos that need it: ``subject``, ``remove`` …;
+            left out where none does, as the registry leaves it out.
+        licence: Its licence.
+        notice: What its card asks to be said of it, where it asks something.
+        source: Where its card is, where the registry says.
+        memory: The bytes that it takes while it is loaded, estimated, where the registry
+            says.
+        files: Its files, each with its ``name``, ``size`` and ``sha256`` (``None`` until they
+            are pinned), ``urls``, ``role`` (``licence`` of a licence that goes with it), where
+            it is (``path``) or is being downloaded (``part``), and its ``state``.
+        state: How its files stand here: ``installed`` and ``imported`` can be run.
+        loaded: Whether it is loaded now, to be run.
+        licence_missing: ``True`` where it was taken in by hand without the files of its
+            licence.
+    """
+
+    id: str
+    version: str
+    title: str
+    purpose: NotRequired[list[str]]
+    licence: str
+    notice: NotRequired[str]
+    source: NotRequired[str]
+    memory: NotRequired[int]
+    files: list[dict[str, Any]]
+    state: AiModelState
+    loaded: bool
+    licence_missing: NotRequired[bool]
+
+
+class AiModels(TypedDict):
+    """The runtime of inference and the models of its registry, as ``ai.models`` answers.
+
+    Attributes:
+        runtime: The runtime, and where it runs.
+        runtimes: The runtimes of the registry that are downloaded when they are asked for (that
+            of DirectML, for the card), each with its ``state`` and its ``files``.
+        models: The models of the registry, each with how it stands here.
+    """
+
+    runtime: AiRuntime
+    runtimes: list[dict[str, Any]]
+    models: list[AiModel]
+
+
+def _is_text(value: object) -> bool:
+    return isinstance(value, str)
+
+
+def _is_whole(value: object) -> bool:
+    return type(value) is int
+
+
+def _is_number(value: object) -> bool:
+    return isinstance(value, (int, float)) and not isinstance(value, bool)
+
+
+def _is_yes(value: object) -> bool:
+    return type(value) is bool
+
+
+def _is_texts(value: object) -> bool:
+    return isinstance(value, list) and all(_is_text(one) for one in cast("list[object]", value))
+
+
+def _is_numbers(value: object) -> bool:
+    return isinstance(value, list) and all(_is_number(one) for one in cast("list[object]", value))
+
+
+def _is_rect(value: object) -> bool:
+    return _is_numbers(value) and len(cast("list[object]", value)) == 4
+
+
+def _is_pair(value: object) -> bool:
+    return _is_numbers(value) and len(cast("list[object]", value)) == 2
+
+
+def _is_object(value: object) -> bool:
+    return isinstance(value, dict)
+
+
+def _is_flag(value: object) -> bool:
+    return value in _PHOTO_FLAGS
+
+
+def _is_device(value: object) -> bool:
+    return value in _DEVICES
+
+
+def _is_bits(value: object) -> bool:
+    return _is_whole(value) and value in (8, 16)
+
+
+def _is_cell(value: object) -> bool:
+    return _is_whole(value) and value in (1, 4)
+
+
+def _is_hash(value: object) -> bool:
+    return isinstance(value, str) and _HASH.fullmatch(value) is not None
+
+
+def _is_state(value: object) -> bool:
+    return value in _MODEL_STATES
+
+
+def _is_outcome(value: object) -> bool:
+    return value in _OUTCOMES
+
+
+def _is_object_or_none(value: object) -> bool:
+    return value is None or isinstance(value, dict)
+
+
+def _is_text_or_none(value: object) -> bool:
+    return value is None or isinstance(value, str)
+
+
+def _is_rect_or_none(value: object) -> bool:
+    return value is None or _is_rect(value)
+
+
+def _is_png(value: object) -> bool:
+    """Whether ``value`` is a PNG in base64."""
+    if not isinstance(value, str):
+        return False
+    try:
+        data = base64.b64decode(value, validate=True)
+    except ValueError:
+        return False
+    return data.startswith(b"\x89PNG\r\n\x1a\n")
+
+
+def _held(said: Mapping[str, Any], method: str, **kinds: Callable[[object], bool]) -> None:
+    """Refuse an answer of ``method`` where a key of ``kinds`` is not there, or is not of its kind.
+
+    Raises:
+        EngineError: It is not what the protocol says.
+    """
+    for key, kind in kinds.items():
+        if key not in said or not kind(said[key]):
+            raise _unexpected(method)
+
+
+def _maybe(said: Mapping[str, Any], method: str, **kinds: Callable[[object], bool]) -> None:
+    """Refuse an answer of ``method`` where a key of ``kinds`` that it writes is not of its kind.
+
+    A key that is left out, or written ``null``, is taken.
+
+    Raises:
+        EngineError: It is not what the protocol says.
+    """
+    for key, kind in kinds.items():
+        if said.get(key) is not None and not kind(said[key]):
+            raise _unexpected(method)
+
+
+def _photos_page(said: dict[str, Any]) -> PhotosPage:
+    """Check the answer of ``photos.list``.
+
+    Raises:
+        EngineError: It is not what the protocol says.
+    """
+    method = "photos.list"
+    _held(said, method, total=_is_whole, offset=_is_whole)
+    for album in _objects(said.get("albums"), method):
+        _held(album, method, id=_is_text, name=_is_text, photos=_is_texts)
+        _maybe(album, method, parent=_is_text)
+    for row in _objects(said.get("photos"), method):
+        _held(row, method, id=_is_text, media=_is_text, file=_is_text, flag=_is_flag)
+        _held(row, method, label=_is_text_or_none, edited=_is_yes, selection=_is_yes)
+        _held(row, method, width=_is_whole, height=_is_whole, rating=_is_whole)
+        _held(row, method, version=_is_whole, versions=_is_whole, layers=_is_whole)
+    return cast("PhotosPage", said)
+
+
+def _photo_look(said: dict[str, Any]) -> PhotoLook:
+    """Check the answer of ``photo.look``.
+
+    Raises:
+        EngineError: It is not what the protocol says, or its PNG is none.
+    """
+    method = "photo.look"
+    _held(said, method, photo=_is_text, version=_is_whole, width=_is_whole, height=_is_whole)
+    _held(said, method, scale=_is_number, bits=_is_bits, png=_is_png, area=_is_object)
+    _held(said["area"], method, x=_is_whole, y=_is_whole, width=_is_whole, height=_is_whole)
+    stats = _object(said.get("stats"), method)
+    _held(stats, method, min=_is_numbers, mean=_is_numbers, max=_is_numbers)
+    clipped = _object(stats.get("clipped"), method)
+    _held(clipped, method, shadows=_is_numbers, highlights=_is_numbers)
+    return cast("PhotoLook", said)
+
+
+def _photo_selected(said: dict[str, Any]) -> PhotoSelected:
+    """Check the answer of ``photo.select``.
+
+    Raises:
+        EngineError: It is not what the protocol says.
+    """
+    _held(said, "photo.select", revision=_is_whole, empty=_is_yes, bounds=_is_rect_or_none)
+    return cast("PhotoSelected", said)
+
+
+def _selection_copied(said: dict[str, Any]) -> SelectionCopied:
+    """Check the answer of ``photo.selection.copy``: a pixel layer, and the revision of a cut.
+
+    Raises:
+        EngineError: It is not what the protocol says.
+    """
+    method = "photo.selection.copy"
+    content = _object(_object(said.get("layer"), method).get("content"), method)
+    if content.get("kind") != "pixel":
+        raise _unexpected(method)
+    _maybe(said, method, revision=_is_whole)
+    return cast("SelectionCopied", said)
+
+
+def _empty_set(said: dict[str, Any]) -> EmptySet:
+    """Check the answer of ``photo.empty``.
+
+    Raises:
+        EngineError: It is not what the protocol says.
+    """
+    method = "photo.empty"
+    _held(said, method, hash=_is_hash, width=_is_whole, height=_is_whole, cell=_is_cell)
+    return cast("EmptySet", said)
+
+
+def _job_progress(params: Mapping[str, Any]) -> PhotoJobProgress | None:
+    """Read ``photo.job.progress``; ``None`` where it is not what the protocol says."""
+    texts = all(_is_text(params.get(key)) for key in ("job", "photo", "kind", "stage"))
+    if not texts or not _is_number(params.get("share")):
+        return None
+    return cast("PhotoJobProgress", dict(params))
+
+
+def _job_finished(params: Mapping[str, Any]) -> PhotoJobFinished | None:
+    """Read ``photo.job.finished``; ``None`` where it is not what the protocol says."""
+    texts = all(_is_text(params.get(key)) for key in ("job", "photo", "kind"))
+    if not texts or not _is_outcome(params.get("outcome")):
+        return None
+    for key, kind in (
+        ("revision", _is_whole),
+        ("reason", _is_text),
+        ("message", _is_text),
+        ("result", _is_object),
+    ):
+        if params.get(key) is not None and not kind(params[key]):
+            return None
+    return cast("PhotoJobFinished", dict(params))
+
+
+def _photo_analysis(said: dict[str, Any]) -> PhotoAnalysis:
+    """Check the answer of ``photo.analysis``.
+
+    Raises:
+        EngineError: It is not what the protocol says.
+    """
+    method = "photo.analysis"
+    _held(said, method, photo=_is_text, analysed=_is_yes)
+    for face in _objects(said.get("faces"), method):
+        _held(face, method, id=_is_text, rect=_is_rect, subject=_is_yes)
+        _held(face, method, width=_is_number, score=_is_number)
+        _held(face, method, yaw=_is_number, pitch=_is_number, roll=_is_number)
+    for person in _objects(said.get("people"), method):
+        _held(person, method, id=_is_text, rect=_is_rect, score=_is_number)
+        _maybe(person, method, band=_is_pair)
+    if said.get("reshape") is not None:
+        _held(_object(said["reshape"], method), method, bent=_is_whole, legs_faces=_is_whole)
+    return cast("PhotoAnalysis", said)
+
+
+def _ai_models(said: dict[str, Any]) -> AiModels:
+    """Check the answer of ``ai.models``.
+
+    Raises:
+        EngineError: It is not what the protocol says.
+    """
+    method = "ai.models"
+    runtime = _object(said.get("runtime"), method)
+    _held(runtime, method, available=_is_yes, device=_is_device, wanted=_is_device)
+    _held(runtime, method, loaded=_is_object_or_none, cpu=_is_object_or_none)
+    _held(runtime, method, gpu=_is_object, memory=_is_object)
+    _maybe(runtime, method, problem=_is_text, detail=_is_text)
+    for entry in _objects(said.get("runtimes"), method):
+        _held(entry, method, id=_is_text, state=_is_state)
+        _ = _objects(entry.get("files"), method)
+    for model in _objects(said.get("models"), method):
+        _held(model, method, id=_is_text, version=_is_text, title=_is_text)
+        _held(model, method, state=_is_state, loaded=_is_yes)
+        _ = _objects(model.get("files"), method)
+        # The registry leaves out a purpose of none, and a source or a memory that it lacks.
+        _maybe(model, method, purpose=_is_texts, licence_missing=_is_yes)
+    return cast("AiModels", said)
+
+
 def program_of(configured: str | None, search: str, outside: Sequence[Path]) -> str | None:
     """Where the engine is: the configured path, COLUMBINA_ENGINE, or the search path.
 
@@ -2138,6 +2846,7 @@ class Engine:
         self._session = 0
         self._sound_cache: dict[str, tuple[int, dict[str, Any]]] = {}
         self._sound_received = 0
+        self._photo_jobs: dict[str, PhotoJobProgress] = {}
         self._next_id = 0
         self._fetching = False
         self._closed = False
@@ -3877,6 +4586,375 @@ class Engine:
             raise
         return Tracking(self, answer, heard)
 
+    # Photos (PROTOCOL.md, "The agent's look at photos", "Selections of photos", "The pixel store
+    # of a project", "Jobs on photos", "Beauty of photos") and the models of "Inference"
+
+    @property
+    def photo_jobs(self) -> dict[str, PhotoJobProgress]:
+        """The jobs on photos that this client asked and that have not ended, by their ids.
+
+        Each is as ``photo.job.progress`` told it last. The engine tells a job to the connection
+        that asked it alone, and cancels the jobs of a connection that ends: a connection that
+        was lost or closed leaves none.
+        """
+        return dict(self._photo_jobs)
+
+    async def photos_list(
+        self, *, album: str | None = None, offset: int = 0, limit: int | None = None
+    ) -> PhotosPage:
+        """Return every album of the project, and a page of its photos.
+
+        Args:
+            album: Only the photos of this album, in its order; every photo of the project, in
+                its order, where none is named.
+            offset: How many photos are skipped.
+            limit: How many a page holds at most: the engine's 100 where it is left out, and
+                never more than 500.
+
+        Raises:
+            EngineError: The engine refused the params, as of an album that is not there
+                (``-32602``), or answered what the protocol does not say.
+        """
+        method = "photos.list"
+        params: dict[str, Any] = {}
+        if album is not None:
+            params["album"] = album
+        if offset:
+            params["offset"] = offset
+        if limit is not None:
+            params["limit"] = limit
+        return _photos_page(await self._call(method, params or None))
+
+    async def photo_look(
+        self,
+        photo: str,
+        *,
+        area: Mapping[str, int] | None = None,
+        scale: float | None = None,
+        bits: int | None = None,
+        version: int | None = None,
+    ) -> PhotoLook:
+        """Return a part of a photo as the Photo page shows it, drawn for the agent to look at.
+
+        The version is drawn as it is shown, with its layers, its grade, its effects and its
+        frame, through the output transform of the project, at most 2048 by 2048 pixels, as a
+        PNG of 16 bits a channel unless ``bits`` is 8, with its figures (``PROTOCOL.md``, The
+        agent's look at photos). A picture that is too large for a model is asked for again with
+        ``bits`` 8, then with ``scale`` halved: this client holds no decoder of PNG.
+
+        Args:
+            photo: The photo.
+            area: What of it is drawn: ``{"x", "y", "width", "height"}`` in whole output pixels,
+                the photo as its frame shows it (:class:`LookArea`); all of it where none is
+                given.
+            scale: How many pixels of the picture an output pixel is drawn as: 1 with an area,
+                else the whole photo fitted to 1024, where none is given.
+            bits: The bits of a channel of the PNG: 16 or 8 (the engine refuses others, as
+                ``bits``); 16 where none is given.
+            version: The place of the version drawn among the versions of the photo; the
+                current one where none is given.
+
+        Raises:
+            EngineError: The photo, the version, the area, the scale or the bits are refused
+                (``-32602``), the photo could not be drawn, or the engine answered what the
+                protocol does not say.
+        """
+        method = "photo.look"
+        params: dict[str, Any] = {"photo": photo}
+        if area is not None:
+            params["area"] = dict(area)
+        if scale is not None:
+            params["scale"] = scale
+        if bits is not None:
+            params["bits"] = bits
+        if version is not None:
+            params["version"] = version
+        return _photo_look(await self._call(method, params))
+
+    async def photo_select(
+        self,
+        photo: str,
+        shape: Mapping[str, Any],
+        *,
+        mode: SelectMode | None = None,
+        feather: float | None = None,
+        antialias: bool | None = None,
+        revision: int | None = None,
+        session: int | None = None,
+    ) -> PhotoSelected:
+        """Select of the current version of a photo, as one step of the history of the project.
+
+        ``shape`` is what is selected, by its ``kind``, in output pixels where it has
+        coordinates (``PROTOCOL.md``, Selections of photos): ``rect`` and ``ellipse`` (``x``,
+        ``y``, ``width``, ``height``), ``polygon`` (``points``), ``wand`` (``x``, ``y`` and its
+        ``tolerance``, ``contiguous``, ``all_layers``, ``layer``), ``range`` (the ``qualifier``
+        of a corrector), ``all``, ``none``, ``invert``, ``layer`` (the ``mask`` of a layer, or
+        the ``alpha`` of a pixel layer) and ``modify`` (``by`` ``expand``, ``contract``,
+        ``feather`` or ``smooth``, ``px``). It is put together with the selection that the
+        version has by ``mode``. A selection of nothing is none; where the selection is as it
+        was, no step is made.
+
+        Args:
+            photo: The photo.
+            shape: What is selected.
+            mode: How it is put together with the selection there is: in its place where none
+                is given.
+            feather: How many pixels its edge is feathered by; none where it is not given.
+            antialias: Whether its edge is anti-aliased; it is where this is not given.
+            revision: The revision of the project that it is asked at, which the engine holds
+                it to.
+            session: The :attr:`session` that ``revision`` was read in; as with :meth:`apply`,
+                a new engine refuses the request before it is sent.
+
+        Raises:
+            EngineError: The photo or the shape is refused (``-32602``), the project is no
+                longer at ``revision``, or the engine answered what the protocol does not say.
+        """
+        method = "photo.select"
+        params: dict[str, Any] = {"photo": photo, "shape": dict(shape)}
+        if mode is not None:
+            params["mode"] = mode
+        if feather is not None:
+            params["feather"] = feather
+        if antialias is not None:
+            params["antialias"] = antialias
+        if revision is not None:
+            params["revision"] = revision
+        return _photo_selected(await self._photo_call(method, params, session))
+
+    async def photo_selection_copy(
+        self,
+        photo: str,
+        *,
+        layer: str | None = None,
+        merged: bool = False,
+        cut: bool = False,
+        revision: int | None = None,
+        session: int | None = None,
+    ) -> SelectionCopied:
+        """Copy the selected pixels of a photo into a new pixel layer, which is not added.
+
+        The pixels are those of the pixel layer ``layer`` of its current version, or, where
+        ``merged``, those of its picture and the layers below its grade layer put together, as
+        far as its selection takes them; the tiles of the new layer are written. Layer via Copy
+        adds it with :func:`columbina.video.edits.add_layer`; a paste adds it to another photo.
+
+        Args:
+            photo: The photo.
+            layer: The pixel layer whose pixels are copied.
+            merged: Whether what the layers below the grade layer make together is copied.
+            cut: Whether the pixels copied are cleared from ``layer`` too, as one step.
+            revision: The revision of the project that it is asked at, which the engine holds
+                it to.
+            session: The :attr:`session` that ``revision`` was read in; as with :meth:`apply`,
+                a new engine refuses the request before it is sent.
+
+        Raises:
+            EngineError: The photo, the layer or what is selected is refused (``-32602``), the
+                project is no longer at ``revision``, or the engine answered what the protocol
+                does not say.
+        """
+        method = "photo.selection.copy"
+        params: dict[str, Any] = {"photo": photo}
+        if layer is not None:
+            params["layer"] = layer
+        if merged:
+            params["merged"] = True
+        if cut:
+            params["cut"] = True
+        if revision is not None:
+            params["revision"] = revision
+        return _selection_copied(await self._photo_call(method, params, session))
+
+    async def photo_empty(
+        self,
+        photo: str,
+        format: PixelFormat,
+        cell: Literal[1, 4] | None = None,
+        fill: Literal[0, 255] | None = None,
+    ) -> EmptySet:
+        """Have the engine write the empty set that a new layer, or a mask, starts from.
+
+        It is of the picture of the current version of ``photo``, of ``format``: of a pixel
+        layer (``rgba16f``) and of a mask (``r8``), of the size of the picture, a sample a pixel
+        (``cell`` 1); of the field of a liquify layer (``rg16f``) and of its freeze mask (``r8``
+        of ``cell`` 4), a sample on each corner of cells of 4 pixels of the picture. Its hash
+        is then given to :func:`columbina.video.edits.pixel_layer`,
+        :func:`~columbina.video.edits.liquify_layer` or :func:`~columbina.video.edits.layer_mask`
+        in an ``add_layer`` or a ``set_layer``, which is the step.
+
+        Args:
+            photo: The photo.
+            format: The format of its samples.
+            cell: How many pixels of the picture a sample is, each way: 1 or 4; that of the
+                format where it is not given.
+            fill: The value of every sample of a set of ``r8``: 255 shows all of a layer
+                (Reveal All), 0 hides it; 0 where it is not given.
+
+        Raises:
+            EngineError: The photo, the format, the cell or the fill is refused (``-32602``),
+                or the engine answered what the protocol does not say.
+        """
+        method = "photo.empty"
+        params: dict[str, Any] = {"photo": photo, "format": format}
+        if cell is not None:
+            params["cell"] = cell
+        if fill is not None:
+            params["fill"] = fill
+        return _empty_set(await self._call(method, params))
+
+    async def photo_job(
+        self,
+        photo: str,
+        job: Mapping[str, Any],
+        *,
+        name: str | None = None,
+        revision: int | None = None,
+        session: int | None = None,
+        told: Callable[[PhotoJobProgress], object] | None = None,
+    ) -> PhotoJobFinished:
+        """Have the engine run a job on a photo, and wait for it to end.
+
+        ``job`` is the job, by its ``kind``, with its fields (``PROTOCOL.md``, Jobs on photos):
+        ``merge`` and ``flatten`` of layers; ``fill`` (content-aware) and ``remove`` (by AI) of
+        what is selected; the selections by AI ``subject``, ``people``, ``object`` and ``sky``;
+        ``upscale`` (Super Resolution); ``analyze`` (the faces and the people); ``beauty``,
+        ``skin`` and ``blemishes``; and ``upright``. The engine runs its jobs one at a time, in
+        the order asked; what a job makes is applied as it ends, as one step, once it checked
+        that what it read is as it was. What the engine tells of the job is followed from before
+        it is asked for. A caller that gives up has the job cancelled, and then nothing of it is
+        applied.
+
+        Args:
+            photo: The photo.
+            job: The job.
+            name: The name of a layer that it makes, in the language of the user.
+            revision: The revision of the project that it is asked at, which the engine holds
+                it to.
+            session: The :attr:`session` that ``revision`` was read in; as with :meth:`apply`,
+                a new engine refuses the request before it is sent.
+            told: What is called with each ``photo.job.progress`` of the job, as it comes.
+
+        Returns:
+            How it ended, as ``photo.job.finished`` told it. A job that failed (``stale``, or
+            ``model`` with the model that is not installed in ``result``) or was cancelled is
+            returned too: its ``outcome`` says so.
+
+        Raises:
+            EngineError: The engine refused the job, or the connection was lost or closed
+                before the job ended: the engine cancels the jobs of a connection that ends.
+        """
+        method = "photo.job"
+        params: dict[str, Any] = {"photo": photo, "job": dict(job)}
+        if revision is not None:
+            params["revision"] = revision
+        if name is not None:
+            params["name"] = name
+        heard = self.changes()
+        try:
+            wire = await self._ensure()
+            self._fresh(session)
+            number, asked = self._sent(wire, method, params)
+            try:
+                # Shielded as a render's answer is: a caller that gives up before the job is
+                # named still has it cancelled.
+                answer: object = await asyncio.shield(asked.answer)
+            except asyncio.CancelledError:
+                await self._stopped(asked.answer, "photo.job.cancel")
+                raise
+            finally:
+                self._asked.pop(number, None)
+            said = cast("dict[str, Any]", answer) if isinstance(answer, dict) else {}
+            ran = said.get("job")
+            if not isinstance(ran, str):
+                raise EngineError(f"the engine answered {method} with no job", code=UNEXPECTED)
+            return await self._photo_job_ended(heard, ran, told)
+        finally:
+            await heard.aclose()
+
+    async def photo_job_cancel(self, job: str) -> None:
+        """Ask the engine to cancel a job on a photo: it ends ``cancelled``, nothing applied.
+
+        Raises:
+            EngineError: The engine refused, as for a job that it does not know.
+        """
+        await self._call("photo.job.cancel", {"job": job})
+
+    async def photo_analysis(self, photo: str) -> PhotoAnalysis:
+        """Return the analysis of the faces and the people of the current version of a photo.
+
+        It is the analysis kept of its picture, read in output pixels: none is made here
+        (``analysed`` is false where there is none; the job ``analyze`` makes one).
+
+        Raises:
+            EngineError: The photo is not there (``-32602``), or the engine answered what the
+                protocol does not say.
+        """
+        method = "photo.analysis"
+        return _photo_analysis(await self._call(method, {"photo": photo}))
+
+    async def ai_models(self) -> AiModels:
+        """Return the runtime of inference and the models of its registry, as they stand here.
+
+        Raises:
+            EngineError: The engine answered what the protocol does not say.
+        """
+        method = "ai.models"
+        return _ai_models(await self._call(method))
+
+    async def _photo_job_ended(
+        self, heard: Changes, job: str, told: Callable[[PhotoJobProgress], object] | None
+    ) -> PhotoJobFinished:
+        """Follow a job on a photo until it ends, and cancel it where the wait is given up on.
+
+        Raises:
+            EngineError: The connection was lost or closed first, or the end of the job is not
+                what the protocol says.
+        """
+        try:
+            async for news in heard:
+                if news.params.get("job") != job:
+                    continue
+                if news.method == "photo.job.progress":
+                    progress = _job_progress(news.params)
+                    if progress is not None and told is not None:
+                        told(progress)
+                elif news.method == "photo.job.finished":
+                    finished = _job_finished(news.params)
+                    if finished is None:
+                        raise _unexpected("photo.job.finished")
+                    return finished
+        except asyncio.CancelledError:
+            with contextlib.suppress(EngineError, TimeoutError):
+                async with asyncio.timeout(_STOP_SECONDS):
+                    await self.photo_job_cancel(job)
+            raise
+        raise EngineError(
+            f"the connection to the engine was closed before the job {job} ended",
+            code=UNREACHABLE,
+        )
+
+    async def _photo_call(
+        self, method: str, params: Mapping[str, Any], session: int | None
+    ) -> dict[str, Any]:
+        """Ask ``method``, refused here as :meth:`apply` refuses a revision of another session."""
+        wire = await self._ensure()
+        self._fresh(session)
+        return await self._asked_on(wire, method, params)
+
+    def _fresh(self, session: int | None) -> None:
+        """Refuse, as the engine refuses a stale revision, what was read in another session.
+
+        Raises:
+            EngineError: ``session`` is given, and the engine was greeted again since.
+        """
+        if session not in (None, self._session):
+            raise EngineError(
+                "the engine was started again since the project was read; read it again",
+                code=-32001,
+                data={"reason": "stale_revision", "session": self._session},
+            )
+
     async def _stopped(
         self, answer: "asyncio.Future[object]", cancel: str = "render.cancel"
     ) -> None:
@@ -3884,7 +4962,7 @@ class Engine:
 
         ``cancel`` is the method that cancels it: ``render.cancel`` for a render,
         ``audio.cancel`` for an analysis of sound, ``track.stop`` for a track, ``sync.cancel``
-        for a sync by sound.
+        for a sync by sound, ``photo.job.cancel`` for a job on a photo.
 
         This waits for the answer a while, and fails silently: the caller is cancelled already.
         """
@@ -4101,6 +5179,7 @@ class Engine:
         wire, self._wire = self._wire, None
         self._sound_cache.clear()
         self._sound_received = 0
+        self._photo_jobs.clear()
         if wire is not None:
             wire.close()
 
@@ -4211,6 +5290,13 @@ class Engine:
             self._revision = revision
             if isinstance(next_id, int):
                 self._next_id = next_id
+        elif method == "photo.job.progress":
+            # A job on a photo that this client asked: the engine tells one to its asker alone.
+            progress = _job_progress(params)
+            if progress is not None:
+                self._photo_jobs[progress["job"]] = progress
+        elif method == "photo.job.finished":
+            self._photo_jobs.pop(str(params.get("job")), None)
         sound_order = 0
         if method == "audio.analysis" and params.get("state") == "done":
             self._sound_received += 1
@@ -4232,6 +5318,8 @@ class Engine:
         self._fetching = False
         self._sound_cache.clear()
         self._sound_received = 0
+        # The engine cancels the jobs of a connection that ends.
+        self._photo_jobs.clear()
         self._failed(error)
         self._tell(error)
 

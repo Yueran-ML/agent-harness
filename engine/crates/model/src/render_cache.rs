@@ -16,10 +16,17 @@
 //!   written in (lossless, as drawn to the bit; or lossy, in 10 bits, for the player only), and
 //!   the three things that User mode caches of itself (transitions, composites, Fusion effects).
 //!
-//! A mark decides no pixel: a clip draws the same whether it is cached or not, and a key of the
-//! cache does not have the marks in it. They are kept in the project, and set by operations
-//! that are undone as any other, so that they go with a clip when it is cut, copied or moved,
-//! and the entries that they asked for are asked for again when the project is opened again.
+//! A mark decides no pixel but in one case ([`held`], RC16). A clip of Optical Flow or of camera
+//! raw that has no composition, and that its stabilizer does not move, has no picture of its
+//! source drawn by itself for the cache to keep: where its mark asks for it to be cached (On, or
+//! Auto in Smart mode) and the mode is not Off, it is drawn through an intermediate picture of
+//! its source, in preview and export alike, whether a picture of it is in the cache or not, and
+//! the key of each of its frames says so. That picture is a little apart from the clip drawn
+//! directly (studio6 plan §9 Q35 accepted it). Every other clip draws the same whether it is
+//! cached or not, and no key of the cache has its marks in it. They are kept in the project,
+//! and set by operations that are undone as any other, so that they go with a clip when it is
+//! cut, copied or moved, and the entries that they asked for are asked for again when the
+//! project is opened again.
 //!
 //! Nothing is written where it is as it was before them: a clip that is not marked, and a
 //! project whose settings are the defaults, are written as they were, to the byte. What the
@@ -28,6 +35,10 @@
 //! of the studio and told to the engine.
 
 use serde::{Deserialize, Serialize};
+
+use crate::color::DEVELOPED_RAW_CODECS;
+use crate::project::{Clip, Media, Project};
+use crate::retime::RetimeProcess;
 
 /// How a clip asks for the cache of its picture before its grade: as the mode of the project
 /// has it, always, or never (Render Cache Fusion Output).
@@ -194,6 +205,59 @@ impl CacheSettings {
     }
 }
 
+/// Whether `clip` of `project` is drawn through an intermediate picture of its source (RC16):
+/// the project's cache mode is not Off; the clip's `cache.fusion_output` mark is not Off, and in
+/// User mode it is On (Auto caches heavy clips in Smart mode only); the clip has no composition
+/// and its stabilizer does not move it; and either its retime process is Optical Flow, or its
+/// media is camera raw by what the project holds of it alone ([`is_camera_raw`]), never by the
+/// plugins installed.
+///
+/// So the route is one function of the model, which `resolve` draws by and the keys of the
+/// render cache have in them, the same in every engine, and never whether a picture of the clip
+/// is in the cache: preview and export draw such a clip alike, from the cache or not. Frame
+/// Blend is not routed: it mixes two decoded pictures, which Smart mode does not count heavy. A
+/// stabilizer moves nothing where it has measured nothing ([`crate::stabilize::transform_of`]
+/// gives no transform then); one that has measured the clip may move it at a frame, which then
+/// has the composition of the stabilizer as it always had, and the clip is not held.
+#[must_use]
+pub fn held(project: &Project, clip: &Clip) -> bool {
+    clip.media()
+        .and_then(|id| project.media.iter().find(|media| media.id == *id))
+        .is_some_and(|media| held_with(project.cache, clip, media))
+}
+
+/// [`held`] of `clip`, cut from `media`, of a project whose cache has the settings `settings`:
+/// for whoever has found the media of the clip already. False of a clip that is not cut from
+/// `media`.
+#[must_use]
+pub fn held_with(settings: CacheSettings, clip: &Clip, media: &Media) -> bool {
+    // As the mode and the mark have a clip cached that has no composition and that Smart mode
+    // finds heavy. Were only the clips marked On to be routed (the photo tiers spec, Q5), this
+    // is the line that would say so.
+    let asked = settings.caches_fusion_output(clip.cache.fusion_output, false, true);
+    let unmoved = clip
+        .stabilize
+        .as_ref()
+        .is_none_or(|stabilize| stabilize.analysis.is_none());
+    let heavy = clip.retime_process == RetimeProcess::OpticalFlow || is_camera_raw(media);
+    asked && clip.fusion.is_none() && unmoved && heavy && clip.media() == Some(&media.id)
+}
+
+/// Whether `media` is camera raw by what the project holds of it alone: a source of camera raw
+/// read it when it was taken in (`read_by`), or its facts say a format that the engine develops
+/// itself, `ProRes` RAW, `CinemaDNG` or a raw file of a camera that `LibRaw` reads (the codecs
+/// of [`DEVELOPED_RAW_CODECS`]). Never by the plugins installed, so that a clip of it is routed
+/// alike in every engine.
+#[must_use]
+pub fn is_camera_raw(media: &Media) -> bool {
+    media.read_by.is_some()
+        || media
+            .facts
+            .video
+            .as_ref()
+            .is_some_and(|video| DEVELOPED_RAW_CODECS.contains(&video.codec.as_str()))
+}
+
 #[allow(
     clippy::trivially_copy_pass_by_ref,
     reason = "serde's skip_serializing_if passes the field by reference"
@@ -212,4 +276,165 @@ const fn is_true(value: &bool) -> bool {
 
 const fn yes() -> bool {
     true
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeMap;
+
+    use super::*;
+    use crate::fusion::Composition;
+    use crate::project::{Rgba, Source};
+    use crate::stabilize::{Analysis, Method, Stabilize};
+    use crate::time::Time;
+
+    /// The clip of picture of the sample, `c1`, to be changed.
+    fn c1(project: &mut Project) -> &mut Clip {
+        &mut project.timelines[0].tracks[0].clips[0]
+    }
+
+    /// Whether `c1` of `project` is held.
+    fn c1_held(project: &Project) -> bool {
+        held(project, &project.timelines[0].tracks[0].clips[0])
+    }
+
+    /// The sample, its clip `c1` retimed by Optical Flow.
+    fn flowing() -> Project {
+        let mut project = Project::sample();
+        c1(&mut project).retime_process = RetimeProcess::OpticalFlow;
+        project
+    }
+
+    /// The sample, its media read by a plugin of camera raw when it was taken in.
+    fn of_camera_raw() -> Project {
+        let mut project = Project::sample();
+        project.media[0].read_by = Some("blackmagic-raw".into());
+        project
+    }
+
+    #[test]
+    fn optical_flow_and_camera_raw_without_a_composition_are_held_in_a_project_as_it_is_at_first() {
+        // Smart mode and the mark Auto, as every project and clip are until they are set.
+        assert!(c1_held(&flowing()));
+        assert!(c1_held(&of_camera_raw()));
+        // A clip that shows its media as it is, at its speed, is not.
+        assert!(!c1_held(&Project::sample()));
+    }
+
+    #[test]
+    fn nothing_is_held_with_the_cache_off_nor_of_a_clip_marked_off() {
+        for mut project in [flowing(), of_camera_raw()] {
+            project.cache.mode = CacheMode::Off;
+            for mark in [Mark::Auto, Mark::On, Mark::Off] {
+                c1(&mut project).cache.fusion_output = mark;
+                assert!(!c1_held(&project), "{mark:?} with the cache off");
+            }
+            for mode in [CacheMode::Smart, CacheMode::User] {
+                project.cache.mode = mode;
+                assert!(!c1_held(&project), "marked Off in {mode:?} mode");
+            }
+        }
+    }
+
+    #[test]
+    fn in_user_mode_a_clip_is_held_only_where_it_is_marked_on_and_in_smart_mode_unless_it_is_off() {
+        let mut project = flowing();
+        project.cache.mode = CacheMode::User;
+        assert!(!c1_held(&project), "Auto in User mode");
+        // Whatever User mode caches of itself: the clip has no composition.
+        for fusion_effects in [true, false] {
+            project.cache.user_fusion_effects = fusion_effects;
+            assert!(!c1_held(&project), "{fusion_effects}");
+        }
+        c1(&mut project).cache.fusion_output = Mark::On;
+        assert!(c1_held(&project), "On in User mode");
+        project.cache.mode = CacheMode::Smart;
+        assert!(c1_held(&project), "On in Smart mode");
+    }
+
+    #[test]
+    fn a_clip_with_a_composition_or_whose_stabilizer_measured_it_is_not_held() {
+        let mut composed = flowing();
+        c1(&mut composed).fusion = Some(Composition::default());
+        assert!(!c1_held(&composed));
+        // A stabilizer that has measured the clip may move it, and where it does the clip is
+        // drawn through the composition of the stabilizer, as it always was.
+        let path = BTreeMap::from([(0, [0.0, 0.0, 1.0, 0.0, 1.0, 0.0, 0.0, 0.0])]);
+        let mut measured = flowing();
+        c1(&mut measured).stabilize = Some(Stabilize {
+            analysis: Some(Analysis::new(Method::Similarity, [640, 360], path)),
+            ..Stabilize::default()
+        });
+        assert!(!c1_held(&measured));
+        // One that has measured nothing moves nothing.
+        let mut unmeasured = flowing();
+        c1(&mut unmeasured).stabilize = Some(Stabilize::default());
+        assert!(c1_held(&unmeasured));
+    }
+
+    #[test]
+    fn a_clip_retimed_by_frame_blend_or_nearest_is_not_held() {
+        for process in [RetimeProcess::FrameBlend, RetimeProcess::Nearest] {
+            let mut project = Project::sample();
+            c1(&mut project).retime_process = process;
+            assert!(!c1_held(&project), "{process:?}");
+        }
+    }
+
+    #[test]
+    fn camera_raw_is_told_by_the_source_that_read_it_or_by_a_format_that_the_engine_develops() {
+        for codec in ["prores_raw", "cinemadng", "camera_raw"] {
+            let mut project = Project::sample();
+            project.media[0].facts.video.as_mut().unwrap().codec = codec.into();
+            assert!(is_camera_raw(&project.media[0]), "{codec}");
+            assert!(c1_held(&project), "{codec}");
+        }
+        // A format that a plugin develops is told by the plugin that read it, which the project
+        // holds; what libav decodes is no camera raw.
+        for codec in ["braw", "h264", "prores"] {
+            let mut project = Project::sample();
+            project.media[0].facts.video.as_mut().unwrap().codec = codec.into();
+            assert!(!is_camera_raw(&project.media[0]), "{codec}");
+            assert!(!c1_held(&project), "{codec}");
+        }
+        assert!(is_camera_raw(&of_camera_raw().media[0]));
+    }
+
+    #[test]
+    fn a_clip_that_is_not_cut_from_media_of_the_project_is_not_held() {
+        let mut project = flowing();
+        let mut colour = Clip::new(
+            "k9",
+            Source::Color {
+                color: Rgba([0, 0, 0, 255]),
+            },
+            0,
+            10,
+        );
+        colour.retime_process = RetimeProcess::OpticalFlow;
+        assert!(!held(&project, &colour));
+        let from = Time {
+            ticks: 0,
+            scale: 25600,
+        };
+        let mut nested = Clip::of_nested("n9", "t1", "V1", from, 0, 10);
+        nested.retime_process = RetimeProcess::OpticalFlow;
+        assert!(!held(&project, &nested));
+        // Of media that the project has not.
+        project.media.clear();
+        assert!(!c1_held(&project));
+    }
+
+    #[test]
+    fn held_with_the_settings_of_the_project_and_the_media_found_is_held() {
+        for project in [flowing(), of_camera_raw(), Project::sample()] {
+            let clip: &Clip = &project.timelines[0].tracks[0].clips[0];
+            let media: &Media = &project.media[0];
+            assert_eq!(held_with(project.cache, clip, media), held(&project, clip));
+            // Of other media than its own, never.
+            let mut other = media.clone();
+            other.id = "m9".into();
+            assert!(!held_with(project.cache, clip, &other));
+        }
+    }
 }

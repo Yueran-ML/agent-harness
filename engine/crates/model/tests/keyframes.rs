@@ -427,7 +427,9 @@ fn copy(project: &mut Project, from: &str, to: Target, keyframes: Option<Align>)
             .unwrap()
             .pre
             .clone(),
-        Target::PostClip { .. } | Target::Photo { .. } => unreachable!("not copied to"),
+        Target::PostClip { .. } | Target::Photo { .. } | Target::Layer { .. } => {
+            unreachable!("not copied to")
+        }
     }
 }
 

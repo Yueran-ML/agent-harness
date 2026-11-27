@@ -1,6 +1,8 @@
+import { createHash } from 'node:crypto';
 import { EventEmitter } from 'node:events';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
+import { Writable } from 'node:stream';
 import { StringDecoder } from 'node:string_decoder';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { runInNewContext } from 'node:vm';
@@ -19,6 +21,9 @@ const source = readFileSync(mainPath, 'utf8');
 const themesPath = fileURLToPath(new URL('../electron/themes.cjs', import.meta.url));
 const themesSource = readFileSync(themesPath, 'utf8');
 const themesFolder = path.resolve('/columbina-test/userData/themes');
+// The downloads of the AI models are the shell's own part too, over a disk and a network that the tests hold.
+const modelsPath = fileURLToPath(new URL('../electron/models.cjs', import.meta.url));
+const modelsSource = readFileSync(modelsPath, 'utf8');
 
 const preferencesFile = path.resolve('/columbina-test/userData/preferences.json');
 const logFile = path.resolve('/columbina-test/logs/columbina-service.log');
@@ -457,6 +462,45 @@ async function shellHarness(kept?: string, env: Record<string, string> = {}, sys
     module: themesModule, exports: themesModule.exports, setTimeout, clearTimeout,
   }, { filename: themesPath });
   modules['./themes.cjs'] = themesModule.exports;
+  // The downloads of the AI models: what each file of the folder of AI holds, by its path, and the filter that the session of the
+  // downloads was given for its requests, once it is made. A part is written as it comes and is on the disk once it is ended.
+  type RequestFilter = (details: { url: string }, callback: (answer: { cancel: boolean }) => void) => void;
+  const modelDisk = new Map<string, Buffer>();
+  const modelRequests: { filter: RequestFilter | null } = { filter: null };
+  const modelSession = {
+    fromPartition: vi.fn((name: string) => {
+      partitions.push(name);
+      return { fetch: net.fetch, webRequest: { onBeforeRequest: vi.fn((filter: RequestFilter) => { modelRequests.filter = filter; }) } };
+    }),
+  };
+  const modelStreams = {
+    createWriteStream: vi.fn((file: string) => {
+      const chunks: Buffer[] = [];
+      return new Writable({
+        write(chunk: Buffer, _encoding, done) { chunks.push(Buffer.from(chunk)); done(); },
+        final(done) { modelDisk.set(path.resolve(file), Buffer.concat(chunks)); done(); },
+      });
+    }),
+  };
+  const modelFiles = {
+    mkdir: vi.fn(async (_folder: string, _options?: unknown) => undefined),
+    rename: vi.fn(async (from: string, to: string) => {
+      const bytes = modelDisk.get(path.resolve(from));
+      if (bytes === undefined) throw missing(from);
+      modelDisk.delete(path.resolve(from));
+      modelDisk.set(path.resolve(to), bytes);
+    }),
+    rm: vi.fn(async (file: string, _options?: unknown) => { modelDisk.delete(path.resolve(file)); }),
+  };
+  const modelModules: Record<string, unknown> = {
+    electron: { session: modelSession }, 'node:crypto': { createHash }, 'node:fs': modelStreams, 'node:fs/promises': modelFiles, 'node:path': path,
+  };
+  const modelsModule = { exports: {} as Record<string, unknown> };
+  runInNewContext(modelsSource, {
+    require: (name: string) => { if (!(name in modelModules)) throw new Error(`Unexpected module: ${name}`); return modelModules[name]; },
+    module: modelsModule, exports: modelsModule.exports, URL, AbortController, Date,
+  }, { filename: modelsPath });
+  modules['./models.cjs'] = modelsModule.exports;
   runInNewContext(source, {
     require: (name: string) => { if (!(name in modules)) throw new Error(`Unexpected module: ${name}`); return modules[name]; },
     __dirname: path.dirname(mainPath),
@@ -501,6 +545,7 @@ async function shellHarness(kept?: string, env: Record<string, string> = {}, sys
     partitions, trays, pictures,
     setups, setup, keyWindow, asKeyWindow, feishuWindow, asFeishuWindow, wecomWindow, asWecomWindow, menu, logins, signIns, bots,
     lineReaders, engines, migrations, themeDisk, themeFs, themeWatches,
+    modelDisk, modelStreams, modelFiles, modelRequests,
     live: () => live, peakLive: () => peakLive,
   };
 }
@@ -6815,5 +6860,239 @@ describe('the engine of the studio', () => {
         .rejects.toThrow('IPC sender');
     }
     expect(shell.engines.children).toEqual([]);
+  });
+
+  // --- The AI models (spec of the photo tiers, §12.7): downloaded by the shell into the folder of AI alone. ---
+  /** The local application data of the tests, and the folder of AI in it, as the shell and the engine find it. */
+  const localData = path.resolve('/columbina-test/local');
+  const aiFolder = path.join(localData, 'Columbina');
+  const MIRROR = 'https://github.com/Yueran-ML/agent-harness/releases/download/ai-models-1/';
+  const sha256Of = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
+  const weights = new TextEncoder().encode('the weights of a model');
+  const licenceText = new TextEncoder().encode('Apache License 2.0');
+  /** A file of an entry as `ai.models` answers it: its size and SHA-256 pinned, the mirror first, and its place in the folder of AI. */
+  const fileOf = (folder: string, name: string, bytes: Uint8Array) => {
+    const place = path.join(aiFolder, folder, name);
+    return {
+      name, size: bytes.length, sha256: sha256Of(bytes), state: 'missing', path: place, part: `${place}.part`,
+      urls: [`${MIRROR}${path.basename(folder)}-${name}`, `https://huggingface.co/columbina/${path.basename(folder)}/resolve/main/${name}`],
+    };
+  };
+  const modelFile = (name: string, bytes: Uint8Array) => fileOf(path.join('models', 'modnet', '1'), name, bytes);
+  /** What `ai.models` answers: the runtime of the processor, and one model (and runtime) of these files. */
+  const listingOf = (files: object[], runtimes: object[] = []) => ({
+    runtime: {
+      available: true, device: 'cpu', wanted: 'cpu', loaded: null, cpu: { path: 'C:/engine/onnxruntime/onnxruntime.dll', version: '1.32.0' },
+      gpu: { installed: false, version: null }, memory: { models: 0 },
+    },
+    runtimes: runtimes.length === 0 ? [] : [{ id: 'onnxruntime-directml', version: '1.24.4', title: 'ONNX Runtime with DirectML', licence: 'MIT', files: runtimes, state: 'missing' }],
+    models: [{
+      id: 'modnet', version: '1', title: 'MODNet', purpose: ['people'], licence: 'Apache-2.0', source: 'https://github.com/ZHKKKe/MODNet', memory: 1,
+      files, state: 'missing', loaded: false,
+    }],
+  });
+  /** A shell with the studio open, whose engine lists these files and says that what it checks is installed. */
+  async function aiShell(files: object[], env: Record<string, string> = { LOCALAPPDATA: localData }) {
+    const shell = await shellHarness(undefined, env);
+    await openIn(shell);
+    const [main] = connections(shell);
+    const server = shell.engines.servers.get(main.address)!;
+    server.answers.set('ai.models', () => ({ result: listingOf(files) }));
+    server.answers.set('ai.verify', () => ({ result: { state: 'installed' } }));
+    return { shell, main, server };
+  }
+  /** The network gives each address what the test says, and nothing (404) of any other. */
+  const serving = (shell: Shell, bodies: Record<string, Uint8Array>) => shell.net.fetch.mockImplementation(async (address: string) => {
+    const body = bodies[address];
+    return body === undefined ? new Response(null, { status: 404 }) : new Response(new Uint8Array(body));
+  });
+  const fetched = (shell: Shell) => shell.net.fetch.mock.calls.map(([address]) => address);
+  const downloads = (shell: Shell) => told(shell).filter(event => event.kind === 'model-download');
+
+  it('downloads every file of a model, its licence among them, into the folder of AI, renamed into place once right, and has the engine check it', async () => {
+    const model = modelFile('modnet.onnx', weights);
+    const licence = { ...modelFile('LICENSE', licenceText), role: 'licence' };
+    const { shell, main } = await aiShell([model, licence]);
+    serving(shell, { [model.urls[0]]: weights, [licence.urls[0]]: licenceText });
+    expect(await shell.invoke('models-download', { model: 'modnet' })).toEqual({ ok: true, result: { state: 'installed' } });
+    // From the mirror, through a session of its own; Hugging Face was not needed.
+    expect(fetched(shell)).toEqual([model.urls[0], licence.urls[0]]);
+    expect(shell.partitions).toContain('columbina-models');
+    expect(shell.net.fetch.mock.calls[0][1].signal).toBeInstanceOf(AbortSignal);
+    // Each file in its place, no part left, and the engine asked to check the model once.
+    expect(shell.modelDisk.get(model.path)).toEqual(Buffer.from(weights));
+    expect(shell.modelDisk.get(licence.path)).toEqual(Buffer.from(licenceText));
+    expect([...shell.modelDisk.keys()].filter(file => file.endsWith('.part'))).toEqual([]);
+    expect(shell.modelFiles.rename.mock.calls).toEqual([[model.part, model.path], [licence.part, licence.path]]);
+    expect(main.written.filter(said => said.method === 'ai.verify').map(said => said.params)).toEqual([{ model: 'modnet' }]);
+    // The page heard how far each file came, and that it is done.
+    const heard = downloads(shell);
+    expect(heard.filter(event => event.state === 'running').map(event => event.file)).toContain('modnet.onnx');
+    expect(heard.at(-1)).toMatchObject({ kind: 'model-download', model: 'modnet', state: 'done', file: 'LICENSE', session: 1 });
+  });
+
+  it('fetches only the files that are not in place, again where one is damaged, and the runtime of the graphics card by its id', async () => {
+    const model = { ...modelFile('modnet.onnx', weights), state: 'corrupt' };
+    const licence = { ...modelFile('LICENSE', licenceText), role: 'licence', state: 'installed' };
+    const { shell, server } = await aiShell([model, licence]);
+    serving(shell, { [model.urls[0]]: weights });
+    expect(await shell.invoke('models-download', { model: 'modnet' })).toMatchObject({ ok: true });
+    expect(fetched(shell)).toEqual([model.urls[0]]);
+    const dll = fileOf(path.join('runtime', 'onnxruntime-directml', '1.24.4'), 'DirectML.dll', weights);
+    server.answers.set('ai.models', () => ({ result: listingOf([model, licence], [dll]) }));
+    serving(shell, { [dll.urls[0]]: weights });
+    expect(await shell.invoke('models-download', { model: 'onnxruntime-directml' })).toMatchObject({ ok: true });
+    expect(shell.modelDisk.get(dll.path)).toEqual(Buffer.from(weights));
+  });
+
+  it('deletes a part that is not of the SHA-256 or the size pinned, takes the next address, and fails where none gives the file right', async () => {
+    const model = modelFile('modnet.onnx', weights);
+    // Of the same size, and other bytes; and longer than pinned.
+    const other = new TextEncoder().encode('THE WEIGHTS OF A MODEL');
+    const longer = new TextEncoder().encode('the weights of a model, and more');
+    const { shell } = await aiShell([model]);
+    serving(shell, { [model.urls[0]]: other, [model.urls[1]]: weights });
+    expect(await shell.invoke('models-download', { model: 'modnet' })).toEqual({ ok: true, result: { state: 'installed' } });
+    expect(fetched(shell)).toEqual(model.urls);
+    expect(shell.modelFiles.rm).toHaveBeenCalledWith(model.part, { force: true });
+    expect(shell.modelDisk.get(model.path)).toEqual(Buffer.from(weights));
+    for (const [bodies, reason] of [[[other, other], 'sha256'], [[longer, longer], 'size'], [[weights.slice(0, 4), other], 'sha256']] as const) {
+      const again = await aiShell([model]);
+      serving(again.shell, { [model.urls[0]]: bodies[0], [model.urls[1]]: bodies[1] });
+      expect(await again.shell.invoke('models-download', { model: 'modnet' }), reason)
+        .toMatchObject({ ok: false, error: { code: null, data: { reason, file: 'modnet.onnx' } } });
+      // Nothing is put in place, no part is left, the engine is not asked, and the page is told why.
+      expect(again.shell.modelDisk.has(model.path)).toBe(false);
+      expect(again.shell.modelDisk.has(model.part)).toBe(false);
+      expect(again.main.methods()).not.toContain('ai.verify');
+      expect(downloads(again.shell).at(-1)).toMatchObject({ model: 'modnet', state: 'failed', reason, file: 'modnet.onnx' });
+    }
+  });
+
+  it('fetches nothing of an entry with a file of no SHA-256, an address of another host, or a place outside the folder of AI', async () => {
+    const model = modelFile('modnet.onnx', weights);
+    const outside = path.resolve('/columbina-test/elsewhere/modnet.onnx');
+    const refusal = async (files: object[], env?: Record<string, string>) => {
+      const { shell } = await aiShell(files, env);
+      const answer = await shell.invoke('models-download', { model: 'modnet' });
+      expect(answer.ok).toBe(false);
+      expect(shell.net.fetch).not.toHaveBeenCalled();
+      expect(shell.modelStreams.createWriteStream).not.toHaveBeenCalled();
+      expect(downloads(shell).at(-1)).toMatchObject({ model: 'modnet', state: 'failed', reason: answer.error.data.reason });
+      return answer.error.data.reason as string;
+    };
+    expect(await refusal([{ ...model, size: null, sha256: null }])).toBe('unpinned');
+    expect(await refusal([model, { ...modelFile('LICENSE', licenceText), role: 'licence', sha256: null }])).toBe('unpinned');
+    expect(await refusal([{ ...model, urls: ['https://example.com/modnet.onnx'] }])).toBe('host');
+    expect(await refusal([{ ...model, urls: [model.urls[0], 'http://huggingface.co/columbina/modnet.onnx'] }])).toBe('host');
+    expect(await refusal([{ ...model, urls: ['https://github.com:8443/modnet.onnx'] }])).toBe('host');
+    expect(await refusal([{ ...model, urls: [] }])).toBe('host');
+    expect(await refusal([{ ...model, path: outside, part: `${outside}.part` }])).toBe('path');
+    expect(await refusal([{ ...model, part: path.join(aiFolder, '..', 'modnet.onnx.part') }])).toBe('path');
+    expect(await refusal([{ ...model, path: 'models/modnet/1/modnet.onnx' }])).toBe('path');
+    // Without a folder of AI, nothing is even asked of the engine.
+    expect(await refusal([model], {})).toBe('folder');
+  });
+
+  it('cancels a download that runs, deletes its part, and refuses another download or an import of it meanwhile', async () => {
+    const model = modelFile('modnet.onnx', weights);
+    const { shell, main } = await aiShell([model]);
+    // The mirror sends the first bytes, and then nothing until the download is let go.
+    shell.net.fetch.mockImplementation(async () => new Response(new ReadableStream<Uint8Array>({
+      start(controller) { controller.enqueue(weights.slice(0, 5)); },
+    })));
+    const downloading = shell.invoke('models-download', { model: 'modnet' });
+    await settledAll();
+    expect(downloads(shell).at(-1)).toMatchObject({ model: 'modnet', state: 'running', file: 'modnet.onnx', received: 5, total: weights.length });
+    expect(await shell.invoke('models-download', { model: 'modnet' })).toMatchObject({ ok: false, error: { data: { reason: 'running' } } });
+    expect(await shell.invoke('models-import', { model: 'modnet' })).toMatchObject({ ok: false, error: { data: { reason: 'running' } } });
+    expect(shell.dialog.showOpenDialog).toHaveBeenCalledTimes(1);
+    expect(await shell.invoke('models-cancel', { model: 'modnet' })).toBe(true);
+    expect(await downloading).toMatchObject({ ok: false, error: { data: { reason: 'cancelled' } } });
+    expect(shell.modelDisk.has(model.part)).toBe(false);
+    expect(shell.modelDisk.has(model.path)).toBe(false);
+    expect(shell.modelFiles.rm).toHaveBeenCalledWith(model.part, { force: true });
+    expect(main.methods()).not.toContain('ai.verify');
+    expect(downloads(shell).at(-1)).toMatchObject({ model: 'modnet', state: 'cancelled' });
+    // Nothing runs now, so there is nothing to cancel.
+    expect(await shell.invoke('models-cancel', { model: 'modnet' })).toBe(false);
+  });
+
+  it('lets the session of the downloads reach only the hosts of the mirror and of Hugging Face, a redirect among them', async () => {
+    const model = modelFile('modnet.onnx', weights);
+    const { shell } = await aiShell([model]);
+    serving(shell, { [model.urls[0]]: weights });
+    await shell.invoke('models-download', { model: 'modnet' });
+    const filter = shell.modelRequests.filter!;
+    const cancelled = (url: string) => {
+      const answers: { cancel: boolean }[] = [];
+      filter({ url }, answer => { answers.push(answer); });
+      return answers[0].cancel;
+    };
+    for (const url of [
+      'https://github.com/a', 'https://objects.githubusercontent.com/b', 'https://release-assets.githubusercontent.com/c', 'https://huggingface.co/d',
+      'https://cdn-lfs.huggingface.co/e', 'https://cdn-lfs-us-1.hf.co/f', 'https://cas-bridge.xethub.hf.co/g',
+    ]) expect(cancelled(url), url).toBe(false);
+    for (const url of [
+      'https://example.com/a', 'http://github.com/b', 'https://hf.co/c', 'https://github.com.example.com/d', 'https://evilhf.co/e',
+      'https://github.com:444/f', 'https://user:secret@github.com/g', 'file:///C:/h', 'not an address',
+    ]) expect(cancelled(url), url).toBe(true);
+  });
+
+  it('imports the files of a model chosen in the dialog through the engine, and opens its licence only where it lies in the folder of AI', async () => {
+    const model = { ...modelFile('modnet.onnx', weights), state: 'installed' };
+    const licence = { ...modelFile('LICENSE', licenceText), role: 'licence', state: 'installed' };
+    const { shell, main, server } = await aiShell([model, licence]);
+    server.answers.set('ai.import', () => ({ result: { state: 'imported' } }));
+    const chosen = [path.resolve('/downloads/modnet.onnx'), path.resolve('/downloads/LICENSE')];
+    // The dialog speaks the language that the page said last.
+    await shell.invoke('set-language', 'zh-CN');
+    shell.dialog.showOpenDialog.mockResolvedValueOnce({ canceled: false, filePaths: ['relative.onnx', ...chosen] });
+    expect(await shell.invoke('models-import', { model: 'modnet', path: 'C:\\secret.onnx' })).toEqual({ ok: true, result: { state: 'imported' } });
+    expect(main.written.filter(said => said.method === 'ai.import').map(said => said.params)).toEqual(chosen.map(file => ({ model: 'modnet', path: file })));
+    const [over, options] = shell.dialog.showOpenDialog.mock.calls.at(-1)!;
+    expect(over).toBe(shell.window);
+    expect(options).toMatchObject({ title: '选择要导入的模型文件', properties: ['openFile', 'multiSelections'] });
+    expect(options.filters[0].extensions).toEqual(['onnx', 'dll']);
+    // Nothing chosen is nothing imported; the first file that the engine refuses is answered, and the rest is not tried.
+    const asked = main.written.length;
+    expect(await shell.invoke('models-import', { model: 'modnet' })).toEqual({ ok: true, result: null });
+    expect(main.written.length).toBe(asked);
+    server.answers.set('ai.import', () => ({ error: { code: -32602, message: 'modnet.onnx of modnet is damaged', data: { reason: 'model' } } }));
+    shell.dialog.showOpenDialog.mockResolvedValueOnce({ canceled: false, filePaths: chosen });
+    expect(await shell.invoke('models-import', { model: 'modnet' })).toMatchObject({ ok: false, error: { code: -32602, data: { reason: 'model' } } });
+    expect(main.written.filter(said => said.method === 'ai.import')).toHaveLength(3);
+    // The licence in place is opened with the viewer of the system.
+    expect(await shell.invoke('models-licence', { model: 'modnet' })).toBe(true);
+    expect(shell.system.openPath).toHaveBeenLastCalledWith(licence.path);
+    // One that lies elsewhere, or is not in place, or of no such model, is not.
+    const opened = shell.system.openPath.mock.calls.length;
+    server.answers.set('ai.models', () => ({ result: listingOf([model, { ...licence, path: path.resolve('/columbina-test/elsewhere/LICENSE') }]) }));
+    expect(await shell.invoke('models-licence', { model: 'modnet' })).toBe(false);
+    server.answers.set('ai.models', () => ({ result: listingOf([model, { ...licence, state: 'missing' }]) }));
+    expect(await shell.invoke('models-licence', { model: 'modnet' })).toBe(false);
+    expect(await shell.invoke('models-licence', { model: 'migan' })).toBe(false);
+    expect(shell.system.openPath.mock.calls.length).toBe(opened);
+  });
+
+  it('answers the calls of the AI models of its own window alone, of a model named by its id, and only on Windows', async () => {
+    const shell = await shellHarness(undefined, { LOCALAPPDATA: localData });
+    for (const name of ['models-download', 'models-cancel', 'models-import', 'models-licence']) {
+      await expect(Promise.resolve().then(() => shell.handlers.get(`columbina:${name}`)!(shell.unrelated, { model: 'modnet' }))).rejects.toThrow('IPC sender');
+    }
+    // Without a project open there is no engine to say what a model is.
+    expect(await shell.invoke('models-download', { model: 'modnet' })).toMatchObject({ ok: false });
+    expect(await shell.invoke('models-import', { model: 'modnet' })).toMatchObject({ ok: false });
+    expect(await shell.invoke('models-licence', { model: 'modnet' })).toBe(false);
+    expect(await shell.invoke('models-cancel', { model: 'modnet' })).toBe(false);
+    for (const model of [undefined, '', 3, '../modnet', 'models/modnet', { id: 'modnet' }]) {
+      await expect(Promise.resolve().then(() => shell.invoke('models-download', { model }))).rejects.toThrow('Name a model or a runtime by its id.');
+    }
+    expect(shell.net.fetch).not.toHaveBeenCalled();
+    expect(shell.dialog.showOpenDialog).not.toHaveBeenCalled();
+    const mac = await shellHarness(undefined, { LOCALAPPDATA: localData }, { platform: 'darwin' });
+    for (const name of ['models-download', 'models-cancel', 'models-import', 'models-licence']) {
+      await expect(Promise.resolve().then(() => mac.invoke(name, { model: 'modnet' }))).rejects.toThrow('only on Windows for now');
+    }
   });
 });

@@ -13,7 +13,9 @@
 //! in with keys; and so is a window that is tracked (`photo_tracking`). Its node of the Photo tab
 //! stays its first, fed by the source alone (`photo_node_place`: a node added before it, a link
 //! from the source into another node while it takes the picture, a second one); and no grade but
-//! a photo's has one (`photo_node`).
+//! a photo's has one (`photo_node`). The grade of an adjustment layer of a photo
+//! ([`Target::Layer`]) is changed so too, as a photo's is; not that of a locked one
+//! (`layer_locked`), nor that of a layer that is no adjustment layer (`layer_grade`).
 
 use std::collections::HashSet;
 
@@ -40,6 +42,7 @@ pub(crate) fn grade_at<'a>(project: &'a Project, target: &Target) -> Result<&'a 
             Ok(&project.timelines[timeline_at(project, timeline)?].grade)
         }
         Target::Photo { photo } => Ok(&photo_look(project, photo)?.grade),
+        Target::Layer { photo, layer } => crate::layers::adjust_grade(project, photo, layer),
     }
 }
 
@@ -87,16 +90,18 @@ fn grade_mut<'a>(project: &'a mut Project, target: &Target) -> Result<&'a mut Gr
             .current_mut()
             .ok_or(OpError::OutOfRange { what: "versions" })?
             .grade),
+        // A locked adjustment layer keeps its grade.
+        Target::Layer { photo, layer } => crate::layers::adjust_grade_mut(project, photo, layer),
     }
 }
 
-/// Check what a grade becomes: where it is the grade of a photo, which has no frames, no setting
-/// of it has keys, no window of it is tracked, and its node of the Photo tab is first (see
-/// [`photo::check_grade`]); where it is any other, it has no node of the Photo tab
-/// ([`crate::grade::check_off_photos`]).
+/// Check what a grade becomes: where it is the grade of a photo or of an adjustment layer of one,
+/// which have no frames, no setting of it has keys, no window of it is tracked, and its node of
+/// the Photo tab is first (see [`photo::check_grade`]); where it is any other, it has no node of
+/// the Photo tab ([`crate::grade::check_off_photos`]).
 fn fits(target: &Target, grade: &Grade) -> Result<(), OpError> {
     match target {
-        Target::Photo { .. } => photo::check_grade(grade),
+        Target::Photo { .. } | Target::Layer { .. } => photo::check_grade(grade),
         _ => crate::grade::check_off_photos(grade),
     }
 }
@@ -440,7 +445,7 @@ fn with_keys(
     *held = serde_json::to_value(&after).map_err(refused)?;
     let new = NodeKind::from_params(kind, params).map_err(refused)?;
     new.check()?;
-    if matches!(target, Target::Photo { .. }) && after.is_animated() {
+    if matches!(target, Target::Photo { .. } | Target::Layer { .. }) && after.is_animated() {
         return Err(range("photo_keys"));
     }
     grade_mut(project, target)?.nodes[at].kind = new;

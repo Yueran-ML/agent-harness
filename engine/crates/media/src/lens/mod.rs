@@ -43,6 +43,7 @@ pub mod dng;
 pub mod facts;
 pub mod lensfun;
 pub mod models;
+pub mod upright;
 
 pub use dng::Embedded;
 pub use facts::Facts;
@@ -62,6 +63,16 @@ pub const ASPECT: f64 = 0.5;
 /// The least that a vignetting of a profile is taken to leave of the light, so that its inverse
 /// is bounded.
 pub const LEAST_FALLOFF: f64 = 0.05;
+
+/// How many points of each side of the corrected picture Constrain Crop looks up
+/// ([`Correction::constrain_scale`]), its corners among them.
+pub const CONSTRAIN_POINTS: u32 = 256;
+
+/// How near Constrain Crop finds its factor: the bisection stops once its bounds are this near.
+pub const CONSTRAIN_TOLERANCE: f64 = 1e-4;
+
+/// The most that Constrain Crop enlarges a picture by.
+pub const MOST_CONSTRAIN: f64 = 64.0;
 
 /// A profile of Lensfun at a photo's focal length, aperture and distance, with the scales of the
 /// picture's radii to its own.
@@ -316,10 +327,82 @@ impl Correction {
         });
         Some(Lookup { at, gain })
     }
+
+    /// Constrain Crop (photo spec §14.4.1): the least factor `k ≥ 1` by which the corrected
+    /// picture is to be enlarged about its middle for every point of its border,
+    /// [`CONSTRAIN_POINTS`] along each side and its corners among them, to read its red, its
+    /// green and its blue from inside the picture taken: so that no edge of nothing shows. It is
+    /// found by bisection to [`CONSTRAIN_TOLERANCE`], and is the bound at which the border is
+    /// inside. 1 where the border is inside already, and where no factor up to
+    /// [`MOST_CONSTRAIN`] puts it inside (a correction that takes its middle from outside).
+    ///
+    /// Enlarged `k` times, the corrected picture at a point is what it is at the point `k`
+    /// times nearer its middle: the scale of the Transform made `k` times as large
+    /// (`server/src/photo/lens.rs` folds it in so).
+    #[must_use]
+    pub fn constrain_scale(&self) -> f64 {
+        if self.border_inside(1.0) {
+            return 1.0;
+        }
+        let (mut low, mut high) = (1.0, 2.0);
+        while !self.border_inside(high) {
+            if high >= MOST_CONSTRAIN {
+                return 1.0;
+            }
+            low = high;
+            high *= 2.0;
+        }
+        while high - low > CONSTRAIN_TOLERANCE {
+            let middle = f64::midpoint(low, high);
+            if self.border_inside(middle) {
+                high = middle;
+            } else {
+                low = middle;
+            }
+        }
+        high
+    }
+
+    /// Whether every point of the border of the corrected picture enlarged `factor` times about
+    /// its middle ([`CONSTRAIN_POINTS`] along each side) reads its three colours from inside
+    /// the picture taken: none behind the eye, none beyond its edges.
+    fn border_inside(&self, factor: f64) -> bool {
+        let (width, height) = self.size;
+        let middle = (width / 2.0, height / 2.0);
+        let within = |source: &(f64, f64)| {
+            (0.0..=width).contains(&source.0) && (0.0..=height).contains(&source.1)
+        };
+        let last = f64::from(CONSTRAIN_POINTS - 1);
+        (0..CONSTRAIN_POINTS).all(|step| {
+            let share = f64::from(step) / last;
+            [
+                (share * width, 0.0),
+                (share * width, height),
+                (0.0, share * height),
+                (width, share * height),
+            ]
+            .into_iter()
+            .all(|edge| {
+                let point = (
+                    middle.0 + (edge.0 - middle.0) / factor,
+                    middle.1 + (edge.1 - middle.1) / factor,
+                );
+                self.lookup(point)
+                    .is_some_and(|lookup| lookup.at.iter().all(within))
+            })
+        })
+    }
 }
 
 #[cfg(test)]
 mod tests {
+    //! Bounds of the tests of Constrain Crop, guessed until they are run:
+    //!
+    //! | test | bound |
+    //! |---|---|
+    //! | a border read from beyond the picture (a pincushion of 0.08 taken out) | a factor of 1.05 to 1.2 (1.126 by hand) |
+    //! | a turned picture enlarged until it covers its frame | twice the tolerance of the bisection above cos 5° + 1.5 sin 5° |
+
     use super::*;
     use columbina_model::lens::LensProfile;
 
@@ -566,5 +649,104 @@ mod tests {
         let square = Profiled::of(lens, &facts, Some(1.6), (4000, 3000));
         assert!((square.scale - 3.25_f64.sqrt() / (25.0_f64 / 9.0).sqrt()).abs() < 1e-12);
         assert_eq!(same.distortion, Some(Distortion::Poly3 { k1: -0.05 }));
+    }
+
+    /// A profile of distortion alone, of poly5 of `k1`, at the scale of the picture.
+    fn distorting(k1: f64) -> Profiled {
+        Profiled {
+            distortion: Some(Distortion::Poly5 { k1, k2: 0.0 }),
+            tca: None,
+            vignetting: None,
+            scale: 1.0,
+            vignetting_scale: 1.0,
+        }
+    }
+
+    /// `settings` with the scale of their Transform made `factor` times as large, as the server
+    /// folds Constrain Crop into it.
+    fn enlarged(settings: &Settings, factor: f64) -> Settings {
+        Settings {
+            transform: Transform {
+                scale: settings.transform.scale * factor,
+                ..settings.transform
+            },
+            ..settings.clone()
+        }
+    }
+
+    #[test]
+    fn a_correction_of_nothing_is_not_enlarged_to_constrain_its_crop() {
+        let correction = Correction::new(&none(), (600, 400), None, None, UPRIGHT);
+        let factor = correction.constrain_scale();
+        assert!((factor - 1.0).abs() < 1e-12, "{factor}");
+    }
+
+    #[test]
+    fn a_turned_picture_is_enlarged_until_it_covers_its_frame() {
+        // A picture of 3 by 2 turned 5° covers its frame once it is cos 5° + 1.5 sin 5° times
+        // as large: the corners of the frame then read from the edges of the picture taken.
+        let settings = Settings {
+            transform: Transform {
+                rotate: 5.0,
+                ..Transform::default()
+            },
+            ..none()
+        };
+        let correction = Correction::new(&settings, (600, 400), None, None, UPRIGHT);
+        let (sin, cos) = 5_f64.to_radians().sin_cos();
+        let expected = 1.5_f64.mul_add(sin, cos);
+        let factor = correction.constrain_scale();
+        assert!(
+            factor >= expected - 1e-9 && factor - expected < 2.0 * CONSTRAIN_TOLERANCE,
+            "{factor} {expected}"
+        );
+    }
+
+    #[test]
+    fn a_border_read_from_beyond_the_picture_is_enlarged_until_it_is_read_from_within() {
+        // Taking out a pincushion pushes each point outwards, the corners the most: the border of
+        // the corrected picture reads from beyond the picture taken, and shows an edge of nothing.
+        let settings = Settings {
+            profile: LensProfile::None,
+            ..Settings::default()
+        };
+        let correction =
+            Correction::new(&settings, (400, 400), Some(distorting(0.08)), None, UPRIGHT);
+        assert!(!correction.border_inside(1.0));
+        let factor = correction.constrain_scale();
+        assert!(factor > 1.05 && factor < 1.2, "{factor}");
+        // Folded into the Transform's scale, it reads its whole border from within; a little
+        // less does not.
+        let folded = Correction::new(
+            &enlarged(&settings, factor),
+            (400, 400),
+            Some(distorting(0.08)),
+            None,
+            UPRIGHT,
+        );
+        assert!(folded.border_inside(1.0));
+        let short = Correction::new(
+            &enlarged(&settings, factor - 0.01),
+            (400, 400),
+            Some(distorting(0.08)),
+            None,
+            UPRIGHT,
+        );
+        assert!(!short.border_inside(1.0));
+    }
+
+    #[test]
+    fn taking_out_a_barrel_reads_the_border_from_within_the_picture_taken_and_is_not_enlarged() {
+        // A barrel is taken out by reading each point from nearer the middle of the picture
+        // taken: its corners are left out, and no edge of nothing shows.
+        let correction = Correction::new(
+            &Settings::default(),
+            (600, 400),
+            Some(distorting(-0.08)),
+            None,
+            UPRIGHT,
+        );
+        let factor = correction.constrain_scale();
+        assert!((factor - 1.0).abs() < 1e-12, "{factor}");
     }
 }

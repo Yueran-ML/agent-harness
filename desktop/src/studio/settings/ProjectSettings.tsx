@@ -18,11 +18,14 @@ import {
   SCIENCE_NAMES, SCIENCES, separateGamma, SPACES, SPLIT_GAMUTS, splitSpace, joinSpace, withEdit, withGamut, type ColorField,
 } from './colorSettings';
 import { CachePanel } from './CachePanel';
+import { AiModels } from './AiModels';
 import './settings.css';
 
-type Panel = 'color' | 'general' | 'raw' | 'cache';
+/** The panels of the window, in the order of its sidebar: the AI models last (spec of the photo tiers, §17.6). */
+export type Panel = 'color' | 'general' | 'raw' | 'cache' | 'ai';
 type Patch = Record<string, unknown>;
-type Bridge = Pick<EngineBridge, 'call' | 'onEvent'> & Partial<Pick<EngineBridge, 'openLutFolder'>>;
+type Bridge = Pick<EngineBridge, 'call' | 'onEvent'>
+  & Partial<Pick<EngineBridge, 'openLutFolder' | 'downloadModel' | 'cancelModelDownload' | 'importModel' | 'openModelLicence'>>;
 
 /**
  * What the window has changed and not saved: edits of the project's `color`, Display HDR On Viewers If Available (null: not
@@ -64,16 +67,22 @@ function draftedDefaults(project: Project | null, raw: Draft['raw']): Record<str
  * source of camera raw, sent with Save in the same transaction as `set_raw_default`, and whether the
  * engine writes sidecars, a preference of this computer like the one above (`rawSidecars.ts`); it
  * lists the plugins installed, with Rescan.
+ *
+ * The AI models panel (`AiModels`) is this computer's, as the Render Cache panel's settings of the computer are: it acts at once.
+ * The window opens on Color Management unless it is asked to open on another panel (`initialPanel`): the Photo page opens it on
+ * the AI models where a model that it needs is missing.
  */
-export function ProjectSettings({ bridge, project, onClose }: {
+export function ProjectSettings({ bridge, project, onClose, initialPanel }: {
   bridge: Bridge;
   project: Project | null;
   onClose: () => void;
+  /** The panel that the window opens on: Color Management where none is named. */
+  initialPanel?: Panel;
 }) {
   const words = useWords();
   const labels = words.label.studio.settings;
   const said = words.hint.studio;
-  const [panel, setPanel] = useState<Panel>('color');
+  const [panel, setPanel] = useState<Panel>(initialPanel ?? 'color');
   const [problem, setProblem] = useState<string | null>(null);
   const [draft, setDraft] = useState<Draft>(UNCHANGED);
   const [elsewhere, setElsewhere] = useState(false);
@@ -146,16 +155,18 @@ export function ProjectSettings({ bridge, project, onClose }: {
   </>}>
     <div className="project-settings" data-test="project-settings">
       <nav className="project-settings-panels" aria-label={labels.panels}>
-        {(['color', 'general', 'raw', 'cache'] as const).map(each => <button key={each} type="button" aria-pressed={panel === each} onClick={() => setPanel(each)}
+        {(['color', 'general', 'raw', 'cache', 'ai'] as const).map(each => <button key={each} type="button" aria-pressed={panel === each} onClick={() => setPanel(each)}
           data-test={`settings-panel-${each}`}>
           {each === 'color' ? labels.colorManagement : each === 'general' ? labels.generalOptions
-            : each === 'raw' ? words.label.studio.cameraRaw.title : words.label.studio.cache['Render Cache']}
+            : each === 'raw' ? words.label.studio.cameraRaw.title : each === 'cache' ? words.label.studio.cache['Render Cache']
+              : words.label.studio.photoAi['AI models']}
         </button>)}
       </nav>
       <div className="project-settings-panel">
         {problem && <p className="project-settings-problem" role="alert" data-test="settings-problem">{problem}</p>}
         {elsewhere && <p className="caption" role="status" data-test="settings-elsewhere">{said.settings.changedElsewhere}</p>}
         {panel === 'cache' ? <CachePanel bridge={bridge} project={project} />
+          : panel === 'ai' ? <AiModels bridge={bridge} />
           : settings === null ? <p className="caption">{said.settings.noProject}</p> : panel === 'raw'
           ? <CameraRawSettings bridge={bridge} defaults={draftedDefaults(project, draft.raw)} onDefault={setRawDefault}
             sidecars={draft.sidecars ?? rawSidecars.on} onSidecars={setSidecars}

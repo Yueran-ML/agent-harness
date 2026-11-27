@@ -280,6 +280,7 @@ fn pending_navigation_composes_while_pointer_geometry_stays_successfully_present
     let pending = pointer(&view, &events);
     assert_eq!(pending.presentation, Some(first));
     assert_eq!(pending.picture, Some(shown.on_picture((40, 50)).0));
+    assert_eq!(pending.pen, None, "the mouse is told with no pen");
     let painted = until_presentation(&view, |p| {
         p.map == panned.map(shown.surface, shown.picture, 0)
     });

@@ -44,6 +44,7 @@ def _written() -> list[dict[str, Any]]:
         edits.remove_photos(["p1"]),
         edits.set_photos(["p1", "p2"], rating=3, flag="pick", label=None),
         edits.set_photo_frame("p1", crop=(0, 10, 300, 200), angle=2.5, turns=1),
+        edits.set_photo_lens("p1", edits.photo_lens(profile="none", rotate=1.5)),
         edits.add_version("p1", look=edits.new_look("Warm"), index=0),
         edits.remove_version("p1", 1),
         edits.rename_version("p1", 0, "Final"),
@@ -72,7 +73,7 @@ def _written() -> list[dict[str, Any]]:
 def test_every_operation_on_photos_is_of_the_protocol_with_the_fields_of_its_row() -> None:
     rows = _rows_of_operations()
     written = _written()
-    assert len({one["op"] for one in written}) == 15
+    assert len({one["op"] for one in written}) == 16
     wrong: list[str] = []
     for one in written:
         name = one["op"]
@@ -140,6 +141,52 @@ def test_the_settings_of_photos_are_written_only_where_they_are_given() -> None:
         "width": 3,
         "height": 4,
     }
+
+
+def test_the_lens_corrections_of_a_photo_are_set_whole_or_taken_away() -> None:
+    assert edits.photo_lens() == {
+        "profile": {"kind": "auto"},
+        "distortion": 1.0,
+        "tca": 1.0,
+        "vignetting": 1.0,
+        "manual_distortion": 0.0,
+        "manual_vignetting": 0.0,
+        "transform": {
+            "vertical": 0.0,
+            "horizontal": 0.0,
+            "rotate": 0.0,
+            "scale": 1.0,
+            "aspect": 0.0,
+        },
+    }
+    assert edits.photo_lens(profile="none")["profile"] == {"kind": "none"}
+    assert edits.set_photo_lens("p1", None) == {"op": "set_photo_lens", "photo": "p1", "lens": None}
+    # As the engine writes it in its examples, and its inverse where the version had none.
+    examples = json.loads(EXAMPLES.read_text(encoding="utf-8"))
+    row = next(one for one in examples if one["op"]["op"] == "set_photo_lens")
+    written = row["op"]
+    lens = written["lens"]
+    built = edits.photo_lens(
+        profile=(lens["profile"]["maker"], lens["profile"]["model"]),
+        distortion=lens["distortion"],
+        tca=lens["tca"],
+        vignetting=lens["vignetting"],
+        manual_distortion=lens["manual_distortion"],
+        manual_vignetting=lens["manual_vignetting"],
+        **lens["transform"],
+    )
+    assert edits.set_photo_lens(written["photo"], built) == written
+    assert edits.set_photo_lens(written["photo"], None) == row["inverse"]
+    with pytest.raises(ValueError, match="rotate is from -10 to 10, not 12"):
+        edits.photo_lens(rotate=12)
+    with pytest.raises(ValueError, match=r"scale is from 0.5 to 1.5"):
+        edits.photo_lens(scale=0.4)
+    with pytest.raises(ValueError, match="tca is from 0 to 2"):
+        edits.photo_lens(tca=-0.1)
+    with pytest.raises(ValueError, match="the profile is 'auto', 'none' or"):
+        edits.photo_lens(profile="Canon")
+    with pytest.raises(ValueError, match="a maker and a model"):
+        edits.photo_lens(profile=("Canon", " "))
 
 
 def test_the_labels_are_the_sixteen_clip_colours_in_the_order_of_the_menu() -> None:

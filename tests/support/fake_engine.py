@@ -1633,6 +1633,29 @@ class Fake:
             "said": None,
         }
 
+    def photo_lens(self, _asking: "Connection", params: dict[str, Any]) -> dict[str, Any]:
+        """What the file of a photo says of its lens: the fake has no Lensfun database and reads
+        no file, so it finds nothing and the file says nothing."""
+        self.looked.append(("photo.lens", copy.deepcopy(params)))
+        photo = str(params.get("photo"))
+        photos = cast("list[dict[str, Any]]", self.project.get("photos", []))
+        if not any(one["id"] == photo for one in photos):
+            message = f"there is no photo {photo} in the project"
+            raise RefusedError(-32602, message, {"reason": "missing", "photo": photo})
+        return {
+            "photo": photo,
+            "database": False,
+            "camera": None,
+            "lens": None,
+            "focal_length": None,
+            "aperture": None,
+            "distance": None,
+            "missing": ["camera", "lens", "focal_length", "aperture", "distance"],
+            "found": None,
+            "embedded": None,
+            "profiles": [],
+        }
+
     def render_cancel(self, asking: "Connection", params: dict[str, Any]) -> dict[str, Any]:
         job = str(params.get("job"))
         if job not in self.jobs:

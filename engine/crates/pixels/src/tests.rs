@@ -844,7 +844,10 @@ fn a_plane_reads_its_samples_and_those_of_its_edges() {
     assert_eq!(rect, Rect::new(0, 0, 2, 2));
     assert_eq!(rect.size(), Some((2, 2)));
     assert_eq!(Rect::new(3, 0, 1, 1).size(), None);
-    assert!(Rect::new(3, 0, 1, 1).is_empty());
+    assert_eq!(
+        [Rect::new(3, 0, 1, 1).is_empty(), rect.is_empty()],
+        [true, false]
+    );
     assert!(rect.contains(1, 1));
     assert!(!rect.contains(2, 1));
 }

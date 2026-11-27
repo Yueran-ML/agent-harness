@@ -3518,6 +3518,47 @@ the lens was measured on, vignetting in half its diagonal; a picture of another 
 (the database's for its camera, else what its focal length in 35 mm film says) or aspect is
 scaled to them.
 
+**Constrain Crop.** `"constrain": true` (written only where it is set; a lens without it does
+not constrain) makes the corrected picture as large as it must be that no edge of nothing shows:
+it is enlarged about its middle by the least factor of at least 1 at which each of 256 points
+along each side of it, its corners among them, reads its red, green and blue from inside the
+picture taken (found by halving to 1e-4; 1 where none up to 64 does), as a scale folded into the
+Transform's, whose own `scale` stays as it is given. A lens whose settings change nothing is
+drawn as before whether or not it constrains. Taking out a pincushion, a turn, a perspective or a
+`scale` below 1 leave edges of nothing; taking out a barrel reads every point from nearer the
+middle, and needs none.
+
+**Upright.** `transform.upright` (`"auto"`, `"level"`, `"vertical"` or `"full"`, written only
+where there is one) tells which mode of Upright set the values of the Transform last; it is told,
+not used: a Transform is at rest by its five values alone. The job `upright`
+(`photo.job {"photo", "job": {"kind": "upright", "mode"}}`, see Jobs on photos) finds the lines of
+the picture that the current version starts from, its lens corrected and its Transform at rest, at the
+level of its pyramid at most 1024 pixels long: lines at least 5 % of its long side, none along an
+edge of nothing, taken in the orientation that the Transform is made in. A line within 20° of
+upright is a vertical, within 20° of level a horizontal. `level` sets `rotate` so that the median
+of the angles of the horizontals is level (of the verticals, where there are more of them), each
+weighed by its length; `vertical` sets `rotate` and `vertical` so that the verticals are parallel
+and upright, by the least squares of their angles after the Transform (as `level` where there are
+no verticals); `full` sets `horizontal` too, the horizontals counted; `auto` is `full` with
+`vertical` and `horizontal` each held to half its range, and `aspect` 0. Each value is held to its
+bounds, and what no line tells is 0; `scale`, and `aspect` but by `auto`, are kept. Its change is
+one `set_photo_lens` of the version's lens with that Transform, one step (none where the lens is so
+already; a version without lens corrections is given those that a first change makes, the
+profile found whole); it fails as `stale` where the photo, its version, its still, its camera raw,
+its lens or the turns and flips of its frame changed while it ran. Its result is
+`{"transform"}`. The Transform stays editable: the Lens section's Off sets its five values back to
+rest, with no `upright`.
+
+**What moves under painted pixels.** The lens corrections and the Transform are of the picture
+that the layers of a version lie on (see Layers of photos), and the Transform is made in the
+orientation shown. A change of the geometry of its camera raw, of its lens corrections or of its
+Transform, and a change of the turns or flips of its frame while its Transform is not at rest,
+moves that picture under the version's pixel layers, masks, liquify fields and selection, which
+stay where they are, as Photoshop leaves painted pixels where they are when a filter below them
+changes: nothing is remapped and nothing refused, and the Lens section and the crop tool say so.
+The analyses of beauty are kept by all of it, so beauty and reshape layers follow by themselves.
+A change of the media's EXIF orientation moves nothing.
+
 **The database** is the XML of Lensfun (version 2), every `*.xml` of the folder `lensfun` of the
 app's resources (beside the folder of the engine's program) and then of `lensfun` in
 `COLUMBINA_HOME` (`~/.columbina/lensfun`), whose files win; or of the absolute folders that

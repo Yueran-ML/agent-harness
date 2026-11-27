@@ -1,0 +1,121 @@
+/**
+ * The words of the AI of the Photo page (PROTOCOL.md, "Inference"): the panel of its models, where they run, and the actions that
+ * select or remove with them, in English, Chinese and Japanese; each is said by its English, as the lens corrections are
+ * (`messages/lens.ts`). The names of the models and of their licences are not translated.
+ *
+ * The catalogues of the interface hold them in two places, as they hold every word: what names something (a label, which ends
+ * without a full stop) under `label.studio.photoAi`, and what is a sentence (which ends with one) under `hint.studio.photoAi`.
+ */
+const entries = {
+  'AI models': ['AI 模型', 'AI モデル'],
+  'Device': ['设备', 'デバイス'],
+  'Installed': ['已安装', 'インストール済み'],
+  'Not installed': ['未安装', '未インストール'],
+  'Download': ['下载', 'ダウンロード'],
+  'Import': ['导入', 'インポート'],
+  'Remove model': ['移除模型', 'モデルを削除'],
+  'Licence': ['许可证', 'ライセンス'],
+  'This model is not installed: download it, or import its files.': [
+    '这个模型还没有安装：可以下载，或者导入它的文件。',
+    'このモデルはインストールされていません。ダウンロードするか、ファイルをインポートしてください。',
+  ],
+  // The AI models panel of the Project Settings: where the models run, and each model or runtime, how it stands and what it is.
+  'Runtime': ['运行库', 'ランタイム'],
+  'Runs on': ['运行设备', '実行デバイス'],
+  'Cannot run models': ['无法运行模型', 'モデルを実行できません'],
+  'Problem': ['问题', '問題'],
+  'Processor (CPU)': ['处理器（CPU）', 'プロセッサー（CPU）'],
+  'Graphics card (GPU)': ['显卡（GPU）', 'グラフィックカード（GPU）'],
+  'Runtime for the graphics card': ['显卡运行库', 'グラフィックカード用ランタイム'],
+  'Loaded': ['已加载', '読み込み済み'],
+  'Not loaded yet': ['尚未加载', 'まだ読み込まれていません'],
+  'Models in memory': ['已加载模型的内存', '読み込んだモデルのメモリー'],
+  'Memory of the graphics card': ['显存', 'グラフィックカードのメモリー'],
+  'Not known': ['未知', '不明'],
+  'Refresh': ['刷新', '更新'],
+  'Remove': ['移除', '削除'],
+  'Version': ['版本', 'バージョン'],
+  'Used for': ['用途', '用途'],
+  'Notice': ['须知', '注意事項'],
+  'Size': ['大小', 'サイズ'],
+  'Source': ['来源', '入手先'],
+  'Imported': ['已导入', 'インポート済み'],
+  'Damaged': ['已损坏', '破損'],
+  'Not published yet': ['尚未发布', '未公開'],
+  'Partly downloaded': ['未下载完', 'ダウンロード途中'],
+  'Downloading': ['正在下载', 'ダウンロード中'],
+  'Downloaded': ['已下载', 'ダウンロード済み'],
+  'Models are downloaded from the places that the registry names into the folder of AI on this computer, each file checked as it comes.': [
+    '模型从注册表指定的地址下载到这台电脑的 AI 文件夹，每个文件都会边下载边校验。',
+    'モデルは登録された場所から、このコンピューターの AI フォルダーにダウンロードします。各ファイルはダウンロードしながら検証します。',
+  ],
+  'The engine cannot run models now.': ['引擎现在无法运行模型。', 'エンジンは現在モデルを実行できません。'],
+  'No runtime is loaded yet: one is loaded when a model first runs.': [
+    '还没有加载运行库：第一次运行模型时才会加载。',
+    'ランタイムはまだ読み込まれていません。最初にモデルを実行するときに読み込みます。',
+  ],
+  'The device takes effect the next time the engine starts.': [
+    '设备的更改会在引擎下次启动时生效。',
+    'デバイスの変更は、次にエンジンを起動したときに有効になります。',
+  ],
+  'The runtime for the graphics card is not installed: download it to run models on the graphics card.': [
+    '显卡运行库还没有安装：下载后才能在显卡上运行模型。',
+    'グラフィックカード用ランタイムはインストールされていません。グラフィックカードでモデルを実行するには、ダウンロードしてください。',
+  ],
+  'Its licence files are not with it: download them, or import them.': [
+    '缺少它的许可证文件：可以下载，或者导入。',
+    'ライセンスファイルがありません。ダウンロードするか、インポートしてください。',
+  ],
+  'Its files are not published yet, so it cannot be downloaded: import its files instead.': [
+    '它的文件尚未发布，所以无法下载：请改为导入它的文件。',
+    'ファイルがまだ公開されていないため、ダウンロードできません。代わりにファイルをインポートしてください。',
+  ],
+  'The licence could not be opened.': ['无法打开许可证。', 'ライセンスを開けませんでした。'],
+  // Why a download did not end well: one sentence for each reason that the shell gives.
+  'The download was cancelled.': ['下载已取消。', 'ダウンロードをキャンセルしました。'],
+  'The download failed.': ['下载失败了。', 'ダウンロードできませんでした。'],
+  'A downloaded file is not the one that was published, so it was deleted.': [
+    '下载的文件与发布的不一致，已删除。',
+    'ダウンロードしたファイルが公開されたものと一致しないため、削除しました。',
+  ],
+  'A downloaded file is not of the size that was published, so it was deleted.': [
+    '下载的文件大小与发布的不一致，已删除。',
+    'ダウンロードしたファイルのサイズが公開されたものと一致しないため、削除しました。',
+  ],
+  'The server did not give the file.': ['服务器没有提供这个文件。', 'サーバーがファイルを返しませんでした。'],
+  'The file could not be downloaded: check the connection to the network.': [
+    '无法下载文件：请检查网络连接。',
+    'ファイルをダウンロードできませんでした。ネットワークの接続を確認してください。',
+  ],
+  'The file could not be written to the disk.': ['无法把文件写入磁盘。', 'ファイルをディスクに書き込めませんでした。'],
+  'It names a place to download from that is not allowed.': ['它的下载地址不在允许的范围内。', 'ダウンロード元が許可されていない場所です。'],
+  'It would be written outside the folder of AI, which is not allowed.': [
+    '它会写到 AI 文件夹之外，这是不允许的。',
+    'AI フォルダーの外に書き込むことになるため、許可されていません。',
+  ],
+  'It is being downloaded already.': ['它已经在下载了。', 'すでにダウンロード中です。'],
+  'The engine does not know this model.': ['引擎不认识这个模型。', 'エンジンはこのモデルを認識していません。'],
+  'There is no folder for AI on this computer.': ['这台电脑上没有 AI 文件夹。', 'このコンピューターには AI フォルダーがありません。'],
+} as const;
+
+export type PhotoAiText = keyof typeof entries;
+/** The words that are sentences: those whose English ends with a full stop. The others are labels. */
+export type PhotoAiSentence = Extract<PhotoAiText, `${string}.`>;
+export type PhotoAiLabel = Exclude<PhotoAiText, PhotoAiSentence>;
+
+type Language = 'en' | 'zh' | 'ja';
+const said = (key: string, value: readonly [string, string], language: Language): string => (language === 'en' ? key : value[language === 'zh' ? 0 : 1]);
+const isSentence = (key: string): boolean => key.endsWith('.');
+const labels = (language: Language): Record<PhotoAiLabel, string> =>
+  Object.fromEntries(Object.entries(entries).filter(([key]) => !isSentence(key)).map(([key, value]) => [key, said(key, value, language)])) as Record<PhotoAiLabel, string>;
+const sentences = (language: Language): Record<PhotoAiSentence, string> =>
+  Object.fromEntries(Object.entries(entries).filter(([key]) => isSentence(key)).map(([key, value]) => [key, said(key, value, language)])) as Record<PhotoAiSentence, string>;
+
+/** Its labels, as `label.studio.photoAi` of the catalogues has them. */
+export const photoAiLabelsEn = labels('en');
+export const photoAiLabelsZh = labels('zh');
+export const photoAiLabelsJa = labels('ja');
+/** Its sentences, as `hint.studio.photoAi` of the catalogues has them. */
+export const photoAiHintsEn = sentences('en');
+export const photoAiHintsZh = sentences('zh');
+export const photoAiHintsJa = sentences('ja');

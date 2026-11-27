@@ -1,0 +1,374 @@
+import { useCallback, useEffect, useState, type ReactNode } from 'react';
+import { Download, FileText, FolderInput, RotateCw, Trash2, X } from 'lucide-react';
+import { useWords } from '../../app/locale';
+import type { EngineBridge, ModelDownloadEvent } from '../../bridge';
+import type { Messages } from '../../messages/en';
+import type { PhotoAiLabel, PhotoAiSentence } from '../../messages/photoAi';
+import { callEngine, EngineError } from '../engine';
+import { refusalOf } from '../inspector/refusal';
+import type { AiDevice, AiModelEntry, AiModels as AiListed, AiModelState, AiRuntimeEntry, AiRuntimeState } from '../photoEngine';
+
+type Bridge = Pick<EngineBridge, 'call' | 'onEvent' | 'downloadModel' | 'cancelModelDownload' | 'importModel' | 'openModelLicence'>;
+
+/** A download as the panel follows it: what the shell said of it last, or what the panel asked. */
+export type ModelDownload = Omit<ModelDownloadEvent, 'kind' | 'session'>;
+
+/** A model or a runtime as the panel shows it: what a runtime has, and what a model has besides. */
+type Entry = AiRuntimeEntry & Partial<Pick<AiModelEntry, 'notice' | 'source' | 'purpose' | 'loaded'>>;
+
+/** The label of a job that a model is used for (`label.studio.photoJobs`). */
+type JobLabel = keyof Messages['label']['studio']['photoJobs'];
+
+/** The states of a file that is in place and checked, and of one of which something lies on the disk. */
+const PRESENT: ReadonlySet<string> = new Set(['installed', 'imported']);
+const ON_DISK: ReadonlySet<string> = new Set(['installed', 'imported', 'corrupt', 'partial']);
+
+/** How a model or a runtime stands, as the panel says it. */
+const STATES: Readonly<Record<AiModelState, PhotoAiLabel>> = {
+  missing: 'Not installed', installed: 'Installed', imported: 'Imported', corrupt: 'Damaged', unpinned: 'Not published yet',
+  partial: 'Partly downloaded',
+};
+
+/** Why a download did not end well, by the reason that the shell gives; any other is said as a failure. */
+const REASONS: Readonly<Record<string, PhotoAiSentence>> = {
+  cancelled: 'The download was cancelled.',
+  sha256: 'A downloaded file is not the one that was published, so it was deleted.',
+  size: 'A downloaded file is not of the size that was published, so it was deleted.',
+  http: 'The server did not give the file.',
+  network: 'The file could not be downloaded: check the connection to the network.',
+  disk: 'The file could not be written to the disk.',
+  host: 'It names a place to download from that is not allowed.',
+  path: 'It would be written outside the folder of AI, which is not allowed.',
+  running: 'It is being downloaded already.',
+  missing: 'The engine does not know this model.',
+  folder: 'There is no folder for AI on this computer.',
+  unpinned: 'Its files are not published yet, so it cannot be downloaded: import its files instead.',
+};
+
+/** What a model is used for (its `purpose`, the kinds of the jobs that run it), by the names of those jobs. */
+const PURPOSES: Readonly<Record<string, JobLabel>> = {
+  subject: 'Select Subject', people: 'Select People', object: 'Select Object', sky: 'Select Sky', remove: 'Remove',
+  upscale: 'Super Resolution', analyze: 'Detect faces', beauty: 'One-click beauty', skin: 'Skin smoothing', blemishes: 'Find blemishes',
+};
+
+const DOWNLOAD_STATES: readonly ModelDownload['state'][] = ['running', 'done', 'failed', 'cancelled'];
+
+/** A download that the shell tells of among the events of the engine (`model-download`), or null for any other event. */
+export function modelDownloadOf(event: unknown): ModelDownload | null {
+  if (event === null || typeof event !== 'object') return null;
+  const told = event as Record<string, unknown>;
+  if (told.kind !== 'model-download' || typeof told.model !== 'string') return null;
+  const state = DOWNLOAD_STATES.find(each => each === told.state);
+  if (state === undefined) return null;
+  const count = (value: unknown): number | null => (typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : null);
+  return {
+    model: told.model, state, file: typeof told.file === 'string' ? told.file : null, received: count(told.received) ?? 0,
+    total: count(told.total), ...(typeof told.reason === 'string' ? { reason: told.reason } : {}),
+  };
+}
+
+const KIB = 1024;
+const MIB = 1024 * KIB;
+const GIB = 1024 * MIB;
+
+/** A count of bytes as the panel says it: in KB, MB or GB of 1024. */
+export function sizeText(bytes: number): string {
+  if (bytes >= GIB) return `${(bytes / GIB).toFixed(2)} GB`;
+  if (bytes >= MIB) return `${(bytes / MIB).toFixed(1)} MB`;
+  return `${Math.round(bytes / KIB)} KB`;
+}
+
+/** The bytes of all the files of an entry, where the registry pins the size of each; null where it does not. */
+export function sizeOfFiles(files: readonly { size: number | null }[]): number | null {
+  let bytes = 0;
+  for (const file of files) {
+    if (typeof file.size !== 'number') return null;
+    bytes += file.size;
+  }
+  return bytes;
+}
+
+/** Whether a model or a runtime is in place without the licence files that go with it (as an import by hand leaves it). */
+export function licenceMissing(entry: Entry): boolean {
+  if (!PRESENT.has(entry.state)) return false;
+  if ('licence_missing' in entry && entry.licence_missing === true) return true;
+  return entry.files.some(file => file.role === 'licence' && !PRESENT.has(file.state));
+}
+
+/** The downloads that the panel follows, but that of one entry. */
+function without(downloads: Record<string, ModelDownload>, id: string): Record<string, ModelDownload> {
+  const rest = { ...downloads };
+  delete rest[id];
+  return rest;
+}
+
+/** The reason that the shell or the engine gave for a failure, where it gave one. */
+function reasonOf(data: unknown): string | null {
+  const reason = data !== null && typeof data === 'object' ? (data as { reason?: unknown }).reason : undefined;
+  return typeof reason === 'string' ? reason : null;
+}
+
+/** What the panel can ask the shell: a page in a browser downloads, imports and opens nothing. */
+interface Actions {
+  start: (id: string) => void;
+  cancel: (id: string) => void;
+  remove: (id: string) => void;
+  importFiles: (id: string) => void;
+  openLicence: (id: string) => void;
+  can: { download: boolean; cancel: boolean; import: boolean; licence: boolean };
+}
+
+/**
+ * The AI models panel of the Project Settings (spec of the photo tiers, §17.6, §12): where the models run (the runtime of the
+ * processor that the application brings, or that of DirectML for the graphics card, which is downloaded), the device wanted, the
+ * memory that the models loaded take, and each model with its licence, its notice, its size, its source and how it stands. A
+ * model, or the runtime of the graphics card, is downloaded with its licence files, its download cancelled, removed, its files
+ * imported from the dialog of the system, and its licence opened; how a download goes is heard among the events of the engine,
+ * and what is installed is asked again where the engine says that it changed (`ai.changed`).
+ *
+ * Unlike the colour settings it does not wait for Save: every button acts at once, and what it sets is this computer's.
+ */
+export function AiModels({ bridge }: { bridge: Bridge }) {
+  const words = useWords();
+  const labels = words.label.studio.photoAi;
+  const said = words.hint.studio.photoAi;
+  const [listed, setListed] = useState<AiListed | null>(null);
+  const [asking, setAsking] = useState(true);
+  const [problem, setProblem] = useState<string | null>(null);
+  const [downloads, setDownloads] = useState<Record<string, ModelDownload>>({});
+  const [restart, setRestart] = useState(false);
+  const refused = (error: unknown) => setProblem(refusalOf(error, words.hint.studio).text);
+
+  const refresh = useCallback(() => {
+    setAsking(true);
+    callEngine(bridge, 'ai.models').then((answer) => {
+      setListed(answer);
+      setAsking(false);
+    }, (error: unknown) => {
+      setAsking(false);
+      setProblem(refusalOf(error, words.hint.studio).text);
+    });
+  }, [bridge, words]);
+  useEffect(refresh, [refresh]);
+
+  // How a download goes, of whichever project is open, and what the engine says changed of what is installed.
+  useEffect(() => bridge.onEvent((event) => {
+    if (event.kind === 'notification' && event.method === 'ai.changed') {
+      refresh();
+      return;
+    }
+    const told = modelDownloadOf(event);
+    if (told === null) return;
+    setDownloads(was => ({ ...was, [told.model]: told }));
+    if (told.state !== 'running') refresh();
+  }), [bridge, refresh]);
+
+  const start = (id: string) => {
+    if (bridge.downloadModel === undefined) return;
+    setProblem(null);
+    setDownloads(was => ({ ...was, [id]: { model: id, file: null, received: 0, total: null, state: 'running' } }));
+    bridge.downloadModel(id).then((answer) => {
+      // What the shell refused before it told anything of the download, or how the download ended where nothing was heard of it.
+      if (!answer.ok) {
+        const reason = reasonOf(answer.error.data);
+        setDownloads(was => ({
+          ...was,
+          [id]: { model: id, file: was[id]?.file ?? null, received: was[id]?.received ?? 0, total: was[id]?.total ?? null,
+            state: reason === 'cancelled' ? 'cancelled' : 'failed', ...(reason === null ? {} : { reason }) },
+        }));
+      }
+      refresh();
+    }, (error: unknown) => {
+      setDownloads(was => without(was, id));
+      refused(error);
+    });
+  };
+  const cancel = (id: string) => { void bridge.cancelModelDownload?.(id).catch(() => {}); };
+  const remove = (id: string) => {
+    setProblem(null);
+    setDownloads(was => without(was, id));
+    callEngine(bridge, 'ai.remove', { model: id }).then(refresh, refused);
+  };
+  const importFiles = (id: string) => {
+    if (bridge.importModel === undefined) return;
+    setProblem(null);
+    bridge.importModel(id).then((answer) => {
+      if (!answer.ok) refused(new EngineError(answer.error));
+      refresh();
+    }, refused);
+  };
+  const openLicence = (id: string) => {
+    if (bridge.openModelLicence === undefined) return;
+    setProblem(null);
+    const failed = () => setProblem(said['The licence could not be opened.']);
+    bridge.openModelLicence(id).then((opened) => { if (!opened) failed(); }, failed);
+  };
+  const setDevice = (device: AiDevice) => {
+    setProblem(null);
+    callEngine(bridge, 'ai.configure', { device }).then((answer) => {
+      setRestart(answer.restart);
+      refresh();
+    }, refused);
+  };
+  const actions: Actions = {
+    start, cancel, remove, importFiles, openLicence,
+    can: {
+      download: typeof bridge.downloadModel === 'function', cancel: typeof bridge.cancelModelDownload === 'function',
+      import: typeof bridge.importModel === 'function', licence: typeof bridge.openModelLicence === 'function',
+    },
+  };
+
+  return <section aria-label={labels['AI models']} data-test="ai-panel">
+    {problem && <p className="project-settings-problem" role="alert" data-test="ai-problem">{problem}</p>}
+    <h3 className="overline">{labels.Runtime}</h3>
+    {listed === null
+      ? <p className="caption" data-test="ai-unknown" data-asking={asking ? '' : undefined}>{labels['Not known']}</p>
+      : <RuntimeState runtime={listed.runtime} restart={restart} onDevice={setDevice} />}
+    {listed !== null && listed.runtimes.length > 0 && <>
+      <h3 className="overline">{labels['Runtime for the graphics card']}</h3>
+      {listed.runtimes.map(entry => <EntryRow key={entry.id} entry={entry} kind="runtime" download={downloads[entry.id] ?? null} actions={actions} />)}
+    </>}
+    <h3 className="overline">{labels['AI models']}</h3>
+    {listed !== null && listed.models.map(entry => <EntryRow key={entry.id} entry={entry} kind="model" download={downloads[entry.id] ?? null} actions={actions} />)}
+    <p className="caption">{said['Models are downloaded from the places that the registry names into the folder of AI on this computer, each file checked as it comes.']}</p>
+    <div className="project-settings-actions">
+      <button type="button" className="btn" onClick={refresh} disabled={asking} data-test="ai-refresh">
+        <RotateCw size={13} aria-hidden="true" />{labels.Refresh}</button>
+    </div>
+  </section>;
+}
+
+/** A line of facts: its name, and what it is. */
+function Fact({ label, test, children }: { label: string; test: string; children: ReactNode }) {
+  return <div className="project-setting" data-test={test}>
+    <dt className="setting-name">{label}</dt>
+    <dd className="project-setting-value">{children}</dd>
+  </div>;
+}
+
+/**
+ * Where the models run: the device that they run on now and the version of its runtime, or why they cannot run; what is loaded;
+ * the memory that the models loaded take, and of the graphics card what this process uses of it; and the device wanted, which
+ * takes the next start of the engine where another runtime is loaded already.
+ */
+function RuntimeState({ runtime, restart, onDevice }: { runtime: AiRuntimeState; restart: boolean; onDevice: (device: AiDevice) => void }) {
+  const words = useWords();
+  const labels = words.label.studio.photoAi;
+  const said = words.hint.studio.photoAi;
+  const device = (of: AiDevice) => (of === 'gpu' ? labels['Graphics card (GPU)'] : labels['Processor (CPU)']);
+  const version = runtime.loaded?.version ?? (runtime.device === 'gpu' ? runtime.gpu.version : runtime.cpu?.version) ?? null;
+  const card = runtime.memory.card;
+  return <>
+    <dl className="project-settings-used" data-test="ai-runtime">
+      <Fact label={labels['Runs on']} test="ai-runs-on">
+        <span data-test="ai-device-now">{runtime.available && runtime.device !== null ? device(runtime.device) : labels['Cannot run models']}</span>
+        {runtime.available && version !== null && <span className="caption" lang="en" data-test="ai-runtime-version">{version}</span>}
+      </Fact>
+      {runtime.problem !== undefined && runtime.problem !== '' && <Fact label={labels.Problem} test="ai-runtime-problem">
+        <span lang="en">{runtime.problem}</span>
+      </Fact>}
+      <Fact label={labels.Loaded} test="ai-runtime-loaded">
+        {runtime.loaded === null ? labels['Not loaded yet'] : <>{device(runtime.loaded.device)} <span lang="en">{runtime.loaded.version}</span></>}
+      </Fact>
+      <Fact label={labels['Models in memory']} test="ai-memory">{sizeText(runtime.memory.models)}</Fact>
+      {card !== undefined && <Fact label={labels['Memory of the graphics card']} test="ai-card">{`${sizeText(card.used)} / ${sizeText(card.budget)}`}</Fact>}
+    </dl>
+    {!runtime.available && <p className="caption" data-test="ai-cannot-run">{said['The engine cannot run models now.']}</p>}
+    {runtime.available && runtime.loaded === null && <p className="caption" data-test="ai-not-loaded">
+      {said['No runtime is loaded yet: one is loaded when a model first runs.']}</p>}
+    <div className="project-setting" data-test="setting-ai-device">
+      <label className="setting-name" htmlFor="ai-device">{labels.Device}</label>
+      <div className="project-setting-value">
+        <select id="ai-device" className="field" value={runtime.wanted} data-test="ai-device"
+          onChange={(event) => {
+            const next: AiDevice = event.target.value === 'gpu' ? 'gpu' : 'cpu';
+            if (next !== runtime.wanted) onDevice(next);
+          }}>
+          <option value="cpu">{labels['Processor (CPU)']}</option>
+          <option value="gpu">{labels['Graphics card (GPU)']}</option>
+        </select>
+      </div>
+    </div>
+    {restart && <p className="caption" role="status" data-test="ai-restart">{said['The device takes effect the next time the engine starts.']}</p>}
+    {runtime.wanted === 'gpu' && !runtime.gpu.installed && <p className="caption" data-test="ai-gpu-missing">
+      {said['The runtime for the graphics card is not installed: download it to run models on the graphics card.']}</p>}
+  </>;
+}
+
+/**
+ * A model or a runtime: its title and how it stands, its version, what it is used for, its licence and notice, its size and its
+ * source; what is missing of it; how its download goes; and what can be done with it.
+ */
+function EntryRow({ entry, kind, download, actions }: { entry: Entry; kind: 'model' | 'runtime'; download: ModelDownload | null; actions: Actions }) {
+  const words = useWords();
+  const labels = words.label.studio.photoAi;
+  const said = words.hint.studio.photoAi;
+  const jobs = words.label.studio.photoJobs;
+  const running = download?.state === 'running';
+  const present = PRESENT.has(entry.state);
+  const pinned = entry.state !== 'unpinned' && entry.files.every(file => typeof file.sha256 === 'string' && file.sha256 !== '');
+  const lacking = licenceMissing(entry);
+  const onDisk = entry.files.some(file => ON_DISK.has(file.state));
+  const licence = entry.files.some(file => file.role === 'licence' && PRESENT.has(file.state));
+  const size = sizeOfFiles(entry.files);
+  const state = Object.hasOwn(STATES, entry.state) ? labels[STATES[entry.state]] : entry.state;
+  const purposes = (entry.purpose ?? []).filter(purpose => Object.hasOwn(PURPOSES, purpose)).map(purpose => jobs[PURPOSES[purpose]]);
+  return <section aria-label={entry.title} data-test={`ai-${kind}-${entry.id}`} data-state={entry.state}>
+    <div className="project-setting">
+      <strong className="setting-name" lang="en" data-test="ai-title">{entry.title}</strong>
+      <div className="project-setting-value">
+        <span data-test="ai-state">{running ? labels.Downloading : state}</span>
+        {entry.loaded === true && <span className="caption" data-test="ai-loaded">{labels.Loaded}</span>}
+      </div>
+    </div>
+    <dl className="project-settings-used">
+      <Fact label={labels.Version} test="ai-version"><span lang="en">{entry.version}</span></Fact>
+      {purposes.length > 0 && <Fact label={labels['Used for']} test="ai-purpose">{purposes.map(each => <span key={each}>{each}</span>)}</Fact>}
+      <Fact label={labels.Licence} test="ai-licence"><span lang="en">{entry.licence}</span></Fact>
+      {entry.notice !== undefined && entry.notice !== '' && <Fact label={labels.Notice} test="ai-notice"><span lang="en">{entry.notice}</span></Fact>}
+      <Fact label={labels.Size} test="ai-size">{size === null ? labels['Not known'] : sizeText(size)}</Fact>
+      {entry.source !== undefined && entry.source !== '' && <Fact label={labels.Source} test="ai-source">
+        <span lang="en" style={{ overflowWrap: 'anywhere' }}>{entry.source}</span>
+      </Fact>}
+    </dl>
+    {!present && !running && (entry.state === 'unpinned'
+      ? <p className="caption" data-test="ai-unpinned">{said['Its files are not published yet, so it cannot be downloaded: import its files instead.']}</p>
+      : kind === 'model' && <p className="caption" data-test="ai-missing">{said['This model is not installed: download it, or import its files.']}</p>)}
+    {lacking && <p className="caption" data-test="ai-licence-missing">{said['Its licence files are not with it: download them, or import them.']}</p>}
+    {download !== null && <DownloadLine download={download} />}
+    <div className="project-settings-actions">
+      {actions.can.download && pinned && (!present || lacking) && <button type="button" className="btn btn-main" disabled={running}
+        onClick={() => actions.start(entry.id)} data-test="ai-download"><Download size={13} aria-hidden="true" />{labels.Download}</button>}
+      {actions.can.cancel && running && <button type="button" className="btn" onClick={() => actions.cancel(entry.id)} data-test="ai-cancel">
+        <X size={13} aria-hidden="true" />{words.label.cancel}</button>}
+      {onDisk && <button type="button" className="btn" disabled={running} onClick={() => actions.remove(entry.id)} data-test="ai-remove">
+        <Trash2 size={13} aria-hidden="true" />{kind === 'model' ? labels['Remove model'] : labels.Remove}</button>}
+      {actions.can.import && <button type="button" className="btn btn-quiet" disabled={running} onClick={() => actions.importFiles(entry.id)}
+        data-test="ai-import"><FolderInput size={13} aria-hidden="true" />{labels.Import}</button>}
+      {actions.can.licence && licence && <button type="button" className="btn btn-quiet" onClick={() => actions.openLicence(entry.id)}
+        data-test="ai-open-licence"><FileText size={13} aria-hidden="true" />{labels.Licence}</button>}
+    </div>
+  </section>;
+}
+
+/** How a download goes: the file that is being fetched with its bytes, or how it ended. */
+function DownloadLine({ download }: { download: ModelDownload }) {
+  const words = useWords();
+  const labels = words.label.studio.photoAi;
+  const said = words.hint.studio.photoAi;
+  if (download.state === 'running') {
+    const total = download.total;
+    return <div className="project-setting" role="status" data-test="ai-progress">
+      <span className="caption" lang="en" data-test="ai-progress-file">{download.file ?? ''}</span>
+      {total === null || total === 0 ? <progress aria-label={labels.Downloading} />
+        : <progress max={total} value={Math.min(download.received, total)} aria-label={labels.Downloading} />}
+      <span className="caption" data-test="ai-progress-bytes">
+        {total === null ? sizeText(download.received) : `${sizeText(download.received)} / ${sizeText(total)}`}
+      </span>
+    </div>;
+  }
+  if (download.state === 'done') return <p className="caption" role="status" data-test="ai-download-done">{labels.Downloaded}</p>;
+  if (download.state === 'cancelled') return <p className="caption" role="status" data-test="ai-download-cancelled">{said['The download was cancelled.']}</p>;
+  const sentence = download.reason !== undefined && Object.hasOwn(REASONS, download.reason) ? REASONS[download.reason] : 'The download failed.';
+  return <p className="project-settings-problem" role="alert" data-test="ai-download-failed" data-reason={download.reason}>{said[sentence]}</p>;
+}

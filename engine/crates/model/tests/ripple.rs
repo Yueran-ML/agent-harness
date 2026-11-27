@@ -32,6 +32,7 @@ fn sequence(count: i64) -> Project {
                 align: Alignment::Center,
                 fade_in_level_db: columbina_model::CrossfadeLevel::Zero,
                 fade_out_level_db: columbina_model::CrossfadeLevel::Zero,
+                smooth: None,
             });
         }
     }
@@ -152,6 +153,7 @@ fn with_cues(count: i64) -> Project {
             start: i * 50 + 5,
             length: 40,
             text: format!("line {i}"),
+            words: Vec::new(),
         });
     }
     project.timelines[0].tracks.push(track.into());

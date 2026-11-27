@@ -43,6 +43,7 @@ fn media_of(path: &Path) -> Media {
         slate: columbina_model::Slate::default(),
         raw: None,
         read_by: None,
+        ai: columbina_model::ai::MediaAi::default(),
     }
 }
 
@@ -81,6 +82,8 @@ fn project_of(media: Media) -> Project {
                 )]),
                 transitions: Vec::new(),
                 audio: columbina_model::TrackAudio::default(),
+                caption_style: None,
+                category: None,
             }]),
             grade: columbina_model::Grade::default(),
             buses: columbina_model::audio::first_buses(),
@@ -97,6 +100,7 @@ fn project_of(media: Media) -> Project {
         albums: Vec::new(),
         raw: std::collections::BTreeMap::new(),
         cache: columbina_model::render_cache::CacheSettings::default(),
+        ai: columbina_model::ai::ProjectAi::default(),
     }
 }
 

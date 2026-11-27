@@ -1085,12 +1085,14 @@ pub(crate) mod tests {
                 start: 12,
                 length: 30,
                 text: "Good evening.".into(),
+                words: Vec::new(),
             },
             Cue {
                 id: "q2".into(),
                 start: 42,
                 length: 20,
                 text: "Thank you\nfor coming.".into(),
+                words: Vec::new(),
             },
         ];
         project_with(vec![video, audio, subtitles])

@@ -1507,6 +1507,7 @@ mod tests {
             align: Alignment::Center,
             fade_in_level_db: level,
             fade_out_level_db: level,
+            smooth: None,
         }
     }
 
@@ -1546,6 +1547,7 @@ mod tests {
             start: 10,
             length: 10,
             text: "你好".into(),
+            words: Vec::new(),
         }];
         let mut s2 = s1.clone();
         s2.id = "S2".into();
@@ -2634,6 +2636,7 @@ mod tests {
                             .one(&[CrossfadeLevel::Zero, CrossfadeLevel::Plus3]),
                         fade_out_level_db: numbers
                             .one(&[CrossfadeLevel::Zero, CrossfadeLevel::Plus3]),
+                        smooth: None,
                     });
                 }
                 start += length;

@@ -301,6 +301,7 @@ mod tests {
             start,
             length,
             text: text.into(),
+            words: Vec::new(),
         }
     }
 

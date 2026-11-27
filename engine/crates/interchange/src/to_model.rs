@@ -1129,6 +1129,7 @@ impl<'a> Builder<'a> {
                 start,
                 length: clip.length,
                 text,
+                words: Vec::new(),
             },
         };
         cue.id.clone_from(&name);

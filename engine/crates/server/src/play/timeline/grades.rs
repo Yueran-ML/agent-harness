@@ -644,6 +644,7 @@ fn the_timeline_grade_is_over_every_layer_and_under_the_subtitles() {
         start: 0,
         length: 50,
         text: "WWWWWWWWWWWW".into(),
+        words: Vec::new(),
     }];
     timeline.tracks.push(subtitles.into());
     let ungraded = shown(&mut monitor, &project, 5);

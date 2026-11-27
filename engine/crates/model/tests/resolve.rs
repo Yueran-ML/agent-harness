@@ -241,6 +241,7 @@ fn project_of(plan: &Plan) -> Project {
                 align: [Alignment::Center, Alignment::Start, Alignment::End][usize::from(align)],
                 fade_in_level_db: columbina_model::CrossfadeLevel::Zero,
                 fade_out_level_db: columbina_model::CrossfadeLevel::Zero,
+                smooth: None,
             },
         };
         let _ = apply(&mut project, op);
@@ -256,6 +257,7 @@ fn project_of(plan: &Plan) -> Project {
                 start,
                 length,
                 text: "字幕".into(),
+                words: Vec::new(),
             },
         };
         apply(&mut project, op).unwrap();

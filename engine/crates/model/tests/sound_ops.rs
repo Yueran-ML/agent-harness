@@ -778,6 +778,7 @@ fn the_levels_of_a_crossfade_are_set_and_a_dissolve_has_none() {
         align: columbina_model::Alignment::Center,
         fade_in_level_db: CrossfadeLevel::Zero,
         fade_out_level_db: CrossfadeLevel::Zero,
+        smooth: None,
     });
     project.next_id = 4;
     project.validate().unwrap();

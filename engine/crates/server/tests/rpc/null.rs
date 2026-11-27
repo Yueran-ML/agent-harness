@@ -146,6 +146,8 @@ fn track(id: &str, format: TrackFormat, clips: Vec<Clip>) -> Track {
             channels,
             ..TrackAudio::default()
         },
+        caption_style: None,
+        category: None,
     }
 }
 
@@ -179,6 +181,8 @@ fn timeline(id: &str, media: &[String], quick: bool) -> Timeline {
         language: String::new(),
         cues: vec![],
         audio: TrackAudio::default(),
+        caption_style: None,
+        category: None,
     };
     // A: the voice, mono, EQ and a compressor, its fader on a lane, in the VCA.
     let mut a = track(
@@ -235,6 +239,7 @@ fn timeline(id: &str, media: &[String], quick: bool) -> Timeline {
         align: Alignment::Center,
         fade_in_level_db: CrossfadeLevel::default(),
         fade_out_level_db: CrossfadeLevel::default(),
+        smooth: None,
     }];
     let strip = &mut b.audio.strip;
     strip.inserts.push(insert(

@@ -124,6 +124,8 @@ fn track(id: &str, clips: Vec<Clip>) -> Track {
         language: String::new(),
         cues: vec![],
         audio: TrackAudio::default(),
+        caption_style: None,
+        category: None,
     }
 }
 

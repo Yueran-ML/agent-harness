@@ -207,6 +207,7 @@ fn a_transition_inside_the_other_timeline_is_shown_inside_the_picture() {
         align: Alignment::Center,
         fade_in_level_db: CrossfadeLevel::Zero,
         fade_out_level_db: CrossfadeLevel::Zero,
+        smooth: None,
     });
     project.validate().unwrap();
     // Frame 150 of `t1` is past `c4`; frame 148 is frame 48 of `t2`, in the dissolve.

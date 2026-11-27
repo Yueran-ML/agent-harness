@@ -573,6 +573,7 @@ pub(super) mod tests {
             slate: columbina_model::Slate::default(),
             raw: None,
             read_by: None,
+            ai: columbina_model::ai::MediaAi::default(),
         })
     }
 

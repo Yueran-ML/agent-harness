@@ -130,8 +130,9 @@ export interface PhotoToolActionParams { binding: number; action: ToolAction }
 /**
  * The notification `photo.tool.state`, told to the connection that bound the tool: its phase, and with it the revision that a
  * stroke made, why it was refused or let go (`reason`: `pointer` where another took the pointer, `photo` where another photo is
- * shown), the layer that it works on, its source (the healing brush, the clone stamp), whether a selection is shown, the face
- * clicked (the faces tool) and the job that it started (`job`, told then as any job).
+ * shown; with the engine's own words, `message`, where it was refused), the layer that it works on, its source (the healing brush,
+ * the clone stamp), whether a selection is shown, the face clicked (the faces tool) and the job that it started (`job`, told then
+ * as any job).
  */
 export interface PhotoToolState {
   binding: number;
@@ -140,6 +141,7 @@ export interface PhotoToolState {
   phase: ToolPhase;
   revision?: number;
   reason?: string;
+  message?: string;
   layer?: string;
   source?: [x: number, y: number];
   selection?: boolean;
@@ -320,9 +322,14 @@ export interface AiFile {
   part: string;
   state: string;
 }
-/** A runtime of the registry (the DirectML build of ONNX Runtime), with how it stands on this machine. */
-export interface AiRuntimeEntry { id: string; version: string; title: string; licence: string; files: AiFile[]; state: AiModelState }
-/** A model of the registry, with how it stands on this machine and whether its sessions are loaded. */
+/**
+ * A runtime of the registry (the DirectML build of ONNX Runtime), with how it stands on this machine; `licence_missing` where its
+ * files that run are there and one of its licence files is not.
+ */
+export interface AiRuntimeEntry {
+  id: string; version: string; title: string; licence: string; files: AiFile[]; state: AiModelState; licence_missing?: boolean;
+}
+/** A model of the registry, with how it stands on this machine, whether its sessions are loaded, and whether a licence file is missing. */
 export interface AiModelEntry {
   id: string;
   version: string;
@@ -336,16 +343,21 @@ export interface AiModelEntry {
   files: AiFile[];
   state: AiModelState;
   loaded: boolean;
+  licence_missing?: boolean;
 }
-/** The runtime of inference: whether it can run, on what, what is loaded, what is installed, why not, and the memory it holds. */
+/**
+ * The runtime of inference: whether it can run, on what, what is loaded, what is installed (the processor's library with its version
+ * where it could be probed), why not (`problem`, and `detail` in words), and the memory it holds.
+ */
 export interface AiRuntimeState {
   available: boolean;
   device: AiDevice | null;
   wanted: AiDevice;
   loaded: { version: string; device: AiDevice } | null;
-  cpu: { path: string; version: string } | null;
+  cpu: { path: string; version: string | null } | null;
   gpu: { installed: boolean; version: string | null };
   problem?: string;
+  detail?: string;
   memory: { models: number; card?: { used: number; budget: number } };
 }
 /** What `ai.models` is asked: nothing. */
@@ -358,8 +370,8 @@ export interface AiConfigureParams { device: AiDevice }
 export interface AiConfigured { device: AiDevice; restart: boolean }
 /** What `ai.remove` and `ai.verify` are asked: a model, or a runtime, by its id. */
 export interface AiModelParams { model: string }
-/** What `ai.import`, `ai.remove` and `ai.verify` answer: how the model (or runtime) stands now. */
-export interface AiModelStood { state: AiModelState }
+/** What `ai.import`, `ai.remove` and `ai.verify` answer: how the model (or runtime) stands now, and whether a licence file is missing. */
+export interface AiModelStood { state: AiModelState; licence_missing?: boolean }
 /** The notification `ai.changed`: what `ai.models` answers has changed, and is asked again. It has no params. */
 export type AiChanged = Record<string, never>;
 /** What `ai.import` is asked, by the main process alone: the model (or runtime) and the file chosen in the dialog of the system. */
@@ -371,7 +383,7 @@ export interface AiImportParams { model: string; path: string }
 export interface OutputArea { x: number; y: number; width: number; height: number }
 /** What `photo.look` is asked: a part of a photo as it is shown (all of it where none is given), its scale, bits and version. */
 export interface PhotoLookParams { photo: string; area?: OutputArea; scale?: number; bits?: 16 | 8; version?: number }
-/** What `photo.look` answers: the part drawn as a PNG (base64), and its figures by channel with the shares clipped. */
+/** What `photo.look` answers: the part drawn as a PNG (base64), and its figures by channel, the shares clipped among them. */
 export interface PhotoLooked {
   photo: string;
   version: number;
@@ -381,7 +393,7 @@ export interface PhotoLooked {
   scale: number;
   bits: 16 | 8;
   png: string;
-  stats: { min: number[]; mean: number[]; max: number[]; clipped: { shadows: number; highlights: number } };
+  stats: { min: number[]; mean: number[]; max: number[]; clipped: { shadows: number[]; highlights: number[] } };
 }
 /** What `photos.list` is asked: the photos of an album (all where none is named), a page of them. */
 export interface PhotosListParams { album?: string | null; offset?: number; limit?: number }

@@ -75,7 +75,7 @@ pub fn run(
         .prober
         .library()
         .picture(&wanted)
-        .map_err(|fault| failed("unreadable", fault.message))?;
+        .map_err(|fault| JobFailure::new("unreadable", fault.message))?;
     if context.cancelled() {
         return Err(cancelled());
     }
@@ -106,7 +106,7 @@ fn mode_of(params: &Value) -> Result<Upright, JobFailure> {
         .or_else(|| params.get("job").and_then(|job| job.get("mode")))
         .and_then(|mode| serde_json::from_value::<Upright>(mode.clone()).ok())
         .ok_or_else(|| {
-            failed(
+            JobFailure::new(
                 "params",
                 "an upright job names its mode: auto, level, vertical or full",
             )
@@ -263,30 +263,21 @@ fn outcome(
         photo: photo.to_owned(),
         lens: Some(lens),
     })
-    .map_err(|error| failed("write", error.to_string()))?;
+    .map_err(|error| JobFailure::new("write", error.to_string()))?;
     Ok((vec![change], result))
-}
-
-/// A job that failed for `reason`, as `message` says.
-fn failed(reason: &'static str, message: impl Into<String>) -> JobFailure {
-    JobFailure {
-        reason,
-        message: message.into(),
-        result: None,
-    }
 }
 
 /// The failure of a job whose photo, or whose photo's current version, is not there any more.
 fn gone(photo: &str) -> JobFailure {
-    failed(
+    JobFailure::new(
         "stale",
         format!("photo {photo} has no current version to set upright"),
     )
 }
 
-/// The failure of a job that was cancelled.
+/// The failure of a job that was cancelled, which the queue tells as cancelled.
 fn cancelled() -> JobFailure {
-    failed("cancelled", "it was cancelled")
+    JobFailure::new("cancelled", "it was cancelled")
 }
 
 #[cfg(test)]

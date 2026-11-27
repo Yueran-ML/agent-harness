@@ -42,6 +42,7 @@ pub mod neighbourhood;
 pub mod ocio;
 pub mod overlay;
 mod pipelines;
+pub mod poisson;
 mod ready;
 pub mod sample;
 pub mod scopes;

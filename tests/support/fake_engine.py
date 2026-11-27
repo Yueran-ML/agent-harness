@@ -1975,7 +1975,8 @@ class Fake:
         where neither is in the project, as a test may leave it out."""
         wanted = look.get("media") or photo.get("media")
         media: list[dict[str, Any]] = self.project["media"]
-        return next((one for one in media if one["id"] == wanted), {})
+        found = next((one for one in media if one["id"] == wanted), None)
+        return {} if found is None else found
 
     def _whole_photo(self, photo: dict[str, Any], look: dict[str, Any]) -> list[float]:
         """The bounds of all of a version of a photo as its frame shows it, in output pixels."""
@@ -4678,7 +4679,8 @@ def _current_look(photo: dict[str, Any]) -> dict[str, Any]:
 def _picture(media: dict[str, Any]) -> tuple[int, int]:
     """The size of the picture of a still as it is stored, as its facts say it: 16 by 16, as the
     media of the fake are, where they say none."""
-    video: dict[str, Any] = (media.get("facts") or {}).get("video") or {}
+    facts = cast("dict[str, Any]", media.get("facts") or {})
+    video = cast("dict[str, Any]", facts.get("video") or {})
     return int(video.get("width", 16)), int(video.get("height", 16))
 
 
@@ -4691,7 +4693,8 @@ def _framed(look: dict[str, Any], media: dict[str, Any]) -> tuple[int, int]:
         cropped = cast("dict[str, Any]", crop)
         return max(1, round(float(cropped["width"]))), max(1, round(float(cropped["height"])))
     width, height = _picture(media)
-    video: dict[str, Any] = (media.get("facts") or {}).get("video") or {}
+    facts = cast("dict[str, Any]", media.get("facts") or {})
+    video = cast("dict[str, Any]", facts.get("video") or {})
     quarters = int(frame.get("turns", 0)) + int(video.get("rotation", 0)) // 90
     return (height, width) if quarters % 2 else (width, height)
 

@@ -978,3 +978,795 @@ fn the_presets_of_the_studio_are_drawn_on_a_chart_where_they_are_asked_for() {
         write(preset.key, &with_preset(&plain, &preset.id(), 100.0));
     }
 }
+
+/// Photos with layers drawn (spec §6): a version of no layers or of its grade layer alone is
+/// drawn as before to the bit, as is one whose layers change nothing; a stack drawn in tiles is
+/// the stack drawn whole; the layers above the grade layer are not graded, nor corrected by the
+/// matrix of a draft of camera raw; a photo with a stack and its thumbnail agree; a pending look
+/// is drawn and never kept as a thumbnail; the legs grow the picture; the zone-L composite stops
+/// below the layer given; a picture for a model is upright, its affine taking it back to the
+/// picture; an adjustment layer grades as the grade of its version would, its media turned or
+/// not; and the effects of a version change it alike in tiles.
+///
+/// The bounds that are guesses until the tests are run: `4e-3` between a tile and the whole (the
+/// tolerance of the tiles of photos), `0.9` and `0.1` for a colour seen as red or blue and `0.02`
+/// for a grey, `0.05` for what a vignette darkens, `1e-2` between an adjustment layer and the
+/// grade of its version (half floats through the working space and back), `1e-3` between a layer
+/// above the grade layer of a draft and of the sharp picture, `0.02` between a draft of camera raw
+/// and the picture developed, `0.05` for how much brighter a stop makes it, and `200`, `60` and
+/// `8` for the bytes of a thumbnail seen as red or as a grey.
+mod layers {
+    use std::collections::BTreeMap;
+    use std::sync::Arc;
+
+    use base64::{engine::general_purpose::STANDARD, Engine as _};
+    use columbina_media::columbina_libraw::synthetic::Dng;
+    use columbina_model::beauty::{Reshape, Style};
+    use columbina_model::grade::{Composite, Grade, Kind, Link, Node, NodeKind, Param};
+    use columbina_model::layers::{Affine, Hash, Layer, LayerContent, Mask, Smooth, GRADE_LAYER};
+    use columbina_model::photo::{Frame, Rect as Crop};
+    use columbina_model::photo_effects::{Effects, Sharpen, Vignette, VignetteStyle};
+    use columbina_model::raw::{CameraRaw, RawValue};
+    use columbina_model::Project;
+    use columbina_pixels::{
+        write_field, write_r8, write_rgba, Format, Plane, Rect, Store, TileSet,
+    };
+
+    use super::{
+        drawer, floats, framed, graded, grey_window_blurred, pixel, png, project, same_bits,
+        sliders_of_the_photo_tab,
+    };
+    use crate::photo::draw::{Output, Quality, Request};
+    use crate::photo::pending::{Pending, Tint};
+    use crate::photo::stack::{self, StackParts};
+
+    /// A layer `id` of `content`, opaque, Normal, shown, with no mask.
+    fn layer(id: &str, content: LayerContent) -> Layer {
+        Layer {
+            id: id.into(),
+            name: String::new(),
+            content,
+            opacity: 1.0,
+            blend: Composite::Normal,
+            visible: true,
+            locked: false,
+            mask: None,
+        }
+    }
+
+    /// The grade layer, shown.
+    fn grade_layer() -> Layer {
+        layer(GRADE_LAYER, LayerContent::Grade)
+    }
+
+    /// A pixel layer `id` of the set `pixels`, placed by `transform`.
+    fn pixel_layer(id: &str, pixels: Hash, transform: Affine) -> Layer {
+        layer(
+            id,
+            LayerContent::Pixel {
+                pixels,
+                transform,
+                retouch: false,
+                generated: false,
+            },
+        )
+    }
+
+    /// The set of `plane` (cell 1) put in `store`.
+    fn pixels_of(store: &Store, plane: &Plane<[f32; 4]>) -> Hash {
+        let base = TileSet::new(Format::Rgba16f, plane.width, plane.height, 1);
+        let set = write_rgba(store, &base, (0, 0), plane, true).unwrap();
+        Hash(store.put_set(&set).unwrap().hex())
+    }
+
+    /// The mask of `plane` (cell 1) put in `store`.
+    fn mask_of(store: &Store, plane: &Plane<u8>) -> Hash {
+        let base = TileSet::new(Format::R8, plane.width, plane.height, 1);
+        let set = write_r8(store, &base, (0, 0), plane, true).unwrap();
+        Hash(store.put_set(&set).unwrap().hex())
+    }
+
+    /// A field over a picture of `picture` pixels that shows at each point what is `by` from it.
+    fn field_of(store: &Store, picture: (u32, u32), by: [f32; 2]) -> Hash {
+        let corners = (picture.0.div_ceil(4) + 1, picture.1.div_ceil(4) + 1);
+        let base = TileSet::new(Format::Rg16f, corners.0, corners.1, 4);
+        let plane = Plane::new(corners.0, corners.1, by);
+        let set = write_field(store, &base, (0, 0), &plane, true).unwrap();
+        Hash(store.put_set(&set).unwrap().hex())
+    }
+
+    /// `project` with the layers of the current version of photo `p1` set to `layers`.
+    fn layered(project: &Project, layers: Vec<Layer>) -> Project {
+        let mut project = project.clone();
+        project.photos[0].current_mut().unwrap().layers = layers;
+        project
+    }
+
+    /// A grade of one corrector that takes every colour out.
+    fn greyed() -> Grade {
+        let mut node = Node::new("n1", Kind::Corrector);
+        let NodeKind::Corrector(settings) = &mut node.kind else {
+            unreachable!("a corrector")
+        };
+        settings.primaries.saturation = Param::Fixed(0.0);
+        Grade {
+            nodes: vec![node],
+            links: vec![Link::rgb("source", "n1"), Link::rgb("n1", "output")],
+        }
+    }
+
+    /// Whether `rgb` is seen as red.
+    fn red(rgb: [f32; 3]) -> bool {
+        rgb[0] > 0.9 && rgb[1] < 0.1 && rgb[2] < 0.1
+    }
+
+    /// Whether `rgb` is seen as a grey.
+    fn grey(rgb: [f32; 3]) -> bool {
+        (rgb[0] - rgb[1]).abs() < 0.02 && (rgb[1] - rgb[2]).abs() < 0.02
+    }
+
+    /// The largest difference between what `project` draws of `p1` at `scale` whole and in tiles
+    /// of 64.
+    fn tiled_against_whole(
+        drawer: &mut crate::photo::Drawer,
+        project: &Project,
+        scale: f64,
+    ) -> f32 {
+        let (all, (width, height)) = floats(drawer, project, &Request::whole("p1", scale));
+        let mut tiled = vec![f32::NAN; all.len()];
+        let size = drawer
+            .draw_tiled(project, "p1", scale, Output::Shown, 64, |tile| {
+                for row in 0..tile.area.height {
+                    for column in 0..tile.area.width {
+                        let from = (row as usize * tile.area.width as usize + column as usize) * 4;
+                        let to = ((tile.area.y + row) as usize * width as usize
+                            + (tile.area.x + column) as usize)
+                            * 4;
+                        tiled[to..to + 4].copy_from_slice(&tile.rgba[from..from + 4]);
+                    }
+                }
+                Ok(())
+            })
+            .unwrap();
+        assert_eq!(size, (width, height));
+        assert!(
+            tiled.iter().all(|value| !value.is_nan()),
+            "the tiles cover the photo"
+        );
+        all.iter()
+            .zip(&tiled)
+            .map(|(a, b)| (a - b).abs())
+            .fold(0.0_f32, f32::max)
+    }
+
+    /// A still of 60 × 40 of a ramp, graded with a window and a blur.
+    fn graded_ramp(path: &std::path::Path) -> Project {
+        png(path, 60, 40, |x, y| {
+            [
+                u8::try_from(x * 4).unwrap(),
+                u8::try_from(y * 6).unwrap(),
+                90,
+            ]
+        });
+        graded(&project(path, (60, 40), 0, false), grey_window_blurred())
+    }
+
+    #[test]
+    fn a_version_of_no_layers_or_of_its_grade_layer_alone_and_no_effects_is_drawn_as_before() {
+        let Some(gpu) = columbina_compose::gpu_for_tests() else {
+            return;
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let plain = graded_ramp(&dir.path().join("still.png"));
+        let mut drawer = drawer(gpu, dir.path());
+        let whole = Request::whole("p1", 1.0);
+        let (before, _) = floats(&mut drawer, &plain, &whole);
+        // The grade layer alone, shown, and effects of no group.
+        let mut alone = layered(&plain, vec![grade_layer()]);
+        alone.photos[0].current_mut().unwrap().effects = Some(Effects {
+            sharpen: None,
+            noise: None,
+            vignette: None,
+            grain: None,
+        });
+        let (after, _) = floats(&mut drawer, &alone, &whole);
+        assert!(same_bits(&before, &after));
+        // The grade layer alone, hidden: the photo without its grade.
+        let hidden = layered(
+            &plain,
+            vec![Layer {
+                visible: false,
+                ..grade_layer()
+            }],
+        );
+        let (ungraded, _) = floats(&mut drawer, &hidden, &whole);
+        let (no_grade, _) = floats(&mut drawer, &graded(&plain, Grade::default()), &whole);
+        assert!(same_bits(&ungraded, &no_grade));
+        assert!(
+            !same_bits(&ungraded, &before),
+            "the grade changes the photo"
+        );
+    }
+
+    #[test]
+    fn layers_that_change_nothing_draw_the_photo_as_it_was_and_tiles_not_there_are_told() {
+        let Some(gpu) = columbina_compose::gpu_for_tests() else {
+            return;
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let plain = graded_ramp(&dir.path().join("still.png"));
+        let mut drawer = drawer(gpu, dir.path());
+        drawer.set_pixels(Arc::new(Store::in_memory()));
+        let whole = Request::whole("p1", 1.0);
+        let (before, _) = floats(&mut drawer, &plain, &whole);
+        // An adjustment layer of no node.
+        let empty = layered(
+            &plain,
+            vec![
+                layer(
+                    "y1",
+                    LayerContent::Adjust {
+                        grade: Grade::default(),
+                    },
+                ),
+                grade_layer(),
+            ],
+        );
+        let drawn = drawer.draw(&empty, &whole).unwrap();
+        assert!(!drawn.missing_pixels);
+        assert!(same_bits(&before, &drawn.target.read_floats().unwrap()));
+        // A pixel layer whose tiles the store does not have: drawn as nothing, and told.
+        let gone = layered(
+            &plain,
+            vec![
+                pixel_layer("y1", Hash("cd".repeat(32)), Affine::IDENTITY),
+                grade_layer(),
+            ],
+        );
+        let drawn = drawer.draw(&gone, &whole).unwrap();
+        assert!(drawn.missing_pixels);
+        assert!(same_bits(&before, &drawn.target.read_floats().unwrap()));
+    }
+
+    #[test]
+    fn a_stack_drawn_in_tiles_is_the_stack_drawn_whole() {
+        let Some(gpu) = columbina_compose::gpu_for_tests() else {
+            return;
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("still.png");
+        png(&path, 300, 200, |x, y| {
+            let stripes = if (x / 3 + y / 5) % 2 == 0 { 20 } else { 0 };
+            [
+                u8::try_from(40 + x * 120 / 299).unwrap() + stripes,
+                u8::try_from(30 + y).unwrap(),
+                60,
+            ]
+        });
+        let store = Arc::new(Store::in_memory());
+        // A small translucent layer turned and made larger, under a soft mask; the sliders of the
+        // Photo tab as an adjustment; smoothing; and a warp.
+        let mut soft = Plane::new(300, 200, 0_u8);
+        for y in 0..200 {
+            for x in 0..300 {
+                *soft.at_mut(x, y) = u8::try_from(x * 255 / 299).unwrap();
+            }
+        }
+        let mut turned = pixel_layer(
+            "y1",
+            pixels_of(&store, &Plane::new(60, 40, [0.4, 0.2, 0.05, 0.8])),
+            Affine([1.4, 0.6, -0.6, 1.4, 90.0, 20.0]),
+        );
+        turned.mask = Some(Mask {
+            pixels: mask_of(&store, &soft),
+            enabled: true,
+        });
+        let adjust = layer(
+            "y2",
+            LayerContent::Adjust {
+                grade: sliders_of_the_photo_tab(),
+            },
+        );
+        let smooth = layer(
+            "y3",
+            LayerContent::Smooth(Smooth {
+                strength: 0.5,
+                texture: 0.9,
+                radius: 4.0,
+            }),
+        );
+        let warp = layer(
+            "y4",
+            LayerContent::Liquify {
+                field: field_of(&store, (300, 200), [5.0, -3.0]),
+                freeze: None,
+            },
+        );
+        let stacked = layered(
+            &graded(&project(&path, (300, 200), 0, false), grey_window_blurred()),
+            vec![turned, adjust, smooth, warp, grade_layer()],
+        );
+        let mut drawer = drawer(gpu, dir.path());
+        drawer.set_pixels(Arc::clone(&store));
+        for scale in [1.0, 0.5] {
+            let worst = tiled_against_whole(&mut drawer, &stacked, scale);
+            assert!(worst < 4e-3, "at {scale}, a tile differs by {worst}");
+        }
+        let drawn = drawer.draw(&stacked, &Request::whole("p1", 1.0)).unwrap();
+        assert!(!drawn.missing_pixels);
+    }
+
+    #[test]
+    fn an_adjustment_layer_grades_what_is_below_it_as_the_grade_of_its_version_would() {
+        let Some(gpu) = columbina_compose::gpu_for_tests() else {
+            return;
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("still.png");
+        png(&path, 60, 40, |x, y| {
+            [
+                u8::try_from(x * 4).unwrap(),
+                u8::try_from(y * 6).unwrap(),
+                90,
+            ]
+        });
+        let mut drawer = drawer(gpu, dir.path());
+        let whole = Request::whole("p1", 1.0);
+        // Its media turned a quarter or not: the window of the grade on the upright picture.
+        for rotation in [0, 90] {
+            let plain = project(&path, (60, 40), rotation, false);
+            let (version, size) =
+                floats(&mut drawer, &graded(&plain, grey_window_blurred()), &whole);
+            let adjusted = layered(
+                &plain,
+                vec![
+                    layer(
+                        "y1",
+                        LayerContent::Adjust {
+                            grade: grey_window_blurred(),
+                        },
+                    ),
+                    grade_layer(),
+                ],
+            );
+            let (layer_drawn, layer_size) = floats(&mut drawer, &adjusted, &whole);
+            assert_eq!(layer_size, size);
+            let worst = version
+                .iter()
+                .zip(&layer_drawn)
+                .map(|(a, b)| (a - b).abs())
+                .fold(0.0_f32, f32::max);
+            assert!(worst < 1e-2, "turned {rotation}: {worst}");
+        }
+    }
+
+    #[test]
+    fn the_layers_above_the_grade_layer_are_not_graded() {
+        let Some(gpu) = columbina_compose::gpu_for_tests() else {
+            return;
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("still.png");
+        png(&path, 40, 30, |_, _| [40, 80, 200]);
+        let store = Arc::new(Store::in_memory());
+        let left = pixels_of(&store, &Plane::new(20, 30, [1.0, 0.0, 0.0, 1.0]));
+        let project = layered(
+            &graded(&project(&path, (40, 30), 0, false), greyed()),
+            vec![grade_layer(), pixel_layer("y1", left, Affine::IDENTITY)],
+        );
+        let mut drawer = drawer(gpu, dir.path());
+        drawer.set_pixels(Arc::clone(&store));
+        let (drawn, (width, _)) = floats(&mut drawer, &project, &Request::whole("p1", 1.0));
+        let (over, under) = (
+            pixel(&drawn, width, (5, 10)),
+            pixel(&drawn, width, (30, 10)),
+        );
+        assert!(red(over), "{over:?}");
+        assert!(grey(under), "{under:?}");
+    }
+
+    #[test]
+    fn a_layer_above_the_grade_layer_of_a_draft_of_camera_raw_is_not_corrected_by_its_matrix() {
+        let Some(gpu) = columbina_compose::gpu_for_tests() else {
+            return;
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("photo.dng");
+        let mut dng = Dng::plain(64, 48);
+        dng.samples = vec![1024; 64 * 48];
+        std::fs::write(&path, dng.bytes()).unwrap();
+        let store = Arc::new(Store::in_memory());
+        let left = pixels_of(&store, &Plane::new(32, 48, [0.25, 0.25, 0.25, 1.0]));
+        let plain = project(&path, (64, 48), 0, false);
+        // A stop brighter, with a grey layer over its left half above the grade layer.
+        let mut brighter = layered(
+            &plain,
+            vec![grade_layer(), pixel_layer("y1", left, Affine::IDENTITY)],
+        );
+        brighter.photos[0].current_mut().unwrap().raw = Some(CameraRaw(BTreeMap::from([(
+            "exposure".to_owned(),
+            RawValue::Number(1.0),
+        )])));
+        let mut drawer = drawer(gpu, dir.path());
+        drawer.set_pixels(Arc::clone(&store));
+        let sharp = Request::whole("p1", 0.5);
+        // The picture as shot is kept, so that the draft of a stop brighter is drawn from it and
+        // the matrix that corrects it; then the picture developed a stop brighter.
+        let (as_shot, (width, _)) = floats(&mut drawer, &plain, &sharp);
+        let (draft, _) = floats(
+            &mut drawer,
+            &brighter,
+            &Request {
+                quality: Quality::Draft,
+                ..sharp.clone()
+            },
+        );
+        let (developed, _) = floats(&mut drawer, &brighter, &sharp);
+        let luma = |rgb: [f32; 3]| rgb[0] + rgb[1] + rgb[2];
+        // The photo's own pixels: the draft corrected by the matrix, as bright as developed.
+        let (shot, drafted, made) = (
+            pixel(&as_shot, width, (24, 12)),
+            pixel(&draft, width, (24, 12)),
+            pixel(&developed, width, (24, 12)),
+        );
+        assert!(
+            luma(drafted) > luma(shot) + 0.05,
+            "{shot:?} then {drafted:?}"
+        );
+        for (drafted, made) in drafted.iter().zip(made) {
+            assert!((drafted - made).abs() < 0.02, "{drafted} against {made}");
+        }
+        // The layer's: the same in the draft as in the picture developed, the matrix not done to
+        // them.
+        let (drafted, made) = (
+            pixel(&draft, width, (4, 12)),
+            pixel(&developed, width, (4, 12)),
+        );
+        for (drafted, made) in drafted.iter().zip(made) {
+            assert!((drafted - made).abs() < 1e-3, "{drafted} against {made}");
+        }
+    }
+
+    #[test]
+    fn a_photo_with_a_stack_and_its_thumbnail_agree() {
+        let Some(gpu) = columbina_compose::gpu_for_tests() else {
+            return;
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("still.png");
+        png(&path, 40, 20, |_, _| [128, 128, 128]);
+        let store = Arc::new(Store::in_memory());
+        let left = pixels_of(&store, &Plane::new(20, 20, [1.0, 0.0, 0.0, 1.0]));
+        let plain = project(&path, (40, 20), 0, false);
+        let stacked = layered(
+            &plain,
+            vec![pixel_layer("y1", left, Affine::IDENTITY), grade_layer()],
+        );
+        let mut drawer = drawer(gpu, dir.path());
+        drawer.set_pixels(Arc::clone(&store));
+        let (drawn, (width, _)) = floats(&mut drawer, &stacked, &Request::whole("p1", 1.0));
+        assert!(red(pixel(&drawn, width, (5, 10))));
+        assert!(grey(pixel(&drawn, width, (30, 10))));
+        // Its thumbnail shows the layer where the photo drawn shows it.
+        let thumbnail = drawer.thumbnail(&stacked, "p1", None, 10).unwrap();
+        let bytes = STANDARD.decode(thumbnail["png"].as_str().unwrap()).unwrap();
+        let small = image::load_from_memory(&bytes).unwrap().to_rgb8();
+        assert_eq!((small.width(), small.height()), (20, 10));
+        let [r, g, b] = small.get_pixel(2, 5).0;
+        assert!(r > 200 && g < 60 && b < 60, "{:?}", [r, g, b]);
+        let [r, g, b] = small.get_pixel(17, 5).0;
+        assert!(r.abs_diff(g) < 8 && g.abs_diff(b) < 8, "{:?}", [r, g, b]);
+        // The version without its layer has a thumbnail of its own.
+        let unlayered = drawer.thumbnail(&plain, "p1", None, 10).unwrap();
+        assert_ne!(unlayered["png"], thumbnail["png"]);
+    }
+
+    #[test]
+    fn a_pending_look_is_drawn_and_never_kept_as_a_thumbnail() {
+        let Some(gpu) = columbina_compose::gpu_for_tests() else {
+            return;
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("still.png");
+        png(&path, 40, 20, |_, _| [128, 128, 128]);
+        let plain = project(&path, (40, 20), 0, false);
+        let store = Arc::new(Store::in_memory());
+        let red_layer = pixel_layer(
+            "y1",
+            pixels_of(&store, &Plane::new(40, 20, [1.0, 0.0, 0.0, 1.0])),
+            Affine::IDENTITY,
+        );
+        let mut drawer = drawer(gpu, dir.path());
+        drawer.set_pixels(Arc::clone(&store));
+        let first = drawer.thumbnail(&plain, "p1", None, 10).unwrap();
+        let mut look = plain.photos[0].current().unwrap().clone();
+        look.layers = vec![red_layer, grade_layer()];
+        let pending = Arc::new(Pending {
+            photo: "p1".into(),
+            version: 0,
+            look,
+            serial: 1,
+            dirty: None,
+            tint: None,
+        });
+        let drawn_before = drawer.drawn;
+        let (shown, (width, _)) = floats(
+            &mut drawer,
+            &plain,
+            &Request {
+                pending: Some(Arc::clone(&pending)),
+                ..Request::whole("p1", 1.0)
+            },
+        );
+        assert!(red(pixel(&shown, width, (5, 5))));
+        // The thumbnail is the version's, kept as it was: nothing more is drawn for it.
+        assert_eq!(drawer.thumbnail(&plain, "p1", None, 10).unwrap(), first);
+        assert_eq!(drawer.drawn, drawn_before + 1);
+        // A pending look of another version is not drawn.
+        let (other, _) = floats(
+            &mut drawer,
+            &plain,
+            &Request {
+                pending: Some(Arc::new(Pending {
+                    version: 1,
+                    ..(*pending).clone()
+                })),
+                ..Request::whole("p1", 1.0)
+            },
+        );
+        assert!(grey(pixel(&other, width, (5, 5))));
+        // A tint over the left half, blue and whole: drawn over the photo as it is shown.
+        let mut left = Plane::new(40, 20, 0_u8);
+        for y in 0..20 {
+            for x in 0..20 {
+                *left.at_mut(x, y) = 255;
+            }
+        }
+        let tinted = Pending {
+            tint: Some(Tint {
+                mask: mask_of(&store, &left),
+                colour: [0.0, 0.0, 1.0],
+                alpha: 1.0,
+            }),
+            ..(*pending).clone()
+        };
+        let (tinted, _) = floats(
+            &mut drawer,
+            &plain,
+            &Request {
+                pending: Some(Arc::new(tinted)),
+                ..Request::whole("p1", 1.0)
+            },
+        );
+        let blue = pixel(&tinted, width, (3, 10));
+        assert!(blue[2] > 0.9 && blue[0] < 0.1, "{blue:?}");
+        assert!(red(pixel(&tinted, width, (35, 10))));
+    }
+
+    #[test]
+    fn the_legs_grow_the_photo_and_not_where_the_reshape_layer_is_hidden() {
+        let Some(gpu) = columbina_compose::gpu_for_tests() else {
+            return;
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("still.png");
+        png(&path, 40, 200, |_, y| [u8::try_from(y).unwrap(), 60, 60]);
+        let reshape = Reshape {
+            band: Some([60.0, 180.0]),
+            legs: 1.0,
+            ..Reshape::styled(Style::Natural, 1.0)
+        };
+        let grown = layered(
+            &project(&path, (40, 200), 0, false),
+            vec![
+                layer("y1", LayerContent::Reshape(Box::new(reshape))),
+                grade_layer(),
+            ],
+        );
+        let mut drawer = drawer(gpu, dir.path());
+        // round(0.12 × 120) = 14 rows more.
+        assert_eq!(drawer.output_size(&grown, "p1").unwrap(), (40, 214));
+        let drawn = drawer.draw(&grown, &Request::whole("p1", 1.0)).unwrap();
+        assert_eq!(drawn.target.size(), (40, 214));
+        let mut hidden = grown.clone();
+        hidden.photos[0].current_mut().unwrap().layers[0].visible = false;
+        assert_eq!(drawer.output_size(&hidden, "p1").unwrap(), (40, 200));
+    }
+
+    #[test]
+    fn the_composite_below_a_layer_stops_below_it_and_layers_done_over_a_base_are_laid_on_it() {
+        let Some(gpu) = columbina_compose::gpu_for_tests() else {
+            return;
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("still.png");
+        png(&path, 40, 30, |_, _| [128, 128, 128]);
+        let store = Store::in_memory();
+        let left = pixel_layer(
+            "y1",
+            pixels_of(&store, &Plane::new(20, 30, [1.0, 0.0, 0.0, 1.0])),
+            Affine::IDENTITY,
+        );
+        let right = pixel_layer(
+            "y2",
+            pixels_of(&store, &Plane::new(20, 30, [0.0, 0.0, 1.0, 1.0])),
+            Affine([1.0, 0.0, 0.0, 1.0, 20.0, 0.0]),
+        );
+        let project = layered(
+            &project(&path, (40, 30), 0, false),
+            vec![left, right.clone(), grade_layer()],
+        );
+        let look = project.photos[0].current().unwrap();
+        let mut drawer = drawer(gpu, dir.path());
+        let mut parts = StackParts {
+            store: &store,
+            drawer: &mut drawer,
+            project: &project,
+            photo: "p1",
+            look,
+        };
+        let whole = Rect {
+            x0: 0,
+            y0: 0,
+            x1: 40,
+            y1: 30,
+        };
+        let below_right = stack::composite_until(&mut parts, 1, whole, 0).unwrap();
+        assert_eq!(below_right.at(5, 5), [1.0, 0.0, 0.0, 1.0]);
+        let ground = below_right.at(30, 5);
+        assert!(
+            ground[0] < 0.5 && (ground[0] - ground[2]).abs() < 1e-3,
+            "{ground:?}"
+        );
+        let both = stack::composite_until(&mut parts, 3, whole, 0).unwrap();
+        assert_eq!(both.at(30, 5), [0.0, 0.0, 1.0, 1.0]);
+        // Beyond the picture, its edge.
+        let beyond = stack::composite_until(
+            &mut parts,
+            1,
+            Rect {
+                x0: -3,
+                y0: 0,
+                x1: 2,
+                y1: 1,
+            },
+            0,
+        )
+        .unwrap();
+        assert_eq!(beyond.at(0, 0), [1.0, 0.0, 0.0, 1.0]);
+        // The right layer done over a base of its place.
+        let base = Plane::new(20, 30, [0.2, 0.2, 0.2, 1.0]);
+        let on = Rect {
+            x0: 20,
+            y0: 0,
+            x1: 40,
+            y1: 30,
+        };
+        let merged = stack::apply_layers(&mut parts, base, &[&right], on, 0).unwrap();
+        assert_eq!(merged.at(3, 3), [0.0, 0.0, 1.0, 1.0]);
+    }
+
+    #[test]
+    fn a_picture_for_a_model_is_upright_and_its_affine_takes_it_back_to_the_picture() {
+        let Some(gpu) = columbina_compose::gpu_for_tests() else {
+            return;
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("still.png");
+        // Red near the top left as it is stored; its media turns it a quarter clockwise.
+        png(&path, 40, 20, |x, y| {
+            if (2..4).contains(&x) && (2..4).contains(&y) {
+                [255, 0, 0]
+            } else {
+                [128, 128, 128]
+            }
+        });
+        let project = project(&path, (40, 20), 90, false);
+        let look = project.photos[0].current().unwrap();
+        let store = Store::in_memory();
+        let mut drawer = drawer(gpu, dir.path());
+        let mut parts = StackParts {
+            store: &store,
+            drawer: &mut drawer,
+            project: &project,
+            photo: "p1",
+            look,
+        };
+        let pictured = crate::photo::pictures::display_plane(&mut parts, None, 64).unwrap();
+        assert_eq!((pictured.plane.width, pictured.plane.height), (20, 40));
+        let mut found = 0;
+        for y in 0..pictured.plane.height {
+            for x in 0..pictured.plane.width {
+                let rgb = pictured.plane.at(x, y);
+                if rgb[0] > 0.9 && rgb[1] < 0.2 {
+                    found += 1;
+                    let at = pictured
+                        .to_picture
+                        .apply((f64::from(x) + 0.5, f64::from(y) + 0.5));
+                    assert!(
+                        (2.0..4.0).contains(&at.0) && (2.0..4.0).contains(&at.1),
+                        "{x}, {y} of the plane is {at:?} of the picture"
+                    );
+                }
+            }
+        }
+        assert_eq!(found, 4);
+        // At the level whose longer side is no more than 16: 40, 20, then 10.
+        let small = crate::photo::pictures::display_plane(&mut parts, None, 16).unwrap();
+        assert_eq!((small.plane.width, small.plane.height), (5, 10));
+        // The top right corner of the upright plane is the top left of the picture as stored.
+        let corner = small.to_picture.apply((5.0, 0.0));
+        assert!(corner.0.abs() < 1e-9 && corner.1.abs() < 1e-9, "{corner:?}");
+    }
+
+    #[test]
+    fn the_effects_of_a_version_darken_its_corners_alike_in_tiles() {
+        let Some(gpu) = columbina_compose::gpu_for_tests() else {
+            return;
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("still.png");
+        png(&path, 300, 200, |x, y| {
+            [
+                u8::try_from(100 + x / 4).unwrap(),
+                u8::try_from(100 + y / 4).unwrap(),
+                150,
+            ]
+        });
+        let plain = framed(
+            &project(&path, (300, 200), 0, false),
+            Frame {
+                crop: Some(Crop {
+                    x: 10.0,
+                    y: 20.0,
+                    width: 170.0,
+                    height: 260.0,
+                }),
+                turns: 1,
+                ..Frame::default()
+            },
+        );
+        let mut effected = plain.clone();
+        effected.photos[0].current_mut().unwrap().effects = Some(Effects {
+            sharpen: Some(Sharpen {
+                amount: 1.0,
+                radius: 1.5,
+                detail: 0.5,
+                masking: 0.0,
+            }),
+            noise: None,
+            vignette: Some(Vignette {
+                style: VignetteStyle::HighlightPriority,
+                amount: -1.0,
+                midpoint: 0.3,
+                roundness: 0.0,
+                feather: 0.6,
+                highlights: 0.0,
+            }),
+            grain: None,
+        });
+        let mut drawer = drawer(gpu, dir.path());
+        let whole = Request::whole("p1", 1.0);
+        let (before, (width, height)) = floats(&mut drawer, &plain, &whole);
+        let (after, _) = floats(&mut drawer, &effected, &whole);
+        assert_eq!((width, height), (170, 260));
+        let luma = |rgb: [f32; 3]| rgb[0] + rgb[1] + rgb[2];
+        for corner in [
+            (1, 1),
+            (width - 2, 1),
+            (1, height - 2),
+            (width - 2, height - 2),
+        ] {
+            let (was, is) = (pixel(&before, width, corner), pixel(&after, width, corner));
+            assert!(
+                luma(is) < luma(was) - 0.05,
+                "{corner:?}: {was:?} then {is:?}"
+            );
+        }
+        let middle = (width / 2, height / 2);
+        let (was, is) = (pixel(&before, width, middle), pixel(&after, width, middle));
+        assert!((luma(is) - luma(was)).abs() < 0.05, "{was:?} then {is:?}");
+        let worst = tiled_against_whole(&mut drawer, &effected, 1.0);
+        assert!(worst < 4e-3, "a tile differs by {worst}");
+    }
+}

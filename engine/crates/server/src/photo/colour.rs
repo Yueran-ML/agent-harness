@@ -25,6 +25,9 @@ use crate::rpc::Fault;
 /// How many grades of photos are kept made ready: those of the photos drawn last.
 const GRADES_KEPT: usize = 32;
 
+/// How many grades of adjustment layers are kept made ready: those drawn last.
+const ADJUSTS_KEPT: usize = 64;
+
 /// The card that the colour is made on, its LUTs and its operations of colour management.
 struct Card {
     gpu: Arc<Gpu>,
@@ -51,6 +54,9 @@ pub struct Colouring {
     interpolation: LutInterpolation,
     /// The grades made ready, by the photo, the last made last.
     grades: Vec<(String, Arc<Prepared>)>,
+    /// The grades of adjustment layers made ready, by the photo and the layer, the last made
+    /// last.
+    adjusts: Vec<((String, String), Arc<Prepared>)>,
     missing: Vec<MissingLut>,
 }
 
@@ -66,6 +72,7 @@ impl Colouring {
             options: GradeOptions::default(),
             interpolation: LutInterpolation::default(),
             grades: Vec::new(),
+            adjusts: Vec::new(),
             missing: Vec::new(),
         }
     }
@@ -92,6 +99,7 @@ impl Colouring {
             });
             self.made = None;
             self.grades.clear();
+            self.adjusts.clear();
         }
         let key = Key::of(project);
         if self.made.as_ref().is_none_or(|made| made.key != key) {
@@ -124,8 +132,56 @@ impl Colouring {
                     .set_interpolation(crate::managed::interpolation(interpolation));
             }
             self.grades.clear();
+            self.adjusts.clear();
         }
         Ok(())
+    }
+
+    /// `grade`, of adjustment layer `layer` of photo `photo`, made ready: the one made where it is
+    /// the same grade of the same layer; none where it changes nothing, or no card is had yet. The
+    /// LUTs that it names and that cannot be read are told with those of the photo's grade
+    /// ([`Colouring::missing`]).
+    pub fn adjust_grade(
+        &mut self,
+        photo: &str,
+        layer: &str,
+        grade: &Grade,
+    ) -> Option<Arc<Prepared>> {
+        if grade.nodes.is_empty() {
+            return None;
+        }
+        let card = self.card.as_ref()?;
+        let kept = self
+            .adjusts
+            .iter()
+            .find(|((of, at), prepared)| of == photo && at == layer && prepared.grade() == grade)
+            .map(|(_, prepared)| Arc::clone(prepared));
+        let prepared = if let Some(prepared) = kept {
+            prepared
+        } else {
+            card.luts.prepare(grade);
+            let prepared = Arc::new(Prepared::new(grade, &self.options, &card.luts));
+            self.adjusts
+                .retain(|((of, at), _)| !(of == photo && at == layer));
+            self.adjusts
+                .push(((photo.to_owned(), layer.to_owned()), Arc::clone(&prepared)));
+            if self.adjusts.len() > ADJUSTS_KEPT {
+                self.adjusts.remove(0);
+            }
+            prepared
+        };
+        for name in grade.nodes.iter().filter_map(|node| match &node.kind {
+            NodeKind::Corrector(corrector) => corrector.lut.as_ref(),
+            _ => None,
+        }) {
+            if let Some(message) = card.luts.error(name) {
+                self.missing.push(MissingLut {
+                    name: name.clone(),
+                    message,
+                });
+            }
+        }
+        (!prepared.is_identity()).then_some(prepared)
     }
 
     /// `grade`, of the photo `photo`, made ready: the one made where it is the same grade; none

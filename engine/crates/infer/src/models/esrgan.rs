@@ -6,14 +6,13 @@
 //! here). As the official `RealESRGANer` does: for ×2 the whole picture is first padded by
 //! reflection on its right and bottom to even sides (x2plus begins with a pixel unshuffle by
 //! 2), and the result cut back to twice the picture's size; the picture is run in tiles of
-//! [`TILE`], each read with [`PAD`] pixels more on each side (as far as the picture goes), its
-//! own part of the result cut out of what the model gives and joined to its neighbours'.
-
-use std::borrow::Cow;
+//! [`TILE`], each read with [`PAD`] pixels more on each side (as far as the padded picture
+//! goes), its own part of the result cut out of what the model gives and joined to its
+//! neighbours'. The padding is read through the mirror where a tile reaches it, so that the
+//! padded picture is never made whole.
 
 use columbina_pixels::Plane;
 
-use super::letterbox::cut;
 use super::{at, broken, floats, nchw, Run};
 use crate::error::InferError;
 
@@ -64,17 +63,36 @@ pub fn tiles(width: u32, height: u32) -> Vec<Vec<Tile>> {
         .collect()
 }
 
+/// The size that a picture of `width` × `height` is run at for `factor`: for 2, each side
+/// padded to be even; else its own.
+#[must_use]
+pub fn padded_size(width: u32, height: u32, factor: u32) -> (u32, u32) {
+    if factor == 2 {
+        (width.next_multiple_of(2), height.next_multiple_of(2))
+    } else {
+        (width, height)
+    }
+}
+
 /// `picture` padded by reflection on its right and its bottom to even sides: the column past
 /// the last is the one before the last (a mirror on the last column, which it does not repeat),
 /// and so the row; a side of 1 is repeated.
 #[must_use]
 pub fn even(picture: &Plane<[f32; 3]>) -> Plane<[f32; 3]> {
-    let width = picture.width.next_multiple_of(2);
-    let height = picture.height.next_multiple_of(2);
+    let (width, height) = padded_size(picture.width, picture.height, 2);
+    read(picture, [0, 0, width, height])
+}
+
+/// The pixels of `rect` (x0, y0, x1, y1, the ends left out) of `picture` as padded by
+/// reflection on its right and its bottom: a column or a row past its last is read in the
+/// mirror of the last ([`mirrored`]).
+fn read(picture: &Plane<[f32; 3]>, rect: [u32; 4]) -> Plane<[f32; 3]> {
+    let [x0, y0, x1, y1] = rect;
+    let (width, height) = (x1.saturating_sub(x0), y1.saturating_sub(y0));
     let mut data = Vec::with_capacity(width as usize * height as usize);
-    for y in 0..height {
+    for y in y0..y1 {
         let row = mirrored(y, picture.height);
-        for x in 0..width {
+        for x in x0..x1 {
             data.push(picture.data[at(picture.width, mirrored(x, picture.width), row)]);
         }
     }
@@ -119,12 +137,8 @@ pub fn upscale(
     if picture.width == 0 || picture.height == 0 {
         return Ok((width, height));
     }
-    let source: Cow<'_, Plane<[f32; 3]>> = if factor == 2 {
-        Cow::Owned(even(picture))
-    } else {
-        Cow::Borrowed(picture)
-    };
-    let rows = tiles(source.width, source.height);
+    let (padded_width, padded_height) = padded_size(picture.width, picture.height, factor);
+    let rows = tiles(padded_width, padded_height);
     let total: usize = rows.iter().map(Vec::len).sum();
     let mut done = 0_usize;
     for row in &rows {
@@ -142,7 +156,7 @@ pub fn upscale(
             data: vec![[0.0; 3]; width as usize * (bottom - top) as usize],
         };
         for tile in row {
-            let made = tile_result(&source, *tile, factor, run)?;
+            let made = tile_result(picture, *tile, factor, run)?;
             laid(&mut strip, &made, *tile, factor, top);
             done += 1;
             progress(done as f64 / total as f64);
@@ -152,15 +166,15 @@ pub fn upscale(
     Ok((width, height))
 }
 
-/// What the model makes of the part of `source` that `tile` reads, clamped to 0..1.
+/// What the model makes of the part of `picture` (padded as [`read`] reads it) that `tile`
+/// reads, clamped to 0..1.
 fn tile_result(
-    source: &Plane<[f32; 3]>,
+    picture: &Plane<[f32; 3]>,
     tile: Tile,
     factor: u32,
     run: Run<'_>,
 ) -> Result<Plane<[f32; 3]>, InferError> {
-    let [x0, y0, x1, y1] = tile.read;
-    let input = cut(source, [x0, y0, x1 - x0, y1 - y0]);
+    let input = read(picture, tile.read);
     let outputs = run(vec![nchw(&input, [0.0; 3], [1.0; 3])])?;
     let (width, height) = (input.width * factor, input.height * factor);
     let pixels = width as usize * height as usize;

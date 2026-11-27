@@ -1000,7 +1000,9 @@ fn the_tiles_of_real_esrgan_without_their_pads_cover_the_picture_exactly_once() 
         );
     }
     // At ×2 an odd picture is padded to even sides first, and then every tile is read at even
-    // sides, as x2plus takes them.
+    // sides, as x2plus takes them; at ×4 it is run at its own size.
+    assert_eq!(esrgan::padded_size(513, 301, 2), (514, 302));
+    assert_eq!(esrgan::padded_size(513, 301, 4), (513, 301));
     let even = esrgan::even(&picture(513, 301, |_, _| [0.5; 3]));
     assert_eq!((even.width, even.height), (514, 302));
     for tile in esrgan::tiles(even.width, even.height).iter().flatten() {

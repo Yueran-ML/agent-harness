@@ -795,6 +795,10 @@ fn paste<T: Copy>(into: &mut Plane<T>, plane: &Plane<T>, at: (u32, u32)) {
     }
 }
 
+/// What lies below the Retouch layer over each crop of a plan, and the card that it was drawn
+/// on: a named type, as clippy's `type_complexity` counts the whole of it as too much.
+type Composites = (Vec<Plane<[f32; 4]>>, Arc<Gpu>);
+
 /// What lies below the Retouch layer (`until` layers from the bottom) over each crop of `plan`,
 /// drawn through the engine's prober in one turn; and the card that it was drawn on, which the
 /// seams are corrected on.
@@ -806,7 +810,7 @@ fn composites_of(
     source: &Source<'_>,
     plan: &Plan,
     until: usize,
-) -> Result<(Vec<Plane<[f32; 4]>>, Arc<Gpu>), JobFailure> {
+) -> Result<Composites, JobFailure> {
     let (project, photo, look) = (source.project, source.photo.id.as_str(), source.look);
     parts
         .prober
@@ -872,6 +876,7 @@ fn wrote(
     for patch in patches {
         let write = retouch::write_patch(
             store,
+            photo,
             &running,
             target.as_deref(),
             name,
@@ -918,20 +923,11 @@ fn planned(running: &mut Look, write: &RetouchWrite) -> Result<String, JobFailur
     let id = unused(&running.layers);
     layer.id.clone_from(&id);
     if running.layers.is_empty() {
-        running.layers.push(grade_layer()?);
+        running.layers.push(Layer::grade());
     }
     let (_, place) = retouch_of(&running.layers);
     running.layers.insert(place, layer);
     Ok(id)
-}
-
-/// The grade layer, as a stack that is made holds it.
-///
-/// # Errors
-/// It cannot be made (`failed`), which a model of layers never does.
-fn grade_layer() -> Result<Layer, JobFailure> {
-    serde_json::from_value(json!({ "id": layers::GRADE_LAYER, "content": {"kind": "grade"} }))
-        .map_err(|error| failure("failed", format!("the grade layer: {error}")))
 }
 
 /// An id that no layer of `layers` has, for the Retouch layer that the job plans.

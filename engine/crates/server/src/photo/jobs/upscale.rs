@@ -453,7 +453,7 @@ fn outcome(source: &Source<'_>, media: Media, look: &Look) -> Result<JobOutcome,
         ..media
     };
     let media =
-        serde_json::to_value(&media).map_err(|error| failure("failed", error.to_string()))?;
+        serde_json::to_value(media).map_err(|error| failure("failed", error.to_string()))?;
     let look = serde_json::to_value(look).map_err(|error| failure("failed", error.to_string()))?;
     let photo = &source.photo.id;
     let read = Read {
@@ -666,7 +666,11 @@ mod tests {
             .to_string_lossy()
             .into_owned();
         assert!(
-            name.starts_with("p1-x2-") && name.ends_with(".png"),
+            name.starts_with("p1-x2-")
+                && made
+                    .path
+                    .extension()
+                    .is_some_and(|extension| extension == "png"),
             "{name}"
         );
         assert_eq!(name.len(), "p1-x2-".len() + 16 + ".png".len());
@@ -901,7 +905,7 @@ mod tests {
         assert!(video.still);
         assert_eq!((video.width, video.height), (80, 60));
         let mut renamed = project.clone();
-        renamed.photos[0].current_mut().unwrap().name = "Renamed".to_owned();
+        "Renamed".clone_into(&mut renamed.photos[0].current_mut().unwrap().name);
         assert!(
             !(done.check)(&renamed),
             "a version changed meanwhile is stale"

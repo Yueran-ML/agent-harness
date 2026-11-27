@@ -226,13 +226,19 @@ impl Transport {
     }
 
     /// The selection of the windows bound on the view of the timeline monitor (`window.bind`):
-    /// told to the timeline's worker, and to the photo monitor, which draws the controls of the
-    /// windows of a photo's grade over the photo that it shows in place of the timeline.
+    /// told to the photo monitor, which draws the controls of the windows of a photo's grade over
+    /// the photo that it shows in place of the timeline, and to the timeline's worker. A selection
+    /// of a photo's windows is drawn on no frame of the timeline: its worker is not told it, so
+    /// that it does not draw its frame again, unseen, at each step of a drag on the photo.
     pub fn window(&self, update: crate::window::Update) {
+        let of_photo = update
+            .selection
+            .as_ref()
+            .is_some_and(|selection| selection.photo.is_some());
         if let Some(photo) = &self.photo {
             photo.window(update.clone());
         }
-        if let Some(timeline) = &self.timeline {
+        if let (Some(timeline), false) = (&self.timeline, of_photo) {
             timeline.window(update);
         }
     }

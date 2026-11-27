@@ -312,8 +312,7 @@ mod tests {
     }
 
     #[test]
-    fn a_clip_of_optical_flow_or_of_camera_raw_without_a_composition_is_held_as_a_project_is_at_first(
-    ) {
+    fn optical_flow_and_camera_raw_without_a_composition_are_held_in_a_project_as_it_is_at_first() {
         // Smart mode and the mark Auto, as every project and clip are until they are set.
         assert!(c1_held(&flowing()));
         assert!(c1_held(&of_camera_raw()));

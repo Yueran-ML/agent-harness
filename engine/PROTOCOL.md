@@ -1946,17 +1946,18 @@ linked, a grade that cannot be cut there because a node leads to the node only b
 
 **`view.pointer`** `{"monitor": m, "on": true, "cursor"?: "arrow"}` has the view of that monitor
 take the pointer, showing that cursor over itself (`crosshair` for a picker, `move`,
-`resize_ew`, `resize_ns` for the handles of a wipe or a window), and tell what the pointer does
-there to this connection alone; `{"monitor": m, "on": false}` lets it go. Only the desktop may
-call it (`-32600` from another client; `-32601` in a headless engine), and only with a view
-attached (`-32003` `no_view`); a view attached again in place of one takes the pointer as the one
-before did. A connection that asks takes it from one that asked before; one that closes lets it
-go. While a view does not take the pointer (as at first), the mouse goes through it to the page,
-as it always did, and nothing is told.
+`resize_ew`, `resize_ns` for the handles of a wipe or a window, `none` to hide the system's
+cursor where a tool of the engine draws its own, the ring of a brush, over the picture), and
+tell what the pointer does there to this connection alone; `{"monitor": m, "on": false}` lets it
+go. Only the desktop may call it (`-32600` from another client; `-32601` in a headless engine),
+and only with a view attached (`-32003` `no_view`); a view attached again in place of one takes
+the pointer as the one before did. A connection that asks takes it from one that asked before;
+one that closes lets it go. While a view does not take the pointer (as at first), the mouse goes
+through it to the page, as it always did, and nothing is told.
 
 While it takes it, the view is the target of the mouse over the picture, and the engine tells
 `view.pointer` `{"monitor", "kind", "button", "buttons", "x", "y", "inside", "window", "shift",
-"ctrl", "alt", "delta", "clicks", "middle_moved"}` for each press (`down`), move (`move`),
+"ctrl", "alt", "delta", "clicks", "middle_moved", "pen"}` for each press (`down`), move (`move`),
 wheel (`wheel`) and release (`up`) of a button: `button` the
 one pressed or released (`"left"`, `"right"`, `"middle"`, null for a move), `buttons` those held
 after it, `x` and `y` where it is on the frame drawn (as `view.sample` takes them; null where no
@@ -1974,6 +1975,22 @@ second down (all three buttons), and 0 otherwise. `middle_moved` latches any dev
 movement from middle down before move coalescing, remains true when the pointer returns to
 the origin, and is included on Up/Cancel before clearing. The view never takes
 the keyboard: keys stay the page's.
+
+**A pen or a touch** on a view that takes the pointer is told as the mouse is, its contact the
+left button: `down` as it touches, `move`s while it touches (`buttons` `["left"]`) and, for a
+pen, while it hovers within reach above the view (`buttons` `[]`), `up` as it is lifted, and
+`cancel` where the system ends the contact otherwise or another window takes the pen. Each is
+told with `"pen": {"pressure", "tilt", "eraser", "barrel"}`: `pressure` from 0 to 1 (1 where
+the pen tells none, and for a finger), `tilt` `[x, y]` in degrees from -90 to 90 (leaning to the
+right, and toward the user; 0 where the pen tells none), `eraser` whether the pen is turned over
+or its eraser button held, `barrel` whether its barrel button is held. `pen` is `null` for the
+mouse. A move of a pen reports every place that the system put together into one message
+(`GetPointerPenInfoHistory`), oldest first: the notifications still merge moves as above, but a
+tool of the engine that reads the pointer itself (Tools on photos) is given each of them. A
+second finger, while one touches, is not told. The mouse stays the mouse's messages (the engine
+never calls `EnableMouseInPointer`); the messages of a pen and of a touch are the view's
+alone, so that the system makes no message of the mouse of them, and they never activate it.
+`clicks` of the `down` of a pen or a finger is 1: a double tap is not told as a double click.
 
 Pointer off relinquishes capture but remembers which formerly captured buttons still need a
 release. On re-enable, one physical snapshot (mapped to logical left/right) synchronizes any
@@ -2097,6 +2114,20 @@ that are drawn after it (0 and 0 for none), with `"shade": true` where the pictu
   must be, and `snapshot.timeline` which timeline the picture is of. What a drag changes it sends
   as an ordinary transaction (a gesture of `set_clip_keys`), which is checked against the
   revision as every transaction is.
+
+**The engine's own marks.** The tools of the Photo page run in the engine (Tools on photos), and
+the engine draws what they show over the photo itself, with the marks of the view of the timeline
+monitor, in the same pixels of the picture: beside lines and dots, **rings**, circles drawn as
+outlines (the brush of a tool and the ring of its hardness within it), each light over a dark one
+as the lines are; and **marching ants**, the outlines of a selection, each closed, drawn as dashes
+of 4 device pixels light and dark in turn with no dark beneath them, the dashes moved along their
+outline as the engine draws them again (every 120 ms). The ants lie under the lines, the rings
+over them, the dots over all. Only what may be seen is drawn; outlines that would take more than
+40 000 strokes are simplified, more each time, until they fit (the smallest specks are left out
+first). None of this is asked for with `view.overlay`, which says nothing of it: while the engine
+draws its own marks, what the page sent is kept, and drawn again once the engine no longer draws
+over the photo. A tool that draws its ring hides the system's cursor (`view.pointer` with
+`cursor: "none"`).
 
 How the desktop uses it (`desktop/src/studio/motionPath`): with the on-screen Transform controls
 of the Edit page's timeline viewer on, the one clip of picture that is chosen, where

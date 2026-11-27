@@ -69,8 +69,10 @@ impl Highlight {
     ///
     /// # Errors
     /// The params are not those of the method (`-32602`): a monitor other than the timeline
-    /// monitor (`reason: monitor`), or a mode on without the grade and the node it shows
-    /// (`reason: node`).
+    /// monitor (`reason: monitor`), a mode on without the grade and the node it shows
+    /// (`reason: node`), or one of a node of the grade of an adjustment layer of a photo, which
+    /// the photo monitor does not show apart from the stack of the photo's layers
+    /// (`reason: layer`).
     pub fn read(params: Option<&RawValue>) -> Result<Option<Highlight>, Fault> {
         let asked: Asked = rpc::params(
             "viewer.highlight",
@@ -85,6 +87,12 @@ impl Highlight {
         }
         match (asked.mode, asked.grade, asked.node) {
             (Mode::Off, _, _) => Ok(None),
+            // The photo monitor shows a mode of a node of the grade of the photo's version.
+            (_, Some(GradeTarget::Layer { .. }), Some(_)) => Err(Fault::params(
+                "a Highlight mode shows the key of a node of the grade of a photo's version, not of \
+                 an adjustment layer",
+            )
+            .with_data(json!({ "reason": "layer" }))),
             (mode, Some(grade), Some(node)) => Ok(Some(Highlight { mode, grade, node })),
             _ => Err(Fault::params(
                 "a Highlight mode that is on shows the key of a node: give its grade and node",
@@ -162,16 +170,18 @@ impl Highlight {
             GradeTarget::Clip { .. } => Level::Own,
             GradeTarget::PreClip { .. } => Level::Pre,
             GradeTarget::PostClip { .. } => Level::Post,
-            // A photo is on no timeline: the photo monitor shows its modes
-            // (`crate::photo::monitor`).
-            GradeTarget::Photo { .. } => return false,
+            // A photo, and an adjustment layer of one, is on no timeline: the photo monitor
+            // shows its modes (`crate::photo::monitor`).
+            GradeTarget::Photo { .. } | GradeTarget::Layer { .. } => return false,
         };
         let of = |clip: &str| match &self.grade {
             GradeTarget::Clip { clip: named, .. } => named == clip,
             GradeTarget::PreClip { group } | GradeTarget::PostClip { group } => {
                 clip_group(clip).as_deref() == Some(group.as_str())
             }
-            GradeTarget::Timeline { .. } | GradeTarget::Photo { .. } => false,
+            GradeTarget::Timeline { .. }
+            | GradeTarget::Photo { .. }
+            | GradeTarget::Layer { .. } => false,
         };
         let mut shown = vec![false; clips.len()];
         for ((layer, clip), shown) in scene.layers.iter_mut().zip(clips.iter()).zip(&mut shown) {
@@ -257,6 +267,21 @@ mod tests {
             .unwrap();
         assert_eq!(on.grade, GradeTarget::Photo { photo: "p1".into() });
         assert_eq!(on.look().show, Show::Highlight);
+    }
+
+    #[test]
+    fn a_mode_of_a_node_of_the_grade_of_an_adjustment_layer_is_refused_and_turned_off_as_any() {
+        let grade = json!({"level": "layer", "photo": "p1", "layer": "y5"});
+        for mode in ["highlight", "bw"] {
+            let fault =
+                read(&json!({"mode": mode, "grade": grade, "node": "n1"}).to_string()).unwrap_err();
+            assert_eq!(fault.code, rpc::INVALID_PARAMS, "{mode}");
+            assert_eq!(fault.data.unwrap()["reason"], "layer", "{mode}");
+        }
+        assert_eq!(
+            read(&json!({"mode": "off", "grade": grade, "node": "n1"}).to_string()).unwrap(),
+            None
+        );
     }
 
     #[test]

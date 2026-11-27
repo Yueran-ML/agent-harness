@@ -97,7 +97,8 @@ fn frames(end: i64) -> Vec<u8> {
 /// The bands of the timeline `timeline`, whose keys are `keys`, as `index` has its entries: of
 /// the clips `wanted`, whose source sides the mode wants cached, and of the frames that the
 /// clips `spans` lie over, which are marked to be cached after every layer, and of the runs of
-/// frames `slow` (from the first to the one after the last), which Smart caches so.
+/// frames `slow` (from the first to the one after the last), which Smart caches so, or which jobs
+/// asked to cache as spans.
 #[must_use]
 pub(crate) fn bands(
     timeline: &str,

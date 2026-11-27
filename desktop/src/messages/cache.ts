@@ -60,6 +60,9 @@ const entries = {
   'Render Cache Color Output': ['渲染缓存调色输出', 'レンダーキャッシュのカラー出力'],
   'Render Cache for Selected Clips': ['为所选片段生成渲染缓存', '選択したクリップのレンダーキャッシュを生成'],
   'Render Cache Between In and Out': ['为入点到出点之间生成渲染缓存', 'インからアウトまでのレンダーキャッシュを生成'],
+  // The sequence: the frames as the timeline shows them once every layer is on them (Resolve's Sequence caching, p. 203).
+  'Render Sequence Cache Between In and Out': ['为入点到出点之间生成序列渲染缓存', 'インからアウトまでのシーケンスのレンダーキャッシュを生成'],
+  'Render Sequence Cache for the Whole Timeline': ['为整条时间线生成序列渲染缓存', 'タイムライン全体のシーケンスのレンダーキャッシュを生成'],
   // The bands under the ruler, and a render of the cache asked for.
   'Render cache of the clips': ['片段的渲染缓存', 'クリップのレンダーキャッシュ'],
   'Render cache after every layer': ['所有图层之后的渲染缓存', 'すべてのレイヤーの後のレンダーキャッシュ'],

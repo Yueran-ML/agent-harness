@@ -10,7 +10,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { EngineBridge } from '../src/bridge';
 import type { CacheBands, EngineEvent } from '../src/studio/engine';
 import {
-  bandsOf, CacheBandsView, CacheJobBar, jobOf, runsIn, useCacheBands, useCacheRendering, type CacheRendering,
+  bandsOf, CacheBandsView, CacheJobBar, jobOf, runsIn, sequenceAsk, sequenceLabel, useCacheBands, useCacheRendering, type CacheRendering,
 } from '../src/studio/timeline/cacheBands';
 import { HEADER_WIDTH } from '../src/studio/timeline/geometry';
 
@@ -119,5 +119,36 @@ describe('a render of the render cache asked for', () => {
     fireEvent.click(screen.getByRole('button'));
     expect(screen.queryByRole('status')).toBeNull();
     expect(held.rendering?.job).toBeNull();
+  });
+});
+
+describe('a render of the sequence cache asked for', () => {
+  it('asks for the frames between In and Out, from either alone, or of the whole timeline, and for nothing where Out is not after In', () => {
+    expect(sequenceAsk({ in: 10, out: 50 })).toStrictEqual({ span: true, from: 10, to: 50 });
+    expect(sequenceAsk({ in: 10, out: null })).toStrictEqual({ span: true, from: 10 });
+    expect(sequenceAsk({ in: null, out: 50 })).toStrictEqual({ span: true, to: 50 });
+    expect(sequenceAsk({ in: null, out: null })).toStrictEqual({ span: true });
+    expect(sequenceAsk({ in: 50, out: 50 })).toBeNull();
+    expect(sequenceAsk({ in: 50, out: 20 })).toBeNull();
+  });
+
+  it('is named by the In and the Out where either is set, and by the whole timeline where neither is', () => {
+    expect(sequenceLabel({ in: 10, out: 50 })).toBe('Render Sequence Cache Between In and Out');
+    expect(sequenceLabel({ in: null, out: 50 })).toBe('Render Sequence Cache Between In and Out');
+    expect(sequenceLabel({ in: null, out: null })).toBe('Render Sequence Cache for the Whole Timeline');
+  });
+
+  it('is asked of the engine as it is, and shown as any render of the cache', async () => {
+    const running = { job: 'cache-2', state: 'running', done: 0, total: null, message: null };
+    const { bridge, calls, tell } = bridgeOf({ 'cache.render': running });
+    const held: { rendering: CacheRendering | null } = { rendering: null };
+    function Bar() { const rendering = useCacheRendering(bridge, 1); held.rendering = rendering; return <CacheJobBar rendering={rendering} />; }
+    render(<Bar />);
+    const asked = sequenceAsk({ in: 10, out: 50 });
+    await act(async () => { if (asked) await held.rendering?.render(asked); });
+    expect(calls).toContainEqual(['cache.render', { span: true, from: 10, to: 50 }]);
+    tell('cache.progress', { ...running, done: 15, total: 40 });
+    expect(screen.getByRole('status').textContent).toContain('15 / 40');
+    expect(screen.getByRole('status').textContent).toContain('Rendering cache');
   });
 });

@@ -240,6 +240,7 @@ fn a_job_asks_for_its_frames_of_every_clip_not_marked_off_as_the_users() {
         clips: Some(vec!["c2".into()]),
         from: Some(25),
         to: Some(30),
+        span: false,
     };
     let wanted = |project: &Project| {
         let made = made_of(project);
@@ -453,6 +454,39 @@ fn a_job_is_asked_for_one_at_a_time_and_cancelled_by_its_id() {
     );
 }
 
+#[test]
+fn a_job_asked_for_spans_takes_frames_and_no_clips() {
+    let (hub, _) = hub_told();
+    let raw = |text: &str| RawValue::from_string(text.to_owned()).unwrap();
+    let both = answer(
+        &hub,
+        true,
+        "cache.render",
+        Some(&*raw(r#"{"span": true, "clips": ["c1"]}"#)),
+    );
+    assert_eq!(
+        both.err().map(|fault| fault.code),
+        Some(rpc::INVALID_PARAMS)
+    );
+    let asked = answer(
+        &hub,
+        true,
+        "cache.render",
+        Some(&*raw(r#"{"span": true, "from": 10}"#)),
+    )
+    .unwrap();
+    assert_eq!(asked["job"], "cache-1");
+    assert_eq!(
+        hub.job().map(|job| job.ask),
+        Some(Ask {
+            clips: None,
+            from: Some(10),
+            to: None,
+            span: true,
+        })
+    );
+}
+
 /// A renderer of `store`, its hub telling into `told`, allowed by `permit`, the playhead at 0
 /// and nothing playing.
 fn renderer(hub: &Arc<Hub>, store: &Arc<Mutex<Store>>, permit: &Permit, luts: &Path) -> Renderer {
@@ -572,6 +606,7 @@ fn a_job_asked_for_reports_its_progress_to_the_end_and_its_entries_are_the_users
         clips: Some(vec!["c2".into()]),
         from: None,
         to: None,
+        span: false,
     })
     .unwrap();
     let until = Instant::now() + WAITED;

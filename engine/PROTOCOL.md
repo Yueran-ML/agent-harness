@@ -9451,7 +9451,12 @@ the settings that are their defaults, and not at all where nothing is left.
 
 **An export** reads the cache only where `render.start` asks for it (`use_render_cache`,
 Use render cached images of the Deliver page; default `false`), and never writes it. It is of
-the picture: an export of the sound alone (`video: null`) that asks for it is refused.
+the picture: an export of the sound alone (`video: null`) that asks for it is refused. It reads
+the pictures of clips that come out of a composition, of entries kept lossless (never `lossy`
+ones) whose keys are those of its frames, and only of a film at the rate of its timeline; it
+does not read spans. An entry that cannot be read is drawn as if it were not there, and goes.
+What it reads is what it would draw: its frames are those of the same export that does not
+read the cache, to the bit.
 
 **Work done unasked.** Proxies are made, and the cache will be filled, only while the user is
 at the desktop and has stopped working for a moment: the desktop tells the engine of it
@@ -9536,7 +9541,15 @@ the mode is not `off`). The bands are told whole, and only when they changed, at
 and Out) makes the frames that it names of every clip that has a composition and is not marked
 `off`, whatever the mode, as the user's (deleted for room last); it does not wait for the user to
 stop working nor for the pause, but waits while the window of the studio is not in front
-(`paused`). One runs at a time.
+(`paused`). One runs at a time. Asked with `span` (Render Sequence Cache between In and Out, or
+of the whole timeline), it makes instead the spans of the frames from `from` to the one before
+`to` (from the first frame or to the last where either is left out, of the whole timeline where
+neither is given) that a clip of picture of a track that is on lies over, in their order, whatever
+the mode and the marks: as the background makes those of the clips marked `color_output`,
+always lossless, and as the user's; not of a frame over which a clip of camera raw may be seen.
+The frames so asked for are wanted for the session as those of the clips marked `color_output`
+are: they are banded in `span`, made again in the background where an edit changed them (where
+the mode is not `off`), and not deleted as unused.
 
 | method | params |
 |---|---|
@@ -9546,7 +9559,7 @@ stop working nor for the pause, but waits while the window of the studio is not 
 | method | params | result |
 |---|---|---|
 | `cache.bands` | none | what `cache.changed` told last, or `null` |
-| `cache.render` | `{"clips"?: ["c1"], "from"?: 0, "to"?: 100}` (the clips, the frames from `from` to the one before `to`, or both; every clip that has a composition where neither is given) | what `cache.progress` tells of the render started; refused (`-32001`) while one asked for before is not over, or where the cache of the project could not be opened; `-32602` where `to` is not after `from` |
+| `cache.render` | `{"clips"?: ["c1"], "from"?: 0, "to"?: 100, "span"?: false}` (the clips, the frames from `from` to the one before `to`, or both; every clip that has a composition where neither is given; with `span`, the spans of the frames, and no `clips`) | what `cache.progress` tells of the render started; refused (`-32001`) while one asked for before is not over, or where the cache of the project could not be opened; `-32602` where `to` is not after `from`, or of `span` with `clips` |
 | `cache.cancel` | `{"job": "cache-1"}` | as `cache.progress`, `cancelled`; the frame being made is dropped. `-32602` of a render not known |
 
 ## The protocol of plugins

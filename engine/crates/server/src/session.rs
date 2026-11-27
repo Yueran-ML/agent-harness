@@ -447,6 +447,8 @@ impl Engine {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .store();
+        // An export reads it where it asks to (Use render cached images, RC15).
+        renders.use_cache(store.clone());
         // What fills it apart from the monitor while the user is there, and tells the desktop
         // which frames are cached (plan of phase 6, RC7, RC9, RC12, RC19).
         let cache_hub = crate::cache_render::Hub::new(Arc::new(crate::cache_room::ProjectMarks), {

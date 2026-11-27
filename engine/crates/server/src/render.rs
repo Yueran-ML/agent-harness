@@ -4,6 +4,8 @@
 //! each clip may be a film of its own (`"mode": "clips"`).
 
 mod burn;
+#[cfg(test)]
+mod cache_tests;
 mod clips;
 #[cfg(test)]
 mod colour;
@@ -440,6 +442,9 @@ pub struct Renders {
     notify: Notify,
     project_dir: PathBuf,
     state: Mutex<State>,
+    /// The store of the render cache of the project, where it could be opened: what an export
+    /// that asks for it reads (`use_render_cache`).
+    cache: Mutex<Option<Arc<Mutex<columbina_cache::Store>>>>,
 }
 
 #[derive(Default)]
@@ -485,7 +490,25 @@ impl Renders {
             notify,
             project_dir: project_dir.to_owned(),
             state: Mutex::default(),
+            cache: Mutex::default(),
         }
+    }
+
+    /// The store of the render cache of the project, which the exports that ask for it read
+    /// from now on; none where it could not be opened.
+    pub(crate) fn use_cache(&self, store: Option<Arc<Mutex<columbina_cache::Store>>>) {
+        *self.cache.lock().unwrap_or_else(PoisonError::into_inner) = store;
+    }
+
+    /// What an export whose switch "use render cached images" is `use_cache` reads of the
+    /// render cache.
+    fn exporting(&self, use_cache: bool) -> crate::play::cache::Exporting {
+        let store = self
+            .cache
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone();
+        crate::play::cache::Exporting::new(store, use_cache)
     }
 
     /// Check an export of a timeline of `project` and make it a job, started by its
@@ -504,6 +527,7 @@ impl Renders {
         // export is refused by the clip and by the plugin, before anything is written.
         let frames = request.range.as_ref().map(|range| (range.from, range.to));
         crate::raw_state::exportable(&project, &request.timeline, frames)?;
+        let use_cache = request.use_render_cache;
         self.launch("timeline-export", |job, cancel| {
             let plan = Plan::new(project, request, &self.project_dir)?;
             let mut worker = Worker {
@@ -524,7 +548,7 @@ impl Renders {
                 restored: 0,
                 normalization: None,
                 measuring: None,
-                cache: crate::play::cache::Exporting::default(),
+                cache: self.exporting(use_cache),
                 #[cfg(test)]
                 lose_at: None,
             };
@@ -1161,7 +1185,7 @@ struct Worker {
     /// Where an export of each clip as a file of its own has come to; nothing of one film.
     films: Films,
     /// What the export reads of the render cache: nothing, unless it is given the store and
-    /// its switch is on (RC15 gives them).
+    /// its switch is on ([`Renders::use_cache`], `use_render_cache`).
     cache: crate::play::cache::Exporting,
     /// The frame, counted from the start of the export, at which a test loses the card.
     #[cfg(test)]

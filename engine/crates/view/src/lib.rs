@@ -80,7 +80,9 @@
 //! ([`prepare_process`]), as Electron is, so that rectangles are in device pixels on both sides.
 //! While it is asked to take the pointer ([`View::take_pointer`]), for a tool of the page used on
 //! the picture, it is enabled and answers `HTCLIENT`, so that the mouse over it is its own, and it
-//! reports what the mouse does there ([`Event::Pointer`], see [`mod@pointer`]).
+//! reports what the mouse does there ([`Event::Pointer`], see [`mod@pointer`]), and what a pen or
+//! a touch does (`WM_POINTER*`, handled so that no message of the mouse is made of them; the mouse
+//! itself stays `WM_MOUSE*`), with the pen's pressure and tilt.
 //!
 //! On **macOS** the view is not available yet: [`View::attach`] fails at once with
 //! [`ViewError::Unsupported`], touching nothing of `AppKit` (why, and what it would take, is in
@@ -118,7 +120,7 @@ pub use columbina_compose::Gpu;
 use columbina_compose::Watch;
 pub use columbina_media::{NativePicture, Picture};
 pub use display::{Content, Display, HdrTransfer, Monitor, Output};
-pub use pointer::{Button, Pointer, PointerKind};
+pub use pointer::{Button, Pen, Pointer, PointerKind};
 pub use render::{letterbox, quarter_turns, Placement};
 pub use viewport::{Navigation, Presentation, Viewport, ViewportMap};
 
@@ -288,6 +290,9 @@ pub enum Cursor {
     ResizeEw,
     /// Arrows up and down.
     ResizeNs,
+    /// None: the system's cursor is hidden over the view, as a tool of the engine draws its own
+    /// there (the ring of a brush, [`marks::Marks::rings`]).
+    None,
 }
 
 /// What reports the [`Event`]s of a view. It is called on the view's threads, and must not

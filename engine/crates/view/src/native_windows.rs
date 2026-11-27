@@ -10,6 +10,13 @@
 //! captures the mouse until the last button is released, so that a drag goes on beyond it. Each
 //! press, move and release is reported with where it is on the picture. Otherwise the window is as
 //! it always was, and a mouse message that reaches it anyway (posted to it) is not reported.
+//!
+//! A pen or a touch sends the window `WM_POINTERDOWN`, `WM_POINTERUPDATE` and `WM_POINTERUP`:
+//! they are reported as the mouse's are, the contact as the left button, a move for each place
+//! that the system put together into the message (its history, oldest first), and each with what
+//! the pen told ([`Pen`]; a touch presses fully). They are the window's, never handed on, so that
+//! the system makes no message of the mouse of them; and they never activate it. The mouse itself
+//! stays the mouse's messages (`EnableMouseInPointer` is never called).
 
 use std::cell::{Cell, RefCell};
 use std::num::NonZeroIsize;
@@ -32,20 +39,28 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
     EnableWindow, GetAsyncKeyState, GetKeyState, ReleaseCapture, SetCapture, VK_CONTROL,
     VK_LBUTTON, VK_MBUTTON, VK_MENU, VK_RBUTTON, VK_SHIFT,
 };
+use windows::Win32::UI::Input::Pointer::{
+    GetPointerInfo, GetPointerInfoHistory, GetPointerPenInfo, GetPointerPenInfoHistory,
+    GetPointerType, POINTER_FLAGS, POINTER_FLAG_CANCELED, POINTER_FLAG_INCONTACT, POINTER_INFO,
+    POINTER_PEN_INFO,
+};
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetMessageW,
     GetSystemMetrics, GetWindowLongPtrW, IsWindow, LoadCursorW, PostMessageW, PostQuitMessage,
     RegisterClassExW, SetCursor, SetWindowLongPtrW, SetWindowPos, TranslateMessage, CS_DBLCLKS,
     GWL_EXSTYLE, HTCLIENT, HTTRANSPARENT, HWND_TOP, IDC_ARROW, IDC_CROSS, IDC_SIZEALL, IDC_SIZENS,
-    IDC_SIZEWE, MA_NOACTIVATE, MSG, SM_SWAPBUTTON, SWP_HIDEWINDOW, SWP_NOACTIVATE, SWP_SHOWWINDOW,
-    WM_APP, WM_CAPTURECHANGED, WM_DESTROY, WM_ERASEBKGND, WM_LBUTTONDBLCLK, WM_LBUTTONDOWN,
-    WM_LBUTTONUP, WM_MBUTTONDBLCLK, WM_MBUTTONDOWN, WM_MBUTTONUP, WM_MOUSEACTIVATE, WM_MOUSEMOVE,
-    WM_MOUSEWHEEL, WM_NCHITTEST, WM_PAINT, WM_RBUTTONDBLCLK, WM_RBUTTONDOWN, WM_RBUTTONUP,
-    WM_SETCURSOR, WNDCLASSEXW, WS_CHILD, WS_CLIPSIBLINGS, WS_DISABLED, WS_EX_NOACTIVATE,
-    WS_EX_NOPARENTNOTIFY, WS_EX_TRANSPARENT, WS_VISIBLE,
+    IDC_SIZEWE, MA_NOACTIVATE, MSG, PA_NOACTIVATE, PEN_FLAG_BARREL, PEN_FLAG_ERASER,
+    PEN_FLAG_INVERTED, PEN_MASK_PRESSURE, PEN_MASK_TILT_X, PEN_MASK_TILT_Y, POINTER_INPUT_TYPE,
+    PT_PEN, PT_TOUCH, SM_SWAPBUTTON, SWP_HIDEWINDOW, SWP_NOACTIVATE, SWP_SHOWWINDOW, WM_APP,
+    WM_CAPTURECHANGED, WM_DESTROY, WM_ERASEBKGND, WM_LBUTTONDBLCLK, WM_LBUTTONDOWN, WM_LBUTTONUP,
+    WM_MBUTTONDBLCLK, WM_MBUTTONDOWN, WM_MBUTTONUP, WM_MOUSEACTIVATE, WM_MOUSEMOVE, WM_MOUSEWHEEL,
+    WM_NCHITTEST, WM_PAINT, WM_POINTERACTIVATE, WM_POINTERCAPTURECHANGED, WM_POINTERDOWN,
+    WM_POINTERENTER, WM_POINTERLEAVE, WM_POINTERUP, WM_POINTERUPDATE, WM_RBUTTONDBLCLK,
+    WM_RBUTTONDOWN, WM_RBUTTONUP, WM_SETCURSOR, WNDCLASSEXW, WS_CHILD, WS_CLIPSIBLINGS,
+    WS_DISABLED, WS_EX_NOACTIVATE, WS_EX_NOPARENTNOTIFY, WS_EX_TRANSPARENT, WS_VISIBLE,
 };
 
-use crate::pointer::{Button, Pointer, PointerKind};
+use crate::pointer::{Button, Pen, Pointer, PointerKind};
 use crate::{Cursor, Event, RawParent, Rect, Shared, ViewError, Worker};
 
 /// The class of the windows of views.
@@ -72,7 +87,30 @@ thread_local! {
     static LAST: Cell<(i32, i32)> = const { Cell::new((0, 0)) };
     static MIDDLE_ORIGIN: Cell<Option<(i32, i32)>> = const { Cell::new(None) };
     static MIDDLE_MOVED: Cell<bool> = const { Cell::new(false) };
+    /// The pen or the finger that touches the view, from its contact until it is lifted.
+    static CONTACT: Cell<Option<Contact>> = const { Cell::new(None) };
 }
+
+/// A pen or a finger on the view, as it last was.
+#[derive(Clone, Copy)]
+struct Contact {
+    /// The system's number of the pointer.
+    id: u32,
+    /// Where it was in the window.
+    at: (i32, i32),
+    /// What it told there.
+    pen: Pen,
+}
+
+/// What a pointer that is not the mouse is.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Stylus {
+    Pen,
+    Touch,
+}
+
+/// The most places of a pen or a touch that one message is read for.
+const HISTORY: u32 = 256;
 
 /// The keys and buttons held, as the messages of the mouse give them in `wparam`.
 const MK_LBUTTON: u32 = 0x1;
@@ -356,6 +394,10 @@ fn with_shared(work: impl FnOnce(&Shared)) {
 
 /// Make the window the target of the mouse, or let the mouse through it to the page beneath.
 fn take_pointer(window: HWND, take: bool) {
+    if !take {
+        // A pen or a finger that touches the view now makes no gesture of the view's.
+        CONTACT.with(|contact| contact.set(None));
+    }
     // SAFETY: the window is this thread's own; its style is read and written as a whole number.
     unsafe {
         let extended = GetWindowLongPtrW(window, GWL_EXSTYLE);
@@ -572,6 +614,34 @@ fn report(
     delta: i16,
     clicks: u8,
 ) {
+    report_did(
+        Did {
+            kind,
+            button,
+            buttons,
+            delta,
+            clicks,
+            pen: None,
+        },
+        point,
+        keys,
+    );
+}
+
+/// What the pointer did, as [`Pointer`] says it, before it is laid on the picture.
+#[derive(Clone, Copy)]
+struct Did {
+    kind: PointerKind,
+    button: Option<Button>,
+    buttons: u8,
+    delta: i16,
+    clicks: u8,
+    pen: Option<Pen>,
+}
+
+/// Report what the pointer did at `point` of the window, with `keys` held (`MK_SHIFT` and
+/// `MK_CONTROL` of them, which the messages of a pen count alike).
+fn report_did(did: Did, point: (i32, i32), keys: u32) {
     // SAFETY: it reads the state of a key of this thread's input, which is joined to the page's.
     let alt = unsafe { GetKeyState(i32::from(VK_MENU.0)) } < 0;
     with_shared(|shared| {
@@ -580,11 +650,11 @@ fn report(
             (state.on_picture(point), state.presentation)
         };
         shared.report(Event::Pointer(Pointer {
-            kind,
-            button,
-            buttons,
-            delta,
-            clicks,
+            kind: did.kind,
+            button: did.button,
+            buttons: did.buttons,
+            delta: did.delta,
+            clicks: did.clicks,
             middle_moved: MIDDLE_MOVED.with(Cell::get),
             picture: on.map(|(at, _)| at),
             presentation,
@@ -593,18 +663,324 @@ fn report(
             shift: keys & MK_SHIFT != 0,
             ctrl: keys & MK_CONTROL != 0,
             alt,
+            pen: did.pen,
         }));
     });
 }
 
-/// The cursor of the system for `cursor`.
-fn cursor_of(cursor: Cursor) -> PCWSTR {
+/// The pointer that a message of a pointer is of: the low word of its `wparam`.
+fn pointer_id(wparam: WPARAM) -> u32 {
+    u32::try_from(wparam.0 & 0xFFFF).unwrap_or(0)
+}
+
+/// Whether the pointer `id` of the message just taken is a pen or a finger; none for another
+/// kind (the mouse, a touchpad), or one that the system tells nothing of.
+fn stylus_of(id: u32) -> Option<Stylus> {
+    let mut kind = POINTER_INPUT_TYPE::default();
+    // SAFETY: it writes the kind of a pointer of this thread's message into `kind`.
+    unsafe { GetPointerType(id, &raw mut kind) }.ok()?;
+    match kind {
+        PT_PEN => Some(Stylus::Pen),
+        PT_TOUCH => Some(Stylus::Touch),
+        _ => None,
+    }
+}
+
+/// What a pen tells at a place, from what the system says of it there: its pressure out of
+/// 1024 (1 where it tells none), its tilt in degrees (0 where it tells none), its eraser (the pen
+/// turned over, or its eraser button held) and its barrel button.
+fn pen_of(info: &POINTER_PEN_INFO) -> Pen {
+    let told = |mask: u32| info.penMask & mask != 0;
+    let degrees = |tilt: i32| f32::from(i16::try_from(tilt.clamp(-90, 90)).unwrap_or(0));
+    Pen {
+        pressure: if told(PEN_MASK_PRESSURE) {
+            f32::from(u16::try_from(info.pressure.min(1024)).unwrap_or(1024)) / 1024.0
+        } else {
+            1.0
+        },
+        tilt: [
+            if told(PEN_MASK_TILT_X) {
+                degrees(info.tiltX)
+            } else {
+                0.0
+            },
+            if told(PEN_MASK_TILT_Y) {
+                degrees(info.tiltY)
+            } else {
+                0.0
+            },
+        ],
+        eraser: info.penFlags & (PEN_FLAG_ERASER | PEN_FLAG_INVERTED) != 0,
+        barrel: info.penFlags & PEN_FLAG_BARREL != 0,
+    }
+}
+
+/// One place of a pen or a finger, as the system tells it.
+#[derive(Clone, Copy)]
+struct Place {
+    /// Where it is on the screen, in device pixels.
+    screen: POINT,
+    flags: POINTER_FLAGS,
+    /// The keys held, `POINTER_MOD_SHIFT` and `POINTER_MOD_CTRL`, which are `MK_SHIFT` and
+    /// `MK_CONTROL`.
+    keys: u32,
+    pen: Pen,
+}
+
+impl Place {
+    fn of(info: &POINTER_INFO, pen: Pen) -> Place {
+        Place {
+            screen: info.ptPixelLocation,
+            flags: info.pointerFlags,
+            keys: info.dwKeyStates,
+            pen,
+        }
+    }
+}
+
+/// The places of the pen `id` that the message just taken tells, oldest first: with `history`,
+/// each that the system put together into it, else the newest alone. None where the system
+/// tells nothing of it.
+fn pen_places(id: u32, history: bool) -> Vec<Place> {
+    let mut newest = POINTER_PEN_INFO::default();
+    // SAFETY: it writes what the system says of a pointer of this thread's message.
+    if unsafe { GetPointerPenInfo(id, &raw mut newest) }.is_err() {
+        return Vec::new();
+    }
+    let alone = vec![Place::of(&newest.pointerInfo, pen_of(&newest))];
+    let count = newest.pointerInfo.historyCount.clamp(1, HISTORY);
+    if !history || count == 1 {
+        return alone;
+    }
+    let mut entries = vec![POINTER_PEN_INFO::default(); usize::try_from(count).unwrap_or(1)];
+    let mut told = count;
+    // SAFETY: the buffer holds `count` entries, as `told` says on the way in; the system writes
+    // as many at most, the newest first, and says how many it had.
+    let read = unsafe { GetPointerPenInfoHistory(id, &raw mut told, Some(entries.as_mut_ptr())) };
+    let written = usize::try_from(told.min(count)).unwrap_or(0);
+    if read.is_err() || written == 0 {
+        return alone;
+    }
+    entries.truncate(written);
+    entries
+        .iter()
+        .rev()
+        .map(|entry| Place::of(&entry.pointerInfo, pen_of(entry)))
+        .collect()
+}
+
+/// As [`pen_places`], of the finger `id`: a pen that presses fully ([`Pen::TOUCH`]).
+fn touch_places(id: u32, history: bool) -> Vec<Place> {
+    let mut newest = POINTER_INFO::default();
+    // SAFETY: it writes what the system says of a pointer of this thread's message.
+    if unsafe { GetPointerInfo(id, &raw mut newest) }.is_err() {
+        return Vec::new();
+    }
+    let alone = vec![Place::of(&newest, Pen::TOUCH)];
+    let count = newest.historyCount.clamp(1, HISTORY);
+    if !history || count == 1 {
+        return alone;
+    }
+    let mut entries = vec![POINTER_INFO::default(); usize::try_from(count).unwrap_or(1)];
+    let mut told = count;
+    // SAFETY: as in `pen_places`.
+    let read = unsafe { GetPointerInfoHistory(id, &raw mut told, Some(entries.as_mut_ptr())) };
+    let written = usize::try_from(told.min(count)).unwrap_or(0);
+    if read.is_err() || written == 0 {
+        return alone;
+    }
+    entries.truncate(written);
+    entries
+        .iter()
+        .rev()
+        .map(|entry| Place::of(entry, Pen::TOUCH))
+        .collect()
+}
+
+fn places(id: u32, stylus: Stylus, history: bool) -> Vec<Place> {
+    match stylus {
+        Stylus::Pen => pen_places(id, history),
+        Stylus::Touch => touch_places(id, history),
+    }
+}
+
+/// Where a point of the screen is in the window, in device pixels.
+fn client(window: HWND, screen: POINT) -> Option<(i32, i32)> {
+    let mut point = screen;
+    // SAFETY: the window is this thread's own, and the point is this function's.
+    unsafe { ScreenToClient(window, &raw mut point) }
+        .as_bool()
+        .then_some((point.x, point.y))
+}
+
+/// The newest place of the pointer `id`, and where it is in the window.
+fn newest_place(window: HWND, id: u32, stylus: Stylus) -> Option<(Place, (i32, i32))> {
+    let place = *places(id, stylus, false).last()?;
+    Some((place, client(window, place.screen)?))
+}
+
+/// A message `WM_POINTER*` of a pointer: where it is of a pen or a finger it is the window's,
+/// handed on to no one, and, while the view takes the pointer, reported; else it is not the
+/// window's (false), and is handed on.
+fn pointer_message(window: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) -> bool {
+    let id = pointer_id(wparam);
+    if message == WM_POINTERCAPTURECHANGED
+        && CONTACT
+            .with(Cell::get)
+            .is_some_and(|contact| contact.id == id)
+    {
+        // Another window took the pen while it touched the view: the drag ends there, unless
+        // the window took it from itself.
+        if lparam.0 != window.0 as isize {
+            lose_contact();
+        }
+        return true;
+    }
+    let Some(stylus) = stylus_of(id) else {
+        return false;
+    };
+    if pointer_taken().is_some() {
+        match message {
+            WM_POINTERDOWN => stylus_down(window, id, stylus),
+            WM_POINTERUPDATE => stylus_moved(window, id, stylus),
+            WM_POINTERUP => stylus_up(window, id, stylus),
+            _ => {}
+        }
+    }
+    true
+}
+
+/// A pen or a finger touches the view: the left button is pressed. A second finger, while one
+/// touches, is not followed.
+fn stylus_down(window: HWND, id: u32, stylus: Stylus) {
+    let held = CONTACT.with(Cell::get);
+    if stylus == Stylus::Touch && held.is_some_and(|held| held.id != id) {
+        return;
+    }
+    let Some((place, at)) = newest_place(window, id, stylus) else {
+        return;
+    };
+    CONTACT.with(|contact| {
+        contact.set(Some(Contact {
+            id,
+            at,
+            pen: place.pen,
+        }));
+    });
+    report_did(
+        Did {
+            kind: PointerKind::Down,
+            button: Some(Button::Left),
+            buttons: 1,
+            delta: 0,
+            clicks: 1,
+            pen: Some(place.pen),
+        },
+        at,
+        place.keys,
+    );
+}
+
+/// A pen moves, touching the view or within its reach above it, or a finger on it: a move for
+/// each place of the message, oldest first, the left button held while it touches.
+fn stylus_moved(window: HWND, id: u32, stylus: Stylus) {
+    let held = CONTACT.with(Cell::get);
+    if held.is_some_and(|held| held.id != id) {
+        // Another finger, while one touches.
+        return;
+    }
+    for place in places(id, stylus, true) {
+        let Some(at) = client(window, place.screen) else {
+            continue;
+        };
+        let touching = held.is_some() && place.flags.contains(POINTER_FLAG_INCONTACT);
+        if held.is_some() {
+            CONTACT.with(|contact| {
+                contact.set(Some(Contact {
+                    id,
+                    at,
+                    pen: place.pen,
+                }));
+            });
+        }
+        report_did(
+            Did {
+                kind: PointerKind::Move,
+                button: None,
+                buttons: u8::from(touching),
+                delta: 0,
+                clicks: 0,
+                pen: Some(place.pen),
+            },
+            at,
+            place.keys,
+        );
+    }
+}
+
+/// A pen or a finger that touched the view is lifted: the left button is released; or, where
+/// the system says that it went otherwise than lifted, the drag ends there (`Cancel`).
+fn stylus_up(window: HWND, id: u32, stylus: Stylus) {
+    let Some(held) = CONTACT.with(Cell::get).filter(|held| held.id == id) else {
+        // Touched elsewhere, lifted here: not a gesture of the view's.
+        return;
+    };
+    CONTACT.with(|contact| contact.set(None));
+    let lifted = newest_place(window, id, stylus);
+    let at = lifted.map_or(held.at, |(_, at)| at);
+    let place = lifted.map(|(place, _)| place);
+    let canceled = place.is_some_and(|place| place.flags.contains(POINTER_FLAG_CANCELED));
+    let (kind, button) = if canceled {
+        (PointerKind::Cancel, None)
+    } else {
+        (PointerKind::Up, Some(Button::Left))
+    };
+    report_did(
+        Did {
+            kind,
+            button,
+            buttons: 0,
+            delta: 0,
+            clicks: 0,
+            pen: Some(place.map_or(held.pen, |place| place.pen)),
+        },
+        at,
+        place.map_or(0, |place| place.keys),
+    );
+}
+
+/// The pen or the finger that touched the view was taken by another window: the drag ends
+/// where it last was.
+fn lose_contact() {
+    let Some(held) = CONTACT.with(|contact| contact.replace(None)) else {
+        return;
+    };
+    if pointer_taken().is_none() {
+        return;
+    }
+    report_did(
+        Did {
+            kind: PointerKind::Cancel,
+            button: None,
+            buttons: 0,
+            delta: 0,
+            clicks: 0,
+            pen: Some(held.pen),
+        },
+        held.at,
+        0,
+    );
+}
+
+/// The cursor of the system for `cursor`; none for none, which hides it.
+fn cursor_of(cursor: Cursor) -> Option<PCWSTR> {
     match cursor {
-        Cursor::Arrow => IDC_ARROW,
-        Cursor::Crosshair => IDC_CROSS,
-        Cursor::Move => IDC_SIZEALL,
-        Cursor::ResizeEw => IDC_SIZEWE,
-        Cursor::ResizeNs => IDC_SIZENS,
+        Cursor::Arrow => Some(IDC_ARROW),
+        Cursor::Crosshair => Some(IDC_CROSS),
+        Cursor::Move => Some(IDC_SIZEALL),
+        Cursor::ResizeEw => Some(IDC_SIZEWE),
+        Cursor::ResizeNs => Some(IDC_SIZENS),
+        Cursor::None => None,
     }
 }
 
@@ -627,15 +1003,32 @@ unsafe extern "system" fn window_procedure(
             }
         }
         WM_MOUSEACTIVATE => LRESULT(isize::try_from(MA_NOACTIVATE).expect("a small constant")),
+        WM_POINTERACTIVATE => LRESULT(isize::try_from(PA_NOACTIVATE).expect("a small constant")),
         WM_SETCURSOR => match pointer_taken() {
             Some(cursor) => {
                 // SAFETY: a cursor of the system, which is never freed.
-                unsafe { SetCursor(LoadCursorW(None, cursor_of(cursor)).ok()) };
+                let shown =
+                    cursor_of(cursor).and_then(|name| unsafe { LoadCursorW(None, name) }.ok());
+                // SAFETY: it sets the cursor over this thread's window; none hides it.
+                unsafe { SetCursor(shown) };
                 LRESULT(1)
             }
             // SAFETY: the arguments are the system's, handed on as they came.
             None => unsafe { DefWindowProcW(window, message, wparam, lparam) },
         },
+        WM_POINTERDOWN
+        | WM_POINTERUPDATE
+        | WM_POINTERUP
+        | WM_POINTERENTER
+        | WM_POINTERLEAVE
+        | WM_POINTERCAPTURECHANGED => {
+            if pointer_message(window, message, wparam, lparam) {
+                LRESULT(0)
+            } else {
+                // SAFETY: the arguments are the system's, handed on as they came.
+                unsafe { DefWindowProcW(window, message, wparam, lparam) }
+            }
+        }
         WM_MOUSEMOVE | WM_LBUTTONDOWN | WM_LBUTTONUP | WM_RBUTTONDOWN | WM_RBUTTONUP
         | WM_MBUTTONDOWN | WM_MBUTTONUP | WM_MOUSEWHEEL | WM_LBUTTONDBLCLK | WM_RBUTTONDBLCLK
         | WM_MBUTTONDBLCLK => {
@@ -739,5 +1132,81 @@ mod button_tests {
             assert_eq!(synchronized_releases(0), 0);
             assert!(!release_button(button));
         }
+    }
+
+    fn pen_info(flags: u32, mask: u32, pressure: u32, tilt: [i32; 2]) -> POINTER_PEN_INFO {
+        POINTER_PEN_INFO {
+            penFlags: flags,
+            penMask: mask,
+            pressure,
+            tiltX: tilt[0],
+            tiltY: tilt[1],
+            ..POINTER_PEN_INFO::default()
+        }
+    }
+
+    fn pen(pressure: f32, tilt: [f32; 2], eraser: bool, barrel: bool) -> Pen {
+        Pen {
+            pressure,
+            tilt,
+            eraser,
+            barrel,
+        }
+    }
+
+    #[test]
+    fn a_pen_tells_its_pressure_and_tilt_where_its_mask_says_and_its_ends_by_its_flags() {
+        let all = PEN_MASK_PRESSURE | PEN_MASK_TILT_X | PEN_MASK_TILT_Y;
+        assert_eq!(
+            pen_of(&pen_info(0, all, 512, [30, -45])),
+            pen(0.5, [30.0, -45.0], false, false)
+        );
+        assert_eq!(
+            pen_of(&pen_info(0, all, 1024, [-90, 90])),
+            pen(1.0, [-90.0, 90.0], false, false)
+        );
+        assert_eq!(
+            pen_of(&pen_info(0, all, 0, [0, 0])),
+            pen(0.0, [0.0, 0.0], false, false)
+        );
+        // No more than all of it, and no further over than lying flat.
+        assert_eq!(
+            pen_of(&pen_info(0, all, 5000, [-200, 120])),
+            pen(1.0, [-90.0, 90.0], false, false)
+        );
+        // A pen that tells no pressure presses fully; one that tells no tilt stands upright.
+        assert_eq!(
+            pen_of(&pen_info(0, 0, 0, [30, 40])),
+            pen(1.0, [0.0, 0.0], false, false)
+        );
+        assert_eq!(
+            pen_of(&pen_info(0, PEN_MASK_TILT_Y, 300, [30, 40])),
+            pen(1.0, [0.0, 40.0], false, false)
+        );
+        // The eraser: the pen turned over, or its eraser button held; and the barrel button.
+        assert_eq!(
+            pen_of(&pen_info(PEN_FLAG_INVERTED, all, 256, [0, 0])),
+            pen(0.25, [0.0, 0.0], true, false)
+        );
+        assert_eq!(
+            pen_of(&pen_info(PEN_FLAG_ERASER, all, 256, [0, 0])),
+            pen(0.25, [0.0, 0.0], true, false)
+        );
+        assert_eq!(
+            pen_of(&pen_info(PEN_FLAG_BARREL, all, 768, [0, 0])),
+            pen(0.75, [0.0, 0.0], false, true)
+        );
+    }
+
+    #[test]
+    fn a_finger_is_a_pen_that_presses_fully_and_stands_upright() {
+        assert_eq!(Pen::TOUCH, pen(1.0, [0.0, 0.0], false, false));
+    }
+
+    #[test]
+    fn the_pointer_of_a_message_is_the_low_word_of_its_wparam() {
+        assert_eq!(pointer_id(WPARAM(0x0006_0003)), 3);
+        assert_eq!(pointer_id(WPARAM(0xFFFF)), 0xFFFF);
+        assert_eq!(pointer_id(WPARAM(0x1_0000)), 0);
     }
 }

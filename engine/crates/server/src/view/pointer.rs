@@ -300,6 +300,7 @@ mod tests {
             shift: true,
             ctrl: false,
             alt: false,
+            pen: None,
         }
     }
 

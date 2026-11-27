@@ -156,6 +156,7 @@ fn base() -> Project {
         start: 0,
         length: 50,
         text: "你好".into(),
+        words: Vec::new(),
     }];
     let mut link_c1 = set_clip("c1");
     if let Op::SetClip { link, .. } = &mut link_c1 {
@@ -196,6 +197,7 @@ fn base() -> Project {
                 align: Alignment::Center,
                 fade_in_level_db: columbina_model::CrossfadeLevel::Zero,
                 fade_out_level_db: columbina_model::CrossfadeLevel::Zero,
+                smooth: None,
             },
         },
         link_c1,
@@ -745,6 +747,7 @@ fn examples() -> Vec<(&'static str, Vec<Op>, Op)> {
                     align: Alignment::End,
                     fade_in_level_db: columbina_model::CrossfadeLevel::Zero,
                     fade_out_level_db: columbina_model::CrossfadeLevel::Zero,
+                    smooth: None,
                 },
             },
         ),
@@ -767,6 +770,7 @@ fn examples() -> Vec<(&'static str, Vec<Op>, Op)> {
                 align: Some(Alignment::Start),
                 fade_in_level_db: None,
                 fade_out_level_db: None,
+                smooth: None,
             },
         ),
         (
@@ -780,6 +784,7 @@ fn examples() -> Vec<(&'static str, Vec<Op>, Op)> {
                     start: 60,
                     length: 40,
                     text: "再见\nGoodbye".into(),
+                    words: Vec::new(),
                 },
             },
         ),
@@ -801,6 +806,7 @@ fn examples() -> Vec<(&'static str, Vec<Op>, Op)> {
                     start: 120,
                     length: 20,
                     text: "later".into(),
+                    words: Vec::new(),
                 },
             }],
             Op::ShiftCues {
@@ -819,6 +825,7 @@ fn examples() -> Vec<(&'static str, Vec<Op>, Op)> {
                 start: Some(10),
                 length: Some(30),
                 text: Some("你好！".into()),
+                words: None,
             },
         ),
         (
@@ -871,6 +878,7 @@ fn examples() -> Vec<(&'static str, Vec<Op>, Op)> {
     all.extend(interchange_examples());
     all.extend(raw_examples());
     all.extend(cache_examples());
+    all.extend(video_ai_examples());
     all
 }
 
@@ -947,6 +955,206 @@ fn cache_examples() -> Vec<(&'static str, Vec<Op>, Op)> {
             "set_cache_settings back to the defaults",
             vec![of_project(set)],
             of_project(serde_json::json!({})),
+        ),
+    ]
+}
+
+/// `set_project_ai` of the speakers sp-1a2b3c4d, Host, and sp-5e6f7a8b, not named yet, and of the
+/// people pe-0a1b2c3d, Ada, a host, and pe-4e5f6a7b, not named yet.
+fn speakers_and_people() -> Op {
+    written_op(serde_json::json!({
+        "op": "set_project_ai",
+        "speakers": [{"id": "sp-1a2b3c4d", "name": "Host"}, {"id": "sp-5e6f7a8b"}],
+        "people": [{"id": "pe-0a1b2c3d", "name": "Ada", "role": "Host"}, {"id": "pe-4e5f6a7b"}],
+    }))
+}
+
+/// `set_media_ai` of m1: a transcript of it by Qwen3-ASR with speakers, its sound a dialogue, and
+/// its beats by Beat This.
+fn transcribed() -> Op {
+    written_op(serde_json::json!({
+        "op": "set_media_ai", "id": "m1",
+        "transcript": {
+            "digest": set_hash("a1"), "language": "en",
+            "engine": "qwen3_asr_06b/1+qwen3_aligner_06b/1", "of": "0".repeat(64),
+            "speakers": true,
+        },
+        "sound": {"category": "dialogue", "labels": ["Speech", "Conversation"], "model": "yamnet/1"},
+        "beats": {"digest": set_hash("b2"), "bpm": 120.0, "meter": 4, "model": "beat_this/1"},
+    }))
+}
+
+/// `add_smart_bin` of Interviews, f9: media whose transcript says budget, or in which Ada is seen.
+fn interviews() -> Op {
+    written_op(serde_json::json!({
+        "op": "add_smart_bin",
+        "bin": {"id": "", "name": "Interviews", "all": false, "rules": [
+            {"field": "transcript", "test": "contains", "value": "budget"},
+            {"field": "people", "test": "is", "value": "Ada"},
+        ]},
+    }))
+}
+
+/// `set_cue` of the words of q3, 你好 shown for 50 frames: a character each, 25 frames each.
+fn words_of_q3() -> Op {
+    written_op(serde_json::json!({
+        "op": "set_cue", "timeline": "t1", "id": "q3",
+        "words": [
+            {"from": 0, "to": 1, "at": 0, "length": 25},
+            {"from": 1, "to": 2, "at": 25, "length": 25},
+        ],
+    }))
+}
+
+/// The examples of the operations of the AI features of video: what media, a clip, the project,
+/// a speaker, a person, a smart bin and a track hold of them, a Smooth Cut, and the words of a
+/// subtitle.
+#[allow(clippy::too_many_lines)]
+fn video_ai_examples() -> Vec<(&'static str, Vec<Op>, Op)> {
+    use serde_json::json;
+    vec![
+        (
+            "set_media_ai of a transcript, the class of the sound and the beats",
+            vec![],
+            transcribed(),
+        ),
+        (
+            "set_media_ai of the people seen in it, named people of the project",
+            vec![speakers_and_people()],
+            written_op(json!({"op": "set_media_ai", "id": "m1", "people": ["pe-0a1b2c3d"]})),
+        ),
+        (
+            "set_media_ai of a Super Scale and of the file that it made",
+            vec![],
+            written_op(json!({
+                "op": "set_media_ai", "id": "m1",
+                "super_scale": {"factor": 2, "sharpness": 0.5, "noise": 0.5},
+                "scaled": {
+                    "path": "C:/projects/talk/generated/m1-ss2-0123456789ab.mov",
+                    "width": 3840, "height": 2160, "codec": "prores",
+                    "digest_of_source": "0".repeat(64),
+                    "settings": "0123456789abcdef0123456789abcdef",
+                },
+            })),
+        ),
+        (
+            "set_media_ai taking away the transcript, the class of the sound and the beats",
+            vec![transcribed()],
+            written_op(json!({
+                "op": "set_media_ai", "id": "m1", "transcript": null, "sound": null, "beats": null,
+            })),
+        ),
+        (
+            "set_clip_ai of the motion estimation of a clip of picture",
+            vec![],
+            written_op(json!({
+                "op": "set_clip_ai", "timeline": "t1", "clip": "c1",
+                "motion": {"estimation": "speed_warp_better", "range": "large"},
+            })),
+        ),
+        (
+            "set_clip_ai of the sound by models of a clip of sound",
+            vec![],
+            written_op(json!({
+                "op": "set_clip_ai", "timeline": "t1", "clip": "c2",
+                "sound": {"voice_isolation": {"on": true, "amount": 60.0, "strong": false}},
+            })),
+        ),
+        (
+            "set_project_ai of the speakers, the people, the voices, the faces and the settings",
+            vec![],
+            written_op(json!({
+                "op": "set_project_ai",
+                "speakers": [{"id": "sp-1a2b3c4d", "name": "Host"}],
+                "voices": set_hash("c3"),
+                "people": [{"id": "pe-0a1b2c3d", "name": "Ada"}],
+                "faces": set_hash("d4"),
+                "subtitles": {
+                    "max_line": 42, "min_duration_ms": 1000, "max_per_second": 20, "lines": 2,
+                    "gap_frames": 2, "language": "en",
+                },
+                "speaker_detection": true,
+                "auto_bins": {"people": true, "sound": true},
+                "frame_interpolation": {"motion": "enhanced_better", "range": "large"},
+                "output_super_scale": {"mode": "auto", "sharpness": 0.5, "noise": 0.5},
+            })),
+        ),
+        (
+            "set_speaker",
+            vec![speakers_and_people()],
+            written_op(json!({"op": "set_speaker", "id": "sp-5e6f7a8b", "name": "Guest"})),
+        ),
+        (
+            "set_person",
+            vec![speakers_and_people()],
+            written_op(json!({
+                "op": "set_person", "id": "pe-4e5f6a7b", "name": "Grace", "role": "Guest",
+            })),
+        ),
+        (
+            "add_smart_bin, given f and the next number",
+            vec![],
+            interviews(),
+        ),
+        (
+            "remove_smart_bin",
+            vec![interviews()],
+            written_op(json!({"op": "remove_smart_bin", "id": "f9"})),
+        ),
+        (
+            "set_smart_bin",
+            vec![interviews()],
+            written_op(json!({
+                "op": "set_smart_bin", "id": "f9", "name": "Talks", "all": true,
+                "rules": [{"field": "duration", "test": "above", "value": "60"}],
+            })),
+        ),
+        (
+            "set_track_ai of the caption style of a track of subtitles",
+            vec![],
+            written_op(json!({
+                "op": "set_track_ai", "timeline": "t1", "track": "S1",
+                "caption_style": {
+                    "size": 0.06, "color": "#ffffffff", "highlight": "#ffd400ff",
+                    "outline": {"color": "#000000ff", "width": 0.1},
+                    "x": 0.5, "y": 0.88, "align": "center", "animation": "word_highlight",
+                },
+            })),
+        ),
+        (
+            "set_track_ai of the Track Category of a track of sound",
+            vec![],
+            written_op(json!({
+                "op": "set_track_ai", "timeline": "t1", "track": "A1", "category": "dialogue",
+            })),
+        ),
+        (
+            "set_transition to a Smooth Cut, with its settings",
+            vec![],
+            written_op(json!({
+                "op": "set_transition", "timeline": "t1", "id": "x6", "kind": "smooth_cut",
+                "smooth": {"mode": "faster", "speed_warp": false},
+            })),
+        ),
+        (
+            "add_cue with the words of the subtitle",
+            vec![],
+            written_op(json!({
+                "op": "add_cue", "timeline": "t1", "track": "S1",
+                "cue": {
+                    "id": "", "start": 60, "length": 40, "text": "hello world",
+                    "words": [
+                        {"from": 0, "to": 5, "at": 0, "length": 20},
+                        {"from": 6, "to": 11, "at": 20, "length": 20},
+                    ],
+                },
+            })),
+        ),
+        ("set_cue of the words of a subtitle", vec![], words_of_q3()),
+        (
+            "set_cue of the text of a subtitle with words, which takes them away",
+            vec![words_of_q3()],
+            written_op(json!({"op": "set_cue", "timeline": "t1", "id": "q3", "text": "你好！"})),
         ),
     ]
 }
@@ -3824,6 +4032,15 @@ fn the_examples_of_the_operations_are_as_the_engine_applies_them() {
         "move_layer",
         "set_photo_selection",
         "set_photo_effects",
+        "set_media_ai",
+        "set_clip_ai",
+        "set_project_ai",
+        "set_speaker",
+        "set_person",
+        "add_smart_bin",
+        "remove_smart_bin",
+        "set_smart_bin",
+        "set_track_ai",
     ] {
         assert!(names.iter().any(|name| name == op), "no example of {op}");
     }

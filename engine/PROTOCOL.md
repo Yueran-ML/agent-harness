@@ -2132,7 +2132,8 @@ Curve windows, or implement tracking.
 
 `target` is the normal grade target. Clip and pre/post-group targets require `clip`, the
 current clip in this timeline; a group target requires that clip's membership. A timeline
-target uses the canvas and may omit `clip`. `selected` is a local window id or null. The node
+target uses the canvas and may omit `clip`. The grade of a photo (`photo` or `layer`) names the
+photo in place of the timeline (Of a photo, below). `selected` is a local window id or null. The node
 must be an enabled, unlocked corrector in a complete grade. `tool` is `window`, `image_wipe`,
 or `none`. The answer is `{binding,sequence}`; binding ids increase within the engine and
 belong to the connection that bound them. Rebinding ends the previous capture. With visible
@@ -2140,6 +2141,36 @@ Window controls the native view takes the pointer for that connection, using the
 Hidden controls, outline off, and the other tools release Window pointer ownership. Image Wipe
 may then use the existing `view.pointer` route for its divider. Enabling a comparison alone
 does not change the selected tool or steal Window OSC.
+
+**Of a photo.** The windows of a photo's grade, of its current version (`{"level": "photo",
+"photo": "p1"}`) or of an adjustment layer of it (`{"level": "layer", "photo": "p1", "layer":
+"y30"}`), are drawn and edited on the photo while the timeline monitor shows it in place of its
+timeline (`viewer.photo`), as a clip's are on its frame. The selection names the photo and no
+timeline or clip:
+
+```json
+{"monitor":"timeline","revision":12,"photo":"p1",
+ "target":{"level":"photo","photo":"p1"},
+ "node":"n2","selected":"w1","visible":true,"outline":true,"tool":"window"}
+```
+
+It is refused `{"reason":"monitor"}` while the monitor shows another photo or its timeline,
+and `{"reason":"target"}` where it names a timeline too, or a photo that is not the one of its
+grade (and a selection of any other grade, one that names a photo). The photo monitor draws the
+controls over each picture of the photo shown as it is (not uncropped for the crop tool,
+compared, or tried a preset on, which show no controls), placed on the upright picture that the
+windows of its grade lie on (the picture as its media puts it upright), turned, flipped,
+straightened and cropped by the version's frame as its grade draws them, in the pixels of the
+picture that the view lays out (`viewer.photo`'s `scale`). `snapshot` of `view.pointer` on such
+a frame names `"photo"` in place of `"timeline"`, with `frame` 0. A photo has no frames and its
+grade no keys: `keys.clock` is `clip` and `keys.frame` 0, and its windows are not tracked. A
+down arms as on a frame of a timeline, but where a timeline freezes playback the photo monitor
+hands the view the photo's picture again, frozen for the capture; the capture goes on while the
+frames shown are of the same photo and version, its picture placed alike, and the original
+map, as for a clip (another map, another photo shown, or the photo framed anew by another client
+end it). A Highlight of another node hides the controls, as on a clip. `window.bind` takes the
+pointer of the timeline monitor, so a tool of the Photo page bound on the photo is let go then
+(Tools on photos: reason `pointer`).
 
 The worker receives immutable selections. It draws enabled Circular/Gradient outlines and handles evaluated at the
 actual displayed frame, after final scene selection, Highlight, comparison and Viewer LUT.
@@ -2168,7 +2199,8 @@ edit or create history. Hit priority is selected first, then the last supported 
 overlapping handles choose the nearest device centre, with stable local order breaking ties.
 
 Down returns immediately with `{binding,capture,sequence,phase:"arming",selected,event,
-revision,keys}`. The server then freezes playback at the **clicked timeline frame**, waits for
+revision,keys}`. The server then freezes playback at the **clicked timeline frame** (of a
+photo, the photo monitor presents the photo again: Of a photo, above), waits for
 the worker acknowledgment and a matching successful native presentation, and sends
 `window.state` with `phase:"armed"`. Worker acknowledgment or a queued texture alone cannot
 arm or write history. Arming is bounded to 15 seconds; failure sends `phase:"refused"` and
@@ -2285,13 +2317,14 @@ tool/target changes, project changes and `{binding}` to **`window.unbind`** rele
 `window.unbind` also clears the selection/overlay. Mouse-up stays paused; playback never
 automatically resumes. Ordinary transaction replies and rendered/exported project pixels are
 unchanged. Refusals use `-32001` with a narrow `data.reason` such as `binding`, `capture`,
-`event`, `map`, `hit`, `selection`, `target` or `stale_revision`; invalid parameter schemas are
+`event`, `map`, `hit`, `selection`, `target`, `monitor` or `stale_revision`; invalid parameter schemas are
 `-32602`. The desktop shares one native pointer owner with viewer navigation and Image Wipe.
 
 ### Linear and Polygon Window controls
 
 The same binding, native down evidence, arming/freeze, owned gesture, left-key, Esc and undo rules
-as Circular and Gradient apply. The worker draws enabled Linear and Polygon outlines through the
+as Circular and Gradient apply, and they are drawn and edited on a photo alike (Of a photo, in
+Circular and Gradient Window controls). The worker draws enabled Linear and Polygon outlines through the
 displayed (interpolated, clamped) local points, in their stored order; a self-intersecting outline
 is filled even-odd and never reordered. Only the selected window draws white handles and grey
 feather guides, exactly where its key becomes opaque inside and zero outside: the boundary of the
@@ -2352,8 +2385,9 @@ and off at keyframes (p. 3194).
 ### Curve Window controls
 
 The same binding, native down evidence, arming/freeze, owned gesture, left-key, Esc and undo rules
-as the other shapes apply. A new Curve is an empty open draft and shows no controls (RM20
-p. 3193); clicks in the viewer draw it.
+as the other shapes apply, on a photo too (Of a photo, in Circular and Gradient Window
+controls), whose Curves are drawn, edited and their points selected alike. A new Curve is an
+empty open draft and shows no controls (RM20 p. 3193); clicks in the viewer draw it.
 
 **Drawing.** The outline is the mask's own flattening of the displayed (interpolated, clamped)
 anchors and handles: each edge a cubic `[A, A+A.out, B+B.in, B]`, cut until straight to a quarter

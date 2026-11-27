@@ -4031,3 +4031,58 @@ fn the_controls_of_a_photos_windows_are_drawn_over_a_frame_of_that_photo_alone()
         .overlay(&frame, None)
         .is_none());
 }
+
+#[test]
+fn arming_a_capture_on_a_photo_presents_the_photo_again_where_one_on_a_clip_freezes_its_frame() {
+    let (mut state, _, _, _, begun) = try_photo(photo_target(), (64, 36));
+    begun.unwrap();
+    let id = state.window.active.as_ref().unwrap().id;
+    assert!(matches!(state.window_freeze_request(id), Ok(Freeze::Photo)));
+    // Not once the monitor shows another photo.
+    state.window.shown_photo = Some("p2".into());
+    assert_eq!(
+        state.window_freeze_request(id).err().and_then(|f| f.data),
+        Some(json!({"reason":"monitor"}))
+    );
+    // A clip's freezes the timeline at the frame clicked.
+    let (clip, _, _, _) = fixture();
+    let id = clip.window.active.as_ref().unwrap().id;
+    assert!(matches!(
+        clip.window_freeze_request(id),
+        Ok(Freeze::Timeline { frame: 10, .. })
+    ));
+}
+
+#[test]
+fn a_binding_of_a_photos_windows_lasts_while_the_monitor_shows_the_photo_and_retires_once_it_shows_another(
+) {
+    let (mut state, _, _, _, begun) = try_photo(photo_target(), (64, 36));
+    begun.unwrap();
+    state.window_end("up");
+    let binding = state.window.selection.as_ref().unwrap().binding;
+    let (mut owner, _) = binding_peer(&mut state, 7);
+    let rename = |name: &str| json!({"op":"set_track","timeline":"t1","id":"V1","name":name});
+    // A change while the photo is shown keeps the binding, of the new revision.
+    state
+        .apply_worked_out_locked(Kind::Agent, None, None, Instant::now(), |_| {
+            Ok(vec![rename("still shown")])
+        })
+        .unwrap();
+    assert_eq!(
+        state.window.selection.as_ref().unwrap().revision,
+        state.history.revision()
+    );
+    assert_eq!(window_notifications(&mut owner), Vec::<Value>::new());
+    // Once the monitor shows another photo, the next change retires it and tells its owner.
+    state.window.shown_photo = Some("p2".into());
+    state
+        .apply_worked_out_locked(Kind::Agent, None, None, Instant::now(), |_| {
+            Ok(vec![rename("another photo shown")])
+        })
+        .unwrap();
+    assert!(state.window.selection.is_none());
+    let notes = window_notifications(&mut owner);
+    assert_eq!(notes.len(), 1, "{notes:?}");
+    assert_eq!(notes[0]["method"], "window.unbound");
+    assert_eq!(notes[0]["params"]["binding"], binding);
+}

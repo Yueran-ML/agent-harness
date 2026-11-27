@@ -590,6 +590,27 @@ mod tests {
     }
 
     #[test]
+    fn the_newest_selection_is_taken_and_nothing_is_handed_again_before_a_frame_was() {
+        let mut windows = Windows::new(Registry::default());
+        let update = |sequence| Update {
+            sequence,
+            selection: None,
+        };
+        // Taken, but no picture of the photo was handed tagged to hand again.
+        assert!(!windows.take(update(2), 0));
+        assert_eq!(windows.window.sequence, 2);
+        // An older one, delayed, is not taken.
+        assert!(!windows.take(update(1), 0));
+        assert_eq!(windows.window.sequence, 2);
+        assert!(!windows.take(update(3), 0));
+        assert_eq!(windows.window.sequence, 3);
+        // Frozen for a capture, the frames handed from now on say so.
+        windows.freeze(7);
+        assert_eq!(windows.frozen, 7);
+        assert_eq!(windows.presents(), 0);
+    }
+
+    #[test]
     fn a_frame_that_the_view_did_not_take_is_let_go_and_a_view_gone_is_forgotten() {
         let frames = Registry::default();
         frames.activate(ViewMonitor::Timeline, Some(1));

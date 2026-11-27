@@ -97,8 +97,8 @@ interface Props {
 
 /**
  * The Photo page, laid out as the Photo page of DaVinci Resolve 21 (the author's choice, Q1): the albums and the stills of the
- * project at the left, the viewer in the middle, which the LightBox replaces, the inspector with its tabs Raw, Photo, Effects and
- * File at the right, and the filmstrip of the album at the foot, in the place of a timeline.
+ * project at the left, the viewer in the middle, which the LightBox replaces, the inspector with its tabs Raw, Photo, Beauty,
+ * Effects and File at the right, and the filmstrip of the album at the foot, in the place of a timeline.
  *
  * What it changes goes through the operations of photos (`photos.ts`), each gesture one transaction, so the one undo of the
  * engine takes it back. The engine draws the photos: the current one on the timeline monitor in place of its timeline

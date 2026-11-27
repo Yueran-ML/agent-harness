@@ -78,10 +78,7 @@ fn envelope(costs: &[f64]) -> Vec<f64> {
     bounds.push(f64::NEG_INFINITY);
     for (place, &cost) in costs.iter().enumerate().skip(1) {
         let here = place as f64;
-        loop {
-            let Some(&last) = hull.last() else {
-                break;
-            };
+        while let Some(&last) = hull.last() {
             let there = last as f64;
             let crossing =
                 ((cost + here * here) - (costs[last] + there * there)) / (2.0 * (here - there));

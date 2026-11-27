@@ -623,7 +623,8 @@ fn no_point_is_moved_by_more_than_eight_hundredths_of_the_width_of_the_face_near
     };
     let caps = Caps::of(&[face([100.0, 100.0], 100.0), face([500.0, 500.0], 300.0)]);
     let near_the_small = caps.held([120.0, 100.0], [20.0, 0.0]);
-    assert!((near_the_small[0] - 8.0).abs() < EXACT && near_the_small[1] == 0.0);
+    assert!((near_the_small[0] - 8.0).abs() < EXACT);
+    assert_eq!(near_the_small[1], 0.0);
     assert_eq!(caps.held([480.0, 500.0], [20.0, 0.0]), [20.0, 0.0]);
     assert!((length(caps.held([480.0, 500.0], [0.0, -30.0])) - 24.0).abs() < EXACT);
     // Without a face, nothing bounds it.

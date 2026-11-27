@@ -75,11 +75,12 @@ impl Rows {
 }
 
 /// The rows that the legs grow the upright picture by: `round(LAMBDA · legs · (y1 − y0))` of the
-/// band `[y0, y1]` (upright rows) and the slider `legs` (0 to 1), 0 where that is not positive.
+/// band `[y0, y1]` (upright rows) and the slider `legs` (0 to 1), 0 where that is not positive
+/// or not finite, as the model's `Reshape::grow()` counts them.
 #[must_use]
 pub fn grow(band: [f64; 2], legs: f64) -> u32 {
     let rows = (LAMBDA * legs * (band[1] - band[0])).round();
-    if rows.is_nan() || rows <= 0.0 {
+    if !rows.is_finite() || rows <= 0.0 {
         0
     } else {
         rows.min(f64::from(u32::MAX)) as u32

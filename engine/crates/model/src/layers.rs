@@ -474,14 +474,14 @@ pub fn tied_to_picture(look: &Look) -> bool {
 }
 
 /// Check a stack: empty; or exactly one grade layer, `grade`, opaque, Normal, with no mask and not
-/// locked, and at most [`MOST_LAYERS`] others, each with an id of its own that is not `grade`,
-/// each as [`check_layer`] has it; only pixel layers above the grade layer; and at most one beauty
-/// and one reshape layer.
+/// locked, and at most [`MOST_LAYERS`] others, none of them named `grade`, each with an id of its
+/// own, each as [`check_layer`] has it; only pixel layers above the grade layer; and at most one
+/// beauty and one reshape layer.
 ///
 /// # Errors
-/// It is not so (`out_of_range`: `layer_kind`, `layers`, `layer_above_grade`, `layer_unique`, or
-/// as [`check_layer`] refuses a layer; `taken`, `layer`, for an id held twice; `no_id` or
-/// `dollar` for an id that no layer may have).
+/// It is not so (`out_of_range`: `layer_kind`, also for another layer named `grade`, `layers`,
+/// `layer_above_grade`, `layer_unique`, or as [`check_layer`] refuses a layer; `taken`, `layer`,
+/// for an id held twice; `no_id` or `dollar` for an id that no layer may have).
 pub fn check_stack(layers: &[Layer]) -> Result<(), OpError> {
     if layers.is_empty() {
         return Ok(());
@@ -504,6 +504,14 @@ pub fn check_stack(layers: &[Layer]) -> Result<(), OpError> {
     check_label(&grade.name)?;
     if layers.len() - 1 > MOST_LAYERS {
         return Err(range("layers"));
+    }
+    // The grade layer alone is named so.
+    let named_grade = layers
+        .iter()
+        .enumerate()
+        .any(|(place, layer)| place != at && layer.id == GRADE_LAYER);
+    if named_grade {
+        return Err(range("layer_kind"));
     }
     let mut ids = HashSet::new();
     for layer in layers {

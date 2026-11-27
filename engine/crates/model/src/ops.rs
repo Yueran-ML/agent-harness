@@ -6941,7 +6941,7 @@ mod tests {
             timeline: "t1".into(),
             id: "c1".into(),
         }]);
-        for id in ["c1", "c099", "y500", "C7", "c9007199254740991"] {
+        for id in ["c1", "c099", "z500", "C7", "c9007199254740991"] {
             let start = i64::try_from(project.timelines[0].tracks[0].clips.len()).unwrap() * 10;
             apply(&mut project, insert("V1", clip(id, "m1", start, 10))).unwrap();
         }

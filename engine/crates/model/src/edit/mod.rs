@@ -2457,9 +2457,9 @@ pub(crate) fn run_change(project: &mut Project, change: Change) -> Result<Expans
             // the keys of a setting of it, the stabilizer of a clip or some of its controls
             // (none among them), the ratings, flags or labels of photos, the frame of one, its
             // current version or the name of one, how one develops its camera raw, a layer of one,
-            // where it lies, what is selected of its picture, its effects, or an album or its photos, a marker or all
-            // the markers of a timeline or of a clip, or the timecode and the reel of media, to
-            // what they are already changes nothing, and makes no step.
+            // where it lies, what is selected of its picture, its effects, or an album or its
+            // photos, a marker or all the markers of a timeline or of a clip, or the timecode and
+            // the reel of media, to what they are already changes nothing, and makes no step.
             if matches!(
                 done,
                 Op::SetMedia { .. }

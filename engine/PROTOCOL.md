@@ -4461,6 +4461,24 @@ it is, told `corrupt`, for the desktop to show and remove. Each change is told t
 | `-32001` `loaded` (`model`) | `ai.import` or `ai.remove` of the runtime that this engine loaded: it is changed after the engine restarts |
 | `-32002` `ai_folder` (`model` or `path`) | a file of the folder of AI cannot be read or written, as the system's `message` says |
 
+#### Processing
+
+The processes of the `stems` job take sound at 48 kHz and make its stems at 48 kHz, each as long
+as the sound given: `voice` and `separate` take one channel, `remix` two. A sound is processed in
+pieces of 30 s, each with one second more, the second that two pieces share cross-faded from the
+one to the other; a last piece that would be shorter than 10 s is taken into the one before it.
+
+| process | stems, in this order | models, at their rates |
+|---|---|---|
+| `voice` | the voice | DeepFilterNet3 (`deepfilternet3`, 48 kHz) with no limit on what it takes away (the Amount is the mixer's); with `strong`, UVR MDX-NET Voc_FT (`uvr_mdx_voc_ft`, 44.1 kHz stereo) first, which takes the music out from under the voice: the channel made 44.1 kHz and given as both of its channels, the mean of the two vocals made 48 kHz again and given to DeepFilterNet3 |
+| `separate` | the dialogue, the dialogue made dry | DeepFilterNet3 as for `voice`; the dry dialogue is the dialogue less its late reverberation, which weighted prediction error finds (taps 10, delay 3, 3 iterations, frames of 512 samples every 128: the defaults of nara_wpe) at 16 kHz, the rate those defaults are made for, made 48 kHz again: what lies above 8 kHz keeps its reverberation |
+| `remix` | vocals, drums, bass (two channels each) | Spleeter 4 stems (`spleeter_4stems`, 44.1 kHz stereo), the two channels made 44.1 kHz and its stems made 48 kHz again; other is the original less these three; with `strong`, the vocals are those of Voc_FT, run first |
+
+A model that is not installed fails the job at once, before anything is processed, with the reason
+`model` and `"result": {"model": id}` (`deepfilternet3`, `spleeter_4stems`, and with `strong`
+`uvr_mdx_voc_ft`); one that fails as it runs fails the job the same way. A job that is cancelled
+stops before its next piece and before each model, and ends `cancelled`.
+
 ## The transport
 
 There are two independent transports: the **source monitor** loads one media item, and the

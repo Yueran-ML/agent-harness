@@ -9,7 +9,7 @@
 //! the picture is drawn, so that a part drawn alone is that part of the picture drawn whole: the
 //! composite below the layer over that rectangle is cut from the plane drawn where the rectangle
 //! lies within it, and made again ([`super::composite_until`]) where it does not. A face longer
-//! than [`MOST_SIDE`] pixels at the level drawn is worked out at the coarsest level where it is
+//! than [`MOST_SIDE`] pixels at the level drawn is worked out at the finest level where it is
 //! not, and what it changes is made as large again by bicubic resampling. What each face changes
 //! is added to the plane drawn, each face worked out from the picture as it is below the layer, so
 //! that the order of the faces changes nothing. A spot that lies on no face is healed on its own.

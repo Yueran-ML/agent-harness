@@ -517,27 +517,37 @@ export interface PhotoFrame { crop: PhotoRect | null; angle: number; turns: numb
  * JPEG of a pair of RAW and JPEG), whose picture its frame is of, and the video that it plays as the live part in place of
  * the photo's (`live_video`); the last preset of the Photo page applied to it (`preset`), whose amount can be moved again; and its
  * lens corrections (`lens`). `raw` is how the camera raw that it starts from is developed, as the Raw tab sets it (PROTOCOL.md,
- * "Camera raw").
+ * "Camera raw"). Its `layers` (PROTOCOL.md, "Layers of photos"), from the bottom (just above its picture) to the top, exactly one
+ * of them the grade layer, where its `grade` is done; what is selected of its picture (`selection`); its effects and detail
+ * (`effects`, "Effects of photos"); and whether its picture holds pixels that a generative model made (`generated`): each written
+ * only where it is there.
  */
 export interface PhotoLook {
   name: string; media?: string; grade: Grade; frame: PhotoFrame; live_video?: string; preset?: AppliedPreset; raw?: CameraRaw;
-  lens?: PhotoLens;
+  lens?: PhotoLens; layers?: PhotoLayer[]; selection?: PhotoSelection; effects?: PhotoEffects; generated?: boolean;
 }
 /**
  * Which profile corrects the lens of a photo: the one that its file leads to (`auto`: of the Lensfun database that is installed,
  * by the camera and the lens that the file names, else what a DNG holds), none, or a lens of the database named by its maker and model.
  */
 export type PhotoLensProfile = { kind: 'auto' } | { kind: 'none' } | { kind: 'named'; maker: string; model: string };
-/** A Transform of the perspective, after the lens is corrected: `vertical`, `horizontal` and `aspect` −1…1, `rotate` −10…10 degrees, `scale` 0.5…1.5. */
-export interface PhotoTransform { vertical: number; horizontal: number; rotate: number; scale: number; aspect: number }
+/** Which mode of Upright set the values of a Transform last: told, not used. */
+export type PhotoUpright = 'auto' | 'level' | 'vertical' | 'full';
+/**
+ * A Transform of the perspective, after the lens is corrected: `vertical`, `horizontal` and `aspect` −1…1, `rotate` −10…10 degrees,
+ * `scale` 0.5…1.5; and the mode of Upright that set them last, written only where one did.
+ */
+export interface PhotoTransform { vertical: number; horizontal: number; rotate: number; scale: number; aspect: number; upright?: PhotoUpright }
 /**
  * The lens corrections of a version of a photo (Lightroom's Lens Corrections and Transform), written only where it has some: the
  * amounts of the profile's distortion, lateral chromatic aberration and vignetting (0…2, 1 as measured), a distortion and a
- * vignetting of one's own (−1…1), and a Transform. Every field is there where `lens` is.
+ * vignetting of one's own (−1…1), and a Transform; and Constrain Crop (`constrain`: the corrected picture made as large as it must
+ * be that no edge of nothing shows), written only where it is set. Every field but `constrain` and `transform.upright` is there
+ * where `lens` is.
  */
 export interface PhotoLens {
   profile: PhotoLensProfile; distortion: number; tca: number; vignetting: number; manual_distortion: number; manual_vignetting: number;
-  transform: PhotoTransform;
+  transform: PhotoTransform; constrain?: boolean;
 }
 /** The bounds of a lens's settings, as the engine checks them (`model/src/lens.rs`). */
 export const MOST_LENS_AMOUNT = 2;
@@ -566,6 +576,131 @@ export interface PhotoLensInfo {
   found: { maker: string; model: string } | null; embedded: { distortion: boolean; tca: boolean; vignetting: boolean } | null;
   profiles: PhotoLensChoice[];
 }
+
+// The layers of a version of a photo (PROTOCOL.md, "Layers of photos"; engine/crates/model/src/layers.rs), its selection, its
+// effects and detail ("Effects of photos"; photo_effects.rs) and its beauty ("Beauty of photos"; beauty.rs). A bitmap of a stack
+// (the pixels of a pixel layer, a mask, a selection, the field of a liquify layer) is a set of tiles of the project's pixel store,
+// named by its hash, 64 lowercase hexadecimal digits ("The pixel store of a project"), of the picture's size in its pixels.
+
+/** The id of the grade layer of every stack of layers. */
+export const GRADE_LAYER = 'grade';
+/** The most layers of a version, the grade layer not counted. */
+export const MOST_LAYERS = 100;
+/** How many pixels of the picture a cell of the field of a liquify layer, of its freeze mask and of the masks of an analysis is, each way. */
+export const FIELD_CELL = 4;
+/** An affine map `[a, b, c, d, e, f]` of the pixels of a pixel layer to those of the picture: x' = a·x + c·y + e, y' = b·x + d·y + f. */
+export type Affine = [number, number, number, number, number, number];
+/** The map that moves nothing: a pixel layer placed by it is written without its `transform`. */
+export const IDENTITY_AFFINE: readonly [number, number, number, number, number, number] = [1, 0, 0, 1, 0, 0];
+/** Whether an affine map moves nothing, as the engine tells it: each of its six numbers that of the identity. */
+export function isIdentityAffine(affine: readonly number[]): boolean {
+  return affine.length === IDENTITY_AFFINE.length && affine.every((value, at) => value === IDENTITY_AFFINE[at]);
+}
+/**
+ * The mask of a layer: a set of `r8` of the picture's size, in picture pixels (not moved with a pixel layer's transform), 255
+ * showing the layer. One that is not `enabled` draws the layer as if it had none; `enabled` is written only where it is false.
+ */
+export interface LayerMask { pixels: string; enabled?: boolean }
+/** What is selected of the picture of a version: a set of `r8` of the picture's size, 255 selected. */
+export interface PhotoSelection { mask: string }
+/** Skin smoothing by frequency separation: `strength` and `texture` (1 keeps all the fine texture) 0…1, `radius` 0.5…500 picture pixels. */
+export interface Smooth { strength: number; texture: number; radius: number }
+
+/** Sharpening, as Lightroom's Detail panel has it: Amount 0…1.5 (its 0…150), Radius 0.5…3 output pixels, Detail and Masking 0…1. */
+export interface PhotoSharpen { amount: number; radius: number; detail: number; masking: number }
+/** Noise reduction of the luminance and of the colour: each 0…1 (Lightroom's 0…100). */
+export interface PhotoNoise {
+  luminance: number; luminance_detail: number; luminance_contrast: number; color: number; color_detail: number; color_smoothness: number;
+}
+/** How a vignette after the crop is laid on: keeping the highlights, keeping the colours, or painted over. */
+export type VignetteStyle = 'highlight_priority' | 'color_priority' | 'paint_overlay';
+/** A vignette after the crop: `amount` −1…1 (darker below 0), `midpoint`, `feather` and `highlights` 0…1, `roundness` −1…1. */
+export interface PhotoVignette { style: VignetteStyle; amount: number; midpoint: number; roundness: number; feather: number; highlights: number }
+/** Grain: `amount`, `size` and `roughness` 0…1. */
+export interface PhotoGrain { amount: number; size: number; roughness: number }
+/** The effects and detail of a version (Lightroom's Detail and Effects panels): each group written only where it is set; of no group, none. */
+export interface PhotoEffects { sharpen?: PhotoSharpen; noise?: PhotoNoise; vignette?: PhotoVignette; grain?: PhotoGrain }
+
+/** A style of one-click beauty. */
+export type Style = 'natural' | 'refined';
+/** An item of a beauty layer set by hand, which a change of the style or of the strength keeps. */
+export type BeautyItem = 'smoothing' | 'texture' | 'brighten' | 'eyes' | 'teeth' | 'blemishes';
+/** An item of a reshape layer set by hand. */
+export type ReshapeItem = 'eyes' | 'face' | 'chin' | 'body' | 'legs';
+/** Which blemishes a beauty layer heals: none, the red ones (Natural), or the red and the dark ones (Refined). */
+export type Blemishes = 'off' | 'red' | 'red_and_dark';
+/** A spot healed by a beauty layer, in picture pixels: its centre and its radius. */
+export interface Spot { x: number; y: number; radius: number }
+/** What one face has of its own on a beauty layer, by its id in the analysis: off, or values of its own. */
+export interface FaceBeauty { face: string; off?: boolean; smoothing?: number; brighten?: number; eyes?: number; teeth?: number }
+/**
+ * The beauty items of a beauty layer (PROTOCOL.md, "Beauty of photos"): the analysis that it is of (the engine fills it in; a
+ * `set_layer` of a content without one keeps the layer's own), a style and its strength (1 where it is not written), smoothing
+ * (0…0.85), texture (0.8…1), brighten (0…0.6), eyes and teeth (0…0.8), the blemishes and the moles that it heals, the items set by
+ * hand, the faces of their own, and the spots that it heals and those taken away by hand. What is not written is none, false or
+ * empty.
+ */
+export interface Beauty {
+  analysis?: string; style?: Style; strength?: number;
+  smoothing: number; texture: number; brighten: number; eyes: number; teeth: number; blemishes: Blemishes; moles?: boolean;
+  edited?: BeautyItem[]; faces?: FaceBeauty[]; spots?: Spot[]; rejected?: Spot[];
+}
+/** What one face has of its own on a reshape layer: off, or its own eyes, face slimming and chin. */
+export interface FaceShape { face: string; off?: boolean; eyes?: number; face_slim?: number; chin?: number }
+/**
+ * The automatic reshaping of a reshape layer: the analysis that it is of, a style and its strength, the eyes, the face, the body
+ * and the legs (0…1) and the chin (−1…1); the protection of the background of the body, 1 or 2 (2 where it is not written); whether
+ * every face is reshaped, not only the subjects; the person whose body and legs are reshaped (the largest where none is written) and
+ * the band of rows of the upright picture that the legs are stretched over, `[y0, y1]` (written with `legs` or `person`, never by
+ * the engine on its own); the items set by hand and the faces of their own.
+ */
+export interface Reshape {
+  analysis?: string; style?: Style; strength?: number;
+  eyes: number; face: number; chin: number; body: number; legs: number;
+  protect?: 1 | 2; all_faces?: boolean; person?: string; band?: [number, number];
+  edited?: ReshapeItem[]; faces?: FaceShape[];
+}
+/** What copied settings carry of a beauty layer: its settings, without its analysis, its faces and its spots. */
+export interface BeautyCopy {
+  style?: Style; strength?: number; smoothing: number; texture: number; brighten: number; eyes: number; teeth: number;
+  blemishes: Blemishes; moles?: boolean; edited?: BeautyItem[];
+}
+/** What copied settings carry of a reshape layer: its settings, without its analysis, its band, its person and its faces. */
+export interface ReshapeCopy {
+  style?: Style; strength?: number; eyes: number; face: number; chin: number; body: number; legs: number;
+  protect?: 1 | 2; all_faces?: boolean; edited?: ReshapeItem[];
+}
+
+/**
+ * What a layer is, by its `kind`: the grade layer, where the version's own grade is done (one in every stack); pixels painted or
+ * pasted, a set of `rgba16f` tiles of any size placed on the picture by `transform` (the identity where it is not written), `retouch`
+ * the layer that the retouching tools paint into and `generated` one that a generative model painted into; an adjustment, a grade
+ * done to what is below it, edited as the grade of `{level: 'layer'}`; skin smoothing; liquify, a field of `rg16f` cells that warps
+ * what is below it, and the mask of what its tools may not move; the beauty items; and the automatic reshaping.
+ */
+export type PhotoLayerContent =
+  | { kind: 'grade' }
+  | { kind: 'pixel'; pixels: string; transform?: Affine; retouch?: boolean; generated?: boolean }
+  | { kind: 'adjust'; grade: Grade }
+  | ({ kind: 'smooth' } & Smooth)
+  | { kind: 'liquify'; field: string; freeze?: string }
+  | ({ kind: 'beauty' } & Beauty)
+  | ({ kind: 'reshape' } & Reshape);
+export type PhotoLayerKind = PhotoLayerContent['kind'];
+/**
+ * A layer of the stack of a version of a photo: its id (`y` and a number where the engine made it, `grade` for the grade layer),
+ * the name that it is shown by, what it is, how opaque it is (1), how it is laid over what is below it (`normal`), whether it is
+ * drawn (true) and locked (false), and its mask (none), each written only where it is not as said here.
+ */
+export interface PhotoLayer {
+  id: string; name?: string; content: PhotoLayerContent; opacity?: number; blend?: Composite; visible?: boolean; locked?: boolean;
+  mask?: LayerMask;
+}
+/** The grade layer as the engine makes it in a stack that had none: shown, and of nothing else. */
+export function gradeLayer(): PhotoLayer {
+  return { id: GRADE_LAYER, content: { kind: 'grade' } };
+}
+
 /** When a photo was taken, set by hand: seconds of UTC since 1970, and minutes east of UTC of the clock of the place, if known. */
 export interface PhotoTime { utc: number; offset?: number }
 /** Where a photo was taken, set by hand: degrees north and east, and metres above the sea, if known. */
@@ -692,14 +827,15 @@ export function photoBasicOf(grade: Grade): PhotoBasic {
 
 /**
  * The edit that the Photo tab sends (PROTOCOL.md "The Photo tab"): the sliders given of the node of the Photo tab of the
- * current version of `photo`, the others kept; the engine adds the node, first, where the grade has none. A drag sends it
- * again and again with a `gesture`. It is worked out into an `add_node` or a `set_node`, which is what `done` carries.
+ * current version of `photo`, the others kept; the engine adds the node, first, where the grade has none. With `layer`, those of
+ * the grade of that adjustment layer of the current version. A drag sends it again and again with a `gesture`. It is worked out
+ * into an `add_node` or a `set_node`, which is what `done` carries.
  */
-export interface SetPhotoBasic { edit: 'set_photo_basic'; photo: string; settings: Partial<PhotoBasic> }
+export interface SetPhotoBasic { edit: 'set_photo_basic'; photo: string; settings: Partial<PhotoBasic>; layer?: string }
 
-/** `set_photo_basic` of the sliders `settings` of `photo`. */
-export function setPhotoBasic(photo: string, settings: Partial<PhotoBasic>): SetPhotoBasic {
-  return { edit: 'set_photo_basic', photo, settings: { ...settings } };
+/** `set_photo_basic` of the sliders `settings` of `photo`: of the grade of its current version, or of its adjustment layer `layer`. */
+export function setPhotoBasic(photo: string, settings: Partial<PhotoBasic>, layer?: string): SetPhotoBasic {
+  return { edit: 'set_photo_basic', photo, settings: { ...settings }, ...(layer === undefined ? {} : { layer }) };
 }
 
 /**
@@ -738,8 +874,9 @@ export interface CopiedFrame extends PhotoFrame { canvas?: CanvasSize }
 /**
  * The settings that `paste_photo_settings` pastes onto photos, each part that is given pasted whole: the frame (its crop put on a
  * picture of another size where it lay, of its own shape), sliders of the Photo tab, the nodes after the node of the Photo tab (a
- * grade from the source to the output with no node of the Photo tab), the last preset applied (`null`: taken away), and the rating,
- * flag, label, keywords, title and caption.
+ * grade from the source to the output with no node of the Photo tab), the last preset applied (`null`: taken away), how its camera
+ * raw is developed, its lens corrections, its effects, its beauty and its reshaping, and the rating, flag, label, keywords, title and
+ * caption.
  */
 export interface PastedSettings {
   frame?: CopiedFrame;
@@ -748,6 +885,17 @@ export interface PastedSettings {
   preset?: AppliedPreset | null;
   /** How its camera raw is developed, whole (`set_photo_raw`); `null` for as its file says. */
   raw?: CameraRaw | null;
+  /** Its lens corrections, whole (`set_photo_lens`); `null` for none. */
+  lens?: PhotoLens | null;
+  /** Its effects and detail, whole (`set_photo_effects`); `null` for none. */
+  effects?: PhotoEffects | null;
+  /**
+   * The settings of a beauty layer: the photo's own beauty layer takes them (its analysis and faces kept, its spots dropped), or a
+   * new one is added; `null` takes the photo's beauty layer away.
+   */
+  beauty?: BeautyCopy | null;
+  /** The settings of a reshape layer, likewise (the photo's own keeps its analysis, band, person and faces); `null` takes it away. */
+  reshape?: ReshapeCopy | null;
   rating?: number;
   flag?: PhotoFlag;
   label?: PhotoLabel | null;
@@ -1338,14 +1486,16 @@ export interface Link { from: string; to: string; kind: LinkKind; input: number 
 export interface Grade { nodes: GradeNode[]; links: Link[] }
 /**
  * One of the four grades a picture goes through, in this order: pre_clip, clip, post_clip, timeline; or the grade of the
- * current version of a photo (schema 6), which takes no keys.
+ * current version of a photo (schema 6), which takes no keys; or the grade of an adjustment layer of the current version of a
+ * photo (PROTOCOL.md, "Layers of photos"), which takes none either.
  */
 export type Target =
   | { level: 'clip'; timeline: string; clip: string }
   | { level: 'pre_clip'; group: string }
   | { level: 'post_clip'; group: string }
   | { level: 'timeline'; timeline: string }
-  | { level: 'photo'; photo: string };
+  | { level: 'photo'; photo: string }
+  | { level: 'layer'; photo: string; layer: string };
 /** A group of clips graded together; a clip names it in its `group`. */
 export interface Group { id: string; name: string; pre: Grade; post: Grade }
 
@@ -1768,6 +1918,26 @@ export type Op =
   | { op: 'choose_version'; photo: string; index: number }
   /** How the current version of a photo develops its camera raw, whole; `null` or `{}` for as its file says. */
   | { op: 'set_photo_raw'; photo: string; raw: CameraRaw | null }
+  // The layers, the selection and the effects of the current version of a photo (PROTOCOL.md, "Layers of photos").
+  /**
+   * A layer put at `index` of the layers as they are once it is in, or where its kind goes where none is given (`placeOfNewLayer`);
+   * into a version of no layer with the grade layer, `[layer, grade]`, or `[grade, layer]` at `index` 1. In `done`: with its id and
+   * its index.
+   */
+  | { op: 'add_layer'; photo: string; layer: PhotoLayer; index?: number | null }
+  /** A layer that is not the grade layer taken away; where the grade layer is then left alone and shown, the version has no layers. */
+  | { op: 'remove_layer'; photo: string; layer: string }
+  /**
+   * The settings given of a layer: `mask: null` takes its mask away, and `content` is whole, of its own kind; a beauty or reshape
+   * content of no analysis keeps the layer's own (in `done` it is named).
+   */
+  | { op: 'set_layer'; photo: string; layer: string; name?: string; opacity?: number; blend?: Composite; visible?: boolean; locked?: boolean; mask?: LayerMask | null; content?: PhotoLayerContent }
+  /** A layer moved to `index` of the layers as they are without it. */
+  | { op: 'move_layer'; photo: string; layer: string; index: number }
+  /** What is selected of the current version, whole, or nothing (`null`). */
+  | { op: 'set_photo_selection'; photo: string; selection: PhotoSelection | null }
+  /** The effects and detail of the current version, whole, or none (`null`, or effects of no group). */
+  | { op: 'set_photo_effects'; photo: string; effects: PhotoEffects | null }
   /**
    * An album inside its `parent` (the top level where none), at `index` among the albums there (after them where none); with
    * `descendants`, the albums inside it in the order of their tree, as the inverse of `remove_album` puts them back.
@@ -1936,6 +2106,8 @@ export interface ViewerPhoto {
   uncropped?: boolean;
   /** Shown compared with a look before it: the view then shows a picture of its own size. */
   compare?: PhotoCompare;
+  /** Some pixels that the layers of the version shown name cannot be read (missing or of another kind): they are drawn empty. */
+  missing_pixels?: true;
 }
 
 /** What a photo is compared with: its own file as it is (no grade, no frame), or one of its versions by its place. */
@@ -2960,6 +3132,26 @@ export interface PageMethods {
   'automation.join': { lanes: number; at: Time | null };
   'automation.fill': { lanes: number };
   'automation.copy': { lanes: { of: LanesOf; path: string; points?: LanePoint[]; value?: number }[] };
+  // The tools of the Photo page, bound by this connection on the photo that the timeline monitor shows; the selections and empty
+  // sets of a photo, its jobs, its analysis and the thumbnails of its layers (PROTOCOL.md, "Tools on photos", "Selections of
+  // photos", "Jobs on photos", "Beauty of photos", "Layers of photos"): photos, layers, sets and jobs by their ids, and no file.
+  'photo.tool': import('./photoEngine').PhotoToolBound;
+  'photo.tool.set': Record<string, never>;
+  'photo.tool.action': { phase: import('./photoEngine').ToolPhase };
+  'photo.select': import('./photoEngine').PhotoSelected;
+  'photo.selection.copy': import('./photoEngine').PhotoSelectionCopied;
+  'photo.empty': import('./photoEngine').PhotoEmptySet;
+  'photo.job': import('./photoEngine').PhotoJobAsked;
+  'photo.job.cancel': Record<string, never>;
+  'photo.analysis': import('./photoEngine').PhotoAnalysis;
+  'photo.layer_thumbnails': import('./photoEngine').LayerThumbnails;
+  // The runtime of inference and the AI models (PROTOCOL.md, "Inference"): what is installed and loaded, the device wanted, a model
+  // removed, or checked once the main process has put a download in place. A model of a file chosen in the dialog of the system is
+  // imported by the main process alone (`ai.import`).
+  'ai.models': import('./photoEngine').AiModels;
+  'ai.configure': import('./photoEngine').AiConfigured;
+  'ai.remove': import('./photoEngine').AiModelStood;
+  'ai.verify': import('./photoEngine').AiModelStood;
 }
 export type PageMethod = keyof PageMethods;
 
@@ -3001,6 +3193,13 @@ export interface EngineNotifications {
   'automation.written': AutomationWritten;
   'audio.analysis': AudioAnalysis;
   'sync.analysis': SyncAnalysis;
+  /** The tool that this connection bound on a photo: its phase, why it was refused or let go, and the job that it started. */
+  'photo.tool.state': import('./photoEngine').PhotoToolState;
+  /** How far a job on a photo that this connection asked for has come, and how it ended. */
+  'photo.job.progress': import('./photoEngine').PhotoJobProgress;
+  'photo.job.finished': import('./photoEngine').PhotoJobFinished;
+  /** What is installed of the runtime of inference and of the AI models changed: ask `ai.models` again. */
+  'ai.changed': import('./photoEngine').AiChanged;
 }
 export type EngineNotification = keyof EngineNotifications;
 
@@ -3212,8 +3411,8 @@ export interface ViewSample {
   node?: { grade: Target; node: string; input: [number, number, number]; output: [number, number, number]; key: number };
 }
 
-/** The cursor that a view that takes the pointer shows. */
-export type PointerCursor = 'arrow' | 'crosshair' | 'move' | 'resize_ew' | 'resize_ns';
+/** The cursor that a view that takes the pointer shows: `none` hides the system's, where a tool of the engine draws its own ring. */
+export type PointerCursor = 'arrow' | 'crosshair' | 'move' | 'resize_ew' | 'resize_ns' | 'none';
 
 /**
  * The notification `view.pointer`: what the pointer did on a view that takes it (`view.pointer`
@@ -3300,6 +3499,11 @@ export interface ViewPointer {
   shift: boolean;
   ctrl: boolean;
   alt: boolean;
+  /**
+   * A pen's (or a touch's, of pressure 1) where one points: its pressure 0..1, its tilt in degrees, whether its eraser end is used and
+   * its barrel button held. None of a mouse; left out by an engine of before pens.
+   */
+  pen?: { pressure: number; tilt: [x: number, y: number]; eraser: boolean; barrel: boolean } | null;
 }
 
 /** What a dot of an overlay marks, which says how the view draws it: a place at one frame, a key, the key being dragged, the place at the playhead. */
@@ -3639,13 +3843,138 @@ function inGrade(project: Project, target: Target, change: (grade: Grade) => Gra
     case 'photo': return inPhoto(project, target.photo, photo => ({
       ...photo, versions: replaced(photo.versions, photo.version, { ...currentLook(photo), grade: sorted(currentLook(photo).grade) }),
     }));
+    // The grade of an adjustment layer of the current version: a layer of another kind has none.
+    case 'layer': return inPhoto(project, target.photo, photo => inLayer(photo, target.layer, (layer) => {
+      if (layer.content.kind !== 'adjust') throw new CopyMismatch(`layer ${layer.id} of photo ${photo.id} is no adjustment layer in the copy`);
+      return { ...layer, content: { ...layer.content, grade: sorted(layer.content.grade) } };
+    }));
     default: throw new CopyMismatch(`the grade of level ${(target as { level: unknown }).level} is not known to the copy`);
   }
 }
 
-/** A photo as the engine keeps it: the links of the grade of each of its looks in their order. */
+/** A photo as the engine keeps it: the links of the grade of each of its looks, and of their adjustment layers, in their order. */
 function keptPhoto(photo: Photo): Photo {
-  return keptPhotoDetails({ ...photo, versions: photo.versions.map(look => keptLookMedia({ ...look, grade: kept(look.grade) })) });
+  return keptPhotoDetails({ ...photo, versions: photo.versions.map(keptLook) });
+}
+
+/** A version as the engine keeps it: the links of its grade and of the grades of its adjustment layers in their order, each layer as written. */
+function keptLook(look: PhotoLook): PhotoLook {
+  const graded: PhotoLook = { ...look, grade: kept(look.grade) };
+  return keptLookMedia(look.layers == null ? graded : { ...graded, layers: look.layers.map(keptLayer) });
+}
+
+/** The current version of a photo changed. */
+function inCurrentLook(photo: Photo, change: (look: PhotoLook) => PhotoLook): Photo {
+  return { ...photo, versions: replaced(photo.versions, photo.version, change(currentLook(photo))) };
+}
+
+/** A version with `layers`, written only where it has some, as the engine writes it. */
+function withLayers(look: PhotoLook, layers: readonly PhotoLayer[]): PhotoLook {
+  const { layers: _before, ...rest } = look;
+  return layers.length === 0 ? rest : { ...rest, layers: [...layers] };
+}
+
+/** Layer `id` of the current version of a photo changed. */
+function inLayer(photo: Photo, id: string, change: (layer: PhotoLayer) => PhotoLayer): Photo {
+  return inCurrentLook(photo, (look) => {
+    const layers = look.layers ?? [];
+    const at = placeOf(layers, id, 'layer');
+    return withLayers(look, replaced(layers, at, change(layers[at])));
+  });
+}
+
+/** What a layer is, as the engine writes it: the links of an adjustment's grade in their order, and nothing that is as at first. */
+function keptContent(content: PhotoLayerContent): PhotoLayerContent {
+  if (content.kind === 'adjust') return { ...content, grade: kept(content.grade) };
+  const written: Record<string, unknown> = { ...content };
+  if (content.kind === 'pixel') {
+    if (content.transform == null || isIdentityAffine(content.transform)) delete written.transform;
+    if (content.retouch !== true) delete written.retouch;
+    if (content.generated !== true) delete written.generated;
+  }
+  if (content.kind === 'liquify' && content.freeze == null) delete written.freeze;
+  if (content.kind === 'beauty' || content.kind === 'reshape') keptBeautyOf(written);
+  return written as unknown as PhotoLayerContent;
+}
+
+/** The settings of a beauty or a reshape layer as they are at first, which the engine does not write. */
+const BEAUTY_FIRST: Readonly<Record<string, unknown>> = { strength: 1, protect: 2, moles: false, all_faces: false };
+
+/** The settings of a beauty or a reshape layer as the engine writes them: none of those that are none, empty or as at first. */
+function keptBeautyOf(written: Record<string, unknown>): void {
+  for (const [key, value] of Object.entries(written)) {
+    if (value == null || (Array.isArray(value) && value.length === 0) || BEAUTY_FIRST[key] === value) delete written[key];
+  }
+}
+
+/** The settings of a layer as they are at first, which the engine does not write. */
+const LAYER_FIRST: Readonly<Record<string, unknown>> = { name: '', opacity: 1, blend: 'normal', visible: true, locked: false };
+
+/** A layer as the engine writes it: each of its settings only where it is not as at first, and its mask only where it has one. */
+function keptLayer(layer: PhotoLayer): PhotoLayer {
+  const written: Record<string, unknown> = { ...layer, content: keptContent(layer.content) };
+  for (const [key, first] of Object.entries(LAYER_FIRST)) if (written[key] === undefined || written[key] === first) delete written[key];
+  if (layer.mask == null) delete written.mask;
+  else {
+    const { enabled, ...mask } = layer.mask;
+    written.mask = enabled === false ? { ...mask, enabled } : mask;
+  }
+  return written as unknown as PhotoLayer;
+}
+
+/**
+ * Where a layer added without an `index` goes among the layers of a version that has some, as the engine puts it (PROTOCOL.md,
+ * "Layers of photos"): a beauty layer at the bottom; a reshape layer right above the beauty layer, or at the bottom where there is
+ * none; the pixel layer that the retouching tools paint into right below the lowest liquify or reshape layer below the grade layer,
+ * or right below the grade layer where there is none; and any other right below the grade layer.
+ */
+export function placeOfNewLayer(layers: readonly PhotoLayer[], content: PhotoLayerContent): number {
+  const grade = layers.findIndex(layer => layer.content.kind === 'grade');
+  const below = grade < 0 ? layers.length : grade;
+  if (content.kind === 'beauty') return 0;
+  if (content.kind === 'reshape') {
+    const beauty = layers.findIndex(layer => layer.content.kind === 'beauty');
+    return beauty < 0 ? 0 : beauty + 1;
+  }
+  if (content.kind === 'pixel' && content.retouch === true) {
+    const warp = layers.slice(0, below).findIndex(layer => layer.content.kind === 'liquify' || layer.content.kind === 'reshape');
+    return warp < 0 ? below : warp;
+  }
+  return below;
+}
+
+/** `layers` with `layer` put at `index`, or where its kind goes; a version of no layer takes the grade layer with it. */
+function layersWith(layers: readonly PhotoLayer[], layer: PhotoLayer, index: number | null | undefined): PhotoLayer[] {
+  if (layers.length > 0) return inserted(layers, layer, index ?? placeOfNewLayer(layers, layer.content));
+  if (index == null || index === 0) return [layer, gradeLayer()];
+  if (index === 1) return [gradeLayer(), layer];
+  throw new CopyMismatch(`index ${index} is past the end of a stack of the grade layer alone`);
+}
+
+/**
+ * `layers` without layer `id`, which is not the grade layer; none where the grade layer is then left alone and shown, so that the
+ * version is written as it was before it had layers. A hidden grade layer left alone stays.
+ */
+function layersWithout(layers: readonly PhotoLayer[], id: string): PhotoLayer[] {
+  if (id === GRADE_LAYER) throw new CopyMismatch('the grade layer is not taken away');
+  const left = without(layers, placeOf(layers, id, 'layer'));
+  return left.length === 1 && left[0].content.kind === 'grade' && left[0].visible !== false ? [] : left;
+}
+
+/** The content that `set_layer` puts in place of `before`: whole, of its kind; one of a beauty or reshape layer of no analysis keeps the layer's own. */
+function contentSet(before: PhotoLayerContent, content: PhotoLayerContent): PhotoLayerContent {
+  if (content.kind !== before.kind) throw new CopyMismatch(`a layer of kind ${before.kind} is not made of kind ${content.kind} in the copy`);
+  if ((content.kind !== 'beauty' && content.kind !== 'reshape') || content.analysis != null) return keptContent(content);
+  const own = before.kind === 'beauty' || before.kind === 'reshape' ? before.analysis : undefined;
+  return keptContent(own === undefined ? content : { ...content, analysis: own });
+}
+
+/** A layer with what `set_layer` gives it: each setting given, `mask: null` taking its mask away, and its content in place whole. */
+function layerSet(layer: PhotoLayer, op: Extract<Op, { op: 'set_layer' }>): PhotoLayer {
+  const changed = patched(layer, op, ['name', 'opacity', 'blend', 'visible', 'locked']);
+  if (op.mask !== undefined) changed.mask = op.mask ?? undefined;
+  if (op.content !== undefined) changed.content = contentSet(layer.content, op.content);
+  return keptLayer(changed);
 }
 
 /** A photo as the engine writes it: none of its live video, keywords, title, caption, time and place where they are none. */
@@ -3657,10 +3986,15 @@ function keptPhotoDetails(photo: Photo): Photo {
   return kept as unknown as Photo;
 }
 
-/** A version as the engine writes it: no `media`, `live_video`, `preset` or `lens` where it has none. */
+/**
+ * A version as the engine writes it: no `media`, `live_video`, `preset`, `lens`, `selection` or `effects` where it has none, no
+ * `layers` where it has no layer, and no `generated` where its picture holds no pixels that a generative model made.
+ */
 function keptLookMedia(look: PhotoLook): PhotoLook {
   const kept: Record<string, unknown> = { ...look };
-  for (const key of ['media', 'live_video', 'preset', 'lens'] as const) if (look[key] == null) delete kept[key];
+  for (const key of ['media', 'live_video', 'preset', 'lens', 'selection', 'effects'] as const) if (look[key] == null) delete kept[key];
+  if (look.layers == null || look.layers.length === 0) delete kept.layers;
+  if (look.generated !== true) delete kept.generated;
   return kept as unknown as PhotoLook;
 }
 
@@ -4051,6 +4385,16 @@ export function writtenCacheSettings(settings: CacheSettings): CacheSettings | u
   return Object.keys(written).length === 0 ? undefined : written;
 }
 
+/** The effects of a version as the engine keeps them: each group only where it is set, and none where no group is. */
+export function writtenEffects(effects: PhotoEffects): PhotoEffects | undefined {
+  const written: PhotoEffects = {};
+  if (effects.sharpen != null) written.sharpen = effects.sharpen;
+  if (effects.noise != null) written.noise = effects.noise;
+  if (effects.vignette != null) written.vignette = effects.vignette;
+  if (effects.grain != null) written.grain = effects.grain;
+  return Object.keys(written).length === 0 ? undefined : written;
+}
+
 /** Mirror only accepted basic operations, preserving all objects outside the changed branch. */
 export function applyOp(project: Project, op: Op): Project {
   switch (op.op) {
@@ -4414,7 +4758,7 @@ export function applyOp(project: Project, op: Op): Project {
       ...photo, versions: replaced(photo.versions, photo.version, keptLookMedia({ ...currentLook(photo), lens: op.lens ?? undefined })),
     }));
     case 'add_version': return inPhoto(project, op.photo, photo => {
-      const look = op.look == null ? { ...currentLook(photo), name: newVersionName(photo) } : keptLookMedia({ ...op.look, grade: kept(op.look.grade) });
+      const look = op.look == null ? { ...currentLook(photo), name: newVersionName(photo) } : keptLook(op.look);
       const index = op.index ?? photo.versions.length;
       return { ...photo, versions: inserted(photo.versions, look, index), version: index <= photo.version ? photo.version + 1 : photo.version };
     });
@@ -4432,6 +4776,25 @@ export function applyOp(project: Project, op: Op): Project {
     case 'set_photo_raw': return inPhoto(project, op.photo, photo => ({
       ...photo, versions: replaced(photo.versions, photo.version, lookWithRaw(currentLook(photo), op.raw)),
     }));
+    // The layers, the selection and the effects of the current version, as the engine keeps them (PROTOCOL.md, "Layers of photos").
+    case 'add_layer': return inPhoto(project, op.photo, photo => inCurrentLook(photo, (look) => {
+      const layers = look.layers ?? [];
+      const layer = keptLayer(op.layer);
+      if (layer.content.kind === 'grade') throw new CopyMismatch(`the grade layer of photo ${photo.id} is not added`);
+      if (layer.id !== '' && layers.some(each => each.id === layer.id)) throw new CopyMismatch(`the copy has a layer ${layer.id} already`);
+      return withLayers(look, layersWith(layers, layer, op.index));
+    }));
+    case 'remove_layer': return inPhoto(project, op.photo, photo => inCurrentLook(photo, look => withLayers(look, layersWithout(look.layers ?? [], op.layer))));
+    case 'set_layer': return inPhoto(project, op.photo, photo => inLayer(photo, op.layer, layer => layerSet(layer, op)));
+    case 'move_layer': return inPhoto(project, op.photo, photo => inCurrentLook(photo, (look) => {
+      const layers = look.layers ?? [];
+      const at = placeOf(layers, op.layer, 'layer');
+      return withLayers(look, inserted(without(layers, at), layers[at], op.index));
+    }));
+    case 'set_photo_selection': return inPhoto(project, op.photo, photo => inCurrentLook(photo, look => keptLookMedia({ ...look, selection: op.selection ?? undefined })));
+    case 'set_photo_effects': return inPhoto(project, op.photo, photo => inCurrentLook(photo, look => keptLookMedia({
+      ...look, effects: op.effects == null ? undefined : writtenEffects(op.effects),
+    })));
     case 'add_album': {
       const albums = project.albums ?? [];
       const album = keptAlbum(op.album);

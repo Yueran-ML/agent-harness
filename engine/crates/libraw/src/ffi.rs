@@ -73,6 +73,13 @@ pub struct Info {
     pub timestamp: i64,
     pub make: [u8; 64],
     pub model: [u8; 64],
+    /// Of the lens: the name that the EXIF gives it, its maker, the name that the maker's notes
+    /// give it, and the focal length in 35 mm film of the EXIF and of the maker's notes.
+    pub lens: [u8; 128],
+    pub lens_make: [u8; 128],
+    pub makernotes_lens: [u8; 128],
+    pub focal_35: u32,
+    pub makernotes_focal_35: f32,
 }
 
 impl Info {

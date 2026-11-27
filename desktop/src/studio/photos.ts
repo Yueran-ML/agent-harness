@@ -1,15 +1,25 @@
 /**
- * The operations on the photos of a project, their versions and their albums (schema 6, PROTOCOL.md "Photos"), written as
- * the engine reads them. A function here only writes an operation; the engine checks it and gives back what it did.
+ * The operations on the photos of a project, their versions and their albums (schema 6, PROTOCOL.md "Photos"), and on the
+ * layers, the selection and the effects of their versions ("Layers of photos"), written as the engine reads them. A function here
+ * only writes an operation; the engine checks it and gives back what it did.
  */
 import {
-  newPhoto, type AlbumPlace, type Op, type PhotoChange, type PhotoFlag, type PhotoFrame, type PhotoLabel, type PhotoLens, type PhotoLook,
-  type PhotoLocation, type PhotoPlace, type PhotoTime, type Target,
+  newPhoto, type AlbumPlace, type Composite, type LayerMask, type Op, type PhotoChange, type PhotoEffects, type PhotoFlag, type PhotoFrame,
+  type PhotoLabel, type PhotoLayer, type PhotoLayerContent, type PhotoLens, type PhotoLook, type PhotoLocation, type PhotoPlace,
+  type PhotoSelection, type PhotoTime, type Target,
 } from './engine';
+
+/** The edit of the sliders of the Photo tab, of a photo's grade or of an adjustment layer's (`layer`), as the Photo tab sends it. */
+export { setPhotoBasic } from './engine';
 
 /** The grade of the current version of a photo, as the operations and edits of grades name it. */
 export function photoGrade(photo: string): Target {
   return { level: 'photo', photo };
+}
+
+/** The grade of adjustment layer `layer` of the current version of a photo, as the operations and edits of grades name it. */
+export function layerGrade(photo: string, layer: string): Target {
+  return { level: 'layer', photo, layer };
 }
 
 /**
@@ -133,4 +143,47 @@ export function takePhotos(album: string, photos: readonly string[]): Op {
 /** Move photos of an album, in their order, to `at` of its list as it is without them. */
 export function movePhotos(album: string, photos: readonly string[], at: number): Op {
   return { op: 'move_photos', album, photos: [...photos], at };
+}
+
+/**
+ * Add a layer to the current version of a photo, at `index` of its layers as they are once it is in, or where the engine puts a
+ * layer of its kind where none is given (`placeOfNewLayer`); a version of no layer gets the grade layer with it. An empty `id` is
+ * for the engine to give it one (`y` and a number); a copy of a layer is added so, named by the page.
+ */
+export function addLayer(photo: string, layer: PhotoLayer, index?: number | null): Op {
+  return { op: 'add_layer', photo, layer, ...(index == null ? {} : { index }) };
+}
+
+/** Take a layer that is not the grade layer away from the current version of a photo. */
+export function removeLayer(photo: string, layer: string): Op {
+  return { op: 'remove_layer', photo, layer };
+}
+
+/**
+ * What `setLayer` sets of a layer: each setting given. `mask: null` takes its mask away; `content` is whole, of the layer's own
+ * kind (a beauty or reshape content of no analysis keeps the layer's). The grade layer takes `visible` alone.
+ */
+export interface LayerSettings {
+  name?: string; opacity?: number; blend?: Composite; visible?: boolean; locked?: boolean; mask?: LayerMask | null;
+  content?: PhotoLayerContent;
+}
+
+/** Set the settings given of a layer of the current version of a photo; a drag of its opacity sends it again and again in a gesture. */
+export function setLayer(photo: string, layer: string, settings: LayerSettings): Op {
+  return { op: 'set_layer', photo, layer, ...settings };
+}
+
+/** Move a layer of the current version of a photo to `index` of its layers as they are without it. */
+export function moveLayer(photo: string, layer: string, index: number): Op {
+  return { op: 'move_layer', photo, layer, index };
+}
+
+/** Set what is selected of the current version of a photo, whole, or select nothing (`null`). */
+export function setPhotoSelection(photo: string, selection: PhotoSelection | null): Op {
+  return { op: 'set_photo_selection', photo, selection };
+}
+
+/** Set the effects and detail of the current version of a photo, whole, or take them away (`null`): effects of no group are none. */
+export function setPhotoEffects(photo: string, effects: PhotoEffects | null): Op {
+  return { op: 'set_photo_effects', photo, effects };
 }

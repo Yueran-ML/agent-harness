@@ -4,6 +4,7 @@
 //! every integer in it stays within 2^53.
 
 pub mod audio;
+pub mod beauty;
 pub mod catalog;
 pub mod color;
 pub mod color_management;
@@ -14,12 +15,15 @@ pub mod fusion;
 pub mod grade;
 pub mod history;
 pub mod keyframes;
+pub mod layers;
 pub mod lens;
 pub mod marker;
 pub mod media_audio;
 pub mod multicam;
 pub mod ops;
 pub mod photo;
+pub mod photo_analysis;
+pub mod photo_effects;
 pub mod photo_preset;
 pub mod photo_settings;
 pub mod project;
@@ -62,6 +66,7 @@ pub use grade::{
 pub use history::{
     step_bytes, Applied, Changed, History, Step, TransactionError, HISTORY_MOST, HISTORY_MOST_BYTES,
 };
+pub use layers::{Layer, LayerContent, Mask, Selection};
 pub use marker::{Marker, MarkerColor};
 pub use media_audio::MediaAudioTrack;
 pub use multicam::{Angle, Multicam, SyncBy};

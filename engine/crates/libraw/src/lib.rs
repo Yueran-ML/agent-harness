@@ -11,6 +11,10 @@
 //! patterns, the pictures of three colours a site (a linear DNG, Foveon), of floats, and of four
 //! colours are refused, each with what it is ([`LibRawError`]).
 //!
+//! What a file says of the camera and the lens that took it ([`Metadata`], [`metadata`]) is read
+//! of every file that `LibRaw` opens, whatever is behind its sensor: for the lens corrections of
+//! photographs, of the raw files whose EXIF is not read otherwise (Canon's CR3, which is no TIFF).
+//!
 //! # Untrusted files, in the engine's process
 //!
 //! A file is read from its bytes in memory ([`read`], [`identify`]), never by its path, so that
@@ -200,6 +204,14 @@ pub struct Described {
     pub aperture: Option<f32>,
     /// Its focal length, in millimetres, where it says one.
     pub focal_length: Option<f32>,
+    /// The lens that took it, where it names one: the name that its EXIF gives it (`LensModel`),
+    /// else the one of its maker's notes.
+    pub lens: Option<String>,
+    /// The maker of the lens, where it names one (`LensMake` of EXIF).
+    pub lens_maker: Option<String>,
+    /// The focal length that it is in 35 mm film, where it says one: that of its EXIF
+    /// (`FocalLengthIn35mmFilm`), else that of its maker's notes.
+    pub focal_35: Option<f32>,
     /// When it was taken, in seconds since 1970, where it says it.
     pub taken: Option<i64>,
     /// The name of the decoder of `LibRaw` that unpacks it.
@@ -221,6 +233,31 @@ pub struct Raw {
     pub sensor: Sensor,
     /// What it says of itself.
     pub described: Described,
+}
+
+/// What a raw file says of the camera and the lens that took it, as `LibRaw` reads it when it opens
+/// the file ([`metadata`]): of every file that it opens, also of those whose sensor is not
+/// developed (Foveon, a linear DNG, another pattern) or whose samples are not decoded, since
+/// nothing of them is unpacked. Each is none, or empty, where the file does not say it.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Metadata {
+    /// The maker of the camera, as `LibRaw` names it: one name a maker (`Nikon`), which may be
+    /// shorter than what its EXIF says (`NIKON CORPORATION`).
+    pub make: String,
+    /// The model of the camera, as `LibRaw` names it, which may be without the maker's name that
+    /// its EXIF has in front of it (`EOS R5` of `Canon EOS R5`).
+    pub model: String,
+    /// The lens: the name that its EXIF gives it (`LensModel`), else the one of its maker's notes.
+    pub lens: Option<String>,
+    /// The maker of the lens (`LensMake` of EXIF).
+    pub lens_maker: Option<String>,
+    /// The focal length, in millimetres.
+    pub focal_length: Option<f32>,
+    /// The focal length that it is in 35 mm film: that of its EXIF (`FocalLengthIn35mmFilm`),
+    /// else that of its maker's notes.
+    pub focal_35: Option<f32>,
+    /// The aperture, as its f-number.
+    pub aperture: Option<f32>,
 }
 
 /// Read a raw file from its path: [`read`] of its bytes, after its size is checked.
@@ -251,9 +288,28 @@ fn bytes_of(path: &Path) -> Result<Vec<u8>, LibRawError> {
     Ok(std::fs::read(path)?)
 }
 
-/// Open the bytes of a file with a `LibRaw` of its own, and check what it says before anything
-/// is unpacked: its size, its pattern, its decoder.
-fn opened(bytes: Vec<u8>) -> Result<(ffi::Handle, Box<ffi::Info>), LibRawError> {
+/// What a raw file at a path says of its camera and its lens: [`metadata`] of its bytes.
+///
+/// # Errors
+/// [`LibRawError::Io`], [`LibRawError::TooLarge`]; or as [`metadata`].
+pub fn metadata_file(path: &Path) -> Result<Metadata, LibRawError> {
+    metadata(bytes_of(path)?)
+}
+
+/// What a raw file says of its camera and its lens ([`Metadata`]), from its bytes: it is opened,
+/// and read as far as `LibRaw` reads it when it opens it. Nothing is unpacked, and unlike
+/// [`identify`] it is not refused for its sensor, its pattern or the compression of its samples.
+///
+/// # Errors
+/// [`LibRawError::TooLarge`]; [`LibRawError::Code`]: `LibRaw` cannot open it (it is no raw file
+/// that `LibRaw` knows, or it is broken).
+pub fn metadata(bytes: Vec<u8>) -> Result<Metadata, LibRawError> {
+    let (_handle, info) = open(bytes)?;
+    Ok(metadata_of(&info))
+}
+
+/// Open the bytes of a file with a `LibRaw` of its own, and read what it says when it opens it.
+fn open(bytes: Vec<u8>) -> Result<(ffi::Handle, Box<ffi::Info>), LibRawError> {
     let size = bytes.len() as u64;
     if size > MOST_FILE_BYTES {
         return Err(LibRawError::TooLarge {
@@ -266,6 +322,13 @@ fn opened(bytes: Vec<u8>) -> Result<(ffi::Handle, Box<ffi::Info>), LibRawError> 
     let info = handle
         .info()
         .map_err(|code| LibRawError::Code { what: "read", code })?;
+    Ok((handle, info))
+}
+
+/// [`open`] the bytes of a file, and check what it says before anything is unpacked: its size,
+/// its pattern, its decoder.
+fn opened(bytes: Vec<u8>) -> Result<(ffi::Handle, Box<ffi::Info>), LibRawError> {
+    let (handle, info) = open(bytes)?;
     check_size(&info)?;
     cfa_of(&info)?;
     check_decoder(&info)?;
@@ -854,6 +917,45 @@ pub(crate) fn colour_of(info: &ffi::Info) -> Result<CameraColour, LibRawError> {
     }))
 }
 
+/// A value that a file says: none where it is 0, below it or not a number, as `LibRaw` leaves
+/// what a file does not say.
+fn positive(value: f32) -> Option<f32> {
+    (value.is_finite() && value > 0.0).then_some(value)
+}
+
+/// A string of C in a field of a fixed size, as [`text_of`] reads it; none where it is empty.
+fn said_text(field: &[u8]) -> Option<String> {
+    Some(text_of(field)).filter(|text| !text.is_empty())
+}
+
+/// The lens that a file names: the name that its EXIF gives it, else the one of its maker's
+/// notes.
+fn lens_of(info: &ffi::Info) -> Option<String> {
+    said_text(&info.lens).or_else(|| said_text(&info.makernotes_lens))
+}
+
+/// The focal length in 35 mm film that a file says: that of its EXIF (a whole number of
+/// millimetres), else that of its maker's notes.
+fn focal_35_of(info: &ffi::Info) -> Option<f32> {
+    let exif = (info.focal_35 > 0).then_some(info.focal_35 as f32);
+    exif.or_else(|| positive(info.makernotes_focal_35))
+}
+
+/// What a file says of its camera and its lens, of what `LibRaw` read when it opened it, whatever
+/// is behind its sensor.
+#[must_use]
+pub(crate) fn metadata_of(info: &ffi::Info) -> Metadata {
+    Metadata {
+        make: text_of(&info.make),
+        model: text_of(&info.model),
+        lens: lens_of(info),
+        lens_maker: said_text(&info.lens_make),
+        focal_length: positive(info.focal_len),
+        focal_35: focal_35_of(info),
+        aperture: positive(info.aperture),
+    }
+}
+
 /// What a file says of itself beside its sensor.
 ///
 /// # Errors
@@ -861,7 +963,6 @@ pub(crate) fn colour_of(info: &ffi::Info) -> Result<CameraColour, LibRawError> {
 pub(crate) fn described_of(info: &ffi::Info) -> Result<Described, LibRawError> {
     let cfa = cfa_of(info)?;
     let size = area_of(info).map_or((info.width, info.height), |area| (area.width, area.height));
-    let said = |value: f32| (value.is_finite() && value > 0.0).then_some(value);
     Ok(Described {
         make: text_of(&info.make),
         model: text_of(&info.model),
@@ -870,10 +971,13 @@ pub(crate) fn described_of(info: &ffi::Info) -> Result<Described, LibRawError> {
         size,
         bits: bits_of(info),
         cfa,
-        iso: said(info.iso_speed),
-        shutter: said(info.shutter),
-        aperture: said(info.aperture),
-        focal_length: said(info.focal_len),
+        iso: positive(info.iso_speed),
+        shutter: positive(info.shutter),
+        aperture: positive(info.aperture),
+        focal_length: positive(info.focal_len),
+        lens: lens_of(info),
+        lens_maker: said_text(&info.lens_make),
+        focal_35: focal_35_of(info),
         taken: (info.timestamp > 0).then_some(info.timestamp),
         decoder: text_of(&info.decoder),
         as_shot: as_shot_of(info),

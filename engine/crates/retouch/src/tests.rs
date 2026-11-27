@@ -1,7 +1,7 @@
 //! The retouching held to planes made for it: colours taken into `OKLab` and back, and the
 //! filters on constants, spots, ramps and steps.
 //!
-//! None of these has run yet: they were written without a build (2026-11-27).
+//! None of these has run yet: they were written without a build (2026-11-27 and 28).
 
 #![allow(
     clippy::float_cmp,
@@ -54,6 +54,13 @@ const SCLERA_KEPT: f32 = 0.8;
 
 /// The most mean of the sclera's mask over the inside of a light red region beside it. GUESS.
 const SCLERA_DROPPED: f32 = 0.2;
+
+/// The least mean weight that the skin fallback gives the person's own colour, which the noise
+/// of the skin spreads (about 0.66 by the noise's spread). GUESS.
+const SKIN_OWN: f32 = 0.5;
+
+/// The most mean weight that the skin fallback gives a colour far from the person's. GUESS.
+const SKIN_FAR: f32 = 0.05;
 
 /// How near a planted spot a blemish found is to be, in pixels. GUESS.
 const SPOT_NEAR: f32 = 2.5;
@@ -766,15 +773,15 @@ fn the_skin_fallback_weighs_the_persons_own_colour_above_a_far_one() {
     let mask = skin::fallback(&lab, &oval, &features, &taken, &no_cheeks, 30.0);
     let own = mean_over(&mask, 27, 33);
     let far = mean_over(&mask, 21, 25);
-    assert!(own > 0.5, "the person's own colour weighs {own}");
-    assert!(far < 0.05, "the far colour weighs {far}");
+    assert!(own > SKIN_OWN, "the person's own colour weighs {own}");
+    assert!(far < SKIN_FAR, "the far colour weighs {far}");
     assert!(mask.data[2 * 40 + 2] < 1e-3, "nothing outside the oval");
     // A mask that took fewer than 200 pixels, of the far colour: the cheeks are modelled instead.
     let few = plane(40, 40, |x, y| f32::from(u8::from(in_square(x, y, 21, 25))));
     let cheeks = plane(40, 40, |x, y| f32::from(u8::from(in_square(x, y, 27, 34))));
     let mask = skin::fallback(&lab, &oval, &features, &few, &cheeks, 30.0);
-    assert!(mean_over(&mask, 27, 33) > 0.5);
-    assert!(mean_over(&mask, 21, 25) < 0.05);
+    assert!(mean_over(&mask, 27, 33) > SKIN_OWN);
+    assert!(mean_over(&mask, 21, 25) < SKIN_FAR);
 }
 
 #[test]
@@ -839,6 +846,58 @@ fn blemish_find_detects_planted_spots_and_rejects_an_elongated_line() {
         [] as [blemish::Found; 0],
         "no skin, no blemish"
     );
+}
+
+/// A face of 160 × 160 (F = 200) with a little noise and two dark spots of no redness: a small
+/// one (σ 1 pixel) at (40.5, 40.5), and a large and round one (σ 2.5 pixels) at (110.5, 110.5).
+/// Their strongest band-passes (σ 0.8 and 1.6 pixels) make them spots of a radius of about 1.7
+/// and 3.8 pixels, below and above the 2.4 of a mole.
+fn dark_spots_face() -> Plane<[f32; 3]> {
+    let mut rng = Rng(17);
+    plane(160, 160, |x, y| {
+        let (px, py) = (x as f32 + 0.5, y as f32 + 0.5);
+        let spot = |cx: f32, cy: f32, sigma: f32| {
+            let squared = (px - cx).powi(2) + (py - cy).powi(2);
+            -0.1 * (-squared / (2.0 * sigma * sigma)).exp()
+        };
+        let dark = spot(40.5, 40.5, 1.0) + spot(110.5, 110.5, 2.5);
+        let (noise_l, noise_a) = (rng.range(-0.003, 0.003), rng.range(-0.002, 0.002));
+        [0.7 + dark + noise_l, 0.03 + noise_a, 0.04]
+    })
+}
+
+/// The spot of `found` within [`SPOT_NEAR`] of (x, y).
+fn found_near(found: &[blemish::Found], x: f32, y: f32) -> Option<blemish::Found> {
+    found
+        .iter()
+        .find(|spot| (spot.x - x).hypot(spot.y - y) < SPOT_NEAR)
+        .copied()
+}
+
+#[test]
+fn blemish_find_tells_a_mole_from_a_small_dark_spot_and_keeps_each_only_as_asked() {
+    let lab = dark_spots_face();
+    let skin = plane(160, 160, |_, _| 1.0_f32);
+    assert_eq!(
+        blemish::find(&lab, &skin, 200.0, false, false),
+        [] as [blemish::Found; 0],
+        "neither is red"
+    );
+    let dark = blemish::find(&lab, &skin, 200.0, true, false);
+    let small = found_near(&dark, 40.5, 40.5).expect("the small dark spot is kept as dark");
+    assert!(small.dark && !small.mole, "{small:?}");
+    assert_eq!(
+        found_near(&dark, 110.5, 110.5),
+        None,
+        "a mole is kept only with moles"
+    );
+    let all = blemish::find(&lab, &skin, 200.0, true, true);
+    let mole = found_near(&all, 110.5, 110.5).expect("the mole is kept with moles");
+    assert!(mole.dark && mole.mole, "{mole:?}");
+    assert_eq!(all.len(), 2, "{all:?}");
+    let moles = blemish::find(&lab, &skin, 200.0, false, true);
+    assert_eq!(moles.len(), 1, "{moles:?}");
+    assert!(moles[0].mole, "{moles:?}");
 }
 
 /// How far below `ground` the lightness of `lab` is on average within 2 pixels of (48, 48).

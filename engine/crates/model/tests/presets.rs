@@ -54,6 +54,7 @@ fn studio() -> Project {
                     exposure: Some(0.25),
                     ..BasicChange::default()
                 },
+                layer: None,
             }],
             "test",
         )
@@ -312,6 +313,7 @@ fn a_preset_is_put_in_place_of_the_last_while_that_one_is_as_it_left_it() {
                 contrast: Some(5.0),
                 ..BasicChange::default()
             },
+            layer: None,
         },
     )
     .unwrap();

@@ -4,7 +4,10 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, expect, it } from 'vitest';
-import { LIBRAW_FILES, LIBRAW_SHA256, LIBRAW_SOURCE, LIBRAW_VERSION, locateLibraw, writeLibrawNotices } from '../scripts/engine-notices.mjs';
+import {
+  LENSFUN_ATTRIBUTION, LENSFUN_LICENCE_FILE, LENSFUN_SOURCE, LIBRAW_FILES, LIBRAW_SHA256, LIBRAW_SOURCE, LIBRAW_VERSION, locateLibraw,
+  writeLensfunNotices, writeLibrawNotices,
+} from '../scripts/engine-notices.mjs';
 
 const desktop = fileURLToPath(new URL('..', import.meta.url));
 const repository = path.resolve(desktop, '..');
@@ -89,4 +92,37 @@ it('takes the LibRaw of LIBRAW_DIR or --libraw=, of the version of the notices, 
   expect(() => locateLibraw({ args: [], env: { LIBRAW_DIR: lacking } })).toThrow(/LICENSE\.CDDL/);
   const empty = await folder();
   expect(() => locateLibraw({ args: [], env: { LIBRAW_DIR: empty } })).toThrow(/libraw_version\.h/);
+});
+
+// The database of Lensfun, whose lens profiles LibRaw's facts of a lens find, and which the package brings beside the engine.
+
+it('tells in THIRD_PARTY_ENGINE.md of the database of Lensfun, its attribution, CC BY-SA 3.0, and that changed files would keep it', async () => {
+  const notice = await readFile(path.join(desktop, 'THIRD_PARTY_ENGINE.md'), 'utf8');
+  expect(notice).toMatch(/^## Lensfun$/m);
+  const section = notice.slice(notice.indexOf('## Lensfun'), notice.indexOf('## ONNX Runtime'));
+  expect(section).toContain(`${LENSFUN_ATTRIBUTION}.`);
+  expect(section).toContain('Creative Commons Attribution-ShareAlike 3.0 Unported');
+  expect(section).toContain(`licenses/Lensfun/${LENSFUN_LICENCE_FILE}`);
+  expect(section).toContain('released under the same licence');
+  expect(section).toContain(LENSFUN_SOURCE);
+  expect(section).toContain('resources/lensfun/');
+  expect(section).toContain('engine/crates/media/src/lens/lensfun.rs');
+});
+
+it('copies the licence of the database of Lensfun unchanged into licenses/Lensfun/ and says how many files of which commit are brought', async () => {
+  const from = await folder();
+  const licence = path.join(from, LENSFUN_LICENCE_FILE);
+  await writeFile(licence, 'Creative Commons Legal Code\n\nAttribution-ShareAlike 3.0 Unported\n');
+  const out = await folder();
+  const revision = '37238fcef563196fb798f6151cb9023968b26c40';
+  const list = await writeLensfunNotices({ out, licence, files: ['mil-canon.xml', 'slr-nikon.xml'], revision });
+  const copied = path.join(out, 'licenses', 'Lensfun', LENSFUN_LICENCE_FILE);
+  expect(await readFile(copied, 'utf8')).toBe(await readFile(licence, 'utf8'));
+  expect(list).toContain(`${LENSFUN_ATTRIBUTION}.`);
+  expect(list).toContain('brings 2 files of that database, unchanged, in `resources/lensfun/`');
+  expect(list).toContain(`${LENSFUN_SOURCE}/tree/${revision}/data/db`);
+  expect(list).toMatch(/^\| The database of Lensfun \| 2 \| CC-BY-SA-3\.0 \|/m);
+  expect(list).toContain(`\`licenses/Lensfun/${LENSFUN_LICENCE_FILE}\``);
+  // Of a checkout whose commit is not known, no commit is named.
+  expect(await writeLensfunNotices({ out, licence, files: ['mil-canon.xml'], revision: undefined })).not.toContain('commit');
 });

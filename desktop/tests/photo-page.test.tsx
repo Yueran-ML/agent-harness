@@ -4,7 +4,9 @@
  * nesting and the operations that make, rename, delete and move albums; the stills that go into an album and the photos that
  * are imported; the filmstrip and how photos are chosen; the LightBox and its filters; the viewer, which shows the still of the
  * media and asks the engine for nothing of a viewer; the tabs of the inspector and what File tells and sets; the keys; and the
- * words of the page in the three languages. And, apart from the page, what it works out (`photo/library.ts`).
+ * words of the page in the three languages. And, apart from the page, what it works out (`photo/library.ts`). Of the photo tiers:
+ * the layers beside the albums, the tool bar and options beside the view, a tool bound by its key and the keys that the page yields
+ * to it, the pixels that the engine cannot read, and the jobs beneath the viewer.
  */
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -89,10 +91,12 @@ const BEACH_EXIF: Omit<MediaMetadata, 'id'> = {
  * shows a photo on the timeline monitor (`viewer.photo`), uncropped (its canvas then the size of its still, turned) or compared as
  * it is asked, and says it again when it is asked what it shows, with what a test tells it to add (`tells`: a draft, missing LUTs);
  * and draws its thumbnail as `<photo>-v<version>-<height>`, but those that a test says it cannot draw (`drawsNot`), whose picture
- * cannot be read.
+ * cannot be read. It binds a tool asked for with the next number (`photo.tool`), and answers the rest of what it is asked of tools
+ * and selections with nothing.
  */
 function fakeEngine(given: Project, metadata: Readonly<Record<string, Omit<MediaMetadata, 'id'> | 'fail'>> = {}) {
   let project = given;
+  let bound = 0;
   let undrawn = new Set<string>();
   let shownNow: Record<string, unknown> | null = null;
   let added: Record<string, unknown> = {};
@@ -151,6 +155,10 @@ function fakeEngine(given: Project, metadata: Readonly<Record<string, Omit<Media
         return { ok: true, result: { id, ...said } };
       }
       if (method === 'transport.state') return { ok: true, result: params?.monitor === 'timeline' ? { ...state, monitor: 'timeline' } : { ...state, monitor: 'source', media: null } };
+      if (method === 'photo.tool') {
+        const tool = params?.tool as { kind: string } | null | undefined;
+        return { ok: true, result: tool ? { binding: ++bound, kind: tool.kind } : { binding: null, kind: null } };
+      }
       if (method === 'transaction.apply') {
         if (refusal) return { ok: false, error: { code: -32001, message: 'refused', data: refusal } };
         const before = project;
@@ -731,6 +739,40 @@ describe('the stills and the photos', () => {
     await settle();
     await waitFor(() => expect([marked('viewer-draft'), marked('viewer-missing-luts')]).toEqual([[], []]));
   });
+
+  it('says that some pixels of the layers of the photo cannot be read while the engine says it draws them empty', async () => {
+    const engine = await mount();
+    expect(marked('viewer-missing-pixels')).toEqual([]);
+    engine.tells({ missing_pixels: true });
+    press('3');
+    await settle();
+    await waitFor(() => expect(marked('viewer-missing-pixels')).toHaveLength(1));
+    expect(one('viewer-missing-pixels').textContent).toBe(en.hint.studio.photoTools["Some pixels of this photo's layers cannot be read: they are drawn empty."]);
+    engine.tells({});
+    press('4');
+    await settle();
+    await waitFor(() => expect(marked('viewer-missing-pixels')).toEqual([]));
+  });
+
+  it('shows the layers of the current photo beside the albums and the presets, which the arrows of the tabs reach too', async () => {
+    await mount();
+    fireEvent.click(one('side-tab-layers'));
+    await settle();
+    expect(one('side-tab-layers').getAttribute('aria-selected')).toBe('true');
+    expect(one('layers-panel').dataset.photo).toBe('p1');
+    expect(marked('album-row')).toHaveLength(0);
+    // Another photo: the panel is of it.
+    fireEvent.click(card('p2'));
+    await settle();
+    expect(one('layers-panel').dataset.photo).toBe('p2');
+    fireEvent.keyDown(one('side-tab-layers'), { key: 'ArrowRight' });
+    await settle();
+    expect(one('side-tab-albums').getAttribute('aria-selected')).toBe('true');
+    expect(marked('layers-panel')).toEqual([]);
+    fireEvent.keyDown(one('side-tab-albums'), { key: 'ArrowLeft' });
+    await settle();
+    expect(marked('layers-panel')).toHaveLength(1);
+  });
 });
 
 describe('the replay of the browser', () => {
@@ -749,6 +791,19 @@ describe('the replay of the browser', () => {
     }
     const drawn = await asked({ photo: 'p9', uncropped: true });
     expect(drawn.ok).toBe(false);
+  });
+
+  it('binds no tool, and refuses the selections, jobs, analyses and AI models of photos as an engine without them would', async () => {
+    const bridge = createMockEngine();
+    expect(await bridge.call('photo.tool', { photo: 'p9', tool: { kind: 'brush' } })).toEqual({ ok: true, result: { binding: null, kind: null } });
+    for (const method of [
+      'photo.tool.set', 'photo.tool.action', 'photo.select', 'photo.selection.copy', 'photo.empty', 'photo.job', 'photo.job.cancel',
+      'photo.analysis', 'photo.layer_thumbnails', 'ai.models', 'ai.configure', 'ai.remove', 'ai.verify',
+    ] as const) {
+      const answer = await bridge.call(method, {});
+      expect(answer.ok, method).toBe(false);
+      expect(!answer.ok && answer.error.data, method).toEqual({ reason: 'mock' });
+    }
   });
 });
 
@@ -996,18 +1051,81 @@ describe('before and after', () => {
   });
 });
 
+describe('the tools of the Photo page', () => {
+  it('have their bar beside the view and their options above it while a photo is edited, none in the LightBox or while cropping', async () => {
+    await mount();
+    expect(one('photo-viewer').contains(one('photo-tool-bar'))).toBe(true);
+    expect(one('photo-viewer').contains(one('photo-tool-options'))).toBe(true);
+    expect(one('photo-tool-bar').dataset.disabled).toBeUndefined();
+    fireEvent.click(one('lightbox-toggle'));
+    await settle();
+    expect([marked('photo-tool-bar'), marked('photo-tool-options')]).toEqual([[], []]);
+    fireEvent.click(one('lightbox-toggle'));
+    await settle();
+    expect(marked('photo-tool-bar')).toHaveLength(1);
+    press('r');
+    await settle();
+    expect([marked('photo-tool-bar'), marked('photo-tool-options')]).toEqual([[], []]);
+    press('Escape');
+    await settle();
+    expect(marked('photo-tool-bar')).toHaveLength(1);
+    // Compared, no tool can be bound: the bar is there, disabled.
+    press('\\');
+    await settle();
+    expect(one('photo-tool-bar').dataset.disabled).toBe('true');
+  });
+
+  it('bind a tool chosen by its key on the photo shown, and the keys of the page yield to those of the tool bound', async () => {
+    const engine = await mount();
+    press('m', { code: 'KeyM' });
+    await settle();
+    expect(calls(engine.bridge, 'photo.tool')).toEqual([{ photo: 'p1', tool: { kind: 'marquee', options: { shape: 'rect', mode: 'replace', feather: 0, aspect: null } } }]);
+    expect(one('photo-tool-bar').dataset.tool).toBe('marquee');
+    // Ctrl+A selects all of the photo, and not every photo.
+    press('a', { code: 'KeyA', ctrlKey: true });
+    await settle();
+    expect(calls(engine.bridge, 'photo.select')).toEqual([{ photo: 'p1', shape: { kind: 'all' } }]);
+    expect(chosen()).toEqual(['p1']);
+    // Esc puts the tool away, and Ctrl+A is the page's again.
+    press('Escape');
+    await settle();
+    expect(calls(engine.bridge, 'photo.tool').at(-1)).toEqual({ photo: 'p1', tool: null });
+    press('a', { code: 'KeyA', ctrlKey: true });
+    await settle();
+    expect(chosen()).toEqual(['p1', 'p2', 'p3']);
+    expect(calls(engine.bridge, 'photo.select')).toHaveLength(1);
+  });
+
+  it('say that a tool needs a layer where none is chosen, and show a job of the page beneath the viewer', async () => {
+    const engine = await mount();
+    press('b', { code: 'KeyB' });
+    await settle();
+    expect(calls(engine.bridge, 'photo.tool')).toEqual([]);
+    expect(one('photo-tool-bar').dataset.tool).toBe('brush');
+    expect(one('tool-note').textContent).toBe(en.hint.studio.photoTools['Choose a layer in the Layers panel for this tool.']);
+    await engine.event({ kind: 'notification', session: 1, method: 'photo.job.progress', params: { job: 'pj1', photo: 'p1', kind: 'flatten', stage: 'queued', share: 0 } });
+    expect(one('photo-job').closest('.photo-center')).not.toBeNull();
+    expect(one('photo-job-kind').textContent).toBe(en.label.studio.photoJobs.Flatten);
+  });
+});
+
 describe('the inspector', () => {
-  it('has the tabs Raw, Photo, Effects and File, Raw saying that a JPEG has nothing to develop, Effects what it will hold and Photo its sliders', async () => {
+  it('has the tabs Raw, Photo, Beauty, Effects and File, Raw saying that a JPEG has nothing to develop, Photo its sliders, Beauty and Effects their own', async () => {
     await mount();
     const tabs = within(one('photo-inspector')).getAllByRole('tab');
-    expect(tabs.map(each => [each.textContent, each.getAttribute('aria-selected')])).toEqual([['Raw', 'false'], ['Photo', 'false'], ['Effects', 'false'], ['File', 'true']]);
+    expect(tabs.map(each => [each.textContent, each.getAttribute('aria-selected')])).toEqual([
+      ['Raw', 'false'], ['Photo', 'false'], ['Beauty', 'false'], ['Effects', 'false'], ['File', 'true'],
+    ]);
     fireEvent.click(one('inspector-tab-photo'));
-    expect(marked('inspector-later')).toEqual([]);
     expect(within(one('photo-tab')).getAllByRole('slider')).toHaveLength(13);
     fireEvent.click(one('inspector-tab-raw'));
     expect(one('raw-tab-not-raw').textContent).toBe(en.hint.studio.cameraRaw.photoNotRaw);
+    // Beauty and Effects are tabs of their own, and none says that it comes later.
+    fireEvent.click(one('inspector-tab-beauty'));
+    expect(marked('beauty-tab')).toHaveLength(1);
     fireEvent.click(one('inspector-tab-effects'));
-    expect(one('inspector-later').textContent).toBe(en.hint.studio.photoPage.effects);
+    expect(marked('effects-tab')).toHaveLength(1);
+    expect(marked('inspector-later')).toEqual([]);
     // The arrows go from tab to tab, and the photo stays where it is.
     one('inspector-tab-effects').focus();
     fireEvent.keyDown(one('inspector-tab-effects'), { key: 'ArrowRight' });
@@ -1212,7 +1330,8 @@ describe('the words of the Photo page', () => {
     expect(one('album-all').textContent).toBe(labels.allPhotos);
     expect(one('viewer-fit').textContent).toBe(labels.fit);
     expect(within(one('photo-inspector')).getAllByRole('tab').map(each => each.textContent)).toEqual(
-      (['raw', 'photo', 'effects', 'file'] as const).map(tab => labels.tabs[tab]));
+      [labels.tabs.raw, labels.tabs.photo, words.label.studio.photoTools.Beauty, labels.tabs.effects, labels.tabs.file]);
+    expect(one('side-tab-layers').textContent).toBe(words.label.studio.photoTools.Layers);
     expect(card('p1').querySelector('[data-test="photo-label"]')!.getAttribute('aria-label')).toBe(labels.colors.orange);
     fireEvent.click(one('inspector-tab-raw'));
     expect(one('raw-tab-not-raw').textContent).toBe(words.hint.studio.cameraRaw.photoNotRaw);

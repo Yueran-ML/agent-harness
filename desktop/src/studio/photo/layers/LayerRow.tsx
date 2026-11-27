@@ -109,7 +109,7 @@ export function LayerRow({
         : <span className="photo-layer-name" title={name} data-test="layer-name">{name}</span>}
       <span className="caption photo-layer-kind" data-test="layer-kind">{grade ? version : labels[KIND_NAMES[layer.content.kind]]}</span>
     </span>
-    {!grade && <button type="button" className="icon-btn photo-layer-toggle" aria-pressed={locked}
+    {!grade && <button type="button" className="icon-btn photo-layer-toggle photo-layer-lock" aria-pressed={locked}
       aria-label={locked ? labels['Unlock layer'] : labels['Lock layer']} title={locked ? labels['Unlock layer'] : labels['Lock layer']}
       onClick={(event) => { event.stopPropagation(); onLock(); }} data-test="layer-lock">
       {locked ? <Lock size={14} aria-hidden="true" /> : <Unlock size={14} aria-hidden="true" />}

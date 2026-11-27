@@ -134,7 +134,7 @@
   color: var(--moon-3);
 }
 
-.photo-layer-row[data-locked] .photo-layer-toggle[data-test='layer-lock'] {
+.photo-layer-row[data-locked] .photo-layer-lock {
   color: var(--accent-text);
 }
 

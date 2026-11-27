@@ -42,6 +42,17 @@ pub mod time;
 pub mod timecode;
 pub mod upgrade;
 
+// The AI features of video: what media, clips and the project hold of them, and their analyses.
+pub mod ai;
+pub mod beats;
+pub mod captions;
+pub mod motion;
+pub mod people;
+pub mod smart_bin;
+pub mod sound_class;
+pub mod super_scale;
+pub mod transcript;
+
 pub use audio::{
     AudioFade, AudioKey, AudioParam, AutomationArm, Bus, BusFormat, ChannelMap, ChannelOrder,
     ChannelSource, ChannelSources, ClipPitch, CrossfadeLevel, Effect, Equalizer, GroupControl,

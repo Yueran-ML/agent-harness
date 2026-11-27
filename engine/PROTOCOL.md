@@ -232,7 +232,7 @@ Before `hello`, every other request is refused with `-32600`.
 | `transaction.apply` | `{"ops": [op_or_edit, ...], "revision": n, "gesture": {"id": "g1", "end": false}}` (`revision`, `gesture` and `end` optional) | `{"revision": n, "done": [op, ...], "next_id": k, "names": {"$a": "c7", ...}, "clamped": [i, ...]}` |
 | `history.undo` | none | `{"revision": n, "done": [op, ...], "next_id": k}`, or `{"revision": n, "done": null}` if there is nothing to undo |
 | `history.redo` | none | as `history.undo` |
-| `media.import` | `{"paths": ["<file>", ...], "bin": "<bin id>", "rate"?: {"num": 24, "den": 1}, "stills"?: true}` (`bin` optional) | `{"revision": n, "added": ["m3", ...], "next_id": k}` |
+| `media.import` | `{"paths": ["<file>", ...], "bin": "<bin id>", "rate"?: {"num": 24, "den": 1}, "stills"?: true}` (`bin` optional) | `{"revision": n, "added": ["m3", ...], "next_id": k}`, and `"gaps": [{"media": "m3", "name": "A001_[000001-000240].dng", "missing": 4, "ranges": [[5, 7], [20, 20]]}, ...]` where a sequence of `CinemaDNG` taken in has frames missing (see Camera raw) |
 | `media.inspect` | `{"paths": ["<file>", ...], "rate"?: {"num": 24, "den": 1}, "stills"?: true}` | `{"media": [media, ...]}` (empty ids; no project change) |
 | `media.refresh` | `{"ids": ["m1", ...]}` | `{"revision": n, "refreshed": [{"id": "m1", "changed": {"rotation": 90, "timecode": {"frame": 90000, "drop_frame": false}, "reel": "A001", ...}}], "failed": [{"id": "m2", "reason": "not_found", "message": "..."}]}` |
 | `media.metadata` | `{"id": "m9"}` | `{"id": "m9", "exif": true, "orientation": 6, "taken": {"date": "2026-11-18T21:30:05.25", "offset": 480, "utc": 1795008605}, "make": "...", "model": "...", "lens": "...", "iso": 400, "exposure": [1, 250], "aperture": 2.8, "focal_length": 35.0, "gps": {"latitude": 31.24, "longitude": 121.47, "altitude": -12.5}}` |
@@ -512,7 +512,10 @@ Before `hello`, every other request is refused with `-32600`.
   twice is two media, as in an editor. A DNG, or a folder of DNGs, is taken in as the sequence
   of `CinemaDNG` that it is a frame of (see Camera raw): the media's `path` is its first frame,
   its `name` the sequence's (`A001_[000001-000240].dng`), and several paths of one sequence in
-  one call are one media, so that `added` then has fewer ids than `paths`. Where its frames say
+  one call are one media, so that `added` then has fewer ids than `paths`; each such media with
+  frames missing is told in `gaps` (left out where there are none): its id, its name, how many
+  frames are `missing`, and the first five runs of them, each `[first, last]` by the numbers of
+  the files. Where its frames say
   no rate, the import is refused with the reason `needs_rate` (`-32002`, `data.path` the path
   given) unless `rate` is given, the rate of every such sequence of the call; a client asks the
   user and calls again. With `stills`, the raw files of cameras, DNGs among them, are taken in
@@ -9258,15 +9261,29 @@ a source of the id `cinema-dng` and the name `CinemaDNG (LibRaw)`. A clip is a f
 files whose names are one prefix, a number and `.dng` (any case), from the least number to the
 most; the media's `path` is its first frame, `facts.video.codec` is `cinemadng` and `read_by`
 `cinema-dng`. A number between the first and the last that no file has is a gap, shown as the
-frame before it (`said.metadata` lists the gaps); a sequence of which more than half is missing,
+frame before it (`said.metadata` of `raw.get` tells them: `missing_count`, and `missing_frames`
+the first five runs, `3-4, 9`; `media.import` tells them in `gaps`); a sequence of which more
+than half is missing,
 a single DNG (a photograph, refused with `unsupported`), a folder of more than one sequence, and
 a DNG behind other than a Bayer pattern of red, green and blue (X-Trans), of three colours a
 pixel, of floats, or whose samples are compressed as lossy JPEG, Deflate, JPEG XL or VC-5 (the
 engine's LibRaw has no libjpeg or zlib) are refused (`unsupported`); uncompressed DNGs and those
 of lossless JPEG are read. Its rate is the `FrameRate` of its first frame (or the `rate` given
 to `media.import`, see `needs_rate`), its timecode the first of its `TimeCodes`, its reel its
-`ReelName` or else the name of its folder; it has no sound (a WAV beside the frames is media of
-its own), no sidecar and no proxy. Its identity is its own: `size` the bytes of all its frames,
+`ReelName` or else the name of its folder; it has no sidecar and no proxy. Its sound is the WAV
+that the camera writes beside its frames: in their folder, the one whose name is the prefix of
+the frames without the separator that ends it (`A001_C002_0101XY_000123.dng`,
+`A001_C002_0101XY.wav`; any case), else the only `.wav` there, else none (then the media has no
+sound). `facts.audio` is the WAV's, as one stream numbered 0 (`said.metadata` names it in
+`sound_file`), and every reader of sound (the monitors, an export, `media.waveform`, the sync by
+sound) hears it through the media, its rate and its channels changed as those of camera raw are.
+It starts with the first frame; where the WAV says a time reference (Broadcast Wave) and the
+first frame a timecode, and the two lie within a second of each other, it is placed by them
+(`said.metadata` `sound_offset_samples`: the sample of the WAV heard with the first frame), as
+the camera writes both from one clock; a larger difference is of another clock, and is not
+followed. It ends with the WAV or with the last frame, whichever is first. The WAV is no part of
+the identity; media taken in before its WAV was heard gains its sound when it is taken in
+again. Its identity is its own: `size` the bytes of all its frames,
 `modified_us` the later of its first and its last frame, and `digest` the SHA-256 of
 `cinemadng <frames> <first> <last> <digest of the first> <digest of the last>` (each frame's
 digest as of any file), so that a frame added or taken away at an end makes it another file.

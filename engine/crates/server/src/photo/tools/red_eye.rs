@@ -14,12 +14,12 @@ use std::sync::Arc;
 
 use columbina_pixels::{Plane, Rect};
 use columbina_retouch::redeye;
-use columbina_view::{Button, Cursor, PointerKind};
+use columbina_view::{Cursor, PointerKind};
 use serde_json::Value;
 
 use super::heal::{
-    above, below, clipped, commit, current, float, grown, is_empty, name_of, picture_of,
-    pixels_only, refusal, share_of, written, Job, Patch, Pixels, MARGIN,
+    above, below, clipped, commit, current, ends, float, grown, is_empty, name_of, picture_of,
+    pixels_only, pressed, refusal, share_of, written, Job, Patch, Pixels, MARGIN,
 };
 use super::sample::Sample;
 use super::{Action, Changed, Tool, ToolContext, ToolEvent, ToolMarks, ToolRefusal, ToolSpec};
@@ -191,7 +191,7 @@ impl Tool for Pupils {
         event: &ToolEvent,
     ) -> Result<Changed, ToolRefusal> {
         match event.kind {
-            PointerKind::Down if event.button == Some(Button::Left) => {
+            PointerKind::Down if pressed(event) => {
                 self.drag = Some(Corners {
                     from: event.at_target,
                     to: event.at_target,
@@ -207,18 +207,16 @@ impl Tool for Pupils {
                 }
                 Ok(Changed::Marks)
             }
-            PointerKind::Up => {
+            PointerKind::Up | PointerKind::Cancel if ends(event) => {
                 let Some(mut corners) = self.drag.take() else {
                     return Ok(Changed::Marks);
                 };
                 corners.to = event.at_target;
                 self.committed(context, &corners)
             }
-            PointerKind::Cancel => {
-                self.drag = None;
+            PointerKind::Down | PointerKind::Up | PointerKind::Cancel | PointerKind::Wheel => {
                 Ok(Changed::Marks)
             }
-            PointerKind::Down | PointerKind::Wheel => Ok(Changed::Marks),
         }
     }
 

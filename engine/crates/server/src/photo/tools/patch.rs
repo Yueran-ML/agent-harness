@@ -15,13 +15,13 @@ use std::time::Instant;
 
 use columbina_model::{Look, Project};
 use columbina_pixels::{raster, Plane, Rect, Store};
-use columbina_view::{Button, Cursor, PointerKind};
+use columbina_view::{Cursor, PointerKind};
 use serde_json::Value;
 
 use super::heal::{
-    above, below, clipped, commit, cropped, current, float, grown, index_in, is_empty, moved,
-    name_of, offset_between, picture_of, pixels_only, previewed_in, refusal, size_of, union, word,
-    xywh, Healing, Job, Shown, Stacked, Staged, MARGIN, PREVIEW_EVERY,
+    above, below, clipped, commit, cropped, current, ends, float, grown, index_in, is_empty, moved,
+    name_of, nothing, offset_between, picture_of, pixels_only, pressed, previewed_in, refusal,
+    size_of, union, word, xywh, Healing, Job, Shown, Stacked, Staged, MARGIN, PREVIEW_EVERY,
 };
 use super::sample::Sample;
 use super::target::{retouch_layer_of, TargetLayer};
@@ -156,9 +156,6 @@ struct Patching {
     name: String,
     store: Arc<Store>,
     phase: Phase,
-    /// What a drag that ended where it began staged, which the pending look that the monitor
-    /// shows may still name: let go of by the next drag's preview, a commit or a cancel.
-    held: Staged,
 }
 
 impl Patching {
@@ -227,7 +224,7 @@ impl Patching {
             version,
             picture,
             target: retouch_layer_of(look, self.chosen.as_deref()),
-            staged: std::mem::take(&mut self.held),
+            staged: Staged::default(),
             last: None,
             shown_at: None,
         }));
@@ -347,15 +344,19 @@ impl Patching {
     }
 
     /// The commit of `drag` ended at `at` (§9.4): healed where §9.4 heals it. A drag that ended
-    /// where it began commits nothing and keeps its region.
+    /// where it began (or beyond the picture) keeps its region and changes nothing: where it
+    /// showed a preview, its commit has no op, so that the look it showed goes as that is done.
     fn dropped(&mut self, context: &ToolContext<'_>, drag: Drag, at: [f64; 2]) -> Changed {
         let by = offset_between(drag.from, at);
         let (dest, offset) = planned(self.mode, &drag.region, by);
         let rect = grown(dest, MARGIN, drag.picture);
         if by == (0, 0) || is_empty(rect) {
-            self.held = drag.staged;
             self.phase = Phase::Ready(drag.region);
-            return Changed::Marks;
+            return if drag.last.is_some() {
+                Changed::Commit(nothing(drag.staged.into_all()))
+            } else {
+                Changed::Marks
+            };
         }
         let mask = placed_mask(&drag.region, dest, rect);
         let job = Job {
@@ -387,7 +388,6 @@ impl Patching {
         if let Phase::Drag(drag) = std::mem::replace(&mut self.phase, Phase::Idle) {
             drag.staged.release(&self.store);
         }
-        std::mem::take(&mut self.held).release(&self.store);
     }
 }
 
@@ -410,11 +410,12 @@ impl Tool for Patching {
         event: &ToolEvent,
     ) -> Result<Changed, ToolRefusal> {
         match event.kind {
-            PointerKind::Down if event.button == Some(Button::Left) => self.down(context, event),
+            PointerKind::Down if pressed(event) => self.down(context, event),
             PointerKind::Move => self.moved(context, event),
-            PointerKind::Up => self.up(context, event),
-            PointerKind::Cancel => Ok(self.cancel()),
-            PointerKind::Down | PointerKind::Wheel => Ok(Changed::Marks),
+            PointerKind::Up | PointerKind::Cancel if ends(event) => self.up(context, event),
+            PointerKind::Down | PointerKind::Up | PointerKind::Cancel | PointerKind::Wheel => {
+                Ok(Changed::Marks)
+            }
         }
     }
 
@@ -485,7 +486,6 @@ pub fn make(spec: &ToolSpec, context: &mut ToolContext<'_>) -> Result<Box<dyn To
         name: name_of(spec),
         store: Arc::clone(context.store),
         phase: Phase::Idle,
-        held: Staged::default(),
     };
     tool.set(&spec.options)?;
     Ok(Box::new(tool))

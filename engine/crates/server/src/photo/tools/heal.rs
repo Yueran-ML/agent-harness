@@ -1354,6 +1354,28 @@ fn shown_patch(
     }
 }
 
+/// Whether `event` presses the left button: what begins a stroke.
+pub(super) fn pressed(event: &ToolEvent) -> bool {
+    event.kind == PointerKind::Down && event.button == Some(Button::Left)
+}
+
+/// Whether `event` ends a stroke: the left button let go, or a drag that the window lost, which
+/// ends as if its button were let go (as the brush ends it).
+pub(super) fn ends(event: &ToolEvent) -> bool {
+    event.kind == PointerKind::Cancel
+        || (event.kind == PointerKind::Up && event.button == Some(Button::Left))
+}
+
+/// The commit of a stroke that leaves nothing (§7.6 step 3: no op, no step), so that the look it
+/// showed goes as the commit is done, and what it staged with it.
+pub(super) fn nothing(staged: Vec<Digest>) -> Commit {
+    Commit {
+        finish: Box::new(|_parts: &EngineParts| Ok(vec![])),
+        check: Box::new(|_project: &Project| true),
+        staged,
+    }
+}
+
 /// The refusal of a stroke of a tool that has no source yet.
 fn no_source() -> ToolRefusal {
     ToolRefusal {
@@ -1370,11 +1392,14 @@ impl Tool for Sourced {
     ) -> Result<Changed, ToolRefusal> {
         self.pointer = Some(event.at);
         match event.kind {
-            PointerKind::Down if event.button == Some(Button::Left) => self.down(context, event),
+            PointerKind::Down if pressed(event) => self.down(context, event),
             PointerKind::Move => self.moved(context, event.at_target),
-            PointerKind::Up => Ok(self.up(context, event.at_target)),
-            PointerKind::Cancel => Ok(self.cancel()),
-            PointerKind::Down | PointerKind::Wheel => Ok(Changed::Marks),
+            PointerKind::Up | PointerKind::Cancel if ends(event) => {
+                Ok(self.up(context, event.at_target))
+            }
+            PointerKind::Down | PointerKind::Up | PointerKind::Cancel | PointerKind::Wheel => {
+                Ok(Changed::Marks)
+            }
         }
     }
 

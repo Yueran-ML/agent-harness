@@ -28,13 +28,14 @@ use columbina_model::layers::Hash;
 use columbina_model::{Look, Project};
 use columbina_pixels::{Format, Plane, Rect, Store, TileSet};
 use columbina_retouch::{filter, inpaint};
-use columbina_view::{Button, Cursor, PointerKind};
+use columbina_view::{Cursor, PointerKind};
 use serde_json::Value;
 
 use super::heal::{
-    above, clipped, commit, common, cropped, current, grown, index_in, name_of, number, picture_of,
-    pixels_only, pixels_refusal, provisional, refusal, size_of, union, word, xywh, Coverage, Dab,
-    Dabs, Healing, Job, Lay, Patch, Pixels, Staged, MARGIN, PREVIEW_EVERY, SIZES,
+    above, clipped, commit, common, cropped, current, ends, grown, index_in, name_of, number,
+    picture_of, pixels_only, pixels_refusal, pressed, provisional, refusal, size_of, union, word,
+    xywh, Coverage, Dab, Dabs, Healing, Job, Lay, Patch, Pixels, Staged, MARGIN, PREVIEW_EVERY,
+    SIZES,
 };
 use super::sample::Sample;
 use super::{Action, Changed, Tool, ToolContext, ToolEvent, ToolMarks, ToolRefusal, ToolSpec};
@@ -500,13 +501,14 @@ impl Tool for Spotting {
     ) -> Result<Changed, ToolRefusal> {
         self.pointer = Some(event.at);
         match event.kind {
-            PointerKind::Down if event.button == Some(Button::Left) => {
-                self.down(context, event.at_target)
-            }
+            PointerKind::Down if pressed(event) => self.down(context, event.at_target),
             PointerKind::Move => self.moved(context, event.at_target),
-            PointerKind::Up => Ok(self.up(context, event.at_target)),
-            PointerKind::Cancel => Ok(self.cancel()),
-            PointerKind::Down | PointerKind::Wheel => Ok(Changed::Marks),
+            PointerKind::Up | PointerKind::Cancel if ends(event) => {
+                Ok(self.up(context, event.at_target))
+            }
+            PointerKind::Down | PointerKind::Up | PointerKind::Cancel | PointerKind::Wheel => {
+                Ok(Changed::Marks)
+            }
         }
     }
 

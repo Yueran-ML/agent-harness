@@ -896,9 +896,13 @@ fn reason_of_load(error: &InferError) -> &'static str {
     }
 }
 
+/// Why a library that is there could not be probed: it is not one of ONNX Runtime, or a library
+/// that it needs (the Visual C++ runtime, which the official builds take from the system) is not
+/// on this computer.
 fn not_loadable(library: &Path) -> String {
     format!(
-        "{} is not a library of ONNX Runtime that loads here",
+        "{} does not load as a library of ONNX Runtime: it is not one, or a library that it \
+         needs (such as the Visual C++ runtime) is missing",
         library.display()
     )
 }

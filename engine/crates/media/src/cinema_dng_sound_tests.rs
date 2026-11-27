@@ -16,7 +16,7 @@ use columbina_model::{Rate, Time, Timecode};
 
 use super::super::{probe, told_gaps, CinemaDng, Sequence};
 use super::*;
-use crate::raw::RawSource;
+use crate::raw::{RawPixels, RawRequest, RawSettings, RawSource, Tier};
 
 /// How far a sample of 16-bit PCM read through libav may lie from `v / 32768`.
 const PCM: f32 = 1e-6;
@@ -370,6 +370,43 @@ fn every_reader_of_sound_hears_the_wav_as_the_one_stream_of_the_media() {
         length += run.data.len() / 2;
     }
     assert_eq!(length, 20000);
+}
+
+#[test]
+fn the_sound_alone_is_found_without_a_frame_decoded_as_the_whole_probe_finds_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let first = write_sequence(dir.path(), &[1, 2, 3, 4, 5]);
+    write_wav(
+        &dir.path().join("A001_C002.wav"),
+        48000,
+        &ramp(48000),
+        Some(AN_HOUR - 480),
+    );
+    let whole = probe(&first, None).unwrap();
+    let alone = CinemaDng.probe_sound(&first).unwrap();
+    assert_eq!(alone.sound, whole.sound);
+    assert_eq!(alone.facts.audio, whole.facts.audio);
+    assert_eq!(alone.facts.duration, whole.facts.duration);
+    assert_eq!(alone.frames, whole.frames);
+    let clip = CinemaDng.open_sound(&first).unwrap();
+    let read = clip.audio(10, 1, None).unwrap();
+    assert!((read.samples[0] - float_of(490)).abs() <= PCM);
+    // It gives no frame.
+    let settings = RawSettings::default();
+    let request = RawRequest {
+        frame: 0,
+        tier: Tier::Full,
+        pixels: RawPixels::RgbaF16,
+        settings: &settings,
+        target: None,
+        cancel: None,
+        best: false,
+    };
+    assert_eq!(clip.frame(&request).unwrap_err().reason(), "unsupported");
+    // Without a WAV, it has no sound.
+    let silent = tempfile::tempdir().unwrap();
+    let first = write_sequence(silent.path(), &[1, 2, 3]);
+    assert_eq!(CinemaDng.probe_sound(&first).unwrap().sound, None);
 }
 
 #[test]

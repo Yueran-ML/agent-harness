@@ -28,7 +28,9 @@
 //! camera raw ([`crate::raw_audio`]: the playback, an export, the waveforms, the sync of sound)
 //! hears it so, and changes its rate and its channels there as it does for every clip of camera
 //! raw. Its sample `s` is the sample `s + lead` of the WAV: silence where the WAV has none (before
-//! it starts), and it ends with the WAV or with the last frame, whichever is first.
+//! it starts), and it ends with the WAV or with the last frame, whichever is first. Whoever opens
+//! the media for its sound alone ([`crate::raw::RawSource::open_sound`]) has it found from the
+//! tags of the first frame, and no frame decoded.
 //!
 //! The WAV is not part of the identity of the media ([`super::Sequence::identity`]): media that
 //! was taken in before it was heard is the same media, relinked as it was, and a WAV that is put
@@ -351,11 +353,6 @@ impl Heard {
             beside,
             reader: Mutex::new(None),
         }
-    }
-
-    /// What the source says of it.
-    pub(super) fn sound(&self) -> RawSound {
-        self.beside.sound()
     }
 
     /// `frames` samples of each channel from the sample `start` of the sound of the clip, fewer

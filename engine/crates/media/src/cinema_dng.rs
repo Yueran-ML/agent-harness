@@ -935,6 +935,58 @@ fn probed(path: &Path, rate: Option<Rate>) -> Result<Probed, MediaError> {
     })
 }
 
+/// What a sequence holds for its sound alone, from the tags of its first frame and not from its
+/// samples, which are not decoded: its frames at the rate that the tags say (that of [`NO_RATE`]
+/// where they say none, as [`RawSource::probe`] of the source takes it), its timecode, and the WAV
+/// beside it as it is heard ([`sound::beside`]). Its picture is told of by no size: a clip opened
+/// so gives no frame. This blocks.
+fn heard(path: &Path) -> Result<(RawFacts, Option<sound::Beside>), MediaError> {
+    crate::probe::checked(path)?;
+    let sequence = Sequence::of_path(path)?.ok_or_else(|| {
+        MediaError::Unsupported("it is not a frame or a folder of CinemaDNG".into())
+    })?;
+    let first_path = sequence.first_path();
+    let size = std::fs::metadata(&first_path)?.len();
+    if size > columbina_libraw::MOST_FILE_BYTES {
+        return Err(MediaError::Unsupported(format!(
+            "its first frame is {size} bytes, more than a frame of CinemaDNG is read with"
+        )));
+    }
+    let tags = cinema_tags(&std::fs::read(&first_path)?);
+    let rate = tags
+        .frame_rate
+        .and_then(|(num, den)| rate_of(num, den))
+        .unwrap_or(NO_RATE);
+    let frames = sequence.count();
+    let timecode = tags.time_code.and_then(|code| timecode_of(code, rate));
+    let beside = sound::beside(&sequence, frames, rate, timecode);
+    let facts = RawFacts {
+        facts: Facts {
+            duration: Time {
+                ticks: frames.saturating_mul(i64::from(rate.den)),
+                scale: rate.num,
+            },
+            video: None,
+            audio: beside.as_ref().map(|beside| beside.audio.clone()),
+            timecode: None,
+            reel: None,
+            time_reference: None,
+        },
+        source: ID.to_owned(),
+        format: CODEC.to_owned(),
+        frames,
+        sizes: Vec::new(),
+        pixels: Vec::new(),
+        sound: beside.as_ref().map(sound::Beside::sound),
+        metadata: BTreeMap::new(),
+        settings: Vec::new(),
+        camera: RawSettings::default(),
+        sidecar: None,
+        targets: Vec::new(),
+    };
+    Ok((facts, beside))
+}
+
 /// What a sequence of `CinemaDNG` holds, at `rate` where its first frame says none: the
 /// sequence that `path` names (a frame of it, or its folder), its picture of the size of the
 /// area of its first frame, its frames, its timecode, its reel, and the sound of the WAV beside
@@ -1020,6 +1072,20 @@ impl RawSource for CinemaDng {
             Err(MediaError::NeedsRate { .. }) => probe(path, Some(NO_RATE)),
             other => other,
         }
+    }
+
+    /// What [`heard`] finds: no frame is decoded for the sound.
+    fn probe_sound(&self, path: &Path) -> Result<RawFacts, MediaError> {
+        heard(path).map(|(facts, _)| facts)
+    }
+
+    /// A clip of the sound of [`heard`] alone, which gives no frame.
+    fn open_sound(&self, path: &Path) -> Result<Box<dyn RawClip>, MediaError> {
+        let (facts, beside) = heard(path)?;
+        Ok(Box::new(SoundClip {
+            facts,
+            sound: beside.map(sound::Heard::new),
+        }))
     }
 
     fn open(&self, path: &Path) -> Result<Box<dyn RawClip>, MediaError> {
@@ -1248,6 +1314,38 @@ impl RawClip for Clip {
             tier: request.tier,
             color: crate::prores_raw::developed_colour(),
         })
+    }
+
+    fn audio(
+        &self,
+        start: i64,
+        frames: u32,
+        cancel: Option<&Cancel>,
+    ) -> Result<RawAudio, MediaError> {
+        let Some(sound) = &self.sound else {
+            return Err(MediaError::NoStreams);
+        };
+        sound.read(start, frames, cancel)
+    }
+}
+
+/// A sequence of `CinemaDNG` opened for its sound alone ([`RawSource::open_sound`]).
+struct SoundClip {
+    facts: RawFacts,
+    /// The WAV beside its frames, where it has one.
+    sound: Option<sound::Heard>,
+}
+
+impl RawClip for SoundClip {
+    fn facts(&self) -> &RawFacts {
+        &self.facts
+    }
+
+    fn frame(&self, request: &RawRequest<'_>) -> Result<RawFrame, MediaError> {
+        Err(MediaError::Unsupported(format!(
+            "the clip was opened for its sound, and gives no frame ({} was asked for)",
+            request.frame
+        )))
     }
 
     fn audio(

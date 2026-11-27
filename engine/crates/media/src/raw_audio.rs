@@ -212,7 +212,7 @@ impl RawDecoder {
         unmixed: bool,
     ) -> Result<RawDecoder, MediaError> {
         let opened = source
-            .open(path)
+            .open_sound(path)
             .and_then(|clip| RawDecoder::open(clip, format, unmixed));
         // A file that opens is not yet one whose sound is heard: what its samples did last stays
         // noted until samples are read (a plugin may open a file and die as its sound is read,

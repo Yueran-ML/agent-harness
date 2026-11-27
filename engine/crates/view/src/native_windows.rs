@@ -718,7 +718,8 @@ fn pen_of(info: &POINTER_PEN_INFO) -> Pen {
 /// One place of a pen or a finger, as the system tells it.
 #[derive(Clone, Copy)]
 struct Place {
-    /// Where it is on the screen, in device pixels.
+    /// Where it is on the screen, in device pixels: where the digitizer read it, not where the
+    /// system predicts a finger to be, so that a stroke goes where it went.
     screen: POINT,
     flags: POINTER_FLAGS,
     /// The keys held, `POINTER_MOD_SHIFT` and `POINTER_MOD_CTRL`, which are `MK_SHIFT` and
@@ -730,7 +731,7 @@ struct Place {
 impl Place {
     fn of(info: &POINTER_INFO, pen: Pen) -> Place {
         Place {
-            screen: info.ptPixelLocation,
+            screen: info.ptPixelLocationRaw,
             flags: info.pointerFlags,
             keys: info.dwKeyStates,
             pen,

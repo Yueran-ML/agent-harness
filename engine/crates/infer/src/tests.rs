@@ -1131,6 +1131,9 @@ fn a_letterbox_scales_a_picture_to_fit_centres_it_and_maps_its_corners_back() {
         close(right, 192.0) && close(bottom, 144.0),
         "{right} {bottom}"
     );
+    // A picture taller than wide is centred across.
+    let tall = tensor::Letterbox::of(100, 400, 192);
+    assert_eq!((tall.scale, tall.offset), ([0.48, 0.48], [72.0, 0.0]));
 }
 
 #[test]

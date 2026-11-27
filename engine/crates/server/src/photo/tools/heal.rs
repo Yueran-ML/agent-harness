@@ -46,6 +46,7 @@ use columbina_pixels::{Digest, PixelsError, Plane, Rect, Store};
 use columbina_view::{Button, Cursor, PointerKind};
 use serde_json::Value;
 
+use super::input;
 use super::sample::{sampled_in, Sample};
 use super::stroke::{coverage, Dabber};
 use super::target::{planned_retouch, retouch_layer_of, TargetLayer};
@@ -789,6 +790,26 @@ pub(super) fn picture_of(
     Ok(library.picture(&Wanted::any(media, raw))?.still.size())
 }
 
+/// The place in the stack of `look` that the warps above its Retouch layer begin at: just above
+/// that layer as `target::retouch_layer_of` finds it (the page having chosen `chosen`), or, for a
+/// new one, the place where it goes (§3.11), the layers from there up being above it.
+pub(super) fn above_retouch(look: &Look, chosen: Option<&str>) -> usize {
+    let target = retouch_layer_of(look, chosen);
+    target.index + usize::from(target.layer.is_some())
+}
+
+/// Where `event` is at the place of the Retouch layer of the look that `context` draws (§7.4's
+/// `at_target`): the point that the pointer shows, taken through the warps above that layer. The
+/// monitor takes a pointer so only through the warps above a layer that the page names, and the
+/// Retouch layer is found, or planned below the lowest warp, whether the page names one or not.
+pub(super) fn at_retouch(
+    context: &ToolContext<'_>,
+    chosen: Option<&str>,
+    event: &ToolEvent,
+) -> [f64; 2] {
+    input::at_place(context, event.at, above_retouch(context.look, chosen))
+}
+
 // --- What is written -------------------------------------------------------------------------
 
 /// What a retouching stroke lays into the Retouch layer (§9.1): the pixels of a rectangle of the
@@ -1117,7 +1138,7 @@ pub(super) struct Sourced {
     chosen: Option<String>,
     name: String,
     store: Arc<Store>,
-    /// The source point, at the Retouch layer's place (`ToolEvent::at_target`).
+    /// The source point, at the Retouch layer's place ([`at_retouch`]).
     source: Option<[f64; 2]>,
     /// The offset kept for the strokes after the first, where aligned.
     kept: Option<(i64, i64)>,
@@ -1182,14 +1203,16 @@ impl Sourced {
         Ok(())
     }
 
-    /// A down: Alt sets the source; else a stroke begins, from the source shifted by its offset.
+    /// A down at `at` (the Retouch layer's place): Alt sets the source; else a stroke begins,
+    /// from the source shifted by its offset.
     fn down(
         &mut self,
         context: &mut ToolContext<'_>,
         event: &ToolEvent,
+        at: [f64; 2],
     ) -> Result<Changed, ToolRefusal> {
         if event.alt {
-            self.source = Some(event.at_target);
+            self.source = Some(at);
             self.kept = None;
             return Ok(Changed::Marks);
         }
@@ -1197,7 +1220,7 @@ impl Sourced {
             return Ok(Changed::Nothing);
         }
         let source = self.source.ok_or_else(no_source)?;
-        let (offset, kept) = stroke_offset(source, event.at_target, self.kept, self.aligned);
+        let (offset, kept) = stroke_offset(source, at, self.kept, self.aligned);
         let project: &Project = context.project;
         let (look, version) = current(project, &self.photo).map_err(|fault| refusal(&fault))?;
         let picture = picture_of(context.drawer.library(), project, &self.photo)
@@ -1216,7 +1239,7 @@ impl Sourced {
             unshown: None,
             shown_at: None,
         };
-        stroke.go(event.at_target, self.hardness, self.laying);
+        stroke.go(at, self.hardness, self.laying);
         self.stroke = Some(stroke);
         self.show(context, true)
     }
@@ -1391,12 +1414,11 @@ impl Tool for Sourced {
         event: &ToolEvent,
     ) -> Result<Changed, ToolRefusal> {
         self.pointer = Some(event.at);
+        let at = at_retouch(context, self.chosen.as_deref(), event);
         match event.kind {
-            PointerKind::Down if pressed(event) => self.down(context, event),
-            PointerKind::Move => self.moved(context, event.at_target),
-            PointerKind::Up | PointerKind::Cancel if ends(event) => {
-                Ok(self.up(context, event.at_target))
-            }
+            PointerKind::Down if pressed(event) => self.down(context, event, at),
+            PointerKind::Move => self.moved(context, at),
+            PointerKind::Up | PointerKind::Cancel if ends(event) => Ok(self.up(context, at)),
             PointerKind::Down | PointerKind::Up | PointerKind::Cancel | PointerKind::Wheel => {
                 Ok(Changed::Marks)
             }
@@ -1494,14 +1516,20 @@ pub(super) mod tests {
     //! | bound | what | guessed |
     //! |---|---|---|
     //! | `SEAM` | a healed pixel from the picture without the planted spot, through the processor's Poisson pass | 1e-3 |
+    //! | `NEAR` | a point taken through a liquify field of whole numbers, read as half floats | 1e-6 |
 
     use columbina_model::layers::Affine;
-    use columbina_pixels::{Format, Kind, Tile};
+    use columbina_pixels::{write_field, Format, Kind, Tile, TileSet};
 
     use super::*;
+    use crate::photo::geometry::{Dihedral, Framing};
+    use crate::photo::tools::input::Mapping;
 
     /// How far a healed pixel may be from the picture without the spot (a guess).
     const SEAM: f32 = 1e-3;
+
+    /// How far a point taken through a warp may be from where it is moved to (a guess).
+    const NEAR: f64 = 1e-6;
 
     /// A picture made by a function of the centre of each pixel, read as the tools read the
     /// stack: at a level, each pixel the function at the centre of the pixels under it.
@@ -1805,6 +1833,57 @@ pub(super) mod tests {
             pixels_of(&again.layers[0].content),
             Some(&Hash("01".repeat(32)))
         );
+    }
+
+    #[test]
+    fn a_stroke_goes_through_the_warps_above_its_retouch_layer_or_above_its_place() {
+        let store = Store::in_memory();
+        // A liquify field over a picture of 64 × 48, every corner sample moved by (5, −3).
+        let (width, height) = (64_u32.div_ceil(4) + 1, 48_u32.div_ceil(4) + 1);
+        let set = write_field(
+            &store,
+            &TileSet::new(Format::Rg16f, width, height, 4),
+            (0, 0),
+            &Plane::new(width, height, [5.0_f32, -3.0]),
+            true,
+        )
+        .unwrap();
+        let liquify = layer(
+            "y2",
+            LayerContent::Liquify {
+                field: Hash(store.put_set(&set).unwrap().hex()),
+                freeze: None,
+            },
+        );
+        // No Retouch layer yet: a new one goes below the liquify layer, which warps what it holds.
+        let look = look_of(vec![liquify.clone(), grade_layer()]);
+        assert_eq!(above_retouch(&look, None), 0);
+        let framing = Framing::new((64, 48), Dihedral::IDENTITY, &look.frame);
+        let mapping = Mapping {
+            look: &look,
+            framing: &framing,
+            legs: None,
+            store: &store,
+        };
+        let through = mapping.through_warps([20.5, 30.5], above_retouch(&look, None));
+        assert!(
+            (through[0] - 25.5).abs() < NEAR && (through[1] - 27.5).abs() < NEAR,
+            "{through:?}"
+        );
+        // A Retouch layer below the liquify layer is warped by it; one above it is not.
+        let under = look_of(vec![
+            pixel_layer("y1", true),
+            liquify.clone(),
+            grade_layer(),
+        ]);
+        assert_eq!(above_retouch(&under, None), 1);
+        let over = look_of(vec![liquify, pixel_layer("y3", true), grade_layer()]);
+        assert_eq!(above_retouch(&over, None), 2);
+        let mapping = Mapping {
+            look: &over,
+            ..mapping
+        };
+        assert_eq!(mapping.through_warps([20.5, 30.5], 2), [20.5, 30.5]);
     }
 
     #[test]

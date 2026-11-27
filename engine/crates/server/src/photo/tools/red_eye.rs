@@ -18,8 +18,8 @@ use columbina_view::{Cursor, PointerKind};
 use serde_json::Value;
 
 use super::heal::{
-    above, below, clipped, commit, current, ends, float, grown, is_empty, name_of, picture_of,
-    pixels_only, pressed, refusal, share_of, written, Job, Patch, Pixels, MARGIN,
+    above, at_retouch, below, clipped, commit, current, ends, float, grown, is_empty, name_of,
+    picture_of, pixels_only, pressed, refusal, share_of, written, Job, Patch, Pixels, MARGIN,
 };
 use super::sample::Sample;
 use super::{Action, Changed, Tool, ToolContext, ToolEvent, ToolMarks, ToolRefusal, ToolSpec};
@@ -190,6 +190,11 @@ impl Tool for Pupils {
         context: &mut ToolContext<'_>,
         event: &ToolEvent,
     ) -> Result<Changed, ToolRefusal> {
+        // The pointer at the Retouch layer's place, whether or not the page names that layer.
+        let event = &ToolEvent {
+            at_target: at_retouch(context, self.chosen.as_deref(), event),
+            ..*event
+        };
         match event.kind {
             PointerKind::Down if pressed(event) => {
                 self.drag = Some(Corners {

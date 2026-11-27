@@ -19,9 +19,10 @@ use columbina_view::{Cursor, PointerKind};
 use serde_json::Value;
 
 use super::heal::{
-    above, below, clipped, commit, cropped, current, ends, float, grown, index_in, is_empty, moved,
-    name_of, nothing, offset_between, picture_of, pixels_only, pressed, previewed_in, refusal,
-    size_of, union, word, xywh, Healing, Job, Shown, Stacked, Staged, MARGIN, PREVIEW_EVERY,
+    above, at_retouch, below, clipped, commit, cropped, current, ends, float, grown, index_in,
+    is_empty, moved, name_of, nothing, offset_between, picture_of, pixels_only, pressed,
+    previewed_in, refusal, size_of, union, word, xywh, Healing, Job, Shown, Stacked, Staged,
+    MARGIN, PREVIEW_EVERY,
 };
 use super::sample::Sample;
 use super::target::{retouch_layer_of, TargetLayer};
@@ -409,6 +410,11 @@ impl Tool for Patching {
         context: &mut ToolContext<'_>,
         event: &ToolEvent,
     ) -> Result<Changed, ToolRefusal> {
+        // The pointer at the Retouch layer's place, whether or not the page names that layer.
+        let event = &ToolEvent {
+            at_target: at_retouch(context, self.chosen.as_deref(), event),
+            ..*event
+        };
         match event.kind {
             PointerKind::Down if pressed(event) => self.down(context, event),
             PointerKind::Move => self.moved(context, event),

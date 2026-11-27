@@ -32,10 +32,10 @@ use columbina_view::{Cursor, PointerKind};
 use serde_json::Value;
 
 use super::heal::{
-    above, clipped, commit, common, cropped, current, ends, grown, index_in, name_of, number,
-    picture_of, pixels_only, pixels_refusal, pressed, provisional, refusal, size_of, union, word,
-    xywh, Coverage, Dab, Dabs, Healing, Job, Lay, Patch, Pixels, Staged, MARGIN, PREVIEW_EVERY,
-    SIZES,
+    above, at_retouch, clipped, commit, common, cropped, current, ends, grown, index_in, name_of,
+    number, picture_of, pixels_only, pixels_refusal, pressed, provisional, refusal, size_of, union,
+    word, xywh, Coverage, Dab, Dabs, Healing, Job, Lay, Patch, Pixels, Staged, MARGIN,
+    PREVIEW_EVERY, SIZES,
 };
 use super::sample::Sample;
 use super::{Action, Changed, Tool, ToolContext, ToolEvent, ToolMarks, ToolRefusal, ToolSpec};
@@ -500,12 +500,11 @@ impl Tool for Spotting {
         event: &ToolEvent,
     ) -> Result<Changed, ToolRefusal> {
         self.pointer = Some(event.at);
+        let at = at_retouch(context, self.chosen.as_deref(), event);
         match event.kind {
-            PointerKind::Down if pressed(event) => self.down(context, event.at_target),
-            PointerKind::Move => self.moved(context, event.at_target),
-            PointerKind::Up | PointerKind::Cancel if ends(event) => {
-                Ok(self.up(context, event.at_target))
-            }
+            PointerKind::Down if pressed(event) => self.down(context, at),
+            PointerKind::Move => self.moved(context, at),
+            PointerKind::Up | PointerKind::Cancel if ends(event) => Ok(self.up(context, at)),
             PointerKind::Down | PointerKind::Up | PointerKind::Cancel | PointerKind::Wheel => {
                 Ok(Changed::Marks)
             }

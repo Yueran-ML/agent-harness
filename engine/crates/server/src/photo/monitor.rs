@@ -470,8 +470,6 @@ struct Worker {
     bound: Option<Bound>,
     /// The pending look of a tool, while it shows one (photo spec §6.8, §7.6).
     pended: Option<Pended>,
-    /// The pointers held while a commit was applied, given to the tool first in the next turn.
-    replay: Vec<(u64, Pointer)>,
     /// A number that grows with every pending look made (`ToolContext::serial`).
     serial: u64,
     /// The pixel store of the project, which the ants of a selection are read from.
@@ -503,8 +501,9 @@ enum Phase {
     Idle,
     /// A stroke under way, whose pending look is shown.
     Stroke,
-    /// A stroke handed to the tool session to be applied, until the monitor has the project of
-    /// the revision it was applied at, or is told it was refused.
+    /// A stroke handed to the tool session to be applied, until it is told that it was applied
+    /// or refused; a stroke begun meanwhile is under way all the same (the tool lays it on the
+    /// result of the one before).
     Committing,
 }
 
@@ -531,12 +530,10 @@ struct Bound {
     phase: Phase,
     /// The revision of the project at the first press of the stroke under way.
     down: Option<u64>,
-    /// The revision that the stroke handed on was applied at, once told.
-    until: Option<u64>,
-    /// The pointers that came while a stroke was applied, from the press that begins the next
-    /// one on: given to the tool once it was, so that the next stroke reads the project with the
-    /// one before it in it.
-    held: Vec<(u64, Pointer)>,
+    /// How many strokes were handed on to be applied, and how many of them the session told
+    /// were applied or refused: those are told in the order they were handed on.
+    handed: u64,
+    landed: u64,
     /// The cursor last shown over the view for it.
     cursor: Option<Cursor>,
 }
@@ -548,6 +545,9 @@ struct Pended {
     /// The rectangles of the picture (picture pixels) that it changed since the picture handed to
     /// the view last; none for all of it.
     dirty: Option<Vec<[f64; 4]>>,
+    /// Which of the binding's strokes handed on it is the last look of (its count among them),
+    /// once it is: none while its stroke is under way.
+    commit: Option<u64>,
     /// The revision that its stroke was applied at: it goes once a project of that revision, or
     /// of a later one, is drawn.
     until: Option<u64>,
@@ -669,7 +669,6 @@ impl Worker {
             revision: 0,
             bound: None,
             pended: None,
-            replay: Vec::new(),
             serial: 0,
             store: None,
             presented: None,
@@ -703,12 +702,7 @@ impl Worker {
                     Err(_) => return,
                 },
             };
-            // The pointers held while a commit was applied come first, as they came.
-            let mut orders: Vec<Order> = std::mem::take(&mut self.replay)
-                .into_iter()
-                .map(|(instance, pointer)| Order::Pointer(instance, pointer))
-                .collect();
-            orders.extend(first);
+            let mut orders: Vec<Order> = first.into_iter().collect();
             orders.extend(self.inbox.try_iter());
             let mut turn = Turn::default();
             for order in orders {
@@ -722,12 +716,8 @@ impl Worker {
     }
 
     /// When the worker wakes with no order: to draw the sharp picture in place of a draft, the
-    /// changes of a stroke held back, the next step of the ants; at once where pointers held
-    /// wait to be given to the tool.
+    /// changes of a stroke held back, the next step of the ants.
     fn next_wake(&self) -> Option<Instant> {
-        if !self.replay.is_empty() {
-            return Some(Instant::now());
-        }
         [self.sharp_at, self.stroke_at, self.ants_at]
             .into_iter()
             .flatten()
@@ -772,8 +762,6 @@ impl Worker {
                 } else if self.photo.is_some() {
                     turn.draw_whole(self.interactive());
                 }
-                // A tool whose stroke this revision applied is ready for its next.
-                self.settle();
             }
             Order::View => {
                 if self.photo.is_some() {
@@ -1636,8 +1624,8 @@ impl Worker {
             store,
             phase: Phase::Idle,
             down: None,
-            until: None,
-            held: Vec::new(),
+            handed: 0,
+            landed: 0,
             cursor: None,
         });
         turn.marks = true;
@@ -1672,26 +1660,17 @@ impl Worker {
     }
 
     /// A pointer of the view of `instance`, from the tap: mapped as the tool bound takes it
-    /// (photo spec §7.4) and given to it, on the photo shown as it is; held while a stroke is
-    /// applied, from the press that begins the next one on (see [`Bound::held`]).
+    /// (photo spec §7.4) and given to it, on the photo shown as it is. A stroke begun while the
+    /// one before is applied is the tool's at once: it lays it on that one's result.
     fn pointer(&mut self, instance: u64, pointer: Pointer, turn: &mut Turn) {
         let given = self.as_it_is()
             && pointer.picture.is_some()
             && pointer.kind != PointerKind::Wheel
             && self.of_view(instance);
         let revision = self.revision;
-        let Some(bound) = self.bound.as_mut() else {
+        let Some(bound) = self.bound.as_mut().filter(|_| given) else {
             return;
         };
-        if bound.phase == Phase::Committing
-            && (pointer.kind == PointerKind::Down || !bound.held.is_empty())
-        {
-            bound.held.push((instance, pointer));
-            return;
-        }
-        if !given {
-            return;
-        }
         if pointer.kind == PointerKind::Down && bound.down.is_none() {
             bound.down = Some(revision);
         }
@@ -1715,16 +1694,23 @@ impl Worker {
         }
     }
 
-    /// After a release: a stroke that left no pending look and handed nothing on is over.
+    /// After a release: a stroke that left no look of its own under way (a click that changed
+    /// nothing, or whose stroke was handed on) is over, and the revision of its press forgotten.
     fn released(&mut self) {
-        let pending = self.pended.as_ref().map(|pended| pended.binding);
+        let under_way = self
+            .pended
+            .as_ref()
+            .filter(|pended| pended.commit.is_none())
+            .map(|pended| pended.binding);
         if let Some(bound) = self
             .bound
             .as_mut()
-            .filter(|bound| bound.phase != Phase::Committing && pending != Some(bound.binding))
+            .filter(|bound| under_way != Some(bound.binding))
         {
-            bound.phase = Phase::Idle;
             bound.down = None;
+            if bound.phase == Phase::Stroke {
+                bound.phase = Phase::Idle;
+            }
         }
     }
 
@@ -1741,12 +1727,13 @@ impl Worker {
 
     /// The tool shows `look` in place of the version's, the picture rectangles `dirty` changed
     /// since it showed one last: a pending look (photo spec §6.8) of the photo and version shown,
-    /// drawn in part at the end of the turn. The stroke is under way from its first.
+    /// drawn in part at the end of the turn. A stroke is under way from its first look, also one
+    /// begun while the one before is applied.
     fn pend(&mut self, look: Look, dirty: Vec<[f64; 4]>, tint: Option<Tint>, turn: &mut Turn) {
         let Some(bound) = self.bound.as_mut() else {
             return;
         };
-        if bound.phase == Phase::Idle {
+        if bound.phase != Phase::Stroke {
             bound.phase = Phase::Stroke;
             bound.sink.state(bound.binding, json!({"phase": "stroke"}));
         }
@@ -1778,6 +1765,7 @@ impl Worker {
             binding,
             pending: Arc::new(pending),
             dirty,
+            commit: None,
             until: None,
         });
         turn.parts = true;
@@ -1785,7 +1773,9 @@ impl Worker {
     }
 
     /// The stroke is done: handed to the tool session to be applied as one step, with the
-    /// revision of its first press (photo spec §7.6 step 3); its pending look stays until it is.
+    /// revision of its first press (photo spec §7.6 step 3; the session tells the binder that it
+    /// is committing, then done or refused). Its pending look stays until it is applied, as the
+    /// last look of that stroke.
     fn commit(&mut self, commit: Commit, turn: &mut Turn) {
         let revision = self.revision;
         let Some(bound) = self.bound.as_mut() else {
@@ -1793,11 +1783,16 @@ impl Worker {
         };
         let down = bound.down.take().unwrap_or(revision);
         bound.phase = Phase::Committing;
-        bound.until = None;
-        bound
-            .sink
-            .state(bound.binding, json!({"phase": "committing"}));
-        bound.sink.commit(bound.binding, commit, down);
+        bound.handed += 1;
+        let (binding, handed) = (bound.binding, bound.handed);
+        bound.sink.commit(binding, commit, down);
+        if let Some(pended) = self
+            .pended
+            .as_mut()
+            .filter(|pended| pended.binding == binding && pended.commit.is_none())
+        {
+            pended.commit = Some(handed);
+        }
         turn.marks = true;
     }
 
@@ -1874,59 +1869,43 @@ impl Worker {
         }
     }
 
-    /// The stroke of `binding` was applied at `revision`, or refused (none): its pending look
-    /// goes once a project of that revision is drawn, or at once where it was refused; the
-    /// binder is told it is done (the session tells it why it was refused).
+    /// The next stroke of `binding` handed on was applied at `revision`, or refused (none): the
+    /// session tells the binder so. Where the pending look shown is the last of that stroke, it
+    /// goes once a project of that revision is drawn, or at once where it was refused; a look of
+    /// a stroke begun since stays, as it holds the one before. A binding that ended has no stroke
+    /// since: its look goes so whatever stroke it was of.
     fn committed(&mut self, binding: u64, revision: Option<u64>, turn: &mut Turn) {
         let quality = self.interactive();
         let had = self.revision;
+        let landed = self
+            .bound
+            .as_mut()
+            .filter(|bound| bound.binding == binding)
+            .map(|bound| {
+                bound.landed += 1;
+                if bound.phase == Phase::Committing && bound.landed >= bound.handed {
+                    bound.phase = Phase::Idle;
+                }
+                bound.landed
+            });
+        let ours = self.pended.as_ref().is_some_and(|pended| {
+            pended.binding == binding
+                && pended.commit.is_some()
+                && (landed.is_none() || pended.commit == landed)
+        });
+        if !ours {
+            return;
+        }
         match revision {
             Some(revision) => {
-                if let Some(pended) = self
-                    .pended
-                    .as_mut()
-                    .filter(|pended| pended.binding == binding)
-                {
+                if let Some(pended) = self.pended.as_mut() {
                     pended.until = Some(revision);
-                    if had >= revision {
-                        turn.draw_whole(quality);
-                    }
                 }
-                if let Some(bound) = self.bound.as_mut().filter(|bound| bound.binding == binding) {
-                    bound.until = Some(revision);
-                    bound
-                        .sink
-                        .state(binding, json!({"phase": "done", "revision": revision}));
+                if had >= revision {
+                    turn.draw_whole(quality);
                 }
             }
-            None => {
-                if self
-                    .pended
-                    .as_ref()
-                    .is_some_and(|pended| pended.binding == binding)
-                {
-                    self.drop_pending(turn);
-                }
-                if let Some(bound) = self.bound.as_mut().filter(|bound| bound.binding == binding) {
-                    bound.phase = Phase::Idle;
-                    bound.until = None;
-                    self.replay.append(&mut bound.held);
-                }
-            }
-        }
-        self.settle();
-    }
-
-    /// A tool whose stroke is applied, once the monitor has the project of that revision: ready
-    /// for its next stroke, the pointers held meanwhile given to it first.
-    fn settle(&mut self) {
-        let revision = self.revision;
-        if let Some(bound) = self.bound.as_mut().filter(|bound| {
-            bound.phase == Phase::Committing && bound.until.is_some_and(|until| revision >= until)
-        }) {
-            bound.phase = Phase::Idle;
-            bound.until = None;
-            self.replay.append(&mut bound.held);
+            None => self.drop_pending(turn),
         }
     }
 

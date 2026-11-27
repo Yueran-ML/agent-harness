@@ -3,10 +3,11 @@
 //! picture that a stroke changed is mapped to the grid it is drawn on and grown, and the parts so
 //! found are drawn together where that costs no more; the changes of a stroke add up until they
 //! are drawn; a pending look goes only as a project of the revision of its commit is drawn, at
-//! once where the commit was refused; the pointers of a stroke begun while another is applied
-//! wait for it; a binding ends, saying why, as its pointer is lost and as another photo is shown,
-//! and the view is given back the page's own marks then; and a partial redraw never hands the
-//! view a picture that it holds, and keeps the picture held where nothing changed.
+//! once where the commit was refused, and the look of a stroke begun while another is applied
+//! stays as that one lands; a stroke is handed on with the revision of its first press; a binding
+//! ends, saying why, as its pointer is lost and as another photo is shown, and the view is given
+//! back the page's own marks then; and a partial redraw never hands the view a picture that it
+//! holds, and keeps the picture held where nothing changed.
 //!
 //! Those that draw need a graphics card (or the system's software adapter): without one they are
 //! skipped, as the compositor's are (`columbina_compose::gpu_for_tests`). None has been run yet.
@@ -131,11 +132,7 @@ impl Tool for Plain {
         if event.kind != PointerKind::Up {
             return Ok(Changed::Nothing);
         }
-        Ok(Changed::Commit(Commit {
-            finish: Box::new(|_: &EngineParts| Ok::<_, ToolRefusal>(Vec::<Value>::new())),
-            check: Box::new(|_: &Project| true),
-            staged: Vec::new(),
-        }))
+        Ok(Changed::Commit(nothing_applied()))
     }
 
     fn options(&mut self, _: &mut ToolContext<'_>, _: &Value) -> Result<Changed, ToolRefusal> {
@@ -197,10 +194,19 @@ fn bind_plain(worker: &mut Worker, binding: u64, heard: &Arc<Heard>) {
         store: Arc::new(Store::in_memory()),
         phase: Phase::Idle,
         down: None,
-        until: None,
-        held: Vec::new(),
+        handed: 0,
+        landed: 0,
         cursor: None,
     });
+}
+
+/// A stroke done: what a tool hands on to be applied, here as nothing.
+fn nothing_applied() -> Commit {
+    Commit {
+        finish: Box::new(|_: &EngineParts| Ok::<_, ToolRefusal>(Vec::<Value>::new())),
+        check: Box::new(|_: &Project| true),
+        staged: Vec::new(),
+    }
 }
 
 /// The left button pressed, the pointer moved with it held, or released, at `x` of the grid.
@@ -395,12 +401,14 @@ fn a_pending_look_goes_only_as_a_project_of_the_revision_of_its_commit_is_drawn_
         );
     };
     pend(&mut worker, &mut turn);
-    // Applied at revision 5: the binder is told that it is done.
+    // The stroke handed on: its look stays, as the stroke is applied.
+    worker.changed(Changed::Commit(nothing_applied()), &mut turn);
+    assert_eq!(heard.commits(), vec![(7, 3)]);
+    assert_eq!(worker.bound.as_ref().unwrap().phase, Phase::Committing);
+    // Applied at revision 5 (the session tells the binder so, not the monitor).
     worker.committed(7, Some(5), &mut turn);
-    assert_eq!(
-        heard.states().last(),
-        Some(&(7, json!({"phase": "done", "revision": 5})))
-    );
+    assert_eq!(heard.states(), vec![(7, json!({"phase": "stroke"}))]);
+    assert_eq!(worker.bound.as_ref().unwrap().phase, Phase::Idle);
     // A project of revision 4 is drawn with the look of the stroke still.
     assert!(worker.take(Order::Project(Arc::clone(&project), 4), &mut turn));
     worker.settle_pending();
@@ -413,13 +421,14 @@ fn a_pending_look_goes_only_as_a_project_of_the_revision_of_its_commit_is_drawn_
     // Refused: gone at once, and the version drawn as it is.
     let mut turn = Turn::default();
     pend(&mut worker, &mut turn);
+    worker.changed(Changed::Commit(nothing_applied()), &mut turn);
     worker.committed(7, None, &mut turn);
     assert!(worker.pending_of("p1").is_none());
     assert!(turn.whole.is_some());
 }
 
 #[test]
-fn the_pointers_of_a_stroke_begun_while_another_is_applied_wait_until_the_monitor_has_it() {
+fn the_look_of_a_stroke_begun_while_another_is_applied_stays_as_that_one_lands() {
     let dir = tempfile::tempdir().unwrap();
     let project = Arc::new(photo_project(
         &dir.path().join("still.png"),
@@ -432,34 +441,53 @@ fn the_pointers_of_a_stroke_begun_while_another_is_applied_wait_until_the_monito
     assert!(worker.take(Order::Project(Arc::clone(&project), 3), &mut turn));
     let heard = Arc::new(Heard::default());
     bind_plain(&mut worker, 7, &heard);
-    worker.bound.as_mut().unwrap().phase = Phase::Committing;
-    // The press of the next stroke, and what follows it, wait.
-    assert!(worker.take(
-        Order::Pointer(1, pointer(PointerKind::Down, 10.0)),
-        &mut turn
-    ));
-    assert!(worker.take(
-        Order::Pointer(1, pointer(PointerKind::Move, 12.0)),
-        &mut turn
-    ));
-    assert_eq!(worker.bound.as_ref().unwrap().held.len(), 2);
-    assert_eq!(heard.given(), Vec::<String>::new());
-    // Applied at revision 4, which the monitor does not have yet: they wait still.
+    let look = project.photos[0].versions[0].clone();
+    let pend = |worker: &mut Worker, turn: &mut Turn, x: f64| {
+        worker.changed(
+            Changed::Pending {
+                look: look.clone(),
+                dirty: vec![[x, 0.0, 4.0, 4.0]],
+                tint: None,
+            },
+            turn,
+        );
+    };
+    // The first stroke handed on, and the second begun before it is applied: the tool lays the
+    // second on the first, and the look shown holds both.
+    pend(&mut worker, &mut turn, 0.0);
+    worker.changed(Changed::Commit(nothing_applied()), &mut turn);
+    pend(&mut worker, &mut turn, 20.0);
+    let second = worker.pending_of("p1").unwrap();
+    // The first applied at revision 4: the look of the second stays, past its drawing.
     worker.committed(7, Some(4), &mut turn);
-    assert_eq!(worker.replay, [] as [(u64, Pointer); 0]);
-    assert_eq!(worker.bound.as_ref().unwrap().phase, Phase::Committing);
-    // Once it has it, they are given to the tool first, as they came, at once.
     assert!(worker.take(Order::Project(Arc::clone(&project), 4), &mut turn));
+    worker.settle_pending();
+    let shown = worker.pending_of("p1").unwrap();
+    assert!(Arc::ptr_eq(&shown, &second));
+    assert_eq!(worker.pended.as_ref().unwrap().until, None);
+    // The second handed on and applied at revision 5: its look goes as that is drawn.
+    worker.changed(Changed::Commit(nothing_applied()), &mut turn);
+    assert_eq!(worker.pended.as_ref().unwrap().commit, Some(2));
+    worker.committed(7, Some(5), &mut turn);
+    assert_eq!(worker.pended.as_ref().unwrap().until, Some(5));
+    assert!(worker.take(Order::Project(Arc::clone(&project), 5), &mut turn));
+    worker.settle_pending();
+    assert!(worker.pending_of("p1").is_none());
+    let bound = worker.bound.as_ref().unwrap();
     assert_eq!(
-        worker
-            .replay
-            .iter()
-            .map(|(_, pointer)| pointer.kind)
-            .collect::<Vec<_>>(),
-        [PointerKind::Down, PointerKind::Move]
+        (bound.handed, bound.landed, bound.phase),
+        (2, 2, Phase::Idle)
     );
-    assert_eq!(worker.bound.as_ref().unwrap().phase, Phase::Idle);
-    assert!(worker.next_wake().is_some());
+    // Each handed on with the revision of when it began (the second after revision 4 came).
+    assert_eq!(heard.commits(), vec![(7, 3), (7, 4)]);
+    // The binder was told of each stroke under way.
+    assert_eq!(
+        heard.states(),
+        vec![
+            (7, json!({"phase": "stroke"})),
+            (7, json!({"phase": "stroke"}))
+        ]
+    );
 }
 
 #[test]
@@ -671,7 +699,9 @@ fn a_pending_look_is_drawn_until_a_project_of_the_revision_of_its_commit_is_and_
     // Sharp: they are given it.
     worker.draw(Quality::Sharp).unwrap();
     assert!(!Arc::ptr_eq(&worker.current.as_ref().unwrap().1, &measured));
-    // Applied at revision 5: drawn with the look of the stroke until a project of revision 5 is.
+    // Handed on and applied at revision 5: drawn with the look of the stroke until a project of
+    // revision 5 is.
+    worker.changed(Changed::Commit(nothing_applied()), &mut turn);
     worker.committed(7, Some(5), &mut turn);
     assert!(worker.take(Order::Project(Arc::clone(&project), 4), &mut turn));
     worker.draw(Quality::Draft).unwrap();
@@ -860,6 +890,16 @@ fn a_stroke_is_handed_on_with_the_revision_of_its_first_press() {
     assert!(worker.take(Order::Pointer(1, pointer(PointerKind::Up, 12.0)), &mut turn));
     assert_eq!(heard.given(), ["pointer down", "pointer up"]);
     assert_eq!(heard.commits(), vec![(7, 3)]);
-    assert_eq!(heard.states(), vec![(7, json!({"phase": "committing"}))]);
+    // The session tells the binder that it is committing, and how it ends: not the monitor.
+    assert_eq!(heard.states(), Vec::<(u64, Value)>::new());
     assert_eq!(worker.bound.as_ref().unwrap().phase, Phase::Committing);
+    // A press again before it is applied: the next stroke is the tool's at once.
+    assert!(worker.take(
+        Order::Pointer(1, pointer(PointerKind::Down, 30.0)),
+        &mut turn
+    ));
+    assert_eq!(
+        heard.given(),
+        ["pointer down", "pointer up", "pointer down"]
+    );
 }

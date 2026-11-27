@@ -568,8 +568,11 @@ mod tests {
         locked: AtomicUsize,
     }
 
+    /// The instance, the kind and the place of each pointer that a tap was given.
+    type Given = Vec<(u64, PointerKind, Option<(f64, f64)>)>;
+
     impl Taken {
-        fn given(&self) -> Vec<(u64, PointerKind, Option<(f64, f64)>)> {
+        fn given(&self) -> Given {
             self.given
                 .lock()
                 .unwrap()
@@ -649,7 +652,7 @@ mod tests {
         // A pointer of a view that was replaced is no one's.
         pointers.told(Monitor::Timeline, 2, &pointer(PointerKind::Move, 20.0));
         // The tap: each pointer of the view, in order, with its instance.
-        let mut wanted = vec![(3, PointerKind::Down, Some((1.0, 2.5)))];
+        let mut wanted: Given = vec![(3, PointerKind::Down, Some((1.0, 2.5)))];
         wanted.extend((2..10).map(|x| (3, PointerKind::Move, Some((f64::from(x), 2.5)))));
         wanted.push((3, PointerKind::Up, Some((9.5, 2.5))));
         assert_eq!(taken.given(), wanted);
@@ -680,7 +683,7 @@ mod tests {
         });
         pointers.activate(Monitor::Timeline, Some(1));
         let taken = Arc::new(Taken::default());
-        let nothing = Vec::<(u64, PointerKind, Option<(f64, f64)>)>::new();
+        let nothing = Given::new();
         // Where no one is told, or the sink is another connection's, nothing is put.
         assert!(!pointers.tap(Monitor::Timeline, 7, Some(tap_into(&pointers, &taken))));
         pointers.tell(Monitor::Timeline, 7, sender.clone(), Some(Cursor::None));

@@ -798,26 +798,25 @@ async fn run(
 }
 
 /// A job of `kind` (with `params`, and `name` for a layer it makes) asked for the binder's
-/// connection, as `photo.job` of the desktop would ask it: its id.
+/// connection, as `photo.job` of the desktop would ask it (the queue sets its `kind`): its id.
 fn ask_job(
-    parts: &Arc<EngineParts>,
+    parts: &EngineParts,
     teller: &Teller,
     kind: &str,
     params: Value,
     name: Option<String>,
 ) -> Result<String, Fault> {
-    let mut job = if let Value::Object(job) = params {
-        job
+    let fields = if let Value::Object(fields) = params {
+        fields
     } else {
         Map::new()
     };
-    job.insert("kind".into(), json!(kind));
     parts.jobs.ask(
-        Arc::clone(parts),
         Kind::Desktop,
         teller.connection,
         &teller.photo,
-        Value::Object(job),
+        kind,
+        Value::Object(fields),
         name,
     )
 }

@@ -350,7 +350,7 @@ Before `hello`, every other request is refused with `-32600`.
 | `photo_presets.apply` | `{"preset", "photos": [id, ...], "amount"?: 100, "revision"?: n}` | as `transaction.apply` |
 | `photo_presets.export` | `{"presets": [id, ...], "path": "<file>", "overwrite"?: false}` | `{"path", "presets": n}` |
 | `photo_presets.import` | `{"path": "<file>"}` | `{"imported": [preset, ...]}` |
-| `photo.export` | `{"photos": ["p1", ...], "folder": "<directory>", "format": "jpeg" \| "png" \| "tiff", "quality"?: 90, "bits"?: 8 \| 16, "space"?: "srgb" \| "display_p3" \| "adobe_rgb", "size"?: {"mode", ...}, "enlarge"?: false, "strip_gps"?: false, "name"?: "{name}", "suffix"?: "", "overwrite"?: false, "revision"?: n}` | `{"job": "render-1"}` (see Exporting photos) |
+| `photo.export` | `{"photos": ["p1", ...], "folder": "<directory>", "format": "jpeg" \| "png" \| "tiff", "quality"?: 90, "bits"?: 8 \| 16, "space"?: "srgb" \| "display_p3" \| "adobe_rgb", "size"?: {"mode", ...}, "enlarge"?: false, "strip_gps"?: false, "name"?: "{name}", "suffix"?: "", "overwrite"?: false, "retouched_flag"?: false, "revision"?: n}` | `{"job": "render-1"}` (see Exporting photos) |
 | `photo.tool` | `{"photo": "p1", "tool": {"kind": "brush", "layer"?: "y20", "target"?: "pixels" \| "mask", "name"?: "Retouch", "options"?: {...}} \| null, "revision"?: n}` (desktop only) | `{"binding": n \| null, "kind": "brush" \| null}`: a tool of the Photo page bound to the pointer of the timeline monitor, or none bound (`tool: null`); then `photo.tool.state` (see Tools on photos) |
 | `photo.tool.set` | `{"binding": n, "options": {...}}` (desktop only) | `{}`: the options given changed, the others kept |
 | `photo.tool.action` | `{"binding": n, "action": "cancel" \| "commit" \| "clear_source" \| "reset"}` (desktop only) | `{"phase": "idle" \| "stroke" \| "committing" \| "done" \| "refused" \| "ended"}` |
@@ -2871,7 +2871,7 @@ draws them at their own size (Drawing photos, below).
 | `media` | media of the project whose `facts.video.still` is `true` (`out_of_range` `photo_media` otherwise); it cannot be taken away while a photo is of it (`in_use`, `by` the photo), nor `set_media` to no still |
 | `live_video` | the video that plays as the live part of a live photo: media whose picture moves, not a still (`out_of_range` `live_video` otherwise). Written only where there is one |
 | `versions` | its looks, one at least, in the order of the version list: each `{name, media?, grade, frame, live_video?, preset?, raw?, lens?, layers?, selection?, effects?, generated?}`. `name` at most 100 characters; `media` the still that the version starts from in place of the photo's own (Apple's render of an edit, the JPEG of a pair of RAW and JPEG; `photo_media` where it is no still), whose picture its frame is of; `grade` a grade as a clip's (see Grades), with no keys and no tracked window, which may begin with the node of the Photo tab (below); `frame` below; `live_video` the video that it plays in place of the photo's (Apple's render of the edit of a live photo; `live_video` where its picture does not move). `media` and `live_video` are written only where they are there; `preset` the last preset of the Photo page applied to it (see Presets of the Photo page), written only where there is one; `raw` how the camera raw that it starts from is developed (see Camera raw) and `lens` its lens corrections (see Lens corrections), each written only where something is set; `layers` its stack of layers, from the bottom to the top, exactly one of them the grade layer (see Layers of photos), written only where it has some; `selection` what is selected of its picture, `{"mask": hash}` (see Selections of photos), and `effects` its effects and detail (see Effects of photos), each written only where there is one; `generated` `true` where its picture holds pixels that a generative model made (the version that Super Resolution makes, see Jobs on photos), written only then. A copy of the look keeps them all |
-| `version` | the place of the current version in `versions`, from 0: the look that the photo shows and that the `photo` level of a grade target names |
+| `version` | the place of the current version in `versions`, from 0: the look that the photo shows and that the `photo` and `layer` levels of a grade target name |
 | `rating` | stars, 0 (unrated) to 5 |
 | `flag` | `none`, `pick` or `reject` |
 | `label` | a colour label, or `null`: `orange`, `apricot`, `yellow`, `lime`, `olive`, `green`, `teal`, `navy`, `blue`, `purple`, `violet`, `pink`, `tan`, `beige`, `brown` or `chocolate`, the sixteen clip colours of Resolve (Reference Manual 20, p. 756). It must be written, as `null` where there is none |
@@ -3831,13 +3831,13 @@ picture, from the bottom up, each layer that is shown as far as its opacity time
 it: a pixel layer laid over what is below it by its blend; an adjustment, a smoothing and a
 beauty layer done to what is below it and mixed into it so; a liquify and a reshape layer
 warping what is below it by its displacement, scaled so. The legs of a shown reshape layer then
-stretch the whole of it (see Beauty of photos). The grade of the version is done to that (none
-where the grade layer is hidden), with its effects (see Effects of photos), and the pixel layers
-above the grade layer are laid over the graded picture, not graded, each by its blend, its mask
-and its opacity. A tile or a set that cannot be read (taken away by hand, or unreadable) is drawn
-as its fill (transparent, showing everything, moving nothing), said once in the log, and
-`viewer.photo` answers `"missing_pixels": true` while such a photo is shown. Thumbnails,
-comparisons, the scopes and exports draw the stack alike.
+stretch the whole of it, and the layers above the grade layer alike (see Beauty of photos). The
+grade of the version is done to that (none where the grade layer is hidden), with its effects
+(see Effects of photos), and the pixel layers above the grade layer are laid over the graded
+picture, not graded, each by its blend, its mask and its opacity. A tile or a set that cannot be
+read (taken away by hand, or unreadable) is drawn as its fill (transparent, showing everything,
+moving nothing), said once in the log, and `viewer.photo` answers `"missing_pixels": true` while
+such a photo is shown. Thumbnails, comparisons, the scopes and exports draw the stack alike.
 
 The bitmaps of a version are of the size of the still that it starts from: `set_version` with
 `media` is refused where the version has a layer that is not the grade layer, or a selection
@@ -4132,9 +4132,10 @@ whether it has a selection. Neither changes the project.
 
 The selections, the removal and Super Resolution by AI, and the analysis of faces and people run
 models with ONNX Runtime in the engine (`crates/infer`), loaded as a library when it is first
-wanted: the runtime of the processor that the app ships (`onnxruntime.dll` beside the engine), or
-that of DirectML for the graphics card, which is downloaded when it is asked for. The device
-wanted is kept for the user, and takes the next start where another runtime is loaded already.
+wanted: the runtime of the processor that the app ships (`onnxruntime/onnxruntime.dll` beside
+the engine), or that of DirectML for the graphics card, which is downloaded when it is asked for.
+The device wanted is kept for the user, and takes the next start where another runtime is loaded
+already.
 The engine starts as ever with no runtime: what needs one says why it cannot run, and `ai.models`
 tells it. The models, and the licence files that go with each, are downloaded when a feature first
 needs them, by the desktop's main process, from the hosts that the registry names, each file
@@ -5407,7 +5408,9 @@ photo that is not there is `missing` `photo`, a current version that is not one 
 `out_of_range` `versions`, a layer that is not there `missing` `layer`, one that is not an
 adjustment layer `out_of_range` `layer_grade`, and a locked one refuses every change of its grade
 (`layer_locked`). The monitor's Highlight and Live Preview, which show a node of the grade of the
-version itself, refuse it (`-32602`, `{"reason": "layer"}`).
+version itself, refuse it (`-32602`, `{"reason": "layer"}`); tracking a window of its grade, a
+`luts.preview` of a `frame` and `window.bind` refuse it as they refuse the grade of a photo (see
+Photos, Refusals).
 
 A **group** is `{id, name, pre, post}` (`pre`/`post` are grades; `name` at most 100
 characters). A clip is in at most one group, named by its `group`; a group that a clip is in

@@ -139,7 +139,14 @@ impl Transform {
                 });
                 Ok(Step::Nothing)
             }
-            PointerKind::Move => self.drag(seen, event),
+            PointerKind::Move => {
+                // While nothing is held the box follows the layer as the pointer goes over it (an
+                // undo moves it); a layer that cannot be read is refused at the next press.
+                if self.grab.is_none() {
+                    let _ = self.refresh(seen);
+                }
+                self.drag(seen, event)
+            }
             PointerKind::Up | PointerKind::Cancel => {
                 let step = self.drag(seen, event)?;
                 let held = self.grab.take().is_some();

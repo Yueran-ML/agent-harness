@@ -983,7 +983,8 @@ pub async fn call(
 #[serde(deny_unknown_fields)]
 struct Select {
     photo: String,
-    shape: Written,
+    /// Read by [`Shape::read`], so that a shape that is none is refused as such (`shape`).
+    shape: Value,
     #[serde(default)]
     mode: Mode,
     #[serde(default)]
@@ -1003,7 +1004,7 @@ async fn select(
     params: Option<&RawValue>,
 ) -> Result<Value, Fault> {
     let asked: Select = rpc::params("photo.select", SELECT_TAKES, params)?;
-    let shape = shape_of(asked.shape)?;
+    let shape = Shape::read(&asked.shape)?;
     let options = Options {
         mode: asked.mode.combine(),
         feather: checked_px("feather", asked.feather)?,

@@ -50,6 +50,7 @@ use columbina_warp::{jacobian, Field};
 use serde::Deserialize;
 use serde_json::Value;
 
+use super::input::Mapping;
 use super::{
     ops, Action, Changed, Commit, Tool, ToolContext, ToolEvent, ToolMarks, ToolRefusal, ToolSpec,
 };
@@ -484,22 +485,6 @@ pub fn finish_stroke(
         Onto::Made => ops::add_layer_json(photo, &made_layer(name, content.clone()), None),
     };
     Ok((vec![op], Leaves::Content(content)))
-}
-
-/// The size of the picture (spec §2: the still's stored size): what the framing of `context`
-/// frames, less the rows that the legs of a shown reshape layer add at the bottom of the upright
-/// picture (a column of the stored picture where its media turns it a quarter).
-fn picture_of(context: &ToolContext<'_>) -> (u32, u32) {
-    let (width, height) = context.framing.stored;
-    if context.legs.is_none() {
-        return (width, height);
-    }
-    let grow = layers::growth(context.look);
-    if context.framing.upright.swaps() {
-        (width.saturating_sub(grow).max(1), height)
-    } else {
-        (width, height.saturating_sub(grow).max(1))
-    }
 }
 
 /// What strokes staged in the pixel store: let go of (unstaged) once nothing holds it any more:
@@ -1305,7 +1290,8 @@ pub struct Seen<'a> {
 impl<'a> Seen<'a> {
     /// What the tool reads of `context`.
     fn of(context: &'a mut ToolContext<'_>) -> Seen<'a> {
-        let picture = picture_of(context);
+        // The still's stored size (spec §2): the framing's, less the rows that the legs add.
+        let picture = Mapping::of(context).picture_size();
         Seen {
             project: context.project,
             store: context.store,

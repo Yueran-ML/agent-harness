@@ -46,6 +46,16 @@
 //! of a clip is a way of developing it: `Half` is [`Demosaic::Superpixel`], `Quarter` and
 //! `Eighth` are that, halved again ([`Developed::halved`]); `Full` is [`Demosaic::Directional`]
 //! while a timeline plays and [`Demosaic::Menon`] for a render and for a photograph.
+//!
+//! # Behind X-Trans
+//!
+//! A mosaic behind the six by six pattern of Fujifilm's X-Trans sensors ([`Cfa::XTrans`]) goes
+//! through the same stages, the black of a site still that of its place in a period of two by
+//! two; its demosaic is one of two ways of the engine's own, on the processor and on the card
+//! alike: [`Demosaic::Superpixel`] is a pixel of each three by three sites, at a third of the
+//! size ([`demosaic::cells`]), and the other two are [`demosaic::xtrans`], at the whole size.
+//! A site read beyond an edge, in the mirror, is of the colour of the site that is read, since
+//! the mirror does not keep a period of six.
 
 #![allow(
     clippy::cast_precision_loss,
@@ -70,5 +80,5 @@ pub use card::Developer;
 pub use colour::{Calibration, CameraColour, Illuminant, Matrix, WORKING};
 pub use develop::{develop, Demosaic, Develop, Highlights, Sensor};
 pub use mosaic::{
-    Area, Cfa, Channel, Developed, Linearization, Mosaic, Plane, RawError, SensorLevels,
+    Area, Cfa, Channel, Developed, Linearization, Mosaic, Plane, RawError, SensorLevels, XTrans,
 };

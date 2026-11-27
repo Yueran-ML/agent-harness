@@ -7,7 +7,8 @@ use thiserror::Error;
 /// Why a mosaic is not developed.
 #[derive(Clone, Debug, PartialEq, Error)]
 pub enum RawError {
-    /// It has not one whole period of its pattern (2 × 2 sites).
+    /// It has not one whole period of its pattern (2 × 2 sites of a Bayer pattern, 6 × 6 of
+    /// X-Trans).
     #[error("a mosaic of {width}×{height} sites has not one period of its pattern")]
     TooSmall {
         /// Its width, in sites.
@@ -81,9 +82,64 @@ impl Channel {
     }
 }
 
-/// The pattern of the filters of a sensor: the colours of its first two sites of its first row
-/// and of its second, which repeat every two sites both ways (a Bayer pattern). They are named
-/// as libav names its formats of them (`bayer_rggb16`).
+/// The pattern of the filters of an X-Trans sensor (of Fujifilm's cameras): the colours of the
+/// 36 sites of its period of six rows of six, row after row from its first site, which repeat
+/// every six sites both ways. Every three by three sites of it, wherever they begin, hold all
+/// three colours ([`XTrans::new`]); those of a third of its period hold two reds, two blues
+/// and five greens.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct XTrans([[Channel; 6]; 6]);
+
+impl XTrans {
+    /// A pattern of six rows of six colours, where every three by three sites of it repeated
+    /// (wherever they begin) hold red, green and blue; none else, since the ways of developing
+    /// it look for each colour within three by three sites.
+    #[must_use]
+    pub fn new(rows: [[Channel; 6]; 6]) -> Option<XTrans> {
+        let pattern = XTrans(rows);
+        for top in 0..6 {
+            for left in 0..6 {
+                let mut seen = [false; 3];
+                for site in 0..9 {
+                    seen[pattern.channel(left + site % 3, top + site / 3).index()] = true;
+                }
+                if seen != [true; 3] {
+                    return None;
+                }
+            }
+        }
+        Some(pattern)
+    }
+
+    /// Its colours, row after row.
+    #[must_use]
+    pub const fn rows(self) -> [[Channel; 6]; 6] {
+        self.0
+    }
+
+    /// The colour of the filter over the site of column `x` and row `y`.
+    #[must_use]
+    pub const fn channel(self, x: usize, y: usize) -> Channel {
+        self.0[y % 6][x % 6]
+    }
+
+    /// The pattern of the mosaic that begins `left` columns and `top` rows into one of this
+    /// pattern.
+    #[must_use]
+    pub fn shifted(self, left: usize, top: usize) -> XTrans {
+        let mut rows = self.0;
+        for (row, colours) in rows.iter_mut().enumerate() {
+            for (column, colour) in colours.iter_mut().enumerate() {
+                *colour = self.channel(column + left, row + top);
+            }
+        }
+        XTrans(rows)
+    }
+}
+
+/// The pattern of the filters of a sensor. Of a Bayer pattern, the colours of its first two
+/// sites of its first row and of its second, which repeat every two sites both ways, named as
+/// libav names its formats of them (`bayer_rggb16`); or an X-Trans pattern of six by six.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Cfa {
     /// Red and green, over green and blue.
@@ -94,13 +150,15 @@ pub enum Cfa {
     Grbg,
     /// Green and blue, over red and green.
     Gbrg,
+    /// An X-Trans pattern, from the first site.
+    XTrans(XTrans),
 }
 
 impl Cfa {
-    /// The four patterns.
+    /// The four Bayer patterns.
     pub const ALL: [Cfa; 4] = [Cfa::Rggb, Cfa::Bggr, Cfa::Grbg, Cfa::Gbrg];
 
-    /// Its name: `rggb`, `bggr`, `grbg` or `gbrg`.
+    /// Its name: `rggb`, `bggr`, `grbg` or `gbrg`; `xtrans` of any X-Trans pattern.
     #[must_use]
     pub const fn name(self) -> &'static str {
         match self {
@@ -108,17 +166,19 @@ impl Cfa {
             Self::Bggr => "bggr",
             Self::Grbg => "grbg",
             Self::Gbrg => "gbrg",
+            Self::XTrans(_) => "xtrans",
         }
     }
 
-    /// The pattern of a name, if it is one.
+    /// The Bayer pattern of a name, if it is one.
     #[must_use]
     pub fn parse(name: &str) -> Option<Cfa> {
         Self::ALL.into_iter().find(|cfa| cfa.name() == name)
     }
 
-    /// The colours of the four sites of its period: the two of the first row, then the two of
-    /// the second ([`Cfa::site`]).
+    /// The colours of the four sites of the period of a Bayer pattern: the two of the first
+    /// row, then the two of the second ([`Cfa::site`]). Of an X-Trans pattern, the four of its
+    /// first two rows and columns, which are not its period.
     #[must_use]
     pub const fn sites(self) -> [Channel; 4] {
         match self {
@@ -126,11 +186,36 @@ impl Cfa {
             Self::Bggr => [Channel::Blue, Channel::Green, Channel::Green, Channel::Red],
             Self::Grbg => [Channel::Green, Channel::Red, Channel::Blue, Channel::Green],
             Self::Gbrg => [Channel::Green, Channel::Blue, Channel::Red, Channel::Green],
+            Self::XTrans(pattern) => [
+                pattern.channel(0, 0),
+                pattern.channel(1, 0),
+                pattern.channel(0, 1),
+                pattern.channel(1, 1),
+            ],
         }
     }
 
-    /// Which of the four sites of a period the site of column `x` and row `y` is: 0 and 1 in
-    /// the even rows, 2 and 3 in the odd ones.
+    /// The sites of its period either way: 2 of a Bayer pattern, 6 of X-Trans.
+    #[must_use]
+    pub const fn period(self) -> u32 {
+        match self {
+            Self::XTrans(_) => 6,
+            Self::Rggb | Self::Bggr | Self::Grbg | Self::Gbrg => 2,
+        }
+    }
+
+    /// The X-Trans pattern that it is, if it is one.
+    #[must_use]
+    pub const fn xtrans(self) -> Option<XTrans> {
+        match self {
+            Self::XTrans(pattern) => Some(pattern),
+            Self::Rggb | Self::Bggr | Self::Grbg | Self::Gbrg => None,
+        }
+    }
+
+    /// Which of the four sites of a period of two by two the site of column `x` and row `y` is:
+    /// 0 and 1 in the even rows, 2 and 3 in the odd ones. The black of a site is kept by it
+    /// ([`SensorLevels::black`]), behind any pattern.
     #[must_use]
     pub const fn site(x: usize, y: usize) -> usize {
         (y & 1) * 2 + (x & 1)
@@ -139,14 +224,20 @@ impl Cfa {
     /// The colour of the filter over the site of column `x` and row `y`.
     #[must_use]
     pub const fn channel(self, x: usize, y: usize) -> Channel {
-        self.sites()[Self::site(x, y)]
+        match self {
+            Self::XTrans(pattern) => pattern.channel(x, y),
+            Self::Rggb | Self::Bggr | Self::Grbg | Self::Gbrg => self.sites()[Self::site(x, y)],
+        }
     }
 
     /// The pattern of the mosaic that begins `left` columns and `top` rows into one of this
-    /// pattern: another where either is odd, as where an area that is cut out of a mosaic
-    /// begins at an odd site.
+    /// pattern: another where either is odd (of X-Trans, where either is not a multiple of
+    /// six), as where an area that is cut out of a mosaic begins at such a site.
     #[must_use]
-    pub const fn shifted(self, left: usize, top: usize) -> Cfa {
+    pub fn shifted(self, left: usize, top: usize) -> Cfa {
+        if let Self::XTrans(pattern) = self {
+            return Self::XTrans(pattern.shifted(left, top));
+        }
         match (self.channel(left, top), self.channel(left + 1, top)) {
             (Channel::Red, _) => Cfa::Rggb,
             (Channel::Blue, _) => Cfa::Bggr,
@@ -180,7 +271,8 @@ impl Mosaic {
     /// [`RawError::TooSmall`], [`RawError::Samples`].
     pub fn check(&self) -> Result<(), RawError> {
         let (width, height) = (self.width, self.height);
-        if width < 2 || height < 2 {
+        let period = self.cfa.period();
+        if width < period || height < period {
             return Err(RawError::TooSmall { width, height });
         }
         if self.samples.len() != width as usize * height as usize {
@@ -323,6 +415,15 @@ impl Plane {
     #[must_use]
     pub fn at(&self, x: isize, y: isize) -> f32 {
         mirrored(&self.values, self.size(), x, y)
+    }
+
+    /// The colour of the site that [`Plane::at`] reads for a column and a row. Behind a Bayer
+    /// pattern it is that of the place itself; behind X-Trans, whose period a mirror does not
+    /// keep, it may be another.
+    #[must_use]
+    pub fn channel_at(&self, x: isize, y: isize) -> Channel {
+        self.cfa
+            .channel(mirror(x, self.width), mirror(y, self.height))
     }
 }
 
@@ -534,5 +635,104 @@ mod tests {
         assert_eq!(picture.rgba(), [0.25, 0.5, 0.75, 1.0, 1.0, 2.0, 4.0, 1.0]);
         picture.transform(&[[0.0, 1.0, 0.0], [2.0, 0.0, 0.0], [1.0, 1.0, 1.0]]);
         assert_eq!(picture.pixels, [[0.5, 0.5, 1.5], [2.0, 2.0, 7.0]]);
+    }
+
+    /// The layout of the X-Trans sensors from a site where a period begins, row after row.
+    fn xtrans() -> XTrans {
+        let letters = ["ggrggb", "ggbggr", "brgrbg", "ggbggr", "ggrggb", "rbgbrg"];
+        let rows: [[Channel; 6]; 6] = letters.map(|row| {
+            let bytes = row.as_bytes();
+            std::array::from_fn(|at| match bytes[at] {
+                b'r' => Channel::Red,
+                b'g' => Channel::Green,
+                _ => Channel::Blue,
+            })
+        });
+        XTrans::new(rows).unwrap()
+    }
+
+    #[test]
+    fn an_xtrans_pattern_repeats_every_six_sites_and_a_third_of_it_holds_two_reds_five_greens_and_two_blues(
+    ) {
+        let pattern = xtrans();
+        let cfa = Cfa::XTrans(pattern);
+        assert_eq!(cfa.period(), 6);
+        assert_eq!(Cfa::Gbrg.period(), 2);
+        assert_eq!(cfa.name(), "xtrans");
+        assert_eq!(cfa.xtrans(), Some(pattern));
+        assert_eq!(Cfa::Rggb.xtrans(), None);
+        assert_eq!(cfa.channel(2, 0), Channel::Red);
+        assert_eq!(cfa.channel(5, 0), Channel::Blue);
+        assert_eq!(cfa.sites(), [Channel::Green; 4]);
+        for (x, y) in [(0, 0), (2, 0), (5, 5), (1, 2), (4, 3)] {
+            assert_eq!(cfa.channel(x + 6, y + 12), cfa.channel(x, y), "{x} {y}");
+        }
+        for (left, top) in [(0, 0), (3, 0), (0, 3), (3, 3)] {
+            let mut counts = [0_u8; 3];
+            for site in 0..9 {
+                counts[cfa.channel(left + site % 3, top + site / 3).index()] += 1;
+            }
+            assert_eq!(counts, [2, 5, 2], "{left} {top}");
+        }
+    }
+
+    #[test]
+    fn an_xtrans_pattern_cut_out_anywhere_is_the_pattern_that_begins_there() {
+        let cfa = Cfa::XTrans(xtrans());
+        assert_eq!(cfa.shifted(0, 0), cfa);
+        assert_eq!(cfa.shifted(6, 12), cfa);
+        assert_ne!(cfa.shifted(3, 0), cfa);
+        for (left, top) in [(1, 0), (0, 1), (5, 4), (7, 13), (3, 3)] {
+            let moved = cfa.shifted(left, top);
+            for y in 0..6 {
+                for x in 0..6 {
+                    assert_eq!(moved.channel(x, y), cfa.channel(x + left, y + top));
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn six_by_six_colours_without_all_three_in_any_three_by_three_are_no_xtrans_pattern() {
+        assert_eq!(XTrans::new([[Channel::Green; 6]; 6]), None);
+        let mut rows = xtrans().rows();
+        // The blues of the first three rows and columns made green: those nine sites have none.
+        rows[1][2] = Channel::Green;
+        rows[2][0] = Channel::Green;
+        assert_eq!(XTrans::new(rows), None);
+        assert_eq!(XTrans::new(xtrans().rows()), Some(xtrans()));
+    }
+
+    #[test]
+    fn a_mosaic_behind_xtrans_has_a_period_of_six_by_six_sites_at_least() {
+        let mosaic = |width, height| Mosaic {
+            width,
+            height,
+            cfa: Cfa::XTrans(xtrans()),
+            bits: 14,
+            samples: vec![0; width as usize * height as usize],
+        };
+        assert_eq!(mosaic(6, 6).check(), Ok(()));
+        assert_eq!(
+            mosaic(5, 8).check(),
+            Err(RawError::TooSmall {
+                width: 5,
+                height: 8
+            })
+        );
+    }
+
+    #[test]
+    fn the_colour_of_a_site_read_in_a_mirror_is_that_of_the_site_that_is_read() {
+        let plane = Plane {
+            width: 7,
+            height: 7,
+            cfa: Cfa::XTrans(xtrans()),
+            values: vec![0.0; 49],
+        };
+        // Column −1 is column 1, row 7 is row 5.
+        assert_eq!(plane.channel_at(-1, 0), plane.channel(1, 0));
+        assert_eq!(plane.channel_at(2, 7), plane.channel(2, 5));
+        assert_eq!(plane.channel_at(3, 4), plane.channel(3, 4));
     }
 }

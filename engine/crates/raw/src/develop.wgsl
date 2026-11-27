@@ -4,7 +4,8 @@
 //
 // A site beyond an edge is read as in a mirror laid on the outer row or column (`mirror`), as
 // on the processor; the sums that decide the direction of Menon's demosaicing take what is
-// beyond an edge as nothing (`work_within`), as there.
+// beyond an edge as nothing (`work_within`), as there. Behind X-Trans, whose period a mirror
+// does not keep, a site so read is of the colour of the site that is read (`channel_at`).
 
 struct Develop {
     // The black of the four sites of the period of the mosaic, counted from its first site.
@@ -21,8 +22,12 @@ struct Develop {
     // The first column and the first row of the area in the mosaic, and whether the
     // highlights are recovered (1) or cut (0).
     area: vec4<u32>,
-    // The width and the height of the plane (of the area).
+    // The width and the height of the plane (of the area), and whether it is behind X-Trans
+    // (1) or a Bayer pattern (0).
     size: vec4<u32>,
+    // Behind X-Trans, the colours of the 36 sites of the pattern of the plane, row after row,
+    // two bits a site from the lowest, sixteen sites a word.
+    xtrans: vec4<u32>,
 }
 
 @group(0) @binding(0) var<uniform> params: Develop;
@@ -61,9 +66,19 @@ fn mirrored(at: vec2<i32>) -> vec2<i32> {
     return vec2<i32>(mirror(at.x, i32(params.size.x)), mirror(at.y, i32(params.size.y)));
 }
 
-// The colour of the filter over a site of the plane: 0 red, 1 green, 2 blue.
+// The colour of the filter over a site of the plane, which is within it: 0 red, 1 green,
+// 2 blue.
 fn channel(at: vec2<i32>) -> u32 {
+    if (params.size.z == 1u) {
+        let site = u32(at.y % 6) * 6u + u32(at.x % 6);
+        return (params.xtrans[site / 16u] >> ((site % 16u) * 2u)) & 3u;
+    }
     return params.sites[u32(at.y & 1) * 2u + u32(at.x & 1)];
+}
+
+// The colour of the site that `plane_at` reads for a place, which may be beyond the edges.
+fn channel_at(at: vec2<i32>) -> u32 {
+    return channel(mirrored(at));
 }
 
 // The linear value of a site of the plane, which is within it: black 0, white 1 and no more.
@@ -373,4 +388,143 @@ fn fs_refine_others(@builtin(position) position: vec4<f32>) -> @location(0) vec4
         return to_working(vec3<f32>(colours.b + mean, colours.g, colours.b));
     }
     return to_working(vec3<f32>(colours.r, colours.g, colours.r - mean));
+}
+
+// ---------------------------------------------------------------------------------------------
+// Behind X-Trans: `demosaic::cells` and `demosaic::xtrans`, step for step.
+
+// The least change of a direction and the least difference of green, in their weights.
+const EVEN: f32 = 1e-4;
+
+// `xtrans::cells`, and the matrix: the target is a third of the plane.
+@fragment
+fn fs_xtrans_cells(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
+    let first = vec2<i32>(position.xy) * 3;
+    var sums = array<f32, 3>(0.0, 0.0, 0.0);
+    var counts = array<f32, 3>(0.0, 0.0, 0.0);
+    for (var site = 0; site < 9; site++) {
+        let at = first + vec2<i32>(site % 3, site / 3);
+        let kind = channel(at);
+        sums[kind] += textureLoad(plane, at, 0).r;
+        counts[kind] += 1.0;
+    }
+    return to_working(vec3<f32>(
+        sums[0] / max(counts[0], 1.0),
+        sums[1] / max(counts[1], 1.0),
+        sums[2] / max(counts[2], 1.0),
+    ));
+}
+
+// `xtrans::nearest`: the nearest green along a step from a site, its value in x and its steps
+// in y; no steps (0) where there is none within three.
+fn nearest_green(at: vec2<i32>, toward: vec2<i32>) -> vec2<f32> {
+    for (var steps = 1; steps <= 3; steps++) {
+        let along = at + toward * steps;
+        if (channel_at(along) == 1u) {
+            return vec2<f32>(plane_at(along), f32(steps));
+        }
+    }
+    return vec2<f32>(0.0, 0.0);
+}
+
+// `xtrans::texture`, as `xtrans_texture`: the mean of the differences between the neighbouring sites along a step
+// that are of one colour, both within two sites of a site.
+fn xtrans_texture(at: vec2<i32>, toward: vec2<i32>) -> f32 {
+    var sum = 0.0;
+    var count = 0.0;
+    for (var down = -2; down <= 2; down++) {
+        for (var across = -2; across <= 2; across++) {
+            let one = at + vec2<i32>(across, down);
+            let two = one + toward;
+            if (abs(two.x - at.x) > 2 || abs(two.y - at.y) > 2) {
+                continue;
+            }
+            if (channel_at(one) == channel_at(two)) {
+                sum += abs(plane_at(one) - plane_at(two));
+                count += 1.0;
+            }
+        }
+    }
+    if (count > 0.0) {
+        return sum / count;
+    }
+    return 0.0;
+}
+
+// The estimate of green along a direction, times its weight, in x, and its weight in y; none
+// (0) where a way of it has no green.
+fn green_toward(at: vec2<i32>, toward: vec2<i32>) -> vec2<f32> {
+    let ahead = nearest_green(at, toward);
+    let behind = nearest_green(at, -toward);
+    if (ahead.y == 0.0 || behind.y == 0.0) {
+        return vec2<f32>(0.0, 0.0);
+    }
+    let estimate = (ahead.x * behind.y + behind.x * ahead.y) / (ahead.y + behind.y);
+    let apart = EVEN + (abs(ahead.x - behind.x) + xtrans_texture(at, toward));
+    let weight = 1.0 / (apart * apart);
+    return vec2<f32>(weight * estimate, weight);
+}
+
+// `xtrans::green`, in the red of the target.
+@fragment
+fn fs_xtrans_green(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
+    let at = vec2<i32>(position.xy);
+    let own = textureLoad(plane, at, 0).r;
+    if (channel(at) == 1u) {
+        return vec4<f32>(own, 0.0, 0.0, 1.0);
+    }
+    let across = green_toward(at, vec2<i32>(1, 0));
+    let down = green_toward(at, vec2<i32>(0, 1));
+    let falling = green_toward(at, vec2<i32>(1, 1));
+    let rising = green_toward(at, vec2<i32>(1, -1));
+    let sum = across.x + down.x + falling.x + rising.x;
+    let weights = across.y + down.y + falling.y + rising.y;
+    var green = own;
+    if (weights > 0.0) {
+        green = sum / weights;
+    }
+    return vec4<f32>(green, 0.0, 0.0, 1.0);
+}
+
+// `xtrans::above`: what a colour is above the green of `fs_xtrans_green` about a site, weighed.
+fn xtrans_above(at: vec2<i32>, wanted: u32) -> f32 {
+    let here = textureLoad(work, at, 0).r;
+    var sum = 0.0;
+    var weights = 0.0;
+    for (var down = -2; down <= 2; down++) {
+        for (var across = -2; across <= 2; across++) {
+            let place = mirrored(at + vec2<i32>(across, down));
+            if (channel(place) != wanted) {
+                continue;
+            }
+            let green = textureLoad(work, place, 0).r;
+            let apart = EVEN + abs(green - here);
+            let near = f32(1 + across * across + down * down);
+            let weight = 1.0 / (near * apart * apart);
+            sum += weight * (textureLoad(plane, place, 0).r - green);
+            weights += weight;
+        }
+    }
+    if (weights > 0.0) {
+        return sum / weights;
+    }
+    return 0.0;
+}
+
+// `demosaic::xtrans`, from the plane and the green of `fs_xtrans_green`, and the matrix.
+@fragment
+fn fs_xtrans(@builtin(position) position: vec4<f32>) -> @location(0) vec4<f32> {
+    let at = vec2<i32>(position.xy);
+    let own = textureLoad(plane, at, 0).r;
+    let green = textureLoad(work, at, 0).r;
+    let kind = channel(at);
+    var red = own;
+    var blue = own;
+    if (kind != 0u) {
+        red = green + xtrans_above(at, 0u);
+    }
+    if (kind != 2u) {
+        blue = green + xtrans_above(at, 2u);
+    }
+    return to_working(vec3<f32>(red, green, blue));
 }

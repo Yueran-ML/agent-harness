@@ -439,9 +439,12 @@ pub(crate) struct Shadow {
 
 /// The [`Shadow`] of `layers`, what the timeline of `indexed` shows at `frame`. A layer of media
 /// is of the size of its media as it is shown upright; one cut from another timeline of the
-/// size of that timeline; a title, a colour and what comes out of a composition of the size of
-/// the canvas, as the monitor tells them where it draws them. Each is as exact as the frame,
-/// which is drawn to the bit: it may be edited where its clip is found.
+/// size of that timeline; a title and a colour of the size of the canvas: whether it comes out
+/// of a composition or not (whose pictures are of the size of the source of its clip), as the
+/// monitor tells them where it draws them (`crate::presentation::layers`, by the source of the
+/// clip), and so a clip drawn through an intermediate picture of its source (RC16) as one drawn
+/// directly. Each is as exact as the frame, which is drawn to the bit: it may be edited where
+/// its clip is found.
 pub(crate) fn shadow(indexed: &resolve::Snapshot, frame: i64, layers: &[resolve::Layer]) -> Shadow {
     let project = indexed.project();
     let timeline = indexed.timeline();
@@ -458,13 +461,13 @@ pub(crate) fn shadow(indexed: &resolve::Snapshot, frame: i64, layers: &[resolve:
     for layer in layers {
         let clip = indexed.clip(&layer.clip);
         let clock = clip.map(|clip| KeyClock::of(clip, project, timeline.rate));
-        let shown = match (&layer.content, &layer.fusion) {
-            (resolve::Content::Nested(nested), None) => nested.size,
-            (resolve::Content::Media { .. }, None) => clip
+        let shown = match &layer.content {
+            resolve::Content::Nested(nested) => nested.size,
+            resolve::Content::Media { .. } => clip
                 .and_then(|clip| footage(project, clip))
                 .and_then(|found| found.picture)
                 .map_or(canvas, |picture| picture.size),
-            _ => canvas,
+            resolve::Content::Title { .. } | resolve::Content::Color { .. } => canvas,
         };
         let sized = Ready {
             width: 0,

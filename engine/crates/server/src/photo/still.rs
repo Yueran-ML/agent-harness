@@ -402,6 +402,10 @@ struct Kept {
     clock: u64,
     entries: Vec<Entry>,
     negatives: Vec<Held>,
+    /// The pixel store of the project whose photos are drawn, which every drawer made with the
+    /// library reads the layers of their versions from ([`Library::use_pixels`]): none where it
+    /// was given none, as in the tests.
+    pixels: Option<Arc<columbina_pixels::Store>>,
     /// How many pictures were kept, for the tests.
     #[cfg(test)]
     decoded: u64,
@@ -556,6 +560,19 @@ impl Library {
 
     fn kept(&self) -> std::sync::MutexGuard<'_, Kept> {
         self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Read the layers of the versions of photos from `pixels`, the pixel store of their
+    /// project: every drawer made with this library from now on reads them there (photo spec
+    /// §5). The engine gives it its store as it opens the project.
+    pub fn use_pixels(&self, pixels: Arc<columbina_pixels::Store>) {
+        self.kept().pixels = Some(pixels);
+    }
+
+    /// The pixel store that it was given ([`Library::use_pixels`]), if any.
+    #[must_use]
+    pub fn pixels(&self) -> Option<Arc<columbina_pixels::Store>> {
+        self.kept().pixels.clone()
     }
 
     /// The picture of `media` as its file is now, whole and as its file says, and what its file

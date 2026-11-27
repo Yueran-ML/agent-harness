@@ -66,8 +66,8 @@ export function useWindows({ bridge = null, session, revision, timeline, target,
     : windows.find(each => each.shape.kind === 'circular' && each.id !== unconfirmed)
       ?? windows.find(each => supported(each) && each.id !== unconfirmed)) ?? null;
   // A photo's grade has no timeline: its windows are changed by the numbers of the palette alone, as the engine draws no
-  // on-screen controls of them (`photo_not_drawn`), so nothing is bound to the viewer.
-  const photo = target?.level === 'photo';
+  // on-screen controls of them (`photo_not_drawn`), so nothing is bound to the viewer. So too of the grade of an adjustment layer.
+  const photo = target?.level === 'photo' || target?.level === 'layer';
   const enabled = !!target && (!!timeline || photo) && node?.kind === 'corrector' && node.enabled && !node.locked;
   const now = useRef({ identity, object, revision, session, timeline, target, clip, node, realNode, editing, enabled, windows, selected });
   now.current = { identity, object, revision, session, timeline, target, clip, node, realNode, editing, enabled, windows, selected };

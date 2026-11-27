@@ -362,6 +362,14 @@ export function createMockEngine(): EngineBridge {
           const presets = Array.isArray(params.presets) ? params.presets.map(String) : [];
           return ok({ thumbnails: presets.map(preset => ({ preset, error: noPhoto(String(params.photo)) })) });
         }
+        // The tools, selections, layers, jobs and analyses of photos and the AI models: the replay draws no photo, keeps no pixels and
+        // runs no model, so it answers as an engine without them does: no tool is bound, and the rest is refused (reason `mock`).
+        case 'photo.tool':
+          return ok({ binding: null, kind: null });
+        case 'photo.tool.set': case 'photo.tool.action': case 'photo.select': case 'photo.selection.copy': case 'photo.empty':
+        case 'photo.job': case 'photo.job.cancel': case 'photo.analysis': case 'photo.layer_thumbnails':
+        case 'ai.models': case 'ai.configure': case 'ai.remove': case 'ai.verify':
+          return { ok: false, error: { code: -32601, message: `the replay has no ${method}`, data: { reason: 'mock' } } };
         // The render queue and the render presets are the replay's own (`studio/deliver/mockDeliver.ts`): it lists one preset of each
         // group of the studio's and those that the user saves, applies them, and works out the name of a job, for the Deliver page and
         // for the row of presets of Quick Export alike.

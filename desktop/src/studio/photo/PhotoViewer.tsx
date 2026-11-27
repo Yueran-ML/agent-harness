@@ -26,11 +26,12 @@ const beforeOf = (value: string): PhotoBefore => (value === 'original' ? 'origin
  * no view (a browser) or the engine cannot draw the photo, its thumbnail as the engine draws it is shown instead, or the still of
  * its file, and the page says why. Its bar turns the crop tool on and off (R), whose panel is shown over the view while it is on,
  * and compares the photo with its own file or another version (`\`); it says quietly where the picture shown is a draft and which
- * LUTs it lacks.
+ * LUTs it lacks. While a photo is edited the tools of the page have their bar at the left of the view and their options above it,
+ * and it says where some pixels of the photo's layers cannot be read, which the engine draws empty.
  */
 export function PhotoViewer({
   bridge, native, photo, name, shown, active, notice, onRetry, fallback, empty, onFit, onActualSize, cropping, onCrop, cropPanel, comparing,
-  onCompare, status,
+  onCompare, status, toolBar = null, toolOptions = null,
 }: {
   bridge: ViewBridge; native: boolean;
   photo: Photo | null;
@@ -49,12 +50,19 @@ export function PhotoViewer({
   /** The panel of the crop tool, while it is on. */
   cropPanel: ReactNode;
   comparing: Comparing; onCompare: (comparing: Comparing) => void;
-  /** Whether the picture shown is a draft, and the LUTs that it lacks, as the engine last said. */
-  status: { draft: boolean; missing: MissingLut[] } | null;
+  /**
+   * Whether the picture shown is a draft, the LUTs that it lacks, and whether some pixels of its layers cannot be read (and are
+   * drawn empty), as the engine last said.
+   */
+  status: { draft: boolean; missing: MissingLut[]; missingPixels?: boolean } | null;
+  /** The tool bar, at the left of the view, and the options of the tool, above it, while the photo is edited. */
+  toolBar?: ReactNode;
+  toolOptions?: ReactNode;
 }) {
   const words = useWords();
   const labels = words.label.studio.photoPage;
   const said = words.hint.studio.photoPage;
+  const toolHints = words.hint.studio.photoTools;
   if (photo === null) {
     return <div className="photo-viewer" data-test="photo-viewer"><p className="caption photo-empty" data-test="viewer-empty">{empty}</p></div>;
   }
@@ -104,11 +112,19 @@ export function PhotoViewer({
       {`${answer.width} × ${answer.height}`}
     </span>}
   </div>;
-  return <div className="photo-viewer" data-test="photo-viewer" data-drawn={native && !failed ? '' : undefined} data-cropping={cropping || undefined}>
+  const drawn = native && !failed;
+  return <div className="photo-viewer" data-test="photo-viewer" data-drawn={drawn ? '' : undefined} data-cropping={cropping || undefined}>
     {tools}
+    {drawn && toolOptions}
+    {drawn && status?.missingPixels === true && <p className="caption photo-viewer-pixels" role="status" data-test="viewer-missing-pixels">
+      {toolHints["Some pixels of this photo's layers cannot be read: they are drawn empty."]}
+    </p>}
     {cropPanel}
-    {native && !failed
-      ? <Viewer bridge={bridge} native={native} monitor="timeline" active={active} notice={notice} onRetry={onRetry} />
+    {drawn
+      ? <div className="photo-viewer-body">
+        {toolBar}
+        <Viewer bridge={bridge} native={native} monitor="timeline" active={active} notice={notice} onRetry={onRetry} />
+      </div>
       : <>
         <PhotoPicture request={fallback} alt={name} className="photo-viewer-picture" iconSize={40} />
         {failed && <p className="caption photo-viewer-note" role="status" data-test="viewer-note" title={failure ?? undefined}>{said.notDrawn}</p>}

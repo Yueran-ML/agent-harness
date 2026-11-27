@@ -10,17 +10,22 @@
 //! - **Drawn from the cache.** A layer that comes out of a composition, of a clip that the cache
 //!   keeps, whose frame has an entry, is drawn from the entry (`columbina_compose::Source::Ready`):
 //!   its source is neither read ahead nor decoded. The cache keeps the clips of picture that have
-//!   a composition or a stabilizer, whose scale does not move (the size that a composition is
-//!   drawn at follows it, and is in the key: [`Table::of`]), of media that is not camera raw
-//!   (whose settings in force are not in the keys yet); and a layer is drawn from an entry only
-//!   where the entry is of the size that the layer draws its composition at in this frame.
+//!   a composition or a stabilizer, or that are drawn through an intermediate picture of their
+//!   source (RC16, `columbina_model::render_cache::held`: Optical Flow and camera raw), whose
+//!   scale does not move (the size that a composition is drawn at follows it, and is in the key:
+//!   [`Table::of`]); of camera raw, the settings in force and the whole size are in the keys too;
+//!   and a layer is drawn from an entry only where the entry is of the size that the layer draws
+//!   its composition at in this frame.
 //! - **Read ahead.** The entries of the frames about to be shown are read into memory by a thread
 //!   of their own ([`HELD`] of them at most).
 //! - **Written.** When playback stops, the frame shown, drawn exactly and of originals alone,
 //!   gives back the pictures of the compositions of the layers that the mode of the cache keeps
 //!   ([`kept_as`]), and a thread of its own waits for the card and writes them into the store,
 //!   within its room. The monitor waits for none of it: a frame given back while the writer is
-//!   busy is let go.
+//!   busy is let go. Of camera raw it gives back nothing: the monitor develops it at the tier
+//!   that it shows, never at the whole size and at its best as a render does, and the entries of
+//!   camera raw, whose keys say the whole size, are written by the renderer in the background
+//!   alone (`crate::cache_render`), which develops it as an export does.
 //!
 //! The mode and the marks are the project's (RC5 puts them in the model): they are read here
 //! through [`Marks`], which reads none ([`Unmarked`]: no mode, nothing written) until RC5 gives
@@ -49,7 +54,8 @@ use columbina_compose::fusion::drawn_size;
 use columbina_compose::{Gpu, Read as Given, Reading, Ready};
 use columbina_lut::Roots;
 use columbina_model::grade::Param;
-use columbina_model::project::{Clip, Id, Project, Source as ClipSource, TrackKind};
+use columbina_model::project::{Clip, Id, Media, Project, TrackKind};
+use columbina_model::render_cache::held_with;
 use serde::Serialize;
 use serde_json::{json, Value};
 
@@ -251,11 +257,12 @@ pub(crate) enum Lookup {
 }
 
 /// Of a clip that the cache keeps, the size of its composition and the size that it is drawn
-/// at.
+/// at, and whether a source of camera raw develops it (with the settings in force in its key).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Kept {
     nominal: (u32, u32),
     drawn: (u32, u32),
+    raw: bool,
 }
 
 /// What the table of keys is made for.
@@ -328,6 +335,17 @@ fn luts_of(project: &Project, roots: &Roots) -> BTreeMap<String, String> {
         .collect()
 }
 
+/// The settings of camera raw in force of `clip` of `project`, cut from `media`, as they are
+/// written: what the source of camera raw that reads its file now develops it with (of the clip,
+/// over those of the media, over those of the project for that source). None of a clip of media
+/// that no such source reads, or whose source cannot be used, and of a clip of no media.
+fn raw_in_force(project: &Project, clip: &Clip, media: Option<&Media>) -> Option<Value> {
+    let media = media?;
+    let source = crate::raw_frames::source_of(media)?.ok()?;
+    let settings = columbina_model::raw::in_force(project, media, Some(clip), source.id());
+    serde_json::to_value(settings).ok()
+}
+
 /// The keys of a timeline of a revision of a project, and the clips of it that the cache keeps.
 pub(crate) struct Table {
     revision: u64,
@@ -351,23 +369,24 @@ impl Table {
             ..Outside::default()
         };
         let mut kept = HashMap::new();
+        let media: HashMap<&str, &Media> = project
+            .media
+            .iter()
+            .map(|found| (found.id.as_str(), &**found))
+            .collect();
         let clips = timeline
             .tracks
             .iter()
             .filter(|track| track.kind == TrackKind::Video)
             .flat_map(|track| &track.clips);
         for clip in clips {
-            if clip.fusion.is_none() && clip.stabilize.is_none() {
+            let of = clip.media().and_then(|id| media.get(id.as_str())).copied();
+            // A clip of Optical Flow or of camera raw without a composition is drawn through an
+            // intermediate picture of its source where the cache may keep it (RC16), which is
+            // kept as what comes out of a composition is.
+            let held = of.is_some_and(|found| held_with(project.cache, clip, found));
+            if clip.fusion.is_none() && clip.stabilize.is_none() && !held {
                 continue;
-            }
-            if let ClipSource::Media { media, .. } = &clip.source {
-                let raw = project
-                    .media
-                    .iter()
-                    .any(|found| found.id == *media && found.read_by.is_some());
-                if raw {
-                    continue;
-                }
             }
             let Param::Fixed(scale) = &clip.transform.scale else {
                 continue;
@@ -376,14 +395,25 @@ impl Table {
             let Some(drawn) = drawn_size(nominal, canvas, *scale, job.most) else {
                 continue;
             };
+            let raw = raw_in_force(project, clip, of);
+            kept.insert(
+                clip.id.clone(),
+                Kept {
+                    nominal,
+                    drawn,
+                    raw: raw.is_some(),
+                },
+            );
+            // Of camera raw, what it is developed with, and at the whole size, which is what
+            // the cache is made of.
             outside.clips.insert(
                 clip.id.clone(),
                 Beside {
+                    tier: 0,
+                    raw,
                     drawn: Some(drawn),
-                    ..Beside::default()
                 },
             );
-            kept.insert(clip.id.clone(), Kept { nominal, drawn });
         }
         let keys = Keys::of_memo(project, timeline, job.engine, &outside, memo);
         let spans = span::Spans::of(project, timeline, &keys);
@@ -736,9 +766,15 @@ impl Side {
 
     /// As what kind of entry the source side of `clip` of `project`, which `table` keeps, is
     /// written: as the mode and its mark say ([`kept_as`]), and in Smart mode, of a clip left
-    /// Auto, only where Smart's rule finds it heavy (`crate::cache_render::smart`).
+    /// Auto, only where Smart's rule finds it heavy (`crate::cache_render::smart`). Never of a
+    /// clip of camera raw, which the monitor develops at the tier that it shows and not at its
+    /// best: those entries are of the whole size, as their keys say, and the renderer in the
+    /// background writes them.
     pub(crate) fn wanted(&self, table: &Table, project: &Project, clip: &Clip) -> Option<Kind> {
         let on = self.on.as_ref()?;
+        if table.kept.get(&clip.id).is_some_and(|kept| kept.raw) {
+            return None;
+        }
         let marks = &*on.cache.marks;
         let (mode, mark) = (marks.mode(project), marks.mark(project, clip));
         let kind = kept_as(mode, mark, marks.compositions_in_user_mode(project))?;
@@ -1163,5 +1199,133 @@ mod tests {
         assert_eq!(marks.mode(&project), Mode::None);
         assert!(marks.compositions_in_user_mode(&project));
         assert_eq!(marks.format(&project), Format::Lossless);
+    }
+
+    /// A volume that has room.
+    struct Roomy;
+
+    impl Volume for Roomy {
+        fn free_bytes(&self, _dir: &std::path::Path) -> std::io::Result<u64> {
+            Ok(u64::MAX / 4)
+        }
+    }
+
+    /// The sample, its clip c1 retimed by Optical Flow, and over it, on V2, c3: of m2, media of
+    /// `CinemaDNG` that `LibRaw` develops, as its codec says (its file is never read here). The
+    /// cache of the project is as it is at first, in Smart mode, and no clip is marked.
+    fn routed() -> Project {
+        use columbina_model::project::Track;
+        let mut project = Project::sample();
+        project.timelines[0].tracks[0].clips[0].retime_process =
+            columbina_model::retime::RetimeProcess::OpticalFlow;
+        let mut dng = Media::clone(&project.media[0]);
+        dng.id = "m2".into();
+        dng.path = "C:/media/A001/A001_000001.dng".into();
+        if let Some(video) = dng.facts.video.as_mut() {
+            video.codec = columbina_media::cinema_dng::CODEC.into();
+        }
+        dng.read_by = Some(columbina_media::cinema_dng::ID.into());
+        project.media.push(dng.into());
+        let start = columbina_model::Time {
+            ticks: 0,
+            scale: 15360,
+        };
+        let raw = Clip::of_media("c3", "m2", start, 0, 50);
+        project.timelines[0].tracks.push(
+            Track::new("V2", TrackKind::Video)
+                .with_clips(vec![raw])
+                .into(),
+        );
+        project
+    }
+
+    /// The table of the keys of the first timeline of `project`, as a software adapter draws it.
+    fn table_of(project: &Project) -> Table {
+        let roots = Roots {
+            project: None,
+            library: Vec::new(),
+        };
+        Table::of_timeline(
+            &Arc::new(project.clone()),
+            0,
+            (Engine::of_this_build(true), 8192),
+            &roots,
+            &mut Memo::default(),
+        )
+        .expect("the timeline is there")
+    }
+
+    /// The clips that `table` keeps, in their order.
+    fn kept_of(table: &Table) -> Vec<&str> {
+        let mut kept: Vec<&str> = table.kept().collect();
+        kept.sort_unstable();
+        kept
+    }
+
+    #[test]
+    fn a_clip_of_optical_flow_or_of_camera_raw_is_kept_where_it_is_held_and_not_otherwise() {
+        let project = routed();
+        let table = table_of(&project);
+        assert_eq!(kept_of(&table), ["c1", "c3"]);
+        // Of camera raw that a source develops, by its codec; and not of the media of c1.
+        assert_eq!(table.kept.get("c3").map(|kept| kept.raw), Some(true));
+        assert_eq!(table.kept.get("c1").map(|kept| kept.raw), Some(false));
+        // With the cache off neither is drawn through an intermediate picture, nor kept.
+        let mut off = project.clone();
+        off.cache.mode = columbina_model::render_cache::CacheMode::Off;
+        assert_eq!(kept_of(&table_of(&off)), [] as [&str; 0]);
+        // In User mode, the one marked On.
+        let mut user = project;
+        user.cache.mode = columbina_model::render_cache::CacheMode::User;
+        user.timelines[0].tracks[0].clips[0].cache.fusion_output =
+            columbina_model::render_cache::Mark::On;
+        assert_eq!(kept_of(&table_of(&user)), ["c1"]);
+    }
+
+    #[test]
+    fn the_settings_of_camera_raw_in_force_are_in_the_keys_of_its_clip_and_of_no_other() {
+        use columbina_model::raw::{CameraRaw, RawValue};
+        let exposed = || {
+            CameraRaw(BTreeMap::from([(
+                "exposure".to_owned(),
+                RawValue::Number(1.0),
+            )]))
+        };
+        let project = routed();
+        let key = |project: &Project, clip: &str| table_of(project).keys().clip_frame(clip, 5);
+        let mut set = project.clone();
+        set.raw
+            .insert(columbina_media::cinema_dng::ID.to_owned(), exposed());
+        assert_ne!(key(&set, "c3"), key(&project, "c3"));
+        assert_eq!(key(&set, "c1"), key(&project, "c1"));
+        // What the project sets for another source is not in force.
+        let mut other = project.clone();
+        other.raw.insert("blackmagic-raw".to_owned(), exposed());
+        assert_eq!(key(&other, "c3"), key(&project, "c3"));
+    }
+
+    #[test]
+    fn the_monitor_writes_no_picture_of_camera_raw_and_those_of_optical_flow_as_the_mode_says() {
+        let dir = tempfile::tempdir().unwrap();
+        let opened = Store::open(dir.path(), columbina_cache::Budget::default()).unwrap();
+        let mut side = Side::default();
+        side.attach(Some(Cache {
+            store: Arc::new(Mutex::new(opened)),
+            marks: Arc::new(crate::cache_room::ProjectMarks),
+            volume: Arc::new(Roomy),
+            hub: None,
+        }));
+        let project = routed();
+        let table = table_of(&project);
+        let clip = |id: &str| {
+            columbina_model::raw::clip_of(&project, id)
+                .expect("the clip is there")
+                .clone()
+        };
+        assert_eq!(
+            side.wanted(&table, &project, &clip("c1")),
+            Some(Kind::Smart)
+        );
+        assert_eq!(side.wanted(&table, &project, &clip("c3")), None);
     }
 }

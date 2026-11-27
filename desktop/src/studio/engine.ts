@@ -2106,6 +2106,8 @@ export interface ViewerPhoto {
   uncropped?: boolean;
   /** Shown compared with a look before it: the view then shows a picture of its own size. */
   compare?: PhotoCompare;
+  /** Some pixels that the layers of the version shown name cannot be read (missing or of another kind): they are drawn empty. */
+  missing_pixels?: true;
 }
 
 /** What a photo is compared with: its own file as it is (no grade, no frame), or one of its versions by its place. */
@@ -3130,6 +3132,26 @@ export interface PageMethods {
   'automation.join': { lanes: number; at: Time | null };
   'automation.fill': { lanes: number };
   'automation.copy': { lanes: { of: LanesOf; path: string; points?: LanePoint[]; value?: number }[] };
+  // The tools of the Photo page, bound by this connection on the photo that the timeline monitor shows; the selections and empty
+  // sets of a photo, its jobs, its analysis and the thumbnails of its layers (PROTOCOL.md, "Tools on photos", "Selections of
+  // photos", "Jobs on photos", "Beauty of photos", "Layers of photos"): photos, layers, sets and jobs by their ids, and no file.
+  'photo.tool': import('./photoEngine').PhotoToolBound;
+  'photo.tool.set': Record<string, never>;
+  'photo.tool.action': { phase: import('./photoEngine').ToolPhase };
+  'photo.select': import('./photoEngine').PhotoSelected;
+  'photo.selection.copy': import('./photoEngine').PhotoSelectionCopied;
+  'photo.empty': import('./photoEngine').PhotoEmptySet;
+  'photo.job': import('./photoEngine').PhotoJobAsked;
+  'photo.job.cancel': Record<string, never>;
+  'photo.analysis': import('./photoEngine').PhotoAnalysis;
+  'photo.layer_thumbnails': import('./photoEngine').LayerThumbnails;
+  // The runtime of inference and the AI models (PROTOCOL.md, "Inference"): what is installed and loaded, the device wanted, a model
+  // removed, or checked once the main process has put a download in place. A model of a file chosen in the dialog of the system is
+  // imported by the main process alone (`ai.import`).
+  'ai.models': import('./photoEngine').AiModels;
+  'ai.configure': import('./photoEngine').AiConfigured;
+  'ai.remove': import('./photoEngine').AiModelStood;
+  'ai.verify': import('./photoEngine').AiModelStood;
 }
 export type PageMethod = keyof PageMethods;
 
@@ -3171,6 +3193,13 @@ export interface EngineNotifications {
   'automation.written': AutomationWritten;
   'audio.analysis': AudioAnalysis;
   'sync.analysis': SyncAnalysis;
+  /** The tool that this connection bound on a photo: its phase, why it was refused or let go, and the job that it started. */
+  'photo.tool.state': import('./photoEngine').PhotoToolState;
+  /** How far a job on a photo that this connection asked for has come, and how it ended. */
+  'photo.job.progress': import('./photoEngine').PhotoJobProgress;
+  'photo.job.finished': import('./photoEngine').PhotoJobFinished;
+  /** What is installed of the runtime of inference and of the AI models changed: ask `ai.models` again. */
+  'ai.changed': import('./photoEngine').AiChanged;
 }
 export type EngineNotification = keyof EngineNotifications;
 
@@ -3470,6 +3499,11 @@ export interface ViewPointer {
   shift: boolean;
   ctrl: boolean;
   alt: boolean;
+  /**
+   * A pen's (or a touch's, of pressure 1) where one points: its pressure 0..1, its tilt in degrees, whether its eraser end is used and
+   * its barrel button held. None of a mouse; left out by an engine of before pens.
+   */
+  pen?: { pressure: number; tilt: [x: number, y: number]; eraser: boolean; barrel: boolean } | null;
 }
 
 /** What a dot of an overlay marks, which says how the view draws it: a place at one frame, a key, the key being dragged, the place at the playhead. */

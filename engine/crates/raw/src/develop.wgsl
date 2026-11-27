@@ -393,8 +393,12 @@ fn fs_refine_others(@builtin(position) position: vec4<f32>) -> @location(0) vec4
 // ---------------------------------------------------------------------------------------------
 // Behind X-Trans: `demosaic::cells` and `demosaic::xtrans`, step for step.
 
-// The least change of a direction and the least difference of green, in their weights.
+// The least change of a direction, in its weight (`xtrans::EVEN`).
 const EVEN: f32 = 1e-4;
+
+// The least difference of green between two sites, in the weight of one in the colour of the
+// other (`xtrans::SIMILAR`).
+const SIMILAR: f32 = 1e-2;
 
 // `xtrans::cells`, and the matrix: the target is a third of the plane.
 @fragment
@@ -415,10 +419,10 @@ fn fs_xtrans_cells(@builtin(position) position: vec4<f32>) -> @location(0) vec4<
     ));
 }
 
-// `xtrans::nearest`: the nearest green along a step from a site, its value in x and its steps
-// in y; no steps (0) where there is none within three.
-fn nearest_green(at: vec2<i32>, toward: vec2<i32>) -> vec2<f32> {
-    for (var steps = 1; steps <= 3; steps++) {
+// `xtrans::nearest`: the nearest green along a step from a site, more than `after` steps
+// away, its value in x and its steps in y; no steps (0) where there is none within six.
+fn nearest_green(at: vec2<i32>, toward: vec2<i32>, after: i32) -> vec2<f32> {
+    for (var steps = after + 1; steps <= 6; steps++) {
         let along = at + toward * steps;
         if (channel_at(along) == 1u) {
             return vec2<f32>(plane_at(along), f32(steps));
@@ -451,16 +455,45 @@ fn xtrans_texture(at: vec2<i32>, toward: vec2<i32>) -> f32 {
     return 0.0;
 }
 
-// The estimate of green along a direction, times its weight, in x, and its weight in y; none
-// (0) where a way of it has no green.
+// `xtrans::cubic`: the value at 0 of the cubic through four points, their places in
+// `places` and their values in `values`.
+fn cubic(places: vec4<f32>, values: vec4<f32>) -> f32 {
+    var place = places;
+    var value = values;
+    var sum = 0.0;
+    for (var one = 0; one < 4; one++) {
+        var term = value[one];
+        for (var other = 0; other < 4; other++) {
+            if (other != one) {
+                term *= -place[other] / (place[one] - place[other]);
+            }
+        }
+        sum += term;
+    }
+    return sum;
+}
+
+// `xtrans::toward` and the weight of `xtrans::green_at`: the estimate of green along a
+// direction, times its weight, in x, and its weight in y; none (0) where a way of it has no
+// green.
 fn green_toward(at: vec2<i32>, toward: vec2<i32>) -> vec2<f32> {
-    let ahead = nearest_green(at, toward);
-    let behind = nearest_green(at, -toward);
+    let ahead = nearest_green(at, toward, 0);
+    let behind = nearest_green(at, -toward, 0);
     if (ahead.y == 0.0 || behind.y == 0.0) {
         return vec2<f32>(0.0, 0.0);
     }
-    let estimate = (ahead.x * behind.y + behind.x * ahead.y) / (ahead.y + behind.y);
-    let apart = EVEN + (abs(ahead.x - behind.x) + xtrans_texture(at, toward));
+    var change = abs(ahead.x - behind.x) + xtrans_texture(at, toward);
+    let ahead_far = nearest_green(at, toward, i32(ahead.y));
+    let behind_far = nearest_green(at, -toward, i32(behind.y));
+    var estimate = (ahead.x * behind.y + behind.x * ahead.y) / (ahead.y + behind.y);
+    if (ahead_far.y != 0.0 && behind_far.y != 0.0) {
+        change += abs(ahead_far.x - ahead.x) + abs(behind_far.x - behind.x);
+        estimate = cubic(
+            vec4<f32>(ahead.y, ahead_far.y, -behind.y, -behind_far.y),
+            vec4<f32>(ahead.x, ahead_far.x, behind.x, behind_far.x),
+        );
+    }
+    let apart = EVEN + change;
     let weight = 1.0 / (apart * apart);
     return vec2<f32>(weight * estimate, weight);
 }
@@ -498,7 +531,7 @@ fn xtrans_above(at: vec2<i32>, wanted: u32) -> f32 {
                 continue;
             }
             let green = textureLoad(work, place, 0).r;
-            let apart = EVEN + abs(green - here);
+            let apart = SIMILAR + abs(green - here);
             let near = f32(1 + across * across + down * down);
             let weight = 1.0 / (near * apart * apart);
             sum += weight * (textureLoad(plane, place, 0).r - green);

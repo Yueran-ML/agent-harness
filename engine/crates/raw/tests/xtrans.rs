@@ -24,13 +24,15 @@ use columbina_raw::{
 
 /// How far a value of a flat scene, or of an edge of grey, may be from the scene: the rounding
 /// of sums of floats, and the estimates across an edge, weighed some hundred million times
-/// less than those along it. GUESS.
+/// less than those along it (the model in Python came within 3e-8 at the edge). GUESS.
 const FLAT: f32 = 1e-5;
 
 /// How far a value of the smooth scene may be from the scene, away from its edges, in each
-/// way. GUESS, both. The cells are held to the scene at their middle, from which their sites
-/// are up to a site and a half away.
-const SMOOTH: [(Demosaic, f32); 2] = [(Demosaic::Superpixel, 0.1), (Demosaic::Menon, 0.03)];
+/// way: the bounds of the superpixels and of the whole size behind a Bayer pattern
+/// (`tests/develop.rs`). A model of the two ways in Python, run once on this scene at the four
+/// phases, came within 0.025 and 0.011. The cells are held to the scene at their middle, from
+/// which their sites are up to a site and a half away.
+const SMOOTH: [(Demosaic, f32); 2] = [(Demosaic::Superpixel, 0.06), (Demosaic::Menon, 0.02)];
 
 /// How many sites from an edge the smooth scene is not held to its bound. GUESS.
 const MARGIN: usize = 6;

@@ -17,20 +17,28 @@
 //! then red and blue are made at every site from what each is above green at the sites of its
 //! colour about it, weighed by how near those sites are and how alike their green is.
 //!
-//! - The estimate along a direction: the two greens nearest along it, one each way, at `a`
-//!   and `b` steps from the site, laid on a line: `(ahead · b + behind · a) / (a + b)`.
-//! - How much the plane changes along a direction: how far apart those two greens are, plus
-//!   the mean of the differences between the neighbouring sites along the direction that are
-//!   of one colour, both within two sites of the site (a measure of the texture about it).
+//! - The estimate along a direction: the value at the site of the cubic through the two
+//!   greens nearest along it each way (at `a₁ < a₂` steps ahead and `b₁ < b₂` behind), which
+//!   follows the curve of the light where a line through the nearest two would cut it; the
+//!   line through the nearest two, `(ahead · b₁ + behind · a₁) / (a₁ + b₁)`, where a second
+//!   green is not found within [`REACH`] steps.
+//! - How much the plane changes along a direction: how far apart the greens are that the
+//!   estimate is made of (the nearest two, and each of them from the one beyond it), plus the
+//!   mean of the differences between the neighbouring sites along the direction that are of
+//!   one colour, both within two sites of the site (a measure of the texture about it).
 //! - The weight of a direction is `1 / (ε + change)²`: an edge that runs along a direction
 //!   leaves the plane unchanged along it and changed across it, and the estimates across it
-//!   (which mix the two sides) are weighed a hundred million times less. Where the plane is
-//!   flat, the four are weighed alike. A weighed mean rather than a choice, so that a change
-//!   alike in two directions does not choose between them by the last bit.
+//!   (which mix the two sides, and which a cubic would overshoot) are weighed some hundred
+//!   million times less. Where the plane is flat, the four are weighed alike. A weighed mean
+//!   rather than a choice, so that a change alike in two directions does not choose between
+//!   them by the last bit.
 //! - Red at a site that is not red is its green plus the weighed mean of red less green at the
 //!   red sites within two sites of it (every five by five sites hold four of them at least),
-//!   each weighed by `1 / ((1 + d²) · (ε + |ΔG|)²)`, `d` its distance and `ΔG` how far its
-//!   green is from the site's: a colour does not bleed across an edge of light. Blue alike.
+//!   each weighed by `1 / ((1 + d²) · (σ + |ΔG|)²)`, `d` its distance and `ΔG` how far its
+//!   green is from the site's: a colour does not bleed across an edge of light. `σ`
+//!   ([`SIMILAR`]) is a hundredth of the white, so that greens apart by no more than noise are
+//!   weighed nearly alike and a drift of colour is followed; an edge of light ten times that
+//!   is weighed a hundred times less. Blue alike.
 //!
 //! A grey stays grey (red and blue less green are nothing everywhere), and an edge of grey
 //! stays where it was: its green is made along it, from its own side.
@@ -41,17 +49,21 @@ use crate::mosaic::{mirror, Channel, Developed, Plane};
 /// to the right, up and to the right.
 const DIRECTIONS: [(isize, isize); 4] = [(1, 0), (0, 1), (1, 1), (1, -1)];
 
-/// The most steps that the nearest green is looked for along a direction: two within the
-/// pattern, and one more for what is read in a mirror at an edge.
-const REACH: isize = 3;
+/// The most steps that a green is looked for along a direction. Within the pattern the
+/// nearest is within two steps and the one beyond it within five; one more for what is read in
+/// a mirror at an edge.
+const REACH: isize = 6;
 
 /// How far about a site the sites are read that measure the texture and that red and blue are
 /// made from: two sites each way, five by five.
 const AROUND: isize = 2;
 
-/// The least change of a direction, and the least difference of green between two sites, in
-/// their weights: a ten-thousandth of the white.
+/// The least change of a direction, in its weight: a ten-thousandth of the white.
 const EVEN: f32 = 1e-4;
+
+/// The least difference of green between two sites, in the weight of one in the colour of the
+/// other: a hundredth of the white.
+const SIMILAR: f32 = 1e-2;
 
 /// A plane at a third of its width and a third of its height (the thirds rounded down: a last
 /// column or row or two are left out): each pixel the three by three sites from its place
@@ -86,16 +98,62 @@ pub fn cells(plane: &Plane) -> Developed {
     }
 }
 
-/// The nearest green along a step from a site: its value, and how many steps away it is; none
-/// within [`REACH`].
-fn nearest(plane: &Plane, x: isize, y: isize, step: (isize, isize)) -> Option<(f32, f32)> {
-    for steps in 1..=REACH {
+/// The nearest green along a step from a site, more than `after` steps away: its value, and
+/// how many steps away it is; none within [`REACH`].
+fn nearest(
+    plane: &Plane,
+    x: isize,
+    y: isize,
+    step: (isize, isize),
+    after: isize,
+) -> Option<(f32, isize)> {
+    for steps in after + 1..=REACH {
         let (along_x, along_y) = (x + step.0 * steps, y + step.1 * steps);
         if plane.channel_at(along_x, along_y) == Channel::Green {
-            return Some((plane.at(along_x, along_y), steps as f32));
+            return Some((plane.at(along_x, along_y), steps));
         }
     }
     None
+}
+
+/// The value at 0 of the cubic through four points, each a place along a line and a value
+/// (Lagrange's form).
+fn cubic(points: [(f32, f32); 4]) -> f32 {
+    let mut sum = 0.0_f32;
+    for (one, &(place, value)) in points.iter().enumerate() {
+        let mut term = value;
+        for (other, &(beside, _)) in points.iter().enumerate() {
+            if other != one {
+                term *= -beside / (place - beside);
+            }
+        }
+        sum += term;
+    }
+    sum
+}
+
+/// The estimate of green at a site along a direction, and how much the plane changes along it
+/// there (see the head of this module); none where the direction has no green one way or the
+/// other within [`REACH`].
+fn toward(plane: &Plane, x: isize, y: isize, step: (isize, isize)) -> Option<(f32, f32)> {
+    let back = (-step.0, -step.1);
+    let (ahead, a) = nearest(plane, x, y, step, 0)?;
+    let (behind, b) = nearest(plane, x, y, back, 0)?;
+    let mut change = (ahead - behind).abs() + texture(plane, x, y, step);
+    let further = (nearest(plane, x, y, step, a), nearest(plane, x, y, back, b));
+    let (a, b) = (a as f32, b as f32);
+    let estimate = if let (Some((ahead_far, a_far)), Some((behind_far, b_far))) = further {
+        change += (ahead_far - ahead).abs() + (behind_far - behind).abs();
+        cubic([
+            (a, ahead),
+            (a_far as f32, ahead_far),
+            (-b, behind),
+            (-(b_far as f32), behind_far),
+        ])
+    } else {
+        (ahead * b + behind * a) / (a + b)
+    };
+    Some((estimate, change))
 }
 
 /// The mean of the differences, without their signs, between the neighbouring sites along a
@@ -131,13 +189,10 @@ fn green_at(plane: &Plane, x: isize, y: isize) -> f32 {
     let mut sum = 0.0_f32;
     let mut weights = 0.0_f32;
     for step in DIRECTIONS {
-        let ahead = nearest(plane, x, y, step);
-        let behind = nearest(plane, x, y, (-step.0, -step.1));
-        let (Some((ahead, a)), Some((behind, b))) = (ahead, behind) else {
+        let Some((estimate, change)) = toward(plane, x, y, step) else {
             continue;
         };
-        let estimate = (ahead * b + behind * a) / (a + b);
-        let apart = EVEN + ((ahead - behind).abs() + texture(plane, x, y, step));
+        let apart = EVEN + change;
         let weight = 1.0 / (apart * apart);
         sum += weight * estimate;
         weights += weight;
@@ -178,7 +233,7 @@ fn above(plane: &Plane, green: &[f32], x: usize, y: usize, wanted: Channel) -> f
                 continue;
             }
             let at = row * plane.width + column;
-            let apart = EVEN + (green[at] - here).abs();
+            let apart = SIMILAR + (green[at] - here).abs();
             let near = (1 + across * across + down * down) as f32;
             let weight = 1.0 / (near * apart * apart);
             sum += weight * (plane.values[at] - green[at]);
@@ -256,15 +311,29 @@ mod tests {
                 }
                 for step in DIRECTIONS {
                     for way in [step, (-step.0, -step.1)] {
-                        let found = nearest(&plane, x, y, way);
+                        let first = nearest(&plane, x, y, way, 0);
                         assert!(
-                            found.is_some_and(|(_, steps)| steps <= 2.0),
+                            first.is_some_and(|(_, steps)| steps <= 2),
+                            "{x} {y} {way:?}"
+                        );
+                        let (_, steps) = first.unwrap();
+                        let second = nearest(&plane, x, y, way, steps);
+                        assert!(
+                            second.is_some_and(|(_, beyond)| beyond <= 5),
                             "{x} {y} {way:?}"
                         );
                     }
                 }
             }
         }
+    }
+
+    #[test]
+    fn the_cubic_through_four_points_is_exact_of_a_cubic() {
+        let curve = |at: f32| 0.5 + 0.25 * at - 0.125 * at * at + 0.0625 * at * at * at;
+        let points = [1.0_f32, 3.0, -1.0, -2.0].map(|at| (at, curve(at)));
+        assert!((cubic(points) - 0.5).abs() < 1e-6, "{}", cubic(points));
+        assert!((cubic([(1.0, 0.3), (2.0, 0.3), (-1.0, 0.3), (-4.0, 0.3)]) - 0.3).abs() < 1e-6);
     }
 
     #[test]

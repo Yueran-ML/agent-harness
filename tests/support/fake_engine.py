@@ -1769,14 +1769,15 @@ class Fake:
             raise RefusedError(-32602, message, {"reason": "out_of_range", "what": "version"})
         wide, high = _framed(looks[version], self._media_of(photo, looks[version]))
         area = cast("dict[str, Any]", params.get("area") or {})
+        # In whole output pixels, as the engine takes and tells an area.
         drawn = {
-            "x": float(area.get("x", 0)),
-            "y": float(area.get("y", 0)),
-            "width": float(area.get("width", wide)),
-            "height": float(area.get("height", high)),
+            "x": int(area.get("x", 0)),
+            "y": int(area.get("y", 0)),
+            "width": int(area.get("width", wide)),
+            "height": int(area.get("height", high)),
         }
         if drawn["width"] <= 0 or drawn["height"] <= 0:
-            message = "an area is wider and higher than nothing"
+            message = "an area of a look is a pixel wide and high at least"
             raise RefusedError(-32602, message, {"reason": "area"})
         fitted = 1.0 if "area" in params else min(1.0, 1024 / max(wide, high))
         scale = min(
@@ -1801,7 +1802,7 @@ class Fake:
                 "min": [grey] * 3,
                 "mean": [grey] * 3,
                 "max": [grey] * 3,
-                "clipped": {"shadows": 0.0, "highlights": 0.0},
+                "clipped": {"shadows": [0.0] * 3, "highlights": [0.0] * 3},
             },
         }
 
@@ -1902,12 +1903,13 @@ class Fake:
         """A job on a photo, named ``pj`` and a number; what it tells comes after the answer, to
         the connection that asked it alone, a moment apart."""
         self.photo_calls.append(("photo.job", copy.deepcopy(params)))
-        photo = self._photo(params)
         self._revision_held(params)
+        photo = self._photo(params)
         job = params.get("job")
         kind = cast("dict[str, Any]", job).get("kind") if isinstance(job, dict) else None
         if kind not in _PHOTO_JOB_KINDS:
-            raise RefusedError(-32602, f"there is no job of kind {kind}", {"reason": "kind"})
+            message = f"there is no job of kind {kind}"
+            raise RefusedError(-32602, message, {"reason": "job_kind", "kind": kind})
         made = f"pj{len(self.photo_job_plans) + 1}"
         self.jobs[made] = "running"
         self.photo_job_plans[made] = {
@@ -1926,11 +1928,10 @@ class Fake:
         self.photo_calls.append(("photo.job.cancel", copy.deepcopy(params)))
         job = str(params.get("job"))
         if job not in self.photo_job_plans:
-            message = f"there is no job {job}"
-            raise RefusedError(-32602, message, {"reason": "missing", "what": "job", "id": job})
+            raise RefusedError(-32602, f"there is no job {job}", {"reason": "missing", "job": job})
         if self.jobs.get(job) == "running":
             self.jobs[job] = "cancelled"
-            told: dict[str, Any] = {"outcome": "cancelled"}
+            told: dict[str, Any] = {"outcome": "cancelled", "reason": "cancelled"}
             asyncio.get_running_loop().call_soon(self._job_tell, "photo.job.finished", job, told)
         return {}
 
@@ -2018,16 +2019,16 @@ class Fake:
             raise RefusedError(-32001, "the project changed", told)
 
     def _photo_row(self, photo: dict[str, Any]) -> dict[str, Any]:
-        """What ``photos.list`` tells of a photo: of its current version, the size of the photo
-        as its frame shows it, how many layers it has but the grade layer, whether it is edited
-        and whether it has a selection."""
+        """What ``photos.list`` tells of a photo: of its current version, the still that it is
+        drawn from and the size of the photo as its frame shows it, how many layers it has but
+        the grade layer, whether it is edited and whether it has a selection."""
         look = _current_look(photo)
         media = self._media_of(photo, look)
         width, height = _framed(look, media)
         layers: list[dict[str, Any]] = look.get("layers", [])
         return {
             "id": photo["id"],
-            "media": photo["media"],
+            "media": look.get("media") or photo["media"],
             "file": str(media.get("path", "")),
             "width": width,
             "height": height,
@@ -4691,14 +4692,15 @@ def _framed(look: dict[str, Any], media: dict[str, Any]) -> tuple[int, int]:
 
 
 def _edited(look: dict[str, Any]) -> bool:
-    """Whether a version of a photo is edited: its grade has a node, its frame is other than the
-    whole picture as it stands, or it holds camera raw, lens corrections, effects or layers."""
+    """Whether a version of a photo is edited, as the engine tells it: its grade has a node, its
+    frame is other than the whole picture as it stands, or it holds a preset, camera raw, lens
+    corrections, layers, a selection or effects."""
     frame: dict[str, Any] = look.get("frame") or {}
     grade: dict[str, Any] = look.get("grade") or {}
     turned = ("angle", "turns", "flip_horizontal", "flip_vertical")
     framed = frame.get("crop") is not None or any(frame.get(key) for key in turned)
-    held = any(key in look for key in ("raw", "lens", "effects", "layers"))
-    return framed or held or bool(grade.get("nodes"))
+    kept = ("preset", "raw", "lens", "layers", "selection", "effects")
+    return framed or any(key in look for key in kept) or bool(grade.get("nodes"))
 
 
 def _album_row(album: dict[str, Any]) -> dict[str, Any]:
@@ -4817,12 +4819,13 @@ def _ai_models(home: Path) -> dict[str, Any]:
     return {
         "runtime": {
             "available": False,
-            "device": None,
+            "device": "cpu",
             "wanted": "cpu",
             "loaded": None,
             "cpu": None,
-            "gpu": {"installed": False, "version": None},
-            "problem": "there is no onnxruntime.dll beside the engine",
+            "gpu": {"installed": False, "version": "1.24.4"},
+            "problem": "no_runtime",
+            "detail": "there is no onnxruntime.dll beside the engine",
             "memory": {"models": 0},
         },
         "runtimes": [

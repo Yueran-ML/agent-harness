@@ -9,6 +9,7 @@ Photos, Inference).
 """
 
 import asyncio
+import base64
 import contextlib
 import time
 from collections.abc import AsyncIterator, Awaitable, Callable
@@ -214,12 +215,17 @@ async def test_a_look_at_a_photo_is_a_png_of_the_bits_and_the_scale_asked(
     # The whole photo, fitted to 1024, at 16 bits a channel.
     assert (whole.photo, whole.version, whole.bits) == ("p1", 0, 16)
     assert (whole.width, whole.height, whole.scale) == (1024, 768, 0.5)
-    assert whole.area == (0.0, 0.0, 2048.0, 1536.0)
+    assert whole.area == (0, 0, 2048, 1536)
     assert pictures.size_of(whole.png) == (1024, 768)
     assert depth_of(whole.png) == 16
     assert whole.png == fake_engine.png_of_grey(1024, 768, 128, bits=16)
+    unclipped = (0.0,) * 3
     assert whole.stats == LookStats(
-        min=(GREY,) * 3, mean=(GREY,) * 3, max=(GREY,) * 3, shadows=0.0, highlights=0.0
+        min=(GREY,) * 3,
+        mean=(GREY,) * 3,
+        max=(GREY,) * 3,
+        shadows=unclipped,
+        highlights=unclipped,
     )
 
     # A part of another version, at a scale and bits asked: what the agent's tool asks again
@@ -231,12 +237,21 @@ async def test_a_look_at_a_photo_is_a_png_of_the_bits_and_the_scale_asked(
         {"photo": "p2", "area": asked, "scale": 0.5, "bits": 8, "version": 0},
     )
     assert (part.version, part.width, part.height, part.scale, part.bits) == (0, 200, 150, 0.5, 8)
-    assert part.area == (100.0, 50.0, 400.0, 300.0)
+    assert part.area == (100, 50, 400, 300)
     assert depth_of(part.png) == 8
     assert len(part.png) < len(fake_engine.png_of_grey(200, 150, 128, bits=16))
     with pytest.raises(EngineError) as refused:
         await engine.photo_look("p1", version=3)
     assert refused.value.code == -32602
+
+    # An engine that tells one share clipped of all the channels is read as one share.
+    fake.results["photo.look"] = {
+        **NOT_A_PNG,
+        "png": base64.b64encode(fake_engine.png_of_grey(1, 1, 128)).decode(),
+        "stats": {**NOT_A_PNG["stats"], "clipped": {"shadows": 0.25, "highlights": 0}},
+    }
+    shared = await engine.photo_look("p1")
+    assert (shared.stats.shadows, shared.stats.highlights) == ((0.25,), (0.0,))
 
 
 # Selections
@@ -420,6 +435,7 @@ async def test_a_job_of_each_kind_tells_what_it_made(studio: tuple[Engine, Fake]
     with pytest.raises(EngineError) as unknown:
         await engine.photo_job("p1", {"kind": "sharpen"})
     assert unknown.value.code == -32602
+    assert unknown.value.data == {"reason": "job_kind", "kind": "sharpen"}
     assert len(fake.photo_job_plans) == 4
 
 
@@ -481,13 +497,13 @@ async def test_a_job_cancelled_by_its_id_ends_cancelled_for_whoever_waits_on_it(
     await engine.photo_job_cancel(told[0].job)
     ended = await asyncio.wait_for(waiting, SECONDS)
     assert (ended.job, ended.outcome, ended.done) == (told[0].job, "cancelled", False)
-    assert (ended.revision, ended.result) == (None, None)
+    assert (ended.reason, ended.revision, ended.result) == ("cancelled", None, None)
     # A job that ended is not cancelled again, and one that never was is refused.
     await engine.photo_job_cancel(ended.job)
     assert fake.jobs[ended.job] == "cancelled"
     with pytest.raises(EngineError) as unknown:
         await engine.photo_job_cancel("pj99")
-    assert unknown.value.data == {"reason": "missing", "what": "job", "id": "pj99"}
+    assert unknown.value.data == {"reason": "missing", "job": "pj99"}
 
 
 async def test_a_job_given_up_on_before_it_is_named_is_cancelled(
@@ -579,9 +595,13 @@ async def test_the_models_of_inference_are_read_with_how_each_stands_here(
     models = await engine.ai_models()
     assert fake.photo_calls[-1] == ("ai.models", {})
     runtime = models.runtime
-    assert (runtime.available, runtime.device, runtime.wanted) == (False, None, "cpu")
-    assert runtime.problem == "there is no onnxruntime.dll beside the engine"
+    assert (runtime.available, runtime.device, runtime.wanted) == (False, "cpu", "cpu")
+    assert (runtime.problem, runtime.detail) == (
+        "no_runtime",
+        "there is no onnxruntime.dll beside the engine",
+    )
     assert (runtime.loaded, runtime.cpu, runtime.memory) == (None, None, {"models": 0})
+    assert runtime.gpu == {"installed": False, "version": "1.24.4"}
     assert [one["id"] for one in models.runtimes] == ["onnxruntime-directml"]
     assert [one.id for one in models.models] == ["birefnet_lite", "migan"]
     subject = models.model("birefnet_lite")
@@ -596,9 +616,11 @@ async def test_the_models_of_inference_are_read_with_how_each_stands_here(
     assert models.needed_by("remove") == (models.models[1],)
     assert models.needed_by("upscale") == ()
     assert models.model("modnet") is None
-    # A model taken in by hand can be run.
-    fake.ai["models"][1]["state"] = "imported"
-    assert (await engine.ai_models()).needed_by("remove")[0].installed
+    assert not subject.licence_missing
+    # A model taken in by hand can be run, and is told where its licence is not with it.
+    fake.ai["models"][1].update(state="imported", licence_missing=True)
+    (remove,) = (await engine.ai_models()).needed_by("remove")
+    assert (remove.installed, remove.licence_missing) == (True, True)
 
 
 # What the protocol does not say

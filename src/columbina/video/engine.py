@@ -1798,7 +1798,8 @@ class ListedPhoto:
 
     Attributes:
         id: ``p`` and a number.
-        media: The still that it is of.
+        media: The still that its current version is drawn from: the version's own, or the
+            photo's.
         file: The file of that still.
         width: How wide its current version is as its frame shows it, in output pixels, and
         height: how high.
@@ -1894,19 +1895,22 @@ class PhotosPage:
 class LookStats:
     """The figures of a picture that ``photo.look`` drew, by channel: red, green, then blue.
 
+    Values are from 0 to 1, as the PNG holds them.
+
     Attributes:
         min: The least value of each channel,
         mean: the mean value of each, and
         max: the most.
-        shadows: The share of the picture that is clipped to black, and
-        highlights: the share clipped to white.
+        shadows: The share of the pixels of each channel that are clipped to black, and
+        highlights: of those clipped to white. An engine that tells one share of the whole
+            picture is read as one share.
     """
 
     min: tuple[float, ...]
     mean: tuple[float, ...]
     max: tuple[float, ...]
-    shadows: float
-    highlights: float
+    shadows: tuple[float, ...]
+    highlights: tuple[float, ...]
 
 
 @dataclass(frozen=True)
@@ -1918,7 +1922,7 @@ class PhotoLook:
         version: The place of the version drawn among its versions.
         width: How wide the picture is, in its own pixels, and
         height: how high.
-        area: What of the photo it shows: ``(x, y, width, height)`` in output pixels.
+        area: What of the photo it shows: ``(x, y, width, height)`` in whole output pixels.
         scale: How many of its pixels an output pixel was drawn as.
         bits: The bits of a channel of the PNG.
         png: The picture: a PNG of R'G'B'.
@@ -1929,7 +1933,7 @@ class PhotoLook:
     version: int
     width: int
     height: int
-    area: tuple[float, float, float, float]
+    area: tuple[int, int, int, int]
     scale: float
     bits: Literal[16, 8]
     png: bytes
@@ -1961,8 +1965,8 @@ class PhotoLook:
                 min=_reals(stats.get("min"), method),
                 mean=_reals(stats.get("mean"), method),
                 max=_reals(stats.get("max"), method),
-                shadows=_real_of(clipped, "shadows", method),
-                highlights=_real_of(clipped, "highlights", method),
+                shadows=_shares(clipped.get("shadows"), method),
+                highlights=_shares(clipped.get("highlights"), method),
             ),
         )
 
@@ -2107,7 +2111,9 @@ class PhotoJobFinished:
         outcome: How it ended.
         revision: The revision of the one step that it made, where it changed the project.
         reason: Why it failed: ``stale`` (what it read changed meanwhile, and nothing was
-            applied), ``model`` (a model that it needs is not installed), ``too_large`` …
+            applied), ``model`` (a model that it needs is not installed), ``too_large``,
+            ``refused`` (the project refused what it made), ``not_yet`` …; ``cancelled`` of one
+            that was cancelled.
         message: What the engine said of why it failed.
         result: What it made, by its kind (``{"layer"}``, ``{"empty"}``, ``{"version",
             "media"}`` …), or of a failure what more there is to say of it (``{"model"}`` of the
@@ -2304,10 +2310,12 @@ class AiRuntime:
 
     Attributes:
         available: Whether models can be run now.
-        device: Where they run; ``None`` where none can.
+        device: Where they run: on the device loaded, else the one that they would run on.
         wanted: Where the user wants them run: on the processor unless set. Another runtime
             than the one loaded is taken at the next start of the engine.
-        problem: Why none can run, where none can: no runtime, or one of a version too old.
+        problem: Why models do not run as wanted, where they do not: ``no_runtime``,
+            ``old_runtime``, ``runtime_failed``, ``gpu_missing``, ``gpu_failed`` or ``restart``.
+        detail: What happened, in words, with the paths and the versions concerned.
         loaded: The runtime loaded, ``{"version", "device"}``; ``None`` before one is.
         cpu: The runtime of the processor that the app ships, ``{"path", "version"}``;
             ``None`` where it is not there.
@@ -2321,6 +2329,7 @@ class AiRuntime:
     device: AiDevice | None
     wanted: AiDevice
     problem: str | None = None
+    detail: str | None = None
     loaded: dict[str, Any] | None = None
     cpu: dict[str, Any] | None = None
     gpu: dict[str, Any] = field(default_factory=dict[str, Any])
@@ -2342,6 +2351,7 @@ class AiRuntime:
             device=device,
             wanted=wanted,
             problem=_text(said, "problem"),
+            detail=_text(said, "detail"),
             loaded=_told(said, "loaded"),
             cpu=_told(said, "cpu"),
             gpu=_told(said, "gpu") or {},
@@ -2367,6 +2377,7 @@ class AiModel:
         files: Its files, each with its ``name``, ``size`` and ``sha256`` (``None`` until they
             are pinned), ``urls``, ``role`` (``licence`` of a licence that goes with it), where
             it is (``path``) or is being downloaded (``part``), and its ``state``.
+        licence_missing: Whether it was taken in by hand without the files of its licence.
     """
 
     id: str
@@ -2380,6 +2391,7 @@ class AiModel:
     source: str | None = None
     memory: int = 0
     files: tuple[dict[str, Any], ...] = ()
+    licence_missing: bool = False
 
     @property
     def installed(self) -> bool:
@@ -2412,6 +2424,7 @@ class AiModel:
             source=_text(said, "source"),
             memory=memory if type(memory) is int else 0,
             files=() if files is None else tuple(_objects(files, method)),
+            licence_missing=said.get("licence_missing") is True,
         )
 
 
@@ -2495,6 +2508,13 @@ def _reals(value: object, method: str) -> tuple[float, ...]:
     return tuple(_real(one, method) for one in cast("list[object]", value))
 
 
+def _shares(value: object, method: str) -> tuple[float, ...]:
+    """Read shares of an answer of ``method``: one of each channel, or one number of them all."""
+    if value is None:
+        raise _unexpected(method)
+    return _reals(value, method) if isinstance(value, list) else (_real(value, method),)
+
+
 def _rect(value: object, method: str) -> tuple[float, float, float, float]:
     """Read a rectangle ``[x, y, width, height]`` of an answer of ``method``."""
     if not isinstance(value, list) or len(cast("list[object]", value)) != 4:
@@ -2503,14 +2523,14 @@ def _rect(value: object, method: str) -> tuple[float, float, float, float]:
     return _real(x, method), _real(y, method), _real(width, method), _real(height, method)
 
 
-def _area(value: object, method: str) -> tuple[float, float, float, float]:
-    """Read an area ``{"x", "y", "width", "height"}`` of an answer of ``method``."""
+def _area(value: object, method: str) -> tuple[int, int, int, int]:
+    """Read an area ``{"x", "y", "width", "height"}`` of whole pixels of an answer of ``method``."""
     area = _object(value, method)
     return (
-        _real_of(area, "x", method),
-        _real_of(area, "y", method),
-        _real_of(area, "width", method),
-        _real_of(area, "height", method),
+        _whole_of(area, "x", method),
+        _whole_of(area, "y", method),
+        _whole_of(area, "width", method),
+        _whole_of(area, "height", method),
     )
 
 
@@ -4759,7 +4779,7 @@ class Engine:
         self,
         photo: str,
         *,
-        area: tuple[float, float, float, float] | None = None,
+        area: tuple[int, int, int, int] | None = None,
         scale: float | None = None,
         bits: Literal[16, 8] | None = None,
         version: int | None = None,
@@ -4774,8 +4794,8 @@ class Engine:
 
         Args:
             photo: The photo.
-            area: What of it is drawn: ``(x, y, width, height)`` in output pixels, the photo as
-                its frame shows it; all of it where none is given.
+            area: What of it is drawn: ``(x, y, width, height)`` in whole output pixels, the
+                photo as its frame shows it; all of it where none is given.
             scale: How many pixels of the picture an output pixel is drawn as: 1 with an area,
                 else the whole photo fitted to 1024, where none is given.
             bits: The bits of a channel of the PNG: 16 or 8; 16 where none is given.

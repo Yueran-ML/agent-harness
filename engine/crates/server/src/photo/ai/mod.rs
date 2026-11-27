@@ -234,8 +234,6 @@ pub struct Read {
     pub key: Option<String>,
     /// What was selected of it.
     pub selection: Option<Hash>,
-    /// The project's next id: what a layer added with no id is named by.
-    pub next_id: u64,
 }
 
 impl Read {
@@ -258,7 +256,6 @@ impl Read {
                 .selection
                 .as_ref()
                 .map(|selection| selection.mask.clone()),
-            next_id: project.next_id,
         })
     }
 
@@ -282,21 +279,6 @@ impl Read {
         current(project, &self.photo).is_ok_and(|look| {
             look.selection.as_ref().map(|selection| &selection.mask) == self.selection.as_ref()
         })
-    }
-
-    /// Whether the project's next id is the one read, so that a layer added with no id is given
-    /// [`Read::new_layer`].
-    #[must_use]
-    pub fn same_next_id(&self, project: &Project) -> bool {
-        project.next_id == self.next_id
-    }
-
-    /// The id that the engine gives a layer added with none while the next id is the one read:
-    /// `y` and that number (the model's `Counter::make`; no id of the engine's shape with a number
-    /// as large is held yet, so it is the first that it tries).
-    #[must_use]
-    pub fn new_layer(&self) -> String {
-        format!("y{}", self.next_id)
     }
 }
 

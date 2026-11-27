@@ -10,7 +10,8 @@
 //!
 //! The layer smooths by the job's `strength` (0.35 unless asked), keeps all of the fine texture,
 //! and low-passes at 0.015 F of the widest face (0.4 % of the picture's short side where there is
-//! no face). The job's result is `{layer}`: the id that the engine gives the layer.
+//! no face). The job's result is `{layer}`: the id that the engine gives the layer, which the
+//! change names by the name [`NAMED`] of its transaction and the queue of jobs tells as that id.
 
 use std::sync::Arc;
 
@@ -49,6 +50,10 @@ pub const FEATHERED: f64 = 0.01;
 
 /// The name of the layer where the asker gives none.
 pub const NAME: &str = "Skin smoothing";
+
+/// The name that the layer is added by in the job's transaction (`server/src/names.rs`): the
+/// engine gives it an id, which the result, naming it so too, is told with.
+pub const NAMED: &str = "$skin";
 
 /// The stages of the progress of the job after its analysis: the mask made, the layer added.
 const MASK: &str = "mask";
@@ -180,7 +185,7 @@ fn made(
     }
     let pixels = masks::persisted(store, &mask)?;
     Ok(Layer {
-        id: String::new(),
+        id: NAMED.to_owned(),
         name: skin.name.clone(),
         content: LayerContent::Smooth(smoothing(analysis, size, skin.strength)),
         opacity: 1.0,
@@ -194,18 +199,15 @@ fn made(
     })
 }
 
-/// The outcome of a job that read `read` and made `layer`: `add_layer` of it where its kind goes,
-/// one step, applied while the version and its picture are as read and the next id is the one
-/// that its id was told by.
+/// The outcome of a job that read `read` and made `layer` (named [`NAMED`]): `add_layer` of it
+/// where its kind goes, one step, applied while the version and its picture are as read; its
+/// result names the layer as the change does, which the queue tells as the id it was given.
 fn outcome(read: ai::Read, layer: &Layer) -> JobOutcome {
-    let id = read.new_layer();
     let changes = vec![json!({ "op": "add_layer", "photo": read.photo, "layer": layer })];
     JobOutcome {
         changes,
-        check: Box::new(move |project: &Project| {
-            read.same_picture(project) && read.same_next_id(project)
-        }),
-        result: json!({ "layer": id }),
+        check: Box::new(move |project: &Project| read.same_picture(project)),
+        result: json!({ "layer": layer.id }),
         unrecorded: false,
     }
 }
@@ -531,7 +533,7 @@ mod tests {
             name: NAME.to_owned(),
         };
         let layer = done(made(&store, &skin, &mut grey, &|| false, &mut |_| {}));
-        assert_eq!(layer.id, "");
+        assert_eq!(layer.id, "$skin");
         assert_eq!(layer.name, "Skin smoothing");
         assert_eq!(
             layer.content,
@@ -640,7 +642,7 @@ mod tests {
     }
 
     #[test]
-    fn the_layer_is_added_where_its_kind_goes_in_one_change_and_named_as_the_engine_names_it() {
+    fn the_layer_is_added_where_its_kind_goes_in_one_change_and_told_by_the_name_it_is_given() {
         let store = Store::in_memory();
         let analysis = analysis(&store, |_, _| 255, |_, _| 0, vec![eyed()]);
         let skin = Skin {
@@ -652,19 +654,22 @@ mod tests {
         let project = project();
         let read = done(ai::Read::of(&project, "p1"));
         let added = outcome(read, &layer);
+        // No index: the layer goes where a smoothing layer goes, directly below the grade layer.
         assert_eq!(
             added.changes,
             vec![json!({ "op": "add_layer", "photo": "p1", "layer": layer })]
         );
-        assert_eq!(
-            added.result,
-            json!({ "layer": format!("y{}", project.next_id) })
-        );
+        assert_eq!(added.changes[0]["layer"]["id"], json!("$skin"));
+        assert_eq!(added.result, json!({ "layer": "$skin" }));
         assert!(!added.unrecorded);
         assert!((added.check)(&project));
-        // Another id made meanwhile would name the layer otherwise: the job is stale then.
+        // Ids made meanwhile do not matter; another version shown does.
         let mut later = project.clone();
-        later.next_id += 1;
+        later.next_id += 5;
+        assert!((added.check)(&later));
+        let look = later.photos[0].versions[0].clone();
+        later.photos[0].versions.push(look);
+        later.photos[0].version = 1;
         assert!(!(added.check)(&later));
     }
 

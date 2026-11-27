@@ -17,9 +17,9 @@
 //!   the picture where it is likeliest.
 //!
 //! The model is shown what the photo shows but for its grade: the zone-L composite below the grade
-//! layer, or the background where the version has no layers, upright, at most [`LONG`] pixels
-//! long. The kind of a job is the `kind` of its params (the job object of `photo.job`, which the
-//! `ai_select` tool gives in the same shape).
+//! layer, or the background where the version has no layers, upright, at the level of its pyramid
+//! that is at most [`LONG`] pixels long. The kind of a job is the `kind` of its params (the job
+//! object of `photo.job`, which the `ai_select` tool gives in the same shape).
 
 use std::sync::Arc;
 
@@ -36,9 +36,11 @@ use crate::photo::ai::masks::{self, Edge, ModelMask};
 use crate::photo::ai::{self, Source};
 use crate::photo::select;
 
-/// The longest side of the picture that the models are shown: `EfficientSAM`'s and `BiRefNet`'s
-/// own size (`MODNet` and Selfie Multiclass resample it to theirs).
-pub const LONG: u32 = 1024;
+/// The longest side of the picture that the models are shown: a level of the picture's pyramid is
+/// taken as it is (`pictures::display_plane`), so the one whose long side is at most this has
+/// more than 1024 pixels on it wherever the picture has, at least what `EfficientSAM` and
+/// `BiRefNet` take, which resample it to their own (as `MODNet` and Selfie Multiclass do).
+pub const LONG: u32 = 2048;
 
 /// The stages of the progress of the jobs: the picture drawn for the model, the model run, its
 /// mask made a mask of the picture, the selection set.

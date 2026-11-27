@@ -28,6 +28,12 @@
 //! for it: the contents of the LUT files, the tier that a source is decoded at, the RAW
 //! settings that a clip is developed with, the size that a composition is drawn at.
 //!
+//! Of the marks of a clip and the settings of the render cache, which are taken out, one bit
+//! decides pixels and is in the digest of each clip: whether the clip is drawn through an
+//! intermediate picture of its source ([`columbina_model::render_cache::held`], RC16). So a
+//! change of the mode or of a mark that turns that route on or off changes the keys of the
+//! clip, and an entry of one route is never taken for the other.
+//!
 //! What a key cannot see: the fonts of the system (a title is drawn with the font of that name
 //! that is installed), a file changed in its middle with its length, its time and its ends
 //! kept (as for proxies), and code that changes pixels without [`CACHE_VERSION`] raised.
@@ -39,6 +45,7 @@ use columbina_model::grade::Group;
 use columbina_model::project::{
     Clip, Id, Media, Project, Source, Timeline, Track, TrackKind, Transition,
 };
+use columbina_model::render_cache::{self, CacheSettings};
 use columbina_model::Shared;
 use serde::Serialize;
 use serde_json::{Map, Value};
@@ -47,14 +54,19 @@ use sha2::{Digest as _, Sha256};
 /// The version of what the engine draws, as the cache knows it. **Raise it in every batch that
 /// changes a pixel** of what is cached (the compositor, the resolver, text, colour, decoding):
 /// every key changes with it, and the entries of the old ones are deleted as room is wanted.
-pub const CACHE_VERSION: u32 = 1;
+/// 2: clips of Optical Flow and of camera raw drawn through an intermediate picture (RC16), and
+/// the RAW settings in force in the keys of the clips of camera raw.
+pub const CACHE_VERSION: u32 = 2;
 
 /// The fields of a clip, as it is written, that decide no pixel: what it is known by and
 /// called, where it lies on its timeline, what it is linked to, whether it is on (a clip that
 /// is off is not drawn at all: [`Keys::span_frame`] leaves it out), its markers, and its sound.
 pub const CLIP_NEVER: &[&str] = &[
     "id",
-    // The marks of the render cache say whether a picture is cached, not what it is.
+    // The marks of the render cache say whether a picture is cached, not what it is, but for
+    // one thing: with the mode of the project, Render Cache Fusion Output decides whether a clip
+    // of Optical Flow or of camera raw is drawn through an intermediate picture (RC16), which
+    // the digest of the clip has apart, as one bit ([`digest_of`]).
     "cache",
     "start",
     "name",
@@ -502,14 +514,17 @@ impl Keys {
             // What the project sets of the developing of camera raw comes in with what is in
             // force for each clip, which the caller gives ([`Beside::raw`]).
             raw: _,
-            // The settings of the render cache say what is cached and how it is written, which
-            // decides no pixel of what is drawn: the format is beside the key in the store.
-            cache: _,
+            // The settings of the render cache say what is cached and how it is written (the
+            // format is beside the key in the store), and decide no pixel of what is drawn but
+            // for one bit of each clip: whether, by the mode and its mark, it is drawn through
+            // an intermediate picture (RC16), which its digest has ([`digest_of`]).
+            cache,
         } = project;
         let settings = settings_of(project, timeline, engine, outside);
         memo.begin(settings);
         let with = With {
             settings,
+            cache: *cache,
             media: media.iter().map(|m| (m.id.as_str(), m)).collect(),
             groups: groups.iter().map(|g| (g.id.as_str(), g)).collect(),
             timelines,
@@ -689,13 +704,16 @@ pub struct Memo {
 
 /// A digest of a clip, and what it was made of. The clip and its media are held as the project
 /// shares them, so that a clip that no edit touched is found as it was by its pointer, without
-/// comparing the whole of it (see [`columbina_model::shared`]).
+/// comparing the whole of it (see [`columbina_model::shared`]). Whether it was drawn through an
+/// intermediate picture is held too: that changes with the mode of the cache of the project,
+/// which neither the clip nor its media holds.
 #[derive(Debug)]
 struct Remembered {
     clip: Shared<Clip>,
     media: Option<Shared<Media>>,
     group: Option<Group>,
     beside: Beside,
+    held: bool,
     digest: ClipDigest,
 }
 
@@ -741,6 +759,7 @@ impl Memo {
             .and_then(|id| with.groups.get(id))
             .copied();
         let beside = with.outside.beside(&clip.id);
+        let held = media.is_some_and(|media| render_cache::held_with(with.cache, clip, media));
         let nested = matches!(clip.source, Source::Nested { .. });
         self.met.insert(clip.id.clone());
         if let Some(known) = self.clips.get(&clip.id).filter(|known| {
@@ -749,6 +768,7 @@ impl Memo {
                 && known.media.as_ref() == media
                 && known.group.as_ref() == group
                 && known.beside == beside
+                && known.held == held
         }) {
             return known.digest;
         }
@@ -762,6 +782,7 @@ impl Memo {
                     media: media.cloned(),
                     group: group.cloned(),
                     beside,
+                    held,
                     digest,
                 },
             );
@@ -814,10 +835,11 @@ fn settings_of(project: &Project, timeline: &Timeline, engine: Engine, outside: 
 }
 
 /// What the digests of the clips of a project are made with: the digest of the settings of
-/// the timeline whose keys are made, the media and the groups of the project by their ids,
-/// its timelines, and what is outside it.
+/// the timeline whose keys are made, the settings of the render cache of the project, the media
+/// and the groups of the project by their ids, its timelines, and what is outside it.
 struct With<'a> {
     settings: Key,
+    cache: CacheSettings,
     media: HashMap<&'a str, &'a Shared<Media>>,
     groups: HashMap<&'a str, &'a Group>,
     timelines: &'a [Shared<Timeline>],
@@ -919,6 +941,7 @@ impl<'a> Inside<'a> {
 fn digest_of<'a>(with: &With<'a>, clip: &Clip, inside: &mut Inside<'a>, depth: u8) -> ClipDigest {
     let With {
         settings,
+        cache,
         media,
         groups,
         timelines: _,
@@ -940,11 +963,13 @@ fn digest_of<'a>(with: &With<'a>, clip: &Clip, inside: &mut Inside<'a>, depth: u
     // What the clip shows, beyond what is written of it. A kind of source that is added does
     // not compile here until it says what else decides its pixels: the clips of a multicam
     // clip, the files of a sequence.
+    let mut held = false;
     match &clip.source {
         Source::Media { media: id, .. } => {
             hashed.byte(b'm');
             if let Some(found) = media.get(id.as_str()) {
                 hashed.value(&without(written(*found), MEDIA_NEVER));
+                held = render_cache::held_with(*cache, clip, found);
             } else {
                 hashed.byte(b'0');
             }
@@ -966,6 +991,9 @@ fn digest_of<'a>(with: &With<'a>, clip: &Clip, inside: &mut Inside<'a>, depth: u
             }
         }
     }
+    // Whether it is drawn through an intermediate picture of its source (RC16): of what its
+    // marks and the settings of the render cache say, the one bit that decides its pixels.
+    hashed.byte(if held { b'h' } else { b'0' });
     // The tier of the source, its RAW settings, the size that it is drawn at.
     let Beside { tier, raw, drawn } = outside.beside(&clip.id);
     hashed.whole(u64::from(tier));

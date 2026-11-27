@@ -2539,3 +2539,7 @@ mod tests {
         ));
     }
 }
+
+#[cfg(test)]
+#[path = "monitor_tests.rs"]
+mod monitor_tests;

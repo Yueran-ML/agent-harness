@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type ComponentProps } from 'react';
 import {
   ArrowLeft, ArrowRight, ClipboardPaste, Copy, ImageDown, ImageMinus, Keyboard, LayoutGrid, Palette, RefreshCw, RotateCcw, X,
 } from 'lucide-react';
@@ -35,6 +35,8 @@ import { PhotoImport } from '../photo/PhotoImport';
 import { PhotoThumbnails, StillPictures } from '../photo/PhotoPicture';
 import { PhotoViewer, type Comparing, type ShownPhoto } from '../photo/PhotoViewer';
 import { PresetsPanel } from '../photo/PresetsPanel';
+import { layerRefusals } from '../photo/layers/layers';
+import type { ProjectSettings } from '../settings/ProjectSettings';
 import { CropPanel, useCropTool } from '../photo/CropTool';
 import type { ViewerNotice } from '../Viewer';
 import { StillsList } from '../photo/StillsList';
@@ -71,8 +73,13 @@ function photoRefusals(words: Messages): Partial<Record<string, string>> {
     'out_of_range:photo_media': said.photoMedia, 'out_of_range:version': said.currentVersion,
     'out_of_range:album_photos': said.albumPhotos, 'out_of_range:keywords': said.keywordsRefused,
     'out_of_range:title': said.titleRefused, 'out_of_range:caption': said.captionRefused,
+    // The refusals of the layers of a version, as the Layers panel and the tools change them.
+    ...layerRefusals(words),
   };
 }
+
+/** A panel of the Project Settings, which the page asks the studio to open them on (the AI models, where a job lacks a model). */
+export type SettingsPanel = NonNullable<ComponentProps<typeof ProjectSettings>['initialPanel']>;
 
 interface Props {
   bridge: Pick<EngineBridge, 'call' | 'onEvent' | 'importFiles' | 'viewRect' | 'viewShow' | 'importAppleLibrary' | 'importPhotoFolder' | 'cancelPhotoImport'
@@ -91,8 +98,13 @@ interface Props {
   /** The language that the dialog of the import is titled in. */
   language: string;
   onProblem: (said: string, failure: unknown) => void;
-  /** Open in Color page (Resolve 21): the Color page grades the current photo, among the photos of the album shown. */
-  onOpenInColor?: (photo: string, album: string | null) => void;
+  /**
+   * Open in Color page (Resolve 21): the Color page grades the current photo, among the photos of the album shown; or, from the Photo
+   * tab of an adjustment layer, the grade of that layer (`layer`).
+   */
+  onOpenInColor?: (photo: string, album: string | null, layer?: string) => void;
+  /** Open the Project Settings on one of their panels: the AI models, where a job fails for a model that is not installed. */
+  onOpenSettings?: (panel: SettingsPanel) => void;
 }
 
 /**
@@ -119,7 +131,9 @@ export function PhotoPage(props: Props) {
   return <PhotoSession key={props.session} {...props} />;
 }
 
-function PhotoSession({ bridge, native, noticeOf, onRetry, session, revision, media, photos, albums, color, language, onProblem, onOpenInColor }: Props) {
+function PhotoSession({
+  bridge, native, noticeOf, onRetry, session, revision, media, photos, albums, color, language, onProblem, onOpenInColor: openInColor,
+}: Props) {
   const words = useWords();
   const labels = words.label.studio.photoPage;
   const said = words.hint.studio.photoPage;
@@ -160,6 +174,10 @@ function PhotoSession({ bridge, native, noticeOf, onRetry, session, revision, me
   // An album that is gone (deleted, or its making undone) leaves All Photos shown.
   const shownAlbum = album !== null && albums.some(each => each.id === album) ? album : null;
   const albumName = albums.find(each => each.id === shownAlbum)?.name ?? null;
+  // Open in Color page, from the bar and from the Photo tab of an adjustment layer: the Color page grades the photo, or that layer of
+  // it, among the photos of the album given, else of the album shown (the Photo tab knows of none).
+  const onOpenInColor = useMemo(() => (openInColor === undefined ? undefined
+    : (photo: string, given: string | null, layer?: string) => openInColor(photo, given ?? shownAlbum, layer)), [openInColor, shownAlbum]);
   const inAlbum = useMemo(() => photosOf(photos, albums, shownAlbum), [photos, albums, shownAlbum]);
   const inLightBox = useMemo(() => inAlbum.filter(photo => passes(photo, filter)), [inAlbum, filter]);
   // The photos that the keys go along: those of the LightBox where it is shown, else those of the filmstrip.

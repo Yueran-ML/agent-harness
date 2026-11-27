@@ -143,10 +143,9 @@ impl Pass {
     /// pass drawing into the one that it does not read.
     const fn between(demosaic: Demosaic, xtrans: bool) -> &'static [wgpu::TextureFormat] {
         match demosaic {
-            Demosaic::Directional | Demosaic::Menon if xtrans => &[PLANE],
             Demosaic::Superpixel => &[],
-            Demosaic::Directional => &[PLANE],
-            Demosaic::Menon => &[WORK, WORK],
+            Demosaic::Menon if !xtrans => &[WORK, WORK],
+            Demosaic::Directional | Demosaic::Menon => &[PLANE],
         }
     }
 }
@@ -263,13 +262,17 @@ impl Developer {
     }
 
     /// A mosaic developed on the card, as [`crate::develop()`] develops it on the processor:
-    /// a texture of [`OUTPUT`], of the size of the area of the mosaic or of half of it
-    /// ([`Demosaic::size`]), which can be bound, drawn into and copied from. The passes are
-    /// submitted to the queue before this returns; nothing is waited for.
+    /// a texture of [`OUTPUT`], of the size of the area of the mosaic or of half of it (a third
+    /// behind X-Trans, [`Demosaic::size_behind`]), which can be bound, drawn into and copied
+    /// from. The passes are submitted to the queue before this returns; nothing is waited for.
     ///
     /// # Errors
     /// As [`crate::develop::linear`]; and [`RawError::TooLarge`]: the mosaic is wider or
     /// higher than the textures of the device may be.
+    #[allow(
+        clippy::too_many_lines,
+        reason = "the textures of a developing and its passes, made and drawn together"
+    )]
     pub fn develop(
         &self,
         device: &wgpu::Device,

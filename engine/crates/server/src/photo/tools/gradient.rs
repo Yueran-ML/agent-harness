@@ -18,8 +18,8 @@ use columbina_view::{Cursor, PointerKind};
 use serde_json::Value;
 
 use super::fill::{
-    bad_option, colour_of, entries, finite, is_left, luma, set_of, share_of, unchanged, version_of,
-    within_of, Laying, Painted,
+    bad_option, colour_of, entries, finite, is_left, luma, painting_commit, set_of, share_of,
+    version_of, within_of, Laying, Painted,
 };
 use super::input::Mapping;
 use super::{
@@ -293,19 +293,18 @@ struct Plan {
 }
 
 impl Plan {
-    /// The commit of the drag: the gradient laid, and the one operation of its step.
+    /// The commit of the drag: the gradient laid into the layer as it is when the commit runs,
+    /// and the one operation of its step.
     fn commit(self) -> Commit {
-        let check = unchanged(
-            &self.photo,
-            self.version,
-            &self.painted,
-            self.selection.as_ref(),
-        );
-        Commit {
-            finish: Box::new(move |parts: &EngineParts| self.ops(&parts.pixels)),
-            check,
-            staged: vec![],
-        }
+        let (photo, version) = (self.photo.clone(), self.version);
+        let (painted, selection) = (self.painted.clone(), self.selection.clone());
+        painting_commit(
+            photo,
+            version,
+            painted,
+            selection,
+            Box::new(move |parts: &EngineParts, now: &Painted| self.ops(&parts.pixels, now)),
+        )
     }
 
     /// Where `point` (picture pixels) lies along the gradient: 0 at its start and before it, 1 at
@@ -325,13 +324,13 @@ impl Plan {
         }
     }
 
-    /// The one `set_layer` that lays the gradient within the selection: of the layer's content, or
-    /// of its mask; none where nothing is selected or nothing would change, which the commit
-    /// applies as no step.
+    /// The one `set_layer` that lays the gradient within the selection into `painted`: of the
+    /// layer's content, or of its mask; none where nothing is selected or nothing would change,
+    /// which the commit applies as no step.
     ///
     /// # Errors
     /// A set cannot be read or written (`missing_pixels`, `pixels`).
-    fn ops(&self, store: &Store) -> Result<Vec<Value>, ToolRefusal> {
+    fn ops(&self, store: &Store, painted: &Painted) -> Result<Vec<Value>, ToolRefusal> {
         let covers = self
             .selection
             .iter()
@@ -352,7 +351,7 @@ impl Plan {
             within,
             picture: self.picture,
         };
-        let op = match &self.painted {
+        let op = match painted {
             Painted::Pixels { layer, content } => {
                 let colours = colours(&self.settings);
                 laying
@@ -493,7 +492,7 @@ mod tests {
             [[8.5, 16.5], [56.5, 16.5]],
             settings,
         );
-        let ops = gradient.ops(&store).unwrap();
+        let ops = gradient.ops(&store, &gradient.painted).unwrap();
         assert_eq!(ops.len(), 1, "{ops:?}");
         assert_eq!(ops[0]["op"], "set_layer");
         let history = applied(&project, &ops);
@@ -543,7 +542,7 @@ mod tests {
             [[0.5, 0.5], [60.5, 0.5]],
             settings,
         );
-        let history = applied(&project, &gradient.ops(&store).unwrap());
+        let history = applied(&project, &gradient.ops(&store, &gradient.painted).unwrap());
         let LayerContent::Pixel { pixels: laid, .. } = &layer_of(history.project(), "y1").content
         else {
             panic!("a pixel layer");
@@ -583,7 +582,7 @@ mod tests {
             [[16.5, 16.5], [24.5, 16.5]],
             settings,
         );
-        let ops = gradient.ops(&store).unwrap();
+        let ops = gradient.ops(&store, &gradient.painted).unwrap();
         assert_eq!(ops.len(), 1, "{ops:?}");
         let history = applied(&project, &ops);
         let layer = layer_of(history.project(), "y1");
@@ -618,7 +617,7 @@ mod tests {
             [[0.5, 0.5], [63.5, 0.5]],
             Settings::default(),
         );
-        let history = applied(&project, &gradient.ops(&store).unwrap());
+        let history = applied(&project, &gradient.ops(&store, &gradient.painted).unwrap());
         let LayerContent::Pixel { pixels: laid, .. } = &layer_of(history.project(), "y1").content
         else {
             panic!("a pixel layer");
@@ -645,7 +644,7 @@ mod tests {
             [[0.5, 0.5], [63.5, 0.5]],
             Settings::default(),
         );
-        let history = applied(&project, &gradient.ops(&store).unwrap());
+        let history = applied(&project, &gradient.ops(&store, &gradient.painted).unwrap());
         let LayerContent::Pixel {
             pixels: laid,
             transform,

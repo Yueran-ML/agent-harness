@@ -11,7 +11,8 @@
 //! take from them:
 //!
 //! - [`Painted`]: the layer that is painted (found by `target` as the brush finds it) and what is
-//!   read of it, checked again under the lock before the commit is applied ([`unchanged`]);
+//!   read of it, read again as the commit runs and checked under the lock before it is applied
+//!   ([`painting_commit`]);
 //! - [`Laying`]: a colour laid with Normal over the pixels of a pixel layer (through its
 //!   transform; its set grown as the brush grows it where it does not hold what is laid over) or
 //!   over the values of a mask, tile by tile, scaled by masks of the picture (the region filled,
@@ -20,7 +21,7 @@
 //!   [`crate::photo::pictures::from_display`] as the brush makes them; on a mask, their luma), the
 //!   options read from JSON, rectangles of the picture, and the refusals.
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use columbina_model::layers::{self, Affine, Hash, LayerContent, Mask, Selection};
 use columbina_model::{Look, Project};
@@ -207,22 +208,20 @@ struct Plan {
 impl Plan {
     /// The commit of the click: the region found, filled, and the one operation of its step.
     fn commit(self) -> Commit {
-        let check = unchanged(
-            &self.photo,
-            self.version,
-            &self.painted,
-            self.selection.as_ref(),
-        );
-        Commit {
-            finish: Box::new(move |parts: &EngineParts| self.finish(parts)),
-            check,
-            staged: vec![],
-        }
+        let (photo, version) = (self.photo.clone(), self.version);
+        let (painted, selection) = (self.painted.clone(), self.selection.clone());
+        painting_commit(
+            photo,
+            version,
+            painted,
+            selection,
+            Box::new(move |parts: &EngineParts, now: &Painted| self.finish(parts, now)),
+        )
     }
 
-    /// Off the monitor's thread: the region like the point clicked, then the fill of it; no
-    /// operation where nothing is like it.
-    fn finish(&self, parts: &EngineParts) -> Result<Vec<Value>, ToolRefusal> {
+    /// Off the monitor's thread: the region like the point clicked, then the fill of it into
+    /// `now`, the layer as it is when the commit runs; no operation where nothing is like it.
+    fn finish(&self, parts: &EngineParts, now: &Painted) -> Result<Vec<Value>, ToolRefusal> {
         let region = parts
             .prober
             .with(|drawer| self.region(&parts.pixels, drawer))
@@ -230,7 +229,7 @@ impl Plan {
         let Some(region) = region else {
             return Ok(vec![]);
         };
-        let filled = self.filled(&parts.pixels, &region);
+        let filled = self.filled(&parts.pixels, &region, now);
         unstage_set(&parts.pixels, &region);
         filled
     }
@@ -264,14 +263,19 @@ impl Plan {
         )
     }
 
-    /// The operation that fills `region` (a mask of the picture) within the selection: one
-    /// `set_layer` of the layer's content, or of its mask; none where nothing would change (the
-    /// region outside the selection, a colour laid on itself), which the commit applies as no
-    /// step.
+    /// The operation that fills `region` (a mask of the picture) within the selection into
+    /// `painted`: one `set_layer` of the layer's content, or of its mask; none where nothing would
+    /// change (the region outside the selection, a colour laid on itself), which the commit
+    /// applies as no step.
     ///
     /// # Errors
     /// A set cannot be read or written (`missing_pixels`, `pixels`).
-    fn filled(&self, store: &Store, region: &Hash) -> Result<Vec<Value>, ToolRefusal> {
+    fn filled(
+        &self,
+        store: &Store,
+        region: &Hash,
+        painted: &Painted,
+    ) -> Result<Vec<Value>, ToolRefusal> {
         let mut covers = vec![set_of(store, region)?];
         if let Some(selection) = &self.selection {
             covers.push(set_of(store, &selection.mask)?);
@@ -286,7 +290,7 @@ impl Plan {
             within: Some(within),
             picture: self.picture,
         };
-        let op = match &self.painted {
+        let op = match painted {
             Painted::Pixels { layer, content } => {
                 let [red, green, blue] = from_display(self.settings.colour);
                 let colour = [red, green, blue, 1.0];
@@ -364,21 +368,68 @@ impl Painted {
     }
 }
 
-/// The check of a commit that painted `painted` of version `version` of `photo`, within
-/// `selection`: the version is still the current one, the layer is not locked and its content
-/// (or mask) is as it was, and the selection too.
-pub(super) fn unchanged(
+/// What the commit of a fill or a gradient lays, given the layer that it paints as it is when the
+/// commit runs: its operations.
+pub(super) type Lay =
+    Box<dyn FnOnce(&EngineParts, &Painted) -> Result<Vec<Value>, ToolRefusal> + Send>;
+
+/// The commit of a click of the fill or a drag of the gradient on `painted` of version `version`
+/// of `photo`, within `selection`, as the pointer saw them. Its `finish` reads the layer again as
+/// the project has it then (after the commits before it, which the session applies first, so that
+/// a fill clicked while the one before is applied is laid on that one) and hands it to `lay`; its
+/// check holds the project to the layer as `finish` read it, to the version and to the selection.
+pub(super) fn painting_commit(
+    photo: String,
+    version: usize,
+    painted: Painted,
+    selection: Option<Selection>,
+    lay: Lay,
+) -> Commit {
+    let read: Arc<Mutex<Option<Painted>>> = Arc::new(Mutex::new(None));
+    let written = Arc::clone(&read);
+    let checked = photo.clone();
+    Commit {
+        finish: Box::new(move |parts: &EngineParts| {
+            let now = painted_now(parts, &photo, version, &painted)?;
+            *lock(&written) = Some(now.clone());
+            lay(parts, &now)
+        }),
+        check: Box::new(move |project: &Project| {
+            lock(&read).as_ref().is_some_and(|now| {
+                painted_still(project, &checked, version, now, selection.as_ref())
+            })
+        }),
+        staged: vec![],
+    }
+}
+
+/// The layer that `painted` names, painted as `painted` is, as the project of the engine has it
+/// now; refused where the version is no longer the current one (`stale`) or as
+/// [`Painted::of`] refuses it.
+fn painted_now(
+    parts: &EngineParts,
     photo: &str,
     version: usize,
     painted: &Painted,
-    selection: Option<&Selection>,
-) -> Check {
-    let photo = photo.to_owned();
-    let painted = painted.clone();
-    let selection = selection.cloned();
-    Box::new(move |project: &Project| {
-        painted_still(project, &photo, version, &painted, selection.as_ref())
-    })
+) -> Result<Painted, ToolRefusal> {
+    let project = parts.state.blocking_lock().snapshot();
+    let (now, look) = version_of(&project, photo)?;
+    if now != version {
+        return Err(refused(
+            "stale",
+            "the version of the photo that the tool paints is no longer the current one",
+        ));
+    }
+    let paint = match painted {
+        Painted::Pixels { .. } => Paint::Pixels,
+        Painted::Mask { .. } => Paint::Mask,
+    };
+    Painted::of(look, Some(painted.layer()), paint)
+}
+
+/// The value that `mutex` guards, as a thread that panicked left it.
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 /// Whether `painted` and `selection` of version `version` of `photo` are in `project` as they
@@ -1316,7 +1367,7 @@ pub(super) mod tests {
         .unwrap();
         let fill = plan(&project, painted, [15.5, 15.5], green());
         let region = mask_with(&store, (64, 32), [10, 10, 20, 20]);
-        let ops = fill.filled(&store, &region).unwrap();
+        let ops = fill.filled(&store, &region, &fill.painted).unwrap();
         assert_eq!(ops.len(), 1, "{ops:?}");
         assert_eq!(ops[0]["op"], "set_layer");
         let history = applied(&project, &ops);
@@ -1340,9 +1391,16 @@ pub(super) mod tests {
             assert_eq!(pixel_of(&store, filled, outside), [0.0; 4], "{outside:?}");
         }
         // The check passes against the project the click saw, and not once the layer changed.
-        let check = super::unchanged("p1", 0, &fill.painted, fill.selection.as_ref());
-        assert!(check(&project));
-        assert!(!check(history.project()));
+        let read = fill_painted(&project);
+        let selection = fill.selection.as_ref();
+        assert!(super::painted_still(&project, "p1", 0, &read, selection));
+        assert!(!super::painted_still(
+            history.project(),
+            "p1",
+            0,
+            &read,
+            selection
+        ));
     }
 
     /// What the fill of the first test paints, as read from `project`.
@@ -1371,7 +1429,7 @@ pub(super) mod tests {
         };
         let fill = plan(&project, fill_painted(&project), [5.5, 5.5], settings);
         let region = mask_with(&store, (64, 32), [0, 0, 16, 16]);
-        let ops = fill.filled(&store, &region).unwrap();
+        let ops = fill.filled(&store, &region, &fill.painted).unwrap();
         let history = applied(&project, &ops);
         let LayerContent::Pixel { pixels: filled, .. } = &layer_of(history.project(), "y1").content
         else {
@@ -1416,7 +1474,7 @@ pub(super) mod tests {
         };
         let fill = plan(&project, painted, [12.5, 12.5], black);
         let region = mask_with(&store, (64, 32), [8, 8, 16, 8]);
-        let ops = fill.filled(&store, &region).unwrap();
+        let ops = fill.filled(&store, &region, &fill.painted).unwrap();
         assert_eq!(ops.len(), 1, "{ops:?}");
         let history = applied(&project, &ops);
         let filled = layer_of(history.project(), "y1");
@@ -1466,14 +1524,15 @@ pub(super) mod tests {
             colour: [1.0; 3],
             ..Settings::default()
         };
-        let unchanged = plan(&project, painted.clone(), [2.5, 2.5], white).filled(&store, &region);
+        let unchanged =
+            plan(&project, painted.clone(), [2.5, 2.5], white).filled(&store, &region, &painted);
         assert_eq!(unchanged, Ok(vec![]));
         let grey = Settings {
             colour: [0.5; 3],
             ..Settings::default()
         };
-        let ops = plan(&project, painted, [2.5, 2.5], grey)
-            .filled(&store, &region)
+        let ops = plan(&project, painted.clone(), [2.5, 2.5], grey)
+            .filled(&store, &region, &painted)
             .unwrap();
         let history = applied(&project, &ops);
         let mask = layer_of(history.project(), "y1").mask.clone().unwrap();
@@ -1495,7 +1554,7 @@ pub(super) mod tests {
         let fill = plan(&project, fill_painted(&project), [20.5, 10.5], green());
         // The region over picture pixels 16..24 × 8..12: the layer's 6..14 × 4..8.
         let region = mask_with(&store, (64, 32), [16, 8, 8, 4]);
-        let ops = fill.filled(&store, &region).unwrap();
+        let ops = fill.filled(&store, &region, &fill.painted).unwrap();
         let history = applied(&project, &ops);
         let LayerContent::Pixel {
             pixels: filled,
@@ -1562,7 +1621,7 @@ pub(super) mod tests {
             let fill = plan(&project, fill_painted(&project), [10.5, 10.5], green());
             let mut drawn = drawer(std::sync::Arc::clone(&gpu), dir.path());
             let region = fill.region(&store, &mut drawn).unwrap().unwrap();
-            let ops = fill.filled(&store, &region).unwrap();
+            let ops = fill.filled(&store, &region, &fill.painted).unwrap();
             super::unstage_set(&store, &region);
             let history = applied(&project, &ops);
             let LayerContent::Pixel { pixels: filled, .. } =

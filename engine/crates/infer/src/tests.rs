@@ -551,6 +551,15 @@ fn the_files_of_models_and_runtimes_have_their_folders_and_parts_under_the_data_
             .join("onnxruntime-directml")
             .join("1.24.4")
     );
+    assert_eq!(
+        found.gpu_folder(Registry::builtin()),
+        Some(
+            root.join("runtime")
+                .join("onnxruntime-directml")
+                .join("1.24.4")
+        )
+    );
+    assert_eq!(found.gpu_folder(&registry), None);
 }
 
 // ---------------------------------------------------------------------------------------------

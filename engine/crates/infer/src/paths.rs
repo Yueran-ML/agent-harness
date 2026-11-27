@@ -16,7 +16,7 @@
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
-use crate::registry::{Entry, Kind};
+use crate::registry::{Entry, Kind, Registry};
 use crate::InferError;
 
 /// The variable of the environment that names the data root.
@@ -131,6 +131,15 @@ impl Paths {
     #[must_use]
     pub fn entry_folder(&self, kind: Kind, entry: &Entry) -> PathBuf {
         self.folder(kind, &entry.id, &entry.version)
+    }
+
+    /// The folder of the GPU runtime that `registry` names (ONNX Runtime with `DirectML`,
+    /// downloaded on demand): `<ai>/runtime/onnxruntime-directml/<version>`.
+    #[must_use]
+    pub fn gpu_folder(&self, registry: &Registry) -> Option<PathBuf> {
+        registry
+            .gpu()
+            .map(|entry| self.entry_folder(Kind::Runtime, entry))
     }
 
     /// Where the file `name` of an entry is.

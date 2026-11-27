@@ -18,11 +18,13 @@
 //! them. A layer that is locked fails the job (`layer_locked`), and so does a photo that changed
 //! while it ran (`stale`, by the check that the framework runs before it applies the change).
 //!
-//! Its result is `{layers, faces: [{face, items}]}`: the kinds of the layers that it set, and for
-//! each face of the analysis what it is given: `smoothing`, `brighten`, `eyes`, `teeth` (where its
-//! mouth is open) and `blemishes` (where it has spots) of the beauty layer, and `reshape_eyes`,
-//! `reshape_face` and `reshape_chin` of the reshape layer (of a subject, or of every face with
-//! `all_faces`, wide and turned little enough, as the reshapers gate a face).
+//! Its result is `{layers, faces: [{face, items}]}`: the ids of the layers that it set (a layer
+//! that it makes is named `$beauty` or `$reshape` in its change, which the framework of jobs
+//! answers as the id that the engine gave it), and for each face of the analysis what it is given:
+//! `smoothing`, `brighten`, `eyes`, `teeth` (where its mouth is open) and `blemishes` (where it has
+//! spots) of the beauty layer, and `reshape_eyes`, `reshape_face` and `reshape_chin` of the
+//! reshape layer (of a subject, or of every face with `all_faces`, wide and turned little enough,
+//! as the reshapers gate a face).
 //!
 //! The blemishes are looked for in the composite below the beauty layer (the background alone
 //! where it has none, since one is made at the bottom), face by face, at the finest level of the
@@ -48,6 +50,11 @@ pub const SEARCH_WIDEST: f64 = 768.0;
 
 /// The most spots that a beauty layer heals (the model's bound of `spots`).
 const MOST_SPOTS: usize = 10_000;
+
+/// The names, for one transaction, of a beauty layer and of a reshape layer that the job makes
+/// (`server/src/names.rs`): the result names the layer by it, and is answered with its id.
+const BEAUTY_NAMED: &str = "$beauty";
+const RESHAPE_NAMED: &str = "$reshape";
 
 /// The narrowest face (picture pixels) that the reshapers deform: below it their gate is 0
 /// (`smoothstep(64, 160, F)`, §13.3).
@@ -258,23 +265,25 @@ impl Plan {
         let mut changes = Vec::new();
         if self.beauty.before.as_ref() != Some(&self.beauty.content) {
             let content = LayerContent::Beauty(Box::new(self.beauty.content.clone()));
-            changes.push(change(photo, self.beauty.layer.as_deref(), &content, name)?);
+            let layer = self.beauty.layer.as_deref();
+            changes.push(change(photo, layer, BEAUTY_NAMED, &content, name)?);
         }
         if let Some(reshape) = &self.reshape {
             if reshape.before.as_ref() != Some(&reshape.content) {
                 let content = LayerContent::Reshape(Box::new(reshape.content.clone()));
-                changes.push(change(photo, reshape.layer.as_deref(), &content, None)?);
+                let layer = reshape.layer.as_deref();
+                changes.push(change(photo, layer, RESHAPE_NAMED, &content, None)?);
             }
         }
         Ok(changes)
     }
 
-    /// What the job tells: the kinds of the layers that it set, and what each face of `analysis`
-    /// is given.
+    /// What the job tells: the ids of the layers that it set (by their names where it makes
+    /// them), and what each face of `analysis` is given.
     fn result(&self, analysis: &Analysis) -> Value {
-        let mut layers = vec!["beauty"];
-        if self.reshape.is_some() {
-            layers.push("reshape");
+        let mut layers = vec![self.beauty.layer.as_deref().unwrap_or(BEAUTY_NAMED)];
+        if let Some(reshape) = &self.reshape {
+            layers.push(reshape.layer.as_deref().unwrap_or(RESHAPE_NAMED));
         }
         let reshape = self.reshape.as_ref().map(|reshape| &reshape.content);
         let faces: Vec<Value> = analysis
@@ -421,14 +430,16 @@ fn shape_faces(
 }
 
 /// The operation that sets a layer's content to `content`: `set_layer` of the layer `layer` of
-/// the current version of `photo`, or `add_layer` of a new one (its id made by the engine, its
-/// place the one of its kind, §3.11), named `name` where one is given.
+/// the current version of `photo`, or `add_layer` of a new one given the id `made` (empty, or a
+/// name of the transaction: its id made by the engine; its place the one of its kind, §3.11),
+/// named `name` where one is given.
 ///
 /// # Errors
 /// The content cannot be written as JSON (`params`).
 pub(super) fn change(
     photo: &str,
     layer: Option<&str>,
+    made: &str,
     content: &LayerContent,
     name: Option<&str>,
 ) -> Result<Value, JobFailure> {
@@ -437,7 +448,7 @@ pub(super) fn change(
     Ok(match layer {
         Some(id) => json!({"op": "set_layer", "photo": photo, "layer": id, "content": content}),
         None => {
-            let mut layer = json!({"id": "", "content": content});
+            let mut layer = json!({"id": made, "content": content});
             if let Some(name) = name.filter(|name| !name.is_empty()) {
                 layer["name"] = json!(name);
             }
@@ -755,10 +766,12 @@ mod tests {
         let changes = plan.changes("p1", Some("Beauty")).unwrap();
         assert_eq!(changes.len(), 2);
         assert_eq!(changes[0]["op"], "add_layer");
+        assert_eq!(changes[0]["layer"]["id"], BEAUTY_NAMED);
         assert_eq!(changes[0]["layer"]["name"], "Beauty");
         assert_eq!(changes[0]["layer"]["content"]["kind"], "beauty");
         assert_eq!(changes[0]["layer"]["content"]["analysis"], KEY);
         assert_eq!(changes[1]["op"], "add_layer");
+        assert_eq!(changes[1]["layer"]["id"], RESHAPE_NAMED);
         assert_eq!(changes[1]["layer"]["content"]["kind"], "reshape");
         assert_eq!(changes[1]["layer"]["content"]["body"], 0.0);
         assert_eq!(changes[1]["layer"]["content"]["legs"], 0.0);
@@ -769,7 +782,7 @@ mod tests {
         );
         assert_eq!(changes[1]["layer"]["content"]["person"], "b1");
         let result = plan.result(&analysis);
-        assert_eq!(result["layers"], json!(["beauty", "reshape"]));
+        assert_eq!(result["layers"], json!([BEAUTY_NAMED, RESHAPE_NAMED]));
         assert_eq!(result["faces"][0]["face"], "f1");
         assert_eq!(result["faces"][1]["face"], "f2");
         let items = result["faces"][0]["items"].as_array().unwrap();
@@ -795,7 +808,7 @@ mod tests {
         let changes = plan.changes("p1", None).unwrap();
         assert_eq!(changes.len(), 1);
         assert_eq!(changes[0]["layer"]["content"]["kind"], "beauty");
-        assert_eq!(plan.result(&analysis)["layers"], json!(["beauty"]));
+        assert_eq!(plan.result(&analysis)["layers"], json!([BEAUTY_NAMED]));
     }
 
     #[test]
@@ -821,6 +834,7 @@ mod tests {
         let changes = plan.changes("p1", None).unwrap();
         assert_eq!(changes[0]["op"], "set_layer");
         assert_eq!(changes[0]["layer"], "y4");
+        assert_eq!(plan.result(&analysis)["layers"], json!(["y4"]));
     }
 
     #[test]

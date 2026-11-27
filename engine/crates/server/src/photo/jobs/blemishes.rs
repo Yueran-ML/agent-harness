@@ -75,7 +75,7 @@ pub fn run(
             ..base
         }));
         let layer = found.map(|(_, layer, _)| layer.id.as_str());
-        vec![change(photo, layer, &content, context.name.as_deref())?]
+        vec![change(photo, layer, "", &content, context.name.as_deref())?]
     };
     Ok(JobOutcome {
         changes,

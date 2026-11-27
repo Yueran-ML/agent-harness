@@ -3029,7 +3029,7 @@ export interface EngineNotifications {
   'photo.job.progress': import('./photoEngine').PhotoJobProgress;
   'photo.job.finished': import('./photoEngine').PhotoJobFinished;
   /** What is installed of the runtime of inference and of the AI models changed: ask `ai.models` again. */
-  'ai.changed': Record<string, never>;
+  'ai.changed': import('./photoEngine').AiChanged;
 }
 export type EngineNotification = keyof EngineNotifications;
 

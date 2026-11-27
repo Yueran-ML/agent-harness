@@ -221,6 +221,8 @@ export type PhotoJobKind = PhotoJobSpec['kind'];
 export interface PhotoJobParams { photo: string; job: PhotoJobSpec; revision?: number; name?: string }
 /** What `photo.job` answers: the job's id (`pj` and a number), by which its notifications name it. */
 export interface PhotoJobAsked { job: string }
+/** What `photo.job.cancel` is asked: the job stopped, which then ends as cancelled. */
+export interface PhotoJobCancelParams { job: string }
 /** The notification `photo.job.progress`: the stage it is in (`queued` first) and how far it has come, 0..1. */
 export interface PhotoJobProgress { job: string; photo: string; kind: string; stage: string; share: number }
 /** How a job ended. */
@@ -266,6 +268,8 @@ export interface AnalysedFace {
 }
 /** A person of the analysis, in output pixels, with the band of upright rows that its legs are stretched over where it has one. */
 export interface AnalysedPerson { id: string; rect: OutputRect; score: number; band?: [y0: number, y1: number] }
+/** What `photo.analysis` is asked: the photo whose current version's analysis is read. */
+export interface PhotoAnalysisParams { photo: string }
 /**
  * What `photo.analysis` answers: the cached analysis of the current version (none is run: `analysed` false where there is none),
  * and of its reshape layer how many lines its body's warp bends and how many faces of other people lie in its legs' band.
@@ -344,12 +348,20 @@ export interface AiRuntimeState {
   problem?: string;
   memory: { models: number; card?: { used: number; budget: number } };
 }
+/** What `ai.models` is asked: nothing. */
+export type AiModelsParams = Record<string, never>;
 /** What `ai.models` answers. */
 export interface AiModels { runtime: AiRuntimeState; runtimes: AiRuntimeEntry[]; models: AiModelEntry[] }
+/** What `ai.configure` is asked: the device wanted. */
+export interface AiConfigureParams { device: AiDevice }
 /** What `ai.configure` answers: the device wanted, and whether it takes the next start of the engine. */
 export interface AiConfigured { device: AiDevice; restart: boolean }
+/** What `ai.remove` and `ai.verify` are asked: a model, or a runtime, by its id. */
+export interface AiModelParams { model: string }
 /** What `ai.import`, `ai.remove` and `ai.verify` answer: how the model (or runtime) stands now. */
 export interface AiModelStood { state: AiModelState }
+/** The notification `ai.changed`: what `ai.models` answers has changed, and is asked again. It has no params. */
+export type AiChanged = Record<string, never>;
 /** What `ai.import` is asked, by the main process alone: the model (or runtime) and the file chosen in the dialog of the system. */
 export interface AiImportParams { model: string; path: string }
 

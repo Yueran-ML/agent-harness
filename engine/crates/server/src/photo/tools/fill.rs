@@ -23,7 +23,7 @@ use std::sync::Arc;
 
 use columbina_model::layers::{self, Affine, Hash, LayerContent, Mask, Selection};
 use columbina_model::{Look, Project};
-use columbina_pixels::raster::Combine;
+use columbina_pixels::raster::{self, Combine};
 use columbina_pixels::{
     read_r8, read_rgba, write_r8, write_rgba, Digest, Format, PixelsError, Plane, Rect, Store,
     TileSet, TILE,
@@ -31,6 +31,7 @@ use columbina_pixels::{
 use columbina_view::{Button, Cursor, PointerKind};
 use serde_json::{json, Map, Value};
 
+use super::stroke::grown as grown_set;
 use super::{
     Action, Changed, Commit, Paint, Tool, ToolContext, ToolEvent, ToolMarks, ToolRefusal, ToolSpec,
 };
@@ -216,13 +217,16 @@ impl Plan {
         }
     }
 
-    /// Off the monitor's thread: the region like the point clicked, then the fill of it.
+    /// Off the monitor's thread: the region like the point clicked, then the fill of it; no
+    /// operation where nothing is like it.
     fn finish(&self, parts: &EngineParts) -> Result<Vec<Value>, ToolRefusal> {
         let region = parts
             .prober
             .with(|drawer| self.region(&parts.pixels, drawer))
-            .map_err(|fault| fault_refused(&fault))?
-            .ok_or_else(nothing_alike)?;
+            .map_err(|fault| fault_refused(&fault))?;
+        let Some(region) = region else {
+            return Ok(vec![]);
+        };
         let filled = self.filled(&parts.pixels, &region);
         unstage_set(&parts.pixels, &region);
         filled
@@ -258,40 +262,43 @@ impl Plan {
     }
 
     /// The operation that fills `region` (a mask of the picture) within the selection: one
-    /// `set_layer` of the layer's content, or of its mask.
+    /// `set_layer` of the layer's content, or of its mask; none where nothing would change (the
+    /// region outside the selection, a colour laid on itself), which the commit applies as no
+    /// step.
     ///
     /// # Errors
-    /// A set cannot be read or written (`missing_pixels`, `pixels`); nothing would change
-    /// (`empty`).
+    /// A set cannot be read or written (`missing_pixels`, `pixels`).
     fn filled(&self, store: &Store, region: &Hash) -> Result<Vec<Value>, ToolRefusal> {
         let mut covers = vec![set_of(store, region)?];
         if let Some(selection) = &self.selection {
             covers.push(set_of(store, &selection.mask)?);
         }
-        let within = within_of(&covers).ok_or_else(nothing_alike)?;
+        let Some(within) = within_of(store, &covers)? else {
+            return Ok(vec![]);
+        };
         let laying = Laying {
             store,
             covers,
             opacity: self.settings.opacity,
             within: Some(within),
+            picture: self.picture,
         };
-        match &self.painted {
+        let op = match &self.painted {
             Painted::Pixels { layer, content } => {
                 let [red, green, blue] = from_display(self.settings.colour);
                 let colour = [red, green, blue, 1.0];
-                let laid = laying
+                laying
                     .on_pixels(content, &|_| colour)?
-                    .ok_or_else(nothing_alike)?;
-                Ok(vec![content_op(&self.photo, layer, &laid)])
+                    .map(|laid| content_op(&self.photo, layer, &laid))
             }
             Painted::Mask { layer, mask, .. } => {
                 let value = luma(self.settings.colour);
-                let laid = laying
-                    .on_mask(mask.as_ref(), self.picture, &|_| [value, 1.0])?
-                    .ok_or_else(nothing_alike)?;
-                Ok(vec![mask_op(&self.photo, layer, &laid)])
+                laying
+                    .on_mask(mask.as_ref(), &|_| [value, 1.0])?
+                    .map(|laid| mask_op(&self.photo, layer, &laid))
             }
-        }
+        };
+        Ok(op.into_iter().collect())
     }
 }
 
@@ -397,7 +404,7 @@ fn painted_still(
 }
 
 /// A colour laid over the samples of a layer's pixels or of a mask (Normal), scaled by `covers`
-/// and `opacity`.
+/// and `opacity`, within the picture.
 pub(super) struct Laying<'a> {
     pub store: &'a Store,
     /// Masks of the picture (`r8` of cell 1) whose values, 0 to 255, scale what is laid: the
@@ -406,15 +413,20 @@ pub(super) struct Laying<'a> {
     /// How much is laid where each cover is 255.
     pub opacity: f32,
     /// The rectangle of the picture outside which nothing is laid (`[x0, y0, x1, y1]`, picture
-    /// pixels); none for everywhere.
+    /// pixels); none for the whole picture.
     pub within: Option<[f64; 4]>,
+    /// The size of the picture, beyond which nothing is laid, and of which a mask that is
+    /// painted from Reveal All is.
+    pub picture: (u32, u32),
 }
 
 impl Laying<'_> {
     /// `content`, a pixel layer's, with `colour` laid over its pixels: what `colour` gives at a
     /// point of the picture, premultiplied linear Rec.2020, laid with Normal at each pixel of the
-    /// layer by the covers and the opacity there. Its tiles are written to the store; none where
-    /// no pixel changes.
+    /// layer by the covers and the opacity there. A layer whose set does not hold the rectangle
+    /// laid over is grown to hold it first, as the brush grows it (its transform moved with its
+    /// tiles where it grows to its left or its top). Its tiles are written to the store; none
+    /// where no pixel changes.
     ///
     /// # Errors
     /// It is not a pixel layer's (`layer_kind`), its transform has no inverse
@@ -436,9 +448,15 @@ impl Laying<'_> {
                 "only a pixel layer has pixels to paint",
             ));
         };
-        let base = set_of(self.store, pixels)?;
-        let laid = self.lay_rgba(&base, transform, colour)?;
-        if laid == *base {
+        let Some(area) = self.area() else {
+            return Ok(None);
+        };
+        let back = transform.inverse().ok_or_else(singular)?;
+        let held = set_of(self.store, pixels)?;
+        let (base, placed) = grown_set(&held, transform, picture_box(&back, area))
+            .unwrap_or_else(|| (TileSet::clone(&held), *transform));
+        let laid = self.lay_rgba(&base, &placed, area, colour)?;
+        if laid == base {
             return Ok(None);
         }
         let digest = self
@@ -447,28 +465,27 @@ impl Laying<'_> {
             .map_err(|error| store_refused(&error))?;
         Ok(Some(LayerContent::Pixel {
             pixels: Hash(digest.hex()),
-            transform: *transform,
+            transform: placed,
             retouch: *retouch,
             generated: *generated,
         }))
     }
 
-    /// `mask` (none: Reveal All over a picture of `picture` pixels) with what `value` gives at a
-    /// point of the picture (a value of the mask, 0 to 1, and how much of it is laid) laid by the
-    /// covers and the opacity. Its tiles are written to the store; none where a mask that was
-    /// there does not change. A layer without a mask gets one, changed or not.
+    /// `mask` (none: Reveal All over the picture) with what `value` gives at a point of the
+    /// picture (a value of the mask, 0 to 1, and how much of it is laid) laid by the covers and
+    /// the opacity. Its tiles are written to the store; none where a mask that was there does not
+    /// change. A layer without a mask gets one, changed or not.
     ///
     /// # Errors
     /// A set cannot be read or written (`missing_pixels`, `pixels`).
     pub(super) fn on_mask(
         &self,
         mask: Option<&Mask>,
-        picture: (u32, u32),
         value: &dyn Fn([f64; 2]) -> [f32; 2],
     ) -> Result<Option<Mask>, ToolRefusal> {
         let base = match mask {
             Some(mask) => TileSet::clone(&set_of(self.store, &mask.pixels)?),
-            None => reveal_all(picture),
+            None => reveal_all(self.picture),
         };
         let laid = self.lay_r8(&base, value)?;
         if mask.is_some() && laid == base {
@@ -484,32 +501,38 @@ impl Laying<'_> {
         }))
     }
 
-    /// `base` (rgba16f, the layer's own pixels) with `colour` laid, block by block, the blocks
-    /// that change written.
+    /// The rectangle of the picture that is laid over: `within` on the picture; none where
+    /// nothing of it is.
+    fn area(&self) -> Option<[f64; 4]> {
+        let all = [
+            0.0,
+            0.0,
+            f64::from(self.picture.0),
+            f64::from(self.picture.1),
+        ];
+        match self.within {
+            Some(within) => meet(all, within),
+            None => Some(all),
+        }
+    }
+
+    /// `base` (rgba16f, the layer's own pixels, placed by `transform`) with `colour` laid over
+    /// `area` of the picture, block by block, the blocks that change written.
     fn lay_rgba(
         &self,
         base: &TileSet,
         transform: &Affine,
+        area: [f64; 4],
         colour: &dyn Fn([f64; 2]) -> [f32; 4],
     ) -> Result<TileSet, ToolRefusal> {
-        let all = extent(base);
-        let area = match self.within {
-            Some(within) => {
-                let back = transform.inverse().ok_or_else(singular)?;
-                meet(all, picture_box(&back, grown(within, 1.0)))
-            }
-            None => Some(all),
-        };
+        let back = transform.inverse().ok_or_else(singular)?;
         let mut set = base.clone();
-        let Some(area) = area else {
+        let Some(on_layer) = meet(extent(base), picture_box(&back, grown(area, 1.0))) else {
             return Ok(set);
         };
-        for rect in blocks(area, block_side(transform)) {
+        for rect in blocks(on_layer, block_side(transform)) {
             let covering = picture_box(transform, rect_box(rect));
-            if self
-                .within
-                .is_some_and(|within| meet(covering, within).is_none())
-            {
+            if meet(covering, area).is_none() {
                 continue;
             }
             let covered = Covered::read(self.store, &self.covers, grown(covering, 1.0))?;
@@ -521,7 +544,7 @@ impl Laying<'_> {
                 for x in 0..under.width {
                     let (across, down) = transform.apply(centre_of_sample(rect, x, y));
                     let point = [across, down];
-                    if !self.holds(point) {
+                    if !holds(area, point) {
                         continue;
                     }
                     let share = self.opacity * covered.at(point);
@@ -548,13 +571,8 @@ impl Laying<'_> {
         base: &TileSet,
         value: &dyn Fn([f64; 2]) -> [f32; 2],
     ) -> Result<TileSet, ToolRefusal> {
-        let all = extent(base);
-        let area = match self.within {
-            Some(within) => meet(all, within),
-            None => Some(all),
-        };
         let mut set = base.clone();
-        let Some(area) = area else {
+        let Some(area) = self.area().and_then(|area| meet(area, extent(base))) else {
             return Ok(set);
         };
         for rect in blocks(area, TILE) {
@@ -582,13 +600,11 @@ impl Laying<'_> {
         }
         Ok(set)
     }
+}
 
-    /// Whether `point` (picture pixels) is within the rectangle that is laid over.
-    fn holds(&self, point: [f64; 2]) -> bool {
-        self.within.is_none_or(|within| {
-            (within[0]..within[2]).contains(&point[0]) && (within[1]..within[3]).contains(&point[1])
-        })
-    }
+/// Whether `point` (picture pixels) is within `area` (`[x0, y0, x1, y1]`).
+fn holds(area: [f64; 4], point: [f64; 2]) -> bool {
+    (area[0]..area[2]).contains(&point[0]) && (area[1]..area[3]).contains(&point[1])
 }
 
 /// The values of the covers over a rectangle of the picture, read once for a block.
@@ -789,40 +805,62 @@ pub(super) fn joined(one: [f64; 4], other: [f64; 4]) -> [f64; 4] {
     ]
 }
 
-/// The rectangle of the samples of `set` that may not be its fill of 0: its tiles; the whole of it
-/// where its fill is not 0; none where it has no tile and its fill is 0.
-pub(super) fn set_bounds(set: &TileSet) -> Option<[f64; 4]> {
-    let all = extent(set);
+/// The rectangle of the samples of `set` (an `r8` mask) that are not 0, read from its tiles; the
+/// whole of it where its fill is not 0; none where every sample is 0.
+///
+/// # Errors
+/// A tile of it cannot be read (`missing_pixels`, `pixels`).
+fn mask_bounds(store: &Store, set: &TileSet) -> Result<Option<[f64; 4]>, ToolRefusal> {
     if set.fill != 0 {
-        return Some(all);
+        return Ok(Some(extent(set)));
     }
-    let side = f64::from(TILE);
-    set.tiles
-        .iter()
-        .map(|placed| {
-            let (left, top) = (f64::from(placed.0) * side, f64::from(placed.1) * side);
-            [
-                left,
-                top,
-                (left + side).min(all[2]),
-                (top + side).min(all[3]),
-            ]
-        })
-        .reduce(joined)
+    let mut found: Option<[f64; 4]> = None;
+    for placed in &set.tiles {
+        let rect = tile_rect(set, placed.0, placed.1);
+        let plane = read_r8(store, set, rect, 0).map_err(|error| store_refused(&error))?;
+        if let Some([x, y, width, height]) = raster::bounds(&plane) {
+            let (left, top) = (float(rect.x0) + f64::from(x), float(rect.y0) + f64::from(y));
+            let bounds = [left, top, left + f64::from(width), top + f64::from(height)];
+            found = Some(found.map_or(bounds, |before| joined(before, bounds)));
+        }
+    }
+    Ok(found)
 }
 
-/// What the bounds of every one of `covers` have in common; none where nothing, or where there
-/// is no cover.
-pub(super) fn within_of(covers: &[Arc<TileSet>]) -> Option<[f64; 4]> {
+/// What the rectangles of the samples that are not 0 of every one of `covers` (one at least)
+/// have in common; none where nothing.
+///
+/// # Errors
+/// A tile of one cannot be read (`missing_pixels`, `pixels`).
+pub(super) fn within_of(
+    store: &Store,
+    covers: &[Arc<TileSet>],
+) -> Result<Option<[f64; 4]>, ToolRefusal> {
     let mut within: Option<[f64; 4]> = None;
     for cover in covers {
-        let bounds = set_bounds(cover)?;
-        within = Some(match within {
-            Some(before) => meet(before, bounds)?,
-            None => bounds,
-        });
+        let met = match (within, mask_bounds(store, cover)?) {
+            (_, None) => None,
+            (None, Some(bounds)) => Some(bounds),
+            (Some(before), Some(bounds)) => meet(before, bounds),
+        };
+        if met.is_none() {
+            return Ok(None);
+        }
+        within = met;
     }
-    within
+    Ok(within)
+}
+
+/// The samples of the tile at `(column, row)` of `set` that lie in the set.
+pub(super) fn tile_rect(set: &TileSet, column: u32, row: u32) -> Rect {
+    let side = i64::from(TILE);
+    let (left, top) = (i64::from(column) * side, i64::from(row) * side);
+    Rect {
+        x0: left,
+        y0: top,
+        x1: (left + side).min(i64::from(set.width)),
+        y1: (top + side).min(i64::from(set.height)),
+    }
 }
 
 /// A mask of 255 of `picture` pixels (Reveal All): an `r8` set of cell 1 that holds no tile.
@@ -1028,14 +1066,6 @@ fn bad_option(name: &str) -> ToolRefusal {
     refused(
         "options",
         format!("the option {name} is not of a value that the tool takes"),
-    )
-}
-
-/// The refusal of a fill that fills nothing (`empty`).
-fn nothing_alike() -> ToolRefusal {
-    refused(
-        "empty",
-        "nothing like the point clicked lies within the selection to be filled",
     )
 }
 
@@ -1483,8 +1513,8 @@ pub(super) mod tests {
             colour: [1.0; 3],
             ..Settings::default()
         };
-        let refused = plan(&project, painted.clone(), [2.5, 2.5], white).filled(&store, &region);
-        assert_eq!(refused.map_err(|refusal| refusal.reason), Err("empty"));
+        let unchanged = plan(&project, painted.clone(), [2.5, 2.5], white).filled(&store, &region);
+        assert_eq!(unchanged, Ok(vec![]));
         let grey = Settings {
             colour: [0.5; 3],
             ..Settings::default()

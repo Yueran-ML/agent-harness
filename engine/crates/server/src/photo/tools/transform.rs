@@ -695,7 +695,7 @@ mod tests {
             panic!("a commit");
         };
         assert!((planned.check)(&project));
-        let ops = planned.outcome.unwrap();
+        let ops = planned.ops;
         assert_eq!(ops.len(), 1, "{ops:?}");
         let history = applied(&project, &ops);
         assert_eq!(history.revision(), 1);

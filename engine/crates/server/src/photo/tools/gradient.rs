@@ -327,11 +327,11 @@ impl Plan {
     }
 
     /// The one `set_layer` that lays the gradient within the selection: of the layer's content, or
-    /// of its mask.
+    /// of its mask; none where nothing is selected or nothing would change, which the commit
+    /// applies as no step.
     ///
     /// # Errors
-    /// A set cannot be read or written (`missing_pixels`, `pixels`); nothing is selected, or
-    /// nothing would change (`empty`).
+    /// A set cannot be read or written (`missing_pixels`, `pixels`).
     fn ops(&self, store: &Store) -> Result<Vec<Value>, ToolRefusal> {
         let covers = self
             .selection
@@ -341,32 +341,35 @@ impl Plan {
         let within = if covers.is_empty() {
             None
         } else {
-            Some(within_of(&covers).ok_or_else(nothing_laid)?)
+            let Some(selected) = within_of(store, &covers)? else {
+                return Ok(vec![]);
+            };
+            Some(selected)
         };
         let laying = Laying {
             store,
             covers,
             opacity: self.settings.opacity,
             within,
+            picture: self.picture,
         };
-        match &self.painted {
+        let op = match &self.painted {
             Painted::Pixels { layer, content } => {
                 let colours = colours(&self.settings);
-                let laid = laying
+                laying
                     .on_pixels(content, &|point| colours[step_of(self.share_at(point))])?
-                    .ok_or_else(nothing_laid)?;
-                Ok(vec![content_op(&self.photo, layer, &laid)])
+                    .map(|laid| content_op(&self.photo, layer, &laid))
             }
             Painted::Mask { layer, mask, .. } => {
                 let values = values(&self.settings);
-                let laid = laying
-                    .on_mask(mask.as_ref(), self.picture, &|point| {
+                laying
+                    .on_mask(mask.as_ref(), &|point| {
                         values[step_of(self.share_at(point))]
                     })?
-                    .ok_or_else(nothing_laid)?;
-                Ok(vec![mask_op(&self.photo, layer, &laid)])
+                    .map(|laid| mask_op(&self.photo, layer, &laid))
             }
-        }
+        };
+        Ok(op.into_iter().collect())
     }
 }
 
@@ -413,14 +416,6 @@ fn step_of(share: f64) -> usize {
     ((share.clamp(0.0, 1.0) * (STEPS - 1) as f64).round() as usize).min(STEPS - 1)
 }
 
-/// The refusal of a gradient that lays nothing (`empty`).
-fn nothing_laid() -> ToolRefusal {
-    refused(
-        "empty",
-        "the gradient lays nothing: nothing is selected, or nothing would change",
-    )
-}
-
 #[cfg(test)]
 mod tests {
     //! Bounds guessed until the tests are run (spec §0.2), each with why:
@@ -433,7 +428,7 @@ mod tests {
     use std::path::Path;
 
     use columbina_model::layers::{Affine, LayerContent, Mask, Selection};
-    use columbina_pixels::Store;
+    use columbina_pixels::{Digest, Store};
 
     use super::{Form, Plan, Settings};
     use crate::photo::pictures::from_display;
@@ -633,6 +628,38 @@ mod tests {
         assert_eq!(pixel_of(&store, laid, (31, 31))[3], 1.0);
         assert_eq!(pixel_of(&store, laid, (32, 10)), [0.0; 4]);
         assert_eq!(pixel_of(&store, laid, (50, 20)), [0.0; 4]);
+    }
+
+    #[test]
+    fn a_gradient_grows_a_layer_smaller_than_the_picture_to_hold_the_picture() {
+        let store = Store::in_memory();
+        let pixels = empty_pixels(&store, (16, 16));
+        let project = photo_project(
+            Path::new("still.png"),
+            (64, 32),
+            vec![pixel_layer("y1", &pixels, Affine::IDENTITY), grade_layer()],
+            None,
+        );
+        let gradient = plan(
+            &project,
+            painted(&project, Paint::Pixels),
+            [[0.5, 0.5], [63.5, 0.5]],
+            Settings::default(),
+        );
+        let history = applied(&project, &gradient.ops(&store).unwrap());
+        let LayerContent::Pixel {
+            pixels: laid,
+            transform,
+            ..
+        } = &layer_of(history.project(), "y1").content
+        else {
+            panic!("a pixel layer");
+        };
+        assert_eq!(*transform, Affine::IDENTITY);
+        let set = store.set(&Digest::parse(&laid.0).unwrap()).unwrap();
+        assert_eq!((set.width, set.height), (64, 32));
+        assert_eq!(pixel_of(&store, laid, (60, 20))[3], 1.0);
+        assert_eq!(pixel_of(&store, laid, (2, 30))[3], 1.0);
     }
 
     #[test]

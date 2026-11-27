@@ -17,13 +17,13 @@
 
 use columbina_model::layers::{self, Affine, Hash, LayerContent};
 use columbina_model::{Look, Project};
-use columbina_pixels::{read_rgba, Plane, Rect, Store, TileSet, TILE};
+use columbina_pixels::{read_rgba, Plane, Rect, Store};
 use columbina_view::{Cursor, PointerKind};
 use serde_json::Value;
 
 use super::fill::{
     content_op, finite, float, grown, is_left, joined, locked, no_layer, not_pixels, picture_box,
-    refused, set_of, store_refused, version_of, whole, Check,
+    refused, set_of, store_refused, tile_rect, version_of, whole, Check,
 };
 use super::{
     Action, Changed, Commit, Tool, ToolContext, ToolEvent, ToolMarks, ToolRefusal, ToolSpec,
@@ -290,10 +290,10 @@ impl Step {
     }
 }
 
-/// The commit of a move or a transform: its operations (or why it applies nothing), and what it
-/// checks under the lock.
+/// The commit of a move or a transform: its operations (none for a layer left where it was), and
+/// what it checks under the lock.
 pub(super) struct Planned {
-    pub outcome: Result<Vec<Value>, ToolRefusal>,
+    pub ops: Vec<Value>,
     pub check: Check,
 }
 
@@ -308,27 +308,25 @@ impl Planned {
         after: &LayerContent,
     ) -> Planned {
         Planned {
-            outcome: Ok(vec![content_op(photo, layer, after)]),
+            ops: vec![content_op(photo, layer, after)],
             check: layer_unchanged(photo, version, layer, before),
         }
     }
 
-    /// The commit of a layer that is where it was: it applies nothing (`empty`).
+    /// The commit of a layer that is where it was: no operation, which the session applies as no
+    /// step, so that the monitor lets go of the look that it showed.
     pub(super) fn nothing() -> Planned {
         Planned {
-            outcome: Err(refused(
-                "empty",
-                "the layer is where it was: nothing is applied",
-            )),
+            ops: vec![],
             check: Box::new(|_: &Project| true),
         }
     }
 
     /// It as the monitor hands it to the session.
     fn commit(self) -> Commit {
-        let outcome = self.outcome;
+        let ops = self.ops;
         Commit {
-            finish: Box::new(move |_parts: &EngineParts| outcome),
+            finish: Box::new(move |_parts: &EngineParts| Ok(ops)),
             check: self.check,
             staged: vec![],
         }
@@ -473,18 +471,6 @@ fn content_box(store: &Store, pixels: &Hash) -> Result<[f64; 4], ToolRefusal> {
     Ok(found.unwrap_or([0.0, 0.0, f64::from(set.width), f64::from(set.height)]))
 }
 
-/// The samples of the tile at `(column, row)` of `set` that lie in the set.
-fn tile_rect(set: &TileSet, column: u32, row: u32) -> Rect {
-    let side = i64::from(TILE);
-    let (left, top) = (i64::from(column) * side, i64::from(row) * side);
-    Rect {
-        x0: left,
-        y0: top,
-        x1: (left + side).min(i64::from(set.width)),
-        y1: (top + side).min(i64::from(set.height)),
-    }
-}
-
 /// The rectangle of the samples of `plane` (read over `rect`) whose alpha is more than 0, in the
 /// set's samples; none where there is none.
 fn shown_bounds(plane: &Plane<[f32; 4]>, rect: Rect) -> Option<[f64; 4]> {
@@ -600,7 +586,7 @@ pub(super) mod tests {
             panic!("a commit");
         };
         assert!((planned.check)(&project));
-        let ops = planned.outcome.unwrap();
+        let ops = planned.ops;
         assert_eq!(ops.len(), 1, "{ops:?}");
         let mut names: Vec<&str> = ops[0]
             .as_object()
@@ -637,10 +623,7 @@ pub(super) mod tests {
         else {
             panic!("a commit that applies nothing");
         };
-        assert_eq!(
-            planned.outcome.map_err(|refusal| refusal.reason),
-            Err("empty")
-        );
+        assert_eq!(planned.ops, [] as [serde_json::Value; 0]);
     }
 
     #[test]
@@ -669,7 +652,7 @@ pub(super) mod tests {
             &[super::content_op("p1", "y1", &pending.layers[0].content)],
         );
         assert!((planned.check)(applied_first.project()));
-        let ops = planned.outcome.unwrap();
+        let ops = planned.ops;
         let history = applied(applied_first.project(), &ops);
         let both = Affine([1.0, 0.0, 0.0, 1.0, 3.0, 2.0]);
         assert_eq!(

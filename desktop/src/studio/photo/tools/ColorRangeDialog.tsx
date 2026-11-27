@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Check, X } from 'lucide-react';
 import { useWords } from '../../../app/locale';
 import type { EngineBridge } from '../../../bridge';
@@ -167,6 +167,18 @@ export function ColorRangeDialog({ bridge, session, photo, control, onClose, onF
     } else if (photo.id !== opened.current.photo) now.current.onClose();
   }, [photo.id, control.chosen]);
 
+  // Escape closes it, wherever the keyboard is, unless what has the keyboard took the key (a menu, a drag of the palette's picker)
+  // or a dialog is open over the page.
+  useEffect(() => {
+    const escape = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.defaultPrevented || document.querySelector('dialog[open]') !== null) return;
+      event.preventDefault();
+      now.current.onClose();
+    };
+    window.addEventListener('keydown', escape);
+    return () => window.removeEventListener('keydown', escape);
+  }, []);
+
   const apply = async () => {
     if (busy) return;
     setBusy(true);
@@ -175,13 +187,7 @@ export function ColorRangeDialog({ bridge, session, photo, control, onClose, onF
     setBusy(false);
     if (selected !== null) now.current.onClose();
   };
-  const key = (event: KeyboardEvent<HTMLDivElement>) => {
-    if (event.key !== 'Escape' || event.defaultPrevented) return;
-    event.preventDefault();
-    event.stopPropagation();
-    onClose();
-  };
-  return <div className="tool-range" role="dialog" aria-label={labels['Color Range']} onKeyDown={key} data-test="color-range">
+  return <div className="tool-range" role="dialog" aria-label={labels['Color Range']} data-test="color-range">
     <div className="tool-range-head">
       <span className="tool-options-name">{labels['Color Range']}</span>
       <span className="caption tool-range-hint">{hints['Click or drag on the photo to take the colors to select.']}</span>

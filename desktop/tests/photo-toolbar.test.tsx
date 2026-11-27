@@ -581,16 +581,25 @@ describe('the Select menu', () => {
     expect(calls(given.call, 'view.pointer').at(-1)).toEqual({ monitor: 'timeline', on: false });
   });
 
-  it('closes Color Range without selecting on Cancel, and leaves the pointer to a tool chosen meanwhile', async () => {
+  it('closes Color Range without selecting on Cancel and on Escape, and leaves the pointer to a tool chosen meanwhile', async () => {
     const given = fakeBridge();
     render(<Page bridge={given.bridge} />);
+    const taken = { monitor: 'timeline', on: true, cursor: 'crosshair' };
+    const back = { monitor: 'timeline', on: false };
     fireEvent.click(one('select-menu'));
     fireEvent.click(one('menu-select-range'));
     await settle();
     fireEvent.click(one('color-range-cancel'));
     await settle();
     expect(marked('color-range')).toEqual([]);
-    expect(calls(given.call, 'view.pointer')).toEqual([{ monitor: 'timeline', on: true, cursor: 'crosshair' }, { monitor: 'timeline', on: false }]);
+    expect(calls(given.call, 'view.pointer')).toEqual([taken, back]);
+    fireEvent.click(one('select-menu'));
+    fireEvent.click(one('menu-select-range'));
+    await settle();
+    act(() => { document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })); });
+    await settle();
+    expect(marked('color-range')).toEqual([]);
+    expect(calls(given.call, 'view.pointer')).toEqual([taken, back, taken, back]);
     fireEvent.click(one('select-menu'));
     fireEvent.click(one('menu-select-range'));
     await settle();

@@ -682,7 +682,8 @@ fn lower_face_covered(taken: &Plane<f32>, shapes: &Shapes<'_>) -> bool {
 
 /// Whether the mouth of `face` is open: its lips' inner middles further apart than 0.02 of its
 /// height.
-fn open(face: &Face) -> bool {
+#[must_use]
+pub(crate) fn open(face: &Face) -> bool {
     let height = distance(point(face, mesh::FOREHEAD), point(face, mesh::CHIN));
     let apart = distance(
         point(face, mesh::UPPER_LIP_MID),
@@ -1240,6 +1241,13 @@ pub(crate) fn points_bounds(face: &Face) -> [f64; 4] {
 #[must_use]
 pub(crate) fn face_bounds(face: &Face) -> [f64; 4] {
     grown(points_bounds(face), FACE_REACH * face.width)
+}
+
+/// Whether a spot at `at` (picture pixels) is on `face`: about the points of its mesh, as the
+/// layer heals it with that face.
+#[must_use]
+pub(crate) fn on_face(face: &Face, at: [f64; 2]) -> bool {
+    inside(grown(points_bounds(face), SPOT_PLACE * face.width), at)
 }
 
 /// `bounds` grown by `by` each way.

@@ -379,9 +379,11 @@ export type PhotoCommand =
  * Ctrl+Shift+C copies the settings of the current photo (its dialog chooses what), Ctrl+Shift+V pastes them onto the photos chosen,
  * Ctrl+Shift+S syncs those of the current photo onto the others chosen (its dialog), as in Lightroom, and Ctrl+Shift+E exports.
  * A digit is taken as it is typed, or by where it lies where nothing is held: with Shift some layouts type the digits.
+ * While a tool is bound on the photo, the keys that it takes are its own (`yields`: Esc, Ctrl+A with a tool that selects,
+ * Ctrl+Shift+C as Copy Merged, the arrows of the move tool; spec of 2026-11-27 §7.8): the page's yield to them.
  */
-export function photoKey(key: Key): PhotoCommand | null {
-  if (key.composing || key.meta) return null;
+export function photoKey(key: Key, yields: (key: Key) => boolean = () => false): PhotoCommand | null {
+  if (key.composing || key.meta || yields(key)) return null;
   const letter = /^Key([A-Z])$/.exec(key.code ?? '')?.[1]?.toLowerCase() ?? (key.key.length === 1 ? key.key.toLowerCase() : '');
   if (key.ctrl) {
     if (key.alt || key.repeat) return null;

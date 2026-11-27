@@ -2576,8 +2576,8 @@ async fn photo_lens(
 }
 
 /// The photo that `view.sample` or `scopes.statistics` measure, if they measure one: the one
-/// named; else the one whose grade the node named is of; else, of the timeline monitor, the
-/// photo that it shows in place of its timeline.
+/// named; else the one whose grade the node named is of (of its version, or of an adjustment
+/// layer of it); else, of the timeline monitor, the photo that it shows in place of its timeline.
 fn photo_named(
     engine: &Engine,
     named: Option<String>,
@@ -2586,7 +2586,9 @@ fn photo_named(
 ) -> Option<String> {
     named
         .or_else(|| match grade {
-            Some(GradeTarget::Photo { photo }) => Some(photo.clone()),
+            Some(GradeTarget::Photo { photo } | GradeTarget::Layer { photo, .. }) => {
+                Some(photo.clone())
+            }
             _ => None,
         })
         .or_else(|| {

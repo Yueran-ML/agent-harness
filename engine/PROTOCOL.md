@@ -4006,9 +4006,10 @@ has, and one that the crop leaves out takes nothing.
 
 The answer's `revision` is the project's after the step, or as it is where nothing changed; `empty`
 says that nothing is selected, and `bounds` is the box, in output pixels within the photo, of what
-is selected (`null` where nothing is, or nothing on the photo). `revision` in the params binds the
-request as it binds `transaction.apply` (`-32001` `stale_revision`), and a photo whose current
-version changes while the selection is made is refused as `-32001` `stale`, nothing applied.
+is selected (`null` where nothing is, or nothing on the photo). `revision` in the params must be
+the project's revision as the request begins, a change that the engine made of its own since
+counting too (`-32001` `stale_revision`), and a photo whose current version changes while the
+selection is made is refused as `-32001` `stale`, nothing applied.
 Refused as `-32602`: a shape that is none of these (`shape`), a polygon of fewer than 3 or more
 than 100 000 points (`points`), a `feather` or a `px` that is not from 0 to 1000 (`feather`,
 `px`), a layer that is not there (`missing`), the alpha of a layer, or a wand of the pixels of a

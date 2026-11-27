@@ -60,12 +60,13 @@ pub fn landmarks(
 }
 
 /// The mesh of what `crop` holds, mapped back into the picture's pixels; none where it cannot
-/// be cut or holds no face.
+/// be cut or holds no face. What the crop holds beyond the picture's edges is the edge's nearest
+/// pixel, as `MediaPipe` crops for its landmark models by default (`BORDER_REPLICATE`).
 fn pass(picture: &Plane<[f32; 3]>, crop: Crop, run: Run<'_>) -> Result<Option<Mesh>, InferError> {
     if !crop.is_usable() {
         return Ok(None);
     }
-    let image = cropped(picture, crop, SIZE, Border::Zero);
+    let image = cropped(picture, crop, SIZE, Border::Edge);
     let outputs = run(vec![nhwc(&image, RANGE)])?;
     let values = floats(&outputs, POINTS * 3, "the landmarks of the face mesh")?;
     let flag = floats(&outputs, 1, "the face flag of the face mesh")?;

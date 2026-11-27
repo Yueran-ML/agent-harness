@@ -27,9 +27,9 @@ pub const POINT: f32 = 1.0;
 pub const TOP_LEFT: f32 = 2.0;
 pub const BOTTOM_RIGHT: f32 = 3.0;
 
-/// The share of the picture's height, from its top, that the points of the sky are looked for
-/// in when none is given (§12.6.6).
-pub const BAND: f32 = 0.15;
+/// The percentage of the picture's height, from its top, that the points of the sky are looked
+/// for in when none is given (§12.6.6).
+pub const BAND_PERCENT: u32 = 15;
 
 /// How near in `OKLab` a pixel's colour must be to the sky's median colour for the sky to be
 /// grown over it (§12.6.6).
@@ -116,16 +116,18 @@ pub fn sky(
     Ok(feathered(&grown(picture, &seed), FEATHER))
 }
 
-/// Three points in the top [`BAND`] of `picture` where the sky is likeliest, labelled
-/// [`POINT`]: in each third of its width, the pixel whose blue and brightness are highest
-/// together (the first of the highest). None of a picture of no pixels.
+/// Three points in the top [`BAND_PERCENT`] % of the rows of `picture` (at least one row) where
+/// the sky is likeliest, labelled [`POINT`]: in each third of its width, the pixel whose blue
+/// and brightness are highest together (the first of the highest). None of a picture of no
+/// pixels.
 #[must_use]
 pub fn candidates(picture: &Plane<[f32; 3]>) -> Vec<([f32; 2], f32)> {
     let (width, height) = (picture.width, picture.height);
     if width == 0 || height == 0 {
         return Vec::new();
     }
-    let rows = ((height as f32 * BAND).ceil() as u32).clamp(1, height);
+    let band = (u64::from(height) * u64::from(BAND_PERCENT)).div_ceil(100);
+    let rows = (band as u32).clamp(1, height);
     (0..3)
         .map(|third| {
             let start = width * third / 3;

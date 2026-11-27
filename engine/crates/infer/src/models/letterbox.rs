@@ -1,7 +1,8 @@
 //! The pictures that the models are given, and the way back from a model's pixels to the
 //! picture's: planes resampled to a size (by the mean of what a pixel covers along a side that
-//! shrinks, bilinearly along one that grows), cut, sampled at a point, or letterboxed into a
-//! square with black about them as `MediaPipe`'s detectors take them.
+//! shrinks, bilinearly along one that grows; or by the mean of what it covers either way), cut,
+//! sampled at a point, or letterboxed into a square with black about them as `MediaPipe`'s
+//! detectors take them.
 
 use columbina_pixels::Plane;
 
@@ -45,6 +46,18 @@ pub enum Border {
     Edge,
 }
 
+/// How a line of samples is resampled.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Filter {
+    /// By the mean of what a sample covers where the line shrinks, bilinearly between the two
+    /// nearest where it grows.
+    Linear,
+    /// By the mean of what a sample covers, each by how much of it is covered, whether the line
+    /// shrinks or grows (near what `PyTorch`'s `area` gives, which `MODNet`'s script resizes
+    /// by).
+    Area,
+}
+
 /// The samples of one line that make one sample of the line resampled, from `first` on, with
 /// their weights (which sum to 1).
 struct Taps {
@@ -52,13 +65,13 @@ struct Taps {
     weights: Vec<f32>,
 }
 
-/// The taps of each of `target` samples made of `source` samples, the pixel centres of the one
-/// laid over those of the other.
-fn taps(source: u32, target: u32) -> Vec<Taps> {
+/// The taps of each of `target` samples made of `source` samples by `filter`, the pixel centres
+/// of the one laid over those of the other.
+fn taps(source: u32, target: u32, filter: Filter) -> Vec<Taps> {
     let ratio = f64::from(source) / f64::from(target);
     (0..target)
         .map(|t| {
-            if ratio > 1.0 {
+            if ratio > 1.0 || filter == Filter::Area {
                 covered(t, ratio, source)
             } else {
                 between(t, ratio, source)
@@ -67,8 +80,8 @@ fn taps(source: u32, target: u32) -> Vec<Taps> {
         .collect()
 }
 
-/// Where the line shrinks: the mean of the samples that sample `t` covers, each by how much of
-/// it is covered.
+/// The mean of the samples that sample `t` covers (`ratio` samples of the line from `t · ratio`
+/// on), each by how much of it is covered.
 fn covered(t: u32, ratio: f64, source: u32) -> Taps {
     let start = f64::from(t) * ratio;
     let end = (start + ratio).min(f64::from(source));
@@ -119,14 +132,36 @@ fn weighed<T: Sample>(line: &[T], tap: &Taps) -> T {
         .fold(T::ZERO, |sum, (weight, sample)| sum.plus(*sample, *weight))
 }
 
-/// `plane` resampled to `width` × `height` (each at least 1), its pixel centres laid over the
-/// new ones: by the mean of what a new pixel covers along a side that shrinks, bilinearly
-/// along one that grows (the edge pixel beyond the edges). A plane of no pixels gives zeros.
+/// `plane` resampled to `width` × `height`, its pixel centres laid over the new ones: by the
+/// mean of what a new pixel covers along a side that shrinks, bilinearly along one that grows
+/// (the edge pixel beyond the edges). A size of 0 gives a plane of no pixels; a plane of no
+/// pixels (or of fewer samples than its size) gives zeros.
 #[must_use]
 pub fn resized<T: Sample>(plane: &Plane<T>, width: u32, height: u32) -> Plane<T> {
-    let (width, height) = (width.max(1), height.max(1));
+    resampled(plane, width, height, Filter::Linear)
+}
+
+/// `plane` resampled to `width` × `height` by the mean of what each new pixel covers, each old
+/// pixel by how much of it is covered, whether a side shrinks or grows (where it grows, a new
+/// pixel inside one old pixel is that pixel). Of no pixels as [`resized`].
+#[must_use]
+pub fn area<T: Sample>(plane: &Plane<T>, width: u32, height: u32) -> Plane<T> {
+    resampled(plane, width, height, Filter::Area)
+}
+
+/// `plane` resampled to `width` × `height` by `filter`: each row to the new width, then each
+/// column of those to the new height.
+fn resampled<T: Sample>(plane: &Plane<T>, width: u32, height: u32, filter: Filter) -> Plane<T> {
     let wide = width as usize;
-    if plane.width == 0 || plane.height == 0 {
+    if width == 0 || height == 0 {
+        return Plane {
+            width,
+            height,
+            data: Vec::new(),
+        };
+    }
+    let pixels = plane.width as usize * plane.height as usize;
+    if pixels == 0 || plane.data.len() < pixels {
         return Plane {
             width,
             height,
@@ -137,14 +172,13 @@ pub fn resized<T: Sample>(plane: &Plane<T>, width: u32, height: u32) -> Plane<T>
         return Plane {
             width,
             height,
-            data: plane.data.clone(),
+            data: plane.data[..pixels].to_vec(),
         };
     }
-    let across = taps(plane.width, width);
-    let down = taps(plane.height, height);
-    // Each row resampled to the new width, then each column of those to the new height.
+    let across = taps(plane.width, width, filter);
+    let down = taps(plane.height, height, filter);
     let mut rows = Vec::with_capacity(wide * plane.height as usize);
-    for line in plane.data.chunks_exact(plane.width as usize) {
+    for line in plane.data[..pixels].chunks_exact(plane.width as usize) {
         rows.extend(across.iter().map(|tap| weighed(line, tap)));
     }
     let mut data = Vec::with_capacity(wide * height as usize);

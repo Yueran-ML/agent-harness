@@ -329,6 +329,28 @@ fn a_plane_shrinks_by_the_mean_of_what_each_pixel_covers_and_grows_between_its_p
     };
     assert_eq!(letterbox::resized(&pair, 4, 1).data, [0.0, 1.0, 3.0, 4.0]);
     assert_eq!(letterbox::resized(&pair, 2, 1), pair);
+    // A size of 0 is a plane of no pixels.
+    let none = letterbox::resized(&line, 0, 3);
+    assert_eq!((none.width, none.height, none.data.len()), (0, 3, 0));
+}
+
+#[test]
+fn area_resampling_takes_the_mean_of_what_each_pixel_covers_whether_it_shrinks_or_grows() {
+    let line = Plane {
+        width: 4,
+        height: 1,
+        data: vec![0.0_f32, 2.0, 4.0, 6.0],
+    };
+    assert_eq!(letterbox::area(&line, 2, 1).data, [1.0, 5.0]);
+    let pair = Plane {
+        width: 2,
+        height: 1,
+        data: vec![0.0_f32, 4.0],
+    };
+    // Grown twice: each new pixel lies inside one old pixel.
+    assert_eq!(letterbox::area(&pair, 4, 1).data, [0.0, 0.0, 4.0, 4.0]);
+    // Grown by half: the middle pixel covers as much of the one as of the other.
+    assert_eq!(letterbox::area(&pair, 3, 1).data, [0.0, 2.0, 4.0]);
 }
 
 #[test]
@@ -945,6 +967,49 @@ fn real_esrgan_tiles_a_picture_with_their_pads_inside_it() {
     assert_eq!((even.width, even.height), (4, 2));
     let reds: Vec<f32> = even.data.iter().map(|pixel| pixel[0]).collect();
     assert_eq!(reds, [0.0, 1.0, 2.0, 1.0, 0.0, 1.0, 2.0, 1.0]);
+}
+
+#[test]
+fn the_tiles_of_real_esrgan_without_their_pads_cover_the_picture_exactly_once() {
+    for (width, height) in [(600, 300), (256, 256), (257, 1), (1000, 513), (1, 1)] {
+        let mut covered = vec![0_u32; width as usize * height as usize];
+        for tile in esrgan::tiles(width, height).iter().flatten() {
+            let [x0, y0, x1, y1] = tile.inner;
+            let [left, top, right, bottom] = tile.read;
+            assert!(
+                left <= x0 && top <= y0 && x1 <= right && y1 <= bottom,
+                "{tile:?}"
+            );
+            assert!(right <= width && bottom <= height, "{tile:?}");
+            assert!(
+                x0 - left <= esrgan::PAD
+                    && y0 - top <= esrgan::PAD
+                    && right - x1 <= esrgan::PAD
+                    && bottom - y1 <= esrgan::PAD,
+                "{tile:?}"
+            );
+            for y in y0..y1 {
+                for x in x0..x1 {
+                    covered[at(width, x, y)] += 1;
+                }
+            }
+        }
+        assert!(
+            covered.iter().all(|&count| count == 1),
+            "{width} × {height}"
+        );
+    }
+    // At ×2 an odd picture is padded to even sides first, and then every tile is read at even
+    // sides, as x2plus takes them.
+    let even = esrgan::even(&picture(513, 301, |_, _| [0.5; 3]));
+    assert_eq!((even.width, even.height), (514, 302));
+    for tile in esrgan::tiles(even.width, even.height).iter().flatten() {
+        let [left, top, right, bottom] = tile.read;
+        assert!(
+            (right - left).is_multiple_of(2) && (bottom - top).is_multiple_of(2),
+            "{tile:?}"
+        );
+    }
 }
 
 #[test]

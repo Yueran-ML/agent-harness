@@ -36,8 +36,10 @@ pub mod anchors;
 pub mod birefnet;
 pub mod blazeface;
 pub mod efficientsam;
+pub mod esrgan;
 pub mod face_mesh;
 pub mod letterbox;
+pub mod migan;
 pub mod modnet;
 pub mod nms;
 pub mod pose;
@@ -47,6 +49,18 @@ use columbina_pixels::Plane;
 
 use crate::error::InferError;
 use crate::tensor::{Input, Output, OutputData};
+
+// The functions of §12.6, also by their own names here, so that a job may call
+// `models::detect` as well as `models::blazeface::detect`.
+pub use birefnet::subject;
+pub use blazeface::{detect, detect_tiled};
+pub use efficientsam::{segment, sky};
+pub use esrgan::upscale;
+pub use face_mesh::landmarks;
+pub use migan::fill;
+pub use modnet::person;
+pub use pose::people;
+pub use selfie::parts;
 
 /// A model's file run on its inputs, in the registry's order: in the server, a closure over
 /// `Runtime::run(model, file, inputs, &context.cancel)`; in the tests, a fake.
@@ -176,3 +190,6 @@ pub(crate) fn bytes(outputs: &[Output], count: usize, what: &str) -> Result<Vec<
     }
     Err(broken(format!("{what}: no output of {count} bytes")))
 }
+
+#[cfg(test)]
+mod tests;

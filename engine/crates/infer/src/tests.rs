@@ -428,6 +428,11 @@ fn a_registry_is_refused_where_an_id_is_twice_a_name_is_not_plain_or_a_digest_is
             entry("a", "a.onnx", serde_json::Value::Null),
             entry("a", "b.onnx", serde_json::Value::Null),
         ]),
+        registry(vec![
+            entry("a", "a.onnx", serde_json::Value::Null),
+            entry("A", "b.onnx", serde_json::Value::Null),
+        ]),
+        registry(vec![entry("a", "Imported.JSON", serde_json::Value::Null)]),
         registry(vec![entry("a", "../a.onnx", serde_json::Value::Null)]),
         registry(vec![entry("a", "a\\b.onnx", serde_json::Value::Null)]),
         registry(vec![entry("..", "a.onnx", serde_json::Value::Null)]),

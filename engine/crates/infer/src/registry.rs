@@ -202,9 +202,11 @@ impl Registry {
         if self.version != FORMAT {
             return refused(format!("its format is {}, not {FORMAT}", self.version));
         }
+        // Ids and names are folders and files of their own, which Windows tells apart only by
+        // more than their letter case.
         let mut ids = BTreeSet::new();
         for entry in self.runtimes.iter().chain(&self.models) {
-            if !ids.insert(entry.id.as_str()) {
+            if !ids.insert(entry.id.to_ascii_lowercase()) {
                 return refused(format!("{} is given twice", entry.id));
             }
             for name in [&entry.id, &entry.version] {
@@ -214,7 +216,8 @@ impl Registry {
             }
             let mut names = BTreeSet::new();
             for file in &entry.files {
-                if !plain_name(&file.name) || file.name == crate::paths::IMPORTED {
+                if !plain_name(&file.name) || file.name.eq_ignore_ascii_case(crate::paths::IMPORTED)
+                {
                     return refused(format!(
                         "{} of {} is not a name it may have",
                         file.name, entry.id

@@ -861,7 +861,12 @@ fn transition_of(transition: &ModelTransition) -> Result<Transition, FromModelEr
     Ok(Transition {
         id: transition.id.clone(),
         kind: match transition.kind {
-            ModelTransitionKind::Dissolve => TransitionKind::Dissolve,
+            // Other editors know no Smooth Cut: it goes to them as the dissolve that it is
+            // drawn as where it morphs nothing, and comes back whole where the file keeps its
+            // native value.
+            ModelTransitionKind::Dissolve | ModelTransitionKind::SmoothCut => {
+                TransitionKind::Dissolve
+            }
             ModelTransitionKind::DipBlack => TransitionKind::DipToBlack,
             ModelTransitionKind::DipWhite => TransitionKind::DipToWhite,
             ModelTransitionKind::Crossfade => TransitionKind::Crossfade,

@@ -370,7 +370,8 @@ fn across(
     let colour = match transition.kind {
         TransitionKind::DipBlack => Rgba([0, 0, 0, 255]),
         TransitionKind::DipWhite => Rgba([255, 255, 255, 255]),
-        TransitionKind::Dissolve | TransitionKind::Crossfade => {
+        // A Smooth Cut is drawn as a dissolve where no morph of its two pictures is drawn.
+        TransitionKind::Dissolve | TransitionKind::Crossfade | TransitionKind::SmoothCut => {
             layers.extend(layer(t, project, track, left, frame, (1.0, depth)));
             layers.extend(layer(t, project, track, right, frame, (through, depth)));
             return;

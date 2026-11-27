@@ -43,26 +43,56 @@ export interface BeautyTabProps {
 
 /** How high the photo's thumbnail that the faces are cut from is asked for (`photo.thumbnail`), in pixels. */
 export const FACE_SOURCE_HEIGHT = 256;
+/**
+ * How long after the look of the photo changes its analysis is asked for again, and its thumbnail drawn again for the faces: a drag
+ * of a slider changes the look at every step, and neither is asked for meanwhile. Another photo is asked for at once.
+ */
+export const ANALYSIS_MS = 250;
+export const FACE_SOURCE_MS = 750;
 /** What the brush paints on a mask to take away what its layer does there (white brings it back). */
 const BLACK: ToolColour = [0, 0, 0];
 const NO_FACES: readonly AnalysedFace[] = [];
 const NO_PEOPLE: readonly AnalysedPerson[] = [];
 
 /**
+ * Run `ask` (which is told whether its answer is still wanted) at once where `key` is new, else `ms` after `look` last changed: what
+ * the tab asks of a photo is asked again as its look settles, not at each step of a drag.
+ */
+function useAsked(key: string | null, look: string | null, ms: number, ask: (wanted: () => boolean) => void): void {
+  const asked = useRef<string | null>(null);
+  const latest = useRef(ask);
+  latest.current = ask;
+  useEffect(() => {
+    if (key === null) {
+      asked.current = null;
+      return undefined;
+    }
+    let over = false;
+    const wanted = () => !over;
+    const fresh = asked.current !== key;
+    asked.current = key;
+    if (fresh) {
+      latest.current(wanted);
+      return () => { over = true; };
+    }
+    const later = setTimeout(() => latest.current(wanted), ms);
+    return () => { over = true; clearTimeout(later); };
+  }, [key, look, ms]);
+}
+
+/**
  * The analysis of the current version of `photo` as the engine keeps it (`photo.analysis`, which runs none), asked again as its
- * look changes (the engine puts an analysis into its layers as a change of its own) and when `again` changes; none until it is
+ * look settles (the engine puts an analysis into its layers as a change of its own) and when `again` changes; none until it is
  * told, and where the engine tells none.
  */
 function useAnalysis(bridge: Pick<EngineBridge, 'call'>, session: number, photo: string | null, look: string | null, again: number): PhotoAnalysis | null {
   const [told, setTold] = useState<{ photo: string; analysis: PhotoAnalysis } | null>(null);
-  useEffect(() => {
-    if (photo === null) return undefined;
-    let over = false;
+  useAsked(photo === null ? null : `${session}/${photo}/${again}`, look, ANALYSIS_MS, (wanted) => {
+    if (photo === null) return;
     callEngine(bridge, 'photo.analysis', { photo }, { expectedSession: session }).then((analysis) => {
-      if (!over) setTold({ photo, analysis });
-    }, () => { if (!over) setTold(null); });
-    return () => { over = true; };
-  }, [bridge, session, photo, look, again]);
+      if (wanted()) setTold({ photo, analysis });
+    }, () => { if (wanted()) setTold(null); });
+  });
   return told !== null && told.photo === photo ? told.analysis : null;
 }
 
@@ -73,15 +103,14 @@ function useAnalysis(bridge: Pick<EngineBridge, 'call'>, session: number, photo:
  */
 function useFaceSource(bridge: Pick<EngineBridge, 'call'>, session: number, photo: string | null, look: string | null, wanted: boolean): FaceSource | null {
   const [made, setMade] = useState<{ photo: string; source: FaceSource } | null>(null);
-  useEffect(() => {
-    if (photo === null || !wanted) return undefined;
-    let over = false;
+  useAsked(photo === null || !wanted ? null : `${session}/${photo}`, look, FACE_SOURCE_MS, (still) => {
+    if (photo === null) return;
     const asked = { expectedSession: session };
     Promise.all([
       callEngine(bridge, 'viewer.photo', {}, asked),
       callEngine(bridge, 'photo.thumbnail', { photos: [photo], height: FACE_SOURCE_HEIGHT }, asked),
     ]).then(([shown, drawn]) => {
-      if (over) return;
+      if (!still()) return;
       const thumbnail = drawn.thumbnails.find(each => each.photo === photo);
       const framed = shown.photo === photo && shown.uncropped !== true && shown.compare == null;
       if (thumbnail === undefined || !('png' in thumbnail) || !framed || shown.width === undefined || shown.height === undefined) {
@@ -95,9 +124,8 @@ function useFaceSource(bridge: Pick<EngineBridge, 'call'>, session: number, phot
           picture: { src: `data:image/png;base64,${thumbnail.png}`, width: thumbnail.width, height: thumbnail.height },
         },
       });
-    }, () => { if (!over) setMade(null); });
-    return () => { over = true; };
-  }, [bridge, session, photo, look, wanted]);
+    }, () => { if (still()) setMade(null); });
+  });
   return made !== null && made.photo === photo ? made.source : null;
 }
 

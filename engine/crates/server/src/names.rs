@@ -1546,7 +1546,8 @@ fn visit<E>(op: &mut Op, f: &mut impl FnMut(&mut Id, Role) -> Result<(), E>) -> 
         }
         Op::SetPhotoFrame { photo, .. }
         | Op::RemoveVersion { photo, .. }
-        | Op::ChooseVersion { photo, .. } => f(photo, Role::Names),
+        | Op::ChooseVersion { photo, .. }
+        | Op::SetPhotoRaw { photo, .. } => f(photo, Role::Names),
         // The album that an album goes into is one that is there, or one that an operation
         // before it adds; so are those inside an album that is put back, which have their ids.
         Op::AddAlbum {

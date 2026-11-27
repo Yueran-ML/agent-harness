@@ -12,12 +12,31 @@
 //! written ([`Stamp`]): a file written again is read again, and a picture that is no longer the
 //! file's is let go as the next is kept. What is kept is held to a budget of bytes, the pictures
 //! used longest ago let go first; one picture larger than the budget is kept alone.
+//!
+//! # Camera raw
+//!
+//! The picture of a raw file of a camera is developed with the settings of the version of the
+//! photo drawn (`columbina_model::Look::raw`, as the Raw tab sets them), and kept by them too: a
+//! setting changed is another picture, and one that an undo brings back is kept still where it
+//! was among the last few ([`OTHER_DEVELOPINGS`]). The file is read once into a negative
+//! (`columbina_media::raw_still::negative`), kept beside the pictures and held to the same
+//! budget, and developed as large as what is drawn needs ([`Wanted::level`]): its pyramid then
+//! begins at that level ([`Still::finest`]). A draft ([`Wanted::draft`]), drawn while a setting
+//! is dragged, is the picture of another developing of the file that is kept, with the matrix
+//! that makes its colours those of the settings asked for ([`Picture::correction`]); or, where
+//! none is kept, the quarter of the file developed with them.
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::SystemTime;
 
+use columbina_media::columbina_raw::{Develop, Developed};
+use columbina_media::raw_still::{
+    self,
+    negative::{self, Negative, Sensing, Size},
+};
 use columbina_media::{photo, Alpha, ColorRange, NativePicture, PictureFormat};
+use columbina_model::raw::CameraRaw;
 use columbina_model::Media;
 use serde_json::json;
 
@@ -29,6 +48,10 @@ pub const BUDGET: u64 = 2 << 30;
 
 /// The longest side of the coarsest level of a pyramid: none is made smaller.
 const SMALLEST: u32 = 64;
+
+/// How many pictures of a file developed with other settings than the last are kept, those used
+/// last: what an undo of a setting of the Raw tab shows at once.
+pub const OTHER_DEVELOPINGS: usize = 2;
 
 /// What a file is: its length, and when it was written last, as the system says.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -112,11 +135,17 @@ fn halves_table() -> &'static [f32] {
     TABLE.get_or_init(|| (0..=u16::MAX).map(photo::float_of_half).collect())
 }
 
-/// A picture of a photo, as it is stored, with its pyramid.
+/// A picture of a photo, as it is stored, with its pyramid: all of it, or, of camera raw
+/// developed smaller than it is, from a level of it on ([`Still::finest`]).
 #[derive(Debug, PartialEq)]
 pub struct Still {
     /// Whether it has alpha, straight.
     pub alpha: bool,
+    /// The level of the pyramid that its first level is: 0, the picture itself, but where it
+    /// was developed smaller.
+    finest: u32,
+    /// Its size as it is stored, whatever its first level is.
+    size: (u32, u32),
     levels: Vec<Level>,
 }
 
@@ -133,11 +162,83 @@ impl Still {
             width as usize * height as usize * 4,
             "the halves of a picture of {width}×{height}"
         );
-        let mut levels = vec![Level {
+        let first = Level {
             width: width.max(1),
             height: height.max(1),
             halves,
-        }];
+        };
+        Still::of_levels(first, 0, (width.max(1), height.max(1)), alpha)
+    }
+
+    /// The picture of `size` (as it is stored) of which level `finest` alone was made, opaque:
+    /// its pixels `halves`, `width` × `height` of R, G, B and alpha in half floats, made the
+    /// size of that level of the whole (`size` halved `finest` times, rounded up) by repeating
+    /// its last column and its last row, or leaving out what is beyond; with the levels after
+    /// it made. Of no pixels, black.
+    ///
+    /// # Panics
+    /// The halves are not `width · height · 4`.
+    #[must_use]
+    pub fn at_level(
+        size: (u32, u32),
+        finest: u32,
+        (width, height): (u32, u32),
+        halves: Vec<u16>,
+    ) -> Still {
+        assert_eq!(
+            halves.len(),
+            width as usize * height as usize * 4,
+            "the halves of a picture of {width}×{height}"
+        );
+        let size = (size.0.max(1), size.1.max(1));
+        let finest = finest.min(16);
+        let factor = 1_u32 << finest;
+        let wanted = (size.0.div_ceil(factor), size.1.div_ceil(factor));
+        let halves = if (width, height) == wanted {
+            halves
+        } else if width == 0 || height == 0 {
+            [0, 0, 0, photo::half(1.0)].repeat(wanted.0 as usize * wanted.1 as usize)
+        } else {
+            let mut made = Vec::with_capacity(wanted.0 as usize * wanted.1 as usize * 4);
+            for y in 0..wanted.1 {
+                let row = y.min(height - 1) as usize;
+                for x in 0..wanted.0 {
+                    let at = (row * width as usize + x.min(width - 1) as usize) * 4;
+                    made.extend_from_slice(&halves[at..at + 4]);
+                }
+            }
+            made
+        };
+        let first = Level {
+            width: wanted.0,
+            height: wanted.1,
+            halves,
+        };
+        Still::of_levels(first, finest, size, false)
+    }
+
+    /// A developed picture of camera raw of `size` (as it is stored), developed at level
+    /// `finest` of its pyramid ([`Still::at_level`]).
+    #[must_use]
+    pub fn developed(size: (u32, u32), finest: u32, developed: &Developed) -> Still {
+        let one = photo::half(1.0);
+        let mut halves = Vec::with_capacity(developed.pixels.len() * 4);
+        for pixel in &developed.pixels {
+            halves.extend(pixel.map(photo::half));
+            halves.push(one);
+        }
+        let width = u32::try_from(developed.width).unwrap_or(0);
+        let height = u32::try_from(developed.height).unwrap_or(0);
+        if halves.len() != width as usize * height as usize * 4 {
+            return Still::at_level(size, finest, (0, 0), Vec::new());
+        }
+        Still::at_level(size, finest, (width, height), halves)
+    }
+
+    /// The pyramid of `first`, level `finest` of a picture of `size`: halved again and again to
+    /// [`SMALLEST`] pixels on its longer side, or 16 levels in all.
+    fn of_levels(first: Level, finest: u32, size: (u32, u32), alpha: bool) -> Still {
+        let mut levels = vec![first];
         while let Some(last) = levels.last() {
             if last.width.max(last.height) <= SMALLEST || levels.len() >= 16 {
                 break;
@@ -145,25 +246,38 @@ impl Still {
             let next = last.halved();
             levels.push(next);
         }
-        Still { alpha, levels }
+        Still {
+            alpha,
+            finest,
+            size,
+            levels,
+        }
     }
 
     /// Its size, as it is stored.
     #[must_use]
     pub fn size(&self) -> (u32, u32) {
-        (self.levels[0].width, self.levels[0].height)
+        self.size
+    }
+
+    /// The finest level of its pyramid that it holds: 0, the picture itself, but where it was
+    /// developed smaller. A finer level asked for is this one.
+    #[must_use]
+    pub fn finest(&self) -> u32 {
+        self.finest
     }
 
     /// The coarsest level of its pyramid: the picture itself is level 0.
     #[must_use]
     pub fn coarsest(&self) -> u32 {
-        u32::try_from(self.levels.len() - 1).unwrap_or(0)
+        self.finest + u32::try_from(self.levels.len() - 1).unwrap_or(0)
     }
 
-    /// Level `level` of its pyramid, or the coarsest where there is no such.
+    /// Level `level` of its pyramid: the finest that it holds where it holds none so fine, the
+    /// coarsest where there is no such.
     #[must_use]
     pub fn level(&self, level: u32) -> &Level {
-        let at = usize::try_from(level)
+        let at = usize::try_from(level.saturating_sub(self.finest))
             .unwrap_or(usize::MAX)
             .min(self.levels.len() - 1);
         &self.levels[at]
@@ -229,19 +343,51 @@ pub fn unreadable(path: &str, error: &columbina_media::MediaError) -> Fault {
     .with_data(json!({"path": path, "reason": error.reason(), "message": error.to_string()}))
 }
 
-/// What a picture is kept by.
-#[derive(Clone, Debug, PartialEq, Eq)]
+/// What a picture is kept by: its media, its file as it is, and the settings that it was
+/// developed with (none of a file that is not camera raw).
+#[derive(Clone, Debug, PartialEq)]
 struct Key {
     media: String,
     path: PathBuf,
     stamp: Stamp,
+    raw: CameraRaw,
 }
+
+impl Key {
+    /// Whether what is kept of `media`, `path` and `stamp` is of a file that this one is no
+    /// longer: of the same media or the same path, but not of both as the file is now.
+    fn supersedes(&self, media: &str, path: &Path, stamp: Stamp) -> bool {
+        let same_media = self.media == media;
+        let same_path = self.path == path;
+        (same_media || same_path) && !(same_media && same_path && self.stamp == stamp)
+    }
+
+    /// Whether `other` is of the same file as it is now.
+    fn same_file(&self, other: &Key) -> bool {
+        self.media == other.media && self.path == other.path && self.stamp == other.stamp
+    }
+}
+
+/// How a picture of camera raw was developed: what its file says of its sensor, and the
+/// developing done.
+type Developing = (Sensing, Develop);
 
 struct Entry {
     key: Key,
     /// When it was used last, by the clock of the library.
     used: u64,
     still: Arc<Still>,
+    /// How it was developed, of camera raw.
+    developed: Option<Developing>,
+}
+
+/// A raw file read, kept to be developed again.
+struct Held {
+    media: String,
+    path: PathBuf,
+    stamp: Stamp,
+    used: u64,
+    negative: Arc<Negative>,
 }
 
 #[derive(Default)]
@@ -249,6 +395,7 @@ struct Kept {
     budget: u64,
     clock: u64,
     entries: Vec<Entry>,
+    negatives: Vec<Held>,
     /// How many pictures were kept, for the tests.
     #[cfg(test)]
     decoded: u64,
@@ -256,28 +403,128 @@ struct Kept {
 
 impl Kept {
     fn bytes(&self) -> u64 {
-        self.entries.iter().map(|entry| entry.still.bytes()).sum()
+        let pictures: u64 = self.entries.iter().map(|entry| entry.still.bytes()).sum();
+        let negatives: u64 = self
+            .negatives
+            .iter()
+            .map(|held| held.negative.bytes())
+            .sum();
+        pictures + negatives
     }
 
-    /// Let go of the pictures used longest ago, but `keep`, until what is kept is within the
-    /// budget.
+    /// Let go of the pictures and the negatives used longest ago, but the picture of `keep`,
+    /// until what is kept is within the budget.
     fn trim(&mut self, keep: &Key) {
         while self.bytes() > self.budget {
-            let oldest = self
+            let picture = self
                 .entries
                 .iter()
                 .enumerate()
                 .filter(|(_, entry)| entry.key != *keep)
                 .min_by_key(|(_, entry)| entry.used)
-                .map(|(at, _)| at);
-            match oldest {
-                Some(at) => {
-                    self.entries.remove(at);
-                }
-                None => break,
+                .map(|(at, entry)| (at, entry.used));
+            let negative = self
+                .negatives
+                .iter()
+                .enumerate()
+                .min_by_key(|(_, held)| held.used)
+                .map(|(at, held)| (at, held.used));
+            // The one used longer ago goes first.
+            let picture_first = match (picture, negative) {
+                (None, None) => break,
+                (Some((_, used)), Some((_, older))) => used <= older,
+                (one, _) => one.is_some(),
+            };
+            if let (true, Some((at, _))) = (picture_first, picture) {
+                self.entries.remove(at);
+            } else if let Some((at, _)) = negative {
+                self.negatives.remove(at);
             }
         }
     }
+
+    /// A picture of `key` that serves `wanted`: of its settings, as fine as it asks or finer (of
+    /// any level, for a draft). Marked as used now.
+    fn exact(&mut self, key: &Key, wanted: &Wanted<'_>) -> Option<Arc<Still>> {
+        self.clock += 1;
+        let now = self.clock;
+        let entry = self
+            .entries
+            .iter_mut()
+            .filter(|entry| entry.key == *key)
+            .filter(|entry| wanted.draft || entry.still.finest() <= wanted.level)
+            .min_by_key(|entry| entry.still.finest())?;
+        entry.used = now;
+        Some(Arc::clone(&entry.still))
+    }
+
+    /// The picture of the same file developed with other settings that was used last, and how,
+    /// for a draft. Marked as used now.
+    fn other(&mut self, key: &Key) -> Option<(Arc<Still>, Developing)> {
+        self.clock += 1;
+        let now = self.clock;
+        let entry = self
+            .entries
+            .iter_mut()
+            .filter(|entry| entry.key.same_file(key) && entry.developed.is_some())
+            .max_by_key(|entry| entry.used)?;
+        entry.used = now;
+        let developed = entry.developed.clone()?;
+        Some((Arc::clone(&entry.still), developed))
+    }
+}
+
+/// What picture of a photo is asked for.
+#[derive(Clone, Copy, Debug)]
+pub struct Wanted<'a> {
+    /// The media whose picture it is.
+    pub media: &'a Media,
+    /// How it is developed, where its file is camera raw: the settings of the version drawn;
+    /// none, as its file says.
+    pub raw: Option<&'a CameraRaw>,
+    /// The level of its pyramid that is drawn, so the finest that it is to hold: 0 for the
+    /// picture itself, `u32::MAX` for any.
+    pub level: u32,
+    /// Whether a draft will do: a picture of camera raw developed with other settings, with the
+    /// matrix that corrects it, or one coarser than `level`.
+    pub draft: bool,
+}
+
+impl<'a> Wanted<'a> {
+    /// The picture of `media` whole, as its file says.
+    #[must_use]
+    pub fn whole(media: &'a Media) -> Wanted<'a> {
+        Wanted {
+            media,
+            raw: None,
+            level: 0,
+            draft: false,
+        }
+    }
+
+    /// Any picture of `media` developed with `raw`: for its size, or to read its file. The one
+    /// kept, or the least that is made.
+    #[must_use]
+    pub fn any(media: &'a Media, raw: Option<&'a CameraRaw>) -> Wanted<'a> {
+        Wanted {
+            media,
+            raw,
+            level: u32::MAX,
+            draft: true,
+        }
+    }
+}
+
+/// A picture of a photo, as the library gives it.
+#[derive(Clone, Debug)]
+pub struct Picture {
+    pub still: Arc<Still>,
+    /// What its file is.
+    pub stamp: Stamp,
+    /// Of a draft of camera raw developed with other settings, the matrix of linear light of the
+    /// working space (by its rows) that makes its colours those of the settings asked for; none
+    /// where it is as asked.
+    pub correction: Option<[[f64; 3]; 3]>,
 }
 
 /// The pictures of photos, decoded and kept, shared by all that draw photos: the viewer, the
@@ -305,31 +552,86 @@ impl Library {
         self.0.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// The picture of `media` as its file is now, and what its file is: the one kept, or read
-    /// now. This blocks while it is read (seconds, for a picture of many megapixels); others
-    /// that want a picture meanwhile are not held up by it, and two that want the same may read
-    /// it both, the second kept in place of the first.
+    /// The picture of `media` as its file is now, whole and as its file says, and what its file
+    /// is ([`Library::picture`] of [`Wanted::whole`]).
     ///
     /// # Errors
     /// Its file cannot be read or decoded (`-32002`).
     pub fn still(&self, media: &Media) -> Result<(Arc<Still>, Stamp), Fault> {
+        self.picture(&Wanted::whole(media))
+            .map(|picture| (picture.still, picture.stamp))
+    }
+
+    /// A picture of a photo as `wanted` asks, of its file as it is now: the one kept, or read
+    /// now. This blocks while it is read and developed (seconds, for a picture of many
+    /// megapixels developed whole); others that want a picture meanwhile are not held up by it,
+    /// and two that want the same may read it both, the second kept in place of the first.
+    ///
+    /// # Errors
+    /// Its file cannot be read, decoded or developed (`-32002`).
+    pub fn picture(&self, wanted: &Wanted<'_>) -> Result<Picture, Fault> {
+        let media = wanted.media;
         let path = PathBuf::from(&media.path);
         let stamp = Stamp::of(&path)
             .map_err(|error| unreadable(&media.path, &columbina_media::MediaError::Io(error)))?;
+        let raw = raw_still::is_raw(&path, true);
         let key = Key {
             media: media.id.clone(),
             path,
             stamp,
+            raw: if raw {
+                wanted.raw.cloned().unwrap_or_default()
+            } else {
+                CameraRaw::default()
+            },
         };
-        {
-            let mut kept = self.kept();
-            kept.clock += 1;
-            let now = kept.clock;
-            if let Some(entry) = kept.entries.iter_mut().find(|entry| entry.key == key) {
-                entry.used = now;
-                return Ok((Arc::clone(&entry.still), stamp));
+        let kept = self.kept().exact(&key, wanted);
+        if let Some(still) = kept {
+            return Ok(Picture {
+                still,
+                stamp,
+                correction: None,
+            });
+        }
+        if !raw {
+            let still = self.decoded(media, key)?;
+            return Ok(Picture {
+                still,
+                stamp,
+                correction: None,
+            });
+        }
+        if wanted.draft {
+            let other = self.kept().other(&key);
+            if let Some((still, (sensing, from))) = other {
+                let settings = crate::play::camera_raw::sent(&key.raw, &sensing.specs());
+                let to = sensing
+                    .develop(&settings, Size::Full)
+                    .map_err(|error| unreadable(&media.path, &error))?;
+                if let Some(correction) = negative::correction(&from, &to) {
+                    return Ok(Picture {
+                        still,
+                        stamp,
+                        correction: Some(correction),
+                    });
+                }
             }
         }
+        let size = if wanted.draft {
+            Size::Quarter
+        } else {
+            Size::for_level(wanted.level)
+        };
+        let still = self.develop(media, key, size)?;
+        Ok(Picture {
+            still,
+            stamp,
+            correction: None,
+        })
+    }
+
+    /// The picture of `key`, a file that is not camera raw, decoded whole and kept.
+    fn decoded(&self, media: &Media, key: Key) -> Result<Arc<Still>, Fault> {
         let decoded = photo::decode(&key.path).map_err(|error| unreadable(&media.path, &error))?;
         let alpha = decoded.pixels.channels.has_alpha();
         let (width, height) = (decoded.pixels.width, decoded.pixels.height);
@@ -337,12 +639,65 @@ impl Library {
             photo::working_halves(&decoded).map_err(|error| unreadable(&media.path, &error))?;
         drop(decoded);
         let still = Arc::new(Still::new(width, height, alpha, halves));
-        self.keep(key, Arc::clone(&still));
-        Ok((still, stamp))
+        self.keep(key, Arc::clone(&still), None);
+        Ok(still)
     }
 
-    /// Keep `still` as the picture of `key`, in place of any of the same media and file.
-    fn keep(&self, key: Key, still: Arc<Still>) {
+    /// The picture of `key`, a file of camera raw, developed with its settings at `size` and
+    /// kept.
+    fn develop(&self, media: &Media, key: Key, size: Size) -> Result<Arc<Still>, Fault> {
+        let negative = self.negative(media, &key)?;
+        let settings = crate::play::camera_raw::sent(&key.raw, &negative.sensing.specs());
+        let (developed, develop) = negative
+            .develop(&settings, size)
+            .map_err(|error| unreadable(&media.path, &error))?;
+        let still = Arc::new(Still::developed(negative.size(), size.level(), &developed));
+        drop(developed);
+        self.keep(
+            key,
+            Arc::clone(&still),
+            Some((negative.sensing.clone(), develop)),
+        );
+        Ok(still)
+    }
+
+    /// The negative of the raw file of `key`: the one kept, or read now and kept.
+    fn negative(&self, media: &Media, key: &Key) -> Result<Arc<Negative>, Fault> {
+        {
+            let mut kept = self.kept();
+            kept.clock += 1;
+            let now = kept.clock;
+            if let Some(held) = kept.negatives.iter_mut().find(|held| {
+                held.media == key.media && held.path == key.path && held.stamp == key.stamp
+            }) {
+                held.used = now;
+                return Ok(Arc::clone(&held.negative));
+            }
+        }
+        let (read, _) =
+            negative::read(&key.path).map_err(|error| unreadable(&media.path, &error))?;
+        let read = Arc::new(read);
+        let mut kept = self.kept();
+        kept.clock += 1;
+        let used = kept.clock;
+        // Another of the same file, read meanwhile, or of the file as it was, is let go.
+        kept.negatives
+            .retain(|held| held.media != key.media && held.path != key.path);
+        kept.negatives.push(Held {
+            media: key.media.clone(),
+            path: key.path.clone(),
+            stamp: key.stamp,
+            used,
+            negative: Arc::clone(&read),
+        });
+        kept.trim(key);
+        Ok(read)
+    }
+
+    /// Keep `still` as the picture of `key`, developed as `developed` says where it is camera
+    /// raw: in place of any of the same media of another file or of the file as it was, and of
+    /// any of the same settings that is no finer; with the few of other settings used last.
+    fn keep(&self, key: Key, still: Arc<Still>, developed: Option<Developing>) {
         let mut kept = self.kept();
         kept.clock += 1;
         #[cfg(test)]
@@ -350,12 +705,37 @@ impl Library {
             kept.decoded += 1;
         }
         let used = kept.clock;
-        // A picture of the same media of another file, or of the same file as it was, is no
-        // longer what the media is.
-        kept.entries
-            .retain(|entry| entry.key.media != key.media && entry.key.path != key.path);
+        let finest = still.finest();
+        kept.entries.retain(|entry| {
+            if key.supersedes(&entry.key.media, &entry.key.path, entry.key.stamp) {
+                return false;
+            }
+            !(entry.key == key && entry.still.finest() >= finest)
+        });
+        kept.negatives
+            .retain(|held| !key.supersedes(&held.media, &held.path, held.stamp));
+        // Of the other developings of the file, those used last.
+        loop {
+            let others = kept
+                .entries
+                .iter()
+                .enumerate()
+                .filter(|(_, entry)| entry.key.same_file(&key) && entry.key.raw != key.raw);
+            if others.clone().count() <= OTHER_DEVELOPINGS {
+                break;
+            }
+            let Some(oldest) = others.min_by_key(|(_, entry)| entry.used).map(|(at, _)| at) else {
+                break;
+            };
+            kept.entries.remove(oldest);
+        }
         let last = key.clone();
-        kept.entries.push(Entry { key, used, still });
+        kept.entries.push(Entry {
+            key,
+            used,
+            still,
+            developed,
+        });
         kept.trim(&last);
     }
 
@@ -376,7 +756,20 @@ impl Library {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeMap;
+
+    use columbina_media::columbina_libraw::synthetic::Dng;
+    use columbina_model::raw::RawValue;
+
     use super::*;
+
+    /// Settings of a developing moved by `stops`.
+    fn exposure(stops: f64) -> CameraRaw {
+        CameraRaw(BTreeMap::from([(
+            "exposure".to_owned(),
+            RawValue::Number(stops),
+        )]))
+    }
 
     /// A picture of `width` × `height` whose pixel at (x, y) is grey of the value `x + 10 y`.
     fn ramp(width: u32, height: u32) -> Still {
@@ -448,12 +841,13 @@ mod tests {
                 length,
                 modified: None,
             },
+            raw: CameraRaw::default(),
         };
-        library.keep(key("m1", 1), Arc::clone(&one));
-        library.keep(key("m2", 1), Arc::clone(&one));
+        library.keep(key("m1", 1), Arc::clone(&one), None);
+        library.keep(key("m2", 1), Arc::clone(&one), None);
         assert_eq!(library.bytes(), bytes * 2);
         // A third: the first is let go.
-        library.keep(key("m3", 1), Arc::clone(&one));
+        library.keep(key("m3", 1), Arc::clone(&one), None);
         let media: Vec<String> = library
             .kept()
             .entries
@@ -462,7 +856,7 @@ mod tests {
             .collect();
         assert_eq!(media, ["m2", "m3"]);
         // The file of m2 written again: its picture as it was is let go as the new one is kept.
-        library.keep(key("m2", 2), Arc::clone(&one));
+        library.keep(key("m2", 2), Arc::clone(&one), None);
         let kept = library.kept();
         assert_eq!(kept.entries.len(), 2);
         assert!(kept.entries.iter().any(|entry| entry.key == key("m2", 2)));
@@ -470,9 +864,141 @@ mod tests {
         drop(kept);
         // One larger than the budget is kept alone.
         let small = Library::new(1);
-        small.keep(key("m1", 1), Arc::clone(&one));
-        small.keep(key("m2", 1), Arc::clone(&one));
+        small.keep(key("m1", 1), Arc::clone(&one), None);
+        small.keep(key("m2", 1), Arc::clone(&one), None);
         assert_eq!(small.kept().entries.len(), 1);
         assert_eq!(small.decoded(), 2);
+    }
+
+    #[test]
+    fn pictures_of_a_file_developed_with_other_settings_are_kept_apart_the_few_used_last() {
+        let one = Arc::new(ramp(10, 10));
+        let library = Library::new(u64::MAX);
+        let key = |raw: CameraRaw, length: u64| Key {
+            media: "m1".into(),
+            path: PathBuf::from("m1.nef"),
+            stamp: Stamp {
+                length,
+                modified: None,
+            },
+            raw,
+        };
+        // The key changes with the settings: both are kept.
+        assert_ne!(key(CameraRaw::default(), 1), key(exposure(1.0), 1));
+        library.keep(key(CameraRaw::default(), 1), Arc::clone(&one), None);
+        library.keep(key(exposure(1.0), 1), Arc::clone(&one), None);
+        assert_eq!(library.kept().entries.len(), 2);
+        // Of the developings with other settings than the last, OTHER_DEVELOPINGS: the one used
+        // longest ago is let go.
+        library.keep(key(exposure(2.0), 1), Arc::clone(&one), None);
+        library.keep(key(exposure(3.0), 1), Arc::clone(&one), None);
+        let raws: Vec<CameraRaw> = library
+            .kept()
+            .entries
+            .iter()
+            .map(|entry| entry.key.raw.clone())
+            .collect();
+        assert_eq!(raws, [exposure(1.0), exposure(2.0), exposure(3.0)]);
+        // A coarser picture of the same settings is kept beside a finer one; a finer one takes
+        // the place of a coarser.
+        let quarter = Arc::new(Still::at_level((40, 40), 2, (10, 10), vec![0; 10 * 10 * 4]));
+        library.keep(key(exposure(3.0), 1), Arc::clone(&quarter), None);
+        assert_eq!(library.kept().entries.len(), 4);
+        library.keep(key(exposure(3.0), 1), Arc::clone(&one), None);
+        assert_eq!(library.kept().entries.len(), 3);
+        // The file written again: every picture of it as it was is let go.
+        library.keep(key(CameraRaw::default(), 2), Arc::clone(&one), None);
+        assert_eq!(library.kept().entries.len(), 1);
+    }
+
+    #[test]
+    fn a_level_developed_alone_begins_a_pyramid_of_the_size_of_the_whole() {
+        let mut halves = Vec::new();
+        for x in 0..74_u16 {
+            let half = photo::half(f32::from(x));
+            halves.extend([half, half, half, photo::half(1.0)]);
+        }
+        let still = Still::at_level((300, 5), 2, (74, 1), halves);
+        assert_eq!(still.size(), (300, 5));
+        assert_eq!(still.finest(), 2);
+        // 75 × 2, then 38 × 1.
+        assert_eq!(still.coarsest(), 3);
+        assert_eq!(still.level(0), still.level(2), "no finer than it holds");
+        assert_eq!((still.level(2).width, still.level(2).height), (75, 2));
+        assert_eq!((still.level(3).width, still.level(3).height), (38, 1));
+        // The last column and the last row are repeated to the size of the level.
+        assert_eq!(still.level(2).pixel(74, 1), still.level(2).pixel(73, 0));
+        assert_eq!(photo::float_of_half(still.level(2).pixel(74, 1)[0]), 73.0);
+        assert_eq!(still.bytes(), (75 * 2 + 38) * 8);
+    }
+
+    /// Media of the raw file at `path`, as the Photo page takes it in.
+    fn raw_media(path: &Path) -> Media {
+        let mut media = Media::clone(&columbina_model::Project::sample().media[0]);
+        media.id = "m9".into();
+        media.path = path.to_string_lossy().into_owned();
+        media
+    }
+
+    #[test]
+    fn a_raw_file_is_developed_as_large_as_it_is_drawn_and_a_draft_of_other_settings_corrected() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("photo.dng");
+        let mut dng = Dng::plain(64, 48);
+        dng.samples = vec![1024; 64 * 48];
+        std::fs::write(&path, dng.bytes()).unwrap();
+        let media = raw_media(&path);
+        let library = Library::default();
+        let wanted = |raw: Option<&CameraRaw>, level: u32, draft: bool| {
+            library.picture(&Wanted {
+                media: &media,
+                raw,
+                level,
+                draft,
+            })
+        };
+        let as_shot = wanted(None, 2, false).unwrap();
+        assert_eq!(as_shot.still.finest(), 2);
+        assert_eq!(as_shot.still.size(), (64, 48));
+        assert!(as_shot.correction.is_none());
+        assert_eq!(library.decoded(), 1);
+        // Asked again, for a coarser level, it is the one kept.
+        let again = wanted(None, 4, false).unwrap();
+        assert!(Arc::ptr_eq(&again.still, &as_shot.still));
+        // A stop brighter, as a draft: the picture kept, corrected by twice the identity.
+        let brighter = exposure(1.0);
+        let draft = wanted(Some(&brighter), 2, true).unwrap();
+        assert!(Arc::ptr_eq(&draft.still, &as_shot.still));
+        let correction = draft.correction.unwrap();
+        for (row, values) in correction.iter().enumerate() {
+            for (column, value) in values.iter().enumerate() {
+                let twice = if row == column { 2.0 } else { 0.0 };
+                assert!((value - twice).abs() < 1e-4, "{correction:?}");
+            }
+        }
+        assert_eq!(library.decoded(), 1);
+        // Sharp: developed with them, twice as bright in linear light.
+        let sharp = wanted(Some(&brighter), 2, false).unwrap();
+        assert!(sharp.correction.is_none());
+        assert_eq!(library.decoded(), 2);
+        let plain = as_shot.still.level(2).pixel(3, 3);
+        let bright = sharp.still.level(2).pixel(3, 3);
+        for (one, two) in plain.iter().zip(&bright).take(3) {
+            let (one, two) = (photo::float_of_half(*one), photo::float_of_half(*two));
+            assert!(
+                (two - 2.0 * one).abs() <= 2e-3 * one.abs().max(1e-2),
+                "{one} {two}"
+            );
+        }
+        // Whole, as an export draws it: a picture of its own, of every pixel.
+        let whole = wanted(Some(&brighter), 0, false).unwrap();
+        assert_eq!(whole.still.finest(), 0);
+        let level = whole.still.level(0);
+        assert_eq!((level.width, level.height), (64, 48));
+        assert_eq!(library.decoded(), 3);
+        // An undo: the picture of the settings before is kept, and given at once.
+        let back = wanted(None, 2, false).unwrap();
+        assert!(Arc::ptr_eq(&back.still, &as_shot.still));
+        assert_eq!(library.decoded(), 3);
     }
 }

@@ -16,9 +16,12 @@
 //! `media.import`'s `stills`): by its name alone, a DNG is a frame of `CinemaDNG`
 //! ([`crate::cinema_dng`]), and a single one is refused as such.
 //!
-//! What is not done yet: the Raw tab of the Photo page (the settings of a photograph's
-//! developing), X-Trans, the corrections of lenses, and the opcodes and profiles that a DNG
-//! holds.
+//! - As a photograph whose version sets how it is developed (the Raw tab of the Photo page), it
+//!   is read once into a [`negative::Negative`] and developed with those settings, as large as
+//!   it is drawn ([`negative`]).
+//!
+//! What is not done yet: X-Trans, the corrections of lenses, and the opcodes and profiles that a
+//! DNG holds.
 
 #![allow(
     clippy::cast_possible_truncation,
@@ -40,6 +43,8 @@ use crate::raw::{
     Cancel, RawAudio, RawClip, RawFacts, RawFrame, RawPixels, RawRequest, RawSource, Tier,
 };
 use crate::{MediaError, NativePicture, RawMosaic};
+
+pub mod negative;
 
 /// What the source is known by: the `read_by` of the media that it reads.
 pub const ID: &str = "camera-raw";

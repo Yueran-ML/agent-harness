@@ -997,17 +997,17 @@ describe('before and after', () => {
 });
 
 describe('the inspector', () => {
-  it('has the tabs Raw, Photo, Effects and File, Raw and Effects saying what they will hold and Photo its sliders', async () => {
+  it('has the tabs Raw, Photo, Effects and File, Raw saying that a JPEG has nothing to develop, Effects what it will hold and Photo its sliders', async () => {
     await mount();
     const tabs = within(one('photo-inspector')).getAllByRole('tab');
     expect(tabs.map(each => [each.textContent, each.getAttribute('aria-selected')])).toEqual([['Raw', 'false'], ['Photo', 'false'], ['Effects', 'false'], ['File', 'true']]);
     fireEvent.click(one('inspector-tab-photo'));
     expect(marked('inspector-later')).toEqual([]);
     expect(within(one('photo-tab')).getAllByRole('slider')).toHaveLength(13);
-    for (const tab of ['raw', 'effects'] as const) {
-      fireEvent.click(one(`inspector-tab-${tab}`));
-      expect(one('inspector-later').textContent).toBe(en.hint.studio.photoPage[tab]);
-    }
+    fireEvent.click(one('inspector-tab-raw'));
+    expect(one('raw-tab-not-raw').textContent).toBe(en.hint.studio.cameraRaw.photoNotRaw);
+    fireEvent.click(one('inspector-tab-effects'));
+    expect(one('inspector-later').textContent).toBe(en.hint.studio.photoPage.effects);
     // The arrows go from tab to tab, and the photo stays where it is.
     one('inspector-tab-effects').focus();
     fireEvent.keyDown(one('inspector-tab-effects'), { key: 'ArrowRight' });
@@ -1215,7 +1215,7 @@ describe('the words of the Photo page', () => {
       (['raw', 'photo', 'effects', 'file'] as const).map(tab => labels.tabs[tab]));
     expect(card('p1').querySelector('[data-test="photo-label"]')!.getAttribute('aria-label')).toBe(labels.colors.orange);
     fireEvent.click(one('inspector-tab-raw'));
-    expect(one('inspector-later').textContent).toBe(words.hint.studio.photoPage.raw);
+    expect(one('raw-tab-not-raw').textContent).toBe(words.hint.studio.cameraRaw.photoNotRaw);
     fireEvent.click(one('inspector-tab-file'));
     fireEvent.click(one('lightbox-toggle'));
     // Nothing of the page is said in English.

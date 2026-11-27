@@ -88,6 +88,10 @@ export function SettingsDialog({ kind, parts, onParts, photo, onConfirm, onClose
         {presetSaid !== null && <p id={`${id}-preset`} className="caption" data-test="settings-preset-said">{presetSaid}</p>}
       </fieldset>
       <fieldset className="photo-settings-group">
+        <legend>{labels.raw}</legend>
+        <Check checked={parts.raw} onChange={on => set('raw', on)} label={labels.rawParts} test="settings-raw" />
+      </fieldset>
+      <fieldset className="photo-settings-group">
         <legend>{labels.written}</legend>
         <div className="photo-settings-written">
           {WRITTEN_PARTS.map(part => <Check key={part} checked={parts[part]} onChange={on => set(part, on)}

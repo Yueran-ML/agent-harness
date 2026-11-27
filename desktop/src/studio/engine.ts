@@ -516,8 +516,9 @@ export interface PhotoFrame { crop: PhotoRect | null; angle: number; turns: numb
  * writes them only then), the still that it starts from in place of the photo's own (`media`: Apple's render of an edit, the
  * JPEG of a pair of RAW and JPEG), whose picture its frame is of, and the video that it plays as the live part in place of
  * the photo's (`live_video`); and the last preset of the Photo page applied to it (`preset`), whose amount can be moved again.
+ * `raw` is how the camera raw that it starts from is developed, as the Raw tab sets it (PROTOCOL.md, "Camera raw").
  */
-export interface PhotoLook { name: string; media?: string; grade: Grade; frame: PhotoFrame; live_video?: string; preset?: AppliedPreset }
+export interface PhotoLook { name: string; media?: string; grade: Grade; frame: PhotoFrame; live_video?: string; preset?: AppliedPreset; raw?: CameraRaw }
 /** When a photo was taken, set by hand: seconds of UTC since 1970, and minutes east of UTC of the clock of the place, if known. */
 export interface PhotoTime { utc: number; offset?: number }
 /** Where a photo was taken, set by hand: degrees north and east, and metres above the sea, if known. */
@@ -698,6 +699,8 @@ export interface PastedSettings {
   basic?: Partial<PhotoBasic>;
   grade?: Grade;
   preset?: AppliedPreset | null;
+  /** How its camera raw is developed, whole (`set_photo_raw`); `null` for as its file says. */
+  raw?: CameraRaw | null;
   rating?: number;
   flag?: PhotoFlag;
   label?: PhotoLabel | null;
@@ -1714,6 +1717,8 @@ export type Op =
    */
   | { op: 'set_version'; photo: string; index: number; name?: string | null; media?: string | null; live_video?: string | null; preset?: AppliedPreset | null }
   | { op: 'choose_version'; photo: string; index: number }
+  /** How the current version of a photo develops its camera raw, whole; `null` or `{}` for as its file says. */
+  | { op: 'set_photo_raw'; photo: string; raw: CameraRaw | null }
   /**
    * An album inside its `parent` (the top level where none), at `index` among the albums there (after them where none); with
    * `descendants`, the albums inside it in the order of their tree, as the inverse of `remove_album` puts them back.
@@ -3411,6 +3416,11 @@ function mediaWithRaw(media: Media, raw: CameraRaw | null): Media {
   const { raw: _before, ...rest } = media;
   return raw === null || Object.keys(raw).length === 0 ? rest : { ...rest, raw: structuredClone(raw) };
 }
+/** A version of a photo with how it develops its camera raw, kept as a clip's is. */
+function lookWithRaw(look: PhotoLook, raw: CameraRaw | null): PhotoLook {
+  const { raw: _before, ...rest } = look;
+  return raw === null || Object.keys(raw).length === 0 ? rest : { ...rest, raw: structuredClone(raw) };
+}
 function placeOf<T extends { id: string }>(list: readonly T[], id: string, what: string): number {
   const at = list.findIndex(thing => thing.id === id);
   if (at < 0) throw new CopyMismatch(`there is no ${what} ${id} in the copy`);
@@ -4365,6 +4375,9 @@ export function applyOp(project: Project, op: Op): Project {
       return { ...photo, versions: replaced(photo.versions, index, look) };
     });
     case 'choose_version': return inPhoto(project, op.photo, photo => ({ ...photo, version: versionOf(photo, op.index) }));
+    case 'set_photo_raw': return inPhoto(project, op.photo, photo => ({
+      ...photo, versions: replaced(photo.versions, photo.version, lookWithRaw(currentLook(photo), op.raw)),
+    }));
     case 'add_album': {
       const albums = project.albums ?? [];
       const album = keptAlbum(op.album);

@@ -1072,10 +1072,11 @@ pub enum Edit {
     /// Paste settings of a photo onto photos, as Lightroom's Paste Settings and Sync Settings
     /// and `DaVinci Resolve`'s Paste Attributes do (see [`crate::photo_settings`]): onto the
     /// current version of each, the parts given of its frame, its sliders of the Photo tab, its
-    /// nodes after the node of the Photo tab and its last preset, and its rating, flag, label,
-    /// keywords, title and caption. Reset Settings pastes those of a photo that nobody touched.
-    /// Each photo is a `set_grade`, a `set_version` and a `set_photo_frame` where they change
-    /// something, and what is written of them all one `set_photos`, all one step.
+    /// nodes after the node of the Photo tab, its last preset and how its camera raw is developed,
+    /// and its rating, flag, label, keywords, title and caption. Reset Settings pastes those of a
+    /// photo that nobody touched. Each photo is a `set_grade`, a `set_version`, a `set_photo_raw`
+    /// and a `set_photo_frame` where they change something, and what is written of them all one
+    /// `set_photos`, all one step.
     PastePhotoSettings {
         /// The photos, one at least, each once.
         photos: Vec<Id>,
@@ -2446,7 +2447,7 @@ pub(crate) fn run_change(project: &mut Project, change: Change) -> Result<Expans
             // Setting media, the colour settings, the composition of a clip, a link, a node or
             // the keys of a setting of it, the stabilizer of a clip or some of its controls
             // (none among them), the ratings, flags or labels of photos, the frame of one, its
-            // current version or the name of one, or an album or its photos, a marker or all
+            // current version or the name of one, how one develops its camera raw, or an album or its photos, a marker or all
             // the markers of a timeline or of a clip, or the timecode and the reel of media, to
             // what they are already changes nothing, and makes no step.
             if matches!(
@@ -2470,6 +2471,7 @@ pub(crate) fn run_change(project: &mut Project, change: Change) -> Result<Expans
                     | Op::SetPhotoFrame { .. }
                     | Op::SetVersion { .. }
                     | Op::ChooseVersion { .. }
+                    | Op::SetPhotoRaw { .. }
                     | Op::SetAlbum { .. }
             ) && done == inverse
             {

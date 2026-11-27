@@ -23,6 +23,8 @@
 //!   amount can be moved there as on the photo copied, which it can where the sliders that it sets
 //!   and its nodes are pasted with it; or, `null`, taken away, as the last preset of each photo is
 //!   taken away before another is applied where its parts are as it left them.
+//! - **how its camera raw is developed** (`raw`): the settings of the Raw tab of the current
+//!   version, whole, as `set_photo_raw` sets them; or, `null`, none, as the file says.
 //! - **what is written of it**: its rating, flag and label, its keywords, title and caption.
 
 use serde::{Deserialize, Serialize};
@@ -35,6 +37,7 @@ use crate::photo::{
 };
 use crate::photo_preset::AppliedPreset;
 use crate::project::present;
+use crate::raw::CameraRaw;
 
 /// The size of a canvas, in pixels.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
@@ -222,6 +225,14 @@ pub struct Settings {
     )]
     #[allow(clippy::option_option, reason = "left out and null are told apart")]
     pub preset: Option<Option<AppliedPreset>>,
+    /// How its camera raw is developed, whole; or `null` for as its file says.
+    #[serde(
+        default,
+        deserialize_with = "nullable",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[allow(clippy::option_option, reason = "left out and null are told apart")]
+    pub raw: Option<Option<CameraRaw>>,
     /// Its rating, from 0 to 5 stars.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rating: Option<u8>,
@@ -263,8 +274,8 @@ impl Settings {
     /// # Errors
     /// It gives no part, or no slider where it gives sliders (`out_of_range`, `settings`); a part
     /// is not as it is to be (`out_of_range`: `photo_frame`, the name of a slider, `photo_node`,
-    /// `photo_keys`, `photo_tracking`, those of [`AppliedPreset::check`], `rating`, `keywords`,
-    /// `title`, `caption`; or as a grade refuses a node).
+    /// `photo_keys`, `photo_tracking`, those of [`AppliedPreset::check`], `raw`, `rating`,
+    /// `keywords`, `title`, `caption`; or as a grade refuses a node).
     pub fn check(&mut self) -> Result<(), OpError> {
         if self.is_empty() {
             return Err(OpError::OutOfRange { what: "settings" });
@@ -287,6 +298,11 @@ impl Settings {
         if let Some(Some(preset)) = &mut self.preset {
             preset.look.sort_links();
             preset.check()?;
+        }
+        if let Some(Some(raw)) = &self.raw {
+            if !raw.valid() {
+                return Err(OpError::OutOfRange { what: "raw" });
+            }
         }
         if self.rating.is_some_and(|rating| rating > MOST_STARS) {
             return Err(OpError::OutOfRange { what: "rating" });

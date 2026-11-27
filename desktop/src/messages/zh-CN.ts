@@ -21,6 +21,7 @@ import { exchangeZh } from './exchange';
 import { poolZh } from './pool';
 import { multicamZh } from './multicam';
 import { vividHintsZh, vividLabelsZh } from './vivid';
+import { lensHintsZh, lensLabelsZh } from './lens';
 import { splitDuration } from './duration';
 import type { Messages, Weekday } from './en';
 import { afterWord, beforeWord, between } from './spacing';
@@ -724,6 +725,8 @@ export const zhCN: Messages = {
       deliver: deliverZh,
       // The panel of HDR Vivid of the Deliver page: its labels here, and its sentences among the hints.
       vivid: vividLabelsZh,
+      // The lens corrections of the Photo tab of the Photo page: their labels here, and their sentences among the hints.
+      lens: lensLabelsZh,
       exchange: exchangeZh,
       // The search, the filters and the columns of the media pool.
       mediaPool: poolZh,
@@ -1696,6 +1699,8 @@ export const zhCN: Messages = {
     studio: {
       // The sentences of the panel of HDR Vivid of the Deliver page.
       vivid: vividHintsZh,
+      // The sentences of the lens corrections of the Photo tab.
+      lens: lensHintsZh,
       // 相机 RAW 调板与面板。
       cameraRaw: {
         noClip: '播放头处没有片段。',

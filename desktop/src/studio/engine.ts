@@ -515,9 +515,53 @@ export interface PhotoFrame { crop: PhotoRect | null; angle: number; turns: numb
  * A version of a photo: its name, its grade (no keys, no tracked window) and its frame; and, where it has them (the engine
  * writes them only then), the still that it starts from in place of the photo's own (`media`: Apple's render of an edit, the
  * JPEG of a pair of RAW and JPEG), whose picture its frame is of, and the video that it plays as the live part in place of
- * the photo's (`live_video`); and the last preset of the Photo page applied to it (`preset`), whose amount can be moved again.
+ * the photo's (`live_video`); the last preset of the Photo page applied to it (`preset`), whose amount can be moved again; and its
+ * lens corrections (`lens`).
  */
-export interface PhotoLook { name: string; media?: string; grade: Grade; frame: PhotoFrame; live_video?: string; preset?: AppliedPreset }
+export interface PhotoLook { name: string; media?: string; grade: Grade; frame: PhotoFrame; live_video?: string; preset?: AppliedPreset; lens?: PhotoLens }
+/**
+ * Which profile corrects the lens of a photo: the one that its file leads to (`auto`: of the Lensfun database that is installed,
+ * by the camera and the lens that the file names, else what a DNG holds), none, or a lens of the database named by its maker and model.
+ */
+export type PhotoLensProfile = { kind: 'auto' } | { kind: 'none' } | { kind: 'named'; maker: string; model: string };
+/** A Transform of the perspective, after the lens is corrected: `vertical`, `horizontal` and `aspect` −1…1, `rotate` −10…10 degrees, `scale` 0.5…1.5. */
+export interface PhotoTransform { vertical: number; horizontal: number; rotate: number; scale: number; aspect: number }
+/**
+ * The lens corrections of a version of a photo (Lightroom's Lens Corrections and Transform), written only where it has some: the
+ * amounts of the profile's distortion, lateral chromatic aberration and vignetting (0…2, 1 as measured), a distortion and a
+ * vignetting of one's own (−1…1), and a Transform. Every field is there where `lens` is.
+ */
+export interface PhotoLens {
+  profile: PhotoLensProfile; distortion: number; tca: number; vignetting: number; manual_distortion: number; manual_vignetting: number;
+  transform: PhotoTransform;
+}
+/** The bounds of a lens's settings, as the engine checks them (`model/src/lens.rs`). */
+export const MOST_LENS_AMOUNT = 2;
+export const MOST_LENS_MANUAL = 1;
+export const MOST_LENS_ROTATE = 10;
+export const LENS_SCALE: readonly [number, number] = [0.5, 1.5];
+/** The lens settings that a first change starts from: the profile found, all of it, and nothing of one's own. */
+export function newPhotoLens(): PhotoLens {
+  return {
+    profile: { kind: 'auto' }, distortion: 1, tca: 1, vignetting: 1, manual_distortion: 0, manual_vignetting: 0,
+    transform: { vertical: 0, horizontal: 0, rotate: 0, scale: 1, aspect: 0 },
+  };
+}
+/** What the file of a photo may not say, of what finds its lens profile. */
+export type PhotoLensFact = 'camera' | 'lens' | 'focal_length' | 'aperture' | 'distance';
+/** A lens of the profile database that can be chosen, and which corrections its profile holds. */
+export interface PhotoLensChoice { maker: string; model: string; distortion: boolean; tca: boolean; vignetting: boolean }
+/**
+ * What `photo.lens` tells of a photo: whether a Lensfun database is installed, what its file says (camera, lens, focal length in mm,
+ * f-number, distance in metres) and does not (`missing`), the profile that `auto` uses (`found`), the corrections that a DNG holds
+ * (`embedded`, used by `auto` where none is found), and the profiles to choose from (best matches first; at most 500).
+ */
+export interface PhotoLensInfo {
+  photo: string; database: boolean; camera: { maker: string; model: string } | null; lens: string | null;
+  focal_length: number | null; aperture: number | null; distance: number | null; missing: PhotoLensFact[];
+  found: { maker: string; model: string } | null; embedded: { distortion: boolean; tca: boolean; vignetting: boolean } | null;
+  profiles: PhotoLensChoice[];
+}
 /** When a photo was taken, set by hand: seconds of UTC since 1970, and minutes east of UTC of the clock of the place, if known. */
 export interface PhotoTime { utc: number; offset?: number }
 /** Where a photo was taken, set by hand: degrees north and east, and metres above the sea, if known. */
@@ -1705,6 +1749,8 @@ export type Op =
   | { op: 'set_photos'; photos: PhotoChange[] }
   /** The frame of the current version of a photo, whole. */
   | { op: 'set_photo_frame'; photo: string; frame: PhotoFrame }
+  /** The lens corrections of the current version of a photo, whole, or none (`null`, or left out). */
+  | { op: 'set_photo_lens'; photo: string; lens?: PhotoLens | null }
   /** A version at `index` (the end where none): `look`, or a copy of the current one where it is left out or null. */
   | { op: 'add_version'; photo: string; look?: PhotoLook | null; index?: number | null }
   | { op: 'remove_version'; photo: string; index: number }
@@ -2871,6 +2917,8 @@ export interface PageMethods {
   // Photos drawn: shown on the timeline monitor in place of its timeline, and their thumbnails (PROTOCOL.md, "Drawing photos").
   'viewer.photo': ViewerPhoto;
   'photo.thumbnail': { thumbnails: PhotoThumbnail[] };
+  // What the file of a photo says of its lens and the profiles that correct it (PROTOCOL.md, "Lens corrections").
+  'photo.lens': PhotoLensInfo;
   // Presets of the Photo page, this user's and the studio's, and thumbnails of a photo with them (PROTOCOL.md, "Presets of the Photo page").
   'photo_presets.list': { presets: PhotoPreset[] };
   'photo_presets.save': PhotoPreset;
@@ -3586,10 +3634,10 @@ function keptPhotoDetails(photo: Photo): Photo {
   return kept as unknown as Photo;
 }
 
-/** A version as the engine writes it: no `media`, `live_video` or `preset` where it has none. */
+/** A version as the engine writes it: no `media`, `live_video`, `preset` or `lens` where it has none. */
 function keptLookMedia(look: PhotoLook): PhotoLook {
   const kept: Record<string, unknown> = { ...look };
-  for (const key of ['media', 'live_video', 'preset'] as const) if (look[key] == null) delete kept[key];
+  for (const key of ['media', 'live_video', 'preset', 'lens'] as const) if (look[key] == null) delete kept[key];
   return kept as unknown as PhotoLook;
 }
 
@@ -4338,6 +4386,9 @@ export function applyOp(project: Project, op: Op): Project {
     }
     case 'set_photo_frame': return inPhoto(project, op.photo, photo => ({
       ...photo, versions: replaced(photo.versions, photo.version, { ...currentLook(photo), frame: op.frame }),
+    }));
+    case 'set_photo_lens': return inPhoto(project, op.photo, photo => ({
+      ...photo, versions: replaced(photo.versions, photo.version, keptLookMedia({ ...currentLook(photo), lens: op.lens ?? undefined })),
     }));
     case 'add_version': return inPhoto(project, op.photo, photo => {
       const look = op.look == null ? { ...currentLook(photo), name: newVersionName(photo) } : keptLookMedia({ ...op.look, grade: kept(op.look.grade) });

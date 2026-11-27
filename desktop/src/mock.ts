@@ -345,6 +345,15 @@ export function createMockEngine(): EngineBridge {
           const photos = Array.isArray(params.photos) ? params.photos.map(String) : [];
           return ok({ thumbnails: photos.map(photo => ({ photo, error: noPhoto(photo) })) });
         }
+        // The replay has no Lensfun database and reads no file: a photo of the project is told of with nothing found and nothing said.
+        case 'photo.lens': {
+          const photo = String(params.photo);
+          if (!(project.photos ?? []).some(each => each.id === photo)) return { ok: false, error: noPhoto(photo) };
+          return ok({
+            photo, database: false, camera: null, lens: null, focal_length: null, aperture: null, distance: null,
+            missing: ['camera', 'lens', 'focal_length', 'aperture', 'distance'], found: null, embedded: null, profiles: [],
+          });
+        }
         // The presets of the Photo page: the replay lists one of each group of the studio's and keeps none of the user's; it draws
         // none on a photo, and applies none, as it applies no edit.
         case 'photo_presets.list':

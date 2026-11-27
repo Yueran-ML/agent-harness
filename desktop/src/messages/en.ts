@@ -24,6 +24,7 @@ import { exchangeEn } from './exchange';
 import { poolEn } from './pool';
 import { multicamEn } from './multicam';
 import { vividHintsEn, vividLabelsEn } from './vivid';
+import { lensHintsEn, lensLabelsEn } from './lens';
 import { splitDuration } from './duration';
 
 function duration(seconds: number): string {
@@ -839,6 +840,8 @@ export const en = {
       deliver: deliverEn,
       // The panel of HDR Vivid of the Deliver page: its labels here, and its sentences among the hints.
       vivid: vividLabelsEn,
+      // The lens corrections of the Photo tab of the Photo page: their labels here, and their sentences among the hints.
+      lens: lensLabelsEn,
       // The exchange of a timeline with other editors: its dialogs, and the kinds of what is not carried.
       exchange: exchangeEn,
       // The search, the filters and the columns of the media pool.
@@ -2000,6 +2003,8 @@ export const en = {
     studio: {
       // The sentences of the panel of HDR Vivid of the Deliver page.
       vivid: vividHintsEn,
+      // The sentences of the lens corrections of the Photo tab.
+      lens: lensHintsEn,
       // The Camera Raw palette of the Color page and the Camera Raw panel of the Project Settings.
       cameraRaw: {
         noClip: 'There is no clip at the playhead.',

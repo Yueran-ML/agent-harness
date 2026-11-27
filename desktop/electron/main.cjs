@@ -214,6 +214,8 @@ const PAGE_METHODS = new Set([
   'media.metadata',
   // A photo of the project shown by the timeline monitor in place of its timeline, and the thumbnails of photos, named by their ids.
   'viewer.photo', 'photo.thumbnail',
+  // What the file of a photo of the project says of its lens, and the profiles of the Lensfun database that correct it, by its id.
+  'photo.lens',
   // The presets of the Photo page, this user's apart from every project, named by their ids, and thumbnails of a photo with them.
   // A file of presets is read or written only where the dialog of the system chose it (`engine-photo-presets-import`, `-export`).
   'photo_presets.list', 'photo_presets.save', 'photo_presets.duplicate', 'photo_presets.rename', 'photo_presets.delete',

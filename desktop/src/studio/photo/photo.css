@@ -1428,3 +1428,84 @@ textarea.photo-text {
 .photo-export-refusal {
   color: var(--bad);
 }
+
+/* --- The Lens section of the Photo tab: Lightroom's Lens Corrections and Transform, below the Basic panel. */
+.photo-lens {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s3);
+  margin-top: var(--s4);
+  padding-top: var(--s3);
+  border-top: 1px solid var(--line);
+}
+
+.photo-lens > .overline {
+  margin: 0;
+}
+
+.photo-lens-choice {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.photo-lens-choice select {
+  height: 26px;
+  max-width: 100%;
+  padding: 0 var(--s1);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r1);
+  background: var(--ink-1);
+  color: var(--moon-1);
+  font-size: var(--text-caption);
+}
+
+.photo-lens-status {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px var(--s1);
+  margin: 0;
+  font-size: var(--text-caption);
+}
+
+.photo-lens-found {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  color: var(--moon-1);
+}
+
+.photo-lens-reset {
+  align-self: flex-start;
+}
+
+.photo-lens-file .overline {
+  margin: 0 0 var(--s1);
+}
+
+.photo-lens-facts {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 2px var(--s2);
+  margin: 0;
+  font-size: var(--text-caption);
+}
+
+.photo-lens-fact {
+  display: contents;
+}
+
+.photo-lens-fact dt {
+  color: var(--moon-2);
+}
+
+.photo-lens-fact dd {
+  margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  color: var(--moon-1);
+}
+
+.photo-lens-fact[data-missing] dd {
+  color: var(--moon-2);
+  font-style: italic;
+}

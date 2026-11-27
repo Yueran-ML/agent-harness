@@ -4,6 +4,7 @@ import type { EngineBridge } from '../../bridge';
 import type { Media, Op, Photo } from '../engine';
 import { FileTab } from './FileTab';
 import type { MetadataReader } from './metadata';
+import { LensSection } from './LensSection';
 import { PhotoTab } from './PhotoTab';
 
 /** The tabs of the inspector of the Photo page, as Resolve 21 has them. */
@@ -12,8 +13,8 @@ export const INSPECTOR_TABS: readonly InspectorTab[] = ['raw', 'photo', 'effects
 
 /**
  * The inspector at the right of the Photo page, with the four tabs of Resolve 21: Raw, Photo, Effects and File. Raw (P9) and Effects
- * come with their tasks and say what they will hold; Photo has the basic sliders of the photo (`PhotoTab`); File tells of the photo,
- * its file and what the EXIF of the file says, and sets what is kept of the photo (`FileTab`).
+ * come with their tasks and say what they will hold; Photo has the basic sliders of the photo (`PhotoTab`) and its lens corrections
+ * (`LensSection`); File tells of the photo, its file and what the EXIF of the file says, and sets what is kept of the photo (`FileTab`).
  */
 export function PhotoInspector({ tab, onTab, bridge, session, revision, look, photo, media, picture, mediaById, chosen, reader, onEdit, onApply, onProblem }: {
   tab: InspectorTab; onTab: (tab: InspectorTab) => void;
@@ -57,8 +58,9 @@ export function PhotoInspector({ tab, onTab, bridge, session, revision, look, ph
         ? <FileTab photo={photo} media={media} picture={picture} mediaById={mediaById} chosen={chosen} reader={reader} onEdit={onEdit}
           onApply={onApply} />
         : tab === 'photo'
-          ? <PhotoTab bridge={bridge} session={session} revision={revision} photo={photo} look={look} chosen={chosen} onApply={onApply}
+          ? <><PhotoTab bridge={bridge} session={session} revision={revision} photo={photo} look={look} chosen={chosen} onApply={onApply}
             onProblem={onProblem} />
+            <LensSection bridge={bridge} session={session} revision={revision} photo={photo} chosen={chosen} onProblem={onProblem} /></>
           : <p className="caption photo-tab-later" data-test="inspector-later">{said[tab]}</p>}
     </div>
   </aside>;

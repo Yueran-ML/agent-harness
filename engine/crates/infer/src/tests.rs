@@ -20,7 +20,7 @@ use columbina_pixels::Plane;
 use sha2::{Digest as _, Sha256};
 
 use crate::paths::{library_name, Paths, IMPORTED};
-use crate::registry::{Element, Kind, Layout, Registry, ANALYSIS_MODELS};
+use crate::registry::{Element, Kind, Layout, Registry, ANALYSIS_MODELS, GPU_RUNTIME};
 use crate::runtime::{problem, Device, Runtime};
 use crate::session::{entry_state, in_order, Cancel, Imported, State, Watcher};
 use crate::tensor::{self, Input, Output, OutputData};
@@ -607,6 +607,26 @@ fn the_gpu_wanted_without_its_runtime_falls_back_to_the_cpu_and_says_why() {
     assert_eq!(state.problem.as_deref(), Some(problem::NO_RUNTIME));
     assert!(runtime.environment().is_err());
     assert_eq!(runtime.state().loaded, None);
+}
+
+#[test]
+fn a_gpu_runtime_installed_after_it_was_missing_is_what_models_would_run_on_again() {
+    let dir = tempfile::tempdir().unwrap();
+    let runtime = Runtime::new(paths_in(dir.path()));
+    assert_eq!(runtime.set_wanted(Device::Gpu), Ok(false));
+    assert!(runtime.environment().is_err());
+    // Its libraries put in place by hand (no library is loaded: these are not ones).
+    for name in ["onnxruntime.dll", "DirectML.dll"] {
+        let chosen = dir.path().join("downloads").join(name);
+        write(&chosen, b"not a library");
+        runtime.import(GPU_RUNTIME, &chosen).unwrap();
+    }
+    let state = runtime.state();
+    assert!(state.gpu.installed);
+    assert_eq!((state.available, state.device), (true, Device::Gpu));
+    // Its lack, told when it was looked for, is no longer what stops models.
+    assert_eq!(state.problem, None);
+    assert_eq!(state.loaded, None);
 }
 
 #[test]

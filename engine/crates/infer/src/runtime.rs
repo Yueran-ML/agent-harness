@@ -244,6 +244,10 @@ impl Runtime {
     /// nothing: the library of the CPU runtime is probed for its version (once for each size and
     /// time of change, and not while another library is loaded), that of the GPU is not.
     #[must_use]
+    #[allow(
+        clippy::similar_names,
+        reason = "the runtimes of the CPU and of the GPU are named alike but for which they are of"
+    )]
     pub fn state(&self) -> RuntimeState {
         let wanted = self.wanted();
         let (taken, built) = {
@@ -276,7 +280,12 @@ impl Runtime {
             device: taken.device,
         });
         let cpu_usable = cpu_minor.is_some_and(|minor| minor >= NEEDED_MINOR);
-        let gpu_usable = wanted == Device::Gpu && gpu.installed;
+        // A GPU runtime that failed to load in this process is not what models would run on:
+        // they fall back to the CPU's (one that was missing is tried again once it is installed).
+        let gpu_failed = lock(&self.fallback)
+            .as_ref()
+            .is_some_and(|(reason, _)| *reason == problem::GPU_FAILED);
+        let gpu_usable = wanted == Device::Gpu && gpu.installed && !gpu_failed;
         let (available, device) = match (&loaded, stuck) {
             (Some(loaded), _) => (true, loaded.device),
             (None, Some(device)) => (false, device),
@@ -310,10 +319,14 @@ impl Runtime {
         stuck: bool,
     ) -> Option<Trouble> {
         let wanted = state.wanted;
-        let fallback = lock(&self.fallback).clone();
+        // Why the GPU is not what models run on matters only while the GPU is wanted, and its
+        // runtime's lack only until it is installed (it is then tried again, or takes the next
+        // start).
+        let fallback = lock(&self.fallback).clone().filter(|(reason, _)| {
+            wanted == Device::Gpu && !(*reason == problem::GPU_MISSING && state.gpu.installed)
+        });
         if let Some(loaded) = &state.loaded {
-            // Why the GPU is not what models run on matters only while the GPU is wanted.
-            if let Some(fallback) = fallback.filter(|_| wanted == Device::Gpu) {
+            if let Some(fallback) = fallback {
                 return Some(fallback);
             }
             return (loaded.device != wanted).then(|| {

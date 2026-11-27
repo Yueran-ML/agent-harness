@@ -19,21 +19,41 @@
 //! ([`columbina_compose::Part`]), its windows placed on the whole and its neighbourhoods reaching
 //! as far, so that an area of a photo drawn alone is that area of the photo drawn whole, and an
 //! export is not held to the size of the textures of the card.
+//!
+//! # Layers and effects
+//!
+//! A version with layers (photo plan P11, spec §6) is drawn through its stack
+//! ([`super::stack`]): the picture of the layer is zone L, the background and the layers below
+//! the grade layer put together on the processor over the part drawn and as far about it as the
+//! layers read, stretched by the legs of a reshape layer (the frame frames the grown picture);
+//! the pixel layers above the grade layer are layers of the scene of their own after it,
+//! ungraded. The grade is not done where the grade layer is hidden. The effects of a version
+//! (§6.6) are operations of the layer's grade: its detail before the grade, its finish after it.
+//! A version of no layers, or of the grade layer alone and shown, and no effects, is drawn as it
+//! was before layers were known, to the bit. A pending look of a tool ([`super::pending`]) is
+//! drawn in place of the version's look, its tint over the picture last.
 
 use std::sync::Arc;
 
 use base64::{engine::general_purpose::STANDARD, Engine as _};
 use columbina_compose::grade::{Look as NodeLook, Show};
+use columbina_compose::photo_effects::{self, Detail, Finish, FinishGeometry, VignetteParams};
 use columbina_compose::scopes::{Signal, REC2020_LUMA};
 use columbina_compose::{
     ColorOp, Composite, Compositor, Crop, Filter, Gpu, LayerColor, Scene, SceneLayer, Source,
     Stage, Target, YuvCoding,
 };
-use columbina_model::{Gamma, Media, Photo, Project};
+use columbina_media::lens::Correction;
+use columbina_media::NativePicture;
+use columbina_model::photo_effects::{Effects, VignetteStyle};
+use columbina_model::{Gamma, Look, Media, Photo, Project};
+use columbina_pixels::Store;
 use serde::Serialize;
 use serde_json::{json, Value};
 
 use super::geometry::{self, Area, Dihedral, Framing};
+use super::pending::{self, Pending};
+use super::stack::{self, StackCache};
 use super::still::{Library, Stamp, Still, Wanted};
 use super::Colouring;
 use crate::grading::LutPlaces;
@@ -96,6 +116,9 @@ pub struct Request {
     pub quality: Quality,
     pub output: Output,
     pub showing: Showing,
+    /// What a tool shows of the photo before it commits (§6.8): drawn in place of the look of its
+    /// version where it is of the photo and the version drawn; none, the version as it is.
+    pub pending: Option<Arc<Pending>>,
 }
 
 impl Request {
@@ -109,6 +132,7 @@ impl Request {
             quality: Quality::Sharp,
             output: Output::Shown,
             showing: Showing::Graded,
+            pending: None,
         }
     }
 }
@@ -124,6 +148,9 @@ pub struct Drawn {
     pub grid: (u32, u32),
     /// What it is measured by, as the scopes measure the monitor.
     pub signal: Signal,
+    /// Whether a tile, a set or an analysis of the layers of the version could not be read, and
+    /// was drawn as its fill (§6.4 item 7).
+    pub missing_pixels: bool,
 }
 
 /// A tile of a photo drawn whole ([`Drawer::draw_tiled`]): where it is, and its pixels, R, G, B
@@ -157,6 +184,12 @@ pub struct Drawer {
     thumbnails: Vec<(Thumbnailed, Value)>,
     /// The pipeline of lens corrections, made the first time that a photo has them.
     lens: Option<columbina_compose::lens::LensPass>,
+    /// The pixel store of the project whose photos it draws, which the layers of their versions
+    /// read ([`Drawer::set_pixels`]): until it is given one, an empty store of its own, of which
+    /// every layer is missing.
+    pixels: Arc<Store>,
+    /// What the stacks of the versions drawn keep between draws.
+    stack: StackCache,
     /// How many areas it has drawn, for the tests.
     #[cfg(test)]
     pub(crate) drawn: u64,
@@ -219,11 +252,136 @@ pub fn upright_of(media: &Media) -> Dihedral {
         })
 }
 
-/// How the picture of `still`, of `media`, is framed by `frame`: put upright as the facts of its
-/// media say (as a still of it on a timeline is), then as the frame says.
+/// How the picture of `still`, of `media`, is framed by the frame of `look`: put upright as the
+/// facts of its media say (as a still of it on a timeline is), grown by the legs of its reshape
+/// layer ([`stack::canvas_size`]), then as the frame says.
 #[must_use]
-pub fn framing_of(media: &Media, still: &Still, frame: &columbina_model::Frame) -> Framing {
-    Framing::new(still.size(), upright_of(media), frame)
+pub fn framing_of(media: &Media, still: &Still, look: &Look) -> Framing {
+    let upright = upright_of(media);
+    Framing::new(
+        stack::canvas_size(still.size(), upright, look),
+        upright,
+        &look.frame,
+    )
+}
+
+/// The detail and the finish of `effects` as compose takes them (§6.6): the radius of sharpening
+/// in pixels of the reference frame, `units` pixels of the picture at its own size making one
+/// (`Framing::units(0)`).
+#[allow(
+    clippy::cast_possible_truncation,
+    reason = "settings of 0 to 1.5 and radii of a few pixels, as the card takes them"
+)]
+fn effects_of(effects: &Effects, units: f32) -> (Detail, Finish) {
+    let f = |value: f64| value as f32;
+    let reference = |pixels: f64| {
+        let made = pixels / f64::from(units);
+        if units > 0.0 && made.is_finite() {
+            made as f32
+        } else {
+            0.0
+        }
+    };
+    let detail = Detail {
+        sharpen: effects.sharpen.as_ref().map(|sharpen| {
+            [
+                f(sharpen.amount),
+                reference(sharpen.radius),
+                f(sharpen.detail),
+                f(sharpen.masking),
+            ]
+        }),
+        noise: effects.noise.as_ref().map(|noise| {
+            [
+                f(noise.luminance),
+                f(noise.luminance_detail),
+                f(noise.luminance_contrast),
+                f(noise.color),
+                f(noise.color_detail),
+                f(noise.color_smoothness),
+            ]
+        }),
+    };
+    let finish = Finish {
+        vignette: effects.vignette.as_ref().map(|vignette| VignetteParams {
+            style: match vignette.style {
+                VignetteStyle::HighlightPriority => 0,
+                VignetteStyle::ColorPriority => 1,
+                VignetteStyle::PaintOverlay => 2,
+            },
+            amount: f(vignette.amount),
+            midpoint: f(vignette.midpoint),
+            roundness: f(vignette.roundness),
+            feather: f(vignette.feather),
+            highlights: f(vignette.highlights),
+        }),
+        grain: effects
+            .grain
+            .as_ref()
+            .map(|grain| [f(grain.amount), f(grain.size), f(grain.roughness)]),
+    };
+    (detail, finish)
+}
+
+/// Where the crop of the photo of `framing` is, drawn `scale` times as large, for the finish of
+/// its effects: the affine from the upright picture of the whole (0 to 1, as the windows of a
+/// grade read it) to the crop's centred coordinates (−1 to 1 from its left and top to its right
+/// and bottom), from where the frame puts three corners of the upright picture on the photo.
+#[allow(
+    clippy::cast_possible_truncation,
+    reason = "an affine and the size of a photo, as the card takes them"
+)]
+fn finish_geometry(framing: &Framing, scale: f64) -> FinishGeometry {
+    let (width, height) = framing.upright_size();
+    let corner = |point: (f64, f64)| {
+        let stored = framing.upright.inverse().apply(point, (width, height));
+        framing.output_of_shown(framing.shown_of_stored(stored))
+    };
+    let origin = corner((0.0, 0.0));
+    let across = corner((width, 0.0));
+    let down = corner((0.0, height));
+    let (wide, high) = (
+        f64::from(framing.output.0.max(1)),
+        f64::from(framing.output.1.max(1)),
+    );
+    let affine = [
+        2.0 * (across.0 - origin.0) / wide,
+        2.0 * (across.1 - origin.1) / high,
+        2.0 * (down.0 - origin.0) / wide,
+        2.0 * (down.1 - origin.1) / high,
+        2.0 * origin.0 / wide - 1.0,
+        2.0 * origin.1 / high - 1.0,
+    ];
+    FinishGeometry {
+        upright_to_crop: affine.map(|value| value as f32),
+        output: [wide as f32, high as f32],
+        scale: scale as f32,
+    }
+}
+
+/// `ops`, the operations of a grade, with the effects of `look` about them where it has any and
+/// its grade is shown: its detail before them, its finish after them (§6.6).
+fn with_effects(
+    look: &Look,
+    showing: &Showing,
+    framing: &Framing,
+    scale: f64,
+    ops: Vec<ColorOp>,
+) -> Vec<ColorOp> {
+    let Some(effects) = look.effects.as_ref().filter(|effects| !effects.is_empty()) else {
+        return ops;
+    };
+    if !matches!(showing, Showing::Graded) {
+        return ops;
+    }
+    let (detail, finish) = effects_of(effects, framing.units(0));
+    let mut all = photo_effects::detail_ops(&detail);
+    all.extend(ops);
+    all.extend(photo_effects::finish_ops(
+        &finish,
+        &finish_geometry(framing, scale),
+    ));
+    all
 }
 
 /// How many pixels of the picture of a layer the neighbourhoods of `stages` reach, at `units`
@@ -265,8 +423,19 @@ impl Drawer {
             library,
             thumbnails: Vec::new(),
             lens: None,
+            pixels: Arc::new(Store::in_memory()),
+            stack: StackCache::default(),
             #[cfg(test)]
             drawn: 0,
+        }
+    }
+
+    /// Read the layers of the versions that it draws from `pixels`, the pixel store of their
+    /// project.
+    pub fn set_pixels(&mut self, pixels: Arc<Store>) {
+        if !Arc::ptr_eq(&self.pixels, &pixels) {
+            self.pixels = pixels;
+            self.stack = StackCache::default();
         }
     }
 
@@ -282,13 +451,63 @@ impl Drawer {
         &self.colouring
     }
 
+    /// The colour of photos, to be made ready (for the grades of adjustment layers).
+    pub fn colouring_mut(&mut self) -> &mut Colouring {
+        &mut self.colouring
+    }
+
     /// The compositor that it draws with.
     pub fn compositor(&mut self) -> &mut Compositor {
         &mut self.compositor
     }
 
+    /// The pictures that it reads photos through.
+    #[must_use]
+    pub fn library(&self) -> &Library {
+        &self.library
+    }
+
+    /// What the stacks of the versions drawn keep, taken while a stack is put together.
+    pub(crate) fn take_stack(&mut self) -> StackCache {
+        std::mem::take(&mut self.stack)
+    }
+
+    /// What [`Drawer::take_stack`] took, given back.
+    pub(crate) fn put_stack(&mut self, stack: StackCache) {
+        self.stack = stack;
+    }
+
+    /// The pixels from (x0, y0) to (x1, y1) of level `level` of `still` (`source`, held within
+    /// it), corrected by the lens correction of the version where there is one (on the card,
+    /// else on the processor), mirrored left to right before it is turned where `mirrored` is:
+    /// the picture of the layer of a photo, or the background of its stack.
+    pub fn picture_part(
+        &mut self,
+        still: &Still,
+        level: u32,
+        source: [u32; 4],
+        mirrored: bool,
+        correction: Option<&Correction>,
+    ) -> NativePicture {
+        match correction {
+            Some(correction) => {
+                let pass = self
+                    .lens
+                    .get_or_insert_with(|| columbina_compose::lens::LensPass::new(&self.gpu));
+                super::lens::corrected_on_card(
+                    &self.gpu, pass, still, level, source, mirrored, correction,
+                )
+                .unwrap_or_else(|_| {
+                    super::lens::corrected_part(still, level, source, mirrored, correction)
+                })
+            }
+            None => still.part(level, source, mirrored),
+        }
+    }
+
     /// The size of photo `photo` of `project`, as its picture is now: the size that an export
-    /// of it at its own size is. This reads its picture where it is not kept.
+    /// of it at its own size is, of its grown picture where the legs of its reshape layer grow
+    /// it. This reads its picture where it is not kept.
     ///
     /// # Errors
     /// There is no such photo, or its picture cannot be read.
@@ -298,7 +517,7 @@ impl Drawer {
         let picture = self
             .library
             .picture(&Wanted::any(media, look.raw.as_ref()))?;
-        Ok(framing_of(media, &picture.still, &look.frame).output)
+        Ok(framing_of(media, &picture.still, look).output)
     }
 
     /// Draw what `request` asks of a photo of `project`. This blocks while its picture is read,
@@ -314,7 +533,11 @@ impl Drawer {
     )]
     pub fn draw(&mut self, project: &Project, request: &Request) -> Result<Drawn, Fault> {
         let (photo, media) = photo_of(project, &request.photo)?;
-        let look = current(photo)?;
+        let pending = pending::of(request.pending.as_deref(), &photo.id, photo.version);
+        let look = match pending {
+            Some(pending) => &pending.look,
+            None => current(photo)?,
+        };
         let draft = request.quality == Quality::Draft;
         // Of camera raw, developed as large as the level drawn needs, with the settings of the
         // version; a draft of other settings comes with the matrix that corrects it.
@@ -325,7 +548,8 @@ impl Drawer {
             draft,
         })?;
         let still = picture.still;
-        let framing = framing_of(media, &still, &look.frame);
+        let upright = upright_of(media);
+        let framing = framing_of(media, &still, look);
         if !request.scale.is_finite() || request.scale <= 0.0 {
             return Err(Fault::params(format!(
                 "a photo is drawn at a size more than 0, not {}",
@@ -355,8 +579,11 @@ impl Drawer {
             .with_data(json!({"reason": "size"})));
         }
         self.colouring.update(&self.gpu, project)?;
+        let stacked = stack::stacked(look);
+        // The grade layer hidden: no grade.
         let prepared = match &request.showing {
             Showing::Bypass => None,
+            _ if !stack::graded(look) => None,
             _ => self.colouring.grade(&photo.id, &look.grade),
         };
         // A photo has no frames: its grade is read at its first.
@@ -367,61 +594,81 @@ impl Drawer {
             (_, Some(prepared)) => prepared.ops_at(0.0).collect(),
             (_, None) => Vec::new(),
         };
-        let grade = Stage { ops };
+        let grade = Stage {
+            ops: with_effects(look, &request.showing, &framing, request.scale, ops),
+        };
         let input = Stage {
             ops: self.colouring.input().to_vec(),
         };
         let level = geometry::level(request.scale, draft, still.coarsest()).max(still.finest());
         let of = still.level(level);
+        // Of a picture grown by the legs, the grown picture at the level.
+        let level_size = if framing.stored == still.size() {
+            (of.width, of.height)
+        } else {
+            stack::level_size(framing.stored, level)
+        };
         let pad = pad_of(&[&input, &grade], framing.units(level));
-        let placed = geometry::place(
-            &framing,
-            request.scale,
-            area,
-            level,
-            (of.width, of.height),
-            pad,
-        );
+        let placed = geometry::place(&framing, request.scale, area, level, level_size, pad);
         let mut scene = Scene {
             width: area.width,
             height: area.height,
             ..Scene::default()
         };
         let corrected = super::lens::correction(media, &still, look);
+        let legs = if stacked {
+            stack::legs(look, still.size(), upright)
+        } else {
+            None
+        };
+        let mut missing_pixels = false;
+        let mut above = Vec::new();
         if let Some(placed) = &placed {
-            let picture = Arc::new(match &corrected {
-                Some(correction) => {
-                    let pass = self
-                        .lens
-                        .get_or_insert_with(|| columbina_compose::lens::LensPass::new(&self.gpu));
-                    super::lens::corrected_on_card(
-                        &self.gpu,
-                        pass,
-                        &still,
-                        level,
-                        placed.source,
-                        placed.mirror,
-                        correction,
-                    )
-                    .unwrap_or_else(|_| {
-                        super::lens::corrected_part(
-                            &still,
-                            level,
-                            placed.source,
-                            placed.mirror,
-                            correction,
-                        )
-                    })
-                }
-                None => still.part(level, placed.source, placed.mirror),
-            });
+            let part = if stacked {
+                let shape = stack::Shape {
+                    picture: still.size(),
+                    upright,
+                };
+                let zone = stack::Zone::of(
+                    look,
+                    shape,
+                    placed.source,
+                    placed.mirror,
+                    legs.clone(),
+                    level,
+                    framing.units(level),
+                );
+                let background =
+                    self.picture_part(&still, level, zone.read(), false, corrected.as_ref());
+                let pixels = Arc::clone(&self.pixels);
+                let mut parts = stack::StackParts {
+                    store: &pixels,
+                    drawer: &mut *self,
+                    project,
+                    photo: &photo.id,
+                    look,
+                };
+                let made = stack::compose(&mut parts, stack::plane_of(&background), &zone, level)?;
+                missing_pixels = made.missing;
+                above = made.above;
+                made.picture
+            } else {
+                self.picture_part(
+                    &still,
+                    level,
+                    placed.source,
+                    placed.mirror,
+                    corrected.as_ref(),
+                )
+            };
+            let part = Arc::new(part);
             scene.layers.push(SceneLayer {
                 color: LayerColor {
-                    coding: YuvCoding::of_native(&picture),
+                    coding: YuvCoding::of_native(&part),
                     grade,
                     ..LayerColor::default()
                 },
-                source: Source::Picture(picture, placed.rotation),
+                source: Source::Picture(part, placed.rotation),
                 transform: placed.transform,
                 opacity: 1.0,
                 crop: Crop::NONE,
@@ -430,6 +677,13 @@ impl Drawer {
         }
         let colour = Arc::clone(self.colouring.colour());
         colour.apply_photo(&mut scene, &media.id, self.colouring.input());
+        // What the layers above the grade layer are coloured by: the photo's layer's input, as
+        // `apply_photo` makes it, before a draft's matrix of camera raw.
+        let photo_input = if above.is_empty() {
+            None
+        } else {
+            scene.layers.first().map(|layer| layer.color.input.clone())
+        };
         if let Some(correction) = &picture.correction {
             // In the working space of photos, before anything else.
             for layer in &mut scene.layers {
@@ -438,6 +692,11 @@ impl Drawer {
                     .input
                     .ops
                     .insert(0, columbina_compose::tone::matrix_op(correction));
+            }
+        }
+        if let (Some(placed), Some(input)) = (&placed, &photo_input) {
+            for layer in above {
+                scene.layers.push(stack::layer_of(layer, placed, input));
             }
         }
         scene.luma = self.colouring.luma();
@@ -461,6 +720,18 @@ impl Drawer {
         } else {
             signal
         };
+        // The tint of a pending look, over everything, as it is shown.
+        if let Some(tint) = pending.and_then(|pending| pending.tint.as_ref()) {
+            let canvas = pending::Canvas {
+                framing: &framing,
+                legs: legs.as_deref(),
+                scale: request.scale,
+                area,
+            };
+            if let Some(op) = pending::tint_op(&self.gpu, &self.pixels, tint, &canvas) {
+                scene.output.ops.push(op);
+            }
+        }
         let target = Target::preview(&self.gpu, area.width, area.height)
             .map_err(|error| drawing(&error.to_string()))?;
         self.compositor.set_part(placed.map(|placed| placed.part));
@@ -477,6 +748,7 @@ impl Drawer {
             area,
             grid,
             signal,
+            missing_pixels,
         })
     }
 
@@ -579,7 +851,7 @@ impl Drawer {
             self.thumbnails.push(kept);
             return Ok(value);
         }
-        let output = framing_of(media, &still, &look.frame).output;
+        let output = framing_of(media, &still, &look).output;
         let (ow, oh) = (f64::from(output.0), f64::from(output.1));
         let fits = match width {
             Some(width) => (f64::from(width) / ow).min(f64::from(height) / oh),
@@ -613,13 +885,6 @@ impl Drawer {
             self.thumbnails.remove(0);
         }
         Ok(value)
-    }
-
-    /// The pictures that it reads photos through, for the tests.
-    #[cfg(test)]
-    #[must_use]
-    pub fn library(&self) -> &Library {
-        &self.library
     }
 }
 

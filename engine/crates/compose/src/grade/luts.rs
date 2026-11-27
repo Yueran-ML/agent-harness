@@ -274,6 +274,7 @@ impl CardLuts {
             textures,
             neighbourhoods: Vec::new(),
             spatial: false,
+            planes: Vec::new(),
         }
     }
 

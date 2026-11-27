@@ -1469,6 +1469,7 @@ fn copied(inputs: &Inputs) -> Inputs {
     Inputs {
         params: inputs.params.clone(),
         textures: inputs.textures.clone(),
+        planes: inputs.planes.clone(),
     }
 }
 
@@ -2044,6 +2045,8 @@ pub struct Compositor {
     /// What develops the mosaics of camera raw as they are uploaded
     /// ([`columbina_media::PictureFormat::Mosaic`]): made as the first is.
     developer: OnceLock<columbina_media::columbina_raw::Developer>,
+    /// The planes that programs of colour read, on the card by their ids (the last 32).
+    plane_uploads: crate::plane::Uploads,
 }
 
 impl std::fmt::Debug for Compositor {
@@ -2265,8 +2268,22 @@ impl Compositor {
             readings: Vec::new(),
             canvas_in: None,
             developer: OnceLock::new(),
+            plane_uploads: crate::plane::Uploads::default(),
             gpu,
         }
+    }
+
+    /// How many planes it has put on the card since it was made, for the tests: one given again by
+    /// its id is not put there again.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn planes_uploaded(&self) -> u64 {
+        self.plane_uploads.made()
+    }
+
+    /// How many textures a program of colour may bind on its card ([`color::room`]).
+    fn colour_room(&self) -> usize {
+        color::room(&self.gpu.device().limits())
     }
 
     /// Ask the next frame rendered, and that one alone, to give back what `asked` names besides
@@ -3414,10 +3431,11 @@ impl Compositor {
     ) -> (Vec<Tap>, Option<(usize, Inputs)>) {
         let mut taps: Vec<Tap> = Vec::with_capacity(filters.len());
         let mut views = Vec::with_capacity(filters.len());
+        let room = self.colour_room();
         for (number, filter) in filters.iter().enumerate() {
             let passes = neighbourhood::passes(*filter, units, size);
             let (program, inputs) =
-                color::program_of(stages, color::Part::Neighbourhood(number), &views)
+                color::program_within(stages, color::Part::Neighbourhood(number), &views, room)
                     .expect("a neighbourhood is of an operation");
             let source = self.spares.shared(&self.gpu, size, Role::Source);
             let between = self
@@ -3435,7 +3453,7 @@ impl Compositor {
                 passes,
             });
         }
-        let whole = color::program_of(stages, color::Part::Whole, &views)
+        let whole = color::program_within(stages, color::Part::Whole, &views, room)
             .map(|(program, inputs)| (self.number(program), inputs));
         (taps, whole)
     }
@@ -4086,11 +4104,22 @@ impl Compositor {
                 self.colour_layouts.insert(kinds, layout);
             }
         }
+        // The planes that each reads, put on the card once by their ids (`crate::plane`): bound
+        // after its textures.
+        let mut planes: Vec<Vec<wgpu::TextureView>> = Vec::with_capacity(blocks.len());
+        for (_, inputs) in blocks {
+            let mut views = Vec::with_capacity(inputs.planes.len());
+            for plane in &inputs.planes {
+                views.push(self.plane_uploads.view(&self.gpu, plane));
+            }
+            planes.push(views);
+        }
         let device = self.gpu.device();
         blocks
             .iter()
             .zip(spans)
-            .map(|((program, inputs), (offset, size))| {
+            .zip(&planes)
+            .map(|(((program, inputs), (offset, size)), planes)| {
                 let layout = &self.colour_layouts[&self.programs[*program].textures];
                 let mut entries = vec![
                     wgpu::BindGroupEntry {
@@ -4106,7 +4135,8 @@ impl Compositor {
                         resource: wgpu::BindingResource::Sampler(&self.colour_sampler),
                     },
                 ];
-                for (number, view) in (color::FIRST_TEXTURE_BINDING..).zip(&inputs.textures) {
+                let views = inputs.textures.iter().chain(planes);
+                for (number, view) in (color::FIRST_TEXTURE_BINDING..).zip(views) {
                     entries.push(wgpu::BindGroupEntry {
                         binding: number,
                         resource: wgpu::BindingResource::TextureView(view),
@@ -4274,11 +4304,14 @@ impl Compositor {
                 .flat_map(|stage| &stage.ops)
                 .any(|op| op.spatial);
             let mut graded = if filters.is_empty() {
-                color::program(&stages).map(|(program, inputs)| Graded {
-                    layer: index,
-                    program: self.number(program),
-                    inputs,
-                })
+                let room = self.colour_room();
+                color::program_within(&stages, color::Part::Whole, &[], room).map(
+                    |(program, inputs)| Graded {
+                        layer: index,
+                        program: self.number(program),
+                        inputs,
+                    },
+                )
             } else {
                 None
             };

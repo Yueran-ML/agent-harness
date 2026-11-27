@@ -394,6 +394,7 @@ impl Prepared {
                 params: Vec::new(),
                 textures,
                 neighbourhoods: plan.neighbourhoods(grade, 0.0),
+                planes: Vec::new(),
             });
         }
         Prepared {

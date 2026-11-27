@@ -3680,17 +3680,18 @@ its files that run, its licence files aside: `corrupt` where one is, `installed`
 `missing`, or `unpinned` where the entry does not pin all its files. An entry whose files that run
 are there and one of whose licence files is not says `"licence_missing": true`; a model says
 whether a session of it is `loaded`. Of `runtime`, `available` is whether a model can run (a library
-is loaded, or one of the device wanted, or of the processor, is there and of 1.24 or later);
-`device` is where models run, the device loaded or else the one that would be; `loaded` is the
-library that this engine loaded, which it keeps until it ends; `cpu` is the processor's library,
-where it is there; `gpu.installed` is whether the files of the DirectML runtime are there and
-checked. `problem` says why models do not run as wanted: `no_runtime` (there is no library of the
-processor), `old_runtime` (it is older than 1.24), `runtime_failed` (it did not load), `gpu_missing`
-and `gpu_failed` (the graphics card is wanted, but its runtime is not installed, or it or DirectML
-failed: models run on the processor), `restart` (another device than the one wanted is loaded);
-`detail` says it in words, with the paths and versions concerned. `memory.models` is what the
-models loaded are estimated to take, `memory.card` what this engine uses of the memory of the
-graphics card and what the system lets it use, where the system tells it.
+is loaded; or the graphics card is wanted and its runtime is installed; or the processor's library
+is there and of 1.24 or later); `device` is where models run, the device loaded or else the one
+that would be; `loaded` is the library that this engine loaded, which it keeps until it ends; `cpu`
+is the processor's library, where it is there; `gpu.installed` is whether the two libraries of the
+DirectML runtime are there and checked. `problem` says why models do not run as wanted:
+`no_runtime` (there is no library of the processor), `old_runtime` (it is older than 1.24),
+`runtime_failed` (it did not load), `gpu_missing` and `gpu_failed` (the graphics card is wanted,
+but its runtime is not installed, or it or DirectML failed: models run on the processor),
+`restart` (another device than the one wanted is loaded); `detail` says it in words, with the
+paths and versions concerned. `memory.models` is what the models loaded are estimated to take,
+`memory.card` what this engine uses of the memory of the graphics card and what the system lets
+it use, where the system tells it.
 
 **Changes.** `ai.configure` keeps the device in `ai.json` of the folder of AI (`{"device": "gpu"}`)
 and answers `"restart": true` where a library of the other device is loaded in this engine already

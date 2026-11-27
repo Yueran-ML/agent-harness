@@ -230,14 +230,15 @@
   margin: 0;
 }
 
-/* The Color page on the grade of an adjustment layer: the line above the node editor that names the layer. */
+/* The Color page on the grade of an adjustment layer: the line above the node editor that names the layer (clear of the button
+   that enlarges the editor, at its top right). */
 .color-layer-line {
   flex: none;
   display: flex;
   align-items: center;
   gap: var(--s2);
   margin: 0;
-  padding: 4px var(--s3);
+  padding: 4px 40px 4px var(--s3);
   background: var(--accent-wash);
   color: var(--moon-0);
   box-shadow: inset 0 -1px 0 var(--line);

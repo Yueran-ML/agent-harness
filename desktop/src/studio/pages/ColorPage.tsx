@@ -65,7 +65,9 @@ import { PhotoStrip } from '../color/PhotoStrip';
 import { usePhotoMonitor } from '../color/usePhotoMonitor';
 import { albumChoices, pickPhotos, photoGrade, photosShown, photoTarget, stepPhoto, type PhotoSubject } from '../color/photoSubject';
 import { PhotoThumbnails } from '../photo/PhotoPicture';
+import { adjustLayerOf, filled, gradePlace, layerName, layersOf, layerTarget } from '../photo/layers/layers';
 import '../color/color.css';
+import '../photo/layers/layers.css';
 
 /** Narrower than this, the left and center palettes are merged into one group (Reference Manual 20, p. 2976). */
 export const MERGE_PALETTES_PX = 1280;
@@ -199,6 +201,11 @@ export function ColorPage({
   const photoMode = subject !== null;
   const strip = useMemo(() => photosShown(photos, albums, subject ?? { album: null, photo: null }), [photos, albums, subject?.album, subject?.photo]);
   const currentPhoto = photoMode ? strip.current : null;
+  // The adjustment layer of the current version whose grade the page grades in place of the photo's own, where the Photo tab opened
+  // it on one: of the photo made current then, while that layer is there and adjusts. Highlight, Live Preview and the pickers are
+  // of a photo's grade alone (the engine refuses them for a layer's): they are off on it.
+  const shownLayer = currentPhoto !== null && subject !== null && subject.photo === currentPhoto.id ? adjustLayerOf(currentPhoto, subject.layer) : null;
+  const onLayer = shownLayer !== null;
   const [chosenPhotos, setChosenPhotos] = useState<ReadonlySet<string>>(new Set());
   const photoAnchor = useRef<string | null>(null);
   // The photos chosen are those of the strip shown; the current one is among them where none is.
@@ -256,9 +263,10 @@ export function ColorPage({
   const current = currentClip(visible, frame, chosen);
   const levels = levelsOf(current?.clip ?? null, groups);
   const shownLevel = levels.includes(level) ? level : 'clip';
-  // Of a photo, the grade of its current version; its node of the Photo tab is the Photo page's.
-  const grade = photoMode ? photoGrade(currentPhoto) : gradeOf(shownLevel, selected, current?.clip ?? null, groups);
-  const gradeKey = photoMode ? `photo:${currentPhoto?.id ?? ''}` : `${shownLevel}:${shownLevel === 'timeline' ? selected?.id ?? '' : current?.clip.id ?? ''}`;
+  // Of a photo, the grade of its current version, or of its adjustment layer shown; its node of the Photo tab is the Photo page's.
+  const grade = photoMode ? shownLayer?.content.grade ?? photoGrade(currentPhoto) : gradeOf(shownLevel, selected, current?.clip ?? null, groups);
+  const gradeKey = photoMode ? `${shownLayer === null ? 'photo' : `layer/${shownLayer.id}`}:${currentPhoto?.id ?? ''}`
+    : `${shownLevel}:${shownLevel === 'timeline' ? selected?.id ?? '' : current?.clip.id ?? ''}`;
   // The grade shown, as the edits name it; undo and redo, = and -, whole grades copied and pasted, and the menu of a thumbnail.
   // A grade without nodes is shown with DaVinci's default node 01 (T3d), which the first change to it makes.
   const visibleClips = useMemo(() => visible.map(each => each.clip), [visible]);
@@ -296,7 +304,7 @@ export function ColorPage({
   ], [labels, mediaItems, shotMatch.items, generateLut.items, graded.pictures, graded.updateAll]);
   const grades = useColorPageGrades({
     bridge, revision, session, area, level: shownLevel, timeline: selected, clips: visibleClips, current: current?.clip ?? null, chosen: chosenClips,
-    grade, nextId, thumbnailItems, photos: photoMode ? { current: currentPhoto?.id ?? null, chosen: chosenPhotos } : null,
+    grade, nextId, thumbnailItems, photos: photoMode ? { current: currentPhoto?.id ?? null, chosen: chosenPhotos, layer: shownLayer?.id ?? null } : null,
   });
   const shownGrade = grades.shown;
   // The node current at first is the first, past a photo's node of the Photo tab, which the Color page does not change.
@@ -312,14 +320,19 @@ export function ColorPage({
   const clock = current && selected ? keyClockOf(current.clip, selected.rate, clockMedia) : undefined;
   const clockInputs = JSON.stringify([selected?.rate, current?.clip.start, current?.clip.length, current?.clip.source,
     current?.clip.speed, current?.clip.reverse, current?.clip.retime ?? null, clockMedia?.facts.video?.rate, clockMedia?.facts.video?.still, clockMedia?.facts.duration]);
-  // A photo has no frames: its grade is read at frame 0, and nothing is keyed.
-  const placed = photoMode ? (currentPhoto === null ? null : { target: photoTarget(currentPhoto.id), frame: 0 })
+  // A photo has no frames: its grade (or its adjustment layer's) is read at frame 0, and nothing is keyed.
+  const placed = photoMode ? (currentPhoto === null ? null
+    : { target: shownLayer === null ? photoTarget(currentPhoto.id) : layerTarget(currentPhoto.id, shownLayer.id), frame: 0 })
     : placeOf(shownLevel, selected?.id ?? null, current?.clip ?? null, frame ?? 0, clock);
   const editedNode = shownGrade?.nodes.find(node => node.id === currentNode) ?? null;
   const defaultNode = grades.defaultNode;
-  // A refusal of the palettes' edit (a locked node) is said where the node editor says one, in the page's words.
+  // A refusal of the palettes' edit (a locked node) is said where the node editor says one, in the page's words; one of what is of a
+  // photo's grade alone, asked of an adjustment layer's (reason `layer`), as such.
   const paletteFailed = useCallback((failure: unknown) => {
-    if (failure instanceof EngineError) grades.editing.setProblem(refusalText(failure, now.current.words.hint.studio));
+    const reason = failure instanceof EngineError && failure.data !== null && typeof failure.data === 'object' ? (failure.data as { reason?: unknown }).reason : null;
+    const studio = now.current.words.hint.studio;
+    if (reason === 'layer') grades.editing.setProblem(studio.photoLayers['Highlight, Live Preview and the pickers work on the grade of a photo, not on that of an adjustment layer.']);
+    else if (failure instanceof EngineError) grades.editing.setProblem(refusalText(failure, studio));
     else failed(failure);
   }, [grades.editing.setProblem, failed]);
   // The Keyframe Editor (phase 4, T9): the frames of the timeline over which the grade shown is shown, with the clock of its keys
@@ -352,12 +365,15 @@ export function ColorPage({
     }),
   [bridge, session, revision, JSON.stringify(placed), editedNode, paletteFailed, defaultNode, current?.clip.id, clockInputs, frame, timelineState?.playing,
     timelineMonitor.held, autoKey, photoMode]);
-  // The pickers of colour of the palettes on the viewer (T17, T21), and its Highlight modes and Bypass Color (T21, T13d).
-  const pickers = usePickerHub(viewerTool, setViewerTool, edited, paletteFailed);
+  // The pickers of colour of the palettes on the viewer (T17, T21), and its Highlight modes and Bypass Color (T21, T13d). Of the grade
+  // of an adjustment layer, nothing is sampled at a node nor highlighted.
+  const pickers = usePickerHub(viewerTool, setViewerTool, onLayer ? null : edited, paletteFailed);
   // What the monitor shows: the timeline loaded, or the photo graded once the engine has drawn it.
   const shownLoaded = photoMode ? photoMonitor.ready : timelineState !== null && timelineMonitor.loaded;
   const modes = useViewerModes({ bridge, session, loaded: shownLoaded, state: timelineState,
-    grade: grades.target, node: currentNode, onFailure: paletteFailed });
+    grade: onLayer ? null : grades.target, node: currentNode, onFailure: paletteFailed });
+  // Highlight turned on by its keys on the grade of an adjustment layer goes off again: the monitor is told nothing of it.
+  useEffect(() => { if (onLayer && modes.highlight !== 'off') modes.setHighlight('off'); }, [onLayer, modes.highlight]);
   // The LUTs of nodes (T18): Apply LUT to Current Node and drags from the browser, the node menu's LUT ▸, and Reveal Selected LUT.
   const lutLibrary = useLutLibrary(bridge).library;
   const favoriteLuts = useFavoriteLuts();
@@ -367,7 +383,8 @@ export function ColorPage({
   const applyLut = (name: string) => { if (grades.target !== null) grades.editing.run(setNodeLut(grades.target, editedNode ?? undefined, name)); };
   // Where the LUT browser's Live Preview shows a LUT (p. 3411): the current corrector, the current clip and the playhead.
   const lutPlace = useMemo<PreviewPlace | null>(() => {
-    if (grades.target === null || editedNode?.kind !== 'corrector') return null;
+    // Of the grade of an adjustment layer, none: the engine previews a LUT on a photo's grade alone.
+    if (grades.target === null || editedNode?.kind !== 'corrector' || grades.target.level === 'layer') return null;
     // Of a photo: the photo drawn with the LUT, at no frame.
     if (grades.target.level === 'photo') {
       return { grade: grades.target, node: editedNode.id, timeline: '', clip: null, frame: 0, start: 0, length: 1, photo: grades.target.photo };
@@ -639,7 +656,7 @@ export function ColorPage({
     <BypassButton className="color-tool" bypass={modes.bypass} disabled={photoMode ? !photoMonitor.ready : !timelineMonitor.loaded} label={labels.bypass}
       onToggle={modes.toggleBypass} />
     <ViewerOptions bridge={bridge} color={keptColor({ color })} run={grades.editing.run} comparisons={[
-      { id: 'highlight', label: labels.highlight.menu, items: (['off', 'highlight', 'bw'] as const).map((mode: HighlightMode) => ({
+      { id: 'highlight', label: labels.highlight.menu, disabled: onLayer, items: (['off', 'highlight', 'bw'] as const).map((mode: HighlightMode) => ({
         id: `highlight-${mode}`, label: labels.highlight[mode], keys: mode === 'highlight' ? 'Shift+H' : mode === 'bw' ? 'Alt+Shift+H' : undefined,
         checked: modes.highlight === mode, run: () => modes.setHighlight(mode),
       })) },
@@ -655,9 +672,11 @@ export function ColorPage({
     title={missing.map(each => `${each.name}: ${each.message}`).join('\n')} data-test="missing-luts">
     {missing.length === 1 ? labels.missingLut(missing[0].name) : labels.missingLuts}
   </p>;
-  // Highlight (pp. 2986–2987, 3170): Shift+H, and Alt+Shift+H for Highlight B/W.
+  // Highlight (pp. 2986–2987, 3170): Shift+H, and Alt+Shift+H for Highlight B/W; not of the grade of an adjustment layer, which says why.
+  const layerOff = words.hint.studio.photoLayers['Highlight, Live Preview and the pickers work on the grade of a photo, not on that of an adjustment layer.'];
   const highlightButtons = <>
-    <button type="button" className="color-tool" aria-pressed={modes.highlight !== 'off'} title={`${labels.highlight.highlight} (Shift+H)`}
+    <button type="button" className="color-tool" aria-pressed={modes.highlight !== 'off'} disabled={onLayer}
+      title={onLayer ? layerOff : `${labels.highlight.highlight} (Shift+H)`}
       onClick={() => modes.setHighlight(modes.highlight === 'off' ? 'highlight' : 'off')} data-test="highlight">{labels.highlight.highlight}</button>
     {modes.highlight !== 'off' && <button type="button" className="color-tool" aria-pressed={modes.highlight === 'bw'} title={`${labels.highlight.bw} (Alt+Shift+H)`}
       onClick={() => modes.setHighlight(modes.highlight === 'bw' ? 'highlight' : 'bw')} data-test="highlight-bw">{labels.highlight.bw}</button>}
@@ -700,6 +719,19 @@ export function ColorPage({
   </section>;
   const noTimeline = photoMode ? (photos.length === 0 ? said.photos.noPhotos : strip.photos.length === 0 ? said.photos.emptyAlbum : said.photos.noPhoto)
     : timelines.length === 0 ? words.hint.studio.cutPage.noTimeline : said.noClip;
+  // What the node editor says in place of the levels of a photo's grade: of an adjustment layer, that it is one (and a line above the
+  // editor names it); of a photo with layers, where its grade layer sits among them.
+  const layerWords = words.label.studio.photoLayers;
+  const layerSaid = words.hint.studio.photoLayers;
+  const place = gradePlace(layersOf(currentPhoto));
+  const joined = (first: string, second: string) => (/[。．]$/.test(first) ? `${first}${second}` : `${first} ${second}`);
+  const levelNote = shownLayer !== null
+    ? { label: layerWords['Adjustment layer'], title: layerSaid['An adjustment layer has a grade of its own, done to the layers below it.'] }
+    : place.below + place.above === 0 ? { label: labels.photos.level, title: said.photos.level }
+      : {
+        label: `${labels.photos.level} · ${filled(layerWords['Layers below: {below}, above: {above}'], place)}`,
+        title: joined(said.photos.level, layerSaid['The grade layer is where the grade of this version is done: the layers below it are graded, and those above it are not.']),
+      };
 
   return <div ref={page} className="studio-body color-page" data-viewer-mode={viewerMode} data-merged={merged || undefined}
     data-split={(!photoMode && comparison.splitting) || undefined} data-subject={photoMode ? 'photos' : 'clips'}
@@ -737,10 +769,15 @@ export function ColorPage({
     </section>}
     {viewerMode === 'cinema' ? createPortal(<div className="color-cinema" data-studio-portal="">{viewer}</div>, document.body) : viewer}
     {nodesOpen && <section className="color-nodes" aria-label={labels.nodeEditor} data-test="node-editor" {...focusOf('nodes')}>
+      {shownLayer !== null && currentPhoto !== null && <p className="caption color-layer-line" role="status" data-test="color-layer-line">
+        <span title={layerOff}>{filled(layerWords['Grade of the adjustment layer “{name}”'], { name: layerName(shownLayer, layerWords) })}</span>
+        <button type="button" className="btn" onClick={() => setSubject({ album: strip.album, photo: currentPhoto.id })} data-test="color-layer-back">
+          {layerWords['Back to the grade of the photo']}</button>
+      </p>}
       <NodeEditor grade={grade} defaultNode={defaultNode?.id ?? null} level={shownLevel} levels={levels} onLevel={setLevel} current={currentNode} onCurrent={onCurrentNode}
         hint={noTimeline} target={grades.target} gradeKey={gradeKey} views={grades.views} focused={area === 'nodes'} editing={grades.editing}
         luts={nodeLuts} appendNode={appendNode} onWindowNode={openWindows}
-        levelNote={photoMode ? { label: labels.photos.level, title: said.photos.level } : null} />
+        levelNote={photoMode ? levelNote : null} />
       <button type="button" className="icon-btn color-expand" aria-pressed={nodesExpanded} aria-label={labels.nodeEditor} title={labels.nodeEditor}
         onClick={() => setNodesExpanded(open => !open)} data-test="expand-nodes"><Expand size={13} /></button>
     </section>}

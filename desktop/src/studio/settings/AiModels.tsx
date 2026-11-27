@@ -6,7 +6,7 @@ import type { Messages } from '../../messages/en';
 import type { PhotoAiLabel, PhotoAiSentence } from '../../messages/photoAi';
 import { callEngine, EngineError } from '../engine';
 import { refusalOf } from '../inspector/refusal';
-import type { AiDevice, AiModelEntry, AiModels as AiListed, AiModelState, AiRuntimeEntry, AiRuntimeState } from '../photoEngine';
+import type { AiDevice, AiFile, AiModelEntry, AiModels as AiListed, AiModelState, AiRuntimeEntry, AiRuntimeState } from '../photoEngine';
 
 type Bridge = Pick<EngineBridge, 'call' | 'onEvent' | 'downloadModel' | 'cancelModelDownload' | 'importModel' | 'openModelLicence'>;
 
@@ -14,10 +14,16 @@ type Bridge = Pick<EngineBridge, 'call' | 'onEvent' | 'downloadModel' | 'cancelM
 export type ModelDownload = Omit<ModelDownloadEvent, 'kind' | 'session'>;
 
 /** A model or a runtime as the panel shows it: what a runtime has, and what a model has besides. */
-type Entry = AiRuntimeEntry & Partial<Pick<AiModelEntry, 'notice' | 'source' | 'purpose' | 'loaded'>>;
+type Entry = AiRuntimeEntry & Partial<Pick<AiModelEntry, 'notice' | 'source' | 'purpose' | 'loaded' | 'devices' | 'by_device'>>;
 
-/** The label of a job that a model is used for (`label.studio.photoJobs`). */
-type JobLabel = keyof Messages['label']['studio']['photoJobs'];
+/** The labels of the panel (`label.studio.photoAi`). */
+type PanelLabels = Messages['label']['studio']['photoAi'];
+/** The label of a job that a model is used for: of a job on photos (`label.studio.photoJobs`), or of a video job (`label.studio.videoAi`). */
+type PhotoJobLabel = keyof Messages['label']['studio']['photoJobs'];
+type VideoJobLabel = keyof Messages['label']['studio']['videoAi'];
+type JobLabel = { table: 'photoJobs'; label: PhotoJobLabel } | { table: 'videoAi'; label: VideoJobLabel };
+const ofPhotos = (label: PhotoJobLabel): JobLabel => ({ table: 'photoJobs', label });
+const ofVideo = (label: VideoJobLabel): JobLabel => ({ table: 'videoAi', label });
 
 /** The states of a file that is in place and checked, and of one of which something lies on the disk. */
 const PRESENT: ReadonlySet<string> = new Set(['installed', 'imported']);
@@ -43,6 +49,7 @@ const REASONS: Readonly<Record<string, PhotoAiSentence>> = {
   missing: 'The engine does not know this model.',
   folder: 'There is no folder for AI on this computer.',
   unpinned: 'Its files are not published yet, so it cannot be downloaded: import its files instead.',
+  disk_space: 'There is not enough room on the disk for its files.',
 };
 
 /** Why the engine did not take in or remove a file, by its reason (PROTOCOL.md, "Inference"); any other is said as the engine says it. */
@@ -62,13 +69,74 @@ const PROBLEMS: Readonly<Record<string, PhotoAiSentence>> = {
   gpu_missing: 'The graphics card is wanted, but its runtime is not installed: models run on the processor.',
   gpu_failed: 'The runtime for the graphics card failed: models run on the processor.',
   restart: 'Another device than the one wanted is loaded: the one wanted takes effect when the engine starts again.',
+  vram: 'The memory of the graphics card is full: some models run on the processor.',
 };
 
-/** What a model is used for (its `purpose`, the kinds of the jobs that run it), by the names of those jobs. */
+/**
+ * What a model is used for (its `purpose`, the kinds of the jobs that run it), by the names of those jobs: the jobs on photos, and
+ * every kind of the video jobs (video spec §7.2) with the tracker of IntelliTrack, each written `video:<kind>`. The video kind
+ * `people` is the analysis of the people of clips, never Select People.
+ */
 const PURPOSES: Readonly<Record<string, JobLabel>> = {
-  subject: 'Select Subject', people: 'Select People', object: 'Select Object', sky: 'Select Sky', remove: 'Remove',
-  upscale: 'Super Resolution', analyze: 'Detect faces', beauty: 'One-click beauty', skin: 'Skin smoothing', blemishes: 'Find blemishes',
+  subject: ofPhotos('Select Subject'), people: ofPhotos('Select People'), object: ofPhotos('Select Object'), sky: ofPhotos('Select Sky'),
+  remove: ofPhotos('Remove'), upscale: ofPhotos('Super Resolution'), analyze: ofPhotos('Detect faces'),
+  beauty: ofPhotos('One-click beauty'), skin: ofPhotos('Skin smoothing'), blemishes: ofPhotos('Find blemishes'),
+  'video:transcribe': ofVideo('Transcribe'), 'video:speakers': ofVideo('Speaker Detection'),
+  'video:subtitles': ofVideo('Create Subtitles from Audio'), 'video:intelliscript': ofVideo('IntelliScript'),
+  'video:remove_silence': ofVideo('Remove Silence'), 'video:checkerboard': ofVideo('AI Checkerboard to New Tracks'),
+  'video:scene_cuts': ofVideo('Scene Cut Analysis'), 'video:detect_cuts': ofVideo('Detect Scene Cuts'),
+  'video:people': ofVideo('Analyze clips for people'), 'video:classify_sound': ofVideo('Audio Classification'),
+  'video:beats': ofVideo('Detect Music Beats'), 'video:reframe': ofVideo('Smart Reframe'),
+  'video:smart_switch': ofVideo('Multicam SmartSwitch'), 'video:speed_warp': ofVideo('Speed Warp'),
+  'video:smooth_cut': ofVideo('Smooth Cut'), 'video:super_scale': ofVideo('Super Scale'), 'video:ultra_nr': ofVideo('UltraNR'),
+  'video:magic_mask': ofVideo('Magic Mask'), 'video:parts': ofVideo('Person Parts'), 'video:depth': ofVideo('Depth Map'),
+  'video:normals': ofVideo('Relight'), 'video:object_removal': ofVideo('Object Removal'),
+  'video:face_track': ofVideo('Face Refinement'), 'video:stems': ofVideo('Sound by models'),
+  'video:leveler': ofVideo('Dialogue Leveler'), 'video:audio_assistant': ofVideo('AI Audio Assistant'),
+  'video:music_edit': ofVideo('AI Music Editor'), 'video:audio_pan': ofVideo('Audio Panning to Video'),
+  'video:intellitrack': ofVideo('IntelliTrack'),
 };
+
+/** The words of a job that a model is used for. */
+function purposeText(words: Messages, purpose: JobLabel): string {
+  return purpose.table === 'photoJobs' ? words.label.studio.photoJobs[purpose.label] : words.label.studio.videoAi[purpose.label];
+}
+
+/** The name of a device, as the panel says it. */
+function deviceName(labels: PanelLabels, of: AiDevice): string {
+  return of === 'gpu' ? labels['Graphics card (GPU)'] : labels['Processor (CPU)'];
+}
+
+/** How a model or a runtime stands, as the panel says it: by its words, else as the engine tells it. */
+function stateName(labels: PanelLabels, state: AiModelState): string {
+  return Object.hasOwn(STATES, state) ? labels[STATES[state]] : state;
+}
+
+/** The device that the models are judged, sized and downloaded for: that of the runtime loaded, else the one wanted (video spec §8.1). */
+export function deviceInForce(runtime: AiRuntimeState): AiDevice {
+  return runtime.loaded?.device ?? runtime.wanted;
+}
+
+/**
+ * The files of an entry that a device takes, as the shell downloads them (`models.cjs`): each file of that device or of none, and
+ * the files that go with it (`with`), and theirs; a file that another names in its `with` is taken with such a file only.
+ */
+export function filesOfDevice<T extends Pick<AiFile, 'name' | 'device' | 'with'>>(files: readonly T[], device: AiDevice): T[] {
+  const companions = new Set(files.flatMap(file => file.with ?? []));
+  const taken = new Set(files.filter(file => !companions.has(file.name) && (!file.device || file.device === device)).map(file => file.name));
+  for (let grew = true; grew;) {
+    grew = false;
+    for (const file of files) {
+      if (!taken.has(file.name)) continue;
+      for (const name of file.with ?? []) {
+        if (taken.has(name)) continue;
+        taken.add(name);
+        grew = true;
+      }
+    }
+  }
+  return files.filter(file => taken.has(file.name));
+}
 
 const DOWNLOAD_STATES: readonly ModelDownload['state'][] = ['running', 'done', 'failed', 'cancelled'];
 
@@ -138,12 +206,13 @@ interface Actions {
 }
 
 /**
- * The AI models panel of the Project Settings (spec of the photo tiers, §17.6, §12): where the models run (the runtime of the
- * processor that the application brings, or that of DirectML for the graphics card, which is downloaded), the device wanted, the
- * memory that the models loaded take, and each model with its licence, its notice, its size, its source and how it stands. A
- * model, or the runtime of the graphics card, is downloaded with its licence files, its download cancelled, removed, its files
- * imported from the dialog of the system, and its licence opened; how a download goes is heard among the events of the engine,
- * and what is installed is asked again where the engine says that it changed (`ai.changed`).
+ * The AI models panel of the Project Settings (spec of the photo tiers, §17.6, §12; spec of video AI, §8.5, §17.3): where the
+ * models run (the runtime of the processor that the application brings, or that of DirectML for the graphics card, which is
+ * downloaded), the device wanted, the memory that the models loaded take, and each model of photos and of video with its licence,
+ * its notice, its size, its source and how it stands for the device in force. A model, or the runtime of the graphics card, is
+ * downloaded with its licence files (the files of the device in force alone), its download cancelled, removed, its files imported
+ * from the dialog of the system, and its licence opened; how a download goes is heard among the events of the engine, and what is
+ * installed is asked again where the engine says that it changed (`ai.changed`).
  *
  * Unlike the colour settings it does not wait for Save: every button acts at once, and what it sets is this computer's.
  */
@@ -183,11 +252,13 @@ export function AiModels({ bridge }: { bridge: Bridge }) {
     if (told.state !== 'running') refresh();
   }), [bridge, refresh]);
 
+  // The files of the device in force are downloaded, as the state shown is of that device.
+  const device = listed === null ? null : deviceInForce(listed.runtime);
   const start = (id: string) => {
-    if (bridge.downloadModel === undefined) return;
+    if (bridge.downloadModel === undefined || device === null) return;
     setProblem(null);
     setDownloads(was => ({ ...was, [id]: { model: id, file: null, received: 0, total: null, state: 'running' } }));
-    bridge.downloadModel(id).then((answer) => {
+    bridge.downloadModel(id, { device }).then((answer) => {
       // What the shell refused before it told anything of the download, or how the download ended where nothing was heard of it.
       if (!answer.ok) {
         const reason = reasonOf(answer.error.data);
@@ -246,10 +317,12 @@ export function AiModels({ bridge }: { bridge: Bridge }) {
       : <RuntimeState runtime={listed.runtime} restart={restart} onDevice={setDevice} />}
     {listed !== null && listed.runtimes.length > 0 && <>
       <h3 className="overline">{labels['Runtime for the graphics card']}</h3>
-      {listed.runtimes.map(entry => <EntryRow key={entry.id} entry={entry} kind="runtime" download={downloads[entry.id] ?? null} actions={actions} />)}
+      {listed.runtimes.map(entry => <EntryRow key={entry.id} entry={entry} kind="runtime" device={deviceInForce(listed.runtime)}
+        download={downloads[entry.id] ?? null} actions={actions} />)}
     </>}
     <h3 className="overline">{labels['AI models']}</h3>
-    {listed !== null && listed.models.map(entry => <EntryRow key={entry.id} entry={entry} kind="model" download={downloads[entry.id] ?? null} actions={actions} />)}
+    {listed !== null && listed.models.map(entry => <EntryRow key={entry.id} entry={entry} kind="model" device={deviceInForce(listed.runtime)}
+      download={downloads[entry.id] ?? null} actions={actions} />)}
     <p className="caption">{said['Models are downloaded from the places that the registry names into the folder of AI on this computer, each file checked as it comes.']}</p>
     <div className="project-settings-actions">
       <button type="button" className="btn" onClick={refresh} disabled={asking} data-test="ai-refresh">
@@ -267,17 +340,20 @@ function Fact({ label, test, children }: { label: string; test: string; children
 }
 
 /**
- * Where the models run: the device that they run on now and the version of its runtime, or why they cannot run; what is loaded;
- * the memory that the models loaded take, and of the graphics card what this process uses of it; and the device wanted, which
- * takes the next start of the engine where another runtime is loaded already.
+ * Where the models run: the device that they run on now and the version of its runtime, or why they cannot run, and under it the
+ * graphics adapter that the card's models use; what is loaded; the memory that the models loaded take, of it what those on the
+ * graphics card take, and of the card what this process uses of it; and the device wanted, which takes the next start of the
+ * engine where another runtime is loaded already.
  */
 function RuntimeState({ runtime, restart, onDevice }: { runtime: AiRuntimeState; restart: boolean; onDevice: (device: AiDevice) => void }) {
   const words = useWords();
   const labels = words.label.studio.photoAi;
   const said = words.hint.studio.photoAi;
-  const device = (of: AiDevice) => (of === 'gpu' ? labels['Graphics card (GPU)'] : labels['Processor (CPU)']);
+  const device = (of: AiDevice) => deviceName(labels, of);
   const version = runtime.loaded?.version ?? (runtime.device === 'gpu' ? runtime.gpu.version : runtime.cpu?.version) ?? null;
   const card = runtime.memory.card;
+  const adapter = typeof runtime.adapter === 'string' && runtime.adapter !== '' ? runtime.adapter : null;
+  const onCard = runtime.memory.gpu_models ?? 0;
   // The engine tells a problem by its name, and says it in words of its own beside it (`detail`).
   const problem = runtime.problem === undefined || runtime.problem === '' ? null
     : Object.hasOwn(PROBLEMS, runtime.problem) ? said[PROBLEMS[runtime.problem]] : runtime.problem;
@@ -288,6 +364,7 @@ function RuntimeState({ runtime, restart, onDevice }: { runtime: AiRuntimeState;
         <span data-test="ai-device-now">{runtime.available && runtime.device !== null ? device(runtime.device) : labels['Cannot run models']}</span>
         {runtime.available && version !== null && <span className="caption" lang="en" data-test="ai-runtime-version">{version}</span>}
       </Fact>
+      {adapter !== null && <Fact label={labels['Graphics adapter']} test="ai-adapter"><span lang="en">{adapter}</span></Fact>}
       {problem !== null && <Fact label={labels.Problem} test="ai-runtime-problem">
         <span lang={problem === runtime.problem ? 'en' : undefined}>{problem}</span>
         {detail !== null && <span className="caption" lang="en" data-test="ai-runtime-detail">{detail}</span>}
@@ -296,6 +373,7 @@ function RuntimeState({ runtime, restart, onDevice }: { runtime: AiRuntimeState;
         {runtime.loaded === null ? labels['Not loaded yet'] : <>{device(runtime.loaded.device)} <span lang="en">{runtime.loaded.version}</span></>}
       </Fact>
       <Fact label={labels['Models in memory']} test="ai-memory">{sizeText(runtime.memory.models)}</Fact>
+      {onCard > 0 && <Fact label={labels['Models on the graphics card']} test="ai-gpu-models">{sizeText(onCard)}</Fact>}
       {card !== undefined && <Fact label={labels['Memory of the graphics card']} test="ai-card">{`${sizeText(card.used)} / ${sizeText(card.budget)}`}</Fact>}
     </dl>
     {!runtime.available && <p className="caption" data-test="ai-cannot-run">{said['The engine cannot run models now.']}</p>}
@@ -321,34 +399,45 @@ function RuntimeState({ runtime, restart, onDevice }: { runtime: AiRuntimeState;
 }
 
 /**
- * A model or a runtime: its title and how it stands, its version, what it is used for, its licence and notice, its size and its
- * source; what is missing of it; how its download goes; and what can be done with it.
+ * A model or a runtime: its title and how it stands for the device in force (with the other device's state beside it, where its
+ * files name devices), its version, what it is used for, whether it runs on the processor only, its licence and notice, the size
+ * of the files of the device in force and its source; what is missing of it; how its download goes; and what can be done with it.
  */
-function EntryRow({ entry, kind, download, actions }: { entry: Entry; kind: 'model' | 'runtime'; download: ModelDownload | null; actions: Actions }) {
+function EntryRow({ entry, kind, device, download, actions }: {
+  entry: Entry; kind: 'model' | 'runtime'; device: AiDevice; download: ModelDownload | null; actions: Actions;
+}) {
   const words = useWords();
   const labels = words.label.studio.photoAi;
   const said = words.hint.studio.photoAi;
-  const jobs = words.label.studio.photoJobs;
   const running = download?.state === 'running';
   const present = PRESENT.has(entry.state);
-  const pinned = entry.state !== 'unpinned' && entry.files.every(file => typeof file.sha256 === 'string' && file.sha256 !== '');
+  // What a download fetches: the files of the device in force and of none, so that a file of the other device that is not
+  // published yet does not stop it.
+  const fetched = filesOfDevice(entry.files, device);
+  const pinned = entry.state !== 'unpinned' && fetched.every(file => typeof file.sha256 === 'string' && file.sha256 !== '');
   const lacking = licenceMissing(entry);
   const onDisk = entry.files.some(file => ON_DISK.has(file.state));
   const licence = entry.files.some(file => file.role === 'licence' && PRESENT.has(file.state));
-  const size = sizeOfFiles(entry.files);
-  const state = Object.hasOwn(STATES, entry.state) ? labels[STATES[entry.state]] : entry.state;
-  const purposes = (entry.purpose ?? []).filter(purpose => Object.hasOwn(PURPOSES, purpose)).map(purpose => jobs[PURPOSES[purpose]]);
+  const size = sizeOfFiles(fetched);
+  const state = stateName(labels, entry.state);
+  const other: AiDevice = device === 'gpu' ? 'cpu' : 'gpu';
+  const besides = entry.by_device?.[other];
+  const purposes = [...new Set((entry.purpose ?? []).filter(purpose => Object.hasOwn(PURPOSES, purpose))
+    .map(purpose => purposeText(words, PURPOSES[purpose])))];
   return <section aria-label={entry.title} data-test={`ai-${kind}-${entry.id}`} data-state={entry.state}>
     <div className="project-setting">
       <strong className="setting-name" lang="en" data-test="ai-title">{entry.title}</strong>
       <div className="project-setting-value">
         <span data-test="ai-state">{running ? labels.Downloading : state}</span>
+        {besides !== undefined && <span className="caption" data-test="ai-state-other" data-device={other}>
+          {`${deviceName(labels, other)} · ${stateName(labels, besides)}`}</span>}
         {entry.loaded === true && <span className="caption" data-test="ai-loaded">{labels.Loaded}</span>}
       </div>
     </div>
     <dl className="project-settings-used">
       <Fact label={labels.Version} test="ai-version"><span lang="en">{entry.version}</span></Fact>
       {purposes.length > 0 && <Fact label={labels['Used for']} test="ai-purpose">{purposes.map(each => <span key={each}>{each}</span>)}</Fact>}
+      {entry.devices === 'cpu' && <Fact label={labels['Runs on']} test="ai-model-device">{labels['Processor only']}</Fact>}
       <Fact label={labels.Licence} test="ai-licence"><span lang="en">{entry.licence}</span></Fact>
       {entry.notice !== undefined && entry.notice !== '' && <Fact label={labels.Notice} test="ai-notice"><span lang="en">{entry.notice}</span></Fact>}
       <Fact label={labels.Size} test="ai-size">{size === null ? labels['Not known'] : sizeText(size)}</Fact>

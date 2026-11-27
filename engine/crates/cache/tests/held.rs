@@ -78,13 +78,13 @@ fn the_keys_of_a_clip_change_with_the_mode_and_its_mark_exactly_where_it_is_held
         (RetimeProcess::FrameBlend, false),
     ];
     for (process, raw) in cases {
-        let routes: Vec<bool> = SETTINGS
+        let in_each: Vec<bool> = SETTINGS
             .iter()
             .map(|settings| c1_held(&sample(process, raw, *settings)))
             .collect();
-        let routed = process == RetimeProcess::OpticalFlow || raw;
-        assert_eq!(routes.contains(&true), routed, "{process:?}, raw {raw}");
-        assert!(routes.contains(&false), "{process:?}, raw {raw}");
+        let heavy = process == RetimeProcess::OpticalFlow || raw;
+        assert_eq!(in_each.contains(&true), heavy, "{process:?}, raw {raw}");
+        assert!(in_each.contains(&false), "{process:?}, raw {raw}");
         for one in SETTINGS {
             for other in SETTINGS {
                 let (first, second) = (sample(process, raw, one), sample(process, raw, other));

@@ -5936,11 +5936,11 @@ mod tests {
             }
         );
         assert_eq!(held.output, Some(1));
-        let hold = &held.nodes[1].kind;
-        assert_eq!(hold.reads(), [0]);
-        assert_eq!(hold.first_input(), Some(0));
-        assert_eq!(hold.mask(), None);
-        assert_eq!(hold.with_reads(&|at| at + 3).reads(), [3]);
+        let last = &held.nodes[1].kind;
+        assert_eq!(last.reads(), [0]);
+        assert_eq!(last.first_input(), Some(0));
+        assert_eq!(last.mask(), None);
+        assert_eq!(last.with_reads(&|at| at + 3).reads(), [3]);
         // A composition out of which no picture comes is left as it is.
         let nothing = Fused::default();
         assert_eq!(nothing.held(), nothing);

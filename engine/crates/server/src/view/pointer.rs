@@ -69,11 +69,15 @@ struct Sink {
 )]
 pub struct Tap {
     /// Every pointer of the view while the sink is this one: moves not merged; never blocks.
-    pub pointer: Arc<dyn Fn(u64, &Pointer) + Send + Sync>,
+    pub pointer: Handed,
     /// Called once, outside the sinks' lock, when the sink is replaced (`tell`), stopped (`stop`)
     /// or forgotten (`forget`): the tool is unbound then.
     pub lost: Arc<dyn Fn() + Send + Sync>,
 }
+
+/// What a tap is handed each pointer of the view by, with the instance of the view: a named
+/// type, as clippy's `type_complexity` counts the whole of it as too much for a field.
+pub type Handed = Arc<dyn Fn(u64, &Pointer) + Send + Sync>;
 
 /// Tell each tap that its sink is gone: outside the sinks' lock, which a tap may take.
 fn lose(taps: impl IntoIterator<Item = Tap>) {

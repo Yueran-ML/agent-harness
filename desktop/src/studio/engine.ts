@@ -7,6 +7,13 @@
  * path to it, and holds no handle of the window.
  */
 import type { EngineBridge, EngineCallContext } from '../bridge';
+import {
+  keptClipAi, keptMediaAi, keptProjectAi,
+  type AutoBins, type BeatsRef, type CaptionStyle, type ClipAi, type CueWord, type FrameInterpolation, type FusionAiInput, type FusionAiNode,
+  type MagicMask, type MediaAi, type Motion, type MotionEffects, type NodeEffect, type OutputSuperScale, type Person, type ProjectAi, type Rule,
+  type Scaled, type SmartBin, type SmoothCut, type SoundAi, type SoundClass, type Speaker, type SubtitleSettings, type SuperScale,
+  type TrackCategory, type TranscriptRef,
+} from './videoAiModel';
 
 /** A rate of frames, as a fraction: 24000/1001 is 23.976 frames a second. */
 export interface Rate {
@@ -143,6 +150,11 @@ export interface Media {
   raw?: CameraRaw;
   /** The id of the plugin that read it when it was taken in (PROTOCOL.md, "Camera raw"). Absent for media that the engine reads itself. */
   read_by?: string;
+  /**
+   * What it holds of the AI features (PROTOCOL.md, "Video AI"): its transcript, the people seen in it, the class of its sound, its
+   * beats, its Super Scale and the file that Super Scale made of it. The engine writes it only where it holds something.
+   */
+  ai?: MediaAi;
 }
 
 export type TrackKind = 'video' | 'audio' | 'subtitle';
@@ -339,6 +351,8 @@ export interface Clip {
   raw?: CameraRaw;
   /** Its marks for the render cache, Render Cache Fusion Output and Color Output (PROTOCOL.md, "Render cache"). They decide no pixel. The engine writes them only where one is set. */
   cache?: ClipCache;
+  /** What it sets of the AI features (PROTOCOL.md, "Video AI"): its motion estimation and its sound by models. The engine writes it only where it sets something. */
+  ai?: ClipAi;
 }
 /** How a clip asks for the cache of its picture before its grade (Render Cache Fusion Output): as the mode of the project has it, always, or never. */
 export type CacheMark = 'auto' | 'on' | 'off';
@@ -352,7 +366,8 @@ export type CacheFormat = 'lossless' | 'lossy';
 export interface CacheSettings {
   mode?: CacheMode; format?: CacheFormat; user_transitions?: boolean; user_composites?: boolean; user_fusion_effects?: boolean;
 }
-export type TransitionKind = 'dissolve' | 'dip_black' | 'dip_white' | 'crossfade';
+/** How one clip gives way to another: the first three and `smooth_cut` (Smooth Cut, PROTOCOL.md "Speed Warp and Smooth Cut") on tracks of picture, `crossfade` on tracks of sound. */
+export type TransitionKind = 'dissolve' | 'dip_black' | 'dip_white' | 'crossfade' | 'smooth_cut';
 export type Alignment = 'start' | 'center' | 'end';
 /** The level of a side of a crossfade: 0 dB a straight line (new), +3 dB equal power, -3 dB `t^1.5`. */
 export type CrossfadeLevel = -3 | 0 | 3;
@@ -362,8 +377,14 @@ export interface Transition {
   fade_in_level_db?: CrossfadeLevel;
   /** How the clip that ends at the cut falls, on a crossfade. Left out, 0. */
   fade_out_level_db?: CrossfadeLevel;
+  /** The settings of a Smooth Cut, on one of that kind only. Left out, `DEFAULT_SMOOTH_CUT`. */
+  smooth?: SmoothCut;
 }
-export interface Cue { id: string; start: number; length: number; text: string }
+/**
+ * A subtitle. `words` are the words of a subtitle made from a transcript, which a styled track shows as they are said (PROTOCOL.md,
+ * "Animated subtitles"): written only where there are some, and taken away by a change of its start, its length or its text that gives none.
+ */
+export interface Cue { id: string; start: number; length: number; text: string; words?: CueWord[] }
 /** The colours of a marker, those of DaVinci Resolve's markers, in the order of its menu. */
 export const MARKER_COLORS = [
   'blue', 'cyan', 'green', 'yellow', 'red', 'pink', 'purple', 'fuchsia', 'rose', 'lavender', 'sky', 'mint', 'lemon', 'sand', 'cocoa', 'cream',
@@ -403,8 +424,16 @@ export interface TrackSound {
   strip?: Strip;
   lanes?: Lanes;
 }
-export interface ClipTrack extends TrackBase, TrackSound { kind: 'video' | 'audio'; clips: Clip[]; transitions: Transition[] }
-export interface SubtitleTrack extends TrackBase { kind: 'subtitle'; language: string; cues: Cue[] }
+export interface ClipTrack extends TrackBase, TrackSound {
+  kind: 'video' | 'audio'; clips: Clip[]; transitions: Transition[];
+  /** Of a track of sound: its Track Category, set by hand, which the AI Audio Assistant reads first. Written only where it is set. */
+  category?: TrackCategory;
+}
+export interface SubtitleTrack extends TrackBase {
+  kind: 'subtitle'; language: string; cues: Cue[];
+  /** How its subtitles are drawn and burned in (PROTOCOL.md, "Animated subtitles"). Written only where it has one: without, they are drawn as ever. */
+  caption_style?: CaptionStyle;
+}
 export type Track = ClipTrack | SubtitleTrack;
 export interface Timeline {
   id: string;
@@ -482,6 +511,11 @@ export interface Project {
   raw?: Record<string, CameraRaw>;
   /** The settings of its render cache (PROTOCOL.md, "Render cache"). The engine writes them only where they are not the defaults. */
   cache?: CacheSettings;
+  /**
+   * What it holds of the AI features (PROTOCOL.md, "Video AI"): its speakers, people and smart bins, and the settings of Subtitles and
+   * Transcription, of Frame Interpolation and of Output Scaling. The engine writes it only where something is set.
+   */
+  ai?: ProjectAi;
 }
 /** Settings of the developing of camera raw: values by the ids that the source of the file gives its settings (PROTOCOL.md, "Camera raw"). */
 export type CameraRaw = Record<string, number | boolean | string>;
@@ -1127,6 +1161,8 @@ export type Stage = 'fx' | 'dynamics' | 'eq';
 export interface Strip {
   trim_db: number; invert: boolean; track_fx: Ducker | null; order: Stage[]; inserts: Insert[]; inserts_on: boolean;
   dynamics: Dynamics; eq: Equalizer; fader_db: number; pan: Pan; sends: Send[]; outputs: Output[]; vcas: string[];
+  /** Of the strip of a track: its sound by models (Track FX), for each of its clips that sets none of its own. Written only where set (PROTOCOL.md, "Stems"). */
+  sound_ai?: SoundAi;
 }
 export interface LanePoint { at: Time; value: number }
 /** `scale`: what the lane goes straight on between points, set by the engine from its path (log for a frequency or a Q). */
@@ -1435,6 +1471,12 @@ export interface Corrector {
   qualifier?: Qualifier | null;
   /** The engine writes the whole list; omitted by older files, which have no windows. */
   windows?: PowerWindow[];
+  /** Motion Effects (UltraNR), honoured on the node that the grade's source goes into first. Written only where set (PROTOCOL.md, "Super Scale and UltraNR"). */
+  motion?: MotionEffects;
+  /** Magic Mask, whose matte multiplies the node's key. Written only where set (PROTOCOL.md, "Magic Mask"). */
+  magic_mask?: MagicMask;
+  /** The one effect of the node, done first in it. Written only where set (PROTOCOL.md, "Planes of grades"). */
+  effect?: NodeEffect;
 }
 
 /** A qualifier as the engine makes one first: every pixel, Matte Finesse at its defaults. */
@@ -1728,9 +1770,11 @@ export interface FusionTextPlus {
  * node gives white premultiplied by its mask); not linked, it is no mask. `garbage_matte` and
  * `solid_matte` are the two mattes of a `delta_keyer`, read as a `mask` is: where the garbage matte is
  * 1 the matte of the keyer is made transparent, where the solid matte is 1 it is made solid, and the
- * garbage matte wins; not linked, each is no matte.
+ * garbage matte wins; not linked, each is no matte. The nodes that models make the planes of add `normals` (Relight's Use Normals
+ * Input), `clean_plate` and `matte` (Object Removal's clean plate and the region it removes); a Magic Mask has the two mattes of a
+ * Delta Keyer (PROTOCOL.md, "Fusion's AI nodes").
  */
-export type FusionInput = 'input' | 'background' | 'foreground' | 'mask' | 'garbage_matte' | 'solid_matte';
+export type FusionInput = 'input' | 'background' | 'foreground' | 'mask' | 'garbage_matte' | 'solid_matte' | FusionAiInput;
 /**
  * A node of a composition. Its id is unique within its composition only, and has no dot in it; its
  * `params` are those of its kind, and an object with no fields for `media_in` and `media_out`. The
@@ -1751,7 +1795,9 @@ export type FusionNode = { id: string; label: string; pass_through?: boolean; po
   | { kind: 'delta_keyer'; params: FusionDeltaKeyer }
   | { kind: 'tracker'; params: FusionTracker }
   | { kind: 'planar_tracker'; params: FusionPlanarTracker }
-  | { kind: 'text_plus'; params: FusionTextPlus });
+  | { kind: 'text_plus'; params: FusionTextPlus }
+  /** Magic Mask, Depth Map, Relight and Object Removal, whose planes models make (PROTOCOL.md, "Fusion's AI nodes"). */
+  | FusionAiNode);
 export type FusionKind = FusionNode['kind'];
 /** A link from the output of node `from` into the input `input` of node `to`. */
 export interface FusionLink { from: string; to: string; input: FusionInput }
@@ -1814,10 +1860,12 @@ export type Op =
   | { op: 'set_media_timecode'; id: string; timecode?: Timecode | null; reel?: string | null; time_reference?: Time | null }
   | { op: 'add_transition'; timeline: string; track: string; transition: Transition }
   | { op: 'remove_transition'; timeline: string; id: string }
-  | ({ op: 'set_transition'; timeline: string; id: string } & Settings<Transition, 'kind' | 'length' | 'align' | 'fade_in_level_db' | 'fade_out_level_db'>)
+  /** `smooth: null` takes the settings of a Smooth Cut away. */
+  | ({ op: 'set_transition'; timeline: string; id: string } & Settings<Transition, 'kind' | 'length' | 'align' | 'fade_in_level_db' | 'fade_out_level_db' | 'smooth'>)
   | { op: 'add_cue'; timeline: string; track: string; cue: Cue }
   | { op: 'remove_cue'; timeline: string; id: string }
-  | ({ op: 'set_cue'; timeline: string; id: string } & Settings<Cue, 'start' | 'length' | 'text'>)
+  /** A `start`, `length` or `text` given without `words` takes the words of the cue away; `words` given are its words whole. */
+  | ({ op: 'set_cue'; timeline: string; id: string; words?: CueWord[] } & Settings<Cue, 'start' | 'length' | 'text'>)
   /** In `done`: the id the engine gave, the index, and the links naming that id. */
   | { op: 'add_node'; grade: Target; node: GradeNode; index?: number | null; links?: Link[] }
   /** In `done`: always with the `links` put in the node's place. */
@@ -1955,7 +2003,26 @@ export type Op =
   | { op: 'put_photos'; album: string; photos: string[]; at?: number | null }
   | { op: 'take_photos'; album: string; photos: string[] }
   /** The photos moved, in their order, to `at` of the album's list as it is without them. */
-  | { op: 'move_photos'; album: string; photos: string[]; at: number };
+  | { op: 'move_photos'; album: string; photos: string[]; at: number }
+  // The AI features of video (PROTOCOL.md, "Operations of video AI"): a field left out keeps what is there, `null` takes it away, and
+  // a list is given whole.
+  /** What media holds of them. `scaled` is the engine's own record of the file that Super Scale made, set as a proxy is. */
+  | { op: 'set_media_ai'; id: string; transcript?: TranscriptRef | null; people?: string[]; sound?: SoundClass | null; beats?: BeatsRef | null; super_scale?: SuperScale | null; scaled?: Scaled | null }
+  /** What a clip sets of them: its motion (a clip of picture) and its sound by models. */
+  | { op: 'set_clip_ai'; timeline: string; clip: string; motion?: Motion | null; sound?: SoundAi | null }
+  /** What the project holds of them; its smart bins are set by the three operations of smart bins. */
+  | { op: 'set_project_ai'; speakers?: Speaker[]; voices?: string | null; people?: Person[]; faces?: string | null; subtitles?: SubtitleSettings;
+    speaker_detection?: boolean; auto_bins?: AutoBins; frame_interpolation?: FrameInterpolation; output_super_scale?: OutputSuperScale | null }
+  /** The name of a speaker; empty for its default name. */
+  | { op: 'set_speaker'; id: string; name: string }
+  /** The name and the role of a person that are given; empty for none. */
+  | { op: 'set_person'; id: string; name?: string; role?: string }
+  /** A smart bin at `index` of the project's smart bins, the end where none. In `done`: with the id that the engine gave. */
+  | { op: 'add_smart_bin'; bin: SmartBin; index?: number | null }
+  | { op: 'remove_smart_bin'; id: string }
+  | { op: 'set_smart_bin'; id: string; name?: string; all?: boolean; rules?: Rule[] }
+  /** The style of the captions of a track of subtitles, and the Track Category of a track of sound. */
+  | { op: 'set_track_ai'; timeline: string; track: string; caption_style?: CaptionStyle | null; category?: TrackCategory | null };
 
 /** Who asked for a change, or made the step that it takes back or does again. */
 export type ClientKind = 'desktop' | 'agent' | 'cli' | 'engine';
@@ -3773,10 +3840,33 @@ function kept(grade: Grade | undefined): Grade {
   return grade === undefined ? emptyGrade() : { ...grade, links: sortLinks(grade.links) };
 }
 
-/** A clip as the engine keeps it, its grade and group read as `kept` reads them, and the links of its composition in their order. */
+/**
+ * A clip as the engine keeps it, its grade and group read as `kept` reads them, the links of its composition in their order, and no
+ * `ai` where it sets nothing of the AI features.
+ */
 function keptClip(clip: Clip): Clip {
-  const read = withMarkers({ ...clip, grade: kept(clip.grade), group: clip.group ?? null }, clip.markers ?? []);
+  const read = clipAiKept(withMarkers({ ...clip, grade: kept(clip.grade), group: clip.group ?? null }, clip.markers ?? []));
   return clip.fusion === undefined ? read : { ...read, fusion: { ...clip.fusion, links: sortFusionLinks(clip.fusion.links) } };
+}
+/** A clip with what it sets of the AI features as the engine writes it: none where it sets nothing. */
+function clipAiKept(clip: Clip): Clip {
+  if (clip.ai === undefined) return clip;
+  const { ai, ...rest } = clip;
+  const written = keptClipAi(ai);
+  return written === undefined ? rest : { ...rest, ai: written };
+}
+/** Media as the engine keeps it: no `ai` where it holds nothing of the AI features. */
+function keptMedia(media: Media): Media {
+  if (media.ai === undefined) return media;
+  const { ai, ...rest } = media;
+  const written = keptMediaAi(ai);
+  return written === undefined ? rest : { ...rest, ai: written };
+}
+/** A subtitle as the engine keeps it: its words only where it has some. */
+function keptCue(cue: Cue): Cue {
+  if (cue.words === undefined || cue.words.length > 0) return cue;
+  const { words: _none, ...rest } = cue;
+  return rest;
 }
 /** A marker as the engine keeps it: whole. */
 function keptMarker(marker: NewMarker): Marker {
@@ -3809,7 +3899,7 @@ function markerAt(markers: readonly Marker[], id: string): number {
 }
 
 function keptTrack(track: Track): Track {
-  return ordered(track.kind === 'subtitle' ? track : { ...track, clips: track.clips.map(keptClip) });
+  return ordered(track.kind === 'subtitle' ? { ...track, cues: track.cues.map(keptCue) } : { ...track, clips: track.clips.map(keptClip) });
 }
 
 function keptTimeline(timeline: Timeline): Timeline {
@@ -4395,10 +4485,100 @@ export function writtenEffects(effects: PhotoEffects): PhotoEffects | undefined 
   return Object.keys(written).length === 0 ? undefined : written;
 }
 
+/** A transition with what `set_transition` gives it: `smooth: null` takes the settings of a Smooth Cut away. */
+function transitionSet(transition: Transition, op: Extract<Op, { op: 'set_transition' }>): Transition {
+  const changed = patched(transition, op, ['kind', 'length', 'align', 'fade_in_level_db', 'fade_out_level_db']);
+  if (op.smooth === undefined) return changed;
+  const { smooth: _before, ...rest } = changed;
+  return op.smooth === null ? rest : { ...rest, smooth: op.smooth };
+}
+
+/** A subtitle with what `set_cue` gives it: a start, a length or a text given without words takes its words away, as the engine does. */
+function cueSet(cue: Cue, op: Extract<Op, { op: 'set_cue' }>): Cue {
+  const { words: before, ...changed } = patched(cue, op, ['start', 'length', 'text']);
+  const moved = op.start != null || op.length != null || op.text != null;
+  const words = op.words ?? (moved ? undefined : before);
+  return words === undefined || words.length === 0 ? changed : { ...changed, words };
+}
+
+/** The fields that `set_media_ai`, `set_clip_ai` and `set_project_ai` set, each in place of what is there. */
+const MEDIA_AI_FIELDS = ['transcript', 'people', 'sound', 'beats', 'super_scale', 'scaled'] as const;
+const CLIP_AI_FIELDS = ['motion', 'sound'] as const;
+const PROJECT_AI_FIELDS = [
+  'speakers', 'voices', 'people', 'faces', 'subtitles', 'speaker_detection', 'auto_bins', 'frame_interpolation', 'output_super_scale',
+] as const;
+
+/** What a thing holds of the AI features with each of `fields` that an operation gives in place of the one there: `null` takes it away. */
+function aiWith<T>(ai: object | undefined, op: object, fields: readonly string[]): T {
+  const written: Record<string, unknown> = { ...ai };
+  const given = op as Record<string, unknown>;
+  for (const field of fields) {
+    if (given[field] === undefined) continue;
+    if (given[field] === null) delete written[field];
+    else written[field] = given[field];
+  }
+  return written as unknown as T;
+}
+
+/** Media with what `set_media_ai` gives it, as the engine writes it: no `ai` where it then holds nothing. `scaled` is set as a proxy is. */
+function mediaWithAi(media: Media, op: Extract<Op, { op: 'set_media_ai' }>): Media {
+  const { ai: before, ...rest } = media;
+  const ai = keptMediaAi(aiWith<MediaAi>(before, op, MEDIA_AI_FIELDS));
+  return ai === undefined ? rest : { ...rest, ai };
+}
+
+/** A clip with what `set_clip_ai` gives it, as the engine writes it: no `ai` where it then sets nothing. */
+function clipWithAi(clip: Clip, op: Extract<Op, { op: 'set_clip_ai' }>): Clip {
+  const { ai: before, ...rest } = clip;
+  const ai = keptClipAi(aiWith<ClipAi>(before, op, CLIP_AI_FIELDS));
+  return ai === undefined ? rest : { ...rest, ai };
+}
+
+/** The project with what it holds of the AI features changed, as the engine writes it: no `ai` where it then holds nothing. */
+function withProjectAi(project: Project, change: (ai: ProjectAi) => ProjectAi): Project {
+  const { ai: before, ...rest } = project;
+  const ai = keptProjectAi(change(before ?? {}));
+  return ai === undefined ? rest : { ...rest, ai };
+}
+
+/** A speaker as the engine writes it: no name where it has its default one. */
+function keptSpeaker(speaker: Speaker): Speaker {
+  if (speaker.name !== '') return speaker;
+  const { name: _default, ...rest } = speaker;
+  return rest;
+}
+
+/** A person as the engine writes it: no name and no role where they are empty. */
+function keptPerson(person: Person): Person {
+  const written: Person = { ...person };
+  if (written.name === '') delete written.name;
+  if (written.role === '') delete written.role;
+  return written;
+}
+
+/** A smart bin as the engine writes it: `all` only where it is false, as one that is left out takes every rule. */
+function keptSmartBin(bin: SmartBin): SmartBin {
+  if (bin.all !== true) return bin;
+  const { all: _every, ...rest } = bin;
+  return rest;
+}
+
+/** A track with what `set_track_ai` gives it: the style of the captions of a track of subtitles, the category of a track of sound. */
+function trackWithAi(track: Track, op: Extract<Op, { op: 'set_track_ai' }>): Track {
+  if (track.kind === 'subtitle') {
+    if (op.caption_style === undefined) return track;
+    const { caption_style: _before, ...rest } = track;
+    return op.caption_style === null ? rest : { ...rest, caption_style: op.caption_style };
+  }
+  if (op.category === undefined) return track;
+  const { category: _before, ...rest } = track;
+  return op.category === null ? rest : { ...rest, category: op.category };
+}
+
 /** Mirror only accepted basic operations, preserving all objects outside the changed branch. */
 export function applyOp(project: Project, op: Op): Project {
   switch (op.op) {
-    case 'add_media': return { ...project, media: inserted(project.media, op.media, op.index) };
+    case 'add_media': return { ...project, media: inserted(project.media, keptMedia(op.media), op.index) };
     case 'remove_media': return { ...project, media: without(project.media, placeOf(project.media, op.id, 'media')) };
     case 'set_media': {
       const at = placeOf(project.media, op.id, 'media');
@@ -4528,10 +4708,10 @@ export function applyOp(project: Project, op: Op): Project {
       return ordered({ ...to, transitions: [...to.transitions, op.transition] });
     }));
     case 'remove_transition': return inTimeline(project, op.timeline, timeline => inTransition(timeline, op.id, (items, at) => without(items, at)));
-    case 'set_transition': return inTimeline(project, op.timeline, timeline => inTransition(timeline, op.id, (items, at) => replaced(items, at, patched(items[at], op, ['kind', 'length', 'align', 'fade_in_level_db', 'fade_out_level_db']))));
+    case 'set_transition': return inTimeline(project, op.timeline, timeline => inTransition(timeline, op.id, (items, at) => replaced(items, at, transitionSet(items[at], op))));
     case 'add_cue': return inTimeline(project, op.timeline, timeline => inTrack(timeline, placeOf(timeline.tracks, op.track, 'track'), track => {
       if (track.kind !== 'subtitle') throw new CopyMismatch(`track ${track.id} holds no subtitles`);
-      return ordered({ ...track, cues: [...track.cues, op.cue] });
+      return ordered({ ...track, cues: [...track.cues, keptCue(op.cue)] });
     }));
     case 'shift_cues': return inTimeline(project, op.timeline, timeline => inTrack(timeline, placeOf(timeline.tracks, op.track, 'track'), track => {
       if (track.kind !== 'subtitle') throw new CopyMismatch(`track ${track.id} holds no subtitles`);
@@ -4540,7 +4720,7 @@ export function applyOp(project: Project, op: Op): Project {
       return ordered({ ...track, cues: track.cues.map(cue => ids.has(cue.id) ? { ...cue, start: cue.start + op.by } : cue) });
     }));
     case 'remove_cue': return inTimeline(project, op.timeline, timeline => inCue(timeline, op.id, (items, at) => without(items, at)));
-    case 'set_cue': return inTimeline(project, op.timeline, timeline => inCue(timeline, op.id, (items, at) => replaced(items, at, patched(items[at], op, ['start', 'length', 'text']))));
+    case 'set_cue': return inTimeline(project, op.timeline, timeline => inCue(timeline, op.id, (items, at) => replaced(items, at, cueSet(items[at], op))));
     case 'add_node': return inGrade(project, op.grade, grade => ({
       nodes: inserted(grade.nodes, op.node, op.index),
       links: linked(grade.links, op.links ?? []),
@@ -4835,6 +5015,34 @@ export function applyOp(project: Project, op: Op): Project {
       if (!Number.isInteger(op.at) || op.at < 0 || op.at > rest.length) throw new CopyMismatch(`index ${op.at} is past the end of album ${album.id}`);
       return { ...album, photos: [...rest.slice(0, op.at), ...op.photos, ...rest.slice(op.at)] };
     });
+    // The AI features of video (PROTOCOL.md, "Operations of video AI"), written as the engine writes them.
+    case 'set_media_ai': {
+      const at = placeOf(project.media, op.id, 'media');
+      return { ...project, media: replaced(project.media, at, mediaWithAi(project.media[at], op)) };
+    }
+    case 'set_clip_ai': return inTimeline(project, op.timeline, timeline => inClip(timeline, op.clip, clip => clipWithAi(clip, op)));
+    case 'set_project_ai': return withProjectAi(project, ai => aiWith<ProjectAi>(ai, op, PROJECT_AI_FIELDS));
+    case 'set_speaker': return withProjectAi(project, (ai) => {
+      const speakers = ai.speakers ?? [];
+      const at = placeOf(speakers, op.id, 'speaker');
+      return { ...ai, speakers: replaced(speakers, at, keptSpeaker({ ...speakers[at], name: op.name })) };
+    });
+    case 'set_person': return withProjectAi(project, (ai) => {
+      const people = ai.people ?? [];
+      const at = placeOf(people, op.id, 'person');
+      return { ...ai, people: replaced(people, at, keptPerson(patched(people[at], op, ['name', 'role']))) };
+    });
+    case 'add_smart_bin': return withProjectAi(project, ai => ({ ...ai, smart_bins: inserted(ai.smart_bins ?? [], keptSmartBin(op.bin), op.index) }));
+    case 'remove_smart_bin': return withProjectAi(project, (ai) => {
+      const bins = ai.smart_bins ?? [];
+      return { ...ai, smart_bins: without(bins, placeOf(bins, op.id, 'smart bin')) };
+    });
+    case 'set_smart_bin': return withProjectAi(project, (ai) => {
+      const bins = ai.smart_bins ?? [];
+      const at = placeOf(bins, op.id, 'smart bin');
+      return { ...ai, smart_bins: replaced(bins, at, keptSmartBin(patched(bins[at], op, ['name', 'all', 'rules']))) };
+    });
+    case 'set_track_ai': return inTimeline(project, op.timeline, timeline => inTrack(timeline, placeOf(timeline.tracks, op.track, 'track'), track => trackWithAi(track, op)));
     default: throw new CopyMismatch(`the operation ${(op as { op: unknown }).op} is not known to the copy`);
   }
 }

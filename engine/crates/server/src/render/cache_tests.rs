@@ -1149,9 +1149,10 @@ fn apart_of(one: &[Vec<u16>], other: &[Vec<u16>]) -> Apart {
     let mut pixels = 0.0_f64;
     for (one, other) in one.iter().zip(other) {
         assert_eq!(one.len(), other.len());
-        for (a, b) in one.as_chunks::<4>().0.iter().zip(other.as_chunks::<4>().0) {
-            for (channel, (x, y)) in a.iter().zip(b).enumerate() {
-                let distance = (half_to_f32(*x) - half_to_f32(*y)).abs();
+        let pairs = one.as_chunks::<4>().0.iter().zip(other.as_chunks::<4>().0);
+        for (this_pixel, that_pixel) in pairs {
+            for (channel, (this, that)) in this_pixel.iter().zip(that_pixel).enumerate() {
+                let distance = (half_to_f32(*this) - half_to_f32(*that)).abs();
                 largest[channel] = largest[channel].max(distance);
                 sums[channel] += f64::from(distance);
             }

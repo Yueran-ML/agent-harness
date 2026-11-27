@@ -87,16 +87,16 @@ fn the_keys_of_a_clip_change_with_the_mode_and_its_mark_exactly_where_it_is_held
         assert!(routes.contains(&false), "{process:?}, raw {raw}");
         for one in SETTINGS {
             for other in SETTINGS {
-                let (a, b) = (sample(process, raw, one), sample(process, raw, other));
-                let (keys_a, keys_b) = (pair(&a), pair(&b));
-                let same = c1_held(&a) == c1_held(&b);
+                let (first, second) = (sample(process, raw, one), sample(process, raw, other));
+                let (of_first, of_second) = (pair(&first), pair(&second));
+                let same = c1_held(&first) == c1_held(&second);
                 assert_eq!(
-                    keys_a.0 == keys_b.0,
+                    of_first.0 == of_second.0,
                     same,
                     "{process:?}, raw {raw}: the source side, {one:?} and {other:?}"
                 );
                 assert_eq!(
-                    keys_a.1 == keys_b.1,
+                    of_first.1 == of_second.1,
                     same,
                     "{process:?}, raw {raw}: the span, {one:?} and {other:?}"
                 );

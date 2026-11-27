@@ -65,7 +65,8 @@ import { PhotoStrip } from '../color/PhotoStrip';
 import { usePhotoMonitor } from '../color/usePhotoMonitor';
 import { albumChoices, pickPhotos, photoGrade, photosShown, photoTarget, stepPhoto, type PhotoSubject } from '../color/photoSubject';
 import { PhotoThumbnails } from '../photo/PhotoPicture';
-import { adjustLayerOf, filled, gradePlace, layerName, layersOf, layerTarget } from '../photo/layers/layers';
+import { adjustLayerOf, filled, gradePlace, layerName, layersOf } from '../photo/layers/layers';
+import { layerGrade } from '../photos';
 import '../color/color.css';
 import '../photo/layers/layers.css';
 
@@ -322,7 +323,7 @@ export function ColorPage({
     current?.clip.speed, current?.clip.reverse, current?.clip.retime ?? null, clockMedia?.facts.video?.rate, clockMedia?.facts.video?.still, clockMedia?.facts.duration]);
   // A photo has no frames: its grade (or its adjustment layer's) is read at frame 0, and nothing is keyed.
   const placed = photoMode ? (currentPhoto === null ? null
-    : { target: shownLayer === null ? photoTarget(currentPhoto.id) : layerTarget(currentPhoto.id, shownLayer.id), frame: 0 })
+    : { target: shownLayer === null ? photoTarget(currentPhoto.id) : layerGrade(currentPhoto.id, shownLayer.id), frame: 0 })
     : placeOf(shownLevel, selected?.id ?? null, current?.clip ?? null, frame ?? 0, clock);
   const editedNode = shownGrade?.nodes.find(node => node.id === currentNode) ?? null;
   const defaultNode = grades.defaultNode;

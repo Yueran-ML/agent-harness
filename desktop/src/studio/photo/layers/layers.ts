@@ -13,7 +13,7 @@ import type { Messages } from '../../../messages/en';
 import type { PhotoLayersLabel } from '../../../messages/photoLayers';
 import { afterWord, beforeWord } from '../../../messages/spacing';
 import {
-  gradeLayer, type Media, type Op, type Photo, type PhotoLayer, type PhotoLayerContent, type PhotoLayerKind, type Target,
+  gradeLayer, type Media, type Op, type Photo, type PhotoLayer, type PhotoLayerContent, type PhotoLayerKind,
 } from '../../engine';
 import { addLayer } from '../../photos';
 
@@ -76,11 +76,6 @@ export function adjustLayerOf(photo: Photo | null, id: string | null | undefined
   if (id === null || id === undefined) return null;
   const found = layersOf(photo).find(layer => layer.id === id);
   return found !== undefined && found.content.kind === 'adjust' ? found as AdjustLayer : null;
-}
-
-/** The grade of adjustment layer `layer` of the current version of `photo`, as the operations and edits of grades name it. */
-export function layerTarget(photo: string, layer: string): Target {
-  return { level: 'layer', photo, layer };
 }
 
 /** The name that a layer is shown by: its own, else that of its kind; the grade layer is Grade. */

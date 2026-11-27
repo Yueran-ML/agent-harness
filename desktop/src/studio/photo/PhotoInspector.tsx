@@ -40,9 +40,12 @@ export function PhotoInspector({
   onApply: (ops: Op[]) => Promise<boolean>;
   /** Say that a change of the Photo tab was refused. */
   onProblem: (failure: unknown) => void;
-  /** The layer chosen in the Layers panel, which the page keeps; and Open in Color page, where the studio has the Color page. */
+  /**
+   * The layer chosen in the Layers panel, which the page keeps; and Open in Color page, where the studio has the Color page: of the
+   * photo, or of its adjustment layer `layer` (the Photo tab of one).
+   */
   layer: string | null;
-  onOpenInColor?: (photo: string, album: string | null) => void;
+  onOpenInColor?: (photo: string, album: string | null, layer?: string) => void;
   /** The tool and the jobs of the page, for the Beauty tab. */
   tool: PhotoTool;
   jobs: PhotoJobs;

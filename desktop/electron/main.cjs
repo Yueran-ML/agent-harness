@@ -11,6 +11,7 @@ const { pathToFileURL, fileURLToPath } = require('node:url');
 const pets = require('./pets.cjs');
 const engine = require('./engine.cjs');
 const themeFiles = require('./themes.cjs');
+const aiModels = require('./models.cjs');
 
 let window;
 let service = null;
@@ -173,6 +174,7 @@ const WORDS = {
     exportPhotos: 'Choose a folder to export the photos into',
     chooseWatermark: 'Choose a picture for the watermark', replace: 'Replace', cancel: 'Cancel',
     chooseDeliverFolder: 'Choose a folder to render into',
+    importModel: 'Choose the files of a model to import', modelFiles: 'Models and libraries',
     replaceFilms: (there, all) => `${there} of the ${all} files of this export are there already. Replace them?`,
     frameRate: 'Frame rate', needsRate: 'This clip of CinemaDNG does not say its frame rate. At what rate was it shot?' },
   ja: { chooseFolder: 'プロジェクトフォルダーを選択', chooseFiles: '添付するファイルを選択', open: 'Columbina を開く', quit: 'Columbina を終了', hidePet: 'ペットをしまう',
@@ -185,6 +187,7 @@ const WORDS = {
     exportPhotos: '写真を書き出すフォルダーを選択',
     chooseWatermark: '透かしにする画像を選択', replace: '置き換える', cancel: 'キャンセル',
     chooseDeliverFolder: 'レンダリング先のフォルダーを選択',
+    importModel: '読み込むモデルのファイルを選択', modelFiles: 'モデルとライブラリ',
     replaceFilms: (there, all) => `この書き出しの ${all} 個のファイルのうち ${there} 個がすでにあります。置き換えますか？`,
     frameRate: 'フレームレート', needsRate: 'この CinemaDNG クリップにはフレームレートが記録されていません。何 fps で撮影しましたか？' },
   'zh-CN': { chooseFolder: '选择项目文件夹', chooseFiles: '选择要附上的文件', open: '打开 Columbina', quit: '退出 Columbina', hidePet: '收起桌宠',
@@ -197,6 +200,7 @@ const WORDS = {
     exportPhotos: '选择导出照片的文件夹',
     chooseWatermark: '选择用作水印的图片', replace: '替换', cancel: '取消',
     chooseDeliverFolder: '选择渲染到的文件夹',
+    importModel: '选择要导入的模型文件', modelFiles: '模型和库',
     replaceFilms: (there, all) => `这次导出的 ${all} 个文件里已有 ${there} 个。要替换它们吗？`,
     frameRate: '帧率', needsRate: '这段 CinemaDNG 素材没有记录帧率。它是用多少帧每秒拍的？' },
 };
@@ -3864,6 +3868,74 @@ function installHandlers() {
   ipcMain.handle('columbina:engine-close', async (event) => {
     checkSender(event);
     await inStudioTurn(closeStudio);
+  });
+  // --- The AI models (spec of the photo tiers, §12.7). The page names a model or a runtime by its id, and no file, no address and no
+  // folder: the engine says what an entry is and where its files go (`ai.models`), and the shell fetches them from the hosts that may
+  // be fetched into the folder of AI alone (`models.cjs`), takes in a file only where the dialog of the system chose it (`ai.import`),
+  // and opens a licence only where it lies in that folder. How a download goes is told among the events of the engine
+  // (`model-download`), of whatever project is open: the models are this computer's, and not a project's.
+  ipcMain.handle('columbina:models-download', async (event, asked) => {
+    checkSender(event);
+    refuseStudioElsewhere();
+    const model = aiModels.modelOf(asked);
+    const open = studio;
+    if (!open) return { ok: false, error: { code: null, message: 'No project is open in the studio.', data: null } };
+    return answered(aiModels.downloadModel(model, {
+      root: aiModels.aiRoot(process.env),
+      listed: () => open.session.call('ai.models', {}),
+      // Checked by the engine that is open once the files are in place, which may be another than the one that listed them.
+      verify: () => (studio?.session.alive ? studio.session.call('ai.verify', { model }) : Promise.resolve(null)),
+      tell: (what) => tellStudio(studio?.number ?? null, { kind: 'model-download', model, ...what }),
+    }));
+  });
+  ipcMain.handle('columbina:models-cancel', (event, asked) => {
+    checkSender(event);
+    refuseStudioElsewhere();
+    return aiModels.cancelDownload(aiModels.modelOf(asked));
+  });
+  // The files of a model or a runtime chosen in the dialog of the system, each taken in by the engine as the file of its name
+  // (`ai.import`), one after the other: the first that the engine refuses is answered. The dialog speaks the language that the page
+  // said last, as the menu of the tray does.
+  ipcMain.handle('columbina:models-import', async (event, asked) => {
+    checkSender(event);
+    refuseStudioElsewhere();
+    const model = aiModels.modelOf(asked);
+    const open = studio;
+    if (!open) return { ok: false, error: { code: null, message: 'No project is open in the studio.', data: null } };
+    // A file is taken in through the part that a download writes: not while one runs.
+    const busy = { ok: false, error: { code: null, message: `${model} is being downloaded.`, data: { reason: 'running' } } };
+    if (aiModels.downloading(model)) return busy;
+    const words = trayWords();
+    const result = await dialog.showOpenDialog(window, {
+      title: words.importModel, properties: ['openFile', 'multiSelections'],
+      filters: [{ name: words.modelFiles, extensions: aiModels.IMPORTED_ENDINGS }, { name: words.allFiles, extensions: ['*'] }],
+    });
+    const chosen = result.canceled ? [] : result.filePaths.filter((one) => typeof one === 'string' && path.isAbsolute(one));
+    if (chosen.length === 0) return { ok: true, result: null };
+    let stood = { ok: true, result: null };
+    for (const file of chosen) {
+      if (studio !== open) return { ok: false, error: { code: null, message: 'The project of the studio was closed meanwhile.', data: null } };
+      if (aiModels.downloading(model)) return busy;
+      stood = await answered(open.session.call('ai.import', { model, path: file }));
+      if (!stood.ok) return stood;
+    }
+    return stood;
+  });
+  // The licence that came with a model or a runtime, opened with the viewer of the system: the first of its licence files that the
+  // engine says is in place, and only where it lies in the folder of AI. False where there is none.
+  ipcMain.handle('columbina:models-licence', async (event, asked) => {
+    checkSender(event);
+    refuseStudioElsewhere();
+    const model = aiModels.modelOf(asked);
+    const open = studio;
+    if (!open) return false;
+    const listed = await answered(open.session.call('ai.models', {}));
+    if (studio !== open || !listed.ok) return false;
+    const file = aiModels.licenceOf(listed.result, model, aiModels.aiRoot(process.env));
+    if (file === null || !existsSync(file)) return false;
+    const failed = await shell.openPath(file);
+    if (failed) throw new Error(failed);
+    return true;
   });
   for (const one of Object.values(assistants)) installAssistant(one);
 }

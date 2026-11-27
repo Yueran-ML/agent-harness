@@ -260,7 +260,7 @@ fn a_rect_of_a_straightened_photo_is_a_polygon_of_the_picture() {
     assert_ne!(made, raster::rect(300, 200, rect));
     // Made hard, every pixel is in or out.
     let hard = shapes::rect(&straightened, rect, false);
-    assert!(hard.data.iter().all(|value| matches!(value, 0 | 255)));
+    assert!(hard.data.iter().all(|value| matches!(*value, 0 | 255)));
     assert_eq!(hard, shapes::hardened(made));
 }
 

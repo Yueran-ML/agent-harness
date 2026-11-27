@@ -21,7 +21,8 @@
 //!   be in a project that was written elsewhere. A clip that is added with an empty `link` is put
 //!   in a new group of linked clips, whose id is made so with `g`. A marker is given `r` and
 //!   the number so too, and is told apart among the markers of its timeline or of its clip
-//!   only (see [`crate::marker`]).
+//!   only (see [`crate::marker`]); and so is a layer of a photo, given `y`, among the layers of
+//!   its version (see [`crate::layers`]).
 //! - A track is given `V` if it holds picture, `A` if it holds sound and `S` if it holds
 //!   subtitles, and a number one above the highest number of the ids of that letter among the
 //!   tracks of its timeline, whatever they hold: beside `V1` and `V3`, a new track of picture is
@@ -39,8 +40,8 @@
 //! media, timelines, photos and albums among those of the project, a track among those of its timeline, and a
 //! clip, a transition or a subtitle among all those of the project. Then the operation is
 //! refused. An id of the shape of those that the engine makes, one of the letters `b`, `m`, `t`,
-//! `c`, `x`, `q`, `g`, `n`, `k`, `p`, `l` and `r` and a number below [`LARGEST`] written without a
-//! leading 0, is refused
+//! `c`, `x`, `q`, `g`, `n`, `k`, `p`, `l`, `r` and `y` and a number below [`LARGEST`] written
+//! without a leading 0, is refused
 //! too if its number is `next_id` or above: the engine may make it later. One with a lower number
 //! is kept if no thing of its kind holds it: the engine never makes that number again, so the id
 //! is the thing's alone. It may be one that the engine made and the inverse of an operation
@@ -205,6 +206,7 @@ mod clip_keys;
 mod color;
 mod fusion;
 mod grade;
+mod layers;
 mod marking;
 mod multicam;
 mod photo;
@@ -226,7 +228,9 @@ pub const LARGEST: i64 = (1 << 53) - 1;
 const LARGEST_COUNT: u64 = LARGEST.unsigned_abs();
 
 /// The letters of the ids that the engine makes with `next_id`.
-const NUMBERED: [char; 12] = ['b', 'm', 't', 'c', 'x', 'q', 'g', 'n', 'k', 'p', 'l', 'r'];
+const NUMBERED: [char; 13] = [
+    'b', 'm', 't', 'c', 'x', 'q', 'g', 'n', 'k', 'p', 'l', 'r', 'y',
+];
 
 /// The most characters of the text of a title or a subtitle.
 const LONGEST_TEXT: usize = 1000;
@@ -1546,6 +1550,91 @@ pub enum Op {
         #[serde(deserialize_with = "crate::project::present")]
         raw: Option<crate::raw::CameraRaw>,
     },
+    /// Add a layer to the stack of the current version of a photo (see [`crate::layers`]): at
+    /// `index`, or where a layer of its kind goes ([`crate::layers::placement`]). The first layer
+    /// of a version makes its stack of it and the grade layer. Its inverse takes it away.
+    AddLayer {
+        /// The photo.
+        photo: Id,
+        /// The layer, with an empty id for the engine to give it one; not the grade layer.
+        layer: crate::layers::Layer,
+        /// Its place in the layers as they are once it is in.
+        #[serde(default)]
+        index: Option<usize>,
+    },
+    /// Take a layer that is not the grade layer, nor locked, away from the stack of the current
+    /// version of a photo: the stack is left empty where the grade layer is left alone and shown.
+    /// Its inverse adds it back whole where it was.
+    RemoveLayer {
+        /// The photo.
+        photo: Id,
+        /// The layer.
+        layer: Id,
+    },
+    /// Set what is given of a layer of the current version of a photo: of the grade layer only
+    /// whether it is shown; of a locked one, its name, whether it is shown and whether it is
+    /// locked, and the analysis of a beauty or reshape layer. Its inverse sets those back.
+    SetLayer {
+        /// The photo.
+        photo: Id,
+        /// The layer.
+        layer: Id,
+        /// Its name; empty for none.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        name: Option<String>,
+        /// How opaque it is.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        opacity: Option<f64>,
+        /// How it is laid over what is below it.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        blend: Option<Composite>,
+        /// Whether it is drawn.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        visible: Option<bool>,
+        /// Whether it is locked.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        locked: Option<bool>,
+        /// Its mask, or `null` for none.
+        #[serde(
+            default,
+            deserialize_with = "nullable",
+            skip_serializing_if = "Option::is_none"
+        )]
+        mask: Option<Option<crate::layers::Mask>>,
+        /// What it is, whole, of its kind. A beauty or reshape layer given with no analysis keeps
+        /// its own.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        content: Option<crate::layers::LayerContent>,
+    },
+    /// Move a layer of the current version of a photo to `index` among the layers as they are
+    /// without it. Its inverse moves it back.
+    MoveLayer {
+        /// The photo.
+        photo: Id,
+        /// The layer.
+        layer: Id,
+        /// Its place among the layers without it, from 0.
+        index: usize,
+    },
+    /// Set what is selected of the picture of the current version of a photo, whole, or select
+    /// nothing (`null`). Its inverse sets back what was selected.
+    SetPhotoSelection {
+        /// The photo.
+        photo: Id,
+        /// What is selected, or `null` for nothing. It must be written.
+        #[serde(deserialize_with = "crate::project::present")]
+        selection: Option<crate::layers::Selection>,
+    },
+    /// Set the effects of the current version of a photo, whole, or take them away (`null`)
+    /// (see [`crate::photo_effects`]); effects of no group are none. Its inverse sets back those
+    /// that it had.
+    SetPhotoEffects {
+        /// The photo.
+        photo: Id,
+        /// The effects, or `null` for none. It must be written.
+        #[serde(deserialize_with = "crate::project::present")]
+        effects: Option<crate::photo_effects::Effects>,
+    },
     /// Add an album inside its `parent` (at the top level where it has none), at `index` among
     /// the albums beside it there, or after them; with the albums inside it, `descendants`,
     /// where they are given, as the inverse of [`Op::RemoveAlbum`] puts them back. Its photos
@@ -1751,7 +1840,8 @@ pub enum OpError {
     /// A thing that the operation names is not there. `what` is `bin`, `media`, `timeline`,
     /// `track`, `clip`, `transition`, `cue`, `group`, `node`, `link`, `setting` for a path
     /// that is of no setting of the node that takes keys, `fusion` for the composition of a
-    /// clip that has none, `photo`, `album` or `marker`.
+    /// clip that has none, `photo`, `album`, `marker`, or `layer` (of the current version of a
+    /// photo).
     #[error("there is no {what} {id}")]
     Missing {
         /// The kind of the thing.
@@ -1931,7 +2021,17 @@ pub enum OpError {
     /// given inside an album that is added are not those of a tree under it), `live_video`
     /// (the live video of a photo or of a version that is not media whose picture moves),
     /// `keywords`, `title`, `caption`, `photo_time` and `photo_place` (what is written of a
-    /// photo out of its bounds).
+    /// photo out of its bounds). Of the layers of a photo ([`crate::layers`]): `hash` (a hash of
+    /// a side file that is not 64 lowercase hexadecimal digits), `layers` (more than
+    /// [`crate::layers::MOST_LAYERS`] beside the grade layer), `layer_kind` (no grade layer or
+    /// two, one that is not as the grade layer is, a layer that is not it named `grade`, the
+    /// grade layer added, taken away or set but for whether it is shown, or a content of another
+    /// kind), `layer_opacity`, `layer_transform`, `layer_above_grade` (a layer that is not of
+    /// pixels above the grade layer), `layer_unique` (a second beauty or reshape layer),
+    /// `layer_locked` (a locked layer changed or taken away, or the grade of a locked adjustment
+    /// layer changed), `layer_grade` (the grade of a layer that is not an adjustment layer),
+    /// `layer_media` (a version with layers or a selection set to start from another still),
+    /// `smooth`, `beauty`, `reshape` (their settings out of their bounds) and `effects`.
     #[error("{}", range_message(.what))]
     OutOfRange {
         /// The setting.
@@ -2762,6 +2862,49 @@ fn range_message(what: &str) -> String {
         "album_descendants" => "the albums inside an album that is added each have an id, and \
                                 are inside it or inside one before them"
             .into(),
+        "hash" => "the hash of a file of the pixels of the project is not 64 lowercase \
+                   hexadecimal digits"
+            .into(),
+        "layers" => format!(
+            "a version of a photo has at most {} layers beside the grade layer",
+            crate::layers::MOST_LAYERS
+        ),
+        "layer_kind" => "a stack of layers has one grade layer, named grade, opaque, of Normal, \
+                         with no mask and not locked, which is not added or taken away and of \
+                         which only whether it is shown is set; no other layer is named grade, \
+                         and the content of a layer is set to one of its own kind"
+            .into(),
+        "layer_opacity" => "the opacity of a layer is not from 0 to 1".into(),
+        "layer_transform" => format!(
+            "the transform of a pixel layer is not of finite numbers within {} either way, or \
+             squashes the layer to nothing",
+            crate::layers::MOST_TRANSFORM
+        ),
+        "layer_above_grade" => "only pixel layers lie above the grade layer".into(),
+        "layer_unique" => "a version of a photo has at most one beauty layer and one reshape \
+                           layer"
+            .into(),
+        "layer_locked" => "the layer is locked: its content, mask, opacity and blend are not \
+                           changed, and it is not taken away, until it is unlocked"
+            .into(),
+        "layer_grade" => "only an adjustment layer has a grade".into(),
+        "layer_media" => "a version with layers or a selection starts from the still that their \
+                          pixels are of, and is not set to start from another"
+            .into(),
+        "smooth" => format!(
+            "the smoothing of a layer is not of a strength and a texture from 0 to 1 and a radius \
+             from {} to {} pixels",
+            crate::layers::Smooth::RADIUS.0,
+            crate::layers::Smooth::RADIUS.1
+        ),
+        "beauty" => "the settings of the beauty layer are not within their bounds, each item set \
+                     by hand and each face once"
+            .into(),
+        "reshape" => "the settings of the reshape layer are not within their bounds, its \
+                      protection 1 or 2, its band of rows in order, each item set by hand and \
+                      each face once"
+            .into(),
+        "effects" => "the effects of the photo are not within their bounds".into(),
         "stabilize.analysis" => format!(
             "the analysis of the stabilizer is not of frames of 1 to {} pixels a side, at frames \
              within 2^53 of 0, one at least, with motions of finite numbers whose zoom and \
@@ -3380,6 +3523,47 @@ pub fn apply(project: &mut Project, op: Op) -> Result<Op, OpError> {
         ),
         Op::ChooseVersion { photo, index } => photo::choose_version(project, &photo, index),
         Op::SetPhotoRaw { photo, raw } => camera_raw::set_photo(project, &photo, raw),
+        Op::AddLayer {
+            photo,
+            layer,
+            index,
+        } => layers::add_layer(project, &photo, layer, index),
+        Op::RemoveLayer { photo, layer } => layers::remove_layer(project, &photo, &layer),
+        Op::SetLayer {
+            photo,
+            layer,
+            name,
+            opacity,
+            blend,
+            visible,
+            locked,
+            mask,
+            content,
+        } => layers::set_layer(
+            project,
+            &photo,
+            &layer,
+            layers::LayerChange {
+                name,
+                opacity,
+                blend,
+                visible,
+                locked,
+                mask,
+                content,
+            },
+        ),
+        Op::MoveLayer {
+            photo,
+            layer,
+            index,
+        } => layers::move_layer(project, &photo, &layer, index),
+        Op::SetPhotoSelection { photo, selection } => {
+            layers::set_photo_selection(project, &photo, selection)
+        }
+        Op::SetPhotoEffects { photo, effects } => {
+            layers::set_photo_effects(project, &photo, effects)
+        }
         Op::AddAlbum {
             album,
             index,
@@ -3432,6 +3616,7 @@ pub fn apply_done(project: &mut Project, op: Op) -> Result<(Op, Op), OpError> {
         | Op::AddInsert { .. }
         | Op::AddPhotos { .. }
         | Op::AddVersion { .. }
+        | Op::AddLayer { .. }
         | Op::AddAlbum { .. } => None,
         _ => Some(op.clone()),
     };
@@ -3468,6 +3653,9 @@ pub fn apply_done(project: &mut Project, op: Op) -> Result<(Op, Op), OpError> {
         Some(op @ (Op::PutPhotos { .. } | Op::TakePhotos { .. } | Op::MovePhotos { .. })) => {
             photo::done(project, op)
         }
+        // The content of a layer is given back as it was put in (with the analysis that it
+        // kept), and effects of no group as none.
+        Some(op @ (Op::SetLayer { .. } | Op::SetPhotoEffects { .. })) => layers::done(project, op),
         // Markers that are set whole are given back with the ids that they were given.
         Some(op @ Op::SetMarkers { .. }) => marking::done(project, op),
         // A group that the engine made is named as it was made.
@@ -3603,6 +3791,7 @@ fn added(project: &Project, inverse: &Op) -> Option<Op> {
         Op::RemovePhotos { .. } | Op::RemoveAlbum { .. } | Op::RemoveVersion { .. } => {
             photo::added(project, inverse)
         }
+        Op::RemoveLayer { .. } => layers::added(project, inverse),
         Op::RemoveMarker { .. } => marking::added(project, inverse),
         _ => sound::added(project, inverse),
     }
@@ -6147,6 +6336,9 @@ impl Project {
         for photo in &mut self.photos {
             for look in &mut photo.versions {
                 look.grade.sort_links();
+                for grade in crate::layers::adjust_grades_mut(look) {
+                    grade.sort_links();
+                }
             }
         }
         crate::photo::order_albums(&mut self.albums);
@@ -6173,6 +6365,12 @@ impl Project {
                     .iter()
                     .flat_map(|p| &p.versions)
                     .map(|look| &look.grade),
+            )
+            .chain(
+                self.photos
+                    .iter()
+                    .flat_map(|p| &p.versions)
+                    .flat_map(crate::layers::adjust_grades),
             );
         let nodes = grades.flat_map(|g| &g.nodes).map(|n| &n.id);
         let fused = self
@@ -6205,6 +6403,12 @@ impl Project {
             .chain(markers)
             .chain(self.photos.iter().map(|p| &p.id))
             .chain(self.albums.iter().map(|a| &a.id))
+            .chain(
+                self.photos
+                    .iter()
+                    .flat_map(|p| &p.versions)
+                    .flat_map(crate::layers::engine_ids),
+            )
             .filter_map(|id| engine_number(id))
             .max();
         if let Some(highest) = highest {

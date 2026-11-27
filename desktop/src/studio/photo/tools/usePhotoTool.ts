@@ -60,14 +60,34 @@ export function chosenLayerOf(layers: readonly PhotoLayer[], id: string | null):
   return found === undefined ? null : { id: found.id, kind: found.content.kind, locked: found.locked === true };
 }
 
-/** Whether the element that has the keyboard takes a key itself: Enter of a button, and the arrows of a list, a tree or tabs. */
-export function ownsKey(target: EventTarget | null, command: ToolKeyCommand): boolean {
-  if (!(target instanceof HTMLElement)) return false;
-  if (command.kind === 'commit') return target instanceof HTMLButtonElement || target.getAttribute('role') === 'button';
-  if (command.kind === 'nudge') {
-    return target.closest('[role="tablist"], [role="tree"], [role="listbox"], [role="grid"], [role="radiogroup"], .photo-strip, .photo-grid') !== null;
-  }
-  return false;
+/**
+ * Where a widget takes a key of the tools itself: the arrows go along tabs, trees, lists, grids, groups of choices, menus and sliders
+ * (the filmstrip among them); Escape closes a menu and puts back what a slider is being dragged or typed to; Enter presses a button
+ * or a link, takes a menu's item or a slider's value, and adds the stills chosen in their list.
+ */
+const OWNERS: Readonly<Partial<Record<ToolKeyCommand['kind'], string>>> = {
+  nudge: '[role="tablist"], [role="tree"], [role="listbox"], [role="grid"], [role="radiogroup"], [role="menu"], [role="menubar"], '
+    + '[role="slider"], [role="spinbutton"], .photo-strip, .photo-grid',
+  cancel: '[role="menu"], [role="menubar"], [role="slider"], [role="spinbutton"]',
+  commit: 'button, a[href], [role="button"], [role="menu"], [role="menubar"], [role="slider"], [role="spinbutton"], .photo-still-list',
+};
+/** The list of stills chooses every still with Ctrl+A. */
+const ALL_OWNED = '.photo-still-list';
+
+/**
+ * Whether the element that has the keyboard takes a key itself (`OWNERS`), so that the tool leaves it to it. While a stroke is under
+ * way, Esc and Enter are the tool's wherever the keyboard is, as the stroke is what they cancel and apply.
+ */
+export function ownsKey(target: EventTarget | null, command: ToolKeyCommand, stroking = false): boolean {
+  if (!(target instanceof Element)) return false;
+  if (stroking && (command.kind === 'cancel' || command.kind === 'commit')) return false;
+  const owners = command.kind === 'select' && command.shape === 'all' ? ALL_OWNED : OWNERS[command.kind];
+  return owners !== undefined && target.closest(owners) !== null;
+}
+
+/** Whether a stroke of the tool bound is under way, as the engine last told. */
+function inStroke(state: PhotoToolState | null): boolean {
+  return state?.phase === 'stroke';
 }
 
 /** The `add_layer` of a layer copied, put at `index` (as §3.11 places it where none is given). */
@@ -358,7 +378,7 @@ export function usePhotoTool({ bridge, session, photo, enabled, layers, layer, w
       }
       case 'cancel':
         // Esc cancels a stroke under way; with none, it puts the tool away.
-        if (at.state?.phase === 'stroke') void action('cancel');
+        if (inStroke(at.state)) void action('cancel');
         else pick(null);
         return true;
       case 'commit':
@@ -391,7 +411,7 @@ export function usePhotoTool({ bridge, session, photo, enabled, layers, layer, w
     const context = now.current.keys;
     if (context === null) return false;
     const command = toolKey(key, context);
-    return command !== null && !ownsKey(target, command);
+    return command !== null && !ownsKey(target, command, inStroke(now.current.state));
   }, []);
 
   // The keys of the tools, before the page's own, while a tool can be bound.
@@ -405,7 +425,7 @@ export function usePhotoTool({ bridge, session, photo, enabled, layers, layer, w
       const context = now.current.keys;
       if (context === null || !editingAllowed(event.target, key)) return;
       const command = toolKey(key, context);
-      if (command === null || ownsKey(event.target, command) || !running.current(command)) return;
+      if (command === null || ownsKey(event.target, command, inStroke(now.current.state)) || !running.current(command)) return;
       event.preventDefault();
       event.stopPropagation();
     };

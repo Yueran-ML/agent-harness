@@ -450,4 +450,37 @@ describe('the tool of the Photo page', () => {
     document.body.append(strip);
     expect(given.hook.result.current.takes(card, key({ key: 'ArrowRight' }))).toBe(false);
   });
+
+  it('leaves to a widget the keys that it takes itself, but Esc and Enter to the tool while a stroke is under way', async () => {
+    const given = mount({ layer: 'y1' });
+    act(() => { given.hook.result.current.pick('brush'); });
+    await settle();
+    const menu = document.createElement('div');
+    menu.setAttribute('role', 'menu');
+    const item = document.createElement('button');
+    item.setAttribute('role', 'menuitem');
+    menu.append(item);
+    const slider = document.createElement('div');
+    slider.setAttribute('role', 'slider');
+    const stills = document.createElement('ul');
+    stills.className = 'photo-still-list';
+    const still = document.createElement('li');
+    stills.append(still);
+    document.body.append(menu, slider, stills);
+    const takes = (target: Element, pressed: Key) => given.hook.result.current.takes(target, pressed);
+    // A menu closes with Esc, a slider puts back what is being dragged with it, and a button is pressed with Enter.
+    expect([takes(item, key({ key: 'Escape' })), takes(slider, key({ key: 'Escape' })), takes(item, key({ key: 'Enter' }))]).toEqual([false, false, false]);
+    expect([takes(document.body, key({ key: 'Escape' })), takes(slider, key({ key: ']' })), takes(still, key({ key: 'Enter' }))]).toEqual([true, true, false]);
+    // In a stroke, Esc and Enter are the tool's wherever the keyboard is.
+    given.tell(toolState({ binding: 1, photo: 'p1', kind: 'brush', phase: 'stroke' }));
+    await settle();
+    expect([takes(item, key({ key: 'Escape' })), takes(slider, key({ key: 'Escape' })), takes(item, key({ key: 'Enter' }))]).toEqual([true, true, true]);
+    // The arrows of a slider are its own; Ctrl+A in the list of stills chooses every still.
+    act(() => { given.hook.result.current.pick('move'); });
+    await settle();
+    expect([takes(slider, key({ key: 'ArrowLeft' })), takes(document.body, key({ key: 'ArrowLeft' }))]).toEqual([false, true]);
+    act(() => { given.hook.result.current.pick('marquee'); });
+    await settle();
+    expect([takes(still, letter('a', { ctrl: true })), takes(document.body, letter('a', { ctrl: true }))]).toEqual([false, true]);
+  });
 });

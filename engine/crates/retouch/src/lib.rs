@@ -12,6 +12,10 @@
 //! - [`filter`]: the separable Gaussian, the box mean by summed areas, the guided filter, and
 //!   bicubic resampling.
 //! - [`smooth`]: frequency separation, of a smoothing layer and of the beauty layer's skin.
+//! - [`inpaint`]: the exemplar inpainting of Criminisi, Pérez and Toyama, which content-aware
+//!   spot healing and the `fill` job fill holes with.
+//! - [`heal`]: the shifted source of healing, the boundary problem of its Laplace correction,
+//!   the corrected source laid in, and spot healing's proximity match.
 //!
 //! # Conventions
 //!
@@ -39,8 +43,16 @@
 pub use columbina_pixels::Plane;
 
 pub mod filter;
+pub mod heal;
+pub mod inpaint;
 pub mod oklab;
 pub mod smooth;
+
+/// The luma of Rec.2020 (ITU-R BT.2020), here of linear colours.
+pub(crate) const LUMA: [f32; 3] = [0.2627, 0.6780, 0.0593];
+
+/// What [`distance_squared`] starts every sample that is no seed at: farther than any plane.
+const FAR: f64 = 1e30;
 
 /// Whether two planes are of one size.
 pub(crate) fn same_size<A, B>(a: &Plane<A>, b: &Plane<B>) -> bool {
@@ -53,6 +65,90 @@ pub(crate) fn channel(plane: &Plane<[f32; 3]>, index: usize) -> Plane<f32> {
         width: plane.width,
         height: plane.height,
         data: plane.data.iter().map(|pixel| pixel[index]).collect(),
+    }
+}
+
+/// The luma of a linear colour of RGBA (of a premultiplied one, the luma times its alpha).
+pub(crate) fn luma(pixel: [f32; 4]) -> f32 {
+    LUMA[0] * pixel[0] + LUMA[1] * pixel[1] + LUMA[2] * pixel[2]
+}
+
+/// The squared distance, in samples, from each sample of a plane of `width × height` to the
+/// nearest sample where `seeds` is true: the exact Euclidean distance transform of Felzenszwalb
+/// and Huttenlocher ("Distance Transforms of Sampled Functions", 2012), down every column and
+/// then along every row. Infinite everywhere where there is no seed (or `seeds` is not of the
+/// plane's size).
+pub(crate) fn distance_squared(seeds: &[bool], width: usize, height: usize) -> Vec<f32> {
+    let n = width * height;
+    if n == 0 || seeds.len() != n {
+        return vec![f32::INFINITY; n];
+    }
+    let mut grid: Vec<f64> = seeds
+        .iter()
+        .map(|&seed| if seed { 0.0 } else { FAR })
+        .collect();
+    let longest = width.max(height);
+    let (mut line, mut out) = (vec![0.0_f64; longest], vec![0.0_f64; longest]);
+    let (mut sites, mut bounds) = (vec![0_usize; longest], vec![0.0_f64; longest + 1]);
+    for x in 0..width {
+        for (y, value) in line[..height].iter_mut().enumerate() {
+            *value = grid[y * width + x];
+        }
+        lower_envelope(&line[..height], &mut out[..height], &mut sites, &mut bounds);
+        for (y, &value) in out[..height].iter().enumerate() {
+            grid[y * width + x] = value;
+        }
+    }
+    for row in grid.chunks_exact_mut(width) {
+        line[..width].copy_from_slice(row);
+        lower_envelope(&line[..width], &mut out[..width], &mut sites, &mut bounds);
+        row.copy_from_slice(&out[..width]);
+    }
+    grid.iter()
+        .map(|&value| {
+            if value >= 0.5 * FAR {
+                f32::INFINITY
+            } else {
+                value as f32
+            }
+        })
+        .collect()
+}
+
+/// The one-dimensional transform of Felzenszwalb and Huttenlocher: `out[q]` is the least of
+/// `(q − p)² + f[p]` over every p, by the lower envelope of the parabolas rooted at each p.
+/// `sites` holds at least `f.len()` places and `bounds` one more.
+fn lower_envelope(f: &[f64], out: &mut [f64], sites: &mut [usize], bounds: &mut [f64]) {
+    if f.is_empty() {
+        return;
+    }
+    let meet = |q: usize, p: usize| {
+        ((f[q] + (q * q) as f64) - (f[p] + (p * p) as f64)) / (2.0 * (q - p) as f64)
+    };
+    let mut k = 0;
+    sites[0] = 0;
+    bounds[0] = f64::NEG_INFINITY;
+    bounds[1] = f64::INFINITY;
+    for q in 1..f.len() {
+        let mut s = meet(q, sites[k]);
+        // The first bound is −∞, below every meeting point, so that k never passes 0.
+        while s <= bounds[k] {
+            k -= 1;
+            s = meet(q, sites[k]);
+        }
+        k += 1;
+        sites[k] = q;
+        bounds[k] = s;
+        bounds[k + 1] = f64::INFINITY;
+    }
+    k = 0;
+    for (q, value) in out.iter_mut().enumerate() {
+        while bounds[k + 1] < q as f64 {
+            k += 1;
+        }
+        let p = sites[k];
+        let apart = q.abs_diff(p) as f64;
+        *value = apart * apart + f[p];
     }
 }
 

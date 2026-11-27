@@ -45,6 +45,10 @@ const BUMP_LEFT: f32 = 0.4;
 /// The share of the fine texture that smoothing at a texture of 1 keeps. GUESS.
 const TEXTURE_KEPT: f32 = 0.8;
 
+/// The mean difference, per channel, between stripes filled in by Criminisi and the stripes.
+/// GUESS (a patch of the stripes matches exactly, so it should be 0).
+const STRIPES: f32 = 0.02;
+
 // ---------------------------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------------------------
@@ -342,4 +346,141 @@ fn smoothing_takes_the_middle_band_away_and_keeps_the_fine_one() {
         kept > TEXTURE_KEPT * 0.01,
         "{kept} of the checkerboard is kept"
     );
+}
+
+// ---------------------------------------------------------------------------------------------
+// Inpainting and healing
+// ---------------------------------------------------------------------------------------------
+
+/// Whether (x, y) lies in the square [from, to) × [from, to).
+fn in_square(x: u32, y: u32, from: u32, to: u32) -> bool {
+    (from..to).contains(&x) && (from..to).contains(&y)
+}
+
+#[test]
+fn criminisi_fills_a_hole_in_stripes_with_the_stripes() {
+    let stripe = |x: u32| if (x / 3).is_multiple_of(2) { 0.9 } else { 0.1 };
+    let truth = plane(48, 48, |x, _| {
+        let value = stripe(x);
+        [value, 0.5 * value, 0.25, 1.0]
+    });
+    let hole = plane(48, 48, |x, y| u8::from(in_square(x, y, 19, 29)) * 255);
+    let mut damaged = truth.clone();
+    for (pixel, &inside) in damaged.data.iter_mut().zip(&hole.data) {
+        if inside != 0 {
+            *pixel = [1.0, 0.0, 1.0, 1.0];
+        }
+    }
+    let filled = inpaint::criminisi(&damaged, &hole, 9, 30, &|| false).expect("never cancelled");
+    let (mut error, mut count) = (0.0, 0.0);
+    for ((got, want), &inside) in filled.data.iter().zip(&truth.data).zip(&hole.data) {
+        if inside == 0 {
+            assert_eq!(got, want, "a pixel outside the hole is kept");
+        } else {
+            error += got
+                .iter()
+                .zip(want)
+                .map(|(g, w)| (g - w).abs())
+                .sum::<f32>()
+                / 4.0;
+            count += 1.0;
+        }
+    }
+    assert!(error / count < STRIPES, "{} off the stripes", error / count);
+}
+
+#[test]
+fn criminisi_gives_nothing_when_cancelled_and_a_plane_without_a_hole_as_it_was() {
+    let rgba = colours(24, 24, 3);
+    let hole = plane(24, 24, |x, y| u8::from(in_square(x, y, 8, 14)) * 255);
+    assert_eq!(inpaint::criminisi(&rgba, &hole, 9, 18, &|| true), None);
+    let none = plane(24, 24, |_, _| 0_u8);
+    assert_eq!(
+        inpaint::criminisi(&rgba, &none, 9, 18, &|| true),
+        Some(rgba.clone())
+    );
+}
+
+#[test]
+fn shifted_reads_the_source_at_the_destination_less_the_offset_and_clamps_beyond_it() {
+    let source = plane(8, 8, |x, y| [(x + 10 * y) as f32, 0.0, 0.0, 1.0]);
+    let moved = heal::shifted(&source, (2, 1), [3, 3, 6, 5]);
+    assert_eq!((moved.width, moved.height), (3, 2));
+    for j in 0..2_u32 {
+        for i in 0..3_u32 {
+            let want = ((3 + i - 2) + 10 * (3 + j - 1)) as f32;
+            assert_eq!(moved.data[(j * 3 + i) as usize][0], want, "({i}, {j})");
+        }
+    }
+    let beyond = heal::shifted(&source, (-20, 0), [0, 0, 1, 1]);
+    assert_eq!(
+        beyond.data[0][0], 7.0,
+        "beyond the right edge is the last column"
+    );
+}
+
+#[test]
+fn boundary_problem_marks_the_hole_unknown_and_the_ring_known() {
+    let dest = plane(10, 10, |_, _| [1.0_f32, 0.75, 0.5, 1.0]);
+    let src = plane(10, 10, |_, _| [0.25_f32, 0.25, 0.25, 1.0]);
+    let mask = plane(10, 10, |x, y| u8::from(in_square(x, y, 3, 7)) * 200);
+    let (values, known) = heal::boundary_problem(&dest, &src, &mask);
+    assert_eq!((values.len(), known.len()), (100, 100));
+    for y in 0..10_u32 {
+        for x in 0..10_u32 {
+            let at = (y * 10 + x) as usize;
+            let inside = in_square(x, y, 3, 7);
+            assert_eq!(known[at], u8::from(!inside), "({x}, {y})");
+            let want = if inside {
+                [0.0; 4]
+            } else {
+                [0.75, 0.5, 0.25, 0.0]
+            };
+            assert_eq!(values[at], want, "({x}, {y})");
+        }
+    }
+    for at in [2 * 10 + 3, 7 * 10 + 6, 4 * 10 + 2, 5 * 10 + 7] {
+        assert_eq!(known[at], 1, "the ring about the hole is known");
+    }
+}
+
+#[test]
+fn healing_lays_the_corrected_source_in_by_the_mask() {
+    let dest = plane(4, 1, |_, _| [0.5_f32, 0.5, 0.5, 1.0]);
+    let source = plane(4, 1, |_, _| [0.25_f32, 0.25, 0.25, 1.0]);
+    let mask = plane(4, 1, |x, _| [0_u8, 255, 255, 0][x as usize]);
+    let correction = vec![[0.125_f32, 0.125, 0.125, 0.0]; 4];
+    let out = heal::laid(&dest, &source, &correction, &mask);
+    assert_eq!(out.data[0], dest.data[0], "nothing where the mask is 0");
+    assert_eq!(out.data[3], dest.data[3]);
+    assert_eq!(
+        out.data[1],
+        [0.375, 0.375, 0.375, 1.0],
+        "S + g where it is full"
+    );
+}
+
+#[test]
+fn proximity_finds_the_offset_of_a_planted_duplicate() {
+    let original = colours(64, 64, 21);
+    let planted = (8_i64, -5_i64);
+    let mut rgba = original.clone();
+    for y in 23..42_i64 {
+        for x in 23..42_i64 {
+            let from = ((y - planted.1) * 64 + (x - planted.0)) as usize;
+            rgba.data[(y * 64 + x) as usize] = original.data[from];
+        }
+    }
+    let mask = plane(64, 64, |x, y| {
+        let (dx, dy) = (x as f32 + 0.5 - 32.0, y as f32 + 0.5 - 32.0);
+        u8::from(dx * dx + dy * dy <= 16.0) * 255
+    });
+    for (pixel, &inside) in rgba.data.iter_mut().zip(&mask.data) {
+        if inside != 0 {
+            *pixel = [1.0, 0.0, 1.0, 1.0];
+        }
+    }
+    assert_eq!(heal::proximity_offset(&rgba, &mask), planted);
+    let nothing = plane(64, 64, |_, _| 0_u8);
+    assert_eq!(heal::proximity_offset(&rgba, &nothing), (0, 0), "no hole");
 }

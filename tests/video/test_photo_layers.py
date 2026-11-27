@@ -227,8 +227,12 @@ def test_the_methods_notifications_and_sections_of_the_photo_tiers_are_in_the_pr
     assert sorted(methods - set(METHODS)) == []
     notifications = {"photo.tool.state", "photo.job.progress", "photo.job.finished", "ai.changed"}
     assert sorted(notifications - set(NOTIFICATIONS)) == []
-    # What draws a photo says where some of its pixels could not be read.
-    assert '"missing_pixels"?' in METHODS["viewer.photo"]
+    # What `viewer.photo` answers says where some pixels of the photo shown could not be read.
+    shown = _cells(
+        next(line for line in PROTOCOL.splitlines() if line.startswith("| `viewer.photo` |"))
+    )
+    assert shown is not None
+    assert '"missing_pixels"?' in shown[2]
     headings = [
         "### Layers of photos",
         "### The pixel store of a project",

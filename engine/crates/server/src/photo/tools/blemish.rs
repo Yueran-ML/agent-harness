@@ -145,6 +145,9 @@ impl Tool for Blemish {
         match event.kind {
             PointerKind::Move => {
                 self.hover = Some(event.at);
+                // The rings follow the warps as they are now, where they changed since the
+                // click before (a slider of the reshape layer, an undo).
+                self.warps.refresh(context);
                 Ok(Changed::Marks)
             }
             PointerKind::Down if event.button == Some(Button::Left) => {

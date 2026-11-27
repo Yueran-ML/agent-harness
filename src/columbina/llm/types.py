@@ -34,13 +34,19 @@ class ToolCallBlock(Data):
     """A request by the model to call a tool.
 
     ``arguments`` is the JSON text exactly as the model produced it. It is not
-    parsed or repaired on the way.
+    parsed or repaired on the way. ``replay_state``, as that of a
+    :class:`ReasoningBlock`, belongs to the adapter that produced the call, and
+    goes back unchanged with the next request, to that adapter only.
     """
 
     type: Literal["tool-call"] = "tool-call"
     call_id: str
     name: str
     arguments: str
+    # Written down only where an adapter gave one, as nearly none does.
+    replay_state: dict[str, JsonValue] | None = Field(
+        default=None, exclude_if=lambda state: state is None
+    )
 
 
 AssistantBlock = Annotated[TextBlock | ReasoningBlock | ToolCallBlock, Field(discriminator="type")]

@@ -1,5 +1,7 @@
 """The vocabulary is plain data that survives being written to a log and read back."""
 
+import json
+
 import pytest
 from pydantic import TypeAdapter, ValidationError
 
@@ -33,7 +35,12 @@ REPLY = AssistantMessage(
         ReasoningBlock(text="think", replay_state={"signature": "abc"}),
         TextBlock(text="I will "),
         TextBlock(text="look."),
-        ToolCallBlock(call_id="call-1", name="read", arguments='{"path": "a.txt"}'),
+        ToolCallBlock(
+            call_id="call-1",
+            name="read",
+            arguments='{"path": "a.txt"}',
+            replay_state={"adapter": "google", "fields": {"extra_content": "signed"}},
+        ),
         ToolCallBlock(call_id="call-2", name="read", arguments='{"path": "b.txt"}'),
     )
 )
@@ -71,6 +78,17 @@ def test_a_message_survives_a_json_round_trip(message: Message) -> None:
     adapter: TypeAdapter[Message] = TypeAdapter(Message)
 
     assert adapter.validate_json(adapter.dump_json(message)) == message
+
+
+def test_a_tool_call_without_replay_state_is_written_as_before_there_was_any() -> None:
+    (plain,) = (call for call in REPLY.tool_calls if call.replay_state is None)
+
+    assert json.loads(plain.model_dump_json()) == {
+        "type": "tool-call",
+        "call_id": "call-2",
+        "name": "read",
+        "arguments": '{"path": "b.txt"}',
+    }
 
 
 @pytest.mark.parametrize("chunk", CHUNKS)

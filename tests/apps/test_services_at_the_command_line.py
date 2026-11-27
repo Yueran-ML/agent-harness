@@ -57,7 +57,10 @@ NO_ADAPTER = (
     "columbina.llm.adapters.anthropic_messages, or it is disabled, so there is nothing to "
     "point at the service {}\n"
 )
-NAMES = "deepseek, openai, anthropic, openrouter, moonshot, zhipu, siliconflow, ollama, lmstudio"
+NAMES = (
+    "deepseek, openai, anthropic, google, openrouter, moonshot, zhipu, siliconflow, ollama, "
+    "lmstudio"
+)
 
 
 class Dump:

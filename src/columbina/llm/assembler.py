@@ -117,7 +117,12 @@ class Assembler:
                 assert block.call_id is not None
                 assert block.name is not None
                 content.append(
-                    ToolCallBlock(call_id=block.call_id, name=block.name, arguments=joined)
+                    ToolCallBlock(
+                        call_id=block.call_id,
+                        name=block.name,
+                        arguments=joined,
+                        replay_state=block.replay_state,
+                    )
                 )
         return AssistantMessage(content=tuple(content))
 

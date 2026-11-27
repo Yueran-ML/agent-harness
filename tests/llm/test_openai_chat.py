@@ -11,7 +11,7 @@ from typing import Any
 
 import httpx
 import pytest
-from pydantic import ValidationError
+from pydantic import JsonValue, ValidationError
 
 import columbina.llm
 from columbina.kernel import Context
@@ -868,6 +868,91 @@ async def test_a_tool_call_without_a_name_is_a_malformed_reply(ctx: Context, llm
     assert call.failure == LlmFailure(
         message="a tool call began without a name", code="MALFORMED_RESPONSE"
     )
+
+
+GEMINI = Config(
+    provider="google",
+    base_url="https://api.example.test",
+    api_key_env="TEST_KEY",
+    tool_call_fields=True,
+)
+GEMINI_MODEL = CallConfig(provider="google", model="gemini-test")
+SIGNED: dict[str, JsonValue] = {"google": {"thought_signature": "c2lnbmVk"}}
+SIGNED_CALL: dict[str, JsonValue] = {"extra_content": SIGNED}
+READ_B = {"function": {"name": "read", "arguments": '{"path": "b.txt"}'}}
+
+
+def wired(call_id: str, arguments: str) -> dict[str, Any]:
+    """A tool call as it goes to the service."""
+    return {
+        "id": call_id,
+        "type": "function",
+        "function": {"name": "read", "arguments": arguments},
+    }
+
+
+def answered(*calls: ToolCallBlock) -> tuple[ToolMessage, ...]:
+    return tuple(
+        ToolMessage(call_id=call.call_id, content=(TextBlock(text="hello"),)) for call in calls
+    )
+
+
+async def test_what_a_service_writes_into_a_tool_call_goes_back_with_it_where_it_is_kept(
+    ctx: Context, llm: Llm
+) -> None:
+    # Gemini writes the signature of its thinking into the first call of a reply, here in the
+    # last piece of it, and refuses the next request where that call comes back without it.
+    first = {"index": 0, "id": "call_a", "type": "function"}
+    body = sse(
+        delta(tool_calls=[first | {"function": {"name": "read", "arguments": '{"path": '}}]),
+        delta(tool_calls=[{"index": 0, "function": {"arguments": '"a.txt"}'}} | SIGNED_CALL]),
+        delta(tool_calls=[{"index": 1, "id": "call_b", "type": "function"} | READ_B]),
+        finish("tool_calls"),
+        "[DONE]",
+    )
+    service = Service(streamed(body), streamed(TEXT_REPLY))
+    connect(ctx, llm, service, GEMINI)
+
+    call = await ask(llm, config=GEMINI_MODEL, tools=(READ,))
+
+    signed: dict[str, JsonValue] = {"adapter": "google", "fields": SIGNED_CALL}
+    calls = call.message.tool_calls
+    assert calls == (
+        ToolCallBlock(
+            call_id="call_a", name="read", arguments='{"path": "a.txt"}', replay_state=signed
+        ),
+        ToolCallBlock(call_id="call_b", name="read", arguments='{"path": "b.txt"}'),
+    )
+
+    await ask(llm, (*HELLO, call.message, *answered(*calls)), config=GEMINI_MODEL, tools=(READ,))
+
+    assert service.body["messages"][1]["tool_calls"] == [
+        {"extra_content": SIGNED} | wired("call_a", '{"path": "a.txt"}'),
+        wired("call_b", '{"path": "b.txt"}'),
+    ]
+
+
+async def test_what_a_service_writes_into_a_tool_call_is_left_out_where_it_is_not_kept(
+    ctx: Context, llm: Llm
+) -> None:
+    whole = {"index": 0, "id": "call_a", "type": "function"} | READ_B | SIGNED_CALL
+    body = sse(delta(tool_calls=[whole]), finish("tool_calls"), "[DONE]")
+    service = Service(streamed(body), streamed(TEXT_REPLY))
+    connect(ctx, llm, service)
+
+    call = await ask(llm, tools=(READ,))
+
+    calls = call.message.tool_calls
+    assert calls == (ToolCallBlock(call_id="call_a", name="read", arguments='{"path": "b.txt"}'),)
+    # Nor does what another adapter kept of a call go to this one.
+    kept: dict[str, JsonValue] = {"adapter": "google", "fields": SIGNED_CALL}
+    elsewhere = AssistantMessage(
+        content=(ToolCallBlock(call_id="call_a", name="read", arguments="{}", replay_state=kept),)
+    )
+
+    await ask(llm, (*HELLO, elsewhere, *answered(*elsewhere.tool_calls)), tools=(READ,))
+
+    assert service.body["messages"][1]["tool_calls"] == [wired("call_a", "{}")]
 
 
 async def test_only_the_first_choice_of_a_reply_is_read(ctx: Context, llm: Llm) -> None:
@@ -1858,6 +1943,15 @@ async def test_the_list_of_models_is_asked_for_with_the_key(ctx: Context, llm: L
     assert request.method == "GET"
     assert str(request.url) == "https://api.example.test/models"
     assert request.headers["authorization"] == f"Bearer {KEY}"
+
+
+async def test_a_model_that_the_list_names_as_gemini_does_is_given_by_its_id(
+    ctx: Context, llm: Llm
+) -> None:
+    # The Gemini API names its models models/ID, and a request takes the ID.
+    adapter = connect(ctx, llm, Service(listing("models/gemini-test", "deepseek-test")))
+
+    assert await adapter.models() == ["gemini-test", "deepseek-test"]
 
 
 async def test_the_list_may_take_half_a_minute_to_arrive(ctx: Context, llm: Llm) -> None:

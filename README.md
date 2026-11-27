@@ -145,8 +145,8 @@ columbina setup
 ```
 
 It asks which service the model is to come from, which model to use, and for the key.
-DeepSeek, OpenAI, Anthropic (Claude), OpenRouter, Moonshot, Zhipu and SiliconFlow are known
-by name, and so are Ollama and LM Studio on the same machine. Claude is spoken to in the
+DeepSeek, OpenAI, Anthropic (Claude), Google (Gemini), OpenRouter, Moonshot, Zhipu and
+SiliconFlow are known by name, and so are Ollama and LM Studio on the same machine. Claude is spoken to in the
 protocol of Anthropic itself, which keeps the beginning of a conversation in a cache and
 tells what the model thought. Any other service that speaks the OpenAI Chat Completions
 protocol is added by its address. The key is typed without being shown. It is

@@ -43,12 +43,12 @@ response as the service sent it.
 import os
 import uuid
 from collections.abc import AsyncIterator, Callable, Iterator, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Literal, TypeVar
 
 import httpx
-from pydantic import BaseModel, Field, JsonValue, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, JsonValue, ValidationError
 
 from columbina.kernel import Context
 from columbina.llm.adapters.common import events, failure_of, retry_after_ms, secret_of
@@ -69,6 +69,7 @@ from columbina.llm.types import (
     SystemMessage,
     TextBlock,
     TextDelta,
+    ToolCallBlock,
     ToolCallDelta,
     ToolMessage,
     Usage,
@@ -141,6 +142,11 @@ class Config(BaseModel):
         pictures_only: The models that take pictures, where a service has
             some that do and some that do not. Empty where all of them do,
             which is to say where ``pictures`` alone decides.
+        tool_call_fields: Whether what the service writes into a tool call
+            besides its index, id, type and function goes back with that call
+            in the next request, as it came. Gemini puts the signature of its
+            thinking there, and refuses a request that leaves it out of a
+            call of the turn in progress.
     """
 
     provider: str
@@ -155,6 +161,7 @@ class Config(BaseModel):
     headers: dict[str, str] = Field(default_factory=dict[str, str])
     pictures: bool = False
     pictures_only: tuple[str, ...] = ()
+    tool_call_fields: bool = False
 
 
 class _Function(BaseModel):
@@ -163,8 +170,12 @@ class _Function(BaseModel):
 
 
 class _ToolCall(BaseModel):
+    # What a service writes besides these is kept, for a service whose calls go back with it.
+    model_config = ConfigDict(extra="allow")
+
     index: int = 0
     id: str | None = None
+    type: str | None = None
     function: _Function = _Function()
 
 
@@ -354,14 +365,29 @@ def _wire_assistant(message: AssistantMessage, adapter: str) -> dict[str, JsonVa
     if reasoning:
         wire["reasoning_content"] = reasoning
     if message.tool_calls:
-        wire["tool_calls"] = [
-            {
-                "id": call.call_id,
-                "type": "function",
-                "function": {"name": call.name, "arguments": call.arguments or "{}"},
-            }
-            for call in message.tool_calls
-        ]
+        wire["tool_calls"] = [_wire_call(call, adapter) for call in message.tool_calls]
+    return wire
+
+
+def _wire_call(call: ToolCallBlock, adapter: str) -> dict[str, JsonValue]:
+    """Return one tool call in the shape of the protocol, with what its service wrote into it.
+
+    What the service wrote besides the fields of the protocol goes back only to the adapter
+    that it came from, which marked it.
+    """
+    wire: dict[str, JsonValue] = {}
+    state = call.replay_state
+    if state is not None and state.get("adapter") == adapter:
+        fields = state.get("fields")
+        if isinstance(fields, dict):
+            wire.update(fields)
+    wire.update(
+        {
+            "id": call.call_id,
+            "type": "function",
+            "function": {"name": call.name, "arguments": call.arguments or "{}"},
+        }
+    )
     return wire
 
 
@@ -424,12 +450,15 @@ class _Call:
         name: What has arrived of its name.
         waiting: The arguments that arrived before its block began.
         block: The index of its block, or -1 as long as the block has not begun.
+        fields: What the service wrote into it besides the fields of the protocol, where they
+            are kept: a field that comes again takes the place of what came before.
     """
 
     id: str = ""
     name: str = ""
     waiting: str = ""
     block: int = -1
+    fields: dict[str, JsonValue] = field(default_factory=dict[str, JsonValue])
 
 
 def _grown(so_far: str, piece: str | None) -> str:
@@ -446,10 +475,11 @@ def _grown(so_far: str, piece: str | None) -> str:
 class _Translator:
     """Turns the events of one streamed reply into chunks."""
 
-    __slots__ = ("_adapter", "_calls", "_next", "_open", "_reason", "_usage")
+    __slots__ = ("_adapter", "_calls", "_keeps", "_next", "_open", "_reason", "_usage")
 
-    def __init__(self, adapter: str) -> None:
+    def __init__(self, adapter: str, *, keeps_call_fields: bool = False) -> None:
         self._adapter = adapter
+        self._keeps = keeps_call_fields
         self._next = 0
         self._open: tuple[int, BlockKind] | None = None
         self._calls: dict[int, _Call] = {}
@@ -495,8 +525,11 @@ class _Translator:
             return
         if reason != "length":
             yield from self._begin_waiting()
-            for block in sorted(call.block for call in self._calls.values()):
-                yield BlockEnd(index=block)
+            for call in sorted(self._calls.values(), key=lambda call: call.block):
+                state: dict[str, JsonValue] | None = None
+                if call.fields:
+                    state = {"adapter": self._adapter, "fields": call.fields}
+                yield BlockEnd(index=call.block, replay_state=state)
         if self._usage is not None:
             yield UsageChunk(usage=self._usage)
         if reason == "content_filter":
@@ -533,6 +566,8 @@ class _Translator:
         if fragment.index not in self._calls:
             yield from self._close()
         call = self._calls.setdefault(fragment.index, _Call())
+        if self._keeps and fragment.model_extra:
+            call.fields.update(fragment.model_extra)
         function = fragment.function
         if call.block < 0:
             if fragment.id or function.name or not call.name:
@@ -636,7 +671,9 @@ def _listed(content: bytes) -> list[str]:
                 code="MALFORMED_RESPONSE",
             )
         ) from None
-    return [model.id for model in listing.data]
+    # The Gemini API names a model models/ID in its own protocol, and a request here takes the
+    # ID alone, which is what the list gives where it gives the name.
+    return [model.id.removeprefix("models/") for model in listing.data]
 
 
 class OpenAIChat:
@@ -689,7 +726,9 @@ class OpenAIChat:
         secret = await secret_of(self._config, self._given)
         headers = {} if secret is None else {"Authorization": f"Bearer {secret}"}
         body = build_body(request, self._config)
-        translator = _Translator(self._config.provider)
+        translator = _Translator(
+            self._config.provider, keeps_call_fields=self._config.tool_call_fields
+        )
         failure: LlmFailure | None = None
         try:
             async with self._client.stream(

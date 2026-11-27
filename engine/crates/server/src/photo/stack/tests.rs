@@ -415,10 +415,10 @@ fn a_pixel_layer_over_a_base_is_the_blend_of_each_of_its_pixels_at_its_opacity()
         base.clone(),
         whole(width, height),
     );
-    let mode = layout::composite(Composite::Multiply);
+    let multiply = layout::composite(Composite::Multiply);
     for y in 0..height {
         for x in 0..width {
-            let wanted = compose::laid(base.at(x, y), top.at(x, y), 0.75, mode);
+            let wanted = compose::laid(base.at(x, y), top.at(x, y), 0.75, multiply);
             assert_eq!(made.at(x, y), wanted, "at {x}, {y}");
         }
     }

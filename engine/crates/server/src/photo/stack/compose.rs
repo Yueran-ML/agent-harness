@@ -86,8 +86,9 @@ pub(super) struct Run<'s> {
     pub shape: Shape,
     /// Whether a tile, a set or an analysis could not be read.
     pub missing: bool,
-    /// The key of the picture now, once it was asked for.
-    key: Option<Option<String>>,
+    /// Whether the key of the picture now was asked for, and what it was.
+    asked: bool,
+    key: Option<String>,
 }
 
 impl<'s> Run<'s> {
@@ -97,6 +98,7 @@ impl<'s> Run<'s> {
             cache,
             shape,
             missing: false,
+            asked: false,
             key: None,
         }
     }
@@ -132,8 +134,11 @@ impl<'s> Run<'s> {
         let Some(key) = self.cache.analysis_key(self.store, hash, &mut self.missing) else {
             return false;
         };
-        let now = self.key.get_or_insert_with(|| doing.picture_key());
-        now.as_deref() == Some(key.as_str())
+        if !self.asked {
+            self.key = doing.picture_key();
+            self.asked = true;
+        }
+        self.key.as_deref() == Some(key.as_str())
     }
 }
 

@@ -35,6 +35,13 @@ pub struct Pending {
 /// A tint shown over the picture: the `r8` set `mask`, drawn in `colour` (R'G'B' of the output, 0
 /// to 1) at `alpha` where it is 255.
 #[derive(Clone, Debug, PartialEq)]
+#[cfg_attr(
+    not(test),
+    allow(
+        dead_code,
+        reason = "made by the tools of the next wave (the freeze mask of liquify, a remove stroke)"
+    )
+)]
 pub struct Tint {
     pub mask: columbina_model::layers::Hash,
     pub colour: [f32; 3],

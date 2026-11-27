@@ -4,6 +4,7 @@
 //! Selecting is not here: what is selected is not in the project at all, so it cannot be in a
 //! key that is made of the project.
 
+use columbina_cache::key::Memo;
 use columbina_cache::{
     key_of_value, Beside, Engine, Key, Keys, Outside, CACHE_VERSION, CLIP_AFTER_SOURCE, CLIP_NEVER,
     GROUP_NEVER, MEDIA_NEVER, TRANSITION_NEVER,
@@ -531,17 +532,19 @@ fn every_field_that_is_named_as_deciding_no_pixel_is_a_field_that_is_written() {
     let mut clip = Project::sample().timelines[0].tracks[0].clips[0].clone();
     clip.name = Some("Interview".into());
     clip.cache.color_output = true;
+    set(&mut clip, "/ai", clip_ai_of_sound());
     let written = serde_json::to_value(&clip).unwrap();
     // Written only where it has something to say.
     let left_out = ["markers"];
     for name in CLIP_NEVER.iter().chain(CLIP_AFTER_SOURCE) {
+        let pointer = format!("/{}", name.replace('.', "/"));
         assert!(
-            written.get(*name).is_some() || left_out.contains(name),
+            written.pointer(&pointer).is_some() || left_out.contains(name),
             "{name} of a clip"
         );
     }
 
-    let media = serde_json::to_value(&Project::sample().media[0]).unwrap();
+    let media = serde_json::to_value(&*with_media_ai(media_ai_of_no_pixel()).media[0]).unwrap();
     let left_out = [
         "slate",
         "read_by",
@@ -791,4 +794,294 @@ fn what_is_beside_a_clip_inside_another_timeline_is_in_the_keys_of_the_clip_cut_
     );
     let elsewhere = keys_with(&project, Engine::of_this_build(false), &outside);
     assert_eq!(elsewhere.clip("c4"), Some(before));
+}
+
+/// The sample, its media holding `ai` as it is written.
+fn with_media_ai(ai: Value) -> Project {
+    let mut project = Project::sample();
+    let mut written = serde_json::to_value(&*project.media[0]).unwrap();
+    written["ai"] = ai;
+    project.media[0] = Shared::new(serde_json::from_value(written).unwrap());
+    project
+}
+
+/// Every field of what media holds of the features of the Neural Engine that decides no pixel
+/// of it, as it is written: its transcript, its people, the class of its sound, its beats and
+/// the file that Super Scale made of it.
+fn media_ai_of_no_pixel() -> Value {
+    json!({
+        "transcript": {
+            "digest": "c".repeat(64),
+            "language": "en",
+            "engine": "whisper_turbo/1",
+            "of": "0".repeat(64),
+        },
+        "people": ["pe-0a1b2c3d"],
+        "sound": { "category": "dialogue", "model": "yamnet/1" },
+        "beats": { "digest": "d".repeat(64), "bpm": 120.0, "meter": 4, "model": "beat_this/1" },
+        "scaled": {
+            "path": "C:/projects/talk/generated/m1-x2.mov",
+            "width": 3840,
+            "height": 2160,
+            "codec": "prores",
+            "digest_of_source": "0".repeat(64),
+            "settings": "e".repeat(32),
+        },
+    })
+}
+
+/// What a clip sets of the features that decides no pixel of it, as it is written: its sound
+/// by models.
+fn clip_ai_of_sound() -> Value {
+    json!({ "sound": { "voice_isolation": { "on": true, "amount": 60.0, "strong": false } } })
+}
+
+/// A Super Scale of media as it is written: twice the size, Medium.
+fn super_scale() -> Value {
+    json!({ "factor": 2, "sharpness": 0.5, "noise": 0.5 })
+}
+
+#[test]
+fn what_the_features_find_of_media_or_set_of_the_sound_of_a_clip_changes_no_key_either_way() {
+    let before = pair(&Project::sample());
+    let fields = media_ai_of_no_pixel();
+    // Each field alone, as the one field of the `ai` of the media, and all of them.
+    for (name, field) in fields.as_object().unwrap() {
+        let mut alone = Map::new();
+        alone.insert(name.clone(), field.clone());
+        assert_eq!(pair(&with_media_ai(Value::Object(alone))), before, "{name}");
+    }
+    assert_eq!(pair(&with_media_ai(fields.clone())), before, "all of them");
+    let mut sounding = Project::sample();
+    set(c1(&mut sounding), "/ai", clip_ai_of_sound());
+    assert_eq!(pair(&sounding), before, "the sound of the clip by models");
+    // Beside what decides pixels, they change nothing either.
+    let own = pair(&with_media_ai(json!({ "super_scale": super_scale() })));
+    let mut beside = fields;
+    beside["super_scale"] = super_scale();
+    assert_eq!(pair(&with_media_ai(beside)), own, "beside a Super Scale");
+
+    // No `ai`, then one of a transcript alone, then none again: the same keys each time, made
+    // from what was made before as they are made from nothing.
+    let plain = Project::sample();
+    let transcribed = with_media_ai(json!({ "transcript": media_ai_of_no_pixel()["transcript"] }));
+    let mut memo = Memo::default();
+    for (what, project) in [
+        ("none", &plain),
+        ("a transcript alone", &transcribed),
+        ("none again", &plain),
+    ] {
+        let kept = Keys::of_memo(
+            project,
+            &project.timelines[0],
+            Engine::of_this_build(false),
+            &Outside::default(),
+            &mut memo,
+        );
+        let now = (
+            kept.clip_frame("c1", FRAME).unwrap(),
+            kept.span_frame(FRAME),
+        );
+        assert_eq!(now, before, "{what}");
+    }
+}
+
+#[test]
+fn the_super_scale_of_media_and_the_motion_of_a_clip_change_the_keys_of_its_source_side() {
+    let before = pair(&Project::sample());
+    let scaled = pair(&with_media_ai(json!({ "super_scale": super_scale() })));
+    let motion = json!({ "estimation": "speed_warp_better", "range": "large" });
+    let mut moving = Project::sample();
+    set(c1(&mut moving), "/ai", json!({ "motion": motion }));
+    let moved = pair(&moving);
+
+    for (what, now) in [("a Super Scale", scaled), ("motion", moved)] {
+        assert_ne!(now.0, before.0, "{what}: the source side");
+        assert_ne!(now.1, before.1, "{what}: the span");
+    }
+    // The sound of the clip by models beside its motion adds nothing.
+    let mut both = Project::sample();
+    let sound = clip_ai_of_sound()["sound"].clone();
+    set(
+        c1(&mut both),
+        "/ai",
+        json!({ "motion": motion, "sound": sound }),
+    );
+    assert_eq!(pair(&both), moved);
+}
+
+#[test]
+fn a_smooth_cut_and_its_settings_change_the_span_about_its_cut_as_a_transition_of_another_kind_does(
+) {
+    let dissolve = keys(&with_transition("dissolve", 10));
+    let smooth = keys(&with_transition("smooth_cut", 10));
+    let mut faster = with_transition("smooth_cut", 10);
+    let settings = json!({ "mode": "faster", "speed_warp": false });
+    faster.timelines[0].tracks[0].transitions[0].smooth =
+        Some(serde_json::from_value(settings).unwrap());
+    let faster = keys(&faster);
+
+    assert_ne!(smooth.span_frame(100), dissolve.span_frame(100));
+    assert_ne!(faster.span_frame(100), smooth.span_frame(100));
+    // Away from the cut, and on the source side of each clip, nothing changes.
+    assert_eq!(smooth.span_frame(50), dissolve.span_frame(50));
+    assert_eq!(smooth.clip_frame("c1", 95), dissolve.clip_frame("c1", 95));
+    assert_eq!(faster.clip_frame("c3", 104), dissolve.clip_frame("c3", 104));
+}
+
+/// The grade of a clip whose one corrector, `n1`, is fed by the source and gives the output, as
+/// it is written: with UltraNR of the thresholds `luma` and `chroma` in it where they are some.
+fn graded(nr: Option<(f64, f64)>) -> Value {
+    let mut node = serde_json::to_value(columbina_model::Node::corrector("n1")).unwrap();
+    if let Some((luma, chroma)) = nr {
+        node["params"]["motion"] = json!({
+            "spatial": { "mode": "ultra", "luma": luma, "chroma": chroma },
+        });
+    }
+    json!({
+        "nodes": [node],
+        "links": [
+            { "from": "source", "to": "n1", "kind": "rgb", "input": 0 },
+            { "from": "n1", "to": "output", "kind": "rgb", "input": 0 },
+        ],
+    })
+}
+
+#[test]
+fn ultra_nr_on_the_node_that_the_source_goes_into_is_in_the_key_of_the_source_side_and_the_rest_of_the_grade_is_not(
+) {
+    let with = |nr: Option<(f64, f64)>| {
+        let mut project = Project::sample();
+        set(c1(&mut project), "/grade", graded(nr));
+        pair(&project)
+    };
+    let before = pair(&Project::sample());
+    let plain = with(None);
+    let denoised = with(Some((30.0, 30.0)));
+    let more = with(Some((60.0, 60.0)));
+
+    // A corrector that changes nothing is a grade as any other: of the span alone.
+    assert_eq!(plain.0, before.0);
+    assert_ne!(plain.1, before.1);
+    // UltraNR is done to the source.
+    assert_ne!(denoised.0, plain.0);
+    assert_ne!(denoised.1, plain.1);
+    // Both are drawn through an intermediate picture of their source (RC16): what tells them
+    // apart is UltraNR as it is written.
+    assert_ne!(more.0, denoised.0);
+}
+
+#[test]
+fn a_larger_timeline_that_shows_the_media_changes_the_factor_of_auto_and_so_the_keys_of_its_clips()
+{
+    // Output Scaling's Super Scale on Auto: of the largest timeline that shows `m1`, 1920 by
+    // 1080, the least factor at which `m1` fills it, where `m1` is at most half its size.
+    let mut auto = Project::sample();
+    auto.ai = serde_json::from_value(json!({
+        "output_super_scale": { "mode": "auto", "sharpness": 0.5, "noise": 0.5 },
+    }))
+    .unwrap();
+    let mut larger = auto.clone();
+    let mut uhd = Timeline::new("t2", "UHD", Rate { num: 25, den: 1 });
+    uhd.width = 3840;
+    uhd.height = 2160;
+    let shown = Clip::of_media("c9", "m1", at(0), 0, 50);
+    uhd.tracks = shared(vec![
+        Track::new("V1", TrackKind::Video).with_clips(vec![shown])
+    ]);
+    larger.timelines.push(Shared::new(uhd));
+
+    let alone = pair(&auto);
+    let beside = pair(&larger);
+
+    assert_ne!(beside.0, alone.0, "the source side");
+    assert_ne!(beside.1, alone.1, "the span");
+    // And the keys made from what was made before follow it, as those made from nothing do.
+    let mut memo = Memo::default();
+    for (what, project, expected) in [("alone", &auto, alone), ("beside", &larger, beside)] {
+        let kept = Keys::of_memo(
+            project,
+            &project.timelines[0],
+            Engine::of_this_build(false),
+            &Outside::default(),
+            &mut memo,
+        );
+        let now = (
+            kept.clip_frame("c1", FRAME).unwrap(),
+            kept.span_frame(FRAME),
+        );
+        assert_eq!(now, expected, "{what}");
+    }
+}
+
+#[test]
+fn the_frame_interpolation_and_the_super_scale_of_the_output_change_every_key_and_the_rest_of_what_the_project_holds_none(
+) {
+    let before = keys(&Project::sample());
+    let deciding = [
+        json!({ "frame_interpolation": { "motion": "speed_warp_faster" } }),
+        json!({ "frame_interpolation": { "range": "large" } }),
+        json!({ "output_super_scale": { "mode": "x2", "sharpness": 0.5, "noise": 0.5 } }),
+    ];
+    let leaving = [
+        json!({ "speakers": [{ "id": "sp-0a1b2c3d", "name": "Ana" }] }),
+        json!({ "people": [{ "id": "pe-0a1b2c3d", "name": "Ana" }] }),
+        json!({ "voices": "a".repeat(64), "faces": "b".repeat(64) }),
+        json!({ "smart_bins": [{
+            "id": "f9",
+            "name": "With Ana",
+            "rules": [{ "field": "people", "test": "is", "value": "Ana" }],
+        }] }),
+        json!({ "subtitles": { "max_line": 42 } }),
+        json!({ "speaker_detection": true }),
+        json!({ "auto_bins": { "people": true } }),
+    ];
+    let of = |ai: &Value| {
+        let mut project = Project::sample();
+        project.ai = serde_json::from_value(ai.clone()).unwrap();
+        keys(&project)
+    };
+    for ai in &deciding {
+        let now = of(ai);
+        assert_ne!(now.settings(), before.settings(), "{ai}");
+        assert_ne!(
+            now.clip_frame("c1", FRAME),
+            before.clip_frame("c1", FRAME),
+            "{ai}"
+        );
+        assert_ne!(now.span_frame(FRAME), before.span_frame(FRAME), "{ai}");
+    }
+    for ai in &leaving {
+        let now = of(ai);
+        assert_eq!(now.settings(), before.settings(), "{ai}");
+        assert_eq!(
+            now.clip_frame("c1", FRAME),
+            before.clip_frame("c1", FRAME),
+            "{ai}"
+        );
+        assert_eq!(now.span_frame(FRAME), before.span_frame(FRAME), "{ai}");
+    }
+}
+
+#[test]
+fn the_style_of_a_track_of_subtitles_and_the_category_of_a_track_of_sound_change_no_key() {
+    let before = pair(&Project::sample());
+    let mut project = Project::sample();
+    project.timelines[0].tracks[1].category = Some(serde_json::from_value(json!("music")).unwrap());
+    let mut subtitles = Track::new("S1", TrackKind::Subtitle);
+    subtitles.caption_style = Some(
+        serde_json::from_value(json!({
+            "size": 0.05,
+            "color": "#ffffffff",
+            "highlight": "#ffcc00ff",
+            "x": 0.5,
+            "y": 0.9,
+            "align": "center",
+            "animation": "karaoke",
+        }))
+        .unwrap(),
+    );
+    project.timelines[0].tracks.push(Shared::new(subtitles));
+
+    assert_eq!(pair(&project), before);
 }

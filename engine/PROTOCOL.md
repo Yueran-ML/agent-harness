@@ -3254,7 +3254,7 @@ chooses the parts and gives their values; the one edit pastes them:
 
 | edit | fields | behavior |
 |---|---|---|
-| `paste_photo_settings` | `photos: [id, ...]`, `settings: {frame?, basic?, grade?, preset?, rating?, flag?, label?, keywords?, title?, caption?}` | Paste the parts given of `settings` onto the current version of each photo, each part whole, the others as they are: for each photo a `set_grade`, a `set_version` of its `preset` and a `set_photo_frame` where they change something, and one `set_photos` of what is written of the photos that it changes, the whole one step to undo, however many photos. `photos` names one at least, each once (`out_of_range` `photos`), each there (`missing` `photo`); `settings` gives one part at least (`out_of_range` `settings`). A locked node whose settings it would change is `node_locked`, the node of the Photo tab included. Settings that a photo has already change nothing of it; where no photo changes, nothing is done (`empty` alone). |
+| `paste_photo_settings` | `photos: [id, ...]`, `settings: {frame?, basic?, grade?, preset?, raw?, rating?, flag?, label?, keywords?, title?, caption?}` | Paste the parts given of `settings` onto the current version of each photo, each part whole, the others as they are: for each photo a `set_grade`, a `set_version` of its `preset`, a `set_photo_raw` and a `set_photo_frame` where they change something, and one `set_photos` of what is written of the photos that it changes, the whole one step to undo, however many photos. `photos` names one at least, each once (`out_of_range` `photos`), each there (`missing` `photo`); `settings` gives one part at least (`out_of_range` `settings`). A locked node whose settings it would change is `node_locked`, the node of the Photo tab included. Settings that a photo has already change nothing of it; where no photo changes, nothing is done (`empty` alone). |
 
 | part | is | pasted |
 |---|---|---|
@@ -3262,14 +3262,16 @@ chooses the parts and gives their values; the one edit pastes them:
 | `basic` | sliders of the Photo tab, one at least (`settings`), each within its bounds | as `set_photo_basic` sets them; a grade with no node of the Photo tab is given one where a slider is not 0 |
 | `grade` | the nodes after the node of the Photo tab: a grade from the source to the output, with no node of the Photo tab (`photo_node`), no keys (`photo_keys`) and no tracked window (`photo_tracking`); of no node to take them away | in place of the nodes after the photo's own node of the Photo tab, which stays first, takes the picture from the source and gives it to what the source fed in `grade`. A node keeps its id where the project can take it and the photo's node of the Photo tab does not hold it; else it is given one of the engine's |
 | `preset` | the last preset applied, as a version keeps it (see Presets of the Photo page), or `null` | kept by the version as it is given, its nodes named as those of `grade` were named: its amount can be moved there where its parts are as it left them, which they are where the sliders that it sets and its nodes are pasted with it, from a photo where it was as it left it. `null` takes the version's last preset away, its sliders put back and its nodes taken away first where its parts are as it left them, as applying another preset does |
+| `raw` | how the camera raw of the current version is developed, as `set_photo_raw` takes it (`out_of_range` `raw` where it cannot be kept), or `null` | as `set_photo_raw` sets it, whole: `null`, and settings of nothing, as the file says. A photo that is not camera raw keeps them and shows nothing of them |
 | `rating`, `flag`, `label`, `keywords`, `title`, `caption` | as `set_photos` takes them | as `set_photos` sets them |
 
 A client copies the settings of the current version of a photo as they are (the desktop's
 `settingsOf`): the frame with the size of its canvas, the sliders chosen (each, 0 where there is no
 node of the Photo tab), the grade without its node of the Photo tab (`Grade::without_photo_node`), the
-last preset where it is as it left it and its sliders and nodes are chosen too, and what is written of
-the photo. Reset Settings pastes the whole picture (`crop` `null`, no turn, flip or angle), the sliders
-chosen at 0, a grade of no node, `preset` `null`, no rating, flag or label, and no keywords, title or
+last preset where it is as it left it and its sliders and nodes are chosen too, how its camera raw is
+developed (`null` where the version sets nothing), and what is written of the photo. Reset Settings
+pastes the whole picture (`crop` `null`, no turn, flip or angle), the sliders chosen at 0, a grade of
+no node, `preset` `null`, `raw` `null`, no rating, flag or label, and no keywords, title or
 caption.
 
 ### Refusals

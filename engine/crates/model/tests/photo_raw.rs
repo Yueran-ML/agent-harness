@@ -2,8 +2,11 @@
 //! by the look of the version, written only where something is set, taken back by its inverse,
 //! refused where it cannot be kept, and copied with the look.
 
+use columbina_model::photo_settings::Settings;
 use columbina_model::raw::{CameraRaw, RawValue, MOST_SETTINGS};
-use columbina_model::{apply, apply_done, Look, Media, Op, OpError, Photo, Project};
+use columbina_model::{
+    apply, apply_done, expand, Edit, EditError, Look, Media, Op, OpError, Photo, Project,
+};
 
 /// Settings of the pairs given.
 fn settings(pairs: &[(&str, RawValue)]) -> CameraRaw {
@@ -216,4 +219,47 @@ fn the_operation_is_read_as_a_client_writes_it_and_its_settings_must_be_written(
         serde_json::json!({"op": "set_photo_raw", "photo": "p6"})
     )
     .is_err());
+}
+
+#[test]
+fn paste_photo_settings_pastes_how_the_raw_is_developed_whole_and_null_takes_it_away() {
+    let mut project = studio();
+    let mut other = Photo::new("p7", "m5");
+    other.versions[0].raw = Some(settings(&[("tint", RawValue::Number(5.0))]));
+    project.photos.push(other.into());
+    let paste = |raw: Option<CameraRaw>| Edit::PastePhotoSettings {
+        photos: vec!["p6".into(), "p7".into()],
+        settings: Box::new(Settings {
+            raw: Some(raw),
+            ..Settings::default()
+        }),
+    };
+    let pasted = expand(&mut project, paste(Some(warm()))).unwrap();
+    let on_p7 = |raw: Option<CameraRaw>| Op::SetPhotoRaw {
+        photo: "p7".into(),
+        raw,
+    };
+    assert_eq!(pasted.done, [set_raw(Some(warm())), on_p7(Some(warm()))]);
+    assert_eq!(
+        pasted.inverse,
+        [
+            set_raw(None),
+            on_p7(Some(settings(&[("tint", RawValue::Number(5.0))])))
+        ]
+    );
+    assert_eq!(raw_of(&project, 0), Some(warm()));
+    // What the photos have already changes nothing.
+    let again = expand(&mut project, paste(Some(warm()))).unwrap();
+    assert_eq!(again.done, [] as [Op; 0]);
+    // `null`, and settings of nothing, develop them as their files say.
+    let none = expand(&mut project, paste(Some(CameraRaw::default()))).unwrap();
+    assert_eq!(none.done, [set_raw(None), on_p7(None)]);
+    // Settings that cannot be kept are refused, and nothing is changed.
+    let before = project.clone();
+    let broken = settings(&[("exposure", RawValue::Number(f64::NAN))]);
+    assert_eq!(
+        expand(&mut project, paste(Some(broken))).map(|_| ()),
+        Err(EditError::Op(OpError::OutOfRange { what: "raw" }))
+    );
+    assert_eq!(project, before);
 }

@@ -74,13 +74,25 @@ describe('what is copied of a photo', () => {
     expect(settings.grade!.links).toContainEqual({ from: 'source', to: 'n4', kind: 'rgb', input: 0 });
     expect(settings.preset).toBe(PRESET);
     expect([settings.rating, settings.flag, settings.label, settings.keywords, settings.title, settings.caption]).toEqual([4, 'pick', 'teal', ['Lake'], 'Geneva', '']);
-    // What Lightroom chooses at first: the look alone.
-    expect(Object.keys(settingsOf(photo(), null, defaultParts()))).toEqual(['basic', 'grade', 'preset']);
+    // What Lightroom chooses at first: the look alone, with the developing of its camera raw (none set: as its file says).
+    expect(Object.keys(settingsOf(photo(), null, defaultParts()))).toEqual(['basic', 'grade', 'preset', 'raw']);
+    expect(settingsOf(photo(), null, defaultParts()).raw).toBeNull();
     // Two sliders, and no frame where the size of a cropped picture is not known.
     const some = settingsOf(photo(), null, { ...everyPart(false), sliders: ['saturation', 'tint'], frame: true });
     expect(some).toEqual({ basic: { tint: 0, saturation: 0 } });
     expect(settingsGiven(some)).toBe(true);
     expect(settingsGiven(settingsOf(photo(), null, everyPart(false)))).toBe(false);
+  });
+
+  it('copies how the camera raw of the current version is developed, whole, and a copy of it', () => {
+    const made = photo();
+    const raw = { white_balance: 'custom', temperature: 4300, exposure: 1 };
+    const developed: Photo = { ...made, versions: [{ ...made.versions[0], raw }] };
+    const settings = settingsOf(developed, null, { ...everyPart(false), raw: true });
+    expect(settings).toEqual({ raw });
+    expect(settings.raw).not.toBe(raw);
+    expect(settingsOf(developed, null, { ...everyPart(false), grade: true })).not.toHaveProperty('raw');
+    expect(resetSettings({ ...everyPart(false), raw: true })).toEqual({ raw: null });
   });
 
   it('lets the last preset come only where it is as it left it, with the sliders that it set and its nodes', () => {
@@ -104,7 +116,7 @@ describe('what is copied of a photo', () => {
   it('resets each part chosen to what a photo that nobody touched has', () => {
     expect(resetSettings(everyPart(true))).toEqual({
       frame: { crop: null, angle: 0, turns: 0, flip_horizontal: false, flip_vertical: false },
-      basic: Object.fromEntries(ALL_SLIDERS.map(slider => [slider, 0])), grade: emptyGrade(), preset: null,
+      basic: Object.fromEntries(ALL_SLIDERS.map(slider => [slider, 0])), grade: emptyGrade(), preset: null, raw: null,
       rating: 0, flag: 'none', label: null, keywords: [], title: '', caption: '',
     });
     expect(resetSettings({ ...everyPart(false), sliders: ['exposure'], label: true })).toEqual({ basic: { exposure: 0 }, label: null });

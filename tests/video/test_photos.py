@@ -454,6 +454,11 @@ def test_the_settings_of_a_photo_are_copied_pasted_and_reset_as_the_protocol_say
         ],
     }
     assert copied["preset"]["preset"] == "builtin:film_warm"
+    # A version that sets nothing of its camera raw is copied as none, as its file says.
+    assert copied["raw"] is None
+    developed = {**photo, "versions": [{**photo["versions"][0], "raw": {"exposure": 1.0}}]}
+    assert edits.photo_settings(developed, parts=["raw"]) == {"raw": {"exposure": 1.0}}
+    assert edits.reset_photo_settings(["raw"]) == {"raw": None}
     assert (copied["rating"], copied["flag"], copied["label"]) == (4, "pick", "teal")
     assert (copied["keywords"], copied["title"], copied["caption"]) == (["Lake"], "Geneva", "")
     # The look alone, of two sliders.

@@ -699,6 +699,8 @@ export interface PastedSettings {
   basic?: Partial<PhotoBasic>;
   grade?: Grade;
   preset?: AppliedPreset | null;
+  /** How its camera raw is developed, whole (`set_photo_raw`); `null` for as its file says. */
+  raw?: CameraRaw | null;
   rating?: number;
   flag?: PhotoFlag;
   label?: PhotoLabel | null;

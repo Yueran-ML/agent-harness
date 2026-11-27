@@ -1072,10 +1072,11 @@ pub enum Edit {
     /// Paste settings of a photo onto photos, as Lightroom's Paste Settings and Sync Settings
     /// and `DaVinci Resolve`'s Paste Attributes do (see [`crate::photo_settings`]): onto the
     /// current version of each, the parts given of its frame, its sliders of the Photo tab, its
-    /// nodes after the node of the Photo tab and its last preset, and its rating, flag, label,
-    /// keywords, title and caption. Reset Settings pastes those of a photo that nobody touched.
-    /// Each photo is a `set_grade`, a `set_version` and a `set_photo_frame` where they change
-    /// something, and what is written of them all one `set_photos`, all one step.
+    /// nodes after the node of the Photo tab, its last preset and how its camera raw is developed,
+    /// and its rating, flag, label, keywords, title and caption. Reset Settings pastes those of a
+    /// photo that nobody touched. Each photo is a `set_grade`, a `set_version`, a `set_photo_raw`
+    /// and a `set_photo_frame` where they change something, and what is written of them all one
+    /// `set_photos`, all one step.
     PastePhotoSettings {
         /// The photos, one at least, each once.
         photos: Vec<Id>,

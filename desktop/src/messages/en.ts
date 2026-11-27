@@ -1014,6 +1014,7 @@ export const en = {
           copyConfirm: 'Copy', syncConfirm: 'Sync', resetConfirm: 'Reset', checkAll: 'Check all', checkNone: 'Check none',
           frame: 'Frame', frameParts: 'Crop, rotation and straightening', sliders: 'Photo tab', allSliders: 'All sliders',
           grade: 'Color page', gradeParts: 'Nodes after the Photo tab', preset: 'Last preset', written: 'Metadata',
+          raw: 'Raw', rawParts: 'Settings of the Raw tab',
           rating: 'Rating', flag: 'Flag', label: 'Label', keywords: 'Keywords', title: 'Title', caption: 'Caption',
         },
         /** The export of photos: its dialog, and how it goes. */

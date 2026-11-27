@@ -876,6 +876,7 @@ export const zhCN: Messages = {
           copyConfirm: '复制', syncConfirm: '同步', resetConfirm: '重置', checkAll: '全选', checkNone: '全不选',
           frame: '构图', frameParts: '裁剪、旋转和拉直', sliders: '照片页签', allSliders: '所有滑块',
           grade: '调色页', gradeParts: '照片页签之后的节点', preset: '最近套用的预设', written: '元数据',
+          raw: 'RAW 设置', rawParts: 'RAW 设置页签的设置',
           rating: '星级', flag: '旗标', label: '色标', keywords: '关键词', title: '标题', caption: '说明',
         },
         export: {

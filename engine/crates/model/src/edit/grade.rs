@@ -19,6 +19,7 @@ use crate::ops::{
 use crate::photo_preset::{self, AppliedPreset, Preset};
 use crate::photo_settings::{self, Settings as PhotoSettings};
 use crate::project::{Id, Project};
+use crate::raw::CameraRaw;
 
 /// The operations that an edit has been worked out into so far.
 #[derive(Default)]
@@ -595,10 +596,10 @@ pub(super) fn set_photo_preset_amount(
 
 /// Paste `settings` onto the current version of each of `photos` (see
 /// [`crate::photo_settings`]): its frame, sliders of the Photo tab, the nodes after the node of the
-/// Photo tab, the last preset applied, and what is written of it, each part that is given. Each
-/// photo is a `set_grade`, a `set_version` and a `set_photo_frame` where they change something,
-/// and the rating, flag, label, keywords, title and caption of all of them one `set_photos`, all
-/// one step.
+/// Photo tab, the last preset applied, how its camera raw is developed, and what is written of it,
+/// each part that is given. Each photo is a `set_grade`, a `set_version`, a `set_photo_raw` and a
+/// `set_photo_frame` where they change something, and the rating, flag, label, keywords, title and
+/// caption of all of them one `set_photos`, all one step.
 pub(super) fn paste_photo_settings(
     project: &mut Project,
     photos: &[Id],
@@ -696,6 +697,9 @@ fn paste_onto(
         };
         steps.apply(project, set)?;
     }
+    if let Some(given) = &settings.raw {
+        paste_raw(project, steps, photo, given.as_ref())?;
+    }
     if let Some(copied) = &settings.frame {
         let (width, height) = picture_of_photo(project, photo)?;
         let frame = copied.on(width, height);
@@ -712,6 +716,31 @@ fn paste_onto(
             };
             steps.apply(project, set)?;
         }
+    }
+    Ok(())
+}
+
+/// Set how the current version of photo `photo` develops its camera raw to `given`, where that
+/// changes it: settings of nothing are none, as the version keeps them.
+fn paste_raw(
+    project: &mut Project,
+    steps: &mut Steps,
+    photo: &str,
+    given: Option<&CameraRaw>,
+) -> Result<(), EditError> {
+    let given = given.filter(|raw| !raw.is_empty()).cloned();
+    let had = project
+        .photos
+        .iter()
+        .find(|each| each.id == photo)
+        .and_then(|found| found.current())
+        .and_then(|look| look.raw.as_ref());
+    if had != given.as_ref() {
+        let set = Op::SetPhotoRaw {
+            photo: photo.into(),
+            raw: given,
+        };
+        steps.apply(project, set)?;
     }
     Ok(())
 }

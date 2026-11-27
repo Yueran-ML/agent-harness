@@ -925,6 +925,7 @@ export const ja: Messages = {
           copyConfirm: 'コピー', syncConfirm: '同期', resetConfirm: 'リセット', checkAll: 'すべて選択', checkNone: 'すべて解除',
           frame: '切り抜き', frameParts: '切り抜き、回転、角度補正', sliders: '写真タブ', allSliders: 'すべてのスライダー',
           grade: 'カラーページ', gradeParts: '写真タブより後のノード', preset: '最後に適用したプリセット', written: 'メタデータ',
+          raw: 'RAW 設定', rawParts: 'RAW 設定タブの設定',
           rating: 'レーティング', flag: 'フラグ', label: 'カラーラベル', keywords: 'キーワード', title: 'タイトル', caption: 'キャプション',
         },
         export: {

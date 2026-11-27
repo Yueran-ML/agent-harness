@@ -9,7 +9,7 @@ import {
 } from '../engine';
 
 /** The parts of the settings of a photo besides its sliders, in the order that the dialog shows them. */
-export const SETTING_PARTS = ['frame', 'grade', 'preset', 'rating', 'flag', 'label', 'keywords', 'title', 'caption'] as const;
+export const SETTING_PARTS = ['frame', 'grade', 'preset', 'raw', 'rating', 'flag', 'label', 'keywords', 'title', 'caption'] as const;
 export type SettingPart = (typeof SETTING_PARTS)[number];
 /** What is written of a photo, of the parts: the metadata of the dialog. */
 export const WRITTEN_PARTS: readonly SettingPart[] = ['rating', 'flag', 'label', 'keywords', 'title', 'caption'];
@@ -25,12 +25,12 @@ export const SLIDER_GROUPS: readonly { id: 'balance' | 'tone' | 'presence'; slid
 export const ALL_SLIDERS: readonly PhotoBasicSetting[] = PHOTO_BASIC.map(slider => slider.name);
 
 /**
- * What the dialogs choose at first, as Lightroom's Copy Settings does: the settings of the look (every slider, the nodes and the last
- * preset), not the crop or what is written of the photo.
+ * What the dialogs choose at first, as Lightroom's Copy Settings does: the settings of the look (every slider, the nodes, the last
+ * preset and the developing of its camera raw), not the crop or what is written of the photo.
  */
 export function defaultParts(): SettingsParts {
   return {
-    sliders: [...ALL_SLIDERS], frame: false, grade: true, preset: true,
+    sliders: [...ALL_SLIDERS], frame: false, grade: true, preset: true, raw: true,
     rating: false, flag: false, label: false, keywords: false, title: false, caption: false,
   };
 }
@@ -87,6 +87,8 @@ export function settingsOf(photo: Photo, upright: { width: number; height: numbe
   }
   if (parts.grade) settings.grade = withoutPhotoNode(look.grade);
   if (parts.preset && presetComes(photo, parts) && look.preset !== undefined) settings.preset = look.preset;
+  // How its camera raw is developed, whole: none where the version sets nothing, as its file says.
+  if (parts.raw) settings.raw = look.raw === undefined || Object.keys(look.raw).length === 0 ? null : { ...look.raw };
   if (parts.rating) settings.rating = photo.rating;
   if (parts.flag) settings.flag = photo.flag;
   if (parts.label) settings.label = photo.label;
@@ -99,7 +101,7 @@ export function settingsOf(photo: Photo, upright: { width: number; height: numbe
 /**
  * The settings of the parts chosen of a photo that nobody touched: what Reset Settings pastes. The whole picture, every slider
  * chosen at 0, no node after the node of the Photo tab, the last preset taken away (its parts put back where it is as it left
- * them), no rating, flag or label, and no keywords, title or caption.
+ * them), its camera raw developed as its file says, no rating, flag or label, and no keywords, title or caption.
  */
 export function resetSettings(parts: SettingsParts): PastedSettings {
   const settings: PastedSettings = {};
@@ -109,6 +111,7 @@ export function resetSettings(parts: SettingsParts): PastedSettings {
   }
   if (parts.grade) settings.grade = emptyGrade();
   if (parts.preset) settings.preset = null;
+  if (parts.raw) settings.raw = null;
   if (parts.rating) settings.rating = 0;
   if (parts.flag) settings.flag = 'none';
   if (parts.label) settings.label = null;

@@ -1,0 +1,256 @@
+//! The retouching held to planes made for it: colours taken into `OKLab` and back, and the
+//! filters on constants, spots, ramps and steps.
+//!
+//! None of these has run yet: they were written without a build (2026-11-27).
+
+#![allow(
+    clippy::float_cmp,
+    reason = "samples that are to stay as they were are compared to the bit"
+)]
+
+use super::*;
+
+// ---------------------------------------------------------------------------------------------
+// The bounds of this file. Those marked GUESS were written without the tests having run.
+// ---------------------------------------------------------------------------------------------
+
+/// How far a colour may come back from `OKLab` (the brief's bound).
+const ROUND_TRIP: f32 = 1e-5;
+
+/// How far white may be from L = 1, a = b = 0 (M2 as published gives 4e-8).
+const WHITE: f32 = 1e-6;
+
+/// How far a blurred or resampled constant may be from the constant. GUESS.
+const CONSTANT: f32 = 1e-5;
+
+/// How far the sum of a blurred spot may be from the spot's, as a share of it. GUESS.
+const SUM: f32 = 1e-4;
+
+/// How far the guided filter under a constant guide may be from the box mean of the box means.
+/// GUESS.
+const GUIDED: f32 = 1e-4;
+
+/// How far the guided filter of a step by itself may be from the step. GUESS.
+const STEP: f32 = 0.05;
+
+/// How far a ramp resampled bicubically may be from the ramp, inside. GUESS.
+const RAMP: f32 = 1e-4;
+
+// ---------------------------------------------------------------------------------------------
+// Helpers
+// ---------------------------------------------------------------------------------------------
+
+/// A small generator of numbers, the same on every run.
+struct Rng(u64);
+
+impl Rng {
+    fn next(&mut self) -> u64 {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+        self.0
+    }
+
+    /// A number of 0..1.
+    fn unit(&mut self) -> f32 {
+        (self.next() >> 40) as f32 / (1_u64 << 24) as f32
+    }
+
+    fn range(&mut self, low: f32, high: f32) -> f32 {
+        low + (high - low) * self.unit()
+    }
+}
+
+/// A plane of `width × height` whose sample (x, y) is `at(x, y)`, made row after row.
+fn plane<T>(width: u32, height: u32, mut at: impl FnMut(u32, u32) -> T) -> Plane<T> {
+    let data = (0..height)
+        .flat_map(|y| (0..width).map(move |x| (x, y)))
+        .map(|(x, y)| at(x, y))
+        .collect();
+    Plane {
+        width,
+        height,
+        data,
+    }
+}
+
+/// The largest difference of two planes of one size, sample by sample.
+fn largest_difference(a: &Plane<f32>, b: &Plane<f32>) -> f32 {
+    a.data
+        .iter()
+        .zip(&b.data)
+        .map(|(x, y)| (x - y).abs())
+        .fold(0.0, f32::max)
+}
+
+/// The colour of a premultiplied pixel with its alpha taken out.
+fn straight(pixel: [f32; 4]) -> [f32; 3] {
+    [
+        pixel[0] / pixel[3],
+        pixel[1] / pixel[3],
+        pixel[2] / pixel[3],
+    ]
+}
+
+// ---------------------------------------------------------------------------------------------
+// OKLab
+// ---------------------------------------------------------------------------------------------
+
+#[test]
+fn oklab_takes_linear_rec2020_there_and_back_within_a_hundred_thousandth() {
+    let mut rng = Rng(0x9E37_79B9_7F4A_7C15);
+    for _ in 0..10_000 {
+        let rgb = [
+            rng.range(-0.2, 2.0),
+            rng.range(-0.2, 2.0),
+            rng.range(-0.2, 2.0),
+        ];
+        let back = oklab::to_linear_2020(oklab::from_linear_2020(rgb));
+        for (a, b) in rgb.iter().zip(back) {
+            assert!((a - b).abs() < ROUND_TRIP, "{rgb:?} came back as {back:?}");
+        }
+    }
+}
+
+#[test]
+fn white_is_a_lightness_of_one_without_colour_and_black_is_nothing() {
+    let [l, a, b] = oklab::from_linear_2020([1.0, 1.0, 1.0]);
+    assert!((l - 1.0).abs() < WHITE, "{l}");
+    assert!(a.abs() < WHITE && b.abs() < WHITE, "{a} {b}");
+    assert_eq!(oklab::from_linear_2020([0.0; 3]), [0.0; 3]);
+}
+
+#[test]
+fn grey_has_no_chroma_and_the_red_of_rec2020_has_much() {
+    assert!(oklab::chroma(oklab::from_linear_2020([0.18; 3])) < WHITE);
+    assert!(oklab::chroma(oklab::from_linear_2020([1.0, 0.0, 0.0])) > 0.3);
+}
+
+#[test]
+fn a_premultiplied_plane_is_put_back_only_where_its_oklab_changed() {
+    let rgba = plane(4, 1, |x, _| {
+        let alpha = 0.25 * x as f32;
+        [0.3 * alpha, 0.5 * alpha, 0.1 * alpha, alpha]
+    });
+    let before = oklab::of_premultiplied(&rgba);
+    assert_eq!(before.data[0], [0.0; 3], "no alpha is black");
+    let mut after = before.clone();
+    after.data[2][0] += 0.1;
+    let mut out = rgba.clone();
+    oklab::put_into(&mut out, &before, &after);
+    assert_eq!(out.data[1], rgba.data[1]);
+    assert_eq!(out.data[3], rgba.data[3]);
+    assert_eq!(out.data[2][3], rgba.data[2][3], "the alpha is kept");
+    let lighter = oklab::from_linear_2020(straight(out.data[2]));
+    assert!(lighter[0] > before.data[2][0] + 0.09);
+}
+
+// ---------------------------------------------------------------------------------------------
+// Filters
+// ---------------------------------------------------------------------------------------------
+
+#[test]
+fn a_gaussian_of_a_constant_is_that_constant_by_its_weights_and_by_box_means() {
+    let constant = plane(37, 23, |_, _| 0.37_f32);
+    for sigma in [0.6, 3.0, 8.0, 20.0] {
+        let blurred = filter::gaussian(&constant, sigma);
+        assert_eq!((blurred.width, blurred.height), (37, 23));
+        assert!(
+            largest_difference(&blurred, &constant) < CONSTANT,
+            "σ {sigma}"
+        );
+    }
+    let colour = [0.1_f32, 0.5, 2.0, 1.0];
+    let rgba = plane(19, 31, |_, _| colour);
+    for sigma in [2.5, 12.0] {
+        let blurred = filter::gaussian_rgba(&rgba, sigma);
+        for pixel in &blurred.data {
+            for (got, want) in pixel.iter().zip(colour) {
+                assert!((got - want).abs() < CONSTANT, "σ {sigma}");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_gaussian_keeps_the_sum_of_spots_that_do_not_reach_the_edges() {
+    let mut spots = plane(96, 96, |_, _| 0.0_f32);
+    spots.data[48 * 96 + 48] = 1.0;
+    spots.data[50 * 96 + 45] = 0.5;
+    for sigma in [1.5, 6.0, 11.0] {
+        let blurred = filter::gaussian(&spots, sigma);
+        let sum: f32 = blurred.data.iter().sum();
+        assert!((sum - 1.5).abs() < SUM * 1.5, "σ {sigma}: {sum}");
+    }
+}
+
+#[test]
+fn a_gaussian_reads_as_far_as_its_reach_and_no_farther() {
+    for sigma in [2.0_f32, 7.5, 9.0, 30.0] {
+        let reach = filter::gaussian_reach(sigma) as usize;
+        let side = 2 * reach + 21;
+        let centre = side / 2;
+        let mut spot = plane(side as u32, 1, |_, _| 0.0_f32);
+        spot.data[centre] = 1.0;
+        let blurred = filter::gaussian(&spot, sigma);
+        assert!(blurred.data[centre + reach] > 0.0, "σ {sigma}");
+        assert_eq!(blurred.data[centre + reach + 1], 0.0, "σ {sigma}");
+        assert_eq!(blurred.data[centre - reach - 1], 0.0, "σ {sigma}");
+    }
+}
+
+#[test]
+fn a_box_mean_is_the_mean_of_its_window_cut_to_the_plane() {
+    let ramp = plane(9, 7, |x, y| (x + 10 * y) as f32);
+    let mean = filter::box_mean(&ramp, 1);
+    assert!(
+        (mean.data[3 * 9 + 4] - 34.0).abs() < 1e-5,
+        "a ramp's mean is its middle"
+    );
+    assert!(
+        (mean.data[0] - 5.5).abs() < 1e-5,
+        "the corner's window holds four"
+    );
+    assert_eq!(filter::box_mean(&ramp, 0), ramp);
+}
+
+#[test]
+fn the_guided_filter_under_a_constant_guide_is_the_box_mean_of_box_means() {
+    let mut rng = Rng(7);
+    let input = plane(40, 30, |_, _| rng.unit());
+    let guide = plane(40, 30, |_, _| 0.4_f32);
+    let filtered = filter::guided(&guide, &input, 3, 1e-3);
+    let means = filter::box_mean(&filter::box_mean(&input, 3), 3);
+    assert!(largest_difference(&filtered, &means) < GUIDED);
+}
+
+#[test]
+fn the_guided_filter_of_a_step_by_itself_keeps_the_step() {
+    let step = plane(40, 12, |x, _| if x < 20 { 0.0 } else { 1.0 });
+    let filtered = filter::guided(&step, &step, 3, 1e-4);
+    assert!(largest_difference(&filtered, &step) < STEP);
+}
+
+#[test]
+fn bicubic_keeps_a_constant_and_a_ramp_and_makes_the_size_asked() {
+    let colour = [0.2_f32, 0.4, 1.5, 1.0];
+    let constant = plane(13, 9, |_, _| colour);
+    for (width, height) in [(26, 18), (5, 4), (13, 9), (40, 3)] {
+        let out = filter::bicubic(&constant, width, height);
+        assert_eq!(
+            (out.width, out.height, out.data.len()),
+            (width, height, (width * height) as usize)
+        );
+        for pixel in &out.data {
+            for (got, want) in pixel.iter().zip(colour) {
+                assert!((got - want).abs() < CONSTANT, "{width}×{height}");
+            }
+        }
+    }
+    let ramp = plane(16, 4, |x, _| x as f32);
+    let doubled = filter::resample(&ramp, 32, 4);
+    for (i, &got) in doubled.data.iter().enumerate().take(28).skip(4) {
+        let want = (i as f32 + 0.5) / 2.0 - 0.5;
+        assert!((got - want).abs() < RAMP, "sample {i}: {got} for {want}");
+    }
+}

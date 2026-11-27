@@ -23,6 +23,7 @@ An object written here may be given to :meth:`columbina.video.engine.Engine.appl
 as one transaction.
 """
 
+import copy
 import enum
 import itertools
 from collections.abc import Iterable, Mapping, Sequence
@@ -2664,6 +2665,10 @@ PHOTO_SETTING_PARTS: Final[tuple[str, ...]] = (
     "grade",
     "preset",
     "raw",
+    "lens",
+    "effects",
+    "beauty",
+    "reshape",
     "rating",
     "flag",
     "label",
@@ -2675,6 +2680,26 @@ PHOTO_SETTING_PARTS: Final[tuple[str, ...]] = (
 dialog of Copy Settings (PROTOCOL.md, "Copying the settings of photos")."""
 
 _LOOK_PARTS: Final = ("basic", "grade", "preset")
+
+_BEAUTY_OWN: Final = ("kind", "analysis", "faces", "spots", "rejected")
+"""What copied settings leave out of a beauty layer's content: its kind, and what is of its own
+picture (its analysis, its faces, its spots and those taken away)."""
+
+_RESHAPE_OWN: Final = ("kind", "analysis", "faces", "band", "person")
+"""What copied settings leave out of a reshape layer's content: its kind, and what is of its own
+picture (its analysis, its faces, the band of its legs and its person)."""
+
+
+def _layer_settings(
+    look: Mapping[str, Any], kind: str, own: Sequence[str]
+) -> dict[str, Any] | None:
+    """The settings of the layer of ``kind`` of ``look`` without ``own``; none where it has none."""
+    layers: Sequence[Mapping[str, Any]] = look.get("layers") or []
+    for layer in layers:
+        content: Mapping[str, Any] = layer["content"]
+        if content.get("kind") == kind:
+            return {key: copy.deepcopy(value) for key, value in content.items() if key not in own}
+    return None
 
 
 def _parts(parts: Iterable[str]) -> list[str]:
@@ -2747,7 +2772,11 @@ def photo_settings(
     of the Photo tab; ``preset`` the last preset applied to it, where there is one, which can be
     moved where it is pasted where it was as it left it and its sliders and its nodes are pasted
     with it; ``raw`` how its camera raw is developed (none where the version sets nothing, as its
-    file says); and what is written of it. :func:`paste_photo_settings` pastes them.
+    file says); ``lens`` and ``effects`` its lens corrections and its effects, whole (none where
+    it has none); ``beauty`` and ``reshape`` the settings of its beauty and its reshape layer,
+    without what is of its own picture (none where it has none; the reshaping is a deformation,
+    copied only where it is named); and what is written of it. :func:`paste_photo_settings` pastes
+    them.
 
     Raises:
         ValueError: A part or a slider is not one, or the photo has a crop and no ``upright``.
@@ -2780,6 +2809,13 @@ def photo_settings(
         settings["preset"] = dict(look["preset"])
     if "raw" in chosen:
         settings["raw"] = dict(look["raw"]) if look.get("raw") else None
+    for part in ("lens", "effects"):
+        if part in chosen:
+            settings[part] = copy.deepcopy(look[part]) if look.get(part) is not None else None
+    if "beauty" in chosen:
+        settings["beauty"] = _layer_settings(look, "beauty", _BEAUTY_OWN)
+    if "reshape" in chosen:
+        settings["reshape"] = _layer_settings(look, "reshape", _RESHAPE_OWN)
     for part in ("rating", "flag", "label"):
         if part in chosen:
             settings[part] = photo.get(part)
@@ -2798,7 +2834,8 @@ def reset_photo_settings(
 
     They are the whole picture, the sliders named (every one where ``sliders`` is none) at 0, no
     node after the node of the Photo tab, the last preset taken away, the camera raw developed as
-    its file says, and no rating, flag, label, keywords, title or caption.
+    its file says, no lens corrections, effects, beauty layer or reshape layer, and no rating,
+    flag, label, keywords, title or caption.
 
     Raises:
         ValueError: A part or a slider is not one.
@@ -2813,6 +2850,10 @@ def reset_photo_settings(
         },
         "preset": None,
         "raw": None,
+        "lens": None,
+        "effects": None,
+        "beauty": None,
+        "reshape": None,
         "rating": 0,
         "flag": "none",
         "label": None,

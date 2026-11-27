@@ -22,6 +22,31 @@ const entries = {
     '锐化和减少杂色在调色之前进行，暗角和颗粒在调色之后进行。',
     'シャープとノイズ軽減はグレードの前に、周辺光量補正と粒子はグレードの後に適用されます。',
   ],
+  // The sliders of the tab, as Lightroom's Detail and Effects panels name them, and what the settings of the photo copy of them.
+  'Luminance': ['明亮度', '輝度'],
+  'Contrast': ['对比度', 'コントラスト'],
+  'Color': ['颜色', 'カラー'],
+  'Smoothness': ['平滑度', '滑らかさ'],
+  'Style': ['样式', 'スタイル'],
+  'Highlight Priority': ['高光优先', 'ハイライト優先'],
+  'Color Priority': ['颜色优先', 'カラー優先'],
+  'Paint Overlay': ['绘画叠加', 'ペイントオーバーレイ'],
+  'Midpoint': ['中点', '中心点'],
+  'Roundness': ['圆度', '丸み'],
+  'Feather': ['羽化', 'ぼかし'],
+  'Highlights': ['高光', 'ハイライト'],
+  'Size': ['大小', 'サイズ'],
+  'Roughness': ['粗糙度', '粗さ'],
+  'Not set': ['未设置', '未設定'],
+  'Sharpening, noise reduction, vignetting and grain': ['锐化、减少杂色、暗角和颗粒', 'シャープ、ノイズ軽減、周辺光量補正、粒子'],
+  'A group that is not set shows the values that it starts from, and the first change of one of its sliders sets it.': [
+    '未设置的组显示它的初始值，第一次调整其中的滑块时才会设置它。',
+    '設定されていないグループには初期値が表示され、そのスライダーを初めて動かしたときに設定されます。',
+  ],
+  'Drag a slider, with Shift held for finer steps, or use the arrow keys. Double-click a slider or its name to set it back to where it starts.': [
+    '拖动滑块（按住 Shift 可微调），或使用方向键。双击滑块或其名称可恢复初始值。',
+    'スライダーをドラッグするか（Shift キーを押すと細かく調整できます）、矢印キーを使ってください。スライダーまたはその名前をダブルクリックすると初期値に戻ります。',
+  ],
 } as const;
 
 export type PhotoEffectsText = keyof typeof entries;

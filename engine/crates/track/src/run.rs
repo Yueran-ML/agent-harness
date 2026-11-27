@@ -8,11 +8,16 @@ use serde::{Deserialize, Serialize};
 use crate::cloud::{CloudOptions, CloudTracker};
 use crate::data::TrackData;
 use crate::image::Luma;
+use crate::intelli::{Coarse, IntelliTracker};
 use crate::linalg::{Mat3, Point};
 use crate::motion::{Components, Motion};
 use crate::point::{PointOptions, PointTracker};
 use crate::region::Region;
 use crate::{Step, TrackError};
+
+/// Where a model puts the crosshairs of IntelliTrack at a frame, given where they were: what
+/// [`run_intelli`] is given, and none for a track of another tracker.
+type CoarseOf<'a> = dyn FnMut(i64, &[[f64; 2]]) -> Option<Vec<Coarse>> + 'a;
 
 /// Which way a track goes (pp. 3231, 3236).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -31,7 +36,7 @@ pub enum Direction {
     OneReverse,
 }
 
-/// Which tracker a track uses (p. 3234). `IntelliTrack` is not offered.
+/// Which tracker a track uses (p. 3234).
 #[derive(Clone, Debug, PartialEq)]
 pub enum Tracker {
     /// The cloud tracker, the default.
@@ -41,6 +46,15 @@ pub enum Tracker {
         /// The crosshairs, in pixels of the frame.
         points: Vec<Point>,
         /// Its settings.
+        options: PointOptions,
+    },
+    /// IntelliTrack: the crosshairs of the point tracker, each placed at each frame where a model
+    /// puts it ([`run_intelli`]); tracked by [`run`] or [`run_watching`], which have no model,
+    /// they are the point tracker's.
+    Intelli {
+        /// The crosshairs, in pixels of the frame.
+        points: Vec<Point>,
+        /// The settings of their windows, as the point tracker's.
         options: PointOptions,
     },
 }
@@ -116,6 +130,44 @@ pub fn run_watching(
     stop: &AtomicBool,
     progress: &mut dyn FnMut(i64, &Step, &TrackData),
 ) -> Result<Report, TrackError> {
+    run_ways(job, data, frames, None, stop, progress)
+}
+
+/// As [`run_watching`], for [`Tracker::Intelli`]: each frame's crosshairs placed where `coarse`
+/// puts them, and refined by the point tracker's pyramidal Lucas–Kanade within
+/// [`NEAR`](crate::intelli::NEAR) pixels of there (see [`crate::intelli`]); a crosshair hidden
+/// keeps no place at the frame (the curves bridge a frame at which none is found), and is found
+/// again where `coarse` sees it.
+///
+/// `coarse` is asked first at the frame that each way of the track starts from, with the
+/// crosshairs there (its answer there is not used: the model starts from them), then at each
+/// frame of the way in turn, with where each crosshair was at the frame before (where it was not
+/// found there, where the model last put it). It gives a place for each crosshair, in pixels of
+/// the frames, or none where it cannot say: each crosshair is then followed from the frame before
+/// by Lucas–Kanade alone. A job of another tracker is tracked as [`run_watching`] tracks it.
+///
+/// # Errors
+/// As [`run`].
+pub fn run_intelli(
+    job: &Job,
+    data: &mut TrackData,
+    frames: &mut dyn FnMut(i64) -> Option<Luma>,
+    coarse: &mut dyn FnMut(i64, &[[f64; 2]]) -> Option<Vec<Coarse>>,
+    stop: &AtomicBool,
+    progress: &mut dyn FnMut(i64, &Step, &TrackData),
+) -> Result<Report, TrackError> {
+    run_ways(job, data, frames, Some(coarse), stop, progress)
+}
+
+/// The ways of a track, as [`run_watching`] and [`run_intelli`] make them.
+fn run_ways(
+    job: &Job,
+    data: &mut TrackData,
+    frames: &mut dyn FnMut(i64) -> Option<Luma>,
+    mut coarse: Option<&mut CoarseOf<'_>>,
+    stop: &AtomicBool,
+    progress: &mut dyn FnMut(i64, &Step, &TrackData),
+) -> Result<Report, TrackError> {
     if job.start < job.first || job.start > job.last {
         return Err(TrackError::OutOfRange {
             start: job.start,
@@ -134,7 +186,18 @@ pub fn run_watching(
     let mut report = Report::default();
     let mut busy = 0.0;
     for &(way, most) in legs {
-        busy += leg(job, data, way, most, frames, stop, progress, &mut report)?;
+        let ask = coarse.as_deref_mut();
+        busy += leg(
+            job,
+            data,
+            way,
+            most,
+            frames,
+            ask,
+            stop,
+            progress,
+            &mut report,
+        )?;
         if report.stopped {
             break;
         }
@@ -147,16 +210,34 @@ pub fn run_watching(
     Ok(report)
 }
 
-/// Either tracker, stepped alike.
+/// Any tracker, stepped alike.
 enum Running {
     Cloud(CloudTracker),
     Point(PointTracker),
+    Intelli(IntelliTracker),
+}
+
+/// The paths of the crosshairs at `points` begun in `data` at `start`.
+fn begin_paths(data: &mut TrackData, start: i64, points: &[Point]) {
+    data.set_point_count(points.len());
+    for (i, &p) in points.iter().enumerate() {
+        data.set_point(i, start, Some(p));
+    }
+}
+
+/// Where each crosshair is at `frame`, as a step of the point tracker or IntelliTrack found it,
+/// written into its path (one lost or hidden taken off that frame).
+fn write_points(data: &mut TrackData, frame: i64, points: &[Option<Point>]) {
+    for (i, p) in points.iter().enumerate() {
+        data.set_point(i, frame, *p);
+    }
 }
 
 /// One way of a track; the milliseconds spent tracking.
 #[allow(
     clippy::too_many_arguments,
-    reason = "the parts of a track, passed on from run"
+    clippy::too_many_lines,
+    reason = "the parts of a track, passed on from run, and each tracker's step"
 )]
 fn leg(
     job: &Job,
@@ -164,6 +245,7 @@ fn leg(
     way: i64,
     most: Option<usize>,
     frames: &mut dyn FnMut(i64) -> Option<Luma>,
+    mut coarse: Option<&mut CoarseOf<'_>>,
     stop: &AtomicBool,
     progress: &mut dyn FnMut(i64, &Step, &TrackData),
     report: &mut Report,
@@ -182,14 +264,21 @@ fn leg(
             job.region.clone(),
             options.clone(),
         )?),
-        Tracker::Point { points, options } => {
-            data.set_point_count(points.len());
-            for (i, &p) in points.iter().enumerate() {
-                data.set_point(i, job.start, Some(p));
-            }
+        Tracker::Intelli { points, options } if coarse.is_some() => {
+            begin_paths(data, job.start, points);
+            Running::Intelli(IntelliTracker::new(&first, points, options.clone())?)
+        }
+        // Without a model, the crosshairs of IntelliTrack are the point tracker's.
+        Tracker::Point { points, options } | Tracker::Intelli { points, options } => {
+            begin_paths(data, job.start, points);
             Running::Point(PointTracker::new(&first, points, options.clone())?)
         }
     };
+    if let (Running::Intelli(t), Some(ask)) = (&tracker, coarse.as_deref_mut()) {
+        // The model starts from the crosshairs where the way starts: what it says there is not
+        // used.
+        let _ = ask(job.start, t.points());
+    }
     let mut rotate = data.motion_at(job.start).rotate;
     let mut frame = job.start;
     let mut done = 0;
@@ -206,9 +295,13 @@ fn leg(
             Running::Cloud(t) => t.step_owned(luma)?,
             Running::Point(t) => {
                 let out = t.step_owned(luma)?;
-                for (i, p) in out.points.iter().enumerate() {
-                    data.set_point(i, frame, *p);
-                }
+                write_points(data, frame, &out.points);
+                out.step
+            }
+            Running::Intelli(t) => {
+                let told = coarse.as_deref_mut().and_then(|ask| ask(frame, t.points()));
+                let out = t.step_owned(luma, told.as_deref())?;
+                write_points(data, frame, &out.points);
                 out.step
             }
         };

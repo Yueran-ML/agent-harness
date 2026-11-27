@@ -1,4 +1,11 @@
 //! The patterns of a Tracker followed on blobs of known motion, each on its own.
+//!
+//! The bound of the test of `step_near` (written without a build, 2026-11-28) is a guess until it
+//! runs:
+//!
+//! | bound | value | of |
+//! |---|---|---|
+//! | `0.1` | a tenth of a sample | how far a pattern found near a point given may be from the blob |
 
 #![allow(
     clippy::float_cmp,
@@ -142,4 +149,85 @@ fn the_window_the_reach_and_the_levels_are_sized_from_the_boxes() {
         }
     );
     assert_eq!(pattern.levels(), 4);
+}
+
+/// Where the jumping blob is at frame `k`: a sample further to the right each frame, and 30 more
+/// from frame 4 on.
+fn jumping(k: i32) -> Point {
+    let jump = if k >= 4 { 30.0 } else { 0.0 };
+    [90.0 + f64::from(k) + jump, 100.0]
+}
+
+/// A frame of the textured blobs at `blobs` on the flat ground.
+fn frame_of(blobs: &[Point]) -> Luma {
+    let mut data = Vec::with_capacity(W * H);
+    for y in 0..H {
+        for x in 0..W {
+            #[allow(clippy::cast_precision_loss, reason = "small")]
+            let p = [x as f64, y as f64];
+            let value = blobs.iter().fold(GROUND, |sum, &at| sum + blob(at, p));
+            #[allow(clippy::cast_possible_truncation, reason = "a sample")]
+            let sample = value as f32;
+            data.push(sample);
+        }
+    }
+    Luma::new(W, H, data).unwrap()
+}
+
+/// IntelliTrack's model places the search area of a pattern (the video spec §14.6), so that a
+/// pattern that moves further than its search area reaches is followed where the model puts it,
+/// near enough.
+#[test]
+fn a_pattern_that_jumps_beyond_its_search_area_is_followed_where_a_point_near_it_is_given() {
+    // A box of 24 × 24 searched for in 60 × 60 may move 18 samples a frame: the blob moves 31
+    // from frame 3 to frame 4.
+    let patterns = [Pattern::new(jumping(0), [24.0, 24.0], [60.0, 60.0])];
+    let mut plain = PatternTracker::new(
+        &frame_of(&[jumping(0)]),
+        &patterns,
+        PatternOptions::default(),
+    )
+    .unwrap();
+    let mut near = PatternTracker::new(
+        &frame_of(&[jumping(0)]),
+        &patterns,
+        PatternOptions::default(),
+    )
+    .unwrap();
+    for k in 1..4 {
+        let points = plain.step_owned(frame_of(&[jumping(k)])).unwrap().to_vec();
+        assert!(
+            apart(points[0].unwrap(), jumping(k)) < 0.1,
+            "frame {k}: {points:?}"
+        );
+        // A pattern given no point is followed as it is without points.
+        let given = near
+            .step_near(frame_of(&[jumping(k)]), &[None])
+            .unwrap()
+            .to_vec();
+        assert_eq!(given, points, "frame {k}");
+    }
+    // Followed as it went, it is lost where it jumps.
+    assert_eq!(plain.step_owned(frame_of(&[jumping(4)])).unwrap(), [None]);
+    // Given a point near where it went, its search area is placed there, and it is found to a
+    // fraction of a sample.
+    let at = jumping(4);
+    let points = near
+        .step_near(frame_of(&[at]), &[Some([at[0] + 2.0, at[1] - 1.5])])
+        .unwrap()
+        .to_vec();
+    assert!(apart(points[0].unwrap(), at) < 0.1, "{points:?}");
+    let at = jumping(5);
+    let points = near
+        .step_near(frame_of(&[at]), &[Some([at[0] - 1.0, at[1] + 1.0])])
+        .unwrap()
+        .to_vec();
+    assert!(apart(points[0].unwrap(), at) < 0.1, "{points:?}");
+    // A point given further from it than its search area reaches does not find it.
+    let at = jumping(6);
+    let far = near
+        .step_near(frame_of(&[at]), &[Some([at[0] + 25.0, at[1]])])
+        .unwrap()
+        .to_vec();
+    assert_eq!(far, [None]);
 }

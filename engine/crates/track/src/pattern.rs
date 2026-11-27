@@ -16,6 +16,9 @@
 //! - **Each frame** the window is taken from the frame before, where the pattern was found there
 //!   (Fusion's Adaptive Mode of Every Frame), and the pattern is looked for first where it would
 //!   be if it went on as it went from the frame before.
+//! - **Near a point given** ([`PatternTracker::step_near`], where IntelliTrack's model puts the
+//!   pattern): the search area is centred on that point instead of where the pattern was, and the
+//!   pattern is looked for first there, so that it is followed however far it went.
 //! - **A pattern is lost**, and followed no more, where its window is too flat, where it leaves
 //!   the frame, where tracked back it lands further than
 //!   [`PatternOptions::forward_backward`] from where it was, where its windows in the two frames
@@ -202,6 +205,31 @@ impl PatternTracker {
     /// # Errors
     /// [`TrackError::FrameSize`] when `next` is not the size of the first frame.
     pub fn step_owned(&mut self, next: Luma) -> Result<&[Option<Point>], TrackError> {
+        self.step_about(next, &[])
+    }
+
+    /// As [`Self::step_owned`], each pattern for which `near` gives a point (by its place in the
+    /// list, in samples of the frames) looked for about that point instead of about where it
+    /// was: its search area centred there, and the pattern looked for first there. A pattern for
+    /// which `near` gives none, or that is beyond its end, is looked for as
+    /// [`Self::step_owned`] looks for it; a pattern lost stays lost.
+    ///
+    /// # Errors
+    /// As [`Self::step_owned`].
+    pub fn step_near(
+        &mut self,
+        next: Luma,
+        near: &[Option<Point>],
+    ) -> Result<&[Option<Point>], TrackError> {
+        self.step_about(next, near)
+    }
+
+    /// [`Self::step_near`], of which [`Self::step_owned`] is the case of no points given.
+    fn step_about(
+        &mut self,
+        next: Luma,
+        near: &[Option<Point>],
+    ) -> Result<&[Option<Point>], TrackError> {
         let base = self.prev.base();
         if (next.width(), next.height()) != (base.width(), base.height()) {
             return Err(TrackError::FrameSize {
@@ -224,7 +252,18 @@ impl PatternTracker {
         let results = par_map(
             &work,
             threads(options.threads),
-            |&(at, point), _| follow(prev, &next, &patterns[at], point, velocity[at], options),
+            |&(at, point), _| {
+                let given = near.get(at).copied().flatten();
+                follow(
+                    prev,
+                    &next,
+                    &patterns[at],
+                    point,
+                    velocity[at],
+                    given,
+                    options,
+                )
+            },
             LEAST_RADIUS,
         );
         for (&(at, from), found) in work.iter().zip(results) {
@@ -238,14 +277,16 @@ impl PatternTracker {
     }
 }
 
-/// Where `pattern`, at `at` in `prev`, is in `next`, looked for first `velocity` further on;
-/// `None` where it is lost (see the module).
+/// Where `pattern`, at `at` in `prev`, is in `next`, looked for first `velocity` further on, or,
+/// where `near` is given, there, its search area centred on it; `None` where it is lost (see the
+/// module).
 fn follow(
     prev: &Pyramid,
     next: &Pyramid,
     pattern: &Pattern,
     at: Point,
     velocity: Point,
+    near: Option<Point>,
     options: &PatternOptions,
 ) -> Option<Point> {
     let lk = Lk {
@@ -258,7 +299,9 @@ fn follow(
     #[allow(clippy::cast_possible_truncation, reason = "a point in a frame")]
     let to32 = |p: Point| [p[0] as f32, p[1] as f32];
     let start = to32(at);
-    let guess = to32([at[0] + velocity[0], at[1] + velocity[1]]);
+    // The middle of the search area: the point given, or where the pattern was.
+    let centre = near.unwrap_or(at);
+    let guess = to32(near.unwrap_or([at[0] + velocity[0], at[1] + velocity[1]]));
     let ahead = track(prev, next, start, guess, &lk, &mut scratch)?;
     if f64::from(ahead.ncc) < options.min_ncc {
         return None;
@@ -269,6 +312,6 @@ fn follow(
         return None;
     }
     let found = [f64::from(ahead.pos[0]), f64::from(ahead.pos[1])];
-    let within = (0..2).all(|k| (found[k] - at[k]).abs() <= pattern.reach[k] + options.slack);
+    let within = (0..2).all(|k| (found[k] - centre[k]).abs() <= pattern.reach[k] + options.slack);
     within.then_some(found)
 }

@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { EventEmitter } from 'node:events';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
-import { Writable } from 'node:stream';
+import { Readable, Writable } from 'node:stream';
 import { StringDecoder } from 'node:string_decoder';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { runInNewContext } from 'node:vm';
@@ -463,10 +463,12 @@ async function shellHarness(kept?: string, env: Record<string, string> = {}, sys
   }, { filename: themesPath });
   modules['./themes.cjs'] = themesModule.exports;
   // The downloads of the AI models: what each file of the folder of AI holds, by its path, and the filter that the session of the
-  // downloads was given for its requests, once it is made. A part is written as it comes and is on the disk once it is ended.
+  // downloads was given for its requests, once it is made. A part is written as it comes, and what came is on the disk at once.
   type RequestFilter = (details: { url: string }, callback: (answer: { cancel: boolean }) => void) => void;
   const modelDisk = new Map<string, Buffer>();
   const modelRequests: { filter: RequestFilter | null } = { filter: null };
+  // The room that the system says is free on the volume of the folder of AI (`statfs`), in bytes: a terabyte unless a test says.
+  const modelRoom = { free: 1024 ** 4 };
   const modelSession = {
     fromPartition: vi.fn((name: string) => {
       partitions.push(name);
@@ -474,12 +476,17 @@ async function shellHarness(kept?: string, env: Record<string, string> = {}, sys
     }),
   };
   const modelStreams = {
-    createWriteStream: vi.fn((file: string) => {
-      const chunks: Buffer[] = [];
+    // A part written anew starts empty, and one written after what it holds (`flags: 'a'`) starts with that.
+    createWriteStream: vi.fn((file: string, options?: { flags?: string }) => {
+      const at = path.resolve(file);
+      modelDisk.set(at, options?.flags === 'a' ? (modelDisk.get(at) ?? Buffer.alloc(0)) : Buffer.alloc(0));
       return new Writable({
-        write(chunk: Buffer, _encoding, done) { chunks.push(Buffer.from(chunk)); done(); },
-        final(done) { modelDisk.set(path.resolve(file), Buffer.concat(chunks)); done(); },
+        write(chunk: Buffer, _encoding, done) { modelDisk.set(at, Buffer.concat([modelDisk.get(at) ?? Buffer.alloc(0), Buffer.from(chunk)])); done(); },
       });
+    }),
+    createReadStream: vi.fn((file: string, _options?: unknown) => {
+      const bytes = modelDisk.get(path.resolve(file));
+      return bytes === undefined ? new Readable({ read() { this.destroy(missing(file)); } }) : Readable.from([bytes]);
     }),
   };
   const modelFiles = {
@@ -491,6 +498,14 @@ async function shellHarness(kept?: string, env: Record<string, string> = {}, sys
       modelDisk.set(path.resolve(to), bytes);
     }),
     rm: vi.fn(async (file: string, _options?: unknown) => { modelDisk.delete(path.resolve(file)); }),
+    stat: vi.fn(async (file: string) => {
+      const bytes = modelDisk.get(path.resolve(file));
+      if (bytes === undefined) throw missing(file);
+      return { size: bytes.length, isFile: () => true };
+    }),
+    statfs: vi.fn(async (_folder: string) => ({
+      type: 0, bsize: 1, blocks: modelRoom.free, bfree: modelRoom.free, bavail: modelRoom.free, files: 0, ffree: 0,
+    })),
   };
   const modelModules: Record<string, unknown> = {
     electron: { session: modelSession }, 'node:crypto': { createHash }, 'node:fs': modelStreams, 'node:fs/promises': modelFiles, 'node:path': path,
@@ -545,7 +560,7 @@ async function shellHarness(kept?: string, env: Record<string, string> = {}, sys
     partitions, trays, pictures,
     setups, setup, keyWindow, asKeyWindow, feishuWindow, asFeishuWindow, wecomWindow, asWecomWindow, menu, logins, signIns, bots,
     lineReaders, engines, migrations, themeDisk, themeFs, themeWatches,
-    modelDisk, modelStreams, modelFiles, modelRequests,
+    modelDisk, modelStreams, modelFiles, modelRequests, modelRoom, models: modelsModule.exports,
     live: () => live, peakLive: () => peakLive,
   };
 }
@@ -7094,5 +7109,172 @@ describe('the engine of the studio', () => {
     for (const name of ['models-download', 'models-cancel', 'models-import', 'models-licence']) {
       await expect(Promise.resolve().then(() => mac.invoke(name, { model: 'modnet' }))).rejects.toThrow('only on Windows for now');
     }
+  });
+
+  // --- Downloads by device, gone on from where they broke off, and checked for room on the disk (spec of video AI, §8.5). ---
+  /** The download of the module of the AI models, as the handler of the shell calls it with the device that the page asks for. */
+  type Download = (model: string, options: {
+    root: string | null; listed: () => Promise<unknown>; verify: () => Promise<unknown>; tell: (what: Record<string, unknown>) => void;
+    device?: string | null;
+  }) => Promise<unknown>;
+  /** A download of the model of `listing` asked of the module itself for `device`, the engine saying that what it checks is installed. */
+  const downloadOf = (shell: Shell, listing: object, device?: string | null) => (shell.models.downloadModel as Download)('modnet', {
+    root: aiFolder, listed: async () => listing, verify: async () => ({ state: 'installed' }), tell: () => {}, device,
+  });
+  /** What `ai.models` answers, of a runtime that wants `device`. */
+  const wanting = (device: string, listing: ReturnType<typeof listingOf>) => ({ ...listing, runtime: { ...listing.runtime, wanted: device } });
+  const GIB = 1024 ** 3;
+  /** A graph of an encoder for the processor (int8), one for the graphics card (fp16), the external data of the latter, and the licence. */
+  const int8 = new TextEncoder().encode('the int8 graph of the encoder');
+  const fp16 = new TextEncoder().encode('the fp16 graph of the encoder');
+  const fp16Data = new TextEncoder().encode('the external data of the fp16 graph');
+  const cpuGraph = { ...modelFile('encoder_int8.onnx', int8), device: 'cpu', graph: 'encoder' };
+  const gpuGraph = { ...modelFile('encoder_fp16.onnx', fp16), device: 'gpu', graph: 'encoder', with: ['encoder_fp16.onnx_data'] };
+  const gpuData = modelFile('encoder_fp16.onnx_data', fp16Data);
+  const encoderLicence = { ...modelFile('LICENSE', licenceText), role: 'licence' };
+  const byDevice = (shell: Shell) => serving(shell, {
+    [cpuGraph.urls[0]]: int8, [gpuGraph.urls[0]]: fp16, [gpuData.urls[0]]: fp16Data, [encoderLicence.urls[0]]: licenceText,
+  });
+  /** A body that gives these bytes, and then breaks off as a connection that is reset. */
+  const broken = (bytes: Uint8Array) => {
+    let pulled = 0;
+    return new ReadableStream<Uint8Array>({
+      pull(controller) {
+        pulled += 1;
+        if (pulled === 1) controller.enqueue(bytes);
+        else controller.error(new Error('The connection was reset.'));
+      },
+    });
+  };
+  /** What a server that goes on from a byte answers: the rest, from where the `Range` asked begins (206), else the whole file (200). */
+  const rangedResponse = (bytes: Uint8Array, init?: { headers?: Record<string, string> }) => {
+    const asked = /^bytes=(\d+)-$/.exec(init?.headers?.Range ?? '');
+    if (asked === null) return new Response(new Uint8Array(bytes));
+    const from = Number(asked[1]);
+    return new Response(new Uint8Array(bytes.slice(from)), {
+      status: 206, headers: { 'Content-Range': `bytes ${from}-${bytes.length - 1}/${bytes.length}` },
+    });
+  };
+  /** The `Range` that each request of the network asked for, in order (none where it asked for the whole file). */
+  const rangesAsked = (shell: Shell) => shell.net.fetch.mock.calls.map(([address, init]) => [address, init?.headers]);
+
+  it('fetches the files of the device asked and of none, a file that goes with another right after it, and none of the other device, whose missing pins refuse nothing', async () => {
+    // The external data comes before the graph that names it in the registry: it is fetched with that graph.
+    const files = [gpuData, cpuGraph, gpuGraph, encoderLicence];
+    const card = await shellHarness(undefined, { LOCALAPPDATA: localData });
+    byDevice(card);
+    expect(await downloadOf(card, listingOf(files), 'gpu')).toEqual({ state: 'installed' });
+    expect(fetched(card)).toEqual([gpuGraph.urls[0], gpuData.urls[0], encoderLicence.urls[0]]);
+    expect(card.modelDisk.get(gpuData.path)).toEqual(Buffer.from(fp16Data));
+    expect(card.modelDisk.has(cpuGraph.path)).toBe(false);
+    // For the processor: its graph and the licence, and not the data of the card's graph, though that names no device.
+    const processor = await shellHarness(undefined, { LOCALAPPDATA: localData });
+    byDevice(processor);
+    const unpinned = [{ ...gpuData, size: null, sha256: null }, cpuGraph, { ...gpuGraph, size: null, sha256: null }, encoderLicence];
+    expect(await downloadOf(processor, listingOf(unpinned), 'cpu')).toEqual({ state: 'installed' });
+    expect(fetched(processor)).toEqual([cpuGraph.urls[0], encoderLicence.urls[0]]);
+    expect(processor.modelDisk.get(cpuGraph.path)).toEqual(Buffer.from(int8));
+    expect(processor.modelDisk.has(gpuGraph.path)).toBe(false);
+    expect(processor.modelDisk.has(gpuData.path)).toBe(false);
+    // The pins of the card's files are what a download for the card is refused by; and a file that goes with none of the entry's.
+    await expect(downloadOf(processor, listingOf(unpinned), 'gpu')).rejects.toMatchObject({ reason: 'unpinned', file: 'encoder_fp16.onnx' });
+    await expect(downloadOf(processor, listingOf([{ ...gpuGraph, with: ['encoder.onnx_data'] }, encoderLicence]), 'gpu'))
+      .rejects.toMatchObject({ reason: 'registry', file: 'encoder_fp16.onnx' });
+    expect(fetched(processor)).toHaveLength(2);
+  });
+
+  it('downloads for the device that the runtime wants where the page asks for none, or for no device that there is', async () => {
+    const files = [cpuGraph, gpuGraph, gpuData, encoderLicence];
+    const { shell, server } = await aiShell(files);
+    server.answers.set('ai.models', () => ({ result: wanting('gpu', listingOf(files)) }));
+    byDevice(shell);
+    expect(await shell.invoke('models-download', { model: 'modnet' })).toEqual({ ok: true, result: { state: 'installed' } });
+    expect(fetched(shell)).toEqual([gpuGraph.urls[0], gpuData.urls[0], encoderLicence.urls[0]]);
+    const other = await shellHarness(undefined, { LOCALAPPDATA: localData });
+    byDevice(other);
+    expect(await downloadOf(other, wanting('cpu', listingOf(files)), 'tpu')).toEqual({ state: 'installed' });
+    expect(fetched(other)).toEqual([cpuGraph.urls[0], encoderLicence.urls[0]]);
+  });
+
+  it('keeps what came of a file whose connection broke off, and the next download asks only for the rest, appends it and hashes the file whole', async () => {
+    const named = modelFile('modnet.onnx', weights);
+    const model = { ...named, urls: [named.urls[0]] };
+    const { shell } = await aiShell([model]);
+    shell.net.fetch.mockImplementation(async () => new Response(broken(weights.slice(0, 9))));
+    expect(await shell.invoke('models-download', { model: 'modnet' }))
+      .toMatchObject({ ok: false, error: { data: { reason: 'network', file: 'modnet.onnx' } } });
+    expect(shell.modelDisk.get(model.part)).toEqual(Buffer.from(weights.slice(0, 9)));
+    expect(shell.modelFiles.rm).not.toHaveBeenCalled();
+    shell.net.fetch.mockImplementation(async (_address: string, init?: { headers?: Record<string, string> }) => rangedResponse(weights, init));
+    expect(await shell.invoke('models-download', { model: 'modnet' })).toEqual({ ok: true, result: { state: 'installed' } });
+    expect(rangesAsked(shell)).toEqual([[model.urls[0], undefined], [model.urls[0], { Range: 'bytes=9-' }]]);
+    // Appended to the part, not written anew, and the file whole in its place.
+    expect(shell.modelStreams.createWriteStream.mock.calls.map(([, options]) => options)).toEqual([{ flags: 'w' }, { flags: 'a' }]);
+    expect(shell.modelDisk.get(model.path)).toEqual(Buffer.from(weights));
+    expect(shell.modelDisk.has(model.part)).toBe(false);
+    expect(downloads(shell).at(-1)).toMatchObject({ model: 'modnet', state: 'done', received: weights.length });
+  });
+
+  it('hashes a part that it goes on from from its start, so that a part of other bytes fails as sha256, goes, and the next address gives the file whole', async () => {
+    const model = modelFile('modnet.onnx', weights);
+    const { shell } = await aiShell([model]);
+    shell.modelDisk.set(model.part, Buffer.from('XXXXXXXXX'));
+    shell.net.fetch.mockImplementation(async (_address: string, init?: { headers?: Record<string, string> }) => rangedResponse(weights, init));
+    expect(await shell.invoke('models-download', { model: 'modnet' })).toEqual({ ok: true, result: { state: 'installed' } });
+    expect(rangesAsked(shell)).toEqual([[model.urls[0], { Range: 'bytes=9-' }], [model.urls[1], undefined]]);
+    expect(shell.modelFiles.rm).toHaveBeenCalledWith(model.part, { force: true });
+    expect(shell.modelDisk.get(model.path)).toEqual(Buffer.from(weights));
+  });
+
+  it('writes a part anew where its range is answered with the whole file, asks again for the whole where its range is refused, and puts a whole part in place unfetched', async () => {
+    const model = modelFile('modnet.onnx', weights);
+    // A server that sends the whole file (200): the part is written over, not gone on from.
+    const anew = await aiShell([model]);
+    anew.shell.modelDisk.set(model.part, Buffer.from('XXXXXXXXX'));
+    serving(anew.shell, { [model.urls[0]]: weights });
+    expect(await anew.shell.invoke('models-download', { model: 'modnet' })).toEqual({ ok: true, result: { state: 'installed' } });
+    expect(rangesAsked(anew.shell)).toEqual([[model.urls[0], { Range: 'bytes=9-' }]]);
+    expect(anew.shell.modelStreams.createWriteStream.mock.calls.map(([, options]) => options)).toEqual([{ flags: 'w' }]);
+    expect(anew.shell.modelDisk.get(model.path)).toEqual(Buffer.from(weights));
+    // A range that the server cannot give (416): the part goes, and the same address is asked for the whole file.
+    const refused = await aiShell([model]);
+    refused.shell.modelDisk.set(model.part, Buffer.from(weights.slice(0, 9)));
+    refused.shell.net.fetch.mockImplementation(async (_address: string, init?: { headers?: Record<string, string> }) => (
+      init?.headers === undefined ? new Response(new Uint8Array(weights)) : new Response(null, { status: 416 })));
+    expect(await refused.shell.invoke('models-download', { model: 'modnet' })).toEqual({ ok: true, result: { state: 'installed' } });
+    expect(rangesAsked(refused.shell)).toEqual([[model.urls[0], { Range: 'bytes=9-' }], [model.urls[0], undefined]]);
+    expect(refused.shell.modelDisk.get(model.path)).toEqual(Buffer.from(weights));
+    // A part of the whole size and of the SHA-256 pinned is the file: nothing is fetched.
+    const whole = await aiShell([model]);
+    whole.shell.modelDisk.set(model.part, Buffer.from(weights));
+    expect(await whole.shell.invoke('models-download', { model: 'modnet' })).toEqual({ ok: true, result: { state: 'installed' } });
+    expect(whole.shell.net.fetch).not.toHaveBeenCalled();
+    expect(whole.shell.modelDisk.get(model.path)).toEqual(Buffer.from(weights));
+    expect(whole.shell.modelDisk.has(model.part)).toBe(false);
+  });
+
+  it('refuses a download as disk_space where what is left to fetch and 1 GiB do not fit on the volume of the folder of AI, a part and the other device not counted', async () => {
+    const model = modelFile('modnet.onnx', weights);
+    const { shell } = await aiShell([model]);
+    serving(shell, { [model.urls[0]]: weights });
+    shell.modelRoom.free = GIB + weights.length - 1;
+    // The folder of AI is not there yet: the volume is asked of the folder above it.
+    shell.modelFiles.statfs.mockImplementationOnce(async () => { throw Object.assign(new Error('ENOENT'), { code: 'ENOENT' }); });
+    expect(await shell.invoke('models-download', { model: 'modnet' })).toMatchObject({ ok: false, error: { code: null, data: { reason: 'disk_space' } } });
+    expect(shell.modelFiles.statfs.mock.calls.map(([folder]) => folder)).toEqual([aiFolder, localData]);
+    expect(shell.net.fetch).not.toHaveBeenCalled();
+    expect(shell.modelStreams.createWriteStream).not.toHaveBeenCalled();
+    expect(downloads(shell).at(-1)).toMatchObject({ model: 'modnet', state: 'failed', reason: 'disk_space' });
+    // Nine bytes of it are on the disk already, in its part: the rest fits.
+    shell.modelDisk.set(model.part, Buffer.from(weights.slice(0, 9)));
+    expect(await shell.invoke('models-download', { model: 'modnet' })).toEqual({ ok: true, result: { state: 'installed' } });
+    expect(shell.modelDisk.get(model.path)).toEqual(Buffer.from(weights));
+    // Of an entry whose files name devices, the files of the device asked and of none count, and not those of the other.
+    const devices = await shellHarness(undefined, { LOCALAPPDATA: localData });
+    byDevice(devices);
+    devices.modelRoom.free = GIB + int8.length + licenceText.length;
+    const large = [cpuGraph, { ...gpuGraph, size: 50 * GIB }, { ...gpuData, size: 50 * GIB }, encoderLicence];
+    expect(await downloadOf(devices, listingOf(large), 'cpu')).toEqual({ state: 'installed' });
+    await expect(downloadOf(devices, listingOf(large), 'gpu')).rejects.toMatchObject({ reason: 'disk_space' });
   });
 });

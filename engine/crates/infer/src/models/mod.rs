@@ -33,8 +33,11 @@
 
 pub mod affine;
 pub mod anchors;
+pub mod blazeface;
+pub mod face_mesh;
 pub mod letterbox;
 pub mod nms;
+pub mod pose;
 
 use columbina_pixels::Plane;
 

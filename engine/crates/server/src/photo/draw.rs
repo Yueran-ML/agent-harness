@@ -678,8 +678,9 @@ impl Drawer {
         let colour = Arc::clone(self.colouring.colour());
         colour.apply_photo(&mut scene, &media.id, self.colouring.input());
         // What the layers above the grade layer are coloured by: the photo's layer's input, as
-        // `apply_photo` makes it, before a draft's matrix of camera raw.
-        let photo_input = if above.is_empty() {
+        // `apply_photo` makes it, before a draft's matrix of camera raw. A node of the grade
+        // shown (a Highlight mode) is shown alone, with nothing over it.
+        let photo_input = if above.is_empty() || matches!(request.showing, Showing::Look(_)) {
             None
         } else {
             scene.layers.first().map(|layer| layer.color.input.clone())

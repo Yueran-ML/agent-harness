@@ -287,9 +287,9 @@ fn searched(
     most: f64,
 ) -> [f64; 3] {
     let bounds = [MOST_ROTATE, most, most];
-    let cost = |values: [f64; 3]| squares(&with(base, values), verticals, horizontals);
+    let sum = |values: [f64; 3]| squares(&with(base, values), verticals, horizontals);
     let mut at = [levelled(verticals, horizontals), 0.0, 0.0];
-    let mut best = cost(at);
+    let mut best = sum(at);
     let mut steps = FIRST_STEPS;
     for _ in 0..MOST_ROUNDS {
         if steps
@@ -307,7 +307,7 @@ fn searched(
                 next[axis] = sign
                     .mul_add(steps[axis], at[axis])
                     .clamp(-bounds[axis], bounds[axis]);
-                let tried = cost(next);
+                let tried = sum(next);
                 (tried < best).then_some((next, tried))
             });
         if let Some((next, tried)) = better {

@@ -1020,7 +1020,7 @@ impl AppendNodeRequest {
     }
 }
 
-/// The grade `target` names, or the refusal `missing`.
+/// The grade `target` names, or the refusal `missing` (and, of a grade of a layer, `out_of_range`).
 pub(crate) fn grade_of<'a>(project: &'a Project, target: &Target) -> Result<&'a Grade, Fault> {
     let missing = |what: &str, id: &str| {
         refused(

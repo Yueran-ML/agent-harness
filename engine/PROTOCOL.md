@@ -4360,6 +4360,56 @@ folder of AI, the only place where the main process writes. An entry of the regi
 `sha256`, `urls` and `role`, the licence files `"role": "licence"`); a model imported without its
 licence files is told `licence_missing`, and not refused.
 
+**What `ai.models` tells.** It loads nothing: of the processor's library it reads the version
+alone, without keeping it loaded, and it checks each file that is there by its SHA-256, again only
+where the file's size or time of change is not what it was (so the first answer after a model of
+hundreds of megabytes was put in place may take a second or two). A file's `state` is `missing`;
+`partial`, where only its part is there (a download that runs, or one that was let go);
+`installed`, of the SHA-256 that the registry pins; `imported`, of the SHA-256 that its import
+recorded, where the registry pins none; `corrupt`, of another SHA-256, or of another size than the
+registry pins; or `unpinned`, there with nothing to check it against. An entry's `state` is that of
+its files that run, its licence files aside: `corrupt` where one is, `installed` where all are,
+`imported` where all are there and one at least was imported, `partial` where one is a part, else
+`missing`, or `unpinned` where the entry does not pin all its files. An entry whose files that run
+are there and one of whose licence files is not says `"licence_missing": true`; a model says
+whether a session of it is `loaded`. Of `runtime`, `available` is whether a model can run (a library
+is loaded; or the graphics card is wanted and its runtime is installed; or the processor's library
+is there and of 1.24 or later); `device` is where models run, the device loaded or else the one
+that would be; `loaded` is the library that this engine loaded, which it keeps until it ends; `cpu`
+is the processor's library, where it is there; `gpu.installed` is whether the two libraries of the
+DirectML runtime are there and checked. `problem` says why models do not run as wanted:
+`no_runtime` (there is no library of the processor), `old_runtime` (it is older than 1.24),
+`runtime_failed` (it did not load), `gpu_missing` and `gpu_failed` (the graphics card is wanted,
+but its runtime is not installed, or it or DirectML failed: models run on the processor),
+`restart` (another device than the one wanted is loaded); `detail` says it in words, with the
+paths and versions concerned. `memory.models` is what the models loaded are estimated to take,
+`memory.card` what this engine uses of the memory of the graphics card and what the system lets
+it use, where the system tells it.
+
+**Changes.** `ai.configure` keeps the device in `ai.json` of the folder of AI (`{"device": "gpu"}`)
+and answers `"restart": true` where a library of the other device is loaded in this engine already
+(ONNX Runtime is loaded once in a process). `ai.import` takes the file at `path` as the entry's file
+of its name, the case of its letters aside, or, where the entry has one file that runs, as that
+file; it is copied into the entry's folder through its part and checked against the SHA-256 that
+the registry pins, or, where none is pinned, its SHA-256 is recorded in `imported.json` of the
+entry's folder. A file taken in without the entry's licence files is taken in all the same, and its
+answer says `"licence_missing": true`. `ai.remove` lets go of the sessions of a model and deletes
+its files, their parts and its `imported.json`, and its folder where that is then empty.
+`ai.verify` checks the files of an entry again as they are now; a file that is not right is left as
+it is, told `corrupt`, for the desktop to show and remove. Each change is told to every client as
+`ai.changed` before it is answered; `ai.models` changes nothing and tells nothing.
+
+| refused | when |
+|---|---|
+| `-32602` `missing` (`"what": "model"`, `model`) | `model` names nothing of the registry |
+| `-32602` `relative` (`path`) | `ai.import` of a path that is not absolute |
+| `-32602` `not_a_file` (`path`) | `ai.import` of what is not a file |
+| `-32602` `file_name` (`model`, `path`) | `ai.import` of a file named as none of the entry's, where the entry has more than one file that runs |
+| `-32001` `desktop` | `ai.import` of a client that is not the desktop, whose main process calls it with the file chosen in the dialog of the system |
+| `-32001` `sha256` (`model`) | `ai.import` of a file of another SHA-256 than the one pinned: it is deleted, and nothing is kept |
+| `-32001` `loaded` (`model`) | `ai.import` or `ai.remove` of the runtime that this engine loaded: it is changed after the engine restarts |
+| `-32002` `ai_folder` (`model` or `path`) | a file of the folder of AI cannot be read or written, as the system's `message` says |
+
 ## The transport
 
 There are two independent transports: the **source monitor** loads one media item, and the

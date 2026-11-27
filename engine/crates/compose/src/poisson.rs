@@ -1766,7 +1766,7 @@ mod tests {
         assert_eq!(sizes(&pyramid), [(9, 3), (5, 2), (3, 1)]);
         let second = pyramid.levels[1];
         let stencil = |column: usize, row: usize| pyramid.stencils[second.at + row * 5 + column];
-        // Over column 4, the known column 5 is halfway to the right neighbour; below, the level
+        // Over column 4, the known column 5 is halfway to the right neighbour; above, the level
         // ends, and the edge reflects.
         let halfway = Stencil {
             neighbours: LEFT | DOWN,

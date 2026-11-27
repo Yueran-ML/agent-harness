@@ -126,6 +126,18 @@ pub struct Lens {
 }
 
 impl Lens {
+    /// Whether it is the same lens as `other`, measured on the same crop factor: what a later
+    /// file says again of it. A lens measured on two crop factors is two lenses of the database.
+    #[must_use]
+    pub fn same_as(&self, other: &Lens) -> bool {
+        let crop = match (self.crop_factor, other.crop_factor) {
+            (Some(a), Some(b)) => a.total_cmp(&b).is_eq(),
+            (None, None) => true,
+            _ => false,
+        };
+        self.maker == other.maker && self.model == other.model && crop
+    }
+
     /// Whether it has a calibration of anything.
     #[must_use]
     pub fn calibrated(&self) -> bool {
@@ -209,9 +221,7 @@ impl Database {
                 }
                 "lens" => {
                     if let Some(lens) = lens_of(node) {
-                        self.lenses.retain(|known| {
-                            !(known.maker == lens.maker && known.model == lens.model)
-                        });
+                        self.lenses.retain(|known| !known.same_as(&lens));
                         self.lenses.push(lens);
                     }
                 }
@@ -249,13 +259,19 @@ impl Database {
     }
 
     /// The lens of the database named so, by its maker and its model as the database writes
-    /// them (without case).
+    /// them (without case); of those measured on several crop factors, the one nearest `crop`
+    /// where it is known, else the first.
     #[must_use]
-    pub fn named(&self, maker: &str, model: &str) -> Option<&Lens> {
+    pub fn named(&self, maker: &str, model: &str, crop: Option<f64>) -> Option<&Lens> {
         let (maker, model) = (spaced(maker), spaced(model));
+        let distance = |lens: &Lens| match (crop, lens.crop_factor) {
+            (Some(crop), Some(of)) => (crop - of).abs(),
+            _ => 0.0,
+        };
         self.lenses
             .iter()
-            .find(|lens| spaced(&lens.maker) == maker && spaced(&lens.model) == model)
+            .filter(|lens| spaced(&lens.maker) == maker && spaced(&lens.model) == model)
+            .min_by(|a, b| distance(a).total_cmp(&distance(b)))
     }
 
     /// The lenses that the name `name` of the EXIF matches, of a camera `camera` where it is
@@ -871,17 +887,35 @@ mod tests {
     }
 
     #[test]
-    fn a_later_file_says_again_what_an_earlier_one_said_of_a_lens() {
+    fn a_lens_measured_on_two_crop_factors_is_two_and_is_named_by_the_nearest() {
         let mut database = database();
         database.add_xml(
             r#"<lensdatabase version="2"><lens><maker>Canon</maker>
             <model>Canon EF 24-70mm f/2.8L USM</model><mount>Canon EF</mount>
             <cropfactor>1</cropfactor></lens></lensdatabase>"#,
         );
+        assert_eq!(database.lenses.len(), 4);
+        let model = "Canon EF 24-70mm f/2.8L USM";
+        let full = database.named("canon", model, Some(1.0)).expect("named");
+        assert_eq!(full.crop_factor, Some(1.0));
+        let crop = database.named("Canon", model, Some(1.5)).expect("named");
+        assert_eq!(crop.crop_factor, Some(1.6));
+        assert_eq!(database.named("Canon", "Canon EF 50mm f/1.8", None), None);
+    }
+
+    #[test]
+    fn a_later_file_says_again_what_an_earlier_one_said_of_a_lens() {
+        let mut database = database();
+        database.add_xml(
+            r#"<lensdatabase version="2"><lens><maker>Canon</maker>
+            <model>Canon EF 24-70mm f/2.8L USM</model><mount>Canon EF</mount>
+            <cropfactor>1.6</cropfactor></lens></lensdatabase>"#,
+        );
         assert_eq!(database.lenses.len(), 3);
         let last = database.lenses.last().expect("a lens");
         assert_eq!(last.model, "Canon EF 24-70mm f/2.8L USM");
-        assert_eq!(last.crop_factor, Some(1.0));
+        // Said again without its calibrations.
+        assert_eq!(last.distortion.len(), 0);
     }
 
     #[test]

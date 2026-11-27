@@ -153,7 +153,9 @@ pub fn correction(media: &Media, still: &Still, look: &Look) -> Option<Correctio
         let camera = camera_of(database, &file.facts);
         let lens = match &settings.profile {
             LensProfile::Auto => automatic(database, camera, &file.facts),
-            LensProfile::Named { maker, model } => database.named(maker, model),
+            LensProfile::Named { maker, model } => {
+                database.named(maker, model, camera.map(|camera| camera.crop_factor))
+            }
             LensProfile::None => None,
         };
         let profile = lens.map(|lens| {
@@ -427,12 +429,22 @@ pub fn info(project: &Project, asked: &Asked) -> Result<Value, Fault> {
         for lens in &database.lenses {
             if lens.calibrated()
                 && lens.mounts.iter().any(|mount| mounts.contains(mount))
-                && !profiles.iter().any(|known| std::ptr::eq(*known, lens))
+                && !profiles
+                    .iter()
+                    .any(|known| known.maker == lens.maker && known.model == lens.model)
             {
                 profiles.push(lens);
             }
         }
     }
+    // A lens measured on several crop factors is listed once, by its best match.
+    let mut seen: Vec<(&str, &str)> = Vec::new();
+    profiles.retain(|lens| {
+        let key = (lens.maker.as_str(), lens.model.as_str());
+        let new = !seen.contains(&key);
+        seen.push(key);
+        new
+    });
     profiles.truncate(MOST_PROFILES);
     let camera_said = match (&facts.maker, &facts.model) {
         (Some(maker), Some(model)) => json!({"maker": maker, "model": model}),

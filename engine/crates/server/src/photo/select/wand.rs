@@ -142,11 +142,11 @@ pub(super) fn region(
     }
 }
 
-/// `region`, a mask of the output made `scale` times as large, taken to the picture of
+/// `found`, a mask of the output made `scale` times as large, taken to the picture of
 /// `placement`: each pixel of the picture takes the value of the pixel of the grid that its
 /// centre is drawn at, between them bilinearly where `smooth`; 0 off the output.
 pub(super) fn to_picture(
-    region: &Plane<u8>,
+    found: &Plane<u8>,
     placement: &Placement,
     scale: f64,
     smooth: bool,
@@ -159,9 +159,9 @@ pub(super) fn to_picture(
             let (u, v) = placement.output_of_grown((*column, *row));
             let (u, v) = (u * scale, v * scale);
             *mask.at_mut(x, y) = if smooth {
-                byte(bilinear_u8(region, (0, 0), u - 0.5, v - 0.5))
+                byte(bilinear_u8(found, (0, 0), u - 0.5, v - 0.5))
             } else {
-                region.get(whole(u.floor()), whole(v.floor())).unwrap_or(0)
+                found.get(whole(u.floor()), whole(v.floor())).unwrap_or(0)
             };
         }
     }

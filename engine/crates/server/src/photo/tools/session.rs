@@ -403,8 +403,8 @@ async fn bind(
         parts,
         reply,
     });
-    let made = if let Err(fault) = sent {
-        Err(fault)
+    let made = if sent.is_err() {
+        Err(stopped())
     } else {
         answer
             .await
@@ -577,11 +577,13 @@ async fn set_options(
         .photo_monitor()
         .ok_or_else(desktop_only)?;
     let (reply, answer) = oneshot::channel();
-    monitor.tool(ToolOrder::Set {
-        binding: asked.binding,
-        options: asked.options,
-        reply,
-    })?;
+    monitor
+        .tool(ToolOrder::Set {
+            binding: asked.binding,
+            options: asked.options,
+            reply,
+        })
+        .map_err(|_| stopped())?;
     answer
         .await
         .map_err(|_| stopped())?
@@ -597,11 +599,13 @@ async fn act(engine: &Engine, connection: &Connection, asked: Acted) -> Result<V
         .photo_monitor()
         .ok_or_else(desktop_only)?;
     let (reply, answer) = oneshot::channel();
-    monitor.tool(ToolOrder::Action {
-        binding: asked.binding,
-        action: asked.action.into(),
-        reply,
-    })?;
+    monitor
+        .tool(ToolOrder::Action {
+            binding: asked.binding,
+            action: asked.action.into(),
+            reply,
+        })
+        .map_err(|_| stopped())?;
     answer
         .await
         .map_err(|_| stopped())?

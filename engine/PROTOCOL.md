@@ -4046,10 +4046,10 @@ and `photo.tool.action` name a binding of the connection (else `-32001`, reason 
 `photo.tool.action` answers the tool's phase. Refusals are `-32001` with `data.reason`: `desktop`
 (a client that is not the desktop, or an engine that draws in no window), `photo`, `stale`,
 `binding`, `pointer` (the pointer was taken by another as the tool was bound), `failed` (the
-photo monitor has stopped), `not_yet` (a tool that is not there yet), and the tool's own reasons
-(`layer`: no layer given, or none of that id; `layer_kind`; `layer_locked`; `options`: an option
-that the tool does not take, or out of its bounds; `missing_pixels`); a kind that is no tool is
-`-32602`, reason `kind`.
+photo monitor has stopped), `draw` (the photo shown cannot be read, or there is no card),
+`not_yet` (a tool that is not there yet), and the tool's own reasons (`layer`: no layer given, or
+none of that id; `layer_kind`; `layer_locked`; `options`: an option that the tool does not take,
+or out of its bounds; `missing_pixels`); a kind that is no tool is `-32602`, reason `kind`.
 
 **The state of a tool.** Beside what the photo monitor tells (`idle`, `stroke`, `ended`), the
 engine tells `committing` as a stroke's commit begins; `done` with `revision` once its transaction

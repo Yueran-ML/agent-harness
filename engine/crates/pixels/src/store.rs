@@ -867,12 +867,12 @@ impl Store {
                 Err(PixelsError::Missing(*digest))
             };
         }
-        let staged = self.state().staged_sets.get(digest).map(Arc::clone);
+        let staged = self.state().staged_sets.get(digest).cloned();
         let set = staged.ok_or(PixelsError::Missing(*digest))?;
         let mut tiles = Vec::with_capacity(set.tiles.len());
         for &Placed(column, row, tile) in &set.tiles {
             let stored = if tile.is_provisional() {
-                let staged = self.state().staged_tiles.get(&tile).map(Arc::clone);
+                let staged = self.state().staged_tiles.get(&tile).cloned();
                 let staged = staged.ok_or(PixelsError::Missing(tile))?;
                 self.put_tile(&staged)?
             } else {
